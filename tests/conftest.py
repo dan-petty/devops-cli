@@ -1356,6 +1356,15 @@ def pytest_xdist_auto_num_workers(config: pytest.Config) -> Generator[None, int,
     return slot.enter_context(direct_run_slot(config.rootpath, workers, notify=_tell))
 
 
+@pytest.fixture(autouse=True)
+def _close_thread_event_loop() -> Iterator[None]:
+    """Close any unclosed thread-local event loop left by third-party `run_sync` callers."""
+    yield
+    from devops_cli.ai.pydantic_ai_bridge import close_thread_event_loop
+
+    close_thread_event_loop()
+
+
 def _missing_live_binary(item: pytest.Item) -> str | None:
     """Return the first `@pytest.mark.live` binary missing from PATH, or None."""
     import shutil

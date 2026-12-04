@@ -19,7 +19,11 @@ def quiet_logfire() -> None:
     logfire = sys.modules.get("logfire")
     if logfire is not None:
         # An explicit service version keeps configure from running `git rev-parse HEAD` for one.
-        logfire.configure(console=False, service_version="test-suite")
+        logfire.configure(
+            console=False,
+            distributed_tracing=True,
+            service_version="test-suite",
+        )
     pydantic_ai = sys.modules.get("pydantic_ai")
     agent = getattr(pydantic_ai, "Agent", None)
     if agent is not None:

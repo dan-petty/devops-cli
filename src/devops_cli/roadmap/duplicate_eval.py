@@ -23,6 +23,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
+from devops_cli.ai.pydantic_ai_bridge import managed_thread_event_loop
 from devops_cli.config.constants import CONST_ROADMAP_LABELS_PATH
 from devops_cli.core.repo import find_repo_root
 from devops_cli.exceptions import ConfigurationError
@@ -255,9 +256,10 @@ def evaluate_duplicates(
     by_name = {case.name: case for case in cases}
 
     def task(name: str) -> str:
-        verdict, reason = judge_case(by_name[name], model, labels)
-        set_eval_attribute("reason", reason)
-        return verdict.value
+        with managed_thread_event_loop():
+            verdict, reason = judge_case(by_name[name], model, labels)
+            set_eval_attribute("reason", reason)
+            return verdict.value
 
     dataset: Dataset[str, str, None] = Dataset(
         name=_DATASET_NAME,

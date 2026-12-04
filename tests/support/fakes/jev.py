@@ -193,14 +193,31 @@ class JevFake:
 
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), Endpoint)
         threading.Thread(target=self._server.serve_forever, daemon=True).start()
+        provider = SystemOneProvider(api_key="sk-test", base_url=self.url)
+        clients: list[httpx2.AsyncClient] = vars(self).setdefault("_loopback_clients", [])
+        clients.append(provider.client)
         return SystemOneModel(
             CONST_AI_JEV_MODEL,
-            provider=SystemOneProvider(api_key="sk-test", base_url=self.url),
+            provider=provider,
             profile=typesafe_model_profile(CONST_AI_JEV_MODEL),
         )
 
+    async def aclose_clients(self) -> None:
+        """Close every HTTP client returned by `over_loopback` on its active event loop."""
+        clients: list[httpx2.AsyncClient] = vars(self).pop("_loopback_clients", [])
+        for client in clients:
+            await client.aclose()
+
     def close(self) -> None:
-        """Stop the loopback server, when one runs."""
+        """Stop the loopback server and close any loopback HTTP clients, when open."""
+        clients: list[httpx2.AsyncClient] = vars(self).get("_loopback_clients", [])
+        if clients:
+            try:
+                loop = asyncio.get_event_loop()
+            except RuntimeError:
+                loop = None
+            if loop is not None and not loop.is_closed() and not loop.is_running():
+                loop.run_until_complete(self.aclose_clients())
         if self._server is not None:
             self._server.shutdown()
             self._server.server_close()

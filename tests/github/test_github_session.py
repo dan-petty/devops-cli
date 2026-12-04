@@ -396,20 +396,22 @@ def test_a_process_that_sent_a_request_exits_without_closing_its_session(tmp_pat
     """A session left open at exit is closed while its event loop thread can still run, so the
     interpreter exits instead of waiting forever on the loop it stopped."""
     stdout_file = tmp_path / "stdout.log"
-    with open(stdout_file, "w") as out:
-        proc = subprocess.Popen(
+    with (
+        open(stdout_file, "w") as out,
+        subprocess.Popen(
             [sys.executable, "-c", _EXITING_CHILD],
             cwd=REPO_ROOT,
             env={**os.environ, "DEVOPS_CLI_DATA_DIR": str(tmp_path)},
             stdout=out,
             stderr=subprocess.PIPE,
             text=True,
+        ) as proc,
+    ):
+        wait_while_running(
+            lambda: stdout_file.exists() and "octocat octocat" in stdout_file.read_text(),
+            proc,
         )
-    wait_while_running(
-        lambda: stdout_file.exists() and "octocat octocat" in stdout_file.read_text(),
-        proc,
-    )
-    proc.wait()
+        proc.wait()
     assert (proc.returncode, stdout_file.read_text()) == (0, "octocat octocat\n")
 
 

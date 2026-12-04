@@ -125,12 +125,17 @@ def test_decided_decision_point_logs_jev_result_line(
     async_dir = tmp_path / "async"
     async_dir.mkdir()
     caplog.clear()
-    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
-        async_rec = asyncio.run(
-            _chain(async_dir, jev, model=jev.over_loopback()).adecide(
+
+    async def _run_async() -> object:
+        try:
+            return await _chain(async_dir, jev, model=jev.over_loopback()).adecide(
                 {"text": "diff"}, subject=5171
             )
-        )
+        finally:
+            await jev.aclose_clients()
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        async_rec = asyncio.run(_run_async())
     assert async_rec.band is Band.CONTINUE
     assert result_fields(caplog)[0]["result"] == "decided"
 

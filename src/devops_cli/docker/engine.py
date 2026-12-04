@@ -309,11 +309,39 @@ def _check_container_connection() -> None:
         )
 
 
+def _close_aborted_unix_connect_sockets(exc: BaseException) -> None:
+    """Close any AF_UNIX socket left open by `docker.transport.unixconn.UnixHTTPConnection.connect`."""
+    import socket
+
+    from docker.transport.unixconn import UnixHTTPConnection
+
+    connect_code = UnixHTTPConnection.connect.__code__
+    seen: set[int] = set()
+    stack: list[BaseException | None] = [exc]
+    while stack:
+        err = stack.pop()
+        if err is None or id(err) in seen:
+            continue
+        seen.add(id(err))
+        tb = err.__traceback__
+        while tb is not None:
+            if tb.tb_frame.f_code is connect_code:
+                sock = tb.tb_frame.f_locals.get("sock")
+                if isinstance(sock, socket.socket) and sock.fileno() != -1:
+                    sock.close()
+            tb = tb.tb_next
+        stack.extend((err.__cause__, err.__context__))
+
+
 def _sdk_client(**params: Any) -> EngineClient:
     """Build the docker SDK client of an endpoint; it reads `GET /version` before it returns."""
     import docker
 
-    return cast("EngineClient", docker.DockerClient(**params))
+    try:
+        return cast("EngineClient", docker.DockerClient(**params))
+    except Exception as exc:
+        _close_aborted_unix_connect_sockets(exc)
+        raise
 
 
 def _with_tls(env_tls: Any) -> dict[str, Any]:

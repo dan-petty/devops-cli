@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from contextlib import nullcontext
 from enum import IntEnum, StrEnum
 from typing import Any, cast
 
@@ -363,6 +364,11 @@ class JevIntakeModel:
 
     def answers(self, request: ProposalRequest) -> DecisionResponse:
         """The answers of Jev to the questions of `request` via `build_agent`."""
+        from devops_cli.ai.pydantic_ai_bridge import (
+            close_model_http_client,
+            managed_thread_event_loop,
+        )
+
         decider = self._given or self._fresh_decider()
         output_model = _intake_output_model(request)
         agent = build_agent(
@@ -371,14 +377,20 @@ class JevIntakeModel:
             settings=self._settings,
             request_type="intake",
         )
-        result = agent.run_sync(
-            prompt_for_state(_state(request)),
-            model_settings={
-                "timeout": CONST_ROADMAP_JEV_TIMEOUT_SECONDS,
-                "decision_boolean_threshold": CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD,
-            },
-            timeout=CONST_ROADMAP_JEV_TIMEOUT_SECONDS,
-        )
+        loop_guard = managed_thread_event_loop() if self._given is None else nullcontext()
+        with loop_guard:
+            try:
+                result = agent.run_sync(
+                    prompt_for_state(_state(request)),
+                    model_settings={
+                        "timeout": CONST_ROADMAP_JEV_TIMEOUT_SECONDS,
+                        "decision_boolean_threshold": CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD,
+                    },
+                    timeout=CONST_ROADMAP_JEV_TIMEOUT_SECONDS,
+                )
+            finally:
+                if self._given is None:
+                    close_model_http_client(decider)
         details = result.response.provider_details or {}
         model_name = result.response.model_name or getattr(decider, "model_name", "jev")
         return _to_decision_response(request, result.output, details, model_name)

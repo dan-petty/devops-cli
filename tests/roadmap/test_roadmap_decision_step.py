@@ -90,7 +90,10 @@ def test_decide_all_and_adecide_all_answer_inside_a_running_event_loop(jev: JevF
     requests = [_request("a"), _request("b")]
 
     async def drive() -> list[StepDecision]:
-        return await adecide_all(requests, model=jev.over_loopback())
+        try:
+            return await adecide_all(requests, model=jev.over_loopback())
+        finally:
+            await jev.aclose_clients()
 
     answered = decide_all(requests, model=jev.model)
     awaited = asyncio.run(drive())
