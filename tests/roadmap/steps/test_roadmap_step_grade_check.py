@@ -1,0 +1,411 @@
+"""Tests for `devops_cli.roadmap.steps.grade_check` (#5173)."""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from urllib.parse import urlencode
+
+import pytest
+import yaml
+from pydantic import ValidationError
+
+from devops_cli.config.settings import RoadmapConfig, Settings
+from devops_cli.roadmap.intake.intake import Filer, NewCandidate
+from devops_cli.roadmap.job_grade import JobGrade, wilson_interval
+from tests.support.fakes.github import GitHubApiFake, github_json
+from tests.support.paths import REPO_ROOT
+from tests.support.roadmap_job_result import result_fields
+
+grade_check_module: Any = None
+try:
+    from devops_cli.roadmap.steps import grade_check as loaded_grade_check
+
+    grade_check_module = loaded_grade_check
+except ImportError:
+    pass
+
+pytestmark = pytest.mark.usefixtures("keyring_store")
+
+REPO = "octo/repo"
+LOKI_URL = "http://loki.example.invalid:3100"
+NOW = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def _seed_search_quota(github_api: GitHubApiFake) -> None:
+    """Seed the `search` quota resource so search calls never hit rate_limit."""
+    from devops_cli.github import rate_limiter
+
+    rate_limiter.get_github_rate_limiter().update_quota(
+        "search", remaining=30, limit=30, reset_epoch=time.time() + 600.0
+    )
+    _seed_issue_search(github_api, [])
+
+
+def _snap(
+    *,
+    day_offset: int,
+    attempts: int,
+    successes: int,
+    first_pass: int = 0,
+    upper: float | None = None,
+) -> Any:
+    assert grade_check_module is not None
+    ratio = (successes / attempts) if attempts > 0 else None
+    if upper is None and attempts > 0:
+        interval = wilson_interval(successes, attempts)
+        upper = interval[1] if interval is not None else None
+    lower = None
+    if attempts > 0:
+        interval = wilson_interval(successes, attempts)
+        lower = interval[0] if interval is not None else None
+    return grade_check_module.DailyGradeSnapshot(
+        day=NOW - timedelta(days=day_offset),
+        attempts=attempts,
+        successes=successes,
+        first_pass=first_pass,
+        ratio=ratio,
+        lower=lower,
+        upper=upper,
+    )
+
+
+def test_held_grade_enters_after_3_checks_holds_at_081_and_exits_at_075() -> None:
+    """Verify held-grade hysteresis matches #5173: 3-check entry, Wilson upper hold/exit."""
+    assert grade_check_module is not None
+
+    # 3 daily checks with p=0.82 (41/50), then upper=0.81 (keeps 80), then upper=0.75 (exits 80).
+    c1 = _snap(day_offset=4, attempts=50, successes=41)
+    c2 = _snap(day_offset=3, attempts=50, successes=41)
+    c3 = _snap(day_offset=2, attempts=50, successes=41)
+    hold = _snap(day_offset=1, attempts=30, successes=20, upper=0.81)
+    exit_day = _snap(day_offset=0, attempts=40, successes=25, upper=0.75)
+
+    assert grade_check_module.evaluate_held_grade([c1, c2]) == JobGrade.TOO_FEW
+    assert grade_check_module.evaluate_held_grade([c1, c2, c3]) == JobGrade.ACCEPTABLE
+    assert grade_check_module.evaluate_held_grade([c1, c2, c3, hold]) == JobGrade.ACCEPTABLE
+    assert grade_check_module.evaluate_held_grade([c1, c2, c3, hold, exit_day]) == JobGrade.DEGRADED
+
+
+def test_grade_check_setting_defaults_to_plan_and_refuses_write() -> None:
+    """Verify `roadmap.grade_check.mode` is RowMode defaulting to `plan` (#5173)."""
+    cfg = RoadmapConfig()
+    assert cfg.grade_check.mode == "plan"
+
+    settings = Settings()
+    assert settings.roadmap.grade_check.mode == "plan"
+
+    with pytest.raises(ValidationError, match="mode"):
+        RoadmapConfig(grade_check={"mode": "write"})
+
+
+def _drop_summary(
+    *,
+    classes: tuple[tuple[str, int, tuple[int, ...]], ...] = (
+        ("plan_defect", 8, (101, 102, 103)),
+        ("timeout", 4, (201,)),
+        ("tests", 2, (301, 302)),
+    ),
+    current_tokens: float | None = 1000.0,
+    baseline_tokens: float | None = 1000.0,
+) -> Any:
+    assert grade_check_module is not None
+    # 13 days holding 80 (41/50), then day 14 exits 80 -> 70 (upper=0.75).
+    history = [
+        _snap(day_offset=13 - idx, attempts=50, successes=41, first_pass=30) for idx in range(13)
+    ]
+    history.append(_snap(day_offset=0, attempts=40, successes=25, first_pass=15, upper=0.75))
+    return grade_check_module.WorkflowGradeHistory(
+        job="stage",
+        repo=REPO,
+        snapshots=tuple(history),
+        top_classes=tuple(
+            grade_check_module.FailureClassSample(failure_class=cls, count=cnt, sample_items=items)
+            for cls, cnt, items in classes
+        ),
+        tokens_per_success=current_tokens,
+        baseline_tokens_median=baseline_tokens,
+        seconds_per_success=10.0,
+        baseline_seconds_median=10.0,
+    )
+
+
+def _seed_issue_search(github_api: GitHubApiFake, items: list[dict[str, Any]]) -> None:
+    query = f'"{grade_check_module.GRADE_ISSUE_MARKER}" in:body is:issue repo:{REPO}'
+    github_api.route(
+        "GET",
+        f"/search/issues?{urlencode({'q': query, 'per_page': 100, 'page': 1})}",
+        github_json({"total_count": len(items), "incomplete_results": False, "items": items}),
+    )
+
+
+def test_grade_check_lifecycle_create_idempotent_edit_close_and_triggers(
+    github_api: GitHubApiFake,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Verify create, idempotency, edit on class change, all 3 triggers, and closes (#5173)."""
+    assert grade_check_module is not None
+
+    summary = _drop_summary()
+    filed_candidates: list[NewCandidate] = []
+    created_issues: list[dict[str, Any]] = []
+
+    def fake_filer(candidate: NewCandidate) -> int:
+        filed_candidates.append(candidate)
+        num = 500 + len(filed_candidates)
+        created_issues.append(
+            {
+                "number": num,
+                "title": candidate.title,
+                "body": candidate.body,
+                "state": "open",
+                "labels": [],
+            }
+        )
+        return num
+
+    # Run 1 (on mode, confirm=True): files 1 issue with expected title, body facts, no priority/milestone.
+    _seed_issue_search(github_api, [])
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        res1 = grade_check_module.run_grade_check(
+            REPO,
+            loki_url=LOKI_URL,
+            mode="on",
+            confirm=True,
+            histories=[summary],
+            filer=fake_filer,
+            now=NOW,
+        )
+    assert len(res1.filed) == 1
+    assert len(filed_candidates) == 1
+    cand = filed_candidates[0]
+    assert cand.title == "fix(roadmap): raise the stage success from 62% at grade 70"
+    assert cand.filed_by is Filer.AGENT
+    assert not any(
+        "milestone" in r.content.decode("utf-8", errors="ignore")
+        or "priority/" in r.content.decode("utf-8", errors="ignore")
+        for r in github_api.sent
+    )
+    for expected_fragment in (
+        "70",
+        "40",
+        "0.4",
+        "plan_defect",
+        "#101",
+        "#102",
+        "#103",
+        grade_check_module.GRADE_ISSUE_MARKER,
+    ):
+        assert expected_fragment in cand.body
+    # Result line logged with job=grade_check.
+    lines = result_fields(caplog)
+    assert any(row["job"] == "grade_check" and row["success"] == "true" for row in lines)
+
+    # Run 2 (same grades): 0 creates, 0 edits.
+    github_api.requested.clear()
+    _seed_issue_search(github_api, created_issues)
+    res2 = grade_check_module.run_grade_check(
+        REPO,
+        loki_url=LOKI_URL,
+        mode="on",
+        confirm=True,
+        histories=[summary],
+        filer=fake_filer,
+        now=NOW,
+    )
+    assert res2.filed == ()
+    assert res2.edited == ()
+    assert res2.closed == ()
+
+    # Run 3 (top failure class changes): edits body once with new classes hash.
+    changed_summary = _drop_summary(
+        classes=(
+            ("lint", 9, (401, 402)),
+            ("timeout", 4, (201,)),
+        )
+    )
+    github_api.route("PATCH", f"/repos/{REPO}/issues/501", github_json({"number": 501}))
+    res3 = grade_check_module.run_grade_check(
+        REPO,
+        loki_url=LOKI_URL,
+        mode="on",
+        confirm=True,
+        histories=[changed_summary],
+        filer=fake_filer,
+        now=NOW,
+    )
+    assert res3.edited == (501,)
+    patch_calls = [
+        r
+        for r in github_api.sent
+        if r.method == "PATCH" and f"/repos/{REPO}/issues/501" in str(r.url)
+    ]
+    assert len(patch_calls) == 1
+    patched_body = json.loads((patch_calls[0].content or b"{}").decode("utf-8"))["body"]
+    assert "lint" in patched_body
+    created_issues[0]["body"] = patched_body
+
+    # Run 4 (7 consecutive daily checks holding >= 80 after 3-check entry): closes issue once as completed.
+    recovered_history = [
+        _snap(day_offset=9 - idx, attempts=50, successes=42, first_pass=30) for idx in range(10)
+    ]
+    recovered_summary = grade_check_module.WorkflowGradeHistory(
+        job="stage",
+        repo=REPO,
+        snapshots=tuple(recovered_history),
+        top_classes=(),
+        tokens_per_success=1000.0,
+        baseline_tokens_median=1000.0,
+        seconds_per_success=10.0,
+        baseline_seconds_median=10.0,
+    )
+    github_api.route(
+        "POST", f"/repos/{REPO}/issues/501/comments", github_json({"id": 900}, status=201)
+    )
+    res4 = grade_check_module.run_grade_check(
+        REPO,
+        loki_url=LOKI_URL,
+        mode="on",
+        confirm=True,
+        histories=[recovered_summary],
+        filer=fake_filer,
+        now=NOW,
+    )
+    assert res4.closed == (501,)
+    assert any(
+        r.method == "PATCH"
+        and f"/repos/{REPO}/issues/501" in str(r.url)
+        and json.loads((r.content or b"{}").decode("utf-8")).get("state_reason") == "completed"
+        and json.loads((r.content or b"{}").decode("utf-8")).get("state") == "closed"
+        for r in github_api.sent
+    )
+
+
+def test_grade_check_100_and_perf_triggers_and_100_close(github_api: GitHubApiFake) -> None:
+    """Verify grade 100 (`test(...)`), efficiency rise (`perf(...)`), and 100 close (#5173)."""
+    assert grade_check_module is not None
+
+    # 1. Held grade 100 triggers `test(<scope>): check the <job> measure at 100% first pass`.
+    snaps_100 = tuple(
+        _snap(day_offset=3 - idx, attempts=40, successes=40, first_pass=40) for idx in range(4)
+    )
+    hist_100 = grade_check_module.WorkflowGradeHistory(
+        job="intake",
+        repo=REPO,
+        snapshots=snaps_100,
+        top_classes=(),
+        tokens_per_success=500.0,
+        baseline_tokens_median=500.0,
+        seconds_per_success=5.0,
+        baseline_seconds_median=5.0,
+    )
+    # 2. Held grade 80 with +30% tokens rise triggers `perf(<scope>): cut the <job> tokens for each success`.
+    snaps_80 = tuple(
+        _snap(day_offset=6 - idx, attempts=50, successes=42, first_pass=30) for idx in range(7)
+    )
+    hist_perf = grade_check_module.WorkflowGradeHistory(
+        job="refine",
+        repo=REPO,
+        snapshots=snaps_80,
+        top_classes=(),
+        tokens_per_success=1300.0,
+        baseline_tokens_median=1000.0,
+        seconds_per_success=10.0,
+        baseline_seconds_median=10.0,
+    )
+
+    filed: list[NewCandidate] = []
+    _seed_issue_search(github_api, [])
+    res = grade_check_module.run_grade_check(
+        REPO,
+        loki_url=LOKI_URL,
+        mode="on",
+        confirm=True,
+        histories=[hist_100, hist_perf],
+        filer=lambda c: filed.append(c) or (600 + len(filed)),
+        now=NOW,
+    )
+    titles = [c.title for c in filed]
+    assert "test(roadmap): check the intake measure at 100% first pass" in titles
+    assert "perf(roadmap): cut the refine tokens for each success" in titles
+    assert "1300" in next(c.body for c in filed if c.title.startswith("perf("))
+    assert len(res.filed) == 2
+
+    # 3. Grade 100 closes 7 days after a merged measure check when first-pass rule stayed unchanged.
+    intake_cand = next(c for c in filed if c.title.startswith("test("))
+    _seed_issue_search(
+        github_api,
+        [{"number": 601, "title": intake_cand.title, "body": intake_cand.body, "state": "open"}],
+    )
+    github_api.route(
+        "POST", f"/repos/{REPO}/issues/601/comments", github_json({"id": 901}, status=201)
+    )
+    github_api.route("PATCH", f"/repos/{REPO}/issues/601", github_json({"number": 601}))
+    res_close = grade_check_module.run_grade_check(
+        REPO,
+        loki_url=LOKI_URL,
+        mode="on",
+        confirm=True,
+        histories=[hist_100],
+        stable_100_days={"intake": 7},
+        now=NOW,
+    )
+    assert res_close.closed == (601,)
+
+
+def test_grade_check_plan_mode_and_dry_run_send_no_writes_or_requests(
+    github_api: GitHubApiFake,
+) -> None:
+    """Verify plan mode logs 2 would-be creates with 0 writes and --dry-run sends 0 requests (#5173)."""
+    assert grade_check_module is not None
+
+    dry = grade_check_module.dry_run_grade_check(REPO, mode="plan")
+    assert dry.dry_run is True
+    assert len(dry.requests) > 0
+    assert github_api.requested == []
+
+    summary1 = _drop_summary()
+    summary2 = _drop_summary()
+    summary2 = grade_check_module.WorkflowGradeHistory(
+        job="refine",
+        repo=REPO,
+        snapshots=summary1.snapshots,
+        top_classes=summary1.top_classes,
+        tokens_per_success=1000.0,
+        baseline_tokens_median=1000.0,
+        seconds_per_success=10.0,
+        baseline_seconds_median=10.0,
+    )
+    _seed_issue_search(github_api, [])
+    plan_res = grade_check_module.run_grade_check(
+        REPO,
+        loki_url=LOKI_URL,
+        mode="plan",
+        confirm=True,
+        histories=[summary1, summary2],
+        now=NOW,
+    )
+    assert len(plan_res.creates) == 2
+    assert plan_res.filed == ()
+    assert not any(not req.startswith("GET ") for req in github_api.requested)
+
+
+def test_grade_check_k8s_cronworkflow_and_workflowtemplate_exist() -> None:
+    """Verify daily Argo CronWorkflow and WorkflowTemplate manifests exist (#5173)."""
+    cron = yaml.safe_load(
+        (REPO_ROOT / "k8s" / "devops" / "cronworkflow-grade-check.yaml").read_text(encoding="utf-8")
+    )
+    wt = yaml.safe_load(
+        (REPO_ROOT / "k8s" / "devops" / "workflowtemplate-grade-check.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert cron["kind"] == "CronWorkflow"
+    assert cron["spec"]["workflowSpec"]["workflowTemplateRef"]["name"] == "grade-check"
+    assert wt["kind"] == "WorkflowTemplate"
+    container = wt["spec"]["templates"][0]["container"]
+    assert "grade-check" in container["args"]

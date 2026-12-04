@@ -297,6 +297,8 @@ CronJob `repos-drift` (`k8s/devops/cronjob-repos-drift.yaml`, #6783) runs the dr
 
 CronWorkflow `infra-drift` (`k8s/devops/cronworkflow-infra-drift.yaml`, #5129) runs WorkflowTemplate `infra-drift` each day at 06:00 UTC. The Workflow runs `devops infra drift --all`, which checks each repo of `infra.repos` whose access level is `plan` or higher.
 
+CronWorkflow `grade-check` (`k8s/devops/cronworkflow-grade-check.yaml`, #5173) runs WorkflowTemplate `grade-check` each day at 05:15 UTC with `devops roadmap step grade-check --all --confirm`, reading Loki result lines via `grade-check-loki-egress` (`k8s/devops/networkpolicy-grade-check.yaml`) and keeping one tracking issue per workflow and repository when `roadmap.grade_check.mode` is `on`.
+
 - **The SSH key.** The pod mounts Secret `devops/infra-ssh-key` read-only at `/secrets/ssh`, and Ansible reads its key `id_ed25519` as `ANSIBLE_SSH_PRIVATE_KEY_FILE`. It is the only SSH credential of the pod. The value comes from the keyring entry `infra_ssh_private_key`, the managed credential `infra.ssh_private_key`. A person stores it with `devops config set infra.ssh_private_key --from-file <key-file>`, because an agent that reads the key file sees the value. Then an agent writes the Secret with `devops k8s push-secrets --only devops/infra-ssh-key` after its `--plan` ([Cluster Secrets](../k8s/README.md#cluster-secrets)). Without the Secret, the pod stays in `Init:0/1` with a `FailedMount` event.
 - **A run now.** `argo submit -n devops --from cronwf/infra-drift` starts one Workflow, and `argo get -n devops @latest` shows its phase.
 

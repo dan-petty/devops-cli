@@ -928,3 +928,12 @@ def test_docs_generate_json_writes_stdout_and_never_docs_dir(
     assert res_dir.exit_code == 0, res_dir.output
     assert (tmp_path / "cli_schema.json").is_file()
     assert not (REPO_ROOT / "docs" / "cli_schema.json").exists()
+
+
+def test_job_success_page_states_held_grade_rule_instead_of_80_rule() -> None:
+    """`docs/roadmap/job-success.md` documents the held-grade rule in place of the 80% rule (#5173)."""
+    text = (REPO_ROOT / "docs" / "roadmap" / "job-success.md").read_text(encoding="utf-8")
+    lowered = text.casefold()
+    assert "held-grade rule" in lowered
+    assert "80% rule" not in lowered
+    assert "#the-80-rule" not in text

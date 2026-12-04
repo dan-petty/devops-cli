@@ -82,6 +82,14 @@ class RoadmapJob(StrEnum):
     REVIEW = "review"
     JEV = "jev"
     CODE_REVIEW = "code_review"
+    GRADE_CHECK = "grade_check"
+
+
+class GradeCheckResult(StrEnum):
+    """Outcomes written on the `grade_check` step result line (#5173)."""
+
+    CHECKED = "checked"
+    FAILED = "failed"
 
 
 class JevResult(StrEnum):
@@ -130,6 +138,7 @@ SUCCESS_RESULTS: Final[Mapping[RoadmapJob, frozenset[str]]] = MappingProxyType(
         RoadmapJob.REVIEW: frozenset({"judged"}),
         RoadmapJob.JEV: frozenset({JevResult.DECIDED.value}),
         RoadmapJob.CODE_REVIEW: frozenset({CodeReviewResult.COMPLETED.value}),
+        RoadmapJob.GRADE_CHECK: frozenset({GradeCheckResult.CHECKED.value}),
     }
 )
 
@@ -429,6 +438,7 @@ __all__ = [
     "AttemptContext",
     "CodeReviewResult",
     "CountLimit",
+    "GradeCheckResult",
     "JevResult",
     "RoadmapJob",
     "attempt_context",

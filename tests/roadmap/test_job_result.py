@@ -14,6 +14,7 @@ from devops_cli.roadmap.intake.intake import CandidateResult
 from devops_cli.roadmap.job_result import (
     SUCCESS_RESULTS,
     CodeReviewResult,
+    GradeCheckResult,
     JevResult,
     RoadmapJob,
     log_job_result,
@@ -116,6 +117,7 @@ def test_each_intended_result_is_a_result_of_its_job() -> None:
         RoadmapJob.REVIEW: {result.value for result in ReviewResult},
         RoadmapJob.JEV: {result.value for result in JevResult},
         RoadmapJob.CODE_REVIEW: {result.value for result in CodeReviewResult},
+        RoadmapJob.GRADE_CHECK: {result.value for result in GradeCheckResult},
     }
     if RetitleResult is not None and hasattr(RoadmapJob, "RETITLE"):
         results[RoadmapJob.RETITLE] = {result.value for result in RetitleResult}

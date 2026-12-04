@@ -1,6 +1,6 @@
 # The success of the roadmap jobs
 
-Each roadmap job writes one result line for each attempt and gets a job grade from its lines. Each grade has one action. A job under 80% success gets larger limits, and only a job that holds 80% success gets smaller limits for cost. The [agentic jobs guideline](../guidelines/agentic-jobs.md#measure-the-success-of-a-job) gives the method: why a log line and not a counter, the ratio `p`, the Wilson interval, the efficiency, the 80% rule and [the tuning loop](../guidelines/agentic-jobs.md#the-tuning-loop). This page gives the contract of devops-cli: the result line, the attempt and the intended result of each job, the queries and the grade table. The rules that a test checks are in the specs named at the end of this page.
+Each roadmap job writes one result line for each attempt and gets a job grade from its lines. Each grade has one action, and each workflow follows the held-grade rule ([the held-grade rule](#the-held-grade-rule)) with daily `devops roadmap step grade-check` runs. The [agentic jobs guideline](../guidelines/agentic-jobs.md#measure-the-success-of-a-job) gives the method: why a log line and not a counter, the ratio `p`, the Wilson interval, the efficiency, and [the tuning loop](../guidelines/agentic-jobs.md#the-tuning-loop). This page gives the contract of devops-cli: the result line, the attempt and the intended result of each job, the queries and the grade table. The rules that a test checks are in the specs named at the end of this page.
 
 The counters of the roadmap jobs give no common ratio. Each job counts other results, the review of refine counts no approval, and the alternatives check counts no refused reply. So each job writes a line, and Loki counts the lines.
 
@@ -12,7 +12,7 @@ Each roadmap job writes one line for each attempt:
 roadmap job result: job=<job> repo=<owner/repo> item=#<n> result=<result> success=<true|false> class=<class> infra=<true|false> first_pass=<true|false> <count>=<n> ... pipeline=<n> unit=<unit|-> version=<version>
 ```
 
-- `job` is `stage`, `implement`, `refine`, `refine_judge`, `alternatives`, `intake`, `fix_checks`, `fix_conflict`, `retitle`, `review`, `jev` or `code_review`.
+- `job` is `stage`, `implement`, `refine`, `refine_judge`, `alternatives`, `intake`, `fix_checks`, `fix_conflict`, `retitle`, `review`, `jev`, `code_review`, or `grade_check`.
 - `success` is `true` when the result is the intended result of the job (table below).
 - `class` is the failure class of `roadmap/failure.py`, or `none`.
 - `infra` is `true` for a class that a cut of the infrastructure gives: `provider`, `ci_infra`, `oom`, `limit_reached` and `spend_limit`. The ratio of the dashboard counts these attempts as failures and shows their share apart. The job grade leaves them out of `p`.
@@ -41,6 +41,7 @@ A line holds no text of an issue, of a model or of a log. Each value is a number
 | `review` | Each call of the step `review` that gives a bot pull request a verdict, or whose model call fails, in the mode `plan` too (#5969). A call that a guard skips or stops, that waits for its checks, or that the cap of verdicts stops writes no line. | `judged`, `failed` | `judged`: the pull request has one verdict. The verdict itself scores the stage or the implement job in `devops roadmap eval grades` (#5968). | `round`, `model_calls`; the names `kind`, `mode`, `verdict` and `source` (`rule` or `model`). A failure has the class `provider` or `limit_reached`. |
 | `code_review` | Each session of `devops review` on a pull request, a branch or a path that reviews at least one file or one routed file, and writes no line for `--summary` or a dry run (#5170). `item` is the pull request number, or `none`; `repo` is the repository of the target. | `completed`, `partial`, `failed` | `completed`: each file of the target was reviewed and the report was written. `partial`: a file failed and the report was still written. `failed`: the session raised before it wrote a report. The class is the failure class of the first failed file or of the error. | `files`, `findings`, the counts of the attempt; `chunk_retries` and `fallbacks` only when the session retries or falls back. The precision of the findings stays in `devops review stats`. |
 | `jev` | Each Jev model request from a decision point or `ask-jev` (#5171). | `decided`, `failed_open` | `decided`: Jev returned a valid answer. | `retries`; the names `point` and `answer` (band or option label, never free text). |
+| `grade_check` | Each run of `devops roadmap step grade-check` for a repository (#5173). | `checked`, `failed` | `checked`: the step evaluated the workflow held grades of the repository and planned or reconciled issues. | none |
 
 The agent phase of the three-container `stage` Job writes one log line for each tool call, and one line when an error stops the run, with the end, the type of the error and its HTTP status (#8205). A `stage` item that is staged with an open finding of the review is `failed` with the class `plan_defect`. An `implement` Job that recorded no result, such as a pod that the kernel killed, is `stopped`. A Job that failed with no result gets the class of its end from the status of its pod and its log, such as `oom` for a container that the kernel killed for its memory. It gets that class also when the report stops nothing, as for an item whose pull request merged during the run (#8176). Its `seconds` run from the start of its pod to its end, and are 0 when the Job is gone. The write that records a new Job on its item clears the tool counts and the repair rounds of an earlier Job (`implement.tools` and `implement.repair_rounds`). So the line of a Job holds only the repair rounds and the tool counts that its own runner recorded: a Job that recorded none holds `repair_rounds=0` and no `tool_calls`, `tool_errors`, `tool_error_top` or `tool_error_class` (#8176).
 
@@ -99,9 +100,9 @@ Each roadmap workflow gets a job grade from its result lines: `100`, `90`, `80`,
 - **Failure classes.** The report shows the 3 largest failure classes of the attempts with `infra=false`.
 - **Efficiency.** The report shows the efficiency only for a line with `tokens` and `seconds`. The efficiency work of each grade is in the last column of the table.
 
-### The 80% rule
+### The held-grade rule
 
-The roadmap jobs use [the 80% rule](../guidelines/agentic-jobs.md#the-80-rule) of the guideline with no change. `devops roadmap eval grades` gives its input at each daily check.
+A workflow holds a floor `F` (`90`, `80`, `70`, `60`, or `100` for every attempt being a first pass) when its 7-day ratio `p >= F` with 30 or more attempts at 3 daily checks in a row. It keeps `F` until the Wilson 95% upper bound falls strictly below `F`. The held grade is the highest floor that the workflow holds, and `devops roadmap step grade-check` tracks held-grade transitions across 14 daily 7-day checks (#5173).
 
 ## The forge outcome of implement
 
