@@ -1,3 +1,3 @@
-FROM alpine:3.20
+FROM scratch
 COPY app.sh /app.sh
 CMD ["/app.sh"]

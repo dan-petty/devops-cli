@@ -221,7 +221,9 @@ class GolangciLintScanner(BaseSecurityScanner):
         **kwargs: Any,
     ) -> list[str]:
         """Build argument command list for invoking golangci-lint."""
-        cmd = [self.binary_name, "run", "--output.sarif.path=stdout"]
+        # Without --show-stats=false, golangci-lint 2.x writes its stats text to stdout after the
+        # SARIF document, and the output is not one JSON document.
+        cmd = [self.binary_name, "run", "--output.sarif.path=stdout", "--show-stats=false"]
         if config_file is not None and Path(config_file).exists():
             cmd.extend(["--config", str(config_file)])
         active_linters = list(linters) if linters is not None else list(self.linters)

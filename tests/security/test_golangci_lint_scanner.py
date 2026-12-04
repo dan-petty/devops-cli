@@ -110,7 +110,9 @@ def test_golangci_lint_build_command() -> None:
     """build_command passes v2 SARIF stdout output, --default=none, and enabled linters (#5072)."""
     scanner = GolangciLintScanner()
     cmd = scanner.build_command(Path("."))
-    assert cmd[:3] == ["golangci-lint", "run", "--output.sarif.path=stdout"]
+    # Without --show-stats=false, golangci-lint 2.x writes its stats text to stdout after the
+    # SARIF document, and the output is not one JSON document.
+    assert cmd[:4] == ["golangci-lint", "run", "--output.sarif.path=stdout", "--show-stats=false"]
     assert "--default=none" in cmd
     assert "--out-format" not in cmd
     assert "--disable-all" not in cmd

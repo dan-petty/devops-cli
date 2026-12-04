@@ -463,11 +463,23 @@ def test_a_loop_of_uri_base_ids_stops_at_the_first_base_id_met_again() -> None:
     assert [f.path for f in from_sarif(document)] == ["y/x/a.py"]
 
 
-@pytest.mark.parametrize("uri", ["file://host/x.py", "file:x.py"], ids=["host", "not-absolute"])
-def test_a_malformed_file_uri_drops_only_its_own_result(uri: str) -> None:
-    """A `file` URI that names a host or is not absolute names no local path: the reader skips
-    that result and keeps the others."""
-    document = _document([_located(uri), _located("kept.py")])
+@pytest.mark.parametrize(
+    ("artifact", "base_ids"),
+    [
+        ({"uri": "file://host/x.py"}, {}),
+        ({"uri": "file:x.py"}, {}),
+        ({"uri": "a.py", "uriBaseId": "SRC"}, {"SRC": {"uri": "http://[bad/"}}),
+        ({"uri": "http://[bad/", "uriBaseId": "SRC"}, {"SRC": {"uri": "src/"}}),
+    ],
+    ids=["host", "not-absolute", "malformed-base", "malformed-uri-with-base"],
+)
+def test_a_malformed_uri_drops_only_its_own_result(
+    artifact: dict[str, str], base_ids: dict[str, Any]
+) -> None:
+    """A `file` URI that names a host or is not absolute names no local path, and a malformed URI
+    or base URI names no artifact: the reader skips that result and keeps the others."""
+    document = _document([_located(**artifact), _located("kept.py")])
+    document["runs"][0]["originalUriBaseIds"] = base_ids
     assert [f.path for f in from_sarif(document)] == ["kept.py"]
 
 

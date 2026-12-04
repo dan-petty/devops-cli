@@ -26,11 +26,15 @@ How devops-cli reads a SARIF 2.1.0 document into findings: the one reader `from_
 - **WHEN** a result has the URI `a.py` with the base id `A`, `A` is `x/` with the base id `B`, and `B` is `y/` with the base id `A`
 - **THEN** `from_sarif` returns one finding with the path `y/x/a.py`
 
-### Requirement: A malformed file URI drops only its own result
-`from_sarif` SHALL skip a result whose `file` URI names no local path, such as a URI that names a host or that is not absolute, and SHALL keep each other result of the document.
+### Requirement: A malformed URI drops only its own result
+`from_sarif` SHALL skip a result whose `file` URI names no local path, such as a URI that names a host or that is not absolute. It SHALL also skip a result when its URI or a base URI in its `uriBaseId` chain is malformed. It SHALL keep each other result of the document.
 
 #### Scenario: One result has a host in its file URI
 - **WHEN** a SARIF document has one result with the URI `file://host/x.py` and one result with the URI `kept.py`
+- **THEN** `from_sarif` returns one finding, with the path `kept.py`
+
+#### Scenario: The base URI of one result is malformed
+- **WHEN** a SARIF document has one result with the URI `a.py` and the base id `SRC`, `SRC` is `http://[bad/`, and one result has the URI `kept.py`
 - **THEN** `from_sarif` returns one finding, with the path `kept.py`
 
 ### Requirement: The reader keeps the fix and the help URI of a result

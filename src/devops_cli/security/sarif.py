@@ -115,8 +115,9 @@ def _location_for(finding: NormalizedFinding) -> list[dict[str, Any]]:
     """Build the physical location for a result, omitting it when there is no path."""
     if not finding.path:
         return []
-    # A URI reference holds no space and no '@', '+' or ':' in a path segment: percent-encode the
-    # path, and `from_sarif` decodes it back (RFC 3986, 2.1).
+    # A URI holds no space, and a ':' in the first segment of a relative reference reads as a
+    # scheme (RFC 3986, 3.3 and 4.2). `quote` escapes each reserved character, and `from_sarif`
+    # decodes it back.
     physical: dict[str, Any] = {"artifactLocation": {"uri": quote(finding.path, safe="/")}}
     if finding.line is not None:
         # SARIF regions are one-based; a zero or negative line is not expressible, so it is
@@ -498,6 +499,8 @@ def _resolved_uri(artifact: dict[str, Any], base_ids: Mapping[str, Any]) -> str:
 
     The chain stops at a base id that it met before, and at a base id that the run does not
     define. The URI then stays relative: a consumer finds the artifact from other information.
+
+    Raises :class:`SarifError` when the URI or a base URI of the chain is malformed.
     """
     uri: str = artifact["uri"]
     base_id = artifact.get("uriBaseId")
@@ -509,7 +512,13 @@ def _resolved_uri(artifact: dict[str, Any], base_ids: Mapping[str, Any]) -> str:
             break
         base_uri = base.get("uri")
         if isinstance(base_uri, str):
-            uri = urljoin(base_uri, uri)
+            try:
+                uri = urljoin(base_uri, uri)
+            except ValueError as exc:
+                raise SarifError(
+                    f"artifact URI '{uri}' does not resolve against the base URI '{base_uri}' "
+                    f"of '{base_id}': {exc}"
+                ) from exc
         base_id = base.get("uriBaseId")
     return uri
 
@@ -621,7 +630,7 @@ def _finding_from_result(
 ) -> NormalizedFinding:
     """Convert one SARIF result into a normalized finding.
 
-    Raises :class:`SarifError` when the URI of the result names no local path.
+    Raises :class:`SarifError` when the URI of the result is malformed or names no local path.
     """
     rule = _resolve_rule(result, rules)
     rule_id = result.get("ruleId") or rule.get("id") or f"{tool}.unknown"
@@ -663,7 +672,8 @@ def from_sarif(document: Any) -> list[NormalizedFinding]:
     Raises :class:`SarifError` when the document is not SARIF at all. A malformed *result*
     inside an otherwise valid document is skipped rather than fatal: discarding an entire
     scan because one tool emitted one bad entry loses every real finding alongside it. A result
-    whose `file` URI names no local path is such a result, and a warning names it.
+    whose URI is malformed, or whose `file` URI names no local path, is such a result, and a
+    warning names it.
 
     The path of a finding is the path that the URI of its first location names, resolved through
     the `originalUriBaseIds` of its run, with each percent escape decoded: the local path of a

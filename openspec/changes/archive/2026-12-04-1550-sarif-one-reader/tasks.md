@@ -27,7 +27,7 @@ Kind: data.
 
 ## Workflow follow-up
 
-- Record the golangci-lint run with findings on a host with a Go toolchain: the recorder holds its command and its tree.
+- #8532 records the golangci-lint run with findings on a host with a Go toolchain: the recorder holds its command and its tree.
 - #8416 removes the stale `S110` of the `security/base.py` entry of `[tool.ruff.lint.per-file-ignores]`.
 - #8530 keeps the whole scanner path that holds a space in the display `Finding`.
 
