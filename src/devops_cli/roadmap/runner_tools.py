@@ -240,6 +240,10 @@ NOT_IN_RUNNER: dict[str, str] = {
         "Only the `bwrap` row runs the tests marked `bwrap`, and it skips with the cause on a host "
         "that cannot make the sandbox."
     ),
+    "google-chrome": (
+        "Only the live review page browser check runs it where Chrome exists; the runner Job pod "
+        "has no browser."
+    ),
 }
 
 

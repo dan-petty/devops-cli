@@ -31,16 +31,21 @@ def report_css() -> str:
     return "\n".join(parts)
 
 
-def _report_environment() -> SandboxedEnvironment:
-    """Return a Jinja2 `SandboxedEnvironment` configured with HTML autoescaping."""
+def report_environment(template_dir: Path) -> SandboxedEnvironment:
+    """Return a Jinja2 `SandboxedEnvironment` for `template_dir` with HTML autoescaping."""
     return SandboxedEnvironment(
-        loader=FileSystemLoader(str(_TEMPLATES_DIR)),
+        loader=FileSystemLoader(str(template_dir)),
         autoescape=True,
         undefined=StrictUndefined,
         trim_blocks=True,
         lstrip_blocks=True,
         keep_trailing_newline=True,
     )
+
+
+def _report_environment() -> SandboxedEnvironment:
+    """Return a Jinja2 `SandboxedEnvironment` configured with HTML autoescaping."""
+    return report_environment(_TEMPLATES_DIR)
 
 
 def _prepare_sections(sections: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:

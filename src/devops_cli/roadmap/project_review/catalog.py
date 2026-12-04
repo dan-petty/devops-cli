@@ -47,6 +47,7 @@ joined with `|`, the value of a matcher `namespace=~"{namespaces}"` (#6615).
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
@@ -65,6 +66,7 @@ from devops_cli.roadmap.project_review.data import ReviewWindow
 CATALOG_FILE: Final[Path] = Path(__file__).with_name("catalog.yaml")
 SCHEMA_FILE: Final[Path] = Path(__file__).with_name("catalog.schema.json")
 PLACEHOLDERS: Final = ("start", "end", "range", "base", "head", "repo", "name_slug", "namespaces")
+COLOR_ROLES: Final[tuple[str, ...]] = ("cat.1", "cat.2", "cat.3")
 # The names that a jq program of a fact reads: the window times in Unix seconds and the repository.
 PROGRAM_ARGUMENTS: Final = ("start", "end", "repo")
 _PLACEHOLDER: Final = re.compile(r"\{(" + "|".join(PLACEHOLDERS) + r")\}")
@@ -164,6 +166,7 @@ class Catalog:
     readers: Mapping[str, ReaderRules]
     facts: tuple[CatalogFact, ...]
     disagreements: tuple[Agreement, ...]
+    colors: Mapping[str, str] = dataclasses.field(default_factory=dict)
 
     def rules(self, fact: CatalogFact) -> ReaderRules:
         """The retention and the conditions of `fact`: its own retention over the one of its
@@ -422,6 +425,7 @@ def load_catalog(path: Path = CATALOG_FILE) -> Catalog:
         },
         facts=tuple(_fact(path, entry) for entry in document[_FACTS]),
         disagreements=tuple(Agreement(**entry) for entry in document["disagreements"]),
+        colors=dict(document.get("colors", {})),
     )
     return _cross_checked(path, catalog)
 

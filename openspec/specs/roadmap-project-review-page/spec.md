@@ -1,4 +1,10 @@
-## ADDED Requirements
+# roadmap-project-review-page Specification
+
+## Purpose
+
+Render the project review data as an offline static HTML page with inline design tokens, responsive light and dark SVG figures, table views, and a zero-request rebuild command.
+
+## Requirements
 
 ### Requirement: Review extra pins the chart renderer
 The optional extra `review` SHALL pin `vl-convert-python==1.9.0.post1`, so a run with that extra renders a review page.

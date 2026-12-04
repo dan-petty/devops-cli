@@ -19,6 +19,7 @@ import yaml
 
 from devops_cli.exceptions.roadmap import RoadmapReviewError
 from devops_cli.roadmap.project_review.catalog import (
+    COLOR_ROLES,
     Catalog,
     Shape,
     load_catalog,
@@ -652,3 +653,18 @@ def test_the_oom_kills_fact_reads_init_containers_and_restarted_containers_of_na
     result = promtool("test", "rules", unit_tests)
 
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_catalog_colors_assign_each_entity_a_series_role(tmp_path: Path) -> None:
+    """The shipped catalog assigns each entity a role of `COLOR_ROLES` and refuses unknown roles."""
+    catalog = load_catalog()
+
+    assert catalog.colors == {
+        "roadmap-service": "cat.1",
+        "github": "cat.2",
+        "prometheus": "cat.3",
+    }
+    assert set(catalog.colors.values()) <= set(COLOR_ROLES)
+
+    reason = _refusal(tmp_path, lambda doc: doc.__setitem__("colors", {"github": "cat.9"}))
+    assert "colors" in reason

@@ -2373,6 +2373,11 @@ class RoadmapCommandHelp:
         "with placeholders, or list each repository of service.repos with sections and conditions "
         "when no window is given."
     )
+    review_rebuild: str = (
+        "Rebuild review.html, summary.md, and charts/<id>.vl.json beside a saved data.json "
+        "with no network request."
+    )
+    review_rebuild_data: str = "Path to the saved data.json file to rebuild."
 
 
 @dataclass(frozen=True)

@@ -7,6 +7,15 @@
   "required": ["version", "sections", "readers", "facts", "disagreements"],
   "properties": {
     "version": {"const": 1, "description": "The version of this form."},
+    "colors": {
+      "type": "object",
+      "description": "The series role of each entity in the review charts.",
+      "propertyNames": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+      "additionalProperties": {
+        "enum": ["cat.1", "cat.2", "cat.3"],
+        "description": "Each entity role must be cat.1, cat.2 or cat.3."
+      }
+    },
     "sections": {
       "type": "array",
       "minItems": 1,

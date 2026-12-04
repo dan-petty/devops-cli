@@ -6544,6 +6544,8 @@ class RoadmapMessages:
     review_readiness_heading: str = "Readiness {repo}:"
     review_readiness_manual: str = "manual check"
     review_readiness_unread: str = "check kind '{kind}' is not readable in this review"
+    review_rebuild_invalid: str = "Could not load review data from {path}: {error}"
+    review_rebuilt: str = "Wrote {count} review artifact files in {folder}."
 
 
 @dataclass(frozen=True)
