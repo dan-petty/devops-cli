@@ -12,7 +12,7 @@ from hypothesis import strategies as st
 from pydantic import ValidationError
 
 from devops_cli.lang import MESSAGES
-from devops_cli.roadmap.plan_read import PlanReadError, read_change, specs_at
+from devops_cli.roadmap.plan_read import PlanReadError, read_change
 from devops_cli.roadmap.stage.stage_change import (
     GroupKind,
     StageGroup,
@@ -26,7 +26,7 @@ from tests.support.builders import make_stage_proposal
 from tests.support.paths import REPO_ROOT
 
 if TYPE_CHECKING:
-    from tests.support.roadmap_stage import StageRepo
+    pass
 
 CREATED = datetime(2026, 11, 4, tzinfo=UTC).date()
 CHANGE = "1-keep-the-last-comment"
@@ -69,22 +69,6 @@ def test_a_change_with_a_nested_capability_reads_back() -> None:
 
     assert f"openspec/changes/{CHANGE}/specs/{NESTED}/spec.md" in files
     assert read_change(files).specs == original.specs
-
-
-def test_the_base_specs_at_a_commit_hold_a_nested_capability(stage_repo: StageRepo) -> None:
-    stage_repo.track(
-        {
-            f"openspec/specs/{NESTED}/spec.md": (
-                "# roadmap-stage/paths-gate Specification\n\n## Purpose\nThe path gate.\n\n"
-                "## Requirements\n\n### Requirement: A path exists\nThe job SHALL check.\n"
-            )
-        }
-    )
-
-    capabilities, requirements = specs_at(stage_repo.clone, "HEAD", operation="plan read")
-
-    assert capabilities == {NESTED, "roadmap-refine"}
-    assert requirements[NESTED] == ("A path exists",)
 
 
 def test_the_reader_reads_the_dependencies() -> None:
@@ -132,7 +116,7 @@ def test_the_reader_reads_a_process_group_and_a_documented_group() -> None:
             {
                 "title": "Change a page",
                 "kind": "other",
-                "changes": ["docs/roadmap/plan-check.md"],
+                "changes": ["docs/roadmap/stage.md"],
                 "implementation": "Write the page about the plan check",
                 "documentation": "Regenerate the command reference",
                 "verify": "uv run devops ci docs",
@@ -140,8 +124,8 @@ def test_the_reader_reads_a_process_group_and_a_documented_group() -> None:
             {
                 "title": "Read the output",
                 "kind": "other",
-                "reads": ["src/devops_cli/roadmap/plan_check.py"],
-                "changes": ["src/devops_cli/roadmap/plan_check.py"],
+                "reads": ["src/devops_cli/roadmap/plan_read.py"],
+                "changes": ["src/devops_cli/roadmap/plan_read.py"],
                 "implementation": "Read the output of the command by hand",
                 "process": "Run the command on a plan pull request and read each line.",
             },

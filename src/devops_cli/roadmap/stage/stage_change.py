@@ -1,5 +1,5 @@
-"""The change that the stage job writes (#2654): the reply of the model, the files of the OpenSpec
-change it renders, and the measure of each task group against the step budget.
+"""The change that the stage job writes (#2654): the reply of the model and the files of the OpenSpec
+change it renders.
 
 The reply is one `StageProposal`. `check_proposal` finds what the rules of `openspec/config.yaml`
 ask and a schema cannot say: a Purpose on a new capability, a MODIFIED, RENAMED or REMOVED entry
@@ -8,10 +8,7 @@ only when the change is observable, a requirement text no
 longer than the limit of OpenSpec (#4524), a base requirement that still names a command that an added requirement removes (#3287), a path that is a file of the
 staged commit or that a group creates (`stage_paths`), and a citation of a line or a symbol that
 the staged file does not hold (#3422). `render_change` turns the reply into the files of
-`openspec/changes/<issue>-<slug>/`. `measure_groups` counts the
-inputs of one implementation step for each group with tiktoken. It counts the files that the tasks
-of the group name, each packed as the step packs it (`step_files`), so a group costs what its step
-reads.
+`openspec/changes/<issue>-<slug>/`.
 """
 
 from __future__ import annotations
@@ -44,7 +41,6 @@ from pydantic import (
 from pydantic.json_schema import SkipJsonSchema
 
 import devops_cli.citation as citation
-from devops_cli.ai.context_budget import count_tokens
 from devops_cli.ci.fail_to_pass import is_source_code
 from devops_cli.config.constants import (
     CONST_COMMIT_SUBJECT_MAX_CHARS,
@@ -102,8 +98,7 @@ from devops_cli.roadmap.stage.stage_registry import (
     matches,
     missing_test_paths,
 )
-from devops_cli.roadmap.step_files import code_spans, named_files, packed_file, parse_task_groups
-from devops_cli.roadmap.step_rules import rules_sections
+from devops_cli.roadmap.step_files import code_spans
 from devops_cli.roadmap.tools import HOLDER_STAGE_EXTENDED, tool_names
 
 if TYPE_CHECKING:
@@ -140,9 +135,6 @@ PURPOSE_MIN_CHARS: Final[int] = 50
 # (`core/validation/constants.js`). `openspec validate --strict` refuses a longer text in a spec,
 # and `openspec archive` merges each ADDED and MODIFIED requirement into the spec (#4524).
 REQUIREMENT_MAX_CHARS: Final[int] = 500
-# The tokens of one estimated line of a file that a task group creates. The stage adds them to the
-# measure of the group, so a large new file counts before the implement Job reads it (#3265).
-CREATED_LINE_TOKENS: Final[int] = 32
 # The most files that one task group changes (#3995), unless the group is an exempt prefix move.
 MAX_GROUP_CHANGES: Final[int] = 5
 # The fewest characters of a text of the plan that stands for a sentence: `why`, `existing_tool`, a
@@ -2558,8 +2550,8 @@ def _trace_problems(
 
 class ProposalGate(StrEnum):
     """The name of each gate of `check_proposal` (#3498). A gate finds one type of problem in a
-    plan, and the name tells a person which rule refused a plan. `devops roadmap plan-recheck`
-    prints it with each refusal. A new gate adds a member here and a line to `check_gates`."""
+    plan, and the name tells a person which rule refused a plan. A new gate adds a member here and
+    a line to `check_gates`."""
 
     SPEC_DELTA = "spec-delta"
     CONTENT = "content"
@@ -3576,64 +3568,7 @@ def safe_title(text: str) -> str:
     return sanitize_text(" ".join(text.split()), set(), escape_tags=False)
 
 
-# ── The measure ───────────────────────────────────────────────────────────────
-
-
-@dataclass(frozen=True)
-class MeasuredGroup:
-    """A task group, the tokens of the inputs of its step, and the number of files that the step
-    packs for it (#3499)."""
-
-    group: StageGroup
-    tokens: int
-    files: int
-
-
-def _reads(root: Path, text: str) -> tuple[int, int]:
-    """The tokens and the count of what the step of the group `text` reads under `root`: the files
-    that its tasks name, each packed as the step packs it (`step_files`), and the rules of the
-    checkout that the step adds (`step_rules`). The count is the count of files, and the tokens
-    include the rules. The step ignores a file that only the `Reads:` line lists, and a name that
-    holds no file is a file the step creates."""
-    tokens = files = 0
-    for group in parse_task_groups(text):
-        paths = named_files(root, group)
-        files += len(paths)
-        tokens += sum(count_tokens(packed_file(path)) for path in paths)
-        tokens += sum(count_tokens(section) for section in rules_sections(root, group))
-    return tokens, files
-
-
-def shared_texts(title: str, body: str, files: Mapping[str, str]) -> list[str]:
-    """The text that all groups of a change share in their measure: the item, and the files of the
-    change folder by path. The stage job and `plan-check` both build it here, so their figures for
-    one plan stay equal (#3499)."""
-    return [f"{title}\n{body}", *files.values()]
-
-
-def measure_groups(
-    root: Path,
-    groups: Sequence[StageGroup],
-    *,
-    shared: Sequence[str],
-) -> list[MeasuredGroup]:
-    """The measure of each group: the tokens of `shared` (the item and the files of the change
-    folder), of the group's own text, of the files and the rules that its step reads under `root`,
-    and of the estimated lines of each file that it creates. It also counts the files that the
-    step packs."""
-    shared_tokens = sum(count_tokens(text) for text in shared)
-    measured: list[MeasuredGroup] = []
-    for index, group in enumerate(groups, start=1):
-        text = group_text(index, group)
-        read_tokens, files = _reads(root, text)
-        tokens = (
-            shared_tokens
-            + count_tokens(text)
-            + read_tokens
-            + sum(group.creates_lines.values()) * CREATED_LINE_TOKENS
-        )
-        measured.append(MeasuredGroup(group, tokens, files))
-    return measured
+# ── The change files ─────────────────────────────────────────────────────────
 
 
 def write_change_files(root: Path, files: Mapping[str, str]) -> None:
@@ -3643,8 +3578,3 @@ def write_change_files(root: Path, files: Mapping[str, str]) -> None:
         target = safe_resolve_subpath(root, path)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
-
-
-def comment_groups(measured: Sequence[MeasuredGroup]) -> Mapping[str, int]:
-    """The title of each group with its tokens, as the record keeps them."""
-    return {m.group.title: m.tokens for m in measured}

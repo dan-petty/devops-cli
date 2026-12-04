@@ -348,23 +348,3 @@ def test_only_a_file_of_an_active_change_folder_counts_as_plan_only(
     folder, `openspec/changes/<issue>-<slug>/<file>`. The archive, the living specs, the OpenSpec
     config, the workflows, `docs/`, the README, source and tests do not match (#2860)."""
     assert (re.fullmatch(CONST_OPENSPEC_CHANGE_FOLDER_RE, path) is not None) == is_plan_file
-
-
-# ── The plan check of a Service plan pull request (#3103) ─────────────────────
-
-_EQUALS_TERM = re.compile(r"(?P<path>[\w.]+) == '(?P<value>[^']*)'")
-_STARTS_WITH_TERM = re.compile(r"startsWith\((?P<path>[\w.]+), '(?P<prefix>[^']*)'\)")
-
-
-def _eval_term(term: str, event: dict[str, str]) -> bool:
-    cleaned = term.strip()
-    if cleaned.startswith("(") and cleaned.endswith(")") and "||" in cleaned:
-        return any(_eval_term(part, event) for part in cleaned[1:-1].split("||"))
-    equals, starts = _EQUALS_TERM.fullmatch(cleaned), _STARTS_WITH_TERM.fullmatch(cleaned)
-    if cleaned in {"always()", "!cancelled()"}:
-        return True
-    if equals is not None:
-        return event[equals["path"]].lower() == equals["value"].lower()
-    if starts is not None:
-        return event[starts["path"]].lower().startswith(starts["prefix"].lower())
-    raise AssertionError(f"the condition holds a term the test cannot read: {term}")

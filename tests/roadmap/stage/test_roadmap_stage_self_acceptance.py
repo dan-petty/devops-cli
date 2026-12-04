@@ -26,7 +26,7 @@ PLAN_OF_THIS_CHANGE: dict[str, Any] = {
         "`src/devops_cli/roadmap/stage/stage_paths.py` records the tests that each changed manifest reaches and refuses a plan that leaves one out.",
         "`src/devops_cli/lang/en/messages.py` gains the message of the new problem.",
         "The stage job, the replay and the plan recheck pass the record to the plan check.",
-        "`docs/ROADMAP_WORKFLOW.md` and `docs/roadmap/plan-check.md` state the rule.",
+        "`docs/ROADMAP_WORKFLOW.md` and `docs/roadmap/stage.md` state the rule.",
     ],
     "skip_specs": False,
     "feasibility": [
@@ -108,13 +108,13 @@ PLAN_OF_THIS_CHANGE: dict[str, Any] = {
             "reads": [
                 "src/devops_cli/roadmap/stage/stage_paths.py",
                 "src/devops_cli/roadmap/stage/stage_change.py",
-                "src/devops_cli/roadmap/plan_recheck.py",
+                "src/devops_cli/roadmap/stage/stage_registry.py",
                 "tests/roadmap/stage/test_roadmap_stage_paths.py",
                 "tests/support/builders.py",
             ],
             "changes": [
                 "src/devops_cli/roadmap/stage/stage_change.py",
-                "src/devops_cli/roadmap/plan_recheck.py",
+                "src/devops_cli/roadmap/stage/stage_registry.py",
                 "tests/roadmap/stage/test_roadmap_stage_paths.py",
             ],
             "creates": [],
@@ -128,7 +128,7 @@ PLAN_OF_THIS_CHANGE: dict[str, Any] = {
             "implementation": (
                 "Add the keyword `manifest_references` to `check_gates` and `check_proposal` in "
                 "`src/devops_cli/roadmap/stage/stage_change.py`, pass it to the `paths` gate, and "
-                "pass the record in `_record` of `src/devops_cli/roadmap/plan_recheck.py`"
+                "pass the record in `_record` of `src/devops_cli/roadmap/stage/stage_registry.py`"
             ),
             "documentation": None,
             "verify": "uv run devops ci test tests/roadmap/stage/test_roadmap_stage_paths.py",
@@ -175,19 +175,19 @@ PLAN_OF_THIS_CHANGE: dict[str, Any] = {
             "kind": "other",
             "reads": [
                 "docs/ROADMAP_WORKFLOW.md",
-                "docs/roadmap/plan-check.md",
+                "docs/roadmap/stage.md",
                 "src/devops_cli/roadmap/stage/stage_paths.py",
             ],
             "changes": [
                 "docs/ROADMAP_WORKFLOW.md",
-                "docs/roadmap/plan-check.md",
+                "docs/roadmap/stage.md",
             ],
             "creates": [],
             "creates_lines": {},
             "test": None,
             "implementation": (
                 "State the rule at the plan check of `docs/ROADMAP_WORKFLOW.md` and on the plan-check "
-                "page of `docs/roadmap/plan-check.md`"
+                "page of `docs/roadmap/stage.md`"
             ),
             "documentation": "The plan-check page states the rule and the `paths` gate that refuses it.",
             "verify": "uv run devops ci docs",

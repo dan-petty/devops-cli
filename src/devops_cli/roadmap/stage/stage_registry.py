@@ -10,7 +10,7 @@ from __future__ import annotations
 import ast
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
@@ -148,31 +148,6 @@ def declarations_in(path: Path) -> tuple[Declaration, ...]:
         )
         for line, value in _declared_values(tree)
     )
-
-
-def counts_in(path: Path) -> tuple[RegistryCount, ...]:
-    """The entries of each module-level `REGISTRY_COUNTS` declaration of one module. A module
-    whose text does not hold the name is not parsed."""
-    return tuple(entry for declaration in declarations_in(path) for entry in declaration.entries)
-
-
-def registry_table(root: Path) -> tuple[RegistryCount, ...]:
-    """Walk test modules under `root` and return all declared registry entries with their lines."""
-    search_dir = root / _TESTS_DIRECTORY if (root / _TESTS_DIRECTORY).is_dir() else root
-    if not search_dir.is_dir():
-        return ()
-
-    all_entries: list[RegistryCount] = []
-    for file_path in sorted(search_dir.rglob("*.py")):
-        if not file_path.is_file():
-            continue
-        entries = counts_in(file_path)
-        if not entries:
-            continue
-        rel_path = file_path.relative_to(root).as_posix()
-        all_entries.extend(replace(entry, declaring_path=rel_path) for entry in entries)
-
-    return tuple(sorted(all_entries, key=lambda item: (item.declaring_path, item.line, item.token)))
 
 
 def matches(

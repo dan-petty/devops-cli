@@ -1,7 +1,7 @@
 """The fix-checks units that the watch row starts (#5027, ADR 0049).
 
 **Due.** A bot pull request is due when `due_steps` gives `fix_checks`: its verdict is FAILED, a
-check failed with the class test, lint, types or plan check, and no live unit holds its item
+check failed with the class test, lint or types, and no live unit holds its item
 (`steps/watch.py`). A `ci_infra` failure gets no unit. The predicate moves to `due_jobs` with
 #5504; there is no due mark.
 

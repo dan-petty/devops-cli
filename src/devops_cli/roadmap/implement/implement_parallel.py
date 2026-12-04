@@ -7,7 +7,6 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Final
 
-from devops_cli.roadmap.plan_read import PlanReadError, group_files
 from devops_cli.roadmap.step_files import parse_task_groups
 
 _GENERATED_CONFIG_DOCS: Final[frozenset[str]] = frozenset(
@@ -22,14 +21,10 @@ _CODE_SPAN: Final[re.Pattern[str]] = re.compile(r"`(?P<path>[^`]+)`")
 
 
 def _paths_of_group(text: str) -> set[str]:
-    try:
-        files = group_files(text)
-        return set(files.changes)
-    except PlanReadError:
-        match = _CHANGES_PATTERN.search(text)
-        if not match:
-            return set()
-        return {m.group("path").strip() for m in _CODE_SPAN.finditer(match.group("changes"))}
+    match = _CHANGES_PATTERN.search(text)
+    if not match:
+        return set()
+    return {m.group("path").strip() for m in _CODE_SPAN.finditer(match.group("changes"))}
 
 
 def _extract_paths_from_tasks(tasks_md: str) -> set[str]:

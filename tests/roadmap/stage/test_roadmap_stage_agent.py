@@ -100,7 +100,6 @@ def test_the_stage_agent_is_coder_on_the_clone_with_the_one_check_and_no_stage_t
         pytest.param(f"openspec validate {CHANGE} --strict", True, id="validate"),
         pytest.param(f"npx openspec validate {CHANGE} --strict", True, id="validate-npx"),
         pytest.param("devops openspec check", False, id="openspec-check"),
-        pytest.param("devops roadmap plan-recheck --branch HEAD", False, id="plan-recheck"),
         pytest.param("openspec validate --help", False, id="probe"),
         pytest.param(f"openspec validate {CHANGE}", False, id="validate-not-strict"),
         pytest.param(f"openspec validate {CHANGE} --strict | tail -5", False, id="piped"),

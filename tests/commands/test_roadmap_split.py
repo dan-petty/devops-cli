@@ -29,8 +29,6 @@ _JOB_COMMANDS = frozenset(
 )
 _ITEM_COMMANDS = frozenset(
     {
-        "plan-check",
-        "plan-recheck",
         "explain",
         "follow",
         "inbox",

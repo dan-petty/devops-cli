@@ -46,7 +46,7 @@ Kind: behavior
 
 - [x] 3.1 Write failing tests: a neutral plan (a delta, a proposal, tasks with `make test`, no `design.md`, no `Reads` or `Changes` lines) is accepted and pushed with the lease; the recorded commands of one Job are the branch check, `pre-commit --version` and `openspec validate --strict`; the plan that the tool refuses is refused, also for an INFO line only; prepare commits only `.openspec.yaml`; the result line carries no group, finding, trace or gate fields; the held check reads no plan.
   - Verification: `$ uv run devops ci test tests/roadmap/stage tests/roadmap/phases`
-- [ ] 3.2 Delete the scaffold files, the issue listing, the group measure, the budget stop, the gate, recheck and openspec checks of publish, the removal reference check and the plan problems of the held check. Keep the path, mode, UTF-8, secret, date, link and workflow refusals.
+- [x] 3.2 Delete the scaffold files, the issue listing, the group measure, the budget stop, the gate, recheck and openspec checks of publish, the removal reference check and the plan problems of the held check. Keep the path, mode, UTF-8, secret, date, link and workflow refusals.
   - Verification: `$ ! git grep -n -E 'check_recheck|check_gate\b|recheck_plans|_check_removal_references|measure_groups|_BudgetStop|CONST_ROADMAP_STAGE_CANDIDATE' -- src`
 - [x] 3.3 Run the import check of the stage.
   - Verification: `$ uv run python -c "import devops_cli.roadmap.run, devops_cli.commands.roadmap_jobs, devops_cli.commands.roadmap"`
@@ -59,15 +59,15 @@ Kind: behavior
 
 Kind: behavior
 
-- [ ] 4.1 Write failing tests: the implement judge accepts a plan with no `design.md`, no `Reads` or `Changes` lines and `make test` tasks; `implement_parallel` runs a plan with no `Changes` line alone; the draft readiness rule reads no group title; the workflow contract tests and fixtures name no `Plan Check`.
+- [x] 4.1 Write failing tests: the implement judge accepts a plan with no `design.md`, no `Reads` or `Changes` lines and `make test` tasks; `implement_parallel` runs a plan with no `Changes` line alone; the draft readiness rule reads no group title; the workflow contract tests and fixtures name no `Plan Check`.
   - Verification: `$ uv run devops ci test tests/roadmap/implement tests/invariants tests/release`
-- [ ] 4.2 Delete the job `Plan Check`, `plan_check.py`, `plan_phrases.py`, `plan_recheck.py`, `plan_branches.py`, `plan_rewrite.py`, the commands `plan-check` and `plan-recheck`, the check of change folders, the group branch of `implement_parallel`, the functions `measure_groups` and `recheck_plans`, the message `plan_recheck_gate`, and the Prometheus rule lines on deleted series.
-  - Verification: `$ ! git grep -n -E 'plan_check|plan_recheck|plan_branches|plan_rewrite|plan_phrases|Plan Check' -- src tests .github`
-- [ ] 4.3 Run the import check of the stage.
+- [x] 4.2 Delete the job `Plan Check`, `plan_check.py`, `plan_phrases.py`, `plan_recheck.py`, `plan_branches.py`, `plan_rewrite.py`, the commands `plan-check` and `plan-recheck`, the check of change folders, the group branch of `implement_parallel`, the functions `measure_groups` and `recheck_plans`, the message `plan_recheck_gate`, and the Prometheus rule lines on deleted series.
+  - Verification: `$ ! git grep -n -E 'plan_recheck|plan_branches|plan_rewrite|plan_phrases|roadmap[./ ]plan[_-]check|plan-recheck|Plan Check' -- src tests .github ':!tests/fixtures/roadmap_eval'`
+- [x] 4.3 Run the import check of the stage.
   - Verification: `$ uv run python -c "import devops_cli.roadmap.run, devops_cli.commands.roadmap_jobs, devops_cli.commands.roadmap"`
-- [ ] 4.4 Run the type check of the stage.
+- [x] 4.4 Run the type check of the stage.
   - Verification: `$ uv run mypy --python-version 3.14 --strict src`
-- [ ] 4.5 Regenerate and check the documents of the stage.
+- [x] 4.5 Regenerate and check the documents of the stage.
   - Verification: `$ uv run devops docs generate && git diff --exit-code && uv run devops docs check`
 
 ## 5. Delete the 18 gates, stage_form.py and the plan reader

@@ -997,7 +997,7 @@ class _Publish:
         finally:
             git_call(source, "reset", "--hard", "--quiet", self.state.base)
         item = self.target.item
-        texts = plan_texts(item.number, self.state.change, item.title, None, "")
+        texts = plan_texts(item.number, self.state.change, item.title)
         return StagedChange(
             self.target, clean_text(texts.title), clean_text(texts.body), files, True
         )

@@ -17,7 +17,7 @@ from pydantic import ValidationError as ModelValidationError
 from devops_cli.exceptions import ValidationError
 from devops_cli.github.client import PullRequestFile
 from devops_cli.lang import MESSAGES
-from devops_cli.roadmap import grounding, plan_check, pull_form
+from devops_cli.roadmap import grounding, pull_form
 from devops_cli.roadmap.pull_form import (
     BODY_MAX_CHARS,
     PLACEHOLDER_ERROR_TYPE,
@@ -271,7 +271,7 @@ def test_a_padded_marker_line_above_the_marker_line_is_a_second_marker_line() ->
 def test_each_reader_of_a_plan_body_takes_the_plans_line_by_one_rule(
     plans: str, taken: bool
 ) -> None:
-    """The plan form check, the plan check, the grounding of a plan and the measure take the
+    """The plan form check, the grounding of a plan and the measure take the
     `Plans` line by one rule, so they cannot disagree on the line of one body (#6735). A digit
     that is not ASCII names no issue: GitHub links no such reference."""
     text = "a" * 100
@@ -282,10 +282,9 @@ def test_each_reader_of_a_plan_body_takes_the_plans_line_by_one_rule(
     assert (
         MESSAGES.pr.form_plans_missing.format(issue=3215)
         not in pull_form.plan_body_problems(body, 3215),
-        plan_check.issue_number(body) == 3215,
         grounding.plan_blockers(1, 3215, body, changed, "main") == [],
         pull_form.measured_body_text(body, "Plans") == text,
-    ) == (taken, taken, taken, taken)
+    ) == (taken, taken, taken)
 
 
 def test_a_short_plan_text_names_plans_and_where_the_text_goes() -> None:

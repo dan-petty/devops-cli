@@ -224,55 +224,6 @@ devops roadmap implement [OPTIONS]
 
 ---
 
-## `devops roadmap plan-check`
-
-**Check a plan pull request: the stage gates without a model, the token size of each task group, the title, the body, the `Semantic PR title` check and a base spec that moved since the plan. Details: docs/roadmap/plan-check.md.**
-
-```bash
-devops roadmap plan-check [OPTIONS] <pull_request>
-```
-
-**Arguments:**
-
-| Argument | Type | Required | Description |
-|---|---|---|---|
-| `<pull_request>` | `integer` | Yes | The number of the plan pull request to check. |
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
-| `--json` | `boolean` | - | Print the problems as a JSON array of objects with path, rule and message. |
-| `--dry-run` | `boolean` | - | Make no request: print the reads that a run makes, in order, with placeholders. |
-
----
-
-## `devops roadmap plan-recheck`
-
-**Check each change folder on the default branch again. Each folder gets one result: ok, rewrite, new-plan, delivered or cleanup, and each refusal names its gate. With --branch, list the refusals of each gate for the branch and the default branch, and mark each refusal that the branch adds as a case to review. A folder gets rewrite only when the mechanical rewrite of the plan fixes it. With --branches, judge the change folder of each open draft plan pull request whose base is the default branch, and with --confirm, rebase it, rewrite it, check it and push it once with a lease. The command reads GitHub and git and calls no model. It writes no file unless you give --confirm. Details: docs/roadmap/plan-recheck.md.**
-
-```bash
-devops roadmap plan-recheck [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
-| `--source` | `path` | - | The clone of the repository. Without it, the model clone. |
-| `--branch` | `string` | - | A ref of the clone, such as HEAD or origin/\<branch\>. The command judges its change folders on its own tree and compares them with the default branch. |
-| `--branches` | `boolean` | - | Judge the change folder of each open draft plan pull request whose base is the default branch. Without --confirm, it prints the result of each branch and pushes nothing. With --confirm, it rebases the branch onto the default branch, writes the mechanical rewrite, checks it and pushes it once with a lease. A branch whose plan the rewrite does not change gets no rebase and no push, and a conflict or a refused rewrite leaves the branch as it is. It takes no --branch and no --json. |
-| `--base` | `string` | - | A commit, with --branch: make no fetch, read no ref of the default branch, and judge only the change folders that the branch changes from this commit, with the rules of the stage plan. The command exits 1 when one of these folders is not ok. The stage agent runs it on its clone. |
-| `--candidate` | `path` | - | The body candidate of the stage agent, with --base: the line '# <summary>', then the text of the body. The title and the body rules judge the texts that the stage Job builds from it. |
-| `--issues` | `path` | - | An issue listing, a JSON list of issues with the number, the title, the URL and the state: the command reads the issues from it and opens no store. |
-| `--json` | `boolean` | - | Print the folders, the counts and the refusals of each gate as JSON, with the result of each folder. |
-| `--dry-run` | `boolean` | - | Make no request: print the reads that a run makes, in order, with placeholders. |
-| `--confirm` | `boolean` | - | Write the rewritten files of each rewrite folder of the default branch to the working tree of --source, and make no commit. It needs --source, and it writes no file if one differs from the default branch. With --branches, rebase, rewrite, check and push each open plan branch whose rewrite changes a file, once, with a lease on the head that the run read. Review the diff, and open a pull request. |
-
----
-
 ## `devops roadmap explain`
 
 **Say, for one issue, whether the refine job, the stage job and the implement job take it. For each job the answer is yes, or no with the reason of the first rule that fails: the issue is closed or is no item, the filter, the rules of the job (the Status, the owner, the stop on record, the plan and the branch), the setting roadmap.stage.planned_limit, which is a rule of the stage job only, and the limit of a run. For refine the reason is the wait of the item, such as a question for a person. For a stopped item it prints the state of the stop from the job record: the class, the attempts of the stopped step and the action left. The reasons are the texts of the 'Left out' list of stage --plan and implement --plan. The command reads GitHub and git, calls no model and writes nothing. It uses the filter and the limit that the Service uses for each job. A group over the step budget shows only when an earlier run recorded it.**

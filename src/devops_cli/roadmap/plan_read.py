@@ -18,8 +18,8 @@ has none, and a hand-written plan of that time may name a word that is no kind, 
 first task fails on the base is a `behavior` group when it changes a path under `src/`, else a
 `manifest` group, and each other group is an `other` group. This inference is for old plans only.
 The item `refactor(roadmap): end the kind inference of the plan reader` ends it: a form edit of
-`plan_rewrite` writes the `Kind:` line into each old plan, and the reader then refuses a group with
-no kind.
+the old plans writes the `Kind:` line into each, and the reader then refuses a group
+with no kind.
 
 The `Adds:` line of a group names each identifier that the group adds, each in a code span, and the
 reader sets the `adds` field from it (#3453). The reader refuses a line that names an identifier
@@ -74,7 +74,6 @@ from devops_cli.roadmap.stage.stage_change import (
     regenerates_documents,
 )
 from devops_cli.roadmap.stage.stage_criteria import StageCriterion
-from devops_cli.roadmap.stage.stage_specs import BaseSpec, read_spec
 from devops_cli.roadmap.step_files import (
     FAILS_ON_BASE,
     KIND_LINE,
@@ -820,38 +819,6 @@ def tasks_at(source: Path, rev: str, issue: int, *, operation: str) -> str:
     if root is None or path not in files:
         return ""
     return files_at(source, rev, [path], operation=operation)[path]
-
-
-def scenario_names_at(
-    source: Path, rev: str, *, operation: str, files: Sequence[str] | None = None
-) -> dict[str, tuple[str, ...]]:
-    """The name of each scenario of the base spec of each capability at commit `rev` (#3423).
-    `files` is the paths of `rev` when the caller listed them already."""
-    if not rev:
-        return {}
-    scenarios: dict[str, tuple[str, ...]] = {}
-    for path in tree_files(source, rev, operation=operation) if files is None else files:
-        match = _SPEC_FILE.match(path)
-        if match is not None:
-            text = files_at(source, rev, [path], operation=operation)[path]
-            scenarios[match["capability"]] = read_spec(text).scenarios
-    return scenarios
-
-
-def specs_at(
-    source: Path, rev: str, *, operation: str, files: Sequence[str] | None = None
-) -> tuple[frozenset[str], dict[str, tuple[str, ...]]]:
-    """The capabilities of the base specs at commit `rev`, and the requirement names of each.
-    `files` is the paths of `rev` when the caller listed them already (#3430)."""
-    if not rev:
-        return frozenset(), {}
-    specs: dict[str, BaseSpec] = {}
-    for path in tree_files(source, rev, operation=operation) if files is None else files:
-        match = _SPEC_FILE.match(path)
-        if match is not None:
-            text = files_at(source, rev, [path], operation=operation)[path]
-            specs[match["capability"]] = read_spec(text)
-    return frozenset(specs), {name: spec.requirements for name, spec in specs.items()}
 
 
 _GROUP_FIELDS: Final[tuple[str, ...]] = (

@@ -32,8 +32,6 @@ from devops_cli.commands.roadmap_items import (
     follow_cmd,
     inbox_cmd,
     intake_timing_cmd,
-    plan_check_cmd,
-    plan_recheck_cmd,
     registries_cmd,
     release_cmd,
     return_cmd,
@@ -74,8 +72,6 @@ app.command("consolidate", help=HELP.roadmap.consolidate)(consolidate_cmd)
 app.command("stage", help=HELP.roadmap.stage)(stage_cmd)
 app.command("run", help=HELP.roadmap.run)(run_cmd)
 app.command("implement", help=HELP.roadmap.implement)(implement_cmd)
-app.command("plan-check", help=HELP.roadmap.plan_check)(plan_check_cmd)
-app.command("plan-recheck", help=HELP.roadmap.plan_recheck)(plan_recheck_cmd)
 app.command("explain", help=HELP.roadmap.explain)(explain_cmd)
 app.command("follow", help=HELP.roadmap.follow)(follow_cmd)
 app.command("inbox", help=HELP.roadmap.inbox)(inbox_cmd)

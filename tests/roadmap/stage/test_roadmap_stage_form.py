@@ -491,7 +491,7 @@ def test_a_dependency_that_names_the_overlap_is_accepted() -> None:
 # ── The issue that a plan needs first (#3224) ────────────────────────────────
 
 ISSUE_ENTRY = "#3201: the check command"
-OVERLAP_ENTRY = "an open pull request changes src/devops_cli/roadmap/plan_check.py"
+OVERLAP_ENTRY = "an open pull request changes src/devops_cli/roadmap/plan_read.py"
 OTHER_ENTRY = "a metric name and its other files"
 
 

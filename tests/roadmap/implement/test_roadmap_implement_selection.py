@@ -873,7 +873,7 @@ def test_a_run_of_an_explicit_effort_filter_names_its_pass_and_no_fallback(
     assert "fallback pass" not in report
 
 
-def _checks(bucket: CheckBucket, name: str = "Plan Check") -> CheckVerdictSummary:
+def _checks(bucket: CheckBucket, name: str = "Static Analysis") -> CheckVerdictSummary:
     return CheckVerdictSummary(items=[PRCheckItem(name=name, state="failure", bucket=bucket)])
 
 
@@ -884,12 +884,12 @@ def _with_head(api: GitHubApiFake, *, head: str = "head-sha") -> None:
 @pytest.mark.parametrize(
     ("bucket", "reason"),
     [
-        (CheckBucket.FAIL, "The check Plan Check failed."),
-        (CheckBucket.CANCEL, "The check Plan Check of its plan pull request was cancelled."),
-        (CheckBucket.PENDING, "The check Plan Check of its plan pull request still runs."),
+        (CheckBucket.FAIL, "The check Static Analysis failed."),
+        (CheckBucket.CANCEL, "The check Static Analysis of its plan pull request was cancelled."),
+        (CheckBucket.PENDING, "The check Static Analysis of its plan pull request still runs."),
     ],
 )
-def test_a_plan_check_that_did_not_pass_leaves_the_item_out(
+def test_a_check_of_the_plan_pull_request_that_did_not_pass_leaves_the_item_out(
     store: InMemoryRoadmapStore,
     staged_repo: StageRepo,
     api: GitHubApiFake,
@@ -907,7 +907,7 @@ def test_a_plan_check_that_did_not_pass_leaves_the_item_out(
     assert plan.selected == ()
 
 
-def test_an_unread_plan_check_leaves_the_item_out(
+def test_an_unread_check_of_the_plan_pull_request_leaves_the_item_out(
     store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake
 ) -> None:
     _with_head(api)
@@ -921,7 +921,7 @@ def test_an_unread_plan_check_leaves_the_item_out(
     }
 
 
-def test_every_passing_plan_check_selects_the_item_and_reads_the_head_once(
+def test_every_passing_check_of_the_plan_pull_request_selects_the_item_and_reads_the_head_once(
     store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake
 ) -> None:
     _with_head(api)

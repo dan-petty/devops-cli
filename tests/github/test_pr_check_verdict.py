@@ -440,9 +440,9 @@ def test_the_recorded_head_of_pr_5357_counts_the_latest_run_of_each_check(
     passing: bool,
     failing: list[str],
 ) -> None:
-    """The head of pull request 5357 had two runs of 20 of its 25 checks in two check suites, and
+    """The head of pull request 5357 had two runs of 19 of its 24 checks in two check suites, and
     its older Fail-to-Pass Check run failed. The latest run of each check passed (20) or was
-    skipped (5), so the head passes (#5383)."""
+    skipped (4), so the head passes (#5383)."""
     runs = pr_5357_head_runs(newer_fails=newer_fails)
     github_api.route(
         "GET",
@@ -457,7 +457,7 @@ def test_the_recorded_head_of_pr_5357_counts_the_latest_run_of_each_check(
         len(verdict.items),
         verdict.skipping_count,
         [item.name for item in verdict.items if item.bucket is CheckBucket.FAIL],
-    ) == (passing, 25, 5, failing)
+    ) == (passing, 24, 4, failing)
 
 
 def _check_run(name: str, status: str, conclusion: str | None) -> dict[str, Any]:
