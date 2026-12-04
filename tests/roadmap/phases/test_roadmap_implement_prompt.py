@@ -1,6 +1,6 @@
 """The implement prompt keeps the agent off the whole test suite (#8338).
 
-The runner Job holds 12Gi. One run of the whole suite of devops-cli (`make test`) needs more
+The runner Job holds 16Gi. One run of the whole suite of devops-cli (`make test`) needs more
 than that when a second command runs beside it, so the kernel killed the container `agent` in 6
 of 8 Jobs (`class=oom`). The prompt gives the agent its commands, so the prompt is the cause.
 """

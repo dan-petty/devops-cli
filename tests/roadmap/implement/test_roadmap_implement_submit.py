@@ -306,7 +306,7 @@ def test_a_plan_with_few_files_gets_the_same_job_as_a_plan_with_many(
     _round(store, stage_repo)
 
     few, many = (_sized(job) for job in _jobs(kube))
-    assert (few, many) == (("4", "4", "4", "12Gi", "12Gi"),) * 2
+    assert (few, many) == (("4", "4", "4", "16Gi", "16Gi"),) * 2
 
 
 def test_a_planned_item_gets_the_row_of_the_table(
@@ -318,7 +318,7 @@ def test_a_planned_item_gets_the_row_of_the_table(
     _round(store, stage_repo)
 
     (job,) = _jobs(kube)
-    assert _sized(job) == ("4", "4", "4", "12Gi", "12Gi")
+    assert _sized(job) == ("4", "4", "4", "16Gi", "16Gi")
 
 
 def test_the_job_keeps_the_storage_and_the_other_values_of_the_template(

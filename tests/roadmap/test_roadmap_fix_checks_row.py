@@ -243,8 +243,8 @@ def test_launch_creates_the_job_of_runner_job_with_a_memory_limit_equal_to_its_r
         resources["limits"]["memory"],
     ) == (
         runner_job(cronjob_template(RUNNER_TEMPLATE), unit)["spec"],
-        "12Gi",
-        "12Gi",
+        "16Gi",
+        "16Gi",
     )
 
 
