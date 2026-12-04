@@ -103,12 +103,13 @@ investigation ends with no proposal while such a question is open. A job failure
 no comment. The job record counts the tries on the body (`RefineRecordKey.TRIES`), names the failed
 checks and keeps the last error, with the calls of the read tools that found no source. The next
 step is `RETRY`, which a later round tries again, and `FAILED` at `CONST_ROADMAP_REFINE_MAX_TRIES`
-tries, which only a body edit ends and which the inbox lists. The plan report counts the items that
-go on without a person.
-A round that writes a proposal records the version of the rules that set its next step
-(`RefineRecordKey.RULES`, `CONST_ROADMAP_REFINE_RULES_SINCE`). A wait on a person that older rules
-set gets one new round, with no reply and no body edit (#4795). A record from before the version
-was recorded is dated by the time of refine's last comment.
+tries, which a body edit ends, or one new round when older rules set it (#8185), and which the inbox
+lists. The plan report counts the items that go on without a person.
+A round records the version of the rules that set its next step (`RefineRecordKey.RULES`,
+`CONST_ROADMAP_REFINE_RULES_SINCE`), also when its job fails. A wait on a person, or a `failed`
+step, that older rules set gets one new round, with no reply and no body edit (#4795, #8185). A
+person wait with no version is dated by the time of refine's last comment, and a `failed` wait with
+no version counts as older.
 A model call that fails skips only its item: refine writes the others, then fails with
 `RoadmapRefineError` naming each skipped item, its error's class and its schema violation count.
 Rejected credentials still stop the run at the first item.
@@ -450,8 +451,9 @@ class NextStep(StrEnum):
     for the body, and only a body edit ends the wait. `RETRY`: the job failed (the proposal failed
     a form check, a question that is no person's stayed open, or the review of a bot item refused
     the proposal, #4798) and a later round tries again.
-    `FAILED`: the job failed `CONST_ROADMAP_REFINE_MAX_TRIES` times on the same body, and only a
-    body edit ends the wait (#3632). `NONE`: refine changes no item that is closed, In Progress,
+    `FAILED`: the job failed `CONST_ROADMAP_REFINE_MAX_TRIES` times on the same body, and a body
+    edit ends the wait, or one new round when rules older than the present ones set the step
+    (#3632, #8185). `NONE`: refine changes no item that is closed, In Progress,
     Done or Blocked, or whose title type `devops roadmap retitle` corrects (#4508).
     """
 
@@ -3016,20 +3018,33 @@ def _read_marks(item: Item, commented_at: datetime, refs: str) -> JobRecord | No
     return None if all(held.get(key) == value for key, value in marks.items()) else marks
 
 
+def _rules_version(item: Item) -> datetime | None:
+    """The version of the rules that the job record of `item` holds (`RefineRecordKey.RULES`), or
+    None when it holds none or a value that is not a time (#4795)."""
+    recorded = item.job_record.get(RefineRecordKey.RULES)
+    if not recorded:
+        return None
+    try:
+        return as_utc(datetime.fromisoformat(recorded))
+    except ValueError:
+        logger.warning("The rules version recorded on #%d is not a time.", item.number)
+        return None
+
+
 def _set_by_older_rules(item: Item, commented_at: datetime) -> bool:
     """Whether rules older than `CONST_ROADMAP_REFINE_RULES_SINCE` set the wait of `item` (#4795):
     the version that its job record holds, or, when it holds none, `commented_at`, the time of
     refine's last comment. A version that is no time counts as none."""
-    recorded = item.job_record.get(RefineRecordKey.RULES)
-    version = commented_at
-    if recorded:
-        try:
-            version = datetime.fromisoformat(recorded)
-        except ValueError:
-            logger.warning("The rules version recorded on #%d is not a time.", item.number)
-    if version.tzinfo is None:
-        version = version.replace(tzinfo=UTC)
+    version = _rules_version(item) or as_utc(commented_at)
     return version < CONST_ROADMAP_REFINE_RULES_SINCE
+
+
+def _failed_wait_restarted(item: Item) -> bool:
+    """Whether rules older than `CONST_ROADMAP_REFINE_RULES_SINCE` set the step `failed` of `item`,
+    so that the item gets one new round (#8185). A `failed` record with no version counts as older,
+    because a round that records a job failure writes the version (`_failure_marks`)."""
+    version = _rules_version(item)
+    return version is None or version < CONST_ROADMAP_REFINE_RULES_SINCE
 
 
 def _read_at(item: Item) -> datetime | None:
@@ -3123,10 +3138,13 @@ def _is_cannot_build(item: Item) -> bool:
 
 
 def _settled_step_wait(item: Item, step: NextStep | None) -> WaitingItem | None:
-    """Return the settled wait when `step` waits solely for a body edit (#7266)."""
+    """Return the settled wait when `step` waits solely for a body edit (#7266). The step `failed`
+    waits that way while the present rules set it: rules older than the present ones give it one new
+    round (#8185)."""
+    if step is NextStep.FAILED:
+        return None if _failed_wait_restarted(item) else _settled_wait(item, step)
     if step is not None and (
-        step in (NextStep.EDIT, NextStep.FAILED)
-        or (step is NextStep.PERSON and _is_cannot_build(item))
+        step is NextStep.EDIT or (step is NextStep.PERSON and _is_cannot_build(item))
     ):
         return _settled_wait(item, step)
     return None
@@ -3306,10 +3324,12 @@ def _still_waiting(
     file that the text of the wait names closed or changed after it (#3483), or, for a wait on a
     person or an open blocker, rules older than the current ones set it (#4795, #6523). An item the
     stage job returned gets one new look, and the second return on the same body waits on a person.
-    Only a body edit ends an `EDIT` or a `FAILED` wait, and a `RETRY` is never a wait: the job
-    failed and the next round tries again (#3632). `comments_on` reads the item's comments, which
-    the round does only when the count of comments moved since the job record was made, or the
-    record holds none, or the item was set back to New after refine set it Ready (#3667).
+    Only a body edit ends an `EDIT` wait, and a `FAILED` wait that the present rules set: rules
+    older than the current ones give a `FAILED` wait one new round too (#8185). A `RETRY` is never a
+    wait: the job failed and the next round tries again (#3632). `comments_on` reads the item's
+    comments, which the round does only when the count of comments moved since the job record was
+    made, or the record holds none, or the item was set back to New after refine set it Ready
+    (#3667).
 
     An item that asks an owner question waits on its frame (#3077): a trusted person's answer to
     the frame ends the wait of every item that the frame covers, and the frame of an item that
@@ -3933,10 +3953,13 @@ def _tries_on(item: Item, body_hash: str) -> tuple[int, NextStep]:
     """The count of the rounds whose job failed on the body that hashes as `body_hash`, this round
     included, and the next step that the count gives (#3632): `RETRY` below
     `CONST_ROADMAP_REFINE_MAX_TRIES` tries and `FAILED` at the limit. A body edit starts the count
-    at 1 again."""
+    at 1 again, and so does the one new round of a `FAILED` wait that older rules set (#8185)."""
     prior = item.job_record.get(RefineRecordKey.TRIES) or ""
     same_body = item.job_record.get(RefineRecordKey.BODY_HASH) == body_hash
-    tries = (int(prior) if same_body and prior.isdecimal() else 0) + 1
+    restarted = (
+        same_body and _recorded_step(item) is NextStep.FAILED and _failed_wait_restarted(item)
+    )
+    tries = (int(prior) if same_body and prior.isdecimal() and not restarted else 0) + 1
     return tries, NextStep.FAILED if tries >= CONST_ROADMAP_REFINE_MAX_TRIES else NextStep.RETRY
 
 
@@ -5087,11 +5110,12 @@ def _record_failure(store: RoadmapStore, failure: RefineFailure) -> None:
 
 
 def _failure_marks(item: Item, failure: JobFailure | None, tries: int) -> JobRecord:
-    """The marks of a round's job failure: the count of tries, the failed checks and the last
-    error, or the clear of those that the record holds when the round did not fail (#3632). A
-    refusal of the review also records its findings, which stay until a round does not fail
-    (#4798). A round with a result made its model call, so it clears the time, the step and the
-    class of an earlier failed call (#4061)."""
+    """The marks of a round's job failure: the count of tries, the failed checks, the last error and
+    the version of the rules, or the clear of the first three that the record holds when the round
+    did not fail (#3632). A failed round writes no proposal, so this version is the one that tells a
+    later round whether older rules set the step (#8185). A refusal of the review also records its
+    findings, which stay until a round does not fail (#4798). A round with a result made its model
+    call, so it clears the time, the step and the class of an earlier failed call (#4061)."""
     cleared = _clear_failed_marks(item)
     if failure is None:
         keys = (
@@ -5109,6 +5133,7 @@ def _failure_marks(item: Item, failure: JobFailure | None, tries: int) -> JobRec
         RefineRecordKey.TRIES: str(tries),
         RefineRecordKey.FAILED_CHECK: ",".join(failure.checks),
         RefineRecordKey.FAILURE: failure.error,
+        RefineRecordKey.RULES: _RULES_VERSION,
         **findings,
     }
 

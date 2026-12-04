@@ -165,8 +165,9 @@ class RefineRecordKey(StrEnum):
     text of the wait names, comma separated. A later round reads the comments again only when the
     count moved (#3667). A round whose model call failed records the time, the step and the class
     of the failure, so the next round leaves the item out until the wait of the class passes
-    (#4061). A round that writes a proposal records the version of the rules that set its next step
-    (`CONST_ROADMAP_REFINE_RULES_SINCE`, #4795). A round that writes a result records the time at
+    (#4061). A round records the version of the rules that set its next step
+    (`CONST_ROADMAP_REFINE_RULES_SINCE`, #4795), also when its job fails (#8185). A round that
+    writes a result records the time at
     which it read the comments (`refine.read_at`, #6371). A round that asks an owner question
     records the number of the item whose comment holds its frame (#6196)."""
 
