@@ -86,7 +86,7 @@ def test_jev_asks_one_noul_question_for_each_nearest_item(roadmap: Roadmap, jev:
         "type",
         "value",
         "effort",
-        f"duplicate_of_{first}",
+        f"duplicates.{first}",
     ]
 
 
@@ -95,7 +95,7 @@ def test_a_neighbour_that_jev_is_sure_of_is_flagged_and_the_candidate_is_still_p
 ) -> None:
     first = roadmap.issue("Cache embeddings")
     second = roadmap.issue("Keep embeddings cached")
-    jev.picks = {f"duplicate_of_{first}": CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD}
+    jev.picks = {f"duplicates.{first}": CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD}
 
     first_decision, second_decision = roadmap.plan(_model(jev)).decisions
 
@@ -110,7 +110,7 @@ def test_a_neighbour_that_jev_is_sure_of_is_flagged_and_the_candidate_is_still_p
 def test_a_neighbour_below_the_threshold_is_not_flagged(roadmap: Roadmap, jev: JevFake) -> None:
     first = roadmap.issue("Cache embeddings")
     roadmap.issue("Keep embeddings cached")
-    jev.picks = {f"duplicate_of_{first}": CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD - 0.05}
+    jev.picks = {f"duplicates.{first}": CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD - 0.05}
 
     decisions = roadmap.plan(_model(jev)).decisions
 
@@ -337,3 +337,57 @@ def test_value_and_effort_rubrics_send_situation_text_alone_and_single_dimension
         )
         == "High"
     )
+
+
+def test_partial_reply_of_intake_falls_back_to_triage_not_key_error(
+    roadmap: Roadmap, jev: JevFake, otlp: FakeCollector
+) -> None:
+    """A reply that omits an asked intake field falls back to the triage model instead of raising
+    `KeyError` (#5282)."""
+    jev.omit("effort")
+    roadmap.issue("Cache embeddings")
+    base = FakeModel(proposals={"Cache embeddings": {"priority": "P3-Low", "value": "Low"}})
+
+    (decision,) = roadmap.plan(_model(jev, base)).decisions
+
+    assert (decision.outcome, decision.shown, len(base.requests)) == (
+        Outcome.PLACE,
+        ("type/feature", "P3-Low", "Low", "Low"),
+        1,
+    )
+    assert ("effort", "fallback") in _counts(otlp)
+
+
+def test_intake_exposes_typed_int_enum_rubrics(jev: JevFake) -> None:
+    """Intake Value and Effort rubrics are `IntEnum` classes with `UseEnumMemberDocstrings`
+    whose docstrings match `CONST_ROADMAP_JEV_*_LEVELS` on the wire (#5282)."""
+    from enum import IntEnum
+
+    from pydantic_ai import UseEnumMemberDocstrings
+
+    from devops_cli.config.constants import (
+        CONST_ROADMAP_JEV_EFFORT_LEVELS,
+        CONST_ROADMAP_JEV_VALUE_LEVELS,
+    )
+    from devops_cli.roadmap.intake.intake_jev import EffortLevel, ValueLevel
+
+    for enum_cls, levels in (
+        (ValueLevel, CONST_ROADMAP_JEV_VALUE_LEVELS),
+        (EffortLevel, CONST_ROADMAP_JEV_EFFORT_LEVELS),
+    ):
+        assert issubclass(enum_cls, IntEnum)
+        assert issubclass(enum_cls, UseEnumMemberDocstrings)
+        assert [m.value for m in enum_cls] == list(range(len(levels)))
+
+    _model(jev).answers(
+        ProposalRequest(
+            title="Cache embeddings", body="", shortlist=(), types=("type/bug", "type/feature")
+        )
+    )
+    questions = jev.requests[0]["questions"]
+    assert questions["value"]["criteria"] == [
+        desc for _name, desc in CONST_ROADMAP_JEV_VALUE_LEVELS
+    ]
+    assert questions["effort"]["criteria"] == [
+        desc for _name, desc in CONST_ROADMAP_JEV_EFFORT_LEVELS
+    ]

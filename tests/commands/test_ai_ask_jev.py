@@ -121,7 +121,7 @@ def test_the_request_holds_the_state_the_question_and_the_options(
     assert sent.json["state"] == "The command crashes."
     assert sent.json["questions"]["answer"] == {
         "type": "choice",
-        "instructions": "Which label fits?",
+        "instructions": {"field": "answer", "question": "Which label fits?"},
         "criteria": {"bug": "A defect", "idea": "idea"},
     }
 
@@ -413,7 +413,7 @@ def test_choice_and_score_refuse_multiple_questions(
 def test_ask_jev_sets_short_timeout_in_model_settings(
     monkeypatch: pytest.MonkeyPatch, config: Callable[..., Path], keyring_store: FakeKeyring
 ) -> None:
-    """`ask_jev` builds the Jev model and calls `decide_with_jev` with the 10 s timeout (#5284)."""
+    """`ask_jev` builds the Jev model and runs `Agent` with the 10 s timeout (#5284, #5282)."""
     from pydantic_ai.models.decision import DecisionResponse, NoulAnswer
     from pydantic_ai.usage import RequestUsage
 
@@ -423,17 +423,24 @@ def test_ask_jev_sets_short_timeout_in_model_settings(
     config(ai={"provider": "gateway", "gateway_url": _GATEWAY})
     keyring_store.set_password("devops-cli", "ai_api_key", _KEY)
     seen: dict[str, Any] = {}
+    orig_create = jev_ask.create_jev_model
 
-    def fake_decide(request: Any, *, model: Any = None, **kwargs: Any) -> DecisionResponse:
+    def spy_create(*, settings: Any = None, timeout: float | None = None) -> Any:
+        model = orig_create(settings=settings, timeout=timeout)
         seen["model_settings"] = dict(getattr(model, "settings", None) or {})
-        seen["call_settings"] = dict(kwargs.get("model_settings") or {})
-        return DecisionResponse(
-            answers={"answer": NoulAnswer(noul=0.9)},
-            usage=RequestUsage(input_tokens=5, output_tokens=1),
-            model_name=CONST_AI_JEV_MODEL,
-        )
 
-    monkeypatch.setattr(jev_ask, "decide_with_jev", fake_decide)
+        async def fake_decide(_request: Any, model_settings: Any) -> DecisionResponse:
+            seen["call_settings"] = dict(model_settings or {})
+            return DecisionResponse(
+                answers={"answer": NoulAnswer(noul=0.9)},
+                usage=RequestUsage(input_tokens=5, output_tokens=1),
+                model_name=CONST_AI_JEV_MODEL,
+            )
+
+        monkeypatch.setattr(model, "decide", fake_decide)
+        return model
+
+    monkeypatch.setattr(jev_ask, "create_jev_model", spy_create)
     ans = ask_jev(JevAskKind.NOUL, "Is it safe?", context="Patch diff")
 
     assert ans.answer == "yes"

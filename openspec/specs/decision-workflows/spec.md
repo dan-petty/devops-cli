@@ -61,7 +61,7 @@ In the mode `shadow`, the chain SHALL run, the registry SHALL record its answer,
 - **THEN** the workflow result equals the result with the mode `off`, one record and one counter increment name the band, and the record holds no text of the digest
 
 ### Requirement: A point fails back
-A point SHALL fall back to the current behavior when the decision model raises an error, times out, leaves a question unanswered, answers with a confidence under the floor of the cuts, or when the digest holds a secret. It SHALL give the fallback for every error of the chain, including an error that no class names, and SHALL NOT raise that error to the caller. The registry SHALL log the cause and SHALL count the case with the resolver `fallback` and the band `none`.
+A point SHALL fall back to the current behavior when the decision model raises an error, times out, leaves a question unanswered (`UnexpectedModelBehavior`), answers below the cut floor, or when the digest holds a secret. It SHALL NOT raise `KeyError` or propagate errors, and SHALL count resolver `fallback` and band `none`.
 
 #### Scenario: The model fails
 - **WHEN** The fake decision model raises an error
@@ -70,6 +70,10 @@ A point SHALL fall back to the current behavior when the decision model raises a
 #### Scenario: An error that no class names
 - **WHEN** The fake decision model raises `RuntimeError` inside the chain
 - **THEN** The decision is the fallback with the band `none`, no error reaches the caller, and the failed counter adds one count with `error` equal to `other`
+
+#### Scenario: Partial reply of a decision point
+- **WHEN** `JevFake` omits one of two asked questions from its reply
+- **THEN** `ResolverChain.adecide` returns a `DecisionRecord` with `band=None`, `resolver=Resolver.FALLBACK`, and `FailureClass.PARSE` without raising `KeyError`
 
 ### Requirement: Cuts and rule parameters are data with their provenance
 The cuts of a point, and the parameters of its rule, SHALL be read from a data file in the repository. The file SHALL record the model, the date, the cases, the split of the cases and the numbers that gave the values. A cut in a constant SHALL NOT be used.
@@ -141,7 +145,7 @@ The settings SHALL check the keys and the modes of `roadmap.decisions` against a
 - **THEN** the check passes without error
 
 ### Requirement: An async caller awaits the decision
-`ResolverChain` SHALL give `adecide`, an async method that awaits the gathered request of the point on the event loop of its caller and uses no blocking portal. `adecide` SHALL write the decision record and the counts of the decision as `decide` does.
+`ResolverChain` SHALL provide `adecide`, awaiting `build_agent(...).run(...)` inside an active event loop without raising `RuntimeError`, while sync `decide` uses `build_agent(...).run_sync(...)` without a blocking portal or `asyncio.run`. Both SHALL write the same decision record and counts.
 
 #### Scenario: A caller awaits adecide
 - **WHEN** A coroutine awaits `chain.adecide(given, subject=1)` with a fake decision model
@@ -249,3 +253,10 @@ Before a fit-bar-gated point (such as `brain.reference_relevance`) can run in mo
 #### Scenario: Bridge route keeps chat router off SystemOneModel
 - **WHEN** `resolve_pydantic_ai_model("openai-chat:jev-router", settings=...)` runs with a chat provider, and `_model_prefix_and_target("typesafe/jev-router", ai_cfg)` runs with `provider="ollama"`
 - **THEN** `_is_jev_decision_name("openai-chat:jev-router")` is `False`, the resolved model is not a `SystemOneModel`, and `_model_prefix_and_target` does not select the gateway route
+
+### Requirement: Decision spans omit prompt and question content
+When telemetry runs with `InstrumentationSettings(include_content=False)`, the `decide` span of a Jev call SHALL record question names, probabilities, thresholds, and token usage, and SHALL record neither state text nor question text.
+
+#### Scenario: Span privacy check
+- **WHEN** A test runs one decision with `InstrumentationSettings(include_content=False)` and inspects captured spans
+- **THEN** The `decide` span includes question names, answers/probabilities, thresholds, and usage tokens, and excludes state text and question text

@@ -86,7 +86,7 @@ def test_the_duplicate_flags_are_counted_against_the_issues_closed_as_a_duplicat
 ) -> None:
     first = roadmap.issue("Cache embeddings")
     second = roadmap.issue("Keep embeddings cached")
-    jev.picks = {f"duplicate_of_{first}": 0.95}
+    jev.picks = {f"duplicates.{first}": 0.95}
     triage = FakeModel(topics=("embeddings",))
     roadmap.run(ShadowIntakeModel(triage, jev.model))
     roadmap.store.close(second, CloseReason.DUPLICATE, comment=None)

@@ -6,7 +6,7 @@ The command `devops ai ask-jev` and the MCP tool `ai_ask_jev` send one typed que
 ## Requirements
 
 ### Requirement: The command asks one question and prints the typed answer
-`devops ai ask-jev <kind> <question>... --context <text>` SHALL require non-empty `--context` as state, use `CONST_AI_JEV_ASK_TIMEOUT_SECONDS` (10 s) in `ModelSettings`, report `unsure` for `noul` probabilities in `[0.30, 0.70]`, and accept multiple `noul` questions in one request (`choice` and `score` take one question). With `--json`, it SHALL emit a JSON object for one question or an array for several.
+`devops ai ask-jev <kind> <question>... --context <text>` SHALL require non-empty `--context` as state, run through `build_agent` with an output model selected by `kind`, pass `CONST_AI_JEV_ASK_TIMEOUT_SECONDS` (10 s) in `ModelSettings`, map `[0.30, 0.70]` `noul` probabilities to `unsure`, and emit a JSON object or array under `--json`.
 
 #### Scenario: A choice
 - **WHEN** Jev answers a choice question with the option `bug` at probability 0.91
@@ -27,6 +27,10 @@ The command `devops ai ask-jev` and the MCP tool `ai_ask_jev` send one typed que
 #### Scenario: Multi-question noul and timeout
 - **WHEN** `devops ai ask-jev noul "Q1" "Q2" --context "<text>"` runs
 - **THEN** one request containing both questions is sent with 10 s timeout settings and both answers print in order
+
+#### Scenario: Each kind gives its typed answer via Agent
+- **WHEN** a test calls `ask_jev` for `choice`, `noul`, and `score` with `JevFake`
+- **THEN** each call returns a `JevAnswer` containing the answer, probabilities, and token usage from `RunUsage`
 
 ### Requirement: The command refuses an input that Jev must not get
 The command SHALL exit non-zero, name the rule, quote no input and send no request when a question or context is empty, when an option or level does not belong to the kind, when the number of options or levels is out of bounds, when the combined UTF-8 byte length exceeds `CONST_AI_JEV_ASK_MAX_INPUT_BYTES` (`32_000`), or when the input holds a secret.

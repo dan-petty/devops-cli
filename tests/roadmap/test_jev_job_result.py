@@ -152,12 +152,20 @@ def test_failed_decision_point_logs_failed_open_and_falls_back(
 ) -> None:
     """Timeout or provider failure writes `failed_open` with matching class and returns fallback."""
 
-    class _ExplodingModel:
-        async def __aenter__(self) -> _ExplodingModel:
-            return self
+    from pydantic_ai.models.decision import DecisionModel
 
-        async def __aexit__(self, *args: object) -> bool:
-            return False
+    class _ExplodingModel(DecisionModel[Any]):
+        @property
+        def model_name(self) -> str:
+            return CONST_AI_JEV_MODEL
+
+        @property
+        def system(self) -> str:
+            return "system-one"
+
+        @property
+        def base_url(self) -> str:
+            return "http://example.com:4000/v1"
 
         async def decide(self, *args: Any, **kwargs: Any) -> Any:
             raise error
@@ -190,14 +198,20 @@ def test_missing_answer_logs_parser_failure_class(
 ) -> None:
     """A reply omitting the question band logs `result=failed_open class=parser`."""
 
-    class _EmptyReplyModel:
-        model_name = CONST_AI_JEV_MODEL
+    from pydantic_ai.models.decision import DecisionModel
 
-        async def __aenter__(self) -> _EmptyReplyModel:
-            return self
+    class _EmptyReplyModel(DecisionModel[Any]):
+        @property
+        def model_name(self) -> str:
+            return CONST_AI_JEV_MODEL
 
-        async def __aexit__(self, *args: object) -> bool:
-            return False
+        @property
+        def system(self) -> str:
+            return "system-one"
+
+        @property
+        def base_url(self) -> str:
+            return "http://example.com:4000/v1"
 
         async def decide(self, *args: Any, **kwargs: Any) -> Any:
             from pydantic_ai.models.decision import DecisionResponse

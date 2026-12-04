@@ -1,8 +1,9 @@
-"""One Jev model answers every request that it gets (#4319, #4309).
+"""One Jev model answers every request that it gets (#4319, #4309, #5282).
 
 The HTTP client of a model belongs to an event loop. `httpx2.MockTransport` has no loop, so the
-fake HTTP edge cannot show a request that runs on a closed loop. These tests send the requests to
-a real server on loopback, which is an in-process server that `docs/TESTING.md` allows.
+fake HTTP edge cannot show a request that runs on a closed loop. These tests send the requests via
+`build_agent(...).run_sync(...)` to a real server on loopback, which keeps one thread loop alive
+without needing a `BlockingPortal`.
 """
 
 from __future__ import annotations
@@ -11,16 +12,21 @@ import json
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, ClassVar, cast
+from typing import Any
 
 import pytest
-from pydantic_ai.models.decision import DecisionRequest, NoulAnswer, NoulQuestion
+from pydantic import BaseModel, Field
 
 from devops_cli.ai import pydantic_ai_bridge
+from devops_cli.ai.client.factory import build_agent
 from devops_cli.ai.jev import create_jev_model
 from devops_cli.config.settings import Settings
 
 PASSAGES = ["The page is blank after Pay.", "The sky is blue."]
+
+
+class _BugOut(BaseModel):
+    is_bug: float = Field(ge=0, le=1, description="Is this a software defect?")
 
 
 @pytest.fixture
@@ -68,77 +74,48 @@ def loopback_gateway(monkeypatch: pytest.MonkeyPatch) -> Iterator[Settings]:
         thread.join()
 
 
-def test_the_public_function_answers_twice_with_one_model(loopback_gateway: Settings) -> None:
-    """`decide_with_jev` returns the answer of each of two requests on one model."""
-    from devops_cli.ai.jev import decide_with_jev
-
+def test_agent_run_sync_answers_twice_with_one_model(loopback_gateway: Settings) -> None:
+    """Two `Agent.run_sync` runs reuse one `SystemOneModel` against a loopback keep-alive server."""
     model = create_jev_model(settings=loopback_gateway)
-    request = DecisionRequest(
-        state="The page is blank after Pay.",
-        questions={"is_bug": NoulQuestion(instructions="Is this a software defect?")},
+    agent = build_agent(
+        model, output_type=_BugOut, settings=loopback_gateway, request_type="decision"
     )
 
-    answers = [decide_with_jev(request, model=model).answers["is_bug"] for _ in range(2)]
+    answers = [agent.run_sync(PASSAGES[0]).output.is_bug for _ in range(2)]
 
-    assert [(type(each), each.noul) for each in answers if isinstance(each, NoulAnswer)] == [
-        (NoulAnswer, 0.9),
-        (NoulAnswer, 0.9),
+    assert answers == [0.9, 0.9]
+
+
+def test_fresh_models_from_settings_answer_across_runs(loopback_gateway: Settings) -> None:
+    """Consecutive calls building Jev models from `settings` both succeed on the thread loop."""
+    results = [
+        build_agent(
+            create_jev_model(settings=loopback_gateway),
+            output_type=_BugOut,
+            settings=loopback_gateway,
+            request_type="decision",
+        ).run_sync(PASSAGES[0])
+        for _ in range(2)
     ]
 
-
-def test_the_public_function_builds_its_own_model_from_settings(
-    loopback_gateway: Settings,
-) -> None:
-    """With no `model`, `decide_with_jev` builds the Jev model from `settings`, so a caller needs
-    no private name and no loop of its own."""
-    from devops_cli.ai.jev import decide_with_jev
-
-    request = DecisionRequest(
-        state="The page is blank after Pay.",
-        questions={"is_bug": NoulQuestion(instructions="Is this a software defect?")},
-    )
-
-    first = decide_with_jev(request, settings=loopback_gateway)
-    second = decide_with_jev(request, settings=loopback_gateway)
-
-    assert (first.model_name, second.model_name) == ("typesafe/jev-1.14-20261014",) * 2
+    assert [r.response.model_name for r in results] == ["typesafe/jev-1.14-20261014"] * 2
 
 
-def test_the_public_function_raises_the_error_of_decide_and_runs_again(
-    loopback_gateway: Settings,
-) -> None:
-    """A request that fails raises its own exception type, and the next request still runs."""
-    from devops_cli.ai.jev import decide_with_jev
+def test_a_failing_request_raises_and_next_call_succeeds(loopback_gateway: Settings) -> None:
+    """A failing model request raises to the caller, and a subsequent run succeeds cleanly."""
+    from pydantic_ai.models.function import FunctionModel
 
-    class Failing:
-        settings: ClassVar[dict[str, Any]] = {}
+    def broken(_messages: Any, _info: Any) -> Any:
+        raise ValueError("no answer")
 
-        async def decide(self, request: DecisionRequest, model_settings: Any) -> Any:
-            raise ValueError("no answer")
-
-    request = DecisionRequest(
-        state="x", questions={"q": NoulQuestion(instructions="Is this a software defect?")}
-    )
+    failing_agent = build_agent(FunctionModel(broken), output_type=_BugOut, request_type="decision")
     with pytest.raises(ValueError, match="no answer"):
-        decide_with_jev(request, model=cast(Any, Failing()))
+        failing_agent.run_sync("x")
 
-    assert decide_with_jev(request, settings=loopback_gateway).answers.keys() == {"q"}
-
-
-def test_the_call_settings_win_over_the_model_settings() -> None:
-    """`decide` gets the model settings merged with the call settings, and the call wins."""
-    from devops_cli.ai.jev import decide_with_jev
-
-    seen: list[Any] = []
-
-    class Recording:
-        settings: ClassVar[dict[str, Any]] = {"temperature": 0.1, "timeout": 5.0}
-
-        async def decide(self, request: DecisionRequest, model_settings: Any) -> Any:
-            seen.append(dict(model_settings))
-            return None
-
-    request = DecisionRequest(state="x", questions={})
-    decide_with_jev(request, model=cast(Any, Recording()), model_settings={"temperature": 0.7})
-
-    assert seen == [{"temperature": 0.7, "timeout": 5.0}]
+    ok = build_agent(
+        create_jev_model(settings=loopback_gateway),
+        output_type=_BugOut,
+        settings=loopback_gateway,
+        request_type="decision",
+    ).run_sync("x")
+    assert ok.output.is_bug == 0.9

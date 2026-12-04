@@ -82,7 +82,7 @@ def test_shadow_changes_no_label_and_no_flag_of_the_proposal(
     jev.picks = {"type": "type/bug", "priority": "P1-High", "value": HIGH, "effort": HIGH}
     first = roadmap.issue("Cache embeddings")
     roadmap.issue("Keep embeddings cached")
-    jev.picks[f"duplicate_of_{first}"] = CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD
+    jev.picks[f"duplicates.{first}"] = CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD
     triage = FakeModel(topics=("embeddings",))
     plain = FakeModel(topics=("embeddings",))
 
@@ -131,7 +131,7 @@ def test_the_duplicate_field_records_the_flag_and_the_probability_and_closes_not
 ) -> None:
     first = roadmap.issue("Cache embeddings")
     second = roadmap.issue("Keep embeddings cached")
-    jev.picks = {f"duplicate_of_{first}": CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD}
+    jev.picks = {f"duplicates.{first}": CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD}
     triage = FakeModel(
         topics=("embeddings",), duplicates={"Keep embeddings cached": "Cache embeddings"}
     )
@@ -151,7 +151,7 @@ def test_a_neighbour_below_the_threshold_is_recorded_with_no_flag(
 ) -> None:
     first = roadmap.issue("Cache embeddings")
     second = roadmap.issue("Keep embeddings cached")
-    jev.picks = {f"duplicate_of_{first}": 0.4}
+    jev.picks = {f"duplicates.{first}": 0.4}
 
     roadmap.run(_model(jev))
 
@@ -234,7 +234,7 @@ def test_shadow_counts_at_most_fifteen_series_of_its_own_outcomes(
 ) -> None:
     first = roadmap.issue("Cache embeddings")
     roadmap.issue("Keep embeddings cached")
-    jev.picks = {f"duplicate_of_{first}": 0.95}
+    jev.picks = {f"duplicates.{first}": 0.95}
     roadmap.plan(_model(jev))
     jev.fail(503)
     roadmap.issue("Another idea")

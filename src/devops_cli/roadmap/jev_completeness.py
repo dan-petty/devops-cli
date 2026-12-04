@@ -19,23 +19,23 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
-from enum import StrEnum
-from typing import Any, Final, Literal, cast
+from enum import IntEnum, StrEnum
+from typing import Any, Final, Literal
 
-from pydantic import JsonValue
+from pydantic import Field, JsonValue, create_model
+from pydantic_ai import UseEnumMemberDocstrings
 from pydantic_ai.exceptions import AgentRunError, UserError
 from pydantic_ai.models.decision import (
     DecisionModel,
     DecisionQuestion,
     DecisionRequest,
-    NoulAnswer,
     NoulQuestion,
-    ScoreAnswer,
     ScoreQuestion,
 )
 
+from devops_cli.ai.client.factory import build_agent
 from devops_cli.ai.context_budget import count_tokens
-from devops_cli.ai.jev import create_jev_model, decide_with_jev, max_diff_tokens
+from devops_cli.ai.jev import create_jev_model, max_diff_tokens, prompt_for_state
 from devops_cli.config.constants import (
     CONST_ROADMAP_JEV_CRITERION_THRESHOLD,
     CONST_ROADMAP_JEV_MAX_CRITERIA,
@@ -57,6 +57,19 @@ _TEST_RUBRIC: Final[list[JsonValue]] = [
     "2: Tests assert most of the new behavior.",
     "3: Tests assert each new behavior, including the failure paths.",
 ]
+
+
+class TestsLevel(UseEnumMemberDocstrings, IntEnum):
+    """0-3 rubric for completeness test strength."""
+
+    NO_ASSERT = 0
+    """0: The draft changes behavior and no test asserts it."""
+    MINIMAL = 1
+    """1: Tests exist, but they run the code and assert little of the new behavior."""
+    MOST = 2
+    """2: Tests assert most of the new behavior."""
+    ALL = 3
+    """3: Tests assert each new behavior, including the failure paths."""
 
 
 class CompletenessOutcome(StrEnum):
@@ -140,6 +153,27 @@ def _count(outcome: CompletenessOutcome) -> None:
         emit(ROADMAP_JEV_COMPLETENESS_TOTAL, 1 if each is outcome else 0, {"outcome": each.value})
 
 
+def _completeness_output_model(criteria: Sequence[str], subject: DraftSubject) -> type[Any]:
+    texts = MESSAGES.roadmap
+    question = (
+        texts.jev_completeness_question_plan
+        if subject == "plan"
+        else texts.jev_completeness_question_change
+    )
+    fields: dict[str, Any] = {
+        _criterion_key(number): (float, Field(ge=0, le=1, description=question.format(criterion=c)))
+        for number, c in enumerate(criteria, start=1)
+    }
+    tests_desc = (
+        texts.jev_completeness_tests_plan
+        if subject == "plan"
+        else texts.jev_completeness_tests_change
+    )
+    fields[_TESTS_KEY] = (TestsLevel, Field(description=tests_desc))
+    output_type: type[Any] = create_model("CompletenessOutput", **fields)
+    return output_type
+
+
 def assess(
     criteria: Sequence[str],
     diff: str,
@@ -164,17 +198,25 @@ def assess(
     if tokens > limit:
         return _skipped(texts.jev_completeness_skip_diff.format(tokens=tokens, limit=limit))
     request = build_request(criteria, diff, subject)
+    output_model = _completeness_output_model(criteria, subject)
     try:
         decision_model = model or create_jev_model(settings=settings)
-        response = decide_with_jev(request, model=decision_model)
+        agent = build_agent(
+            decision_model,
+            output_type=output_model,
+            settings=settings,
+            request_type="completeness",
+        )
+        result = agent.run_sync(prompt_for_state(request.state))
     except (AgentRunError, UserError) as exc:
         logger.warning("The Jev completeness check got no answer: %s", exc)
         return Completeness(CompletenessOutcome.ERROR, reason=str(exc))
     probabilities = tuple(
-        cast(NoulAnswer, response.answers[_criterion_key(number)]).noul
+        float(getattr(result.output, _criterion_key(number)))
         for number in range(1, len(criteria) + 1)
     )
-    score = cast(ScoreAnswer, response.answers[_TESTS_KEY]).score
+    details = result.response.provider_details or {}
+    score = float(details.get("scores", {}).get(_TESTS_KEY, float(int(result.output.tests))))
     doubts = tuple(
         Doubt(criterion, probability)
         for criterion, probability in zip(criteria, probabilities, strict=True)
@@ -182,7 +224,7 @@ def assess(
     )
     weak_tests = score < CONST_ROADMAP_JEV_MIN_TEST_SCORE
     outcome = CompletenessOutcome.HELD if doubts or weak_tests else CompletenessOutcome.PASSED
-    tokens = int(response.usage.input_tokens or 0)
+    tokens = int(result.usage.input_tokens or 0)
     return Completeness(outcome, doubts, probabilities, score, input_tokens=tokens)
 
 

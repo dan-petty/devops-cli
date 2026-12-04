@@ -31,7 +31,7 @@ Decision models answer one typed closed question about short text and return cal
 ## Project Architecture & Code Links
 
 - **Architecture Decision Record**: [ADR 0044](../../../../../../docs/adr/0044-the-decision-model-holds-rules-and-a-resolver-chain.md) defines the resolver chain (`rule` -> `decision_model` -> `fallback`), rules 1–7, secret sanitization before dispatch, and fitted threshold storage.
-- **Decision Model Client**: [`src/devops_cli/ai/jev.py`](../../../../../../src/devops_cli/ai/jev.py) builds configured TypeSafe Jev `DecisionModel` clients and manages the shared `BlockingPortal`.
+- **Decision Model Client**: [`src/devops_cli/ai/jev.py`](../../../../../../src/devops_cli/ai/jev.py) builds configured TypeSafe Jev `DecisionModel` clients and `build_agent` schema helpers.
 - **Decision Point Engine**: [`src/devops_cli/roadmap/decision_point.py`](../../../../../../src/devops_cli/roadmap/decision_point.py) and [`src/devops_cli/roadmap/decision_step.py`](../../../../../../src/devops_cli/roadmap/decision_step.py) map typed question probabilities to `continue`, `review`, and `flag` bands.
 - **Settings & Guardrails**: [`ai.decision_model` and `roadmap.decisions`](../../../../../../src/devops_cli/config/settings.py) separate System One decision model configuration from generative model settings.
 

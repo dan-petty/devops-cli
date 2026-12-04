@@ -1,18 +1,16 @@
 """The shared parts of a decision step (ADR 0044).
 
 A decision step picks one band for a case from the answers of TypeSafe Jev to short closed
-questions. The step builds the evidence and the questions. This module holds the rest:
+questions via `build_agent` (`Agent` + `SystemOneModel` with bounded float output fields).
+This module holds:
 
 - `Cut` and `Thresholds`: the cuts of each question, fitted on labelled data and stored as a file
   in the repository with the model, the date and the numbers that gave them.
 - `band_of`: the band for the probabilities of a case. A probability under `continue_below` for
   every question is *continue*. One at or above `flag_at` is *flag*. Any other case is *review*.
-- `decide_all`: one request for each piece of evidence, sent at the same time on the one blocking
-  portal of the process, which `jev_portal` keeps open. A model that the requests share binds its
-  lock and its client to the loop that first uses them, so all of its requests stay on that loop
-  (#4513). With no model given, each request builds its own model and closes it on that loop
-  (#4319). `timeout` bounds each request. Any error raises, and the step then fails open to the
-  existing path. `adecide_all` awaits the same requests for a caller that runs an event loop.
+- `decide_all` / `adecide_all`: run one or more requests via `build_agent` (`Agent.run_sync` for
+  sync callers, `await Agent.run` for callers on an active event loop). `timeout` bounds each
+  request. Any error raises, and the step fails open to the fallback path.
 
 The module sends no text of an answer anywhere. A Jev answer is evidence and never the only
 control of a path.
@@ -23,15 +21,19 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Self, cast
+from typing import TYPE_CHECKING, Any, Final, Self
 
-import httpx2
-from pydantic import BaseModel, ConfigDict, model_validator
-from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior, UserError
+from pydantic import BaseModel, ConfigDict, Field, create_model, model_validator
+from pydantic_ai.exceptions import (
+    ModelAPIError,
+    RunTimedOut,
+    UnexpectedModelBehavior,
+    UserError,
+)
 from pydantic_ai.models.decision import (
-    DecisionModelSettings,
     DecisionRequest,
     DecisionResponse,
     NoulAnswer,
@@ -47,6 +49,7 @@ from devops_cli.lang import MESSAGES
 
 if TYPE_CHECKING:
     from pydantic_ai.models.decision import DecisionModel
+    from pydantic_ai.usage import RunUsage
 
     from devops_cli.config.settings import Settings
 
@@ -176,8 +179,19 @@ def band_of(probabilities: Mapping[str, float], cuts: Mapping[str, Cut]) -> Band
     return Band.CONTINUE
 
 
-def probabilities_of(response: DecisionResponse) -> dict[str, float]:
+@dataclass(frozen=True)
+class StepDecision:
+    """Raw question probabilities, answering model name, and RunUsage from one decision run."""
+
+    probabilities: dict[str, float]
+    model_name: str
+    usage: RunUsage | None = None
+
+
+def probabilities_of(response: StepDecision | DecisionResponse) -> dict[str, float]:
     """The probability of each yes/no answer of `response`, by question name."""
+    if isinstance(response, StepDecision):
+        return dict(response.probabilities)
     return {
         name: answer.noul
         for name, answer in response.answers.items()
@@ -185,60 +199,84 @@ def probabilities_of(response: DecisionResponse) -> dict[str, float]:
     }
 
 
-async def _decide_closing(
-    request: DecisionRequest, decider: DecisionModel[Any], options: DecisionModelSettings, own: bool
-) -> DecisionResponse:
-    """One request on this loop. A model that this request built closes its client on this loop,
-    so the next request does not meet a closed loop (#4319)."""
-    try:
-        async with decider:
-            return await decider.decide(request, options)
-    finally:
-        client = getattr(decider, "client", None)
-        if own and isinstance(client, httpx2.AsyncClient):
-            await client.aclose()
+def _output_model_for(request: DecisionRequest) -> type[BaseModel]:
+    """Build a Pydantic model with one bounded float field (`Field(ge=0, le=1)`) per question."""
+    fields: dict[str, Any] = {}
+    for name, question in request.questions.items():
+        desc = (
+            question.instructions
+            if isinstance(question.instructions, str)
+            else str(question.instructions or name)
+        )
+        fields[name] = (float, Field(ge=0, le=1, description=desc))
+    return create_model("DecisionStepOutput", **fields)
 
 
-async def _decide_one(
+def _agent_for(
     request: DecisionRequest,
-    model: DecisionModel[Any] | None,
+    decider: DecisionModel[Any],
+    settings: Settings | None,
+    output_type: type[BaseModel] | None,
+) -> tuple[Any, Any]:
+    from devops_cli.ai.client.factory import build_agent
+    from devops_cli.ai.jev import prompt_for_state
+
+    resolved_output = output_type or _output_model_for(request)
+    agent = build_agent(
+        decider,
+        output_type=resolved_output,
+        settings=settings,
+        request_type="decision",
+    )
+    return agent, prompt_for_state(request.state)
+
+
+def _step_decision(result: Any, fallback_model_name: str) -> StepDecision:
+    probs = {str(k): float(v) for k, v in result.output.model_dump().items()}
+    answered = result.response.model_name or fallback_model_name
+    return StepDecision(probabilities=probs, model_name=answered, usage=result.usage)
+
+
+def _run_sync_one(
+    request: DecisionRequest,
+    decider: DecisionModel[Any],
+    model_name: str,
+    settings: Settings | None,
+    timeout: float,
+    output_type: type[BaseModel] | None,
+) -> StepDecision:
+    agent, prompt = _agent_for(request, decider, settings, output_type)
+    try:
+        result = agent.run_sync(
+            prompt,
+            model_settings={"timeout": timeout},
+            timeout=timeout,
+        )
+    except RunTimedOut as exc:
+        raise TimeoutError(str(exc)) from exc
+    return _step_decision(result, getattr(decider, "model_name", model_name))
+
+
+async def _run_async_one(
+    request: DecisionRequest,
+    decider: DecisionModel[Any],
     model_name: str,
     settings: Settings | None,
     timeout: float,
     slots: asyncio.Semaphore,
-) -> DecisionResponse:
-    """The one place that sends a request of a decision step. A model that this call builds from
-    `model_name` serves this request only, and the call closes its client on the loop of the
-    request (#4319). `timeout` bounds the whole request, so a request that does not end raises
-    `TimeoutError` (#4513)."""
-    from devops_cli.ai.jev import create_jev_model
-
+    output_type: type[BaseModel] | None,
+) -> StepDecision:
     async with slots:
-        decider = model or create_jev_model(model_name, settings=settings)
-        options = cast(
-            DecisionModelSettings,
-            {**(getattr(decider, "settings", None) or {}), "timeout": timeout},
-        )
-        async with asyncio.timeout(timeout):
-            return await _decide_closing(request, decider, options, own=model is None)
-
-
-async def _decide_gathered(
-    requests: Sequence[DecisionRequest],
-    model: DecisionModel[Any] | None,
-    model_name: str,
-    settings: Settings | None,
-    timeout: float,
-) -> list[DecisionResponse]:
-    slots = asyncio.Semaphore(CONST_ROADMAP_DECISION_STEP_CONCURRENCY)
-    return list(
-        await asyncio.gather(
-            *(
-                _decide_one(request, model, model_name, settings, timeout, slots)
-                for request in requests
+        agent, prompt = _agent_for(request, decider, settings, output_type)
+        try:
+            result = await agent.run(
+                prompt,
+                model_settings={"timeout": timeout},
+                timeout=timeout,
             )
-        )
-    )
+        except RunTimedOut as exc:
+            raise TimeoutError(str(exc)) from exc
+        return _step_decision(result, getattr(decider, "model_name", model_name))
 
 
 def decide_all(
@@ -248,16 +286,18 @@ def decide_all(
     model_name: str = CONST_AI_JEV_MODEL,
     settings: Settings | None = None,
     timeout: float = CONST_ROADMAP_JEV_TIMEOUT_SECONDS,
-) -> list[DecisionResponse]:
-    """The responses of the decision model to `requests`, in order, sent at the same time on the
-    blocking portal of the process. With no `model`, each request builds its own model, the one
-    that `model_name` names, from `settings`. A request that takes longer than `timeout` seconds
-    raises `TimeoutError`. The first error raises."""
+    output_type: type[BaseModel] | None = None,
+) -> list[StepDecision]:
+    """Run decision requests synchronously via `build_agent(...).run_sync(...)`."""
     if not requests:
         return []
-    from devops_cli.ai.jev import jev_portal
+    from devops_cli.ai.jev import create_jev_model
 
-    return jev_portal().call(_decide_gathered, requests, model, model_name, settings, timeout)
+    decider = model or create_jev_model(model_name, settings=settings, timeout=timeout)
+    return [
+        _run_sync_one(request, decider, model_name, settings, timeout, output_type)
+        for request in requests
+    ]
 
 
 async def adecide_all(
@@ -267,14 +307,23 @@ async def adecide_all(
     model_name: str = CONST_AI_JEV_MODEL,
     settings: Settings | None = None,
     timeout: float = CONST_ROADMAP_JEV_TIMEOUT_SECONDS,
-) -> list[DecisionResponse]:
-    """The responses of the decision model to `requests`, in order, awaited on the event loop of a
-    caller that runs one. With no `model`, each request builds its own model, the one that
-    `model_name` names, from `settings`. A request that takes longer than `timeout` seconds raises
-    `TimeoutError`. The first error raises."""
+    output_type: type[BaseModel] | None = None,
+) -> list[StepDecision]:
+    """Await decision requests concurrently on the caller's running event loop via `build_agent`."""
     if not requests:
         return []
-    return await _decide_gathered(requests, model, model_name, settings, timeout)
+    from devops_cli.ai.jev import create_jev_model
+
+    decider = model or create_jev_model(model_name, settings=settings, timeout=timeout)
+    slots = asyncio.Semaphore(CONST_ROADMAP_DECISION_STEP_CONCURRENCY)
+    return list(
+        await asyncio.gather(
+            *(
+                _run_async_one(request, decider, model_name, settings, timeout, slots, output_type)
+                for request in requests
+            )
+        )
+    )
 
 
 def _subject_item_number(subject: object) -> int | None:
@@ -341,6 +390,7 @@ __all__ = [
     "DecisionStepError",
     "FailureClass",
     "SecretInDigestError",
+    "StepDecision",
     "Thresholds",
     "adecide_all",
     "band_of",

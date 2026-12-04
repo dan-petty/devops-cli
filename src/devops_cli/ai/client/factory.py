@@ -189,29 +189,34 @@ def _spend_capability(request_type: str, stage: str | None) -> Any:
         m = request_context.model
         asked = str(getattr(m, "model_name", getattr(m, "model_id", "unknown")))
         served_by = getattr(m, "served_by", None)
+        endpoint = served_by or getattr(m, "base_url", None)
         answered = response.model_name
         served_model = getattr(m, "served_model", None) or answered
         if answered:
             emit(AI_MODEL_ANSWERS_TOTAL, 1, model_answer_labels(asked, answered))
-        server_netloc = urlsplit(served_by).netloc if served_by else "unknown"
+        server_netloc = urlsplit(str(endpoint)).netloc if endpoint else "unknown"
         effective_served_by = None if served_by and is_gateway_server(served_by) else served_by
-        track_request_spend(
-            provider=CONST_AI_GATEWAY_PROVIDER
-            if served_by
-            else str(getattr(m, "system", "") or getattr(m, "provider", "") or "unknown"),
-            model=asked,
-            server=server_netloc,
-            served_by=effective_served_by,
-            served_model=served_model,
-            prompt_tokens=getattr(response.usage, "input_tokens", 0),
-            completion_tokens=getattr(response.usage, "output_tokens", 0),
-            reasoning_tokens=getattr(response.usage, "output_reasoning_tokens", 0),
-            cache_read_tokens=getattr(response.usage, "cache_read_tokens", 0),
-            cache_write_tokens=getattr(response.usage, "cache_write_tokens", 0),
-            request_type=request_type,
-            duration_seconds=duration_seconds,
-            stage=stage,
-        )
+        try:
+            track_request_spend(
+                provider=CONST_AI_GATEWAY_PROVIDER
+                if served_by
+                else str(getattr(m, "system", "") or getattr(m, "provider", "") or "unknown"),
+                model=asked,
+                server=server_netloc,
+                served_by=effective_served_by,
+                served_model=served_model,
+                prompt_tokens=getattr(response.usage, "input_tokens", 0),
+                completion_tokens=getattr(response.usage, "output_tokens", 0),
+                reasoning_tokens=getattr(response.usage, "output_reasoning_tokens", 0),
+                cache_read_tokens=getattr(response.usage, "cache_read_tokens", 0),
+                cache_write_tokens=getattr(response.usage, "cache_write_tokens", 0),
+                request_type=request_type,
+                duration_seconds=duration_seconds,
+                stage=stage,
+            )
+        except OSError, RuntimeError, TypeError, ValueError, KeyError:
+            # Spend reporting must not abort a completed model call (#4296, #5282).
+            return
 
     async def _spend_hook(
         ctx: RunContext[Any],
@@ -226,6 +231,18 @@ def _spend_capability(request_type: str, stage: str | None) -> Any:
         return response
 
     return Hooks(before_model_request=_start_hook, after_model_request=_spend_hook)
+
+
+def _is_decision_model(model: Any) -> bool:
+    """Return True when `model` (or its wrapped delegate) is a System One `DecisionModel`."""
+    from pydantic_ai.models.decision import DecisionModel
+
+    current = model
+    while current is not None:
+        if isinstance(current, DecisionModel):
+            return True
+        current = getattr(current, "wrapped", None)
+    return False
 
 
 def _styled_instructions(
@@ -281,7 +298,9 @@ def build_agent(
 
     agent_kwargs: dict[str, Any] = {
         "output_type": output_type,
-        "instructions": _styled_instructions(instructions),
+        "instructions": instructions
+        if _is_decision_model(model)
+        else _styled_instructions(instructions),
         "tools": tools,
         "capabilities": all_capabilities,
         **kwargs,

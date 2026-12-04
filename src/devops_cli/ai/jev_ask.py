@@ -22,23 +22,21 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Sequence
-from typing import Any, cast, overload
+from typing import Annotated, Any, Literal, overload
 
-from pydantic import JsonValue
+from pydantic import Field, JsonValue, create_model
 from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior, UserError
 from pydantic_ai.models.decision import (
-    ChoiceAnswer,
     ChoiceQuestion,
     DecisionQuestion,
     DecisionRequest,
-    NoulAnswer,
     NoulCriteria,
     NoulQuestion,
-    ScoreAnswer,
     ScoreQuestion,
 )
 
-from devops_cli.ai.jev import create_jev_model, decide_with_jev
+from devops_cli.ai.client.factory import build_agent
+from devops_cli.ai.jev import choice_type, create_jev_model, score_type
 from devops_cli.ai.jev_ask_models import JevAnswer, JevAskKind
 from devops_cli.config.constants import (
     CONST_AI_JEV_ASK_MAX_INPUT_BYTES,
@@ -204,37 +202,101 @@ def jev_request_body(request: DecisionRequest) -> dict[str, Any]:
     }
 
 
-def _typed_answer(
-    kind: JevAskKind, raw: Any, model_name: str, input_tokens: int, output_tokens: int
-) -> JevAnswer:
-    """Read the answer of Jev for one question into the typed result."""
-    usage = {"model": model_name, "input_tokens": input_tokens, "output_tokens": output_tokens}
+def _noul_field_type(yes: str, no: str) -> Any:
+    """Return bounded float when no criteria are given, or described bool when `--yes`/`--no` are set."""
+    if not (yes or no):
+        return float
+    true_opt = Annotated[Literal[True], Field(description=yes)] if yes else Literal[True]
+    false_opt = Annotated[Literal[False], Field(description=no)] if no else Literal[False]
+    return true_opt | false_opt
+
+
+def _noul_field_spec(item: str, yes: str, no: str) -> tuple[Any, Any]:
+    """Return `(field_type, FieldInfo)` for one `noul` question."""
+    field_type = _noul_field_type(yes, no)
+    if field_type is float:
+        return (field_type, Field(description=item, ge=0, le=1))
+    return (field_type, Field(description=item))
+
+
+def _build_ask_output_model(
+    kind: JevAskKind,
+    questions: Sequence[str],
+    options: Sequence[str],
+    levels: Sequence[str],
+    yes: str,
+    no: str,
+) -> tuple[type[Any], list[str]]:
+    """Build a Pydantic `output_type` model and ordered question keys for `ask_jev`."""
+    fields: dict[str, Any] = {}
+    if len(questions) > 1:
+        keys = [f"{_QUESTION_NAME}_{idx}" for idx in range(1, len(questions) + 1)]
+        for key, item in zip(keys, questions, strict=True):
+            fields[key] = _noul_field_spec(item, yes, no)
+        return create_model("JevAskNoulBatchOutput", **fields), keys
+
+    item = questions[0]
     if kind is JevAskKind.CHOICE:
-        choice = cast(ChoiceAnswer, raw)
+        criteria = {label: str(desc) for label, desc in _parse_options(options).items()}
+        fields[_QUESTION_NAME] = (choice_type(criteria), Field(description=item))
+    elif kind is JevAskKind.SCORE:
+        fields[_QUESTION_NAME] = (score_type(levels), Field(description=item))
+    else:
+        fields[_QUESTION_NAME] = _noul_field_spec(item, yes, no)
+    return create_model("JevAskOutput", **fields), [_QUESTION_NAME]
+
+
+def _recover_noul(value: Any, details: dict[str, Any], key: str) -> float:
+    """Extract a `noul` probability from a bounded float or a bool+confidence pair."""
+    if isinstance(value, bool):
+        sureness = float(details.get("confidence", {}).get(key, 1.0))
+        return 0.5 + 0.5 * sureness if value else 0.5 - 0.5 * sureness
+    return float(value)
+
+
+def _answer_from_run(
+    kind: JevAskKind,
+    key: str,
+    output: Any,
+    details: dict[str, Any],
+    model_name: str,
+    input_tokens: int,
+    output_tokens: int,
+) -> JevAnswer:
+    """Build `JevAnswer` for one field key from an `Agent.run_sync` result."""
+    usage = {"model": model_name, "input_tokens": input_tokens, "output_tokens": output_tokens}
+    value = getattr(output, key)
+    probs = details.get("probabilities", {}).get(key, {})
+    confidences = details.get("confidence", {})
+    scores = details.get("scores", {})
+    if kind is JevAskKind.CHOICE:
+        picked = str(value)
+        prob_map = {str(k): float(v) for k, v in probs.items()}
         return JevAnswer(
             kind=kind,
-            answer=choice.choice,
-            probability=choice.probabilities.get(choice.choice, 0.0),
-            confidence=choice.confidence,
-            probabilities=dict(choice.probabilities),
+            answer=picked,
+            probability=prob_map.get(picked, 0.0),
+            confidence=float(confidences.get(key, 0.0)),
+            probabilities=prob_map,
             **usage,
         )
     if kind is JevAskKind.SCORE:
-        scored = cast(ScoreAnswer, raw)
+        score = float(scores.get(key, float(value)))
+        prob_map = {str(level): float(p) for level, p in sorted(probs.items())}
         return JevAnswer(
             kind=kind,
-            answer=f"{scored.score:g}",
-            confidence=scored.confidence,
-            score=scored.score,
-            probabilities={str(level): p for level, p in sorted(scored.probabilities.items())},
+            answer=f"{score:g}",
+            confidence=float(confidences.get(key, 0.0)),
+            score=score,
+            probabilities=prob_map,
             **usage,
         )
-    yes_no = cast(NoulAnswer, raw)
+    prob = _recover_noul(value, details, key)
     return JevAnswer(
         kind=kind,
-        answer=_noul_label(yes_no.noul),
-        probability=yes_no.noul,
-        probabilities={"yes": yes_no.noul, "no": round(1.0 - yes_no.noul, 6)},
+        answer=_noul_label(prob),
+        probability=prob,
+        probabilities={"yes": prob, "no": round(1.0 - prob, 6)},
         **usage,
     )
 
@@ -283,26 +345,37 @@ def ask_jev(
     Raises ValidationError before any request when context is missing, inputs exceed bounds, or text
     holds a secret, and ModelGatewayUnreachableError on transport failure or timeout.
     """
-    request = build_jev_request(
-        kind, question, context=context, options=options, levels=levels, yes=yes, no=no
+    questions = _normalize_questions(question)
+    build_jev_request(
+        kind, questions, context=context, options=options, levels=levels, yes=yes, no=no
     )
+    output_model, keys = _build_ask_output_model(kind, questions, options, levels, yes, no)
     active = settings or load_settings()
     model = create_jev_model(settings=active, timeout=CONST_AI_JEV_ASK_TIMEOUT_SECONDS)
     try:
-        response = decide_with_jev(
-            request,
-            model=model,
-            model_settings={"timeout": CONST_AI_JEV_ASK_TIMEOUT_SECONDS},
+        agent = build_agent(
+            model,
+            output_type=output_model,
+            settings=active,
+            request_type="ask_jev",
         )
-        usage = response.usage
-        keys = list(request.questions)
+        result = agent.run_sync(
+            context,
+            model_settings={"timeout": CONST_AI_JEV_ASK_TIMEOUT_SECONDS},
+            timeout=CONST_AI_JEV_ASK_TIMEOUT_SECONDS,
+        )
+        details = result.response.provider_details or {}
+        usage = result.usage
+        answered_model = result.response.model_name or CONST_AI_JEV_MODEL
         typed_list = [
-            _typed_answer(
+            _answer_from_run(
                 kind,
-                response.answers[key],
-                response.model_name,
-                usage.input_tokens,
-                usage.output_tokens,
+                key,
+                result.output,
+                details,
+                answered_model,
+                int(usage.input_tokens or 0),
+                int(usage.output_tokens or 0),
             )
             for key in keys
         ]

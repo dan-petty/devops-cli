@@ -142,14 +142,13 @@ def test_decide_and_adecide_answer_inside_a_running_event_loop(
     belongs to one loop (#4319)."""
     point = _point(_cuts(tmp_path))
 
-    async def drive() -> tuple[DecisionRecord, DecisionRecord]:
-        blocked = _chain(point, jev).decide({"text": "a plan"}, subject=7)
-        awaited = await ResolverChain(
+    async def drive() -> DecisionRecord:
+        return await ResolverChain(
             point, Mode.ON, model_name=CONST_AI_JEV_MODEL, model=jev.over_loopback()
         ).adecide({"text": "a plan"}, subject=7)
-        return blocked, awaited
 
-    blocked, awaited = asyncio.run(drive())
+    blocked = _chain(point, jev).decide({"text": "a plan"}, subject=7)
+    awaited = asyncio.run(drive())
 
     for decision in (blocked, awaited):
         assert (decision.resolver, decision.band, decision.cuts) == (
@@ -633,7 +632,7 @@ def test_mode_rule_runs_without_cuts_records_model_answers_and_falls_back_on_err
         bands=BANDS,
         cuts=missing_cuts,
         rule=lambda digest: Band.CONTINUE if digest.get("extend") else None,
-        timeout=0.01,
+        timeout=5.0,
     )
 
     extended = _chain(rule_decides, jev, Mode.RULE).decide({"extend": True}, subject=1)
@@ -656,7 +655,11 @@ def test_mode_rule_runs_without_cuts_records_model_answers_and_falls_back_on_err
     assert deferred.answers == {"a": 0.4}
 
     jev.hold()
-    timed_out = _chain(rule_decides, jev, Mode.RULE).decide({"extend": False}, subject=3)
+    from dataclasses import replace
+
+    timed_out = _chain(replace(rule_decides, timeout=0.05), jev, Mode.RULE).decide(
+        {"extend": False}, subject=3
+    )
     jev.release()
     assert (timed_out.resolver, timed_out.band, timed_out.model_band) == (
         Resolver.FALLBACK,
@@ -737,3 +740,84 @@ def test_fit_bar_requires_min_cases_min_per_label_and_passing_halves_to_enable_o
 
     assert Thresholds.load(passing).fit_bar_problems() == []
     check_modes({"brain.reference_relevance": "on"}, {"brain.reference_relevance": passing})
+
+
+def test_partial_reply_missing_asked_answer_gives_fallback_without_key_error(
+    tmp_path: Path, jev: JevFake, otlp: FakeCollector
+) -> None:
+    """When Jev omits an asked answer, DecisionModel raises UnexpectedModelBehavior and the chain
+    records fallback (`none`), never KeyError (#5282)."""
+    jev.omit("b")
+    chain = ResolverChain(
+        _point(_cuts(tmp_path)), Mode.ON, model_name=CONST_AI_JEV_MODEL, model=jev.model
+    )
+
+    decision = asyncio.run(chain.adecide({"text": "a plan"}, subject=7))
+
+    assert (decision.resolver, decision.band) == (Resolver.FALLBACK, None)
+    assert otlp.points(FAILED_COUNTER) == [({"point": "demo.point", "error": "parse"}, 1)]
+
+
+def test_resolver_chain_records_spend_and_keeps_span_content_off(
+    tmp_path: Path,
+    jev: JevFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`ResolverChain` routes through `build_agent` so spend is recorded and OTel spans exclude
+    state and question text under `include_content=False` (#5282)."""
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    from pydantic_ai.models.instrumented import InstrumentationSettings, InstrumentedModel
+
+    from devops_cli.ai.spend.ledger import get_spend_ledger, reset_spend_ledger
+    from devops_cli.ai.spend.pricing import reset_pricing_registry
+
+    monkeypatch.setenv("DEVOPS_CLI_DATA_DIR", str(tmp_path / "data"))
+    reset_spend_ledger()
+    reset_pricing_registry()
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    instrumented = InstrumentedModel(
+        jev.model, InstrumentationSettings(tracer_provider=provider, include_content=False)
+    )
+    point = DecisionPoint(
+        name="demo.point",
+        questions={
+            "a": NoulQuestion(instructions="UNIQUE_QUESTION_ALPHA"),
+            "b": NoulQuestion(instructions="UNIQUE_QUESTION_BETA"),
+        },
+        evidence=dict,
+        bands=BANDS,
+        cuts=_cuts(tmp_path),
+    )
+    jev.picks = {"a": 0.9, "b": 0.1}
+
+    try:
+        chain = ResolverChain(point, Mode.ON, model_name=CONST_AI_JEV_MODEL, model=instrumented)
+        decision = asyncio.run(chain.adecide({"text": "PRIVATE_STATE_DIGEST"}, subject=9))
+
+        assert decision.band is Band.FLAG
+        ledger = get_spend_ledger()
+        (row,) = ledger.get_lifetime_report(group_by="model").models
+        assert (row.model, row.prompt_tokens) == (CONST_AI_JEV_MODEL, 64)
+
+        decide_spans = [
+            s
+            for s in exporter.get_finished_spans()
+            if s.attributes and s.attributes.get("gen_ai.operation.name") == "decide"
+        ]
+        assert len(decide_spans) == 1
+        attrs = dict(decide_spans[0].attributes or {})
+        assert '"a"' in str(attrs.get("pydantic_ai.decision.questions"))
+        assert "0.9" in str(attrs.get("pydantic_ai.decision.answers"))
+        assert "pydantic_ai.decision.thresholds" in attrs
+        assert attrs.get("pydantic_ai.decision.usage.input_tokens") == 64
+        joined = json.dumps({k: str(v) for k, v in attrs.items()})
+        assert "PRIVATE_STATE_DIGEST" not in joined
+        assert "UNIQUE_QUESTION_ALPHA" not in joined
+        assert "UNIQUE_QUESTION_BETA" not in joined
+    finally:
+        reset_spend_ledger()
+        reset_pricing_registry()

@@ -1,37 +1,27 @@
 """TypeSafe Jev (`typesafe/jev-1.14`) System One decision model integration.
 
 This module implements the TypeSafe Jev cookbook patterns (`https://docs.typesafe.ai/cookbooks`)
-on top of `pydantic_ai`'s native `DecisionModel` and `SystemOneModel` primitives:
-Model routing by calibrated probability and a complexity rubric (`route_with_jev`), and the
-`auto` mode of the agentic tool calls (`build_auto_tool_model`). The other cookbook functions had
-no caller and left (#5276).
+on top of `pydantic_ai`'s `Agent` and `SystemOneModel` primitives (#5282):
+model routing by calibrated probability and a complexity rubric (`route_with_jev`), the
+`auto` mode of agentic tool calls (`build_auto_tool_model`), and shared schema/prompt helpers
+used across Jev callers (`prompt_for_state`, `choice_type`, `score_type`).
 """
 
 from __future__ import annotations
 
-import atexit
-import threading
-from collections.abc import Mapping
-from contextlib import ExitStack
+import functools
+import operator
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Final, Literal, cast
+from enum import IntEnum
+from typing import Annotated, Any, Final, Literal, cast
 
-from anyio.from_thread import BlockingPortal, start_blocking_portal
-from pydantic import JsonValue
-from pydantic_ai.models.decision import (
-    ChoiceAnswer,
-    ChoiceQuestion,
-    DecisionModel,
-    DecisionModelSettings,
-    DecisionQuestion,
-    DecisionRequest,
-    DecisionResponse,
-    NoulAnswer,
-    NoulQuestion,
-    ScoreAnswer,
-    ScoreQuestion,
-)
+from pydantic import Field, JsonValue, create_model
+from pydantic_ai import UseEnumMemberDocstrings
+from pydantic_ai.messages import StructuredContent, UserContent
+from pydantic_ai.models.decision import DecisionModel, DecisionModelSettings, DecisionQuestion
 
+from devops_cli.ai.client.factory import build_agent
 from devops_cli.ai.pydantic_ai_bridge import build_auto_tool_model, resolve_pydantic_ai_model
 from devops_cli.config.constants import (
     CONST_AI_JEV_CONTEXT_WINDOW,
@@ -82,6 +72,19 @@ _COMPLEXITY_RUBRIC: Final[list[JsonValue]] = [
 ]
 
 
+class ComplexityLevel(UseEnumMemberDocstrings, IntEnum):
+    """0-3 engineering task complexity rubric for `route_with_jev`."""
+
+    TRIVIAL = 0
+    """0: Trivial lookup, formatting change, or single-line configuration edit."""
+    STANDARD = 1
+    """1: Standard single-module code change or unit test update."""
+    MULTI_MODULE = 2
+    """2: Multi-module feature, bug fix, or workflow integration."""
+    COMPLEX = 3
+    """3: Complex architectural refactor, security control, or multi-step root-cause repair."""
+
+
 @dataclass(frozen=True)
 class JevRouteDecision:
     """Calibrated routing decision from `route_with_jev`. `extra_probabilities` holds the Noul
@@ -98,6 +101,37 @@ class JevRouteDecision:
     reasoning_effort: Literal["low", "medium", "high"]
     escalated: bool
     extra_probabilities: dict[str, float] = field(default_factory=dict)
+
+
+def prompt_for_state(state: JsonValue) -> str | list[UserContent]:
+    """Build the Agent user prompt so plain strings stay text and dicts travel as `StructuredContent`."""
+    if isinstance(state, str):
+        return state
+    return [StructuredContent(state)]
+
+
+def choice_type(options: Mapping[str, str | None]) -> Any:
+    """Build an annotated pick-one Literal/Union type carrying optional option descriptions."""
+    lit_ctor: Any = Literal
+    ann_ctor: Any = Annotated
+    members: list[Any] = []
+    for label, description in options.items():
+        lit = lit_ctor[label]
+        members.append(ann_ctor[lit, Field(description=description)] if description else lit)
+    if len(members) == 1:
+        return members[0]
+    return functools.reduce(operator.or_, members)
+
+
+def score_type(levels: Sequence[str]) -> Any:
+    """Build a 0..N-1 annotated rubric Union type carrying each level's description."""
+    lit_ctor: Any = Literal
+    ann_ctor: Any = Annotated
+    members = [
+        ann_ctor[lit_ctor[index], Field(description=description)]
+        for index, description in enumerate(levels)
+    ]
+    return functools.reduce(operator.or_, members)
 
 
 def create_jev_model(
@@ -125,94 +159,6 @@ def create_jev_model(
     return cast(DecisionModel[Any], resolved)
 
 
-_portal_lock = threading.Lock()
-_portal_stack: ExitStack | None = None
-_portal: BlockingPortal | None = None
-
-
-def jev_portal() -> BlockingPortal:
-    """The one event loop that runs every Jev request of this process, started on first use.
-
-    The HTTP client of a model dials on the event loop of its first request, and its pooled
-    connections belong to that loop. `asyncio.run` closes the loop at the end of each request, so
-    a second request on the same model failed with `RuntimeError: Event loop is closed` (#4319).
-    An anyio blocking portal keeps one loop open in a thread until the process ends.
-    """
-    global _portal, _portal_stack
-    with _portal_lock:
-        if _portal is None:
-            _portal_stack = ExitStack()
-            _portal = _portal_stack.enter_context(start_blocking_portal())
-        return _portal
-
-
-def reset_jev_portal() -> None:
-    """Stop the loop of the Jev requests. The next request starts a new one. A model that has
-    served a request on the stopped loop must not serve another one, so tests call this between
-    tests and the process calls it at exit."""
-    global _portal, _portal_stack
-    with _portal_lock:
-        stack, _portal, _portal_stack = _portal_stack, None, None
-    if stack is not None:
-        stack.close()
-
-
-atexit.register(reset_jev_portal)
-
-
-def record_jev_spend(response: DecisionResponse) -> None:
-    """Record one Jev decision call in the spend ledger (#4296).
-
-    A Jev call runs no Agent, so the spend hook of `build_agent` never sees it. The ledger prices
-    the answer at the Jev price of `_HOSTED_GROUP_PRICES`, and the call stays intact when the
-    ledger cannot write or the answer names no usage.
-    """
-    usage = getattr(response, "usage", None)
-    if usage is None:
-        return
-    from devops_cli.ai.spend.ledger import track_request_spend
-    from devops_cli.config.constants import CONST_AI_GATEWAY_PROVIDER
-
-    try:
-        track_request_spend(
-            provider=CONST_AI_GATEWAY_PROVIDER,
-            model=CONST_AI_JEV_MODEL,
-            server=CONST_AI_JEV_MODEL,
-            served_model=CONST_AI_JEV_MODEL,
-            prompt_tokens=getattr(usage, "input_tokens", 0),
-            completion_tokens=getattr(usage, "output_tokens", 0),
-            reasoning_tokens=getattr(usage, "output_reasoning_tokens", 0),
-        )
-    except OSError, RuntimeError, TypeError, ValueError, KeyError:
-        # The spend record is a report, and a Jev answer that the caller holds is worth more. The
-        # ledger refuses a broken row with these errors, and a settings file with no data dir.
-        return
-
-
-def decide_with_jev(
-    request: DecisionRequest,
-    *,
-    model: DecisionModel[Any] | None = None,
-    settings: Settings | None = None,
-    model_settings: DecisionModelSettings | None = None,
-) -> DecisionResponse:
-    """Send one request to a Jev model and return the typed response.
-
-    Without `model`, the function builds the Jev model from `settings`. The call may come from any
-    thread, also from a thread that runs an event loop, and the same model may serve any number of
-    calls. `model_settings` of the call win over the settings of the model. The function raises
-    the exception that `DecisionModel.decide` raises.
-    """
-    decision_model = model or create_jev_model(settings=settings)
-    effective_settings = cast(
-        DecisionModelSettings,
-        {**(getattr(decision_model, "settings", None) or {}), **(model_settings or {})},
-    )
-    response = jev_portal().call(decision_model.decide, request, effective_settings)
-    record_jev_spend(response)
-    return response
-
-
 def _effort_for_score(score: float, *, escalated: bool) -> Literal["low", "medium", "high"]:
     """Map a 0-3 complexity score to a reasoning effort level."""
     if escalated or score >= 2.0:
@@ -232,66 +178,72 @@ def route_with_jev(
     high_risk_threshold: float = CONST_AI_JEV_HIGH_RISK_THRESHOLD,
     extra_questions: Mapping[str, DecisionQuestion] | None = None,
 ) -> JevRouteDecision:
-    """Route a task state across model tiers using Jev's probability and rubric primitives.
-
-    Implements the TypeSafe "Routing by probability" cookbook:
-    - Evaluates `tier` (`ChoiceQuestion`), `complexity` (`ScoreQuestion`), and `high_risk`
-      (`NoulQuestion`) in one parallel request.
-    - Escalates to the highest capability tier when `high_risk` meets `high_risk_threshold` or
-      when the picked tier's probability falls below `route_threshold`.
-
-    `extra_questions` adds one Noul question for each entry to the same request, and the answer of
-    each goes to `extra_probabilities`, by name (#4284).
-    """
+    """Route a task state across model tiers using Jev's probability and rubric primitives."""
     candidate_tiers = dict(tiers or DEFAULT_ROUTING_TIERS)
     if len(candidate_tiers) < 2:
         raise ValueError("tiers must contain at least two candidate models.")
     decision_model = model or create_jev_model(settings=settings, route_threshold=route_threshold)
-    questions: dict[str, DecisionQuestion] = {
-        "tier": ChoiceQuestion(
-            instructions="Which model tier best fits this task state?",
-            criteria=cast(dict[str, JsonValue], candidate_tiers),
+    fields: dict[str, Any] = {
+        "tier": (
+            choice_type(candidate_tiers),
+            Field(description="Which model tier best fits this task state?"),
         ),
-        "complexity": ScoreQuestion(
-            instructions="How complex is this engineering task?",
-            criteria=list(_COMPLEXITY_RUBRIC),
+        "complexity": (
+            ComplexityLevel,
+            Field(description="How complex is this engineering task?"),
         ),
-        "high_risk": NoulQuestion(
-            instructions=(
-                "Does this task modify credentials, access controls, network boundaries, "
-                "cluster secrets, or production state?"
+        "high_risk": (
+            float,
+            Field(
+                ge=0,
+                le=1,
+                description=(
+                    "Does this task modify credentials, access controls, network boundaries, "
+                    "cluster secrets, or production state?"
+                ),
             ),
         ),
     }
-    questions.update(extra_questions or {})
-    response = decide_with_jev(
-        DecisionRequest(state=state, questions=questions), model=decision_model
+    for name, question in (extra_questions or {}).items():
+        desc = (
+            question.instructions
+            if isinstance(question.instructions, str)
+            else str(question.instructions or name)
+        )
+        fields[name] = (float, Field(ge=0, le=1, description=desc))
+    output_model = create_model("JevRouteOutput", **fields)
+    agent = build_agent(
+        decision_model,
+        output_type=output_model,
+        settings=settings,
+        request_type="decision",
     )
-    tier_ans = cast(ChoiceAnswer, response.answers["tier"])
-    comp_ans = cast(ScoreAnswer, response.answers["complexity"])
-    risk_ans = cast(NoulAnswer, response.answers["high_risk"])
-    extra = {
-        name: cast(NoulAnswer, response.answers[name]).noul for name in (extra_questions or {})
-    }
+    result = agent.run_sync(prompt_for_state(state))
+    details = result.response.provider_details or {}
+    tier_probs = dict(details.get("probabilities", {}).get("tier", {}))
+    tier_conf = float(details.get("confidence", {}).get("tier", 0.0))
+    comp_score = float(
+        details.get("scores", {}).get("complexity", float(int(result.output.complexity)))
+    )
+    picked = str(result.output.tier)
+    high_risk_prob = float(result.output.high_risk)
+    extra = {name: float(getattr(result.output, name)) for name in (extra_questions or {})}
 
-    picked = tier_ans.choice
-    picked_prob = tier_ans.probabilities.get(picked, 0.0)
+    picked_prob = float(tier_probs.get(picked, 0.0))
     top_tier = list(candidate_tiers.keys())[-1]
     escalated = (
-        risk_ans.noul >= high_risk_threshold
-        or picked_prob < route_threshold
-        or comp_ans.score >= 2.5
+        high_risk_prob >= high_risk_threshold or picked_prob < route_threshold or comp_score >= 2.5
     )
     selected = top_tier if escalated else picked
     return JevRouteDecision(
         selected_model=selected,
         picked_model=picked,
         route_probability=picked_prob,
-        route_confidence=tier_ans.confidence,
-        probabilities=dict(tier_ans.probabilities),
-        complexity_score=comp_ans.score,
-        high_risk_probability=risk_ans.noul,
-        reasoning_effort=_effort_for_score(comp_ans.score, escalated=escalated),
+        route_confidence=tier_conf,
+        probabilities=tier_probs,
+        complexity_score=comp_score,
+        high_risk_probability=high_risk_prob,
+        reasoning_effort=_effort_for_score(comp_score, escalated=escalated),
         escalated=escalated,
         extra_probabilities=extra,
     )
@@ -299,10 +251,14 @@ def route_with_jev(
 
 __all__ = [
     "DEFAULT_ROUTING_TIERS",
+    "ComplexityLevel",
     "JevRouteDecision",
     "build_auto_tool_model",
+    "choice_type",
+    "context_window",
     "create_jev_model",
-    "decide_with_jev",
-    "jev_portal",
+    "max_diff_tokens",
+    "prompt_for_state",
     "route_with_jev",
+    "score_type",
 ]

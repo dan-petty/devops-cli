@@ -1,58 +1,48 @@
-"""Jev decides the proposal fields of intake (#4298).
+"""Jev decides the proposal fields of intake (#4298, #5282).
 
 TypeSafe Jev (`typesafe/jev-1.14`) is a System One decision model: it answers pick-one, rubric and
-yes/no questions with a probability and a confidence, and writes no text. One request carries a
-question for each field that has a fixed list:
+yes/no questions with a probability and a confidence, and writes no text. `JevIntakeModel` sends one
+typed Agent output model through `build_agent`:
 
-- `type`: a `ChoiceQuestion` over the `type/*` labels, asked only when the title gives none;
-- `priority`: a `ChoiceQuestion` over the priorities a model may propose;
-- `value` and `effort`: a `ScoreQuestion` of three levels each;
-- `duplicate_of_<number>`: a `NoulQuestion` for each nearest item.
+- `type`: a pick-one field over the `type/*` labels, asked only when the title gives none;
+- `value` and `effort`: `IntEnum` rubrics (`ValueLevel`, `EffortLevel`) using `UseEnumMemberDocstrings`;
+- `duplicates`: a `list` field over the shortlist options (one `NoulQuestion` per nearest item).
 
-The answers become the same `ModelProposal` that the triage model returns, so the checks of
-intake decide which values stand. A neighbour whose probability reaches the threshold is a
-possible original, and intake only flags it: the candidate is still placed. Jev gives no
-evidence for a P0 and no related item.
+The answers become the same `ModelProposal` that the triage model returns, so the checks of intake
+decide which values stand. A neighbour whose probability reaches the threshold is a possible original,
+and intake only flags it: the candidate is still placed. Jev gives no evidence for a P0 and no related item.
 
-With `roadmap.intake.jev` set to `shadow`, `intake_jev_shadow` uses the questions and the answers of
-this module for an observation, and the triage model decides.
+With `roadmap.intake.jev` set to `shadow`, `intake_jev_shadow` uses the answers of this module for an
+observation, and the triage model decides.
 
-Jev fails open. An error, a timeout or a confidence below the least leaves the whole proposal to
-the triage model, and a counter records which fields came from which model. Mode `shadow` counts
-in the same counter, with its own outcomes. The evaluation
-(`devops roadmap eval jev`) builds the model with `fall_back=False`, so a Jev failure shows as a
-skipped candidate and the report compares Jev alone.
+Jev fails open. An error, a timeout, a missing answer (`UnexpectedModelBehavior`) or a confidence below
+the least leaves the whole proposal to the triage model, and a counter records which fields came from
+which model. Mode `shadow` counts in the same counter, with its own outcomes.
 """
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from collections.abc import Sequence
-from enum import StrEnum
+from enum import IntEnum, StrEnum
 from typing import Any, cast
 
-import httpx2
-from pydantic import JsonValue
+from pydantic import Field, JsonValue, create_model
+from pydantic_ai import UseEnumMemberDocstrings
 from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior, UserError
 from pydantic_ai.models.decision import (
     ChoiceAnswer,
-    ChoiceQuestion,
+    DecisionAnswer,
     DecisionModel,
-    DecisionModelSettings,
-    DecisionQuestion,
-    DecisionRequest,
     DecisionResponse,
     NoulAnswer,
-    NoulCriteria,
-    NoulQuestion,
     ScoreAnswer,
-    ScoreQuestion,
 )
 
+from devops_cli.ai.client.factory import build_agent
+from devops_cli.ai.jev import choice_type, create_jev_model, prompt_for_state
 from devops_cli.config.constants import (
     CONST_ROADMAP_JEV_DATA_NOTE,
-    CONST_ROADMAP_JEV_DUPLICATE_NO,
     CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD,
     CONST_ROADMAP_JEV_DUPLICATE_YES,
     CONST_ROADMAP_JEV_EFFORT_LEVELS,
@@ -75,8 +65,30 @@ from devops_cli.telemetry.instruments import ROADMAP_INTAKE_JEV_FIELDS_TOTAL, em
 
 logger = logging.getLogger(__name__)
 
-_DUPLICATE_PREFIX = "duplicate_of_"
+_DUPLICATES_FIELD = "duplicates"
 _Levels = tuple[tuple[str, str], ...]
+
+
+class ValueLevel(UseEnumMemberDocstrings, IntEnum):
+    """0-2 Value rubric for intake (`CONST_ROADMAP_JEV_VALUE_LEVELS`)."""
+
+    LOW = 0
+    """Few users or maintainers notice the change."""
+    MEDIUM = 1
+    """The change helps a group of users or maintainers in their normal work."""
+    HIGH = 2
+    """The change helps most users."""
+
+
+class EffortLevel(UseEnumMemberDocstrings, IntEnum):
+    """0-2 Effort rubric for intake (`CONST_ROADMAP_JEV_EFFORT_LEVELS`)."""
+
+    LOW = 0
+    """One module or one document, with a small test."""
+    MEDIUM = 1
+    """Several modules, or a new command or check with its tests and documents."""
+    HIGH = 2
+    """A new subsystem, a migration, or a change that crosses many packages."""
 
 
 class JevField(StrEnum):
@@ -111,46 +123,62 @@ class JevUnusableError(ValueError):
 
 
 # A failed call of Jev: the library raises `ModelAPIError` for HTTP and connection errors,
-# `UnexpectedModelBehavior` for a body it can't read, `UserError` for a request it can't send;
-# the model comes from the gateway settings, whose errors are `DevOpsCLIError`s.
-FAILED = (ModelAPIError, UnexpectedModelBehavior, UserError, DevOpsCLIError, OSError)
+# `UnexpectedModelBehavior` for a body it can't read or missing answers, `UserError` for a request
+# it can't send; the model comes from the gateway settings, whose errors are `DevOpsCLIError`s.
+FAILED = (ModelAPIError, UnexpectedModelBehavior, UserError, DevOpsCLIError, OSError, TimeoutError)
 
 
 def _instruction(field: JevField, **named: object) -> str:
     return CONST_ROADMAP_JEV_INSTRUCTIONS[field.value].format(**named) + CONST_ROADMAP_JEV_DATA_NOTE
 
 
-def _rubric(levels: _Levels) -> list[JsonValue]:
-    return [meaning for _name, meaning in levels]
-
-
-def _type_criteria(request: ProposalRequest) -> dict[str, JsonValue]:
+def _type_criteria(request: ProposalRequest) -> dict[str, str]:
     meanings = dict(request.type_notes)
-    return {label: meanings.get(label) or label for label in request.types}
+    return {label: str(meanings.get(label) or label) for label in request.types}
 
 
-def _questions(request: ProposalRequest) -> dict[str, DecisionQuestion]:
-    """The questions of one request: a choice for type, two rubrics and a noul for each nearest item."""
-    questions: dict[str, DecisionQuestion] = {}
-    if request.needs_type:
-        questions[JevField.TYPE] = ChoiceQuestion(
-            instructions=_instruction(JevField.TYPE), criteria=_type_criteria(request)
+def _intake_output_model(request: ProposalRequest) -> type[Any]:
+    """Build the Pydantic output model holding rubrics, type pick-one, and duplicate list."""
+    fields: dict[str, Any] = {}
+    if request.needs_type and len(request.types) >= 2:
+        fields[JevField.TYPE] = (
+            choice_type(_type_criteria(request)),
+            Field(description=_instruction(JevField.TYPE)),
         )
-    questions[JevField.VALUE] = ScoreQuestion(
-        instructions=_instruction(JevField.VALUE), criteria=_rubric(CONST_ROADMAP_JEV_VALUE_LEVELS)
+    fields[JevField.VALUE] = (
+        ValueLevel,
+        Field(description=_instruction(JevField.VALUE)),
     )
-    questions[JevField.EFFORT] = ScoreQuestion(
-        instructions=_instruction(JevField.EFFORT),
-        criteria=_rubric(CONST_ROADMAP_JEV_EFFORT_LEVELS),
+    fields[JevField.EFFORT] = (
+        EffortLevel,
+        Field(description=_instruction(JevField.EFFORT)),
     )
-    for near in request.shortlist:
-        questions[f"{_DUPLICATE_PREFIX}{near.number}"] = NoulQuestion(
-            instructions=_instruction(JevField.DUPLICATE, number=near.number),
-            criteria=NoulCriteria(
-                true=CONST_ROADMAP_JEV_DUPLICATE_YES, false=CONST_ROADMAP_JEV_DUPLICATE_NO
-            ),
+    if len(request.shortlist) >= 2:
+        dup_options = {str(n.number): CONST_ROADMAP_JEV_DUPLICATE_YES for n in request.shortlist}
+        list_ctor: Any = list
+        fields[_DUPLICATES_FIELD] = (
+            list_ctor[choice_type(dup_options)],
+            Field(description=_instruction(JevField.DUPLICATE, number="each listed item")),
         )
-    return questions
+    elif len(request.shortlist) == 1:
+        near = request.shortlist[0]
+        dup_single_fields: dict[str, Any] = {
+            str(near.number): (
+                float,
+                Field(
+                    ge=0,
+                    le=1,
+                    description=_instruction(JevField.DUPLICATE, number=near.number),
+                ),
+            )
+        }
+        single_model: type[Any] = create_model("IntakeDuplicateSingle", **dup_single_fields)
+        fields[_DUPLICATES_FIELD] = (
+            single_model,
+            Field(description=_instruction(JevField.DUPLICATE, number=near.number)),
+        )
+    output_type: type[Any] = create_model("IntakeJevOutput", **fields)
+    return output_type
 
 
 def _state(request: ProposalRequest) -> JsonValue:
@@ -175,7 +203,9 @@ def _confident(name: str, answer: ChoiceAnswer | ScoreAnswer, least: float) -> N
 
 def _choice(name: str, response: DecisionResponse, least: float) -> tuple[str, str]:
     """The option a choice answer picked, and the reason line for it."""
-    answer = cast(ChoiceAnswer, response.answers[name])
+    answer = response.answers.get(name)
+    if not isinstance(answer, ChoiceAnswer):
+        raise UnexpectedModelBehavior(f"Missing or invalid answer for {name!r}")
     _confident(name, answer, least)
     reason = MESSAGES.roadmap.intake_jev_choice_reason.format(
         choice=answer.choice, probability=answer.probabilities.get(answer.choice, 0.0)
@@ -190,7 +220,9 @@ def level_name(answer: ScoreAnswer, levels: _Levels) -> str:
 
 def _level(name: str, levels: _Levels, response: DecisionResponse, least: float) -> tuple[str, str]:
     """The level a score answer rounds to, and the reason line for it."""
-    answer = cast(ScoreAnswer, response.answers[name])
+    answer = response.answers.get(name)
+    if not isinstance(answer, ScoreAnswer):
+        raise UnexpectedModelBehavior(f"Missing or invalid answer for {name!r}")
     _confident(name, answer, least)
     picked = level_name(answer, levels)
     reason = MESSAGES.roadmap.intake_jev_score_reason.format(
@@ -206,7 +238,12 @@ def best_neighbour(
     a request with no nearest item."""
     best_near, best = None, 0.0
     for near in request.shortlist:
-        probability = cast(NoulAnswer, response.answers[f"{_DUPLICATE_PREFIX}{near.number}"]).noul
+        raw = response.answers.get(f"{_DUPLICATES_FIELD}.{near.number}") or response.answers.get(
+            f"duplicate_of_{near.number}"
+        )
+        if not isinstance(raw, NoulAnswer):
+            raise UnexpectedModelBehavior(f"Missing duplicate answer for #{near.number}")
+        probability = raw.noul
         if probability > best:
             best_near, best = near, probability
     return best_near, best
@@ -250,32 +287,46 @@ def asked_fields(request: ProposalRequest) -> list[JevField]:
     return fields + ([JevField.DUPLICATE] if request.shortlist else [])
 
 
-async def _decide_in_context(
-    decider: DecisionModel[Any], request: DecisionRequest, settings: DecisionModelSettings
+def _to_decision_response(
+    request: ProposalRequest, output: Any, details: dict[str, Any], model_name: str
 ) -> DecisionResponse:
-    """One request inside the context of the model. Each request runs on its own event loop,
-    and the context makes a provider that owns its client replace one that a closed loop left."""
-    async with decider:
-        response = await decider.decide(request, settings)
-    from devops_cli.ai.jev import record_jev_spend
-
-    record_jev_spend(response)
-    return response
-
-
-async def _decide_and_close(
-    decider: DecisionModel[Any], request: DecisionRequest, settings: DecisionModelSettings
-) -> DecisionResponse:
-    """One request with a model that only this request uses. The client of a model that the
-    gateway settings build is not the provider's own: it belongs to the caller, who closes it
-    on the loop that used it, or its connections outlive that loop and the next request fails
-    with `Event loop is closed`."""
-    try:
-        return await _decide_in_context(decider, request, settings)
-    finally:
-        client = getattr(decider, "client", None)
-        if isinstance(client, httpx2.AsyncClient):
-            await client.aclose()
+    """Materialize a `DecisionResponse` from `Agent` output and `provider_details`."""
+    answers: dict[str, DecisionAnswer] = {}
+    confidences = details.get("confidence", {})
+    probs = details.get("probabilities", {})
+    scores = details.get("scores", {})
+    if request.needs_type:
+        if hasattr(output, JevField.TYPE):
+            picked_type = str(output.type)
+            type_conf = float(confidences.get(JevField.TYPE, 1.0))
+            type_probs = {str(k): float(v) for k, v in probs.get(JevField.TYPE, {}).items()}
+        else:
+            picked_type = str(request.types[0])
+            type_conf = 1.0
+            type_probs = {picked_type: 1.0}
+        answers[JevField.TYPE] = ChoiceAnswer(
+            choice=picked_type,
+            confidence=type_conf,
+            probabilities=type_probs,
+        )
+    for field in (JevField.VALUE, JevField.EFFORT):
+        level_val = float(scores.get(field, float(int(getattr(output, field)))))
+        answers[field] = ScoreAnswer(
+            score=level_val,
+            confidence=float(confidences.get(field, 1.0)),
+            probabilities={int(k): float(v) for k, v in probs.get(field, {}).items()},
+        )
+    if len(request.shortlist) >= 2:
+        dup_probs = probs.get(_DUPLICATES_FIELD, {})
+        for near in request.shortlist:
+            key = str(near.number)
+            answers[f"{_DUPLICATES_FIELD}.{key}"] = NoulAnswer(noul=float(dup_probs[key]))
+    elif len(request.shortlist) == 1:
+        near = request.shortlist[0]
+        key = str(near.number)
+        dup_map = getattr(output, _DUPLICATES_FIELD).model_dump()
+        answers[f"{_DUPLICATES_FIELD}.{key}"] = NoulAnswer(noul=float(dup_map[key]))
+    return DecisionResponse(answers=cast(Any, answers), model_name=model_name)
 
 
 class JevIntakeModel:
@@ -304,27 +355,33 @@ class JevIntakeModel:
 
     def _fresh_decider(self) -> DecisionModel[Any]:
         """A model for one request, built from the settings through the gateway."""
-        from devops_cli.ai.jev import create_jev_model
-
         return create_jev_model(settings=self._settings)
 
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
         """The embeddings of the base model."""
         return self._base.embed(texts)
 
-    def _decide(self, request: DecisionRequest) -> DecisionResponse:
-        decider = self._given or self._fresh_decider()
-        options = {"timeout": CONST_ROADMAP_JEV_TIMEOUT_SECONDS}
-        merged = cast(
-            DecisionModelSettings, {**(getattr(decider, "settings", None) or {}), **options}
-        )
-        run = _decide_in_context if self._given else _decide_and_close
-        return asyncio.run(run(decider, request, merged))
-
     def answers(self, request: ProposalRequest) -> DecisionResponse:
-        """The raw answers of Jev to the questions of `request`. A failed request raises one of
-        the errors in `FAILED`."""
-        return self._decide(DecisionRequest(state=_state(request), questions=_questions(request)))
+        """The answers of Jev to the questions of `request` via `build_agent`."""
+        decider = self._given or self._fresh_decider()
+        output_model = _intake_output_model(request)
+        agent = build_agent(
+            decider,
+            output_type=output_model,
+            settings=self._settings,
+            request_type="intake",
+        )
+        result = agent.run_sync(
+            prompt_for_state(_state(request)),
+            model_settings={
+                "timeout": CONST_ROADMAP_JEV_TIMEOUT_SECONDS,
+                "decision_boolean_threshold": CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD,
+            },
+            timeout=CONST_ROADMAP_JEV_TIMEOUT_SECONDS,
+        )
+        details = result.response.provider_details or {}
+        model_name = result.response.model_name or getattr(decider, "model_name", "jev")
+        return _to_decision_response(request, result.output, details, model_name)
 
     def _count(self, fields: Sequence[JevField], outcome: JevOutcome) -> None:
         if not self._fall_back:
@@ -352,10 +409,12 @@ class JevIntakeModel:
 
 __all__ = [
     "FAILED",
+    "EffortLevel",
     "JevField",
     "JevIntakeModel",
     "JevOutcome",
     "JevUnusableError",
+    "ValueLevel",
     "asked_fields",
     "best_neighbour",
     "count_field",
