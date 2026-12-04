@@ -77,7 +77,7 @@ Kind: behavior
 - [ ] 5.1 Write a failing test that runs the real `openspec` binary on a temporary repository: a change with a delta and `make test` verification passes, and a change with a long requirement or with no scenario returns a problem.
   - Verification: `$ uv run devops ci test tests/roadmap/stage/test_roadmap_stage_validate.py`
 - [ ] 5.2 Delete `check_gates`, `ProposalGate`, the 18 gates and their helpers, `check_proposal`, `stage_form.py` and the plan reader that only they use. Delete `plan_defect_limit` if no reader remains.
-  - Verification: `$ ! git grep -n -E 'check_gates|check_proposal|form_problems|is_valid_verify|_manifest_verify_problems|stage_form|read_change|ProposalGate' -- src tests`
+  - Verification: `$ ! git grep -n -E 'check_gates|check_proposal|form_problems|is_valid_verify|_manifest_verify_problems|stage_form|read_change|ProposalGate|plan_check_folder' -- src tests`
 - [ ] 5.3 Run the import check of the stage.
   - Verification: `$ uv run python -c "import devops_cli.roadmap.run, devops_cli.commands.roadmap_jobs, devops_cli.commands.roadmap"`
 - [ ] 5.4 Run the type check of the stage.
@@ -93,8 +93,8 @@ Kind: other
   - Verification: `$ ! git grep -n -E 'gate_returns|verify_repair_rounds|stage_review|stage\.verify_screen' -- src k8s docs`
 - [ ] 6.2 Write the REMOVED and MODIFIED lists of the spec delta with a scratch script, and delete the change folders of closed issues that hold stage deltas.
   - Verification: `$ uv run devops openspec check`
-- [ ] 6.3 Rewrite the documents that name a deleted command, row, gate, label or setting: the stage, roadmap workflow, cluster, job success, tools, implement and agentic jobs pages, the telemetry, errors, testing and contributing documents, `CONTEXT.md`, and the status history of the ADRs that the change touches. Delete the `plan-check` and `plan-recheck` pages.
-  - Verification: `$ ! git grep -n -E 'check_gates|plan_stage|fix-plan|plan-recheck|Plan Check' -- src tests docs k8s .github openspec/specs CONTEXT.md`
+- [ ] 6.3 Rewrite the documents that name a deleted command, row, gate, label or setting: the stage, roadmap workflow, cluster, job success, tools, implement and agentic jobs pages, the telemetry, errors, testing and contributing documents, `CONTEXT.md`, and the status history of the ADRs that the change touches. Rewrite the living specs that name the deleted `plan-check` command, the job `Plan Check` or the plan check, such as `openspec-check`, `pull-request-form`, `pr-grounding`, `roadmap-plan-check` and `roadmap-plan-recheck`. Stage 4 already deleted the `plan-check` and `plan-recheck` pages.
+  - Verification: `$ ! git grep -n -E 'check_gates|plan_stage|fix-plan|plan-check|plan-recheck|Plan Check' -- src tests docs k8s .github openspec/specs CONTEXT.md`
 - [ ] 6.4 Regenerate and check the generated documents.
   - Verification: `$ uv run devops docs generate && git diff --exit-code && uv run devops docs check`
 - [ ] 6.5 Validate every specification and change.
