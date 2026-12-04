@@ -25,8 +25,8 @@ from devops_cli.telemetry.propagation import (
     generate_trace_id,
     inject_headers,
     new_trace_context,
-    parse_traceparent,
     sanitize_tracestate,
+    span_context_from_trace_context,
 )
 from devops_cli.telemetry.tracer import get_current_span_context
 
@@ -65,10 +65,11 @@ def generate_traceparent(
         span_id=span_id or generate_span_id(),
         trace_flags=trace_flags,
     )
-    traceparent = context.to_traceparent()
-    if parse_traceparent(traceparent) is None:
-        raise TraceValidationError(f"Invalid trace context components: '{traceparent}'")
-    return traceparent
+    if span_context_from_trace_context(context) is None:
+        raise TraceValidationError(
+            f"Invalid trace context components: '{context.trace_id}-{context.span_id}'"
+        )
+    return inject_headers(context)[CONST_TRACEPARENT_HEADER]
 
 
 def inject_traceparent_headers(
@@ -103,7 +104,9 @@ def inject_traceparent_headers(
 
 def extract_traceparent(header_value: str | None) -> dict[str, str] | None:
     """Parse a W3C traceparent value into its components, or ``None`` if it is invalid."""
-    context = parse_traceparent(header_value)
+    if not header_value:
+        return None
+    context = extract_headers({CONST_TRACEPARENT_HEADER: header_value})
     if context is None:
         return None
     return {

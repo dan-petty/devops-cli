@@ -32,11 +32,21 @@ def clean_telemetry(
     monkeypatch: pytest.MonkeyPatch, config: Any
 ) -> list[tuple[str, dict[str, Any]]]:
     """Reset tracer and metric counters before each test."""
+    from devops_cli.telemetry.exporter import OtlpSignal
+    from tests.support.fakes.otlp import decode_export
+
     config(telemetry={"enabled": True})
     reset_tracer()
     sent_payloads: list[tuple[str, dict[str, Any]]] = []
     tracer = get_tracer()
-    monkeypatch.setattr(tracer, "_send_payload", lambda path, p: sent_payloads.append((path, p)))
+    monkeypatch.setattr(
+        tracer,
+        "export_encoded",
+        lambda sig, body, ct: (
+            sent_payloads.append((str(OtlpSignal(sig)), decode_export(OtlpSignal(sig), body, ct))),
+            True,
+        )[1],
+    )
     return sent_payloads
 
 
@@ -291,6 +301,7 @@ def test_injector_spans_and_max_retries(
     injector = ModelChaosInjector(config)
     report = injector.execute()
     assert report.all_passed is True
+    get_tracer().flush()
 
     trace_payloads = [p for path, p in clean_telemetry if path == "/v1/traces"]
     span_names = [

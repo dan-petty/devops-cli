@@ -51,12 +51,14 @@ def test_a_collector_that_does_not_answer_leaves_at_most_the_cap_of_payloads_wai
     `raising=False`: the base tree has no cap, so the replay of this test on the base fails on
     the payloads kept, not on the missing name.
     """
+    from devops_cli.telemetry.exporter import PROTOBUF_CONTENT_TYPE, OtlpSignal
+
     monkeypatch.setattr(tracer_module, "DEFAULT_OTEL_EXPORT_QUEUE_MAX_PAYLOADS", CAP, raising=False)
     collector = BlockedCollector()
     client = OTelTelemetryClient(endpoint=collector.endpoint, enabled=True, exporter=collector)
     try:
-        for number in range(PAYLOADS):
-            client._send_payload("/v1/traces", {"resourceSpans": [], "number": number})
+        for _ in range(PAYLOADS):
+            client._queue_export(OtlpSignal.METRICS, b"", PROTOBUF_CONTENT_TYPE)
         collector.opened.set()
         client.flush()
     finally:

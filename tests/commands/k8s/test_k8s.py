@@ -3301,7 +3301,7 @@ def test_deploy_stack_writes_no_annotation_history_or_log_when_configmap_data_ma
     live_data = _configmap_payloads(first_cluster)[0]["data"]
 
     second_cluster = make_cluster(argo=False, configmaps={"devops-cli-config": live_data})
-    sent: list[dict[str, Any]] = []
+    sent: list[Any] = []
     handler = OTelLoggingHandler(exporter=sent.append)
     logger = logging.getLogger("devops_cli.k8s.configmap")
     logger.addHandler(handler)
@@ -3325,7 +3325,7 @@ def test_deploy_stack_skips_history_patch_and_log_when_kubectl_apply_fails(
     """A failed `kubectl apply` emits no `configmap_changed` log and sends no history patch."""
     _configure_service(isolate_devops_cli_config)
     cluster = make_cluster(argo=False, fail="apply")
-    sent: list[dict[str, Any]] = []
+    sent: list[Any] = []
     handler = OTelLoggingHandler(exporter=sent.append)
     logger = logging.getLogger("devops_cli.k8s.configmap")
     logger.addHandler(handler)
@@ -3352,7 +3352,7 @@ def test_deploy_stack_native_emits_configmap_changed_and_patches_history(
             "devops-cli-config-changes": {},
         },
     )
-    sent: list[dict[str, Any]] = []
+    sent: list[Any] = []
     handler = OTelLoggingHandler(exporter=sent.append)
     logger = logging.getLogger("devops_cli.k8s.configmap")
     logger.addHandler(handler)
@@ -3366,8 +3366,8 @@ def test_deploy_stack_native_emits_configmap_changed_and_patches_history(
         cmd[1:4] == ["patch", "configmap", "devops-cli-config-changes"] for cmd in cluster.writes()
     )
     assert len(sent) == 1
-    assert sent[0]["body"] == {"stringValue": "configmap_changed"}
-    assert sent[0]["severityText"] == "WARN"
+    assert sent[0].body == "configmap_changed"
+    assert sent[0].severity_text == "WARN"
 
 
 def test_deploy_stack_exits_nonzero_when_configmap_read_or_history_patch_fails(

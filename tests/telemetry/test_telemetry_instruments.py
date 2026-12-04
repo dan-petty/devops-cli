@@ -420,17 +420,20 @@ def test_flushes_from_two_threads_send_their_deltas_in_the_order_they_collected_
     """The collector's `delta_to_cumulative` drops a delta that is not later than the last delta it
     added to the series. The Service's lane workers flush at the same time, so a flush collects
     only when the export of the flush before it is done (#1629)."""
+    from devops_cli.telemetry.exporter import OtlpSignal
+    from tests.support.fakes.otlp import decode_export
+
     client = OTelTelemetryClient(endpoint="http://127.0.0.1:9")
     sent_payloads: list[dict[str, Any]] = []
     first_in_export, release_first = threading.Event(), threading.Event()
 
-    def send(path: str, payload: dict[str, Any]) -> None:
+    def send(signal: OtlpSignal, body: bytes, content_type: str) -> None:
         if not first_in_export.is_set():
             first_in_export.set()
             release_first.wait(THREAD_HANDOFF_BOUND_SECONDS)
-        sent_payloads.append(payload)
+        sent_payloads.append(decode_export(OtlpSignal(signal), body, content_type))
 
-    monkeypatch.setattr(client, "_send_payload", send)
+    monkeypatch.setattr(client, "_queue_export", send)
     client.increment_counter("devops_cli_ai_requests_total", 1, attributes={})
     first = threading.Thread(target=client.flush)
     first.start()

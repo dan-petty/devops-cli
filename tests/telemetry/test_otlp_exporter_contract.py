@@ -238,3 +238,82 @@ def test_the_probe_reports_whether_the_collector_answers(
     ok, message, latency_ms = collector.client().test_connection(timeout=1.0)
 
     assert (ok, message, latency_ms >= 0) == (reachable, detail, True)
+
+
+def test_the_probe_sends_an_empty_protobuf_trace_request(receiver: _ReceiverServer) -> None:
+    """Verify `HttpOtlpExporter.probe` posts an empty `ExportTraceServiceRequest` as protobuf (#2536)."""
+    exporter = HttpOtlpExporter(f"http://127.0.0.1:{receiver.server_address[1]}")
+    try:
+        result = exporter.probe(timeout=1.0)
+    finally:
+        exporter.close()
+
+    assert result.reachable is True
+    assert [(path, ct, payload) for path, ct, payload in receiver.received] == [
+        (str(OtlpSignal.TRACES), PROTOBUF_CONTENT_TYPE, {})
+    ]
+
+
+def _protobuf_metric_request() -> bytes:
+    from opentelemetry.exporter.otlp.proto.common.metrics_encoder import encode_metrics
+    from opentelemetry.sdk.metrics import Counter, MeterProvider
+    from opentelemetry.sdk.metrics.export import AggregationTemporality, InMemoryMetricReader
+
+    reader = InMemoryMetricReader(preferred_temporality={Counter: AggregationTemporality.DELTA})
+    provider = MeterProvider(
+        resource=Resource.create({"service.name": "contract"}),
+        metric_readers=[reader],
+    )
+    counter = provider.get_meter("contract").create_counter("contract_counter", unit="1")
+    counter.add(3.0, {"case": "protobuf"})
+    provider.force_flush()
+    metrics_data = reader.get_metrics_data()
+    assert metrics_data is not None
+    return encode_metrics(metrics_data).SerializeToString()
+
+
+def _protobuf_log_request() -> bytes:
+    from opentelemetry._logs import LogRecord, SeverityNumber
+    from opentelemetry.exporter.otlp.proto.common._log_encoder import encode_logs
+    from opentelemetry.sdk._logs import LoggerProvider
+    from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter, SimpleLogRecordProcessor
+    from opentelemetry.trace import TraceFlags
+
+    exporter = InMemoryLogRecordExporter()
+    provider = LoggerProvider(resource=Resource.create({"service.name": "contract"}))
+    provider.add_log_record_processor(SimpleLogRecordProcessor(exporter))
+    provider.get_logger("contract").emit(
+        LogRecord(
+            timestamp=1_700_000_000_000_000_000,
+            observed_timestamp=1_700_000_000_000_000_000,
+            trace_id=int(TRACE_ID, 16),
+            span_id=int(SPAN_ID, 16),
+            trace_flags=TraceFlags(1),
+            severity_text="WARN",
+            severity_number=SeverityNumber.WARN,
+            body="contract log",
+            attributes={"case": "protobuf"},
+        )
+    )
+    return encode_logs(exporter.get_finished_logs()).SerializeToString()
+
+
+def test_the_collector_receives_protobuf_metric_and_log_requests(collector: Collector) -> None:
+    """Verify protobuf metric and log requests decode cleanly on both collector sides (#2536)."""
+    collector.exporter.export(OtlpSignal.METRICS, _protobuf_metric_request(), PROTOBUF_CONTENT_TYPE)
+    collector.exporter.export(OtlpSignal.LOGS, _protobuf_log_request(), PROTOBUF_CONTENT_TYPE)
+
+    received = collector.received()
+    assert [path for path, _ in received] == [str(OtlpSignal.METRICS), str(OtlpSignal.LOGS)]
+    metric_payload = received[0][1]
+    log_payload = received[1][1]
+    assert metric_payload["resourceMetrics"][0]["scopeMetrics"][0]["metrics"][0]["name"] == (
+        "contract_counter"
+    )
+    record = log_payload["resourceLogs"][0]["scopeLogs"][0]["logRecords"][0]
+    assert (
+        record["body"]["stringValue"],
+        record["severityText"],
+        record["traceId"],
+        record["spanId"],
+    ) == ("contract log", "WARN", TRACE_ID, SPAN_ID)

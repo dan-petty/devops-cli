@@ -35,7 +35,6 @@ from devops_cli.telemetry.propagation import (
     inject_env,
     inject_headers,
     new_trace_context,
-    parse_traceparent,
     sanitize_tracestate,
 )
 from devops_cli.telemetry.tracer import (
@@ -59,9 +58,13 @@ VALID_TRACEPARENT = f"00-{VALID_TRACE_ID}-{VALID_SPAN_ID}-01"
 # =============================================================================
 
 
+def _parse_tp(value: str) -> TraceContext | None:
+    return extract_headers({CONST_TRACEPARENT_HEADER: value})
+
+
 def test_a_valid_traceparent_parses_into_its_components() -> None:
     """The specification's own example parses into the fields it defines."""
-    context = parse_traceparent(VALID_TRACEPARENT)
+    context = _parse_tp(VALID_TRACEPARENT)
     assert context is not None
     assert (context.trace_id, context.span_id, context.trace_flags, context.sampled) == (
         VALID_TRACE_ID,
@@ -99,19 +102,19 @@ def test_malformed_traceparents_are_rejected(description: str, value: str) -> No
     The value arrives from a caller's headers or from the ambient environment, so a lenient
     parser carries whatever it was handed into trace ids and out to the exporter.
     """
-    assert parse_traceparent(value) is None, description
+    assert _parse_tp(value) is None, description
 
 
 def test_a_future_version_is_accepted_with_its_extra_fields_ignored() -> None:
     """The specification requires forward compatibility with later versions."""
-    context = parse_traceparent(f"01-{VALID_TRACE_ID}-{VALID_SPAN_ID}-01-future")
+    context = _parse_tp(f"01-{VALID_TRACE_ID}-{VALID_SPAN_ID}-01-future")
     assert context is not None
     assert (context.trace_id, context.span_id) == (VALID_TRACE_ID, VALID_SPAN_ID)
 
 
 def test_an_unsampled_context_reports_its_flag() -> None:
     """The sampled bit is read from the flags rather than assumed."""
-    context = parse_traceparent(f"00-{VALID_TRACE_ID}-{VALID_SPAN_ID}-00")
+    context = _parse_tp(f"00-{VALID_TRACE_ID}-{VALID_SPAN_ID}-00")
     assert context is not None
     assert (context.sampled, context.trace_flags) == (False, "00")
 
@@ -119,13 +122,13 @@ def test_an_unsampled_context_reports_its_flag() -> None:
 def test_generated_ids_are_valid_by_the_parser_that_will_read_them() -> None:
     """What the generator produces must be what the parser accepts."""
     context = TraceContext(trace_id=generate_trace_id(), span_id=generate_span_id())
-    assert parse_traceparent(context.to_traceparent()) == context
+    assert extract_headers(inject_headers(context)) == context
 
 
 def test_a_new_context_round_trips_through_its_own_rendering() -> None:
     """Formatting and parsing are inverse operations."""
     context = new_trace_context()
-    assert parse_traceparent(context.to_traceparent()) == context
+    assert extract_headers(inject_headers(context)) == context
 
 
 def test_an_unsampled_new_context_carries_the_unsampled_flag() -> None:
@@ -174,7 +177,7 @@ def test_tracestate_members_are_trimmed() -> None:
 
 def test_headers_carry_the_context_under_the_lowercase_name() -> None:
     """HTTP propagation uses the lowercase header the specification defines."""
-    context = parse_traceparent(VALID_TRACEPARENT)
+    context = _parse_tp(VALID_TRACEPARENT)
     assert context is not None
     assert inject_headers(context)[CONST_TRACEPARENT_HEADER] == VALID_TRACEPARENT
 
@@ -230,7 +233,7 @@ def test_the_environment_carrier_mutates_the_environment_it_is_given() -> None:
     context = new_trace_context()
     returned = inject_env(context, env)
     assert (env[CONST_TRACEPARENT_ENV_VAR], returned is env) == (
-        context.to_traceparent(),
+        inject_headers(context)[CONST_TRACEPARENT_HEADER],
         True,
     )
 
@@ -261,7 +264,7 @@ def test_injecting_replaces_a_stale_inherited_context() -> None:
     env = {CONST_TRACEPARENT_ENV_VAR: f"00-{'a' * 32}-{'b' * 16}-01"}
     context = new_trace_context()
     inject_env(context, env)
-    assert env[CONST_TRACEPARENT_ENV_VAR] == context.to_traceparent()
+    assert env[CONST_TRACEPARENT_ENV_VAR] == inject_headers(context)[CONST_TRACEPARENT_HEADER]
 
 
 def test_a_context_without_tracestate_clears_an_inherited_one() -> None:
@@ -416,7 +419,7 @@ def test_a_span_ignores_a_malformed_context_inherited_from_a_parent_process(
         reset_tracer()
     assert adopted is not None
     assert len(adopted) == 32
-    assert parse_traceparent(f"00-{adopted}-{VALID_SPAN_ID}-01") is not None
+    assert _parse_tp(f"00-{adopted}-{VALID_SPAN_ID}-01") is not None
 
 
 # =============================================================================
@@ -532,7 +535,7 @@ def test_recorded_spans_are_copied_so_later_mutation_cannot_alter_them() -> None
 
 def test_generate_traceparent_produces_a_value_the_parser_accepts() -> None:
     """The public generator and the parser agree on what is valid."""
-    context = parse_traceparent(generate_traceparent())
+    context = _parse_tp(generate_traceparent())
     assert context is not None
     assert len(context.trace_id) == 32
 
@@ -554,7 +557,7 @@ def test_generate_traceparent_rejects_a_malformed_trace_id() -> None:
 def test_generate_traceparent_accepts_the_unsampled_flag() -> None:
     """Both specification-defined flag values are constructible."""
     value = generate_traceparent(trace_flags=CONST_TRACE_FLAG_NOT_SAMPLED)
-    context = parse_traceparent(value)
+    context = _parse_tp(value)
     assert context is not None
     assert context.sampled is False
 
@@ -590,7 +593,7 @@ def test_injecting_traceparent_headers_uses_the_active_span(tracer: Any) -> None
     with tracer.span("operation"):
         expected = tracer.current_trace_id
         headers = inject_traceparent_headers()
-    context = parse_traceparent(headers[CONST_TRACEPARENT_HEADER])
+    context = _parse_tp(headers[CONST_TRACEPARENT_HEADER])
     assert context is not None
     assert context.trace_id == expected
 
@@ -605,7 +608,7 @@ def test_injecting_traceparent_headers_can_generate_one_on_request() -> None:
     """Callers that need a correlation id can opt in."""
     reset_tracer()
     headers = inject_traceparent_headers(auto_generate=True)
-    context = parse_traceparent(headers[CONST_TRACEPARENT_HEADER])
+    context = _parse_tp(headers[CONST_TRACEPARENT_HEADER])
     assert context is not None
     assert len(context.trace_id) == 32
 
@@ -687,7 +690,7 @@ def test_injecting_a_context_replaces_a_differently_cased_traceparent() -> None:
     headers = inject_headers(context, {"TRACEPARENT": "stale", "accept": "application/json"})
     assert (sorted(headers), headers[CONST_TRACEPARENT_HEADER]) == (
         ["accept", CONST_TRACEPARENT_HEADER],
-        context.to_traceparent(),
+        inject_headers(context)[CONST_TRACEPARENT_HEADER],
     )
 
 

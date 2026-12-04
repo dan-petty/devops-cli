@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import Any
 
 import pytest
 
@@ -31,15 +30,19 @@ def test_shutdown_joins_all_worker_threads(
     completed = threading.Event()
     finish = threading.Event()
 
-    def slow_send(self: OTelTelemetryClient, path: str, payload: dict[str, Any]) -> None:
+    def slow_send(
+        self: OTelTelemetryClient, signal: object, body: bytes, content_type: str
+    ) -> None:
         started.set()
         finish.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)
         completed.set()
 
-    monkeypatch.setattr(OTelTelemetryClient, "_send_payload_sync", slow_send)
+    from devops_cli.telemetry.exporter import PROTOBUF_CONTENT_TYPE, OtlpSignal
+
+    monkeypatch.setattr(OTelTelemetryClient, "_send_encoded_sync", slow_send)
     client = OTelTelemetryClient(endpoint=f"http://127.0.0.1:{refusing_port}", enabled=True)
 
-    client._send_payload("/v1/traces", {"resourceSpans": []})
+    client._queue_export(OtlpSignal.METRICS, b"", PROTOBUF_CONTENT_TYPE)
     assert started.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)
 
     shutdown_thread = threading.Thread(target=client.shutdown, name="test-otel-shutdown")

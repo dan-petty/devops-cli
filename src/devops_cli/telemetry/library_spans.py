@@ -38,12 +38,10 @@ from opentelemetry.baggage.propagation import W3CBaggagePropagator
 from opentelemetry.exporter.otlp.proto.common.trace_encoder import encode_spans
 from opentelemetry.metrics import NoOpMeterProvider
 from opentelemetry.propagators.composite import CompositePropagator
-from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, SpanExportResult
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
-from devops_cli.config.defaults import DEFAULT_OTEL_DRAIN_TIMEOUT_SECONDS
 from devops_cli.dry_run.state import in_dry_run_invocation
 from devops_cli.telemetry.exporter import PROTOBUF_CONTENT_TYPE, OtlpSignal
 from devops_cli.telemetry.propagation import confine_api_propagation
@@ -81,23 +79,12 @@ class SeamSpanExporter(SpanExporter):
         return True
 
 
-def _library_resource() -> Resource:
-    """The resource of the own spans, with the SDK's `telemetry.sdk.*` attributes in place of the
-    tracer's."""
-    own = get_tracer().resource_attributes()
-    return Resource.create(
-        {key: value for key, value in own.items() if not key.startswith("telemetry.sdk.")}
-    )
-
-
 def _provider() -> TracerProvider:
-    """The provider of the process, made and set as the global provider on the first call."""
+    """The process's shared SDK tracer provider, registered globally on the first call."""
     global _PROVIDER
     if _PROVIDER is None:
         confine_api_propagation()
-        # The tracer's shutdown at exit flushes these spans before it closes its exporter.
-        _PROVIDER = TracerProvider(resource=_library_resource(), shutdown_on_exit=False)
-        _PROVIDER.add_span_processor(BatchSpanProcessor(SeamSpanExporter()))
+        _PROVIDER = cast(TracerProvider, get_tracer().ensure_tracer_provider())
         if isinstance(trace.get_tracer_provider(), trace.ProxyTracerProvider):
             trace.set_tracer_provider(_PROVIDER)
     return _PROVIDER
@@ -180,20 +167,10 @@ def flush_library_spans(timeout: float) -> None:
 
 
 def reset_library_spans() -> None:
-    """Export the waiting library spans, shut the provider down and stop the agent spans (used
-    for testing).
-
-    The OpenTelemetry API keeps the first global provider of the process, so after a reset the
-    native MCP spans reach no provider; the agent and gateway spans take theirs by argument.
-    """
+    """Reset library span instrumentation state and detach the cached provider reference."""
     global _AGENTS_INSTRUMENTED, _PROVIDER
-    dropped, _PROVIDER = _PROVIDER, None
-    if dropped is not None:
-        dropped.force_flush(int(DEFAULT_OTEL_DRAIN_TIMEOUT_SECONDS * 1000))
-        dropped.shutdown()
+    _PROVIDER = None
     _AGENTS_INSTRUMENTED = False
-    # The Logfire bridge instruments the agents too, so the default goes off either way. A
-    # process that did not load pydantic-ai has no default to turn off.
     if "pydantic_ai" in sys.modules:
         from pydantic_ai import Agent
 

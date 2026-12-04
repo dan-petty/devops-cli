@@ -107,12 +107,18 @@ def test_each_entry_point_counts_repairs_once_and_valid_json_emits_none(
         CONST_JSON_REPAIR_SOURCE_REPAIR_JSON_STRING,
     )
     from devops_cli.telemetry import tracer as tracer_module
+    from devops_cli.telemetry.exporter import OtlpSignal
     from devops_cli.telemetry.instruments import AI_JSON_REPAIRS_TOTAL
     from devops_cli.telemetry.tracer import OTelTelemetryClient
+    from tests.support.fakes.otlp import decode_export
 
     payloads: list[dict[str, Any]] = []
     client = OTelTelemetryClient(endpoint="http://127.0.0.1:9")
-    monkeypatch.setattr(client, "_send_payload", lambda _path, payload: payloads.append(payload))
+    monkeypatch.setattr(
+        client,
+        "export_encoded",
+        lambda sig, body, ct: (payloads.append(decode_export(OtlpSignal(sig), body, ct)), True)[1],
+    )
     monkeypatch.setattr(tracer_module, "get_tracer", lambda: client)
 
     valid = '{"name": "devops", "count": 5}'

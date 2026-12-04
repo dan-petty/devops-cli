@@ -18,11 +18,21 @@ from devops_cli.telemetry.tracer import (
 @pytest.fixture(autouse=True)
 def clean_tracer(monkeypatch: pytest.MonkeyPatch, config: Any) -> list[tuple[str, dict[str, Any]]]:
     """Capture all emitted OTel payloads."""
+    from devops_cli.telemetry.exporter import OtlpSignal
+    from tests.support.fakes.otlp import decode_export
+
     config(telemetry={"enabled": True})
     reset_tracer()
     sent_payloads: list[tuple[str, dict[str, Any]]] = []
     tracer = get_tracer()
-    monkeypatch.setattr(tracer, "_send_payload", lambda path, p: sent_payloads.append((path, p)))
+    monkeypatch.setattr(
+        tracer,
+        "export_encoded",
+        lambda sig, body, ct: (
+            sent_payloads.append((str(OtlpSignal(sig)), decode_export(OtlpSignal(sig), body, ct))),
+            True,
+        )[1],
+    )
     return sent_payloads
 
 
@@ -75,6 +85,7 @@ def test_traced_subcommand_records_clean_qualname(
     runner = CliRunner()
     res = runner.invoke(app, ["network", "ping"])
     assert res.exit_code == 0
+    get_tracer().flush()
 
     trace_payloads = [p for path, p in clean_tracer if path == "/v1/traces"]
     assert len(trace_payloads) >= 1
