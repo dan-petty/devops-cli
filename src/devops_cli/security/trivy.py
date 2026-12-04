@@ -40,6 +40,20 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _misconfiguration_location(target_name: str, misconf: dict[str, Any]) -> str:
+    """The target file of a misconfiguration and its start line (#7875).
+
+    Trivy writes no `CauseMetadata` for a file that holds no line, and 0 for a line that no file
+    holds. The target alone names the file then, so two files that fail one rule stay two
+    findings. The rule id stays in the title, where the normalizer reads it.
+    """
+    cause = misconf.get("CauseMetadata")
+    start_line = cause.get("StartLine") if isinstance(cause, dict) else None
+    if isinstance(start_line, int) and start_line > 0:
+        return f"{target_name}:{start_line}"
+    return target_name
+
+
 def parse_trivy_json(data: dict[str, Any], target_path: str = "") -> list[Finding]:
     """Parse Trivy JSON payload into structured Finding objects."""
     findings: list[Finding] = []
@@ -89,7 +103,7 @@ def parse_trivy_json(data: dict[str, Any], target_path: str = "") -> list[Findin
             findings.append(
                 Finding(
                     severity=sev,
-                    location=f"{target_name}:{rule_id}",
+                    location=_misconfiguration_location(target_name, misconf),
                     title=f"[{rule_id}] {title}",
                     description=desc[:500],
                     fix=resolution,
