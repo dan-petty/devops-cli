@@ -4553,7 +4553,7 @@ class RoadmapMessages:
     )
     cleanup_failed: str = "The cleanup of {count} item(s) failed: {items}."
     cleanup_sigterm: str = "SIGTERM stopped the cleanup. The next round runs it again."
-    # The empty value of `reads` ends in no stop of its own: `stage_group_files` ends the sentence.
+    # The value of `reads` when a group reads no file.
     stage_group_no_reads: str = "none"
     stage_group_new: str = " (new)"
     # The implement step reads a verification command from the line `Verification:` under a task,

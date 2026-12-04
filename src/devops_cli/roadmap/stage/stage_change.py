@@ -166,9 +166,7 @@ def stage_plan_title(issue: int, summary: str, *, has_spec_scope: bool = True) -
 def staging_title(number: int, summary: str, *, has_spec_scope: bool = True) -> str:
     """The title of the draft pull request of item `number`: `docs(spec): plan #<number>
     <summary>` (or `docs: plan` when `has_spec_scope` is False). It is on one line, with a handle or a link in a code span, so it pings no one. The
-    part after the colon has at most `SUMMARY_MAX_CHARS` characters (#2714). A summary that the
-    schema accepts (`STAGE_SUMMARY_MAX_CHARS`) always fits, for a number of `ISSUE_NUMBER_DIGITS`
-    digits or fewer. The title is never cut, because a cut text ends with `...` and the form check
+    part after the colon has at most `SUMMARY_MAX_CHARS` characters (#2714). The title is never cut, because a cut text ends with `...` and the form check
     refuses it (#3249): a summary that does not fit stops the item with `RoadmapStageError`."""
     return stage_plan_title(number, summary, has_spec_scope=has_spec_scope)
 

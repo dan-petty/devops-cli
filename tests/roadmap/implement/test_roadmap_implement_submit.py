@@ -258,7 +258,7 @@ def test_a_round_creates_one_job_for_a_planned_item_whose_branch_is_gone(
 
 def _plan_of(pages: int) -> str:
     """The `tasks.md` of the tests, with `pages` more new files in extra groups so each group
-    stays under `MAX_GROUP_CHANGES` (5). It names 3 files without a page and 3 + `pages` with them."""
+    stays under 5 changes. It names 3 files without a page and 3 + `pages` with them."""
     if not pages:
         return TASKS
     groups = []

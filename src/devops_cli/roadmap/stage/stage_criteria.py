@@ -1,13 +1,4 @@
-"""The requirement lines and acceptance criteria of an issue against the lists of a plan (#3019,
-#3253).
-
-About 10 of 37 plans of 2026-11-01 dropped an acceptance criterion of the issue. The reply now
-holds a `criteria` list: one entry for each criterion, with the group that delivers it or
-`pending-person` and a reason. `criterion_problems` refuses a reply that leaves one out.
-
-A plan could also drop a requirement line that is no acceptance criterion: a named caller, a path,
-a command or a design decision. `requirement_lines` gives each such line an ID in source order, and
-the plan maps each ID to a group or to a stated reason.
+"""The acceptance criteria of an issue (#3019, #3253).
 
 An acceptance criterion is a top-level item of a list under a heading named `Acceptance criteria`
 in the part of the issue body that a person wrote. The block of the refine job
@@ -15,11 +6,6 @@ in the part of the issue body that a person wrote. The block of the refine job
 cuts that block off first. A body with no such heading has no criterion, and nothing is missing.
 A criterion is the source text of its item (code spans and links as written) with a task-list mark
 and the whitespace around and inside it removed. An entry matches when its text is the same.
-
-A requirement line is a top-level bullet under a heading of the part that a person wrote, a
-backticked repository path or `devops` command of its text, or a line that starts with `Decision:`.
-The items of the acceptance-criteria list are left out, because `criteria` maps them. A bullet that
-names a path or a command is one line of that kind, not two, and its text is the literal.
 """
 
 from __future__ import annotations

@@ -2,7 +2,7 @@
 
 `src/devops_cli/roadmap/` groups the modules of each job in a subpackage, so that the folder shows which modules belong to one job. A module that serves more than one job stays at the top level of the package.
 
-The package module `src/devops_cli/roadmap/__init__.py` holds a docstring and re-exports no name. A caller imports the module that it needs by its path, such as `from devops_cli.roadmap.stores import store as roadmap_store` or `from devops_cli.roadmap.stage.stage_change import StageProposal`. A subpackage `__init__.py` holds a docstring only.
+The package module `src/devops_cli/roadmap/__init__.py` holds a docstring and re-exports no name. A caller imports the module that it needs by its path, such as `from devops_cli.roadmap.stores import store as roadmap_store` or `from devops_cli.roadmap.stage.stage_change import staging_title`. A subpackage `__init__.py` holds a docstring only.
 
 | Subpackage | Role | Modules | Tests |
 | :--- | :--- | :--- | :--- |

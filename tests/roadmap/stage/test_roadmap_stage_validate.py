@@ -78,3 +78,22 @@ def test_a_change_with_a_requirement_with_no_scenario_gives_the_problem_of_opens
 
     assert problem is not None
     assert "must include at least one scenario" in problem
+
+
+@pytest.mark.live("openspec")
+def test_a_modified_delta_gets_the_base_spec_of_the_checkout(tmp_path: Path) -> None:
+    base = tmp_path / "openspec/specs/comment-thread/spec.md"
+    base.parent.mkdir(parents=True)
+    base.write_text(
+        "# comment-thread Specification\n\n## Purpose\n\nThe job keeps the comments of a thread.\n\n"
+        "## Requirements\n\n### Requirement: The job keeps every comment\n"
+        "The job SHALL keep every comment of a thread.\n"
+        f"{SCENARIO}",
+        encoding="utf-8",
+    )
+    files = _plan("The job SHALL keep every comment of a thread, in order.")
+    delta = f"{ROOT}/specs/comment-thread/spec.md"
+    files[delta] = files[delta].replace("## ADDED", "## MODIFIED")
+
+    assert _validate(tmp_path, files) is None
+    assert "target spec does not exist" in (_validate(tmp_path / "empty", files) or "")
