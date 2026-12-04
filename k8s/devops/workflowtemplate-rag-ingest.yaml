@@ -8,6 +8,7 @@ metadata:
     app.kubernetes.io/part-of: devops-cli-stack
 spec:
   entrypoint: ingest
+  podPriorityClassName: batch
   synchronization:
     mutexes:
       - name: rag-ingest

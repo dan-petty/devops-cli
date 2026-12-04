@@ -59,6 +59,7 @@ spec:
       # from the projected volume `kube-api-access` below, which expires in an hour.
       serviceAccountName: roadmap-service
       automountServiceAccountToken: false
+      priorityClassName: service
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000

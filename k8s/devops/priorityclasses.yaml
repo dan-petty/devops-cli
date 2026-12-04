@@ -1,0 +1,40 @@
+# Priority classes for the devops stack (#5013).
+# Synced in wave -1 before Deployment roadmap-service and batch templates reference them.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: platform
+  labels:
+    app.kubernetes.io/part-of: devops-cli-stack
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+value: 1000000
+globalDefault: false
+preemptionPolicy: PreemptLowerPriority
+description: "Platform infrastructure pods that may preempt service and batch workloads."
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: service
+  labels:
+    app.kubernetes.io/part-of: devops-cli-stack
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+value: 100000
+globalDefault: false
+preemptionPolicy: PreemptLowerPriority
+description: "Long-running application services that may preempt batch workloads."
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: batch
+  labels:
+    app.kubernetes.io/part-of: devops-cli-stack
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+value: -10
+globalDefault: false
+preemptionPolicy: Never
+description: "Batch Jobs and ingestion Workflows below default priority with preemption disabled."
