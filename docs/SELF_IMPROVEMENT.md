@@ -794,6 +794,18 @@ arm, and a second agent checks the counts.
    done
    ```
 
+#### Group-analysis arm comparison (#4831)
+
+Group analysis compares candidate prompt sections against the generic prompt baseline before any section becomes the default. Run the baseline set and an identical A/A set first with `k = 3` to establish the noise floor, then interleave `arm G` (a producer grounding section) and `arm L` (the persona lens section of `#4830`), each with `k = 3`:
+
+1. **Pin one model.** All arms must read one shared `DEVOPS_CLI_CONFIG` file that pins the analysis model to a single-model gateway group. A group serving multiple models reports `not model-pinned` and is not compared.
+2. **Compare runs.** Record the base run set with `devops ai runs baseline set <run>` and compare each candidate run with `devops ai runs compare <run>`.
+3. **Keep-or-delete rule.** An arm becomes the default only when all three conditions hold:
+   - its `G10 accept rate` is above the A/A noise floor for both `mypy` and `semgrep`;
+   - no producer drops below the floor;
+   - prompt tokens for each accepted group increase by `10 %` or less.
+4. **Delete losing arms.** When an arm fails any condition, the pull request that records the comparison deletes that arm's section.
+
 ### Sample Repositories
 
 devops ai is meant for any technical project. `devops review samples list` shows a checked-in

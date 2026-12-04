@@ -53,18 +53,20 @@ def _documents() -> list[Path]:
 
 
 def _is_review_command(argv: list[ArgvToken]) -> bool:
-    return argv[:1] == ["review"] or argv[:2] == ["ai", "review"]
+    return argv[:1] == ["review"] or argv[:2] in (["ai", "review"], ["ai", "runs"])
 
 
 def _may_show_a_review_command(path: Path) -> bool:
-    """Whether a document can show a `devops review` command, whose words follow one another
-    across any whitespace or line continuation. Only such a document is parsed."""
+    """Whether a document can show a `devops review` or `devops ai runs` command, whose words
+    follow one another across any whitespace or line continuation. Only such a document is
+    parsed."""
     words = " ".join(path.read_text(encoding="utf-8").replace("\\\n", " ").split())
-    return "devops review" in words or "devops ai review" in words
+    return "devops review" in words or "devops ai review" in words or "devops ai runs" in words
 
 
 def _review_examples(paths: Iterable[Path]) -> dict[str, list[ArgvToken]]:
-    """Each `devops review` and `devops ai review` command the documents show, by where it is."""
+    """Each `devops review`, `devops ai review` and `devops ai runs` command the documents show,
+    by where it is."""
     return {
         f"{path.name}:{line}: devops {' '.join(map(str, argv))}": argv
         for path in paths
@@ -169,3 +171,73 @@ def test_the_checks_catch_a_wrong_example_and_a_wrong_dataset_path(tmp_path: Pat
         [["review", "stats"], ["review", "stats"]],
         [".data/reviews/feedback_dataset.jsonl"],
     )
+
+
+_ARM_PROTOCOL_PHRASES = (
+    "### Prompt Benchmarking",
+    "#### Group-analysis arm comparison (#4831)",
+    "A/A",
+    "arm G",
+    "producer grounding",
+    "arm L",
+    "#4830",
+    "k = 3",
+    "DEVOPS_CLI_CONFIG",
+    "not model-pinned",
+    "devops ai runs baseline set",
+    "devops ai runs compare",
+    "G10 accept rate",
+    "mypy",
+    "semgrep",
+    "no producer drops",
+    "10 %",
+    "deletes that arm's section",
+)
+
+
+def _arm_protocol_section(text: str) -> str:
+    """Extract the `#### Group-analysis arm comparison` subsection under Prompt Benchmarking."""
+    marker = "#### Group-analysis arm comparison (#4831)"
+    bench = "### Prompt Benchmarking"
+    if bench not in text or marker not in text:
+        return ""
+    after_bench = text.split(bench, 1)[1].split("\n### ", 1)[0]
+    if marker not in after_bench:
+        return ""
+    return marker + after_bench.split(marker, 1)[1].split("\n#### ", 1)[0]
+
+
+def _missing_arm_protocol_phrases(document_text: str) -> list[str]:
+    section = _arm_protocol_section(document_text)
+    if not section:
+        return [phrase for phrase in _ARM_PROTOCOL_PHRASES if phrase not in document_text]
+    return [
+        phrase
+        for phrase in _ARM_PROTOCOL_PHRASES
+        if phrase not in section and phrase != "### Prompt Benchmarking"
+    ]
+
+
+def test_group_analysis_arm_comparison_protocol_is_documented() -> None:
+    document = _SELF_IMPROVEMENT.read_text(encoding="utf-8")
+    section = _arm_protocol_section(document)
+    missing = _missing_arm_protocol_phrases(document)
+    assert section != ""
+    assert missing == []
+    assert "devops ai runs baseline compare" not in section
+
+
+def test_group_analysis_arm_protocol_check_flags_missing_threshold_and_bad_command(
+    tmp_path: Path,
+) -> None:
+    document = _SELF_IMPROVEMENT.read_text(encoding="utf-8")
+    removed = document.replace("10 %", "X %")
+    assert "10 %" in _missing_arm_protocol_phrases(removed)
+
+    bad_page = tmp_path / "bad.md"
+    bad_page.write_text(
+        "Compare arms with `devops ai runs baseline compare run-b`.\n", encoding="utf-8"
+    )
+    unparsed = _unparsed(_review_examples([bad_page]))
+    assert len(unparsed) == 1
+    assert "baseline" in unparsed[0] or "compare" in unparsed[0]
