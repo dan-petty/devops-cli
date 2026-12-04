@@ -28,12 +28,14 @@ def test_pending_cue_list_holds_the_seven_cues_of_the_issue() -> None:
 
 
 def test_change_folder_and_pending_cue_fails(tmp_path: Path) -> None:
-    """A delivered issue on a line with a pending cue is a finding with its file and line."""
+    """A delivered issue in a sentence with a pending cue gives its file, line, issue and cue."""
     from devops_cli.docs.stale_issue import check_stale_issue_cues
 
     _write(tmp_path, "docs/TESTING.md", "Not yet (#2162)\n")
 
-    assert check_stale_issue_cues(tmp_path, [_ACTIVE]) == ["docs/TESTING.md:1"]
+    assert check_stale_issue_cues(tmp_path, [_ACTIVE]) == [
+        'docs/TESTING.md:1: #2162 with "not yet"'
+    ]
 
 
 def test_archived_change_folder_counts(tmp_path: Path) -> None:
@@ -42,7 +44,9 @@ def test_archived_change_folder_counts(tmp_path: Path) -> None:
 
     _write(tmp_path, "k8s/README.md", "Line one.\ntracked in #1847\n")
 
-    assert check_stale_issue_cues(tmp_path, [_ARCHIVED]) == ["k8s/README.md:2"]
+    assert check_stale_issue_cues(tmp_path, [_ARCHIVED]) == [
+        'k8s/README.md:2: #1847 with "tracked in #1847"'
+    ]
 
 
 def test_archived_change_folder_does_not_deliver_the_year(tmp_path: Path) -> None:
@@ -96,6 +100,41 @@ def test_line_with_no_pending_cue_passes(tmp_path: Path) -> None:
     assert check_stale_issue_cues(tmp_path, [_ACTIVE]) == []
 
 
+def test_cue_in_another_sentence_gives_no_finding(tmp_path: Path) -> None:
+    """A cue in a sentence that names no delivered issue gives no finding for the line."""
+    from devops_cli.docs.stale_issue import check_stale_issue_cues
+
+    _write(
+        tmp_path,
+        "docs/TESTING.md",
+        "The plan landed (#2162). The row waits until a person stops it.\n",
+    )
+
+    assert check_stale_issue_cues(tmp_path, [_ACTIVE]) == []
+
+
+def test_cue_in_the_issue_sentence_gives_a_finding(tmp_path: Path) -> None:
+    """A cue in the sentence that names the delivered issue gives a finding for the line."""
+    from devops_cli.docs.stale_issue import check_stale_issue_cues
+
+    _write(
+        tmp_path,
+        "docs/TESTING.md",
+        "The row waits until a person stops it (#2162). The plan landed.\n",
+    )
+
+    assert check_stale_issue_cues(tmp_path, [_ACTIVE]) == ['docs/TESTING.md:1: #2162 with "until"']
+
+
+def test_the_finding_names_the_issue_and_the_cue(tmp_path: Path) -> None:
+    """The finding text holds the issue number and the cue, so a reader repairs the sentence."""
+    from devops_cli.docs.stale_issue import check_stale_issue_cues
+
+    _write(tmp_path, "docs/TESTING.md", "The row waits until a person stops it (#2162).\n")
+
+    assert check_stale_issue_cues(tmp_path, [_ACTIVE]) == ['docs/TESTING.md:1: #2162 with "until"']
+
+
 def test_generated_document_and_adr_in_force_are_scanned(tmp_path: Path) -> None:
     """A generated document and an ADR in force are scanned, and a tool-owned spec is not."""
     from devops_cli.docs.stale_issue import check_stale_issue_cues
@@ -109,8 +148,8 @@ def test_generated_document_and_adr_in_force_are_scanned(tmp_path: Path) -> None
     _write(tmp_path, "openspec/specs/docs-reference-checks/spec.md", "Not yet (#2162)\n")
 
     assert check_stale_issue_cues(tmp_path, [_ACTIVE]) == [
-        "docs/CLI_REFERENCE.md:3",
-        "docs/adr/0003-a-record-in-force.md:7",
+        'docs/CLI_REFERENCE.md:3: #2162 with "not yet"',
+        'docs/adr/0003-a-record-in-force.md:7: #2162 with "not yet"',
     ]
 
 
@@ -177,9 +216,10 @@ def test_cue_list_reports_the_census_lines_and_no_prose(tmp_path: Path) -> None:
     )
 
     assert check_stale_issue_cues(tmp_path, delivered) == [
-        "docs/TESTING.md:1",
-        "docs/TESTING.md:2",
-        "docs/TESTING.md:3",
+        'docs/TESTING.md:1: #1562 with "once"',
+        'docs/TESTING.md:2: #1721 with "until"',
+        'docs/TESTING.md:2: #1723 with "until"',
+        'docs/TESTING.md:3: #2174 with "not yet"',
     ]
 
 
@@ -200,5 +240,5 @@ def test_check_docs_reports_the_stale_issue_cue(tmp_path: Path, process_fake: Pr
 
     assert (ok, [error for error in errors if "docs/TESTING.md:1" in error]) == (
         False,
-        ["docs/TESTING.md:1"],
+        ['docs/TESTING.md:1: #2162 with "not yet"'],
     )
