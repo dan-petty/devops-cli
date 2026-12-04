@@ -47,14 +47,17 @@ from typing import TYPE_CHECKING, Final
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from devops_cli.config.settings import load_settings
+from devops_cli.ai.spend.pricing import _is_local_tier
+from devops_cli.config.settings import Settings, load_settings
 from devops_cli.exceptions import ServiceRequestError
 from devops_cli.exceptions.git import GitHubUnreadError
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.k8s.logql import query_loki_metrics
 from devops_cli.lang import MESSAGES
 from devops_cli.models.prometheus import PrometheusQueryResult, PrometheusSeries
+from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.job_grade import (
+    MIN_ATTEMPTS,
     EfficiencyWork,
     GradeMeasure,
     GradeWindow,
@@ -64,6 +67,7 @@ from devops_cli.roadmap.job_grade import (
     share,
 )
 from devops_cli.roadmap.job_result import (
+    FIRST_PASS,
     FIRST_PASS_LIMITS,
     LINE_PREFIX,
     WATCH_STOP,
@@ -122,6 +126,18 @@ class GradeQueryKind(StrEnum):
     TOOL_ERRORS = "tool_errors"
 
 
+class ModelQueryKind(StrEnum):
+    """Per-model metric instant queries enabled by `--by-model` (#5176)."""
+
+    COUNTS = "model_counts"
+    CLASSES = "model_classes"
+    FIRST_PASSES = "model_first_passes"
+    INPUT_TOKENS_P50 = "model_input_tokens_p50"
+    INPUT_TOKENS_P90 = "model_input_tokens_p90"
+    SECONDS_SUM = "model_seconds_sum"
+    COST_SUM = "model_cost_sum"
+
+
 class GradeSignal(StrEnum):
     """A signal beside the grade: a broken workflow, or an infrastructure share."""
 
@@ -133,7 +149,7 @@ class GradeSignal(StrEnum):
 class GradeQuery:
     """One LogQL instant query of the report and the window that it counts."""
 
-    kind: GradeQueryKind
+    kind: GradeQueryKind | ModelQueryKind
     window: GradeWindow
     expr: str
 
@@ -223,7 +239,41 @@ _SERIES_LIMIT_ERROR: Final = "maximum number of series"
 _MIN_SPLIT_SECONDS: Final = 3600
 _HTTP_BAD_REQUEST: Final = 400
 
+# Tier recommendation constants (#5176, owner rules 2026-11-07 / 2026-11-11 / 2026-11-16).
+_MODEL_KEY: Final = "roadmap_job, model, route"
+_LOCAL_GRADES: Final = frozenset({JobGrade.WELL, JobGrade.CHECK_MEASURE})
+_LOCAL_WINDOW_SHARE: Final = 0.50
+_CAPABILITY_SHARE_MIN: Final = 0.50
+_CAPABILITY_CLASSES: Final[frozenset[str]] = frozenset(
+    {
+        FailureClass.PLAN_DEFECT.value,
+        FailureClass.TEST.value,
+        FailureClass.LINT.value,
+        FailureClass.TYPES.value,
+        FailureClass.NO_CHANGE_IN_FIX.value,
+        FailureClass.TESTS_LOST.value,
+        FailureClass.OUTSIDE_PLAN.value,
+        FailureClass.PARSER.value,
+    }
+)
+# Owner hold recorded in SECURITY.md item 13 (2026-11-11): start no Sonnet trial until lifted.
+_HELD_FRONTIER_MODEL: Final = "claude-sonnet-5-5"
+_HELD_FRONTIER_DATE: Final = "2026-11-11"
+_WORKFLOW_TASK: Final[Mapping[str, str]] = {
+    RoadmapJob.STAGE.value: "stage",
+    RoadmapJob.IMPLEMENT.value: "implement",
+    RoadmapJob.REFINE.value: "refine",
+    RoadmapJob.REFINE_JUDGE.value: "refine_review",
+    RoadmapJob.ALTERNATIVES.value: "alternatives",
+    RoadmapJob.INTAKE.value: "intake",
+    RoadmapJob.FIX_CHECKS.value: "fix_checks",
+    RoadmapJob.RETITLE.value: "retitle",
+    RoadmapJob.REVIEW.value: "review",
+    RoadmapJob.CODE_REVIEW.value: "analysis",
+}
+
 type _Key = tuple[str, str | None]
+type _ModelKey = tuple[str, str, str | None]
 # One delivery: the repository in lower case, the item and the pull request.
 type _Delivery = tuple[str, int, int]
 
@@ -369,6 +419,48 @@ class WorkflowGrade(BaseModel):
     )
 
 
+class ModelRecommendation(BaseModel):
+    """Local or frontier tier recommendation and supporting evidence (#5176)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    label: str = Field(
+        description="Recommendation (`local candidate`, `frontier candidate`, or held text)"
+    )
+    attempts: int = Field(description="Attempts with `infra=false` supporting this choice")
+    lower: float | None = Field(description="Lower bound of the Wilson 95% interval")
+    upper: float | None = Field(description="Upper bound of the Wilson 95% interval")
+    top_classes: list[ClassCount] = Field(description="Top non-infra failure classes")
+    context_window: int = Field(description="Context window of the workflow task in tokens")
+    held_by_owner: bool = Field(
+        default=False, description="True when the model is under the owner hold"
+    )
+
+
+class ModelGrade(BaseModel):
+    """Per-model grade, context-size percentiles, efficiency, and tier recommendation (#5176)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    job: str = Field(description="Workflow name (`RoadmapJob`)")
+    model: str = Field(description="Served model name that answered most requests")
+    route: str | None = Field(description="Gateway route name, or None when absent")
+    hosted: bool = Field(description="True for hosted routes, False for local routes")
+    context_window: int = Field(description="Context window of the workflow's task in tokens")
+    measure: GradeMeasure = Field(description="Attempts, successes, p, Wilson interval, and grade")
+    first_pass_ratio: float | None = Field(
+        description="First passes / attempts; None when the workflow has no first-pass rule"
+    )
+    top_classes: list[ClassCount] = Field(description="Top 3 non-infra failure classes")
+    input_tokens_p50: float | None = Field(description="Median of `input_tokens_max`")
+    input_tokens_p90: float | None = Field(description="90th percentile of `input_tokens_max`")
+    seconds_per_success: float | None = Field(description="Total seconds / successes")
+    cost_per_success: float | None = Field(description="Total USD cost / successes")
+    recommendation: ModelRecommendation | None = Field(
+        default=None, description="Local or frontier tier candidate with evidence, or None"
+    )
+
+
 class GradeReport(BaseModel):
     """The job grade report of one window."""
 
@@ -378,6 +470,10 @@ class GradeReport(BaseModel):
     repo: str | None = Field(description="The repository of `--repo`; None for all")
     loki_url: str = Field(description="The Loki that the queries read")
     workflows: list[WorkflowGrade] = Field(description="One row for each workflow and repository")
+    models: list[ModelGrade] = Field(
+        default_factory=list,
+        description="Per-model rows with context size and tier recommendations when `--by-model` is set",
+    )
     verdict_bot: str | None = Field(
         default=None,
         description="The bot whose pull requests gave the verdicts; None when the report read no "
@@ -535,17 +631,74 @@ def _query_expr(kind: GradeQueryKind, duration: str, repo: RepoRef | None) -> st
             return template.format(lines=unwrapped, window=duration, key=_KEY)
 
 
+def _model_lines(repo: RepoRef | None) -> str:
+    """LogQL pipeline selecting lines with a recorded `model=` field (#5176)."""
+    return (
+        f'{_lines(repo)} |~ " model=\\\\S+ " '
+        r"| regexp ` model=(?P<model>\S+)` | regexp ` route=(?P<route>\S+)`"
+    )
+
+
+def _model_query_expr(kind: ModelQueryKind, duration: str, repo: RepoRef | None) -> str:
+    """Build LogQL expression for per-model `ModelQueryKind` over `duration` (#5176)."""
+    mlines = _model_lines(repo)
+    match kind:
+        case ModelQueryKind.COUNTS:
+            keep = f"{_MODEL_KEY}, success, infra"
+            return f"sum by ({keep}) (count_over_time({mlines} | keep {keep} [{duration}]))"
+        case ModelQueryKind.CLASSES:
+            by = f"{_MODEL_KEY}, failure_class"
+            return (
+                f"sum by ({by}) (count_over_time("
+                f'{mlines} | success="false" | infra="false" | keep {by}, success, infra [{duration}]))'
+            )
+        case ModelQueryKind.FIRST_PASSES:
+            by = f"{_MODEL_KEY}, first_pass"
+            return (
+                f"sum by ({by}) (count_over_time("
+                f'{mlines} | success="true" | infra="false" '
+                r"| regexp ` first_pass=(?P<first_pass>\S+) ` "
+                f"| keep {by} [{duration}]))"
+            )
+        case ModelQueryKind.INPUT_TOKENS_P50 | ModelQueryKind.INPUT_TOKENS_P90:
+            q = "0.5" if kind is ModelQueryKind.INPUT_TOKENS_P50 else "0.9"
+            unwrapped = (
+                f'{mlines} |~ " input_tokens_max=[0-9]+ " {_count_label("input_tokens_max")} '
+                f"| keep {_MODEL_KEY}, input_tokens_max | unwrap input_tokens_max"
+            )
+            return f"quantile_over_time({q}, {unwrapped} [{duration}]) by ({_MODEL_KEY})"
+        case ModelQueryKind.SECONDS_SUM:
+            unwrapped = (
+                f'{mlines} |~ " seconds=[0-9]+ " {_count_label("seconds")} '
+                f"| keep {_MODEL_KEY}, seconds | unwrap seconds"
+            )
+            return f"sum by ({_MODEL_KEY}) (sum_over_time({unwrapped} [{duration}]))"
+        case ModelQueryKind.COST_SUM:
+            unwrapped = (
+                f'{mlines} |~ " cost_usd_micros=[0-9]+ " {_count_label("cost_usd_micros")} '
+                f"| keep {_MODEL_KEY}, cost_usd_micros | unwrap cost_usd_micros"
+            )
+            return f"sum by ({_MODEL_KEY}) (sum_over_time({unwrapped} [{duration}]))"
+
+
 def _query(kind: GradeQueryKind, window: GradeWindow, repo: RepoRef | None) -> GradeQuery:
     return GradeQuery(kind, window, _query_expr(kind, window.value, repo))
 
 
-def plan_grade_queries(window: GradeWindow, repo: RepoRef | None = None) -> tuple[GradeQuery, ...]:
-    """The queries of the report of `window`: each measure in `window`, then the counts of each
-    trend window that is not `window`."""
+def plan_grade_queries(
+    window: GradeWindow, repo: RepoRef | None = None, *, by_model: bool = False
+) -> tuple[GradeQuery, ...]:
+    """The queries of the report of `window`: each measure in `window`, the trend counts, and
+    per-model queries when `by_model` is True (#5165, #5176)."""
     queries = [_query(kind, window, repo) for kind in GradeQueryKind]
     queries += [
         _query(GradeQueryKind.COUNTS, trend, repo) for trend in TREND_WINDOWS if trend != window
     ]
+    if by_model:
+        queries += [
+            GradeQuery(kind, window, _model_query_expr(kind, window.value, repo))
+            for kind in ModelQueryKind
+        ]
     return tuple(queries)
 
 
@@ -1083,6 +1236,183 @@ def _row_keys(
     return sorted(seen, key=lambda key: (_job_order(key[0]), key[1] or ""))
 
 
+def _model_key(labels: Mapping[str, str]) -> _ModelKey:
+    raw_route = labels.get("route", "")
+    route = None if not raw_route or raw_route in ("none", "-") else raw_route
+    return labels.get("roadmap_job", ""), labels.get("model", ""), route
+
+
+def _is_hosted_route(route: str | None, model: str) -> bool:
+    target = route if route and route not in ("none", "-") else model
+    return bool(target) and not _is_local_tier(target)
+
+
+def _is_held_frontier(model: str, route: str | None) -> bool:
+    for candidate in (model, route or ""):
+        if candidate == _HELD_FRONTIER_MODEL or candidate.endswith(f"/{_HELD_FRONTIER_MODEL}"):
+            return True
+    return False
+
+
+def _model_counts(answer: PrometheusQueryResult) -> dict[_ModelKey, _Counts]:
+    counts: dict[_ModelKey, _Counts] = defaultdict(_Counts)
+    for series in answer.series:
+        counts[_model_key(series.labels)].add(series.labels, round(_number(series.value)))
+    return counts
+
+
+def _model_classes(answer: PrometheusQueryResult) -> dict[_ModelKey, dict[str, int]]:
+    counted: dict[_ModelKey, dict[str, int]] = defaultdict(dict)
+    for series in answer.series:
+        key = _model_key(series.labels)
+        cls = series.labels.get("failure_class", "")
+        if cls and cls != "none":
+            bucket = counted[key]
+            bucket[cls] = bucket.get(cls, 0) + round(_number(series.value))
+    return counted
+
+
+def _has_model_first_pass_rule(job: str) -> bool:
+    return job in RoadmapJob and RoadmapJob(job) in FIRST_PASS
+
+
+def _model_first_passes(answer: PrometheusQueryResult) -> Counter[_ModelKey]:
+    passes: Counter[_ModelKey] = Counter()
+    for series in answer.series:
+        job = series.labels.get("roadmap_job", "")
+        if _has_model_first_pass_rule(job) and series.labels.get("first_pass") == "true":
+            passes[_model_key(series.labels)] += round(_number(series.value))
+    return passes
+
+
+def _model_metric(answer: PrometheusQueryResult) -> dict[_ModelKey, float]:
+    return {_model_key(series.labels): _number(series.value) for series in answer.series}
+
+
+def _recommend_model_tier(
+    model: str,
+    route: str | None,
+    *,
+    hosted: bool,
+    context_window: int,
+    measure: GradeMeasure,
+    input_tokens_p90: float | None,
+    class_counts: Mapping[str, int],
+    top_classes: list[ClassCount],
+) -> ModelRecommendation | None:
+    if measure.attempts < MIN_ATTEMPTS:
+        return None
+    if (
+        measure.grade in _LOCAL_GRADES
+        and hosted
+        and input_tokens_p90 is not None
+        and context_window > 0
+        and input_tokens_p90 <= context_window * _LOCAL_WINDOW_SHARE
+    ):
+        return ModelRecommendation(
+            label="local candidate",
+            attempts=measure.attempts,
+            lower=measure.lower,
+            upper=measure.upper,
+            top_classes=top_classes,
+            context_window=context_window,
+            held_by_owner=False,
+        )
+    non_infra_failures = max(measure.attempts - measure.successes, sum(class_counts.values()))
+    if measure.grade in _UNDER_EIGHTY_GRADES and non_infra_failures > 0:
+        cap_failures = sum(
+            count for cls, count in class_counts.items() if cls in _CAPABILITY_CLASSES
+        )
+        if cap_failures / non_infra_failures >= _CAPABILITY_SHARE_MIN:
+            held = _is_held_frontier(model, route)
+            label = "frontier candidate, held by the owner" if held else "frontier candidate"
+            return ModelRecommendation(
+                label=label,
+                attempts=measure.attempts,
+                lower=measure.lower,
+                upper=measure.upper,
+                top_classes=top_classes,
+                context_window=context_window,
+                held_by_owner=held,
+            )
+    return None
+
+
+def _build_model_rows(
+    window: GradeWindow, answers: Mapping[str, PrometheusQueryResult], settings: Settings
+) -> list[ModelGrade]:
+    def answer(kind: ModelQueryKind) -> PrometheusQueryResult:
+        return answers.get(f"{kind}@{window}") or PrometheusQueryResult(status="success", series=[])
+
+    counts_map = _model_counts(answer(ModelQueryKind.COUNTS))
+    if not counts_map:
+        return []
+    classes_map = _model_classes(answer(ModelQueryKind.CLASSES))
+    first_passes_map = _model_first_passes(answer(ModelQueryKind.FIRST_PASSES))
+    p50_map = _model_metric(answer(ModelQueryKind.INPUT_TOKENS_P50))
+    p90_map = _model_metric(answer(ModelQueryKind.INPUT_TOKENS_P90))
+    sec_sum_map = _model_metric(answer(ModelQueryKind.SECONDS_SUM))
+    cost_sum_map = _model_metric(answer(ModelQueryKind.COST_SUM))
+
+    rows: list[ModelGrade] = []
+    for key in sorted(counts_map, key=lambda k: (_job_order(k[0]), k[1], k[2] or "")):
+        job, model, route = key
+        counts = counts_map[key]
+        first_pass = first_passes_map[key] if _has_model_first_pass_rule(job) else None
+        measure = measure_grade(
+            attempts=counts.attempts, successes=counts.successes, first_pass=first_pass
+        )
+        hosted = _is_hosted_route(route, model)
+        task = _WORKFLOW_TASK.get(job, job)
+        context_window = int(settings.ai.for_task(task).context_window)
+        raw_classes = classes_map.get(key, {})
+        top_classes = [
+            ClassCount(failure_class=name, attempts=attempts)
+            for name, attempts in sorted(raw_classes.items(), key=lambda item: (-item[1], item[0]))[
+                :_TOP_CLASSES
+            ]
+        ]
+        p50 = p50_map.get(key)
+        p90 = p90_map.get(key)
+        sec_per_ok = _per_success(sec_sum_map.get(key), measure.successes)
+        raw_cost_micros = cost_sum_map.get(key)
+        cost_per_ok = (
+            round((raw_cost_micros / 1_000_000) / measure.successes, 6)
+            if raw_cost_micros is not None and measure.successes
+            else None
+        )
+        rec = _recommend_model_tier(
+            model,
+            route,
+            hosted=hosted,
+            context_window=context_window,
+            measure=measure,
+            input_tokens_p90=p90,
+            class_counts=raw_classes,
+            top_classes=top_classes,
+        )
+        rows.append(
+            ModelGrade(
+                job=job,
+                model=model,
+                route=route,
+                hosted=hosted,
+                context_window=context_window,
+                measure=measure,
+                first_pass_ratio=share(first_pass, measure.attempts)
+                if first_pass is not None
+                else None,
+                top_classes=top_classes,
+                input_tokens_p50=p50,
+                input_tokens_p90=p90,
+                seconds_per_success=sec_per_ok,
+                cost_per_success=cost_per_ok,
+                recommendation=rec,
+            )
+        )
+    return rows
+
+
 def build_grade_report(
     window: GradeWindow,
     repo: RepoRef | None,
@@ -1093,6 +1423,7 @@ def build_grade_report(
     verdict_error: str | None = None,
     judge_outcomes: JudgeOutcomeRead | None = None,
     plan_outcomes: Mapping[str, PlanOutcomeSummary] | None = None,
+    by_model: bool = False,
 ) -> GradeReport:
     """The report from the answer of each planned query, by the key of the query, and the
     verdicts of the bot pull requests when the report read them."""
@@ -1101,6 +1432,8 @@ def build_grade_report(
     folded_plan_outcomes = (
         {k.casefold(): v for k, v in plan_outcomes.items()} if plan_outcomes is not None else None
     )
+    settings = load_settings() if by_model else None
+    model_rows = _build_model_rows(window, answers, settings) if settings is not None else []
     return GradeReport(
         window=window,
         repo=repo.display if repo is not None else None,
@@ -1108,6 +1441,7 @@ def build_grade_report(
         workflows=[
             _workflow(key, parsed, verdicts, judge_outcomes, folded_plan_outcomes) for key in keys
         ],
+        models=model_rows,
         verdict_bot=verdicts.bot if verdicts is not None else None,
         verdict_partial_score=verdicts.partial_score if verdicts is not None else None,
         verdict_error=verdict_error,
@@ -1218,7 +1552,7 @@ def _query_all(
     """Execute planned grade queries, splitting rejected count queries by half-window."""
     answers: dict[str, PrometheusQueryResult] = {}
     for query in queries:
-        if query.kind in _COUNT_KINDS:
+        if isinstance(query.kind, GradeQueryKind) and query.kind in _COUNT_KINDS:
             span_seconds = int(query.window.span.total_seconds())
             answers[query.key] = _query_count_split(
                 query.kind,
@@ -1256,11 +1590,12 @@ def grade_report(
     *,
     now: datetime | None = None,
     reads: GraphQLReads | None = None,
+    by_model: bool = False,
 ) -> GradeReport:
     """Send the planned queries to Loki, read the verdicts of the bot pull requests from GitHub
     when a bot is set, and build the report."""
     at = now or datetime.now(UTC)
-    queries = plan_grade_queries(window, repo)
+    queries = plan_grade_queries(window, repo, by_model=by_model)
     answers = _query_all(queries, repo, loki_url, end=at)
     search = plan_verdict_search(window, repo, at)
     verdicts: VerdictRead | None = None
@@ -1298,6 +1633,7 @@ def grade_report(
         verdict_error=verdict_error,
         judge_outcomes=judge_outcomes,
         plan_outcomes=plan_outcomes,
+        by_model=by_model,
     )
 
 
@@ -1469,6 +1805,75 @@ def _details(row: WorkflowGrade) -> list[str]:
     return lines
 
 
+def _model_section(report: GradeReport) -> list[str]:
+    if not report.models:
+        return []
+    texts = MESSAGES.roadmap
+    header = [
+        texts.grades_column_job,
+        texts.grades_column_model,
+        texts.grades_column_route,
+        texts.grades_column_tier,
+        texts.grades_column_window,
+        texts.grades_column_attempts,
+        texts.grades_column_ratio,
+        texts.grades_column_interval,
+        texts.grades_column_first_pass,
+        texts.grades_column_input_p50,
+        texts.grades_column_input_p90,
+        texts.grades_column_sec_success,
+        texts.grades_column_cost_success,
+        texts.grades_column_recommendation,
+    ]
+    rows: list[list[str]] = []
+    rec_lines: list[str] = []
+    for row in report.models:
+        rec_label = row.recommendation.label if row.recommendation else texts.grades_none
+        rows.append(
+            [
+                row.job,
+                row.model,
+                row.route or texts.grades_none,
+                texts.grades_tier_hosted if row.hosted else texts.grades_tier_local,
+                str(row.context_window),
+                str(row.measure.attempts),
+                _ratio_text(row.measure.ratio),
+                _interval_text(row.measure),
+                _ratio_text(row.first_pass_ratio),
+                _number_text(row.input_tokens_p50),
+                _number_text(row.input_tokens_p90),
+                texts.grades_none
+                if row.seconds_per_success is None
+                else f"{row.seconds_per_success:.1f}",
+                texts.grades_none
+                if row.cost_per_success is None
+                else f"${row.cost_per_success:.4f}",
+                rec_label,
+            ]
+        )
+        if row.recommendation is not None:
+            cls_text = (
+                ", ".join(f"{c.failure_class} {c.attempts}" for c in row.recommendation.top_classes)
+                or texts.grades_none
+            )
+            rec_lines.append(
+                texts.grades_model_recommendation.format(
+                    job=row.job,
+                    model=row.model,
+                    label=row.recommendation.label,
+                    attempts=row.recommendation.attempts,
+                    interval=_interval_text(row.measure),
+                    window=row.recommendation.context_window,
+                    classes=cls_text,
+                )
+            )
+    title = texts.grades_models_title.format(window=report.window)
+    out = ["", title, "", *_table([header, *rows])]
+    if rec_lines:
+        out += ["", *rec_lines]
+    return out
+
+
 def render_grade_report(report: GradeReport) -> str:
     """The report as text: one table line for each workflow and repository, then the details of
     each row that has attempts."""
@@ -1504,6 +1909,7 @@ def render_grade_report(report: GradeReport) -> str:
             or row.plan_outcome is not None
         ):
             lines += ["", *_details(row)]
+    lines += _model_section(report)
     lines += _verdict_lines(report)
     return "\n".join(lines) + "\n"
 
@@ -1566,6 +1972,9 @@ __all__ = [
     "GradeReport",
     "GradeSignal",
     "GradeWindow",
+    "ModelGrade",
+    "ModelQueryKind",
+    "ModelRecommendation",
     "PlanOutcomeSummary",
     "ToolErrorClassCount",
     "ToolErrorRate",

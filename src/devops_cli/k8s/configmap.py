@@ -27,7 +27,12 @@ from devops_cli.config.constants import (
     CONST_K8S_DEVOPS_SANDBOX_CONFIGMAP,
 )
 from devops_cli.config.setting_keys import unknown_setting_keys
-from devops_cli.config.settings import GitHubAppConfig, InfraRepoConfig, Settings, load_settings
+from devops_cli.config.settings import (
+    GitHubAppConfig,
+    InfraRepoConfig,
+    Settings,
+    load_settings,
+)
 from devops_cli.config.yaml_errors import parse_config_yaml
 from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions.k8s import KubernetesContextError

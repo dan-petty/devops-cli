@@ -927,3 +927,43 @@ def test_run_trace_records_run_index_row_first_input_tokens_and_counts_by_run() 
     ]
     assert combined.first_request_input_tokens == 150
     assert tool_counts_by_run([first, second]) == {1: {"read_file": 1}, 2: {"grep": 1}}
+
+
+def test_record_run_spend_records_each_request_in_attempt_context_and_requests_total(
+    spend_ledger: SpendLedger,
+    otlp: FakeCollector,
+) -> None:
+    """`record_run_spend` reports each reply request count and input tokens into attempt context (#5176)."""
+    from devops_cli.roadmap.job_result import attempt_context
+
+    messages: list[ModelMessage] = [
+        ModelRequest(parts=[UserPromptPart("go")]),
+        ModelResponse(
+            parts=[TextPart("a")],
+            usage=RequestUsage(input_tokens=1000, output_tokens=10),
+            model_name="deepseek-v4.1-flash-1017",
+        ),
+        ModelResponse(
+            parts=[TextPart("b")],
+            usage=RequestUsage(input_tokens=3000, output_tokens=10),
+            model_name="qwen3.8:27b",
+        ),
+        ModelResponse(
+            parts=[TextPart("c")],
+            usage=RequestUsage(input_tokens=8000, output_tokens=10),
+            model_name="deepseek-v4.1-flash-1017",
+        ),
+    ]
+    model = FunctionModel(
+        lambda m, i: _reply(1, 1), model_name="openrouter/deepseek/deepseek-v4.1-flash-1017"
+    )
+
+    with attempt_context() as ctx:
+        record_run_spend(model, messages, 3.0, stage="implement")
+
+    assert ctx.counts()["models"] == 2
+    assert ctx.counts()["input_tokens_p50"] == 3000
+    assert ctx.counts()["input_tokens_max"] == 8000
+    assert ctx.names()["model"] == "deepseek-v4.1-flash-1017"
+    assert ctx.names()["route"] == "openrouter/deepseek/deepseek-v4.1-flash-1017"
+    assert sum(v for _, v in otlp.points("devops_cli_ai_requests_total")) == 3

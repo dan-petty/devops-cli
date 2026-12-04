@@ -5952,6 +5952,22 @@ class RoadmapMessages:
     grades_column_discard_implementation: str = "Discard implementation"
     grades_column_issue_changed: str = "Issue changed"
     grades_column_score: str = "Score"
+    grades_models_title: str = "Per-model grades in the {window} window:"
+    grades_column_model: str = "Model"
+    grades_column_route: str = "Route"
+    grades_column_tier: str = "Tier"
+    grades_column_window: str = "Window"
+    grades_column_input_p50: str = "Input p50"
+    grades_column_input_p90: str = "Input p90"
+    grades_column_sec_success: str = "s/OK"
+    grades_column_cost_success: str = "$/OK"
+    grades_column_recommendation: str = "Recommendation"
+    grades_tier_hosted: str = "hosted"
+    grades_tier_local: str = "local"
+    grades_model_recommendation: str = (
+        "  {job} {model}: {label} (n={attempts}, interval {interval}, window {window} tokens, "
+        "top classes: {classes})."
+    )
     # `devops roadmap eval funnel` (#5494).
     funnel_dry_run_github: str = (
         "Dry run: no request was made. For each repository, a run sends these paced GitHub REST "

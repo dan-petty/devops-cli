@@ -550,6 +550,7 @@ devops roadmap eval grades [OPTIONS]
 | `--repo` | `string` | - | Report only this repository (owner/name). Default: all repositories. |
 | `--window` | `choice (6h|24h|7d)` | `7d` | The window of the grade. The policy grade uses 7d; the trend columns always show 24h and 6h. |
 | `--loki-url` | `string` | - | The Loki to query. Without it, the loki.url setting. |
+| `--by-model` | `boolean` | - | Also report one row for each workflow, served model, and route, with input-token percentiles and tier recommendations. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Send no request: print the LogQL queries that a run sends. |

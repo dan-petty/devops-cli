@@ -129,8 +129,7 @@ class AgentSpend(BaseModel):
 
 
 class ToolStats(BaseModel):
-    """The tool calls of a run: their count, the errors, the tool with the most errors and the
-    class of its most frequent error. The Service puts them in the result line of the Job."""
+    """The tool and model-call statistics of a run for the Job result line (#5176, #5179)."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -138,6 +137,11 @@ class ToolStats(BaseModel):
     errors: int = 0
     top: str = "none"
     error_class: str = "none"
+    model: str | None = None
+    route: str | None = None
+    models: int | None = None
+    input_tokens_p50: int | None = None
+    input_tokens_max: int | None = None
 
 
 class AgentReport(BaseModel):
@@ -335,6 +339,12 @@ class _Conversation:
     limits: UsageLimits
     usage: RunUsage = field(default_factory=RunUsage)
     history: list[ModelMessage] = field(default_factory=list[ModelMessage])
+    _attempt: Any = field(default=None, init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        from devops_cli.roadmap.job_result import AttemptContext
+
+        self._attempt = AttemptContext(start_time=0.0)
 
     def turn(self, message: str) -> _Turn:
         """One turn. A usage limit or a failed model call ends it with its reason. Raises
@@ -367,7 +377,20 @@ class _Conversation:
                 ended = _Turn(str(error), FailureClass.PROVIDER)
             finally:
                 seconds = time.monotonic() - started
-                record_run_spend(self.model, messages[sent:], seconds, stage=self.row)
+                turn_messages = messages[sent:]
+                record_run_spend(self.model, turn_messages, seconds, stage=self.row)
+                asked = str(getattr(self.model, "model_name", "unknown"))
+                turn_replies = [m for m in turn_messages if isinstance(m, ModelResponse)]
+                if turn_replies:
+                    samples = [
+                        (
+                            reply.model_name or getattr(self.model, "served_model", None) or asked,
+                            asked,
+                            reply.usage.input_tokens,
+                        )
+                        for reply in turn_replies
+                    ]
+                    self._attempt.record_model(0, 0.0, samples=samples)
         if refused is not None:
             raise refused
         if ended.reason:
@@ -380,6 +403,20 @@ class _Conversation:
             input_tokens=self.usage.input_tokens,
             cache_read_tokens=self.usage.cache_read_tokens,
             output_tokens=self.usage.output_tokens,
+        )
+
+    def with_model_stats(self, tools: ToolStats) -> ToolStats:
+        """Attach per-request model and input-token summary fields from the conversation (#5176)."""
+        if not self._attempt.model_request_counts:
+            return tools
+        return tools.model_copy(
+            update={
+                "model": self._attempt.primary_model(),
+                "route": self._attempt.primary_route(),
+                "models": len(self._attempt.model_request_counts),
+                "input_tokens_p50": self._attempt.input_tokens_p50(),
+                "input_tokens_max": self._attempt.input_tokens_max(),
+            }
         )
 
 
@@ -504,7 +541,11 @@ def run_agent(model: Any, request: AgentRequest, *, window: int) -> AgentReport:
             # The usage errors of `devops` commands that the agent ran reach job telemetry (#5453).
             ImplementUsageLedger().drain(home)
         return report.model_copy(
-            update={"warnings": warnings, "spend": conversation.spend(), "tools": log.stats()}
+            update={
+                "warnings": warnings,
+                "spend": conversation.spend(),
+                "tools": conversation.with_model_stats(log.stats()),
+            }
         )
 
 

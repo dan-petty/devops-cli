@@ -99,6 +99,7 @@ Each roadmap workflow gets a job grade from its result lines: `100`, `90`, `80`,
 - **Versions.** The report shows each devops-cli version that has 10 attempts or more in the window.
 - **Failure classes.** The report shows the 3 largest failure classes of the attempts with `infra=false`.
 - **Efficiency.** The report shows the efficiency only for a line with `tokens` and `seconds`. The efficiency work of each grade is in the last column of the table.
+- **Per-model grades (`--by-model`).** Each result line records `model`, `route`, `models`, `input_tokens_p50`, and `input_tokens_max` (#5176), preserving `:` and `/` in model and route names. `devops roadmap eval grades --by-model` groups rows by workflow, model, and route, reports median and p90 of `input_tokens_max` alongside seconds and cost per success, and names `local candidate` (grade `90` or `100`, `n >= 30`, hosted route, `input_tokens_p90 <= 0.5 * context_window`) or `frontier candidate` (grade `< 80`, `n >= 30`, >= 50% capability failures). Candidates naming `claude-sonnet-5-5` show `frontier candidate, held by the owner` under the 2026-11-11 hold.
 
 ### The held-grade rule
 

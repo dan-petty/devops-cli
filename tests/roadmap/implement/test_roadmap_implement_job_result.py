@@ -243,3 +243,57 @@ def test_a_job_whose_runner_ended_at_the_draft_logs_a_success(
             "unit": "-",
         }
     ]
+
+
+def test_implement_job_result_logs_model_route_and_input_token_percentiles(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """`implement` runner model/token stats flow through `TOOLS` onto the result line (#5176)."""
+    from devops_cli.roadmap.phases.agent import ToolStats
+
+    number, _ = _ended_job(store, staged_repo, kube, "Complete")
+    tools_payload = ToolStats(
+        calls=5,
+        errors=0,
+        model="deepseek-v4.1-flash-1017",
+        route="openrouter/deepseek/deepseek-v4.1-flash-1017",
+        models=2,
+        input_tokens_p50=3000,
+        input_tokens_max=8000,
+    ).model_dump(exclude_none=True)
+    tools_payload["class"] = tools_payload.pop("error_class")
+    store.set_field(
+        _held(store, number),
+        ItemField.STATUS,
+        "In Review",
+        marks={
+            ImplementRecordKey.RESULT: "drafted",
+            ImplementRecordKey.PR: "43",
+            ImplementRecordKey.REPAIR_ROUNDS: "0",
+            ImplementRecordKey.SPEND: json.dumps({"input_tokens": 12000, "output_tokens": 500}),
+            ImplementRecordKey.TOOLS: json.dumps(tools_payload),
+        },
+    )
+    kube.core.answers["read_namespaced_pod_log"] = "The draft pull request is open.\n"
+
+    with caplog.at_level(logging.INFO):
+        IMPLEMENT_ROW.runner(store=store, repo=STAGE_REPO, clone_path=staged_repo.clone)
+
+    (line,) = result_fields(caplog)
+    assert (
+        line["model"],
+        line["route"],
+        line["models"],
+        line["input_tokens_p50"],
+        line["input_tokens_max"],
+    ) == (
+        "deepseek-v4.1-flash-1017",
+        "openrouter/deepseek/deepseek-v4.1-flash-1017",
+        "2",
+        "3000",
+        "8000",
+    )
