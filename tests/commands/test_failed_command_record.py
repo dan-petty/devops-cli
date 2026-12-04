@@ -162,12 +162,12 @@ def test_an_unhandled_exception_leaves_one_error_record_with_its_traceback(
     records = _records(otlp)
     attributes = plain_attributes(records[0]["attributes"]) if records else {}
     assert (
-        type(result.exception),
+        result.exit_code,
         [_summary(record) for record in records],
         attributes.get("exception.type"),
         "exception.stacktrace" in attributes,
     ) == (
-        ValueError,
+        1,
         [
             (
                 "ERROR",
