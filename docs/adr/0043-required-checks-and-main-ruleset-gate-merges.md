@@ -63,3 +63,5 @@ Chosen option: "Aggregate required checks (`Static Analysis`, `Tests & Coverage`
 ## Status History
 
 2026-11-29: Supersedes ADR 0004 and ADR 0014 (#5237).
+
+2026-12-04: Fact out of date: pre-commit hooks, `make lint` and `make test` replace the `devops ci` rows and the pre-push list, and ruleset `quality` holds `code_quality` and `code_coverage` (#8127, #8164).

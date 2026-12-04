@@ -159,3 +159,4 @@ The pull request of #5061 amends section 2 on 2026-11-12. It adds the row `fix-p
 2026-11-12: Fact out of date: the record of the move of the Service work is [ADR 0021](0021-the-roadmap-service-is-a-webhook-router-cluster-pods-run-the-roadmap-jobs-and-valkey-holds-their-shared-state.md) (#4617).
 2026-11-15: Living detail moved to `ServiceRow` in `src/devops_cli/github/repo_ref.py` (#5290).
 2026-12-04: Fact out of date: the row `fix-plan` is gone (#8039).
+2026-12-04: Fact out of date: sections 9 and Consequences, the stage plan record is gone, and no Valkey key holds a plan (#8332).

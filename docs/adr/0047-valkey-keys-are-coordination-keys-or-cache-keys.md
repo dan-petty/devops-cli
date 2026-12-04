@@ -87,3 +87,5 @@ The patterns ST1 to ST3, CL4 and BG1 of [the service patterns](../SERVICE_PATTER
 ## Status History
 
 2026-12-03: Supersedes ADR 0021 together with ADR 0048 and ADR 0049, and amends ADR 0023 sections 3 and 4 (#5245).
+
+2026-12-04: Fact out of date: section Key classes, the stage plan record is gone, so no plan record is a cache key (#8332).
