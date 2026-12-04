@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.281.0](https://github.com/dan-petty/devops-cli/compare/v0.280.0...v0.281.0) (2026-12-04)
+
+
+### Features
+
+* **roadmap:** add daily grade-check step ([#8391](https://github.com/dan-petty/devops-cli/issues/8391)) ([d40ff6a](https://github.com/dan-petty/devops-cli/commit/d40ff6ae357f56fac82dde8ce538f569d3db1767)), closes [#5173](https://github.com/dan-petty/devops-cli/issues/5173)
+
 ## [0.280.0](https://github.com/dan-petty/devops-cli/compare/v0.279.8...v0.280.0) (2026-12-04)
 
 
