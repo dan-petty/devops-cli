@@ -59,6 +59,7 @@ Each exception class declares its `error_code` and `exit_code`. A command that a
 | `DockerError` | `DOCKER_ERROR` | `1` | Docker | Base exception for Docker operations. |
 | `DockerSandboxError` | `DOCKER_SANDBOX_ERROR` | `1` | Docker | Raised when docker sandbox execution, container creation, or termination fails. |
 | `DocsIngestionError` | `DOCS_INGESTION_ERROR` | `1` | Ai | Base exception for documentation ingestion errors. |
+| `DocsIntrospectionError` | `DOCS_INTROSPECTION_ERROR` | `1` | Validation | Raised when documentation generation cannot introspect a CLI group or MCP tool. |
 | `DocsSiteError` | `DOCS_SITE_INVALID` | `1` | Validation | Raised when the docs site cannot be staged, or when its built pages fail a check. |
 | `DoctorCheckError` | `K8S_DOCTOR_CHECK_FAILED` | `1` | K8s | Raised inside `devops k8s doctor --stack` when one check fails; the message is its reason. |
 | `EmbeddingsError` | `EMBEDDINGS_ERROR` | `1` | Ai | Raised when embeddings generation fails across all endpoints. |

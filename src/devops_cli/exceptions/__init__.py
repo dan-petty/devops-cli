@@ -114,6 +114,7 @@ from devops_cli.exceptions.tools import (
     ToolExecutionError,
 )
 from devops_cli.exceptions.validation import (
+    DocsIntrospectionError,
     DocsSiteError,
     InvalidURLError,
     ValidationError,
@@ -187,6 +188,7 @@ __all__ = [
     "DockerEngineError",
     "DockerError",
     "DockerSandboxError",
+    "DocsIntrospectionError",
     "DocsSiteError",
     "GitHubApiAccessRefusedError",
     "GitHubFileNotFoundError",

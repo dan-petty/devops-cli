@@ -72,6 +72,12 @@ class DocsSiteError(ValidationError):
     error_code = "DOCS_SITE_INVALID"
 
 
+class DocsIntrospectionError(DevOpsCLIError, RuntimeError):
+    """Raised when documentation generation cannot introspect a CLI group or MCP tool."""
+
+    error_code = "DOCS_INTROSPECTION_ERROR"
+
+
 class ValidationTypeError(DevOpsCLIError, TypeError):
     """Raised when a value or argument has an unexpected Python type."""
 
