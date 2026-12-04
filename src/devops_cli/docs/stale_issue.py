@@ -1,10 +1,10 @@
 """Find a delivered issue that a living document still names as pending (#4912).
 
 A pull request that adds the change folder of issue N delivers N. A hand-written or generated
-document, or an ADR in force, that names N on a line with a pending cue is then wrong, which breaks
-the rule that a pull request repairs the documents that its change makes wrong. The check reads
-the paths of the change folders that the branch adds, and the text of the documents. It sends no
-request to GitHub.
+document, or an ADR in force, that names N in a sentence with a pending cue is then wrong, which
+breaks the rule that a pull request repairs the documents that its change makes wrong. The check
+reads the paths of the change folders that the branch adds, and the text of the documents. It sends
+no request to GitHub.
 """
 
 from __future__ import annotations
@@ -49,6 +49,7 @@ _ACTIVE_FOLDER: Final = re.compile(CONST_OPENSPEC_CHANGE_FOLDER_RE)
 _ARCHIVED_FOLDER: Final = re.compile(CONST_OPENSPEC_ARCHIVED_FOLDER_RE)
 _ISSUE_REFERENCE: Final = re.compile(r"#(\d+)\b")
 _ISSUE_PLACEHOLDER: Final = "{issue}"
+_SENTENCE_BOUNDARY: Final = re.compile(r"(?<=[.!?])\s+(?=[^a-z\s])")
 
 
 def _delivered_issues(added_paths: Iterable[str]) -> set[int]:
@@ -59,21 +60,27 @@ def _delivered_issues(added_paths: Iterable[str]) -> set[int]:
     )
 
 
-def _has_pending_cue(line: str, issue: int) -> bool:
-    """Whether `line`, which names `issue`, holds a pending cue."""
-    return any(
-        re.search(cue.replace(_ISSUE_PLACEHOLDER, str(issue)), line, re.IGNORECASE) is not None
-        for cue in STALE_ISSUE_PENDING_CUES
-    )
+def _matching_cue(sentence: str, issue: int) -> str | None:
+    """Return the first pending cue that `sentence` matches for `issue`, or `None`."""
+    for cue in STALE_ISSUE_PENDING_CUES:
+        pattern = cue.replace(_ISSUE_PLACEHOLDER, str(issue))
+        if re.search(pattern, sentence, re.IGNORECASE) is not None:
+            return pattern.replace(r"\b", "")
+    return None
 
 
-def _stale_lines(text: str, delivered: set[int]) -> list[int]:
-    """The numbers of the lines of `text` that name a delivered issue next to a pending cue."""
-    found: list[int] = []
+def _stale_lines(text: str, delivered: set[int]) -> list[tuple[int, int, str]]:
+    """Line number, issue number, and matched cue for each stale sentence in `text`."""
+    found: list[tuple[int, int, str]] = []
     for number, line in enumerate(text.splitlines(), start=1):
-        named = {int(match) for match in _ISSUE_REFERENCE.findall(line)} & delivered
-        if any(_has_pending_cue(line, issue) for issue in named):
-            found.append(number)
+        for sentence in _SENTENCE_BOUNDARY.split(line):
+            named = dict.fromkeys(int(m.group(1)) for m in _ISSUE_REFERENCE.finditer(sentence))
+            for issue in named:
+                if issue not in delivered:
+                    continue
+                cue = _matching_cue(sentence, issue)
+                if cue is not None:
+                    found.append((number, issue, cue))
     return found
 
 
@@ -101,9 +108,10 @@ def _scanned_documents(root_dir: Path) -> list[Path]:
 
 
 def check_stale_issue_cues(root_dir: Path, added_paths: Iterable[str]) -> list[str]:
-    """One `<path>:<line>` finding for each line of a scanned document that names an issue that
-    `added_paths` deliver next to a pending cue. A branch that adds no change folder gives none,
-    and the check reads no document then."""
+    """One `<path>:<line>: #<issue> with "<cue>"` finding per stale sentence of a scanned document.
+
+    A branch that adds no change folder gives no findings and reads no document.
+    """
     delivered = _delivered_issues(added_paths)
     if not delivered:
         return []
@@ -113,7 +121,10 @@ def check_stale_issue_cues(root_dir: Path, added_paths: Iterable[str]) -> list[s
             continue
         relative = path.relative_to(root_dir).as_posix()
         text = path.read_text(encoding="utf-8")
-        findings.extend(f"{relative}:{line}" for line in _stale_lines(text, delivered))
+        findings.extend(
+            f'{relative}:{line}: #{issue} with "{cue}"'
+            for line, issue, cue in _stale_lines(text, delivered)
+        )
     return findings
 
 

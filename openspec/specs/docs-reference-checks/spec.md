@@ -36,11 +36,23 @@ The docs check MUST report a finding for each standalone `--flag` code span in a
 - **THEN** `check_documented_flags` returns no finding for that line
 
 ### Requirement: Delivered issue named as open
-The docs check SHALL report `<path>:<line>` for each line of a hand-written or generated document, or of an ADR in force, that names the number of an issue whose change folder the branch adds, when that line also holds a pending cue.
+The docs check SHALL report `<path>:<line>: #<issue> with "<cue>"` for each sentence of a hand-written or generated document, or of an ADR in force, that names the number of an issue whose change folder the branch adds, when that sentence also holds a pending cue.
 
 #### Scenario: Change folder and pending cue
 - **WHEN** the branch adds the change folder of issue 2162 and `docs/TESTING.md` holds the line `Not yet (#2162)`
-- **THEN** `check_stale_issue_cues` returns the finding `docs/TESTING.md:1`
+- **THEN** `check_stale_issue_cues` returns the finding `docs/TESTING.md:1: #2162 with "not yet"`
+
+#### Scenario: Cue in another sentence
+- **WHEN** the branch adds the change folder of issue 2162 and `docs/TESTING.md` holds the line `The plan landed (#2162). The row waits until a person stops it.`
+- **THEN** `check_stale_issue_cues` returns no finding
+
+#### Scenario: Cue in the issue sentence
+- **WHEN** the branch adds the change folder of issue 2162 and `docs/TESTING.md` holds the line `The row waits until a person stops it (#2162).`
+- **THEN** `check_stale_issue_cues` returns one finding for line 1
+
+#### Scenario: The finding names the issue and the cue
+- **WHEN** the branch adds the change folder of issue 8177 and `docs/TESTING.md` holds the line `The row waits until a person stops it (#8177).`
+- **THEN** the finding is `docs/TESTING.md:1: #8177 with "until"`
 
 #### Scenario: Another number on the same line
 - **WHEN** the branch adds the change folder of issue 2162 and `docs/TESTING.md` holds the line `Not yet (#9999)`
@@ -55,7 +67,7 @@ The docs check SHALL take the issue number from a change folder that the branch 
 
 #### Scenario: Archived change folder
 - **WHEN** the branch adds the archived change folder of issue 1847 and `docs/TESTING.md` holds the line `tracked in #1847`
-- **THEN** `check_stale_issue_cues` returns the finding `docs/TESTING.md:1`
+- **THEN** `check_stale_issue_cues` returns the finding `docs/TESTING.md:1: #1847 with "tracked in #1847"`
 
 ### Requirement: No added change folder reports nothing
 The docs check SHALL report no finding when the branch adds no change folder.
