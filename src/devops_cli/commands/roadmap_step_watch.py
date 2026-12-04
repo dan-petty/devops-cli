@@ -1,4 +1,4 @@
-"""`devops roadmap step watch`: watch one pull request until its verdict settles (#5021)."""
+"""`devops roadmap step watch`: read one pull request once and print its verdict (#5021, #8502)."""
 
 from __future__ import annotations
 
@@ -32,18 +32,11 @@ def watch_cmd(
         int | None, typer.Option("--pull", "-p", min=1, help=HELP.roadmap.step_watch_pull)
     ] = None,
     head: Annotated[str | None, typer.Option("--head", help=HELP.roadmap.step_watch_head)] = None,
-    block: Annotated[
-        bool, typer.Option("--block/--no-block", help=HELP.roadmap.step_watch_block)
-    ] = True,
-    timeout: Annotated[int, typer.Option("--timeout", help=HELP.roadmap.step_watch_timeout)] = 3600,
-    interval: Annotated[
-        int, typer.Option("--interval", help=HELP.roadmap.step_watch_interval)
-    ] = 60,
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help=HELP.roadmap.step_watch_dry_run)
     ] = False,
 ) -> None:
-    """Watch pull request checks and state until the verdict settles (#5021)."""
+    """Read the state and the checks of a pull request once and print the verdict (#5021)."""
     if pull is None:
         print_error("Pass --pull <number>.")
         raise typer.Exit(1)
@@ -54,14 +47,7 @@ def watch_cmd(
 
     target = _repository(repo)
     try:
-        verdict = watch(
-            target,
-            pull,
-            expected_head=head,
-            timeout=timeout,
-            interval=interval,
-            block=block,
-        )
+        verdict = watch(target, pull, expected_head=head)
     except DevOpsCLIError as exc:
         print_error(f"Could not watch PR #{pull}: {exc}", safe=True)
         raise typer.Exit(1) from exc
