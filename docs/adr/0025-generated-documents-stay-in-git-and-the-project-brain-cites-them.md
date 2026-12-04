@@ -105,3 +105,5 @@ The merge of the pull request that adds this record is the approval of this reco
 2026-11-12: Fact out of date: the Pages workflow builds the site with Zensical from `docs/` and the root documents (#5183).
 
 2026-12-03: Amended by ADR 0048, section 3: the drift lane files one issue for each fingerprint, under hard caps that are settings, and starts in RowMode plan.
+
+2026-12-04: Fact out of date: `Static Analysis` runs the pre-commit hook `docs-check` through `make lint`, not the `docs` row of `devops ci` (#8127).

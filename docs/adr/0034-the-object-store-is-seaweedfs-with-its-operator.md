@@ -48,3 +48,4 @@ Chosen option: "SeaweedFS with the SeaweedFS operator", because it is the one pe
 ## Status History
 
 - 2026-11-26: Fact out of date: the store manifests, their `k8s` row checks and the build test moved to dan-petty/homelab (#7290).
+- 2026-12-04: Fact out of date: Renovate moves the image and the operator chart in one branch that merges itself after its checks; no check refuses a release under the floor (dan-petty/homelab#543).

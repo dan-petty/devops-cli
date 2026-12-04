@@ -82,3 +82,5 @@ Each item names this record, `docs/adr/0028-a-research-agent-composes-open-tools
 2026-11-18: Clarified (#6294): the index keeps one point for each `source_url`. The same hash updates `fetch_date` and `expiry`, and a new hash replaces the text and the `content_hash` of that point.
 
 2026-12-01: Amended by ADR 0045, section 1.
+
+2026-12-04: Fact out of date: the change is `openspec/changes/archive/2026-11-17-3877-investigate-a-web-research-agent-with/` (#6147).

@@ -55,3 +55,5 @@ Chosen option: "GitHub issues, scoped `family/value` labels, planning milestones
 ## Status History
 
 2026-11-29: Supersedes ADR 0001 and ADR 0016 (#5235).
+
+2026-12-04: Fact out of date: the Service, not `clear-status.yml`, removes `status/*` and `owner/*` of a closed issue; ADR 0047 holds the cited ADR 0021 rules; `inherit` waits for #5510 (#6802, #5245).

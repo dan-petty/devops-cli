@@ -97,3 +97,4 @@ The private-data check of the infra CI refuses a private value in infra (dan-pet
 2026-11-21: Accepted by the owner, the merge of #6683.
 2026-11-27: Fact out of date: sections 1, 3 and 5, dan-petty/github-workflows holds the reusable workflows and the repository template, and releases them with its own tags (dan-petty/infra#217, #7482).
 2026-11-28: Amended by ADR 0041, section 1.
+2026-12-04: Fact out of date: Confirmation, the `domain` row of `devops ci` is gone, and no check refuses the real domain in devops-cli (#8127).

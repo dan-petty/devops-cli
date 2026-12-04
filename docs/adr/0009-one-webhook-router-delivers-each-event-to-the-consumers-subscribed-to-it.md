@@ -51,3 +51,5 @@ Amended on 2026-11-11 by [ADR 0021](0021-the-roadmap-service-is-a-webhook-router
 2026-11-29: The router records a delivery id per consumer only after that consumer target returns without error, hands each delivery to every subscribed consumer even when one raises, and answers HTTP 500 when any target raised (#4560).
 
 2026-12-03: Amended by ADR 0049, section Decision: the roadmap target creates a unit and sets no due mark, and the next sweep finds the work.
+
+2026-12-04: Fact out of date: `tests/test_k8s_roadmap_service.py` is gone: #2830 moved it to `tests/server/routes/`, and #7234 deleted it (#7234).

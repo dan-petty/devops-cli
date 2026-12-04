@@ -48,3 +48,7 @@ Chosen option: "Homepage", because it discovers links from Ingress and IngressRo
 
 - Issue #4598 (and design tokens #4735, #4738, env domain patch #4542).
 - Change: `openspec/changes/archive/2026-11-25-4598-deploy-homepage-as-the-cluster-start/`.
+
+## Status History
+
+2026-12-04: Fact out of date: a patch of Application `startpage` in dan-petty/homelab gives the domain at each sync, and the check is `devops argo cd applications get startpage` (#7258, #7719).
