@@ -13,6 +13,7 @@ import pytest
 from devops_cli.design.report import report_css
 from devops_cli.roadmap.project_review.data import (
     Collection,
+    Disagreement,
     Fact,
     FactStatus,
     ReviewData,
@@ -231,3 +232,114 @@ def test_template_has_no_hex_color_literal_and_seven_day_page_fits_budget() -> N
     data = _review_data(WindowKind.PERIOD)
     html_text = render_review_page(data)
     assert len(html_text.encode("utf-8")) <= 1_200_000
+
+
+def test_page_renders_wide_time_series_nested_mappings_and_non_ok_facts() -> None:
+    """Time-series, nested mappings, scalar facts, and skipped facts render cleanly."""
+    pytest.importorskip("vl_convert")
+    start = datetime(2026, 11, 1, 0, 0, tzinfo=UTC)
+    end = start + timedelta(days=7)
+    window = ReviewWindow(
+        kind=WindowKind.PERIOD,
+        id="win-rich",
+        base_sha="a" * 40,
+        head_sha="b" * 40,
+        start=start,
+        end=end,
+        previous_id=None,
+    )
+    data = ReviewData(
+        repo="example/project",
+        window=window,
+        facts=[
+            Fact(
+                id="git.commits",
+                section="changes",
+                value=12,
+                unit="commits",
+                n=12,
+                source="git",
+                query="git log",
+                definition="Total commits.",
+                read_at=end,
+                status=FactStatus.OK,
+            ),
+            Fact(
+                id="git.net_change",
+                section="changes",
+                value={"all": {"files": 4, "added": 10}, "note": "ok"},
+                unit="lines",
+                n=6,
+                source="git",
+                query="git diff",
+                definition="Net change.",
+                read_at=end,
+                status=FactStatus.OK,
+            ),
+            Fact(
+                id="prometheus.latency_series",
+                section="service",
+                value=[
+                    {"time": "2026-11-01T00:00:00Z", "value": 1.2, "label": "t1"},
+                    {"metric": {"row": "stage"}, "value": 0.9, "time": "2026-11-02T00:00:00Z"},
+                    {"label": "t3", "time": "2026-11-03T00:00:00Z", "count": 5},
+                    {"label": "t4", "time": "2026-11-04T00:00:00Z", "value": 1.0},
+                    {"label": "t5", "time": "2026-11-05T00:00:00Z", "value": 1.1},
+                ],
+                unit="s",
+                n=5,
+                source="prometheus",
+                query="up",
+                definition="Latency trend.",
+                read_at=end,
+                status=FactStatus.OK,
+            ),
+            Fact(
+                id="listing.merged_titles",
+                section="activity",
+                value=["feat: a", "fix: b"],
+                unit="pull requests",
+                n=2,
+                source="listing",
+                query="pulls",
+                definition="Merged titles.",
+                read_at=end,
+                status=FactStatus.OK,
+            ),
+            Fact(
+                id="loki.errors",
+                section="service",
+                value=None,
+                unit="logs",
+                n=None,
+                source="loki",
+                query="errors",
+                definition="Error logs.",
+                read_at=end,
+                status=FactStatus.SKIPPED,
+                reason="loki.url is unset",
+            ),
+        ],
+        disagreements=[
+            Disagreement(
+                id="d1",
+                left="a",
+                right="b",
+                left_value=10.0,
+                right_value=5.0,
+                difference=0.5,
+                tolerance=0.1,
+                definition="Agreement check.",
+            )
+        ],
+        collection=Collection(reads={}, seconds=0.1),
+    )
+
+    html_text = render_review_page(data)
+    doc = _inspect(html_text)
+
+    assert "loki.url is unset" in html_text
+    assert 'class="has-wide"' in html_text
+    wide_figs = [fig for fig in doc.figures if fig.fact_id == "prometheus.latency_series"]
+    assert len(wide_figs) == 1
+    assert wide_figs[0].svgs == 4

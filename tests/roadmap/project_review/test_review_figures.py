@@ -225,3 +225,43 @@ def test_render_spec_and_svg_markup_keep_text_and_accessible_name(
     assert any(text == "Merged pull requests" for text in texts)
     assert images == 0
     assert float(root_attrs["width"]) <= 360.0
+
+
+def test_figure_spec_covers_histogram_strip_and_unknown_role() -> None:
+    """Histogram, strip, and unknown entity roles produce valid specs with zero `spec_problems`."""
+    hist = _figure(n=201, chart_type="auto")
+    strip = _figure(n=10, chart_type="auto")
+
+    hist_spec = figure_spec(hist, roles={"custom": "cat.9", "roadmap-service": "cat.1"})
+    strip_spec = figure_spec(strip)
+
+    assert hist_spec is not None
+    assert hist_spec["mark"] == "bar"
+    assert hist_spec["encoding"]["color"]["scale"]["domain"] == ["roadmap-service", "custom"]
+    assert strip_spec is not None
+    assert strip_spec["mark"] == "tick"
+    assert spec_problems(hist_spec) == []
+    assert spec_problems(strip_spec) == []
+
+
+def test_spec_problems_checks_composite_specs_and_axis_dicts() -> None:
+    """`spec_problems` inspects layered/nested specs, dict marks, and `axis.title` strings."""
+    composite: dict[str, Any] = {
+        "layer": [
+            {
+                "mark": {"type": "area"},
+                "encoding": {
+                    "x": {"field": "x:Q", "axis": {"title": "Duration"}},
+                    "y": {"field": "y", "type": "quantitative", "scale": {"zero": False}},
+                },
+            },
+            {"spec": {"mark": "point", "encoding": {"x": "invalid"}}},
+        ]
+    }
+
+    problems = spec_problems(composite)
+
+    assert any("area" in item and "zero" in item for item in problems)
+    assert any("Duration" in item for item in problems)
+    assert any("no title with a unit" in item for item in problems)
+    assert spec_problems({"mark": "point"}) == []

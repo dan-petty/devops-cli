@@ -10,8 +10,10 @@ from typing import Any
 
 import pytest
 
+from devops_cli.exceptions.roadmap import RoadmapReviewError
 from devops_cli.roadmap.project_review.data import (
     Collection,
+    Disagreement,
     Fact,
     FactStatus,
     ReviewData,
@@ -125,3 +127,51 @@ def test_rebuild_review_and_summary_markdown_helpers(tmp_path: Path) -> None:
     assert (tmp_path / "out" / "charts" / "git.commit_types.vl.json") in written
     assert "| Fact | Value | Unit | Status | n | Source |" in md
     assert "| :--- | ---: | :--- | :--- | ---: | :--- |" in md
+
+
+def test_rebuild_summary_disagreements_and_invalid_data_error(tmp_path: Path) -> None:
+    """`summary_markdown` formats skipped facts and disagreements, and invalid inputs raise."""
+    start = datetime(2026, 11, 1, 0, 0, tzinfo=UTC)
+    end = start + timedelta(days=7)
+    data = ReviewData(
+        repo="example/project",
+        window=_sample_data().window,
+        facts=[
+            Fact(
+                id="loki.errors",
+                section="service",
+                value=None,
+                unit="logs",
+                n=None,
+                source="loki",
+                query="errors",
+                definition="Error logs.",
+                read_at=end,
+                status=FactStatus.SKIPPED,
+                reason="loki.url unset",
+            )
+        ],
+        disagreements=[
+            Disagreement(
+                id="pair1",
+                left="a",
+                right="b",
+                left_value=10.0,
+                right_value=5.0,
+                difference=0.5,
+                tolerance=0.1,
+                definition="Compare a and b.",
+            )
+        ],
+        collection=Collection(reads={}, seconds=0.1),
+    )
+
+    md = summary_markdown(data)
+
+    assert "loki.url unset" in md
+    assert "**Table 2. Disagreements.**" in md
+    assert "`pair1`" in md
+
+    bad_path = tmp_path / "missing.json"
+    with pytest.raises(RoadmapReviewError, match="Could not load review data"):
+        rebuild_review(bad_path)

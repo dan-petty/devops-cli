@@ -73,11 +73,14 @@ def _row_from_mapping(item: Mapping[str, Any], entity: str) -> dict[str, Any]:
         numeric: int | float = raw_value
     else:
         numeric = _numeric_from_mapping(item)
-    return {
+    row: dict[str, Any] = {
         "label": str(label if label is not None else "item"),
         "value": numeric,
         "entity": str(item.get("entity", entity)),
     }
+    if "time" in item:
+        row["time"] = item["time"]
+    return row
 
 
 def _rows_for_fact(fact: Fact, entity: str) -> tuple[dict[str, Any], ...]:
