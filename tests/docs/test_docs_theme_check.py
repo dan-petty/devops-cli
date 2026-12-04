@@ -110,3 +110,32 @@ def test_check_mermaid_theme_switch_verifies_dark_fill() -> None:
         },
     )
     assert module.check_mermaid_theme_switch(page, "http://127.0.0.1/", "ARCHITECTURE/", 1) == []
+
+
+def test_theme_check_imports_without_playwright_and_reports_timeout(
+    monkeypatch: Any,
+) -> None:
+    import sys
+
+    monkeypatch.setitem(sys.modules, "axe_playwright_python", None)
+    monkeypatch.setitem(sys.modules, "playwright", None)
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", None)
+    module = _load_theme_check()
+
+    class _TimingOutPage(_FakeMermaidPage):
+        def wait_for_function(self, *_args: Any, **_kwargs: Any) -> None:
+            raise TimeoutError("timed out")
+
+    page = _TimingOutPage(
+        {
+            "hasMermaidGlobal": "undefined",
+            "hasShadowHelper": "function",
+            "remainingPre": 0,
+            "divCount": 0,
+            "svgCount": 0,
+        }
+    )
+    failures = module.check_mermaid_page(page, "http://127.0.0.1/", "ARCHITECTURE/", 4, "light")
+    assert len(failures) == 1
+    assert "timed out waiting for Mermaid SVG" in failures[0]
+    assert "mermaid=undefined" in failures[0]

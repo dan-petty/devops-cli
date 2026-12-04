@@ -25,11 +25,10 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
-from axe_playwright_python.sync_playwright import Axe
-from playwright.sync_api import Browser, Page, Playwright, sync_playwright
-from playwright.sync_api import Error as PlaywrightError
+if TYPE_CHECKING:
+    from playwright.sync_api import Browser, Page, Playwright
 
 PAGES: Final[tuple[str, ...]] = ("", "docs/DESIGN/", "docs/CLI_REFERENCE/")
 WIDTHS: Final[tuple[int, ...]] = (400, 1280)
@@ -41,6 +40,7 @@ MIN_RATIO: Final[float] = 4.5
 READING_SIZE_PX: Final[dict[int, str]] = {400: "16px", 1280: "18px"}
 READING_TEXT: Final[str] = ".md-content .md-typeset"
 TIMEOUT_MS: Final[int] = 20_000
+MERMAID_TIMEOUT_MS: Final[int] = 45_000
 # The theme script sets the scheme from the system preference after the page loads.
 SCHEME_WAIT_MS: Final[int] = 5_000
 _WAIT_FOR_SCHEME: Final[str] = """([expected, limit]) => new Promise(resolve => {
@@ -98,7 +98,10 @@ _MERMAID_STATE_SCRIPT: Final[str] = """() => {
   return {
     scheme: document.body.dataset.mdColorScheme || '',
     remainingPre: document.querySelectorAll('pre.mermaid').length,
+    divCount: hosts.length,
     svgCount: svgs.length,
+    hasMermaidGlobal: typeof window.mermaid,
+    hasShadowHelper: typeof window.__testShadowRoot,
     surface,
     nodeFills,
   };
@@ -130,11 +133,21 @@ def serve(site: Path) -> Iterator[str]:
         server.server_close()
 
 
+def _playwright_error() -> type[Exception]:
+    """Return Playwright's error class when Playwright is installed."""
+    try:
+        from playwright.sync_api import Error
+    except ModuleNotFoundError:
+        return TimeoutError
+    return Error
+
+
 def launch_chrome(playwright: Playwright) -> Browser:
     """Start the Google Chrome of the runner image, or stop with a message that names it."""
+    playwright_error = _playwright_error()
     try:
         return playwright.chromium.launch(channel="chrome")
-    except PlaywrightError as error:
+    except playwright_error as error:
         sys.exit(
             "Google Chrome did not start with the Playwright channel chrome. "
             f"The runner image must hold it: {str(error).splitlines()[0]}"
@@ -177,6 +190,8 @@ def check_view(page: Page, url: str, width: int, scheme: str) -> list[str]:
     )
     if size != READING_SIZE_PX[width]:
         failures.append(f"{label}: {READING_TEXT} is {size}, expected {READING_SIZE_PX[width]}")
+    from axe_playwright_python.sync_playwright import Axe
+
     results = Axe().run(page, options=_AXE_OPTIONS).response
     pairs = _pairs(results)
     if not pairs:
@@ -209,15 +224,48 @@ def discover_mermaid_pages(site: Path) -> list[tuple[str, int]]:
     return pages
 
 
+def _attach_error_listeners(page: Page) -> list[str]:
+    """Record browser console errors, page errors, and failed requests when supported."""
+    events: list[str] = []
+    on = getattr(page, "on", None)
+    if callable(on):
+        on("pageerror", lambda err: events.append(f"pageerror: {err}"))
+        on(
+            "console",
+            lambda msg: (
+                events.append(f"console.{msg.type}: {msg.text}")
+                if getattr(msg, "type", "") == "error"
+                else None
+            ),
+        )
+        on(
+            "requestfailed",
+            lambda req: events.append(f"requestfailed: {req.url} ({req.failure})"),
+        )
+    return events
+
+
 def _evaluate_mermaid(page: Page, expected_count: int) -> dict[str, Any]:
     """Wait for Mermaid rendering on the active page and return rendered DOM state."""
-    page.wait_for_function(_MERMAID_WAIT_SCRIPT, arg=expected_count, timeout=TIMEOUT_MS)
+    playwright_error = _playwright_error()
+    try:
+        page.wait_for_function(_MERMAID_WAIT_SCRIPT, arg=expected_count, timeout=MERMAID_TIMEOUT_MS)
+    except playwright_error as error:
+        state: dict[str, Any] = page.evaluate(_MERMAID_STATE_SCRIPT)
+        return {**state, "timedOut": str(error).splitlines()[0]}
     result: dict[str, Any] = page.evaluate(_MERMAID_STATE_SCRIPT)
     return result
 
 
 def _mermaid_state_failures(label: str, state: dict[str, Any], expected_count: int) -> list[str]:
     """Return failures when SVG count, unrendered blocks, or node fills fail the token check."""
+    if state.get("timedOut"):
+        return [
+            f"{label}: timed out waiting for Mermaid SVG ({state['timedOut']}; "
+            f"mermaid={state.get('hasMermaidGlobal')}, shadow={state.get('hasShadowHelper')}, "
+            f"remainingPre={state.get('remainingPre')}, divCount={state.get('divCount')}, "
+            f"svgCount={state.get('svgCount')})"
+        ]
     failures: list[str] = []
     remaining = int(state.get("remainingPre", 0))
     if remaining > 0:
@@ -242,13 +290,17 @@ def check_mermaid_page(
 ) -> list[str]:
     """Load `path` in `scheme` and verify rendered Mermaid SVGs and surface fills."""
     label = f"{path or '/'} {scheme} mermaid"
+    events = _attach_error_listeners(page)
     page.set_viewport_size({"width": 1280, "height": HEIGHT})
     page.goto(base + path, wait_until="load", timeout=TIMEOUT_MS)
     carried = page.evaluate(_WAIT_FOR_SCHEME, [SCHEMES[scheme], SCHEME_WAIT_MS])
     if carried != SCHEMES[scheme]:
         return [f"{label}: body has data-md-color-scheme {carried}, expected {SCHEMES[scheme]}"]
     state = _evaluate_mermaid(page, expected_count)
-    return _mermaid_state_failures(label, state, expected_count)
+    failures = _mermaid_state_failures(label, state, expected_count)
+    if state.get("timedOut") and events:
+        failures.append(f"{label}: browser events: {'; '.join(events[:10])}")
+    return failures
 
 
 def check_mermaid_theme_switch(page: Page, base: str, path: str, expected_count: int) -> list[str]:
@@ -285,7 +337,10 @@ def check_scheme(
             for failure in check_view(page, base + path, width, scheme)
         ]
         for path, count in mermaid_pages:
-            failures.extend(check_mermaid_page(page, base, path, count, scheme))
+            page_failures = check_mermaid_page(page, base, path, count, scheme)
+            failures.extend(page_failures)
+            if any("timed out" in item for item in page_failures):
+                break
         return failures
     finally:
         context.close()
@@ -302,6 +357,8 @@ def main(argv: list[str]) -> int:
         print("FAIL no Mermaid pages found in built site", file=sys.stderr)
         return 1
     failures: list[str] = []
+    from playwright.sync_api import sync_playwright
+
     with serve(site) as base, sync_playwright() as playwright:
         browser = launch_chrome(playwright)
         try:

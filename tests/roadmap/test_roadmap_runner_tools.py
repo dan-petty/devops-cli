@@ -75,12 +75,12 @@ def _hooks() -> dict[str, dict[str, Any]]:
 
 def _hook_programs() -> dict[str, set[str]]:
     """The programs of the hooks. A hook of a remote repository runs under `pre-commit`; a local
-    hook runs its `entry`."""
+    hook runs its `entry` unless its `language` is built into `pre-commit`."""
     config = yaml.safe_load(_text(".pre-commit-config.yaml"))
     found: dict[str, set[str]] = {}
     for repo in config["repos"]:
         for hook in repo["hooks"]:
-            if repo["repo"] == "local":
+            if repo["repo"] == "local" and hook.get("language") not in {"pygrep", "fail"}:
                 found[hook["id"]] = set(_programs(shlex.split(hook["entry"])))
             else:
                 found[hook["id"]] = {"pre-commit"}
