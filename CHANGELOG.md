@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.284.0](https://github.com/dan-petty/devops-cli/compare/v0.283.0...v0.284.0) (2026-12-04)
+
+
+### Features
+
+* **cloudflare:** align subcommands with API routes ([#5232](https://github.com/dan-petty/devops-cli/issues/5232)) ([#8411](https://github.com/dan-petty/devops-cli/issues/8411)) ([01ad2ca](https://github.com/dan-petty/devops-cli/commit/01ad2cab440b66ae6a87b10b8f5e8c9a2a308bba))
+* **release:** arm auto-merge on release PR and add ADR 0050 ([#5249](https://github.com/dan-petty/devops-cli/issues/5249)) ([#8406](https://github.com/dan-petty/devops-cli/issues/8406)) ([8ad6a60](https://github.com/dan-petty/devops-cli/commit/8ad6a608553075a173b33cccd9f9d0aac3f91f5b))
+
+
+### Code Refactoring
+
+* **roadmap:** delete the stage gates and plan reader ([#8404](https://github.com/dan-petty/devops-cli/issues/8404)) ([f38504e](https://github.com/dan-petty/devops-cli/commit/f38504ee39aa84789b2e75141f232750617916f7))
+
 ## [0.283.0](https://github.com/dan-petty/devops-cli/compare/v0.282.0...v0.283.0) (2026-12-04)
 
 
