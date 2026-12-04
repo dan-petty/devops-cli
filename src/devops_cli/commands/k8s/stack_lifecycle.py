@@ -338,6 +338,7 @@ PRODUCT_MANIFESTS_BY_STACK: dict[str, list[Path]] = {
         Path("configmap.yaml"),
         Path("configmap-sandbox.yaml"),
         Path("configmap-overrides.yaml"),
+        Path("configmap-roadmap-limits.yaml"),
         Path("cronjob.yaml"),
         Path("cronjob-runner.yaml"),
         Path("cronjob-stage.yaml"),
@@ -390,6 +391,8 @@ PRODUCT_POST_HELM_BY_STACK: dict[str, tuple[Path, ...]] = {
         Path("cronworkflow-rag-ingest.yaml"),
         Path("workflowtemplate-infra-drift.yaml"),
         Path("cronworkflow-infra-drift.yaml"),
+        Path("workflowtemplate-roadmap-resolve.yaml"),
+        Path("cronworkflow-roadmap-resolve.yaml"),
     ),
 }
 

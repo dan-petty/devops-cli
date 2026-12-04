@@ -270,6 +270,12 @@ data:
         # writes the verified links to the log and counts them, and changes no issue. The switch
         # to `on` is #6588.
         references: plan
+      # Scheduled question resolver settings (#4809): starts in `plan` until the gold-set gate passes.
+      resolve:
+        mode: plan
+        repos:
+          - owner/repo
+        limit: 5
       implement:
         # The items that the job takes: bug and security items only (#7975).
         filter:

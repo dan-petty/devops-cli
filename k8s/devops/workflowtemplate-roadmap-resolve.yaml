@@ -1,0 +1,119 @@
+# Scheduled question resolver Workflow (#4809, #4780, ADR 0021, ADR 0022).
+# Runs in plan mode with no GitHub App key in the main container until the gold-set gate passes.
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: roadmap-resolve
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: devops-cli-job
+    app.kubernetes.io/component: roadmap-resolve
+    app.kubernetes.io/part-of: devops-cli-stack
+    app.kubernetes.io/managed-by: roadmap-service
+spec:
+  entrypoint: resolve
+  synchronization:
+    mutexes:
+      - name: resolve
+    semaphores:
+      - configMapKeyRef:
+          name: roadmap-limits
+          key: steward
+  serviceAccountName: devops-cli
+  # The pod runs as devops-cli, which mounts no token. The executor writes the task results
+  # through the API server with the account argo-executor, which the environment repository
+  # makes with its Role. Policy argo-workflow-egress (networkpolicy.yaml) lets it reach the API
+  # server.
+  automountServiceAccountToken: false
+  executor:
+    serviceAccountName: argo-executor
+  activeDeadlineSeconds: 3600
+  ttlStrategy:
+    secondsAfterCompletion: 3600
+  podGC:
+    strategy: OnWorkflowSuccess
+  podMetadata:
+    labels:
+      app.kubernetes.io/name: devops-cli-job
+      app.kubernetes.io/component: roadmap-resolve
+      app.kubernetes.io/part-of: devops-cli-stack
+      app.kubernetes.io/managed-by: roadmap-service
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  templates:
+    - name: resolve
+      metadata:
+        labels:
+          app.kubernetes.io/name: devops-cli-job
+          app.kubernetes.io/component: roadmap-resolve
+          app.kubernetes.io/part-of: devops-cli-stack
+          app.kubernetes.io/managed-by: roadmap-service
+      # Exit 75 means "try again later" in this project, so only that code retries. A defect or
+      # a refusal fails at once (JB4 of docs/SERVICE_PATTERNS.md).
+      retryStrategy:
+        limit: "3"
+        expression: "asInt(lastRetry.exitCode) == 75"
+      container:
+        image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
+        imagePullPolicy: IfNotPresent
+        command: [devops]
+        args: ["roadmap", "resolve", "--plan", "--limit", "5"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+        env:
+          # Only the model gateway key enters the main container; no GitHub App key is mounted.
+          - name: DEVOPS_CLI_AI_API_KEY
+            valueFrom:
+              secretKeyRef:
+                name: devops-cli
+                key: DEVOPS_CLI_AI_API_KEY
+          - name: DEVOPS_CLI_CONFIG
+            value: /config/devops-cli.yaml
+          - name: DEVOPS_CLI_CONFIG_OVERRIDE
+            value: /config/overrides.yaml
+          - name: DEVOPS_CLI_DATA_DIR
+            value: /home/devops/.data
+          - name: OTEL_SERVICE_NAME
+            value: roadmap-resolve
+          - name: K8S_CONTEXT
+            value: homelab-k3s
+          - name: POD_NAMESPACE
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.namespace
+        volumeMounts:
+          - name: tmp
+            mountPath: /tmp
+          - name: home
+            mountPath: /home/devops
+          - name: config
+            mountPath: /config
+            readOnly: true
+        resources:
+          requests:
+            cpu: 250m
+            memory: 512Mi
+          limits:
+            cpu: "2"
+            memory: 2Gi
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: home
+          emptyDir: {}
+        - name: config
+          projected:
+            sources:
+              - configMap:
+                  name: devops-cli-config
+              - configMap:
+                  name: devops-cli-config-overrides

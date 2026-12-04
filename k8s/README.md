@@ -571,6 +571,7 @@ k8s/
 │   ├── configmap.yaml        # Checked-in parameterized devops-cli defaults ConfigMap
 │   ├── configmap-sandbox.yaml # Credential-free copy of configmap.yaml for the planner run Job
 │   ├── configmap-overrides.yaml # Empty override ConfigMap patched by homelab (mounted via DEVOPS_CLI_CONFIG_OVERRIDE)
+│   ├── configmap-roadmap-limits.yaml # Concurrency limits ConfigMap (steward) for scheduled roadmap Workflows
 │   ├── cronjob.yaml          # Suspended CronJob devops-cli, the template of every cluster job
 │   ├── cronjob-runner.yaml   # Suspended CronJob devops-cli-runner, the template of the implement job's runner Job
 │   ├── cronjob-stage.yaml    # Suspended CronJob, the template of the stage Job
@@ -580,6 +581,8 @@ k8s/
 │   ├── workflowtemplate-rag-ingest.yaml # WorkflowTemplate rag-ingest: keeps the RAG index current
 │   ├── cronworkflow-infra-drift.yaml # CronWorkflow infra-drift: runs WorkflowTemplate infra-drift each day
 │   ├── workflowtemplate-infra-drift.yaml # WorkflowTemplate infra-drift
+│   ├── cronworkflow-roadmap-resolve.yaml # CronWorkflow roadmap-resolve: runs WorkflowTemplate roadmap-resolve every 4 hours
+│   ├── workflowtemplate-roadmap-resolve.yaml # WorkflowTemplate roadmap-resolve: runs the question resolver in plan mode
 │   ├── workflowtemplate-devops-cli-noop.yaml # WorkflowTemplate devops-cli-noop: the no-op check of the roadmap Workflows
 │   ├── service-probe.yaml    # Suspended CronJob, the template of the service probe pods
 │   ├── networkpolicy.yaml    # Default-deny perimeter: DNS, the gateway and public HTTPS out; skips the renovate, planner run and valkey-roadmap pods. Lets each Argo Workflow pod reach the API server on TCP 6443

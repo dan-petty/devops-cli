@@ -187,9 +187,11 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_REFINE_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_RESEARCH_ANSWER_EXPIRY_DAYS,
     DEFAULT_ROADMAP_RESEARCH_MAX_CALLS_PER_RUN,
+    DEFAULT_ROADMAP_RESOLVE_LIMIT,
     DEFAULT_ROADMAP_RESOLVE_MAX_QUESTIONS,
     DEFAULT_ROADMAP_RESOLVE_MAX_TOKENS,
     DEFAULT_ROADMAP_RESOLVE_MAX_TOOL_CALLS,
+    DEFAULT_ROADMAP_RESOLVE_MODE,
     DEFAULT_ROADMAP_RESOLVE_RUN_CAP_USD,
     DEFAULT_ROADMAP_REVIEW_INFRA_WAIT_HOURS,
     DEFAULT_ROADMAP_REVIEW_MODE,
@@ -2254,10 +2256,23 @@ class RoadmapResearchConfig(BaseModel):
 
 
 class RoadmapResolveConfig(BaseModel):
-    """The limits of the answer step of `devops roadmap resolve` (#4808, ADR 0048)."""
+    """The schedule, mode, and limits of `devops roadmap resolve` (#4808, #4809, ADR 0048)."""
 
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
+    mode: Annotated[RowMode, Variable()] = Field(
+        description="Mode of the scheduled `roadmap-resolve` workflow (`off`, `plan`, or `on`); starts in `plan` until the gold-set gate passes",
+        default=DEFAULT_ROADMAP_RESOLVE_MODE,
+    )
+    repos: Annotated[list[str], Variable()] = Field(
+        description="Repositories scanned by the scheduled `roadmap-resolve` workflow, matching `service.repos`",
+        default_factory=list,
+    )
+    limit: Annotated[int, Variable()] = Field(
+        description="Maximum number of eligible items processed per scheduled `roadmap-resolve` run",
+        default=DEFAULT_ROADMAP_RESOLVE_LIMIT,
+        ge=1,
+    )
     max_questions: Annotated[int, Variable()] = Field(
         description="The most open questions of one item that one run of `devops roadmap resolve` answers, in the order of the item. A later question waits for a later run. The settings load refuses a value above 4 times the default",
         default=DEFAULT_ROADMAP_RESOLVE_MAX_QUESTIONS,

@@ -967,6 +967,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "other",
         "the window of the useful-share metric after an answer; cuts no run",
     ),
+    "DEFAULT_ROADMAP_RESOLVE_LIMIT": (
+        "setting",
+        "the items with open questions that one scheduled resolve run answers (#4809)",
+    ),
 }
 
 

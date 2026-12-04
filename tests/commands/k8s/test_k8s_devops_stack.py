@@ -64,10 +64,13 @@ def test_deploy_stack_devops_dry_run(
         assert (
             result.exit_code,
             "devops/configmap.yaml" in result.output,
+            "devops/configmap-roadmap-limits.yaml" in result.output,
+            "devops/workflowtemplate-roadmap-resolve.yaml" in result.output,
+            "devops/cronworkflow-roadmap-resolve.yaml" in result.output,
             "roadmap-service" in result.output,
             "cronjob.yaml" in result.output,
             "networkpolicy-research.yaml" in result.output,
-        ) == (0, True, True, True, True)
+        ) == (0, True, True, True, True, True, True, True)
     finally:
         set_dry_run(False)
 

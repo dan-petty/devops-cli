@@ -1219,6 +1219,8 @@ DEFAULT_ROADMAP_STAGE_INTERVAL_MINUTES: int = 37
 # requests and tool calls and 400,000 tokens for the answer run of one item, and 0.10 USD a run.
 # They are settings (ADR 0048). The USD cap is a hard ceiling: the settings load refuses a value
 # above its default.
+DEFAULT_ROADMAP_RESOLVE_MODE: RowMode = "plan"
+DEFAULT_ROADMAP_RESOLVE_LIMIT: int = 5
 DEFAULT_ROADMAP_RESOLVE_MAX_QUESTIONS: int = 6
 DEFAULT_ROADMAP_RESOLVE_MAX_TOOL_CALLS: int = 60
 DEFAULT_ROADMAP_RESOLVE_MAX_TOKENS: int = 400_000
