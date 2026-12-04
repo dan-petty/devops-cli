@@ -4,12 +4,11 @@ The ref is `--template-ref`, else `_commit` of `.copier-answers.yml` of the repo
 latest release tag of the template repository, read at run time, so no tag is written here. The
 command runs the `copier` program: the Copier library needs `jinja2-ansible-filters`, which is GPL3,
 and the template uses its filter `regex_search`. Copier clones the template over HTTPS and renders
-it into a temporary folder, with no `--trust`, because the template has no tasks. A second render
-writes over a folder that holds each of these files, and the files that Copier keeps there are
-those of `_skip_if_exists`, which belong to the repository that holds them (#7873). The rendered
+it into a temporary folder, with no `--trust`, because the template has no tasks. The rendered
 `github/repository.yaml` is the settings baseline. It must match the schema
 `templates/github-repository.schema.json` of the template at the same ref. The rendered files and
-the agent files of `devops ai agents --template` are the content of the template pull request.
+the agent files of `devops ai agents --template` are the source of the template pull request,
+which holds the files that the repository lacks.
 `read_repository_settings` reads the `github/repository.yaml` that the repository holds on its
 default branch and checks it against the same schema (#7423).
 """
@@ -50,8 +49,6 @@ _COPIER: Final[str] = "copier"
 _COPIER_INSTALL: Final[str] = "uv tool install copier"
 # A clone of the template and a render took a few seconds on 2026-11-22; the bound stops a hang.
 _COPIER_TIMEOUT_SECONDS: Final[float] = 300.0
-# The text that the folder of the second render holds at each path before Copier writes over it.
-_HELD_TEXT: Final[str] = "devops repos onboard: a file that the folder holds\n"
 
 
 class BaselineUnreadableError(DevOpsCLIError):
@@ -74,14 +71,13 @@ class AnswerFlagError(DevOpsCLIError):
 
 @dataclass(frozen=True)
 class Baseline:
-    """The rendered template: its ref, the answers of the render, each file by path, the paths
-    that Copier writes only into a folder that lacks them (`_skip_if_exists`), the settings of
-    `github/repository.yaml`, and the text of the schema of the settings at the ref."""
+    """The rendered template: its ref, the answers of the render, each file by path, the
+    settings of `github/repository.yaml`, and the text of the schema of the settings at the
+    ref."""
 
     ref: str
     answers: dict[str, Any]
     files: dict[str, str]
-    repository_owned: frozenset[str]
     settings: dict[str, Any]
     schema_text: str
 
@@ -283,10 +279,8 @@ def _data_value(value: Any) -> str:
 def _copier_argv(
     program: str, template: str, ref: str, answers: dict[str, Any], dest: Path
 ) -> list[str]:
-    """The argv of the render of `template` at `ref` into `dest`. `--overwrite` lets the render
-    write over a file that `dest` holds with no question; Copier still keeps a file of
-    `_skip_if_exists`."""
-    argv = [program, "copy", "--vcs-ref", ref, "--defaults", "--quiet", "--overwrite"]
+    """The argv of the render of `template` at `ref` into the empty folder `dest`."""
+    argv = [program, "copy", "--vcs-ref", ref, "--defaults", "--quiet"]
     for key, value in sorted(answers.items()):
         argv.extend(["--data", f"{key}={_data_value(value)}"])
     return [*argv, f"https://github.com/{template}.git", str(dest)]
@@ -302,10 +296,8 @@ def _read_tree(root: Path) -> dict[str, str]:
     return files
 
 
-def _render(
-    program: str, template: str, ref: str, answers: dict[str, Any], dest: Path
-) -> dict[str, str]:
-    """Render `template` at `ref` into `dest`, and read each file that `dest` then holds.
+def _render(program: str, template: str, ref: str, answers: dict[str, Any], dest: Path) -> None:
+    """Render `template` at `ref` into `dest`.
 
     Raises `BaselineUnreadableError` when the render fails.
     """
@@ -322,30 +314,6 @@ def _render(
             f"copier could not render {template} at {ref} (exit {result.returncode}): "
             f"{said[:CONST_MAX_ERROR_DETAIL_LENGTH]}"
         )
-    return _read_tree(dest)
-
-
-def _repository_owned(
-    program: str,
-    template: str,
-    ref: str,
-    answers: dict[str, Any],
-    paths: Iterable[str],
-    dest: Path,
-) -> frozenset[str]:
-    """The paths of `paths` that Copier does not write over: `_skip_if_exists` of the template.
-
-    Copier decides, so each form of its patterns counts: the render runs into `dest`, which holds
-    each path with `_HELD_TEXT`, and a path that keeps the text is one that Copier skips. The
-    folder holds no answers file, from which Copier would take answers.
-    """
-    for path in paths:
-        if path != ANSWERS_FILE:
-            target = dest / path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(_HELD_TEXT, encoding="utf-8")
-    files = _render(program, template, ref, answers, dest)
-    return frozenset(path for path, text in files.items() if text == _HELD_TEXT)
 
 
 def _checked_settings(settings: Any, schema_text: str, name: str) -> dict[str, Any]:
@@ -406,12 +374,9 @@ def render_baseline(
             step=PersonStep(f"Install the program copier: `{_COPIER_INSTALL}`.", DOC_COPIER),
         )
     with tempfile.TemporaryDirectory(prefix="onboard-") as folder:
-        # Both folders have the name of the repository, which a template can read.
+        # The folder has the name of the repository, which a template can read.
         dest = Path(folder) / "render" / repo_name
-        rendered = _render(program, template, ref, answers, dest)
-        owned = _repository_owned(
-            program, template, ref, answers, rendered, Path(folder) / "held" / repo_name
-        )
+        _render(program, template, ref, answers, dest)
         scaffold_agent_instructions(dest, force=False, template=True)
         files = _read_tree(dest)
     if SETTINGS_FILE not in files:
@@ -424,7 +389,6 @@ def render_baseline(
         ref=ref,
         answers=answers,
         files=files,
-        repository_owned=owned,
         settings=settings,
         schema_text=schema_text,
     )

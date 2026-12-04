@@ -49,8 +49,6 @@ SCHEMA_PATH = "templates/github-repository.schema.json"
 CHECK_NAME = "PR title / Semantic PR title"
 WEBHOOK_URL = "https://webhooks.example.com/github"
 CLIENT_ID = "Iv23example"
-# The `_skip_if_exists` of the template: Copier writes such a file only when the folder lacks it.
-SKIP_IF_EXISTS = frozenset({".github/renovate.json", ".pre-commit-config.yaml", "version.txt"})
 # The prefix of an installation token of a GitHub App.
 _INSTALLATION_TOKEN = "ghs_"
 
@@ -194,6 +192,7 @@ def render_template(argv: tuple[str, ...], *, extra: dict[str, Any] | None = Non
         ".copier-answers.yml": yaml.safe_dump(
             {"_commit": ref, "_src_path": argv[-2], **answers}, sort_keys=True
         ),
+        ".github/CODEOWNERS": "* @example-org\n",
         ".github/labels.yml": labels_text(scopes),
         ".github/renovate.json": '{"extends": ["github>example-org/templates//renovate/base"]}\n',
         ".pre-commit-config.yaml": "repos: []\n",
@@ -207,12 +206,6 @@ def render_template(argv: tuple[str, ...], *, extra: dict[str, Any] | None = Non
         files["version.txt"] = "0.0.0\n"
     for path, text in files.items():
         target = dest / path
-        if target.exists():
-            # Copier asks a person about each other file that the folder holds, so a render
-            # with no terminal needs `--overwrite`.
-            assert "--overwrite" in argv, f"copier copy over {path} with no --overwrite"
-            if path in SKIP_IF_EXISTS:
-                continue
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
 
@@ -311,6 +304,8 @@ class RepositoryState:
     rulesets: list[dict[str, Any]] = field(default_factory=list)
     labels: list[dict[str, Any]] = field(default_factory=list)
     commits: dict[str, dict[str, str]] = field(default_factory=dict)
+    # The parents of a commit. A commit that a test sets up by hand has no entry, so it is a root.
+    parents: dict[str, list[str]] = field(default_factory=dict)
     refs: dict[str, str] = field(default_factory=dict)
     pulls: list[dict[str, Any]] = field(default_factory=list)
     check_runs: list[dict[str, Any]] = field(
@@ -402,6 +397,7 @@ class RepositoryState:
             self.labels.append(dict(item))
         files = rendered_files(release_flow=release_flow, scopes=scopes)
         self.commits["c1"] = {**self.commits[self.refs["main"]], **files, **_agent_files(self.repo)}
+        self.parents["c1"] = [self.refs["main"]]
         self.refs["main"] = "c1"
 
     def merge_template_pull(self) -> None:
@@ -409,6 +405,7 @@ class RepositoryState:
         pull = next(item for item in self.pulls if item["state"] == "open")
         head = self.refs[TEMPLATE_BRANCH]
         self.commits["merged"] = {**self.commits[self.refs["main"]], **self.commits[head]}
+        self.parents["merged"] = [self.refs["main"]]
         self.refs["main"] = "merged"
         pull.update(state="closed", merged=True)
 
@@ -514,6 +511,7 @@ class RepositoryState:
             ("GET", rf"{repo}/git/trees/(?P<sha>[^/?]+)", self._read_tree),
             ("POST", rf"{repo}/git/trees", self._tree),
             ("POST", rf"{repo}/git/commits", self._commit),
+            ("GET", rf"{repo}/compare/(?P<base>\w+)\.\.\.(?P<head>\w+)", self._compare),
             ("POST", rf"{repo}/git/refs", self._create_ref),
             ("PATCH", rf"{repo}/git/refs/heads/(?P<branch>.+)", self._update_ref),
             ("GET", rf"{repo}/commits/(?P<sha>\w+)/check-runs", self._check_runs),
@@ -816,6 +814,7 @@ class RepositoryState:
         if self.push_during_checks and TEMPLATE_BRANCH in self.refs:
             self.push_during_checks = False
             self.commits["pushed"] = dict(self.commits[self.refs[TEMPLATE_BRANCH]])
+            self.parents["pushed"] = [self.refs[TEMPLATE_BRANCH]]
             self.refs[TEMPLATE_BRANCH] = "pushed"
         return answer
 
@@ -857,7 +856,35 @@ class RepositoryState:
         sha = f"c{next(self._ids)}"
         # `tree-<commit>` is the tree of a commit; a tree write names its tree itself.
         self.commits[sha] = self.commits[body["tree"].removeprefix("tree-")]
+        self.parents[sha] = list(body["parents"])
         return github_json({"sha": sha}, status=201)
+
+    def _ancestors(self, sha: str) -> list[str]:
+        """`sha` and each commit that it descends from, nearest first."""
+        found: list[str] = []
+        queue = [sha]
+        while queue:
+            current = queue.pop(0)
+            if current not in found:
+                found.append(current)
+                queue.extend(self.parents.get(current, []))
+        return found
+
+    def _compare(self, found: re.Match[str], *_: Any) -> httpx2.Response:
+        """The files that `head` changes since its merge base with `base`, like the three-dot
+        compare of GitHub. Two commits with no common ancestor are compared tree to tree."""
+        base, head = found["base"], found["head"]
+        known = set(self._ancestors(base))
+        merge_base = next((sha for sha in self._ancestors(head) if sha in known), base)
+        before, after = self.commits[merge_base], self.commits[head]
+        files = [
+            {"filename": path, "status": "added" if path not in before else "modified"}
+            for path in sorted(after)
+            if before.get(path) != after[path]
+        ] + [
+            {"filename": path, "status": "removed"} for path in sorted(before) if path not in after
+        ]
+        return github_json({"merge_base_commit": {"sha": merge_base}, "files": files})
 
     def _create_ref(self, _found: Any, _query: Any, body: dict[str, Any]) -> httpx2.Response:
         self.refs[body["ref"].removeprefix("refs/heads/")] = body["sha"]

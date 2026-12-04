@@ -229,25 +229,21 @@ def test_the_template_pull_request_adds_the_openspec_files_of_the_template(
     assert entries[SPECS_PLACEHOLDER] == ""
 
 
-def test_a_differing_config_file_is_updated_on_template_branch(
+def test_a_differing_config_file_keeps_its_text_on_template_branch(
     onboard_github: OnboardHarness,
 ) -> None:
-    """A differing `openspec/config.yaml` is written on the template branch with baseline text (#7411)."""
-    from tests.support.github_repository import OPENSPEC_CONFIG
-
+    """A differing `openspec/config.yaml` is the repository's own: the round writes no baseline text over it (#8334)."""
     harness = onboard_github
     seeded = "# the config of this repository\nschema: spec-driven\n"
     _default_branch_holds(harness, {CONST_OPENSPEC_CONFIG_PATH: seeded})
 
     report = _confirm(harness)
 
-    assert f"update {CONST_OPENSPEC_CONFIG_PATH}" in _row(report, 9).changes
-    assert _template_tree(harness)[CONST_OPENSPEC_CONFIG_PATH] == OPENSPEC_CONFIG
+    assert not any(CONST_OPENSPEC_CONFIG_PATH in change for change in _row(report, 9).changes)
+    assert CONST_OPENSPEC_CONFIG_PATH not in _template_tree(harness)
     session = get_github_session()
-    assert (
-        session.client.get_file_at(REPO, CONST_OPENSPEC_CONFIG_PATH, TEMPLATE_BRANCH)
-        == OPENSPEC_CONFIG
-    )
+    assert session.client.get_file_at(REPO, CONST_OPENSPEC_CONFIG_PATH, TEMPLATE_BRANCH) == seeded
+    assert f"file {CONST_OPENSPEC_CONFIG_PATH}" in report.kept
 
 
 def test_a_second_confirm_adds_no_openspec_file(onboard_github: OnboardHarness) -> None:
