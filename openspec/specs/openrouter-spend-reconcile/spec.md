@@ -21,10 +21,10 @@ The Prometheus reader MUST retry a refused connection with a bounded backoff bef
 - **THEN** The reader makes three attempts, waits between the attempts, and returns `5.85`.
 
 ### Requirement: Activity request
-The activity reader MUST request the OpenRouter activity endpoint for the day with the gateway key as a bearer token.
+The activity reader MUST request the OpenRouter activity endpoint for the day with the management key as a bearer token. The inference key of the gateway cannot read the activity endpoint (#8342).
 
 #### Scenario: The request names the day and the key
-- **WHEN** A unit test runs the reader for `2026-11-17` with `DEVOPS_CLI_OPENROUTER_API_KEY` set to a test key and a fake HTTP transport.
+- **WHEN** A unit test runs the reader for `2026-11-17` with `DEVOPS_CLI_OPENROUTER_MANAGEMENT_KEY` set to a test key and a fake HTTP transport.
 - **THEN** The recorded request is `GET https://openrouter.ai/api/v1/activity?date=2026-11-17` with the header `Authorization: Bearer <test key>`.
 
 ### Requirement: Activity total of the day
@@ -55,13 +55,6 @@ A CronJob MUST run `ai spend reconcile-openrouter` once each day in namespace `d
 - **WHEN** `uv run devops ci --check --only k8s` validates the rendered devops manifests.
 - **THEN** The check passes and the CronJob `openrouter-reconcile` has a daily schedule, the args `ai spend reconcile-openrouter`, the variable `DEVOPS_CLI_PROMETHEUS_URL` set to `http://prometheus-server.monitoring.svc.cluster.local:9090`, and the pod label `app.kubernetes.io/name: openrouter-reconcile`.
 
-### Requirement: Reconciliation key
-Secret `devops/openrouter-activity` MUST hold `DEVOPS_CLI_OPENROUTER_API_KEY` adopted from key `openrouter-api-key` of Secret `llm/llm-gateway-secrets`.
-
-#### Scenario: The cluster Secret plan adopts the key
-- **WHEN** A unit test builds the cluster Secret plan.
-- **THEN** The `devops/openrouter-activity` Secret holds `DEVOPS_CLI_OPENROUTER_API_KEY` with an `adopt_from` reference to key `openrouter-api-key` of Secret `llm/llm-gateway-secrets`.
-
 ### Requirement: Reconciliation alert
 A Prometheus rule MUST alert when the daily reconciliation Job fails.
 
@@ -75,3 +68,17 @@ The `devops` egress rule MUST allow TCP 9090 to `monitoring` for the pods that c
 #### Scenario: The egress rule selects the reconciliation pods
 - **WHEN** `uv run devops ci --check --only k8s` validates the rendered network policies.
 - **THEN** The check passes and the `devops` egress rule that names `monitoring` on port 9090 selects the pod label `app.kubernetes.io/name: openrouter-reconcile` and no other pod.
+
+### Requirement: The inference key is no reconciliation key
+The command MUST NOT use `DEVOPS_CLI_OPENROUTER_API_KEY` for the activity request.
+
+#### Scenario: Only the inference key is set
+- **WHEN** A unit test runs the command with `DEVOPS_CLI_OPENROUTER_API_KEY` set and `DEVOPS_CLI_OPENROUTER_MANAGEMENT_KEY` empty.
+- **THEN** The command exits 1 and its message names the management key.
+
+### Requirement: Management key Secret
+Secret `devops/openrouter-activity` MUST hold `DEVOPS_CLI_OPENROUTER_MANAGEMENT_KEY` from the keyring value `openrouter_management_key`. The row MUST NOT adopt the key of Secret `llm/llm-gateway-secrets`, because that key is an inference key (#8342).
+
+#### Scenario: The cluster Secret plan reads the management key
+- **WHEN** A unit test builds the cluster Secret plan.
+- **THEN** The `devops/openrouter-activity` Secret holds `DEVOPS_CLI_OPENROUTER_MANAGEMENT_KEY` with no `adopt_from` reference.
