@@ -571,7 +571,7 @@ devops roadmap eval funnel [OPTIONS]
 | `--repo` | `string` | - | Report only this repository (owner/name). Default: repositories in service.repos. |
 | `--loki-url` | `string` | - | The Loki to query. Without it, the loki.url setting. |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
-| `--dry-run` | `boolean` | - | Send no request: print the planned GitHub REST and Loki LogQL queries. |
+| `--dry-run` | `boolean` | - | Send no request: print the planned GitHub GraphQL searches and Loki LogQL queries. |
 
 ---
 

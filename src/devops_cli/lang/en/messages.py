@@ -5413,9 +5413,14 @@ class RoadmapMessages:
         "top classes: {classes})."
     )
     # `devops roadmap eval funnel` (#5494).
+    funnel_request_search: str = "search: {search}"
+    funnel_request_repeat: str = (
+        "for each {size} issues, while the search has a next page, in date slices while it holds "
+        "more results than GitHub returns"
+    )
     funnel_dry_run_github: str = (
-        "Dry run: no request was made. For each repository, a run sends these paced GitHub REST "
-        "requests, in order:"
+        "Dry run: no request was made. For each repository, a run sends these paced GitHub GraphQL "
+        "searches, in order:"
     )
     funnel_dry_run_loki: str = (
         "Then the run sends these {count} LogQL instant queries to Loki at {url}, in order:"

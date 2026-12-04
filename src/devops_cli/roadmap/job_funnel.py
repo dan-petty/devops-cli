@@ -4,6 +4,11 @@ Follows each item cohort by the ISO week of its latest active `status/ready` lab
 delivery into path `G1` (merged plan pull request before a new delivery branch) vs `continue`
 (delivery on the plan branch), and joins GitHub issue timelines with Loki `RESULT_LINES` metric
 queries.
+
+One GraphQL search reads 100 issues of the window with their labeled, unlabeled and
+cross-referenced timeline events, and with the pull request of each reference and its
+ready-for-review and convert-to-draft events (#8203). A window whose search holds more results
+than GitHub returns is read in date slices of the `updated:` qualifier.
 """
 
 from __future__ import annotations
@@ -18,20 +23,27 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
 
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ValidationError as ModelValidationError
+from pydantic.alias_generators import to_camel
 
-from devops_cli.config.defaults import DEFAULT_GH_REST_PER_PAGE
+from devops_cli.config.constants import (
+    CONST_GH_API_GRAPHQL_ENDPOINT,
+    CONST_GITHUB_SEARCH_MAX_RESULTS,
+    CONST_MAX_ERROR_DETAIL_LENGTH,
+    CONST_URL_GITHUB_API_BASE,
+)
 from devops_cli.config.settings import load_settings
 from devops_cli.dry_run import PlannedRequest
 from devops_cli.exceptions.config import ConfigurationError
+from devops_cli.exceptions.git import GitHubUnreadError
 from devops_cli.exceptions.validation import ValidationError
-from devops_cli.github.issue_answer import answered_repository
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.k8s.logql import query_loki_metrics
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.job_grade import wilson_interval
 from devops_cli.roadmap.job_grade_report import ITEM_FIELDS, RESULT_LINES, count_label
 from devops_cli.roadmap.job_result import RoadmapJob
-from devops_cli.roadmap.pr_verdict import PullKind, pull_kind
+from devops_cli.roadmap.pr_verdict import GraphQLReads, PullKind, pull_kind
 
 if TYPE_CHECKING:
     from devops_cli.github.session import GitHubSession
@@ -99,6 +111,94 @@ _NEW_TO_STAGED_JOBS: Final[frozenset[str]] = frozenset(
 _UNLABEL_FORWARD_WINDOW: Final = timedelta(seconds=60)
 _RATIO_DECIMALS: Final = 4
 _TIME_DECIMALS: Final = 1
+
+# GitHub gives 100 nodes of a connection at most, and 1,000 results of each search.
+_SEARCH_PAGE_SIZE: Final = 100
+# A date slice narrower than this holds too few instants to split any further.
+_SLICE_RESOLUTION: Final = timedelta(seconds=1)
+_GRAPHQL_URL: Final = f"{CONST_URL_GITHUB_API_BASE}/{CONST_GH_API_GRAPHQL_ENDPOINT}"
+# The timeline events of an item, and of the pull requests that reference it.
+_ITEM_EVENT_TYPES: Final = "LABELED_EVENT, UNLABELED_EVENT, CROSS_REFERENCED_EVENT"
+_PULL_EVENT_TYPES: Final = "READY_FOR_REVIEW_EVENT, CONVERT_TO_DRAFT_EVENT"
+# The state of an issue or a pull request in GraphQL, and in the form that the report reads.
+_REST_STATES: Final[Mapping[str, str]] = {"OPEN": "open", "CLOSED": "closed", "MERGED": "closed"}
+# The name of each timeline event of a pull request, in the form that `parse_issue_timeline` reads.
+_PULL_EVENT_NAMES: Final[Mapping[str, str]] = {
+    "ReadyForReviewEvent": "ready_for_review",
+    "ConvertToDraftEvent": "convert_to_draft",
+}
+# The name of each labeled and unlabeled timeline event of an issue, in the same form.
+_ITEM_EVENT_NAMES: Final[Mapping[str, str]] = {
+    "LabeledEvent": "labeled",
+    "UnlabeledEvent": "unlabeled",
+}
+
+_PULL_TIMELINE: Final = f"""
+            timelineItems(itemTypes: [{_PULL_EVENT_TYPES}], first: {_SEARCH_PAGE_SIZE}) {{
+              pageInfo {{ hasNextPage endCursor }}
+              nodes {{
+                __typename
+                ... on ReadyForReviewEvent {{ createdAt }}
+                ... on ConvertToDraftEvent {{ createdAt }}
+              }}
+            }}"""
+
+_ITEM_TIMELINE: Final = f"""
+            timelineItems(itemTypes: [{_ITEM_EVENT_TYPES}], first: {_SEARCH_PAGE_SIZE}) {{
+              pageInfo {{ hasNextPage endCursor }}
+              nodes {{
+                __typename
+                ... on LabeledEvent {{ createdAt label {{ name }} }}
+                ... on UnlabeledEvent {{ createdAt label {{ name }} }}
+                ... on CrossReferencedEvent {{
+                  createdAt
+                  isCrossRepository
+                  source {{
+                    __typename
+                    ... on PullRequest {{
+                      id
+                      number
+                      title
+                      isDraft
+                      state
+                      createdAt
+                      mergedAt
+                      headRefName{_PULL_TIMELINE}
+                    }}
+                  }}
+                }}
+              }}
+            }}"""
+
+_SEARCH_QUERY: Final = f"""
+query($search: String!, $cursor: String) {{
+  search(query: $search, type: ISSUE, first: {_SEARCH_PAGE_SIZE}, after: $cursor) {{
+    issueCount
+    pageInfo {{ hasNextPage endCursor }}
+    nodes {{
+      ... on Issue {{
+        id
+        number
+        state
+        createdAt{_ITEM_TIMELINE}
+      }}
+    }}
+  }}
+}}
+"""
+
+_NODE_TIMELINE_QUERY: Final = f"""
+query($id: ID!, $cursor: String) {{
+  node(id: $id) {{
+    ... on Issue {{
+      id{_ITEM_TIMELINE}
+    }}
+    ... on PullRequest {{
+      id{_PULL_TIMELINE}
+    }}
+  }}
+}}
+"""
 
 
 class FunnelPull(BaseModel):
@@ -347,7 +447,6 @@ def _resolve_pr_ready_at(
 
 def _build_pull(
     src_issue: Mapping[str, Any],
-    pulls_by_number: Mapping[int, Mapping[str, Any]],
     pr_timelines: Mapping[int, Sequence[Mapping[str, Any]]],
 ) -> FunnelPull | None:
     pr_meta = src_issue.get("pull_request")
@@ -356,26 +455,16 @@ def _build_pull(
     raw_number = src_issue.get("number")
     if not isinstance(raw_number, int):
         return None
-    full_pr = pulls_by_number.get(raw_number, {})
-    title = str(full_pr.get("title") or src_issue.get("title") or "")
-    head_src = src_issue.get("head")
-    head_full = full_pr.get("head")
-    head_ref = (
-        str(head_full.get("ref"))
-        if isinstance(head_full, Mapping) and head_full.get("ref")
-        else (
-            str(head_src.get("ref"))
-            if isinstance(head_src, Mapping) and head_src.get("ref")
-            else None
-        )
-    )
-    state = str(full_pr.get("state") or src_issue.get("state") or "open")
-    draft = bool(full_pr["draft"]) if "draft" in full_pr else bool(src_issue.get("draft", False))
-    created_at = _parse_dt(full_pr.get("created_at")) or _parse_dt(src_issue.get("created_at"))
+    title = str(src_issue.get("title") or "")
+    head = src_issue.get("head")
+    head_ref = str(head.get("ref")) if isinstance(head, Mapping) and head.get("ref") else None
+    state = str(src_issue.get("state") or "open")
+    draft = bool(src_issue.get("draft", False))
+    created_at = _parse_dt(src_issue.get("created_at"))
     if created_at is None:
         return None
-    merged_at = _parse_dt(full_pr.get("merged_at")) or _parse_dt(pr_meta.get("merged_at"))
-    inline_ready = _parse_dt(src_issue.get("ready_at")) or _parse_dt(full_pr.get("ready_at"))
+    merged_at = _parse_dt(pr_meta.get("merged_at"))
+    inline_ready = _parse_dt(src_issue.get("ready_at"))
     ready_at = _resolve_pr_ready_at(
         pr_timelines.get(raw_number),
         draft=draft and merged_at is None,
@@ -423,14 +512,13 @@ def _pick_delivery_pull(pulls: Sequence[FunnelPull]) -> FunnelPull | None:
 
 def _collect_cross_ref(
     raw: Mapping[str, Any],
-    pulls_map: Mapping[int, Mapping[str, Any]],
     pr_map: Mapping[int, Sequence[Mapping[str, Any]]],
     referenced_pulls: dict[int, FunnelPull],
 ) -> None:
     source = raw.get("source")
     src_issue = source.get("issue") if isinstance(source, Mapping) else None
     if isinstance(src_issue, Mapping):
-        pull = _build_pull(src_issue, pulls_map, pr_map)
+        pull = _build_pull(src_issue, pr_map)
         if pull is not None:
             referenced_pulls[pull.number] = pull
 
@@ -442,15 +530,12 @@ def parse_issue_timeline(
     created_at: datetime,
     state: str,
     events: Sequence[Mapping[str, Any]],
-    pulls_by_number: Mapping[int, Mapping[str, Any]] | None = None,
     pr_timelines: Mapping[int, Sequence[Mapping[str, Any]]] | None = None,
 ) -> FunnelItem | None:
     """Extract an item's latest active `status/ready` cohort and PR milestones from its timeline.
 
-    Each `cross-referenced` event of `events` comes from the repository of the item:
-    `read_repo_funnel_items` removes each reference that names another repository, because
-    `pulls_by_number` and `pr_timelines` hold the numbers of that one repository."""
-    pulls_map = pulls_by_number or {}
+    Each `cross-referenced` event of `events` names a pull request of the repository of the item:
+    `read_repo_funnel_items` removes each reference from another repository (#8178)."""
     pr_map = pr_timelines or {}
 
     timed = sorted(
@@ -482,7 +567,7 @@ def parse_issue_timeline(
         ):
             ready_at, pass_reset_at, pending_new_at = None, ts, ts
         elif kind == "cross-referenced":
-            _collect_cross_ref(raw, pulls_map, pr_map, referenced_pulls)
+            _collect_cross_ref(raw, pr_map, referenced_pulls)
 
     if ready_at is None:
         return None
@@ -784,244 +869,329 @@ def read_loki_funnel_totals(
     )
 
 
-def plan_funnel_github_requests(
-    repos: Sequence[RepoRef], *, since: datetime
-) -> list[PlannedRequest]:
-    """Describe the paced GitHub REST requests `read_repo_funnel_items` sends, for `--dry-run`."""
-    since_iso = f"{since.astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}"
-    requests: list[PlannedRequest] = []
-    for ref in repos:
-        requests.extend(
-            (
-                PlannedRequest(
-                    method="GET",
-                    target=(
-                        f"https://api.github.com/repos/{ref.display}/issues"
-                        f"?state=all&sort=updated&direction=desc&since={since_iso}"
-                        f"&per_page={DEFAULT_GH_REST_PER_PAGE}"
-                    ),
-                ),
-                PlannedRequest(
-                    method="GET",
-                    target=(
-                        f"https://api.github.com/repos/{ref.display}/pulls"
-                        f"?state=all&sort=updated&direction=desc&per_page={DEFAULT_GH_REST_PER_PAGE}"
-                    ),
-                ),
-                PlannedRequest(
-                    method="GET",
-                    target=(
-                        f"https://api.github.com/repos/{ref.display}/issues/<number>/timeline"
-                        f"?per_page={DEFAULT_GH_REST_PER_PAGE}"
-                    ),
-                ),
-            )
+class _Answered(BaseModel):
+    """One object of a GraphQL answer, read by the camelCase names of its fields."""
+
+    model_config = ConfigDict(alias_generator=to_camel, validate_by_name=True, frozen=True)
+
+
+class _Label(_Answered):
+    name: str = ""
+
+
+class _Event(_Answered):
+    """One timeline event of an issue or of a pull request. `source` holds the raw object of a
+    cross-reference, because it is a union of an issue and a pull request."""
+
+    typename: str = Field(default="", alias="__typename")
+    created_at: datetime | None = None
+    label: _Label | None = None
+    is_cross_repository: bool = False
+    source: dict[str, Any] | None = None
+
+
+class _PageInfo(_Answered):
+    has_next_page: bool = False
+    end_cursor: str | None = None
+
+
+class _Events(_Answered):
+    page_info: _PageInfo = Field(default_factory=_PageInfo)
+    nodes: list[_Event] = Field(default_factory=list)
+
+
+class _Source(_Answered):
+    """The pull request that a cross-reference names."""
+
+    id: str = ""
+    number: int
+    title: str = ""
+    is_draft: bool = False
+    state: str = "OPEN"
+    created_at: datetime | None = None
+    merged_at: datetime | None = None
+    head_ref_name: str = ""
+    timeline_items: _Events = Field(default_factory=_Events)
+
+
+class _IssueNode(_Answered):
+    """One issue of the search, with its timeline events."""
+
+    typename: str = Field(default="", alias="__typename")
+    id: str = ""
+    number: int | None = None
+    state: str = "OPEN"
+    created_at: datetime | None = None
+    timeline_items: _Events = Field(default_factory=_Events)
+
+
+class _Search(_Answered):
+    issue_count: int = 0
+    page_info: _PageInfo = Field(default_factory=_PageInfo)
+    nodes: list[_IssueNode] = Field(default_factory=list)
+
+
+class _Data(_Answered):
+    search: _Search = Field(default_factory=_Search)
+    node: _IssueNode | None = None
+
+
+class _Error(_Answered):
+    message: str = ""
+
+
+class _Answer(_Answered):
+    data: _Data | None = None
+    errors: list[_Error] = Field(default_factory=list)
+
+
+def _graphql_answer(
+    reads: GraphQLReads, query: str, variables: Mapping[str, Any], *, what: str
+) -> _Data:
+    """Send one GraphQL request and return its data, raising `GitHubUnreadError` for an answer
+    with an error, or one that is no answer."""
+    try:
+        answer = _Answer.model_validate(reads.graphql(query, variables))
+    except ModelValidationError as exc:
+        raise GitHubUnreadError(
+            f"GitHub's answer to the search of {what} is no answer: "
+            f"{exc.error_count()} invalid field(s)",
+            details={"search": what},
+        ) from exc
+    if answer.errors or answer.data is None:
+        reason = answer.errors[0].message if answer.errors else "no data"
+        raise GitHubUnreadError(
+            f"GitHub refused the search of {what}: {reason[:CONST_MAX_ERROR_DETAIL_LENGTH]}",
+            details={"search": what},
         )
-    return requests
+    return answer.data
 
 
-def _read_issues_since(
-    session: GitHubSession, repo: RepoRef, since: datetime
-) -> list[dict[str, Any]]:
-    since_iso = f"{since.astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}"
-    path = (
-        f"/repos/{repo.display}/issues"
-        f"?state=all&sort=updated&direction=desc&since={since_iso}&per_page={DEFAULT_GH_REST_PER_PAGE}"
-    )
-    issues: list[dict[str, Any]] = []
-    for page in session.pages(path):
-        if not isinstance(page, list) or not page:
-            break
-        all_before_since = True
-        for raw in page:
-            if not isinstance(raw, Mapping):
+def _stamp(at: datetime) -> str:
+    """`at` in the form that a GitHub search takes: `YYYY-MM-DDTHH:MM:SS+00:00`."""
+    return at.astimezone(UTC).isoformat()
+
+
+def _iso(at: datetime | None) -> str | None:
+    """`at` in the form that the REST timeline holds, or None."""
+    return None if at is None else at.astimezone(UTC).isoformat()
+
+
+def _rest_state(state: str) -> str:
+    """The state of an issue or a pull request in the spelling of the REST API."""
+    return _REST_STATES.get(state, "open")
+
+
+def _window_search(repo: RepoRef, start: datetime, end: datetime) -> str:
+    """The GitHub search of the issues of `repo` that changed in `start..end`."""
+    return f"repo:{repo.display} is:issue updated:>={_stamp(start)} updated:<{_stamp(end)}"
+
+
+def plan_funnel_github_requests(
+    repos: Sequence[RepoRef], *, since: datetime, until: datetime | None = None
+) -> list[PlannedRequest]:
+    """Describe the GraphQL searches that `read_repo_funnel_items` sends, for `--dry-run`."""
+    end = until or datetime.now(UTC)
+    return [
+        PlannedRequest(
+            method="POST",
+            target=_GRAPHQL_URL,
+            stdin=MESSAGES.roadmap.funnel_request_search.format(
+                search=_window_search(ref, since, end)
+            ),
+            repeat=MESSAGES.roadmap.funnel_request_repeat.format(size=_SEARCH_PAGE_SIZE),
+        )
+        for ref in repos
+    ]
+
+
+def _search_page(reads: GraphQLReads, search: str, cursor: str | None) -> _Search:
+    """One page of the search of the window."""
+    return _graphql_answer(
+        reads, _SEARCH_QUERY, {"search": search, "cursor": cursor}, what=search
+    ).search
+
+
+def _later_events(reads: GraphQLReads, node_id: str, connection: _Events) -> list[_Event]:
+    """The events of a timeline after its first page, read by the node ID of its issue or pull
+    request, one request for each page that follows."""
+    events: list[_Event] = []
+    cursor = connection.page_info.end_cursor
+    while connection.page_info.has_next_page and cursor:
+        data = _graphql_answer(
+            reads, _NODE_TIMELINE_QUERY, {"id": node_id, "cursor": cursor}, what=node_id
+        )
+        if data.node is None:
+            raise GitHubUnreadError(
+                f"GitHub's answer to the timeline of {node_id} names no node",
+                details={"node": node_id},
+            )
+        connection = data.node.timeline_items
+        events.extend(connection.nodes)
+        cursor = connection.page_info.end_cursor
+    return events
+
+
+def _all_events(reads: GraphQLReads, node_id: str, connection: _Events) -> list[_Event]:
+    """Each event of the timeline of `node_id`, its first page and the pages after it."""
+    return [*connection.nodes, *_later_events(reads, node_id, connection)]
+
+
+def _source_of(event: _Event) -> _Source | None:
+    """The pull request that a `CROSS_REFERENCED_EVENT` names in the repository of the item, or
+    None for a reference from another repository and for a source that names no pull request
+    (#8178)."""
+    if event.is_cross_repository or event.source is None:
+        return None
+    if event.source.get("__typename") != "PullRequest":
+        return None
+    return _Source.model_validate(event.source)
+
+
+def _reference_event(event: _Event, source: _Source) -> dict[str, Any]:
+    """A `CROSS_REFERENCED_EVENT` in the form of the REST timeline, with the pull request that it
+    names."""
+    return {
+        "event": "cross-referenced",
+        "created_at": _iso(event.created_at),
+        "source": {
+            "type": "issue",
+            "issue": {
+                "number": source.number,
+                "title": source.title,
+                "state": _rest_state(source.state),
+                "draft": source.is_draft,
+                "created_at": _iso(source.created_at),
+                "head": {"ref": source.head_ref_name},
+                "pull_request": {"merged_at": _iso(source.merged_at)},
+            },
+        },
+    }
+
+
+def _pull_events(reads: GraphQLReads, source: _Source) -> list[dict[str, Any]]:
+    """The ready-for-review and convert-to-draft events of a pull request, in the form of the REST
+    timeline."""
+    events: list[dict[str, Any]] = []
+    for event in _all_events(reads, source.id, source.timeline_items):
+        name = _PULL_EVENT_NAMES.get(event.typename)
+        if name is not None:
+            events.append({"event": name, "created_at": _iso(event.created_at)})
+    return events
+
+
+def _label_event(event: _Event, name: str) -> dict[str, Any]:
+    """A labeled or unlabeled timeline event of an issue, in the form of the REST timeline."""
+    return {
+        "event": name,
+        "created_at": _iso(event.created_at),
+        "label": {"name": event.label.name if event.label is not None else ""},
+    }
+
+
+def _item_events(
+    reads: GraphQLReads, node: _IssueNode
+) -> tuple[list[dict[str, Any]], dict[int, list[dict[str, Any]]]]:
+    """The timeline of an issue in the form of the REST timeline, and the ready and draft events
+    of each delivery pull request that references it, by its number."""
+    events: list[dict[str, Any]] = []
+    pulls: dict[int, list[dict[str, Any]]] = {}
+    for event in _all_events(reads, node.id, node.timeline_items):
+        match event.typename:
+            case "LabeledEvent" | "UnlabeledEvent":
+                events.append(_label_event(event, _ITEM_EVENT_NAMES[event.typename]))
+            case "CrossReferencedEvent":
+                source = _source_of(event)
+                if source is None:
+                    continue
+                events.append(_reference_event(event, source))
+                if pull_kind(source.title) is PullKind.DELIVERY:
+                    pulls[source.number] = _pull_events(reads, source)
+            case _:
                 continue
-            updated = _parse_dt(raw.get("updated_at"))
-            if updated is None or updated >= since:
-                all_before_since = False
-            if "pull_request" not in raw and isinstance(raw.get("number"), int):
-                issues.append(dict(raw))
-        if all_before_since:
-            break
-    return issues
+    return events, pulls
 
 
-def _read_pulls_since(
-    session: GitHubSession, repo: RepoRef, since: datetime
-) -> dict[int, dict[str, Any]]:
-    path = (
-        f"/repos/{repo.display}/pulls"
-        f"?state=all&sort=updated&direction=desc&per_page={DEFAULT_GH_REST_PER_PAGE}"
-    )
-    pulls: dict[int, dict[str, Any]] = {}
-    for page in session.pages(path):
-        if not isinstance(page, list) or not page:
-            break
-        all_before_since = True
-        for raw in page:
-            if not isinstance(raw, Mapping):
-                continue
-            updated = _parse_dt(raw.get("updated_at"))
-            if updated is None or updated >= since:
-                all_before_since = False
-            num = raw.get("number")
-            if isinstance(num, int):
-                pulls[num] = dict(raw)
-        if all_before_since:
-            break
-    return pulls
+def _hold_issues(page: _Search, found: dict[int, _IssueNode]) -> None:
+    """Keep each issue of a page of the search by its number, so a date slice never reads an item
+    twice."""
+    for node in page.nodes:
+        if node.typename == "Issue" and node.number is not None:
+            found[node.number] = node
 
 
-def _named_repository(answer: Mapping[str, Any]) -> RepoRef | None:
-    """The repository that GitHub names in its answer for an issue or a pull request, or None
-    when the answer names none."""
-
-    def text(key: str) -> str | None:
-        value = answer.get(key)
-        return value if isinstance(value, str) else None
-
-    return answered_repository(
-        repository_url=text("repository_url"), url=text("url"), html_url=text("html_url")
-    )
-
-
-def _is_outside_reference(event: Mapping[str, Any], home: RepoRef | None) -> bool:
-    """Whether `event` is a `cross-referenced` event whose source is not in `home`, the
-    repository of the item.
-
-    A number of another repository names another issue or pull request in `home`, or none. The
-    plan pull request and the delivery pull request of an item are always in the repository of
-    the item, so the funnel reads no reference from outside it (#8178).
-
-    An answer that names no repository is compared by its number only, as `answers_request` of
-    `devops_cli.github.issue_answer` compares it: when the source or the item names none, the
-    source stays. GitHub names the repository of each issue that it gives."""
-    if event.get("event") != "cross-referenced":
-        return False
-    source = event.get("source")
-    src_issue = source.get("issue") if isinstance(source, Mapping) else None
-    if not isinstance(src_issue, Mapping):
-        return False
-    named = _named_repository(src_issue)
-    return named is not None and home is not None and named != home
+def _read_slice(
+    reads: GraphQLReads,
+    repo: RepoRef,
+    start: datetime,
+    end: datetime,
+    found: dict[int, _IssueNode],
+) -> None:
+    """Read each issue of `repo` that changed in `start..end`, in date slices while the search
+    holds more results than GitHub returns."""
+    search = _window_search(repo, start, end)
+    page = _search_page(reads, search, None)
+    if page.issue_count > CONST_GITHUB_SEARCH_MAX_RESULTS:
+        if end - start < _SLICE_RESOLUTION:
+            raise GitHubUnreadError(
+                f"The search of {repo.display} holds {page.issue_count} issues updated at one "
+                f"instant from {_stamp(start)}, and GitHub returns "
+                f"{CONST_GITHUB_SEARCH_MAX_RESULTS} at most",
+                details={"search": search, "total_count": page.issue_count},
+            )
+        middle = start + (end - start) / 2
+        _read_slice(reads, repo, start, middle, found)
+        _read_slice(reads, repo, middle, end, found)
+        return
+    while True:
+        _hold_issues(page, found)
+        cursor = page.page_info.end_cursor
+        if not page.page_info.has_next_page or not cursor:
+            return
+        page = _search_page(reads, search, cursor)
 
 
-def _collect_cross_ref_prs(events: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
-    found: list[Mapping[str, Any]] = []
-    for ev in events:
-        if ev.get("event") != "cross-referenced":
-            continue
-        source = ev.get("source")
-        src_issue = source.get("issue") if isinstance(source, Mapping) else None
-        if isinstance(src_issue, Mapping) and isinstance(src_issue.get("pull_request"), Mapping):
-            found.append(src_issue)
+def _read_window(
+    reads: GraphQLReads, repo: RepoRef, *, since: datetime, until: datetime
+) -> dict[int, _IssueNode]:
+    """Each issue of `repo` that changed in `since..until`, by its number."""
+    found: dict[int, _IssueNode] = {}
+    _read_slice(reads, repo, since, until, found)
     return found
 
 
-def _has_head_ref(ref_issue: Mapping[str, Any]) -> bool:
-    head = ref_issue.get("head")
-    return isinstance(head, Mapping) and bool(head.get("ref"))
-
-
-def _resolve_pulls_for_refs(
-    session: GitHubSession,
-    repo: RepoRef,
-    since: datetime,
-    referenced: Sequence[Mapping[str, Any]],
-) -> dict[int, dict[str, Any]]:
-    if all(_has_head_ref(ref) for ref in referenced):
-        return {}
-    pulls = _read_pulls_since(session, repo, since)
-    for ref in referenced:
-        pr_num = ref.get("number")
-        if isinstance(pr_num, int) and pr_num not in pulls and not _has_head_ref(ref):
-            detail = session.rest("GET", f"/repos/{repo.display}/pulls/{pr_num}")
-            if isinstance(detail, Mapping):
-                pulls[pr_num] = dict(detail)
-    return pulls
-
-
-def _needs_pr_timeline(ref_issue: Mapping[str, Any], full_pr: Mapping[str, Any]) -> bool:
-    title = str(full_pr.get("title") or ref_issue.get("title") or "")
-    if pull_kind(title) is not PullKind.DELIVERY:
-        return False
-    inline_ready = _parse_dt(ref_issue.get("ready_at")) or _parse_dt(full_pr.get("ready_at"))
-    pr_meta = ref_issue.get("pull_request")
-    merged_at = _parse_dt(full_pr.get("merged_at")) or _parse_dt(
-        pr_meta.get("merged_at") if isinstance(pr_meta, Mapping) else None
-    )
-    draft = bool(full_pr["draft"]) if "draft" in full_pr else bool(ref_issue.get("draft", False))
-    return inline_ready is None and not (draft and merged_at is None)
-
-
-def _read_delivery_timelines(
-    session: GitHubSession,
-    repo: RepoRef,
-    referenced: Sequence[Mapping[str, Any]],
-    pulls_by_number: Mapping[int, Mapping[str, Any]],
-) -> dict[int, list[dict[str, Any]]]:
-    timelines: dict[int, list[dict[str, Any]]] = {}
-    for ref in referenced:
-        pr_num = ref.get("number")
-        if not isinstance(pr_num, int) or pr_num in timelines:
-            continue
-        if not _needs_pr_timeline(ref, pulls_by_number.get(pr_num, {})):
-            continue
-        pr_path = (
-            f"/repos/{repo.display}/issues/{pr_num}/timeline?per_page={DEFAULT_GH_REST_PER_PAGE}"
-        )
-        timelines[pr_num] = [
-            dict(item) for item in session.paginate(pr_path) if isinstance(item, Mapping)
-        ]
-    return timelines
-
-
 def read_repo_funnel_items(
-    repo: RepoRef, *, since: datetime, session: GitHubSession | None = None
+    repo: RepoRef,
+    *,
+    since: datetime,
+    until: datetime | None = None,
+    session: GitHubSession | None = None,
 ) -> list[FunnelItem]:
-    """Read issues, timelines, PR heads, and delivery `ready_for_review` events via `GitHubSession`.
+    """Read the funnel items of `repo` in the window `since..until` with GraphQL searches.
 
-    A `cross-referenced` event leaves the timeline of an item when GitHub names one repository
-    for its source and another for the item."""
+    One search reads 100 issues with their labeled, unlabeled and cross-referenced events and with
+    the pull request of each reference, so the number of requests does not grow by one for each
+    issue. A window whose search holds more results than GitHub returns is read in date slices. A
+    reference from a pull request of another repository gives the item no pull request (#8178)."""
     if session is None:
         from devops_cli.github.session import get_github_session
 
         session = get_github_session()
 
-    raw_issues = _read_issues_since(session, repo, since)
-    issue_timelines: dict[int, list[dict[str, Any]]] = {}
-    referenced_pr_issues: list[Mapping[str, Any]] = []
-    for raw in raw_issues:
-        number = int(raw["number"])
-        home = _named_repository(raw)
-        timeline_path = (
-            f"/repos/{repo.display}/issues/{number}/timeline?per_page={DEFAULT_GH_REST_PER_PAGE}"
-        )
-        events = [
-            dict(item)
-            for item in session.paginate(timeline_path)
-            if isinstance(item, Mapping) and not _is_outside_reference(item, home)
-        ]
-        issue_timelines[number] = events
-        referenced_pr_issues.extend(_collect_cross_ref_prs(events))
-
-    pulls_by_number = _resolve_pulls_for_refs(session, repo, since, referenced_pr_issues)
-    pr_timelines = _read_delivery_timelines(session, repo, referenced_pr_issues, pulls_by_number)
-
+    reads = session.client
+    end = until or datetime.now(UTC)
     parsed: list[FunnelItem] = []
-    for raw in raw_issues:
-        created_at = _parse_dt(raw.get("created_at"))
-        if created_at is None:
+    for node in _read_window(reads, repo, since=since, until=end).values():
+        if node.number is None or node.created_at is None:
             continue
-        number = int(raw["number"])
+        events, pulls = _item_events(reads, node)
         item = parse_issue_timeline(
             repo.display,
-            number,
-            created_at=created_at,
-            state=str(raw.get("state") or "open"),
-            events=issue_timelines[number],
-            pulls_by_number=pulls_by_number,
-            pr_timelines=pr_timelines,
+            node.number,
+            created_at=node.created_at,
+            state=_rest_state(node.state),
+            events=events,
+            pr_timelines=pulls,
         )
         if item is not None:
             parsed.append(item)
@@ -1039,7 +1209,7 @@ def funnel_report(
     until = now or datetime.now(UTC)
     all_items: list[FunnelItem] = []
     for ref in repos:
-        all_items.extend(read_repo_funnel_items(ref, since=since))
+        all_items.extend(read_repo_funnel_items(ref, since=since, until=until))
     earliest = min([since, *(it.new_at for it in all_items if it.ready_at >= since)])
     repo_filter = repos[0] if len(repos) == 1 else None
     totals = read_loki_funnel_totals(repo_filter, since=earliest, until=until, loki_url=loki_url)

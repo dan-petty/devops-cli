@@ -3,70 +3,57 @@
 from __future__ import annotations
 
 import json
-import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.roadmap.job_result import RoadmapJob, log_job_result
 from tests.support.fakes.clock import ClockFake
-from tests.support.fakes.github import GitHubApiFake, github_json
+from tests.support.fakes.github import GitHubApiFake
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.loki import LokiFake
-from tests.support.roadmap_job_grades import LOKI_URL, STAGE_STREAM
+from tests.support.roadmap_funnel import (
+    cross_reference,
+    issue_node,
+    label_event,
+    ready_event,
+    serve_search,
+    source_pull,
+)
+from tests.support.roadmap_job_grades import LOKI_URL, STAGE_STREAM, hold_graphql_quota
 
 Cli = Callable[..., Any]
 
 _REPO = "example/app"
+_API = "https://api.github.com"
 
 
-def _hold_core_quota() -> None:
-    get_github_rate_limiter().update_quota(
-        "core", remaining=5000, limit=5000, reset_epoch=time.time() + 600.0
+def _serve_items(github_api: GitHubApiFake, issues: list[dict[str, Any]]) -> None:
+    """Answer the GraphQL search of the funnel with `issues`."""
+    serve_search(github_api, issues)
+
+
+def _item(number: int, events: list[dict[str, Any]], *, updated_at: datetime) -> dict[str, Any]:
+    """One closed item of `_REPO` that became Ready in ISO week 2026-W47."""
+    return issue_node(
+        number,
+        created_at=_ts(2026, 11, 17, 8),
+        updated_at=updated_at,
+        state="CLOSED",
+        events=events,
     )
 
 
-def _issue_item(
-    number: int, *, state: str = "closed", updated_at: str = "2026-11-18T12:00:00Z"
-) -> dict[str, Any]:
-    return {
-        "number": number,
-        "title": f"Item {number}",
-        "state": state,
-        "created_at": "2026-11-17T08:00:00Z",
-        "updated_at": updated_at,
-    }
-
-
-def _pull_item(
-    number: int,
-    title: str,
-    head_ref: str,
-    *,
-    created_at: str,
-    updated_at: str,
-    draft: bool = False,
-    state: str = "closed",
-    merged_at: str | None = None,
-) -> dict[str, Any]:
-    return {
-        "number": number,
-        "title": title,
-        "state": state,
-        "draft": draft,
-        "head": {"ref": head_ref},
-        "created_at": created_at,
-        "updated_at": updated_at,
-        "merged_at": merged_at,
-    }
+def _ts(year: int, month: int, day: int, hour: int = 12, minute: int = 0) -> datetime:
+    return datetime(year, month, day, hour, minute, tzinfo=UTC)
 
 
 def test_dry_run_prints_queries_and_sends_no_request(
     cli: Cli, config: Callable[..., Path], web: WebFake, clock: ClockFake
 ) -> None:
-    """`--dry-run` validates inputs, sends 0 HTTP requests, and prints planned queries."""
+    """`--dry-run` validates inputs, sends 0 HTTP requests, and prints the planned searches and
+    queries."""
     config(loki={"url": LOKI_URL})
     clock.move_to(datetime(2026, 11, 20, 12, 0, tzinfo=UTC))
 
@@ -82,8 +69,9 @@ def test_dry_run_prints_queries_and_sends_no_request(
     )
 
     assert (result.exit_code, web.sent) == (0, [])
-    assert f"/repos/{_REPO}/issues" in result.output
-    assert f"/repos/{_REPO}/issues/<number>/timeline" in result.output
+    assert f"POST {_API}/graphql" in result.output
+    assert f"repo:{_REPO} is:issue updated:>=2026-11-01T00:00:00+00:00" in result.output
+    assert "/timeline" not in result.output
     assert "/loki/api/v1/query" in result.output
 
 
@@ -134,9 +122,8 @@ def test_cli_json_reports_cohorts_paths_loki_and_missing_lines(
     """End-to-end CLI test over `GitHubApiFake` and `LokiFake` for `G1`, `continue`, and missing
     result lines."""
     config(loki={"url": LOKI_URL}, service={"repos": [_REPO]})
-    now = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
-    clock.move_to(now)
-    _hold_core_quota()
+    clock.move_to(datetime(2026, 11, 20, 12, 0, tzinfo=UTC))
+    hold_graphql_quota()
 
     loki = LokiFake()
     with caplog.at_level("INFO", logger="devops_cli.roadmap.job_result"):
@@ -152,156 +139,68 @@ def test_cli_json_reports_cohorts_paths_loki_and_missing_lines(
     loki.push(STAGE_STREAM, line, age=timedelta(hours=2))
     github_api.serve(loki._answer)
 
-    github_api.route(
-        "GET",
-        f"/repos/{_REPO}/issues?state=all&sort=updated&direction=desc&since=2026-11-01T00:00:00Z&per_page=100",
-        github_json([_issue_item(10), _issue_item(11)]),
-    )
-    github_api.route(
-        "GET",
-        f"/repos/{_REPO}/pulls?state=all&sort=updated&direction=desc&per_page=100",
-        github_json(
-            [
-                _pull_item(
-                    200,
-                    "docs(spec): plan #10 One",
-                    "docs/openspec/10-one",
-                    created_at="2026-11-17T12:00:00Z",
-                    updated_at="2026-11-17T13:00:00Z",
-                    merged_at="2026-11-17T13:00:00Z",
-                ),
-                _pull_item(
-                    201,
-                    "feat(roadmap): One",
-                    "feat/10-one",
-                    created_at="2026-11-17T14:00:00Z",
-                    updated_at="2026-11-17T17:00:00Z",
-                    merged_at="2026-11-17T17:00:00Z",
-                ),
-                _pull_item(
-                    202,
-                    "docs(spec): plan #11 Two",
-                    "docs/openspec/11-two",
-                    created_at="2026-11-18T12:00:00Z",
-                    updated_at="2026-11-18T12:30:00Z",
-                    state="open",
-                ),
-                _pull_item(
-                    203,
-                    "feat(roadmap): Two",
-                    "docs/openspec/11-two",
-                    created_at="2026-11-18T13:00:00Z",
-                    updated_at="2026-11-18T16:00:00Z",
-                    merged_at="2026-11-18T16:00:00Z",
-                ),
-            ]
-        ),
-    )
-    github_api.route(
-        "GET",
-        f"/repos/{_REPO}/issues/10/timeline?per_page=100",
-        github_json(
-            [
-                {
-                    "event": "labeled",
-                    "created_at": "2026-11-17T09:00:00Z",
-                    "label": {"name": "status/new"},
-                },
-                {
-                    "event": "labeled",
-                    "created_at": "2026-11-17T10:00:00Z",
-                    "label": {"name": "status/ready"},
-                },
-                {
-                    "event": "cross-referenced",
-                    "created_at": "2026-11-17T12:00:00Z",
-                    "source": {
-                        "type": "issue",
-                        "issue": {
-                            "number": 200,
-                            "title": "docs(spec): plan #10 One",
-                            "state": "closed",
-                            "draft": False,
-                            "created_at": "2026-11-17T12:00:00Z",
-                            "pull_request": {"merged_at": "2026-11-17T13:00:00Z"},
-                        },
-                    },
-                },
-                {
-                    "event": "cross-referenced",
-                    "created_at": "2026-11-17T14:00:00Z",
-                    "source": {
-                        "type": "issue",
-                        "issue": {
-                            "number": 201,
-                            "title": "feat(roadmap): One",
-                            "state": "closed",
-                            "draft": False,
-                            "created_at": "2026-11-17T14:00:00Z",
-                            "pull_request": {"merged_at": "2026-11-17T17:00:00Z"},
-                        },
-                    },
-                },
-            ]
-        ),
-    )
-    github_api.route(
-        "GET",
-        f"/repos/{_REPO}/issues/11/timeline?per_page=100",
-        github_json(
-            [
-                {
-                    "event": "labeled",
-                    "created_at": "2026-11-18T09:00:00Z",
-                    "label": {"name": "status/new"},
-                },
-                {
-                    "event": "labeled",
-                    "created_at": "2026-11-18T10:00:00Z",
-                    "label": {"name": "status/ready"},
-                },
-                {
-                    "event": "cross-referenced",
-                    "created_at": "2026-11-18T12:00:00Z",
-                    "source": {
-                        "type": "issue",
-                        "issue": {
-                            "number": 202,
-                            "title": "docs(spec): plan #11 Two",
-                            "state": "open",
-                            "draft": False,
-                            "created_at": "2026-11-18T12:00:00Z",
-                            "pull_request": {"merged_at": None},
-                        },
-                    },
-                },
-                {
-                    "event": "cross-referenced",
-                    "created_at": "2026-11-18T13:00:00Z",
-                    "source": {
-                        "type": "issue",
-                        "issue": {
-                            "number": 203,
-                            "title": "feat(roadmap): Two",
-                            "state": "closed",
-                            "draft": False,
-                            "created_at": "2026-11-18T13:00:00Z",
-                            "pull_request": {"merged_at": "2026-11-18T16:00:00Z"},
-                        },
-                    },
-                },
-            ]
-        ),
-    )
-    github_api.route(
-        "GET",
-        f"/repos/{_REPO}/issues/201/timeline?per_page=100",
-        github_json([{"event": "ready_for_review", "created_at": "2026-11-17T15:00:00Z"}]),
-    )
-    github_api.route(
-        "GET",
-        f"/repos/{_REPO}/issues/203/timeline?per_page=100",
-        github_json([{"event": "ready_for_review", "created_at": "2026-11-18T14:00:00Z"}]),
+    _serve_items(
+        github_api,
+        [
+            _item(
+                10,
+                [
+                    label_event(_ts(2026, 11, 17, 9), "status/new"),
+                    label_event(_ts(2026, 11, 17, 10), "status/ready"),
+                    cross_reference(
+                        _ts(2026, 11, 17, 12),
+                        source_pull(
+                            200,
+                            "docs(spec): plan #10 One",
+                            created_at=_ts(2026, 11, 17, 12),
+                            head_ref="docs/openspec/10-one",
+                            merged_at=_ts(2026, 11, 17, 13),
+                        ),
+                    ),
+                    cross_reference(
+                        _ts(2026, 11, 17, 14),
+                        source_pull(
+                            201,
+                            "feat(roadmap): One",
+                            created_at=_ts(2026, 11, 17, 14),
+                            head_ref="feat/10-one",
+                            merged_at=_ts(2026, 11, 17, 17),
+                            events=[ready_event(_ts(2026, 11, 17, 15))],
+                        ),
+                    ),
+                ],
+                updated_at=_ts(2026, 11, 18, 12),
+            ),
+            _item(
+                11,
+                [
+                    label_event(_ts(2026, 11, 18, 9), "status/new"),
+                    label_event(_ts(2026, 11, 18, 10), "status/ready"),
+                    cross_reference(
+                        _ts(2026, 11, 18, 12),
+                        source_pull(
+                            202,
+                            "docs(spec): plan #11 Two",
+                            created_at=_ts(2026, 11, 18, 12),
+                            head_ref="docs/openspec/11-two",
+                            state="OPEN",
+                        ),
+                    ),
+                    cross_reference(
+                        _ts(2026, 11, 18, 13),
+                        source_pull(
+                            203,
+                            "feat(roadmap): Two",
+                            created_at=_ts(2026, 11, 18, 13),
+                            head_ref="docs/openspec/11-two",
+                            merged_at=_ts(2026, 11, 18, 16),
+                            events=[ready_event(_ts(2026, 11, 18, 14))],
+                        ),
+                    ),
+                ],
+                updated_at=_ts(2026, 11, 18, 16),
+            ),
+        ],
     )
 
     result = cli("roadmap", "eval", "funnel", "--since", "2026-11-01", "--json")
@@ -321,7 +220,7 @@ def test_cli_json_reports_cohorts_paths_loki_and_missing_lines(
         10: 1000,
         11: 0,
     }
-    assert any(req.url.path.endswith("/issues/10/timeline") for req in github_api.sent)
+    assert [request.url.path for request in github_api.sent].count("/graphql") == 1
 
 
 def test_cli_text_report_with_explicit_repo_and_empty_cohorts(
@@ -333,15 +232,11 @@ def test_cli_text_report_with_explicit_repo_and_empty_cohorts(
     """Explicit `--repo` without `--json` renders human-readable text output."""
     config(loki={"url": LOKI_URL})
     clock.move_to(datetime(2026, 11, 20, 12, 0, tzinfo=UTC))
-    _hold_core_quota()
+    hold_graphql_quota()
 
     loki = LokiFake()
     github_api.serve(loki._answer)
-    github_api.route(
-        "GET",
-        f"/repos/{_REPO}/issues?state=all&sort=updated&direction=desc&since=2026-11-01T00:00:00Z&per_page=100",
-        github_json([]),
-    )
+    _serve_items(github_api, [])
 
     result = cli("roadmap", "eval", "funnel", "--since", "2026-11-01", "--repo", _REPO)
 
