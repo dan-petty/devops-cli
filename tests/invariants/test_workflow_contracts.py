@@ -346,6 +346,58 @@ def test_every_checkout_states_its_credentials_and_only_a_pushing_job_keeps_them
     assert [(where, kept) for where, kept, pushes in checkouts if kept is not pushes] == []
 
 
+def _required_check_skip_problems(
+    ci_workflow: dict[str, Any], pr_checks_workflow: dict[str, Any]
+) -> list[str]:
+    """Return problems when any required check job can skip on a `pull_request` event."""
+    required = {
+        "Static Analysis": ci_workflow,
+        "Tests & Coverage": ci_workflow,
+        "Semantic PR title": pr_checks_workflow,
+    }
+    safe_conditions = {
+        None,
+        "github.event_name != 'schedule'",
+        "${{ !cancelled() && github.event_name != 'schedule' }}",
+    }
+    problems: list[str] = []
+    for check_name, workflow in required.items():
+        on_pr = workflow.get("on", {}).get("pull_request")
+        branches = on_pr.get("branches", []) if isinstance(on_pr, dict) else []
+        if "main" not in branches:
+            problems.append(f"{check_name} does not trigger on pull_request for main")
+            continue
+        matching = [
+            (job_id, job)
+            for job_id, job in workflow.get("jobs", {}).items()
+            if isinstance(job, dict) and job.get("name") == check_name
+        ]
+        if not matching:
+            problems.append(f"{check_name} job is missing")
+            continue
+        for job_id, job in matching:
+            cond = job.get("if")
+            if cond not in safe_conditions:
+                problems.append(f"{check_name} ({job_id}) has pull_request skip risk: {cond!r}")
+    return problems
+
+
+def test_required_pull_request_checks_never_skip() -> None:
+    """`Static Analysis`, `Tests & Coverage`, and `Semantic PR title` never skip on pull_request."""
+    ci_wf = _load_workflow(WORKFLOWS_DIR / "ci.yml")
+    pr_wf = _load_workflow(WORKFLOWS_DIR / "pr-checks.yml")
+    assert _required_check_skip_problems(ci_wf, pr_wf) == []
+
+    import copy
+
+    mutated = copy.deepcopy(ci_wf)
+    mutated["jobs"]["test"]["if"] = "!startsWith(github.head_ref, 'release-please--')"
+    assert _required_check_skip_problems(mutated, pr_wf) == [
+        "Tests & Coverage (test) has pull_request skip risk: "
+        "\"!startsWith(github.head_ref, 'release-please--')\""
+    ]
+
+
 # ── The OpenSpec gate's workflows (#1844) ─────────────────────────────────────
 
 

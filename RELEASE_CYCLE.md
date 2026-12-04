@@ -23,7 +23,7 @@ Do not edit `release.yml` by hand. `copier update` writes it again from the libr
 
 The workflow `release-merge.yml` runs every 6 hours (`cron: "0 */6 * * *"`, 00:00, 06:00, 12:00 and 18:00 UTC) and on **Run workflow** in the Actions tab. It merges the release pull request with the squash method, and it merges nothing else. It never edits the pull request, the tag, `CHANGELOG.md` or a version.
 
-The module `devops_cli.release.merge_candidate` reads the open pull requests that have the label `autorelease: pending`, and picks the first one, by number, that passes every guard. A run merges at most one pull request. A guard that fails gives a line in the log of the step `Pick the Release Pull Request`, and the next run tries again.
+The module `devops_cli.release.merge_candidate` reads the open pull requests that have the label `autorelease: pending`, and picks the first one, by number, that passes every static guard. A run picks at most one pull request. A guard that fails gives a line in the log of the step `Pick the Release Pull Request`, and the next run tries again.
 
 | Guard | What it checks |
 | :--- | :--- |
@@ -32,11 +32,8 @@ The module `devops_cli.release.merge_candidate` reads the open pull requests tha
 | Labels | It has `autorelease: pending` and does not have `hold-release`. |
 | Title | The title is `chore(main): release <version>`. |
 | Files | It changes only `.release-please-manifest.json`, `CHANGELOG.md`, `pyproject.toml` and `uv.lock`, and it adds, removes and renames none of them. Both this guard and the job `Tests on Main` read the files from the compare of `main` and the head commit, which is the diff that the squash merge applies. They do not read the file list of the pull request, because that list can hold files of `main` after the merge base moved. |
-| Checks | Every check that the ruleset of `main` requires passed on its head commit. No other check failed there, because the publish jobs of the release run the same scans. |
-| `main` | No required check failed on the head of `main`. |
-| Mergeable | GitHub reports it as mergeable. |
 
-A failed read of GitHub fails the run, so a failed read does not look like a refusal. When a pull request passes, the step `Merge the Release Pull Request` runs `gh pr merge --squash --match-head-commit <sha>` with the release App token. If release-please pushed to the pull request after the pick, the merge fails and the next run judges the new commit. The App token merges, because a merge that `GITHUB_TOKEN` makes starts no workflow, and then no run creates the release. The token holds only `contents: write` and `pull-requests: write`, and only the merge step gets it.
+A failed read of GitHub fails the run, so a failed read does not look like a refusal. When a pull request passes every static guard, the step `Merge the Release Pull Request` runs `gh pr merge --auto --squash --match-head-commit <sha>` with the release App token, letting GitHub merge once all required checks of `main` pass. If release-please pushed to the pull request after the pick, arming fails and the next run judges the new commit. The App token arms auto-merge, because a merge that `GITHUB_TOKEN` makes starts no workflow, and then no run creates the release. The token holds only `contents: write` and `pull-requests: write`, and only the merge step gets it.
 
 To hold a release, set the label `hold-release` on the release pull request. The schedule skips it until a person removes the label. To turn the schedule off, open `release-merge.yml` under **Actions** and choose **Disable workflow**.
 
@@ -147,4 +144,4 @@ Any version released after `1.0.0` will strictly adhere to [Semantic Versioning 
 - **PATCH (`X.Y.Z`)**: Backward-compatible bug fixes, performance optimizations, or prompt refinements.
 - **Change Management Best Practices**: Post-1.0 releases will utilize all enterprise change management mechanisms, including runtime feature flags, structured multi-release deprecation warnings (emitted for at least one minor release cycle before removal), and automated migration tooling.
 
-The decision record is [ADR 0013](docs/adr/0013-releases-use-release-please-as-it-ships-and-agents-stay-out.md).
+The decision record is [ADR 0050](docs/adr/0050-release-please-drafts-and-auto-merges-releases.md).
