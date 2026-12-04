@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.285.5](https://github.com/dan-petty/devops-cli/compare/v0.285.4...v0.285.5) (2026-12-04)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.10.8 ([#8494](https://github.com/dan-petty/devops-cli/issues/8494)) ([e02996a](https://github.com/dan-petty/devops-cli/commit/e02996a51b1db91d6eed317beef055623b0512b0))
+* **k8s:** double the Roadmap service memory limit to 6Gi ([#8492](https://github.com/dan-petty/devops-cli/issues/8492)) ([73717f3](https://github.com/dan-petty/devops-cli/commit/73717f3d4816b63d7a7ca66f55350e96f9cba436))
+* **k8s:** raise stage agent to 12-16Gi and the runner row to 16Gi ([#8490](https://github.com/dan-petty/devops-cli/issues/8490)) ([370e5f5](https://github.com/dan-petty/devops-cli/commit/370e5f5a728a7317d9efc581b34bce312957041d)), closes [#8488](https://github.com/dan-petty/devops-cli/issues/8488)
+
 ## [0.285.4](https://github.com/dan-petty/devops-cli/compare/v0.285.3...v0.285.4) (2026-12-04)
 
 
