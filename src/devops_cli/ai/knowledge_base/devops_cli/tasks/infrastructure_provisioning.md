@@ -22,7 +22,7 @@ Infrastructure provisioning in `devops-cli` standardizes declarative cloud infra
 ## 2. Architecture & Provisioning Workflow
 
 ```mermaid
-graph LR
+flowchart LR
     A[devops tf init] --> B[devops tf plan]
     B --> C[Plan Inspection & Review]
     C --> D[devops tf apply --plan-file]

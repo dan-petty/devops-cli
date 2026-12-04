@@ -21,7 +21,7 @@ Retrieval-Augmented Generation (RAG) in `devops-cli` indexes codebase documentat
 ## 2. Architecture & RAG Pipeline
 
 ```mermaid
-graph TD
+flowchart TD
     A[Markdown Docs & Python Source] --> B[Text Chunking & Token Sizing]
     B --> C[Vector Embedding qwen3-embedding:0.6b / Ollama]
     C --> D[Vector Index (Qdrant)]

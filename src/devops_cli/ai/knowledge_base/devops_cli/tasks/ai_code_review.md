@@ -21,7 +21,7 @@ The AI code review in `devops-cli` reviews file paths, branch diffs and pull req
 ## 2. Architecture & Staged Review Pipeline
 
 ```mermaid
-graph TD
+flowchart TD
     A[Target Path / Branch / PR] --> S1[Pre-Analysis Metadata Refresh]
     S1 --> S2[Static Security Scan, Admission & Dependency Analysis]
     S2 --> S3[Group Analysis: explanation and cross-group correlation]

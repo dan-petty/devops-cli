@@ -24,7 +24,7 @@ devops-cli ships only the product base `k8s/devops`. The manifests and the chart
 ## 2. Architecture & Stack Definitions
 
 ```mermaid
-graph TD
+flowchart TD
     A[devops k8s bootstrap] --> B[Minikube Docker Driver Cluster]
     B --> N[kubectl apply -k of the environment tree: namespaces, cloudflared]
     N --> S[push-secrets: cluster Secrets from the OS keyring]

@@ -21,7 +21,7 @@ The AI Agent Instructions Scaffolding subsystem (`devops ai agents`, `devops dev
 ## 2. Architecture & Pointer Stub Model
 
 ```mermaid
-graph TD
+flowchart TD
     A[Manifests + Pre-push Hooks + Documents] --> B[parse_project_metadata]
     B --> C[generate_agents_md Canonical Source]
     B --> D[generate_pointer_stub CLAUDE.md]

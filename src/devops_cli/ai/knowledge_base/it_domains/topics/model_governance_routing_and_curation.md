@@ -18,7 +18,7 @@ tags:
 Modern enterprise AI systems are shifting from monolithic single-frontier-model architectures toward **hybrid, multi-model agentic ecosystems**. Instead of sending every prompt to an expensive proprietary frontier model, high-reliability engineering platforms leverage **adaptive workflow routing**, **open-weight model curation**, **sub-agent local offloading**, and **model dependency chaos engineering**.
 
 ```mermaid
-graph TD
+flowchart TD
     UserPrompt[User Prompt / CLI Request] --> Router[Adaptive 2-Axis Router]
 
     subgraph "Routing Decision Layer"

@@ -17,7 +17,7 @@ tags:
 Development Containers (DevContainers) provide fully configured, reproducible development environments running inside containers of a host engine, such as Podman or Docker. In `devops-cli`, DevContainer automation standardizes toolchain installations (Python 3.14+, Podman with a Docker-compatible `docker` command, Kubernetes CLI tools, OpenTofu), manages persistent developer shell histories, automates SSH commit signing, configures Model Context Protocol (MCP) servers, and synchronizes multi-root VS Code workspaces.
 
 ```mermaid
-graph TD
+flowchart TD
     A[Host Workstation / Codespaces] --> B[Host Engine: Podman or Docker]
     B --> C[DevContainer Image: ghcr.io/dan-petty/devops-cli/devcontainer:latest]
     C --> I[Podman in Podman: docker command + Docker API socket]

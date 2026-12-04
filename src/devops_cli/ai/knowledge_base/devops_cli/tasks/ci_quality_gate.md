@@ -21,7 +21,7 @@ The Local CI Quality Gate (`devops ci`) provides a local quality gate that runs 
 ## 2. Architecture & The Local Quality Gate
 
 ```mermaid
-graph TD
+flowchart TD
     A[devops ci / uv run devops ci] --> B[Version Check]
     A --> C[Unit Tests pytest -n auto]
     A --> D[Coverage floor]

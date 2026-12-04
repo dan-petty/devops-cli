@@ -18,7 +18,7 @@ tags:
 Observability provides high-cardinality, vendor-neutral visibility into application performance, command latencies, error distributions, and system interactions. In `devops-cli`, observability unites OpenTelemetry distributed trace spans (`trace_span`), Prometheus time-series metrics (`/metrics`), Grafana Tempo distributed trace storage, and Grafana telemetry dashboards.
 
 ```mermaid
-graph LR
+flowchart LR
     A[devops-cli Subcommands] --> B[trace_span Instrumentation]
     C[devops serve REST API] --> B
     B --> D[Prometheus Metric Series /metrics]

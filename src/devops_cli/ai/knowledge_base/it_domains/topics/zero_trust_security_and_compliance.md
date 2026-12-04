@@ -18,7 +18,7 @@ tags:
 Zero-Trust Security operates on the principle of "never trust, always verify." In modern developer workstations, agentic developer tooling, and automated CI pipelines, zero-trust requires strict credential isolation, defense-in-depth vulnerability scanning, safe subprocess execution, cryptographic commit verification, and proactive egress protection.
 
 ```mermaid
-graph TD
+flowchart TD
     A[Workstation / DevContainer] --> B[OS Keyring Secret Isolation]
     A --> C[SSH Key Hardening & Commit Signing]
     A --> D[AST Code Analysis: Bandit]

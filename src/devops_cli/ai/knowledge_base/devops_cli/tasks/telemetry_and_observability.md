@@ -22,7 +22,7 @@ Workstation Telemetry & Observability in `devops-cli` provides comprehensive vis
 ## 2. Architecture & Observability Flow
 
 ```mermaid
-graph LR
+flowchart LR
     A[CLI Invocations / devops serve] --> B[trace_span Instrumentation]
     B --> C[Prometheus Metrics Scrape /metrics]
     B --> D[OTLP Exporter HTTP]

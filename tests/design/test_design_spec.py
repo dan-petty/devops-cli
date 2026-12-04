@@ -226,3 +226,23 @@ def test_the_caption_classes_take_the_small_muted_style() -> None:
         {"margin": "var(--space-2) 0 0"},
         {"margin": "var(--space-8) 0 var(--space-2)"},
     )
+
+
+def test_the_theme_maps_mermaid_variables_to_design_tokens() -> None:
+    """Zensical Mermaid diagrams take node surface, border, label, edge, and font tokens (#4755)."""
+    mapped = docs_theme_rules()[_COLOR_SCHEMES]
+    assert {
+        "--md-mermaid-font-family": mapped.get("--md-mermaid-font-family"),
+        "--md-mermaid-edge-color": mapped.get("--md-mermaid-edge-color"),
+        "--md-mermaid-node-bg-color": mapped.get("--md-mermaid-node-bg-color"),
+        "--md-mermaid-node-fg-color": mapped.get("--md-mermaid-node-fg-color"),
+        "--md-mermaid-label-bg-color": mapped.get("--md-mermaid-label-bg-color"),
+        "--md-mermaid-label-fg-color": mapped.get("--md-mermaid-label-fg-color"),
+    } == {
+        "--md-mermaid-font-family": "var(--font-family-sans)",
+        "--md-mermaid-edge-color": "var(--color-fg-muted)",
+        "--md-mermaid-node-bg-color": "var(--color-surface)",
+        "--md-mermaid-node-fg-color": "var(--color-border-strong)",
+        "--md-mermaid-label-bg-color": "var(--color-bg)",
+        "--md-mermaid-label-fg-color": "var(--color-fg)",
+    }

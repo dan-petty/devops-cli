@@ -18,7 +18,7 @@ tags:
 Cloud-Native Kubernetes and GitOps continuous delivery represent the modern standard for container orchestration, declarative infrastructure lifecycle, automated reconciliation, and self-healing infrastructure. In `devops-cli`, this domain encompasses automated local cluster bootstrapping with Minikube, packaging with Helm, overlay customization with Kustomize, GitOps reconciliation with ArgoCD, and cluster safety auditing with KubeLinter, Polaris, and Pluto.
 
 ```mermaid
-graph TD
+flowchart TD
     A[Git Repository: Manifests, Overlays, Charts] --> B[GitOps Controller: ArgoCD]
     B -->|Continuous Reconciliation| C[Kubernetes Cluster: Minikube / Cloud K8s]
     C --> D[Workloads: Deployments, StatefulSets, Services]

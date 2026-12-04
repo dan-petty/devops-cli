@@ -18,7 +18,7 @@ tags:
 Agentic AI systems leverage large language models (LLMs) not merely for text generation, but as reasoning engines capable of multi-step problem solving, deterministic code inspection, closed-loop verification, and grounded domain feedback. In the `devops-cli` ecosystem, Agentic AI powers automated code reviews (`devops review`), RAG semantic context indexing (`devops ai rag`), and automated instruction scaffolding (`devops ai agents`).
 
 ```mermaid
-graph TD
+flowchart TD
     A[Code Diff / File Path / PR] --> B[Pre-Analysis & Static Scanners]
     B --> C[Stage Pipeline: Scanners, Rule Packs, Verification]
     C --> D[Finding-Group Model Analysis]

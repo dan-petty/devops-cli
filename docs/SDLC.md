@@ -110,7 +110,7 @@ flowchart TD
 Implementation code must satisfy pre-authored tests while adhering to modern Python standards and strict architectural invariants.
 
 ```mermaid
-graph TD
+flowchart TD
     A[Implementation Code in src/] --> B[Cyclomatic Complexity <= 10]
     A --> C[At Most 4 Nested Blocks]
     A --> D[Standardized Domain Exceptions]

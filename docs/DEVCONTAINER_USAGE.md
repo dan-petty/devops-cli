@@ -393,7 +393,7 @@ The published Dev Container executes by default as non-root user `vscode` (UID 1
 The DevOps CLI Dev Container provides first-class support for both container-embedded local Kubernetes clusters and external workstation or cloud-managed clusters.
 
 ```mermaid
-graph TD
+flowchart TD
     A[DevContainer Workspace] --> B{k8s.context Setting}
     B -->|minikube (default)| C[Embedded Minikube Cluster]
     B -->|docker-desktop| D[Docker Desktop K8s on Host]
