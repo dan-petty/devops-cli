@@ -53,6 +53,7 @@ import yaml
 
 from devops_cli.config.defaults import DEFAULT_SUBPROCESS_TIMEOUT_SECONDS
 from devops_cli.core import clock
+from devops_cli.core.binaries import check_binary
 from devops_cli.core.process import PlannedProcessResult, run_subprocess
 from devops_cli.core.serialization import YAML_SAFE_LOADER
 from devops_cli.docker.registry import image_reference, tag_digest
@@ -87,6 +88,17 @@ _UPDATER_KIND = "ImageUpdater"
 _PLAN = ("upgrade.cattle.io/v1", "Plan")
 _PLAN_CONTAINERS = ("prepare", "upgrade")
 _KUSTOMIZE = ("kubectl", "kustomize")
+# The `set-namespace` function of the KRM function catalog (Apache-2.0), tag v0.4.7 of 2026-11-02,
+# pinned by digest: a tag moves, and a moving image changes each render of a folder (#7899).
+_SET_NAMESPACE_IMAGE = (
+    "ghcr.io/kptdev/krm-functions-catalog/set-namespace"
+    "@sha256:fb2bedbc08f3e16bcf17bbe6e31cd2a37b649da3383682f40f246f2432e3e0d8"
+)
+# The container engines that start the function, in the order of preference.
+_CONTAINER_ENGINES = ("docker", "podman")
+# The annotation that gives each item that the function gets its place in the stream: the function
+# answers its items sorted by kind and name, and two items can share both.
+_INDEX_ANNOTATION = "devops.example.com/index"
 # Images resolved at the same time: each resolve waits on its registry, so the CPUs set no bound.
 _RESOLVE_WORKERS = 8
 # Bounded attempts and transient download patterns when `helm template` downloads a chart (#8046).
@@ -482,6 +494,145 @@ def _kustomize_stream(stream: str, workdir: Path, namespace: str | None = None) 
     return build_manifest_path(workdir)
 
 
+def _function_command(engine: str) -> list[str]:
+    """The command that runs the `set-namespace` function with `engine`: no network, a read-only
+    root file system and no capability, because the function reads and writes its `ResourceList`
+    only (#7899)."""
+    return [
+        engine,
+        "run",
+        "--rm",
+        "-i",
+        "--network",
+        "none",
+        "--read-only",
+        "--cap-drop",
+        "all",
+        _SET_NAMESPACE_IMAGE,
+    ]
+
+
+def _needs_namespace(document: Any) -> bool:
+    """Whether `document` is a Kubernetes object that names no namespace: it holds `apiVersion`
+    and `kind`, and its `metadata`, if any, names none. A document that names one keeps it, and
+    the function would overwrite it (#7899)."""
+    if not isinstance(document, dict) or not document.get("apiVersion") or not document.get("kind"):
+        return False
+    metadata = document.get("metadata", {})
+    if not isinstance(metadata, dict) or metadata.get("namespace"):
+        return False
+    return isinstance(metadata.get("annotations", {}), dict)
+
+
+def _function_items(answer: str, command: list[str], sent: int) -> dict[int, dict[str, Any]]:
+    """The items of the answer of the function by their index annotation, without it. Raise
+    `ImagePinError` for an answer that is no `ResourceList`, a result of severity `error`, or an
+    item that lacks its place or repeats one (#7899)."""
+    try:
+        resource_list = yaml.safe_load(answer)
+    except yaml.YAMLError as exc:
+        raise ImagePinError(f"{' '.join(command)} answered no YAML: {exc}") from exc
+    if not isinstance(resource_list, dict) or not isinstance(resource_list.get("items"), list):
+        raise ImagePinError(f"{' '.join(command)} answered no ResourceList with items")
+    errors = [
+        str(result.get("message", ""))
+        for result in resource_list.get("results") or []
+        if isinstance(result, dict) and result.get("severity") == "error"
+    ]
+    if errors:
+        raise ImagePinError(f"{' '.join(command)} reported an error: {'; '.join(errors)}")
+    answered: dict[int, dict[str, Any]] = {}
+    for item in resource_list["items"]:
+        annotations = (item.get("metadata") or {}).get("annotations") or {}
+        try:
+            index = int(annotations.pop(_INDEX_ANNOTATION))
+        except (KeyError, ValueError, TypeError, AttributeError) as exc:
+            raise ImagePinError(f"{' '.join(command)} answered an item with no place") from exc
+        if not annotations:
+            item["metadata"].pop("annotations")
+        answered[index] = item
+    if sorted(answered) != list(range(sent)):
+        raise ImagePinError(f"{' '.join(command)} answered {len(answered)} of {sent} items")
+    return answered
+
+
+def _unnamed_objects(stream: str) -> list[tuple[int, int, dict[str, Any]]]:
+    """The objects of the YAML `stream` that name no namespace, each with the start and the end of
+    its text in `stream` (#7899)."""
+    found: list[tuple[int, int, dict[str, Any]]] = []
+    nodes = yaml.compose_all(stream, Loader=YAML_SAFE_LOADER)
+    documents = yaml.load_all(stream, Loader=YAML_SAFE_LOADER)
+    for node, document in zip(nodes, documents, strict=True):
+        if _needs_namespace(document):
+            found.append((node.start_mark.index, node.end_mark.index, document))
+    return found
+
+
+def _run_namespace_function(
+    documents: list[dict[str, Any]], namespace: str
+) -> dict[int, dict[str, Any]] | None:
+    """Give `documents` to the `set-namespace` function in a container, and return its answer by
+    the place of each document in the list, or None for a dry run, which starts no container
+    (#7899)."""
+    engine = next((name for name in _CONTAINER_ENGINES if check_binary(name)), None)
+    if engine is None:
+        raise ImagePinError(
+            "Need a container engine for the namespace of a path folder: "
+            f"found none of {' and '.join(_CONTAINER_ENGINES)} on PATH."
+        )
+    for index, document in enumerate(documents):
+        metadata = document.setdefault("metadata", {})
+        metadata.setdefault("annotations", {})[_INDEX_ANNOTATION] = str(index)
+    resource_list = {
+        "apiVersion": "config.kubernetes.io/v1",
+        "kind": "ResourceList",
+        "items": documents,
+        "functionConfig": {
+            "apiVersion": "v1",
+            "kind": "ConfigMap",
+            "metadata": {"name": "namespace"},
+            "data": {"namespace": namespace},
+        },
+    }
+    command = _function_command(engine)
+    proc = run_subprocess(
+        command,
+        input=yaml.safe_dump(resource_list, sort_keys=False),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
+    )
+    if isinstance(proc, PlannedProcessResult):
+        return None
+    if proc.returncode != 0:
+        raise ImagePinError(f"{' '.join(command)} failed: {(proc.stderr or '').strip()}")
+    return _function_items(proc.stdout or "", command, len(documents))
+
+
+def _namespace_folder_stream(stream: str, namespace: str) -> str:
+    """The YAML `stream` of a path folder with no kustomization, with `namespace` on each object
+    that names none, as Argo CD applies the namespace of the destination of an Application. The
+    `set-namespace` function of the KRM function catalog gives it, as a container, only the objects
+    that name no namespace: it skips the cluster-scoped kinds, and it would overwrite one that
+    names a namespace. The step keeps every other document, and each answered object in its place,
+    as the files hold them (#7899)."""
+    sent = _unnamed_objects(stream)
+    if not sent:
+        return stream
+    answered = _run_namespace_function([document for _, _, document in sent], namespace)
+    if answered is None:
+        return stream
+    result = stream
+    for index in reversed(range(len(sent))):
+        start, end, _ = sent[index]
+        text = yaml.safe_dump(answered[index], sort_keys=False)
+        if not stream[start:end].endswith("\n"):
+            text = text.rstrip("\n")
+        result = result[:start] + text + result[end:]
+    return result
+
+
 def _render_chart(command: list[str], workdir: Path, namespace: str | None = None) -> str:
     """Render a chart with `command`, then build its output in `namespace` (`_kustomize_stream`).
 
@@ -572,7 +723,7 @@ def _write_application_sources(
     """Render every path source of Application *name*, and with `charts` every chart source, into
     `<renders>/<name>-<index>.yaml` (#6106). Each chart render, and each Kustomize build of a path
     source, takes the namespace that the destination of the Application names. A path folder with
-    no kustomization reads as its files (#7899)."""
+    no kustomization takes it through the `set-namespace` function (#7899)."""
     namespace, sources, refs = _application_context(doc)
     destination = _destination_namespace(doc)
     for index, source in enumerate(sources):
@@ -594,8 +745,11 @@ def _write_application_sources(
             if folder is None:
                 continue
             rendered = build_manifest_path(folder)
-            if destination is not None and is_kustomization(folder):
-                rendered = _kustomize_stream(rendered, builds / f"{name}-{index}", destination)
+            if destination is not None:
+                if is_kustomization(folder):
+                    rendered = _kustomize_stream(rendered, builds / f"{name}-{index}", destination)
+                else:
+                    rendered = _namespace_folder_stream(rendered, destination)
             (renders / f"{name}-{index}.yaml").write_text(rendered, encoding="utf-8")
 
 

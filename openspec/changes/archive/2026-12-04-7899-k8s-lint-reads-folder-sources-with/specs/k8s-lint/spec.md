@@ -11,6 +11,14 @@ With a destination namespace, the lint MUST send to the `set-namespace` function
 - **WHEN** The lint renders a folder path source that holds two ConfigMaps with one name and no namespace and a Pod with `generateName` and no name
 - **THEN** the `ResourceList` of the function call holds three items, and the render holds all three objects
 
+#### Scenario: An object that names a namespace never reaches the function
+- **WHEN** The lint renders a folder path source with a ServiceAccount of `kube-system` and the process double rewrites each item that it gets to `web`
+- **THEN** the `ResourceList` of the call holds no item of `kube-system`, and the render holds that ServiceAccount in `kube-system`
+
+#### Scenario: The function answers in another order
+- **WHEN** The function answers the items sorted by kind and name, not in the order that it got them
+- **THEN** the render holds the objects in the order of the files of the folder, and holds no index annotation
+
 ### Requirement: No destination namespace makes no function call
 The lint MUST make no function call and MUST add no namespace to a path source that is a folder with no kustomization when the destination of its Application names no namespace, or when no document of the folder needs one.
 

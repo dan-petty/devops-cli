@@ -23,6 +23,7 @@ from devops_cli.k8s.image_pins import (
     collect_kustomization_pins,
     image_values,
     is_local_registry,
+    names_digest,
     names_latest,
     resolve_image,
 )
@@ -1664,3 +1665,294 @@ def test_malformed_inline_helm_fields_raise_image_pin_error(
 
     assert "demo" in caught.value.message
     assert expected_fragment in caught.value.message
+
+
+_FOLDER_APPLICATION = """apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: web
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/example/repo
+    path: k8s/folder
+  destination:
+    namespace: web
+"""
+_UNNAMED_ACCOUNT = "apiVersion: v1\nkind: ServiceAccount\nmetadata:\n  name: app\n"
+_KUBE_SYSTEM_ACCOUNT = (
+    "apiVersion: v1\nkind: ServiceAccount\nmetadata:\n  name: system\n  namespace: kube-system\n"
+)
+_NOT_A_MANIFEST = "# not a manifest\nname: plain\n"
+
+
+def _folder_tree(root: Path, files: dict[str, str], *, destination: str | None = "web") -> Path:
+    """A repository whose Application `web` has the path source `k8s/folder`, a folder with no
+    kustomization that holds `files`, and the destination namespace `destination`."""
+    apps = root / "k8s" / "argocd" / "apps"
+    apps.mkdir(parents=True)
+    application = _FOLDER_APPLICATION
+    if destination is None:
+        application = application.replace(
+            "    namespace: web\n", "    server: https://example.com\n"
+        )
+    (apps / "web.yaml").write_text(application, encoding="utf-8")
+    folder = root / "k8s" / "folder"
+    folder.mkdir()
+    for name, text in files.items():
+        (folder / name).write_text(text, encoding="utf-8")
+    return root
+
+
+def _function(process_fake: ProcessFake) -> list[dict[str, Any]]:
+    """The `set-namespace` function as the real image answered it (#7899): it gives the namespace
+    of the function config to each item, an explicit namespace included, and no namespace to a
+    ClusterRole. It answers the items sorted by kind and name. Return the `ResourceList` of each
+    call."""
+    sent: list[dict[str, Any]] = []
+
+    def answer(call: ProcessCall) -> ProcessAnswer:
+        resource_list = yaml.safe_load(str(call.stdin))
+        sent.append(resource_list)
+        namespace = resource_list["functionConfig"]["data"]["namespace"]
+        items = sorted(
+            resource_list["items"],
+            key=lambda item: (item["kind"], item["metadata"].get("name", "")),
+        )
+        for item in items:
+            if item["kind"] != "ClusterRole":
+                item["metadata"]["namespace"] = namespace
+        return ProcessAnswer(
+            stdout=yaml.safe_dump({**resource_list, "items": items, "results": []})
+        )
+
+    process_fake.answer(lambda call: call.argv[1:2] == ("run",), answer)
+    return sent
+
+
+def _folder_render(root: Path, workdir: Path) -> list[dict[str, Any]]:
+    """The objects that the lint reads from the render of the folder path source `web-0`."""
+    from devops_cli.k8s import image_pins as image_pins_module
+
+    renders = image_pins_module.write_application_renders(
+        _env(root), workdir, origin_url=_ORIGIN, charts=False
+    )
+    text = (renders / "web-0.yaml").read_text(encoding="utf-8")
+    return [doc for doc in yaml.safe_load_all(text) if doc is not None]
+
+
+def test_a_folder_path_source_sends_its_unnamed_objects_to_the_namespace_function(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """A folder with no kustomization gives its objects that name no namespace to the function in
+    one call with the destination namespace, and the render holds the answer (#7899)."""
+    from devops_cli.k8s import image_pins as image_pins_module
+
+    root = _folder_tree(tmp_path, {"account.yaml": _UNNAMED_ACCOUNT})
+    sent = _function(process_fake)
+
+    objects = _folder_render(root, tmp_path / "work")
+
+    calls = [call.argv for call in process_fake.calls if call.argv[1:2] == ("run",)]
+    assert calls == [
+        (
+            "docker",
+            "run",
+            "--rm",
+            "-i",
+            "--network",
+            "none",
+            "--read-only",
+            "--cap-drop",
+            "all",
+            image_pins_module._SET_NAMESPACE_IMAGE,
+        )
+    ]
+    assert (
+        sent[0]["functionConfig"]["data"],
+        [item["metadata"]["name"] for item in sent[0]["items"]],
+        [(doc["metadata"]["name"], doc["metadata"]["namespace"]) for doc in objects],
+    ) == ({"namespace": "web"}, ["app"], [("app", "web")])
+
+
+def test_a_folder_object_that_names_a_namespace_is_never_sent_to_the_function(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """The function rewrites an explicit namespace (the real run of #7899), so the lint sends it
+    no object that names one, and no file that is no manifest. Both stay as the file holds them."""
+    root = _folder_tree(
+        tmp_path,
+        {
+            "a-system.yaml": _KUBE_SYSTEM_ACCOUNT,
+            "b-account.yaml": _UNNAMED_ACCOUNT,
+            "c-plain.yaml": _NOT_A_MANIFEST,
+        },
+    )
+    sent = _function(process_fake)
+
+    objects = _folder_render(root, tmp_path / "work")
+
+    assert ([item["metadata"]["name"] for item in sent[0]["items"]], objects) == (
+        ["app"],
+        [
+            {
+                "apiVersion": "v1",
+                "kind": "ServiceAccount",
+                "metadata": {"name": "system", "namespace": "kube-system"},
+            },
+            {
+                "apiVersion": "v1",
+                "kind": "ServiceAccount",
+                "metadata": {"name": "app", "namespace": "web"},
+            },
+            {"name": "plain"},
+        ],
+    )
+
+
+def test_the_render_keeps_the_order_of_the_folder_files(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """The function answers its items sorted by kind and name, and the render keeps the order of
+    the files. Two ConfigMaps of one name and a Pod with `generateName` stay three objects, and the
+    lint leaves no mark of its own on them (#7899)."""
+    config = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: same\ndata:\n  key: {}\n"
+    pod = "apiVersion: v1\nkind: Pod\nmetadata:\n  generateName: job-\nspec: {}\n"
+    root = _folder_tree(
+        tmp_path,
+        {
+            "a-pod.yaml": pod,
+            "b-config.yaml": config.format("one"),
+            "c-config.yaml": config.format("two"),
+        },
+    )
+    sent = _function(process_fake)
+
+    objects = _folder_render(root, tmp_path / "work")
+
+    assert (
+        len(sent[0]["items"]),
+        [doc["kind"] for doc in objects],
+        [doc.get("data", {}).get("key") for doc in objects],
+        {doc["metadata"]["namespace"] for doc in objects},
+        [doc["metadata"].get("annotations") for doc in objects],
+    ) == (3, ["Pod", "ConfigMap", "ConfigMap"], [None, "one", "two"], {"web"}, [None] * 3)
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        pytest.param({"account.yaml": _UNNAMED_ACCOUNT}, id="no destination namespace"),
+        pytest.param({"system.yaml": _KUBE_SYSTEM_ACCOUNT}, id="no object without a namespace"),
+    ],
+)
+def test_a_folder_path_source_makes_no_function_call_when_no_namespace_is_needed(
+    tmp_path: Path, process_fake: ProcessFake, files: dict[str, str]
+) -> None:
+    """With no destination namespace, or no object that needs one, the lint makes no container
+    call and keeps the files as they are (#7899)."""
+    destination = None if "account.yaml" in files else "web"
+    root = _folder_tree(tmp_path, files, destination=destination)
+    _function(process_fake)
+
+    objects = _folder_render(root, tmp_path / "work")
+
+    calls = [call.argv for call in process_fake.calls if call.argv[1:2] == ("run",)]
+    assert (calls, objects) == ([], [yaml.safe_load(text) for text in files.values()])
+
+
+def test_a_folder_path_source_needs_a_container_engine(
+    tmp_path: Path, process_fake: ProcessFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With neither `docker` nor `podman` on `PATH`, the lint raises an error that names both
+    (#7899)."""
+    root = _folder_tree(tmp_path, {"account.yaml": _UNNAMED_ACCOUNT})
+    monkeypatch.setattr("shutil.which", lambda *_args, **_kwargs: None)
+
+    with pytest.raises(ImagePinError) as caught:
+        _folder_render(root, tmp_path / "work")
+
+    assert ("docker" in caught.value.message, "podman" in caught.value.message) == (True, True)
+
+
+def test_a_folder_path_source_uses_podman_when_docker_is_missing(
+    tmp_path: Path, process_fake: ProcessFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`PATH` that holds only `podman` gives the `podman` command (#7899)."""
+    root = _folder_tree(tmp_path, {"account.yaml": _UNNAMED_ACCOUNT})
+    _function(process_fake)
+    monkeypatch.setattr(
+        "shutil.which",
+        lambda name, *_args, **_kwargs: "/usr/bin/podman" if name == "podman" else None,
+    )
+
+    _folder_render(root, tmp_path / "work")
+
+    assert [call.argv[0] for call in process_fake.calls if call.argv[1:2] == ("run",)] == ["podman"]
+
+
+def test_a_failed_namespace_function_call_names_its_command_and_error(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """A non-zero exit raises an error with the command and the error output (#7899)."""
+    root = _folder_tree(tmp_path, {"account.yaml": _UNNAMED_ACCOUNT})
+    process_fake.answer(
+        lambda call: call.argv[1:2] == ("run",),
+        ProcessAnswer(returncode=125, stderr="Error: image not known\n"),
+    )
+
+    with pytest.raises(ImagePinError) as caught:
+        _folder_render(root, tmp_path / "work")
+
+    assert ("docker run" in caught.value.message, "image not known" in caught.value.message) == (
+        True,
+        True,
+    )
+
+
+@pytest.mark.parametrize(
+    ("answer", "message"),
+    [
+        pytest.param(
+            "items: []\nresults:\n- message: bad input\n  severity: error\n",
+            "bad input",
+            id="error result",
+        ),
+        pytest.param("items: []\n", "answered 0 of 1 items", id="missing items"),
+        pytest.param("not: [a list\n", "answered no YAML", id="no YAML"),
+    ],
+)
+def test_a_namespace_function_answer_that_does_not_hold_is_an_error(
+    tmp_path: Path, process_fake: ProcessFake, answer: str, message: str
+) -> None:
+    """A result of severity `error`, an answer that holds none of the sent items and an answer that
+    is no YAML each raise an error and never write a half render (#7899)."""
+    root = _folder_tree(tmp_path, {"account.yaml": _UNNAMED_ACCOUNT})
+    process_fake.answer(lambda call: call.argv[1:2] == ("run",), ProcessAnswer(stdout=answer))
+
+    with pytest.raises(ImagePinError) as caught:
+        _folder_render(root, tmp_path / "work")
+
+    assert message in caught.value.message
+
+
+def test_a_folder_path_source_makes_no_function_call_in_a_dry_run(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """A dry run starts no container and keeps the files as they are (#7899)."""
+    root = _folder_tree(tmp_path, {"account.yaml": _UNNAMED_ACCOUNT})
+    set_dry_run(True)
+    try:
+        objects = _folder_render(root, tmp_path / "work")
+    finally:
+        set_dry_run(False)
+
+    assert objects == [yaml.safe_load(_UNNAMED_ACCOUNT)]
+
+
+def test_the_namespace_function_image_names_a_digest() -> None:
+    """A tag moves, so the reference of the function image names a digest (#7899)."""
+    from devops_cli.k8s import image_pins as image_pins_module
+
+    assert names_digest(image_pins_module._SET_NAMESPACE_IMAGE)
