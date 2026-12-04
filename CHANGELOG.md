@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.286.0](https://github.com/dan-petty/devops-cli/compare/v0.285.5...v0.286.0) (2026-12-04)
+
+
+### Features
+
+* **adr:** record the open tools for child stops, retries and deadlines ([#8527](https://github.com/dan-petty/devops-cli/issues/8527)) ([f1901a9](https://github.com/dan-petty/devops-cli/commit/f1901a9966d9613d0e16ed13b9d11906b204c1ac)), closes [#8501](https://github.com/dan-petty/devops-cli/issues/8501)
+
+
+### Bug Fixes
+
+* **cli:** stop the whole child tree at a timeout or an interrupt ([#8535](https://github.com/dan-petty/devops-cli/issues/8535)) ([05a0927](https://github.com/dan-petty/devops-cli/commit/05a0927b47dab63a156958228ef9bfa7130a0d49)), closes [#8401](https://github.com/dan-petty/devops-cli/issues/8401)
+* **deps:** update dan-petty/devtools Docker tag to v1.10.10 ([#8554](https://github.com/dan-petty/devops-cli/issues/8554)) ([1b28cee](https://github.com/dan-petty/devops-cli/commit/1b28cee99cd1b980e426d83da458e504814c6a27))
+* **review:** read Ruff, golangci-lint and canary SARIF with one reader ([#8531](https://github.com/dan-petty/devops-cli/issues/8531)) ([8df9237](https://github.com/dan-petty/devops-cli/commit/8df923709283d48835883518cc5e44ce584d50e0)), closes [#1550](https://github.com/dan-petty/devops-cli/issues/1550)
+* **tests:** turn warnings into errors with exceptions ([#1878](https://github.com/dan-petty/devops-cli/issues/1878)) ([#8498](https://github.com/dan-petty/devops-cli/issues/8498)) ([8dd25dd](https://github.com/dan-petty/devops-cli/commit/8dd25dd4da770421299d05a29642c50efe67d18b))
+
+
+### Code Refactoring
+
+* **roadmap:** roadmap step watch reads once, with no block loop ([#8526](https://github.com/dan-petty/devops-cli/issues/8526)) ([0777e16](https://github.com/dan-petty/devops-cli/commit/0777e16188710771e46f8664ee68e33d002d0eae))
+
 ## [0.285.5](https://github.com/dan-petty/devops-cli/compare/v0.285.4...v0.285.5) (2026-12-04)
 
 
