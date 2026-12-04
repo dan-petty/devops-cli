@@ -31,11 +31,12 @@ import logging
 import re
 import sys
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from enum import StrEnum
+from statistics import median
 from types import MappingProxyType
 from typing import Final
 
@@ -54,6 +55,9 @@ _LINE_LOGGERS: Final[tuple[str, ...]] = ("devops_cli.roadmap.round_log", __name_
 
 # A name that a line may hold: an enum value, a class name or a count name of the job.
 _NAME: Final = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+# Served model and gateway route names may contain `:` or `/` up to 128 chars (#5176).
+_MODEL_NAME: Final = re.compile(r"[A-Za-z0-9_.:/-]{1,128}")
+_MODEL_NAME_FIELDS: Final[frozenset[str]] = frozenset({"model", "route"})
 # A repository name as GitHub gives it.
 _REPO: Final = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
 _OTHER: Final = "other"
@@ -218,13 +222,17 @@ def _name(value: str) -> str:
     return value if _NAME.fullmatch(value) else _OTHER
 
 
+def _model_name(value: str) -> str:
+    return value if _MODEL_NAME.fullmatch(value) else _OTHER
+
+
 def _item(item: int | None) -> str:
     return _NONE if item is None else f"#{item}"
 
 
 @dataclass
 class AttemptContext:
-    """Tallies efficiency and tool error metrics across an attempt of a roadmap job (#5168, #5179)."""
+    """Tallies efficiency, model, input token, and tool error metrics across an attempt (#5168, #5176, #5179)."""
 
     start_time: float
     model_calls: int = 0
@@ -235,15 +243,68 @@ class AttemptContext:
     tool_errors: int = 0
     tool_error_counts: dict[str, int] = field(default_factory=dict)
     tool_class_counts: dict[str, dict[str, int]] = field(default_factory=dict)
+    model_request_counts: dict[str, int] = field(default_factory=dict)
+    model_routes: dict[str, str] = field(default_factory=dict)
+    input_token_samples: list[int] = field(default_factory=list)
 
     @property
     def seconds(self) -> int:
         return max(round(time.perf_counter() - self.start_time), 0)
 
-    def record_model(self, tokens: int, cost_usd: float) -> None:
+    def record_model(
+        self,
+        tokens: int,
+        cost_usd: float,
+        *,
+        model: str | None = None,
+        route: str | None = None,
+        input_tokens: int | None = None,
+        samples: Sequence[tuple[str | None, str | None, int | None]] | None = None,
+    ) -> None:
         self.model_calls += 1
         self.tokens += max(int(tokens), 0)
         self.cost_usd_micros += max(round(cost_usd * 1_000_000), 0)
+        entries: Sequence[tuple[str | None, str | None, int | None]] = (
+            samples
+            if samples is not None
+            else (
+                [(model, route, input_tokens)]
+                if (model is not None or route is not None or input_tokens is not None)
+                else ()
+            )
+        )
+        for sample_model, sample_route, sample_input in entries:
+            if sample_input is not None:
+                self.input_token_samples.append(max(int(sample_input), 0))
+            clean_route = sample_route.strip() if sample_route else ""
+            served = (sample_model.strip() if sample_model else "") or clean_route
+            if served:
+                self.model_request_counts[served] = self.model_request_counts.get(served, 0) + 1
+                if clean_route:
+                    self.model_routes[served] = clean_route
+
+    def primary_model(self) -> str:
+        """Served model that answered the most requests (alphabetical on ties), or `none`."""
+        if not self.model_request_counts:
+            return _NONE
+        return min(self.model_request_counts.items(), key=lambda entry: (-entry[1], entry[0]))[0]
+
+    def primary_route(self) -> str:
+        """Gateway route paired with `primary_model()`, or `none`."""
+        primary = self.primary_model()
+        if primary == _NONE:
+            return _NONE
+        return self.model_routes.get(primary, _NONE)
+
+    def input_tokens_p50(self) -> int | None:
+        if not self.input_token_samples:
+            return None
+        return round(median(self.input_token_samples))
+
+    def input_tokens_max(self) -> int | None:
+        if not self.input_token_samples:
+            return None
+        return max(self.input_token_samples)
 
     def record_gh(self) -> None:
         self.gh_requests += 1
@@ -273,7 +334,7 @@ class AttemptContext:
         return min(self.tool_class_counts[top].items(), key=lambda entry: (-entry[1], entry[0]))[0]
 
     def counts(self) -> dict[str, int]:
-        return {
+        out = {
             "model_calls": self.model_calls,
             "tokens": self.tokens,
             "seconds": self.seconds,
@@ -282,12 +343,23 @@ class AttemptContext:
             "tool_calls": self.tool_calls,
             "tool_errors": self.tool_errors,
         }
+        if self.model_request_counts:
+            out["models"] = len(self.model_request_counts)
+        if (p50 := self.input_tokens_p50()) is not None:
+            out["input_tokens_p50"] = p50
+        if (maximum := self.input_tokens_max()) is not None:
+            out["input_tokens_max"] = maximum
+        return out
 
     def names(self) -> dict[str, str]:
-        return {
+        out = {
             "tool_error_top": self.tool_error_top(),
             "tool_error_class": self.tool_error_class(),
         }
+        if self.model_request_counts:
+            out["model"] = self.primary_model()
+            out["route"] = self.primary_route()
+        return out
 
 
 _ATTEMPT_CONTEXT: ContextVar[AttemptContext | None] = ContextVar(
@@ -306,11 +378,26 @@ def attempt_context() -> Iterator[AttemptContext]:
         _ATTEMPT_CONTEXT.reset(token)
 
 
-def record_attempt_ai(tokens: int, cost_usd: float) -> None:
-    """Add one model call to the active attempt context, if one is open."""
+def record_attempt_ai(
+    tokens: int,
+    cost_usd: float,
+    *,
+    model: str | None = None,
+    route: str | None = None,
+    input_tokens: int | None = None,
+    samples: Sequence[tuple[str | None, str | None, int | None]] | None = None,
+) -> None:
+    """Add model call stats to the active attempt context, if one is open."""
     ctx = _ATTEMPT_CONTEXT.get()
     if ctx is not None:
-        ctx.record_model(tokens, cost_usd)
+        ctx.record_model(
+            tokens,
+            cost_usd,
+            model=model,
+            route=route,
+            input_tokens=input_tokens,
+            samples=samples,
+        )
 
 
 def record_attempt_gh() -> None:
@@ -387,7 +474,10 @@ def log_job_result(
         f"first_pass={str(first_pass).lower()}",
     ]
     fields += [f"{_name(key)}={max(int(value), 0)}" for key, value in all_counts.items()]
-    fields += [f"{_name(key)}={_name(value)}" for key, value in all_names.items()]
+    fields += [
+        f"{_name(key)}={(_model_name if key in _MODEL_NAME_FIELDS else _name)(value)}"
+        for key, value in all_names.items()
+    ]
     if cleaned_tools:
         fields.append(
             f"tool_calls={json.dumps(cleaned_tools, separators=(',', ':'), sort_keys=True)}"

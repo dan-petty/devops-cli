@@ -24,11 +24,13 @@ if TYPE_CHECKING:
     from devops_cli.github.repo_ref import RepoRef
 
 
-def _print_plan(window: GradeWindow, repo: RepoRef | None, url: str) -> None:
+def _print_plan(
+    window: GradeWindow, repo: RepoRef | None, url: str, *, by_model: bool = False
+) -> None:
     from devops_cli.roadmap.job_grade_report import plan_grade_queries, plan_verdict_search
     from devops_cli.roadmap.pr_verdict import plan_verdict_request
 
-    queries = plan_grade_queries(window, repo)
+    queries = plan_grade_queries(window, repo, by_model=by_model)
     endpoint = f"{url.strip().rstrip('/')}/loki/api/v1/query"
     render_request_plan(
         MESSAGES.roadmap.grades_dry_run.format(count=len(queries), url=url),
@@ -53,6 +55,9 @@ def grades_cmd(
     loki_url: Annotated[
         str | None, typer.Option("--loki-url", help=HELP.roadmap.eval_grades_loki_url)
     ] = None,
+    by_model: Annotated[
+        bool, typer.Option("--by-model", help=HELP.roadmap.eval_grades_by_model)
+    ] = False,
     output_format: Annotated[
         SerializationFormat,
         typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
@@ -74,9 +79,9 @@ def grades_cmd(
     ref = RepoRef(repo) if repo is not None else None
     url = resolve_loki_url(loki_url)
     if dry_run or is_dry_run():
-        _print_plan(window, ref, url)
+        _print_plan(window, ref, url, by_model=by_model)
         return
-    report = grade_report(window, ref, url)
+    report = grade_report(window, ref, url, by_model=by_model)
     if fmt == CONST_OUTPUT_FORMAT_TABLE:
         write_stdout(render_grade_report(report))
         return

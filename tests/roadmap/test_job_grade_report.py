@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime
+from typing import Any
 
 import httpx2
 import pytest
@@ -997,3 +998,189 @@ def test_grades_show_efficiency_for_refine_alternatives_and_refine_judge(
     for job in (RoadmapJob.REFINE, RoadmapJob.ALTERNATIVES, RoadmapJob.REFINE_JUDGE):
         assert by_job[job.value].efficiency is not None
         assert by_job[job.value].efficiency.tokens_p50 == 100.0
+
+
+def _seed_by_model_logs(loki: LokiFake, caplog: pytest.LogCaptureFixture) -> None:
+    """Populate `loki` with sample per-model result lines for local, frontier, and held tiers."""
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        for idx in range(37):
+            log_job_result(
+                RoadmapJob.INTAKE,
+                "example/app",
+                idx + 1,
+                "placed",
+                counts={
+                    "fallbacks": 0,
+                    "input_tokens_p50": 3200,
+                    "input_tokens_max": 3200,
+                    "seconds": 4,
+                    "cost_usd_micros": 2000,
+                },
+                names={
+                    "model": "deepseek-v4.1-flash-1017",
+                    "route": "openrouter/deepseek/deepseek-v4.1-flash-1017",
+                },
+            )
+        for idx, tok in enumerate((2000, 2000, 4000, 6000, 8000)):
+            log_job_result(
+                RoadmapJob.INTAKE,
+                "example/app",
+                200 + idx,
+                "placed",
+                counts={
+                    "fallbacks": 0,
+                    "input_tokens_p50": tok,
+                    "input_tokens_max": tok,
+                    "seconds": 10,
+                    "cost_usd_micros": 0,
+                },
+                names={"model": "qwen3.8:27b", "route": "local/qwen3.8:27b"},
+            )
+        for idx in range(22):
+            log_job_result(
+                RoadmapJob.STAGE,
+                "example/app",
+                300 + idx,
+                "staged",
+                counts={
+                    "plan_calls": 1,
+                    "input_tokens_max": 40000,
+                    "seconds": 20,
+                    "cost_usd_micros": 5000,
+                },
+                names={
+                    "model": "deepseek-v4.1-flash-1017",
+                    "route": "openrouter/deepseek/deepseek-v4.1-flash-1017",
+                },
+            )
+        for idx in range(18):
+            cls = FailureClass.PLAN_DEFECT if idx < 13 else FailureClass.CI_INFRA
+            loki.push(
+                SERVICE_STREAM,
+                f"roadmap job result: job=stage repo=example/app item=#{350 + idx} result=failed "
+                f"success=false class={cls.value} infra=false first_pass=false plan_calls=1 "
+                "input_tokens_max=40000 seconds=20 cost_usd_micros=5000 "
+                "model=deepseek-v4.1-flash-1017 route=openrouter/deepseek/deepseek-v4.1-flash-1017 "
+                "pipeline=1 unit=- version=0.279.8",
+            )
+        for idx in range(22):
+            log_job_result(
+                RoadmapJob.STAGE,
+                "example/app",
+                400 + idx,
+                "staged",
+                counts={
+                    "plan_calls": 1,
+                    "input_tokens_max": 40000,
+                    "seconds": 20,
+                    "cost_usd_micros": 10000,
+                },
+                names={"model": "claude-sonnet-5-5", "route": "anthropic/claude-sonnet-5-5"},
+            )
+        for idx in range(18):
+            cls = FailureClass.PLAN_DEFECT if idx < 13 else FailureClass.TIMEOUT
+            log_job_result(
+                RoadmapJob.STAGE,
+                "example/app",
+                450 + idx,
+                "failed",
+                failure=cls,
+                counts={
+                    "plan_calls": 1,
+                    "input_tokens_max": 40000,
+                    "seconds": 20,
+                    "cost_usd_micros": 10000,
+                },
+                names={"model": "claude-sonnet-5-5", "route": "anthropic/claude-sonnet-5-5"},
+            )
+        for idx in range(22):
+            log_job_result(
+                RoadmapJob.FIX_CHECKS,
+                "example/app",
+                500 + idx,
+                "repaired",
+                counts={
+                    "attempt": 1,
+                    "input_tokens_max": 20000,
+                    "seconds": 10,
+                    "cost_usd_micros": 1000,
+                },
+                names={"model": "qwen3.8-flash", "route": "openrouter/qwen/qwen3.8-flash"},
+            )
+        for idx in range(18):
+            cls = FailureClass.CI_INFRA if idx < 13 else FailureClass.TIMEOUT
+            loki.push(
+                SERVICE_STREAM,
+                f"roadmap job result: job=fix_checks repo=example/app item=#{550 + idx} result=stopped "
+                f"success=false class={cls.value} infra=false first_pass=false attempt=1 "
+                "input_tokens_max=20000 seconds=10 cost_usd_micros=1000 "
+                "model=qwen3.8-flash route=openrouter/qwen/qwen3.8-flash pipeline=1 unit=- version=0.279.8",
+            )
+
+
+def test_by_model_report_joins_models_tokens_cost_and_recommendations(
+    web: WebFake,
+    config: Any,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """`--by-model` joins per-model grades, token percentiles, cost/s, local/frontier rules, and Sonnet hold (#5176)."""
+    config(
+        ai={
+            "tasks": {
+                "intake": {"context_window": 32768},
+                "stage": {"context_window": 256000},
+            }
+        }
+    )
+    loki = LokiFake()
+    _seed_by_model_logs(loki, caplog)
+
+    for record in caplog.records:
+        if record.getMessage().startswith(LINE_PREFIX):
+            loki.push(SERVICE_STREAM, JsonLogFormatter().format(record))
+    web.serve(
+        lambda request: (
+            httpx2.Response(
+                200, json={"status": "success", "data": {"resultType": "streams", "result": []}}
+            )
+            if request.url.path == "/loki/api/v1/query_range"
+            else None
+        )
+    )
+    loki.serve(web)
+
+    report = grade_report(GradeWindow.D7, None, LOKI_URL, by_model=True)
+    by_key = {(m.job, m.model, m.route): m for m in report.models}
+
+    intake_ds = by_key[
+        ("intake", "deepseek-v4.1-flash-1017", "openrouter/deepseek/deepseek-v4.1-flash-1017")
+    ]
+    assert intake_ds.hosted is True
+    assert intake_ds.context_window == 32768
+    assert intake_ds.measure.attempts == 37
+    assert intake_ds.first_pass_ratio == 1.0
+    assert intake_ds.recommendation is not None
+    assert intake_ds.recommendation.label == "local candidate"
+    assert intake_ds.recommendation.attempts == 37
+    assert intake_ds.recommendation.context_window == 32768
+
+    intake_local = by_key[("intake", "qwen3.8:27b", "local/qwen3.8:27b")]
+    assert intake_local.hosted is False
+    assert intake_local.context_window == 32768
+    assert intake_local.input_tokens_p50 == 4000.0
+    assert intake_local.recommendation is None
+
+    stage_ds = by_key[
+        ("stage", "deepseek-v4.1-flash-1017", "openrouter/deepseek/deepseek-v4.1-flash-1017")
+    ]
+    assert stage_ds.recommendation is not None
+    assert stage_ds.recommendation.label == "frontier candidate"
+
+    stage_sonnet = by_key[("stage", "claude-sonnet-5-5", "anthropic/claude-sonnet-5-5")]
+    assert stage_sonnet.recommendation is not None
+    assert stage_sonnet.recommendation.label == "frontier candidate, held by the owner"
+    assert stage_sonnet.recommendation.held_by_owner is True
+
+    fix_flash = by_key[("fix_checks", "qwen3.8-flash", "openrouter/qwen/qwen3.8-flash")]
+    assert fix_flash.recommendation is None

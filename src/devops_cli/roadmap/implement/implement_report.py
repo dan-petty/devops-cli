@@ -131,7 +131,7 @@ class RunReport:
         return self.earlier + self.run.spend
 
     def _run_marks(self) -> dict[Any, str | int | None]:
-        stats = self.run.tools.model_dump()
+        stats = self.run.tools.model_dump(exclude_none=True)
         stats["class"] = stats.pop("error_class")
         return {
             ImplementRecordKey.SPEND: self.spend().model_dump_json(),

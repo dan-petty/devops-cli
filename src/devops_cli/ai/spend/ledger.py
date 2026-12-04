@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import sqlite3
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -971,6 +971,8 @@ def track_request_spend(
     stage: str | None = None,
     ledger: SpendLedger | None = None,
     finish_reason: FinishReason | None = None,
+    request_count: int = 1,
+    attempt_samples: Sequence[tuple[str | None, str | None, int | None]] | None = None,
 ) -> SpendRecord | None:
     """Calculate pricing, persist to lifetime ledger, and emit OpenTelemetry metrics.
 
@@ -1091,7 +1093,7 @@ def track_request_spend(
         "operation": operation.value,
         "row": request_labels()["row"],
     }
-    emit(AI_REQUESTS_TOTAL, 1, source | {"cached": str(cached).lower()})
+    emit(AI_REQUESTS_TOTAL, max(request_count, 1), source | {"cached": str(cached).lower()})
     tokens = source | {"local": str(pricing_source == CONST_PRICING_SOURCE_LOCAL).lower()}
     emit(AI_TOKENS_TOTAL, prompt_tokens, tokens | {"type": "prompt"})
     emit(AI_TOKENS_TOTAL, completion_tokens, tokens | {"type": "completion"})
@@ -1103,7 +1105,14 @@ def track_request_spend(
         return rec
     from devops_cli.roadmap.job_result import record_attempt_ai
 
-    record_attempt_ai(prompt_tokens + completion_tokens + reasoning_tokens, cost)
+    record_attempt_ai(
+        prompt_tokens + completion_tokens + reasoning_tokens,
+        cost,
+        model=served_model or model,
+        route=model,
+        input_tokens=prompt_tokens if attempt_samples is None else None,
+        samples=attempt_samples,
+    )
     # Every request a model answered adds to the spend counter, a local one 0, so the series
     # exists before the first hosted request and a dashboard shows $0, not "No data" (#1631).
     emit(AI_SPEND_USD_TOTAL, cost, source)

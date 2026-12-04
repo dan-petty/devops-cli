@@ -745,6 +745,14 @@ def record_run_spend(
         )
     served_by = getattr(model, "served_by", None)
     served_model = getattr(model, "served_model", None) or (answered[-1] if answered else None)
+    samples = [
+        (
+            reply.model_name or getattr(model, "served_model", None) or asked,
+            asked,
+            reply.usage.input_tokens,
+        )
+        for reply in replies
+    ]
     track_request_spend(
         provider=CONST_AI_GATEWAY_PROVIDER if served_by else str(getattr(model, "system", "")),
         model=asked,
@@ -757,6 +765,8 @@ def record_run_spend(
         request_type="agent_run",
         duration_seconds=seconds,
         stage=stage,
+        request_count=len(replies),
+        attempt_samples=samples,
     )
 
 

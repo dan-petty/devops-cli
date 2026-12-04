@@ -202,3 +202,96 @@ def test_one_chunk_retry_clears_the_first_pass_of_a_code_review_session(
         ("false", "true"),
         ("false", "true"),
     ]
+
+
+def test_result_line_preserves_model_and_route_with_colon_or_slash(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Served model and gateway route keep `:` and `/` up to 128 chars without space or `=` (#5176)."""
+    from devops_cli.roadmap.job_result import attempt_context, record_attempt_ai
+    from tests.support.roadmap_job_result import result_fields
+
+    with caplog.at_level(logging.INFO), attempt_context() as ctx:
+        assert (
+            ctx.primary_model(),
+            ctx.primary_route(),
+            ctx.input_tokens_p50(),
+            ctx.input_tokens_max(),
+        ) == ("none", "none", None, None)
+        record_attempt_ai(
+            1200,
+            0.0,
+            model="qwen3.8:27b",
+            route="local/qwen3.8:27b",
+            input_tokens=1000,
+        )
+        log_job_result(RoadmapJob.INTAKE, "owner/repo", 10, "placed")
+
+    with caplog.at_level(logging.INFO), attempt_context():
+        record_attempt_ai(
+            100,
+            0.0,
+            model="bad model=name",
+            route="a" * 129,
+            input_tokens=100,
+        )
+        log_job_result(RoadmapJob.INTAKE, "owner/repo", 11, "placed")
+
+    first, second = result_fields(caplog)
+    assert (
+        first["model"],
+        first["route"],
+        first["models"],
+        first["input_tokens_p50"],
+        first["input_tokens_max"],
+    ) == ("qwen3.8:27b", "local/qwen3.8:27b", "1", "1000", "1000")
+    assert (second["model"], second["route"]) == ("other", "other")
+
+
+def test_attempt_context_counts_models_and_input_token_percentiles(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Three requests from two models write most-frequent model, `models=2`, p50 and max (#5176)."""
+    from devops_cli.roadmap.job_result import attempt_context, record_attempt_ai
+    from tests.support.roadmap_job_result import result_fields
+
+    with caplog.at_level(logging.INFO), attempt_context():
+        record_attempt_ai(
+            1050,
+            0.01,
+            model="deepseek-v4.1-flash-1017",
+            route="openrouter/deepseek/deepseek-v4.1-flash-1017",
+            input_tokens=1000,
+        )
+        record_attempt_ai(
+            3100,
+            0.01,
+            model="qwen3.8:27b",
+            route="local/qwen3.8:27b",
+            input_tokens=3000,
+        )
+        record_attempt_ai(
+            8200,
+            0.02,
+            model="deepseek-v4.1-flash-1017",
+            route="openrouter/deepseek/deepseek-v4.1-flash-1017",
+            input_tokens=8000,
+        )
+        log_job_result(
+            RoadmapJob.IMPLEMENT, "owner/repo", 12, "drafted", counts={"repair_rounds": 0}
+        )
+
+    (line,) = result_fields(caplog)
+    assert (
+        line["model"],
+        line["route"],
+        line["models"],
+        line["input_tokens_p50"],
+        line["input_tokens_max"],
+    ) == (
+        "deepseek-v4.1-flash-1017",
+        "openrouter/deepseek/deepseek-v4.1-flash-1017",
+        "2",
+        "3000",
+        "8000",
+    )

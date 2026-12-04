@@ -295,3 +295,48 @@ def test_verdict_read_failure_prints_reason_and_keeps_loki_rows(
     assert "GraphQL backend unavailable" in result.output
     assert "stage" in result.output
     assert "implement" in result.output
+
+
+def test_eval_grades_by_model_cli_prints_models_json(
+    cli: Cli, config: Callable[..., Path], web: WebFake
+) -> None:
+    """`devops roadmap eval grades --by-model --format json` outputs per-model rows and evidence (#5176)."""
+    from tests.support.fakes.loki import LokiFake
+    from tests.support.roadmap_job_grades import SERVICE_STREAM
+
+    config(loki={"url": LOKI_URL}, ai={"tasks": {"intake": {"context_window": 32768}}})
+    loki = LokiFake()
+    for idx in range(37):
+        loki.push(
+            SERVICE_STREAM,
+            f"roadmap job result: job=intake repo=example/app item=#{idx + 1} result=placed "
+            "success=true class=none infra=false first_pass=true fallbacks=0 "
+            "input_tokens_p50=3200 input_tokens_max=3200 seconds=4 cost_usd_micros=2000 "
+            "model=deepseek-v4.1-flash-1017 route=openrouter/deepseek/deepseek-v4.1-flash-1017 "
+            "pipeline=1 unit=- version=0.279.8",
+        )
+    loki.serve(web)
+
+    result = cli("roadmap", "eval", "grades", "--by-model", "--format", "json")
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert len(payload["models"]) == 1
+    row = payload["models"][0]
+    assert row["job"] == "intake"
+    assert row["model"] == "deepseek-v4.1-flash-1017"
+    assert row["recommendation"]["label"] == "local candidate"
+    assert row["recommendation"]["attempts"] == 37
+    assert row["recommendation"]["context_window"] == 32768
+    assert row["recommendation"]["lower"] is not None
+    assert row["recommendation"]["upper"] is not None
+
+    table_res = cli("roadmap", "eval", "grades", "--by-model")
+    assert table_res.exit_code == 0, table_res.output
+    assert "local candidate" in table_res.output
+    assert "32768" in table_res.output
+
+    dry = cli("roadmap", "eval", "grades", "--by-model", "--dry-run")
+    assert dry.exit_code == 0, dry.output
+    assert "24 LogQL instant queries" in dry.output
+    assert "roadmap_job, model, route" in dry.output

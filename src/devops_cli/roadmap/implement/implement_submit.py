@@ -83,6 +83,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
+from typing import Final
 
 from devops_cli.config.constants import (
     CONST_K8S_REASON_EVICTED,
@@ -514,8 +515,23 @@ def _seconds(ended: ClusterJob | None) -> int:
     return round((ended.ended - ended.started).total_seconds())
 
 
+_TOOL_INT_FIELDS: Final[tuple[tuple[str, str], ...]] = (
+    ("calls", "tool_calls"),
+    ("errors", "tool_errors"),
+    ("models", "models"),
+    ("input_tokens_p50", "input_tokens_p50"),
+    ("input_tokens_max", "input_tokens_max"),
+)
+_TOOL_STR_FIELDS: Final[tuple[tuple[str, str], ...]] = (
+    ("top", "tool_error_top"),
+    ("class", "tool_error_class"),
+    ("model", "model"),
+    ("route", "route"),
+)
+
+
 def _tool_stats(item: Item) -> tuple[dict[str, int], dict[str, str]]:
-    """Read tool call/error summary marks written by the implement runner, if present (#5179)."""
+    """Read tool call/error and model/token summary marks written by the implement runner (#5176, #5179)."""
     raw = _record(item, ImplementRecordKey.TOOLS)
     if not raw:
         return {}, {}
@@ -525,16 +541,14 @@ def _tool_stats(item: Item) -> tuple[dict[str, int], dict[str, str]]:
         return {}, {}
     if not isinstance(data, dict):
         return {}, {}
-    counts: dict[str, int] = {}
-    if isinstance(calls := data.get("calls"), int):
-        counts["tool_calls"] = max(calls, 0)
-    if isinstance(errors := data.get("errors"), int):
-        counts["tool_errors"] = max(errors, 0)
-    names: dict[str, str] = {}
-    if isinstance(top := data.get("top"), str) and top:
-        names["tool_error_top"] = top
-    if isinstance(klass := data.get("class"), str) and klass:
-        names["tool_error_class"] = klass
+    counts = {
+        dst: max(val, 0)
+        for src, dst in _TOOL_INT_FIELDS
+        if isinstance(val := data.get(src), int) and not isinstance(val, bool)
+    }
+    names = {
+        dst: val for src, dst in _TOOL_STR_FIELDS if isinstance(val := data.get(src), str) and val
+    }
     return counts, names
 
 
