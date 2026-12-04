@@ -1,0 +1,18 @@
+# Design
+
+## Decisions
+
+- **One start for every sync child.** `_run_child` starts the child with `subprocess.Popen(cmd, start_new_session=own_session, ...)` and calls `communicate(input, timeout)`. Only a token child (`_github_pin(...).session`) gets its own session, as before. A child in the group of the caller still gets the SIGINT of the terminal.
+- **Walk one time, before any signal.** `_stop_tree` walks `psutil.Process(child.pid).children(recursive=True)` while `child.returncode` is None. The pid of a child that `Popen` did not reap names no other process. A child that exits during the SIGINT wait leaves its descendants as orphans, and a later walk does not find them.
+- **Signal order.** After a Ctrl+C, the group of a child in its own session gets SIGINT and up to `_SIGINT_WAIT_SECONDS`, so git removes `.git/index.lock`. Then `child.terminate()`, SIGTERM to each walked descendant and to an own-session group, and up to `DEFAULT_SHELL_STOP_GRACE_SECONDS` in total: first `child.wait(timeout=...)`, then `psutil.wait_procs(descendants, timeout=max(0.0, deadline - time.monotonic()))`. A `finally` sends SIGKILL to each survivor and to an own-session group, then calls `child.kill()` and `child.wait()`, so a second Ctrl+C during the grace cannot skip the kill.
+- **Only `Popen` reaps the child.** The direct child is not given to `wait_procs`: after a reap by psutil, `Popen` reads the exit code as 0.
+- **One record helper.** `_record_outcome` sets the span attributes, the masked error sample of a failed checked call and the `SUBPROCESS_DURATION` point. The runner calls it after the child ends and in the `except` clause of an error, and raises `CalledProcessError` for a failed checked call after the record.
+- **psutil only in `core/process.py`.** `[tool.ruff.lint.flake8-tidy-imports.banned-api]` bans `psutil`. The import line of `core/process.py` has `# noqa: TID251`, and so has the floor fixture that sets `psutil.PROCFS_PATH`. A per-file ignore would also turn off the `time.sleep` and `socket.inet_*` bans of the file.
+- **The Popen adapter.** `popen_answering` in `tests/support/fakes/process.py` stands in for `subprocess.Popen` and gives a run-shaped call (`env`, `cwd`, `input`, `timeout`) to an answer. A faked child has pid 2**22, which Linux never gives, so psutil finds no process and a group signal gets ESRCH. The real `Popen` starts every program that the answer does not take, and with `ran` the adapter gives the result of each real child to a recorder.
+- **An empty process table under the floor.** The floor refuses every open of `/proc` (#2165), and psutil reads `/proc/<pid>/stat` and `/proc/stat`. The fixture `isolate_process_table` points `psutil.PROCFS_PATH` at an empty directory, so the stop of a real child finds no descendant and still stops the child and its group, and a faked child is no process. A test that needs the walk of a real tree takes `@pytest.mark.process_table`, which lets psutil read the two stat paths of the host.
+
+## Rejected alternatives
+
+- **Kill a cgroup or a PID namespace.** Each holds every descendant with no fork race, but devops-cli runs as a normal user in the devcontainer and in pods with no cgroup delegation, and a namespace needs privileges or `unshare` on every host.
+- **Allow `/proc/stat` and `/proc/<pid>/stat` for every test.** It is a smaller change to the floor, but every test could read the process table of the host, which #2165 removed. The mark keeps the refusal for each test that does not ask for the table.
+- **Make a faked child end when its answer raises.** It keeps psutil out of the faked tests, but a faked timeout would then not take the stop path that a real timeout takes.

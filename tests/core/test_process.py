@@ -12,9 +12,11 @@ from typing import Any
 import pytest
 
 from devops_cli.core.process import run_subprocess, run_subprocess_async
+from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import EndedProcess
 from tests.support.github_identity import faked_children
 from tests.support.hung_children import (
+    ESCAPED_GRANDCHILD,
     SUMMARY_LINE,
     HungChildWatch,
     fake_program,
@@ -215,8 +217,9 @@ def test_terminate_process_group_guards_and_lifecycle(monkeypatch: pytest.Monkey
     assert terminate_process_group(mock_pid) is False
     assert terminate_process_group(os.getpid()) is False
 
-    # The caller's group is a number of the test's own: a runner pod puts every process in the
-    # group of container init, PID 1, and the guard refuses group 1 (#6340).
+    # The test sets a group number of its own, so the guard does not see the group of the test
+    # process. The images start devops under tini (#8059, #8414), but a container with no init
+    # still puts devops in group 1, and the guard refuses group 1 (#6340).
     own_pgid = 4242
     mock_kill = MagicMock()
     mock_killpg = MagicMock()
@@ -803,6 +806,175 @@ def test_a_ctrl_c_lets_a_git_child_with_the_token_remove_its_lock(
         True,
         False,
     )
+
+
+def _escaped_git(tmp_path: Path, watch: HungChildWatch, script: str = "") -> Path:
+    """A stand-in git that gets the token and starts a grandchild in a session of its own, as a
+    nested `devops` starts its gh and git children (#8401)."""
+    return fake_program(
+        tmp_path / "bin" / "git",
+        watch.pid_file,
+        script or hung_script(grandchild=ESCAPED_GRANDCHILD),
+    )
+
+
+@pytest.mark.process_table
+@pytest.mark.real_sleep
+@pytest.mark.live("sh", "setsid", "sleep")
+def test_a_token_child_that_times_out_leaves_no_descendant_in_another_session(
+    pin_github_session: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A timeout stops the child that gets the token and each of its descendants, also one that
+    left the session of the child (#8401)."""
+    with watching(tmp_path / "pids", escapes=True) as watch:
+        git = _escaped_git(tmp_path, watch)
+        _popen_once_started(monkeypatch, watch)
+        with pytest.raises(subprocess.TimeoutExpired) as raised:
+            run_subprocess([str(git), "fetch", "origin"], timeout=STARTED_RUN_TIMEOUT_SECONDS)
+
+        assert (raised.value.timeout, wait_until(watch.stopped)) == (
+            STARTED_RUN_TIMEOUT_SECONDS,
+            True,
+        )
+
+
+@pytest.mark.process_table
+@pytest.mark.real_sleep
+@pytest.mark.live("sh", "setsid", "sleep")
+def test_a_child_in_the_callers_group_that_times_out_leaves_no_descendant(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A child with no token runs in the process group of the caller. A timeout stops it and
+    each of its descendants, also one in a session of its own (#8401)."""
+    with watching(tmp_path / "pids", escapes=True) as watch:
+        _popen_once_started(monkeypatch, watch)
+        with pytest.raises(subprocess.TimeoutExpired) as raised:
+            run_subprocess(
+                hung_with_grandchild(watch.pid_file, hung_script(grandchild=ESCAPED_GRANDCHILD)),
+                timeout=STARTED_RUN_TIMEOUT_SECONDS,
+            )
+
+        assert (raised.value.timeout, wait_until(watch.stopped)) == (
+            STARTED_RUN_TIMEOUT_SECONDS,
+            True,
+        )
+
+
+@pytest.mark.process_table
+@pytest.mark.real_sleep
+@pytest.mark.live("sh", "setsid", "sleep")
+def test_a_ctrl_c_sends_sigint_to_the_group_first_and_then_stops_each_descendant(
+    pin_github_session: str, tmp_path: Path
+) -> None:
+    """A Ctrl+C gives the group of a child with the token SIGINT before any SIGTERM. The child and
+    its grandchild in another session ignore both, so SIGKILL stops them after the grace
+    (#8401)."""
+    assert threading.current_thread() is threading.main_thread()
+    log = tmp_path / "signals.log"
+    with watching(tmp_path / "pids", escapes=True) as watch:
+        git = _escaped_git(tmp_path, watch, records_stop_signals(log, ESCAPED_GRANDCHILD))
+
+        def press_ctrl_c() -> None:
+            if wait_until(watch.started):
+                signal.pthread_kill(threading.main_thread().ident or 0, signal.SIGINT)
+
+        presser = threading.Thread(target=press_ctrl_c, daemon=True)
+        presser.start()
+        with pytest.raises(KeyboardInterrupt) as interrupted:
+            run_subprocess([str(git), "fetch", "origin"], timeout=60)
+        presser.join(THREAD_HANDOFF_BOUND_SECONDS)
+
+        assert (interrupted.type, wait_until(watch.stopped)) == (KeyboardInterrupt, True)
+        records = _records(log)
+        assert (records[:1], set(records)) == (["int"], {"int", "term"})
+
+
+@pytest.mark.process_table
+@pytest.mark.real_sleep
+@pytest.mark.live("sh", "sleep")
+def test_a_child_and_a_grandchild_that_ignore_sigterm_get_sigkill_after_the_grace(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A timeout gives the child and its grandchild SIGTERM first. Both ignore it, so SIGKILL
+    stops both after `DEFAULT_SHELL_STOP_GRACE_SECONDS` (#8401)."""
+    log = tmp_path / "signals.log"
+    with watching(tmp_path / "pids", escapes=True) as watch:
+        _popen_once_started(monkeypatch, watch)
+        with pytest.raises(subprocess.TimeoutExpired) as raised:
+            run_subprocess(
+                hung_with_grandchild(watch.pid_file, records_stop_signals(log)),
+                timeout=STARTED_RUN_TIMEOUT_SECONDS,
+            )
+
+        assert (raised.value.timeout, wait_until(watch.stopped), "term" in _records(log)) == (
+            STARTED_RUN_TIMEOUT_SECONDS,
+            True,
+            True,
+        )
+
+
+def test_a_timed_out_and_a_failed_checked_child_record_their_outcome(
+    otlp: FakeCollector,
+) -> None:
+    """A child that times out and a checked child that fails each leave a span with an error
+    status and a `SUBPROCESS_DURATION` point with status `error`. The span of the failed child
+    holds its masked error sample (#8401)."""
+    token = "ghp_" + "b" * 36
+    with faked_children(
+        side_effect=[
+            subprocess.TimeoutExpired(["kubectl"], 5),
+            subprocess.CompletedProcess(["helm"], 1, "", f"error: token {token} refused\n"),
+        ]
+    ):
+        with pytest.raises(subprocess.TimeoutExpired) as timed_out:
+            run_subprocess(["kubectl", "get", "pods"], timeout=5)
+        with pytest.raises(subprocess.CalledProcessError) as failed:
+            run_subprocess(["helm", "upgrade", "example"], check=True)
+
+    spans = sorted(
+        (span.name, span.status_code, span.attributes.get("subprocess.error_sample"))
+        for span in otlp.spans
+        if span.name in {"subprocess.kubectl", "subprocess.helm"}
+    )
+    points = {
+        attributes["bin"]: attributes["status"]
+        for attributes, _ in otlp.points("devops_cli_subprocess_duration_seconds")
+    }
+    assert (timed_out.value.timeout, failed.value.returncode, spans, points) == (
+        5,
+        1,
+        [
+            (
+                "subprocess.helm",
+                "STATUS_CODE_ERROR",
+                "error: token <masked-github-token> refused\n",
+            ),
+            ("subprocess.kubectl", "STATUS_CODE_ERROR", None),
+        ],
+        {"kubectl": "error", "helm": "error"},
+    )
+
+
+@pytest.mark.live("sh", "setsid", "sleep")
+def test_a_child_that_exits_before_its_timeout_leaves_its_daemon_running(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A child that ends before its timeout gets no signal, and a process that it starts on
+    purpose in a session of its own runs on (#8401)."""
+    with watching(tmp_path / "pids", escapes=True) as watch:
+        _popen_once_started(monkeypatch, watch)
+        done = run_subprocess(
+            hung_with_grandchild(
+                watch.pid_file, hung_script(grandchild=ESCAPED_GRANDCHILD, hang=False)
+            ),
+            timeout=THREAD_HANDOFF_BOUND_SECONDS,
+        )
+
+        assert (done.returncode, watch.leader_stopped(), watch.grandchild_stopped()) == (
+            0,
+            True,
+            False,
+        )
 
 
 def test_a_refresh_that_reads_the_token_finishes_while_the_hold_is_waited(

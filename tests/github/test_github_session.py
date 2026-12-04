@@ -48,7 +48,7 @@ from tests.support.fakes.github import (
     next_page,
     quota_headers,
 )
-from tests.support.github_identity import PINNED_GITHUB_TOKEN
+from tests.support.github_identity import PINNED_GITHUB_TOKEN, faked_children
 from tests.support.paths import REPO_ROOT
 from tests.support.trees import parse_python_file
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until, wait_while_running
@@ -120,7 +120,7 @@ def test_a_session_keeps_its_own_identity_directory(monkeypatch: pytest.MonkeyPa
 def test_reset_forgets_the_identity(monkeypatch: pytest.MonkeyPatch) -> None:
     """After a reset, the next GitHub call looks the identity up again."""
     reset_github_session()
-    with patch("subprocess.run", return_value=_gh_answers("C\n")) as run:
+    with faked_children(return_value=_gh_answers("C\n")) as run:
         token = get_github_session().token
     assert (token, run.call_args.args[0]) == ("C", [CONST_GH_CLI, "auth", "token"])
 

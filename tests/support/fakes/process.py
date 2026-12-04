@@ -2,6 +2,12 @@
 
 Provides `ProcessFake` to replace real child process execution across sync and async
 interfaces, recording calls and returning scripted answers.
+
+`popen_answering` is the stdlib-edge fallback beneath the seam, for a test that needs the real
+process runner: for the work of the runner itself, such as the token pin and the environment, or
+for a fake that gives other programs to the real program. It stands in for `subprocess.Popen`,
+which the runner and `subprocess.run` start each child with, and answers a child from one
+run-shaped call (#8401).
 """
 
 from __future__ import annotations
@@ -12,7 +18,7 @@ import subprocess
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 import pytest
 
@@ -24,6 +30,7 @@ from devops_cli.core.process import (
     prepare_tool_cmd,
 )
 from devops_cli.dry_run import is_dry_run
+from tests.support.started_programs import started_words
 
 
 @dataclass(frozen=True)
@@ -162,6 +169,119 @@ class FakeSandboxProcess:
             self.stdout.close()
         if not self.stderr.closed:
             self.stderr.close()
+
+
+ANSWERED_CHILD_PID: Final[int] = 2**22
+"""The pid of a child that `popen_answering` answers. Linux gives no pid this high (its
+`PID_MAX_LIMIT` is 2**22), so psutil finds no process with it and a signal to its group gets
+ESRCH. A small pid could signal a real group, and a mock pid makes psutil raise `TypeError`."""
+
+_STREAMS: Final[frozenset[str]] = frozenset({"stdin", "stdout", "stderr"})
+
+RunAnswer = Callable[..., subprocess.CompletedProcess[Any]]
+"""A run-shaped answer: it takes the arguments of a child with the keyword arguments of its start
+(`env`, `cwd`, `text` and the others, but no stream), its `input` and its `timeout`, and returns
+the finished child or raises, as `subprocess.run` does."""
+
+
+def _run_kwargs(popen_kwargs: dict[str, Any]) -> dict[str, Any]:
+    """The keyword arguments of a start, with no stream: the part of a run-shaped call that the
+    start knows."""
+    return {key: value for key, value in popen_kwargs.items() if key not in _STREAMS}
+
+
+class AnsweredChild:
+    """A child that a run-shaped answer stands in for, with each method of `subprocess.Popen` that
+    `subprocess.run` and the process runner call. `communicate` calls the answer, and an error that
+    the answer raises, such as `TimeoutExpired`, comes out of `communicate`. A signal ends a child
+    that has no exit code yet. `wait` returns at once."""
+
+    def __init__(self, args: Any, answer: RunAnswer, call: dict[str, Any]) -> None:
+        self.args = args
+        self.pid = ANSWERED_CHILD_PID
+        self.returncode: int | None = None
+        self.signals: list[int] = []
+        self.stdin = self.stdout = self.stderr = None
+        self._answer = answer
+        self._call = call
+
+    def __enter__(self) -> AnsweredChild:
+        return self
+
+    def __exit__(self, *_exc_info: object) -> None:
+        return None
+
+    def communicate(self, input: Any = None, timeout: float | None = None) -> tuple[Any, Any]:
+        """The output of the answer to the child, given its input and its timeout."""
+        done = self._answer(self.args, input=input, timeout=timeout, **self._call)
+        self.returncode = done.returncode
+        return done.stdout, done.stderr
+
+    def poll(self) -> int | None:
+        return self.returncode
+
+    def wait(self, timeout: float | None = None) -> int:
+        if self.returncode is None:
+            self.returncode = 0
+        return self.returncode
+
+    def send_signal(self, sig: int) -> None:
+        self.signals.append(sig)
+        if self.returncode is None:
+            self.returncode = -sig
+
+    def terminate(self) -> None:
+        self.send_signal(signal.SIGTERM)
+
+    def kill(self) -> None:
+        self.send_signal(signal.SIGKILL)
+
+
+def _every_program(_words: list[str]) -> bool:
+    return True
+
+
+def popen_answering(
+    answer: RunAnswer | None = None,
+    *,
+    answers: Callable[[list[str]], bool] = _every_program,
+    ran: Callable[[subprocess.CompletedProcess[Any], dict[str, Any]], None] | None = None,
+) -> Callable[..., Any]:
+    """A stand-in for `subprocess.Popen`, to install on the `subprocess` module. `answer` answers
+    each child whose words `answers` accepts, through an `AnsweredChild`. The real `Popen` starts
+    every other child, and the refusal of the floor still sees it. When `ran` is given, it gets the
+    result and the run-shaped keyword arguments of each real child after its `communicate`.
+    `subprocess.run` finds `Popen` in the `subprocess` module, so a run through it comes here too.
+    """
+    real_popen = subprocess.Popen
+    start_real = real_popen if ran is None else _reporting(real_popen, ran)
+
+    def start(args: Any, **kwargs: Any) -> Any:
+        if answer is not None and answers(started_words(args)):
+            return AnsweredChild(args, answer, _run_kwargs(kwargs))
+        return start_real(args, **kwargs)
+
+    return start
+
+
+def _reporting(
+    real_popen: type[subprocess.Popen[Any]],
+    ran: Callable[[subprocess.CompletedProcess[Any], dict[str, Any]], None],
+) -> Callable[..., Any]:
+    """A start of a real child that gives the result of its `communicate` to `ran`."""
+
+    class _ReportedChild(real_popen):  # type: ignore[misc,valid-type]
+        def communicate(self, input: Any = None, timeout: float | None = None) -> tuple[Any, Any]:
+            stdout, stderr = super().communicate(input, timeout)
+            ran(subprocess.CompletedProcess(self.args, self.returncode, stdout, stderr), self.call)
+            return stdout, stderr
+
+    def start(args: Any, **kwargs: Any) -> Any:
+        child = _ReportedChild(args, **kwargs)
+        child.call = _run_kwargs(kwargs)
+        return child
+
+    return start
 
 
 class ProcessFake:

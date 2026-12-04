@@ -7,6 +7,7 @@ Tests the promises of the process runner edge:
 - Read intents (local_read=True, intent="read" or "local_read") bypass dry-run interception.
 - Error handling raises CalledProcessError when check=True and returncode != 0.
 - Timeout raises TimeoutExpired.
+- A git child gets the same token from the real runner and through the Popen adapter.
 """
 
 from __future__ import annotations
@@ -25,6 +26,8 @@ from devops_cli.core.process import (
 from devops_cli.dry_run import PlannedRequest
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
+from tests.support.github_identity import faked_children
+from tests.support.hung_children import fake_program
 
 
 @pytest.fixture
@@ -269,3 +272,21 @@ def test_process_fake_timeout_raises_at_once_with_no_sleep(
         fake.run(["git", "timeout_test"], cwd=tmp_path, timeout=5.0)
     assert exc_info.value.timeout == 5.0
     assert clock.waits == []
+
+
+@pytest.mark.live("sh")
+def test_a_git_child_gets_the_same_token_from_the_real_runner_and_through_the_popen_adapter(
+    pin_github_session: str, tmp_path: Path
+) -> None:
+    """The real runner gives a git child the pinned token. The same call through the Popen
+    adapter of `faked_children` records that token in `env`, so a test that reads the token
+    there reads what the real child gets (#8401)."""
+    git = fake_program(tmp_path / "bin" / "git", tmp_path / "unused", 'printf %s "$GH_TOKEN"')
+    real = DefaultProcessRunner().run([str(git), "status"], cwd=tmp_path)
+    with faked_children(return_value=subprocess.CompletedProcess([str(git)], 0, "", "")) as run:
+        DefaultProcessRunner().run([str(git), "status"], cwd=tmp_path)
+
+    assert (real.stdout, run.call_args.kwargs["env"]["GH_TOKEN"]) == (
+        pin_github_session,
+        pin_github_session,
+    )

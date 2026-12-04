@@ -1371,7 +1371,8 @@ DEFAULT_HTTP_KEEPALIVE_EXPIRY_SECONDS: float = 30.0
 DEFAULT_CITED_EXCERPT_MAX_LINES: Final[int] = 40
 
 # How long a stopped background command's process group has to exit after SIGTERM before its
-# remaining members get SIGKILL, and how often the group is probed meanwhile (#958).
+# remaining members get SIGKILL, and how often the group is probed meanwhile (#958). A sync
+# `run_subprocess` that stops a child and its descendants gives them the same grace (#8401).
 DEFAULT_SHELL_STOP_GRACE_SECONDS: Final[float] = 3.0
 DEFAULT_SHELL_STOP_POLL_SECONDS: Final[float] = 0.05
 

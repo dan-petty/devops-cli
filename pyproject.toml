@@ -92,6 +92,7 @@ dependencies = [
     "loky==3.7.0",
     "playwright==1.65.3",
     "limits[valkey]==5.8.0",
+    "psutil==7.2.2",
 ]
 
 [project.optional-dependencies]
@@ -152,6 +153,7 @@ dev = [
     # `cz check` in the job `Semantic PR title`, with `[tool.commitizen]`. The hooks of
     # .pre-commit-config.yaml run the same release.
     "commitizen==4.20.1",
+    "types-psutil==7.2.2.20261122",
 ]
 # The tools of the CI job `Tests & Coverage`, which joins the coverage data of the test shards and
 # checks the floors (#7544). The job installs only this group, and the dev group includes it.
@@ -375,6 +377,7 @@ raises-require-match-for = [
 "socket.inet_pton".msg = "Parse and format addresses with ipaddress.ip_address."
 "socket.inet_ntop".msg = "Parse and format addresses with ipaddress.ip_address."
 "time.sleep".msg = "Use devops_cli.core.clock.sleep instead of time.sleep."
+"psutil".msg = "Only src/devops_cli/core/process.py uses psutil, to stop the tree of a child (#8401), and the test floor sets where it reads. Start and stop a program through run_subprocess."
 "pydantic_ai.RetryPromptPart".msg = "pydantic-ai builds no RetryPromptPart since 2.60: find a retry with pydantic_ai.messages.is_retry."
 "pydantic_ai.messages.RetryPromptPart".msg = "pydantic-ai builds no RetryPromptPart since 2.60: find a retry with pydantic_ai.messages.is_retry."
 "pydantic_ai_harness.filesystem".msg = "Import FileSystem from pydantic_ai_harness.file_system, its module since 0.69."
@@ -429,6 +432,7 @@ markers = [
     "record: live fixture recording tests; a default run deselects them, and -m record selects them",
     "live: live tests requiring the named local tool binaries; skipped where a binary is not installed",
     "real_sleep: marks tests allowed to perform real time.sleep (refuse-real-sleeps floor)",
+    "process_table: process runner tests whose stop walks a real child tree with psutil, which then reads /proc/stat and /proc/<pid>/stat of the host",
     "unreachable: tests that exercise a refused endpoint before its fake lands",
 ]
 # Logfire's token check warns from a background thread, so the warning fails a test only

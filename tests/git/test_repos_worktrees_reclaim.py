@@ -19,10 +19,10 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from devops_cli.core import process
 from devops_cli.git.worktree_inventory import inventory_worktrees, prune_worktrees
 from devops_cli.output import format_bytes
 from tests.support.fakes.github import github_json
+from tests.support.fakes.process import popen_answering
 
 if TYPE_CHECKING:
     from tests.support.fakes.github import GitHubApiFake
@@ -202,13 +202,11 @@ def test_the_read_of_origin_uses_the_credential_helper_of_the_environment(
     for key, value in configured.items():
         monkeypatch.setenv(key, value)
     started: list[list[str]] = []
-    run_in_own_session = process._run_in_own_session
 
-    def record(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        started.append(list(cmd))
-        return run_in_own_session(cmd, **kwargs)
+    def record(done: subprocess.CompletedProcess[str], _call: dict[str, Any]) -> None:
+        started.append(list(done.args))
 
-    monkeypatch.setattr(process, "_run_in_own_session", record)
+    monkeypatch.setattr(subprocess, "Popen", popen_answering(ran=record))
 
     result = _add(cli, repo)
 

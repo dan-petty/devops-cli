@@ -1,11 +1,11 @@
 """The OpenSpec the gate starts, faked at the process edge, and the `openspec_fake` fixture that
 installs the fake (#1844, ADR 0007).
 
-The process edge has no seam yet (#775), so the fake doubles the stdlib objects themselves:
-`shutil.which` finds `openspec` under `bin_dir` while the fake is installed, and `subprocess.run`,
-through which `run_subprocess` starts every program, answers an `openspec` command from the record
-of the real tool, starting nothing. Every other command, git among them,
-is found and run for real, under the suite's refusal of every program but git and bwrap.
+The fake doubles the stdlib objects themselves, the fallback of a stdlib edge: `shutil.which`
+finds `openspec` under `bin_dir` while the fake is installed, and `subprocess.Popen`, through which
+`run_subprocess` starts every program, answers an `openspec` command from the record of the real
+tool through `popen_answering`, starting nothing (#8401). Every other command, git among them, is
+found and run for real, under the suite's refusal of every program but git and bwrap.
 
 The record (`tests/fixtures/openspec_runs/recorded_runs.json`, made by
 `tests/support/openspec_recording.py`) holds the real, pinned tool's answers to the commands the
@@ -43,6 +43,7 @@ from typing import Any
 
 import pytest
 
+from tests.support.fakes.process import popen_answering
 from tests.support.openspec_recording import BASE_SCENARIO, RecordedRun, load_recorded_runs
 from tests.support.openspec_scenarios import NPM_LOCKFILE, build_scenario
 
@@ -74,7 +75,8 @@ class OpenSpecCall:
 
 
 class OpenSpecFake:
-    """`shutil.which` and `subprocess.run` for a test whose code starts OpenSpec."""
+    """`shutil.which` and the answer to an `openspec` child for a test whose code starts
+    OpenSpec."""
 
     def __init__(
         self,
@@ -234,6 +236,10 @@ def spec_listing(cwd: Path) -> str:
     return json.dumps({"specs": [{"id": capability} for capability in ids]})
 
 
+def _is_openspec(words: list[str]) -> bool:
+    return bool(words) and Path(words[0]).name == _PROGRAM
+
+
 @pytest.fixture
 def openspec_fake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> OpenSpecFake:
     """The recorded OpenSpec, found and answered for the whole test."""
@@ -251,5 +257,5 @@ def openspec_fake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> OpenSpecFa
         trees,
     )
     monkeypatch.setattr(shutil, "which", fake.which)
-    monkeypatch.setattr(subprocess, "run", fake.run)
+    monkeypatch.setattr(subprocess, "Popen", popen_answering(fake.run, answers=_is_openspec))
     return fake

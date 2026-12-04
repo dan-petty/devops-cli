@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+from tests.support.fakes.process import popen_answering
 from tests.support.openspec_scenarios import SCENARIOS, OpenSpecScenario, build_scenario
 
 # The scenario every other scenario falls back to for a run it does not hold itself.
@@ -94,14 +95,15 @@ def run_scenario(scenario: OpenSpecScenario, tree: Path) -> None:
 
 
 def _record_runs(scenario: OpenSpecScenario, tree: Path) -> list[dict[str, Any]]:
-    """Every `openspec` run the scenario starts over `tree`, as the record holds it."""
-    real_run = subprocess.run
+    """Every `openspec` run the scenario starts over `tree`, as the record holds it. The real
+    `subprocess.Popen` starts each child, and `popen_answering` gives the result of each to the
+    record."""
     runs: list[dict[str, Any]] = []
 
-    def recording_run(args: Any, *popenargs: Any, **kwargs: Any) -> Any:
-        completed = real_run(args, *popenargs, **kwargs)
+    def record(completed: subprocess.CompletedProcess[Any], call: dict[str, Any]) -> None:
+        args = completed.args
         if Path(args[0]).name == "openspec":
-            cwd = Path(kwargs["cwd"])
+            cwd = Path(call["cwd"])
             runs.append(
                 {
                     "argv": list(args[1:]),
@@ -110,9 +112,8 @@ def _record_runs(scenario: OpenSpecScenario, tree: Path) -> list[dict[str, Any]]
                     "stderr": _with_placeholder(completed.stderr, cwd),
                 }
             )
-        return completed
 
-    with patch.object(subprocess, "run", recording_run):
+    with patch.object(subprocess, "Popen", popen_answering(ran=record)):
         run_scenario(scenario, tree)
     return runs
 

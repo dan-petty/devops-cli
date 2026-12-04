@@ -7,11 +7,16 @@ running, as killing only `uv` left pytest running; stopping the group ends both.
 outlives every wait that observes it (`tests/support/waits.py`), so a grandchild still running
 when the test looks is one the stop missed.
 
+`ESCAPED_GRANDCHILD` starts the grandchild under `setsid`, in a session of its own, as a nested
+`devops` starts its gh and git children: a stop of the child's process group does not reach it
+(#8401). Its standard streams go to /dev/null, so it keeps no pipe of the child open.
+
 `watching` opens a pidfd on each as soon as their pids are read, so a test reads whether they
 exited, zombies counted as exited, and on the way out SIGKILLs through the pidfd whichever is
 still running: a pidfd names one process, never another that later reuses its pid. The watch
 fails the test when the child leads no session of its own or the grandchild is outside it,
-rather than read either as stopped. A test signals the child as soon as it reads the pids, so the
+rather than read either as stopped. A watch with `escapes` also accepts a child in the session
+of the test and a grandchild that leads a session of its own. A test signals the child as soon as it reads the pids, so the
 child is ready for the signal before it writes them (#1913). `default_signal_dispositions` gives
 a test the signal dispositions these children rely on.
 """
@@ -33,6 +38,14 @@ from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS
 GRANDCHILD_HOLD_SECONDS: Final[int] = int(10 * THREAD_HANDOFF_BOUND_SECONDS)
 """How long the grandchild sleeps unless its process group is stopped first."""
 
+GRANDCHILD: Final[str] = f"sleep {GRANDCHILD_HOLD_SECONDS}"
+"""The grandchild of `hung_script`: a sleep in the process group of the child."""
+
+ESCAPED_GRANDCHILD: Final[str] = f"setsid {GRANDCHILD} </dev/null >/dev/null 2>&1"
+"""A grandchild in a session of its own, with no stream of the child. A background job of a
+non-interactive `sh` leads no process group, so `setsid` makes the session in place and its pid
+is the pid of the sleep."""
+
 SUMMARY_LINE: Final[str] = "========== 3 passed in 0.42s =========="
 """The summary line a fake pytest prints before it hangs."""
 
@@ -41,17 +54,24 @@ SECOND_SIGNAL: Final[str] = "second"
 
 
 def hung_script(
-    *, before: str = "", on_interrupt: str = "", after_spawn: str = "", after_start: str = ""
+    *,
+    before: str = "",
+    on_interrupt: str = "",
+    after_spawn: str = "",
+    after_start: str = "",
+    grandchild: str = GRANDCHILD,
+    hang: bool = True,
 ) -> str:
-    """A `sh -c` script, its pid file as `$0`: run `before`, start the sleeping grandchild, run
-    `after_spawn`, write both pids, run `after_start` and wait. A test acts on the child as soon
-    as it reads the pids. Put what that action needs, such as the traps that record a signal, in
-    `before` or `after_spawn`, never in `after_start`. `on_interrupt` is run on SIGINT; in it and
-    in `after_spawn` and `after_start`, `$c` is the grandchild's pid."""
+    """A `sh -c` script, its pid file as `$0`: run `before`, start the sleeping `grandchild`, run
+    `after_spawn`, write both pids, run `after_start` and wait, or exit 0 when `hang` is off. A
+    test acts on the child as soon as it reads the pids. Put what that action needs, such as the
+    traps that record a signal, in `before` or `after_spawn`, never in `after_start`.
+    `on_interrupt` is run on SIGINT; in it and in `after_spawn` and `after_start`, `$c` is the
+    grandchild's pid."""
     trap = f"trap '{on_interrupt}' INT; " if on_interrupt else ""
+    wait = 'while kill -0 "$c" 2>/dev/null; do wait "$c"; done' if hang else "exit 0"
     return (
-        f'{before}{trap}sleep {GRANDCHILD_HOLD_SECONDS} & c=$!; {after_spawn}echo "$$ $c" > "$0"; '
-        f'{after_start}while kill -0 "$c" 2>/dev/null; do wait "$c"; done'
+        f'{before}{trap}{grandchild} & c=$!; {after_spawn}echo "$$ $c" > "$0"; {after_start}{wait}'
     )
 
 
@@ -66,7 +86,7 @@ def interrupted_like_pytest(marker: Path) -> str:
     return hung_script(on_interrupt=f'echo teardown > "{marker}"; kill "$c"; exit 130')
 
 
-def records_stop_signals(log: Path) -> str:
+def records_stop_signals(log: Path, grandchild: str = GRANDCHILD) -> str:
     """A script whose child and grandchild ignore SIGINT and SIGTERM, so only SIGKILL stops them;
     the child records each SIGINT it gets as `int` and each SIGTERM as `term` in `log`, from
     before its pids are written. It sets the traps after it starts the grandchild, because a
@@ -74,6 +94,7 @@ def records_stop_signals(log: Path) -> str:
     return hung_script(
         before='trap "" INT TERM; ',
         after_spawn=f"trap 'echo int >> \"{log}\"' INT; trap 'echo term >> \"{log}\"' TERM; ",
+        grandchild=grandchild,
     )
 
 
@@ -128,8 +149,9 @@ class HungChildWatch:
     """The hung child and its grandchild, watched through pidfds opened as soon as their pids are
     read. A check that fails fails the test; it never reads as an exit."""
 
-    def __init__(self, pid_file: Path) -> None:
+    def __init__(self, pid_file: Path, *, escapes: bool = False) -> None:
         self.pid_file = pid_file
+        self.escapes = escapes
         self.pids: tuple[int, int] | None = None
         self._pidfds: list[int | None] = []
         self._failure = ""
@@ -152,16 +174,20 @@ class HungChildWatch:
 
     def _identity_failure(self, leader: int, grandchild: int) -> str:
         """Why the watched pids are not the hung child leading its own session and its grandchild
-        in it, or "" when they are. A grandchild outside the session may be another process that
-        took its pid, so its pidfd is dropped and nothing signals it."""
+        in it, or "" when they are. With `escapes`, the child may also be in the session of the
+        test, and the grandchild may lead a session of its own. A grandchild outside the sessions
+        that the watch accepts may be another process that took its pid, so its pidfd is dropped
+        and nothing signals it."""
         session = _session_of(leader)
-        if session is not None and session != leader:
+        leader_sessions = {leader, os.getsid(0)} if self.escapes else {leader}
+        if session is not None and session not in leader_sessions:
             return (
                 f"the hung child {leader} leads no session of its own: it is in session {session}"
             )
         expected = leader if session is None else session
         grandchild_session = _session_of(grandchild)
-        if grandchild_session is None or grandchild_session == expected:
+        accepted = {expected, grandchild} if self.escapes else {expected}
+        if grandchild_session is None or grandchild_session in accepted:
             return ""
         pidfd = self._pidfds[1]
         if pidfd is not None:
@@ -198,9 +224,10 @@ class HungChildWatch:
 
 
 @contextlib.contextmanager
-def watching(pid_file: Path) -> Iterator[HungChildWatch]:
-    """Watch the hung child that writes its pids to `pid_file`, killing what is left on exit."""
-    watch = HungChildWatch(pid_file)
+def watching(pid_file: Path, *, escapes: bool = False) -> Iterator[HungChildWatch]:
+    """Watch the hung child that writes its pids to `pid_file`, killing what is left on exit.
+    `escapes` gives the watch the sessions of `HungChildWatch` with `escapes`."""
+    watch = HungChildWatch(pid_file, escapes=escapes)
     try:
         yield watch
     finally:

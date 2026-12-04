@@ -18,6 +18,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
+# The stop of a child tree (#8401) is the one user of psutil: pyproject.toml bans it elsewhere.
+import psutil  # noqa: TID251
+
 from devops_cli.config.constants import (
     CONST_CODE_LOADING_ENV_PATTERNS,
     CONST_DATA_EGRESS_ENV_VARS,
@@ -52,12 +55,12 @@ from devops_cli.exceptions.git import (
     GitHubUnreadError,
 )
 from devops_cli.telemetry.instruments import SUBPROCESS_DURATION, emit
-from devops_cli.telemetry.tracer import get_tracer, trace_span
+from devops_cli.telemetry.tracer import SpanHandle, get_tracer, trace_span
 
 logger = logging.getLogger(__name__)
 
-# How long a child of its own session has to end after the SIGINT of a Ctrl+C, before its group
-# gets SIGKILL: the wait of `subprocess.run` for a child after a Ctrl+C (#6691).
+# How long a child of its own session has to end after the SIGINT of a Ctrl+C, before its tree
+# gets SIGTERM: the wait of `subprocess.run` for a child after a Ctrl+C (#6691).
 _SIGINT_WAIT_SECONDS = 0.25
 
 _QUIET_SUBPROCESS_ARGS = frozenset(
@@ -609,51 +612,136 @@ def _pin(pin: _GitHubPin | None, sub_env: dict[str, str]) -> None:
     sub_env.update(pin.env)
 
 
-def _run_in_own_session(
+def _run_child(
     cmd: list[str],
     *,
+    own_session: bool,
     input: str | None = None,
     capture_output: bool = False,
     timeout: float | None = None,
-    check: bool = False,
     **kwargs: Any,
 ) -> subprocess.CompletedProcess[str]:
-    """`subprocess.run` for a child that gets the session's token: the child starts in a session
-    of its own, and a timeout or another error while it runs kills its whole process group, as
-    `run_async` stops a group. `subprocess.run` kills only the child, and a helper that the child
-    started, such as `git-remote-https`, holds the token in its environment. After a Ctrl+C the
-    group first gets the SIGINT of the terminal (`_interrupt_group`)."""
+    """Start `cmd` and wait up to `timeout` for it, as `subprocess.run` does with no `check`. A
+    child that gets the session's token starts in a session of its own (`own_session`). A
+    timeout, a Ctrl+C or another error while the child runs stops the child and its descendants
+    (`_stop_tree`), then raises again."""
     if input is not None:
         kwargs["stdin"] = subprocess.PIPE
     if capture_output:
         kwargs["stdout"] = kwargs["stderr"] = subprocess.PIPE
-    with subprocess.Popen(cmd, start_new_session=True, **kwargs) as child:
+    with subprocess.Popen(cmd, start_new_session=own_session, **kwargs) as child:
         try:
             stdout, stderr = child.communicate(input, timeout=timeout)
         except BaseException as error:
-            try:
-                if isinstance(error, KeyboardInterrupt):
-                    _interrupt_group(child)
-            finally:
-                if not _signal_process_group(child.pid, signal.SIGKILL):
-                    child.kill()
-                child.wait()
+            _stop_tree(child, own_session, interrupted=isinstance(error, KeyboardInterrupt))
             raise
-        returncode = child.wait()
-    if check and returncode:
-        raise subprocess.CalledProcessError(returncode, cmd, output=stdout, stderr=stderr)
-    return subprocess.CompletedProcess(cmd, returncode, stdout, stderr)
+    return subprocess.CompletedProcess(cmd, child.returncode, stdout, stderr)
 
 
-def _interrupt_group(child: subprocess.Popen[Any]) -> None:
-    """Give the process group of `child` the SIGINT of a Ctrl+C, and wait up to
-    `_SIGINT_WAIT_SECONDS` for the child to end, as `subprocess.run` waits for a child after a
-    Ctrl+C. The child runs in a session of its own, so the SIGINT of the terminal does not reach
-    it. git removes its lock files on SIGINT, so `.git/index.lock` and a half-made worktree do not
-    stay. The caller kills what is left of the group: a SIGKILL reaches no group that ended."""
-    if _signal_process_group(child.pid, signal.SIGINT):
+def _descendants(child: subprocess.Popen[Any]) -> list[psutil.Process]:
+    """Each descendant of `child`, also one in another session, while `child` is not reaped: its
+    pid then names no other process. A descendant whose parent already ended is not found."""
+    if child.returncode is not None:
+        return []
+    with contextlib.suppress(psutil.NoSuchProcess, psutil.AccessDenied):
+        return psutil.Process(child.pid).children(recursive=True)
+    return []
+
+
+def _signal_each(processes: list[psutil.Process], sig: int) -> None:
+    """Send `sig` to each process that still runs. psutil compares the start time of a process
+    first, so a process that took the pid of one that ended gets no signal."""
+    for process in processes:
+        with contextlib.suppress(psutil.NoSuchProcess, psutil.AccessDenied):
+            process.send_signal(sig)
+
+
+def _stop_tree(child: subprocess.Popen[Any], own_session: bool, *, interrupted: bool) -> None:
+    """Stop `child` and each of its descendants after a timeout, a Ctrl+C or another error, as
+    `run_async` stops a group (#8401).
+
+    The walk of the descendants runs one time, before any signal: a child that ends during a
+    wait leaves its descendants with no parent link, and a later walk does not find them. After a
+    Ctrl+C, the group of a child in its own session first gets SIGINT, which the terminal does not
+    send to it, and up to `_SIGINT_WAIT_SECONDS`: git removes `.git/index.lock` in that time. Then
+    the child, each descendant and that group get SIGTERM, and up to
+    `DEFAULT_SHELL_STOP_GRACE_SECONDS` to end. SIGKILL then stops each survivor, also after a
+    second Ctrl+C during the grace. Only `Popen` reaps the child, so its exit code stays true.
+
+    Limits: a grandchild whose parent ended before the walk is not found, and a process that
+    starts between the walk and the signals can escape, unless it stays in the group of a child in
+    its own session. No helper that the child started, such as `git-remote-https`, keeps the
+    token in its environment after the stop."""
+    descendants = _descendants(child)
+    try:
+        if interrupted and own_session and _signal_process_group(child.pid, signal.SIGINT):
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                child.wait(timeout=_SIGINT_WAIT_SECONDS)
+        deadline = time.monotonic() + DEFAULT_SHELL_STOP_GRACE_SECONDS
+        child.terminate()
+        _signal_each(descendants, signal.SIGTERM)
+        if own_session:
+            _signal_process_group(child.pid, signal.SIGTERM)
         with contextlib.suppress(subprocess.TimeoutExpired):
-            child.wait(timeout=_SIGINT_WAIT_SECONDS)
+            child.wait(timeout=DEFAULT_SHELL_STOP_GRACE_SECONDS)
+        psutil.wait_procs(descendants, timeout=max(0.0, deadline - time.monotonic()))
+    finally:
+        _signal_each(descendants, signal.SIGKILL)
+        if own_session:
+            _signal_process_group(child.pid, signal.SIGKILL)
+        child.kill()
+        child.wait()
+
+
+def _record_outcome(
+    span_h: SpanHandle,
+    bin_name: str,
+    duration: float,
+    proc: subprocess.CompletedProcess[str] | None,
+    *,
+    check: bool,
+    error: BaseException | None = None,
+) -> None:
+    """Record how a child ended: its span attributes, the masked error sample of a failed checked
+    call and its `SUBPROCESS_DURATION`. `proc` is None when the run raised `error`, such as a
+    timeout or a Ctrl+C."""
+    span_h.set_attribute("subprocess.duration_seconds", duration)
+    if proc is None:
+        status = "timeout" if isinstance(error, subprocess.TimeoutExpired) else "error"
+        span_h.set_attribute("subprocess.status", status)
+        span_h.add_event("subprocess_stopped", {"status": status, "duration_seconds": duration})
+        emit(SUBPROCESS_DURATION, duration, {"bin": bin_name, "status": "error"})
+        return
+
+    ret_code = proc.returncode
+    span_h.set_attribute("subprocess.exit_code", ret_code)
+    span_h.set_attribute("process.exit.code", ret_code)
+    span_h.set_attribute("subprocess.status", "ok" if ret_code == 0 else "non_zero")
+    for stream, value in (("stdout", proc.stdout), ("stderr", proc.stderr)):
+        if value is not None:
+            size = len(value.encode("utf-8")) if isinstance(value, str) else len(value)
+            span_h.set_attribute(f"subprocess.{stream}_bytes", size)
+
+    if ret_code != 0 and check:
+        span_h.set_attribute("error", True)
+        output = proc.stderr or proc.stdout
+        raw_sample = output[:400] if isinstance(output, str) else ""
+        from devops_cli.security.sanitizer import mask_secrets
+
+        err_sample = mask_secrets(raw_sample) if raw_sample else ""
+        if err_sample:
+            span_h.set_attribute("subprocess.error_sample", err_sample)
+        span_h.add_event("subprocess_failed", {"exit_code": ret_code, "error_sample": err_sample})
+    else:
+        span_h.add_event(
+            "subprocess_completed", {"exit_code": ret_code, "duration_seconds": duration}
+        )
+
+    emit(
+        SUBPROCESS_DURATION,
+        duration,
+        {"bin": bin_name, "status": "ok" if ret_code == 0 else "error"},
+    )
 
 
 class PlannedProcessResult(subprocess.CompletedProcess[str], PlannedRequest):
@@ -863,17 +951,16 @@ class DefaultProcessRunner:
             ) as span_h,
         ):
             get_tracer().inject_trace_env(sub_env)
-            run = _run_in_own_session if pin is not None and pin.session else subprocess.run
             try:
-                proc = run(
+                proc = _run_child(
                     full_cmd,
+                    own_session=pin is not None and pin.session,
                     input=input,
                     cwd=cwd,
                     env=sub_env,
                     capture_output=capture_output,
                     text=text,
                     errors="replace" if text else None,
-                    check=check,
                     timeout=timeout,
                 )
             except FileNotFoundError:
@@ -892,59 +979,16 @@ class DefaultProcessRunner:
                     stdout="",
                     stderr=f"Executable '{bin_name}' not found in PATH",
                 )
+            except BaseException as error:
+                duration = time.perf_counter() - start_time
+                _record_outcome(span_h, bin_name, duration, None, check=check, error=error)
+                raise
 
-            ret_code = getattr(proc, "returncode", 0)
-            stdout_val = getattr(proc, "stdout", None)
-            stderr_val = getattr(proc, "stderr", None)
-
-            dur = time.perf_counter() - start_time
-            span_h.set_attribute("subprocess.exit_code", ret_code)
-            span_h.set_attribute("process.exit.code", ret_code)
-            span_h.set_attribute("subprocess.duration_seconds", dur)
-            span_h.set_attribute("subprocess.status", "ok" if ret_code == 0 else "non_zero")
-
-            if stdout_val is not None:
-                stdout_len = (
-                    len(stdout_val.encode("utf-8"))
-                    if isinstance(stdout_val, str)
-                    else len(stdout_val)
+            _record_outcome(span_h, bin_name, time.perf_counter() - start_time, proc, check=check)
+            if check and proc.returncode:
+                raise subprocess.CalledProcessError(
+                    proc.returncode, full_cmd, output=proc.stdout, stderr=proc.stderr
                 )
-                span_h.set_attribute("subprocess.stdout_bytes", stdout_len)
-            if stderr_val is not None:
-                stderr_len = (
-                    len(stderr_val.encode("utf-8"))
-                    if isinstance(stderr_val, str)
-                    else len(stderr_val)
-                )
-                span_h.set_attribute("subprocess.stderr_bytes", stderr_len)
-
-            if ret_code != 0 and check:
-                span_h.set_attribute("error", True)
-                raw_sample = (
-                    (stderr_val or stdout_val or "")[:400]
-                    if isinstance(stderr_val or stdout_val, str)
-                    else ""
-                )
-                from devops_cli.security.sanitizer import mask_secrets
-
-                err_sample = mask_secrets(raw_sample) if raw_sample else ""
-                if err_sample:
-                    span_h.set_attribute("subprocess.error_sample", err_sample)
-                span_h.add_event(
-                    "subprocess_failed",
-                    {"exit_code": ret_code, "error_sample": err_sample},
-                )
-            else:
-                span_h.add_event(
-                    "subprocess_completed",
-                    {"exit_code": ret_code, "duration_seconds": dur},
-                )
-
-            emit(
-                SUBPROCESS_DURATION,
-                dur,
-                {"bin": bin_name, "status": "ok" if ret_code == 0 else "error"},
-            )
             return proc
 
     async def run_async(
