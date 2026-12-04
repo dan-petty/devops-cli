@@ -91,6 +91,7 @@ from devops_cli.server.routes.webhooks import (
 )
 from devops_cli.telemetry.library_spans import install_library_spans
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
+from devops_cli.telemetry.propagation import TraceContext, inject_headers
 from devops_cli.telemetry.repo_context import repo_scope
 from devops_cli.telemetry.tracer import get_tracer
 
@@ -1270,7 +1271,9 @@ def _append_trace_headers(response: Response, tracer: Any, start_time: float) ->
     if curr_trace:
         response.headers["X-Trace-ID"] = curr_trace
         if curr_span:
-            response.headers["traceparent"] = f"00-{curr_trace}-{curr_span}-01"
+            injected = inject_headers(TraceContext(trace_id=curr_trace, span_id=curr_span))
+            if "traceparent" in injected:
+                response.headers["traceparent"] = injected["traceparent"]
     return response
 
 

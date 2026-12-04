@@ -401,14 +401,15 @@ def test_telemetry_keyboard_interrupt_handling() -> None:
 
 
 def test_full_executor_drops_export(collector: str) -> None:
-    """A full executor drops the export gracefully."""
+    """A full executor drops queued exports gracefully without raising."""
+    from devops_cli.telemetry.exporter import PROTOBUF_CONTENT_TYPE, OtlpSignal
+
     client = OTelTelemetryClient(endpoint=collector, enabled=True)
     mock_exec = MagicMock()
     mock_exec.submit.side_effect = RuntimeError("thread pool full")
     client._executor = mock_exec
 
-    with client.span("dropped_span"):
-        pass
+    client._queue_export(OtlpSignal.TRACES, b"", PROTOBUF_CONTENT_TYPE)
     client.shutdown()
 
     assert (client.export_successes, client.export_failures) == (0, 0)
@@ -493,9 +494,7 @@ def test_a_pod_names_its_cluster_and_namespace_from_its_environment(
     monkeypatch.setenv("POD_NAMESPACE", "example-namespace")
     reset_tracer()
     client = OTelTelemetryClient(endpoint=collector, enabled=True)
-    resource = {
-        attr["key"]: attr["value"].get("stringValue") for attr in client._cached_resource_attributes
-    }
+    resource = client.resource_attributes()
     with client.span("pod_span") as handle:
         namespace = handle._attributes.get("k8s.namespace.name")
     reset_tracer()
@@ -506,9 +505,9 @@ def test_a_pod_names_its_cluster_and_namespace_from_its_environment(
 
 
 def test_cached_resource_attributes_enrichment() -> None:
-    """Verify OTelTelemetryClient pre-computes enriched system and environment resource attributes."""
+    """Verify OTelTelemetryClient computes enriched system and environment resource attributes."""
     client = OTelTelemetryClient(enabled=True)
-    res_keys = {attr["key"] for attr in client._cached_resource_attributes}
+    res_keys = set(client.resource_attributes())
     assert {
         "service.name",
         "service.version",
@@ -570,13 +569,12 @@ def test_a_workstation_metric_resource_names_its_host_as_the_instance(
     client = collector.client(service_name="devops-cli")
     client.increment_counter("devops_cli_command_total", 1, attributes={})
 
-    assert _metric_resource(collector) == {
-        "service.name": "devops-cli",
-        "service.instance.id": "workstation-1",
-        "os.type": "linux",
-        "telemetry.sdk.name": "devops-cli-otel",
-        "telemetry.sdk.language": "python",
-    }
+    metric_resource = _metric_resource(collector)
+    assert metric_resource["service.name"] == "devops-cli"
+    assert metric_resource["service.instance.id"] == "workstation-1"
+    assert metric_resource["os.type"] == "linux"
+    assert metric_resource["telemetry.sdk.name"] == "opentelemetry"
+    assert metric_resource["telemetry.sdk.language"] == "python"
 
 
 def test_a_span_resource_names_the_host_while_the_metric_resource_does_not(
@@ -617,11 +615,7 @@ def test_a_new_tracer_starts_no_process(monkeypatch: pytest.MonkeyPatch) -> None
     platform._uname_cache = None  # type: ignore[attr-defined]  # the first-call path the dry run hit
     monkeypatch.setattr(subprocess, "Popen", refuse)
     client = OTelTelemetryClient(enabled=True)
-    description = next(
-        attr["value"]["stringValue"]
-        for attr in client._cached_resource_attributes
-        if attr["key"] == "os.description"
-    )
+    description = client.resource_attributes()["os.description"]
     assert (started, description) == ([], f"{platform.system()} {platform.release()}")
 
 
@@ -680,7 +674,6 @@ def test_a_reset_lets_no_export_of_the_dropped_tracer_run_on(clock: ClockFake) -
 def test_sdk_meter_provider_flushes_one_batch_over_http_receiver() -> None:
     """Twenty counter and histogram recordings flush as one OTLP batch on shutdown, and an empty
     flush sends no request (#792)."""
-    import json
     import threading
     from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -688,8 +681,13 @@ def test_sdk_meter_provider_flushes_one_batch_over_http_receiver() -> None:
 
     class _Receiver(BaseHTTPRequestHandler):
         def do_POST(self) -> None:
+            from devops_cli.telemetry.exporter import OtlpSignal
+            from tests.support.fakes.otlp import decode_export
+
             length = int(self.headers.get("Content-Length", "0"))
-            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            raw = self.rfile.read(length)
+            content_type = self.headers.get("Content-Type", "")
+            body = decode_export(OtlpSignal(self.path), raw, content_type)
             received.append((self.path, body))
             self.send_response(200)
             self.end_headers()
@@ -798,12 +796,10 @@ def test_span_handle_attribute_mutation() -> None:
 def test_resource_attributes_standard() -> None:
     """Verify that standardized OTel resource attributes include runtime and SDK details."""
     client = OTelTelemetryClient(enabled=True)
-    res_attrs = {
-        a["key"]: str(next(iter(a["value"].values()))) for a in client._get_resource_attributes()
-    }
+    res_attrs = client.resource_attributes()
     assert res_attrs["service.name"] == "devops-cli"
     assert res_attrs["process.runtime.name"] == "cpython"
-    assert res_attrs["telemetry.sdk.name"] == "devops-cli-otel"
+    assert res_attrs["telemetry.sdk.name"] == "opentelemetry"
     assert res_attrs["telemetry.sdk.language"] == "python"
 
 
@@ -880,3 +876,94 @@ def test_a_group_body_sends_the_subcommand_histogram_point(otlp: FakeCollector) 
         "sub_command": "grp",
         "status": "ok",
     }
+
+
+def test_multiple_spans_export_in_one_trace_request(otlp: FakeCollector) -> None:
+    """Several ended spans batch into a single `/v1/traces` protobuf request (#2536)."""
+    with trace_span("batch.one"):
+        pass
+    with trace_span("batch.two"):
+        pass
+    with trace_span("batch.three"):
+        pass
+
+    payloads = otlp.payloads(OtlpSignal.TRACES)
+    assert len(payloads) == 1
+    names = [
+        span["name"]
+        for resource in payloads[0]["resourceSpans"]
+        for scope in resource["scopeSpans"]
+        for span in scope["spans"]
+    ]
+    assert names == ["batch.one", "batch.two", "batch.three"]
+
+
+def test_span_resource_reads_otel_service_name_and_resource_attributes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Span `Resource` reads `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` (#2536)."""
+    monkeypatch.setenv("OTEL_SERVICE_NAME", "devops-cli")
+    monkeypatch.setenv("OTEL_RESOURCE_ATTRIBUTES", "deployment.environment=test")
+    collector = FakeCollector()
+    client = collector.client()
+    with client.span("env.resource"):
+        pass
+    payloads = collector.payloads(OtlpSignal.TRACES)
+    res_attrs = {
+        a["key"]: next(iter(a["value"].values()))
+        for a in payloads[0]["resourceSpans"][0]["resource"]["attributes"]
+    }
+    assert res_attrs["service.name"] == "devops-cli"
+    assert res_attrs["deployment.environment"] == "test"
+
+
+def test_telemetry_logs_export_as_protobuf(otlp: FakeCollector) -> None:
+    """Log records emitted through `OTelLoggingHandler` export as `/v1/logs` protobuf (#2536)."""
+    import logging
+
+    get_tracer()
+    test_logger = logging.getLogger("test.otel.protobuf_logs")
+    test_logger.warning("protobuf log message")
+
+    records = otlp.log_records
+    matched = [r for r in records if r["body"]["stringValue"] == "protobuf log message"]
+    assert len(matched) == 1
+    assert matched[0]["severityText"] == "WARN"
+
+
+def test_source_has_no_hand_built_otlp_encoders_or_traceparent_fstrings() -> None:
+    """Source tree holds no hand-built OTLP JSON encoders, `LogfireOTelBridgeProcessor`, or hand-written traceparent code (#2536)."""
+    import re
+
+    from tests.support.paths import REPO_ROOT
+
+    src_root = REPO_ROOT / "src" / "devops_cli"
+    otlp_json_re = re.compile(r"stringValue|resourceSpans|scopeSpans|kvlistValue")
+    encoder_re = re.compile(
+        r"_build_traces_payload|_build_logs_payload|_encode_sdk_metrics_data|_encode_sum_metric|_to_otlp_any_value|LogfireOTelBridgeProcessor"
+    )
+    tp_re = re.compile(r"to_traceparent|parse_traceparent")
+    tp_fstring_re = re.compile(r"""["']00-\{""")
+
+    otlp_hits: list[str] = []
+    encoder_hits: list[str] = []
+    for py_file in sorted(src_root.rglob("*.py")):
+        if py_file.name == "waterfall.py":
+            continue
+        text = py_file.read_text(encoding="utf-8")
+        if otlp_json_re.search(text):
+            otlp_hits.append(str(py_file.relative_to(REPO_ROOT)))
+        if encoder_re.search(text):
+            encoder_hits.append(str(py_file.relative_to(REPO_ROOT)))
+
+    tp_hits: list[str] = []
+    for rel in (
+        "src/devops_cli/telemetry/propagation.py",
+        "src/devops_cli/server/app.py",
+        "src/devops_cli/server/service.py",
+    ):
+        text = (REPO_ROOT / rel).read_text(encoding="utf-8")
+        if tp_re.search(text) or tp_fstring_re.search(text):
+            tp_hits.append(rel)
+
+    assert (otlp_hits, encoder_hits, tp_hits) == ([], [], [])

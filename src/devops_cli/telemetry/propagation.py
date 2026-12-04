@@ -1,14 +1,8 @@
 """W3C Trace Context propagation across HTTP calls, processes, and threads.
 
-Parsing and formatting of `traceparent` previously existed twice, in
-`telemetry/context.py` and on the tracer client, and the two disagreed about what a valid
-header is: one checked field lengths and ignored the version, the other checked the version
-and ignored the lengths. Neither rejected non-hexadecimal characters, so a malformed value
-inherited from the environment propagated into trace ids and out to the exporter.
-
-This module is the single implementation. It validates against the specification, and it
-distinguishes the two carriers that must not share a spelling: HTTP headers are lowercase
-`traceparent`, process environments are uppercase `TRACEPARENT`.
+This module delegates W3C `traceparent` and `tracestate` parsing and formatting to
+`TraceContextTextMapPropagator`, using dedicated getters and setters to distinguish HTTP
+headers (lowercase `traceparent`) from process environments (uppercase `TRACEPARENT`).
 
 Reference: https://www.w3.org/TR/trace-context/
 """
@@ -18,46 +12,102 @@ from __future__ import annotations
 import os
 import secrets
 import threading
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, override
+
+from opentelemetry import trace
+from opentelemetry.propagators import textmap
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
 from devops_cli.config.constants import (
     CONST_SPAN_ID_HEX_LENGTH,
     CONST_TRACE_FLAG_NOT_SAMPLED,
     CONST_TRACE_FLAG_SAMPLED,
-    CONST_TRACE_FLAGS_HEX_LENGTH,
     CONST_TRACE_ID_HEX_LENGTH,
     CONST_TRACEPARENT_ENV_VAR,
     CONST_TRACEPARENT_HEADER,
-    CONST_TRACEPARENT_INVALID_VERSION,
-    CONST_TRACEPARENT_VERSION,
     CONST_TRACESTATE_ENV_VAR,
     CONST_TRACESTATE_HEADER,
     CONST_TRACESTATE_MAX_MEMBERS,
 )
 
 if TYPE_CHECKING:
+    from opentelemetry.context import Context
     from opentelemetry.propagators.textmap import TextMapPropagator
 
 _HEX_DIGITS: Final[frozenset[str]] = frozenset("0123456789abcdef")
+_TRACECONTEXT_PROPAGATOR: Final[TraceContextTextMapPropagator] = TraceContextTextMapPropagator()
 
 _API_PROPAGATION_LOCK = threading.Lock()
 # The global propagator that `confine_api_propagation` replaced, or None before it runs.
 _REPLACED_PROPAGATOR: TextMapPropagator | None = None
 
 
-def _is_lower_hex(value: str, length: int) -> bool:
-    """Report whether a value is exactly `length` lowercase hexadecimal digits.
+class _HeaderGetter(textmap.Getter[Mapping[str, str]]):
+    """Case-insensitive getter for HTTP header mappings."""
 
-    The specification requires lowercase; accepting uppercase would let the same context be
-    represented two ways and compare unequal downstream.
-    """
-    return len(value) == length and all(char in _HEX_DIGITS for char in value)
+    @override
+    def get(self, carrier: Mapping[str, str], key: str) -> list[str] | None:
+        folded = key.lower()
+        for existing_key, value in carrier.items():
+            if existing_key.lower() == folded:
+                return [value]
+        return None
+
+    @override
+    def keys(self, carrier: Mapping[str, str]) -> list[str]:
+        return list(carrier.keys())
 
 
-def _is_all_zero(value: str) -> bool:
-    """Report whether an id is the all-zero value the specification forbids."""
-    return value == "0" * len(value)
+class _HeaderSetter(textmap.Setter[dict[str, str]]):
+    """Lowercase setter that strips conflicting spellings in HTTP header dicts."""
+
+    @override
+    def set(self, carrier: dict[str, str], key: str, value: str) -> None:
+        folded = key.lower()
+        for existing_key in [k for k in carrier if k.lower() == folded]:
+            del carrier[existing_key]
+        carrier[folded] = value
+
+
+class _EnvGetter(textmap.Getter[Mapping[str, str]]):
+    """Environment variable getter preferring uppercase `TRACEPARENT` and `TRACESTATE`."""
+
+    @override
+    def get(self, carrier: Mapping[str, str], key: str) -> list[str] | None:
+        folded = key.lower()
+        if folded == CONST_TRACEPARENT_HEADER:
+            val = carrier.get(CONST_TRACEPARENT_ENV_VAR) or carrier.get(CONST_TRACEPARENT_HEADER)
+            return [val] if val is not None else None
+        if folded == CONST_TRACESTATE_HEADER:
+            val = carrier.get(CONST_TRACESTATE_ENV_VAR) or carrier.get(CONST_TRACESTATE_HEADER)
+            return [val] if val is not None else None
+        return None
+
+    @override
+    def keys(self, carrier: Mapping[str, str]) -> list[str]:
+        return list(carrier.keys())
+
+
+class _EnvSetter(textmap.Setter[dict[str, str]]):
+    """Environment variable setter writing uppercase keys and removing lowercase ones."""
+
+    @override
+    def set(self, carrier: dict[str, str], key: str, value: str) -> None:
+        folded = key.lower()
+        if folded == CONST_TRACEPARENT_HEADER:
+            carrier[CONST_TRACEPARENT_ENV_VAR] = value
+            carrier.pop(CONST_TRACEPARENT_HEADER, None)
+        elif folded == CONST_TRACESTATE_HEADER:
+            carrier[CONST_TRACESTATE_ENV_VAR] = value
+            carrier.pop(CONST_TRACESTATE_HEADER, None)
+
+
+_HEADER_GETTER: Final[_HeaderGetter] = _HeaderGetter()
+_HEADER_SETTER: Final[_HeaderSetter] = _HeaderSetter()
+_ENV_GETTER: Final[_EnvGetter] = _EnvGetter()
+_ENV_SETTER: Final[_EnvSetter] = _EnvSetter()
 
 
 def generate_trace_id() -> str:
@@ -87,10 +137,6 @@ class TraceContext:
         except ValueError:
             return False
 
-    def to_traceparent(self) -> str:
-        """Render this context as a `traceparent` value."""
-        return f"{CONST_TRACEPARENT_VERSION}-{self.trace_id}-{self.span_id}-{self.trace_flags}"
-
     def child(self, span_id: str | None = None) -> TraceContext:
         """Derive a context for a child span within the same trace."""
         return TraceContext(
@@ -110,41 +156,6 @@ def new_trace_context(sampled: bool = True) -> TraceContext:
     )
 
 
-def parse_traceparent(value: str | None, trace_state: str | None = None) -> TraceContext | None:
-    """Parse a `traceparent` value, returning ``None`` if it is not valid.
-
-    Invalid input yields ``None`` rather than raising, because the value arrives from a
-    caller's headers or from the ambient environment. The correct response to a malformed
-    upstream context is to start a new trace, not to fail the operation that carried it.
-    """
-    if not value:
-        return None
-    fields = value.strip().split("-")
-    if len(fields) < 4:
-        return None
-
-    version, trace_id, span_id, flags = fields[0], fields[1], fields[2], fields[3]
-    if not _is_lower_hex(version, 2) or version == CONST_TRACEPARENT_INVALID_VERSION:
-        return None
-    # Version 00 defines exactly four fields; later versions may append more, which this
-    # implementation ignores rather than rejects, as the specification requires.
-    if version == CONST_TRACEPARENT_VERSION and len(fields) != 4:
-        return None
-    if not _is_lower_hex(trace_id, CONST_TRACE_ID_HEX_LENGTH) or _is_all_zero(trace_id):
-        return None
-    if not _is_lower_hex(span_id, CONST_SPAN_ID_HEX_LENGTH) or _is_all_zero(span_id):
-        return None
-    if not _is_lower_hex(flags, CONST_TRACE_FLAGS_HEX_LENGTH):
-        return None
-
-    return TraceContext(
-        trace_id=trace_id,
-        span_id=span_id,
-        trace_flags=flags,
-        trace_state=sanitize_tracestate(trace_state),
-    )
-
-
 def sanitize_tracestate(value: str | None) -> str | None:
     """Trim a `tracestate` value to the list members the specification permits.
 
@@ -159,39 +170,72 @@ def sanitize_tracestate(value: str | None) -> str | None:
     return ",".join(members[:CONST_TRACESTATE_MAX_MEMBERS])
 
 
+def span_context_from_trace_context(context: TraceContext) -> trace.SpanContext | None:
+    """Convert a `TraceContext` into an OpenTelemetry `SpanContext`, or ``None`` if invalid."""
+    tid, sid, flags = context.trace_id, context.span_id, context.trace_flags
+    if not (
+        len(tid) == CONST_TRACE_ID_HEX_LENGTH
+        and len(sid) == CONST_SPAN_ID_HEX_LENGTH
+        and len(flags) == 2
+        and all(ch in _HEX_DIGITS for ch in f"{tid}{sid}{flags}")
+    ):
+        return None
+    clean_state = sanitize_tracestate(context.trace_state)
+    otel_state = trace.TraceState.from_header([clean_state]) if clean_state else trace.TraceState()
+    span_ctx = trace.SpanContext(
+        trace_id=int(tid, 16),
+        span_id=int(sid, 16),
+        is_remote=False,
+        trace_flags=trace.TraceFlags(int(flags, 16)),
+        trace_state=otel_state,
+    )
+    return span_ctx if span_ctx.is_valid else None
+
+
+def _trace_context_from_span_context(span_ctx: trace.SpanContext) -> TraceContext | None:
+    if not span_ctx.is_valid:
+        return None
+    raw_state = span_ctx.trace_state.to_header() if span_ctx.trace_state else None
+    return TraceContext(
+        trace_id=format(span_ctx.trace_id, "032x"),
+        span_id=format(span_ctx.span_id, "016x"),
+        trace_flags=f"{int(span_ctx.trace_flags):02x}",
+        trace_state=sanitize_tracestate(raw_state),
+    )
+
+
+def _otel_context_for_injection(context: TraceContext) -> Context | None:
+    span_ctx = span_context_from_trace_context(context)
+    if span_ctx is None:
+        return None
+    return trace.set_span_in_context(trace.NonRecordingSpan(span_ctx))
+
+
 # =============================================================================
 # HTTP header carrier
 # =============================================================================
 
 
-def _without(headers: dict[str, str], name: str) -> dict[str, str]:
-    """Drop every spelling of a header name.
-
-    HTTP header names are case-insensitive, but a `dict` is not: writing `traceparent`
-    beside a caller's `TraceParent` puts two of them on the wire. W3C Trace Context allows
-    exactly one, and a receiver that sees two is required to treat the context as
-    malformed -- so the trace breaks at the first hop rather than propagating.
-    """
-    folded = name.lower()
-    return {key: value for key, value in headers.items() if key.lower() != folded}
-
-
 def inject_headers(context: TraceContext, headers: dict[str, str] | None = None) -> dict[str, str]:
     """Return a copy of `headers` carrying this context, using lowercase header names."""
-    result = _without(dict(headers or {}), CONST_TRACEPARENT_HEADER)
-    result[CONST_TRACEPARENT_HEADER] = context.to_traceparent()
-    if context.trace_state:
-        result = _without(result, CONST_TRACESTATE_HEADER)
-        result[CONST_TRACESTATE_HEADER] = context.trace_state
+    result = dict(headers or {})
+    otel_ctx = _otel_context_for_injection(context)
+    if otel_ctx is not None:
+        _TRACECONTEXT_PROPAGATOR.inject(result, context=otel_ctx, setter=_HEADER_SETTER)
     return result
 
 
-def extract_headers(headers: dict[str, str]) -> TraceContext | None:
+def extract_headers_context(headers: Mapping[str, str]) -> Context | None:
+    """Extract a valid OpenTelemetry parent `Context` from HTTP headers."""
+    otel_ctx = _TRACECONTEXT_PROPAGATOR.extract(headers, getter=_HEADER_GETTER)
+    span_ctx = trace.get_current_span(otel_ctx).get_span_context()
+    return otel_ctx if span_ctx.is_valid else None
+
+
+def extract_headers(headers: Mapping[str, str]) -> TraceContext | None:
     """Extract a trace context from HTTP headers, matching names case-insensitively."""
-    folded = {key.lower(): value for key, value in headers.items()}
-    return parse_traceparent(
-        folded.get(CONST_TRACEPARENT_HEADER), folded.get(CONST_TRACESTATE_HEADER)
-    )
+    otel_ctx = _TRACECONTEXT_PROPAGATOR.extract(headers, getter=_HEADER_GETTER)
+    return _trace_context_from_span_context(trace.get_current_span(otel_ctx).get_span_context())
 
 
 # =============================================================================
@@ -200,51 +244,38 @@ def extract_headers(headers: dict[str, str]) -> TraceContext | None:
 
 
 def inject_env(context: TraceContext, env: dict[str, str]) -> dict[str, str]:
-    """Write this context into a child process environment, in place.
-
-    The environment is mutated rather than copied because the caller has already built the
-    environment it is about to pass to the child; returning a copy is how the context came
-    to be silently dropped before.
-
-    The value is written under the uppercase name and any inherited lowercase spelling is
-    removed, so a stale context inherited from a grandparent process cannot shadow the one
-    being injected here.
-    """
-    env[CONST_TRACEPARENT_ENV_VAR] = context.to_traceparent()
-    env.pop(CONST_TRACEPARENT_HEADER, None)
-    if context.trace_state:
-        env[CONST_TRACESTATE_ENV_VAR] = context.trace_state
-    else:
+    """Write this context into a child process environment, in place."""
+    otel_ctx = _otel_context_for_injection(context)
+    if otel_ctx is not None:
+        _TRACECONTEXT_PROPAGATOR.inject(env, context=otel_ctx, setter=_ENV_SETTER)
+    if not context.trace_state:
         env.pop(CONST_TRACESTATE_ENV_VAR, None)
+    env.pop(CONST_TRACEPARENT_HEADER, None)
     env.pop(CONST_TRACESTATE_HEADER, None)
     return env
 
 
-def extract_env(env: dict[str, str] | None = None) -> TraceContext | None:
+def extract_env_context(env: Mapping[str, str] | None = None) -> Context | None:
+    """Extract a valid OpenTelemetry parent `Context` from a process environment."""
+    source = os.environ if env is None else env
+    otel_ctx = _TRACECONTEXT_PROPAGATOR.extract(source, getter=_ENV_GETTER)
+    span_ctx = trace.get_current_span(otel_ctx).get_span_context()
+    return otel_ctx if span_ctx.is_valid else None
+
+
+def extract_env(env: Mapping[str, str] | None = None) -> TraceContext | None:
     """Extract the trace context a parent process passed to this one."""
     source = os.environ if env is None else env
-    raw = source.get(CONST_TRACEPARENT_ENV_VAR) or source.get(CONST_TRACEPARENT_HEADER)
-    state = source.get(CONST_TRACESTATE_ENV_VAR) or source.get(CONST_TRACESTATE_HEADER)
-    return parse_traceparent(raw, state)
+    otel_ctx = _TRACECONTEXT_PROPAGATOR.extract(source, getter=_ENV_GETTER)
+    return _trace_context_from_span_context(trace.get_current_span(otel_ctx).get_span_context())
 
 
 def confine_api_propagation() -> None:
-    """Make the global propagator of the OpenTelemetry API inject nothing, once.
-
-    A library injects the context of the open span through this propagator: the MCP SDK and
-    fastmcp put `traceparent` and `baggage` in the `_meta` of each MCP request. Trace context and
-    baggage go to the LLM gateway only, through the propagator that
-    `library_spans.instrument_gateway_client` gives the gateway client. The propagator still
-    extracts with the propagator it replaces, because a server span, such as FastAPI's, attaches
-    the context that it extracts. A process calls this before it puts a span in the API context
-    or sets a tracer provider.
-    """
+    """Make the global propagator of the OpenTelemetry API inject nothing, once."""
     global _REPLACED_PROPAGATOR
     if _REPLACED_PROPAGATOR is not None:
         return
     from opentelemetry import propagate
-    from opentelemetry.context import Context
-    from opentelemetry.propagators import textmap
 
     with _API_PROPAGATION_LOCK:
         if _REPLACED_PROPAGATOR is not None:
@@ -293,13 +324,15 @@ __all__ = [
     "TraceContext",
     "confine_api_propagation",
     "extract_env",
+    "extract_env_context",
     "extract_headers",
+    "extract_headers_context",
     "generate_span_id",
     "generate_trace_id",
     "inject_env",
     "inject_headers",
     "new_trace_context",
-    "parse_traceparent",
     "reset_api_propagation",
     "sanitize_tracestate",
+    "span_context_from_trace_context",
 ]

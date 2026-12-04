@@ -43,28 +43,25 @@ from devops_cli.config.defaults import (
 )
 from devops_cli.exceptions.telemetry import OtlpProtocolError
 from devops_cli.telemetry.exporter import (
-    JSON_CONTENT_TYPE,
+    PROTOBUF_CONTENT_TYPE,
     OtlpExporter,
     OtlpSignal,
     RefusedExporter,
-    json_body,
     otlp_exporter,
 )
 from devops_cli.telemetry.propagation import (
     TraceContext,
     confine_api_propagation,
-    extract_env,
+    extract_env_context,
     extract_headers,
+    extract_headers_context,
     inject_env,
     inject_headers,
     new_trace_context,
+    span_context_from_trace_context,
 )
 
 if TYPE_CHECKING:
-    from contextvars import Token
-
-    from opentelemetry.context import Context
-
     from devops_cli.config.settings import TelemetryConfig
 
 logger = logging.getLogger(__name__)
@@ -122,11 +119,6 @@ def _generate_span_id() -> str:
     return secrets.token_hex(8)
 
 
-def _otlp_attributes(attributes: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """OTLP key-value attributes."""
-    return [{"key": k, "value": _to_otlp_any_value(v)} for k, v in (attributes or {}).items()]
-
-
 def _sdk_metric_attributes(
     attributes: dict[str, Any] | None,
 ) -> dict[str, str | bool | int | float]:
@@ -140,141 +132,30 @@ def _sdk_metric_attributes(
     }
 
 
-def _encode_sum_metric(metric: Any, data: Any) -> dict[str, Any]:
-    points = [
-        {
-            "startTimeUnixNano": str(dp.start_time_unix_nano),
-            "timeUnixNano": str(dp.time_unix_nano),
-            "asDouble": float(dp.value),
-            "attributes": _otlp_attributes(dict(dp.attributes)),
-        }
-        for dp in data.data_points
-    ]
-    return {
-        "name": metric.name,
-        "unit": metric.unit,
-        "sum": {
-            "dataPoints": points,
-            "aggregationTemporality": int(data.aggregation_temporality),
-            "isMonotonic": bool(data.is_monotonic),
-        },
-    }
-
-
-def _encode_gauge_metric(metric: Any, data: Any) -> dict[str, Any]:
-    points = [
-        {
-            "timeUnixNano": str(dp.time_unix_nano),
-            "asDouble": float(dp.value),
-            "attributes": _otlp_attributes(dict(dp.attributes)),
-        }
-        for dp in data.data_points
-    ]
-    return {"name": metric.name, "unit": metric.unit, "gauge": {"dataPoints": points}}
-
-
-def _encode_exponential_histogram_metric(metric: Any, data: Any) -> dict[str, Any]:
-    points = [
-        {
-            "startTimeUnixNano": str(dp.start_time_unix_nano),
-            "timeUnixNano": str(dp.time_unix_nano),
-            "count": dp.count,
-            "sum": float(dp.sum),
-            "scale": dp.scale,
-            "zeroCount": dp.zero_count,
-            "positive": {
-                "offset": dp.positive.offset,
-                "bucketCounts": list(dp.positive.bucket_counts),
-            },
-            "negative": {
-                "offset": dp.negative.offset,
-                "bucketCounts": list(dp.negative.bucket_counts),
-            },
-            "min": float(dp.min),
-            "max": float(dp.max),
-            "attributes": _otlp_attributes(dict(dp.attributes)),
-        }
-        for dp in data.data_points
-    ]
-    return {
-        "name": metric.name,
-        "unit": metric.unit,
-        "exponentialHistogram": {
-            "dataPoints": points,
-            "aggregationTemporality": int(data.aggregation_temporality),
-        },
-    }
-
-
-def _encode_sdk_metric_entry(metric: Any) -> dict[str, Any]:
-    """Encode an OTel SDK Metric into an OTLP JSON metric entry."""
-    from opentelemetry.sdk.metrics.export import ExponentialHistogram, Gauge, Sum
-
-    data = metric.data
-    if isinstance(data, Sum):
-        return _encode_sum_metric(metric, data)
-    if isinstance(data, Gauge):
-        return _encode_gauge_metric(metric, data)
-    if isinstance(data, ExponentialHistogram):
-        return _encode_exponential_histogram_metric(metric, data)
-    return {"name": metric.name, "unit": metric.unit}
-
-
-def _encode_sdk_metrics_data(metrics_data: Any) -> dict[str, Any]:
-    """Encode an OTel SDK MetricsData batch into an OTLP JSON resourceMetrics payload."""
-    resource_metrics: list[dict[str, Any]] = []
-    for rm in metrics_data.resource_metrics:
-        scope_metrics = [
-            {
-                "scope": {"name": sm.scope.name},
-                "metrics": [_encode_sdk_metric_entry(m) for m in sm.metrics if m.data.data_points],
-            }
-            for sm in rm.scope_metrics
-        ]
-        scope_metrics = [sm for sm in scope_metrics if sm["metrics"]]
-        if scope_metrics:
-            resource_metrics.append(
-                {
-                    "resource": {"attributes": _otlp_attributes(dict(rm.resource.attributes))},
-                    "scopeMetrics": scope_metrics,
-                }
-            )
-    return {"resourceMetrics": resource_metrics}
-
-
-def _to_otlp_any_value(val: Any) -> dict[str, Any]:
-    """Convert a Python scalar or sequence into a strongly-typed OpenTelemetry AnyValue dict."""
-    if isinstance(val, bool):
-        return {"boolValue": val}
-    if isinstance(val, int):
-        return {"intValue": str(val)}
-    if isinstance(val, float):
-        return {"doubleValue": float(val)}
-    if isinstance(val, str):
-        return {"stringValue": val}
+def _sdk_attr_value(val: Any) -> Any:
+    """Convert an arbitrary attribute value to a type accepted by the OTel SDK."""
+    if isinstance(val, (bool, int, float, str)):
+        return val
     if isinstance(val, (list, tuple)):
-        return {"arrayValue": {"values": [_to_otlp_any_value(item) for item in val]}}
-    if isinstance(val, dict):
-        return {
-            "kvlistValue": {
-                "values": [{"key": k, "value": _to_otlp_any_value(v)} for k, v in val.items()]
-            }
-        }
-    return {"stringValue": str(val)}
+        if not val:
+            return []
+        if all(isinstance(item, (bool, int, float, str)) for item in val):
+            return list(val)
+        return [str(item) for item in val]
+    return str(val)
+
+
+def _sdk_attributes(attributes: dict[str, Any] | None) -> dict[str, Any]:
+    """Normalize a mapping of attributes to OTel SDK compatible values."""
+    if not attributes:
+        return {}
+    return {str(k): _sdk_attr_value(v) for k, v in attributes.items() if v is not None}
 
 
 _METRIC_RESOURCE_KEYS = frozenset(
     {"service.name", "service.namespace", "service.instance.id", "os.type"}
 )
 """The resource attributes that the metric Resource holds, beside the `telemetry.sdk.*` keys."""
-
-_SPAN_KINDS = {
-    "internal": "SPAN_KIND_INTERNAL",
-    "server": "SPAN_KIND_SERVER",
-    "client": "SPAN_KIND_CLIENT",
-    "producer": "SPAN_KIND_PRODUCER",
-    "consumer": "SPAN_KIND_CONSUMER",
-}
 
 
 class SpanWaterfallNode(BaseModel):
@@ -351,28 +232,27 @@ def get_trace_spans(trace_id: str | None = None) -> list[dict[str, Any]]:
         return [s for s in _COMPLETED_SPANS_BUFFER if s.get("traceId") == target_trace_id]
 
 
-def _from_otlp_any_value(val: dict[str, Any]) -> Any:
+def _decode_any_value(val: Any) -> Any:
     """Extract Python scalar or sequence from an OpenTelemetry AnyValue dict."""
-    if "stringValue" in val:
-        return val["stringValue"]
-    if "boolValue" in val:
-        return val["boolValue"]
-    if "intValue" in val:
+    if not isinstance(val, dict) or not val:
+        return val
+    kind, inner = next(iter(val.items()))
+    if kind.startswith("int"):
         try:
-            return int(val["intValue"])
+            return int(inner)
         except ValueError:
-            return val["intValue"]
-    if "doubleValue" in val:
-        return float(val["doubleValue"])
-    if "arrayValue" in val:
-        return [_from_otlp_any_value(v) for v in val["arrayValue"].get("values", [])]
-    if "kvlistValue" in val:
+            return inner
+    if kind.startswith("double"):
+        return float(inner)
+    if kind.startswith("array"):
+        return [_decode_any_value(v) for v in inner.get("values", [])]
+    if kind.startswith("kvlist"):
         return {
-            item["key"]: _from_otlp_any_value(item["value"])
-            for item in val["kvlistValue"].get("values", [])
+            item["key"]: _decode_any_value(item["value"])
+            for item in inner.get("values", [])
             if "key" in item and "value" in item
         }
-    return str(val)
+    return inner
 
 
 def _extract_span_attributes(raw_attrs: Any) -> dict[str, Any]:
@@ -388,7 +268,7 @@ def _extract_span_attributes(raw_attrs: Any) -> dict[str, Any]:
         k = attr.get("key")
         v = attr.get("value")
         if k and v:
-            attrs[k] = _from_otlp_any_value(v)
+            attrs[k] = _decode_any_value(v)
     return attrs
 
 
@@ -471,12 +351,13 @@ def build_span_waterfall_tree(spans: list[dict[str, Any]]) -> list[SpanWaterfall
 
 
 class SpanHandle(str):
-    """Handle yielded by trace_span allowing dynamic attribute updates, links, and event logging while
-    behaving as span_id string."""
+    """Handle yielded by trace_span wrapping an SDK span while behaving as a span_id string."""
 
     _attributes: dict[str, Any]
     _events: list[dict[str, Any]]
     _links: list[dict[str, Any]]
+    _sdk_span: Any
+    _status_set: bool
 
     def __new__(
         cls,
@@ -484,29 +365,42 @@ class SpanHandle(str):
         attributes: dict[str, Any] | None = None,
         events: list[dict[str, Any]] | None = None,
         links: list[dict[str, Any]] | None = None,
+        sdk_span: Any = None,
     ) -> SpanHandle:
         obj = str.__new__(cls, span_id)
         obj._attributes = attributes if attributes is not None else {}
         obj._events = events if events is not None else []
         obj._links = links if links is not None else []
+        obj._sdk_span = sdk_span
+        obj._status_set = False
         return obj
 
     def set_status(self, code: str, message: str = "") -> None:
         """Set span status code and description."""
         normalized_code = code.upper()
+        self._status_set = True
         self._attributes["otel.status_code"] = normalized_code
         if normalized_code == "ERROR":
             self._attributes["error"] = True
             if message:
                 self._attributes["otel.status_description"] = message
+        if self._sdk_span is not None and self._sdk_span.is_recording():
+            from opentelemetry.trace import Status, StatusCode
+
+            sdk_code = StatusCode.ERROR if normalized_code == "ERROR" else StatusCode.OK
+            self._sdk_span.set_status(Status(sdk_code, message))
 
     def set_attribute(self, key: str, value: Any) -> None:
         """Set or update a single attribute on the active span."""
         self._attributes[key] = value
+        if self._sdk_span is not None and self._sdk_span.is_recording() and value is not None:
+            self._sdk_span.set_attribute(key, _sdk_attr_value(value))
 
     def set_attributes(self, mapping: dict[str, Any]) -> None:
         """Set or update multiple attributes on the active span."""
         self._attributes.update(mapping)
+        if self._sdk_span is not None and self._sdk_span.is_recording():
+            self._sdk_span.set_attributes(_sdk_attributes(mapping))
 
     def add_event(
         self,
@@ -515,17 +409,16 @@ class SpanHandle(str):
         timestamp_ns: int | None = None,
     ) -> None:
         """Add a timestamped event / log annotation to the active span."""
-        t_nano = timestamp_ns if timestamp_ns is not None else int(time.time() * 1e9)
-        attr_list = [
-            {"key": k, "value": _to_otlp_any_value(v)} for k, v in (attributes or {}).items()
-        ]
+        t_nano = timestamp_ns if timestamp_ns is not None else time.time_ns()
         self._events.append(
             {
                 "timeUnixNano": str(t_nano),
                 "name": name,
-                "attributes": attr_list,
+                "attributes": dict(attributes or {}),
             }
         )
+        if self._sdk_span is not None and self._sdk_span.is_recording():
+            self._sdk_span.add_event(name, attributes=_sdk_attributes(attributes), timestamp=t_nano)
 
     def add_link(
         self,
@@ -534,16 +427,24 @@ class SpanHandle(str):
         attributes: dict[str, Any] | None = None,
     ) -> None:
         """Add a causal span link to correlate with external or asynchronous trace contexts."""
-        attr_list = [
-            {"key": k, "value": _to_otlp_any_value(v)} for k, v in (attributes or {}).items()
-        ]
         self._links.append(
             {
                 "traceId": trace_id,
                 "spanId": span_id,
-                "attributes": attr_list,
+                "attributes": dict(attributes or {}),
             }
         )
+        if self._sdk_span is not None and self._sdk_span.is_recording():
+            from opentelemetry.trace import SpanContext, TraceFlags
+
+            link_ctx = SpanContext(
+                trace_id=int(trace_id, 16),
+                span_id=int(span_id, 16),
+                is_remote=True,
+                trace_flags=TraceFlags(TraceFlags.SAMPLED),
+            )
+            if link_ctx.is_valid:
+                self._sdk_span.add_link(link_ctx, attributes=_sdk_attributes(attributes))
 
     def record_exception(
         self, exc: BaseException, attributes: dict[str, Any] | None = None
@@ -557,11 +458,12 @@ class SpanHandle(str):
         exc_msg = mask_secrets(str(exc))
         raw_stack = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
         exc_stack = mask_secrets(raw_stack)
-        self._attributes["error"] = True
-        self._attributes["otel.status_code"] = "ERROR"
-        self._attributes["exception.type"] = exc_type
-        self._attributes["exception.message"] = exc_msg
-        self._attributes["exception.stacktrace"] = exc_stack
+        self.set_attribute("error", True)
+        self.set_attribute("otel.status_code", "ERROR")
+        self.set_attribute("exception.type", exc_type)
+        self.set_attribute("exception.message", exc_msg)
+        self.set_attribute("exception.stacktrace", exc_stack)
+        self.set_status("ERROR", exc_msg)
         event_attrs: dict[str, Any] = {
             "exception.type": exc_type,
             "exception.message": exc_msg,
@@ -845,24 +747,71 @@ def _active_span_ids() -> tuple[str | None, str | None]:
     return format(context.trace_id, "032x"), format(context.span_id, "016x")
 
 
-def _enter_span(trace_id: str, span_id: str) -> Token[Context]:
-    """Make an own span the active span of this context; return the token `_leave_span` takes."""
-    from opentelemetry import context, trace
+def _sdk_span_kind(kind: str) -> Any:
+    from opentelemetry.trace import SpanKind
 
-    confine_api_propagation()
-    span_context = trace.SpanContext(
-        trace_id=int(trace_id, 16),
-        span_id=int(span_id, 16),
-        is_remote=False,
-        trace_flags=trace.TraceFlags(trace.TraceFlags.SAMPLED),
-    )
-    return context.attach(trace.set_span_in_context(trace.NonRecordingSpan(span_context)))
+    mapping = {
+        "internal": SpanKind.INTERNAL,
+        "server": SpanKind.SERVER,
+        "client": SpanKind.CLIENT,
+        "producer": SpanKind.PRODUCER,
+        "consumer": SpanKind.CONSUMER,
+    }
+    return mapping.get(kind.lower(), SpanKind.INTERNAL)
 
 
-def _leave_span(token: Token[Context]) -> None:
-    from opentelemetry import context
+def _snake_to_camel(name: str) -> str:
+    head, *tail = name.split("_")
+    return head + "".join(part.title() for part in tail)
 
-    context.detach(token)
+
+def _pb_any_value(val: Any) -> dict[str, Any]:
+    oneof = val.WhichOneof("value")
+    if oneof is None:
+        return {}
+    camel = _snake_to_camel(oneof)
+    raw = getattr(val, oneof)
+    if oneof == "int_value":
+        return {camel: str(raw)}
+    if oneof == "array_value":
+        return {camel: {"values": [_pb_any_value(v) for v in raw.values]}}
+    if oneof == "kvlist_value":
+        return {
+            camel: {
+                "values": [
+                    {"key": item.key, "value": _pb_any_value(item.value)} for item in raw.values
+                ]
+            }
+        }
+    return {camel: raw}
+
+
+def _readable_span_to_dict(span: Any) -> dict[str, Any]:
+    """Convert an SDK ReadableSpan via `encode_spans` into a buffer entry for `get_recent_spans`."""
+    from opentelemetry.exporter.otlp.proto.common.trace_encoder import encode_spans
+
+    req = encode_spans([span])
+    span_pb = req.resource_spans[0].scope_spans[0].spans[0]
+    status_name = getattr(getattr(span.status, "status_code", None), "name", "OK")
+    status: dict[str, str] = {"code": f"STATUS_CODE_{status_name}"}
+    if getattr(span.status, "description", ""):
+        status["message"] = span.status.description
+    kind_name = getattr(span.kind, "name", "INTERNAL")
+    record: dict[str, Any] = {
+        "traceId": span_pb.trace_id.hex(),
+        "spanId": span_pb.span_id.hex(),
+        "name": span_pb.name,
+        "kind": f"SPAN_KIND_{kind_name}",
+        "startTimeUnixNano": str(span_pb.start_time_unix_nano),
+        "endTimeUnixNano": str(span_pb.end_time_unix_nano),
+        "attributes": [
+            {"key": kv.key, "value": _pb_any_value(kv.value)} for kv in span_pb.attributes
+        ],
+        "status": status,
+    }
+    if span_pb.parent_span_id:
+        record["parentSpanId"] = span_pb.parent_span_id.hex()
+    return record
 
 
 def _flush_library_spans(timeout: float) -> None:
@@ -898,6 +847,78 @@ def _metric_export_interval_seconds() -> float:
         )
         millis = DEFAULT_OTEL_METRIC_EXPORT_INTERVAL_MS
     return millis / 1000
+
+
+def _make_recent_spans_processor() -> Any:
+    """Build a synchronous processor that copies finished spans into the in-memory buffer."""
+    from opentelemetry.sdk.trace import SpanProcessor
+
+    class _RecentSpansProcessor(SpanProcessor):
+        def on_end(self, span: Any) -> None:
+            record_completed_span(_readable_span_to_dict(span))
+
+    return _RecentSpansProcessor()
+
+
+def _make_dry_run_gated_processor(inner: Any) -> Any:
+    """Wrap `inner` so spans finished during dry-run invocations are never buffered for export."""
+    from opentelemetry.sdk.trace import SpanProcessor
+
+    from devops_cli.dry_run.state import in_dry_run_invocation
+
+    class _DryRunGatedProcessor(SpanProcessor):
+        def __init__(self, target: Any) -> None:
+            self._inner = target
+
+        def on_start(self, span: Any, parent_context: Any = None) -> None:
+            self._inner.on_start(span, parent_context)
+
+        def on_end(self, span: Any) -> None:
+            if in_dry_run_invocation():
+                return
+            self._inner.on_end(span)
+
+        def shutdown(self) -> None:
+            self._inner.shutdown()
+
+        def force_flush(self, timeout_millis: int = 30000) -> bool:
+            return bool(self._inner.force_flush(timeout_millis))
+
+    return _DryRunGatedProcessor(inner)
+
+
+def _make_client_span_exporter(client: OTelTelemetryClient) -> Any:
+    """Build an SDK `SpanExporter` that encodes batches as protobuf and sends via `client`."""
+    from opentelemetry.exporter.otlp.proto.common.trace_encoder import encode_spans
+    from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
+
+    from devops_cli.dry_run.state import in_dry_run_invocation
+
+    class _ClientSpanExporter(SpanExporter):
+        def export(self, spans: Any) -> SpanExportResult:
+            if not spans or not client.enabled or in_dry_run_invocation():
+                return SpanExportResult.SUCCESS
+            body = encode_spans(spans).SerializeToString()
+            if client.export_encoded(OtlpSignal.TRACES, body, PROTOBUF_CONTENT_TYPE):
+                return SpanExportResult.SUCCESS
+            return SpanExportResult.FAILURE
+
+        def shutdown(self) -> None:
+            return None
+
+        def force_flush(self, timeout_millis: int = 30000) -> bool:
+            return True
+
+    return _ClientSpanExporter()
+
+
+def _make_span_processors(client: OTelTelemetryClient) -> tuple[Any, Any]:
+    """Build synchronous recent-span capture and gated batch OTLP trace processors."""
+    from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+    return _make_recent_spans_processor(), _make_dry_run_gated_processor(
+        BatchSpanProcessor(_make_client_span_exporter(client))
+    )
 
 
 class OTelTelemetryClient:
@@ -955,48 +976,35 @@ class OTelTelemetryClient:
         self._periodic_export: threading.Thread | None = None
         self._periodic_export_stop = threading.Event()
 
-        # Cache pre-computed resource attributes for zero-allocation reuse across all spans and metrics
+        # Pre-computed base resource attributes (without starting a subprocess).
         vcs_meta = _detect_vcs_metadata()
-        vcs_res_attrs = [
-            {"key": k, "value": {"stringValue": v}}
-            for k, v in vcs_meta.items()
-            if k in ("vcs.revision_id", "vcs.ref.name")
-        ]
-        self._cached_resource_attributes: list[dict[str, Any]] = [
-            {"key": "service.name", "value": {"stringValue": self.service_name}},
-            {"key": "service.version", "value": {"stringValue": self.service_version}},
-            {"key": "host.name", "value": {"stringValue": self.host_name}},
-            {"key": "host.arch", "value": {"stringValue": platform.machine()}},
-            {"key": "os.type", "value": {"stringValue": self.os_type}},
+        vcs_res_attrs = {
+            k: v for k, v in vcs_meta.items() if k in ("vcs.revision_id", "vcs.ref.name")
+        }
+        self._base_resource_attrs: dict[str, Any] = {
+            "service.name": self.service_name,
+            "service.version": self.service_version,
+            "host.name": self.host_name,
+            "host.arch": platform.machine(),
+            "os.type": self.os_type,
             # platform.platform() runs `uname -p` for the processor name; system and release
             # come from os.uname() and start no process.
-            {
-                "key": "os.description",
-                "value": {"stringValue": f"{platform.system()} {platform.release()}"},
-            },
-            {"key": "process.pid", "value": {"stringValue": str(os.getpid())}},
-            {
-                "key": "process.executable.name",
-                "value": {"stringValue": Path(sys.executable).name},
-            },
-            {"key": "process.runtime.name", "value": {"stringValue": "cpython"}},
-            {
-                "key": "process.runtime.version",
-                "value": {"stringValue": platform.python_version()},
-            },
-            {"key": "telemetry.sdk.name", "value": {"stringValue": "devops-cli-otel"}},
-            {"key": "telemetry.sdk.language", "value": {"stringValue": "python"}},
-            *vcs_res_attrs,
-        ]
+            "os.description": f"{platform.system()} {platform.release()}",
+            "process.pid": str(os.getpid()),
+            "process.executable.name": Path(sys.executable).name,
+            "process.runtime.name": "cpython",
+            "process.runtime.version": platform.python_version(),
+            **vcs_res_attrs,
+        }
         k8s_ctx, _ = _detect_k8s_context()
         if k8s_ctx:
-            self._cached_resource_attributes.append(
-                {"key": "k8s.cluster.name", "value": {"stringValue": k8s_ctx}}
-            )
+            self._base_resource_attrs["k8s.cluster.name"] = k8s_ctx
         # The resource holds no `process.command_line` and no `process.command_args`. They are
         # Opt-In in the OpenTelemetry semantic conventions, which say not to collect them by
         # default unless sanitization excludes sensitive data. A secret pattern does not: it
         # misses a credential given to `devops config set` (#1996).
+        self._tracer_provider: Any = None
+        self._logger_provider: Any = None
         self._meter_provider: Any = None
         self._metric_reader: Any = None
         self._meter: Any = None
@@ -1016,16 +1024,82 @@ class OTelTelemetryClient:
         except Exception:
             return "0.0.0"
 
-    def _get_resource_attributes(self) -> list[dict[str, Any]]:
-        """Return standardized OpenTelemetry resource attributes."""
-        return self._cached_resource_attributes
+    def _build_span_resource(self) -> Any:
+        """Build the SDK `Resource` merging `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES`."""
+        from opentelemetry.sdk.resources import OTELResourceDetector, Resource
+
+        sdk_attrs = {
+            k: v
+            for k, v in Resource.create({}).attributes.items()
+            if k.startswith("telemetry.sdk.")
+        }
+        return Resource({**self._base_resource_attrs, **sdk_attrs}).merge(
+            OTELResourceDetector().detect()
+        )
 
     def resource_attributes(self) -> dict[str, str]:
         """The resource attributes of the own spans, as plain values."""
-        return {
-            attribute["key"]: attribute["value"]["stringValue"]
-            for attribute in self._cached_resource_attributes
-        }
+        return {str(k): str(v) for k, v in self._build_span_resource().attributes.items()}
+
+    def _create_tracer_provider(self) -> Any:
+        """Construct the shared OTel SDK `TracerProvider` and batch processors."""
+        from opentelemetry.sdk.trace import TracerProvider
+
+        confine_api_propagation()
+        # No explicit sampler is passed so the SDK reads OTEL_TRACES_SAMPLER and OTEL_SDK_DISABLED.
+        provider = TracerProvider(
+            resource=self._build_span_resource(),
+            shutdown_on_exit=False,
+        )
+        for processor in _make_span_processors(self):
+            provider.add_span_processor(processor)
+        return provider
+
+    def ensure_tracer_provider(self) -> Any:
+        """Lazily initialize the shared OTel SDK `TracerProvider` with a `BatchSpanProcessor`."""
+        with self._client_lock:
+            if self._tracer_provider is None:
+                self._tracer_provider = self._create_tracer_provider()
+            return self._tracer_provider
+
+    def _ensure_logger_provider(self) -> Any:
+        """Lazily initialize the OTel SDK `LoggerProvider` with a `BatchLogRecordProcessor`."""
+        with self._client_lock:
+            if self._logger_provider is None:
+                from opentelemetry.exporter.otlp.proto.common._log_encoder import encode_logs
+                from opentelemetry.sdk._logs import LoggerProvider
+                from opentelemetry.sdk._logs.export import (
+                    BatchLogRecordProcessor,
+                    LogRecordExporter,
+                    LogRecordExportResult,
+                )
+
+                from devops_cli.dry_run.state import in_dry_run_invocation
+
+                client = self
+
+                class _ClientLogExporter(LogRecordExporter):
+                    def export(self, batch: Any) -> LogRecordExportResult:
+                        if not batch or not client.enabled or in_dry_run_invocation():
+                            return LogRecordExportResult.SUCCESS
+                        body = encode_logs(batch).SerializeToString()
+                        if client.export_encoded(OtlpSignal.LOGS, body, PROTOBUF_CONTENT_TYPE):
+                            return LogRecordExportResult.SUCCESS
+                        return LogRecordExportResult.FAILURE
+
+                    def shutdown(self) -> None:
+                        return None
+
+                    def force_flush(self, timeout_millis: int = 30000) -> bool:
+                        return True
+
+                provider = LoggerProvider(
+                    resource=self._build_span_resource(),
+                    shutdown_on_exit=False,
+                )
+                provider.add_log_record_processor(BatchLogRecordProcessor(_ClientLogExporter()))
+                self._logger_provider = provider
+            return self._logger_provider
 
     @property
     def current_trace_id(self) -> str | None:
@@ -1103,13 +1177,17 @@ class OTelTelemetryClient:
                 # by every resource attribute, while Prometheus names a series by job and
                 # instance alone, so `host.name`, which is the pod name, would split the stream
                 # (#4697).
+                sdk_attrs = {
+                    k: v
+                    for k, v in Resource.create({}).attributes.items()
+                    if k.startswith("telemetry.sdk.")
+                }
                 detected = Resource(
                     {
                         "service.name": self.service_name,
                         "service.instance.id": self.host_name,
                         "os.type": self.os_type,
-                        "telemetry.sdk.name": "devops-cli-otel",
-                        "telemetry.sdk.language": "python",
+                        **sdk_attrs,
                     }
                 ).merge(OTELResourceDetector().detect())
                 resource = Resource(
@@ -1176,42 +1254,8 @@ class OTelTelemetryClient:
                 self._sdk_instruments[key] = inst
             return inst
 
-    def _build_traces_payload(
-        self,
-        spans: list[dict[str, Any]],
-        resource_attributes: list[dict[str, Any]] | None = None,
-        scope_name: str = CONST_OTEL_SCOPE_NAME,
-    ) -> dict[str, Any]:
-        """Build structured OTLP resourceSpans payload."""
-        res_attrs = resource_attributes or self._get_resource_attributes()
-        return {
-            "resourceSpans": [
-                {
-                    "resource": {"attributes": res_attrs},
-                    "scopeSpans": [{"scope": {"name": scope_name}, "spans": spans}],
-                }
-            ]
-        }
-
-    def _build_logs_payload(
-        self,
-        log_records: list[dict[str, Any]],
-        resource_attributes: list[dict[str, Any]] | None = None,
-        scope_name: str = CONST_OTEL_SCOPE_NAME,
-    ) -> dict[str, Any]:
-        """Build structured OTLP resourceLogs payload."""
-        res_attrs = resource_attributes or self._get_resource_attributes()
-        return {
-            "resourceLogs": [
-                {
-                    "resource": {"attributes": res_attrs},
-                    "scopeLogs": [{"scope": {"name": scope_name}, "logRecords": log_records}],
-                }
-            ]
-        }
-
-    def export_log_record(self, log_record: dict[str, Any]) -> None:
-        """Queue one OTLP log record for asynchronous export to /v1/logs.
+    def export_log_record(self, log_record: Any) -> None:
+        """Emit one OTel SDK `LogRecord` for batched protobuf export to /v1/logs.
 
         A dry run sends nothing: it makes no external request, the collector included (#412).
         """
@@ -1219,8 +1263,9 @@ class OTelTelemetryClient:
 
         if not self.enabled or in_dry_run_invocation():
             return
-        payload = self._build_logs_payload([log_record])
-        self._send_payload("/v1/logs", payload)
+        attrs = getattr(log_record, "attributes", None) or {}
+        logger_name = str(attrs.get("log.logger") or CONST_OTEL_SCOPE_NAME)
+        self._ensure_logger_provider().get_logger(logger_name).emit(log_record)
 
     def record_gauge(
         self,
@@ -1306,35 +1351,54 @@ class OTelTelemetryClient:
             return f"{exc.__class__.__name__}(exit_code={exit_code})"
         return clean_msg or exc.__class__.__name__
 
-    def _resolve_parent(
+    def _resolve_parent_context(
         self,
         parent_context: dict[str, str] | None,
         parent_trace_id: str | None,
         parent_span_id: str | None,
-    ) -> tuple[str | None, str | None]:
-        """Resolve the parent trace and span for a new span, in precedence order.
+    ) -> Any:
+        """Resolve an OTel parent `Context`, or `None` to inherit the active context."""
+        from opentelemetry import trace
 
-        An explicit argument wins, then a context supplied by the caller, then the span open
-        in this context, an own span or a library span, and only then the context inherited
-        from a parent process. The inherited value is validated before adoption: it is ambient
-        input, and a malformed one would otherwise be carried into trace ids and exported as
-        though it were real.
-        """
         if parent_context:
-            supplied = extract_headers(parent_context)
-            if supplied:
-                return supplied.trace_id, supplied.span_id
+            supplied = extract_headers_context(parent_context)
+            if supplied is not None:
+                return supplied
 
-        active_trace, active_span = _active_span_ids()
-        parent_trace = parent_trace_id or active_trace
-        parent_id = parent_span_id or active_span
-        if parent_trace:
-            return parent_trace, parent_id
+        if parent_trace_id and parent_span_id:
+            explicit = span_context_from_trace_context(
+                TraceContext(trace_id=parent_trace_id, span_id=parent_span_id)
+            )
+            if explicit is not None:
+                return trace.set_span_in_context(trace.NonRecordingSpan(explicit))
 
-        inherited = extract_env()
-        if inherited:
-            return inherited.trace_id, inherited.span_id
-        return parent_trace, parent_id
+        active_trace, _ = _active_span_ids()
+        if active_trace:
+            return None
+
+        return extract_env_context()
+
+    @staticmethod
+    def _sdk_links(links: list[dict[str, Any]] | None) -> list[Any] | None:
+        if not links:
+            return None
+        from opentelemetry.trace import Link, SpanContext, TraceFlags
+
+        sdk_links: list[Link] = []
+        for lnk in links:
+            tid = lnk.get("traceId") or lnk.get("trace_id") or ""
+            sid = lnk.get("spanId") or lnk.get("span_id") or ""
+            if not tid or not sid:
+                continue
+            sc = SpanContext(
+                trace_id=int(tid, 16),
+                span_id=int(sid, 16),
+                is_remote=True,
+                trace_flags=TraceFlags(TraceFlags.SAMPLED),
+            )
+            if sc.is_valid:
+                sdk_links.append(Link(sc, attributes=_sdk_attributes(lnk.get("attributes"))))
+        return sdk_links or None
 
     @contextlib.contextmanager
     def span(
@@ -1348,81 +1412,56 @@ class OTelTelemetryClient:
         parent_trace_id: str | None = None,
         parent_span_id: str | None = None,
     ) -> Generator[SpanHandle]:
-        """Context manager to measure and emit a trace span with thread-safe context propagation."""
+        """Context manager to measure and emit a trace span via the OTel SDK provider."""
         if not self.enabled:
             yield SpanHandle("", {})
             return
 
-        parent_trace, parent_id = self._resolve_parent(
-            parent_context, parent_trace_id, parent_span_id
-        )
+        from opentelemetry.trace import Status, StatusCode
 
-        trace_id = parent_trace or _generate_trace_id()
-        span_id = _generate_span_id()
-        start_nano = int(time.time() * 1e9)
-
-        context_token = _enter_span(trace_id, span_id)
-
+        provider = self.ensure_tracer_provider()
+        parent_ctx = self._resolve_parent_context(parent_context, parent_trace_id, parent_span_id)
         attrs = dict(attributes or {})
         _enrich_span_attributes(attrs, name=name, depth_offset=2)
         _normalize_and_deduplicate_attributes(attrs)
 
-        handle = SpanHandle(span_id, attrs)
-        handles_token = _SPAN_HANDLES.set((*_SPAN_HANDLES.get(), handle))
-        status_code = "STATUS_CODE_OK"
-        error_msg = ""
-        span_kind = _SPAN_KINDS.get(kind.lower(), "SPAN_KIND_INTERNAL")
+        sdk_tracer = provider.get_tracer(CONST_OTEL_SCOPE_NAME)
+        with sdk_tracer.start_as_current_span(
+            name,
+            context=parent_ctx,
+            kind=_sdk_span_kind(kind),
+            attributes=_sdk_attributes(attrs),
+            links=self._sdk_links(links),
+            end_on_exit=False,
+        ) as sdk_span:
+            span_ctx = sdk_span.get_span_context()
+            span_id = format(span_ctx.span_id, "016x") if span_ctx.is_valid else ""
+            handle = SpanHandle(span_id, attrs, sdk_span=sdk_span)
+            handles_token = _SPAN_HANDLES.set((*_SPAN_HANDLES.get(), handle))
+            try:
+                yield handle
+            except BaseException as exc:
+                exit_code = getattr(exc, "exit_code", getattr(exc, "code", None))
+                if exit_code == 0:
+                    handle.set_attribute("cli.exit_code", 0)
+                    handle.set_attribute("process.exit.code", 0)
+                    handle.set_status("OK")
+                    raise
 
-        try:
-            yield handle
-        except BaseException as exc:
-            exit_code = getattr(exc, "exit_code", getattr(exc, "code", None))
-            if exit_code == 0:
-                # Clean exit (e.g. typer.Exit(0), click.exceptions.Exit(0), SystemExit(0))
-                status_code = "STATUS_CODE_OK"
-                attrs.setdefault("cli.exit_code", 0)
-                attrs.setdefault("process.exit.code", 0)
+                error_msg = self._populate_exception_span_attributes(exc, attrs, exit_code)
+                if exit_code is None and not isinstance(exc, (SystemExit, KeyboardInterrupt)):
+                    handle.record_exception(exc)
+                else:
+                    handle.set_status("ERROR", error_msg)
                 raise
-
-            status_code = "STATUS_CODE_ERROR"
-            error_msg = self._populate_exception_span_attributes(exc, attrs, exit_code)
-            if exit_code is None and not isinstance(exc, (SystemExit, KeyboardInterrupt)):
-                handle.record_exception(exc)
-            else:
-                handle.set_status("ERROR", error_msg)
-            raise
-        finally:
-            end_nano = int(time.time() * 1e9)
-            _SPAN_HANDLES.reset(handles_token)
-            _leave_span(context_token)
-
-            _normalize_and_deduplicate_attributes(attrs)
-
-            span_data: dict[str, Any] = {
-                "traceId": trace_id,
-                "spanId": span_id,
-                "name": name,
-                "kind": span_kind,
-                "startTimeUnixNano": str(start_nano),
-                "endTimeUnixNano": str(end_nano),
-                "attributes": [
-                    {"key": k, "value": _to_otlp_any_value(v)} for k, v in attrs.items()
-                ],
-                "status": {"code": status_code, "message": error_msg},
-            }
-            if handle._events:
-                span_data["events"] = handle._events
-            if handle._links:
-                span_data["links"] = handle._links
-            elif links:
-                span_data["links"] = links
-            if parent_id and parent_id != span_id:
-                span_data["parentSpanId"] = parent_id
-
-            record_completed_span(span_data)
-
-            payload = self._build_traces_payload([span_data])
-            self._send_payload("/v1/traces", payload)
+            finally:
+                _SPAN_HANDLES.reset(handles_token)
+                _normalize_and_deduplicate_attributes(attrs)
+                if sdk_span.is_recording():
+                    sdk_span.set_attributes(_sdk_attributes(attrs))
+                    if not handle._status_set:
+                        sdk_span.set_status(Status(StatusCode.OK))
+                sdk_span.end()
 
     def test_connection(
         self, timeout: float = DEFAULT_OTEL_TEST_TIMEOUT
@@ -1458,15 +1497,12 @@ class OTelTelemetryClient:
         self.export_successes += 1
         return True
 
-    def _send_payload_sync(self, path: str, payload: dict[str, Any]) -> None:
-        """Hand one OTLP/JSON export request to the exporter."""
-        self.export_encoded(OtlpSignal(path), json_body(payload), JSON_CONTENT_TYPE)
+    def _send_encoded_sync(self, signal: OtlpSignal, body: bytes, content_type: str) -> None:
+        """Hand one encoded export request synchronously to the exporter."""
+        self.export_encoded(signal, body, content_type)
 
-    def _send_payload(self, path: str, payload: dict[str, Any]) -> None:
-        """Send payload asynchronously via background thread executor to prevent blocking CLI execution.
-
-        A dry run sends nothing: it makes no external request, the collector included (#412).
-        """
+    def _queue_export(self, signal: OtlpSignal, body: bytes, content_type: str) -> None:
+        """Send an encoded payload asynchronously via background executor."""
         from devops_cli.dry_run.state import in_dry_run_invocation
 
         if not self.enabled or in_dry_run_invocation():
@@ -1482,7 +1518,7 @@ class OTelTelemetryClient:
             return
         try:
             executor = self._get_executor()
-            future = executor.submit(self._send_payload_sync, path, payload)
+            future = executor.submit(self._send_encoded_sync, signal, body, content_type)
         except Exception as exc:
             self._export_slots.release()
             logger.debug("Failed submitting OTel payload to executor: %s", exc)
@@ -1496,16 +1532,18 @@ class OTelTelemetryClient:
         self._export_slots.release()
 
     def _flush_sdk_metrics(self) -> None:
-        """Collect buffered SDK metrics and queue one OTLP /v1/metrics export."""
+        """Collect buffered SDK metrics and queue one OTLP /v1/metrics protobuf export."""
         if self._metric_reader is None or not self.enabled:
             return
+        from opentelemetry.exporter.otlp.proto.common.metrics_encoder import encode_metrics
+
         if self._meter_provider is not None:
             self._meter_provider.force_flush()
         metrics_data = self._metric_reader.get_metrics_data()
         if metrics_data is not None and metrics_data.resource_metrics:
-            payload = _encode_sdk_metrics_data(metrics_data)
-            if payload["resourceMetrics"]:
-                self._send_payload("/v1/metrics", payload)
+            body = encode_metrics(metrics_data).SerializeToString()
+            if body:
+                self._queue_export(OtlpSignal.METRICS, body, PROTOBUF_CONTENT_TYPE)
 
     def _shutdown_meter_provider(self) -> None:
         """Close the OTel SDK MeterProvider and reset cached instruments."""
@@ -1517,22 +1555,20 @@ class OTelTelemetryClient:
             self._sdk_instruments.clear()
 
     def flush(self, timeout: float = DEFAULT_OTEL_DRAIN_TIMEOUT_SECONDS) -> None:
-        """Export buffered SDK metrics and library spans, and wait, up to ``timeout`` seconds,
-        for queued exports to finish."""
+        """Export buffered SDK spans, metrics, and logs, waiting up to ``timeout`` seconds."""
         with self._flush_lock:
             self._flush_sdk_metrics()
             _flush_library_spans(timeout)
+            if self._tracer_provider is not None:
+                self._tracer_provider.force_flush(int(timeout * 1000))
+            if self._logger_provider is not None:
+                self._logger_provider.force_flush(int(timeout * 1000))
             pending = [f for f in list(self._pending) if not f.done()]
             if pending:
                 wait_futures(pending, timeout=timeout)
 
     def shutdown(self, timeout_millis: int = DEFAULT_OTEL_SHUTDOWN_TIMEOUT_MS) -> None:
-        """Cleanly close the background executor and the exporter, with a bounded drain timeout.
-
-        Exports still in flight get up to DEFAULT_OTEL_DRAIN_TIMEOUT_SECONDS to finish: a short
-        command queues its spans at the very end, and cancelling them lost its root span. The
-        wait happens before taking the client lock, which the exports need.
-        """
+        """Cleanly close the SDK providers, executor, and exporter with a bounded drain timeout."""
         self._stop_periodic_export()
         self.flush()
         if self._executor is not None:
@@ -1542,6 +1578,12 @@ class OTelTelemetryClient:
                 logger.debug("Failed closing OTel executor: %s", exc)
             self._executor = None
         with self._client_lock:
+            if self._tracer_provider is not None:
+                self._tracer_provider.shutdown()
+                self._tracer_provider = None
+            if self._logger_provider is not None:
+                self._logger_provider.shutdown()
+                self._logger_provider = None
             self._shutdown_meter_provider()
         self._exporter.close()
 
@@ -1654,6 +1696,9 @@ def reset_tracer() -> None:
     dropped, _GLOBAL_TRACER = _GLOBAL_TRACER, None
     if dropped is not None:
         dropped.shutdown()
+    library_spans = sys.modules.get("devops_cli.telemetry.library_spans")
+    if library_spans is not None:
+        library_spans.reset_library_spans()
     if hasattr(_detect_vcs_metadata, "cache_clear"):
         _detect_vcs_metadata.cache_clear()
     if hasattr(_detect_k8s_context, "cache_clear"):

@@ -171,7 +171,8 @@ def test_trace_context_goes_to_the_gateway_and_no_other_host(
     sent = {request.url.split("?")[0]: request.headers for request in web.recorded}
     gateway = sent[f"{GATEWAY}/chat/completions"]
     http_span = _by_name(otlp.spans)["POST"]
-    assert gateway["traceparent"] == f"00-{http_span.trace_id}-{http_span.span_id}-01"
+    assert gateway["traceparent"].startswith(f"00-{http_span.trace_id}-{http_span.span_id}-")
+    assert int(gateway["traceparent"].rsplit("-", 1)[-1], 16) & 1 == 1
     assert "traceparent" not in sent["https://example.com/other"]
 
 

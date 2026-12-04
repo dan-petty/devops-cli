@@ -166,10 +166,19 @@ def test_llm_client_chat_defaults_to_high_priority(
     monkeypatch: pytest.MonkeyPatch, config: Any
 ) -> None:
     """Verify LLMClient.chat records HIGH priority on the dispatch telemetry span."""
+    from devops_cli.telemetry.exporter import OtlpSignal
+    from tests.support.fakes.otlp import decode_export
+
     config(telemetry={"enabled": True})
     sent_spans: list[dict[str, Any]] = []
     tracer = get_tracer()
-    monkeypatch.setattr(tracer, "_send_payload", lambda path, p: sent_spans.append(p))
+    monkeypatch.setattr(
+        tracer,
+        "export_encoded",
+        lambda sig, body, ct: (sent_spans.append(decode_export(OtlpSignal(sig), body, ct)), True)[
+            1
+        ],
+    )
 
     cfg = AIConfig(provider="ollama", model="test-model", ollama_urls=["http://example.com:11434"])
     client = LLMClient(cfg)
@@ -191,6 +200,7 @@ def test_llm_client_chat_defaults_to_high_priority(
 
     res = client.chat("system instructions", "hello interactive user", use_cache=False)
     assert str(res) == "OK"
+    tracer.flush()
 
     dispatch_spans = [
         span
