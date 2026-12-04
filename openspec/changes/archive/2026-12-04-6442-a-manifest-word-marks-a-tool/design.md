@@ -21,9 +21,10 @@
   deployed text, so the `image:` value `image: ghcr.io/berriai/litellm:main` and the workflow line
   `uses: semantic-release/github@v6` both count, and a package install line such as
   `RUN apt-get install -y --no-install-recommends jq` counts the program `jq`.
-- **Keep the census scenario of the delta and its fixture as they are**: the floor of 55 is the
-  owner's, and #7157 re-records the fixture before this change. The replay measures 40 of the 58 tools
-  in use over the deployed paths of the base and 34 of the 58 with no deployed reference.
+- **Keep the census scenario and its fixture**: #7157 re-recorded the fixture with structured
+  reference lines at `3a671b50b`, and the owner set the floor of 40 of the 40 target tools before
+  this change. The replay of the base measured 40 of the 58 tools in use over the deployed paths and
+  34 of the 58 with no deployed reference, so the earlier floor of 55 could not hold.
 - **Leave the verdict logic alone**: `src/devops_cli/roadmap/alternatives.py` turns a `covers` or
   `partly` reply into `in-use` from the inventory. The false `in-use` comes from the inventory, and
   #6347 already updated `_verdict_of` for standard library tools.
@@ -42,7 +43,7 @@
   `k8s/devops/dashboards/ai-spend.json:857` holds `"legendFormat": "requests",`, so the two false hits
   stay. The entries come from the source modules alone.
 - **Lower the floor of 55 in this change**: AGENTS.md rule 5 lets only the owner lower a threshold, and
-  the replay gives 34 of the 58 tools in use. #7157 re-records the fixture and the owner sets the
-  floor.
+  the replay gave 34 of the 58 tools in use. #7157 re-recorded the fixture and the owner set the floor
+  of 40.
 - **Change the verdict logic of `alternatives.py`**: #6347 already changed `_verdict_of`, and the false
   `in-use` comes from the inventory alone, so a second change of the same lines mixes two concerns.

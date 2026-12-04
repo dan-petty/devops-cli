@@ -6,8 +6,10 @@ sources say that a tool is in use, the cheapest first:
 - the SPDX SBOM that the GitHub dependency graph exports for the default branch: one request, and a
   package URL for each package of a manifest, a lock file or a workflow;
 - the files of the deployed paths of a clone (`roadmap.alternatives.inventory_paths`): a service,
-  an image or a CLI that no manifest names, such as LiteLLM or Grafana, which the paths name as a
-  whole word, in any case, as `git grep -i -w -F` finds it;
+  an image or a CLI that no manifest names, such as LiteLLM or kubectl, which the paths name by a
+  structured reference: the full `owner/name` of the tool in any case, a package install line that
+  names it, or an exact entry of the tool list that the deployed source modules hold. A manifest
+  key and a common word name no tool (#6442);
 - the packages that deps.dev links to the GitHub project of the tool as their source: a repository
   whose package has another name, such as `modelcontextprotocol/python-sdk` and `mcp`.
 
@@ -19,9 +21,10 @@ in the canonical form of `packaging`.
 
 from __future__ import annotations
 
+import ast
 import logging
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -198,27 +201,127 @@ def tool_names(url: str) -> list[str]:
     return [name] if name else []
 
 
-def _whole_word(name: str) -> re.Pattern[str]:
-    """`name` as `git grep -i -w -F` finds it: a fixed string, in any case, with no letter, digit
-    or `_` next to it."""
-    return re.compile(rf"(?<!\w){re.escape(name)}(?!\w)", re.IGNORECASE)
+def _slug_pattern(slug: str) -> re.Pattern[str]:
+    """The full `owner/name` of a tool as a deployed file writes it: a fixed string, in any case,
+    with no letter, digit or `_` next to it."""
+    return re.compile(rf"(?<!\w){re.escape(slug)}(?!\w)", re.IGNORECASE)
 
 
-def _read_files(root: Path, paths: Sequence[str]) -> tuple[str, frozenset[str]]:
-    """The text and lower-cased suffixes of each file under the deployed `paths` of the clone at
-    `root`. A path that the clone does not hold is left out, and a symbolic link is not
-    followed."""
-    texts: list[str] = []
-    suffixes: set[str] = set()
+# The install commands whose arguments name a package that a deployed file installs (#6442): the
+# package managers of a Dockerfile, a workflow and a shell script. The pattern reads the arguments
+# of one command on its line, up to the end of the command.
+_INSTALL_COMMANDS = (
+    "apt-get install",
+    "apt install",
+    "apk add",
+    "cargo install",
+    "gem install",
+    "go install",
+    "npm install",
+    "pip install",
+    "pip3 install",
+    "yarn add",
+)
+_INSTALL_LINE = re.compile(rf"(?:{'|'.join(_INSTALL_COMMANDS)})\b([^\n;&|]*)", re.IGNORECASE)
+
+
+def _package_name(token: str) -> str | None:
+    """The package name of one argument of an install command: no quote, no option and no
+    version."""
+    if token.startswith("-"):
+        return None
+    name = token.strip("\"'`,").removeprefix("@").split("@")[0].split("=")[0]
+    return name.casefold() or None
+
+
+def _install_packages(text: str) -> frozenset[str]:
+    """The package names that the install lines of `text` name, in lower case."""
+    names: set[str] = set()
+    for match in _INSTALL_LINE.finditer(text):
+        for token in match.group(1).split():
+            if name := _package_name(token):
+                names.add(name)
+    return frozenset(names)
+
+
+def _first_string(arguments: Sequence[ast.expr]) -> str | None:
+    """The first string argument of `arguments`, or None."""
+    for argument in arguments:
+        if isinstance(argument, ast.Constant) and isinstance(argument.value, str):
+            return argument.value
+    return None
+
+
+def _value_tools(value: ast.expr | None) -> Iterator[str]:
+    """The program names of a module-level value: the first string argument of a call, and that
+    argument in each call of a tuple, a list or a set."""
+    if value is None:
+        return
+    if isinstance(value, (ast.Tuple, ast.List, ast.Set)):
+        for element in value.elts:
+            yield from _value_tools(element)
+    elif isinstance(value, ast.Call):
+        name = _first_string(value.args)
+        if name is not None:
+            yield name
+
+
+def _statement_tools(node: ast.stmt) -> Iterator[str]:
+    """The program names that one module-level statement of a deployed source module holds: the
+    string of an assignment to an upper-case name, and the first string argument of a call. A
+    docstring and a dict key name no program (#6442)."""
+    if isinstance(node, ast.Expr):
+        yield from _value_tools(node.value)
+        return
+    if isinstance(node, ast.Assign):
+        targets: list[ast.expr] = node.targets
+        value: ast.expr | None = node.value
+    elif isinstance(node, ast.AnnAssign):
+        targets = [node.target]
+        value = node.value
+    else:
+        return
+    if isinstance(value, ast.Constant) and isinstance(value.value, str):
+        if any(isinstance(target, ast.Name) and target.id.isupper() for target in targets):
+            yield value.value
+    else:
+        yield from _value_tools(value)
+
+
+def _tool_entries(source: str) -> frozenset[str]:
+    """The program names that a deployed source module holds, in lower case."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError, ValueError:
+        return frozenset()
+    entries = {entry for node in tree.body for entry in _statement_tools(node)}
+    return frozenset(entry.casefold() for entry in entries)
+
+
+def _deployed_files(root: Path, paths: Sequence[str]) -> Iterator[Path]:
+    """Each file under the deployed `paths` of the clone at `root`. A path that the clone does not
+    hold is left out, and a symbolic link is not followed."""
     for path in paths:
         target = safe_resolve_subpath(root, path)
         files = [target] if target.is_file() else sorted(target.rglob("*"))
-        for file in files:
-            if file.is_file() and not file.is_symlink():
-                texts.append(file.read_text(encoding="utf-8", errors="ignore"))
-                if file.suffix:
-                    suffixes.add(file.suffix.lower())
-    return "\n".join(texts), frozenset(suffixes)
+        yield from (file for file in files if file.is_file() and not file.is_symlink())
+
+
+def _read_files(root: Path, paths: Sequence[str]) -> tuple[str, frozenset[str], frozenset[str]]:
+    """The text, the lower-cased suffixes and the tool list of each file under the deployed `paths`
+    of the clone at `root`."""
+    texts: list[str] = []
+    suffixes: set[str] = set()
+    tools: set[str] = set()
+    for file in _deployed_files(root, paths):
+        text = file.read_text(encoding="utf-8", errors="ignore")
+        texts.append(text)
+        suffix = file.suffix.lower()
+        if suffix:
+            suffixes.add(suffix)
+        if suffix == ".py":
+            tools |= _tool_entries(text)
+    return "\n".join(texts), frozenset(suffixes), frozenset(tools)
 
 
 def _stdlib_in_use(project: str | None, packages: frozenset[str], suffixes: frozenset[str]) -> bool:
@@ -331,31 +434,50 @@ def direct_dependents(name: str, version: str) -> int:
 
 @dataclass
 class Inventory:
-    """The tools in use of one repository at HEAD: the keys of the packages of its SBOM, and the
-    text and suffixes of the deployed files of a clone. One run reads it once, and keeps what
-    deps.dev said of each project it asked about."""
+    """The tools in use of one repository at HEAD: the keys of the packages of its SBOM, the text
+    and suffixes of the deployed files of a clone, and the programs of its tool list. One run reads
+    it once, and keeps what deps.dev said of each project it asked about."""
 
     packages: frozenset[str] = frozenset()
     deployed: str = ""
     suffixes: frozenset[str] = frozenset()
+    tools: frozenset[str] = frozenset()
+    _installed: frozenset[str] = field(default_factory=frozenset, init=False, repr=False)
     _linked: dict[str, frozenset[str]] = field(default_factory=dict, init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        self._installed = _install_packages(self.deployed)
 
     def uses(self, url: str, project: str | None) -> bool:
         """Whether the repository uses the tool at `url`, whose GitHub project is `project`:
-        the SBOM holds its package, the deployed files name it, the repository uses its
-        language's standard library, or the SBOM holds a package that deps.dev links to its
-        project. deps.dev is asked only when the SBOM holds a package and the earlier checks do
-        not match. Raises as deps.dev raises."""
+        the SBOM holds its package, the deployed files name it by a structured reference, the
+        repository uses its language's standard library, or the SBOM holds a package that deps.dev
+        links to its project. deps.dev is asked only when the SBOM holds a package and the earlier
+        checks do not match. Raises as deps.dev raises."""
         project = project or project_of(url)
         if _tool_keys(url, project) & self.packages:
             return True
-        if any(_whole_word(name).search(self.deployed) for name in tool_names(url)):
+        if self._names_tool(url, project):
             return True
         if _stdlib_in_use(project, self.packages, self.suffixes):
             return True
         if project is None or not self.packages:
             return False
         return bool(self._linked_to(project) & self.packages)
+
+    def _names_tool(self, url: str, project: str | None) -> bool:
+        """Whether the deployed files name the tool: an exact entry of the tool list, the full
+        `owner/name` of its repository, or its name in a package install line."""
+        names = {name.casefold() for name in tool_names(url)}
+        if not names:
+            return False
+        if names & self.tools:
+            return True
+        if project and project.startswith(f"{_GITHUB_PROJECT}/"):
+            slug = project.removeprefix(f"{_GITHUB_PROJECT}/")
+            if _slug_pattern(slug).search(self.deployed):
+                return True
+        return bool(names & self._installed)
 
     def shared_packages(self, project: str) -> int:
         """How many PyPI packages of the SBOM deps.dev links to `project` as their source: the
@@ -373,8 +495,11 @@ class Inventory:
 def read_inventory(store: RoadmapStore, source: Path | None, paths: Sequence[str]) -> Inventory:
     """The inventory of the repository of `store`: one read of its SBOM, and the deployed `paths`
     of the clone at `source` when the run has one."""
-    deployed, suffixes = _read_files(source, paths) if source is not None else ("", frozenset())
-    return Inventory(package_keys(store.dependency_purls()), deployed, suffixes)
+    packages = package_keys(store.dependency_purls())
+    if source is None:
+        return Inventory(packages)
+    deployed, suffixes, tools = _read_files(source, paths)
+    return Inventory(packages, deployed, suffixes, tools)
 
 
 __all__ = [

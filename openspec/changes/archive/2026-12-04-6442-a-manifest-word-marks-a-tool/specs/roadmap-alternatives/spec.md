@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: A tool in use gives in-use with no proposal
-When no ADR gave `rejected`, the job SHALL give `in-use` to a check whose reply gives `covers` or `partly` for a tool that the inventory holds: the SBOM holds its repository or package, the deployed files hold a structured reference to it, or the SBOM holds a package that deps.dev links to its GitHub project. A manifest key and a common word mark no tool. The job SHALL ask deps.dev only when the SBOM holds a package. The block SHALL say that the repository already uses the tool.
+When no ADR gave `rejected`, the job SHALL give `in-use` to a check whose reply gives `covers` or `partly` for a tool that the inventory holds: the SBOM holds its repository or package, the deployed files hold a structured reference to it, or the SBOM holds a package that deps.dev links to its GitHub project as the source. The job SHALL ask deps.dev only when the SBOM holds a package. The block of the check SHALL say that the repository already uses the tool.
 
 #### Scenario: A package of the SBOM
 - **WHEN** the SBOM holds `pkg:pypi/mcp@2.3.0` and the reply gives `covers` for `https://pypi.org/project/MCP`
@@ -24,8 +24,13 @@ When no ADR gave `rejected`, the job SHALL give `in-use` to a check whose reply 
 - **THEN** the check keeps `covers` and sends no deps.dev request
 
 #### Scenario: The census
-- **WHEN** a test replays the 97 `covers` and `partly` checks of the census of 2026-11-11 over the SBOM and the deployed words recorded at its commit
-- **THEN** at least 55 of the 58 tools in use give `in-use`
+- **WHEN** a test replays the 97 `covers` and `partly` checks of the census of 2026-11-11 over the SBOM, the `deps.dev` links, and the structured deployed reference lines recorded at `3a671b50b`
+- **THEN** at least 40 of the 40 target tools give `in-use`
+
+## ADDED Requirements
+
+### Requirement: A structured reference of the deployed files marks a tool in use
+The inventory SHALL mark a tool in use from the deployed files only when they hold its full `owner/name` in any case, a package install line that names it, or an exact entry of the tool list of the deployed source modules. A manifest key and a common word SHALL mark no tool.
 
 #### Scenario: A manifest key names no tool
 - **WHEN** `Inventory.uses` reads deployed text whose only mention of the two names is the manifest keys `resources.limits` and `resources.requests`
@@ -35,9 +40,17 @@ When no ADR gave `rejected`, the job SHALL give `in-use` to a check whose reply 
 - **WHEN** `Inventory.uses` reads deployed text whose only mention of the tool name is the word `github`
 - **THEN** it gives `False` for `https://github.com/semantic-release/github`
 
+#### Scenario: An image reference names a tool
+- **WHEN** `Inventory.uses` reads the deployed text `image: ghcr.io/berriai/LiteLLM:main`
+- **THEN** it gives `True` for `https://pypi.org/project/litellm` with project `github.com/BerriAI/litellm`
+
 #### Scenario: A chart reference names a tool
 - **WHEN** `Inventory.uses` reads the deployed text `chart: oci://ghcr.io/berriai/litellm`
 - **THEN** it gives `True` for `https://pypi.org/project/litellm` with project `github.com/BerriAI/litellm`
+
+#### Scenario: A full owner/name reference names a tool
+- **WHEN** `Inventory.uses` reads the deployed text `uses: semantic-release/github@v6`
+- **THEN** it gives `True` for `https://github.com/semantic-release/github`
 
 #### Scenario: A package install line names a tool
 - **WHEN** `Inventory.uses` reads the deployed text `RUN apt-get install -y --no-install-recommends jq`

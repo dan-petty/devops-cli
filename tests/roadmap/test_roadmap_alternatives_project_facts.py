@@ -158,7 +158,7 @@ def test_a_tool_whose_package_the_sbom_holds_is_in_use(
 def test_a_tool_that_the_deployed_paths_of_the_clone_name_is_in_use(
     store: InMemoryRoadmapStore, tmp_path: Path
 ) -> None:
-    """A service or a CLI that no manifest names: the deployed paths name it as a whole word, in
+    """A service or a CLI that no manifest names: the deployed paths name its full `owner/name` in
     any case. A word in another path, or a longer word, names no tool."""
     (tmp_path / "k8s" / "gateway").mkdir(parents=True)
     (tmp_path / "k8s" / "gateway" / "deployment.yaml").write_text(
@@ -181,6 +181,144 @@ def test_a_tool_that_the_deployed_paths_of_the_clone_name_is_in_use(
     ]
 
     assert verdicts == [Verdict.IN_USE, Verdict.COVERS, Verdict.COVERS]
+
+
+_MANIFEST_KEYS = "resources:\n  limits:\n    cpu: 10m\n  requests:\n    cpu: 10m\n"
+
+
+@pytest.mark.parametrize(
+    ("url", "project", "text"),
+    [
+        pytest.param(
+            "https://pypi.org/project/limits",
+            "github.com/alisaifee/limits",
+            _MANIFEST_KEYS,
+            id="limits-key",
+        ),
+        pytest.param(
+            "https://pypi.org/project/requests",
+            "github.com/psf/requests",
+            _MANIFEST_KEYS,
+            id="requests-key",
+        ),
+        pytest.param(
+            "https://github.com/semantic-release/github",
+            "github.com/semantic-release/github",
+            "github: enabled\n",
+            id="common-word",
+        ),
+    ],
+)
+def test_a_manifest_key_or_a_common_word_names_no_tool(url: str, project: str, text: str) -> None:
+    """`Inventory.uses` reads a structured reference only (#6442): the Kubernetes keys
+    `resources.limits` and `resources.requests` and the word `github` name no tool."""
+    assert Inventory(frozenset(), text).uses(url, project) is False
+
+
+@pytest.mark.parametrize(
+    ("url", "project", "text"),
+    [
+        pytest.param(
+            "https://pypi.org/project/litellm",
+            "github.com/BerriAI/litellm",
+            "image: ghcr.io/berriai/LiteLLM:main\n",
+            id="image",
+        ),
+        pytest.param(
+            "https://pypi.org/project/litellm",
+            "github.com/BerriAI/litellm",
+            "chart: oci://ghcr.io/berriai/litellm\n",
+            id="chart",
+        ),
+        pytest.param(
+            "https://github.com/semantic-release/github",
+            "github.com/semantic-release/github",
+            "uses: semantic-release/github@v6\n",
+            id="workflow-reference",
+        ),
+        pytest.param(
+            "https://github.com/jqlang/jq",
+            "github.com/jqlang/jq",
+            "RUN apt-get install -y --no-install-recommends jq\n",
+            id="install-line",
+        ),
+    ],
+)
+def test_a_structured_reference_of_the_deployed_text_names_the_tool(
+    url: str, project: str, text: str
+) -> None:
+    """An image, a chart, a workflow `uses:` line and a package install line name the tool of the
+    reference (#6442)."""
+    assert Inventory(frozenset(), text).uses(url, project) is True
+
+
+def test_an_exact_tool_list_entry_names_the_tool() -> None:
+    """The tool list of the deployed source modules holds the program names (#6442)."""
+    inventory = Inventory(tools=frozenset({"trivy"}))
+
+    assert inventory.uses("https://github.com/aquasecurity/trivy", None) is True
+
+
+def test_the_tool_list_of_the_deployed_source_modules_holds_its_programs(
+    store: InMemoryRoadmapStore, tmp_path: Path
+) -> None:
+    """`read_inventory` parses the deployed source modules with `ast`: the string of an assignment
+    to an upper-case name and the first string argument of a call are entries, and a dict key and
+    a docstring are none (#6442)."""
+    commands = tmp_path / "src" / "devops_cli" / "config" / "commands.py"
+    commands.parent.mkdir(parents=True)
+    commands.write_text(
+        '"""The commands, such as `vale`."""\n\nBIN_OPA: str = "opa"\n',
+        encoding="utf-8",
+    )
+    runner = tmp_path / "src" / "devops_cli" / "roadmap" / "runner_tools.py"
+    runner.parent.mkdir(parents=True)
+    runner.write_text(
+        'RUNNER_TOOLS = (_devtools("jq", "test:live"),)\n\nNOT_IN_RUNNER = {"vale": "reason"}\n',
+        encoding="utf-8",
+    )
+    inventory = read_inventory(
+        store,
+        tmp_path,
+        ("src/devops_cli/config/commands.py", "src/devops_cli/roadmap/runner_tools.py"),
+    )
+
+    assert inventory.tools == frozenset({"opa", "jq"})
+
+
+@pytest.mark.parametrize(
+    ("url", "project", "text"),
+    [
+        pytest.param(
+            "https://pypi.org/project/limits",
+            "github.com/alisaifee/limits",
+            _MANIFEST_KEYS,
+            id="limits",
+        ),
+        pytest.param(
+            "https://github.com/semantic-release/github",
+            "github.com/semantic-release/github",
+            "github: enabled\n",
+            id="semantic-release-github",
+        ),
+    ],
+)
+def test_a_partly_reply_whose_tool_no_structured_reference_names_stays_partly(
+    store: InMemoryRoadmapStore, url: str, project: str, text: str
+) -> None:
+    """The check keeps the verdict of a `partly` reply when the inventory finds no use of the
+    tool (#6442)."""
+    number = _item(store)
+
+    check = _check(
+        store,
+        number,
+        _facts(url, project=project),
+        inventory=Inventory(frozenset(), text),
+        verdict=Verdict.PARTLY,
+    )
+
+    assert (check.verdict, check.in_repository) == (Verdict.PARTLY, False)
 
 
 def test_a_github_tool_whose_package_deps_dev_links_and_the_sbom_holds_is_in_use(
@@ -491,7 +629,7 @@ def test_replay_of_known_false_rejections_gives_no_rejected(
     """Replays of #5524, #5323 and #4719 with repo ADRs give no `rejected` verdict (#6441)."""
     store = InMemoryRoadmapStore(repo=repo, is_private=False)
     number = _item(store, "Check item")
-    inventory = Inventory(frozenset(), "image: registry.k8s.io/kubernetes/pause:3.9\n")
+    inventory = Inventory(frozenset(), "image: ghcr.io/kubernetes/kubernetes:pause-3.9\n")
 
     check = _check(
         store,
