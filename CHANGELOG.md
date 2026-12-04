@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.279.7](https://github.com/dan-petty/devops-cli/compare/v0.279.6...v0.279.7) (2026-12-04)
+
+
+### Code Refactoring
+
+* **roadmap:** check a stage plan with openspec validate only ([#8356](https://github.com/dan-petty/devops-cli/issues/8356)) ([139c7b0](https://github.com/dan-petty/devops-cli/commit/139c7b0fd649e170cb23d9b40525eaeef5e23f71))
+
 ## [0.279.6](https://github.com/dan-petty/devops-cli/compare/v0.279.5...v0.279.6) (2026-12-04)
 
 
