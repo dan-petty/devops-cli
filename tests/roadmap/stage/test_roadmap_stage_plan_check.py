@@ -10,7 +10,6 @@ with no push and no pull request.
 
 from __future__ import annotations
 
-import json
 from datetime import date
 from typing import TYPE_CHECKING
 
@@ -18,10 +17,9 @@ import pytest
 
 from devops_cli.config.defaults import DEFAULT_ROADMAP_STAGE_STEP_TOKENS
 from devops_cli.lang import MESSAGES
-from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.plan_check import PlanFolder, staged_problems
 from devops_cli.roadmap.plan_read import read_change
-from devops_cli.roadmap.stage.stage import StagePlan, parse_filters, plan_stage
+from devops_cli.roadmap.stage.stage import StagePlan, parse_filters
 from devops_cli.roadmap.stage.stage_change import (
     StageProposal,
     pull_request_body,
@@ -37,15 +35,14 @@ from tests.support.roadmap_stage import (
     STAGE_REPO,
     VALID_REPORT,
     StageRepo,
-    apply_stage,
     seed_stageable,
+    stage_plan,
     validate_args,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from tests.support.fakes.model import ModelFake
     from tests.support.fakes.openspec import OpenSpecFake
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
@@ -115,39 +112,9 @@ def _no_files_line(title: str) -> str:
 
 
 def _plan(store: InMemoryRoadmapStore, repo: StageRepo) -> StagePlan:
-    return plan_stage(
+    return stage_plan(
         store, repo=STAGE_REPO, source=repo.clone, filters=parse_filters(()), model=None
     )
-
-
-def test_a_plan_that_the_plan_check_refuses_goes_back_to_the_planner_as_a_gate_return(
-    store: InMemoryRoadmapStore, stage_repo: StageRepo, model_fake: ModelFake
-) -> None:
-    refused = _packs_no_file()
-    model_fake.answer(refused, make_stage_proposal())
-
-    plan = _plan(store, stage_repo)
-
-    returned = json.loads(model_fake.calls[1].prompt)
-    assert model_fake.call_count == 2
-    assert returned["problem"] == _no_files_line(refused.groups[0].title)
-    assert [change.proposal for change in plan.ready] == [make_stage_proposal()]
-    assert [attempt.gate_returns for attempt in plan.attempts] == [1]
-
-
-def test_a_plan_that_the_plan_check_refuses_after_each_return_is_never_pushed(
-    store: InMemoryRoadmapStore, stage_repo: StageRepo, model_fake: ModelFake
-) -> None:
-    model_fake.answer(_packs_no_file())
-
-    plan = _plan(store, stage_repo)
-    applied = apply_stage(store, plan, source=stage_repo.clone)
-
-    (failure,) = plan.failed
-    assert (plan.ready, applied.staged) == ((), ())
-    assert failure.failure_class is FailureClass.PLAN_DEFECT
-    assert "group-no-files" in failure.reason
-    assert stage_repo.origin_git("branch", "--format=%(refname:short)").split() == ["main"]
 
 
 def _folder(repo: StageRepo, change: str, files: Mapping[str, str]) -> PlanFolder:

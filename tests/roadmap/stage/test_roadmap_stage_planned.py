@@ -11,7 +11,7 @@ import pytest
 
 from devops_cli.exceptions import GitOperationError
 from devops_cli.roadmap.planned import open_plan_creates, read_planned_changes
-from devops_cli.roadmap.stage.stage import StagePlan, parse_filters, plan_stage
+from devops_cli.roadmap.stage.stage import StagePlan, parse_filters
 from devops_cli.roadmap.stores.store import GitHubState, ItemField, StageRecordKey
 from tests.support.builders import make_stage_proposal
 from tests.support.fakes.github import github_json
@@ -24,6 +24,7 @@ from tests.support.roadmap_stage import (
     STAGE_REPO,
     StageRepo,
     seed_stageable,
+    stage_plan,
 )
 
 if TYPE_CHECKING:
@@ -48,7 +49,7 @@ def stage_edges(model_fake: ModelFake, openspec_fake: OpenSpecFake) -> None:
 
 
 def _plan(store: InMemoryRoadmapStore, repo: StageRepo, *, item: int | None = None) -> StagePlan:
-    return plan_stage(
+    return stage_plan(
         store, repo=STAGE_REPO, source=repo.clone, filters=parse_filters(()), item_number=item
     )
 

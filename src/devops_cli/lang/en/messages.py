@@ -4446,7 +4446,7 @@ class RoadmapMessages:
         "Split the group: the plan check keeps the budget of the step."
     )
     stage_owner_question_evidence: str = 'The task group "{title}" holds {tokens} tokens: {url}'
-    stage_split_record: str = "{title} ({tokens} tokens)"
+    stage_needs_split_group: str = "{title} ({tokens} tokens)"
     stage_probe_path_present: str = "The path `{path}` is a file of the staging commit."
     stage_probe_path_missing: str = "The path `{path}` is no file of the staging commit. {removal}"
     stage_probe_path_missing_root: str = (
@@ -4512,11 +4512,6 @@ class RoadmapMessages:
     # The time budget of a step (#5363).
     time_budget_spent: str = (
         "The time budget of {seconds} seconds ({setting}) is spent, so {work} does not start."
-    )
-    # The step fix-plan (#5061).
-    fix_plan_no_review: str = (
-        "The step fix-plan needs the model review of the verification task, and the planner has "
-        "none."
     )
     fix_checks_sigterm: str = (
         "SIGTERM ended fix-checks before its result line: exit 75, so the Service can start the "

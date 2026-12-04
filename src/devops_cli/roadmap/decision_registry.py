@@ -14,8 +14,7 @@ from typing import Final
 from devops_cli.roadmap.alternatives_reply_fixable import REPLY_FIXABLE
 from devops_cli.roadmap.decision_point import Registry
 from devops_cli.roadmap.references.relevance import REFERENCE_RELEVANCE
-from devops_cli.roadmap.stage.stage_jev_screen import VERIFY_SCREEN
 
-REGISTRY: Final[Registry] = Registry((VERIFY_SCREEN, REPLY_FIXABLE, REFERENCE_RELEVANCE))
+REGISTRY: Final[Registry] = Registry((REPLY_FIXABLE, REFERENCE_RELEVANCE))
 
 __all__ = ["REGISTRY"]

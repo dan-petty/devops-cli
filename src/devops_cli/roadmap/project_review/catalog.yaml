@@ -865,16 +865,6 @@ facts:
     definition: >-
       The tool answers that a limit cut, for each row and limit, of all repositories: the counter
       has no repo label.
-  - id: prometheus.stage_gate_refusals
-    reader: prometheus
-    section: agentic_jobs
-    query: sum(increase(devops_cli_roadmap_stage_gate_refusals_total{repo="{repo}"}[{range}]))
-    shape: scalar
-    base: 'devops_cli_roadmap_stage_gate_refusals_total{repo="{repo}"}'
-    unit: refusals
-    definition: >-
-      The replies of the stage model of the repository that a stage gate refused, one for each
-      gate that found a problem in a reply, a decision point of the stage job.
   # ── Dependency updates ────────────────────────────────────────────────────
   - id: listing.renovate_opened
     reader: listing

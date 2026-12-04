@@ -4,9 +4,7 @@ The job turns each item that a label filter names into a branch `<type>/<issue>-
 fetched default branch, with the OpenSpec change `openspec/changes/<issue>-<slug>/` written from
 the refined body, one commit by the identity of the session, and a draft pull request whose title
 is `docs(spec): plan #<issue> <summary>` (a plan is no fix: #2714) and whose body starts with
-`Plans #<issue>`. The reply schema holds no limit on the length of the body text: a text over its
-room in the plan form gets a shorter text from one turn of the body rewrite (`pull_retry`), and
-the proposal keeps the full text (#6319). The job never changes the item's Status. The staged
+`Plans #<issue>`. The job never changes the item's Status. The staged
 branch and the draft are the record. The job does not mark the draft ready: the row `watch`
 of the Service does, when the checks of the draft have passed.
 
@@ -37,50 +35,12 @@ returns the item to New with one comment that lists the problems of the last pla
 lane goes to the other Ready items. A body edit starts a new count, and a failure of another
 class leaves the count as it is.
 
-**Plan.** For each item the job plans a `StageProposal` with an agent that reads the repository
-before it answers (`ai.for_task("stage")`, prompt `roadmap_stage_change.md`, and the read-only
-tools of `stage_tools`, with the prompt `roadmap_stage_tools.md`, #3037). A plan run has a budget
-of tool calls and requests (`stage_toolbox`), and its tools end when its messages fill the context
-window; a run that passes the budget fails the item. Without a
-`ToolboxModel` the planner makes the one call with no tool, as the tests and the option
-`--no-toolbox` of the golden-set run do. The job measures each task group
-(`stage_change.measure_groups`) and asks once for a split of the groups over `--step-tokens`. A group costs what its step reads: the
-files that its tasks name, each packed to at most `CONST_ROADMAP_IMPLEMENT_FILE_MAX_TOKENS` tokens
-(`step_files`). A group still over the budget stops the item (`OverBudget`). The job validates the
-change with `openspec validate --strict` in a scratch directory when the binary is on `PATH`; a
-failure goes back to the model `roadmap.stage.gate_returns` times, and a failure after the last
-return stops the item. A reply the rules refuse (`check_proposal`) takes the same returns. A reply
-that the checks refuse at the last return gets one more return when no finding of the reply before
-it stays and no finding has the fix class `never` (`gate_extension`, #4851), once for each item. A
-group that changes no file, has a blank text, or breaks the rules of its kind (`GroupKind`: a `behavior`
-group has a test and changes a path under `src/`, and an `other` group has no test and one of
-`verify` and `process`) fails the schema of the reply, and `chat_structured` sends it back once
-(`_REPLY_RETURNS`). A reply to a return or to a repair round that breaks the schema after that
-retry goes back to the planner with the earlier plan, its problem and the violations, in the same
-returns of `roadmap.stage.gate_returns`, and the item ends with the class `parser` once they are
-spent (#6357). A first reply has no earlier plan, so its schema failure ends the item. A reply
-that names a path that is no file of the staged commit, and that no
-group up to its own creates (`stage_paths`), is sent back as a refused reply: the problem lists the
-files with the same name, and a missing path after the last return stops the item, so no draft
-opens. The groups of a split are checked in the same
-way. After the checks, the model review of the plan (`stage_verify`, #3153) reads the issue, the
-plan and the files that the plan cites, and reads the repository with the read tools, on the model
-of the task `stage_review` (#3039, #5903). A finding is open when it is of the type `missing_path`,
-`false_premise`, `ignores_existing_code`, `task_order`, `verify_form`, `spec_delta_wrong` or
-`criterion_dropped` and quotes its evidence, or when it reports a placeholder. An open finding sends
-the plan back to the planner, with each open finding of that round (#5059). It does so
-`roadmap.stage.verify_repair_rounds` times, and once more while a review fixes more earlier findings
-than it adds, up to `roadmap.stage.verify_repair_rounds_ceiling` rounds (#3039, #5066). Each
-review after a repair is a later review: it gets the open findings of the review before it and the
-text that the revision changed, says for each finding whether it still holds, and opens a new
-finding only in the changed text (#5409). No round starts
-after the Service stops (#4925). If the last review has an open finding, the job puts the
-finding first in the comment (#3264) and in the plan-state comment, and sets no label. The comment
-lists every other finding of each round (#3039).
-The review never merges and never marks a draft ready. `plan_item` plans one item with a given client
-and checkout: the golden set of the job runs
-it on each case (`stage_eval_run`, #3028). The plan writes nothing to git or to GitHub. A model call
-that fails skips its item; rejected credentials stop the run.
+**Plan.** The stage Job plans one item in three phases (`stage_job_phases`): `prepare` reads the
+round and the item, `agent` runs the coding agent in a work folder, and `publish` checks the
+patch of the agent and writes the plan with `StageWriter`. This module holds the reads of the
+round (`read_stage_round`, `select_stageable`), the types of a plan (`StagedChange`, `StagePlan`)
+and the writes (`StageWriter`, `write_each`). It makes no model call. A model call that fails
+ends its item; rejected credentials stop the run.
 
 **Rejected plans.** Before it selects, the job reads the plan pull request of each staged New or
 Ready item (`stage_rejected.closed_plans`). One that closed with no merge is a rejected plan. The
@@ -95,31 +55,23 @@ of the job judged them. `devops roadmap explain` gives the reason of one issue (
 
 from __future__ import annotations
 
-import json
 import logging
 import shutil
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass, field, replace
-from datetime import UTC, date, datetime
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from enum import StrEnum
 from functools import cache, cached_property, partial
 from pathlib import Path
-from typing import Any, Final, NamedTuple, NoReturn, Protocol
+from typing import Final, NamedTuple, Protocol
 
 from pydantic import BaseModel
-from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior, UserError
-from pydantic_ai.models.decision import NoulQuestion
 
-from devops_cli.ai.client import LLMClient, get_llm_client
 from devops_cli.ai.client.models import (
     AIClientError,
-    AICredentialsError,
     StructuredOutputValidationError,
 )
-from devops_cli.ai.context_budget import count_tokens, truncate_to_token_limit
-from devops_cli.ai.jev import JevRouteDecision, route_with_jev
-from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.commands import BIN_OPENSPEC
 from devops_cli.config.constants import (
     CONST_CI_WORKFLOW_FILE,
@@ -128,17 +80,13 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_IMPLEMENT_FILE_MAX_TOKENS,
     CONST_ROADMAP_PLANNED_LIMIT_PRIORITIES,
     CONST_ROADMAP_PRIORITY_VALUES,
-    CONST_ROADMAP_STAGE_BODY_MAX_TOKENS,
     CONST_ROADMAP_STAGE_COMMENT_MARKER,
-    CONST_ROADMAP_STAGE_COMMENTS_MAX_TOKENS,
-    CONST_ROADMAP_STAGE_CONTEXT_MAX_TOKENS,
-    CONST_ROADMAP_STAGE_PROBE_MAX_COMMANDS,
     CONST_ROADMAP_STAGE_REFUSED_PROBLEM_MAX_CHARS,
+    CONST_ROADMAP_STAGE_VIOLATIONS_SHOWN,
     CONST_ROADMAP_STATUS_READY,
 )
 from devops_cli.config.defaults import DEFAULT_CI_JOB_TIME_RUNS
 from devops_cli.config.settings import load_settings
-from devops_cli.core import clock
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions import (
     DevOpsCLIError,
@@ -153,7 +101,6 @@ from devops_cli.exceptions import (
     RoadmapTimeBudgetError,
     ServiceStoppingError,
     ToolExecutionError,
-    ValidationError,
 )
 from devops_cli.git.branch_form import branch_name, issue_of_branch
 from devops_cli.git.worktree_add import (
@@ -171,68 +118,41 @@ from devops_cli.openspec.tool import OpenSpecTool, isolated_openspec
 from devops_cli.roadmap.agent_run import (
     RunTrace,
     ToolCallRecord,
-    TraceFacts,
     body_error_text,
-    ensure_agent_run_context,
 )
 from devops_cli.roadmap.body_hash import body_hashes, hash_text, without_alternatives
 from devops_cli.roadmap.claim import claimed_by
 from devops_cli.roadmap.clone_git import branch_authors, default_branch, git
 from devops_cli.roadmap.commit_title import commit_summary, commit_type, unlisted_type_reason
-from devops_cli.roadmap.decision_point import ResolverChain
-from devops_cli.roadmap.decision_step import Band
 from devops_cli.roadmap.dependencies import open_blockers, open_dependency
 from devops_cli.roadmap.digest_clears import has_digest_clear
 from devops_cli.roadmap.failure import FailureClass, StepName, failure_class_of, retry_after
 from devops_cli.roadmap.implement.record_clear import run_clear_marks
 from devops_cli.roadmap.intake.intake_flag import flag_holds
-from devops_cli.roadmap.item_comments import HeldComment, RequestForm, fit_comments, held_comments
 from devops_cli.roadmap.job_result import RoadmapJob, log_job_result
 from devops_cli.roadmap.owner_question import OwnerQuestion, QuestionOption
-from devops_cli.roadmap.plan_check import PlanFolder, staged_problems
 from devops_cli.roadmap.plan_read import (
-    PlanReadError,
-    ReadBackDifference,
-    read_back_differences,
-    read_change,
     tree_files,
 )
 from devops_cli.roadmap.planned import (
     PlannedChanges,
-    open_plan_creates,
     planned_count,
     planned_limit_priorities,
     read_planned_changes,
 )
 from devops_cli.roadmap.pull_form import (
     SUMMARY_MAX_CHARS,
-    is_placeholder,
     summary_length,
 )
 from devops_cli.roadmap.pull_labels import add_pull_labels, read_title_labels
-from devops_cli.roadmap.pull_retry import BODY_TASK, BodyReply
 from devops_cli.roadmap.refine.refine import (
     DependencyGraph,
     NextStep,
-    body_dependencies,
-    collect_context,
-    git_result,
     inspect_checkout,
     recorded_blockers,
-    stage_comment_text,
 )
 from devops_cli.roadmap.refine.refine_investigation import task_window
 from devops_cli.roadmap.return_item import apply_return, plan_return
-from devops_cli.roadmap.round_log import (
-    log_fix_plan_progress,
-    log_gate_extension,
-    log_gate_extension_end,
-    log_gate_findings,
-    log_gate_returns,
-    log_review_extension,
-    log_review_round,
-)
-from devops_cli.roadmap.service_stop import raise_if_service_stops
 from devops_cli.roadmap.stage.plan_state import (
     event_key,
     groups_section,
@@ -240,49 +160,11 @@ from devops_cli.roadmap.stage.plan_state import (
     write_state,
 )
 from devops_cli.roadmap.stage.stage_change import (
-    CHANGE_TASK,
     MeasuredGroup,
-    StageGroup,
     StageProposal,
-    body_room,
-    check_gates,
-    claimed_classes,
-    closing_keyword_in,
-    feasibility_sentences,
-    measure_groups,
-    moved_modules,
-    plan_texts,
-    pull_request_body,
-    render_change,
     safe_text,
-    shared_texts,
-    staging_title,
 )
-from devops_cli.roadmap.stage.stage_constants import (
-    claimed_names,
-    staged_constants,
-)
-from devops_cli.roadmap.stage.stage_context_facts import collect_stage_facts_context
 from devops_cli.roadmap.stage.stage_filter import split_filter_entry
-from devops_cli.roadmap.stage.stage_findings import (
-    _MECHANICAL,
-    BODY_GATE,
-    PLAN_CHECK_GATE,
-    READ_GATE,
-    VALIDATE_GATE,
-    ExtensionEnd,
-    GateExtension,
-    StageFinding,
-    check_findings,
-    gate_extension,
-    gate_findings,
-    load_finding_classes,
-    return_counts,
-)
-from devops_cli.roadmap.stage.stage_form import (
-    record_search_evidence,
-)
-from devops_cli.roadmap.stage.stage_github import StageGitHub
 from devops_cli.roadmap.stage.stage_held import (
     DraftRead,
     held_draft,
@@ -290,99 +172,29 @@ from devops_cli.roadmap.stage.stage_held import (
     restage_record,
     restaged_now,
 )
-from devops_cli.roadmap.stage.stage_jev_screen import ScreenCase, record_review, screen_of
 from devops_cli.roadmap.stage.stage_left_out import LeftOutKind, log_left_out
-from devops_cli.roadmap.stage.stage_models import class_sources, model_fields, referenced_classes
 from devops_cli.roadmap.stage.stage_moved import MovedPath, moved_paths
-from devops_cli.roadmap.stage.stage_overlap import (
-    Overlap,
-    PullReads,
-    cited_instruments,
-    grep_at,
-    metric_senders,
-    open_pulls,
-    overlaps,
-    session_pull_reads,
-)
-from devops_cli.roadmap.stage.stage_paths import (
-    StagedTree,
-    record_module_tests,
-    record_test_references,
-)
 from devops_cli.roadmap.stage.stage_pending import PendingStage, orphan_mark
 from devops_cli.roadmap.stage.stage_phases import delete_plan_branch, push_plan
-from devops_cli.roadmap.stage.stage_plan_record import (
-    PlanFacts,
-    RefusedRecord,
-    StagePlanRecord,
-    delete_plan_record,
-    delete_refused_record,
-    plan_key,
-    plan_record_path,
-    prompt_version,
-    read_plan_record,
-    refused_record_path,
-    write_plan_record,
-    write_refused_record,
-)
-from devops_cli.roadmap.stage.stage_probe import (
-    blocked_by,
-    check_claims,
-    claimed_missing_checks,
-    probe_premise,
-)
-from devops_cli.roadmap.stage.stage_pull_files import (
-    PullRequestFiles,
-    named_pull_requests,
-    pull_request_files,
-)
-from devops_cli.roadmap.stage.stage_references import reference_files
-from devops_cli.roadmap.stage.stage_registry import RegistryCount, matches, registry_table
 from devops_cli.roadmap.stage.stage_rejected import (
     ReadFailure,
     RejectedPlan,
     closed_plans,
     hold_reason,
-    reasons_of,
     recorded_rejection,
     staged_plans,
 )
 from devops_cli.roadmap.stage.stage_removal_references import scan_removal_references
-from devops_cli.roadmap.stage.stage_request import StageRequest, gate_arguments
-from devops_cli.roadmap.stage.stage_return import bound_previous
-from devops_cli.roadmap.stage.stage_rewrite import apply_mechanical_rewrites
-from devops_cli.roadmap.stage.stage_specs import BaseSpec, read_base_specs, requirement_text
-from devops_cli.roadmap.stage.stage_split import ask_split
 from devops_cli.roadmap.stage.stage_time import job_time_failure, job_time_premise
-from devops_cli.roadmap.stage.stage_toolbox import (
-    PLAN_ROW,
-    REVIEW_ROW,
-    STAGE_REVIEW_TASK,
-    STAGE_TASK,
-    ToolboxClient,
-    ToolboxModel,
-    review,
-    review_later,
-    violation_summary,
-)
-from devops_cli.roadmap.stage.stage_validate import restore_omitted_scenarios, validate_change
 from devops_cli.roadmap.stage.stage_verify import (
     Finding,
-    Judgement,
-    VerificationInput,
     findings_section,
-    judge_later,
-    open_findings,
-    repair_round_due,
-    return_problem,
 )
-from devops_cli.roadmap.step_files import code_spans
 from devops_cli.roadmap.step_metrics import observe_step
 from devops_cli.roadmap.stores.store import (
     STAGE_PLAN_KEYS,
     STAGE_REMOVAL_KEYS,
     GitHubState,
-    IssueComment,
     Item,
     ItemTree,
     OpenPull,
@@ -391,45 +203,15 @@ from devops_cli.roadmap.stores.store import (
     RoadmapStore,
     StageRecordKey,
 )
-from devops_cli.roadmap.time_budget import TimeBudget
-from devops_cli.roadmap.trust import TITLE_LEFT_OUT, is_approved, is_trusted
+from devops_cli.roadmap.trust import is_approved, is_trusted
 from devops_cli.security.sanitizer import mask_secrets, redact_text
 from devops_cli.telemetry.instruments import (
-    ROADMAP_STAGE_GATE_EXTENSION_ENDS_TOTAL,
-    ROADMAP_STAGE_GATE_EXTENSION_TOTAL,
-    ROADMAP_STAGE_GATE_PROBLEMS,
-    ROADMAP_STAGE_GATE_REFUSALS_TOTAL,
-    ROADMAP_STAGE_JEV_TOTAL,
-    ROADMAP_STAGE_PLAN_RECORD_TOTAL,
     ROADMAP_STAGE_TOTAL,
     emit,
 )
 
 logger = logging.getLogger(__name__)
 
-# The shadow route of `roadmap.stage.jev_shadow` (#4284): the two tiers that Jev picks between, and
-# the extra question about concrete files and criteria. The tier keys are the label values of
-# `devops_cli_roadmap_stage_jev_total`, so the picked tier names its series.
-_SHADOW_TIERS: Final[dict[str, str]] = {
-    "deepseek": "The hosted DeepSeek tier for routine and standard work.",
-    "sonnet": "The frontier Sonnet tier for complex or high-risk work.",
-}
-_SHADOW_CONCRETE_FILES: Final[str] = "concrete_files"
-_SHADOW_QUESTIONS: Final[dict[str, Any]] = {
-    _SHADOW_CONCRETE_FILES: NoulQuestion(
-        instructions="Does the item name concrete files and acceptance criteria?",
-    ),
-}
-# The errors of a Jev call that the shadow route contains (#4284): the library raises
-# `ModelAPIError` for HTTP and connection errors, `UnexpectedModelBehavior` for a body it can't
-# read, `UserError` for a request it can't send, and the gateway settings raise `DevOpsCLIError`s.
-_JEV_FAILED: Final[tuple[type[Exception], ...]] = (
-    ModelAPIError,
-    UnexpectedModelBehavior,
-    UserError,
-    DevOpsCLIError,
-    OSError,
-)
 
 # The row of the step seconds that this job sends (#4066).
 _ROW = "stage"
@@ -1023,17 +805,6 @@ def select_stageable(
 
 # ── The plan of one item ──────────────────────────────────────────────────────
 
-# The model window is shared by the reply, the body of the item and the repository context. A cap
-# is the smaller of its fixed size and this share of the window: a larger window gives no larger
-# cap, so the first plan request leaves room below the limit of the tools (#3477).
-_WINDOW_SHARE_CONTEXT: Final[int] = 2
-_WINDOW_SHARE_BODY: Final[int] = 4
-# The form of the comments of the item in the request (#6167).
-_COMMENT_FORM: Final[RequestForm] = RequestForm()
-# A reply that fails its schema goes back to the model once, with the violations; a second one
-# stops the item.
-_REPLY_RETURNS: Final[int] = 1
-
 
 @dataclass(frozen=True)
 class StagedChange:
@@ -1161,67 +932,6 @@ class StageFailure:
 
 
 @dataclass(frozen=True)
-class PlanRevision:
-    """What `revise_plan` made of the plan of an open pull request (#5061, #5213): the revision,
-    or the stop or the failure of the item, the open findings of the review of the head before the
-    repair, and the counts of the attempt. `gated` is the plan that passed the checks when it is
-    not the same plan as the head (`same_plan`): the checks refused the head, and the planner wrote
-    a new plan. `reviewed` is true when the review of the head ran, so `before` is its count and
-    not an empty count. A failure after the checks keeps `gated`, and a failure after the review
-    keeps `before`, so the step can push the gated plan and report the count. With no open finding
-    in the review of the head, the outcome is the plan of the head as the checks passed it."""
-
-    outcome: StagedChange | OverBudget | Blocked | FalsePremise | StageFailure
-    before: tuple[Finding, ...] = ()
-    attempt: StageAttempt | None = None
-    gated: StagedChange | None = None
-    reviewed: bool = False
-    traces: tuple[RunTrace, ...] = ()
-
-    @property
-    def repaired(self) -> StagedChange | None:
-        """The revision of a repair: the outcome when the review of the head found an open finding
-        and the repair gave a change that the checks passed, else None."""
-        outcome = self.outcome
-        return outcome if self.before and isinstance(outcome, StagedChange) else None
-
-    @property
-    def fixed(self) -> tuple[Finding, ...]:
-        """The open findings of the review of the head that the last review of the revision does
-        not keep open (#5409). Each later review keeps a finding that holds as the same value, so
-        a finding of the head is fixed only when a review of the revision marked it `gone`. Empty
-        when no revision exists."""
-        repaired = self.repaired
-        if repaired is None:
-            return ()
-        return tuple(f for f in self.before if f not in repaired.open_findings)
-
-    @property
-    def added(self) -> tuple[Finding, ...]:
-        """The open findings of the last review of the revision that are no open finding of the
-        review of the head: each one a review opened in text that a repair changed (#5409). Empty
-        when no revision exists."""
-        repaired = self.repaired
-        if repaired is None:
-            return ()
-        return tuple(f for f in repaired.open_findings if f not in self.before)
-
-
-# The change name and the date with which `same_plan` renders two plans.
-_SAME_PLAN_CHANGE: Final[str] = "0-same-plan"
-_SAME_PLAN_DATE: Final[date] = date(2000, 1, 1)
-
-
-def same_plan(first: StageProposal, second: StageProposal) -> bool:
-    """Whether `first` and `second` are the same plan (#5213): `render_change` gives the same files
-    for both, with one change name and one date. So the `Kind:` line of a plan of the old form, the
-    date of the folder and the fields that no file holds (`FIELDS_NOT_IN_FILES`) are no change."""
-    return render_change(_SAME_PLAN_CHANGE, first, (), created=_SAME_PLAN_DATE) == render_change(
-        _SAME_PLAN_CHANGE, second, (), created=_SAME_PLAN_DATE
-    )
-
-
-@dataclass(frozen=True)
 class Removal:
     """The staged branch of a closed item that only the session's identity wrote to: the job
     closes its draft pull request and deletes it, or, when `gone`, only clears the record. With
@@ -1307,21 +1017,6 @@ def _stage_error(message: str, target: StageTarget) -> RoadmapStageError:
     return RoadmapStageError(message, failed_items=[target.item.number])
 
 
-def _stop_on_closing_keyword(target: StageTarget, title: str, text: str) -> None:
-    """Raise when the title or the body text `text`, as `safe_text` writes it, has a closing
-    keyword before an issue reference: a plan closes no issue."""
-    keyword = closing_keyword_in(f"{title}\n{safe_text(text)}")
-    if keyword is not None:
-        raise _stage_error(MESSAGES.roadmap.stage_closing.format(keyword=keyword), target)
-
-
-def _check_secrets(target: StageTarget, files: Mapping[str, str]) -> None:
-    """Raise when a file holds redacted text (#3416)."""
-    for path, text in files.items():
-        if redact_text(text) != text:
-            raise _stage_error(MESSAGES.roadmap.stage_secret.format(path=path), target)
-
-
 def _check_removal_references(
     source: Path, target: StageTarget, files: Mapping[str, str]
 ) -> tuple[str, ...]:
@@ -1341,1568 +1036,12 @@ def _check_removal_references(
     )
 
 
-class _Refused(NamedTuple):
-    """A reply that fails a check: the problem that goes back to the model, and the reply that has
-    it (after a split, the reply with the split groups)."""
-
-    problem: str
-    reply: StageProposal
-
-    def returned(self, request: StageRequest, window: int) -> dict[str, Any]:
-        """`request` for the model, with this reply and its problem, so the planner revises it. The
-        earlier plan is bounded when the request would pass the tool-removal limit (#3529)."""
-        return bound_previous(request, self.reply.model_dump(), self.problem, window)
-
-
-def _is_degenerate(proposal: StageProposal) -> bool:
-    """Whether every text of the plan reply is a placeholder: `why`, `existing_tool`, each line of
-    `feasibility` and each task of each group (#4204). The rule is `is_placeholder` of the pull
-    request form, the rule of the content gate, so the two do not differ."""
-    tasks = (
-        text
-        for group in proposal.groups
-        for text in (group.test, group.implementation, group.documentation)
-        if text is not None
-    )
-    texts = [proposal.why, proposal.existing_tool, *proposal.feasibility, *tasks]
-    return all(is_placeholder(text) for text in texts)
-
-
 class StageClient(Protocol):
     """What the stage job needs of `LLMClient`: one structured call."""
 
     def chat_structured[M: BaseModel](
         self, system: str, prompt: str, schema: type[M], *, max_retries: int
     ) -> M: ...
-
-
-@dataclass(frozen=True)
-class PlanFiles:
-    """Where the planner keeps the plan of each item, and what the key of a plan names (#4064): the
-    repository (the folder of the files), the model name and the toolset name. The prompt version
-    is the hash of the prompt texts."""
-
-    repo: str
-    model: str
-    toolset: str
-
-    def path(self, number: int) -> Path:
-        return plan_record_path(self.repo, number)
-
-    def key(self, item: Item, comments: Sequence[HeldComment] = ()) -> str:
-        """The key of the plan of `item`: a new comment of a person gives a new key, so a kept plan
-        never misses a decision (#6167). A comment of a job changes no key: the stage job comments
-        on each failure and stop, and a job verdict that can change the plan, such as that of
-        refine or of the alternatives check, lands in the body, whose hashes the key holds. The
-        request of a new plan still gives the model every comment."""
-        return plan_key(
-            number=item.number,
-            title=item.title,
-            body=item.body,
-            model=self.model,
-            toolset=self.toolset,
-            prompt_version=prompt_version(self.toolset),
-            comments=tuple(
-                f"{c.author}\n{c.at.isoformat()}\n{c.text}" for c in comments if c.by_person
-            ),
-        )
-
-
-def _proposal_texts(proposal: StageProposal) -> list[str]:
-    """All texts of `proposal`: the plan texts and the text fields of each group."""
-    return [
-        *plan_texts(proposal),
-        *(
-            t
-            for g in proposal.groups
-            for t in (g.title, g.test, g.implementation, g.documentation, g.verify)
-            if t
-        ),
-    ]
-
-
-class _Planner:
-    """Plans the change of each item with one model client, one checkout and one budget."""
-
-    def __init__(
-        self,
-        *,
-        client: StageClient,
-        source: Path,
-        sha: str,
-        specs: Mapping[str, BaseSpec],
-        tree: StagedTree,
-        budget: int,
-        window: int,
-        tool: OpenSpecTool | None,
-        toolbox: ToolboxClient | None = None,
-        verifier: ToolboxClient | None = None,
-        verify_window: int | None = None,
-        screen: ResolverChain[ScreenCase] | None = None,
-        pull_reads: Callable[[], PullReads] | None = None,
-        pull_repo: str = "",
-        grep: Callable[[str], Sequence[str]] | None = None,
-        open_creates: Callable[[], Mapping[str, int]] | None = None,
-        traces: list[RunTrace] | None = None,
-        rejected: Mapping[int, str] | None = None,
-        plan_files: PlanFiles | None = None,
-        facts_source: Path | None = None,
-        gate_returns: int | None = None,
-        time_budget: TimeBudget | None = None,
-        dependency_title: Callable[[int], str | None] | None = None,
-        jev_route: Callable[..., JevRouteDecision] | None = None,
-        comments_on: Callable[[int], Sequence[IssueComment]] | None = None,
-    ) -> None:
-        self._client = client
-        # The read of the comments of an item (#6167): the store of the round when the caller has
-        # one, and no comment otherwise. The comments of the item in hand, read once for its
-        # request, its plan key and `read_comment`.
-        self._comments_on = comments_on
-        self._held: tuple[HeldComment, ...] = ()
-        # The title of a declared dependency of an item (#4008): the store of the round when the
-        # caller has one, and no title otherwise.
-        self._dependency_title = dependency_title
-        # The time budget of the step fix-plan (#5363): no model call starts once it is spent, and
-        # each review logs one progress line. The stage job has none.
-        self._time_budget = time_budget
-        self._reviews = 0
-        self._facts_source = facts_source
-        stage = load_settings().roadmap.stage
-        # The returns of a refused reply: `roadmap.stage.gate_returns` when none is given (#4802).
-        self._gate_returns = stage.gate_returns if gate_returns is None else gate_returns
-        # The shadow route of `roadmap.stage.jev_shadow` (#4284): the Jev tier choice of each item
-        # before its first plan call, when the switch is on, and the call that gives it.
-        self._jev_shadow = stage.jev_shadow
-        self._jev_route = jev_route or route_with_jev
-        # The extra returns of an item past them (#4851, #5440).
-        self._extension_limit = stage.gate_return_extensions
-        # The repair rounds of the model review and their ceiling (#5066, #5440).
-        self._verify_rounds = stage.verify_repair_rounds
-        self._verify_ceiling = stage.verify_repair_rounds_ceiling
-        self._plan_files = plan_files
-        self._toolbox = toolbox or (client if isinstance(client, ToolboxClient) else None)
-        self._verifier = verifier
-        self._verify_window = verify_window
-        self._screen = screen
-        # The runs of the planner and of the verifier, in order, for the comment (#3039).
-        self._traces: list[RunTrace] = [] if traces is None else traces
-        self._source = source
-        self._sha = sha
-        self._registry: tuple[RegistryCount, ...] = registry_table(source)
-        self._specs = specs
-        self._known = frozenset(specs)
-        self._requirements = {name: spec.requirements for name, spec in specs.items()}
-        # The statement of each base requirement, by capability and name: an added requirement
-        # that removes a command needs a `modified` requirement for each base requirement that
-        # names it (#3287).
-        self._requirement_texts = {name: dict(spec.statements) for name, spec in specs.items()}
-        # The name of each scenario of the base spec of a capability (#3423): a modified
-        # requirement that restates one needs no new behavior task.
-        self._base_scenarios = {name: spec.scenarios for name, spec in specs.items()}
-        self._tree = tree
-        self._budget = budget
-        self._window = window
-        self._tool = tool
-        self._pull_reads = pull_reads
-        self._pull_repo = pull_repo
-        self._grep = grep
-        self._today: date = datetime.now(UTC).date()
-        # Whether the run reads the capabilities with `read_spec`: then the request names them. A
-        # client that wraps the toolbox client (the recorder of the golden set) forwards the flag.
-        self._specs_on_demand = bool(getattr(client, "reads_specs", False))
-        # Whether the model split the groups of the item in hand: it does so once for each item.
-        self._split_asked = False
-        # The read of the open plans that create a path (#3418), and the dependency that the
-        # probe of the item in hand found, which the run returns without a model call.
-        self._open_creates = open_creates
-        # The reason of a rejected plan, by issue number, for the request (#3503).
-        self._rejected = rejected or {}
-        self._dependency: Blocked | None = None
-        # The false premise that the probe of the item in hand found, which the run returns
-        # without a model call (#3406).
-        self._premise: FalsePremise | None = None
-        # The commands that the probe of the item in hand has left (#3416).
-        self._left: int = CONST_ROADMAP_STAGE_PROBE_MAX_COMMANDS
-        # The number of GraphQL requests that read the open pull requests of the item in hand.
-        self._pull_requests = 0
-        # The changed files of each named pull request that the pass read, by number, so a review
-        # after a repair reads each pull request once (#3447).
-        self._pull_files: dict[int, PullRequestFiles] = {}
-        # The trace facts of the kept plan in hand, for the trace gate (#4281).
-        self._kept_facts: TraceFacts | None = None
-        # The Feasibility sentences of the plan of an open pull request that `revise` repairs. The
-        # trace gate of the run that wrote that plan passed them, so the gate does not judge them
-        # again (#5391).
-        self._judged: frozenset[str] = frozenset()
-        # The findings of each problem text that the checks sent back for the item in hand: the
-        # problem is their joined text (#4846).
-        self._findings: dict[str, tuple[StageFinding, ...]] = {}
-        # The shorter text that the body rewrite gave for each long body text of the item in hand,
-        # so a reply with the same text makes no second rewrite call (#6319).
-        self._shorter: dict[str, str] = {}
-        # The replies of the item in hand that the checks refused, with their problems, from the
-        # first ask to the last revision of a repair round (#4312).
-        self._refused: list[tuple[StageProposal, str]] = []
-        self._stopped_by_checks = False
-        # The replies of the item in hand that the checks sent back to the model (#4845).
-        self._returns = 0
-        # The plan calls of the item in hand to the model, and whether the item started from a
-        # kept plan, whose calls an earlier attempt made (#5166).
-        self._plan_calls = 0
-        self._kept_start = False
-        # The extra returns of the item in hand past `roadmap.stage.gate_returns` (#4851).
-        self._extensions = 0
-        # The counts of each item that the planner tried, in order (#4845).
-        self.attempts: list[StageAttempt] = []
-        # The repair of a plan of an open pull request (`revise`, #5213): the step that it is in,
-        # the plan that passed the checks when it is not the same plan as the head, and the open
-        # findings of the review of the head, None until that review ran. `revise_plan` copies
-        # them into the revision of a failed repair.
-        self.step = StepName.GATE
-        self.gated: StagedChange | None = None
-        self.head_findings: tuple[Finding, ...] | None = None
-
-    @property
-    def refused_problems(self) -> tuple[str, ...]:
-        """The problem of each reply of the item in hand that the checks refused, in order."""
-        return tuple(problem for _, problem in self._refused)
-
-    @property
-    def stopped_by_checks(self) -> bool:
-        """True when the item in hand stopped because the checks refused its last reply, and not
-        for a later stop such as a stopped plan run (#4491)."""
-        return self._stopped_by_checks
-
-    def note_attempt(self, number: int, seconds: float) -> None:
-        """Keep the counts of the item in hand, which the planner tried for `seconds` (#4845)."""
-        self.attempts.append(
-            StageAttempt(
-                number,
-                plan_calls=None if self._kept_start else self._plan_calls,
-                gate_returns=self._returns,
-                verify_rounds=sum(1 for trace in self._traces if trace.row == REVIEW_ROW),
-                tokens=sum(trace.input_tokens + trace.output_tokens for trace in self._traces),
-                seconds=round(seconds),
-            )
-        )
-
-    def plan(self, target: StageTarget) -> StagedChange | OverBudget | Blocked | FalsePremise:
-        """The change of `target`, or the group that stops it. A reply the checks refuse goes back
-        to the model `roadmap.stage.gate_returns` times (R), with the problem, and so does the
-        revision of each repair round (#4348, #4802). A reply that stays refused at the last return
-        gets one more return while the rule `gate_extension` sees progress, E times for each item
-        (`roadmap.stage.gate_return_extensions`, #4851, #5440). The model splits the groups at most
-        once. With a verifier, the model review of the plan (#3153) follows the checks and may
-        return the plan V times (`roadmap.stage.verify_repair_rounds`, #3039, #5066), and more
-        while a review fixes more earlier findings than it adds (#5409), at most C times
-        (`roadmap.stage.verify_repair_rounds_ceiling`). So an item costs R + E + 2 planner calls
-        at most without a verifier (6 at the defaults of 3 and 1), (V + 1)(R + 1) + 2 with one (14
-        at the defaults) and V + 1 calls of the verifier, and with the extensions at most
-        (C + 1)(R + 1) + E + 1 planner calls and C + 1 calls of the verifier: 22 at the defaults
-        (#4900, #5066, #4851). The settings load refuses a value of R, E or C above 4 times its
-        default."""
-        self._start_item()
-        self._hold_comments(target)
-        kept, key = self._kept(target)
-        self._kept_start = kept is not None
-        # A plain client has no trace and its gate is off, on a hit as on a miss.
-        self._kept_facts = (
-            kept.facts.trace()
-            if kept is not None
-            and kept.facts is not None
-            and isinstance(self._client, ToolboxClient)
-            else None
-        )
-        if kept is None:
-            self._shadow_choice(target)
-            request = self._request(target)
-            if self._premise is not None:
-                return self._premise
-            if self._dependency is not None:
-                return self._dependency
-        else:
-            # The kept request holds what the gates read; the gates run again on the current
-            # commit (#4064).
-            request = kept.request
-            self._dependency = None
-        outcome = self._gated(
-            target, request, first=None if kept is None else kept.proposal, key=key
-        )
-        if isinstance(outcome, StagedChange) and key is not None:
-            self._keep(target, key, request, outcome.proposal, kept)
-        verifier = self._verifier
-        if isinstance(outcome, StagedChange) and verifier is not None:
-            outcome = self._verified(target, request, outcome, verifier, key)
-        if isinstance(outcome, StagedChange) and self._traces:
-            return replace(outcome, trace=RunTrace.combined(self._traces))
-        return outcome
-
-    def _shadow_choice(self, target: StageTarget) -> None:
-        """Log and count the shadow Jev tier choice of `target`, before its first plan call (#4284).
-
-        The call is a record only: it changes no plan, no model and no item list. With
-        `roadmap.stage.jev_shadow` off, the job makes no call and logs no line. A call that fails
-        logs the error, counts `choice=error` and returns, so a Jev error never stops the item."""
-        if not self._jev_shadow:
-            return
-        item = target.item
-        try:
-            decision = self._jev_route(
-                {"number": item.number, "title": item.title, "body": item.body},
-                tiers=_SHADOW_TIERS,
-                extra_questions=_SHADOW_QUESTIONS,
-            )
-        except _JEV_FAILED as exc:
-            logger.warning(
-                MESSAGES.roadmap.stage_jev_shadow_error.format(
-                    number=item.number, error=f"{type(exc).__name__}: {exc}"[:300]
-                )
-            )
-            emit(ROADMAP_STAGE_JEV_TOTAL, 1, {"choice": "error"})
-            return
-        logger.info(
-            MESSAGES.roadmap.stage_jev_shadow.format(
-                number=item.number,
-                choice=decision.picked_model,
-                complexity=f"{decision.complexity_score:.2f}",
-                high_risk=f"{decision.high_risk_probability:.2f}",
-                concrete=f"{decision.extra_probabilities.get(_SHADOW_CONCRETE_FILES, 0.0):.2f}",
-            )
-        )
-        emit(ROADMAP_STAGE_JEV_TOTAL, 1, {"choice": decision.picked_model})
-
-    def _hold_comments(self, target: StageTarget) -> None:
-        """Read the comments of the item in hand once: the request gives them, the key of its plan
-        holds them, and `read_comment` of the planner and of the review reads them (#6167)."""
-        if self._comments_on is not None:
-            self._held = held_comments(self._comments_on(target.item.number))
-        for runner in (self._toolbox, self._verifier):
-            if runner is not None:
-                runner.hold_comments(self._held)
-
-    def _start_item(self) -> None:
-        """Clear the state of the item before, so the next item starts with no trace, no refused
-        reply, no count and no comment."""
-        self._held = ()
-        self._split_asked = False
-        self._premise = None
-        self._left = CONST_ROADMAP_STAGE_PROBE_MAX_COMMANDS
-        self._findings = {}
-        self._shorter = {}
-        self._traces.clear()
-        self._refused = []
-        self._stopped_by_checks = False
-        self._returns = 0
-        self._extensions = 0
-        self._plan_calls = 0
-        self._kept_start = False
-        self.step = StepName.GATE
-        self.gated = None
-        self.head_findings = None
-        self._reviews = 0
-        self._judged = frozenset()
-
-    def revise(
-        self, target: StageTarget, proposal: StageProposal, findings: Sequence[Finding] = ()
-    ) -> PlanRevision:
-        """The repair of `proposal`, the plan of the open pull request of `target`, for the step
-        `fix-plan` (#5061, #5213). The request is read at the commit of the planner, and the checks
-        judge `proposal` as they judge a kept plan (`_gated`): a plan that they refuse gets a new
-        plan from the planner, the gated plan, which the revision keeps in `gated` when it is not
-        the same plan as `proposal`. The review of the plan that passed the checks gives the open
-        findings before the repair, so the revision is compared with a review of the same pass at
-        the same commit (#5150). This review skips the screen of `stage.verify_screen`: its count
-        is the baseline of the attempt. A plan with no open finding in that review is the revision
-        as it is. Else the planner gets the plan, each open finding of the review and each of
-        `findings`, the open findings that the last comment of the plan lists, as in a repair
-        round, and `_verified` reviews the revision with the normal repair rounds. Its first review
-        is a later review of the open findings of the head, with the plan that passed the checks
-        as the plan before the repair (#5409). An earlier review wrote the comment, so its findings
-        go to the planner but do not count. The planner
-        keeps the step, the gated plan and the findings of the review in `step`, `gated` and
-        `head_findings`, so `revise_plan` keeps them when a step fails. No trace of the run that
-        made `proposal` is in the process, but the trace gate of that run passed each sentence of
-        its Feasibility section. So the trace gate judges only a sentence that a reply of this
-        repair adds or changes, with the facts of the plan runs of this repair (#5391). The planner
-        reads and writes no plan record."""
-        verifier = self._verifier
-        if verifier is None:
-            raise _stage_error(MESSAGES.roadmap.fix_plan_no_review, target)
-        self._start_item()
-        self._hold_comments(target)
-        self._kept_facts = None
-        self._judged = feasibility_sentences(proposal)
-        request = self._request(target)
-        stop = self._premise or self._dependency
-        if stop is not None:
-            return PlanRevision(stop, traces=tuple(self._traces))
-        head = self._gated(target, request, first=proposal)
-        if isinstance(head, (OverBudget, FalsePremise)):
-            return PlanRevision(head, traces=tuple(self._traces))
-        self.gated = None if same_plan(head.proposal, proposal) else head
-        self.step = StepName.REVIEW
-        judged = self._review(target, head, verifier, screen=False)
-        seen, before = judged.findings, judged.open
-        self.head_findings = before
-        log_review_round(
-            self._pull_repo,
-            target.item.number,
-            0,
-            findings=len(seen),
-            returned=len(before),
-            open_=len(before),
-        )
-        gated = self.gated
-        if not before:
-            return PlanRevision(
-                self._traced(replace(head, findings=seen)),
-                gated=gated,
-                reviewed=True,
-                traces=tuple(self._traces),
-            )
-        self.step = StepName.PLAN
-        problems = list(dict.fromkeys((*before, *findings)))
-        revised = self._repaired(target, request, head, problems, None)
-        if isinstance(revised, (OverBudget, FalsePremise)):
-            return PlanRevision(
-                revised, before, gated=gated, reviewed=True, traces=tuple(self._traces)
-            )
-        final = self._verified(
-            target, request, revised, verifier, None, earlier=before, previous=head.proposal
-        )
-        if isinstance(final, StagedChange):
-            final = self._traced(
-                replace(final, findings=tuple(dict.fromkeys((*seen, *final.findings))))
-            )
-        return PlanRevision(final, before, gated=gated, reviewed=True, traces=tuple(self._traces))
-
-    def _traced(self, change: StagedChange) -> StagedChange:
-        """`change` with the runs of the item so far as its trace, when it has any."""
-        return replace(change, trace=RunTrace.combined(self._traces)) if self._traces else change
-
-    def _trace_facts(self) -> TraceFacts | None:
-        """The facts of the kept plan and of every plan run of the item so far, or None when
-        neither exists. The reply that follows a return keeps the claims of the first reply, so the
-        calls of the first run support it, and a revision of a kept plan keeps the claims of the run
-        that made the plan (#4281). A review run is no plan run: its reads support no claim of the
-        planner (#4257)."""
-        plans = [trace for trace in self._toolbox_traces() if trace.row == PLAN_ROW]
-        kept = self._kept_facts
-        if kept is None and not plans:
-            return None
-        run = TraceFacts.of(RunTrace.combined(plans))
-        if kept is None:
-            return run
-        return kept | run
-
-    def _kept(self, target: StageTarget) -> tuple[StagePlanRecord | None, str | None]:
-        """The kept plan of the item and its key, (None, None) for a run that keeps no file. A
-        file of another key goes at once, so a plan that then fails leaves no stale file. The
-        counter tells a hit from a miss (#4064)."""
-        files = self._plan_files
-        if files is None:
-            return None, None
-        path, key = files.path(target.item.number), files.key(target.item, self._held)
-        kept = read_plan_record(path, key)
-        if kept is not None and kept.facts is None:
-            # A file of an older job holds no facts for the trace gate: plan the item again.
-            kept = None
-        if kept is None:
-            delete_plan_record(path)
-            kept = self._kept_from_branch(target, key)
-        emit(ROADMAP_STAGE_PLAN_RECORD_TOTAL, 1, {"result": "miss" if kept is None else "hit"})
-        return kept, key
-
-    def _kept_from_branch(self, target: StageTarget, key: str) -> StagePlanRecord | None:
-        """The plan from the item's branch on origin, when the branch holds a checked plan (#5499)."""
-        from devops_cli.roadmap.plan_read import (
-            PlanReadError,
-            change_root,
-            files_at,
-            read_change,
-            tree_files,
-        )
-
-        try:
-            tip = _git(self._source, "rev-parse", "--verify", f"origin/{target.branch}").strip()
-        except GitOperationError:
-            return None
-        try:
-            default = default_branch(self._source, operation=_GIT_OPERATION)
-            base_sha = _git(self._source, "rev-parse", "--verify", f"origin/{default}").strip()
-        except GitOperationError:
-            return None
-        if not tip or tip == base_sha:
-            return None
-        try:
-            paths = tree_files(self._source, tip, operation=_GIT_OPERATION)
-            root, _ = change_root(paths, target.item.number)
-            if root is None:
-                return None
-            change_files = files_at(
-                self._source,
-                tip,
-                [p for p in paths if p.startswith(f"{root}/")],
-                operation=_GIT_OPERATION,
-            )
-            proposal = read_change(change_files)
-            summary = target.item.title.partition(":")[2].strip()
-            if summary:
-                proposal = proposal.model_copy(update={"summary": summary})
-            return StagePlanRecord(
-                key=key,
-                proposal=proposal,
-                request=self._request(target),
-                facts=PlanFacts.of(None, proposal),
-            )
-        except GitOperationError, PlanReadError, KeyError, ValueError, OSError:
-            return None
-
-    def _keep(
-        self,
-        target: StageTarget,
-        key: str,
-        request: StageRequest,
-        proposal: StageProposal,
-        kept: StagePlanRecord | None,
-    ) -> None:
-        """Write the plan that passed the checks, before the review: a failed review leaves the
-        file, and the rerun asks the planner nothing. A hit whose plan the checks did not change
-        leaves the file as it is."""
-        files = self._plan_files
-        if files is None or (kept is not None and kept.proposal == proposal):
-            return
-        write_plan_record(
-            files.path(target.item.number),
-            StagePlanRecord(
-                key=key,
-                proposal=proposal,
-                request=request,
-                facts=PlanFacts.of(self._trace_facts(), proposal),
-            ),
-        )
-        emit(ROADMAP_STAGE_PLAN_RECORD_TOTAL, 1, {"result": "written"})
-
-    def _gated(
-        self,
-        target: StageTarget,
-        request: StageRequest,
-        *,
-        first: StageProposal | None = None,
-        key: str | None = None,
-    ) -> StagedChange | OverBudget | FalsePremise:
-        """The change that passes the checks, with the returns of a refused reply. `first` is a kept
-        plan, gated again on the current commit. A kept plan that the checks refuse uses no return:
-        no model request made it, and its citations can point at lines that moved. So the planner
-        gets a new first reply with the kept plan and its problem, and then the returns of any
-        reply (#4950). Once the Service stops, that reply does not start, as a return does not
-        (#4900). A reply that is a placeholder in every text ends the item at once: the same
-        request gives the same reply (#4204). A failed item keeps its refused replies and their
-        problems in a file under `key`, and each refused reply is logged."""
-        floor = len(self._toolbox_traces())
-        ask = request.for_model()
-        if first is not None:
-            outcome = self._settle(target, first, request, trace=self._trace_facts())
-            if not isinstance(outcome, _Refused):
-                return outcome
-            self._note_refused(target, floor, "refused")
-            self._refused.append((outcome.reply, outcome.problem))
-            raise_if_service_stops(f"the new plan of #{target.item.number} after its kept plan")
-            ask = outcome.returned(request, self._window)
-        proposal = self._ask_plan(target, key, self._refused, ask)
-        return self._returned(target, request, key, floor, proposal, MESSAGES.roadmap.stage_invalid)
-
-    def _returned(
-        self,
-        target: StageTarget,
-        request: StageRequest,
-        key: str | None,
-        floor: int,
-        proposal: StageProposal,
-        invalid: str,
-        *,
-        used: int = 0,
-    ) -> StagedChange | OverBudget | FalsePremise:
-        """The change of `proposal`, a reply for the first ask or for a repair round. A reply that
-        the checks refuse goes back to the model with the problem, up to
-        `roadmap.stage.gate_returns` times, and once more when `_extension` grants an extra return
-        (#4851). A reply that stays refused ends the item, and the file of refused replies holds
-        each of them (#4348, #4312). A reply to a return that breaks the reply schema goes back
-        as `_ask_return` gives (#6357). Once the Service stops, no return starts: a return is a new
-        plan run of model requests, which the cut at the end of the drain does not stop (#4900).
-        `floor` is the number of runs before the ask. `used` counts the returns that the ask of
-        `proposal` spent on schema failures, so all returns share one budget (#6357). `invalid`
-        is the failure text, with `{returns}`, `{stop}` and `{problem}`."""
-        refused = self._refused
-        returns = used
-        # True from the grant of the extra return until the checks judge its reply (#4851).
-        extended = False
-        try:
-            while True:
-                if _is_degenerate(proposal):
-                    self._stop_degenerate(target, key, refused, proposal, floor)
-                outcome = self._settle(target, proposal, request, trace=self._trace_facts())
-                if isinstance(outcome, _Refused):
-                    proposal, outcome = self._rewrite_mechanical(target, proposal, request, outcome)
-                # A return of this call follows a reply that the checks refused in it, so only
-                # then is a reply before this one to compare with. The schema returns of `used`
-                # follow no such reply.
-                compared = returns > used
-                self._note_gates(target, returns, outcome, compared=compared)
-                if extended:
-                    extended = False
-                    passed = not isinstance(outcome, _Refused)
-                    end = ExtensionEnd.PASSED if passed else ExtensionEnd.REFUSED
-                    self._end_extension(target, returns, end)
-                if not isinstance(outcome, _Refused):
-                    log_gate_returns(
-                        self._pull_repo,
-                        target.item.number,
-                        returns,
-                        passed=True,
-                        findings=self._last_findings(),
-                    )
-                    return outcome
-                before = self._last_findings() if compared else None
-                self._note_refused(target, floor, "refused")
-                refused.append((outcome.reply, outcome.problem))
-                if returns >= self._gate_returns:
-                    stop = self._extension(target, returns, before)
-                    if stop is not None:
-                        self._stopped_by_checks = True
-                        self._keep_refused(target, key, refused)
-                        log_gate_returns(
-                            self._pull_repo,
-                            target.item.number,
-                            returns,
-                            passed=False,
-                            findings=self._last_findings(),
-                        )
-                        raise _stage_error(
-                            invalid.format(returns=returns, stop=stop, problem=outcome.problem),
-                            target,
-                        )
-                    extended = True
-                raise_if_service_stops(f"return {returns + 1} of the plan of #{target.item.number}")
-                returns += 1
-                self._returns += 1
-                proposal, returns = self._ask_return(
-                    target, key, request, outcome.reply, outcome.problem, returns
-                )
-        finally:
-            if extended:
-                self._end_extension(target, returns, ExtensionEnd.ENDED)
-
-    def _ask_return(
-        self,
-        target: StageTarget,
-        key: str | None,
-        request: StageRequest,
-        previous: StageProposal,
-        problem: str,
-        returns: int,
-    ) -> tuple[StageProposal, int]:
-        """The reply to a return of `previous`, a plan that fits the reply schema, with `problem`,
-        and the returns of the call after it, from `returns`. A reply that breaks the schema past
-        its output retry loses no work: `previous` goes back again with `problem` and the
-        violations, as one more return of `roadmap.stage.gate_returns`. A schema failure once
-        `returns` reaches the setting stays, and ends the item with the class `parser` (#6357).
-        Once the Service stops, no return starts (#4900). The earlier plan is bounded when the
-        request would pass the tool-removal limit (#3529)."""
-        text = problem
-        while True:
-            ask = bound_previous(request, previous.model_dump(), text, self._window)
-            try:
-                return self._ask_plan(target, key, self._refused, ask), returns
-            except StructuredOutputValidationError as exc:
-                if returns >= self._gate_returns:
-                    raise
-                raise_if_service_stops(f"return {returns + 1} of the plan of #{target.item.number}")
-                returns += 1
-                self._returns += 1
-                text = MESSAGES.roadmap.stage_schema_return.format(
-                    problem=problem, violations=violation_summary(exc)
-                )
-
-    def _rewrite_mechanical(
-        self,
-        target: StageTarget,
-        proposal: StageProposal,
-        request: StageRequest,
-        outcome: _Refused,
-    ) -> tuple[StageProposal, StagedChange | OverBudget | FalsePremise | _Refused]:
-        """Apply at most two rewrite passes for mechanical gate findings (#4853)."""
-        current_proposal = proposal
-        current_outcome: StagedChange | OverBudget | FalsePremise | _Refused = outcome
-        for _ in range(2):
-            if not isinstance(current_outcome, _Refused):
-                break
-            findings = self._findings.get(current_outcome.problem, ())
-            mechanical = [f for f in findings if f.code in _MECHANICAL]
-            if not mechanical:
-                break
-            rewritten, count = apply_mechanical_rewrites(
-                current_proposal, mechanical, self._tree_of(target, current_proposal)
-            )
-            if count == 0:
-                break
-            current_proposal = rewritten
-            current_outcome = self._settle(
-                target, current_proposal, request, trace=self._trace_facts()
-            )
-        return current_proposal, current_outcome
-
-    def _extension(
-        self, target: StageTarget, returns: int, before: Sequence[StageFinding] | None
-    ) -> str | None:
-        """Decide whether the reply that the checks refused at return `returns`, the last of the
-        setting, gets one more return (`gate_extension`, #4851). `before` holds the findings of
-        the reply before it, or None when no return compares two replies. The decision logs one
-        line with its facts, and a run of a repository adds one count. The result is None for an
-        extra return, or the text that names the stop."""
-        after = self._last_findings()
-        decision = gate_extension(
-            before,
-            after,
-            used=self._extensions,
-            limit=self._extension_limit,
-            classes=load_finding_classes(),
-        )
-        log_gate_extension(
-            self._pull_repo,
-            target.item.number,
-            returns,
-            return_counts(before or (), after),
-            never=decision.never,
-            result=decision.result.value,
-        )
-        if self._pull_repo:
-            emit(ROADMAP_STAGE_GATE_EXTENSION_TOTAL, 1, {"result": decision.result.value})
-        if decision.result is GateExtension.EXTENDED:
-            self._extensions += 1
-            return None
-        texts = MESSAGES.roadmap
-        stops = {
-            GateExtension.USED: texts.stage_gate_stop_used,
-            GateExtension.FIRST: texts.stage_gate_stop_first,
-            GateExtension.STUCK: texts.stage_gate_stop_stuck,
-            GateExtension.NEVER: texts.stage_gate_stop_never,
-        }
-        return stops[decision.result].format(gates=", ".join(decision.gates))
-
-    def _end_extension(self, target: StageTarget, returns: int, end: ExtensionEnd) -> None:
-        """Log how the extra return of the reply in hand ended (#4851), and count it for a run
-        of a repository, as `_note_gates` counts the findings."""
-        log_gate_extension_end(self._pull_repo, target.item.number, returns, end.value)
-        if self._pull_repo:
-            emit(ROADMAP_STAGE_GATE_EXTENSION_ENDS_TOTAL, 1, {"result": end.value})
-
-    def _ask_plan(
-        self,
-        target: StageTarget,
-        key: str | None,
-        refused: Sequence[tuple[StageProposal, str]],
-        request: Mapping[str, Any],
-    ) -> StageProposal:
-        """The plan reply for `request`. A reply that breaks the schema past its retries never
-        reaches the checks, so it is logged here with its violations, and kept in the refused file
-        beside the replies that the checks refused before it (#4269). No plan run starts once the
-        time budget is spent (#5363). Each call that starts adds 1 to the plan calls of the item in
-        hand, also a call that fails (#5166)."""
-        self._check_budget(f"the next plan run of #{target.item.number}")
-        self._plan_calls += 1
-        try:
-            return self._ask(StageProposal, CHANGE_TASK, request)
-        except StructuredOutputValidationError as exc:
-            logger.warning(
-                "stage reply broke the schema: item=#%d %s",
-                target.item.number,
-                violation_summary(exc),
-            )
-            self._keep_refused(target, key, refused, exc)
-            raise
-
-    def _toolbox_traces(self) -> list[RunTrace]:
-        """The runs of the toolbox client so far, or an empty list when no toolbox client ran."""
-        if not isinstance(self._client, ToolboxClient):
-            return []
-        return list(getattr(self._toolbox, "traces", []))
-
-    def _note_refused(self, target: StageTarget, floor: int, result: str) -> None:
-        """Log one line for a refused reply: the item, the number of the last request of the plan
-        run and its input in tokens, whether that request offered a tool, the tool calls of the
-        run, the limit that ended its tools, the stop reason and the model of the last reply, and
-        the result (#4313). `floor` is the number of runs before this item was asked, so a run of
-        another item is no source. A plan that no toolbox run made (a kept plan, a plain client)
-        is one request with no count, and `none` stands for a fact that the run does not hold."""
-        traces = self._toolbox_traces()
-        trace = traces[-1] if len(traces) > floor else None
-        logger.warning(
-            "stage reply refused: item=#%d request=%d input_tokens=%d tools_offered=%s "
-            "tool_calls=%d limit=%s finish_reason=%s answered=%s result=%s",
-            target.item.number,
-            trace.requests if trace else 1,
-            trace.last_input_tokens if trace else 0,
-            bool(trace and trace.offered and trace.offered[-1]),
-            len(trace.tool_calls) if trace else 0,
-            (trace.limit if trace else None) or "none",
-            (trace.finish_reason if trace else "") or "none",
-            (trace.answered if trace else "") or "none",
-            result,
-        )
-
-    def _refusal(self, findings: Sequence[StageFinding], reply: StageProposal) -> _Refused:
-        """The refusal of `reply` for `findings`. The model gets their texts in order, joined by one
-        space, and the job keeps the findings under that text (#4846)."""
-        problem = " ".join(finding.text for finding in findings)
-        self._findings[problem] = tuple(findings)
-        return _Refused(problem, reply)
-
-    def _last_findings(self) -> tuple[StageFinding, ...]:
-        """The findings of the last reply of the item in hand that the checks refused, or none."""
-        return self._findings.get(self._refused[-1][1], ()) if self._refused else ()
-
-    def _note_gates(
-        self,
-        target: StageTarget,
-        returns: int,
-        outcome: StagedChange | OverBudget | FalsePremise | _Refused,
-        *,
-        compared: bool,
-    ) -> None:
-        """Observe the count of findings of one reply that the checks judged, under its number in
-        the plan: 0 for the first reply, and 1 more for each return. With `compared`, the reply
-        follows a reply that the checks refused, and it also logs how its findings changed from
-        those of the reply before it (#4846)."""
-        findings = self._findings.get(outcome.problem, ()) if isinstance(outcome, _Refused) else ()
-        if self._pull_repo:
-            emit(
-                ROADMAP_STAGE_GATE_PROBLEMS,
-                len(findings),
-                {"repo": self._pull_repo, "reply": str(returns)},
-            )
-        if compared:
-            counts = return_counts(self._last_findings(), findings)
-            log_gate_findings(self._pull_repo, target.item.number, returns, counts)
-
-    def _keep_refused(
-        self,
-        target: StageTarget,
-        key: str | None,
-        refused: Sequence[tuple[StageProposal, str]],
-        schema_failure: StructuredOutputValidationError | None = None,
-    ) -> None:
-        """Write the refused replies of the item with their problems, and its schema failure, as
-        the item failed. A run with no plan files keeps nothing."""
-        files = self._plan_files
-        if files is None or key is None:
-            return
-        record = RefusedRecord.of(
-            key,
-            [(reply.model_dump(), problem) for reply, problem in refused],
-            schema_failure,
-            self._findings,
-        )
-        write_refused_record(refused_record_path(files.repo, target.item.number), record)
-
-    def _stop_degenerate(
-        self,
-        target: StageTarget,
-        key: str | None,
-        refused: list[tuple[StageProposal, str]],
-        proposal: StageProposal,
-        floor: int,
-    ) -> NoReturn:
-        """End the item for a reply that is a placeholder in every text, with no second request.
-        The reply is one that the job refused and kept, so its problem is the failure reason, and
-        the return comment must not repeat it (#4618)."""
-        self._stopped_by_checks = True
-        self._note_refused(target, floor, "degenerate")
-        refused.append((proposal, MESSAGES.roadmap.stage_degenerate))
-        self._keep_refused(target, key, refused)
-        raise RoadmapStageDegenerateError(
-            MESSAGES.roadmap.stage_degenerate, failed_items=[target.item.number]
-        )
-
-    def _verified(
-        self,
-        target: StageTarget,
-        request: StageRequest,
-        change: StagedChange,
-        verifier: ToolboxClient,
-        key: str | None,
-        *,
-        earlier: Sequence[Finding] = (),
-        previous: StageProposal | None = None,
-    ) -> StagedChange | OverBudget | FalsePremise:
-        """The change after the model review. An open finding sends the plan back to the planner
-        with each open finding of the round (#5059). The revised plan passes the checks and the
-        review again, for each round that `repair_round_due` allows (#3039, #5066), and a revision
-        that stays refused stops the item. Each review after a repair is a later review of the
-        open findings of the review before it, with the plan before the repair, so it judges each
-        of them and opens a new finding only in the changed text (#5409). With `earlier` and
-        `previous`, the first review is a later review too: the step `fix-plan` gives the open
-        findings of the review of the head and the plan that passed the checks. No round starts
-        after the Service stops (#4925), and a round past the setting logs its extension. Every
-        finding of each round stays on the change for the comment (#3039). The last review judges
-        the last plan, so only its open findings keep the draft with `verdict/fix-plan` (#3264).
-        Each review logs one line with its counts (#4535)."""
-        number = target.item.number
-        judged = self._review(target, change, verifier, earlier=earlier, previous=previous)
-        log_review_round(
-            self._pull_repo,
-            number,
-            0,
-            findings=len(judged.findings),
-            returned=len(judged.open),
-            open_=len(judged.open),
-        )
-        seen = list(judged.findings)
-        for round_ in range(1, self._verify_ceiling + 1):
-            if not judged.open or not repair_round_due(
-                round_, self._verify_rounds, judged, ceiling=self._verify_ceiling
-            ):
-                break
-            raise_if_service_stops(f"review round {round_} of the plan of #{number}")
-            if round_ > self._verify_rounds:
-                log_review_extension(
-                    self._pull_repo,
-                    number,
-                    round_,
-                    fixed=len(judged.fixed),
-                    added=len(judged.added),
-                )
-            revised = self._repaired(target, request, change, judged.open, key)
-            if isinstance(revised, (OverBudget, FalsePremise)):
-                return revised
-            before, change = change, revised
-            judged = self._review(
-                target, change, verifier, earlier=judged.open, previous=before.proposal
-            )
-            log_review_round(
-                self._pull_repo,
-                number,
-                round_,
-                findings=len(judged.findings),
-                returned=len(judged.open),
-                open_=len(judged.open),
-            )
-            seen = [*seen, *judged.findings]
-        return replace(change, findings=tuple(dict.fromkeys(seen)), open_findings=judged.open)
-
-    def _repaired(
-        self,
-        target: StageTarget,
-        request: StageRequest,
-        change: StagedChange,
-        open_: Sequence[Finding],
-        key: str | None,
-    ) -> StagedChange | OverBudget | FalsePremise:
-        """The plan of one repair round: the planner gets the plan and each open finding of the
-        review. Its revision goes back with the problem when the checks refuse it, as a first reply
-        does, and a revision that stays refused is kept and stops the item (#4348). A revision that
-        breaks the reply schema goes back with the plan of the round, as `_ask_return` gives, and
-        its returns count in the returns of the revision (#6357)."""
-        floor = len(self._toolbox_traces())
-        revised, used = self._ask_return(
-            target, key, request, change.proposal, return_problem(open_), 0
-        )
-        return self._returned(
-            target,
-            request,
-            key,
-            floor,
-            revised,
-            MESSAGES.roadmap.stage_invalid_revision,
-            used=used,
-        )
-
-    def _input_of(
-        self,
-        target: StageTarget,
-        change: StagedChange,
-        earlier: Sequence[Finding] = (),
-        previous: StageProposal | None = None,
-    ) -> VerificationInput:
-        """The input that the pass reads for `change`: with `earlier`, the input of a later review
-        of the open findings `earlier` of the plan `previous` (#5409). The input holds the changed
-        files of each pull request that the issue or the plan names (#3447)."""
-        item = target.item
-        return VerificationInput.of(
-            number=item.number,
-            title=item.title,
-            body=item.body,
-            plan=change.proposal.model_dump(mode="json"),
-            source=self._source,
-            window=self._verify_window,
-            earlier=earlier,
-            previous=None if previous is None else previous.model_dump(mode="json"),
-            pull_requests=self._named_pull_files(item, change.proposal),
-            specs=self._specs,
-        )
-
-    def _named_pull_files(self, item: Item, proposal: StageProposal) -> dict[int, PullRequestFiles]:
-        """The changed files of each pull request that the body of `item` or a text of `proposal`
-        names, read at its merge commit (#3447). Each read is one REST request and one git fetch, so
-        a pull request that the run read once is not read again. A pull request that is not merged,
-        or that cannot be read, gives no entry and never stops the plan."""
-        if self._pull_reads is None or not self._pull_repo:
-            return {}
-        numbers = named_pull_requests([item.body, *plan_texts(proposal)])
-        missing = [number for number in numbers if number not in self._pull_files]
-        if missing:
-            self._pull_files.update(
-                pull_request_files(
-                    self._source,
-                    self._pull_repo,
-                    missing,
-                    self._pull_reads,
-                    operation=_GIT_OPERATION,
-                )
-            )
-        return {
-            number: self._pull_files[number] for number in numbers if number in self._pull_files
-        }
-
-    def _check_budget(self, work: str) -> None:
-        """Raise `RoadmapTimeBudgetError` when the time budget is spent, so `work` does not
-        start (#5363). A planner with no budget never raises."""
-        if self._time_budget is not None:
-            self._time_budget.raise_if_spent(work)
-
-    def _review(
-        self,
-        target: StageTarget,
-        change: StagedChange,
-        verifier: ToolboxClient,
-        *,
-        screen: bool = True,
-        earlier: Sequence[Finding] = (),
-        previous: StageProposal | None = None,
-    ) -> Judgement:
-        """The review of `_run_review`. No review starts once the time budget is spent, and with a
-        budget each review logs one progress line: its number in the item (0 for the first), its
-        open findings, the tokens of the runs of the item so far, and the seconds of the budget
-        so far (#5363)."""
-        self._check_budget(f"the next review of the plan of #{target.item.number}")
-        judged = self._run_review(
-            target, change, verifier, screen=screen, earlier=earlier, previous=previous
-        )
-        budget = self._time_budget
-        if budget is not None:
-            log_fix_plan_progress(
-                self._pull_repo,
-                target.item.number,
-                self._reviews,
-                open_=len(judged.open),
-                tokens=sum(trace.input_tokens + trace.output_tokens for trace in self._traces),
-                seconds=round(budget.elapsed()),
-                budget=budget.seconds,
-            )
-            self._reviews += 1
-        return judged
-
-    def _run_review(
-        self,
-        target: StageTarget,
-        change: StagedChange,
-        verifier: ToolboxClient,
-        *,
-        screen: bool = True,
-        earlier: Sequence[Finding] = (),
-        previous: StageProposal | None = None,
-    ) -> Judgement:
-        """The judgement of the model review of `change`: its findings, and those that are open,
-        each of which returns the plan to the planner (#5059). With `earlier`, the open findings of
-        the review of `previous`, the review is a later review (`judge_later`, #5409). With
-        `screen` false, the screen of `stage.verify_screen` does not decide, and the review runs
-        (#5213). A band `continue` of the screen gives no finding, so each earlier finding is
-        fixed."""
-        with observe_step(self._pull_repo, _ROW, StepName.REVIEW):
-            given = self._input_of(target, change, earlier, previous)
-            decision = (
-                None
-                if self._screen is None or not screen
-                else self._screen.decide(
-                    ScreenCase(given, self._tree.files), subject=target.item.number
-                )
-            )
-            if decision is not None and decision.acts and decision.band is Band.CONTINUE:
-                return Judgement((), (), fixed=given.earlier)
-            if given.earlier:
-                reply, given = review_later(verifier, given)
-                judged = judge_later(reply, given)
-            else:
-                findings, given = review(verifier, given)
-                open_ = tuple(open_findings(findings, given))
-                judged = Judgement(tuple(findings), open_, added=open_)
-        if decision is not None:
-            record_review(decision, judged.open)
-        return judged
-
-    def _read_fact_file(self, path: str) -> str | None:
-        """The text of a runner image fact file: at the staged commit and, when the planner holds
-        a `facts_source`, in that checkout at `HEAD` where the commit lacks the file (#4207)."""
-        text = _read_staged_file(self._source, self._sha, path)
-        if text is None and self._facts_source is not None:
-            return _read_staged_file(self._facts_source, "HEAD", path)
-        return text
-
-    def _request(self, target: StageTarget) -> StageRequest:
-        """The request for one item: what the model reads and what the gates need. The open plans
-        that create a path are read here, once for the run (#4046)."""
-        item = target.item
-        body_cap = min(CONST_ROADMAP_STAGE_BODY_MAX_TOKENS, self._window // _WINDOW_SHARE_BODY)
-        body = truncate_to_token_limit(item.body, body_cap)
-        context_cap = min(
-            CONST_ROADMAP_STAGE_CONTEXT_MAX_TOKENS, self._window // _WINDOW_SHARE_CONTEXT
-        )
-        # The comments take the room that the body leaves under its cap, then room of the context,
-        # so the request is no larger than it is with no comment (#6167).
-        spare = body_cap - count_tokens(body)
-        comments = fit_comments(
-            self._held,
-            spare + min(CONST_ROADMAP_STAGE_COMMENTS_MAX_TOKENS, context_cap // 2),
-            _COMMENT_FORM,
-        )
-        context: str = collect_context(
-            self._source,
-            self._sha,
-            item.body,
-            max_tokens=context_cap - max(0, comments.tokens - spare),
-        )
-        registry = self._registry
-        matched = matches(registry, (item.title, item.body), tuple(self._tree.paths_in(item.body)))
-        if matched:
-            lines = [f"- {entry.path} ({entry.declaring_path}:{entry.line})" for entry in matched]
-            context = f"{context}\n\n### Registry places\n\n" + "\n".join(lines)
-        req_text = requirement_text(self._specs, title=item.title, body=item.body)
-        if req_text:
-            context = f"{context}\n\n### Requirement text\n\n{req_text}"
-        facts_context = collect_stage_facts_context(
-            f"{item.title}\n{item.body}", self._read_fact_file
-        )
-        if facts_context:
-            context = f"{context}\n\n{facts_context}"
-        pulls, senders = self._read_overlaps(item.body)
-        probe = probe_premise(self._source, self._sha, item.body)
-        self._left = probe.left
-        self._premise = _false_premise(target, probe.false_premises)
-        self._dependency = self._dependency_of(target, probe.missing)
-        return StageRequest(
-            number=item.number,
-            title=item.title,
-            body=body,
-            comments=_COMMENT_FORM.value(comments) if comments.tokens else None,
-            context=context,
-            capabilities=self._capabilities(),
-            budget=self._budget,
-            rejected_plan=self._rejected.get(item.number),
-            overlaps=[overlap.entry() for overlap in pulls] or None,
-            metric_senders={name: list(files) for name, files in senders.items()} or None,
-            issue_dependencies=self._declared_dependencies(item.body),
-            probes=probe.text or None,
-            issue_body=item.body,
-            # The checks of the reply read the same lines as the model (#3200): `feasibility`
-            # quotes one.
-            probe_lines=probe.lines,
-            overlap_pulls=pulls,
-            creators=dict(self._creators()),
-            comment_names=comments.used,
-        )
-
-    def _dependency_of(self, target: StageTarget, missing: Sequence[str]) -> Blocked | None:
-        """The open item whose plan creates a cited path that the staging commit lacks, or None
-        (#3418). The open plans are read once for the run, and only when a path is missing."""
-        if not missing or self._open_creates is None:
-            return None
-        creators = self._open_creates()
-        paths = tuple(path for path in missing if path in creators)
-        blockers = blocked_by(paths, creators)
-        return Blocked(target, blockers, paths) if blockers else None
-
-    def _capabilities(self) -> list[Any]:
-        """The capabilities for the request. A run with `read_spec` gets the names, and reads the
-        purpose and the requirements of a capability on demand: the entries of 170 capabilities
-        count about 28,000 tokens, as much as the window leaves for the whole first request
-        (#3477). A run with no tool gets the entries."""
-        names = sorted(self._specs)
-        if self._specs_on_demand:
-            return names
-        return [self._specs[name].request_entry(name) for name in names]
-
-    def _declared_dependencies(self, body: str) -> list[dict[str, Any]] | None:
-        """The blockers that the Dependencies section of the body names (#6451), each with its
-        number and, when the lookup holds the issue, its title (#4008). A dependency outside the
-        lookup keeps its number with no title."""
-        entries = []
-        for number in body_dependencies(body):
-            entry: dict[str, Any] = {"number": number}
-            title = self._dependency_title(number) if self._dependency_title is not None else None
-            if title is not None:
-                entry["title"] = title
-            entries.append(entry)
-        return entries or None
-
-    def _read_overlaps(self, body: str) -> tuple[tuple[Overlap, ...], Mapping[str, Sequence[str]]]:
-        """Read the open pull requests whose files meet the paths that `body` cites, and the files
-        that hold each metric name that `body` cites (#3252). A failed read adds no entry and
-        never stops the item."""
-        pulls: tuple[Overlap, ...] = ()
-        self._pull_requests = 0
-        cited = set(self._tree.paths_in(body))
-        for span in code_spans(body):
-            cited.update(self._tree.paths_in(span))
-        if cited and self._pull_reads is not None:
-            try:
-                read = open_pulls(self._pull_reads(), self._pull_repo)
-            except GitHubOperationError:
-                read = None
-            if read is not None:
-                self._pull_requests = read.requests
-                pulls = overlaps(read.pulls, cited)
-        senders = (
-            metric_senders(cited_instruments(body), self._grep) if self._grep is not None else {}
-        )
-        return pulls, senders
-
-    def _ask[M: BaseModel](self, schema: type[M], task: str, request: Mapping[str, Any]) -> M:
-        with observe_step(self._pull_repo, _ROW, StepName.PLAN):
-            return self._client.chat_structured(
-                load_task_prompt(task),
-                json.dumps(request, ensure_ascii=False, indent=1),
-                schema,
-                max_retries=_REPLY_RETURNS,
-            )
-
-    def _plan_body(
-        self, target: StageTarget, title: str, proposal: StageProposal
-    ) -> str | _Refused:
-        """The body of the draft, built and checked by `build_plan_body`. A text with a closing
-        keyword stops the item. A text over its room in the plan form gets a shorter text from one
-        turn of the body rewrite, and the proposal keeps the full text (#6319). The job keeps the
-        shorter text of each long text of the item, and a closing keyword in it also stops the
-        item. A body that breaks the plan form goes back to the model."""
-        text = proposal.pull_request_body
-        _stop_on_closing_keyword(target, title, text)
-        shown = safe_text(text)
-        room = body_room(target.item.number, target.change)
-        if len(shown) > room:
-            if shown not in self._shorter:
-                problem = MESSAGES.roadmap.stage_body_long.format(length=len(shown), limit=room)
-                request = {"text": shown, "problems": [problem]}
-                self._shorter[shown] = self._ask(BodyReply, BODY_TASK, request).text
-            text = self._shorter[shown]
-            _stop_on_closing_keyword(target, title, text)
-        try:
-            return pull_request_body(target.item.number, target.change, text)
-        except ValidationError as exc:
-            lines = (line.removeprefix("- ") for line in str(exc).splitlines())
-            return self._refusal(check_findings(BODY_GATE, [" ".join(lines)]), proposal)
-
-    @staticmethod
-    def _assert_no_secrets(files: Mapping[str, str], target: StageTarget) -> None:
-        for path, text in files.items():
-            if redact_text(text) != text:
-                raise _stage_error(MESSAGES.roadmap.stage_secret.format(path=path), target)
-
-    def _claim_premise(self, target: StageTarget, texts: Iterable[str]) -> FalsePremise | None:
-        """The false premise of `target` for a check that `texts` claim is missing, or None when the
-        staging commit holds no such check or no command is left (#3416)."""
-        claims = claimed_missing_checks(texts)
-        if not claims:
-            return None
-        probe = check_claims(self._source, self._sha, claims, self._left)
-        self._left = probe.left
-        if not probe.false_premises:
-            return None
-        return FalsePremise(
-            target,
-            probe.false_premises,
-            kind=PremiseKind.MISSING_CHECK,
-        )
-
-    def _settle(
-        self,
-        target: StageTarget,
-        proposal: StageProposal,
-        request: StageRequest,
-        *,
-        trace: TraceFacts | None = None,
-    ) -> StagedChange | OverBudget | FalsePremise | _Refused:
-        """The outcome for one reply: a change, a stop on the budget, or the problem that sends
-        the reply back."""
-        texts = _proposal_texts(proposal)
-        if claim := self._claim_premise(target, texts):
-            return claim
-        referenced = referenced_classes(texts)
-        models = model_fields(self._source, self._sha, referenced)
-        # The source of each class that a design claim names, at the staged commit (#3407).
-        classes = class_sources(self._source, self._sha, claimed_classes(proposal))
-        findings = self._problems(
-            proposal,
-            self._tree_of(target, proposal),
-            request,
-            change=target.change,
-            models=models,
-            classes=classes,
-            trace=trace,
-        )
-        if findings:
-            return self._refusal(findings, proposal)
-        title = staging_title(target.item.number, proposal.summary)
-        body = self._plan_body(target, title, proposal)
-        if isinstance(body, _Refused):
-            return body
-        asked, files, measured = self._fit(target, proposal)
-        if asked is not proposal:
-            # The split gave new groups, and the model can bring back a fault that only one gate
-            # refuses. Every gate of the first reply judges the split too.
-            findings = self._problems(
-                asked,
-                self._tree.with_files(files),
-                request,
-                change=target.change,
-                models=models,
-                classes=classes,
-                trace=trace,
-            )
-            if findings:
-                return self._refusal(findings, asked)
-        proposal = asked
-        if any(m.tokens > self._budget for m in measured):
-            return OverBudget(target, tuple(measured), self._budget)
-        files = self._restored(target.change, proposal, files)
-        self._assert_no_secrets(files, target)
-        if findings := self._file_findings(target, title, body, files, proposal):
-            return self._refusal(findings, proposal)
-        removal_warnings = _check_removal_references(self._source, target, files)
-        warnings = tuple(dict.fromkeys(removal_warnings))
-        return StagedChange(
-            target,
-            title,
-            body,
-            files,
-            tuple(measured),
-            self._tool is not None,
-            self._budget,
-            proposal,
-            pulls_requests=self._pull_requests,
-            warnings=warnings,
-            comments=request.comment_names,
-        )
-
-    def _problems(
-        self,
-        proposal: StageProposal,
-        tree: StagedTree,
-        request: StageRequest,
-        *,
-        change: str = "",
-        models: Mapping[str, tuple[str, Sequence[str]]] | None = None,
-        classes: Mapping[str, str] | None = None,
-        trace: TraceFacts | None = None,
-    ) -> list[StageFinding]:
-        """The findings that every gate makes in one reply: the first one and a split of it. Each
-        gate with a problem adds 1 to the refusal counter of the job (#4066)."""
-        with observe_step(self._pull_repo, _ROW, StepName.GATE):
-            return self._gate_problems(
-                proposal,
-                tree,
-                request,
-                change=change,
-                models=models,
-                classes=classes,
-                trace=trace,
-            )
-
-    def _gate_problems(
-        self,
-        proposal: StageProposal,
-        tree: StagedTree,
-        request: StageRequest,
-        *,
-        change: str,
-        models: Mapping[str, tuple[str, Sequence[str]]] | None,
-        classes: Mapping[str, str] | None,
-        trace: TraceFacts | None,
-    ) -> list[StageFinding]:
-        evidence = (
-            record_search_evidence(proposal.groups, self._grep) if self._grep is not None else None
-        )
-        # The tests that each changed manifest reaches, from the same staged search (#3972).
-        manifest_references = (
-            record_test_references(proposal.groups, self._grep) if self._grep is not None else None
-        )
-        # The existing tests of each module that a behavior group changes (#3414).
-        module_tests = (
-            record_module_tests(proposal.groups, tree, self._grep)
-            if self._grep is not None
-            else None
-        )
-        constants = staged_constants(
-            self._source,
-            self._sha,
-            claimed_names(plan_texts(proposal), (claim.name for claim in proposal.constant_claims)),
-        )
-        references = self._probe_references(proposal.groups)
-        found = check_gates(
-            proposal,
-            change=change,
-            **gate_arguments(
-                request,
-                tree,
-                known=self._known,
-                requirements=self._requirements,
-                requirement_texts=self._requirement_texts,
-                base_scenarios=self._base_scenarios,
-                search_evidence=evidence,
-                manifest_references=manifest_references,
-                module_tests=module_tests,
-                # The citation rule reads the staged commit, the one the probe and the model read
-                # (#3422), and never the working tree.
-                read_text=partial(_read_staged_file, self._source, self._sha),
-                registry=self._registry,
-                constants=constants,
-                references=references,
-                models=models,
-                classes=classes,
-                trace=trace,
-                judged=self._judged,
-            ),
-        )
-        if self._pull_repo:
-            for gate, problems in found.items():
-                if problems:
-                    emit(
-                        ROADMAP_STAGE_GATE_REFUSALS_TOTAL,
-                        1,
-                        {"repo": self._pull_repo, "gate": gate.value},
-                    )
-        return gate_findings(found)
-
-    def _probe_references(self, groups: Sequence[StageGroup]) -> list[str]:
-        """The files of the staged commit that hold the old path or the dotted name of each moved
-        module (#3373)."""
-        moved = moved_modules(groups)
-        if not moved:
-            return []
-        hits: list[str] = []
-        seen: set[str] = set()
-        for old_path, dotted_name in moved:
-            for term in (old_path, dotted_name):
-                for path in _probe_reference_files(self._source, self._sha, term):
-                    if path not in seen:
-                        seen.add(path)
-                        hits.append(path)
-        return hits
-
-    def _creators(self) -> Mapping[str, int]:
-        """The paths that the plans of open items create, each with its item (#3418). The job
-        reads them once for the run, with the premise probe, and a plan run without them has none."""
-        return {} if self._open_creates is None else self._open_creates()
-
-    def _tree_of(self, target: StageTarget, proposal: StageProposal) -> StagedTree:
-        """The files that exist when the change is written: the tracked files of the commit and
-        the files of the change folder, which the job writes in the same commit."""
-        files = render_change(target.change, proposal, self._known, created=self._today)
-        return self._tree.with_files(files)
-
-    def _build(
-        self, target: StageTarget, proposal: StageProposal
-    ) -> tuple[dict[str, str], list[MeasuredGroup]]:
-        files = render_change(target.change, proposal, self._known, created=self._today)
-        item = target.item
-        shared = shared_texts(item.title, item.body, files)
-        measured = measure_groups(self._source, proposal.groups, shared=shared)
-        return files, measured
-
-    def _fit(
-        self, target: StageTarget, proposal: StageProposal
-    ) -> tuple[StageProposal, dict[str, str], list[MeasuredGroup]]:
-        """The proposal with its groups measured. When a group is over the budget, the model
-        splits the groups once for the item and the new groups are measured. After that split, a
-        group over the budget stays over it."""
-        files, measured = self._build(target, proposal)
-        if self._split_asked or all(m.tokens <= self._budget for m in measured):
-            return proposal, files, measured
-        self._split_asked = True
-        asked = {
-            "number": target.item.number,
-            "title": target.item.title,
-            "budget": self._budget,
-            "groups": [
-                {**m.group.model_dump(), "tokens": m.tokens, "over_budget": m.tokens > self._budget}
-                for m in measured
-            ],
-            "criteria": [entry.model_dump() for entry in proposal.criteria],
-        }
-        split = ask_split(self._client, asked)
-        proposal = proposal.model_copy(update={"groups": split.groups, "criteria": split.criteria})
-        files, measured = self._build(target, proposal)
-        return proposal, files, measured
-
-    def _restored(
-        self, change: str, proposal: StageProposal, files: Mapping[str, str]
-    ) -> dict[str, str]:
-        """`files` with the base scenarios that a MODIFIED requirement omits, restored (#4310). The
-        files stay as they are when the tool is not installed."""
-        if self._tool is None:
-            return dict(files)
-        return restore_omitted_scenarios(self._tool, self._source, change, proposal, files)
-
-    def _file_findings(
-        self,
-        target: StageTarget,
-        title: str,
-        body: str,
-        files: Mapping[str, str],
-        proposal: StageProposal,
-    ) -> list[StageFinding]:
-        """The findings of the checks of the files that the job writes: `openspec validate`, the
-        plan reader (`read_change`), and then the rules of `devops roadmap plan-check` (#4725, #5214).
-        The first check that finds a problem gives the findings."""
-        problem = self._validate(target.change, files)
-        if problem is not None:
-            return check_findings(VALIDATE_GATE, [problem])
-        try:
-            read_change(files)
-        except PlanReadError as exc:
-            return check_findings(READ_GATE, [exc.reason])
-        if differences := read_back_differences(files, proposal):
-            raise read_back_error(target.item.number, differences)
-        return check_findings(PLAN_CHECK_GATE, self._plan_check(target, title, body, files))
-
-    def _plan_check(
-        self, target: StageTarget, title: str, body: str, files: Mapping[str, str]
-    ) -> list[str]:
-        """The line of each problem that `devops roadmap plan-check` finds in the plan before its
-        push (#4725): the rules of the title and the body, the plan reader, the stage gates and the
-        size of each group, on the files that the job writes and the checkout of the staged
-        commit. The CI job `Plan Check` refuses a pull request for these rules, so a plan that
-        they refuse goes back to the model, as a refusal of any other check does."""
-        folder = PlanFolder(
-            root=f"{_CHANGES_DIRECTORY}/{target.change}",
-            files=files,
-            checkout=self._source,
-            tree=self._tree.with_files(files),
-            known=self._known,
-            requirements=self._requirements,
-            base_scenarios=self._base_scenarios,
-            item_title=target.item.title,
-            item_body=target.item.body,
-            budget=self._budget,
-            registry=self._registry,
-        )
-        found = staged_problems(folder, number=target.item.number, title=title, body=body)
-        return [problem.line for problem in found]
-
-    def _validate(self, change: str, files: Mapping[str, str]) -> str | None:
-        """The problems that `openspec validate` finds in `files`, or None when it finds none or
-        the tool is not installed."""
-        if self._tool is None:
-            return None
-        return validate_change(self._tool, self._source, change, files)
 
 
 @contextmanager
@@ -2952,6 +1091,26 @@ def _time_premise_of(repo: str | None) -> Callable[[StageTarget], FalsePremise |
         return None if failure is None else FalsePremise(target, (failure,))
 
     return premise_of
+
+
+def violation_summary(exc: StructuredOutputValidationError) -> str:
+    """The text of a schema failure for a failure line or a log: the count of violations, the stop
+    reason and at most `CONST_ROADMAP_STAGE_VIOLATIONS_SHOWN` violations (#4269). Their texts are
+    masked and cut when `ViolationText` makes them, and the text holds no value of the reply."""
+    text = MESSAGES.roadmap.stage_violations.format(count=exc.violations)
+    if exc.stop_reason:
+        text += MESSAGES.roadmap.stage_violations_stop.format(reason=exc.stop_reason)
+    lines = [
+        MESSAGES.roadmap.stage_violation_line.format(
+            loc=detail.loc, type=detail.type, message=detail.message
+        )
+        for detail in exc.violation_texts[:CONST_ROADMAP_STAGE_VIOLATIONS_SHOWN]
+    ]
+    if lines:
+        text += MESSAGES.roadmap.stage_violations_first.format(
+            lines=MESSAGES.roadmap.stage_violation_separator.join(lines)
+        )
+    return text
 
 
 def _failure_of(
@@ -3006,29 +1165,6 @@ def _failure_of(
     )
 
 
-def read_back_error(
-    item: int, differences: Sequence[ReadBackDifference]
-) -> RoadmapPlanReadBackError:
-    """The error of a plan whose files read back with other facts (#5214). Its message names each
-    fact with no text of the plan, as the comment at the limit shows it. The Job log and the
-    details of the error also give, for each fact, the place of its first difference and both
-    values, masked and cut, so a person can find the defect after the run (#5952)."""
-    for difference in differences:
-        logger.warning(
-            MESSAGES.roadmap.stage_read_back_log,
-            item,
-            difference.problem,
-            difference.place,
-            difference.written,
-            difference.read,
-        )
-    return RoadmapPlanReadBackError(
-        [difference.problem for difference in differences],
-        failed_items=[item],
-        details={"differences": [asdict(difference) for difference in differences]},
-    )
-
-
 def _call_reason(exc: AIClientError) -> str:
     """Why a model call failed: the error code with the HTTP status or the timeout, then the
     message of the error. A provider can echo text of the model in its message, so
@@ -3076,58 +1212,6 @@ def job_time_decision(repo: str, target: StageTarget) -> FalsePremise | StageFai
         return premise_of(target)
     except GitHubOperationError as exc:
         return _failure_of(target, exc)
-
-
-def _plan_each(
-    planner: _Planner,
-    targets: Iterable[StageTarget],
-    writer: StageWriter | None = None,
-    time_premise: Callable[[StageTarget], FalsePremise | None] | None = None,
-) -> tuple[
-    list[StagedChange], list[OverBudget], list[StageFailure], list[Blocked], list[FalsePremise]
-]:
-    """Plan each target in order. With a `writer`, the result of a target is written as soon as the
-    target is done, before the next target is planned (#4034). Once the Service stops, no next
-    target starts, and the stop ends the round (#4485). A target that is no issue of the
-    repository now has no result, and the next target is planned (`item_left`, #7337)."""
-    ready: list[StagedChange] = []
-    stopped: list[OverBudget] = []
-    failed: list[StageFailure] = []
-    blocked: list[Blocked] = []
-    premise: list[FalsePremise] = []
-    for target in targets:
-        raise_if_service_stops(f"the plan of #{target.item.number}")
-        result: StagedChange | OverBudget | Blocked | FalsePremise | StageFailure
-        started = clock.monotonic()
-        try:
-            with ensure_agent_run_context("stage", target.item.number, 1):
-                checked = None if time_premise is None else time_premise(target)
-                result = planner.plan(target) if checked is None else checked
-        except AICredentialsError:
-            raise
-        except ITEM_ERRORS as exc:
-            if item_left(exc, target.item):
-                continue
-            result = _failure_of(
-                target,
-                exc,
-                planner.refused_problems,
-                stopped_by_checks=planner.stopped_by_checks,
-            )
-        planner.note_attempt(target.item.number, clock.monotonic() - started)
-        if writer is not None:
-            writer.settle(target, result)
-        if isinstance(result, StageFailure):
-            failed.append(result)
-        elif isinstance(result, OverBudget):
-            stopped.append(result)
-        elif isinstance(result, Blocked):
-            blocked.append(result)
-        elif isinstance(result, FalsePremise):
-            premise.append(result)
-        else:
-            ready.append(result)
-    return ready, stopped, failed, blocked, premise
 
 
 def _pull_of(item: Item) -> int | None:
@@ -3355,7 +1439,7 @@ def read_stage_selection(
     job: str | None = None,
 ) -> StageRead:
     """Select the items to stage in the clone `source`, with no model call and no write to git or
-    to GitHub. `plan_stage` and `devops roadmap explain` read the selection through this one
+    to GitHub. `prepare` and `devops roadmap explain` read the selection through this one
     function. A caller that read the heads of `origin` or the plans already passes them in, so
     that a command that judges both jobs reads each once. The staged commit is the default branch
     of `origin` after the fetch, not the HEAD of the clone (#3301). A staged commit with no
@@ -3390,8 +1474,7 @@ def read_stage_selection(
 class StageRound:
     """What a stage round reads before its first write (#4559): the plan with the cleanup and the
     reasons of the items left out, the plans on the default branch, and the selected targets.
-    `plan_stage` plans the targets, and the stage row of the Service submits a stage Job for each
-    one."""
+    The stage row of the Service submits a stage Job for each target."""
 
     plan: StagePlan
     planned: PlannedChanges
@@ -3419,7 +1502,7 @@ def read_stage_round(
     The writer of the round then replaces those records, and removes and rejects what the plan
     holds.
 
-    `named`, `item_number`, `job` and `why` are those of `plan_stage`. `busy` names the stage Job
+    `named`, `item_number`, `job` and `why` are those of the stage Job. `busy` names the stage Job
     of each item that a Job works on, which the selection leaves out. With `cleanup` false, the
     round reads no rejection, no closed item and no orphan: the cleanup row of the Service reads
     them (`steps/cleanup.py`, #5026), and the stage row of the Service plans only. The stage Job
@@ -3523,348 +1606,8 @@ def read_cleanup_round(
     return CleanupRead(plan, live)
 
 
-def plan_stage(
-    store: RoadmapStore,
-    *,
-    repo: str,
-    source: Path | str,
-    filters: StageFilter,
-    item_number: int | None = None,
-    limit: int | None = None,
-    step_tokens: int | None = None,
-    model: LLMClient | ToolboxModel | None = None,
-    verifier: ToolboxModel | None = None,
-    screen: ResolverChain[ScreenCase] | None = None,
-    why: bool = False,
-    now: datetime | None = None,
-    writer: StageWriter | None = None,
-    named: bool = True,
-    job: str | None = None,
-    time_budget: TimeBudget | None = None,
-) -> StagePlan:
-    """Plans the stage of up to `limit` items. It writes nothing unless the caller gives a
-    `writer`: the writer then gets the removals and the rejections of the items the round does not
-    select before the first plan call, and the result of each selected item as soon as that item
-    is done, so a stop of the Service loses at most the item in progress (#4034). When an item is
-    selected, the clone moves to the staged commit, the default branch of `origin` after the fetch
-    (#3301).
-
-    `source` is the clone of the repository, at the default branch. `limit` and `step_tokens`
-    override `roadmap.stage.limit` and `roadmap.stage.step_tokens`. At `roadmap.stage.planned_limit`
-    Planned items the plan holds only P0 and P1 items (#3487, #3692). A client as `model` replaces
-    the client of the `stage` task and plans with the one call and no tool. A `ToolboxModel`
-    plans with the read-only tools (#3037), and the client of the `stage` task answers the call
-    that splits the groups. A `verifier`, the model of the `stage_review` task, makes an agent with
-    the read-only tools review each plan after the checks (#3153, #3039); without one, the job makes
-    no review call, as the golden-set run of the planner does. With `why`, the plan also lists the
-    open items that the filter does not name (#2911). An item that failed less than
-    the wait of its failure class before `now` is left out, unless `item_number` names it
-    (#3493).
-
-    A stage Job (#5483) passes `named` false: its `item_number` keeps every rule of a round, and
-    the plan reads and writes that item alone, its rejection, its orphan and its result. `job` is
-    the name of the Job, whose own orphan the plan removes at any age and stages again in the same
-    run. `time_budget` stops the planner before a model call once it is spent (#5363).
-    """
-    checkout = Path(source)
-    settings = load_settings()
-    read = read_stage_round(
-        store,
-        repo=repo,
-        source=checkout,
-        filters=filters,
-        limit=limit or settings.roadmap.stage.limit,
-        item_number=item_number,
-        why=why,
-        now=now,
-        named=named,
-        job=job,
-    )
-    plan = replace(read.plan, budget=step_tokens or settings.roadmap.stage.step_tokens)
-    budget, sha, planned = plan.budget, plan.sha, read.planned
-    if writer is not None:
-        writer.begin(plan, {target.item.number for target in read.selected})
-    if not read.selected:
-        return plan
-    _move_clone(checkout, sha)
-    toolbox = model if isinstance(model, ToolboxModel) else None
-    client: StageClient
-    if isinstance(model, ToolboxModel) or model is None:
-        client = get_llm_client(task="stage", settings=settings)
-    else:
-        client = model
-    creators = cache(partial(open_plan_creates, store, checkout, planned, operation=_GIT_OPERATION))
-    with openspec_tool() as tool:
-        planner = _planner_of(
-            client,
-            checkout,
-            sha,
-            budget=budget,
-            tool=tool,
-            toolbox=toolbox,
-            verifier=verifier,
-            screen=screen or screen_of(settings),
-            repo=repo,
-            plan_files=PlanFiles(
-                repo, settings.ai.for_task("stage").model, settings.roadmap.stage.toolset
-            ),
-            open_creates=creators,
-            gate_returns=settings.roadmap.stage.gate_returns,
-            rejected={
-                **{found.number: stage_comment_text(found.comment) for found in plan.rejections},
-                **reasons_of(store, (target.item for target in read.selected)),
-            },
-            time_budget=time_budget,
-            dependency_title=lambda number: _dependency_title(store, number),
-            comments_on=store.comments_on,
-        )
-        ready, stopped, failed, blocked, premise = _plan_each(
-            planner, read.selected, writer, _time_premise_of(repo)
-        )
-    return replace(
-        plan,
-        ready=tuple(ready),
-        over_budget=tuple(stopped),
-        failed=(*plan.failed, *failed),
-        blocked=tuple(blocked),
-        premise=tuple(premise),
-        attempts=tuple(planner.attempts),
-    )
-
-
-def _dependency_title(store: RoadmapStore, number: int) -> str | None:
-    """The title of issue `number` for the request of the planner, or None when the store holds
-    no such issue. An issue that an account with no write access opened gives the fixed text
-    `trust.TITLE_LEFT_OUT` in place of its title (`trust.is_trusted`)."""
-    held = store.item(number)
-    if held is None:
-        return None
-    return held.title if is_trusted(held) else TITLE_LEFT_OUT
-
-
-def _planner_of(
-    client: StageClient,
-    checkout: Path,
-    sha: str,
-    *,
-    budget: int,
-    tool: OpenSpecTool | None,
-    toolbox: ToolboxModel | None = None,
-    verifier: ToolboxModel | None = None,
-    screen: ResolverChain[ScreenCase] | None = None,
-    repo: str | None = None,
-    open_creates: Callable[[], Mapping[str, int]] | None = None,
-    rejected: Mapping[int, str] | None = None,
-    plan_files: PlanFiles | None = None,
-    facts_source: Path | None = None,
-    gate_returns: int | None = None,
-    time_budget: TimeBudget | None = None,
-    dependency_title: Callable[[int], str | None] | None = None,
-    comments_on: Callable[[int], Sequence[IssueComment]] | None = None,
-    task: str = STAGE_TASK,
-    review_task: str = STAGE_REVIEW_TASK,
-) -> _Planner:
-    """The planner for the checkout at `sha`: it reads the tracked files, the capabilities and the
-    context window of the task `task` once. With a `toolbox` model, a plan run calls the
-    read-only tools on the checkout, and `client` answers the other calls. The toolset
-    `roadmap.stage.toolset` chooses the tools; with `repo`, `read_issue` and `find_issues` of the
-    toolset `extended` read that repository on GitHub with the client of the session (#3238). A
-    `verifier` makes the model review of each plan (#3153): an agent of the task `review_task`
-    with the same tools, and with the window of that task, because the two tasks can resolve to
-    different windows (#3039). `rejected` holds the reason of each rejected plan by issue number,
-    for the request of an item that a person rejected (#3503). `facts_source` is a checkout whose
-    `HEAD` supplies a runner fact file that the staged commit lacks (#4207). `gate_returns` is the
-    returns of a refused reply; without it, the planner reads `roadmap.stage.gate_returns`.
-    `time_budget` stops the planner before a model call once it is spent (#5363). `comments_on`
-    reads the comments of an item for its request and for `read_comment` (#6167)."""
-    window = task_window(task)
-    verify_window = task_window(review_task)
-    traces: list[RunTrace] = []
-
-    def runner_of(model: ToolboxModel, tokens: int, of_task: str) -> ToolboxClient:
-        return ToolboxClient(
-            model.model,
-            client,
-            checkout,
-            sha,
-            window=tokens,
-            openspec=tool,
-            github=None if repo is None else StageGitHub(repo),
-            traces=traces,
-            task=of_task,
-        )
-
-    runner = None if toolbox is None else runner_of(toolbox, window, task)
-    # A review makes only agent runs, so the client of the job as its inner client gets no call.
-    reviewer = None if verifier is None else runner_of(verifier, verify_window, review_task)
-    return _Planner(
-        client=runner or client,
-        toolbox=runner,
-        source=checkout,
-        sha=sha,
-        specs=read_base_specs(checkout, tool),
-        tree=StagedTree.read(checkout, operation=_GIT_OPERATION),
-        budget=budget,
-        window=window,
-        tool=tool,
-        verifier=reviewer,
-        verify_window=verify_window,
-        screen=screen,
-        pull_reads=None if repo is None else session_pull_reads,
-        pull_repo=repo or "",
-        grep=partial(grep_at, checkout, sha, operation=_GIT_OPERATION),
-        open_creates=open_creates,
-        traces=traces,
-        rejected=rejected,
-        plan_files=plan_files,
-        facts_source=facts_source,
-        gate_returns=gate_returns,
-        time_budget=time_budget,
-        dependency_title=dependency_title,
-        comments_on=comments_on,
-    )
-
-
-def plan_item(
-    item: Item,
-    *,
-    client: StageClient,
-    checkout: Path,
-    sha: str,
-    step_tokens: int | None = None,
-    facts_source: Path | None = None,
-) -> StagedChange | OverBudget:
-    """Plans `item` as the job does, in the checkout at `sha`, and writes nothing (#3028).
-
-    The golden set of the stage job runs this on each case. A reply the checks refuse goes back to
-    the model `roadmap.stage.gate_returns` times, and once more when the rule `gate_extension` sees
-    progress (#4851), as in a run, and a reply that stays refused raises `RoadmapStageError`.
-    `step_tokens` overrides `roadmap.stage.step_tokens`. A `client` that is a `ToolboxClient` plans with the
-    read-only tools (#3037); the golden set builds it for the case checkout. This planner reads no
-    open plan, so it finds no dependency. A dependency that the type still allows raises
-    `RoadmapStageError`, which the golden set counts as refused (#3418). The cases are frozen at old
-    commits that can lack the runner image fact files of the facts context, so the golden set
-    passes the repository as `facts_source`: the planner reads each of those files at the case
-    commit and then in that checkout (#4207). The job passes none. The failure classes and the
-    runner tools come from the installed modules, so a commit that lacks them still plans (#4628).
-    """
-    budget = step_tokens or load_settings().roadmap.stage.step_tokens
-    target = _target_of(item)
-    with openspec_tool() as tool:
-        planner = _planner_of(
-            client, checkout, sha, budget=budget, tool=tool, facts_source=facts_source
-        )
-        outcome = planner.plan(target)
-    if isinstance(outcome, Blocked):
-        issues = ", ".join(f"#{number}" for number in outcome.blockers)
-        raise _stage_error(MESSAGES.roadmap.stage_left_blocked.format(issues=issues), target)
-    if isinstance(outcome, FalsePremise):
-        evidence = " ".join(outcome.evidence)
-        raise _stage_error(MESSAGES.roadmap.stage_left_premise.format(evidence=evidence), target)
-    return outcome
-
-
-def revise_plan(
-    target: StageTarget,
-    proposal: StageProposal,
-    *,
-    repo: str,
-    checkout: Path,
-    sha: str,
-    verifier: ToolboxModel,
-    model: LLMClient | ToolboxModel | None = None,
-    findings: Sequence[Finding] = (),
-    open_creates: Callable[[], Mapping[str, int]] | None = None,
-    screen: ResolverChain[ScreenCase] | None = None,
-    time_budget: TimeBudget | None = None,
-    comments_on: Callable[[int], Sequence[IssueComment]] | None = None,
-    task: str = STAGE_TASK,
-    review_task: str = STAGE_REVIEW_TASK,
-) -> PlanRevision:
-    """Revise `proposal`, the plan of the open pull request of `target`, in the clone `checkout`
-    at `sha`, the default branch of `origin` after the fetch, and write nothing (#5061). The clone
-    moves to `sha` first, as in `plan_stage`, and `model` and `verifier` are those of `plan_stage`.
-    `findings` are the open findings that the last comment of the plan lists (`_Planner.revise`).
-    `open_creates` reads the paths that the open plans create, as in `plan_stage`, so a premise
-    that cites such a path stops the repair with `Blocked` (#5213). `screen` is the screen of the
-    reviews of the revision; without it the setting `roadmap.decisions` chooses it. A failed model
-    call or a plan that the checks refuse gives a `StageFailure` with the step of the repair that
-    failed (`gate`, `review` or `plan`), and the revision keeps the gated plan and the findings of
-    the review of the head that the planner got before the failure. `time_budget` is the budget of
-    the step: once it is spent, no plan run and no review starts, and the revision is a
-    `StageFailure` with the class `timeout` and the step in which it ended. Each review logs one
-    progress line (#5363). `task` and `review_task` name the tasks whose client and windows the
-    planner and the review use, so a job that repairs a plan reads its own tasks (#5903). Rejected
-    credentials and the stop of the Service raise."""
-    settings = load_settings()
-    _move_clone(checkout, sha)
-    toolbox = model if isinstance(model, ToolboxModel) else None
-    client: StageClient
-    if isinstance(model, ToolboxModel) or model is None:
-        client = get_llm_client(task=task, settings=settings)
-    else:
-        client = model
-    started = clock.monotonic()
-    with openspec_tool() as tool:
-        planner = _planner_of(
-            client,
-            checkout,
-            sha,
-            budget=settings.roadmap.stage.step_tokens,
-            tool=tool,
-            toolbox=toolbox,
-            verifier=verifier,
-            screen=screen or screen_of(settings),
-            repo=repo,
-            open_creates=open_creates,
-            gate_returns=settings.roadmap.stage.gate_returns,
-            time_budget=time_budget,
-            comments_on=comments_on,
-            task=task,
-            review_task=review_task,
-        )
-        try:
-            revision = planner.revise(target, proposal, findings)
-        except AICredentialsError:
-            raise
-        except (
-            AIClientError,
-            RoadmapStageError,
-            RoadmapTimeBudgetError,
-            ToolExecutionError,
-        ) as exc:
-            failure = _failure_of(
-                target,
-                exc,
-                planner.refused_problems,
-                stopped_by_checks=planner.stopped_by_checks,
-            )
-            if isinstance(exc, RoadmapTimeBudgetError):
-                # The stop site knows its cause, so it passes the class itself (#3476, #5363).
-                failure = replace(failure, failure_class=FailureClass.TIMEOUT)
-            found = planner.head_findings
-            revision = PlanRevision(
-                replace(failure, step=planner.step),
-                found or (),
-                gated=planner.gated,
-                reviewed=found is not None,
-            )
-        planner.note_attempt(target.item.number, clock.monotonic() - started)
-    return replace(revision, attempt=planner.attempts[-1])
-
-
-def dry_run_stage(repo: str, *, item: int | None = None, limit: int | None = None) -> StagePlan:
-    """The plan a dry run returns, having made no request: the requests and the git commands that
-    a run makes, in order, and the writes that `--confirm` adds."""
-    from devops_cli.roadmap.request_plan import stage_requests
-
-    reads, writes = stage_requests(repo, item=item, limit=limit)
-    return StagePlan(repo, dry_run=True, requests=reads, write_requests=writes)
-
-
 # ── The writes ────────────────────────────────────────────────────────────────
 
-_CHANGES_DIRECTORY: Final[str] = "openspec/changes"
 _GIT_OPERATION: Final[str] = "roadmap.stage"
 
 
@@ -3885,43 +1628,6 @@ class StageApplied:
 def _git(cwd: Path, *args: str) -> str:
     """The output of `git <args>` in `cwd` for the stage job."""
     return git(cwd, *args, operation=_GIT_OPERATION)
-
-
-def _read_staged_file(source: Path, sha: str, path: str) -> str | None:
-    """The text of `path` at the staged commit `sha`, or None when that commit holds no such file
-    (#3422). The citation check reads the commit that the job plans on, and not the working tree,
-    whose lines can differ from that commit."""
-    shown, content = git_result(source, "show", f"{sha}:{path}")
-    return content if shown == 0 else None
-
-
-def _probe_reference_files(source: Path, sha: str, name: str) -> list[str]:
-    """The files of the staged commit that hold `name` from `git grep` with no cap (#3373)."""
-    try:
-        output = git(
-            source, "grep", "-n", "-I", "-F", "-e", name, sha, "--", operation=_GIT_OPERATION
-        )
-    except GitOperationError:
-        return []
-    return reference_files(output, sha)
-
-
-def _move_clone(checkout: Path, sha: str) -> None:
-    """Move the clone to the staged commit with a fast-forward, so that its HEAD, its index and
-    its files are that commit. The toolbox refuses any other HEAD (#3301). A clone that has
-    diverged from `origin` fails with the reason of git. Git merges a clone that is ahead of `sha`
-    as up to date and keeps its HEAD, so the job also checks HEAD and fails there. The job never
-    plans on a commit it did not read.
-    """
-    _git(checkout, "merge", "--ff-only", "-q", sha)
-    if (head := _git(checkout, "rev-parse", "HEAD")) != sha:
-        # Name the commit that the clone kept, so the log says why the merge did nothing (#3592).
-        short = _git(checkout, "rev-parse", "--short", head)
-        subject = _git(checkout, "log", "-1", "--format=%s", head)
-        raise GitOperationError(
-            MESSAGES.roadmap.stage_clone_ahead.format(sha=sha, head=short, subject=subject),
-            operation=_GIT_OPERATION,
-        )
 
 
 def _lease(target: StageTarget) -> str | None:
@@ -4276,7 +1982,7 @@ def _stop_on_budget(store: RoadmapStore, stopped: OverBudget) -> None:
     store.set_marks(
         stopped.target.item,
         {
-            StageRecordKey.NEEDS_SPLIT: texts.stage_split_record.format(
+            StageRecordKey.NEEDS_SPLIT: texts.stage_needs_split_group.format(
                 title=worst.group.title, tokens=worst.tokens
             ),
             StageRecordKey.FILE_CAP: str(CONST_ROADMAP_IMPLEMENT_FILE_MAX_TOKENS),
@@ -4443,12 +2149,6 @@ def _return_blocked(store: RoadmapStore, blocked: Blocked, *, repo: str = "") ->
     )
 
 
-def _false_premise(target: StageTarget, evidence: tuple[str, ...]) -> FalsePremise | None:
-    """The false premise of `target` for the probe `evidence`, or None when the probe found none
-    (#3406)."""
-    return FalsePremise(target, evidence) if evidence else None
-
-
 def _return_premise(store: RoadmapStore, premise: FalsePremise, *, repo: str = "") -> None:
     """Return the item to New with the probe evidence in a comment, and record the next step (#3406,
     #3416). The body says that a class field is absent, or the plan claims a check that the staging
@@ -4594,7 +2294,7 @@ def _return_plan_defects(
 class StageWriter:
     """The writes of one stage round, made when each item is done (#4034).
 
-    `plan_stage` calls `begin` once, and `settle` for each selected item as soon as the item is
+    The stage Job calls `begin` once, and `settle` for the selected item as soon as the item is
     planned. A stop of the Service then ends the round and loses at most the item in progress.
     `begin` removes the staged branches of closed items and writes the rejected plans of the items
     the round does not select (#3503): these need no model. `settle` writes the rejection of a
@@ -4780,9 +2480,6 @@ class StageWriter:
                 self._store, self._repo, self._source, self._sha, change, moved, now, self._push
             )
         self._pulls[change.target.item.number] = pull_number
-        # The item is staged, so its plan has no more use. A failed write raised above and kept it.
-        delete_plan_record(plan_record_path(self._repo, change.target.item.number))
-        delete_refused_record(refused_record_path(self._repo, change.target.item.number))
 
     @contextmanager
     def _recording(self, planned: Iterable[StageFailure]) -> Iterator[None]:
@@ -5040,7 +2737,6 @@ __all__ = [
     "LeftOut",
     "OverBudget",
     "PlanPush",
-    "PlanRevision",
     "PlannedQueue",
     "PremiseKind",
     "Rejection",
@@ -5057,7 +2753,6 @@ __all__ = [
     "StageWriter",
     "StagedChange",
     "Walk",
-    "dry_run_stage",
     "emit_stage_results",
     "foreign_commits",
     "item_failure",
@@ -5069,7 +2764,6 @@ __all__ = [
     "parse_filters",
     "plan_body_hash",
     "plan_defects",
-    "plan_stage",
     "plan_state_text",
     "priority_order",
     "raise_for_failed",
@@ -5077,8 +2771,6 @@ __all__ = [
     "read_stage_round",
     "read_stage_selection",
     "render_stage_plan",
-    "revise_plan",
-    "same_plan",
     "select_stageable",
     "skipped_reasons",
     "stage_results",

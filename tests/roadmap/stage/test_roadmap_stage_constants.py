@@ -222,7 +222,7 @@ PLAN_OF_THIS_CHANGE: dict[str, Any] = {
         "Refuse a claim whose value differs from the staged value, and a claim whose name the staged values do not hold, in `check_proposal`.",
         "Run the prose scan of constant claims only when `constant_claims` is empty.",
         "Add `stage_problem_constant_undefined` to `src/devops_cli/lang/en/messages.py` for a claim that names no module-level integer of the staged tree.",
-        "List `constant_claims` among the reply keys of `src/devops_cli/ai/tasks/roadmap_stage_change.md`.",
+        "List `constant_claims` among the reply keys of `src/devops_cli/ai/tasks/roadmap_stage_verify.md`.",
         "Add `claimed_names` to `src/devops_cli/roadmap/stage/stage_constants.py` and call it in `src/devops_cli/roadmap/stage/stage.py`.",
         "Describe the claim list in `docs/roadmap/stage.md`.",
     ],
@@ -276,13 +276,13 @@ PLAN_OF_THIS_CHANGE: dict[str, Any] = {
             "kind": "behavior",
             "reads": [
                 "src/devops_cli/roadmap/stage/stage_change.py",
-                "src/devops_cli/ai/tasks/roadmap_stage_change.md",
+                "src/devops_cli/ai/tasks/roadmap_stage_verify.md",
                 "tests/roadmap/stage/test_roadmap_stage_prompt_rules.py",
                 "tests/roadmap/stage/test_roadmap_stage_constants.py",
             ],
             "changes": [
                 "src/devops_cli/roadmap/stage/stage_change.py",
-                "src/devops_cli/ai/tasks/roadmap_stage_change.md",
+                "src/devops_cli/ai/tasks/roadmap_stage_verify.md",
                 "tests/roadmap/stage/test_roadmap_stage_constants.py",
                 "tests/roadmap/stage/test_roadmap_stage_prompt_rules.py",
             ],
@@ -356,7 +356,7 @@ PLAN_OF_THIS_CHANGE: dict[str, Any] = {
             "kind": "other",
             "reads": [
                 "docs/roadmap/stage.md",
-                "src/devops_cli/ai/tasks/roadmap_stage_change.md",
+                "src/devops_cli/ai/tasks/roadmap_stage_verify.md",
             ],
             "changes": ["docs/roadmap/stage.md"],
             "creates": [],

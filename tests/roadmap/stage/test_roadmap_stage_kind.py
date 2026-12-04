@@ -7,8 +7,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from devops_cli.ai.task_loader import load_task_prompt
-from devops_cli.roadmap.stage.stage_change import GroupKind, StageGroup, group_text
+from devops_cli.roadmap.stage.stage_change import StageGroup, group_text
 
 BEHAVIOR: dict[str, Any] = {
     "title": "Keep the last comment",
@@ -83,7 +82,7 @@ def test_an_other_group_with_a_process_and_no_command_is_valid() -> None:
         ),
         (
             {
-                "changes": ["src/devops_cli/ai/tasks/roadmap_stage_change.md"],
+                "changes": ["src/devops_cli/ai/tasks/roadmap_stage_verify.md"],
                 "creates": [],
                 "creates_lines": {},
             },
@@ -296,11 +295,3 @@ def test_a_group_that_changes_only_a_document_renders_no_regeneration_step() -> 
 
 
 # ── The prompts and the validator ─────────────────────────────────────────────
-
-
-@pytest.mark.parametrize("task", ["roadmap_stage_change.md", "roadmap_stage_split.md"])
-def test_a_stage_prompt_names_each_kind_and_each_field_of_a_group(task: str) -> None:
-    prompt = load_task_prompt(task)
-    names = [kind.value for kind in GroupKind] + list(StageGroup.model_fields)
-
-    assert [name for name in names if f"`{name}`" not in prompt] == []

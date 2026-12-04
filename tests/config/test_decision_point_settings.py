@@ -16,9 +16,10 @@ from devops_cli.config.settings import (
     load_settings,
 )
 from devops_cli.exceptions import ConfigurationError
+from devops_cli.roadmap.alternatives_reply_fixable import REPLY_FIXABLE
 from devops_cli.roadmap.decision_point import chain_of
 from devops_cli.roadmap.decision_registry import REGISTRY
-from devops_cli.roadmap.stage.stage_jev_screen import VERIFY_SCREEN
+from devops_cli.roadmap.references.relevance import REFERENCE_RELEVANCE
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -99,14 +100,14 @@ def test_the_variables_set_the_decision_model_and_the_mode_of_a_point(
     monkeypatch: pytest.MonkeyPatch, config: Callable[..., Path]
 ) -> None:
     monkeypatch.setenv("DEVOPS_CLI_AI_DECISION_MODEL", "typesafe/jev-1.14")
-    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_DECISIONS", '{"stage.verify_screen": "shadow"}')
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_DECISIONS", '{"alternatives.reply_fixable": "shadow"}')
     config()
 
     settings = load_settings()
 
     assert (settings.ai.decision_model, settings.roadmap.decisions) == (
         "typesafe/jev-1.14",
-        {"stage.verify_screen": "shadow"},
+        {"alternatives.reply_fixable": "shadow"},
     )
 
 
@@ -128,9 +129,11 @@ def test_a_mode_mapping_that_is_no_json_object_names_the_setting(
 def test_a_key_that_names_no_point_stops_the_load_and_names_the_points(
     config: Callable[..., Path],
 ) -> None:
-    config(roadmap={"decisions": {"stage.verify_scren": "shadow"}})
+    config(roadmap={"decisions": {"alternatives.reply_fixabl": "shadow"}})
 
-    with pytest.raises(ConfigurationError, match=r"stage\.verify_scren.*stage\.verify_screen"):
+    with pytest.raises(
+        ConfigurationError, match=r"alternatives\.reply_fixabl.*alternatives\.reply_fixable"
+    ):
         load_settings()
 
 
@@ -143,23 +146,23 @@ def test_a_config_that_still_holds_the_old_screen_key_loads_and_the_point_is_off
 
     assert "jev_screen" not in RoadmapStageConfig.model_fields
     assert settings.roadmap.decisions == {}
-    assert chain_of(VERIFY_SCREEN, settings) is None
+    assert chain_of(REPLY_FIXABLE, settings) is None
 
 
 @pytest.mark.parametrize("mode", ["off", "shadow", "rule", "on"])
-def test_the_verify_screen_takes_each_mode_because_its_cuts_are_fitted(mode: str) -> None:
-    settings = Settings(roadmap={"decisions": {"stage.verify_screen": mode}})
+def test_the_reply_fixable_point_takes_each_mode_because_its_cuts_are_fitted(mode: str) -> None:
+    settings = Settings(roadmap={"decisions": {"alternatives.reply_fixable": mode}})
 
-    assert settings.roadmap.decisions == {"stage.verify_screen": mode}
+    assert settings.roadmap.decisions == {"alternatives.reply_fixable": mode}
 
 
 def test_a_mode_that_is_not_off_shadow_rule_or_on_is_refused() -> None:
     with pytest.raises(ValidationError, match="decisions"):
-        Settings(roadmap={"decisions": {"stage.verify_screen": "always"}})
+        Settings(roadmap={"decisions": {"alternatives.reply_fixable": "always"}})
 
 
 def test_the_registry_holds_each_point_with_its_fitted_cuts() -> None:
-    fitted = {"alternatives.reply_fixable", "brain.reference_relevance", "stage.verify_screen"}
+    fitted = {"alternatives.reply_fixable", "brain.reference_relevance"}
     for name in REGISTRY.names:
         point = REGISTRY.point(name)
         if name in fitted:
@@ -167,12 +170,8 @@ def test_the_registry_holds_each_point_with_its_fitted_cuts() -> None:
             assert point.thresholds().step == name
         else:
             assert not point.requires_fit_bar or not point.cuts.is_file()
-    assert REGISTRY.names == (
-        "alternatives.reply_fixable",
-        "brain.reference_relevance",
-        "stage.verify_screen",
-    )
-    assert REGISTRY.series_count == 24
+    assert REGISTRY.names == ("alternatives.reply_fixable", "brain.reference_relevance")
+    assert REGISTRY.series_count == 16
 
 
 def test_the_reference_relevance_runs_in_shadow_and_its_start_cuts_refuse_the_mode_on(
@@ -191,13 +190,13 @@ def test_the_reference_relevance_runs_in_shadow_and_its_start_cuts_refuse_the_mo
 
 def test_a_point_runs_only_in_shadow_or_on_and_with_a_decision_model(jev: JevFake) -> None:
     def settings(model: str, mode: str | None) -> Settings:
-        decisions = {} if mode is None else {"stage.verify_screen": mode}
+        decisions = {} if mode is None else {"brain.reference_relevance": mode}
         return Settings(ai={"decision_model": model}, roadmap={"decisions": decisions})
 
-    assert chain_of(VERIFY_SCREEN, settings("typesafe/jev-1.14", None)) is None
-    assert chain_of(VERIFY_SCREEN, settings("typesafe/jev-1.14", "off")) is None
-    assert chain_of(VERIFY_SCREEN, settings("", "on"), model=jev.model) is None
-    chain = chain_of(VERIFY_SCREEN, settings("typesafe/jev-1.14", "shadow"), model=jev.model)
+    assert chain_of(REFERENCE_RELEVANCE, settings("typesafe/jev-1.14", None)) is None
+    assert chain_of(REFERENCE_RELEVANCE, settings("typesafe/jev-1.14", "off")) is None
+    assert chain_of(REFERENCE_RELEVANCE, settings("", "shadow"), model=jev.model) is None
+    chain = chain_of(REFERENCE_RELEVANCE, settings("typesafe/jev-1.14", "shadow"), model=jev.model)
     assert chain is not None
-    assert (chain.point, chain.mode.value) == (VERIFY_SCREEN, "shadow")
+    assert (chain.point, chain.mode.value) == (REFERENCE_RELEVANCE, "shadow")
     assert jev.requests == []

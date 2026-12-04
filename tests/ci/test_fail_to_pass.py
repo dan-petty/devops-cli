@@ -505,7 +505,7 @@ def test_no_title_label_or_body_changes_the_result(
 @pytest.mark.parametrize(
     "changed",
     [
-        ("src/devops_cli/ai/tasks/roadmap_stage_change.md",),
+        ("src/devops_cli/ai/tasks/roadmap_stage_verify.md",),
         ("src/devops_cli/review/rules/rules.lock",),
         ("src/devops_cli/ai/knowledge_base/devops_cli/sample.py",),
         (".github/workflows/ci.yml", "k8s/devops/roadmap-service/deployment.yaml"),

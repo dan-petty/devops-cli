@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import stat
-import time
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,7 +18,6 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.defaults import DEFAULT_ROADMAP_STAGE_STEP_TOKENS
 from devops_cli.exceptions import GitHubOperationError, ended_by_stop
-from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap import failure as failure_module
 from devops_cli.roadmap.failure import FailureClass
@@ -28,14 +26,9 @@ from devops_cli.roadmap.stage.stage import (
     StageApplied,
     StageFailure,
     StagePlan,
-    StageResult,
     parse_filters,
-    plan_stage,
     render_stage_plan,
-    stage_results,
 )
-from devops_cli.roadmap.stage.stage_change import StageSplit
-from devops_cli.roadmap.stage.stage_toolbox import ToolboxModel
 from devops_cli.roadmap.stores.store import ItemField, StageRecordKey
 from tests.support.builders import make_stage_proposal
 from tests.support.fakes.github import API, github_json
@@ -50,9 +43,9 @@ from tests.support.roadmap_stage import (
     apply_stage,
     heavy_group,
     seed_stageable,
+    stage_plan,
     validate_args,
 )
-from tests.support.scripted_model import Script, call
 from tests.support.service_stop import stop_error
 
 if TYPE_CHECKING:
@@ -107,15 +100,13 @@ def _stage(
     repo: StageRepo,
     *,
     step_tokens: int | None = None,
-    toolbox: Script | None = None,
 ) -> StageApplied:
-    plan = plan_stage(
+    plan = stage_plan(
         store,
         repo=STAGE_REPO,
         source=repo.clone,
         filters=parse_filters(()),
         step_tokens=step_tokens,
-        model=ToolboxModel(toolbox.model()) if toolbox else None,
     )
     return apply_stage(store, plan, source=repo.clone)
 
@@ -180,7 +171,7 @@ def test_a_refused_label_keeps_the_staged_item_and_notes_in_the_comment(
     store.fail_write(write="label_issue")
     applied = apply_stage(
         store,
-        plan_stage(store, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(())),
+        stage_plan(store, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(())),
         source=stage_repo.clone,
     )
     assert (applied.staged, applied.stopped, applied.failed) == ((1,), (), ())
@@ -256,100 +247,6 @@ def test_a_staged_item_gets_a_plan_state_comment_an_event_comment_and_a_record(
     ) == (BRANCH, "5", sha, False, None, None)
 
 
-def test_the_comment_states_the_graphql_requests_of_the_overlap_read(
-    stage_repo: StageRepo, model_fake: ModelFake, github_api: GitHubApiFake
-) -> None:
-    store = InMemoryRoadmapStore(repo=STAGE_REPO)
-    seed_stageable(store, body="Fix `src/devops_cli/sample.py`.")
-    get_github_rate_limiter().update_quota(
-        "graphql", remaining=5000, limit=5000, reset_epoch=time.time() + 600.0
-    )
-    github_api.route(
-        "POST",
-        "/graphql",
-        github_json(
-            {
-                "data": {
-                    "repository": {
-                        "pullRequests": {
-                            "nodes": [],
-                            "pageInfo": {"hasNextPage": False, "endCursor": None},
-                        }
-                    }
-                }
-            }
-        ),
-    )
-    github_api.route("POST", PULLS, OPENED)
-    github_api.route(
-        "POST",
-        f"{PULLS}/5/requested_reviewers",
-        github_json({"requested_reviewers": []}),
-    )
-    model_fake.answer(
-        make_stage_proposal(
-            feasibility=[
-                "The probe shows: The path `src/devops_cli/sample.py` is a file of the staging "
-                "commit. The file holds `def keep(comments):`."
-            ]
-        )
-    )
-
-    _stage(store, stage_repo)
-
-    (_, comment) = _comments(store)
-    assert "1 GraphQL request(s)" in comment
-
-
-def test_an_item_whose_plan_names_a_missing_path_after_each_return_gets_no_branch_and_no_draft(
-    store: InMemoryRoadmapStore, stage_repo: StageRepo, model_fake: ModelFake, opened: GitHubApiFake
-) -> None:
-    group = make_stage_proposal().groups[0]
-    lost = group.model_copy(
-        update={"changes": ["src/devops_cli/missing.py"], "creates": [], "creates_lines": {}}
-    )
-    model_fake.answer(make_stage_proposal(groups=[lost]))
-
-    applied = _stage(store, stage_repo)
-
-    assert (applied.staged, applied.stopped) == ((), ())
-    assert opened.requested == []
-    assert _pushed(stage_repo) == ["main"]
-    assert _comments(store) == []
-    assert model_fake.call_count == 1 + 3
-
-
-def test_the_comment_says_when_openspec_did_not_validate_the_change(
-    store: InMemoryRoadmapStore,
-    stage_repo: StageRepo,
-    model_fake: ModelFake,
-    opened: GitHubApiFake,
-    openspec_fake: OpenSpecFake,
-) -> None:
-    openspec_fake.installed = False
-    model_fake.answer(make_stage_proposal())
-
-    _stage(store, stage_repo)
-
-    assert "`openspec validate` did not run" in _comments(store)[-1]
-
-
-def test_the_comment_names_each_comment_of_the_item_that_the_plan_request_held_whole(
-    store: InMemoryRoadmapStore, stage_repo: StageRepo, model_fake: ModelFake, opened: GitHubApiFake
-) -> None:
-    """The comment of a staged item names, by its page, each comment of the item that the plan
-    request held whole (#6167)."""
-    page = f"https://github.com/{STAGE_REPO}/issues/1#issuecomment-9"
-    store.seed_comment(1, "Keep the last comment of a thread.", author_login="alice", url=page)
-    model_fake.answer(make_stage_proposal())
-
-    _stage(store, stage_repo)
-
-    assert (
-        f"The plan request held these comments of the item whole: {page}." in _comments(store)[-1]
-    )
-
-
 def test_a_group_over_the_budget_gets_a_comment_and_a_record_and_no_branch(
     store: InMemoryRoadmapStore,
     stage_repo: StageRepo,
@@ -357,7 +254,7 @@ def test_a_group_over_the_budget_gets_a_comment_and_a_record_and_no_branch(
     github_api: GitHubApiFake,
 ) -> None:
     heavy = heavy_group(stage_repo)
-    model_fake.answer(make_stage_proposal(groups=[heavy]), StageSplit(groups=[heavy]))
+    model_fake.answer(make_stage_proposal(groups=[heavy]))
 
     applied = _stage(store, stage_repo, step_tokens=6000)
 
@@ -399,7 +296,7 @@ def test_a_comment_that_fails_for_a_stopped_item_leaves_the_others_stopped(
     other = seed_stageable(store, "fix(roadmap): the job drops a label")
     heavy = heavy_group(stage_repo)
     stuck = make_stage_proposal(groups=[heavy])
-    model_fake.answer(stuck, StageSplit(groups=[heavy]), stuck, StageSplit(groups=[heavy]))
+    model_fake.answer(stuck, stuck)
 
     applied = _stage(store, stage_repo, step_tokens=6000)
 
@@ -416,8 +313,8 @@ def _stuck_stage(stage_repo: StageRepo, model_fake: ModelFake, store: _CommentRe
     """The plan for two items whose group is over the budget, so each gets a comment."""
     heavy = heavy_group(stage_repo)
     stuck = make_stage_proposal(groups=[heavy])
-    model_fake.answer(stuck, StageSplit(groups=[heavy]), stuck, StageSplit(groups=[heavy]))
-    return plan_stage(
+    model_fake.answer(stuck, stuck)
+    return stage_plan(
         store,
         repo=STAGE_REPO,
         source=stage_repo.clone,
@@ -595,117 +492,6 @@ def test_a_run_with_nothing_to_stage_writes_nothing(
 _SECRET = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
 
 
-@pytest.mark.usefixtures("model_fake")
-def test_the_comment_lists_the_tool_calls_and_the_counts_of_the_plan_run(
-    store: InMemoryRoadmapStore, stage_repo: StageRepo, opened: GitHubApiFake
-) -> None:
-    script = Script(call("read_file", path="src/devops_cli/sample.py"), make_stage_proposal())
-
-    applied = _stage(store, stage_repo, toolbox=script)
-
-    (_, comment) = _comments(store)
-    assert applied.staged == (1,)
-    assert "The runs of the planner and the review made 2 model request(s)" in comment
-    assert '1. `read_file({"path":"src/devops_cli/sample.py"})`' in comment
-    assert "input tokens" in comment
-    assert "output tokens" in comment
-
-
-@pytest.mark.usefixtures("model_fake")
-def test_the_comment_counts_the_calls_of_each_tool_in_one_line_in_alphabetical_order(
-    store: InMemoryRoadmapStore, stage_repo: StageRepo, opened: GitHubApiFake
-) -> None:
-    script = Script(
-        call("read_file", path="src/devops_cli/sample.py"),
-        call("list_files", directory="src"),
-        call("read_file", path="src/devops_cli/sample.py"),
-        make_stage_proposal(),
-    )
-
-    _stage(store, stage_repo, toolbox=script)
-
-    (_, comment) = _comments(store)
-    lines = [line for line in comment.splitlines() if line.startswith("Tool calls:")]
-    assert lines == ["Tool calls: list_files=1 (empty=0), read_file=2 (empty=0)"]
-
-
-@pytest.mark.usefixtures("model_fake")
-def test_the_comment_counts_the_empty_answers_of_a_tool(
-    store: InMemoryRoadmapStore, stage_repo: StageRepo, opened: GitHubApiFake
-) -> None:
-    script = Script(
-        call("search_code", text="a text that no file holds"),
-        call("search_code", text="another text that no file holds"),
-        call("read_file", path="src/devops_cli/sample.py"),
-        make_stage_proposal(),
-    )
-
-    _stage(store, stage_repo, toolbox=script)
-
-    (_, comment) = _comments(store)
-    assert "Tool calls: read_file=1 (empty=0), search_code=2 (empty=2)" in comment
-
-
-@pytest.mark.usefixtures("model_fake")
-def test_the_comment_of_an_item_with_two_plan_runs_sums_the_calls_of_each_tool(
-    store: InMemoryRoadmapStore, stage_repo: StageRepo, opened: GitHubApiFake
-) -> None:
-    stage_repo.track({"tests/security/test_scanner_tool_executor.py": ""})
-    group = make_stage_proposal().groups[0]
-    refused = make_stage_proposal(
-        groups=[
-            group.model_copy(
-                update={"changes": [*group.changes, "tests/test_scanner_tool_executor.py"]}
-            )
-        ]
-    )
-    script = Script(
-        call("read_file", path="src/devops_cli/sample.py"),
-        refused,
-        call("read_file", path="src/devops_cli/sample.py"),
-        make_stage_proposal(),
-    )
-
-    _stage(store, stage_repo, toolbox=script)
-
-    (_, comment) = _comments(store)
-    assert "Tool calls: read_file=2 (empty=0)" in comment
-
-
-@pytest.mark.usefixtures("model_fake")
-def test_the_comment_of_an_item_that_made_no_tool_call_has_no_line_of_tool_counts(
-    store: InMemoryRoadmapStore, stage_repo: StageRepo, opened: GitHubApiFake
-) -> None:
-    _stage(store, stage_repo, toolbox=Script(make_stage_proposal()))
-
-    (_, comment) = _comments(store)
-    assert "Tool calls:" not in comment
-
-
-@pytest.mark.usefixtures("model_fake")
-def test_the_comment_of_an_item_that_made_no_tool_call_says_so(
-    store: InMemoryRoadmapStore, stage_repo: StageRepo, opened: GitHubApiFake
-) -> None:
-    _stage(store, stage_repo, toolbox=Script(make_stage_proposal()))
-
-    (_, comment) = _comments(store)
-    assert "The runs of the planner and the review made 1 model request(s)" in comment
-    assert "The model made no tool call." in comment
-
-
-@pytest.mark.usefixtures("model_fake")
-def test_the_comment_of_a_run_that_offered_tools_says_the_model_chose_none(
-    store: InMemoryRoadmapStore, stage_repo: StageRepo, opened: GitHubApiFake
-) -> None:
-    _stage(store, stage_repo, toolbox=Script(make_stage_proposal()))
-
-    (_, comment) = _comments(store)
-    assert (
-        "The model made no tool call. The run offered tools on 1 of 1 request(s), and the model "
-        "called none." in comment
-    )
-
-
 def test_the_comment_of_an_item_planned_with_one_call_has_no_report(
     store: InMemoryRoadmapStore, stage_repo: StageRepo, model_fake: ModelFake, opened: GitHubApiFake
 ) -> None:
@@ -715,108 +501,6 @@ def test_the_comment_of_an_item_planned_with_one_call_has_no_report(
 
     (_, comment) = _comments(store)
     assert "plan run" not in comment
-
-
-@pytest.mark.usefixtures("model_fake")
-def test_the_comment_of_an_item_with_two_plan_runs_lists_the_calls_of_both_and_sums_the_counts(
-    store: InMemoryRoadmapStore, stage_repo: StageRepo, opened: GitHubApiFake
-) -> None:
-    stage_repo.track({"tests/security/test_scanner_tool_executor.py": ""})
-    group = make_stage_proposal().groups[0]
-    refused = make_stage_proposal(
-        groups=[
-            group.model_copy(
-                update={"changes": [*group.changes, "tests/test_scanner_tool_executor.py"]}
-            )
-        ]
-    )
-    script = Script(
-        call("list_files", directory="src"),
-        refused,
-        call("read_file", path="src/devops_cli/sample.py"),
-        make_stage_proposal(),
-    )
-
-    _stage(store, stage_repo, toolbox=script)
-
-    (_, comment) = _comments(store)
-    assert "The runs of the planner and the review made 4 model request(s)" in comment
-    first = comment.index("1. `list_files(")
-    second = comment.index("2. `read_file(")
-    assert first < second
-
-
-@pytest.mark.usefixtures("model_fake")
-def test_the_comment_holds_the_masked_argument_and_not_the_secret(
-    store: InMemoryRoadmapStore, stage_repo: StageRepo, opened: GitHubApiFake
-) -> None:
-    script = Script(call("search_code", text=_SECRET), make_stage_proposal())
-
-    _stage(store, stage_repo, toolbox=script)
-
-    (_, comment) = _comments(store)
-    assert (_SECRET in comment, "<masked-github-token>" in comment) == (False, True)
-
-
-def test_the_replay_of_2971_fails_the_item_that_answers_with_premise_failed_and_returns_nothing(
-    stage_repo: StageRepo, model_fake: ModelFake, github_api: GitHubApiFake
-) -> None:
-    """The issue cites `validate_url`, which a commit removed (#3011). The reply has no key to say
-    that the premise is false (#3478), so the answer fails the schema and the item stays."""
-    stage_repo.track({"src/devops_cli/urls.py": "def validate_url(url):\n    return url\n"})
-    stage_repo.git("rm", "-q", "src/devops_cli/urls.py")
-    stage_repo.git("commit", "-q", "-m", "remove validate_url")
-    stage_repo.git("push", "-q", "origin", "main")
-    store = InMemoryRoadmapStore(repo=STAGE_REPO)
-    number = seed_stageable(
-        store, "fix(http): validate_url lets a private address pass", body="Fix `validate_url`."
-    )
-    evidence = "`validate_url` has no definition at the staging commit. Commit removed it."
-    model_fake.answer(json.dumps({"premise_failed": evidence}))
-    plan = plan_stage(
-        store,
-        repo=STAGE_REPO,
-        source=stage_repo.clone,
-        filters=parse_filters(()),
-        model=model_fake.checking_replies(),
-    )
-
-    applied = apply_stage(store, plan, source=stage_repo.clone)
-
-    request = json.loads(model_fake.calls[0].prompt)
-    assert "remove validate_url" in request["probes"]
-    assert (applied.staged, applied.stopped, applied.failed) == ((), (), ())
-    (failure,) = plan.failed
-    assert (failure.number, failure.error) == (number, "StructuredOutputValidationError")
-    assert _comments(store, number) == []
-    item = store.item(number)
-    assert item is not None
-    assert item.status == "Ready"
-    assert StageRecordKey.BRANCH not in item.job_record
-    assert _pushed(stage_repo) == ["main"]
-    assert github_api.requested == []
-    assert model_fake.call_count == 2
-
-
-def test_a_failed_item_counts_under_the_result_failed_and_the_report_has_no_returned_section(
-    stage_repo: StageRepo, model_fake: ModelFake
-) -> None:
-    store = InMemoryRoadmapStore(repo=STAGE_REPO)
-    seed_stageable(store)
-    model_fake.answer(json.dumps({"premise_failed": "The premise is false."}))
-    plan = plan_stage(
-        store,
-        repo=STAGE_REPO,
-        source=stage_repo.clone,
-        filters=parse_filters(()),
-        model=model_fake.checking_replies(),
-    )
-
-    applied = apply_stage(store, plan, source=stage_repo.clone)
-
-    assert stage_results(plan, applied) == {1: StageResult.FAILED}
-    assert "Returned" not in render_stage_plan(plan)
-    assert not hasattr(StageResult, "RETURNED")
 
 
 def test_a_staged_branch_holds_the_commit_that_main_gained_after_the_staged_commit(
@@ -829,7 +513,7 @@ def test_a_staged_branch_holds_the_commit_that_main_gained_after_the_staged_comm
     """The plan reads the staged commit (#3301), and the job pushes it on the default branch of the
     push (#4380): a run takes minutes, and `main` moves in that time."""
     model_fake.answer(make_stage_proposal())
-    plan = plan_stage(store, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(()))
+    plan = stage_plan(store, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(()))
     advance_origin(stage_repo, tmp_path, {"later.txt": "later\n"})
 
     applied = apply_stage(store, plan, source=stage_repo.clone)
@@ -849,7 +533,7 @@ def test_a_staged_branch_that_conflicts_with_main_is_not_pushed(
     tmp_path: Path,
 ) -> None:
     model_fake.answer(make_stage_proposal())
-    plan = plan_stage(store, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(()))
+    plan = stage_plan(store, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(()))
     advance_origin(stage_repo, tmp_path, {f"openspec/changes/{CHANGE}/proposal.md": "Other.\n"})
 
     applied = apply_stage(store, plan, source=stage_repo.clone)
@@ -869,7 +553,7 @@ def test_the_report_names_the_staged_commit_that_the_probe_read(
     model_fake.answer(make_stage_proposal())
     advance_origin(stage_repo, tmp_path, {"later.txt": "later\n"})
 
-    plan = plan_stage(store, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(()))
+    plan = stage_plan(store, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(()))
 
     assert plan.sha == stage_repo.origin_git("rev-parse", "main")
     assert plan.sha in render_stage_plan(plan)
@@ -883,7 +567,7 @@ def test_the_comment_lists_a_named_path_that_the_default_branch_changed(
     tmp_path: Path,
 ) -> None:
     model_fake.answer(make_stage_proposal())
-    plan = plan_stage(store, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(()))
+    plan = stage_plan(store, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(()))
     advance_origin(
         stage_repo,
         tmp_path,
@@ -906,7 +590,7 @@ def test_the_comment_of_a_plan_that_names_no_moved_path_has_no_moved_section(
     tmp_path: Path,
 ) -> None:
     model_fake.answer(make_stage_proposal())
-    plan = plan_stage(store, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(()))
+    plan = stage_plan(store, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(()))
     advance_origin(stage_repo, tmp_path, {"later.txt": "later\n"})
 
     apply_stage(store, plan, source=stage_repo.clone)

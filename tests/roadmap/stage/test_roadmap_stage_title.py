@@ -12,7 +12,7 @@ from devops_cli.config.defaults import DEFAULT_ROADMAP_STAGE_PLANNED_LIMIT
 from devops_cli.exceptions.roadmap import RoadmapStageError
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.planned import PlannedChanges
-from devops_cli.roadmap.stage.stage import parse_filters, plan_stage, select_stageable
+from devops_cli.roadmap.stage.stage import parse_filters, select_stageable
 from devops_cli.roadmap.stage.stage_change import (
     SUMMARY_MAX_CHARS,
     StageProposal,
@@ -25,7 +25,7 @@ from devops_cli.roadmap.stage.stage_change import (
 from devops_cli.roadmap.stores.store import ItemField
 from tests.support.builders import _STAGE_PROPOSAL, make_stage_proposal, stage_summary_limit
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.roadmap_stage import STAGE_REPO, StageRepo
+from tests.support.roadmap_stage import STAGE_REPO, StageRepo, stage_plan
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -439,7 +439,7 @@ def test_the_staging_pull_request_of_a_bug_and_a_feature_has_the_docs_type_and_t
     model_fake.answer(make_stage_proposal())
     openspec_fake.installed = False
 
-    plan = plan_stage(
+    plan = stage_plan(
         store,
         repo=STAGE_REPO,
         source=stage_repo.clone,

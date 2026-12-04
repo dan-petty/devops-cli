@@ -643,10 +643,6 @@ class WeakenedCheck(_Reply):
     safeguard: Text
 
 
-# The prompt that asks the model for a `StageProposal`.
-CHANGE_TASK: Final[str] = "roadmap_stage_change.md"
-
-
 def summary_problem(summary: str) -> str | None:
     """The problem with the text of a `summary`, or None when it fits the title (#3395).
 
@@ -720,14 +716,6 @@ class StageProposal(_Reply):
         if problem is not None:
             raise ValueError(problem)
         return summary
-
-
-class StageSplit(_Reply):
-    """The model's answer to a split: every group of the change, in order, and the `criteria`
-    list again, since a split moves the numbers of the groups."""
-
-    groups: list[StageGroup] = Field(min_length=1)
-    criteria: list[StageCriterion] = Field(default_factory=list)
 
 
 def _says_shall_or_must(text: str) -> bool:

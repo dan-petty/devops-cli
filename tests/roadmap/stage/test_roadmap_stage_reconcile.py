@@ -8,11 +8,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from devops_cli.roadmap.stage.stage import StagePlan, parse_filters, plan_stage
+from devops_cli.roadmap.stage.stage import StagePlan, parse_filters
 from devops_cli.roadmap.stores.store import GitHubState, ItemField, StageRecordKey
 from tests.support.fakes.github import API, github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.roadmap_stage import STAGE_NAME, STAGE_REPO, StageRepo, apply_stage
+from tests.support.roadmap_stage import STAGE_NAME, STAGE_REPO, StageRepo, apply_stage, stage_plan
 
 if TYPE_CHECKING:
     from tests.support.fakes.github import GitHubApiFake
@@ -59,7 +59,7 @@ def _staged_item(
 def _plan(store: InMemoryRoadmapStore, repo: StageRepo) -> StagePlan:
     """The plan of a round whose filter names no item to stage: the item has no `type/bug` label,
     so only the reconcile of the staged branches runs."""
-    return plan_stage(
+    return stage_plan(
         store,
         repo=STAGE_REPO,
         source=repo.clone,

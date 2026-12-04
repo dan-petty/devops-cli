@@ -18,7 +18,7 @@ import pytest
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.request_plan import StoreRequests, stage_requests
 from devops_cli.roadmap.stage import stage as stage_module
-from devops_cli.roadmap.stage.stage import StagePlan, parse_filters, plan_stage
+from devops_cli.roadmap.stage.stage import StagePlan, parse_filters
 from devops_cli.roadmap.stores.store import CloseReason, ItemField, StageRecordKey
 from tests.support.builders import make_stage_proposal
 from tests.support.fakes.github import API, github_json
@@ -31,6 +31,7 @@ from tests.support.roadmap_stage import (
     StageRepo,
     apply_stage,
     seed_stageable,
+    stage_plan,
     validate_args,
 )
 
@@ -117,7 +118,7 @@ def _orphan(
 
 
 def _plan(store: InMemoryRoadmapStore, repo: StageRepo, *, now: datetime = LATER) -> StagePlan:
-    return plan_stage(
+    return stage_plan(
         store,
         repo=STAGE_REPO,
         source=repo.clone,
@@ -164,7 +165,7 @@ def _stage_round(
     store: InMemoryRoadmapStore, repo: StageRepo, *, now: datetime
 ) -> tuple[StagePlan, tuple[int, ...], tuple[int, ...]]:
     """One round with the default filter: the plan, the items it staged and the items it removed."""
-    plan = plan_stage(store, repo=STAGE_REPO, source=repo.clone, filters=parse_filters(()), now=now)
+    plan = stage_plan(store, repo=STAGE_REPO, source=repo.clone, filters=parse_filters(()), now=now)
     applied = apply_stage(store, plan, source=repo.clone, now=now)
     return plan, applied.staged, applied.removed
 
@@ -238,7 +239,7 @@ def test_a_worker_killed_after_the_push_leaves_a_branch_that_the_next_round_dele
     github_api: GitHubApiFake,
 ) -> None:
     model_fake.answer(make_stage_proposal())
-    plan = plan_stage(
+    plan = stage_plan(
         staging, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(()), now=NOW
     )
     with (

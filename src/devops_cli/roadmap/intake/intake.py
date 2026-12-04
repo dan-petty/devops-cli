@@ -1255,7 +1255,7 @@ def _share_tokens(total: int, checked: Sequence[bool]) -> list[int]:
 
 
 @dataclass
-class _Planner:
+class _IntakePlanner:
     """Decides each candidate in turn; one it places joins the comparison set. With
     `agent_candidates`, for a new candidate, the open agent candidates join it too."""
 
@@ -1501,7 +1501,9 @@ def plan_intake(
         queue = (
             _Queue(subjects, (), False) if limit is None else _queue(subjects, waiting or {}, limit)
         )
-    decisions = tuple(_Planner(run, agent_candidates=new is not None).decide_all(queue.decided))
+    decisions = tuple(
+        _IntakePlanner(run, agent_candidates=new is not None).decide_all(queue.decided)
+    )
     return IntakePlan(
         decisions=decisions,
         missing=missing,

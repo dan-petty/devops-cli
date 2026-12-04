@@ -655,8 +655,8 @@ _CHANGED_FUNCTION_CASES = [
         id="typed-span-to-two-functions",
     ),
     pytest.param(
-        "Add the `verifier` to `plan_stage` and to the planner of `stage.py`",
-        ["plan_stage"],
+        "Add the `verifier` to `read_stage_round` and to the writer of `stage.py`",
+        ["read_stage_round"],
         id="span-after-the",
     ),
     pytest.param(

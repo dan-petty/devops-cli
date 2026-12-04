@@ -57,6 +57,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_STAGE_VERIFY_FILE_MAX_TOKENS,
     CONST_ROADMAP_STAGE_VERIFY_MAX_FILES,
 )
+from devops_cli.config.settings import RoadmapStageConfig, load_settings
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.pull_form import is_placeholder
 from devops_cli.roadmap.refine.refine_investigation import tokens_of, tool_stop
@@ -64,7 +65,6 @@ from devops_cli.roadmap.stage.stage_change import capability_name, safe_text
 from devops_cli.roadmap.stage.stage_eval_cases import DefectType, Severity
 from devops_cli.roadmap.stage.stage_pull_files import PullRequestFiles
 from devops_cli.roadmap.stage.stage_specs import requirement_text
-from devops_cli.roadmap.stage.stage_tools import with_call_budget
 from devops_cli.security.sanitizer import mask_secrets
 
 if TYPE_CHECKING:
@@ -201,46 +201,6 @@ class Verification(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     findings: list[Finding] = Field(default_factory=list)
-
-
-class Verdict(StrEnum):
-    """What a later review says of an earlier open finding: the revision still `holds` the defect,
-    or the defect is `gone` (#5409)."""
-
-    HOLDS = "holds"
-    GONE = "gone"
-
-
-class EarlierVerdict(BaseModel):
-    """The verdict of a later review on the earlier finding with the `number` of `earlier`."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    number: int = Field(ge=1)
-    verdict: Verdict
-
-
-class LaterVerification(BaseModel):
-    """The reply of a later review (#5409): one verdict for each earlier finding, and the new
-    findings. The key `earlier` is required, so a reply with no verdict goes back once."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    earlier: list[EarlierVerdict]
-    findings: list[Finding] = Field(default_factory=list)
-
-
-@dataclass(frozen=True)
-class Judgement:
-    """What one review made of a plan: `findings`, each finding of its reply, and `open`, the
-    findings that return the plan. `fixed` holds the earlier open findings that a later review
-    marked `gone`, and `added` the open findings that are no earlier finding. For a first review,
-    `fixed` is empty and `added` is `open`."""
-
-    findings: tuple[Finding, ...]
-    open: tuple[Finding, ...]
-    fixed: tuple[Finding, ...] = ()
-    added: tuple[Finding, ...] = ()
 
 
 def _folded(text: str) -> str:
@@ -587,6 +547,24 @@ class VerificationInput:
                 return _holds_text((self.title, self.body, *criteria), place.section)
 
 
+# The placeholders of the call budget in the prompt of a review run (#5440).
+_CALL_BUDGET_PLACEHOLDERS: Final[tuple[str, ...]] = (
+    "review_calls_advised",
+    "review_calls_notice",
+    "verify_repair_rounds",
+    "verify_repair_rounds_ceiling",
+)
+
+
+def with_call_budget(prompt: str, stage: RoadmapStageConfig | None = None) -> str:
+    """`prompt` with the call budget of `stage` (`roadmap.stage` as the settings hold it now, when
+    none is given) in place of each `{{<setting>}}` placeholder of the budget (#4346, #5440)."""
+    budget = stage or load_settings().roadmap.stage
+    for name in _CALL_BUDGET_PLACEHOLDERS:
+        prompt = prompt.replace(f"{{{{{name}}}}}", str(getattr(budget, name)))
+    return prompt
+
+
 def agent_instructions(system: str) -> str:
     """The instructions of an agent run of the pass: `system`, the pass, and the rules of a run
     that has the read tools, with the call budget of `roadmap.stage` (#5440). They hold no text of
@@ -632,17 +610,6 @@ def verify(client: StageClient, given: VerificationInput) -> list[Finding]:
     return list(reply.findings)
 
 
-def verify_later(client: StageClient, given: VerificationInput) -> LaterVerification:
-    """The reply of the model to the later review `given`: a verdict for each earlier finding and
-    the new findings. A reply that fails the schema goes back once, as in `verify`."""
-    return client.chat_structured(
-        given.system(),
-        given.text(),
-        LaterVerification,
-        max_retries=_REPLY_RETURNS,
-    )
-
-
 def _reports_placeholder(finding: Finding) -> bool:
     """Whether the quote of `finding` is a placeholder text, such as `placeholder` or `x`."""
     return is_placeholder(finding.quote)
@@ -671,53 +638,6 @@ def open_findings(
     ]
 
 
-def judge_later(
-    reply: LaterVerification,
-    given: VerificationInput,
-    *,
-    types: frozenset[DefectType] = OPEN_TYPES,
-) -> Judgement:
-    """What the later review `reply` made of the plan of `given` (#5409). An earlier finding that
-    the reply marks `holds`, gives no verdict, or reports again as a new finding stays open as it
-    is, with its locator and its severity: the review that opened it checked its quote, its place
-    and its severity (#5410, #5411). Any
-    other earlier finding that it marks `gone` is fixed, but not a finding that it also marks
-    `holds`. So a reply that breaks the rules keeps a finding and never closes one. A new finding
-    is open only when `open_findings` opens it, so the revision holds its place, and its quote is
-    in a block of `answer`, the text that the revision changed. Any other new finding is advice,
-    and a new finding that is an earlier one adds nothing. So a minor or a nit new finding is
-    advice, as in a first review (#5411)."""
-    holds = {entry.number for entry in reply.earlier if entry.verdict is Verdict.HOLDS}
-    gone = {entry.number for entry in reply.earlier if entry.verdict is Verdict.GONE} - holds
-    fixed = tuple(
-        finding
-        for number, finding in enumerate(given.earlier, 1)
-        if number in gone and finding not in reply.findings
-    )
-    held = tuple(finding for finding in given.earlier if finding not in fixed)
-    added = tuple(
-        dict.fromkeys(
-            finding
-            for finding in open_findings(reply.findings, given, types=types)
-            if given.in_answer(finding.quote) and finding not in given.earlier
-        )
-    )
-    return Judgement(tuple(reply.findings), held + added, fixed, added)
-
-
-def repair_round_due(round_: int, rounds: int, last: Judgement, *, ceiling: int) -> bool:
-    """Whether repair round `round_` (1 for the first) may start after the review `last`. A round
-    up to `rounds` (`roadmap.stage.verify_repair_rounds`) may start. A later round may start only
-    while `last` fixed more earlier findings than it added: one review judged both, so the check
-    compares no two independent reviews and makes no model call (#5066, #5409). No round passes
-    `ceiling` (`roadmap.stage.verify_repair_rounds_ceiling`, #5440)."""
-    if round_ > ceiling:
-        return False
-    if round_ <= rounds:
-        return True
-    return len(last.fixed) > len(last.added)
-
-
 def finding_line(finding: Finding) -> str:
     """The line that lists `finding` in a comment: its severity, type, place and problem, and its
     quote with the secrets and the markup of the model's text made safe."""
@@ -733,12 +653,6 @@ def finding_line(finding: Finding) -> str:
         problem=safe_text(finding.problem),
         quote=quote,
     )
-
-
-def return_problem(findings: Sequence[Finding]) -> str:
-    """The `problem` that sends the plan back to the planner: one line for each finding."""
-    lines = "\n".join(finding_line(finding) for finding in findings)
-    return MESSAGES.roadmap.stage_verify_return.format(findings=lines)
 
 
 def findings_section(findings: Sequence[Finding]) -> str:
@@ -761,13 +675,9 @@ def open_findings_section(findings: Sequence[Finding]) -> str:
 __all__ = [
     "OPEN_SEVERITIES",
     "OPEN_TYPES",
-    "EarlierVerdict",
     "Finding",
-    "Judgement",
-    "LaterVerification",
     "Locator",
     "PlanPart",
-    "Verdict",
     "Verification",
     "VerificationInput",
     "agent_instructions",
@@ -776,11 +686,7 @@ __all__ = [
     "cited_paths",
     "finding_line",
     "findings_section",
-    "judge_later",
     "open_findings",
     "open_findings_section",
-    "repair_round_due",
-    "return_problem",
     "verify",
-    "verify_later",
 ]

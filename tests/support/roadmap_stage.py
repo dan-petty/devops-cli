@@ -13,16 +13,16 @@ import json
 import shutil
 import subprocess
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from devops_cli.roadmap.stage import stage_phases
 from devops_cli.roadmap.stage.stage import StageApplied, StagePlan
-from devops_cli.roadmap.stage.stage_change import StageGroup
+from devops_cli.roadmap.stage.stage_change import StageGroup, StageProposal
 from devops_cli.roadmap.stage.stage_verify import Finding, Verification
 from devops_cli.roadmap.stores.store import ItemField
 from tests.support.builders import make_stage_proposal
@@ -30,6 +30,13 @@ from tests.support.fakes.github import API
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 
 if TYPE_CHECKING:
+    from devops_cli.roadmap.stage.stage import (
+        OverBudget,
+        StagedChange,
+        StageFilter,
+        StageTarget,
+        StageWriter,
+    )
     from tests.support.fakes.model import ModelFake
 
 STAGE_REPO = "example/roadmap"
@@ -51,6 +58,9 @@ def run_git(cwd: Path, *args: str) -> str:
     """The output of `git <args>` in `cwd`."""
     done = subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True)
     return done.stdout.strip()
+
+
+NOW_DEFAULT = datetime(2026, 11, 4, 12, 0, tzinfo=UTC)
 
 
 @dataclass(frozen=True)
@@ -348,7 +358,7 @@ def apply_stage(
 ) -> StageApplied:
     """Write a finished `plan` with the writer of the job: the removals and the rejections of the
     items that the plan does not stage first, then the result of each item. A plan that
-    `plan_stage` made without a writer is written the way a round writes it, so a test can look at
+    `stage_plan` made without a writer is written the way a round writes it, so a test can look at
     the plan before it looks at the writes."""
     # Imported here: this module loads as a pytest plugin, and the fail-to-pass replay loads it
     # against a base tree that has no `StageWriter` yet.
@@ -373,28 +383,128 @@ def apply_stage(
     return writer.applied()
 
 
+def stage_plan(
+    store: InMemoryRoadmapStore,
+    *,
+    repo: str,
+    source: Path | str,
+    filters: StageFilter,
+    item_number: int | None = None,
+    limit: int | None = None,
+    step_tokens: int | None = None,
+    now: datetime | None = None,
+    writer: StageWriter | None = None,
+    named: bool = True,
+    job: str | None = None,
+    why: bool = False,
+) -> StagePlan:
+    """The plan of a round as the three phases give it to the writer: the reads of the round, then
+    for each selected item one proposal that the model of the task `stage` answers, rendered and
+    measured the way the publish phase builds its change. The stand-in has no gate, no return and
+    no tool: the agent phase and the publish phase hold those. It writes only through `writer`."""
+    from devops_cli.ai.client.factory import get_llm_client
+    from devops_cli.config.settings import load_settings
+    from devops_cli.roadmap.agent_run import ensure_agent_run_context
+    from devops_cli.roadmap.service_stop import raise_if_service_stops
+    from devops_cli.roadmap.stage.stage import (
+        ITEM_ERRORS,
+        OverBudget,
+        StageFailure,
+        item_failure,
+        item_left,
+        read_stage_round,
+    )
+
+    checkout = Path(source)
+    settings = load_settings()
+    read = read_stage_round(
+        store,
+        repo=repo,
+        source=checkout,
+        filters=filters,
+        limit=limit or settings.roadmap.stage.limit,
+        item_number=item_number,
+        why=why,
+        now=now,
+        named=named,
+        job=job,
+    )
+    budget = step_tokens or settings.roadmap.stage.step_tokens
+    plan = replace(read.plan, budget=budget)
+    if writer is not None:
+        writer.begin(plan, {target.item.number for target in read.selected})
+    if not read.selected:
+        return plan
+    run_git(checkout, "merge", "--ff-only", "-q", plan.sha)
+    client = get_llm_client(task="stage", settings=settings)
+    ready: list[StagedChange] = []
+    stopped: list[OverBudget] = []
+    failed: list[StageFailure] = []
+    for target in read.selected:
+        raise_if_service_stops(f"the plan of #{target.item.number}")
+        result: StagedChange | OverBudget | StageFailure
+        try:
+            with ensure_agent_run_context("stage", target.item.number, 1):
+                result = _staged(client, checkout, target, budget, now)
+        except ITEM_ERRORS as exc:
+            if item_left(exc, target.item):
+                continue
+            result = item_failure(target, exc)
+        if writer is not None:
+            writer.settle(target, result)
+        if isinstance(result, StageFailure):
+            failed.append(result)
+        elif isinstance(result, OverBudget):
+            stopped.append(result)
+        else:
+            ready.append(result)
+    return replace(
+        plan, ready=tuple(ready), over_budget=tuple(stopped), failed=(*plan.failed, *failed)
+    )
+
+
+def _staged(
+    client: Any, checkout: Path, target: StageTarget, budget: int, now: datetime | None
+) -> StagedChange | OverBudget:
+    """The change of one target: the proposal that the model answers, rendered and measured."""
+    from devops_cli.roadmap.stage.stage import OverBudget, StagedChange
+    from devops_cli.roadmap.stage.stage_change import (
+        measure_groups,
+        pull_request_body,
+        render_change,
+        shared_texts,
+        staging_title,
+    )
+
+    request = {"number": target.item.number, "title": target.item.title}
+    proposal = client.chat_structured("Plan the change.", json.dumps(request), StageProposal)
+    files = render_change(target.change, proposal, set(), created=(now or NOW_DEFAULT).date())
+    measured = measure_groups(
+        checkout, proposal.groups, shared=shared_texts(target.item.title, target.item.body, files)
+    )
+    if any(m.tokens > budget for m in measured):
+        return OverBudget(target, tuple(measured), budget)
+    return StagedChange(
+        target,
+        staging_title(target.item.number, proposal.summary),
+        pull_request_body(target.item.number, target.change, proposal.pull_request_body),
+        files,
+        tuple(measured),
+        True,
+        budget,
+        proposal,
+    )
+
+
 def stage_round(store: InMemoryRoadmapStore, repo: StageRepo) -> StageApplied:
     """One round of `devops roadmap stage --confirm` in the clone of `repo`: the plan of each
-    item that the settings select, written as each item ends, with the models of the tasks `stage`
-    and `stage_review`, and the count of each item. What the round wrote."""
-    from devops_cli.ai.client.factory import get_task_model
-    from devops_cli.roadmap.stage.stage import (
-        StageWriter,
-        emit_stage_results,
-        parse_filters,
-        plan_stage,
-    )
-    from devops_cli.roadmap.stage.stage_toolbox import ToolboxModel
+    item that the settings select, written as each item ends, with the model of the task `stage`,
+    and the count of each item. What the round wrote."""
+    from devops_cli.roadmap.stage.stage import StageWriter, emit_stage_results, parse_filters
 
     writer = StageWriter(store, repo.clone)
-    plan = plan_stage(
-        store,
-        repo=STAGE_REPO,
-        source=repo.clone,
-        filters=parse_filters(()),
-        model=ToolboxModel(get_task_model("stage")),
-        verifier=ToolboxModel(get_task_model("stage_review")),
-        writer=writer,
+    plan = stage_plan(
+        store, repo=STAGE_REPO, source=repo.clone, filters=parse_filters(()), writer=writer
     )
     applied = writer.applied()
     emit_stage_results(plan, applied, repo=STAGE_REPO)

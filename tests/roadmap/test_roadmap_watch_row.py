@@ -1807,7 +1807,7 @@ def test_watch_row_replaces_draft_readiness_comment_on_new_refused_head(
         REPO,
         "main",
         HEAD_NEW,
-        {"filename": "src/devops_cli/ai/tasks/roadmap_stage_change.md", "status": "modified"},
+        {"filename": "src/devops_cli/ai/tasks/roadmap_stage_verify.md", "status": "modified"},
         merge_base="c" * 40,
     )
     github_api.route("GET", "/user", github_json({"login": "octocat"}))

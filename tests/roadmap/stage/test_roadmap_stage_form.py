@@ -8,7 +8,6 @@ from typing import Any
 
 import pytest
 
-from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.stage.stage_change import (
     StageGroup,
@@ -425,7 +424,6 @@ def test_record_search_evidence_records_each_e_literal() -> None:
 # ── The examples of the prompt and of the rules ───────────────────────────────
 
 _TEST_PATH = re.compile(r"tests/[\w/<>-]*test_[\w<>-]*\.py")
-_PROMPT = "roadmap_stage_change.md"
 
 
 def _example_paths(text: str) -> list[str]:
@@ -443,11 +441,10 @@ def _mirrored(path: str) -> bool:
 @pytest.mark.parametrize(
     "text",
     [
-        pytest.param(load_task_prompt(_PROMPT), id="prompt"),
         pytest.param((REPO_ROOT / "openspec" / "config.yaml").read_text("utf-8"), id="config"),
     ],
 )
-def test_every_example_test_path_of_the_prompt_and_the_config_is_mirrored(text: str) -> None:
+def test_every_example_test_path_of_the_config_is_mirrored(text: str) -> None:
     paths = _example_paths(text)
 
     assert paths

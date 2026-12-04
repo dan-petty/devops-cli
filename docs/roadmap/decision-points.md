@@ -4,16 +4,6 @@ This catalogue lists every named decision point in the roadmap workflows (`src/d
 
 ## Registered decision points
 
-### `stage.verify_screen`
-
-- **Resolver chain.** `model`, `fallback`.
-- **Questions.** Nine `Noul` questions (`missing_path`, `false_premise`, `spec_delta_wrong`, `verify_form`, `task_order`, `criterion_dropped`, `ignores_existing_code`, `contrived_test`, `other`) in `src/devops_cli/roadmap/stage/stage_jev_screen.py`.
-- **Evidence.** Structured digest from `stage_jev_screen` (criteria, groups, missing repository paths, and verify-test coverage).
-- **Cuts file.** `src/devops_cli/roadmap/stage/jev_screen_cuts.json`.
-- **Bands.** `continue` skips the reviewer when `on`; `review` runs it; `flag` runs it and logs the flagged question.
-- **Mode now.** `shadow`.
-- **Bar for `on`.** At least 30 live reviews in band `continue` with zero open serious findings (blocker or major) and at least 10% share of all reviews (`rule of three`: under 10% loss at 95% confidence). A serious finding in band `continue` resets the count to zero and forces a refit.
-
 ### `alternatives.reply_fixable`
 
 - **Resolver chain.** `rule`, `fallback` (`asks_model: False`).

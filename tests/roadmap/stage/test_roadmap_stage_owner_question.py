@@ -16,8 +16,7 @@ import pytest
 from devops_cli.config.constants import CONST_ROADMAP_STAGE_COMMENT_MARKER
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.owner_question import frame_hash
-from devops_cli.roadmap.stage.stage import StageApplied, parse_filters, plan_stage
-from devops_cli.roadmap.stage.stage_change import StageSplit
+from devops_cli.roadmap.stage.stage import StageApplied, parse_filters
 from devops_cli.roadmap.stores.store import Item, OwnerQuestionRecordKey, StageRecordKey
 from tests.support.builders import make_stage_proposal
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -27,6 +26,7 @@ from tests.support.roadmap_stage import (
     apply_stage,
     heavy_group,
     seed_stageable,
+    stage_plan,
 )
 
 if TYPE_CHECKING:
@@ -46,7 +46,7 @@ def store() -> InMemoryRoadmapStore:
 def _stage(store: InMemoryRoadmapStore, repo: StageRepo) -> StageApplied:
     """One round of `devops roadmap stage --confirm` whose only task group stays over the budget
     after the model split it once."""
-    plan = plan_stage(
+    plan = stage_plan(
         store,
         repo=STAGE_REPO,
         source=repo.clone,
@@ -73,7 +73,7 @@ def test_a_group_still_over_the_budget_posts_the_owner_question_frame(
     their results, the recommendation, the evidence with the item link, and the hidden block whose
     hash the record keeps with the question text."""
     heavy = heavy_group(stage_repo)
-    model_fake.answer(make_stage_proposal(groups=[heavy]), StageSplit(groups=[heavy]))
+    model_fake.answer(make_stage_proposal(groups=[heavy]))
 
     applied = _stage(store, stage_repo)
 
