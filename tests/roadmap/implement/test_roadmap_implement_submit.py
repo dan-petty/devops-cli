@@ -728,16 +728,34 @@ def test_a_job_that_failed_stops_an_item_that_is_in_progress_and_no_job_is_made_
 
 def _failures(failure_class: str, repo: str = STAGE_REPO) -> float:
     """The count of the Service's counter of failures for `failure_class` in `repo` (#3495)."""
-    return GLOBAL_METRICS.get_counter(
-        CONST_SERVICE_METRIC_IMPLEMENT_FAILURES, labels={"class": failure_class, "repo": repo}
+    collector = GLOBAL_METRICS._collectors.get(CONST_SERVICE_METRIC_IMPLEMENT_FAILURES)
+    if collector is None:
+        return 0.0
+    expected = CONST_SERVICE_METRIC_IMPLEMENT_FAILURES
+    return sum(
+        float(sample.value)
+        for family in collector.collect()
+        for sample in family.samples
+        if sample.name == expected
+        and sample.labels.get("class") == failure_class
+        and sample.labels.get("repo") == repo
     )
 
 
 def _implement_jobs(item_class: str, result: str, repo: str = STAGE_REPO) -> float:
     """The count of runner Jobs reported with `item_class` and `result` in `repo` (#3069)."""
-    return GLOBAL_METRICS.get_counter(
-        CONST_SERVICE_METRIC_IMPLEMENT_JOBS,
-        labels={"repo": repo, "item_class": item_class, "result": result},
+    collector = GLOBAL_METRICS._collectors.get(CONST_SERVICE_METRIC_IMPLEMENT_JOBS)
+    if collector is None:
+        return 0.0
+    expected = CONST_SERVICE_METRIC_IMPLEMENT_JOBS
+    return sum(
+        float(sample.value)
+        for family in collector.collect()
+        for sample in family.samples
+        if sample.name == expected
+        and sample.labels.get("repo") == repo
+        and sample.labels.get("item_class") == item_class
+        and sample.labels.get("result") == result
     )
 
 

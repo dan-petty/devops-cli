@@ -119,7 +119,6 @@ from devops_cli.k8s.cluster_job import (
 from devops_cli.k8s.cluster_job_api import ClusterJob, ClusterJobs, JobState, PodEnd
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.claim import claimed_by, service_claim, service_release
-from devops_cli.roadmap.commit_title import commit_type
 from devops_cli.roadmap.failure import (
     FailureClass,
     FailureEvidence,
@@ -143,6 +142,7 @@ from devops_cli.roadmap.plan_read import tasks_at, tree_files
 from devops_cli.roadmap.planned import PlannedChanges, read_planned_changes
 from devops_cli.roadmap.round_log import log_implement_attempt
 from devops_cli.roadmap.stage.stage import StageFailure
+from devops_cli.roadmap.stage.stage_size import item_class_of, recorded_bucket
 from devops_cli.roadmap.status_sync import (
     StatusFacts,
     clear_closed_issues,
@@ -554,10 +554,16 @@ def _outcome(state: str, failure: FailureClass | None) -> str:
 def _emit_implement_metrics(
     repo: str, item: Item, result: str, failure: FailureClass | None, new_tokens: int
 ) -> None:
-    item_class = commit_type(item.title) or "chore"
+    item_class = item_class_of(item.title)
+    size_bucket = recorded_bucket(item).value
     GLOBAL_METRICS.increment_counter(
         CONST_SERVICE_METRIC_IMPLEMENT_JOBS,
-        labels={"repo": repo, "item_class": item_class, "result": result},
+        labels={
+            "repo": repo,
+            "item_class": item_class,
+            "size_bucket": size_bucket,
+            "result": result,
+        },
     )
     if (repair_rounds := _repair_rounds(item)) > 0:
         GLOBAL_METRICS.increment_counter(
@@ -575,7 +581,12 @@ def _emit_implement_metrics(
     if failure is not None:
         GLOBAL_METRICS.increment_counter(
             CONST_SERVICE_METRIC_IMPLEMENT_FAILURES,
-            labels={"class": failure.value, "repo": repo},
+            labels={
+                "class": failure.value,
+                "repo": repo,
+                "size_bucket": size_bucket,
+                "item_class": item_class,
+            },
         )
         tracker.failed(repo, failure.value)
     else:

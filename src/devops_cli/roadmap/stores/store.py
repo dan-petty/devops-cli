@@ -276,7 +276,10 @@ class StageRecordKey(StrEnum):
     `stage.job_deadline` the time at which the deadline of the Job ends. At its end the Job checks
     in: it writes `stage.job_result`, the Job, its result and the time as JSON, and clears the
     check-out, in one write. These four keys belong to the check-out, so no write of a plan, a
-    removal or a rejection clears them (`STAGE_JOB_KEYS`). The stage row of the Service checks in
+    removal or a rejection clears them (`STAGE_JOB_KEYS`). `stage.size` holds the plan size
+    (`groups`, `tasks`, `requirements`, `paths`) as JSON (#4815); a removal and a rejection keep
+    it (`STAGE_PLAN_KEYS` and `STAGE_REMOVAL_KEYS` omit it), and the next plan overwrites it. The
+    stage row of the Service checks in
     for a Job that ended with no check-in (#4559), and records each eviction that it frees in
     `stage.evictions`, the hash of the body and the count as JSON."""
 
@@ -303,6 +306,7 @@ class StageRecordKey(StrEnum):
     JOB_DEADLINE = "stage.job_deadline"
     JOB_RESULT = "stage.job_result"
     EVICTIONS = "stage.evictions"
+    SIZE = "stage.size"
 
 
 # The keys of the check-out and the check-in of a stage Job (#5483).
@@ -315,9 +319,9 @@ STAGE_JOB_KEYS: Final[frozenset[StageRecordKey]] = frozenset(
     }
 )
 # The keys of the plan of an item: a rejection of its plan clears them, and keeps the keys of the
-# check-out.
+# check-out and `stage.size` (#4815).
 STAGE_PLAN_KEYS: Final[tuple[StageRecordKey, ...]] = tuple(
-    key for key in StageRecordKey if key not in STAGE_JOB_KEYS
+    key for key in StageRecordKey if key not in STAGE_JOB_KEYS and key is not StageRecordKey.SIZE
 )
 # The failure ledger of an item (#4559): its last failure, its count toward
 # `roadmap.stage.plan_defect_limit` and its free evictions. A removal of a staged branch or an

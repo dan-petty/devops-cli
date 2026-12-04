@@ -159,6 +159,11 @@ from devops_cli.roadmap.stage.stage_rejected import (
     recorded_rejection,
     staged_plans,
 )
+from devops_cli.roadmap.stage.stage_size import (
+    SizeBucket,
+    item_class_of,
+    plan_size,
+)
 from devops_cli.roadmap.stage.stage_time import job_time_failure, job_time_premise
 from devops_cli.roadmap.step_metrics import observe_step
 from devops_cli.roadmap.stores.store import (
@@ -1591,6 +1596,7 @@ def _stage_one(
             StageRecordKey.PLAN_DEFECTS_BODY: None,
             StageRecordKey.REJECTED: None,
             StageRecordKey.PENDING: None,
+            StageRecordKey.SIZE: plan_size(change.files).record,
         },
     )
     label_note = _label_pull(store, pull.number, change.title)
@@ -2142,20 +2148,63 @@ def skipped_reasons(plan: StagePlan, applied: StageApplied) -> dict[int, tuple[L
     }
 
 
+def _result_metadata(
+    plan: StagePlan, applied: StageApplied
+) -> tuple[dict[int, str], dict[int, SizeBucket]]:
+    """Item titles and staged plan size buckets for items reported by `emit_stage_results`."""
+    titles: dict[int, str] = {}
+    for item in plan.left_out:
+        if item.title:
+            titles[item.number] = item.title
+    for blocked in plan.blocked:
+        titles[blocked.target.item.number] = blocked.target.item.title
+    for premise in plan.premise:
+        titles[premise.target.item.number] = premise.target.item.title
+    for rejection in plan.rejections:
+        titles[rejection.number] = rejection.item.title
+    for removal in plan.removals:
+        titles[removal.number] = removal.item.title
+    for failure in (*plan.failed, *applied.failed):
+        if failure.title:
+            titles[failure.number] = failure.title
+    buckets: dict[int, SizeBucket] = {}
+    for change in plan.ready:
+        number = change.target.item.number
+        titles[number] = change.target.item.title
+        buckets[number] = plan_size(change.files).bucket
+    return titles, buckets
+
+
 def emit_stage_results(
     plan: StagePlan, applied: StageApplied, repo: str = "", *, attempt_lines: bool = True
 ) -> None:
     """Add 1 to `devops_cli_roadmap_stage_total` for each item of a run that wrote, by repository,
-    result and the kind of the reason of a skipped item (#2659, #3069, #4521), and log the reason
-    of a skipped item when its kind changes. A plan with no write counts nothing. Each item that
-    the round tried, all but the skipped ones, logs one result line with its counts (#4845). With
-    `attempt_lines` False, the caller logs these lines later with `log_stage_attempts`, as the
+    result, reason kind, `size_bucket` and `item_class` (#2659, #3069, #4521, #4815), and log the
+    reason of a skipped item when its kind changes. A plan with no write counts nothing. Each item
+    that the round tried, all but the skipped ones, logs one result line with its counts (#4845).
+    With `attempt_lines` False, the caller logs these lines later with `log_stage_attempts`, as the
     stage Job does after its check-in (#5556)."""
     results = stage_results(plan, applied)
     reasons = skipped_reasons(plan, applied)
+    titles, staged_buckets = _result_metadata(plan, applied)
     for number, result in results.items():
         kind = reasons[number][0] if number in reasons else LeftOutKind.NONE
-        emit(ROADMAP_STAGE_TOTAL, 1, {"result": result.value, "reason": kind.value, "repo": repo})
+        bucket = (
+            staged_buckets.get(number, SizeBucket.NONE)
+            if result is StageResult.STAGED
+            else SizeBucket.NONE
+        )
+        emit(
+            ROADMAP_STAGE_TOTAL,
+            1,
+            {
+                "result": result.value,
+                "reason": kind.value,
+                "repo": repo,
+                "size_bucket": bucket.value,
+                "item_class": item_class_of(titles.get(number, "")),
+            },
+        )
     log_left_out(repo, reasons, results)
     if attempt_lines:
         _log_attempts(plan, applied, results, repo)

@@ -8,7 +8,7 @@ with no `_bucket`, `_sum` or `_count` series (#792); a dashboard reads it with
 `histogram_quantile`, `histogram_avg` and `histogram_count`. Dashboards query only the metrics
 defined here; `tests/test_telemetry_instruments.py` checks each query.
 The series that the Service serves on its `/metrics` route, such as
-`devops_cli_service_implement_jobs_total` with the labels `repo`, `item_class` and `result`,
+`devops_cli_service_implement_jobs_total` with the labels `repo`, `item_class`, `size_bucket` and `result`,
 are declared in the config constants and are no instrument of this module.
 """
 
@@ -434,7 +434,8 @@ ROADMAP_STAGE_TOTAL = Instrument(
     "devops_cli_roadmap_stage_total",
     InstrumentKind.COUNTER,
     "1",
-    "Items that a stage round handled, one count for each item, by repository and result: staged for an item "
+    "Items that a stage round handled, one count for each item, by repository, result, "
+    "size_bucket (s, m, l, xl, or none), and item_class (CONST_BRANCH_TYPES, default chore): staged for an item "
     "written as a branch and a draft pull request, failed for an item that failed in the plan or in the writes, "
     "degenerate for an item whose plan reply was a placeholder in every text (the job sent no "
     "second request), and skipped for an item the job left out with a reason. The label reason "
