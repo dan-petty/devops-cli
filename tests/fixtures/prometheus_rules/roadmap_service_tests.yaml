@@ -299,6 +299,47 @@ tests:
               summary: "The roadmap Service container in roadmap-service-7d9f8b6c5-x2x4z uses 90% of its memory limit"
               description: "The working set of container service of pod devops/roadmap-service-7d9f8b6c5-x2x4z has been above 85% of its memory limit for 10 minutes, and the kernel kills the container at 100% (docs/CLUSTER.md, Roadmap service)."
 
+  # The series with empty `container` and `image` labels is the pod cgroup, and its
+  # `container_threads_max` is the limit of the pod (#8405). A node with no pod limit gives 0. The
+  # agent pod has a container series near the limit, but its pod series stays low.
+  - name: The tasks above half of the pod limit fire after 15 minutes; a pod with no limit, a container series and another namespace do not count
+    interval: 1m
+    input_series:
+      - series: 'container_threads{namespace="devops", pod="roadmap-service-7d9f8b6c5-x2x4z", container="", image=""}'
+        values: '1000x5 3072x30'
+      - series: 'container_threads_max{namespace="devops", pod="roadmap-service-7d9f8b6c5-x2x4z", container="", image=""}'
+        values: '4096x40'
+      - series: 'container_threads{namespace="devops", pod="devops-cli-implement-example-x2x4z", container="", image=""}'
+        values: '100x40'
+      - series: 'container_threads_max{namespace="devops", pod="devops-cli-implement-example-x2x4z", container="", image=""}'
+        values: '4096x40'
+      - series: 'container_threads{namespace="devops", pod="devops-cli-implement-example-x2x4z", container="agent", image="ghcr.io/example/runner"}'
+        values: '4000x40'
+      - series: 'container_threads_max{namespace="devops", pod="devops-cli-implement-example-x2x4z", container="agent", image="ghcr.io/example/runner"}'
+        values: '4096x40'
+      - series: 'container_threads{namespace="devops", pod="valkey-roadmap-5ddd4f699-6vw6s", container="", image=""}'
+        values: '3000x40'
+      - series: 'container_threads_max{namespace="devops", pod="valkey-roadmap-5ddd4f699-6vw6s", container="", image=""}'
+        values: '0x40'
+      - series: 'container_threads{namespace="llm", pod="llm-gateway-5c9d7f8b6-q7w8e", container="", image=""}'
+        values: '4000x40'
+      - series: 'container_threads_max{namespace="llm", pod="llm-gateway-5c9d7f8b6-q7w8e", container="", image=""}'
+        values: '4096x40'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: DevopsPodProcessesNearLimit
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: DevopsPodProcessesNearLimit
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: devops
+              pod: roadmap-service-7d9f8b6c5-x2x4z
+            exp_annotations:
+              summary: "The pod roadmap-service-7d9f8b6c5-x2x4z uses 75% of its process limit"
+              description: "The tasks of pod devops/roadmap-service-7d9f8b6c5-x2x4z have been above 50% of its process limit for 15 minutes. At 100%, no process or thread of the pod can start (docs/CLUSTER.md, Roadmap service)."
+
   - name: An unavailable replica fires after 10 minutes; another deployment does not count
     interval: 1m
     input_series:

@@ -3,8 +3,10 @@
 Kubernetes stops the pod of a Job for its deadline, an eviction or a node drain with SIGTERM, and
 with SIGKILL when the grace period of the pod ends. The metrics since the last export of the
 tracer were lost then. A process with no handler for SIGTERM stops at once and runs no `atexit`
-hook. The kernel drops SIGTERM to a process that is PID 1 in its container and has no handler, as
-`devops` is in the images, so SIGKILL ended it at the end of the grace period.
+hook. The kernel drops SIGTERM to a process that is PID 1 in its container and has no handler.
+`devops` was PID 1 of the images, so SIGKILL ended it at the end of the grace period. The
+entrypoint of each image starts `devops` under `tini`, which sends the SIGTERM on to it
+(#8054, #8405).
 
 `install_sigterm_export` sets a handler at the start of the CLI (`devops_cli.entry`). The handler
 exports what the tracer holds (`flush_tracer`), then does what the handler before it did: it calls
