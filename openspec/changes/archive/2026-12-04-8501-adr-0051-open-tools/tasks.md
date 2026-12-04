@@ -2,7 +2,7 @@
 
 ## 1. Record ADR 0051 and keep the token margin
 
-Kind: other. Reads: `docs/adr/README.md`, `src/devops_cli/docs/adr_records.py`, `tests/roadmap/test_roadmap_adr.py`, `tests/roadmap/test_roadmap_limit_classes.py`. Changes: `docs/adr/0051-open-tools-own-child-stops-retries-subtasks-deadlines.md` (new), `docs/adr/README.md`, `src/devops_cli/config/constants.py`.
+Kind: other. Reads: `docs/adr/README.md`, `src/devops_cli/docs/adr_records.py`, `tests/roadmap/test_roadmap_adr.py`, `tests/roadmap/test_roadmap_limit_classes.py`. Changes: `docs/adr/0051-open-tools-own-child-stops-retries-subtasks-deadlines.md` (new), `docs/adr/README.md`, `src/devops_cli/config/constants.py`, `tests/roadmap/test_roadmap_adr.py`.
 
 - [x] 1.1 Write ADR 0051 from the draft of #8501 with `status: accepted`, `issue: 8501` and the `body-hash` of its body.
   - Verification: `$ uv run pytest -n 4 tests/invariants/test_adr_records.py`

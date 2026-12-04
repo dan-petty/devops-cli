@@ -3,7 +3,7 @@ status: accepted
 date: 2026-12-04
 decision-makers: [owner]
 issue: 8501
-body-hash: af0316c52f341e22af2bde1647e1802ca2464f3b2fed797138d6624faa51a6ab
+body-hash: 30b502e96cf949bf172fcdcd785beb54db692e7e7dfc1b845b9c7b7cfd384c9b
 ---
 
 # Open tools own child stops, retries, sub-tasks and deadlines
@@ -25,15 +25,15 @@ devops-cli stops children, retries calls, runs sub-tasks and keeps deadlines wit
 - **Child stop: stdlib `subprocess` behind `ProcessRunner`, with psutil for the descendant walk, the signals and the grace wait**: chosen.
 - **Child stop: process groups only (`os.killpg`)**: rejected, because a nested devops child starts git and gh in new sessions, and the group kill misses them.
 - **Child stop: pidfd with the process-group flag as the main tool**: rejected, because Python 3.14 has no constant for the flag, it needs Linux 6.9, and a state file cannot hold a pidfd.
-- **Child stop: anyio or asyncio subprocess for every child**: rejected, because anyio `Process.aclose` kills only the leader and sends no group signal.
+- **Child stop: an async subprocess API (anyio or asyncio) for every child**: rejected, because anyio `Process.aclose` kills only the leader and sends no group signal.
 - **Child stop: `prctl(PR_SET_CHILD_SUBREAPER)`, so that orphans stay in the tree**: rejected, because devops must then reap them, and a `waitpid(-1)` reap makes `subprocess` read a failed child as exit 0; tini reaps in the images (#8414).
-- **Child stop for agent commands: the pydantic-ai `LocalWorkspace` group SIGKILL**: chosen, because the library owns these children.
+- **Child stop for agent commands: the pydantic-ai `LocalWorkspace` group SIGKILL**: chosen.
 - **Locks: filelock `FileLock`**: chosen.
 - **Locks: hand-written `fcntl.flock` wrappers**: rejected, because filelock gives the same lock with thread re-entry and deadlock detection.
 - **Retries: tenacity built per call with `sleep=clock.sleep`, the pydantic-ai HTTPX2 tenacity transports for HTTP, and the gidgethub rate-limit hook for the GitHub session**: chosen.
 - **Retry-After: urllib3 `Retry.parse_retry_after` in one leaf module**: chosen.
 - **Retries: stamina**: rejected, because it wraps tenacity, which the project already pins, and adds a dependency.
-- **Retries: one project preset module over tenacity for every site**: deferred until three or more sites share one policy.
+- **Retries: one project preset module for every site**: deferred until three or more sites share one policy.
 - **Provider SDK retries on top of the transport**: rejected, because they multiply the attempts; pydantic-ai `ModelSettings['max_retries'] = 0` turns them off.
 - **Sub-tasks: stdlib `ThreadPoolExecutor` through `ContextPropagatingThreadPoolExecutor`, and `threading.Thread(context=copy_context())`**: chosen.
 - **Sub-tasks: the anyio worker threads of FastMCP and pydantic-ai for sync tools, and FastMCP component visibility for lazy tool domains**: chosen.
