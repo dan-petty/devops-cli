@@ -24,20 +24,20 @@ devops cloudflare status [OPTIONS]
 
 ---
 
-## `devops cloudflare dns`
+## `devops cloudflare dns-records`
 
-**List or synchronize Cloudflare DNS records.**
+**List, synchronize, or delete Cloudflare DNS records.**
 
 ```bash
-devops cloudflare dns COMMAND [ARGS]...
+devops cloudflare dns-records COMMAND [ARGS]...
 ```
 
-### `devops cloudflare dns list`
+### `devops cloudflare dns-records list`
 
 **List DNS records in the designated Cloudflare zone.**
 
 ```bash
-devops cloudflare dns list [OPTIONS]
+devops cloudflare dns-records list [OPTIONS]
 ```
 
 **Options:**
@@ -51,12 +51,12 @@ devops cloudflare dns list [OPTIONS]
 | `--json`, `-j` | `boolean` | - | Output DNS records in JSON format |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
-### `devops cloudflare dns sync`
+### `devops cloudflare dns-records sync`
 
 **Synchronize CNAME records for root and subdomains to the Cloudflare tunnel.**
 
 ```bash
-devops cloudflare dns sync [OPTIONS]
+devops cloudflare dns-records sync [OPTIONS]
 ```
 
 **Options:**
@@ -71,12 +71,12 @@ devops cloudflare dns sync [OPTIONS]
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output reconciliation summary in JSON format |
 
-### `devops cloudflare dns delete`
+### `devops cloudflare dns-records delete`
 
 **Delete one or more DNS records by name or record ID.**
 
 ```bash
-devops cloudflare dns delete [OPTIONS] <targets>
+devops cloudflare dns-records delete [OPTIONS] <targets>
 ```
 
 **Arguments:**
@@ -90,28 +90,36 @@ devops cloudflare dns delete [OPTIONS] <targets>
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--type`, `-t` | `string` | - | Filter by DNS record type (e.g. CNAME, A, TXT) |
-| `--force`, `-f` | `boolean` | - | Force deletion of records not marked as 'Managed by devops-cli' |
+| `--force` | `boolean` | - | Force deletion of records not marked as 'Managed by devops-cli' |
 | `--zone-id`, `-z` | `string` | - | Override Cloudflare Zone ID |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-| `--format` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output deletion results in JSON format |
 
 ---
 
 ## `devops cloudflare tunnel`
 
-**Manage Cloudflare Zero Trust tunnel routes.**
+**Manage Cloudflare Zero Trust tunnels.**
 
 ```bash
 devops cloudflare tunnel COMMAND [ARGS]...
 ```
 
-### `devops cloudflare tunnel routes`
+### `devops cloudflare tunnel configurations`
+
+**Manage Cloudflare Zero Trust tunnel ingress configurations.**
+
+```bash
+devops cloudflare tunnel configurations COMMAND [ARGS]...
+```
+
+#### `devops cloudflare tunnel configurations get`
 
 **Inspect Cloudflare tunnel ingress routes configuration.**
 
 ```bash
-devops cloudflare tunnel routes [OPTIONS]
+devops cloudflare tunnel configurations get [OPTIONS]
 ```
 
 **Options:**
@@ -124,12 +132,12 @@ devops cloudflare tunnel routes [OPTIONS]
 | `--json`, `-j` | `boolean` | - | Output tunnel ingress routes in JSON format |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
-### `devops cloudflare tunnel sync`
+#### `devops cloudflare tunnel configurations sync`
 
 **Synchronize tunnel ingress rules to route subdomains to the cluster ingress controller.**
 
 ```bash
-devops cloudflare tunnel sync [OPTIONS]
+devops cloudflare tunnel configurations sync [OPTIONS]
 ```
 
 **Options:**
@@ -149,18 +157,26 @@ devops cloudflare tunnel sync [OPTIONS]
 
 ## `devops cloudflare access`
 
-**Cloudflare Zero Trust Access management**
+**Manage Cloudflare Zero Trust Access resources.**
 
 ```bash
 devops cloudflare access COMMAND [ARGS]...
 ```
 
-### `devops cloudflare access status`
+### `devops cloudflare access apps`
+
+**Manage Cloudflare Zero Trust Access applications and policies.**
+
+```bash
+devops cloudflare access apps COMMAND [ARGS]...
+```
+
+#### `devops cloudflare access apps list`
 
 **Inspect Cloudflare Zero Trust Access applications and protected domains.**
 
 ```bash
-devops cloudflare access status [OPTIONS]
+devops cloudflare access apps list [OPTIONS]
 ```
 
 **Options:**
@@ -172,12 +188,12 @@ devops cloudflare access status [OPTIONS]
 | `--json`, `-j` | `boolean` | - | Output access applications in JSON format |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
-### `devops cloudflare access sync`
+#### `devops cloudflare access apps sync`
 
 **Synchronize Cloudflare Zero Trust Access application and email allow-list policy.**
 
 ```bash
-devops cloudflare access sync [OPTIONS]
+devops cloudflare access apps sync [OPTIONS]
 ```
 
 **Options:**
@@ -192,12 +208,20 @@ devops cloudflare access sync [OPTIONS]
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output Access sync summary in JSON format |
 
-### `devops cloudflare access policies`
+#### `devops cloudflare access apps policies`
+
+**Manage policies for a Cloudflare Zero Trust Access application.**
+
+```bash
+devops cloudflare access apps policies COMMAND [ARGS]...
+```
+
+##### `devops cloudflare access apps policies list`
 
 **List Cloudflare Zero Trust Access policies for an application.**
 
 ```bash
-devops cloudflare access policies [OPTIONS] <app_id>
+devops cloudflare access apps policies list [OPTIONS] <app_id>
 ```
 
 **Arguments:**

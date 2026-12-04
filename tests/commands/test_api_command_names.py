@@ -15,6 +15,12 @@ from devops_cli.argo.argo_plans import (
     plan_argocd_apps_status,
     plan_argocd_apps_sync,
 )
+from devops_cli.cloudflare.cloudflare_plans import (
+    plan_cloudflare_access_policies,
+    plan_cloudflare_access_status,
+    plan_cloudflare_dns_list,
+    plan_cloudflare_tunnel_routes,
+)
 from devops_cli.core.command_resolver import resolve_devops_argv
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.grafana.grafana_plans import (
@@ -29,8 +35,9 @@ from devops_cli.prometheus.prometheus_plans import (
 
 Cli = Callable[..., Any]
 
-_API_PREFIX_SEGMENTS = frozenset({"api", "v1", "v2", "v3", "v4"})
+_API_PREFIX_SEGMENTS = frozenset({"api", "client", "v1", "v2", "v3", "v4"})
 _ID_LOCATOR_SEGMENTS = frozenset({"uid"})
+_SINGLETON_RESOURCES = frozenset({"configurations"})
 _COLLECTION_VERBS = {
     "GET": "list",
     "POST": "create",
@@ -78,7 +85,7 @@ def _derive_resource_and_verb(
         verb = _ITEM_VERBS[upper_method]
         return resource, verb
 
-    if len(raw_segments) >= 3:
+    if len(raw_segments) >= 3 and upper_method != "GET":
         parent = raw_segments[-2]
         if parent in sample_ids or (parent.startswith("<") and parent.endswith(">")):
             resource = raw_segments[-3].replace("_", "-")
@@ -86,7 +93,11 @@ def _derive_resource_and_verb(
             return resource, verb
 
     resource = last.replace("_", "-")
-    verb = _COLLECTION_VERBS[upper_method]
+    verb = (
+        "get"
+        if upper_method == "GET" and resource in _SINGLETON_RESOURCES
+        else _COLLECTION_VERBS[upper_method]
+    )
     return resource, verb
 
 
@@ -187,6 +198,56 @@ COVERED_API_COMMANDS: tuple[CoveredApiCommand, ...] = (
         dry_run_argv=("prometheus", "targets", "list", "--dry-run"),
         plan_factory=lambda: plan_prometheus_targets("https://prometheus.example.com"),
         sample_ids=frozenset({"demo"}),
+    ),
+    CoveredApiCommand(
+        group=("cloudflare",),
+        cli_path=("cloudflare", "dns-records", "list"),
+        dry_run_argv=("cloudflare", "dns-records", "list", "--zone-id", "zone-1", "--dry-run"),
+        plan_factory=lambda: plan_cloudflare_dns_list(zone_id="zone-1"),
+        sample_ids=frozenset({"zone-1"}),
+    ),
+    CoveredApiCommand(
+        group=("cloudflare", "tunnel"),
+        cli_path=("cloudflare", "tunnel", "configurations", "get"),
+        dry_run_argv=(
+            "cloudflare",
+            "tunnel",
+            "configurations",
+            "get",
+            "--tunnel-id",
+            "a40935f3-b56c-4a96-a7a5-a409ff330b0a",
+            "--account-id",
+            "acc-1",
+            "--dry-run",
+        ),
+        plan_factory=lambda: plan_cloudflare_tunnel_routes(
+            tunnel_id="a40935f3-b56c-4a96-a7a5-a409ff330b0a", account_id="acc-1"
+        ),
+        sample_ids=frozenset({"acc-1", "a40935f3-b56c-4a96-a7a5-a409ff330b0a"}),
+    ),
+    CoveredApiCommand(
+        group=("cloudflare", "access"),
+        cli_path=("cloudflare", "access", "apps", "list"),
+        dry_run_argv=("cloudflare", "access", "apps", "list", "--account-id", "acc-1", "--dry-run"),
+        plan_factory=lambda: plan_cloudflare_access_status(account_id="acc-1"),
+        sample_ids=frozenset({"acc-1"}),
+    ),
+    CoveredApiCommand(
+        group=("cloudflare", "access", "apps"),
+        cli_path=("cloudflare", "access", "apps", "policies", "list"),
+        dry_run_argv=(
+            "cloudflare",
+            "access",
+            "apps",
+            "policies",
+            "list",
+            "app-1",
+            "--account-id",
+            "acc-1",
+            "--dry-run",
+        ),
+        plan_factory=lambda: plan_cloudflare_access_policies(app_id="app-1", account_id="acc-1"),
+        sample_ids=frozenset({"acc-1", "app-1"}),
     ),
 )
 
@@ -327,3 +388,77 @@ def test_retained_monitoring_command_paths_answer_help(
     """Retained Grafana and Prometheus paths continue answering `--help` (#5231)."""
     res = cli(*retained_argv)
     assert res.exit_code == 0
+
+
+@pytest.mark.parametrize(
+    "removed_argv",
+    [
+        ("cloudflare", "dns", "list"),
+        ("cloudflare", "dns", "sync"),
+        ("cloudflare", "dns", "delete", "example.com"),
+        ("cloudflare", "tunnel", "routes"),
+        ("cloudflare", "tunnel", "sync"),
+        ("cloudflare", "access", "status"),
+        ("cloudflare", "access", "sync"),
+        ("cloudflare", "access", "policies", "app-1"),
+    ],
+)
+def test_removed_cloudflare_command_paths_exit_2(
+    cli: Cli,
+    removed_argv: tuple[str, ...],
+) -> None:
+    """Every removed Cloudflare command path exits 2 (#5232)."""
+    res = cli(*removed_argv)
+    assert res.exit_code == 2
+
+
+def test_cloudflare_flags_and_force_short_option_contract(cli: Cli) -> None:
+    """`-f` means `--format` across cloudflare, `--force` keeps no `-f`, and route options stay (#5232)."""
+    import typer
+    from click import Context
+
+    from devops_cli.commands.cloudflare import access_app
+    from devops_cli.commands.cloudflare import app as cf_app
+
+    assert cli("cloudflare", "status", "--help").exit_code == 0
+
+    cf_cmd = typer.main.get_command(cf_app)
+    assert "status" in getattr(cf_cmd, "commands", {})
+    assert "dns-records" in getattr(cf_cmd, "commands", {})
+    access_cmd = typer.main.get_command(access_app)
+    assert "apps" in getattr(access_cmd, "commands", {})
+
+    ctx = Context(cf_cmd)
+    dns_records_grp = cf_cmd.get_command(ctx, "dns-records")
+    tunnel_grp = cf_cmd.get_command(ctx, "tunnel")
+    assert dns_records_grp is not None
+    assert tunnel_grp is not None
+    tunnel_cfg_grp = tunnel_grp.get_command(ctx, "configurations")
+    apps_grp = access_cmd.get_command(ctx, "apps")
+    assert tunnel_cfg_grp is not None
+    assert apps_grp is not None
+
+    del_leaf = dns_records_grp.get_command(ctx, "delete")
+    list_leaf = dns_records_grp.get_command(ctx, "list")
+    tunnel_get_leaf = tunnel_cfg_grp.get_command(ctx, "get")
+    apps_list_leaf = apps_grp.get_command(ctx, "list")
+    assert del_leaf is not None
+    assert list_leaf is not None
+    assert tunnel_get_leaf is not None
+    assert apps_list_leaf is not None
+
+    force_param = next(p for p in del_leaf.params if p.name == "force")
+    del_fmt = next(p for p in del_leaf.params if p.name == "output_format")
+    list_fmt = next(p for p in list_leaf.params if p.name == "output_format")
+    assert "-f" not in force_param.opts
+    assert "-f" in del_fmt.opts
+    assert "-f" in list_fmt.opts
+
+    for leaf, expected in (
+        (list_leaf, {"--zone-id", "--type", "--name"}),
+        (del_leaf, {"--zone-id", "--type"}),
+        (tunnel_get_leaf, {"--account-id", "--tunnel-id"}),
+        (apps_list_leaf, {"--account-id"}),
+    ):
+        leaf_opts = {o for p in leaf.params for o in p.opts}
+        assert expected <= leaf_opts

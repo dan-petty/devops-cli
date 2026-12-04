@@ -983,43 +983,11 @@ The eight external-request commands in `gh project`, `gh views`, and `gh pages` 
 - **WHEN** user executes `devops gh project sync --dry-run`
 - **THEN** no external request is made and the planned board, field, and view requests are printed
 
-### Requirement: cloudflare-dry-run-request-plans
+### Requirement: cloudflare-api-route-request-plans
 Nine commands in `cloudflare` SHALL carry the `request-plan` dry-run class:
-`cloudflare status`, `cloudflare dns list`, `cloudflare dns sync`, `cloudflare dns delete`, `cloudflare tunnel routes`, `cloudflare tunnel sync`, `cloudflare access status`, `cloudflare access sync`, and `cloudflare access policies`.
+`cloudflare status`, `cloudflare dns-records list`, `cloudflare dns-records sync`, `cloudflare dns-records delete`, `cloudflare tunnel configurations get`, `cloudflare tunnel configurations sync`, `cloudflare access apps list`, `cloudflare access apps sync`, and `cloudflare access apps policies list`.
 Under dry run, each command SHALL make zero external HTTP requests, open zero sockets, and output its planned requests.
 
-#### Scenario: Dry run on cloudflare status
-- **WHEN** user executes `devops cloudflare status --dry-run`
-- **THEN** the command prints planned token verification and zone details requests and makes zero external calls
-
-#### Scenario: Dry run on cloudflare dns list
-- **WHEN** user executes `devops cloudflare dns list --dry-run`
-- **THEN** the command prints planned DNS record listing requests and makes zero external calls
-
-#### Scenario: Dry run on cloudflare dns sync
-- **WHEN** user executes `devops cloudflare dns sync --dry-run`
-- **THEN** the command prints planned DNS record reconciliation requests and makes zero external calls
-
-#### Scenario: Dry run on cloudflare dns delete
-- **WHEN** user executes `devops cloudflare dns delete example.com --dry-run`
-- **THEN** the command prints planned DNS record deletion requests and makes zero external calls
-
-#### Scenario: Dry run on cloudflare tunnel routes
-- **WHEN** user executes `devops cloudflare tunnel routes --dry-run`
-- **THEN** the command prints planned tunnel configuration retrieval requests and makes zero external calls
-
-#### Scenario: Dry run on cloudflare tunnel sync
-- **WHEN** user executes `devops cloudflare tunnel sync --dry-run`
-- **THEN** the command prints planned tunnel configuration update requests and makes zero external calls
-
-#### Scenario: Dry run on cloudflare access status
-- **WHEN** user executes `devops cloudflare access status --dry-run`
-- **THEN** the command prints planned Access application listing requests and makes zero external calls
-
-#### Scenario: Dry run on cloudflare access sync
-- **WHEN** user executes `devops cloudflare access sync --domain example.com --allowed-emails user@example.com --dry-run`
-- **THEN** the command prints planned Access application lookup and upsert requests and makes zero external calls
-
-#### Scenario: Dry run on cloudflare access policies
-- **WHEN** user executes `devops cloudflare access policies APP_ID --dry-run`
-- **THEN** the command prints planned Access policies listing requests and makes zero external calls
+#### Scenario: Dry run on renamed cloudflare commands
+- **WHEN** user executes any of the nine `cloudflare` commands with `--dry-run`
+- **THEN** each command prints its planned HTTP requests and makes zero external calls

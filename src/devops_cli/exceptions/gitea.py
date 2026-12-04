@@ -30,7 +30,7 @@ class GiteaAccessBlocked(GiteaError):
             f"Gitea access blocked ({reason}). "
             "The workstation public IP address is not in the Cloudflare Access bypass policy. "
             "See the guide in k8s/README.md ('Cloudflare' section) to update the bypass policy: "
-            "devops cloudflare access sync --domain '*.<domain>'"
+            "devops cloudflare access apps sync --domain '*.<domain>'"
         )
         if token and token in msg:
             msg = msg.replace(token, "[REDACTED]")

@@ -2886,12 +2886,16 @@ class SandboxCommandHelp:
 class CloudflareCommandHelp:
     app: str = "Cloudflare Zero Trust tunnels and DNS management."
     status: str = "Verify API token authentication and inspect zone status."
-    dns: str = "List or synchronize Cloudflare DNS records."
+    dns: str = "List, synchronize, or delete Cloudflare DNS records."
     dns_list: str = "List DNS records for the managed zone."
     dns_sync: str = "Synchronize CNAME records for root and subdomains to Cloudflare tunnel."
-    tunnel: str = "Manage Cloudflare Zero Trust tunnel routes."
-    tunnel_routes: str = "Inspect Cloudflare tunnel ingress routes configuration."
+    tunnel: str = "Manage Cloudflare Zero Trust tunnels."
+    tunnel_configurations: str = "Manage Cloudflare Zero Trust tunnel ingress configurations."
+    tunnel_routes: str = "Inspect Cloudflare tunnel ingress configuration."
     tunnel_sync: str = "Synchronize tunnel ingress rules to route subdomains to cluster ingress."
+    access: str = "Manage Cloudflare Zero Trust Access resources."
+    access_apps: str = "Manage Cloudflare Zero Trust Access applications and policies."
+    access_apps_policies: str = "Manage policies for a Cloudflare Zero Trust Access application."
 
 
 class SurveyCommandHelp:

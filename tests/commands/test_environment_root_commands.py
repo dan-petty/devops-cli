@@ -239,7 +239,7 @@ def test_access_sync_names_the_application_and_policies_of_the_settings(
         }
     )
 
-    result = cli("cloudflare", "access", "sync", "--dry-run", "--json")
+    result = cli("cloudflare", "access", "apps", "sync", "--dry-run", "--json")
 
     payload = json.loads(result.output)
     names = [json.loads(r["stdin"])["name"] for r in payload["requests"] if r.get("stdin")]
