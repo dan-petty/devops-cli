@@ -88,7 +88,7 @@ _MERMAID_STATE_SCRIPT: Final[str] = """() => {
   const getter = window.__testShadowRoot || ((el) => el.shadowRoot);
   const svgs = hosts.map((el) => getter(el)?.querySelector('svg')).filter(Boolean);
   const selector =
-    '.node rect, .node polygon, .node circle, .node ellipse, g.stateGroup rect, g.classGroup rect, rect.actor';
+    '.node rect, .node polygon, .node circle:not(.state-start):not(.state-end), .node ellipse, g.stateGroup rect, g.classGroup rect, rect.actor';
   const nodeFills = [];
   for (const svg of svgs) {
     for (const shape of svg.querySelectorAll(selector)) {

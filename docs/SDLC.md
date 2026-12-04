@@ -94,10 +94,10 @@ Every significant feature, structural refactoring, or tooling upgrade begins wit
 flowchart TD
     T1[Author tests/test_feature.py] --> T2[Define Public Interfaces & Types]
     T2 --> T3[Assert Boundaries, Edge Cases & Errors]
-    T3 --> T4[Run Targeted Test: uv run devops ci test tests/test_feature.py]
+    T3 --> T4["Run Targeted Test: uv run devops ci test tests/test_feature.py"]
     T4 --> T5{Test Fails as Expected?}
-    T5 -- No (Unexpected Pass or Error) --> T1
-    T5 -- Yes (Clean Red) --> T6[Proceed to Phase 3: Implementation]
+    T5 -- "No (Unexpected Pass or Error)" --> T1
+    T5 -- "Yes (Clean Red)" --> T6["Proceed to Phase 3: Implementation"]
 ```
 
 #### Test Architecture & Standards
@@ -156,7 +156,7 @@ flowchart TD
         H4[check-merge-conflict]
         H5[check-yaml / toml / json]
         H6[ruff check & format]
-        H7[ast-grep scan over src, tests and docs/assets/css/site & test]
+        H7["ast-grep scan over src, tests and docs/assets/css/site & test"]
         H8[openspec gate]
     end
 
@@ -164,7 +164,7 @@ flowchart TD
         P0[branch holds origin/main]
         P1[ruff check]
         P2[ruff format --check]
-        P2b[domain: no commit names a configured domain]
+        P2b["domain: no commit names a configured domain"]
         P3[actionlint]
         P4[zizmor]
     end

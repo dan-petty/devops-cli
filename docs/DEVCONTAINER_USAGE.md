@@ -395,14 +395,14 @@ The DevOps CLI Dev Container provides first-class support for both container-emb
 ```mermaid
 flowchart TD
     A[DevContainer Workspace] --> B{k8s.context Setting}
-    B -->|minikube (default)| C[Embedded Minikube Cluster]
-    B -->|docker-desktop| D[Docker Desktop K8s on Host]
-    B -->|kind / k3s / k3d| E[Local Host Cluster]
-    B -->|EKS / GKE / AKS| F[Cloud-Managed Cluster]
-    C -->|docker driver on Podman| G[Pods: Monitoring, ArgoCD, Tempo, LLMs]
-    D -->|~/.kube bind mount| H[Host Docker Desktop Runtime]
-    E -->|host.docker.internal| I[Host Container Runtime]
-    F -->|Cloud CLI / IAM Auth| J[Remote Cloud Infrastructure]
+    B -->|"minikube (default)"| C[Embedded Minikube Cluster]
+    B -->|"docker-desktop"| D[Docker Desktop K8s on Host]
+    B -->|"kind / k3s / k3d"| E[Local Host Cluster]
+    B -->|"EKS / GKE / AKS"| F[Cloud-Managed Cluster]
+    C -->|"docker driver on Podman"| G[Pods: Monitoring, ArgoCD, Tempo, LLMs]
+    D -->|"~/.kube bind mount"| H[Host Docker Desktop Runtime]
+    E -->|"host.docker.internal"| I[Host Container Runtime]
+    F -->|"Cloud CLI / IAM Auth"| J[Remote Cloud Infrastructure]
 ```
 
 ### Configuration Setting: `k8s.context`
