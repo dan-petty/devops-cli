@@ -68,7 +68,8 @@ def compute_fingerprint_v2(
 
     - For results with a file region: sha256 of tool, rule_id, repo-relative path,
       enclosing symbol (or '<module>'), and 100-char non-whitespace window hash.
-    - For results without a region: sha256 of tool, rule_id, and logical_location.
+    - For results without a region: sha256 of tool, rule_id, the path when the finding has
+      one, and logical_location.
     - An occurrence index is appended if non-zero.
     """
     clean_tool = tool.strip()
@@ -82,7 +83,14 @@ def compute_fingerprint_v2(
         win_hash = compute_window_hash(file_content, start_line)
         elements = [clean_tool, clean_rule, path.strip(), symbol, win_hash]
     elif logical_location:
-        elements = [clean_tool, clean_rule, logical_location.strip()]
+        location = logical_location.strip()
+        # A symbol names a defect inside one file, so a finding that has a path keeps it in its
+        # identity: two files that fail one rule are two findings (#7875).
+        elements = (
+            [clean_tool, clean_rule, path.strip(), location]
+            if path
+            else [clean_tool, clean_rule, location]
+        )
     elif enclosing_symbol:
         elements = [clean_tool, clean_rule, path.strip(), enclosing_symbol.strip()]
     else:
