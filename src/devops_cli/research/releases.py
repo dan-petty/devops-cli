@@ -20,6 +20,7 @@ from devops_cli.config.defaults import (
 from devops_cli.config.settings import load_settings
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions.research import InventoryError
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.http.public_api import public_api_client, read_json
 from devops_cli.research.models import (
     Component,
@@ -120,9 +121,9 @@ def _parse_v1_releases(data: Any) -> list[_EndOfLifeRelease]:
     elif isinstance(data, list):
         raw_releases = data
     else:
-        raise ValueError("endoflife.date answer is not an object or list")
+        raise ValidationError("endoflife.date answer is not an object or list")
     if not isinstance(raw_releases, list):
-        raise ValueError("endoflife.date answer holds no releases list")
+        raise ValidationError("endoflife.date answer holds no releases list")
     return [parsed for item in raw_releases if (parsed := _parse_release_item(item)) is not None]
 
 

@@ -17,6 +17,7 @@ from devops_cli.config.constants import (
     CONST_AI_MAX_LENS_SERIES,
     CONST_GITIGNORE_PATTERN_STYLE,
 )
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.telemetry.instruments import (
     AI_LENS_TOTAL,
     LENS_COUNTER_CALLERS,
@@ -79,7 +80,7 @@ def load_lens_rules(path: Path = _LENS_TOML_PATH) -> tuple[LensRule, ...]:
     for row in raw_rows:
         rule_id = str(row["id"])
         if rule_id in seen_ids:
-            raise ValueError(f"Duplicate lens rule id in {path}: {rule_id!r}")
+            raise ValidationError(f"Duplicate lens rule id in {path}: {rule_id!r}")
         seen_ids.add(rule_id)
         rules.append(
             LensRule(

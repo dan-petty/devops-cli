@@ -162,7 +162,7 @@ class CosignRunner:
                 err_msg,
                 image=req.image,
                 exit_code=proc.returncode,
-                details={"stdout": proc.stdout[:256], "stderr": proc.stderr[:256]},
+                details={"stdout": proc.stdout, "stderr": proc.stderr},
             )
 
         match = _SIGNATURE_REF_PATTERN.search(proc.stdout)
@@ -226,7 +226,7 @@ class CosignRunner:
                 err_msg,
                 image=req.image,
                 exit_code=proc.returncode,
-                details={"stdout": proc.stdout[:256], "stderr": proc.stderr[:256]},
+                details={"stdout": proc.stdout, "stderr": proc.stderr},
             )
 
         signatures, claims = _parse_verification_output(proc.stdout)

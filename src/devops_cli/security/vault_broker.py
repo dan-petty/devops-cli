@@ -216,7 +216,7 @@ class VaultSecretBroker:
         return VaultOperationError(
             f"Vault answered HTTP {status} for '{path}'.",
             status_code=status,
-            details={"path": path[:256]},
+            details={"path": path},
         )
 
     def _token_headers(self) -> dict[str, str]:

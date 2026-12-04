@@ -191,7 +191,7 @@ class SeededRoadmap:
             raise GitHubFileNotFoundError(
                 f"{_EVAL_REPO} has no {path} on {ref or 'its default branch'}.",
                 operation="roadmap.read",
-                details={"path": path[:256], "ref": (ref or "")[:256]},
+                details={"path": path, "ref": ref or ""},
             )
         return self.labels
 

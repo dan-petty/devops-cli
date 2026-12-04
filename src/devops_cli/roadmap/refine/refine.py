@@ -225,6 +225,7 @@ from devops_cli.exceptions.roadmap import (
     ServiceStoppingError,
 )
 from devops_cli.exceptions.security import SecurityError
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.adr import Adr, adr_of, item_names_tool
 from devops_cli.roadmap.agent_run import ensure_agent_run_context
@@ -913,9 +914,9 @@ def inspect_checkout(source: Path | str, expected_repo: str) -> str:
             f"Checkout at {source} origin ({origin_name}) does not match expected repository {expected_repo}.",
             operation="roadmap.refine.inspect_checkout",
             details={
-                "source": str(source)[:256],
-                "origin": str(origin_name)[:256],
-                "expected": expected_repo[:256],
+                "source": str(source),
+                "origin": str(origin_name),
+                "expected": expected_repo,
             },
         )
     code_sha, sha = git_result(path, "rev-parse", "HEAD")
@@ -924,7 +925,7 @@ def inspect_checkout(source: Path | str, expected_repo: str) -> str:
         raise GitHubOperationError(
             f"Could not determine HEAD SHA in {source}.",
             operation="roadmap.refine.inspect_checkout",
-            details={"source": str(source)[:256]},
+            details={"source": str(source)},
         )
     return sha
 
@@ -4119,7 +4120,7 @@ def _reply_outcome(raw: Any) -> RefinementProposal | CannotBuild:
         return reply.cannot_build
     if reply.proposal is not None:
         return reply.proposal
-    raise ValueError("RefineReply missing both proposal and cannot_build.")
+    raise ValidationError("RefineReply missing both proposal and cannot_build.")
 
 
 def _stop_reason_name(stopped: InvestigationStopped | None, traces: Sequence[Any]) -> str | None:

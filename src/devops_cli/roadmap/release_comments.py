@@ -69,7 +69,7 @@ class ReleaseLedger(BaseModel):
             reason = str(exc).splitlines()[0][:200]
             raise RoadmapRunError(
                 MESSAGES.roadmap.release_ledger_unreadable.format(path=path, reason=reason),
-                details={"path": str(path)[:256]},
+                details={"path": str(path)},
             ) from exc
 
     def write(self, path: Path) -> None:

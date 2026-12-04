@@ -42,6 +42,7 @@ Each exception class declares its `error_code` and `exit_code`. A command that a
 | `CapabilityDegradationError` | `CAPABILITY_DEGRADATION` | `1` | Ai | Raised when a fallback or failover model breaches minimum capability tier requirements. |
 | `CatalogError` | `K8S_CATALOG_ERROR` | `1` | K8s | Raised when `devops k8s catalog` finds catalog, SLO, dashboard, or workload mismatches (#5535). |
 | `ChaosExecutionError` | `CHAOS_EXECUTION_ERROR` | `1` | K8s | Raised when chaos engineering injection or validation fails. |
+| `ClientLifecycleError` | `CLIENT_LIFECYCLE_ERROR` | `1` | Http | Raised when an HTTP or service client is used outside its lifecycle context or hook. |
 | `CloudflareAPIError` | `CLOUDFLARE_API_ERROR` | `1` | Cloudflare | Raised when a Cloudflare API call returns an error response. |
 | `CloudflareAuthError` | `CLOUDFLARE_AUTH_ERROR` | `1` | Cloudflare | Raised when Cloudflare authentication or token verification fails. |
 | `CloudflareError` | `CLOUDFLARE_ERROR` | `1` | Cloudflare | Base exception for Cloudflare domain errors. |
@@ -173,8 +174,10 @@ Each exception class declares its `error_code` and `exit_code`. A command that a
 | `ToolExecutionError` | `TOOL_EXECUTION_ERROR` | `1` | Tools | Base exception for external developer tool and binary execution failures. |
 | `ToolFailed` | `TOOL_FAILED` | `16` | Ai | Raised when a tool encounters an unrecoverable runtime failure without requesting model retry. |
 | `TraceValidationError` | `VALIDATION_ERROR` | `1` | Telemetry | Raised when trace metadata or flags fail validation. |
+| `UnexpectedError` | `UNEXPECTED_ERROR` | `1` | Base | Unhandled non-domain exception mapped at the CLI boundary. |
 | `UnexpectedModelBehavior` | `UNEXPECTED_MODEL_BEHAVIOR` | `15` | Ai | Raised when model retry budget is exhausted or model emits unrecoverable response. |
 | `ValidationError` | `VALIDATION_ERROR` | `1` | Validation | Base exception for user input and format validation failures. |
+| `ValidationTypeError` | `VALIDATION_TYPE_ERROR` | `1` | Validation | Raised when a value or argument has an unexpected Python type. |
 | `ValkeyAuthenticationError` | `VALKEY_AUTHENTICATION_ERROR` | `1` | Valkey | Raised when Valkey password authentication fails. |
 | `ValkeyCommandError` | `VALKEY_COMMAND_ERROR` | `1` | Valkey | Raised when a Valkey command execution returns an error from server. |
 | `ValkeyConnectionError` | `VALKEY_CONNECTION_ERROR` | `1` | Valkey | Raised when connection to Valkey instance fails, times out, or drops. |

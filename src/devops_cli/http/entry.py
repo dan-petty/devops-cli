@@ -24,6 +24,8 @@ import httpx2
 
 from devops_cli.config.constants import CONST_HTTP_EGRESS_POLICY_EXTENSION
 from devops_cli.exceptions import InvalidURLError
+from devops_cli.exceptions.http import ClientLifecycleError
+from devops_cli.exceptions.validation import ValidationTypeError
 from devops_cli.http.client import (
     ClientOptions,
     TransportFactory,
@@ -90,7 +92,7 @@ def http_client(
     """
     if key is not None:
         if (read_timeout, timeout, http2, limits, transport) != (None,) * 5:
-            raise TypeError(f"{_POOL_FIXES}; build an unpooled client to set one")
+            raise ValidationTypeError(f"{_POOL_FIXES}; build an unpooled client to set one")
         options.setdefault("follow_redirects", True)
         return pooled_client(
             f"{level}:{key}" if retries is None else f"{level}:{key}:retries={retries!r}",
@@ -188,7 +190,7 @@ def async_http_client(
     """
     if key is not None:
         if (read_timeout, timeout, http2, limits, transport) != (None,) * 5:
-            raise TypeError(f"{_POOL_FIXES}; build an unpooled client to set one")
+            raise ValidationTypeError(f"{_POOL_FIXES}; build an unpooled client to set one")
         options.setdefault("follow_redirects", True)
         return pooled_async_client(
             f"{level}:{key}" if retries is None else f"{level}:{key}:retries={retries!r}",
@@ -258,7 +260,9 @@ def install_transport(factory: TransportFactory) -> None:
     a sign; `remove_transport` first.
     """
     if has_transport_hook():
-        raise RuntimeError("A transport is already installed; remove_transport() before another")
+        raise ClientLifecycleError(
+            "A transport is already installed; remove_transport() before another"
+        )
     close_shared_clients()
     set_transport_hook(factory)
 

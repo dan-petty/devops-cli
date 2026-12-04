@@ -12,6 +12,7 @@ from devops_cli.dry_run.state import (
     render_dry_run_result,
     set_dry_run,
 )
+from devops_cli.exceptions.config import ConfigurationError
 
 F = TypeVar("F", bound=Callable[..., Any])
 
@@ -26,7 +27,7 @@ def dry_run_class(classification: DryRunClass) -> Callable[[F], F]:
         classification: Either 'request-plan' or 'no-external-request'.
     """
     if classification not in CONST_DRY_RUN_CLASSES:
-        raise ValueError(
+        raise ConfigurationError(
             f"Unknown dry_run_class: {classification!r}. Expected one of {CONST_DRY_RUN_CLASSES}"
         )
 

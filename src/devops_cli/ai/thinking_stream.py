@@ -15,6 +15,7 @@ from devops_cli.config.defaults import (
     DEFAULT_THINKING_MAX_THOUGHT_CHARS,
     DEFAULT_THINKING_TAGS,
 )
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.output import escape_text, get_console
 
 if TYPE_CHECKING:
@@ -53,7 +54,7 @@ class ThinkingFSM:
             else thinking_tags
         )
         if len(effective_tags) != 2 or not effective_tags[0] or not effective_tags[1]:
-            raise ValueError(
+            raise ValidationError(
                 "thinking_tags must be a tuple of two non-empty strings (open_tag, close_tag)."
             )
 

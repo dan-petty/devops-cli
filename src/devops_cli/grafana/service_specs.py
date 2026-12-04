@@ -19,6 +19,7 @@ from typing import Final, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, model_validator
 
 from devops_cli.exceptions import ConfigurationError
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.prometheus.slo_rules import SLO_WINDOW_DAYS, load_slo_spec
 
 type Resource = Literal["memory", "cpu"]
@@ -57,7 +58,7 @@ def label_matchers(text: str) -> list[Matcher]:
     while position < len(text):
         match = _MATCHER.match(text, position)
         if match is None:
-            raise ValueError(f"cannot read the matchers {text!r}")
+            raise ValidationError(f"cannot read the matchers {text!r}")
         found.append(Matcher(match["label"], match["matcher"]))
         position = match.end()
     return found
@@ -73,7 +74,7 @@ def _resolve_sloth_path(sloth_path: Path, info: ValidationInfo) -> Path:
                 return candidate
     if sloth_path.is_file():
         return sloth_path
-    raise ValueError(f"sloth_spec file not found: {sloth_path}")
+    raise ValidationError(f"sloth_spec file not found: {sloth_path}")
 
 
 class ServiceSpec(BaseModel):

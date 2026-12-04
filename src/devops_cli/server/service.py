@@ -70,6 +70,7 @@ from devops_cli.exceptions import (
     ServiceStoppingError,
     ended_by_stop,
 )
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.github.rate_limiter import set_request_gate
 from devops_cli.github.repo_ref import RepoRef, metric_repo_value, repo_ref_or_none
 from devops_cli.github.request_scope import request_scope
@@ -201,7 +202,7 @@ def read_state_record[T](record: Path, adapter: TypeAdapter[T], empty: T) -> T:
         reason = str(exc).splitlines()[0][:200]
         raise RoadmapRunError(
             MESSAGES.serve.state_unreadable.format(record=record, reason=reason),
-            details={"path": str(record)[:256]},
+            details={"path": str(record)},
         ) from exc
 
 
@@ -1441,11 +1442,13 @@ def validate_service_mode(
     Raises ValueError when the configuration or options are invalid.
     """
     if reload:
-        raise ValueError("Service mode does not support auto-reload (--reload).")
+        raise ValidationError("Service mode does not support auto-reload (--reload).")
     if workers > 1:
-        raise ValueError("Service mode does not support multiple worker processes (--workers > 1).")
+        raise ValidationError(
+            "Service mode does not support multiple worker processes (--workers > 1)."
+        )
     if not settings.service.repos:
-        raise ValueError(
+        raise ValidationError(
             "Configuration error: service.repos must configure at least one target repository."
         )
 
@@ -1460,14 +1463,14 @@ def validate_service_mode(
         if not value
     ]
     if missing:
-        raise ValueError(MESSAGES.serve.github_app_unset.format(settings=", ".join(missing)))
+        raise ValidationError(MESSAGES.serve.github_app_unset.format(settings=", ".join(missing)))
 
     from devops_cli.config.constants import CONST_GITHUB_APP_PRIVATE_KEY_ENV
     from devops_cli.core.process import acts_as_github_app
 
     key_present = acts_as_github_app() if has_private_key is None else has_private_key
     if not key_present:
-        raise ValueError(
+        raise ValidationError(
             MESSAGES.serve.github_app_key_missing.format(
                 login=app_config.bot_login, key_env=CONST_GITHUB_APP_PRIVATE_KEY_ENV
             )
@@ -1479,7 +1482,7 @@ def validate_service_mode(
         else raw_webhook_secret
     )
     if not secret:
-        raise ValueError(
+        raise ValidationError(
             "Configuration error: managed credential 'service.github_app.webhook_secret' is missing or empty."
         )
     return secret

@@ -14,7 +14,7 @@ from pathlib import Path
 
 from devops_cli.config.defaults import DEFAULT_SANDBOX_INSTANCES_FILE
 from devops_cli.core.repo import resolve_data_path
-from devops_cli.exceptions.sandbox import SandboxError, SandboxNotFoundError
+from devops_cli.exceptions.sandbox import SandboxError, SandboxNotFoundError, SandboxValidationError
 from devops_cli.sandbox.models import PortBinding, SandboxInstance, SandboxStatus
 
 logger = logging.getLogger(__name__)
@@ -74,7 +74,7 @@ class SandboxRegistry:
                 return []
             raw_list = json.loads(content)
             if not isinstance(raw_list, list):
-                raise ValueError("Expected JSON array of instances")
+                raise SandboxValidationError("Expected JSON array of instances")
             return [SandboxInstance.model_validate(item) for item in raw_list]
         except Exception as exc:
             quarantine_path = self._quarantine_corrupt_file()

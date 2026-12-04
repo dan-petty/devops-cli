@@ -70,7 +70,6 @@ from devops_cli.config.constants import (
     CONST_GITHUB_DIFF_MEDIA_TYPE,
     CONST_GITHUB_HEADER_API_VERSION,
     CONST_GITHUB_USER_AGENT,
-    CONST_MAX_ERROR_DETAIL_LENGTH,
     CONST_URI_TEMPLATE_EXPRESSION_DELIMITERS,
     CONST_URL_GITHUB_API_BASE,
 )
@@ -186,8 +185,8 @@ async def refuse_other_origins(request: httpx2.Request) -> None:
         f"The GitHub session sends requests only to {_origin_text(_API_ORIGIN)} and refused one "
         f"to {_origin_text(origin)}",
         details={
-            "origin": _origin_text(origin)[:CONST_MAX_ERROR_DETAIL_LENGTH],
-            "path": request.url.path[:CONST_MAX_ERROR_DETAIL_LENGTH],
+            "origin": _origin_text(origin),
+            "path": request.url.path,
         },
     )
 

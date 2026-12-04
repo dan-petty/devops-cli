@@ -1,0 +1,22 @@
+id: no-bare-builtin-raise
+valid:
+  - |
+    @field_validator("mode")
+    @classmethod
+    def check_mode(cls, value: str) -> str:
+        raise ValueError("bad mode")
+  - |
+    @model_validator(mode="after")
+    def check_model(self) -> Self:
+        raise ValueError("bad model")
+  - 'raise ValidationError("bad input")'
+invalid:
+  - |
+    def validate(value: str) -> str:
+        raise ValueError("bad input")
+  - |
+    def run() -> None:
+        raise RuntimeError("boom")
+  - |
+    def check(x: object) -> None:
+        raise TypeError("bad type")

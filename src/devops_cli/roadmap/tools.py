@@ -21,6 +21,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Final
 
+from devops_cli.exceptions.validation import ValidationError
+
 HOLDER_STAGE: Final = "stage"
 HOLDER_STAGE_EXTENDED: Final = "stage-extended"
 HOLDER_STAGE_RESEARCH: Final = "stage-research"
@@ -192,7 +194,7 @@ def tool_names(holder: str) -> tuple[str, ...]:
     """The names of `holder` in table order. A holder that the table does not know raises
     `ValueError`: a misspelt holder must not give a table that reads as empty."""
     if holder not in HOLDERS:
-        raise ValueError(f"Unknown tool holder '{holder}'.")
+        raise ValidationError(f"Unknown tool holder '{holder}'.")
     return tuple(name for name, entry in TOOLS.items() if holder in entry.holders)
 
 

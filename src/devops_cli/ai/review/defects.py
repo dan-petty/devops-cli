@@ -1211,7 +1211,7 @@ def select_templates(names: Sequence[str] | None) -> tuple[DefectTemplate, ...]:
     by_name = {template.name: template for template in TEMPLATES}
     if unknown := [name for name in names if name not in by_name]:
         known = ", ".join(by_name)
-        raise ValueError(f"Unknown defect template(s): {', '.join(unknown)}. Known: {known}.")
+        raise ValidationError(f"Unknown defect template(s): {', '.join(unknown)}. Known: {known}.")
     return tuple(by_name[name] for name in dict.fromkeys(names))
 
 

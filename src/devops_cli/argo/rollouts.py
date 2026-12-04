@@ -12,6 +12,7 @@ from devops_cli.config.settings import load_settings
 from devops_cli.core.validation import validate_k8s_name
 from devops_cli.exceptions.argo import ArgoError
 from devops_cli.exceptions.http import ServiceRequestError
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.http.egress import configured_level
 from devops_cli.models.argo import (
     ArgoRolloutState,
@@ -118,7 +119,7 @@ def _compare_metric(val: float | None, threshold: float, operator: str) -> bool:
         "eq": val == threshold,
     }
     if operator not in ops:
-        raise ValueError(f"Unsupported rollout metric operator '{operator}'")
+        raise ValidationError(f"Unsupported rollout metric operator '{operator}'")
     return ops[operator]
 
 

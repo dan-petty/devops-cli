@@ -11,6 +11,7 @@ from devops_cli.ai.research.models import MarginaliaRecord
 from devops_cli.config.constants import CONST_MARGINALIA_TYPES
 from devops_cli.config.settings import load_settings
 from devops_cli.core.repo import find_repo_root, find_worktree_root
+from devops_cli.exceptions.validation import ValidationError
 
 
 def compute_file_hash(rel_path: str) -> str:
@@ -94,7 +95,7 @@ def annotate_file(
     """Create and persist a typed marginalia annotation anchored to a file, AST node, or range."""
     type_norm = type.strip().upper()
     if type_norm not in CONST_MARGINALIA_TYPES:
-        raise ValueError(
+        raise ValidationError(
             f"Invalid marginalia type '{type}'. Must be one of {CONST_MARGINALIA_TYPES}"
         )
 

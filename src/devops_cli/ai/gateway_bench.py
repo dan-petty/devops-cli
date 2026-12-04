@@ -31,6 +31,8 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+from devops_cli.exceptions.validation import ValidationError
+
 Post = Callable[[str, dict[str, Any], float], dict[str, Any]]
 Get = Callable[[str, float], tuple[int, str]]
 
@@ -64,7 +66,7 @@ def _validate_http_url(url: str) -> None:
         # without devops_cli, and `_get_text` and `run_level` catch the error. Its text goes into
         # the sweep's `last_error`, so it does not name the URL, whose userinfo or query can hold
         # a credential.
-        raise ValueError("Backend URL is not an http or https URL with a host.")
+        raise ValidationError("Backend URL is not an http or https URL with a host.")
 
 
 def _get_text(url: str, timeout: float) -> tuple[int, str]:

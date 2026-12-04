@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any, Final
 
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.roadmap.tools import tool_names
 
 ROLE_PLANNING: Final = "planning"
@@ -56,9 +57,9 @@ def tools_for_role(role: str, tools: Iterable[Any]) -> list[Any]:
     if role == ROLE_OPS:
         return catalogue
     if role not in _JOB_ROLE_TOOLS:
-        raise ValueError(f"Unknown MCP role '{role}'.")
+        raise ValidationError(f"Unknown MCP role '{role}'.")
     wanted = _JOB_ROLE_TOOLS[role]
     missing = sorted(wanted - {tool.name for tool in catalogue})
     if missing:
-        raise ValueError(f"The MCP role '{role}' names tools that do not exist: {missing}.")
+        raise ValidationError(f"The MCP role '{role}' names tools that do not exist: {missing}.")
     return [tool for tool in catalogue if tool.name in wanted and _read_only(tool)]

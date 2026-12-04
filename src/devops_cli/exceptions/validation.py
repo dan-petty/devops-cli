@@ -70,3 +70,9 @@ class DocsSiteError(ValidationError):
     """Raised when the docs site cannot be staged, or when its built pages fail a check."""
 
     error_code = "DOCS_SITE_INVALID"
+
+
+class ValidationTypeError(DevOpsCLIError, TypeError):
+    """Raised when a value or argument has an unexpected Python type."""
+
+    error_code = "VALIDATION_TYPE_ERROR"

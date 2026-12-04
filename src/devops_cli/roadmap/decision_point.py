@@ -53,6 +53,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic_ai.models.decision import DecisionQuestion, DecisionRequest, DecisionResponse
 
 from devops_cli.config.constants import CONST_ROADMAP_DECISION_POINT_MAX_SERIES
+from devops_cli.exceptions.validation import ValidationError as DevOpsValidationError
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.decision_fit import FitCase
 from devops_cli.roadmap.decision_step import (
@@ -151,11 +152,11 @@ class DecisionPoint[T]:
     def __post_init__(self) -> None:
         texts = MESSAGES.roadmap
         if not _NAME.fullmatch(self.name):
-            raise ValueError(texts.decision_point_name.format(name=self.name))
+            raise DevOpsValidationError(texts.decision_point_name.format(name=self.name))
         if set(self.bands) != set(Band):
-            raise ValueError(texts.decision_point_bands.format(point=self.name))
+            raise DevOpsValidationError(texts.decision_point_bands.format(point=self.name))
         if not self.resolvers:
-            raise ValueError(texts.decision_point_no_resolver.format(point=self.name))
+            raise DevOpsValidationError(texts.decision_point_no_resolver.format(point=self.name))
 
     @property
     def resolvers(self) -> tuple[Resolver, ...]:
@@ -281,14 +282,18 @@ class ResolverChain[T]:
         settings: Settings | None = None,
     ) -> None:
         if mode is Mode.OFF:
-            raise ValueError(MESSAGES.roadmap.decision_point_off.format(point=point.name))
+            raise DevOpsValidationError(
+                MESSAGES.roadmap.decision_point_off.format(point=point.name)
+            )
         self.point = point
         self.mode = mode
         self._model_name = model_name if point.asks_model else ""
         self._model = model
         self._settings = settings
         if point.rule is None and not self._model_name:
-            raise ValueError(MESSAGES.roadmap.decision_point_no_resolver.format(point=point.name))
+            raise DevOpsValidationError(
+                MESSAGES.roadmap.decision_point_no_resolver.format(point=point.name)
+            )
 
     @cached_property
     def _thresholds(self) -> Thresholds:
@@ -631,11 +636,13 @@ class Registry:
         self._points: dict[str, DecisionPoint[Any]] = {}
         for point in points:
             if point.name in self._points:
-                raise ValueError(MESSAGES.roadmap.decision_point_twice.format(point=point.name))
+                raise DevOpsValidationError(
+                    MESSAGES.roadmap.decision_point_twice.format(point=point.name)
+                )
             self._points[point.name] = point
         count = self.series_count
         if count > CONST_ROADMAP_DECISION_POINT_MAX_SERIES:
-            raise ValueError(
+            raise DevOpsValidationError(
                 MESSAGES.roadmap.decision_point_series.format(
                     count=count, bound=CONST_ROADMAP_DECISION_POINT_MAX_SERIES
                 )

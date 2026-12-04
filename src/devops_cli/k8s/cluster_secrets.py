@@ -29,6 +29,7 @@ from pydantic import (
 
 from devops_cli.config.constants import CONST_GITHUB_APP_PRIVATE_KEY_ENV
 from devops_cli.config.env import credential
+from devops_cli.exceptions.validation import ValidationError
 
 if TYPE_CHECKING:
     from devops_cli.k8s.environment import EnvironmentTree
@@ -438,7 +439,7 @@ def _build_plain_source(input_model: DerivedInputModel) -> PlainSource:
         return SettingSource(input_model.setting.option)
     if input_model.literal is not None:
         return LiteralSource(input_model.literal.value)
-    raise ValueError("derived input has no source")
+    raise ValidationError("derived input has no source")
 
 
 def _build_secret_entry(entry: SecretEntryModel) -> SecretEntry:
@@ -457,7 +458,7 @@ def _build_secret_entry(entry: SecretEntryModel) -> SecretEntry:
         inputs = {k: _build_plain_source(v) for k, v in entry.derived.inputs.items()}
         source = DerivedSource(entry.derived.template, inputs)
     else:
-        raise ValueError("entry has no source")
+        raise ValidationError("entry has no source")
 
     generator = (
         SecretGenerator(

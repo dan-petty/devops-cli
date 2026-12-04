@@ -1540,7 +1540,7 @@ class GitHubRoadmapStore(RoadmapStore):
                 f"{exc} The comment is on #{number}, and #{number} is still open. Close it "
                 "again with no comment.",
                 operation="roadmap.issue.close",
-                details={"repo": self._repo[:256], "number": number},
+                details={"repo": self._repo, "number": number},
             ) from exc
 
     # ── What intake reads and writes ──
@@ -1665,7 +1665,7 @@ class GitHubRoadmapStore(RoadmapStore):
             raise GitHubOperationError(
                 f"{repo[:80]} is not a repository name.",
                 operation="roadmap.read",
-                details={"name": repo[:256]},
+                details={"name": repo},
             )
         args = repository_file_args(repo, path, ref=ref)
         proc = self._run(args)
@@ -1676,7 +1676,7 @@ class GitHubRoadmapStore(RoadmapStore):
             raise GitHubFileNotFoundError(
                 f"{repo} has no {where}.",
                 operation="roadmap.read",
-                details={"repo": repo[:256], "path": path[:256]},
+                details={"repo": repo, "path": path},
             )
         raise self._failure(proc, args, f"read {where}", "roadmap.read")
 
@@ -1694,7 +1694,7 @@ class GitHubRoadmapStore(RoadmapStore):
             raise GitHubOperationError(
                 f"{full_name[:80]} is not a repository name.",
                 operation="roadmap.read",
-                details={"name": full_name[:256]},
+                details={"name": full_name},
             )
         repository = self._read_or_none(
             repository_args(full_name), _REPOSITORY_PAYLOAD, f"the repository {full_name}"
@@ -1763,7 +1763,7 @@ class GitHubRoadmapStore(RoadmapStore):
             raise GitHubOperationError(
                 f"GitHub returned malformed {what} for {self._repo}.",
                 operation="roadmap.read",
-                details={"repo": self._repo[:256], "path": path[:256]},
+                details={"repo": self._repo, "path": path},
             )
         return [self._validate_entry(entry, adapter, what) for entry in results[:limit]]
 
@@ -1782,7 +1782,7 @@ class GitHubRoadmapStore(RoadmapStore):
             raise GitHubOperationError(
                 f"{full_name[:80]} is not a repository name.",
                 operation="roadmap.read",
-                details={"name": full_name[:256]},
+                details={"name": full_name},
             )
         args = reference_facts_args(full_name)
         proc = self._run(args)
@@ -2097,7 +2097,7 @@ class GitHubRoadmapStore(RoadmapStore):
             raise GitHubOperationError(
                 f"GitHub returned malformed {what} for {self._repo}.",
                 operation="roadmap.read",
-                details={"repo": self._repo[:256], "error": str(exc)[:256]},
+                details={"repo": self._repo, "error": str(exc)},
             ) from exc
 
     def _read[PayloadT](
@@ -2115,7 +2115,7 @@ class GitHubRoadmapStore(RoadmapStore):
             raise GitHubOperationError(
                 f"GitHub returned malformed {what} for {self._repo}.",
                 operation="roadmap.read",
-                details={"repo": self._repo[:256], "error": str(exc)[:256]},
+                details={"repo": self._repo, "error": str(exc)},
             ) from exc
 
     def _require_whole(self, received: int, total: int, what: str) -> None:
@@ -2123,7 +2123,7 @@ class GitHubRoadmapStore(RoadmapStore):
             raise GitHubOperationError(
                 f"Read {received} of {total} {what}, so the read is incomplete.",
                 operation="roadmap.read",
-                details={"repo": self._repo[:256], "received": received, "total": total},
+                details={"repo": self._repo, "received": received, "total": total},
             )
 
     def _run(self, args: list[str], input: str | None = None) -> subprocess.CompletedProcess[str]:
@@ -2153,7 +2153,7 @@ class GitHubRoadmapStore(RoadmapStore):
                 f"The GitHub token lacks `{permission}` to {action} in {self._repo} ({stderr[:256]}).",
                 operation=operation,
                 details={
-                    "repo": self._repo[:256],
+                    "repo": self._repo,
                     "permission": permission,
                     "status": gh_http_status(stderr),
                     "exit_code": proc.returncode,
@@ -2163,7 +2163,7 @@ class GitHubRoadmapStore(RoadmapStore):
             f"Could not {action} in {self._repo} (exit {proc.returncode}): "
             f"{gh_command_name(args)}; stderr: {stderr[:256] or '(empty)'}",
             operation=operation,
-            details={"repo": self._repo[:256], "exit_code": proc.returncode},
+            details={"repo": self._repo, "exit_code": proc.returncode},
         )
 
 

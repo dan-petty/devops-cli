@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from devops_cli.config.commands import BIN_GIT
 from devops_cli.core.process import run_subprocess
+from devops_cli.exceptions.validation import ValidationError
 
 CATALOG_PATH = Path(__file__).with_name("samples.json")
 PERMISSIVE_LICENSES = frozenset({"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause"})
@@ -110,7 +111,7 @@ class SampleCatalog(BaseModel):
         """The samples named, or all of them, within the categories given, if any."""
         unknown = sorted(set(names or []) - {sample.name for sample in self.samples})
         if unknown:
-            raise ValueError(f"no sample named {', '.join(unknown)}")
+            raise ValidationError(f"no sample named {', '.join(unknown)}")
         return [
             sample
             for sample in self.samples

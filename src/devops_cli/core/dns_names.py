@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, Annotated, Any, Final
 
 from pydantic import AfterValidator, BeforeValidator, ValidationInfo
 
+from devops_cli.exceptions.config import ConfigurationError
+
 if TYPE_CHECKING:
     import dns.name
     from tldextract.tldextract import ExtractResult, TLDExtract
@@ -165,7 +167,7 @@ def validate_configured_domain(value: str, info: ValidationInfo) -> str:
         _parse_non_root_dns_name(value)
     except dns.exception.DNSException as exc:
         settings_key = _SETTINGS_KEY_BY_MODEL_TITLE[(info.config or {})["title"]]
-        raise ValueError(f"Invalid domain in {settings_key}: {value!r}") from exc
+        raise ConfigurationError(f"Invalid domain in {settings_key}: {value!r}") from exc
     return value
 
 

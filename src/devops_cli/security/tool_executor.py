@@ -134,6 +134,7 @@ from devops_cli.exceptions.sandbox import (
     SandboxUnavailableError,
     SandboxValidationError,
 )
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.review.canary import resolve_tool_binary, resolve_tool_version_and_sha
 
 if TYPE_CHECKING:
@@ -942,7 +943,7 @@ class RecordingToolExecutor:
         """
         index = next((i for i, run in enumerate(self._runs) if run is result.run), None)
         if index is None:
-            raise ValueError(
+            raise ValidationError(
                 f"The run of {result.run.tool} did not start here, or it is already settled"
             )
         self._executor.settle(result, success=success)

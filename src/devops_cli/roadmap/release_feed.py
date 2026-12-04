@@ -173,7 +173,7 @@ class GitHubReleaseFeed:
         raise classified or GitHubOperationError(
             f"Could not read {what} in {self._repo} (exit {proc.returncode}): {output[:256]}",
             operation=_OPERATION,
-            details={"repo": self._repo[:256], "exit_code": proc.returncode},
+            details={"repo": self._repo, "exit_code": proc.returncode},
         )
 
     def _validate[PayloadT](
@@ -185,7 +185,7 @@ class GitHubReleaseFeed:
             raise GitHubOperationError(
                 f"GitHub returned malformed {what} for {self._repo}.",
                 operation=_OPERATION,
-                details={"repo": self._repo[:256], "error": str(exc)[:256]},
+                details={"repo": self._repo, "error": str(exc)},
             ) from exc
 
 

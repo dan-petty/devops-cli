@@ -14,6 +14,7 @@ from prometheus_client.parser import text_string_to_metric_families
 
 from devops_cli.core.paths import validate_no_path_traversal
 from devops_cli.exceptions import DevOpsCLIError
+from devops_cli.exceptions.sandbox import SandboxValidationError
 from devops_cli.http import EgressLevel, http_client
 from devops_cli.models.docker import ContainerStatEntry
 from devops_cli.sandbox.models import (
@@ -348,9 +349,13 @@ def _validate_scrape_url(metrics_url: str) -> None:
     """
     parsed = urlparse(metrics_url)
     if parsed.scheme not in ("http", "https"):
-        raise ValueError(f"Invalid scrape URL scheme '{parsed.scheme}': must be http or https")
+        raise SandboxValidationError(
+            f"Invalid scrape URL scheme '{parsed.scheme}': must be http or https"
+        )
     if not parsed.hostname:
-        raise ValueError(f"Invalid scrape URL: missing valid hostname in '{metrics_url}'")
+        raise SandboxValidationError(
+            f"Invalid scrape URL: missing valid hostname in '{metrics_url}'"
+        )
 
 
 def scrape_prometheus_metrics(
@@ -589,16 +594,18 @@ def _build_scrape_url(target: str, prom_endpoint: str) -> str:
 
     parsed = read_url_or_authority(target)
     if parsed is None or not parsed.hostname:
-        raise ValueError(f"Scrape target '{target}' names no valid host.")
+        raise SandboxValidationError(f"Scrape target '{target}' names no valid host.")
 
     scheme = parsed.scheme.lower() if parsed.scheme else "http"
     if scheme not in ("http", "https"):
-        raise ValueError(f"Invalid scrape target scheme '{scheme}': must be http or https")
+        raise SandboxValidationError(
+            f"Invalid scrape target scheme '{scheme}': must be http or https"
+        )
 
     try:
         port = parsed.port
     except ValueError as exc:
-        raise ValueError(f"Invalid scrape target port: {exc}") from exc
+        raise SandboxValidationError(f"Invalid scrape target port: {exc}") from exc
 
     target_path = parsed.path.rstrip("/")
     ep = prom_endpoint.lstrip("/")

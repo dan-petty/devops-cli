@@ -13,6 +13,8 @@ from typing import Any, Final, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from devops_cli.exceptions.validation import ValidationError
+
 GpuCount = Literal[1, 2, 3, 4]
 VramSizeGib = Literal[16, 24, 32]
 BackendType = Literal["ollama"]
@@ -84,7 +86,7 @@ def get_gpu_profile(gpu_count: int, vram_per_gpu_gib: int, backend: str = "ollam
     key = (gpu_count, vram_per_gpu_gib, normalized_backend)
     if key not in _GPU_PROFILE_MAP:
         valid_combos = [f"{g}x{v}GiB ({b})" for g, v, b in _GPU_PROFILE_MAP]
-        raise ValueError(
+        raise ValidationError(
             f"Unsupported GPU configuration: {gpu_count}x{vram_per_gpu_gib}GiB on '{backend}'. "
             f"Allowed combinations: {', '.join(valid_combos[:6])}..."
         )

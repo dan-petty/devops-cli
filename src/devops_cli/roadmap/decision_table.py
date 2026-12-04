@@ -18,6 +18,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_DECISION_POINT_FIT_MIN_CASES,
     CONST_ROADMAP_DECISION_POINT_FIT_MIN_PER_LABEL,
 )
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.lang import MESSAGES
 
 _ROADMAP_DIR: Final[Path] = Path(__file__).parent
@@ -95,28 +96,28 @@ def check_modes(modes: Mapping[str, str], cuts: Mapping[str, Path] = POINT_CUTS)
     (#4847, #5272). `off` and `rule` run without a cuts file."""
     unknown = sorted(set(modes) - set(cuts))
     if unknown:
-        raise ValueError(
+        raise ValidationError(
             MESSAGES.roadmap.decision_point_unknown.format(
                 names=", ".join(unknown), points=", ".join(sorted(cuts))
             )
         )
     for name, mode in modes.items():
         if mode in _FITTED_MODES and not cuts[name].is_file():
-            raise ValueError(
+            raise ValidationError(
                 MESSAGES.roadmap.decision_point_unfitted.format(point=name, path=_shown(cuts[name]))
             )
         if mode == "on" and name in FIT_BAR_POINTS:
             try:
                 raw = json.loads(cuts[name].read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError) as exc:
-                raise ValueError(
+                raise ValidationError(
                     MESSAGES.roadmap.decision_point_fit_bar.format(point=name, problems=str(exc))
                 ) from exc
             if not isinstance(raw, Mapping) or (problems := fit_bar_problems_from_data(raw)):
                 summary = (
                     "; ".join(problems) if isinstance(raw, Mapping) else "invalid cuts JSON object"
                 )
-                raise ValueError(
+                raise ValidationError(
                     MESSAGES.roadmap.decision_point_fit_bar.format(point=name, problems=summary)
                 )
 

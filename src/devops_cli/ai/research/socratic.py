@@ -11,6 +11,7 @@ from devops_cli.ai.research.models import (
 )
 from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.defaults import DEFAULT_AI_SOCRATIC_MAX_PROBES
+from devops_cli.exceptions.validation import ValidationError
 
 
 def _build_user_prompt(
@@ -127,7 +128,7 @@ class SocraticFormulator:
         """Analyze task and context to formulate knowledge gaps and minimal probes."""
         stripped_task = task.strip()
         if not stripped_task:
-            raise ValueError("Task description must not be empty.")
+            raise ValidationError("Task description must not be empty.")
 
         client = self.client or get_llm_client(task="research")
         system_prompt = load_task_prompt("socratic_inquiry.md")

@@ -11,6 +11,7 @@ from typing import Any, Final
 from devops_cli.config.defaults import DEFAULT_K8S_NAMESPACE
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions import DevOpsCLIError
+from devops_cli.exceptions.k8s import ServiceProbeError
 from devops_cli.k8s.service_probe import forward_argv, forward_service
 
 NAMESPACE: Final = "devops"
@@ -149,7 +150,7 @@ def open_planning_tool_caller(
                     async with Client(transport, timeout=timeout_seconds) as client:
                         result = await client.call_tool(tool_name, args, raise_on_error=False)
                 except FastMCPError as exc:
-                    raise RuntimeError(str(exc)) from exc
+                    raise ServiceProbeError(str(exc)) from exc
                 text = _extract_mcp_text(result)
                 if getattr(result, "is_error", False) and not is_tool_error(text):
                     return f"Error: {text}"

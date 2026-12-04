@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from devops_cli.core.binaries import check_binary
 from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions import DependencyError, SubprocessError, ToolExecutionError
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.models.tf import TFCostBreakdownResult, TFCostResource
 
 if TYPE_CHECKING:
@@ -47,7 +48,7 @@ def parse_infracost_breakdown(
     try:
         data = json.loads(json_data) if isinstance(json_data, str) else json_data
         if not isinstance(data, dict):
-            raise ValueError(f"Expected JSON object dictionary, got {type(data).__name__}")
+            raise ValidationError(f"Expected JSON object dictionary, got {type(data).__name__}")
         currency = str(data.get("currency", "USD"))
         total_hourly = float(data.get("totalHourlyCost") or 0.0)
         total_monthly = float(data.get("totalMonthlyCost") or 0.0)
@@ -79,7 +80,7 @@ def parse_infracost_diff(
     try:
         data = json.loads(json_data) if isinstance(json_data, str) else json_data
         if not isinstance(data, dict):
-            raise ValueError(f"Expected JSON object dictionary, got {type(data).__name__}")
+            raise ValidationError(f"Expected JSON object dictionary, got {type(data).__name__}")
         currency = str(data.get("currency", "USD"))
         total_hourly = float(data.get("totalHourlyCost") or 0.0)
         total_monthly = float(data.get("totalMonthlyCost") or 0.0)

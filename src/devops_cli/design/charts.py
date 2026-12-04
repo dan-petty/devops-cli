@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     import altair as alt
 
 from devops_cli.design import REFERENCE_DASH, SERIES_DASHES, ThemeMode, tokens
+from devops_cli.exceptions.validation import ValidationError
 
 
 def _altair() -> Any:
@@ -52,7 +53,7 @@ def _token_px(value: str | int | float) -> float:
         return float(value[:-3]) * _PX_PER_REM
     if value.endswith("px"):
         return float(value[:-2])
-    raise ValueError(f"Unsupported length token: {value!r}")
+    raise ValidationError(f"Unsupported length token: {value!r}")
 
 
 def _color_str(mode_tokens: Mapping[str, str | int | float], key: str) -> str:
@@ -250,7 +251,7 @@ def burn_rate_chart(
     """Build a C12 burn-rate chart pairing 1h and 6h series with window page lines and 1x pace."""
     alt = _altair()
     if window_days not in _WINDOW_THRESHOLDS:
-        raise ValueError(f"Unsupported SLO window: {window_days}")
+        raise ValidationError(f"Unsupported SLO window: {window_days}")
     page_1h, page_6h = _WINDOW_THRESHOLDS[window_days]
     t = tokens(mode)
     stroke_data = _token_px(t["chart-stroke-data"])

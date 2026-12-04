@@ -43,6 +43,7 @@ from devops_cli.config.env import (
     option_env_vars,
 )
 from devops_cli.core.command_resolver import module_click_command
+from devops_cli.exceptions.validation import DocsSiteError
 from devops_cli.output import write_text_file
 from devops_cli.telemetry import trace_span
 
@@ -610,7 +611,7 @@ class DocGenerator:
                 return None
             return self._introspect_leaf_or_group(click_cmd, name, module_path, summary)
         except Exception as exc:
-            raise RuntimeError(
+            raise DocsSiteError(
                 f"Failed to introspect command group '{name}' ({module_path}): {exc}. "
                 "A missing optional dependency now fails the docs stage, by design."
             ) from exc
@@ -662,7 +663,7 @@ class DocGenerator:
                     pool.shutdown(wait=False, cancel_futures=True)
             return asyncio.run(_get_tools())
         except Exception as exc:
-            raise RuntimeError(
+            raise DocsSiteError(
                 f"Failed to introspect FastMCP tools (devops_cli.ai.mcp.server): {exc}. "
                 "A missing optional dependency now fails the docs stage, by design."
             ) from exc
@@ -1100,7 +1101,7 @@ class DocGenerator:
             try:
                 importlib.import_module(mod_name)
             except Exception as exc:
-                raise RuntimeError(
+                raise DocsSiteError(
                     f"Failed to import module '{mod_name}' for the error catalog: {exc}. "
                     "A missing optional dependency now fails the docs stage, by design."
                 ) from exc

@@ -14,6 +14,8 @@ from collections.abc import Iterable
 from packaging.specifiers import SpecifierSet
 from packaging.version import InvalidVersion, Version
 
+from devops_cli.exceptions.validation import ValidationError
+
 # A pin names a release when it has a major, a minor and a patch number. A tag with fewer
 # (`v7`, `3.14`) moves with each release of its line, so it names no one version.
 _RELEASE_PARTS = 3
@@ -84,7 +86,7 @@ def _normalize_comparator(part: str) -> str:
 def _specifier_set(comparators: str, patched_version: str = "") -> SpecifierSet:
     parts = [part.strip() for part in comparators.split(",") if part.strip()]
     if not parts:
-        raise ValueError("the advisory names an empty range of versions")
+        raise ValidationError("the advisory names an empty range of versions")
     spec_set = SpecifierSet(",".join(_normalize_comparator(part) for part in parts))
     patched = patched_version.strip()
     if patched and not any(spec.operator in _UPPER_BOUND_OPERATORS for spec in spec_set):
@@ -101,7 +103,7 @@ def in_range(version: Version, range_text: str, *, patched_version: str | None =
     never as one that does not apply.
     """
     if not range_text.strip():
-        raise ValueError("the advisory names no range of versions")
+        raise ValidationError("the advisory names no range of versions")
     patched = patched_version or ""
     return any(
         _specifier_set(alternative, patched).contains(version, prereleases=True)

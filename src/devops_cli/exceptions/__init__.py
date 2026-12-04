@@ -14,7 +14,7 @@ from devops_cli.exceptions.argo import (
     ArgoResourceNotFoundError,
     ArgoWorkflowTimeoutError,
 )
-from devops_cli.exceptions.base import DevOpsCLIError
+from devops_cli.exceptions.base import DevOpsCLIError, UnexpectedError
 from devops_cli.exceptions.cloudflare import (
     CloudflareAPIError,
     CloudflareAuthError,
@@ -49,7 +49,7 @@ from devops_cli.exceptions.gitea import (
     GiteaAccessBlocked,
     GiteaError,
 )
-from devops_cli.exceptions.http import ServiceRequestError
+from devops_cli.exceptions.http import ClientLifecycleError, ServiceRequestError
 from devops_cli.exceptions.k8s import (
     ChaosExecutionError,
     ClusterJobError,
@@ -117,6 +117,7 @@ from devops_cli.exceptions.validation import (
     DocsSiteError,
     InvalidURLError,
     ValidationError,
+    ValidationTypeError,
 )
 from devops_cli.exceptions.valkey import (
     ValkeyAuthenticationError,
@@ -170,6 +171,7 @@ __all__ = [
     "ArgoWorkflowTimeoutError",
     "BranchAlreadyExistsError",
     "ChaosExecutionError",
+    "ClientLifecycleError",
     "CloudflareAPIError",
     "CloudflareAuthError",
     "CloudflareError",
@@ -244,7 +246,9 @@ __all__ = [
     "TelemetryError",
     "ToolDownloadError",
     "ToolExecutionError",
+    "UnexpectedError",
     "ValidationError",
+    "ValidationTypeError",
     "ValkeyAuthenticationError",
     "ValkeyCommandError",
     "ValkeyConnectionError",

@@ -66,6 +66,7 @@ from devops_cli.core import clock
 from devops_cli.core.process import run_subprocess, spawn_detached, terminate_process_group
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions.k8s import ServiceProbeError
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client, request_headers
 from devops_cli.lang import ERRORS, MESSAGES
@@ -695,7 +696,7 @@ def service_cluster_ip(namespace: str, service: str, context: str | None = None)
     )
     try:
         if code != 0:
-            raise ValueError(stderr.strip() or f"exit code {code}")
+            raise ValidationError(stderr.strip() or f"exit code {code}")
         return str(ipaddress.ip_address(stdout.strip()))
     except ValueError as exc:
         raise ServiceProbeError(

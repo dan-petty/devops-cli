@@ -49,6 +49,7 @@ from devops_cli.ai.tools.builtin_tools import (
 )
 from devops_cli.ai.tools.mcp_bridge import get_mcp_agent_tools
 from devops_cli.ai.tools.registry import get_default_tools, get_persona_tools
+from devops_cli.exceptions.validation import ValidationError
 
 
 class Tool(NativeTool):
@@ -78,7 +79,7 @@ class Tool(NativeTool):
         **kwargs: Any,
     ) -> None:
         if function is None:
-            raise ValueError("A callable function must be provided to Tool.")
+            raise ValidationError("A callable function must be provided to Tool.")
         validator = cast(Any, args_validator or args_validator_func)
         self._args_validator_func: Callable[[dict[str, Any]], dict[str, Any] | None] | None = (
             args_validator_func or (cast(Any, args_validator) if callable(args_validator) else None)

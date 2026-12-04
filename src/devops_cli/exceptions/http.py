@@ -37,3 +37,9 @@ class ServiceRequestError(DevOpsCLIError):
         self.status_code = status_code
         self.attempts = attempts
         self.seconds = seconds
+
+
+class ClientLifecycleError(DevOpsCLIError, RuntimeError):
+    """Raised when an HTTP or service client is used outside its lifecycle context or hook."""
+
+    error_code = "CLIENT_LIFECYCLE_ERROR"

@@ -703,7 +703,7 @@ class GitHubClient:
         except binascii.Error as exc:
             raise GitHubUnreadError(
                 f"GitHub's answer to GET {endpoint[:CONST_MAX_ERROR_DETAIL_LENGTH]} is not base64",
-                details={"path": endpoint[:CONST_MAX_ERROR_DETAIL_LENGTH]},
+                details={"path": endpoint},
             ) from exc
 
     def path_exists_at(self, repo: str, path: str, ref: str) -> bool:
@@ -1110,7 +1110,7 @@ class GitHubClient:
         if not isinstance(diff, str):
             raise GitHubUnreadError(
                 f"GitHub's answer to GET {path} is no diff: {type(diff).__name__}",
-                details={"path": path[:CONST_MAX_ERROR_DETAIL_LENGTH]},
+                details={"path": path},
             )
         return diff
 
@@ -1266,6 +1266,6 @@ class GhCliClient:
             raise GitHubOperationError(
                 f"gh api call failed with exit code {res.returncode}: {res.stderr.strip()}",
                 operation="gh_api",
-                details={"endpoint": endpoint, "stderr": res.stderr[:256]},
+                details={"endpoint": endpoint, "stderr": res.stderr},
             )
         return res.stdout

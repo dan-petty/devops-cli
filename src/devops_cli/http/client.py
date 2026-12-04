@@ -35,7 +35,7 @@ from devops_cli.config.defaults import (
     DEFAULT_HTTP_TIMEOUT_SECONDS,
     DEFAULT_POOL_TIMEOUT_SECONDS,
 )
-from devops_cli.exceptions.validation import ValidationError
+from devops_cli.exceptions.validation import ValidationError, ValidationTypeError
 from devops_cli.http.egress import AsyncVettingBackend, EgressLevel, VettingBackend
 
 
@@ -92,7 +92,7 @@ def hooked_transport[T: (httpx2.BaseTransport, httpx2.AsyncBaseTransport)](
         return None
     transport = _TRANSPORT_HOOK(level)
     if not isinstance(transport, kind):
-        raise TypeError(
+        raise ValidationTypeError(
             f"The installed transport is a {type(transport).__name__}, not a {kind.__name__}"
         )
     return transport

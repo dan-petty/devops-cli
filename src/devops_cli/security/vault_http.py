@@ -47,7 +47,7 @@ def _refuse_other_origin(url: str, *, origin: httpx2.Origin) -> None:
         f"Vault at {_origin_text(origin)} redirected the request to {target_text}, which is not "
         "the configured Vault address, so nothing was sent there. If that is the active Vault "
         "node, set VAULT_ADDR to it or to a load balancer in front of it.",
-        details={"target_origin": target_text[:256]},
+        details={"target_origin": target_text},
     )
 
 
@@ -94,12 +94,12 @@ def vault_request(
     except httpx2.TransportError as exc:
         raise VaultUnreachableError(
             f"Vault at {vault_addr} did not answer: {type(exc).__name__}",
-            details={"path": path[:256]},
+            details={"path": path},
         ) from exc
     except httpx2.HTTPError as exc:
         raise VaultOperationError(
             f"Vault request to '{path}' failed: {type(exc).__name__}",
-            details={"path": path[:256]},
+            details={"path": path},
         ) from exc
 
 

@@ -125,9 +125,9 @@ flowchart TD
    - Decompose multi-step branching into pure predicate helpers, table-driven dispatch dictionaries, or functional pipelines (`functools`, `itertools`, `pathlib`).
    - Complexity is Ruff `C901` (standard McCabe) at 10, set in `pyproject.toml`. The pre-commit `ruff-check` hook, which `make lint` and CI run, runs it with `--config pyproject.toml`, and `tests/commands/test_ruff_complexity_cap.py` checks that the caps stay and that the hook pins that file. Functions over the cap when it was turned on carry `# noqa: C901`. Nesting is Ruff `PLR1702` at `max-nested-blocks = 4`, a preview rule that `pyproject.toml` turns on with `explicit-preview-rules`; the same `ruff check` runs it. `devops scan complexity` reports Ruff `C901`'s McCabe count and does not gate.
 2. **Standardized Domain Exception Taxonomy**:
-   - Raising bare Python built-ins (`ValueError`, `RuntimeError`, `TypeError`, `Exception`) in domain logic is strictly prohibited.
-   - All domain errors must inherit from `DevOpsCLIError` under `src/devops_cli/exceptions/`, and declare their codes as [CONTRIBUTING.md](../CONTRIBUTING.md) says.
-   - Idiomatic multiple inheritance is permitted to preserve standard exception catches (e.g. `class KubernetesContextError(KubernetesError, ValueError): ...`).
+   - A Pydantic validator or a library callback raises the exception that its framework expects. Any other domain failure must raise a `DevOpsCLIError` subclass under `src/devops_cli/exceptions/`, and declare its codes as [CONTRIBUTING.md](../CONTRIBUTING.md) says. The CLI boundary maps any unexpected non-domain exception to `UnexpectedError` (`UNEXPECTED_ERROR`) and exit status `CONST_EXIT_FAILURE`, and `ast-grep` rule `no-bare-builtin-raise` rejects bare `ValueError`, `RuntimeError`, and `TypeError` raises outside validators.
+   - A class can also inherit a standard exception where a caller or a library catches that standard exception (e.g. `class KubernetesContextError(KubernetesError, ValueError): ...`).
+   - `DevOpsCLIError.__init__` truncates string values in `details` to `CONST_MAX_ERROR_DETAIL_LENGTH` characters after masking secrets, so callers never manually truncate `details` values.
 3. **Zero Inline Prompts Policy**:
    - All LLM system prompts, task instructions, and evaluation rubrics must reside in dedicated Markdown files under `src/devops_cli/ai/` and be loaded via `load_task_prompt()`. Inline prompt strings in Python code are forbidden.
 4. **Canonical Location Formatting (`filename.ext:n-n`)**:
@@ -413,7 +413,7 @@ flowchart TD
 | :--- | :--- | :--- | :--- |
 | **1. Inception** | Planning | The issue and its OpenSpec change | The issue holds a `priority/*` label |
 | **2. Specification** | Test-First Authoring | `uv run devops ci test tests/test_<feature>.py` | Clean initial failure (asserting new behavior) |
-| **3. Implementation**| Invariant Enforcement | Ruff | Complexity $\le 10$, nesting $\le 4$ blocks, zero bare exceptions |
+| **3. Implementation**| Invariant Enforcement | Ruff & ast-grep | Complexity $\le 10$, nesting $\le 4$ blocks, no bare built-in raises outside validators |
 | **4. Verification**  | Full CI Suite | `devops ci` (or `uv run devops ci`) | All gated quality checks green, the coverage floor met |
 | **4. Pre-Commit**    | Git Hook Interception | `uv run pre-commit run --all-files` | All pre-commit hooks passing |
 | **5. AI Review**     | Automated Code Review | `devops review branch <branch> --dry-run` | Zero high/critical unmitigated findings |

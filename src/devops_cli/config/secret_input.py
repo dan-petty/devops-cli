@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import BinaryIO
 
 from devops_cli.config.constants import CONST_SECRET_FILE_MAX_BYTES
+from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.lang import MESSAGES
 
 
@@ -34,14 +35,14 @@ def read_secret_input(source: BinaryIO) -> str:
     """
     raw = _read_to_end(source, CONST_SECRET_FILE_MAX_BYTES)
     if raw is None:
-        raise ValueError(
+        raise ConfigurationError(
             MESSAGES.config.from_file_oversize.format(limit=CONST_SECRET_FILE_MAX_BYTES)
         )
     try:
         secret = raw.decode("utf-8")
     except UnicodeDecodeError:
         # The decode error quotes the bytes it could not decode, and they are part of the secret.
-        raise ValueError(MESSAGES.config.from_file_not_text) from None
+        raise ConfigurationError(MESSAGES.config.from_file_not_text) from None
     if not secret.strip():
-        raise ValueError(MESSAGES.config.from_file_empty)
+        raise ConfigurationError(MESSAGES.config.from_file_empty)
     return secret

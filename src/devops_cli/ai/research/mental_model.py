@@ -19,6 +19,7 @@ from devops_cli.ai.research.models import (
 )
 from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.defaults import DEFAULT_AI_RESEARCH_DIR
+from devops_cli.exceptions.validation import ValidationError as DevOpsValidationError
 
 
 def topic_to_slug(topic: str) -> str:
@@ -211,9 +212,9 @@ class MentalModelSynthesizer:
         stripped_topic = topic.strip()
         stripped_obs = observations.strip()
         if not stripped_topic:
-            raise ValueError("Topic must not be empty.")
+            raise DevOpsValidationError("Topic must not be empty.")
         if not stripped_obs:
-            raise ValueError("Observations must not be empty.")
+            raise DevOpsValidationError("Observations must not be empty.")
 
         client = self.client or get_llm_client(task="research")
         system_prompt = load_task_prompt("mental_model_synthesis.md")

@@ -240,8 +240,20 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
                 )
             raise typer.Exit(code) from exc
         except Exception as exc:
+            if isinstance(exc, typer.Exit):
+                raise
+            import logging
+
+            from devops_cli.exceptions.base import DevOpsCLIError, UnexpectedError
+            from devops_cli.output import print_error
+
+            err = (
+                exc
+                if isinstance(exc, DevOpsCLIError)
+                else UnexpectedError(f"{UnexpectedError.error_code}: {exc}")
+            )
             dur = time.perf_counter() - start_time
-            span_h.set_attribute("cli.exit_code", 1)
+            span_h.set_attribute("cli.exit_code", err.exit_code)
             span_h.set_attribute("cli.duration_seconds", dur)
             span_h.set_attribute("cli.status", "error")
             span_h.add_event(
@@ -249,17 +261,16 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
                 {
                     "command": command_name,
                     "error.type": exc.__class__.__name__,
-                    "exit_code": 1,
+                    "exit_code": err.exit_code,
                 },
             )
             emit(COMMAND_TOTAL, 1.0, {"command": command_name, "status": "error"})
             emit(COMMAND_DURATION, dur, {"command": command_name})
-            import logging
-
             logging.getLogger("devops_cli.main").error(
                 "Command '%s' failed: %s", command_name, exc, exc_info=True
             )
-            raise
+            print_error(err.message, safe=True)
+            raise typer.Exit(err.exit_code) from exc
         else:
             # The command already reported its failure and the span and metrics above hold its
             # exit code. Raised inside the `try`, this exit fell into `except Exception`, which

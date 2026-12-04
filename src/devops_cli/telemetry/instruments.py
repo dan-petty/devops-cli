@@ -50,6 +50,7 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES,
     CONST_SERVICE_METRIC_WEBHOOK_UNRESOLVED_DELIVERIES,
 )
+from devops_cli.exceptions.validation import ValidationError
 
 
 class InstrumentKind(StrEnum):
@@ -1191,7 +1192,7 @@ def prime_counter(instrument: Instrument, label_sets: Iterable[Mapping[str, Any]
     """Emit a zero sample for each known attribute set and flush so ``increase()`` counts the
     first increment (#5210). Empty ``label_sets`` emits nothing."""
     if instrument.kind is not InstrumentKind.COUNTER:
-        raise ValueError(f"{instrument.name} is a {instrument.kind.value}, expected counter")
+        raise ValidationError(f"{instrument.name} is a {instrument.kind.value}, expected counter")
     sets = [dict(labels) for labels in label_sets]
     if not sets:
         return
