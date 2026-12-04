@@ -103,8 +103,8 @@ The record of a decision point SHALL give, before the point is built, its questi
 The variable `DEVOPS_CLI_AI_DECISION_MODEL` SHALL set `ai.decision_model`. The variable `DEVOPS_CLI_ROADMAP_DECISIONS` SHALL set `roadmap.decisions` from a JSON object of point names and modes, and `devops config set roadmap.decisions` SHALL take the same JSON object. A value that is no JSON object SHALL make the settings fail to load, and the error SHALL name the setting.
 
 #### Scenario: The variable sets the mode of a point
-- **WHEN** the settings load with `DEVOPS_CLI_ROADMAP_DECISIONS` set to `{"stage.verify_screen": "shadow"}` and `DEVOPS_CLI_AI_DECISION_MODEL` set to `typesafe/jev-1.14`
-- **THEN** `roadmap.decisions` maps `stage.verify_screen` to `shadow` and `ai.decision_model` is `typesafe/jev-1.14`
+- **WHEN** the settings load with `DEVOPS_CLI_ROADMAP_DECISIONS` set to `{"brain.reference_relevance": "shadow"}` and `DEVOPS_CLI_AI_DECISION_MODEL` set to `typesafe/jev-1.14`
+- **THEN** `roadmap.decisions` maps `brain.reference_relevance` to `shadow` and `ai.decision_model` is `typesafe/jev-1.14`
 
 #### Scenario: A value that is no JSON object
 - **WHEN** the settings load with `DEVOPS_CLI_ROADMAP_DECISIONS` set to `shadow`

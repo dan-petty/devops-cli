@@ -79,7 +79,6 @@ from devops_cli.roadmap.plan_rewrite import PlanRewrite, rewrite_plan
 from devops_cli.roadmap.planned import PlannedChanges, planned_changes_at, read_planned_changes
 from devops_cli.roadmap.stage.stage_candidate import Candidate, plan_texts, read_candidate
 from devops_cli.roadmap.stage.stage_change import StageProposal, check_gates
-from devops_cli.roadmap.stage.stage_findings import READ_GATE
 from devops_cli.roadmap.stage.stage_paths import (
     StagedTree,
     record_module_tests,
@@ -93,7 +92,7 @@ from devops_cli.roadmap.stores.store import GitHubState, IssueRecord, Item, item
 
 GIT_OPERATION: Final[str] = "roadmap.plan-recheck"
 # The gates of a refusal that `check_gates` does not name (#3498).
-GATE_READ: Final[str] = READ_GATE
+GATE_READ: Final[str] = "read"
 GATE_OPENSPEC: Final[str] = "openspec"
 # The gates of the rules that a run with a base adds (#6705): a problem of the body candidate,
 # and a test that names a name that the plan removes and that no task handles.

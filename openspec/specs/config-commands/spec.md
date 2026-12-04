@@ -505,8 +505,8 @@ The settings load SHALL read each config file as YAML 1.2, the version that a se
 - **THEN** `load_settings()` gives `roadmap.intake.jev` equal to that string
 
 #### Scenario: A bare off for a decision point
-- **WHEN** the active config file holds `roadmap.decisions` with `stage.verify_screen: off`
-- **THEN** `load_settings()` gives the mode `off` for `stage.verify_screen`
+- **WHEN** the active config file holds `roadmap.decisions` with `brain.reference_relevance: off`
+- **THEN** `load_settings()` gives the mode `off` for `brain.reference_relevance`
 
 #### Scenario: A YAML bool for the intake mode
 - **WHEN** the active config file holds `roadmap.intake.jev: true`
