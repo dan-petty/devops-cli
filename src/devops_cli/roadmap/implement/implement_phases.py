@@ -48,6 +48,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Any, Final
 
+import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from devops_cli.ai.client.models import AIClientError, AICredentialsError
@@ -633,11 +634,19 @@ def valid_scope_labels(declared: Collection[str]) -> tuple[str, ...]:
     return (*declared, *special)
 
 
-def _declared_labels(tree: NewTree) -> tuple[str, ...]:
+def _declared_labels(tree: NewTree, step: str) -> tuple[str, ...]:
     """The label names that `.github/labels.yml` of the new tree declares, or none when the tree
-    holds no such file."""
+    holds no such file. A file that is not YAML or not a label list stops the item at `step`."""
     text = tree.text(CONST_ROADMAP_LABELS_PATH)
-    return () if text is None else declared_label_names(text)
+    if text is None:
+        return ()
+    try:
+        return declared_label_names(text)
+    except (yaml.YAMLError, ValidationError) as exc:
+        reason = MESSAGES.roadmap.implement_stop_labels_refused.format(
+            path=CONST_ROADMAP_LABELS_PATH, error=exc
+        )
+        raise _PublishStop(StopFacts(step=step, reason=reason)) from exc
 
 
 def _refused_scope_title(title: str, declared: Collection[str]) -> str:
@@ -712,7 +721,7 @@ def _describe(store: RoadmapStore, state: ImplementState, item: Item, tree: NewT
     # The title of a draft that exists is a write of the pull request; a new branch gets it at
     # its first push.
     step = MESSAGES.roadmap.implement_step_names["pull_request" if state.pull else "push"]
-    title = _title(item, summary, tree.changed, step, _declared_labels(tree))
+    title = _title(item, summary, tree.changed, step, _declared_labels(tree, step))
     if found is None:
         return _Facts("", False, title, None, "", tree.changed)
     change, archived = found

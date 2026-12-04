@@ -3957,6 +3957,9 @@ class RoadmapMessages:
         "branch from origin."
     )
     implement_stop_body_refused: str = "The body of the pull request is refused: {problems}"
+    implement_stop_labels_refused: str = (
+        "The file `{path}` of the new tree is not a valid label list: {error}"
+    )
     implement_stop_pull_of_another: str = (
         "The branch `{branch}` has the open pull request #{pull} of `{author}`, which the job did "
         "not open. The job writes nothing to it and keeps the branch."

@@ -9,6 +9,7 @@ import pytest
 
 from devops_cli.roadmap.implement.implement_phases import (
     _declared_labels,
+    _PublishStop,
     _title,
     plan_commit_type,
     proposal_summary,
@@ -191,7 +192,20 @@ def test_a_special_scope_stays(scope: str) -> None:
 def test_a_tree_with_no_labels_file_declares_no_label(tmp_path: Path) -> None:
     """A new tree that holds no `.github/labels.yml` declares no label, so `_title` keeps only a
     special scope (#8179)."""
-    assert _declared_labels(NewTree(tmp_path, ())) == ()
+    assert _declared_labels(NewTree(tmp_path, ()), "push") == ()
+
+
+@pytest.mark.parametrize("text", ["a: [", "- foo: 1\n"])
+def test_a_labels_file_that_is_no_label_list_stops_the_item(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    """A `.github/labels.yml` that is not YAML or not a label list is a stop of the item with a
+    reason, not an error out of the publish phase (#8179)."""
+    monkeypatch.setattr(NewTree, "text", lambda _tree, _path: text)
+    with pytest.raises(_PublishStop) as stop:
+        _declared_labels(NewTree(tmp_path, ()), "push")
+    assert stop.value.stop.step == "push"
+    assert ".github/labels.yml" in stop.value.stop.reason
 
 
 def _title_check_scopes() -> tuple[str, ...]:
