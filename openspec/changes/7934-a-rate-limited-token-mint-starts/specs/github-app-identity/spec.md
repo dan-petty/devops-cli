@@ -2,12 +2,17 @@
 
 ### Requirement: A rate-limited exchange holds the installation's requests
 
-An exchange of the App JWT for an installation token that GitHub rate-limits SHALL record a hold on the installation's quota ledger, and every request of that installation SHALL wait that hold before it goes. The hold lasts the `retry-after` seconds that GitHub named in its answer.
+An exchange of the App JWT for an installation token that GitHub rate-limits SHALL record a hold on the installation's quota ledger, and every request of that installation that needs a new exchange SHALL wait that hold before it goes. A request that a valid kept token serves SHALL wait no hold. The hold lasts the `retry-after` seconds that GitHub named in its answer.
 
 #### Scenario: A 429 with retry-after holds the next exchange
 
 - **WHEN** The fake API answers the first token exchange with 429 and `retry-after: 30`, and five requests use the GitHub session with a fake clock.
 - **THEN** The first exchange raises the rate-limit error, no second exchange starts before 30 fake seconds pass, and the five requests cause exactly two exchanges.
+
+#### Scenario: A valid kept token waits no hold
+
+- **WHEN** A hold is recorded on the ledger of the installation, and a request finds a valid kept token.
+- **THEN** The request gets the kept token at once and the fake clock records no wait.
 
 ### Requirement: An exchange that names no wait holds the installation for sixty seconds
 
@@ -26,6 +31,15 @@ An exchange that GitHub answers with 403 and `retry-after` SHALL raise the rate-
 
 - **WHEN** The fake API answers the first token exchange with 403 and `retry-after: 30`, and the test uses a fake clock.
 - **THEN** The next exchange starts only after the fake clock advances 30 seconds.
+
+### Requirement: A rate-limited renewal holds the next exchange
+
+A renewal of a kept installation token that GitHub rate-limits SHALL record the same hold as a first exchange, while the kept token serves until it expires.
+
+#### Scenario: A rate-limited renewal holds the next mint
+
+- **WHEN** The fake API answers the renewal of a kept token with 429 and `retry-after: 30`, and the test uses a fake clock.
+- **THEN** The kept token serves the request, and the next exchange starts only after the fake clock advances 30 seconds.
 
 ### Requirement: The hold is recorded after the token lock and waited before it
 
