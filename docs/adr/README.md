@@ -74,7 +74,7 @@ The notes and the Status sections that the records held before 2026-11-12 are in
 
 A record after ADR 0025 has a body of 1,000 words or fewer, a title of 10 words or fewer and a slug of 60 characters or fewer. The test fails when a record breaks a limit. Put designs, catalogues, row tables, cutover plans, caps and measurements in the OpenSpec change and its spec, in a setting or in a document, and link them under More Information.
 
-A new record must also fit in the tokens that the records it supersedes make free. The alternatives check sends at most 8,192 tokens of decisions (`CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS`), and it leaves out the oldest records that do not fit. Short option bullets keep the budget.
+The alternatives check sends at most `CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS` tokens of decisions (`src/devops_cli/config/constants.py`), and it leaves out the oldest records that do not fit. The records in force keep at least 1,000 tokens under this cap. A pull request that changes them also writes their count and their total in the comment of the constant. `test_adrs_in_force_keep_headroom_and_matching_constant_comment` checks the margin and the comment. When a record does not fit, supersede records or shorten options first. Then raise the cap, at most to an eighth of the planner window, and write the raise in the body of the pull request. Short option bullets keep the budget.
 
 ## Considered Options and Confirmation
 
@@ -195,5 +195,6 @@ The links to the OpenSpec change, the spec, the settings and the issue.
 | [0048](0048-job-limits-are-settings-with-soft-caps-and-hard-ceilings.md) | Job limits are settings with soft caps and hard ceilings | accepted | 2026-12-03 | supersedes 0021; amends 0023, 0025 |
 | [0049](0049-roadmap-jobs-run-in-pods-and-due-jobs-names-due-work.md) | Roadmap jobs run in pods, and due_jobs names due work | accepted | 2026-12-03 | supersedes 0021; amends 0009 |
 | [0050](0050-release-please-drafts-and-auto-merges-releases.md) | Release-please drafts releases and release-merge arms auto-merge | accepted | 2026-12-04 | supersedes 0013 |
+| [0051](0051-open-tools-own-child-stops-retries-subtasks-deadlines.md) | Open tools own child stops, retries, sub-tasks and deadlines | accepted | 2026-12-04 |  |
 
 <!-- ADR_INDEX_END -->
