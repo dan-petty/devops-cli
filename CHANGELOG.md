@@ -2,6 +2,39 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.280.0](https://github.com/dan-petty/devops-cli/compare/v0.279.8...v0.280.0) (2026-12-04)
+
+
+### Features
+
+* **ai:** search RAG with Qdrant dense and BM25 fusion ([#8383](https://github.com/dan-petty/devops-cli/issues/8383)) ([95bbad2](https://github.com/dan-petty/devops-cli/commit/95bbad2a2f2b0f8eb45fc774024a15dd6afcbe1f))
+* **docs:** draw Mermaid diagrams on the docs site ([#4755](https://github.com/dan-petty/devops-cli/issues/4755)) ([#8371](https://github.com/dan-petty/devops-cli/issues/8371)) ([6f850bf](https://github.com/dan-petty/devops-cli/commit/6f850bf1111775ce89bca1e590a04155f928685e))
+* **k8s:** run the question resolver on a schedule ([#8377](https://github.com/dan-petty/devops-cli/issues/8377)) ([0686dd8](https://github.com/dan-petty/devops-cli/commit/0686dd8405887acab46e8a64528fbd66137e6574))
+* **k8s:** services preempt batch Jobs with priority classes ([#8384](https://github.com/dan-petty/devops-cli/issues/8384)) ([45183ca](https://github.com/dan-petty/devops-cli/commit/45183cae6fee146895f6464bfcbd38d3fd47d9d6))
+* **monitoring:** record job grades in Prometheus ([#8390](https://github.com/dan-petty/devops-cli/issues/8390)) ([75e16f3](https://github.com/dan-petty/devops-cli/commit/75e16f366d96fe9688a31bcc55a63fd04679a233))
+* **roadmap:** render the project review as an HTML page ([#8360](https://github.com/dan-petty/devops-cli/issues/8360)) ([52e9b04](https://github.com/dan-petty/devops-cli/commit/52e9b046b4601d7059a57e9e008a9e3c53a717d4))
+* **roadmap:** stage keeps the plan size of an item after close ([#8378](https://github.com/dan-petty/devops-cli/issues/8378)) ([fa557de](https://github.com/dan-petty/devops-cli/commit/fa557deb6c1a4529aea9fa9caf3cfb0745f3935b))
+* **spec:** name uv-seed in release images spec and gate ([#7971](https://github.com/dan-petty/devops-cli/issues/7971)) ([#8369](https://github.com/dan-petty/devops-cli/issues/8369)) ([5aca9f6](https://github.com/dan-petty/devops-cli/commit/5aca9f6a3b1a464946c531333c8741e76f72987b))
+
+
+### Bug Fixes
+
+* **monitoring:** split dashboards ConfigMap below apply limit ([#7932](https://github.com/dan-petty/devops-cli/issues/7932)) ([#8366](https://github.com/dan-petty/devops-cli/issues/8366)) ([caf7d7a](https://github.com/dan-petty/devops-cli/commit/caf7d7a04c57479bb85b7cbc1c306ba562bd5a89))
+* **release:** stop duplicate release runs and clean stale drafts ([#7933](https://github.com/dan-petty/devops-cli/issues/7933)) ([#8368](https://github.com/dan-petty/devops-cli/issues/8368)) ([c5233b4](https://github.com/dan-petty/devops-cli/commit/c5233b4dd4426286b1f53c55112326c7a7237d39))
+
+
+### Performance Improvements
+
+* **ci:** move Design Tokens check into a filtered workflow ([#4934](https://github.com/dan-petty/devops-cli/issues/4934)) ([#8365](https://github.com/dan-petty/devops-cli/issues/8365)) ([cdf815b](https://github.com/dan-petty/devops-cli/commit/cdf815bf57e8c721230f34362e83b1a01e4f3ff7))
+* **git:** evaluate ignore rules without Path.relative_to ([#8385](https://github.com/dan-petty/devops-cli/issues/8385)) ([5499407](https://github.com/dan-petty/devops-cli/commit/54994079a01ed32766f943a42f42915fb244a1e9))
+* **review:** compare a grounding arm and a lens arm in group analysis ([#8379](https://github.com/dan-petty/devops-cli/issues/8379)) ([7e7fd3b](https://github.com/dan-petty/devops-cli/commit/7e7fd3b7580c67de29f5991fd9252bf9fbfb87e4))
+
+
+### Code Refactoring
+
+* **review:** remove leftover multi-persona review code ([#8386](https://github.com/dan-petty/devops-cli/issues/8386)) ([73324cd](https://github.com/dan-petty/devops-cli/commit/73324cd3e30ef3e9cc03505d2e0e92ec1cb64f1b))
+* **roadmap:** delete the readers that refuse a neutral plan ([#8364](https://github.com/dan-petty/devops-cli/issues/8364)) ([946ffe5](https://github.com/dan-petty/devops-cli/commit/946ffe5b40531abcbe356998978493cad18b9f81))
+
 ## [0.279.8](https://github.com/dan-petty/devops-cli/compare/v0.279.7...v0.279.8) (2026-12-04)
 
 
