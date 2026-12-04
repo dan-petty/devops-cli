@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.285.4](https://github.com/dan-petty/devops-cli/compare/v0.285.3...v0.285.4) (2026-12-04)
+
+
+### Bug Fixes
+
+* **cli:** log one record that names each failed command ([#8477](https://github.com/dan-petty/devops-cli/issues/8477)) ([eecb1e3](https://github.com/dan-petty/devops-cli/commit/eecb1e311104075707f08d2770a5db68f4f43036))
+* **review:** Skip the Watchdog alert in the SRE review ([#8483](https://github.com/dan-petty/devops-cli/issues/8483)) ([7d56476](https://github.com/dan-petty/devops-cli/commit/7d564765817994c0e8133ed9fe894df897ab4d52))
+
 ## [0.285.3](https://github.com/dan-petty/devops-cli/compare/v0.285.2...v0.285.3) (2026-12-04)
 
 
