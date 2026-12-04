@@ -27,7 +27,7 @@ from devops_cli.exceptions import RoadmapStageError, ServiceStoppingError, ended
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.body_hash import body_hashes
 from devops_cli.roadmap.service_stop import begin_service_stop
-from devops_cli.roadmap.stores.store import CloseReason, ItemField, RefineRecordKey, StageRecordKey
+from devops_cli.roadmap.stores.store import CloseReason, ItemField, StageRecordKey
 from tests.support.builders import make_stage_proposal
 from tests.support.fakes.github import github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -41,7 +41,6 @@ from tests.support.roadmap_stage import (
     stage_round,
     validate_args,
 )
-from tests.support.service_stop import stop_error
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -213,49 +212,6 @@ def test_killed_between_items_the_first_item_is_written_and_the_others_have_noth
     ) == ([_branch(1), "main"], [_branch(1)], "4", 2, [None, None], [0, 0])
 
 
-def test_service_stopping_in_item_three_keeps_item_one_and_records_the_failure_of_item_two(
-    stage_repo: StageRepo,
-    model_fake: ModelFake,
-    github_api: GitHubApiFake,
-    openspec_fake: OpenSpecFake,
-) -> None:
-    """Item 1 is staged, the plan of item 2 breaks a rule of the stage job and so fails that item,
-    and the stop of the Service falls in the plan of item 3. Item 4 is never taken."""
-    store = _roadmap(4, openspec_fake, github_api)
-    no_findings(model_fake)
-
-    def plan(prompt: str) -> Any:
-        number = _number_of(prompt)
-        if number == 2:
-            return make_stage_proposal(pull_request_body="Fixes #4 now.")
-        if number == 3:
-            raise stop_error()
-        return make_stage_proposal()
-
-    model_fake.answer(plan)
-
-    with pytest.raises(ServiceStoppingError) as stopped:
-        _round(store, stage_repo)
-
-    assert (
-        ended_by_stop(stopped.value),
-        _pushed(stage_repo),
-        _record(store, 1).get(StageRecordKey.PR.value),
-        len(_staged_comments(store, 1)),
-        _record(store, 2).get(StageRecordKey.FAILED_ERROR.value),
-        [StageRecordKey.FAILED_ERROR.value in _record(store, n) for n in (1, 3, 4)],
-        [len(store.comments_on(n)) for n in (2, 3, 4)],
-    ) == (
-        True,
-        [_branch(1), "main"],
-        "5",
-        2,
-        RoadmapStageError.__name__,
-        [False, False, False],
-        [0, 0, 0],
-    )
-
-
 def test_a_stop_of_the_service_during_item_one_stages_it_and_takes_no_next_item(
     stage_repo: StageRepo,
     model_fake: ModelFake,
@@ -406,46 +362,6 @@ def test_phase_order_the_moved_paths_are_read_for_each_item_just_before_its_publ
 
 
 # ── A plan writes nothing ─────────────────────────────────────────────────────
-
-
-def test_a_false_premise_returns_the_item_to_new_with_no_branch_and_no_pr(
-    stage_repo: StageRepo,
-    model_fake: ModelFake,
-    github_api: GitHubApiFake,
-    openspec_fake: OpenSpecFake,
-) -> None:
-    """An item whose premise contradicts the staging commit returns to New through apply_return,
-    pushes no branch, opens no pull request, and sets refine.next_step to edit (#4131)."""
-    store = InMemoryRoadmapStore(repo=STAGE_REPO)
-    store.seed_file(
-        ".github/labels.yml",
-        '- name: "type/docs"\n  color: "0075ca"\n- name: "scope/spec"\n  color: "0e8a16"\n',
-    )
-    stage_repo.track({"src/devops_cli/status.py": "class PullStatus:\n    labels: list[str]\n"})
-    number = store.seed_issue(
-        _title(1),
-        body="The issue says `PullStatus.labels` is absent.",
-        labels=("type/bug",),
-        fields={ItemField.STATUS: "Ready", ItemField.PRIORITY: "P1-High"},
-    )
-    openspec_fake.script_sequence(validate_args(_branch(1).removeprefix("fix/")), (0, VALID_REPORT))
-    no_findings(model_fake)
-    model_fake.answer(make_stage_proposal())
-
-    applied = _round(store, stage_repo)
-
-    returned = store.item(number)
-    assert returned is not None
-    assert (
-        applied.returned,
-        returned.status,
-        returned.job_record.get(RefineRecordKey.NEXT_STEP),
-        _pushed(stage_repo),
-        [r.method for r in github_api.sent if r.method == "POST"],
-    ) == ((number,), "New", "edit", ["main"], [])
-    comments = store.comments_on(number)
-    assert len(comments) == 1
-    assert "PullStatus" in comments[0].body
 
 
 def test_a_cut_reply_failure_records_failed_detail_and_staging_clears_it(

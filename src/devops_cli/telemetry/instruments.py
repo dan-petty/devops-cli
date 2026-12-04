@@ -442,30 +442,6 @@ ROADMAP_STAGE_TOTAL = Instrument(
     "names the rule of a skipped item, such as title_type, held, failed_lately, queue_full, "
     "returned or rejected, and is none for the other results. A plan with no write counts nothing",
 )
-ROADMAP_FIX_CHECKS_TOTAL = Instrument(
-    "devops_cli_roadmap_fix_checks_total",
-    InstrumentKind.COUNTER,
-    "1",
-    "Rewrites applied to fix mechanical stage gate problems, by site and path",
-)
-ROADMAP_STAGE_PLAN_RECORD_TOTAL = Instrument(
-    "devops_cli_roadmap_stage_plan_record_total",
-    InstrumentKind.COUNTER,
-    "1",
-    "Uses of the plan file of the stage job, by result: hit for a plan that the job read from the "
-    "file and so sent the planner no request, miss for an item with no file of its key, and "
-    "written for a plan that the job wrote to the file. A miss that plans adds one to miss and one "
-    "to written. The hit rate is hit divided by the sum of hit and miss",
-)
-ROADMAP_STAGE_JEV_TOTAL = Instrument(
-    "devops_cli_roadmap_stage_jev_total",
-    InstrumentKind.COUNTER,
-    "1",
-    "The Jev tier choice of the stage job for each item, by choice: `deepseek` or `sonnet` for the "
-    "tier that Jev picked in the shadow call of `roadmap.stage.jev_shadow`, and `error` for a call "
-    "that failed. The call changes no plan; the counter is a record for a later comparison. 3 "
-    "series",
-)
 DECISION_POINT_TOTAL = Instrument(
     "devops_cli_decision_point_total",
     InstrumentKind.COUNTER,
@@ -477,8 +453,8 @@ DECISION_POINT_TOTAL = Instrument(
     "gives 8 series, a rule and a model give 14 across shadow and on, and a point that supports "
     "rule mode adds 4 series (18 total). The registry refuses a catalogue of more "
     "than 92 series, from ADR 0044 section 7 (60 for the first catalogue, 24 for the three "
-    "brain.* points and 8 for resolve.question_class). The registry holds stage.verify_screen "
-    "(8 series), alternatives.reply_fixable (8 series) and brain.reference_relevance (8 "
+    "brain.* points and 8 for resolve.question_class). The registry holds "
+    "alternatives.reply_fixable (8 series) and brain.reference_relevance (8 "
     "series). The "
     "decision record and the outcome record of each decision are log lines that share an "
     "identifier, and their join gives the false-clear rate of a point",
@@ -733,44 +709,6 @@ ROADMAP_INTAKE_JEV_FIELDS_TOTAL = Instrument(
     "whose title gives no type, and the duplicate counts only for a candidate with a nearest "
     "item. Nothing counts while the setting is off. The metric adds at most 25 series: 5 fields "
     "and 5 outcomes. One mode writes 10 (on) or 15 (shadow) of them",
-)
-ROADMAP_STAGE_GATE_REFUSALS_TOTAL = Instrument(
-    "devops_cli_roadmap_stage_gate_refusals_total",
-    InstrumentKind.COUNTER,
-    "1",
-    "Replies of the stage model that a gate found a problem in, one count for each gate that "
-    "found at least one problem in a reply, by repo and gate. A reply that two gates refuse adds "
-    "1 to each. The gates run again on the reply that answers a problem, so the count is of "
-    "refused replies and not of refused items. One repository adds 17 series, one for each gate",
-)
-ROADMAP_STAGE_GATE_PROBLEMS = Instrument(
-    "devops_cli_roadmap_stage_gate_problems",
-    InstrumentKind.HISTOGRAM,
-    "1",
-    "Findings of the stage checks in one reply of a plan, one observation for each reply that the "
-    "checks judged, by repo and reply: 0 for the first reply of a plan run and 1 more for each "
-    "return, so at most roadmap.stage.gate_returns plus roadmap.stage.gate_return_extensions "
-    "plus 1 values (#4851, #5440). A reply that passes the checks observes 0. One repository adds "
-    "at most 17 series, at the ceilings of the two settings",
-)
-ROADMAP_STAGE_GATE_EXTENSION_TOTAL = Instrument(
-    "devops_cli_roadmap_stage_gate_extension_total",
-    InstrumentKind.COUNTER,
-    "1",
-    "Decisions on a stage reply that the checks refused at the last return of "
-    "roadmap.stage.gate_returns (#4851), by result: extended (the reply got one more return), "
-    "used (the item used its extra return), first (no return compares two replies), stuck (a "
-    "finding of the reply before stays) or never (a finding has a code that no saved return "
-    "fixed). A rule decides with no model call. The metric adds at most 5 series",
-)
-ROADMAP_STAGE_GATE_EXTENSION_ENDS_TOTAL = Instrument(
-    "devops_cli_roadmap_stage_gate_extension_ends_total",
-    InstrumentKind.COUNTER,
-    "1",
-    "Ends of the extra return of a stage reply (#4851), one count for each extended decision, by "
-    "result: passed or refused when the checks judged the reply of the extra return, or ended "
-    "when the run ended before that (a stop of the Service, a provider error, a broken schema or "
-    "a reply of placeholders). The metric adds at most 3 series",
 )
 EMBEDDING_CACHE_LOOKUPS_TOTAL = Instrument(
     "devops_cli_embedding_cache_lookups_total",
@@ -1151,13 +1089,10 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     ROADMAP_ALTERNATIVES_SEARCHES,
     ROADMAP_CONFLICTED_PULLS,
     ROADMAP_PAGE_FETCHES_TOTAL,
-    ROADMAP_STAGE_PLAN_RECORD_TOTAL,
-    ROADMAP_STAGE_JEV_TOTAL,
     DECISION_POINT_TOTAL,
     DECISION_POINT_DURATION,
     DECISION_POINT_FAILED_TOTAL,
     ROADMAP_STAGE_TOTAL,
-    ROADMAP_FIX_CHECKS_TOTAL,
     ROADMAP_TOOL_CALLS_TOTAL,
     ROADMAP_RESOLVE_ANSWERS_TOTAL,
     ROADMAP_RESOLVE_USEFUL_TOTAL,
@@ -1183,10 +1118,6 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     ROADMAP_INTAKE_CANDIDATES_TOTAL,
     ROADMAP_JEV_COMPLETENESS_TOTAL,
     ROADMAP_INTAKE_JEV_FIELDS_TOTAL,
-    ROADMAP_STAGE_GATE_EXTENSION_ENDS_TOTAL,
-    ROADMAP_STAGE_GATE_EXTENSION_TOTAL,
-    ROADMAP_STAGE_GATE_PROBLEMS,
-    ROADMAP_STAGE_GATE_REFUSALS_TOTAL,
     EMBEDDING_CACHE_LOOKUPS_TOTAL,
     BRAIN_CACHE_TOTAL,
     BRAIN_READS_TOTAL,
@@ -1399,7 +1330,6 @@ __all__ = [
     "ROADMAP_CLAIM_AGE",
     "ROADMAP_COMMENT_REPEATS_REFUSED_TOTAL",
     "ROADMAP_CONFLICTED_PULLS",
-    "ROADMAP_FIX_CHECKS_TOTAL",
     "ROADMAP_INBOX_ITEMS",
     "ROADMAP_INTAKE_CANDIDATES_TOTAL",
     "ROADMAP_ISSUE_BRANCHES",
@@ -1419,12 +1349,6 @@ __all__ = [
     "ROADMAP_ROW_INTERVAL_SECONDS",
     "ROADMAP_ROW_QUEUE_ITEMS",
     "ROADMAP_ROW_SECONDS",
-    "ROADMAP_STAGE_GATE_EXTENSION_ENDS_TOTAL",
-    "ROADMAP_STAGE_GATE_EXTENSION_TOTAL",
-    "ROADMAP_STAGE_GATE_PROBLEMS",
-    "ROADMAP_STAGE_GATE_REFUSALS_TOTAL",
-    "ROADMAP_STAGE_JEV_TOTAL",
-    "ROADMAP_STAGE_PLAN_RECORD_TOTAL",
     "ROADMAP_STAGE_TOTAL",
     "ROADMAP_STALLED_ITEMS",
     "ROADMAP_STEP_SECONDS",

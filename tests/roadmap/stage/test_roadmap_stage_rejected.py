@@ -22,7 +22,6 @@ from devops_cli.roadmap.stage.stage import (
     StagePlan,
     StageSelection,
     parse_filters,
-    plan_stage,
     read_stage_selection,
     render_stage_plan,
 )
@@ -43,6 +42,7 @@ from tests.support.roadmap_stage import (
     apply_stage,
     no_findings,
     seed_stageable,
+    stage_plan,
     validate_args,
 )
 
@@ -157,7 +157,7 @@ def _comment(
 
 def _round(store: InMemoryRoadmapStore, repo: StageRepo) -> StagePlan:
     """The plan of a round that names no item to stage, so only the rejections are judged."""
-    return plan_stage(
+    return stage_plan(
         store,
         repo=STAGE_REPO,
         source=repo.clone,
@@ -256,7 +256,7 @@ def test_an_item_that_a_person_already_returned_stays_new_and_gets_the_comment(
     number, pull = _staged(store, github_api, status="New")
     _comment(store, pull, EVIDENCE)
 
-    plan = plan_stage(
+    plan = stage_plan(
         store,
         repo=STAGE_REPO,
         source=stage_repo.clone,
@@ -596,7 +596,7 @@ def test_a_run_that_names_the_item_stages_a_new_plan_and_the_item_stays_ready(
     no_findings(model_fake)
     model_fake.answer(make_stage_proposal())
 
-    plan = plan_stage(
+    plan = stage_plan(
         store,
         repo=STAGE_REPO,
         source=stage_repo.clone,
@@ -618,7 +618,7 @@ def test_the_run_that_finds_a_rejection_leaves_the_item_out_though_its_branch_is
     number, pull = _staged(store, github_api)
     _comment(store, pull, EVIDENCE)
 
-    plan = plan_stage(
+    plan = stage_plan(
         store, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(("status=ready",))
     )
 
@@ -636,7 +636,7 @@ def test_only_the_named_item_has_its_plan_pull_request_read(
     _comment(store, first_pull, EVIDENCE)
     _comment(store, second_pull, EVIDENCE)
 
-    plan = plan_stage(
+    plan = stage_plan(
         store,
         repo=STAGE_REPO,
         source=stage_repo.clone,
@@ -722,43 +722,6 @@ def _requests(model_fake: ModelFake) -> list[dict[str, object]]:
     return found
 
 
-def test_the_plan_request_of_an_item_with_a_rejected_plan_holds_the_reason(
-    store: InMemoryRoadmapStore,
-    stage_repo: StageRepo,
-    github_api: GitHubApiFake,
-    model_fake: ModelFake,
-) -> None:
-    number = _rejected_item(store, stage_repo, github_api)
-    store.write_issue_body(number, "The job drops the last comment of a thread, in a reply only.")
-    no_findings(model_fake)
-    model_fake.answer(make_stage_proposal())
-
-    plan_stage(
-        store, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(("status=ready",))
-    )
-
-    (request,) = _requests(model_fake)
-    reason = str(request["rejected_plan"])
-    assert EVIDENCE in reason
-    assert CONST_ROADMAP_STAGE_COMMENT_MARKER not in reason
-    assert CONST_ROADMAP_STAGE_REJECTED_MARKER not in reason
-
-
-def test_the_plan_request_of_an_item_that_was_never_rejected_holds_no_such_key(
-    store: InMemoryRoadmapStore, stage_repo: StageRepo, model_fake: ModelFake
-) -> None:
-    seed_stageable(store)
-    no_findings(model_fake)
-    model_fake.answer(make_stage_proposal())
-
-    plan_stage(
-        store, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(("status=ready",))
-    )
-
-    (request,) = _requests(model_fake)
-    assert "rejected_plan" not in request
-
-
 def test_a_staged_plan_clears_the_record_of_the_rejection(
     store: InMemoryRoadmapStore,
     stage_repo: StageRepo,
@@ -781,7 +744,7 @@ def test_a_staged_plan_clears_the_record_of_the_rejection(
     no_findings(model_fake)
     model_fake.answer(make_stage_proposal())
 
-    plan = plan_stage(
+    plan = stage_plan(
         store, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(("status=ready",))
     )
     apply_stage(store, plan, source=stage_repo.clone)
@@ -790,31 +753,6 @@ def test_a_staged_plan_clears_the_record_of_the_rejection(
     assert StageRecordKey.REJECTED.value not in record
     assert record[StageRecordKey.PR.value] == "9"
     assert record[StageRecordKey.TEXT_HASH.value] == body_hashes(edited)[0]
-
-
-def test_the_request_of_a_run_that_names_the_item_holds_the_reason_that_the_run_finds(
-    store: InMemoryRoadmapStore,
-    stage_repo: StageRepo,
-    github_api: GitHubApiFake,
-    model_fake: ModelFake,
-) -> None:
-    number, pull = _staged(store, github_api)
-    _comment(store, pull, EVIDENCE)
-    no_findings(model_fake)
-    model_fake.answer(make_stage_proposal())
-
-    plan = plan_stage(
-        store,
-        repo=STAGE_REPO,
-        source=stage_repo.clone,
-        filters=parse_filters(("status=ready",)),
-        item_number=number,
-    )
-
-    (request,) = _requests(model_fake)
-    assert [r.number for r in plan.rejections] == [number]
-    assert [change.target.item.number for change in plan.ready] == [number]
-    assert EVIDENCE in str(request["rejected_plan"])
 
 
 def test_a_rejected_plan_clears_implement_run_keys_and_allows_ready_and_routing(

@@ -36,7 +36,7 @@ from devops_cli.exceptions import (
     ended_by_stop,
 )
 from devops_cli.roadmap.run import read_intake_record
-from devops_cli.roadmap.stage.stage import parse_filters, plan_stage
+from devops_cli.roadmap.stage.stage import parse_filters
 from tests.support.fakes.github import github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_run import (
@@ -53,6 +53,7 @@ from tests.support.roadmap_stage import (
     apply_stage,
     make_stage_proposal,
     seed_stageable,
+    stage_plan,
     validate_args,
 )
 
@@ -144,7 +145,7 @@ def test_service_stop_between_stage_items_preserves_first_stage_work(
     stop_exc = ServiceStoppingError("the Service is stopping")
     store.fail_write(write="set_marks", item=2, error=stop_exc)
 
-    plan = plan_stage(store, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(()))
+    plan = stage_plan(store, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(()))
 
     with pytest.raises(ServiceStoppingError) as stopped:
         apply_stage(store, plan, source=stage_repo.clone, now=NOW)
@@ -198,7 +199,7 @@ def test_failed_marks_write_records_stage_failure_and_keeps_draft_pr(
         error=GitHubOperationError(f"HTTP 502: Bad Gateway with token {secret_text}"),
     )
 
-    plan = plan_stage(store, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(()))
+    plan = stage_plan(store, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(()))
     applied = apply_stage(store, plan, source=stage_repo.clone, now=NOW)
 
     # The row result: staged is empty, failed holds item 1

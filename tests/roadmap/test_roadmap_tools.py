@@ -1,21 +1,16 @@
 """The one registry of the tools of every roadmap job and MCP role (#3244).
 
 `TOOLS` names each tool once, with its one-line purpose, its read-only flag and the holders that
-name it. These tests read the table, the two functions that serve it, the real MCP role tables and
-the real stage toolsets. Each test imports the registry itself, so a tree without the module fails
-each test and not the collection of this file. No test reaches a model, the network or a program.
+name it. These tests read the table, the two functions that serve it and the real MCP role tables.
+Each test imports the registry itself, so a tree without the module fails each test and not the
+collection of this file. No test reaches a model, the network or a program.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
 from devops_cli.ai.mcp.roles import JOB_ROLES, named_job_tools
-from devops_cli.roadmap.stage.stage_tools import StageTools
-
-_SHA = "0" * 40
 
 
 def test_each_entry_has_a_one_line_purpose_a_read_only_flag_and_a_holder() -> None:
@@ -83,20 +78,6 @@ def test_the_real_role_tables_name_only_tools_of_the_registry() -> None:
 
     assert check_tables({role: tool_names(role) for role in JOB_ROLES}) == []
     assert check_tables({"job-roles": named_job_tools()}) == []
-
-
-def test_the_real_stage_toolsets_name_only_tools_of_the_registry(tmp_path: Path) -> None:
-    from devops_cli.roadmap.tools import check_tables
-
-    base = StageTools(source=tmp_path, sha=_SHA, toolset="base")
-    extended = StageTools(source=tmp_path, sha=_SHA, toolset="extended")
-
-    tables = {
-        "stage": [tool.name for tool in base.tools()],
-        "stage-extended": [tool.name for tool in extended.tools()],
-    }
-
-    assert (check_tables(tables), {len(names) for names in tables.values()}) == ([], {10, 15})
 
 
 def test_the_implementation_holder_holds_no_security_lookup() -> None:

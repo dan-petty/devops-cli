@@ -4062,10 +4062,6 @@ class RoadmapMessages:
     stage_returned_plan_defects_log: str = (
         "stage item returned after refused plans: item=#%d count=%d limit=%d"
     )
-    stage_left_premise: str = (
-        "The body of the item says that a class field is absent, and the staging commit "
-        "defines it: {evidence}"
-    )
     stage_left_title_type: str = (
         "The title has no Conventional Commit type, so the branch has no type."
     )
@@ -4111,36 +4107,6 @@ class RoadmapMessages:
     stage_rejected_deletes: str = ", and the job deletes the branch `{branch}`"
     stage_left_planned: str = "Its plan is on {branch}: the change folder `{folder}` is there."
     stage_left_archived: str = "Its change is archived on {branch}: the folder `{folder}` is there."
-    # The files of the change that the stage job writes, and what its checks find wrong (#2654).
-    stage_invalid: str = (
-        "The change still fails its checks after return {returns} ({stop}): {problem}"
-    )
-    stage_invalid_revision: str = (
-        "The revision after the model review still fails its checks after return {returns} "
-        "({stop}): {problem}"
-    )
-    # Why a reply that the checks refuse at the last gate return gets no extra return (#4851).
-    stage_gate_stop_used: str = "no extra return: the item used its extra return"
-    stage_gate_stop_first: str = "no extra return: no return compares two replies"
-    stage_gate_stop_stuck: str = (
-        "no extra return: a finding of the gate {gates} stays from the reply before"
-    )
-    stage_gate_stop_never: str = (
-        "no extra return: no saved return fixed a finding code of the gate {gates}"
-    )
-    stage_degenerate: str = (
-        "Every text of the plan reply is a placeholder, such as `x` or `placeholder`. The same "
-        "request gives the same reply, so the job sends no second request."
-    )
-    stage_plan_record_unreadable: str = (
-        "The plan file {path} can't be read ({reason}). Remove it: the next run then asks the "
-        "planner for a new plan."
-    )
-    stage_jev_shadow: str = (
-        "Jev shadow of #{number}: choice {choice}, complexity {complexity}, high_risk {high_risk}, "
-        "concrete files {concrete}."
-    )
-    stage_jev_shadow_error: str = "Jev shadow of #{number} failed: {error}"
     stage_closing: str = (
         "The title or the body of the pull request has the closing keyword {keyword} before an "
         "issue reference. A pull request that plans an item closes no issue."
@@ -4217,11 +4183,6 @@ class RoadmapMessages:
         "No text gives a body of the plan pull request of #{number} that fits the plan form: the "
         "candidate, the Why of the proposal and the issue title. {error}"
     )
-    # The problem that the stage job gives the body rewrite for a plan body over its room (#6319).
-    stage_body_long: str = (
-        "The text has {length} characters, and the limit is {limit}. Write a shorter text that "
-        "keeps each fact."
-    )
     stage_validate_unreadable: str = (
         "OpenSpec exited with 0 and printed no report that the stage job can read."
     )
@@ -4240,22 +4201,6 @@ class RoadmapMessages:
     stage_model_call_log: str = (
         "stage model call failed: item=#%d error=%s code=%s status=%s timed_out=%s"
     )
-    # The log line of a fact of a plan that reads back with another value (#5952): the fact, the
-    # place of its first difference, and the written and the read value, masked and cut.
-    stage_read_back_log: str = (
-        "stage plan read-back difference: item=#%d fact=%s place=%s written=%s read=%s"
-    )
-    # The notice at the end of a tool answer from the call budget of a run (#4346).
-    stage_calls_notice: str = (
-        "[Notice: this was tool call {calls} of the run, and the call budget is used. Read no "
-        "more. Give your reply now. Call a tool again only to check a path or a name that the "
-        "reply must hold.]"
-    )
-    # The stop reasons of a plan run whose reply broke the schema past its retries.
-    stage_stop_validation: str = "validation"
-    stage_stop_no_tool_call: str = "no tool call"
-    # The plan run of the toolbox stopped with no plan; `reason` is the fixed text of its stop.
-    stage_run_stopped: str = "The plan run stopped before it gave a plan: {reason}."
     # The output token limit of the request cut the reply of the plan or review run (#4220, #8057).
     # The reply holds no part, so it is no schema failure. Names the model, limit, and task setting.
     stage_output_limit: str = (
@@ -4289,39 +4234,6 @@ class RoadmapMessages:
     stage_verify_stopped: str = (
         "The verification run stopped before it gave its findings: {reason}. The plan passed the "
         "gates, and no draft opened."
-    )
-    # The cause of a review stop, which `stage_verify_stopped` names (#3717). A text reply that
-    # pydantic-ai refused holds no findings: `text` is its text, masked and cut.
-    stage_verify_stop_text_reply: str = (
-        "the model replied with text and no output tool call, and the run refused it: {text}"
-    )
-    # A call to a tool that the run does not offer, past the tools retry limit of the run (#3717).
-    stage_verify_stop_refused_tool: str = (
-        "the model called the tool `{tool}`, which the run does not offer, past the tools retry "
-        "limit of {limit}"
-    )
-    # A call to a tool that the run offers, with arguments that break the schema of the tool, past
-    # the tools retry limit of the run (#3717).
-    stage_verify_stop_tool_retries: str = (
-        "the model called the tool `{tool}` with arguments that break the schema of the tool, past "
-        "the tools retry limit of {limit}"
-    )
-    # A reply that broke the schema of the findings past the output retry limit of the run (#3717).
-    stage_verify_stop_output_retries: str = (
-        "the model gave no valid findings past the output retry limit of {limit}"
-    )
-    # The limit that ended the tools of the run, such as `tool_calls_limit` (#3717).
-    stage_verify_stop_budget: str = "the run reached the limit {limit_name}"
-    # The checkout of a plan run with tools is not the staged commit with no change (#3037).
-    stage_checkout_moved: str = "The checkout is not at the staged commit {sha}."
-    # A clone with a commit that origin lacks keeps its HEAD after a fast-forward (#3301).
-    stage_clone_ahead: str = (
-        "The clone has commits that origin does not have. It cannot move to the staged commit "
-        "{sha}. Its HEAD holds {head} {subject}."
-    )
-    stage_checkout_dirty: str = (
-        "The checkout has changes that are not committed, so the tools would read files that the "
-        "staged commit does not hold."
     )
     stage_push_no_change: str = (
         "The plan of #{number} changes no file of the default branch, so the job pushed nothing."
@@ -4404,17 +4316,6 @@ class RoadmapMessages:
     stage_finding_where: str = "{part} ({section})"
     stage_finding_where_capability: str = "{part} {capability} ({section})"
     stage_finding_quote: str = ' Evidence: "{quote}"'
-    stage_verify_return: str = (
-        "A model review of the plan found these defects. Fix each one, or show with a quote "
-        "from the inputs that it is no defect:\n{findings}"
-    )
-    # The problem of a return whose reply broke the reply schema (#6357): the problem of the plan
-    # in `previous` again, then the violations of the reply that the job did not use.
-    stage_schema_return: str = (
-        "{problem}\n\nYour last reply did not agree with the reply schema, so the job did not use "
-        "it and sends the plan in `previous` again. Fix the problem above in a reply that agrees "
-        "with the schema. {violations}"
-    )
     stage_comment_findings: str = (
         "\n\nA model review of the plan found these points. They stop no draft, and a second "
         "agent judges them:\n\n{findings}"
@@ -4449,7 +4350,7 @@ class RoadmapMessages:
         "Split the group: the plan check keeps the budget of the step."
     )
     stage_owner_question_evidence: str = 'The task group "{title}" holds {tokens} tokens: {url}'
-    stage_split_record: str = "{title} ({tokens} tokens)"
+    stage_needs_split_group: str = "{title} ({tokens} tokens)"
     stage_probe_path_present: str = "The path `{path}` is a file of the staging commit."
     stage_probe_path_missing: str = "The path `{path}` is no file of the staging commit. {removal}"
     stage_probe_path_missing_root: str = (
@@ -4515,11 +4416,6 @@ class RoadmapMessages:
     # The time budget of a step (#5363).
     time_budget_spent: str = (
         "The time budget of {seconds} seconds ({setting}) is spent, so {work} does not start."
-    )
-    # The step fix-plan (#5061).
-    fix_plan_no_review: str = (
-        "The step fix-plan needs the model review of the verification task, and the planner has "
-        "none."
     )
     fix_checks_sigterm: str = (
         "SIGTERM ended fix-checks before its result line: exit 75, so the Service can start the "
@@ -6205,20 +6101,6 @@ class RoadmapMessages:
     jev_compare_spent: str = (
         "Spent: {triage} triage call(s) and {jev} Jev call(s), and {github} GitHub request(s)."
     )
-    stage_eval_bad_case: str = "The case {name} of the golden set is not valid: {reason}"
-    stage_eval_no_cases: str = (
-        "The golden set has no case in {path}. Run the command in a checkout that has the "
-        "folder, or pass --cases."
-    )
-    stage_eval_unknown_case: str = (
-        "The golden set has no case named {names}. Give the name of a case folder or the "
-        "number of its issue."
-    )
-    stage_eval_no_commit: str = (
-        "The selected case(s) hold no commit to check out: {names}. A run checks out the commit "
-        "of each case. Pick a case that holds a commit, or run the replay."
-    )
-    stage_eval_left_out: str = "Left out of the run, as they hold no commit to check out: {names}."
     # `devops roadmap eval completeness` (#4308).
     jev_eval_title: str = (
         "# Jev completeness check on the labelled set: {cases} case(s), the model {model} at "

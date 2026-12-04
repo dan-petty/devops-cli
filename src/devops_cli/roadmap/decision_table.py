@@ -32,7 +32,6 @@ POINT_CUTS: Final[Mapping[str, Path]] = MappingProxyType(
         "brain.reference_relevance": (
             _ROADMAP_DIR / "references" / "reference_relevance_cuts.json"
         ),
-        "stage.verify_screen": _ROADMAP_DIR / "stage" / "jev_screen_cuts.json",
     }
 )
 

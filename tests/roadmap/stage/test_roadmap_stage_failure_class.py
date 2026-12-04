@@ -9,7 +9,6 @@ the budget clear all four keys.
 from __future__ import annotations
 
 import json
-import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -21,14 +20,7 @@ from devops_cli.exceptions import git as git_errors
 from devops_cli.exceptions.roadmap import RoadmapItemChangedError
 from devops_cli.roadmap import failure as failure_module
 from devops_cli.roadmap.failure import FailureClass
-from devops_cli.roadmap.stage.stage import (
-    StageApplied,
-    StageFailure,
-    StagePlan,
-    parse_filters,
-    plan_stage,
-)
-from devops_cli.roadmap.stage.stage_change import StageSplit
+from devops_cli.roadmap.stage.stage import StageApplied, StageFailure, StagePlan, parse_filters
 from devops_cli.roadmap.stores.store import StageRecordKey
 from tests.support.builders import make_stage_proposal
 from tests.support.fakes.github import github_json
@@ -41,6 +33,7 @@ from tests.support.roadmap_stage import (
     heavy_group,
     no_findings,
     seed_stageable,
+    stage_plan,
     stage_round,
     validate_args,
 )
@@ -238,24 +231,6 @@ def test_an_item_that_is_no_issue_of_the_repository_gets_no_failure_and_the_roun
     assert (_failure_of(store, 1), _failure_of(store, 2)) == ((None,) * 3, (None,) * 3)
 
 
-def test_a_plan_that_breaks_a_rule_of_the_job_records_the_class_plan_defect(
-    stage_repo: StageRepo,
-    model_fake: ModelFake,
-    github_api: GitHubApiFake,
-    openspec_fake: OpenSpecFake,
-) -> None:
-    store = _two_items(InMemoryRoadmapStore(repo=STAGE_REPO), openspec_fake, github_api)
-    _plan_answers(model_fake, pull_request_body="Fixes #4 now.")
-
-    _round(store, stage_repo)
-
-    assert _failure_of(store, 1) == (
-        "RoadmapStageError",
-        FailureClass.PLAN_DEFECT.value,
-        failure_module.StepName.PLAN.value,
-    )
-
-
 @pytest.mark.parametrize(
     ("error", "expected"),
     [
@@ -331,8 +306,8 @@ def test_an_item_stopped_on_the_budget_clears_the_four_keys_of_its_failure(
     _seed_failure(store, number)
     heavy = heavy_group(stage_repo)
     stuck = make_stage_proposal(groups=[heavy])
-    model_fake.answer(stuck, StageSplit(groups=[heavy]))
-    plan = plan_stage(
+    model_fake.answer(stuck)
+    plan = stage_plan(
         store,
         repo=STAGE_REPO,
         source=stage_repo.clone,
@@ -412,26 +387,3 @@ def test_a_read_back_error_has_the_class_plan_unreadable() -> None:
         "plan_unreadable",
         "plan",
     )
-
-
-def test_a_read_back_error_logs_the_first_difference_of_each_fact(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    from devops_cli.roadmap.plan_read import ReadBackDifference
-    from devops_cli.roadmap.stage.stage import read_back_error
-
-    difference = ReadBackDifference(
-        problem="criteria", place="[1].reason", written="''", read="None"
-    )
-
-    with caplog.at_level(logging.WARNING, logger="devops_cli.roadmap.stage.stage"):
-        exc = read_back_error(3671, [difference])
-
-    assert (exc.problems, str(exc)) == (("criteria",), "criteria")
-    assert exc.details["differences"] == [
-        {"problem": "criteria", "place": "[1].reason", "written": "''", "read": "None"}
-    ]
-    assert (
-        "stage plan read-back difference: item=#3671 fact=criteria place=[1].reason "
-        "written='' read=None"
-    ) in caplog.text

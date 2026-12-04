@@ -12,10 +12,10 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_STAGE_PLANNED_LIMIT,
 )
 from devops_cli.roadmap.planned import PlannedChanges
-from devops_cli.roadmap.stage.stage import parse_filters, plan_stage, select_stageable
+from devops_cli.roadmap.stage.stage import parse_filters, select_stageable
 from devops_cli.roadmap.stores.store import GitHubState, ItemField
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.roadmap_stage import STAGE_REPO, seed_stageable
+from tests.support.roadmap_stage import STAGE_REPO, seed_stageable, stage_plan
 
 if TYPE_CHECKING:
     from tests.support.roadmap_stage import StageRepo
@@ -70,7 +70,7 @@ def test_the_plan_of_a_round_carries_the_queue_also_when_it_takes_no_item(
     _seed_ready(store, "nonsense(roadmap): the first item")
     _seed_ready(store, "nonsense(roadmap): the second item")
 
-    plan = plan_stage(
+    plan = stage_plan(
         store,
         repo=STAGE_REPO,
         source=stage_repo.clone,

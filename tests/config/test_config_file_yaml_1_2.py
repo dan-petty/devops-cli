@@ -38,9 +38,9 @@ def test_a_bare_mode_of_the_intake_loads_as_the_mode(
 def test_a_bare_off_for_a_decision_point_loads_as_the_mode_off(
     isolate_devops_cli_config: Path,
 ) -> None:
-    _add(isolate_devops_cli_config, "roadmap:\n  decisions:\n    stage.verify_screen: off\n")
+    _add(isolate_devops_cli_config, "roadmap:\n  decisions:\n    alternatives.reply_fixable: off\n")
 
-    assert load_settings().roadmap.decisions == {"stage.verify_screen": "off"}
+    assert load_settings().roadmap.decisions == {"alternatives.reply_fixable": "off"}
 
 
 def test_a_yaml_bool_for_the_intake_mode_is_refused(isolate_devops_cli_config: Path) -> None:

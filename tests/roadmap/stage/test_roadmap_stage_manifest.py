@@ -200,19 +200,19 @@ PLAN_OF_THIS_CHANGE: dict[str, Any] = {
             "title": "Name the manifest kind in the planner prompts",
             "kind": "other",
             "reads": [
-                "src/devops_cli/ai/tasks/roadmap_stage_change.md",
-                "src/devops_cli/ai/tasks/roadmap_stage_split.md",
+                "src/devops_cli/ai/tasks/roadmap_stage_verify.md",
+                "src/devops_cli/ai/tasks/roadmap_stage_verify_later.md",
                 "tests/roadmap/stage/test_roadmap_stage_prompt_rules.py",
             ],
             "changes": [
-                "src/devops_cli/ai/tasks/roadmap_stage_change.md",
-                "src/devops_cli/ai/tasks/roadmap_stage_split.md",
+                "src/devops_cli/ai/tasks/roadmap_stage_verify.md",
+                "src/devops_cli/ai/tasks/roadmap_stage_verify_later.md",
                 "tests/roadmap/stage/test_roadmap_stage_prompt_rules.py",
             ],
             "test": None,
             "implementation": (
                 "Name the kind `manifest`, its case-first rule and its verify rule in "
-                "`roadmap_stage_change.md` and `roadmap_stage_split.md`"
+                "`roadmap_stage_verify.md` and `roadmap_stage_verify_later.md`"
             ),
             "documentation": None,
             "verify": "uv run devops ci test tests/roadmap/stage/test_roadmap_stage_prompt_rules.py",

@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Collection, Mapping
-from typing import TYPE_CHECKING, Any, Final, Self
+from typing import TYPE_CHECKING, Any, Self
 
 if TYPE_CHECKING:
     import mcp.types as mcp_types
@@ -31,9 +31,6 @@ from typer._click.exceptions import UsageError
 
 from devops_cli.config import constants
 from devops_cli.config.settings import (
-    Settings,
-    get_mcp_stage_token,
-    load_settings,
     setting_default,
 )
 from devops_cli.exceptions.roadmap import RoadmapMcpUnavailableError
@@ -49,18 +46,6 @@ def _connection_refused(exc: BaseException) -> bool:
         isinstance(exc, (ConnectionRefusedError, OSError))
         or "connect" in type(exc).__name__.lower()
     )
-
-
-_PLANNING_PATH: Final[str] = "/planning/mcp"
-
-
-def roadmap_mcp_url(base_url: str) -> str:
-    """Return the MCP endpoint URL of the planning role, `/planning/mcp`, which the stage job
-    authenticates to."""
-    cleaned = base_url.rstrip("/")
-    if cleaned.endswith(_PLANNING_PATH):
-        return cleaned
-    return f"{cleaned}{_PLANNING_PATH}"
 
 
 class RoadmapMcpToolset(MCPToolset):
@@ -209,49 +194,6 @@ class RoadmapMcpToolset(MCPToolset):
         return ToolReturn(raw, metadata={"outcome": outcome, "timeout": self._timeout_seconds})
 
 
-def build_roadmap_mcp_toolset(
-    *,
-    local_tool_names: Collection[str] = (),
-    settings: Settings | None = None,
-    client: Any | None = None,
-) -> RoadmapMcpToolset | None:
-    """Build the MCP toolset of the planning role for the stage job if `roadmap.stage.mcp` is
-    on, or None.
-
-    `client` overrides the transport/client (e.g. for testing with an in-process FastMCP server).
-    """
-    cfg = settings or load_settings()
-    if not cfg.roadmap.stage.mcp:
-        return None
-
-    timeout_seconds = cfg.roadmap.mcp.timeout_seconds
-    if client is not None:
-        return RoadmapMcpToolset(
-            client,
-            local_tool_names=local_tool_names,
-            timeout_seconds=timeout_seconds,
-            target_url=cfg.roadmap.mcp.url or getattr(client, "name", "in-process"),
-        )
-
-    base_url = cfg.roadmap.mcp.url
-    if not base_url:
-        raise RoadmapMcpUnavailableError("", message="Roadmap MCP server URL is not configured.")
-
-    target_url = roadmap_mcp_url(base_url)
-    token = get_mcp_stage_token()
-    auth = token if token else None
-
-    return RoadmapMcpToolset(
-        target_url,
-        auth=auth,
-        local_tool_names=local_tool_names,
-        timeout_seconds=timeout_seconds,
-        target_url=target_url,
-    )
-
-
 __all__ = [
     "RoadmapMcpToolset",
-    "build_roadmap_mcp_toolset",
-    "roadmap_mcp_url",
 ]

@@ -22,7 +22,6 @@ from devops_cli.roadmap.stage.stage import (
     StagePlan,
     StageWriter,
     parse_filters,
-    plan_stage,
     render_stage_plan,
 )
 from devops_cli.roadmap.stage.stage_pending import PendingStage
@@ -48,6 +47,7 @@ from tests.support.roadmap_stage import (
     StageRepo,
     apply_stage,
     seed_stageable,
+    stage_plan,
     validate_args,
 )
 
@@ -80,7 +80,7 @@ SOURCE_KEYS: dict[str, str] = {
 
 def _plan(store: RoadmapStore, repo: StageRepo, *, now: datetime | None = None) -> StagePlan:
     """The plan of a round whose filter names no item to stage, so only the cleanup runs."""
-    return plan_stage(
+    return stage_plan(
         store,
         repo=STAGE_REPO,
         source=repo.clone,
@@ -92,7 +92,7 @@ def _plan(store: RoadmapStore, repo: StageRepo, *, now: datetime | None = None) 
 def _round(store: RoadmapStore, repo: StageRepo) -> tuple[StagePlan, StageApplied]:
     """One round with its writes, as `devops roadmap stage --confirm` runs it."""
     writer = StageWriter(store, repo.clone)
-    plan = plan_stage(
+    plan = stage_plan(
         store,
         repo=STAGE_REPO,
         source=repo.clone,
@@ -217,7 +217,7 @@ def test_the_record_that_the_stage_job_writes_names_its_plan_by_number_and_head_
     openspec_fake.script_sequence(validate_args("1-the-job-drops-a-comment"), (0, VALID_REPORT))
     model_fake.answer(make_stage_proposal())
 
-    plan = plan_stage(
+    plan = stage_plan(
         store, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(()), now=LATER
     )
     applied = apply_stage(store, plan, source=stage_repo.clone, now=LATER)

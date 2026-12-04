@@ -398,7 +398,7 @@ def test_explain_calls_no_model_and_writes_nothing(
     def refuse(*_: object, **__: object) -> None:
         raise AssertionError("explain called a model")
 
-    monkeypatch.setattr("devops_cli.roadmap.stage.stage.get_llm_client", refuse)
+    monkeypatch.setattr("devops_cli.ai.client.factory.get_llm_client", refuse)
     number = _seed(job_world)
     before = (job_world.store.job_writes, job_world.store.comments_on(number))
 

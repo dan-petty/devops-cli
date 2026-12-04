@@ -19,11 +19,9 @@ The classes:
 
 from __future__ import annotations
 
-import inspect
 from typing import Final
 
 import pytest
-from pydantic_ai.usage import UsageLimits
 
 from devops_cli.config import constants, defaults
 from devops_cli.config.defaults import (
@@ -31,7 +29,6 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_IMPLEMENT_REQUEST_TIMEOUT_SECONDS,
     DEFAULT_ROADMAP_STAGE_STEP_TOKENS,
 )
-from devops_cli.roadmap.stage.stage_toolbox import ToolboxClient, run_limits
 
 CLASSES: Final = frozenset({"raised", "guard", "window", "setting", "kept", "other"})
 
@@ -1002,18 +999,6 @@ def test_every_class_in_the_table_is_a_known_class_with_a_reason() -> None:
 @pytest.mark.parametrize("name", REMOVED)
 def test_a_removed_limit_does_not_come_back(name: str) -> None:
     assert [module.__name__ for module in (constants, defaults) if name in vars(module)] == []
-
-
-def test_a_toolbox_run_defaults_to_the_guards_of_its_job() -> None:
-    """The tests that reach a limit pass small limits, so that a run reaches them in a few
-    requests (#4688). The jobs give none, and run at the guards that the settings hold (#5440)."""
-    toolbox_run = UsageLimits(
-        request_limit=defaults.DEFAULT_ROADMAP_STAGE_MAX_REQUESTS,
-        tool_calls_limit=defaults.DEFAULT_ROADMAP_STAGE_MAX_TOOL_CALLS,
-    )
-
-    assert inspect.signature(ToolboxClient).parameters["usage_limits"].default is None
-    assert run_limits() == toolbox_run
 
 
 # ── The limits fit the windows ────────────────────────────────────────────────────────────

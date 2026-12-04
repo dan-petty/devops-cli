@@ -1579,7 +1579,7 @@ class RoadmapStageConfig(RowCadenceConfig):
         default=False,
     )
     jev_shadow: Annotated[bool, Variable()] = Field(
-        description="Whether the stage job makes one shadow Jev routing call for each item before the first plan call of that item, and logs one line and counts the tier choice of the call in `devops_cli_roadmap_stage_jev_total`. The call changes no plan and no model: it is a record for a later comparison. A Jev error is logged, counts `choice=error` and never stops the item. The setting is off by default, so the shadow call costs nothing until a person turns it on",
+        description="No code reads this setting now. The legacy stage planner made one shadow Jev routing call for each item, and it is deleted (#8039). The setting goes in the cleanup of the stage settings",
         default=False,
     )
     jobs: Annotated[int, Variable()] = Field(
@@ -2393,7 +2393,7 @@ class RoadmapConfig(BaseModel):
     )
     decisions: Annotated[dict[str, DecisionMode], Variable()] = Field(
         default_factory=dict,
-        description='The mode of each decision point of the roadmap jobs (ADR 0044, #4847), by the name of the point, as a JSON object such as `{"stage.verify_screen": "shadow"}`. `off` runs nothing. `rule` runs the deterministic rule and guards without a cuts file and records any configured model answers without acting. `shadow` runs the resolver chain (guards, proven rule, then the model of `ai.decision_model`, then the current behavior), records its band and the real result, and changes nothing. `on` lets the band act once fitted cuts pass the fit bar. A point that is not in the mapping is off. A key that names no registered point stops the settings from loading. A point in `shadow` or in `on` needs a cuts file in the repository for its fitted cuts, and the load stops when the file is absent',
+        description='The mode of each decision point of the roadmap jobs (ADR 0044, #4847), by the name of the point, as a JSON object such as `{"brain.reference_relevance": "shadow"}`. `off` runs nothing. `rule` runs the deterministic rule and guards without a cuts file and records any configured model answers without acting. `shadow` runs the resolver chain (guards, proven rule, then the model of `ai.decision_model`, then the current behavior), records its band and the real result, and changes nothing. `on` lets the band act once fitted cuts pass the fit bar. A point that is not in the mapping is off. A key that names no registered point stops the settings from loading. A point in `shadow` or in `on` needs a cuts file in the repository for its fitted cuts, and the load stops when the file is absent',
     )
 
     @model_validator(mode="after")

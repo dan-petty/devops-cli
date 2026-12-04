@@ -192,10 +192,10 @@ def test_no_roadmap_module_holds_a_cut_constant_and_synthetic_violation_is_refus
     point, and a synthetic module doing so is refused naming the module and point (#5239)."""
     assert _find_cut_constants(_ROADMAP_SRC, REGISTRY.names) == []
 
-    bad = tmp_path / "verify_screen_guess.py"
+    bad = tmp_path / "reply_fixable_guess.py"
     bad.write_text(
-        'VERIFY_SCREEN_CUT = 0.25\nCUTS = {"stage.verify_screen": {"continue_below": 0.2, "flag_at": 0.8}}\n',
+        'REPLY_FIXABLE_CUT = 0.25\nCUTS = {"alternatives.reply_fixable": {"continue_below": 0.2, "flag_at": 0.8}}\n',
         encoding="utf-8",
     )
     found = _find_cut_constants(tmp_path, REGISTRY.names)
-    assert any(str(bad) in msg and "stage.verify_screen" in msg for msg in found), found
+    assert any(str(bad) in msg and "alternatives.reply_fixable" in msg for msg in found), found

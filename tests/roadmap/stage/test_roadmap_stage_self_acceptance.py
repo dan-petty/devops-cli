@@ -164,7 +164,7 @@ PLAN_OF_THIS_CHANGE: dict[str, Any] = {
             "implementation": (
                 "Add the keyword `manifest_references` to `gate_arguments` in "
                 "`src/devops_cli/roadmap/stage/stage_request.py`, record the references in "
-                "`_Planner._problems` of `src/devops_cli/roadmap/stage/stage.py`, and add the field "
+                "`StageWriter.settle` of `src/devops_cli/roadmap/stage/stage.py`, and add the field "
                 "to `CaseFacts` and `PlanUnderTest`"
             ),
             "documentation": None,

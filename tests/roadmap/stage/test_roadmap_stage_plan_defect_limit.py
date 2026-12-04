@@ -19,7 +19,6 @@ import pytest
 
 from devops_cli.config.constants import CONST_ROADMAP_STAGE_COMMENT_MARKER
 from devops_cli.config.settings import load_settings
-from devops_cli.exceptions import RoadmapStageError
 from devops_cli.roadmap.failure import FailureClass, StepName
 from devops_cli.roadmap.stage.stage import StageFailure, StagePlan
 from devops_cli.roadmap.stores.store import StageRecordKey
@@ -311,60 +310,6 @@ def _plan_answers(model_fake: ModelFake, **proposal: Any) -> None:
     model_fake.answer(plan)
 
 
-def test_a_round_returns_an_item_whose_plan_the_checks_refuse_at_the_limit(
-    stage_repo: StageRepo,
-    model_fake: ModelFake,
-    github_api: GitHubApiFake,
-    openspec_fake: OpenSpecFake,
-) -> None:
-    store = _two_items(InMemoryRoadmapStore(repo=STAGE_REPO), openspec_fake, github_api)
-    _fail_to_the_limit(store, 1, less=1)
-    _plan_answers(model_fake, pull_request_body="Fixes #4 now.")
-
-    stage_round(store, stage_repo)
-
-    assert _status(store, 1) == "New"
-    [comment] = _stage_comments(store, 1)
-    # The problems of the refused replies, not the text of the error.
-    problems = _bullets(comment)
-    assert problems
-    assert all("closing keyword" in line for line in problems)
-    assert "still fails its checks" not in comment
-    assert StageRecordKey.BRANCH.value in _record(store, 2)
-
-
-def test_a_round_gives_the_reason_of_a_plan_run_that_stops_after_a_refused_reply(
-    stage_repo: StageRepo,
-    model_fake: ModelFake,
-    github_api: GitHubApiFake,
-    openspec_fake: OpenSpecFake,
-) -> None:
-    store = _two_items(InMemoryRoadmapStore(repo=STAGE_REPO), openspec_fake, github_api)
-    _fail_to_the_limit(store, 1, less=1)
-
-    def plan(prompt: str) -> Any:
-        request = json.loads(prompt)
-        if "plan" in request or request["number"] != 1:
-            return make_stage_proposal()
-        if "previous" in request:
-            raise RoadmapStageError(STOP)
-        group = make_stage_proposal().groups[0]
-        return make_stage_proposal(
-            groups=[group.model_copy(update={"changes": [*group.changes, MISSING]})]
-        )
-
-    no_findings(model_fake)
-    model_fake.answer(plan)
-
-    stage_round(store, stage_repo)
-
-    assert _status(store, 1) == "New"
-    [comment] = _stage_comments(store, 1)
-    [refused, last] = _bullets(comment)
-    assert MISSING in refused
-    assert last == f"- {STOP}"
-
-
 def test_a_staged_item_clears_its_count(
     stage_repo: StageRepo,
     model_fake: ModelFake,
@@ -400,35 +345,6 @@ def _placeholders() -> Any:
     return make_stage_proposal(
         why="x", existing_tool="placeholder", feasibility=["x"], groups=[group]
     )
-
-
-def test_a_degenerate_reply_at_the_limit_gives_one_bullet(
-    stage_repo: StageRepo,
-    model_fake: ModelFake,
-    github_api: GitHubApiFake,
-    openspec_fake: OpenSpecFake,
-) -> None:
-    """The degenerate reply is a refused reply, so its problem is the reason and appears once
-    (#4618)."""
-    store = _two_items(InMemoryRoadmapStore(repo=STAGE_REPO), openspec_fake, github_api)
-    _fail_to_the_limit(store, 1, less=1)
-
-    def plan(prompt: str) -> Any:
-        request = json.loads(prompt)
-        if "plan" not in request and request["number"] == 1:
-            return _placeholders()
-        return make_stage_proposal()
-
-    no_findings(model_fake)
-    model_fake.answer(plan)
-
-    stage_round(store, stage_repo)
-
-    assert _status(store, 1) == "New"
-    [comment] = _stage_comments(store, 1)
-    bullets = _bullets(comment)
-    assert bullets
-    assert len(bullets) == len(set(bullets))
 
 
 def test_plan_unreadable_counts_toward_the_limit() -> None:

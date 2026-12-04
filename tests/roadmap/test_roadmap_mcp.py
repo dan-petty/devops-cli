@@ -19,9 +19,6 @@ from pydantic_ai.models.test import TestModel
 from devops_cli.ai.mcp.remote import build_role_server
 from devops_cli.ai.mcp.roles import ROLE_PLANNING
 from devops_cli.config.settings import (
-    RoadmapConfig,
-    RoadmapMcpConfig,
-    RoadmapStageConfig,
     Settings,
     get_mcp_stage_token,
 )
@@ -29,8 +26,6 @@ from devops_cli.exceptions.roadmap import RoadmapMcpUnavailableError
 from devops_cli.roadmap.agent_run import RunTrace, ToolOutcome
 from devops_cli.roadmap.mcp import (
     RoadmapMcpToolset,
-    build_roadmap_mcp_toolset,
-    roadmap_mcp_url,
 )
 from devops_cli.roadmap.refine.refine_investigation import investigate
 from tests.support.fakes.mcp_dispatcher import DispatcherFake
@@ -51,69 +46,9 @@ def test_roadmap_mcp_unavailable_error_attributes() -> None:
     assert err.error_code == "ROADMAP_MCP_UNAVAILABLE"
 
 
-def test_roadmap_mcp_url() -> None:
-    expected = "http://mcp-server:8000/planning/mcp"
-
-    # With or without a trailing slash or the path of the role
-    assert [
-        roadmap_mcp_url(base)
-        for base in ("http://mcp-server:8000", "http://mcp-server:8000/", expected)
-    ] == [expected] * 3
-
-
-def test_build_roadmap_mcp_toolset_disabled() -> None:
-    settings = Settings(
-        roadmap=RoadmapConfig(
-            mcp=RoadmapMcpConfig(url="http://mcp-server:8000"),
-            stage=RoadmapStageConfig(mcp=False),
-        )
-    )
-    assert build_roadmap_mcp_toolset(settings=settings) is None
-
-
-def test_build_roadmap_mcp_toolset_missing_url() -> None:
-    settings = Settings(
-        roadmap=RoadmapConfig(
-            stage=RoadmapStageConfig(mcp=True),
-        )
-    )
-    with pytest.raises(
-        RoadmapMcpUnavailableError, match=r"Roadmap MCP server URL is not configured\."
-    ):
-        build_roadmap_mcp_toolset(settings=settings)
-
-
-def test_build_roadmap_mcp_toolset_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("DEVOPS_CLI_MCP_STAGE_TOKEN", "stage-secret-token")
-    settings = Settings(
-        roadmap=RoadmapConfig(
-            mcp=RoadmapMcpConfig(url="http://mcp-server:8000"),
-            stage=RoadmapStageConfig(mcp=True),
-        )
-    )
-    toolset = build_roadmap_mcp_toolset(settings=settings)
-    assert toolset is not None
-    assert toolset._target_url == "http://mcp-server:8000/planning/mcp"
-
-
 def test_get_mcp_stage_token(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DEVOPS_CLI_MCP_STAGE_TOKEN", "stage-secret-token")
     assert get_mcp_stage_token() == "stage-secret-token"
-
-
-def test_build_roadmap_mcp_toolset_client_override(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("DEVOPS_CLI_MCP_STAGE_TOKEN", "stage-token")
-    server = FastMCP("override-server")
-    settings = Settings(
-        roadmap=RoadmapConfig(
-            mcp=RoadmapMcpConfig(url="http://mcp-server:8000"),
-            stage=RoadmapStageConfig(mcp=True),
-        )
-    )
-    toolset = build_roadmap_mcp_toolset(client=server, settings=settings)
-
-    assert toolset is not None
-    assert toolset._target_url == "http://mcp-server:8000"
 
 
 @pytest.mark.asyncio
@@ -175,9 +110,7 @@ async def _brain_search_through(
     server, and give the tool returns and the recorded tool calls. The client replaces the URL and
     the token of the role server."""
     dispatcher.answer(_BRAIN_ENTRY, command=("brain", "search"))
-    settings = Settings(roadmap=RoadmapConfig(stage=RoadmapStageConfig(mcp=True)))
-    toolset = build_roadmap_mcp_toolset(client=server, settings=settings)
-    assert toolset is not None
+    toolset = RoadmapMcpToolset(server)
     trace = RunTrace()
     agent = Agent(TestModel(call_tools=["brain_search"]), toolsets=[toolset])
     result = await agent.run("Search the project brain for the token budget.")
