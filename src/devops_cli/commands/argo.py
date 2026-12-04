@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 import typer
 
@@ -51,7 +51,7 @@ from devops_cli.exceptions.argo import ArgoError, ArgoWorkflowTimeoutError
 from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.gitea.exceptions import GiteaAccessBlocked
 from devops_cli.lang import ERRORS, HELP, MESSAGES
-from devops_cli.models.argo import ArgoCDApp, ArgoRolloutState
+from devops_cli.models.argo import ArgoCDApp, ArgoResourceState, ArgoRolloutState
 from devops_cli.output import (
     PanelPayload,
     TablePayload,
@@ -65,6 +65,9 @@ from devops_cli.output import (
     write_stdout,
 )
 from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
+
+if TYPE_CHECKING:
+    from devops_cli.argo.argo_plans import BootstrapManifest
 
 app = new_typer(help=HELP.argo.app, no_args_is_help=True)
 
@@ -106,8 +109,8 @@ def _namespace(namespace: str | None) -> str:
     return namespace
 
 
-def _load_manifest(path: Path) -> dict[str, Any]:
-    """Load and validate a single-document Argo custom resource manifest."""
+def _load_manifests(path: Path) -> list[dict[str, Any]]:
+    """Load and validate every Argo custom resource document of a manifest file."""
     import yaml
 
     if not path.exists() or not path.is_file():
@@ -118,15 +121,31 @@ def _load_manifest(path: Path) -> dict[str, Any]:
         raise typer.Exit(1)
 
     try:
-        manifest = yaml.safe_load(path.read_text(encoding="utf-8"))
+        documents = [
+            document
+            for document in yaml.safe_load_all(path.read_text(encoding="utf-8"))
+            if document is not None
+        ]
     except (OSError, yaml.YAMLError) as exc:
         print_error(f"Failed parsing manifest '{path}': {exc}", prefix=False)
         raise typer.Exit(1) from exc
 
-    if not isinstance(manifest, dict):
+    if not documents:
+        print_error(f"Manifest '{path}' must contain a resource document", prefix=False)
+        raise typer.Exit(1)
+    if not all(isinstance(document, dict) for document in documents):
+        print_error(f"Manifest '{path}' must contain resource documents", prefix=False)
+        raise typer.Exit(1)
+    return documents
+
+
+def _load_manifest(path: Path) -> dict[str, Any]:
+    """Load and validate a single-document Argo custom resource manifest."""
+    documents = _load_manifests(path)
+    if len(documents) != 1:
         print_error(f"Manifest '{path}' must contain a single resource document", prefix=False)
         raise typer.Exit(1)
-    return manifest
+    return documents[0]
 
 
 def _rollout_status_table(state: ArgoRolloutState) -> TablePayload:
@@ -377,6 +396,50 @@ def _pin_check_line(check: PinCheck) -> tuple[bool, str]:
 # =============================================================================
 
 
+def _workspace_roots(tree_repo: Path | None) -> tuple[Path, ...]:
+    """The folders that a manifest of a bootstrap must resolve inside: the checkout, the current
+    folder, the temporary folder, and the repository of the environment tree."""
+    import tempfile
+
+    from devops_cli.core.repo import find_repo_root
+
+    roots = [find_repo_root().resolve(), Path.cwd().resolve()]
+    roots.append(Path(tempfile.gettempdir()).resolve())
+    if tree_repo is not None:
+        roots.append(tree_repo.resolve())
+    return tuple(roots)
+
+
+def _bootstrap_manifests_to_apply(
+    root_app_path: Path, tree_repo: Path | None
+) -> list[tuple[BootstrapManifest, dict[str, Any]]]:
+    """Each manifest that the bootstrap applies, in order, with the document that it holds.
+
+    Raises:
+        typer.Exit: a manifest resolves outside the workspace, or it holds no resource document.
+    """
+    from devops_cli.argo.argo_plans import bootstrap_manifests
+
+    roots = _workspace_roots(tree_repo)
+    loaded: list[tuple[BootstrapManifest, dict[str, Any]]] = []
+    for item in bootstrap_manifests(root_app_path):
+        resolved = item.path.resolve()
+        if not any(resolved.is_relative_to(root) for root in roots):
+            print_error(
+                f"Bootstrap manifest '{item.path}' resolves outside allowed workspace or "
+                "temporary directory",
+                prefix=False,
+            )
+            raise typer.Exit(1)
+        loaded.extend((item, document) for document in _load_manifests(resolved))
+    return loaded
+
+
+def _manifest_namespace(manifest: dict[str, Any]) -> str:
+    """The namespace that a manifest names, else the namespace of Argo CD."""
+    return str((manifest.get("metadata") or {}).get("namespace", "") or DEFAULT_ARGOCD_NAMESPACE)
+
+
 @cd_apps_app.command("bootstrap-gitops")
 @dry_run_class("request-plan")
 def cd_apps_bootstrap_gitops(
@@ -398,7 +461,8 @@ def cd_apps_bootstrap_gitops(
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """Apply the GitOps root Application to bootstrap local project orchestration."""
+    """Apply the AppProjects of the tree, then the GitOps root Application, to bootstrap local
+    project orchestration."""
     tree_repo: Path | None = None
     if root_app_path is None:
         from devops_cli.k8s.environment import resolve_environment
@@ -425,39 +489,19 @@ def cd_apps_bootstrap_gitops(
         )
         raise typer.Exit(1)
 
-    import tempfile
-
-    from devops_cli.core.repo import find_repo_root
-
-    repo_root = find_repo_root().resolve()
-    cwd_root = Path.cwd().resolve()
-    temp_root = Path(tempfile.gettempdir()).resolve()
-    if not (
-        resolved_manifest.is_relative_to(repo_root)
-        or resolved_manifest.is_relative_to(cwd_root)
-        or resolved_manifest.is_relative_to(temp_root)
-        or (tree_repo is not None and resolved_manifest.is_relative_to(tree_repo))
-    ):
-        print_error(
-            f"Root app manifest '{root_app_path}' resolves outside allowed workspace or temporary directory",
-            prefix=False,
-        )
-        raise typer.Exit(1)
-
-    manifest = _load_manifest(resolved_manifest)
-    namespace = str(
-        (manifest.get("metadata") or {}).get("namespace", "") or DEFAULT_ARGOCD_NAMESPACE
-    )
-
+    manifests = _bootstrap_manifests_to_apply(root_app_path, tree_repo)
     try:
-        applied = get_argo_crd_service(context=context).apply_application(
-            manifest, namespace=namespace
-        )
+        service = get_argo_crd_service(context=context)
+        for item, manifest in manifests:
+            applied = ArgoResourceState.from_manifest(
+                service.apply_resource(
+                    item.plural, manifest, namespace=_manifest_namespace(manifest)
+                )
+            )
+            print_success(f"GitOps {item.kind} '{applied.name}' applied from {item.path}")
     except ArgoError as exc:
         print_error(f"Failed to bootstrap GitOps root app: {exc}", prefix=False)
         raise typer.Exit(1) from exc
-
-    print_success(f"GitOps root Application '{applied.name}' applied from {root_app_path}")
 
 
 # =============================================================================

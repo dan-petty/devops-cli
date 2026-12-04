@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from devops_cli.dry_run import set_dry_run
+from tests.support.fakes.kubernetes import FakeCluster
 from tests.support.fakes.process import ProcessFake
 from tests.support.k8s_commands import write_chart_applications
 from tests.support.k8s_tree import write_gateway_render_inputs
@@ -197,6 +198,125 @@ def test_bootstrap_gitops_applies_the_root_application_of_the_tree(
     result = cli("argo", "cd", "applications", "bootstrap-gitops", "--dry-run")
 
     assert (result.exit_code, str(root_application) in "".join(result.output.split())) == (0, True)
+
+
+def _write_bootstrap_manifests(tree: Path, *, projects: bool) -> Path:
+    """Write the root Application of the tree, with the AppProjects beside it on request. Each
+    document names a resource, as a manifest that the cluster admits does."""
+    folder = tree / "argocd" / "bootstrap"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "bootstrap.yaml").write_text(
+        "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: bootstrap\n",
+        "utf-8",
+    )
+    if projects:
+        (folder / "appprojects.yaml").write_text(
+            "apiVersion: argoproj.io/v1alpha1\nkind: AppProject\nmetadata:\n  name: root\n",
+            "utf-8",
+        )
+    return folder
+
+
+def _applied_plurals(cluster: FakeCluster) -> list[str]:
+    """The plural of each custom resource that the cluster fake received a create for, in order."""
+    return [
+        kwargs["plural"]
+        for method, kwargs in cluster.custom_objects.calls
+        if method == "create_namespaced_custom_object"
+    ]
+
+
+def test_bootstrap_gitops_applies_the_app_projects_before_the_root_application(
+    cli: Callable[..., Any], environment_repo: Path, cluster: FakeCluster
+) -> None:
+    """A tree that holds the projects file beside its root Application gets the AppProject first,
+    so Argo CD admits the Application whose project it declares."""
+    _write_bootstrap_manifests(environment_repo / "k8s", projects=True)
+
+    result = cli("argo", "cd", "applications", "bootstrap-gitops")
+
+    assert (result.exit_code, _applied_plurals(cluster)) == (0, ["appprojects", "applications"])
+
+
+def test_bootstrap_gitops_applies_the_root_application_alone_without_the_projects_file(
+    cli: Callable[..., Any], environment_repo: Path, cluster: FakeCluster
+) -> None:
+    _write_bootstrap_manifests(environment_repo / "k8s", projects=False)
+
+    result = cli("argo", "cd", "applications", "bootstrap-gitops")
+
+    assert (result.exit_code, _applied_plurals(cluster)) == (0, ["applications"])
+
+
+def test_the_dry_run_of_bootstrap_gitops_lists_the_app_projects_first(
+    cli: Callable[..., Any], environment_repo: Path, cluster: FakeCluster
+) -> None:
+    _write_bootstrap_manifests(environment_repo / "k8s", projects=True)
+
+    result = cli("argo", "cd", "applications", "bootstrap-gitops", "--dry-run")
+
+    lines = [" ".join(line.split()) for line in result.output.splitlines()]
+    projects = next(number for number, line in enumerate(lines) if "appprojects.yaml" in line)
+    application = next(number for number, line in enumerate(lines) if "bootstrap.yaml" in line)
+    assert (result.exit_code, projects < application, cluster.custom_objects.calls) == (
+        0,
+        True,
+        [],
+    )
+
+
+def test_bootstrap_gitops_refuses_a_projects_file_with_no_resource_document(
+    cli: Callable[..., Any], environment_repo: Path, cluster: FakeCluster
+) -> None:
+    folder = _write_bootstrap_manifests(environment_repo / "k8s", projects=True)
+    (folder / "appprojects.yaml").write_text("---\n", "utf-8")
+
+    result = cli("argo", "cd", "applications", "bootstrap-gitops")
+
+    assert (result.exit_code, _applied_plurals(cluster)) == (1, [])
+
+
+def test_bootstrap_gitops_refuses_a_projects_file_that_is_no_resource(
+    cli: Callable[..., Any], environment_repo: Path, cluster: FakeCluster
+) -> None:
+    folder = _write_bootstrap_manifests(environment_repo / "k8s", projects=True)
+    (folder / "appprojects.yaml").write_text("- a list is no resource\n", "utf-8")
+
+    result = cli("argo", "cd", "applications", "bootstrap-gitops")
+
+    assert (result.exit_code, _applied_plurals(cluster)) == (1, [])
+
+
+def test_bootstrap_gitops_refuses_a_manifest_outside_the_workspace(
+    cli: Callable[..., Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    cluster: FakeCluster,
+) -> None:
+    """A manifest that resolves outside the checkout, the current folder and the temporary
+    folder is refused, so the command reads no file of the host."""
+    folder = tmp_path / "elsewhere"
+    folder.mkdir()
+    (folder / "bootstrap.yaml").write_text("kind: Application\n", "utf-8")
+    (folder / "appprojects.yaml").write_text("kind: AppProject\n", "utf-8")
+    (tmp_path / "work").mkdir()
+    monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path / "temp"))
+    monkeypatch.chdir(tmp_path / "work")
+
+    result = cli(
+        "argo",
+        "cd",
+        "applications",
+        "bootstrap-gitops",
+        "--root-app",
+        str(folder / "bootstrap.yaml"),
+    )
+
+    assert (
+        result.exit_code,
+        "outside allowed workspace" in result.output,
+        cluster.custom_objects.calls,
+    ) == (1, True, [])
 
 
 def test_gitops_sync_syncs_the_last_root_application_of_the_settings(

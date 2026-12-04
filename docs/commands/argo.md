@@ -198,7 +198,8 @@ devops argo cd applications get [OPTIONS] <name>
 
 #### `devops argo cd applications bootstrap-gitops`
 
-**Apply the GitOps root Application to bootstrap local project orchestration.**
+**Apply the AppProjects of the tree, then the GitOps root Application, to bootstrap local
+project orchestration.**
 
 ```bash
 devops argo cd applications bootstrap-gitops [OPTIONS]

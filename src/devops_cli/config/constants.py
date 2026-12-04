@@ -2831,6 +2831,7 @@ CONST_TF_CONVERGE_KUBECONFIG: Final[str] = ".kube/config"
 CONST_ARGO_API_GROUP: Final[str] = "argoproj.io"
 CONST_ARGO_API_VERSION: Final[str] = "v1alpha1"
 
+CONST_ARGO_PLURAL_APP_PROJECTS: Final[str] = "appprojects"
 CONST_ARGO_PLURAL_APPLICATIONS: Final[str] = "applications"
 CONST_ARGO_PLURAL_ROLLOUTS: Final[str] = "rollouts"
 CONST_ARGO_PLURAL_WORKFLOWS: Final[str] = "workflows"
