@@ -3831,12 +3831,14 @@ CONST_ROADMAP_REFINE_MAX_TRIES: Final[int] = 3
 # 2026-12-03, #8248): adopt the tool, and keep the item.
 CONST_ROADMAP_REFINE_MIN_OPTIONS: Final[int] = 2
 # The version of the rules that set the next step of refine: the time from which they hold. A round
-# records it as `refine.rules`. A wait on a person that older rules set gets one new round: the
-# record holds an older version, or, when it holds none, refine's last comment is older (#4795). A
-# change to a rule that sets a next step sets a later time in its pull request. This one gives the
-# question of a `covers` verdict to the refine model (#8248), so an item that waits on a person
-# for that question gets one new round.
-CONST_ROADMAP_REFINE_RULES_SINCE: Final[datetime] = datetime(2026, 12, 3, 16, 0, 0, tzinfo=UTC)
+# records it as `refine.rules`, also when its job fails. A wait on a person that older rules set gets
+# one new round: the record holds an older version, or, when it holds none, refine's last comment is
+# older (#4795). A `failed` wait that older rules set gets one new round too, with its count of tries
+# at 1, and a `failed` record with no version counts as older (#8185). A change to a rule that sets a
+# next step sets a later time in its pull request. This one gives the step `failed` its new round
+# (#8185), after the rule of the question resolver (#8248), so each open item that older rules left
+# failed gets one round, and so does each wait on a person that they set.
+CONST_ROADMAP_REFINE_RULES_SINCE: Final[datetime] = datetime(2026, 12, 3, 18, 0, 0, tzinfo=UTC)
 # The budget of one item's investigation (#2398): its model requests and tool calls, the calls
 # one turn can make (the function tools go when fewer are left), and the lines and characters of
 # one tool answer, so the run stays inside the analysis context window. qwen3.8:27b made two
