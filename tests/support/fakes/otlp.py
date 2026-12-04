@@ -108,6 +108,37 @@ def protobuf_traces_payload(body: bytes) -> dict[str, Any]:
     return payload
 
 
+def protobuf_metrics_payload(body: bytes) -> dict[str, Any]:
+    """An OTLP/HTTP protobuf metrics request decoded to OTLP/JSON shape."""
+    from google.protobuf.json_format import MessageToDict
+    from opentelemetry.proto.collector.metrics.v1.metrics_service_pb2 import (
+        ExportMetricsServiceRequest,
+    )
+
+    return MessageToDict(
+        ExportMetricsServiceRequest.FromString(body),
+        use_integers_for_enums=True,
+    )
+
+
+def protobuf_logs_payload(body: bytes) -> dict[str, Any]:
+    """An OTLP/HTTP protobuf logs request decoded to OTLP/JSON shape with hex ids."""
+    from google.protobuf.json_format import MessageToDict
+    from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import (
+        ExportLogsServiceRequest,
+    )
+
+    payload = MessageToDict(
+        ExportLogsServiceRequest.FromString(body),
+        use_integers_for_enums=True,
+    )
+    for resource in payload.get("resourceLogs", []):
+        for scope in resource.get("scopeLogs", []):
+            for record in scope.get("logRecords", []):
+                _hex_ids(record)
+    return payload
+
+
 def decode_export(signal: OtlpSignal, body: bytes, content_type: str) -> dict[str, Any]:
     """An export request as its OTLP/JSON payload; `ValueError` for a body the fake cannot read."""
     from devops_cli.telemetry.exporter import JSON_CONTENT_TYPE, PROTOBUF_CONTENT_TYPE, OtlpSignal
@@ -115,9 +146,22 @@ def decode_export(signal: OtlpSignal, body: bytes, content_type: str) -> dict[st
     if content_type == JSON_CONTENT_TYPE:
         payload: dict[str, Any] = json.loads(body)
         return payload
-    if content_type == PROTOBUF_CONTENT_TYPE and signal == OtlpSignal.TRACES:
-        return protobuf_traces_payload(body)
+    if content_type == PROTOBUF_CONTENT_TYPE:
+        if signal == OtlpSignal.TRACES:
+            return protobuf_traces_payload(body)
+        if signal == OtlpSignal.METRICS:
+            return protobuf_metrics_payload(body)
+        if signal == OtlpSignal.LOGS:
+            return protobuf_logs_payload(body)
     raise ValueError(f"The OTLP fake cannot decode {content_type} on {signal}")
+
+
+def _point_value(point: dict[str, Any]) -> Any:
+    if "asDouble" in point:
+        return point["asDouble"]
+    if "asInt" in point:
+        return float(point["asInt"])
+    return point.get("sum")
 
 
 def _metric_points(metric: dict[str, Any]) -> list[tuple[dict[str, Any], float]]:
@@ -128,7 +172,7 @@ def _metric_points(metric: dict[str, Any]) -> list[tuple[dict[str, Any], float]]
         or metric["gauge"]
     )
     return [
-        (plain_attributes(point["attributes"]), point.get("asDouble", point.get("sum")))
+        (plain_attributes(point.get("attributes", [])), _point_value(point))
         for point in data["dataPoints"]
     ]
 

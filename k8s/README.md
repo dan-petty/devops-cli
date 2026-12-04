@@ -509,6 +509,8 @@ devops argo cd applications retire-helm-records            # the plan: it reads 
 devops argo cd applications retire-helm-records --confirm
 ```
 
+`devops argo cd applications bootstrap-gitops` applies `argocd/bootstrap/appprojects.yaml` of the folder before the root Application. So the AppProject `root` exists when Argo CD admits Application `bootstrap`, and no hand apply of the projects file comes first. A folder with no projects file keeps one apply. The dry run lists each apply in that order.
+
 A chart that `helm upgrade --install` deployed before Argo CD adopted it keeps its Helm release records: Secrets labelled `owner=helm`, such as `sh.helm.release.v1.prometheus.v48`. Argo CD only renders a chart with `helm template`, so `helm list` still shows the release as `deployed`, and `helm rollback` or `helm uninstall` would act on objects that Argo CD owns. `retire-helm-records` deletes the records of a release when an Application renders it and Argo CD applied each of its top-level objects: the object carries the Application's tracking id, or names the field manager `argocd-controller` (Argo CD writes no tracking id on a CustomResourceDefinition). Every object stays. For a release that does not qualify, the plan names each object that Argo CD did not apply; sync that Application, then run the command again. A record with an owner reference, such as those of the Alloy operator, stays. Argo CD shows a record that is left over as an orphaned resource.
 
 ### Recovery

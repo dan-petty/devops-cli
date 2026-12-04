@@ -469,7 +469,7 @@ def test_build_devops_configmap_change_sets_all_five_annotations_and_keeps_priva
     }
 
     patch_json = build_devops_configmap_history_patch(record, {}, now=fixed_now)
-    sent: list[dict[str, Any]] = []
+    sent: list[Any] = []
     handler = OTelLoggingHandler(exporter=sent.append)
     logger = logging.getLogger("devops_cli.k8s.configmap")
     logger.addHandler(handler)
@@ -482,7 +482,14 @@ def test_build_devops_configmap_change_sets_all_five_annotations_and_keeps_priva
         {
             "annotations": annotations,
             "history": patch_json,
-            "log": sent,
+            "log": [
+                {
+                    "body": rec.body,
+                    "severity_text": rec.severity_text,
+                    "attributes": dict(rec.attributes or {}),
+                }
+                for rec in sent
+            ],
         }
     )
     assert sentinel_repo not in rendered_records
@@ -580,7 +587,7 @@ def test_emit_devops_configmap_changed_log_reaches_otel_handler_at_warning() -> 
     )
     assert record is not None
 
-    sent: list[dict[str, Any]] = []
+    sent: list[Any] = []
     handler = OTelLoggingHandler(exporter=sent.append)
     logger = logging.getLogger("devops_cli.k8s.configmap")
     logger.addHandler(handler)
@@ -591,10 +598,10 @@ def test_emit_devops_configmap_changed_log_reaches_otel_handler_at_warning() -> 
 
     assert len(sent) == 1
     log_rec = sent[0]
-    attrs = {a["key"]: a["value"] for a in log_rec["attributes"]}
+    attrs = dict(log_rec.attributes or {})
     assert (
-        log_rec["severityText"],
-        log_rec["body"],
+        log_rec.severity_text,
+        log_rec.body,
         attrs["log.logger"],
         attrs["changed_settings"],
         attrs["config_template_commit"],
@@ -602,12 +609,12 @@ def test_emit_devops_configmap_changed_log_reaches_otel_handler_at_warning() -> 
         attrs["data_sha256"],
     ) == (
         "WARN",
-        {"stringValue": "configmap_changed"},
-        {"stringValue": "devops_cli.k8s.configmap"},
-        {"stringValue": "ai.model"},
-        {"stringValue": "deadbeef"},
-        {"stringValue": "2026-11-25T12:00:00Z"},
-        {"stringValue": record.data_sha256},
+        "configmap_changed",
+        "devops_cli.k8s.configmap",
+        "ai.model",
+        "deadbeef",
+        "2026-11-25T12:00:00Z",
+        record.data_sha256,
     )
 
 

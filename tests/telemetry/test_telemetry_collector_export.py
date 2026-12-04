@@ -235,20 +235,24 @@ def test_a_commands_own_dry_run_exports_nothing() -> None:
 
 def test_warning_and_error_logs_export_to_v1_logs() -> None:
     """Verify WARNING and ERROR log records export to /v1/logs with trace correlation (#813)."""
+    from opentelemetry._logs import LogRecord, SeverityNumber
+    from opentelemetry.trace import TraceFlags
+
     collector = FakeCollector()
     client = collector.client()
 
     client.export_log_record(
-        {
-            "timeUnixNano": "1000",
-            "observedTimeUnixNano": "1000",
-            "severityNumber": 13,
-            "severityText": "WARN",
-            "body": {"stringValue": "test warning"},
-            "attributes": [],
-            "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
-            "spanId": "00f067aa0ba902b7",
-        }
+        LogRecord(
+            timestamp=1000,
+            observed_timestamp=1000,
+            severity_number=SeverityNumber.WARN,
+            severity_text="WARN",
+            body="test warning",
+            attributes={},
+            trace_id=0x4BF92F3577B34DA6A3CE929D0E0E4736,
+            span_id=0x00F067AA0BA902B7,
+            trace_flags=TraceFlags(TraceFlags.SAMPLED),
+        )
     )
 
     assert [(record["traceId"], record["body"]) for record in collector.log_records] == [
@@ -259,17 +263,20 @@ def test_warning_and_error_logs_export_to_v1_logs() -> None:
 
 def test_dry_run_exports_no_logs(monkeypatch: pytest.MonkeyPatch) -> None:
     """Verify dry run suppresses log export to /v1/logs (#813)."""
+    from opentelemetry._logs import LogRecord, SeverityNumber
+
     collector = FakeCollector()
     client = collector.client()
     monkeypatch.setenv("DEVOPS_CLI_DRY_RUN", "true")
 
     client.export_log_record(
-        {
-            "timeUnixNano": "1000",
-            "severityNumber": 13,
-            "severityText": "WARN",
-            "body": {"stringValue": "dry run warn"},
-        }
+        LogRecord(
+            timestamp=1000,
+            observed_timestamp=1000,
+            severity_number=SeverityNumber.WARN,
+            severity_text="WARN",
+            body="dry run warn",
+        )
     )
 
     assert collector.log_records == []

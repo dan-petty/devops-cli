@@ -2,17 +2,30 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import httpx2
 import pytest
+from graphql import (
+    DocumentNode,
+    FieldNode,
+    OperationDefinitionNode,
+    VariableNode,
+    Visitor,
+    parse,
+    visit,
+)
 
-from devops_cli.config.defaults import DEFAULT_GH_REST_PER_PAGE
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.job_funnel import (
+    _NODE_TIMELINE_QUERY,
+    _SEARCH_QUERY,
     FunnelItem,
     FunnelPath,
     FunnelPull,
+    _window_search,
     build_funnel_report,
     parse_issue_timeline,
     plan_funnel_queries,
@@ -23,33 +36,34 @@ from devops_cli.roadmap.job_result import RoadmapJob, log_job_result
 from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.loki import LokiFake
-from tests.support.roadmap_job_grades import LOKI_URL, SERVICE_STREAM, STAGE_STREAM
+from tests.support.roadmap_funnel import (
+    SEARCH_LIMIT,
+    cross_reference,
+    issue_node,
+    label_event,
+    ready_event,
+    searches,
+    serve_search,
+    source_pull,
+    stamp,
+    timeline,
+)
+from tests.support.roadmap_job_grades import (
+    LOKI_URL,
+    SERVICE_STREAM,
+    STAGE_STREAM,
+    hold_graphql_quota,
+)
 
 _REPO = "example/app"
 _OTHER_REPO = "example/tools"
 # The name of `_REPO` before a rename. GitHub answers a request for it with the data of `_REPO`.
 _OLD_REPO = "example/old-app"
 _SINCE = datetime(2026, 11, 1, tzinfo=UTC)
+_UNTIL = datetime(2026, 11, 24, 12, 0, tzinfo=UTC)
 _NOW = datetime(2026, 11, 24, 12, 0, tzinfo=UTC)
 _API = "https://api.github.com"
-
-
-def _issues_url(asked: str) -> str:
-    return (
-        f"{_API}/repos/{asked}/issues?state=all&sort=updated&direction=desc"
-        f"&since=2026-11-01T00:00:00Z&per_page={DEFAULT_GH_REST_PER_PAGE}"
-    )
-
-
-def _pulls_url(asked: str) -> str:
-    return (
-        f"{_API}/repos/{asked}/pulls?state=all&sort=updated&direction=desc"
-        f"&per_page={DEFAULT_GH_REST_PER_PAGE}"
-    )
-
-
-_ISSUES_URL = _issues_url(_REPO)
-_PULLS_URL = _pulls_url(_REPO)
+_GRAPHQL_REQUEST = f"POST {_API}/graphql"
 
 
 def _ts(year: int, month: int, day: int, hour: int = 12, minute: int = 0) -> datetime:
@@ -101,74 +115,8 @@ def _step(cohort: Any, name: str, *, path: FunnelPath | None = None) -> Any:
     return next(s for s in cohort.steps if s.step == name and s.path == path)
 
 
-def _timeline_url(number: int, asked: str = _REPO) -> str:
-    return f"{_API}/repos/{asked}/issues/{number}/timeline?per_page={DEFAULT_GH_REST_PER_PAGE}"
-
-
-def _listed_issue(number: int, *, created_at: datetime) -> dict[str, Any]:
-    """An issue of `_REPO` in the form of the issue list of GitHub."""
-    return {
-        "number": number,
-        "state": "open",
-        "created_at": created_at.isoformat(),
-        "updated_at": created_at.isoformat(),
-        "repository_url": f"{_API}/repos/{_REPO}",
-        "url": f"{_API}/repos/{_REPO}/issues/{number}",
-        "html_url": f"https://github.com/{_REPO}/issues/{number}",
-    }
-
-
-def _reference(
-    repo: str,
-    number: int,
-    title: str,
-    *,
-    created_at: datetime,
-    merged_at: datetime | None = None,
-) -> dict[str, Any]:
-    """A `cross-referenced` event from pull request `number` of `repo`, in the form of the
-    timeline of GitHub: the source names its repository and holds no head branch."""
-    return {
-        "event": "cross-referenced",
-        "created_at": created_at.isoformat(),
-        "source": {
-            "type": "issue",
-            "issue": {
-                "number": number,
-                "title": title,
-                "state": "closed",
-                "draft": False,
-                "created_at": created_at.isoformat(),
-                "repository_url": f"{_API}/repos/{repo}",
-                "url": f"{_API}/repos/{repo}/issues/{number}",
-                "html_url": f"https://github.com/{repo}/pull/{number}",
-                "pull_request": {
-                    "url": f"{_API}/repos/{repo}/pulls/{number}",
-                    "merged_at": merged_at.isoformat() if merged_at is not None else None,
-                },
-            },
-        },
-    }
-
-
-def _listed_pull(
-    number: int, title: str, *, head_ref: str, created_at: datetime, merged_at: datetime
-) -> dict[str, Any]:
-    """A merged pull request of `_REPO` in the form of the pull request list of GitHub."""
-    return {
-        "number": number,
-        "title": title,
-        "state": "closed",
-        "draft": False,
-        "created_at": created_at.isoformat(),
-        "updated_at": merged_at.isoformat(),
-        "merged_at": merged_at.isoformat(),
-        "head": {"ref": head_ref},
-    }
-
-
 def _ready_item(number: int, asked: str = _REPO) -> FunnelItem:
-    """The item that `_route_ready_item` gives, with no pull request."""
+    """The item that `_serve_ready_item` gives, with no pull request."""
     return FunnelItem(
         repo=asked,
         number=number,
@@ -180,26 +128,23 @@ def _ready_item(number: int, asked: str = _REPO) -> FunnelItem:
     )
 
 
-def _route_ready_item(
-    api: GitHubApiFake, number: int, *references: dict[str, Any], asked: str = _REPO
-) -> None:
-    """Give `_REPO` one item that became Ready on 2026-11-17, with `references` in its
-    timeline. The caller requests the repository by the name `asked`."""
-    api.route(
-        "GET",
-        _issues_url(asked),
-        github_json([_listed_issue(number, created_at=_ts(2026, 11, 17, 9))]),
-    )
-    api.route(
-        "GET",
-        _timeline_url(number, asked),
-        github_json(
-            [
-                _labeled(_ts(2026, 11, 17, 10), "status/new"),
-                _labeled(_ts(2026, 11, 17, 11), "status/ready"),
-                *references,
-            ]
-        ),
+def _serve_ready_item(api: GitHubApiFake, number: int, *references: dict[str, Any]) -> None:
+    """Give the search one item that became Ready on 2026-11-17, with `references` in its
+    timeline."""
+    serve_search(
+        api,
+        [
+            issue_node(
+                number,
+                created_at=_ts(2026, 11, 17, 9),
+                updated_at=_ts(2026, 11, 18, 12),
+                events=[
+                    label_event(_ts(2026, 11, 17, 10), "status/new"),
+                    label_event(_ts(2026, 11, 17, 11), "status/ready"),
+                    *references,
+                ],
+            )
+        ],
     )
 
 
@@ -487,116 +432,90 @@ def test_plan_funnel_queries_use_result_lines_and_repo_filter() -> None:
 def test_reference_from_another_repository_gives_the_item_no_pull_request(
     github_api: GitHubApiFake,
 ) -> None:
-    """A pull request of another repository that names the item is no plan and no delivery of
-    the item, and the funnel reads nothing at its number in the repository of the item (#8178)."""
-    _route_ready_item(
+    """A pull request of another repository that names the item is no plan and no delivery of the
+    item (#8178)."""
+    hold_graphql_quota()
+    _serve_ready_item(
         github_api,
         7,
-        _reference(
-            _OTHER_REPO,
-            207,
-            "feat(tools): use the report of the app",
-            created_at=_ts(2026, 11, 17, 12),
-            merged_at=_ts(2026, 11, 17, 13),
+        cross_reference(
+            _ts(2026, 11, 17, 12),
+            source_pull(
+                207,
+                "feat(tools): use the report of the app",
+                created_at=_ts(2026, 11, 17, 12),
+                head_ref="feat/207-use-the-report",
+                merged_at=_ts(2026, 11, 17, 13),
+            ),
+            is_cross_repository=True,
         ),
     )
-    github_api.route("GET", _PULLS_URL, github_json([]))
 
-    items = read_repo_funnel_items(RepoRef(_REPO), since=_SINCE)
+    items = read_repo_funnel_items(RepoRef(_REPO), since=_SINCE, until=_UNTIL)
 
     assert items == [_ready_item(7)]
-    assert github_api.requested == [f"GET {_ISSUES_URL}", f"GET {_timeline_url(7)}"]
+    assert github_api.requested == [_GRAPHQL_REQUEST]
 
 
-def test_pull_request_with_the_number_of_an_outside_reference_gives_the_item_no_dates(
-    github_api: GitHubApiFake,
-) -> None:
-    """When the repository of the item holds a pull request with the number of a reference from
-    another repository, the item takes no date of that pull request (#8178)."""
-    _route_ready_item(
+def test_the_number_of_an_outside_reference_reads_no_request(github_api: GitHubApiFake) -> None:
+    """The item takes no date of the pull request that the other repository holds at the number of
+    its reference, and the reader sends no request for that number (#8178)."""
+    hold_graphql_quota()
+    _serve_ready_item(
         github_api,
         7,
-        _reference(
-            _OTHER_REPO,
-            207,
-            "feat(tools): use the report of the app",
-            created_at=_ts(2026, 11, 17, 12),
-            merged_at=_ts(2026, 11, 17, 13),
-        ),
-    )
-    github_api.route(
-        "GET",
-        _PULLS_URL,
-        github_json(
-            [
-                _listed_pull(
-                    207,
-                    "feat(app): add an option",
-                    head_ref="feat/3-add-an-option",
-                    created_at=_ts(2026, 11, 18, 8),
-                    merged_at=_ts(2026, 11, 18, 15),
-                )
-            ]
-        ),
-    )
-    github_api.route(
-        "GET",
-        _timeline_url(207),
-        github_json(
-            [{"event": "ready_for_review", "created_at": _ts(2026, 11, 18, 9).isoformat()}]
+        cross_reference(
+            _ts(2026, 11, 17, 12),
+            source_pull(
+                207,
+                "feat(tools): use the report of the app",
+                created_at=_ts(2026, 11, 17, 12),
+                head_ref="feat/207-use-the-report",
+                merged_at=_ts(2026, 11, 17, 13),
+            ),
+            is_cross_repository=True,
         ),
     )
 
-    items = read_repo_funnel_items(RepoRef(_REPO), since=_SINCE)
+    items = read_repo_funnel_items(RepoRef(_REPO), since=_SINCE, until=_UNTIL)
 
     assert items == [_ready_item(7)]
-    assert github_api.requested == [f"GET {_ISSUES_URL}", f"GET {_timeline_url(7)}"]
+    assert [request.url.path for request in github_api.sent] == ["/graphql"]
 
 
 def test_reference_from_the_repository_of_the_item_gives_its_plan_and_delivery(
     github_api: GitHubApiFake,
 ) -> None:
     """A plan pull request and a delivery pull request of the repository of the item that name
-    the item are its plan and its delivery, with the dates that the repository gives."""
-    _route_ready_item(
+    the item are its plan and its delivery, with the dates that the answer gives."""
+    hold_graphql_quota()
+    _serve_ready_item(
         github_api,
         7,
-        _reference(
-            _REPO, 300, "docs(spec): plan #7 report the totals", created_at=_ts(2026, 11, 17, 12)
+        cross_reference(
+            _ts(2026, 11, 17, 12),
+            source_pull(
+                300,
+                "docs(spec): plan #7 report the totals",
+                created_at=_ts(2026, 11, 17, 12),
+                head_ref="docs/openspec/7-report-the-totals",
+                merged_at=_ts(2026, 11, 17, 13),
+            ),
         ),
-        _reference(_REPO, 301, "feat(app): report the totals", created_at=_ts(2026, 11, 17, 14)),
-    )
-    github_api.route(
-        "GET",
-        _PULLS_URL,
-        github_json(
-            [
-                _listed_pull(
-                    301,
-                    "feat(app): report the totals",
-                    head_ref="feat/7-report-the-totals",
-                    created_at=_ts(2026, 11, 17, 14),
-                    merged_at=_ts(2026, 11, 17, 17),
-                ),
-                _listed_pull(
-                    300,
-                    "docs(spec): plan #7 report the totals",
-                    head_ref="docs/openspec/7-report-the-totals",
-                    created_at=_ts(2026, 11, 17, 12),
-                    merged_at=_ts(2026, 11, 17, 13),
-                ),
-            ]
-        ),
-    )
-    github_api.route(
-        "GET",
-        _timeline_url(301),
-        github_json(
-            [{"event": "ready_for_review", "created_at": _ts(2026, 11, 17, 15).isoformat()}]
+        cross_reference(
+            _ts(2026, 11, 17, 14),
+            source_pull(
+                301,
+                "feat(app): report the totals",
+                created_at=_ts(2026, 11, 17, 14),
+                head_ref="feat/7-report-the-totals",
+                merged_at=_ts(2026, 11, 17, 17),
+                events=[ready_event(_ts(2026, 11, 17, 15))],
+            ),
         ),
     )
 
-    items = read_repo_funnel_items(RepoRef(_REPO), since=_SINCE)
+    items = read_repo_funnel_items(RepoRef(_REPO), since=_SINCE, until=_UNTIL)
 
     plan = FunnelPull(
         number=300,
@@ -619,50 +538,41 @@ def test_reference_from_the_repository_of_the_item_gives_its_plan_and_delivery(
         ready_at=_ts(2026, 11, 17, 15),
     )
     assert items == [_ready_item(7).model_copy(update={"plan_pr": plan, "delivery_pr": delivery})]
-    assert github_api.requested == [
-        f"GET {_ISSUES_URL}",
-        f"GET {_timeline_url(7)}",
-        f"GET {_PULLS_URL}",
-        f"GET {_timeline_url(301)}",
-    ]
+    assert github_api.requested == [_GRAPHQL_REQUEST]
 
 
 def test_item_of_a_renamed_repository_keeps_its_pull_request(github_api: GitHubApiFake) -> None:
-    """The repository of the item is the name that GitHub gives, not the name of the caller. When
-    the caller uses the name from before a rename, each answer holds the new name, and a
-    reference from the repository of the item stays the plan pull request of the item."""
-    _route_ready_item(
+    """When the caller uses the name from before a rename, GitHub answers the search for it with
+    the data of the repository, and a reference from that repository stays the plan pull request
+    of the item."""
+    hold_graphql_quota()
+    _serve_ready_item(
         github_api,
         7,
-        _reference(
-            _REPO, 300, "docs(spec): plan #7 report the totals", created_at=_ts(2026, 11, 17, 12)
+        cross_reference(
+            _ts(2026, 11, 17, 12),
+            source_pull(
+                300,
+                "docs(spec): plan #7 report the totals",
+                created_at=_ts(2026, 11, 17, 12),
+                head_ref="docs/openspec/7-report-the-totals",
+                merged_at=_ts(2026, 11, 17, 13),
+            ),
         ),
-        _reference(
-            _OTHER_REPO,
-            207,
-            "feat(tools): use the report of the app",
-            created_at=_ts(2026, 11, 17, 12),
-            merged_at=_ts(2026, 11, 17, 13),
-        ),
-        asked=_OLD_REPO,
-    )
-    github_api.route(
-        "GET",
-        _pulls_url(_OLD_REPO),
-        github_json(
-            [
-                _listed_pull(
-                    300,
-                    "docs(spec): plan #7 report the totals",
-                    head_ref="docs/openspec/7-report-the-totals",
-                    created_at=_ts(2026, 11, 17, 12),
-                    merged_at=_ts(2026, 11, 17, 13),
-                )
-            ]
+        cross_reference(
+            _ts(2026, 11, 17, 12),
+            source_pull(
+                207,
+                "feat(tools): use the report of the app",
+                created_at=_ts(2026, 11, 17, 12),
+                head_ref="feat/207-use-the-report",
+                merged_at=_ts(2026, 11, 17, 13),
+            ),
+            is_cross_repository=True,
         ),
     )
 
-    items = read_repo_funnel_items(RepoRef(_OLD_REPO), since=_SINCE)
+    items = read_repo_funnel_items(RepoRef(_OLD_REPO), since=_SINCE, until=_UNTIL)
 
     plan = FunnelPull(
         number=300,
@@ -675,41 +585,191 @@ def test_item_of_a_renamed_repository_keeps_its_pull_request(github_api: GitHubA
         ready_at=_ts(2026, 11, 17, 12),
     )
     assert items == [_ready_item(7, _OLD_REPO).model_copy(update={"plan_pr": plan})]
-    assert github_api.requested == [
-        f"GET {_issues_url(_OLD_REPO)}",
-        f"GET {_timeline_url(7, _OLD_REPO)}",
-        f"GET {_pulls_url(_OLD_REPO)}",
-    ]
+    assert github_api.requested == [_GRAPHQL_REQUEST]
 
 
-def test_reference_that_names_no_repository_is_read_by_its_number(
+def test_a_reference_whose_source_is_no_pull_request_gives_the_item_no_pull_request(
     github_api: GitHubApiFake,
 ) -> None:
-    """A source that names no repository is compared by its number only, as `answers_request`
-    compares an answer: it stays a pull request of the item."""
-    _route_ready_item(
+    """A cross-reference whose source is an issue names no pull request, so it gives the item no
+    plan and no delivery pull request."""
+    hold_graphql_quota()
+    _serve_ready_item(
         github_api,
         7,
-        _cross_ref_pr(
-            300,
-            "docs(spec): plan #7 report the totals",
-            created_at=_ts(2026, 11, 17, 12),
-            head_ref="docs/openspec/7-report-the-totals",
-            merged_at=_ts(2026, 11, 17, 13),
+        cross_reference(
+            _ts(2026, 11, 17, 12),
+            {"__typename": "Issue"},
         ),
     )
 
-    items = read_repo_funnel_items(RepoRef(_REPO), since=_SINCE)
+    items = read_repo_funnel_items(RepoRef(_REPO), since=_SINCE, until=_UNTIL)
 
-    plan = FunnelPull(
-        number=300,
-        title="docs(spec): plan #7 report the totals",
-        head_ref="docs/openspec/7-report-the-totals",
-        state="closed",
-        draft=False,
-        created_at=_ts(2026, 11, 17, 12),
-        merged_at=_ts(2026, 11, 17, 13),
-        ready_at=_ts(2026, 11, 17, 12),
+    assert items == [_ready_item(7)]
+    assert github_api.requested == [_GRAPHQL_REQUEST]
+
+
+def _ready_issue(number: int, *, updated_at: datetime) -> dict[str, Any]:
+    """One issue of the window that became Ready, with the events that place it."""
+    return issue_node(
+        number,
+        created_at=_SINCE,
+        updated_at=updated_at,
+        events=[
+            label_event(_SINCE, "status/new"),
+            label_event(_SINCE + timedelta(hours=1), "status/ready"),
+        ],
     )
-    assert items == [_ready_item(7).model_copy(update={"plan_pr": plan})]
-    assert github_api.requested == [f"GET {_ISSUES_URL}", f"GET {_timeline_url(7)}"]
+
+
+def test_a_window_of_250_issues_takes_at_most_ten_requests(github_api: GitHubApiFake) -> None:
+    """The number of requests does not grow by one for each issue: the 250 issues of the window
+    take three searches of 100."""
+    hold_graphql_quota()
+    issues = [
+        _ready_issue(number, updated_at=_SINCE + timedelta(hours=number))
+        for number in range(1, 251)
+    ]
+    serve_search(github_api, issues)
+
+    items = read_repo_funnel_items(RepoRef(_REPO), since=_SINCE, until=_UNTIL)
+
+    assert len(items) == 250
+    assert len({item.number for item in items}) == 250
+    assert len(github_api.requested) <= 10
+
+
+def test_a_window_past_the_search_limit_reads_the_earlier_date_slice(
+    github_api: GitHubApiFake,
+) -> None:
+    """A search of the window that holds more results than GitHub returns is split into date
+    slices, and each issue of the window is read once."""
+    hold_graphql_quota()
+    earlier = [
+        _ready_issue(number, updated_at=_SINCE + timedelta(minutes=number * 15))
+        for number in range(1, SEARCH_LIMIT + 51)
+    ]
+    later = [
+        _ready_issue(number, updated_at=_SINCE + timedelta(days=12, minutes=number))
+        for number in range(SEARCH_LIMIT + 51, SEARCH_LIMIT + 101)
+    ]
+    issues = [*earlier, *later]
+    serve_search(github_api, issues)
+
+    items = read_repo_funnel_items(RepoRef(_REPO), since=_SINCE, until=_UNTIL)
+
+    assert len(items) == len(issues)
+    assert len({item.number for item in items}) == len(issues)
+    middle = _SINCE + (_UNTIL - _SINCE) / 2
+    assert any(f"..{stamp(middle)}" in search for search in searches(github_api))
+    assert len(github_api.requested) <= 20
+
+
+def _documents() -> dict[str, DocumentNode]:
+    """The GraphQL documents that the reader sends, parsed."""
+    return {
+        "search": parse(_SEARCH_QUERY),
+        "node": parse(_NODE_TIMELINE_QUERY),
+    }
+
+
+class _Variables(Visitor):
+    """The variables that a document uses, in the arguments of its fields."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.used: set[str] = set()
+
+    def enter_variable(self, node: VariableNode, *_args: object) -> None:
+        self.used.add(node.name.value)
+
+
+@pytest.mark.parametrize("name", ["search", "node"])
+def test_a_query_uses_each_variable_that_it_declares(name: str) -> None:
+    """GitHub refuses a query that declares a variable it does not use, so a timeline that
+    continues must send its cursor as the `after` argument."""
+    document = _documents()[name]
+    operation = document.definitions[0]
+    assert isinstance(operation, OperationDefinitionNode)
+    declared = {definition.variable.name.value for definition in operation.variable_definitions}
+    used = _Variables()
+    visit(document, used)
+
+    assert used.used == declared
+
+
+def test_the_timeline_query_of_a_node_reads_after_the_cursor() -> None:
+    """Without `after`, each request of a timeline past one page reads its first page again."""
+    assert _NODE_TIMELINE_QUERY.count("after: $cursor") == 2
+    assert "after: $cursor" not in _SEARCH_QUERY.split("nodes {", 1)[1]
+
+
+def test_the_search_asks_for_the_type_of_each_result() -> None:
+    """The reader keeps the nodes whose `__typename` is `Issue`, so the search must ask for it."""
+    search = _documents()["search"].definitions[0]
+    assert isinstance(search, OperationDefinitionNode)
+    result = search.selection_set.selections[0]
+    assert isinstance(result, FieldNode)
+    assert result.selection_set is not None
+    nodes = next(
+        field
+        for field in result.selection_set.selections
+        if isinstance(field, FieldNode) and field.name.value == "nodes"
+    )
+    assert nodes.selection_set is not None
+    assert "__typename" in {
+        field.name.value for field in nodes.selection_set.selections if isinstance(field, FieldNode)
+    }
+
+
+def test_a_search_of_the_window_holds_one_updated_range() -> None:
+    """GitHub applies one `updated:` qualifier only, so a window is one range, not two bounds."""
+    search = _window_search(RepoRef(_REPO), _SINCE, _UNTIL)
+
+    assert search == (f"repo:{_REPO} is:issue updated:{stamp(_SINCE)}..{stamp(_UNTIL)}")
+    assert search.count("updated:") == 1
+
+
+def test_a_timeline_past_one_page_continues_by_node_id(github_api: GitHubApiFake) -> None:
+    """An issue whose timeline has more than one page is read on by its node ID, so a Ready event
+    past the first page still places the item."""
+    hold_graphql_quota()
+    serve_search(
+        github_api,
+        [
+            issue_node(
+                7,
+                created_at=_ts(2026, 11, 17, 9),
+                updated_at=_ts(2026, 11, 18, 12),
+                events=[label_event(_ts(2026, 11, 17, 10), "status/new")],
+                cursor="page-2",
+            )
+        ],
+    )
+
+    def answer(request: httpx2.Request) -> httpx2.Response | None:
+        if request.url.path != "/graphql":
+            return None
+        variables = json.loads(request.content).get("variables") or {}
+        if variables.get("id") != "I_7":
+            return None
+        return github_json(
+            {
+                "data": {
+                    "node": {
+                        "__typename": "Issue",
+                        "id": "I_7",
+                        "timelineItems": timeline(
+                            [label_event(_ts(2026, 11, 17, 11), "status/ready")]
+                        ),
+                    }
+                }
+            }
+        )
+
+    github_api.serve(answer)
+
+    items = read_repo_funnel_items(RepoRef(_REPO), since=_SINCE, until=_UNTIL)
+
+    assert items == [_ready_item(7)]
+    assert github_api.requested == [_GRAPHQL_REQUEST, _GRAPHQL_REQUEST]

@@ -59,7 +59,7 @@ def test_attach_trace_correlation_filter() -> None:
 
 
 def test_otel_logging_handler_formats_otlp_log_record() -> None:
-    sent_records: list[dict[str, Any]] = []
+    sent_records: list[Any] = []
     exporter = MagicMock(side_effect=lambda record: sent_records.append(record))
     handler = OTelLoggingHandler(exporter=exporter)
     handler.setLevel(logging.WARNING)
@@ -81,15 +81,15 @@ def test_otel_logging_handler_formats_otlp_log_record() -> None:
 
     assert len(sent_records) == 1
     log_rec = sent_records[0]
-    assert log_rec["severityNumber"] == 13
-    assert log_rec["severityText"] == "WARN"
-    assert log_rec["body"] == {"stringValue": "Warning event: disk high"}
-    assert log_rec["traceId"] == "4bf92f3577b34da6a3ce929d0e0e4736"
-    assert log_rec["spanId"] == "00f067aa0ba902b7"
-    attrs = {a["key"]: a["value"] for a in log_rec["attributes"]}
-    assert attrs["log.logger"] == {"stringValue": "test.component"}
-    assert attrs["code.function"] == {"stringValue": "run_check"}
-    assert attrs["code.lineno"] == {"intValue": "42"}
+    assert log_rec.severity_number.value == 13
+    assert log_rec.severity_text == "WARN"
+    assert log_rec.body == "Warning event: disk high"
+    assert format(log_rec.trace_id, "032x") == "4bf92f3577b34da6a3ce929d0e0e4736"
+    assert format(log_rec.span_id, "016x") == "00f067aa0ba902b7"
+    attrs = dict(log_rec.attributes or {})
+    assert attrs["log.logger"] == "test.component"
+    assert attrs["code.function"] == "run_check"
+    assert attrs["code.lineno"] == 42
 
 
 def test_otel_logging_handler_filters_below_warning() -> None:
@@ -109,7 +109,7 @@ def test_otel_logging_handler_filters_below_warning() -> None:
 
 
 def test_otel_logging_handler_masks_secrets_and_omits_prompt_reply() -> None:
-    sent_records: list[dict[str, Any]] = []
+    sent_records: list[Any] = []
     exporter = MagicMock(side_effect=lambda record: sent_records.append(record))
     handler = OTelLoggingHandler(exporter=exporter)
 
@@ -130,13 +130,13 @@ def test_otel_logging_handler_masks_secrets_and_omits_prompt_reply() -> None:
 
     assert len(sent_records) == 1
     log_rec = sent_records[0]
-    assert log_rec["severityNumber"] == 17
-    assert log_rec["severityText"] == "ERROR"
-    body_text = log_rec["body"]["stringValue"]
+    assert log_rec.severity_number.value == 17
+    assert log_rec.severity_text == "ERROR"
+    body_text = str(log_rec.body)
     assert FAKE_GITHUB_TOKEN not in body_text
     assert "<masked-github-token>" in body_text
 
-    attr_keys = [a["key"] for a in log_rec["attributes"]]
+    attr_keys = list((log_rec.attributes or {}).keys())
     assert "gen_ai.prompt" not in attr_keys
     assert "prompt" not in attr_keys
     assert "reply" not in attr_keys
@@ -163,7 +163,7 @@ def test_otel_logging_handler_prevents_telemetry_recursion() -> None:
 
 def test_otel_logging_handler_exports_job_result_at_info() -> None:
     """OTelLoggingHandler exports devops_cli.roadmap.job_result records at INFO."""
-    sent_records: list[dict[str, Any]] = []
+    sent_records: list[Any] = []
     exporter = MagicMock(side_effect=lambda record: sent_records.append(record))
     handler = OTelLoggingHandler(exporter=exporter)
 
@@ -178,8 +178,8 @@ def test_otel_logging_handler_exports_job_result_at_info() -> None:
     )
     handler.handle(record)
     assert len(sent_records) == 1
-    assert sent_records[0]["severityText"] == "INFO"
-    assert "roadmap job result: job=stage" in sent_records[0]["body"]["stringValue"]
+    assert sent_records[0].severity_text == "INFO"
+    assert "roadmap job result: job=stage" in str(sent_records[0].body)
 
 
 def test_job_result_line_exported_when_root_logger_at_warning(otlp: FakeCollector) -> None:

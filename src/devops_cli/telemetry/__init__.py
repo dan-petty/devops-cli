@@ -16,7 +16,6 @@ if TYPE_CHECKING:
     )
     from devops_cli.telemetry.logfire import (
         LogfireBridge,
-        LogfireOTelBridgeProcessor,
         LogfireStatus,
         get_logfire_bridge,
         reset_logfire_bridge,
@@ -48,7 +47,6 @@ if TYPE_CHECKING:
         inject_env,
         inject_headers,
         new_trace_context,
-        parse_traceparent,
     )
     from devops_cli.telemetry.repo_context import (
         RepoContextFilter,
@@ -99,7 +97,6 @@ _ATTR_MAP: dict[str, tuple[str, str]] = {
     "generate_traceparent": ("devops_cli.telemetry.context", "generate_traceparent"),
     "inject_traceparent_headers": ("devops_cli.telemetry.context", "inject_traceparent_headers"),
     "LogfireBridge": ("devops_cli.telemetry.logfire", "LogfireBridge"),
-    "LogfireOTelBridgeProcessor": ("devops_cli.telemetry.logfire", "LogfireOTelBridgeProcessor"),
     "LogfireStatus": ("devops_cli.telemetry.logfire", "LogfireStatus"),
     "get_logfire_bridge": ("devops_cli.telemetry.logfire", "get_logfire_bridge"),
     "reset_logfire_bridge": ("devops_cli.telemetry.logfire", "reset_logfire_bridge"),
@@ -138,7 +135,6 @@ _ATTR_MAP: dict[str, tuple[str, str]] = {
     "inject_env": ("devops_cli.telemetry.propagation", "inject_env"),
     "inject_headers": ("devops_cli.telemetry.propagation", "inject_headers"),
     "new_trace_context": ("devops_cli.telemetry.propagation", "new_trace_context"),
-    "parse_traceparent": ("devops_cli.telemetry.propagation", "parse_traceparent"),
     "emit_service_status_telemetry": (
         "devops_cli.telemetry.service_status",
         "emit_service_status_telemetry",
@@ -192,7 +188,6 @@ __all__ = [
     "ContextPropagatingThreadPoolExecutor",
     "InMemoryMetricsRegistry",
     "LogfireBridge",
-    "LogfireOTelBridgeProcessor",
     "LogfireStatus",
     "MemoryAllocationItem",
     "MemoryProfileReport",
@@ -233,7 +228,6 @@ __all__ = [
     "inject_traceparent_headers",
     "new_trace_context",
     "normalize_tempo_spans",
-    "parse_traceparent",
     "profile_custom_callable",
     "profile_fastmcp_workload",
     "profile_http_pool_workload",

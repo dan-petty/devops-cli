@@ -630,10 +630,15 @@ def test_the_validation_error_holds_no_key_the_model_invented(
 ) -> None:
     """Verify the error's message carries the violation count and error types alone, so a key
     the model invented reaches neither the message nor the chat_structured span nor a log."""
+    from devops_cli.telemetry.exporter import OtlpSignal
+    from tests.support.fakes.otlp import decode_export
+
     config(telemetry={"enabled": True})
     exported: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        get_tracer(), "_send_payload", lambda _path, payload: exported.append(payload)
+        get_tracer(),
+        "export_encoded",
+        lambda sig, body, ct: (exported.append(decode_export(OtlpSignal(sig), body, ct)), True)[1],
     )
     client = _structured_client()
     serve_llm(web, _answering("gateway", _INVENTED_KEY))
@@ -644,6 +649,7 @@ def test_the_validation_error_holds_no_key_the_model_invented(
     ):
         client.chat_structured(_SYSTEM, _PROMPT, RefinementProposal, backoff_seconds=0)
 
+    get_tracer().flush()
     spans = [
         span
         for payload in exported

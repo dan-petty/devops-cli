@@ -1930,7 +1930,7 @@ class RoadmapCommandHelp:
     )
     eval_funnel_loki_url: str = "The Loki to query. Without it, the loki.url setting."
     eval_funnel_dry_run: str = (
-        "Send no request: print the planned GitHub REST and Loki LogQL queries."
+        "Send no request: print the planned GitHub GraphQL searches and Loki LogQL queries."
     )
     run: str = (
         "Run the roadmap jobs that are due, in order: metrics, then intake, refine and "

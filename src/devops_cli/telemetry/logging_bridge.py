@@ -7,15 +7,17 @@ import threading
 import time
 import traceback
 from collections.abc import Callable
-from typing import Any, Final, override
+from typing import TYPE_CHECKING, Any, Final, override
 
 from devops_cli.config.constants import CONST_COMMAND_RESULT_LOGGER
 from devops_cli.security.sanitizer import mask_secrets
 from devops_cli.telemetry.tracer import (
     _normalize_code_filepath,
-    _to_otlp_any_value,
     get_current_span_context,
 )
+
+if TYPE_CHECKING:
+    from opentelemetry._logs import LogRecord
 
 _LOG_RECURSION_GUARD = threading.local()
 
@@ -137,36 +139,51 @@ def _extract_record_attributes(record: logging.LogRecord) -> dict[str, Any]:
     return attrs
 
 
-def _build_log_entry(record: logging.LogRecord) -> dict[str, Any]:
-    """Construct an OTLP log record payload from a standard logging LogRecord."""
-    now_nano = str(int(time.time() * 1e9))
-    created_nano = str(int(record.created * 1e9))
+_HEX_DIGITS: Final[frozenset[str]] = frozenset("0123456789abcdefABCDEF")
+
+
+def _parse_hex_id(raw: Any) -> int:
+    """Parse a hex trace/span id into an integer, returning 0 when absent or non-hex."""
+    if not isinstance(raw, str) or not raw:
+        return 0
+    if not all(ch in _HEX_DIGITS for ch in raw):
+        return 0
+    return int(raw, 16)
+
+
+def _build_log_entry(record: logging.LogRecord) -> LogRecord:
+    """Construct an OpenTelemetry SDK `LogRecord` from a standard logging LogRecord."""
+    from opentelemetry._logs import LogRecord, SeverityNumber
+    from opentelemetry.trace import TraceFlags
+
+    now_nano = time.time_ns()
+    created_nano = int(record.created * 1e9)
     sev_num, sev_txt = _log_level_to_severity(record.levelno)
     body_text = mask_secrets(record.getMessage())
     attrs = _extract_record_attributes(record)
 
     ctx = get_current_span_context() or {}
-    trace_id = getattr(record, "trace_id", None) or ctx.get("trace_id") or ""
-    span_id = getattr(record, "span_id", None) or ctx.get("span_id") or ""
+    trace_id_hex = getattr(record, "trace_id", None) or ctx.get("trace_id") or ""
+    span_id_hex = getattr(record, "span_id", None) or ctx.get("span_id") or ""
+    parsed_trace_id = _parse_hex_id(trace_id_hex)
+    parsed_span_id = _parse_hex_id(span_id_hex)
 
-    entry: dict[str, Any] = {
-        "timeUnixNano": created_nano,
-        "observedTimeUnixNano": now_nano,
-        "severityNumber": sev_num,
-        "severityText": sev_txt,
-        "body": {"stringValue": body_text},
-        "attributes": [{"key": k, "value": _to_otlp_any_value(v)} for k, v in attrs.items()],
-    }
-    if trace_id:
-        entry["traceId"] = str(trace_id)
-    if span_id:
-        entry["spanId"] = str(span_id)
-    return entry
+    return LogRecord(
+        timestamp=created_nano,
+        observed_timestamp=now_nano,
+        trace_id=parsed_trace_id or None,
+        span_id=parsed_span_id or None,
+        trace_flags=TraceFlags(TraceFlags.SAMPLED) if parsed_trace_id else TraceFlags(0),
+        severity_text=sev_txt,
+        severity_number=SeverityNumber(sev_num),
+        body=body_text,
+        attributes=attrs,
+    )
 
 
 def _resolve_exporter(
-    configured: Callable[[dict[str, Any]], None] | None,
-) -> Callable[[dict[str, Any]], None] | None:
+    configured: Callable[[Any], None] | None,
+) -> Callable[[Any], None] | None:
     """Resolve active log exporter callable."""
     if configured is not None:
         return configured
@@ -186,12 +203,12 @@ _INFO_EVENT_LOGGERS: Final[frozenset[str]] = frozenset(
 
 
 class OTelLoggingHandler(logging.Handler):
-    """Logging handler that formats LogRecords into OTLP log records and exports them."""
+    """Logging handler that translates LogRecords into OTel SDK `LogRecord`s and exports them."""
 
     def __init__(
         self,
         level: int = logging.WARNING,
-        exporter: Callable[[dict[str, Any]], None] | None = None,
+        exporter: Callable[[Any], None] | None = None,
     ) -> None:
         super().__init__(level)
         self._min_level = self.level

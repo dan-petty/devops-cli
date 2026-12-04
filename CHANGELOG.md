@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.285.2](https://github.com/dan-petty/devops-cli/compare/v0.285.1...v0.285.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **deps:** update uv to v0.13.13 ([#8479](https://github.com/dan-petty/devops-cli/issues/8479)) ([dd4e77f](https://github.com/dan-petty/devops-cli/commit/dd4e77f7d233a71176e088e331df80d058d994bd))
+* **roadmap:** Give a failed refine item one new round ([#8370](https://github.com/dan-petty/devops-cli/issues/8370)) ([032a2a2](https://github.com/dan-petty/devops-cli/commit/032a2a2663cd8e8460bfe86d36429581e79543f9))
+* **roadmap:** Match a tool only on a structured reference ([#8413](https://github.com/dan-petty/devops-cli/issues/8413)) ([9a571c9](https://github.com/dan-petty/devops-cli/commit/9a571c964898730479ad573854612a5fde62bfd3))
+* **security:** Keep one Trivy result for each file ([#8418](https://github.com/dan-petty/devops-cli/issues/8418)) ([c7754be](https://github.com/dan-petty/devops-cli/commit/c7754be6f4ce989d39c5aa375c6ee9cdea2aaeb7))
+
+
+### Code Refactoring
+
+* **exceptions:** allow validator raises and bound details ([#1877](https://github.com/dan-petty/devops-cli/issues/1877)) ([#8450](https://github.com/dan-petty/devops-cli/issues/8450)) ([a4f052e](https://github.com/dan-petty/devops-cli/commit/a4f052eb87cf2cbcf60b8c64f9bb1de544d65f9e))
+* **roadmap:** remove the last unread stage settings and specs ([#8430](https://github.com/dan-petty/devops-cli/issues/8430)) ([3aa6305](https://github.com/dan-petty/devops-cli/commit/3aa6305a1a3b40027b0d627efd6b1dcaa9913a88)), closes [#8039](https://github.com/dan-petty/devops-cli/issues/8039)
+
 ## [0.285.1](https://github.com/dan-petty/devops-cli/compare/v0.285.0...v0.285.1) (2026-12-04)
 
 

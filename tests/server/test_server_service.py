@@ -81,11 +81,10 @@ from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from devops_cli.telemetry.repo_context import RepoContextFilter
 from devops_cli.telemetry.tracer import (
     OTelTelemetryClient,
-    _from_otlp_any_value,
     get_tracer,
     reset_tracer,
 )
-from tests.support.fakes.otlp import metric_points
+from tests.support.fakes.otlp import decode_export, metric_points, plain_attributes
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.service_stop import stop_error
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until
@@ -930,7 +929,14 @@ def test_service_tracing_middleware_adds_headers_and_skips_probes(
     sent_payloads: list[tuple[str, dict[str, Any]]] = []
     tracer = get_tracer()
     tracer.enabled = True
-    monkeypatch.setattr(tracer, "_send_payload", lambda path, p: sent_payloads.append((path, p)))
+    monkeypatch.setattr(
+        tracer,
+        "export_encoded",
+        lambda sig, body, ct: (
+            sent_payloads.append((str(OtlpSignal(sig)), decode_export(OtlpSignal(sig), body, ct))),
+            True,
+        )[1],
+    )
 
     settings = _make_settings(repos=["example-org/repo1"])
     webhook_secret = "secret-1"
@@ -1001,7 +1007,14 @@ def test_service_creates_single_server_span_and_no_probe_spans(
     sent_payloads: list[tuple[str, dict[str, Any]]] = []
     tracer = get_tracer()
     tracer.enabled = True
-    monkeypatch.setattr(tracer, "_send_payload", lambda path, p: sent_payloads.append((path, p)))
+    monkeypatch.setattr(
+        tracer,
+        "export_encoded",
+        lambda sig, body, ct: (
+            sent_payloads.append((str(OtlpSignal(sig)), decode_export(OtlpSignal(sig), body, ct))),
+            True,
+        )[1],
+    )
 
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
@@ -1070,7 +1083,14 @@ def test_repo_worker_executes_batch_with_span(monkeypatch: pytest.MonkeyPatch) -
     sent_payloads: list[tuple[str, dict[str, Any]]] = []
     tracer = get_tracer()
     tracer.enabled = True
-    monkeypatch.setattr(tracer, "_send_payload", lambda path, p: sent_payloads.append((path, p)))
+    monkeypatch.setattr(
+        tracer,
+        "export_encoded",
+        lambda sig, body, ct: (
+            sent_payloads.append((str(OtlpSignal(sig)), decode_export(OtlpSignal(sig), body, ct))),
+            True,
+        )[1],
+    )
 
     now = datetime.now(UTC)
     batch = TriggerBatch(
@@ -1098,13 +1118,31 @@ def test_repo_worker_executes_batch_with_span(monkeypatch: pytest.MonkeyPatch) -
         clock=lambda: now,
     )
     failing_worker._execute_batch(batch)
+    tracer.flush()
 
-    assert len(sent_payloads) == 2
-    span_ok = sent_payloads[0][1]["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
-    span_err = sent_payloads[1][1]["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
+    spans = [
+        span
+        for path, payload in sent_payloads
+        if path == str(OtlpSignal.TRACES)
+        for rs in payload.get("resourceSpans", [])
+        for ss in rs.get("scopeSpans", [])
+        for span in ss.get("spans", [])
+    ]
+    assert len(spans) == 2
+    span_ok, span_err = spans
 
-    attrs_ok = {a["key"]: _from_otlp_any_value(a["value"]) for a in span_ok["attributes"]}
-    attrs_err = {a["key"]: _from_otlp_any_value(a["value"]) for a in span_err["attributes"]}
+    attrs_ok = {
+        a["key"]: int(a["value"]["intValue"])
+        if "intValue" in a["value"]
+        else next(iter(a["value"].values()))
+        for a in span_ok["attributes"]
+    }
+    attrs_err = {
+        a["key"]: int(a["value"]["intValue"])
+        if "intValue" in a["value"]
+        else next(iter(a["value"].values()))
+        for a in span_err["attributes"]
+    }
 
     assert (
         span_ok["name"],
@@ -1235,11 +1273,12 @@ def test_each_batch_exports_its_ai_requests_before_the_workers_next_batch_starts
     requests recorded."""
     metric_exports: list[dict[str, Any]] = []
 
-    def record(path: str, payload: dict[str, Any]) -> None:
-        if path == OtlpSignal.METRICS:
-            metric_exports.append(payload)
+    def record(signal: OtlpSignal, body: bytes, ct: str) -> bool:
+        if signal == OtlpSignal.METRICS:
+            metric_exports.append(decode_export(OtlpSignal(signal), body, ct))
+        return True
 
-    monkeypatch.setattr(tracer, "_send_payload", record)
+    monkeypatch.setattr(tracer, "export_encoded", record)
     exported_at_start: list[int] = []
 
     def job(batch: TriggerBatch) -> None:
@@ -3177,7 +3216,14 @@ def test_a_round_span_names_its_repository_with_the_vcs_attributes(
     sent_payloads: list[tuple[str, dict[str, Any]]] = []
     tracer = get_tracer()
     tracer.enabled = True
-    monkeypatch.setattr(tracer, "_send_payload", lambda path, p: sent_payloads.append((path, p)))
+    monkeypatch.setattr(
+        tracer,
+        "export_encoded",
+        lambda sig, body, ct: (
+            sent_payloads.append((str(OtlpSignal(sig)), decode_export(OtlpSignal(sig), body, ct))),
+            True,
+        )[1],
+    )
     now = datetime.now(UTC)
     batch = TriggerBatch(
         repo="Example-Org/Repo1",
@@ -3190,9 +3236,10 @@ def test_a_round_span_names_its_repository_with_the_vcs_attributes(
     )
 
     worker._execute_batch(batch)
+    tracer.flush()
 
     span = sent_payloads[0][1]["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
-    attrs = {a["key"]: _from_otlp_any_value(a["value"]) for a in span["attributes"]}
+    attrs = plain_attributes(span["attributes"])
     assert (
         attrs.get("vcs.provider.name"),
         attrs.get("vcs.owner.name"),

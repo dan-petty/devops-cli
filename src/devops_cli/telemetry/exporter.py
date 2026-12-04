@@ -37,8 +37,13 @@ PROBE_FAILED = "Connection probe failed"
 # The protocols of the OpenTelemetry specification that devops-cli sends: both are OTLP/HTTP.
 _HTTP_PROTOCOLS = frozenset({"http/json", "http/protobuf"})
 _GRPC_PORT = 4317
-# An export request with no data is valid OTLP: the collector answers it and stores nothing.
-_EMPTY_TRACES_REQUEST = b'{"resourceSpans":[]}'
+
+
+def _empty_traces_request() -> bytes:
+    """An empty OTLP trace export request encoded as protobuf."""
+    from opentelemetry.exporter.otlp.proto.common.trace_encoder import encode_spans
+
+    return bytes(encode_spans([]).SerializeToString())
 
 
 class OtlpSignal(StrEnum):
@@ -123,8 +128,8 @@ class HttpOtlpExporter:
             with _collector_client(timeout) as client:
                 response = client.post(
                     f"{self.endpoint}{OtlpSignal.TRACES}",
-                    content=_EMPTY_TRACES_REQUEST,
-                    headers={"Content-Type": JSON_CONTENT_TYPE},
+                    content=_empty_traces_request(),
+                    headers={"Content-Type": PROTOBUF_CONTENT_TYPE},
                 )
         except httpx2.HTTPError:
             return ProbeResult(False, PROBE_FAILED)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 from unittest.mock import ANY, MagicMock, patch
 
 import pytest
@@ -20,14 +21,11 @@ from devops_cli.exceptions.telemetry import LogfireConfigurationError
 from devops_cli.main import app
 from devops_cli.telemetry.logfire import (
     LogfireBridge,
-    LogfireOTelBridgeProcessor,
     LogfireStatus,
 )
 from devops_cli.telemetry.tracer import (
-    build_span_waterfall_tree,
     clear_span_buffer,
     get_current_span_context,
-    get_recent_spans,
     record_completed_span,
 )
 
@@ -92,37 +90,25 @@ def test_the_bridge_refuses_to_start_when_logfire_would_add_its_own_exporter(
     assert (configure.called, bridge.is_active()) == (False, False)
 
 
-def test_logfire_otel_bridge_processor_span_forwarding() -> None:
-    """Verify LogfireOTelBridgeProcessor converts finished Logfire spans to internal tracer spans."""
-    processor = LogfireOTelBridgeProcessor()
+def test_the_logfire_bridge_registers_only_seam_processor(
+    otlp: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify LogfireBridge passes only the shared seam `BatchSpanProcessor` without a dict bridge (#2536)."""
+    from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
-    mock_span = MagicMock()
-    mock_span.name = "agent.test_step"
-    mock_span.context.trace_id = 0x1234567890ABCDEF1234567890ABCDEF
-    mock_span.context.span_id = 0x1122334455667788
-    mock_span.parent = None
-    mock_span.start_time = 1_700_000_000_000_000_000
-    mock_span.end_time = 1_700_000_000_050_000_000
-    mock_span.attributes = {"agent.name": "architect", "step": 1}
-    mock_span.status.status_code.name = "OK"
+    from devops_cli.telemetry import logfire as logfire_module
 
-    processor.on_end(mock_span)
+    assert not hasattr(logfire_module, "LogfireOTelBridgeProcessor")
+    bridge = LogfireBridge()
+    with (
+        patch("logfire.configure") as configure,
+        patch("logfire.instrument_pydantic_ai"),
+    ):
+        bridge.configure(settings=Settings())
 
-    spans = get_recent_spans()[:10]
-    assert len(spans) >= 1
-    matched = [s for s in spans if s.get("name") == "agent.test_step"]
-    assert len(matched) == 1
-    record = matched[0]
-    assert record["name"] == "agent.test_step"
-    assert record["traceId"] == format(0x1234567890ABCDEF1234567890ABCDEF, "032x")
-    assert record["spanId"] == format(0x1122334455667788, "016x")
-    assert isinstance(record["attributes"], list)
-    assert any(a.get("key") == "agent.name" for a in record["attributes"])
-
-    nodes = build_span_waterfall_tree([record])
-    assert len(nodes) == 1
-    assert nodes[0].attributes.get("agent.name") == "architect"
-    assert nodes[0].attributes.get("step") == 1
+    processors = configure.call_args.kwargs["additional_span_processors"]
+    assert len(processors) == 1
+    assert isinstance(processors[0], BatchSpanProcessor)
 
 
 def test_logfire_traceparent_propagation() -> None:
@@ -181,49 +167,6 @@ def test_logfire_fastmcp_tool_and_resource() -> None:
     resources = asyncio.run(mcp.list_resources())
     resource_uris = {str(r.uri) for r in resources}
     assert "resource://telemetry/logfire" in resource_uris
-
-
-def test_logfire_otel_bridge_processor_edge_cases() -> None:
-    """Verify processor handles missing context, invalid IDs, parent spans, and flush/shutdown."""
-    processor = LogfireOTelBridgeProcessor()
-
-    # None context
-    mock_span_no_ctx = MagicMock()
-    mock_span_no_ctx.context = None
-    processor.on_end(mock_span_no_ctx)
-
-    # Missing trace_id or span_id
-    mock_span_no_ids = MagicMock()
-    mock_span_no_ids.context.trace_id = None
-    mock_span_no_ids.context.span_id = None
-    processor.on_end(mock_span_no_ids)
-
-    # Parent span
-    mock_span_parent = MagicMock()
-    mock_span_parent.name = "child.span"
-    mock_span_parent.context.trace_id = 0x11111111111111111111111111111111
-    mock_span_parent.context.span_id = 0x2222222222222222
-    mock_parent = MagicMock()
-    mock_parent.span_id = 0x3333333333333333
-    mock_span_parent.parent = mock_parent
-    mock_span_parent.status.status_code.name = "OK"
-    mock_span_parent.attributes = {"key": "val"}
-    processor.on_end(mock_span_parent)
-
-    records = [s for s in get_recent_spans() if s.get("name") == "child.span"]
-    assert len(records) == 1
-    assert records[0]["parentSpanId"] == format(0x3333333333333333, "016x")
-
-    # Exception during processing
-    with patch(
-        "devops_cli.telemetry.logfire.record_completed_span", side_effect=RuntimeError("boom")
-    ):
-        processor.on_end(mock_span_parent)
-
-    # Shutdown, force_flush, and on_start
-    processor.on_start(mock_span_parent)
-    processor.shutdown()
-    assert processor.force_flush() is True
 
 
 def test_logfire_bridge_flush_and_shutdown() -> None:

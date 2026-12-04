@@ -71,15 +71,23 @@ def now(clock: ClockFake) -> ClockFake:
 @pytest.fixture
 def spans(monkeypatch: pytest.MonkeyPatch, config: Callable[..., Any]) -> Iterator[list[Any]]:
     """Every OTLP payload that the tracer sends."""
+    from devops_cli.telemetry.exporter import OtlpSignal
+    from tests.support.fakes.otlp import decode_export
+
     config(telemetry={"enabled": True})
     reset_tracer()
     payloads: list[Any] = []
-    monkeypatch.setattr(get_tracer(), "_send_payload", lambda path, p: payloads.append(p))
+    monkeypatch.setattr(
+        get_tracer(),
+        "export_encoded",
+        lambda sig, body, ct: (payloads.append(decode_export(OtlpSignal(sig), body, ct)), True)[1],
+    )
     yield payloads
     reset_tracer()
 
 
 def _deadline_spans(payloads: list[Any]) -> list[dict[str, Any]]:
+    get_tracer().flush()
     found = [
         span
         for payload in payloads

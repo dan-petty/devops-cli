@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from devops_cli import __version__
+from devops_cli.config.constants import CONST_TRACEPARENT_HEADER
 from devops_cli.config.defaults import (
     DEFAULT_SERVER_DESCRIPTION,
     DEFAULT_SERVER_DOCS_URL,
@@ -22,6 +23,7 @@ from devops_cli.server.routes.health import router as health_router
 from devops_cli.server.routes.status import router as status_router
 from devops_cli.server.routes.telemetry import router as telemetry_router
 from devops_cli.server.routes.workspace import router as workspace_router
+from devops_cli.telemetry.propagation import TraceContext, inject_headers
 from devops_cli.telemetry.tracer import get_tracer
 
 
@@ -94,7 +96,11 @@ def create_app(
             if curr_trace:
                 response.headers["X-Trace-ID"] = curr_trace
                 if curr_span:
-                    response.headers["traceparent"] = f"00-{curr_trace}-{curr_span}-01"
+                    injected = inject_headers(TraceContext(trace_id=curr_trace, span_id=curr_span))
+                    if CONST_TRACEPARENT_HEADER in injected:
+                        response.headers[CONST_TRACEPARENT_HEADER] = injected[
+                            CONST_TRACEPARENT_HEADER
+                        ]
             handle.set_attribute("http.response.status_code", response.status_code)
             handle.set_attribute("http.status_code", response.status_code)
             return response

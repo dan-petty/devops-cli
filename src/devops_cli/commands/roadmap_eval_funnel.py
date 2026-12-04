@@ -1,9 +1,9 @@
 """`devops roadmap eval funnel`: item cohort conversion and cost funnel (#5494).
 
 Follows each item cohort by ISO week of its latest active `status/ready` label event through the
-steps of path `G1` or `continue`, combining paced GitHub REST timeline reads with Loki result-line
-metric instant queries (`RESULT_LINES`). With `--dry-run`, sends 0 requests and prints the planned
-queries.
+steps of path `G1` or `continue`, combining paced GitHub GraphQL searches of the item timelines
+with Loki result-line metric instant queries (`RESULT_LINES`). With `--dry-run`, sends 0 requests
+and prints the planned searches and queries.
 """
 
 from __future__ import annotations
@@ -29,11 +29,12 @@ def _print_plan(since: datetime, repo: str | None, url: str) -> None:
     )
 
     repos = resolve_funnel_repos(repo)
+    now = datetime.now(UTC)
     render_request_plan(
         MESSAGES.roadmap.funnel_dry_run_github,
-        plan_funnel_github_requests(repos, since=since),
+        plan_funnel_github_requests(repos, since=since, until=now),
     )
-    window = loki_window_for(since, datetime.now(UTC))
+    window = loki_window_for(since, now)
     repo_filter = repos[0] if len(repos) == 1 else None
     queries = plan_funnel_queries(repo_filter, window=window)
     endpoint = f"{url.strip().rstrip('/')}/loki/api/v1/query"

@@ -45,15 +45,23 @@ def sent_spans(
     monkeypatch: pytest.MonkeyPatch, config: Callable[..., Any]
 ) -> Iterator[list[dict[str, Any]]]:
     """Capture every OTLP payload the tracer sends."""
+    from devops_cli.telemetry.exporter import OtlpSignal
+    from tests.support.fakes.otlp import decode_export
+
     config(telemetry={"enabled": True})
     reset_tracer()
     payloads: list[dict[str, Any]] = []
-    monkeypatch.setattr(get_tracer(), "_send_payload", lambda path, p: payloads.append(p))
+    monkeypatch.setattr(
+        get_tracer(),
+        "export_encoded",
+        lambda sig, body, ct: (payloads.append(decode_export(OtlpSignal(sig), body, ct)), True)[1],
+    )
     yield payloads
     reset_tracer()
 
 
 def _spans(payloads: list[dict[str, Any]], name: str) -> list[dict[str, Any]]:
+    get_tracer().flush()
     return [
         span
         for payload in payloads
