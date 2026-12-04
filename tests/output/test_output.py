@@ -1182,7 +1182,7 @@ def test_cli_help_panel_renders_at_conftest_width_under_github_actions(monkeypat
 
     assert (
         result.exit_code,
-        typer.rich_utils.FORCE_TERMINAL is None,
+        typer.rich_utils.FORCE_TERMINAL is False,
         max(len(line) for line in lines),
         any(len(line) > 80 for line in lines),
     ) == (0, True, 250, True)

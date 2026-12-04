@@ -856,21 +856,37 @@ def unserved_side_channel_port(prevent_external_network_calls: None) -> Iterator
     Both are best-effort side channels the code under test survives without, and every test
     reaches them, so the floor binds one port for the run that refuses them as an unserved
     workstation does. A test that checks either channel installs its own double.
+
+    The process environment names that port for telemetry for the whole run, so a thread that
+    outlives its test builds its tracer from the real settings and exports to a port that refuses
+    it, never to the default collector at `localhost:4318` (#8325). The environment of a test
+    names the same port, and the floor puts this value back after that test.
     """
     with _bound_refusing_socket() as port:
-        yield port
+        previous = os.environ.get("DEVOPS_CLI_TELEMETRY_ENDPOINT")
+        os.environ["DEVOPS_CLI_TELEMETRY_ENDPOINT"] = f"http://127.0.0.1:{port}"
+        try:
+            yield port
+        finally:
+            if previous is None:
+                os.environ.pop("DEVOPS_CLI_TELEMETRY_ENDPOINT", None)
+            else:
+                os.environ["DEVOPS_CLI_TELEMETRY_ENDPOINT"] = previous
 
 
 # Rich reads COLUMNS once, when a console is built, and `devops_cli.output.console` caches one per
 # process. Set the terminal before any test module is imported, so a console built during
 # collection is not left at the 80-column non-terminal default for its whole xdist worker.
-_TERMINAL_ENV = {"COLUMNS": "250", "NO_COLOR": "1", "TERM": "dumb"}
+# TYPER_USE_RICH=1 pins Rich help for every caller: an agent caller gets plain Click help at 80
+# columns, which ignores COLUMNS and wraps a phrase that a test asserts (#8325).
+_TERMINAL_ENV = {"COLUMNS": "250", "NO_COLOR": "1", "TERM": "dumb", "TYPER_USE_RICH": "1"}
 os.environ.update(_TERMINAL_ENV)
 
 # Typer forces a terminal when GITHUB_ACTIONS, FORCE_COLOR or PY_COLORS is set, which under TERM=dumb
-# causes Rich to report an 80x25 terminal size and ignore COLUMNS. Clear FORCE_TERMINAL so test
-# consoles always honour COLUMNS in every environment (#1041).
-typer.rich_utils.FORCE_TERMINAL = None
+# causes Rich to report an 80x25 terminal size and ignore COLUMNS. `None` leaves Rich's own
+# FORCE_COLOR check in charge, which forces that dumb terminal. False makes test consoles always
+# honour COLUMNS in every environment (#1041, #8325).
+typer.rich_utils.FORCE_TERMINAL = False
 
 
 @pytest.fixture(autouse=True)
@@ -892,7 +908,7 @@ def reset_dry_run_state():
     import devops_cli.dry_run.state as dry_run_state
     import devops_cli.output.console as console_module
 
-    typer.rich_utils.FORCE_TERMINAL = None
+    typer.rich_utils.FORCE_TERMINAL = False
     os.environ.update(_TERMINAL_ENV)
     os.environ.pop("DEVOPS_CLI_DRY_RUN", None)
     dry_run_state.reset_dry_run_state()
