@@ -133,8 +133,14 @@ _ITEM_EVENT_NAMES: Final[Mapping[str, str]] = {
     "UnlabeledEvent": "unlabeled",
 }
 
-_PULL_TIMELINE: Final = f"""
-            timelineItems(itemTypes: [{_PULL_EVENT_TYPES}], first: {_SEARCH_PAGE_SIZE}) {{
+# The paging of a timeline that continues after the cursor of its last page. A first page has none.
+_AFTER_CURSOR: Final = ", after: $cursor"
+
+
+def _pull_timeline(paging: str = "") -> str:
+    """The selection of the ready and draft events of a pull request, with `paging` after `first`."""
+    return f"""
+            timelineItems(itemTypes: [{_PULL_EVENT_TYPES}], first: {_SEARCH_PAGE_SIZE}{paging}) {{
               pageInfo {{ hasNextPage endCursor }}
               nodes {{
                 __typename
@@ -143,8 +149,12 @@ _PULL_TIMELINE: Final = f"""
               }}
             }}"""
 
-_ITEM_TIMELINE: Final = f"""
-            timelineItems(itemTypes: [{_ITEM_EVENT_TYPES}], first: {_SEARCH_PAGE_SIZE}) {{
+
+def _item_timeline(paging: str = "") -> str:
+    """The selection of the label and cross-reference events of an issue, with `paging` after
+    `first`. The pull requests that it names always read their first page."""
+    return f"""
+            timelineItems(itemTypes: [{_ITEM_EVENT_TYPES}], first: {_SEARCH_PAGE_SIZE}{paging}) {{
               pageInfo {{ hasNextPage endCursor }}
               nodes {{
                 __typename
@@ -163,12 +173,13 @@ _ITEM_TIMELINE: Final = f"""
                       state
                       createdAt
                       mergedAt
-                      headRefName{_PULL_TIMELINE}
+                      headRefName{_pull_timeline()}
                     }}
                   }}
                 }}
               }}
             }}"""
+
 
 _SEARCH_QUERY: Final = f"""
 query($search: String!, $cursor: String) {{
@@ -176,11 +187,12 @@ query($search: String!, $cursor: String) {{
     issueCount
     pageInfo {{ hasNextPage endCursor }}
     nodes {{
+      __typename
       ... on Issue {{
         id
         number
         state
-        createdAt{_ITEM_TIMELINE}
+        createdAt{_item_timeline()}
       }}
     }}
   }}
@@ -191,10 +203,10 @@ _NODE_TIMELINE_QUERY: Final = f"""
 query($id: ID!, $cursor: String) {{
   node(id: $id) {{
     ... on Issue {{
-      id{_ITEM_TIMELINE}
+      id{_item_timeline(_AFTER_CURSOR)}
     }}
     ... on PullRequest {{
-      id{_PULL_TIMELINE}
+      id{_pull_timeline(_AFTER_CURSOR)}
     }}
   }}
 }}
@@ -984,7 +996,8 @@ def _rest_state(state: str) -> str:
 
 def _window_search(repo: RepoRef, start: datetime, end: datetime) -> str:
     """The GitHub search of the issues of `repo` that changed in `start..end`."""
-    return f"repo:{repo.display} is:issue updated:>={_stamp(start)} updated:<{_stamp(end)}"
+    # One range, as GitHub applies a lone `updated:` qualifier only: two of them give each issue.
+    return f"repo:{repo.display} is:issue updated:{_stamp(start)}..{_stamp(end)}"
 
 
 def plan_funnel_github_requests(

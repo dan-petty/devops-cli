@@ -70,7 +70,8 @@ def test_dry_run_prints_queries_and_sends_no_request(
 
     assert (result.exit_code, web.sent) == (0, [])
     assert f"POST {_API}/graphql" in result.output
-    assert f"repo:{_REPO} is:issue updated:>=2026-11-01T00:00:00+00:00" in result.output
+    assert f"repo:{_REPO} is:issue updated:2026-11-01T00:00:00+00:00.." in result.output
+    assert "updated:>=" not in result.output
     assert "/timeline" not in result.output
     assert "/loki/api/v1/query" in result.output
 

@@ -8,12 +8,24 @@ from typing import Any
 
 import httpx2
 import pytest
+from graphql import (
+    DocumentNode,
+    FieldNode,
+    OperationDefinitionNode,
+    VariableNode,
+    Visitor,
+    parse,
+    visit,
+)
 
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.job_funnel import (
+    _NODE_TIMELINE_QUERY,
+    _SEARCH_QUERY,
     FunnelItem,
     FunnelPath,
     FunnelPull,
+    _window_search,
     build_funnel_report,
     parse_issue_timeline,
     plan_funnel_queries,
@@ -649,8 +661,73 @@ def test_a_window_past_the_search_limit_reads_the_earlier_date_slice(
     assert len(items) == len(issues)
     assert len({item.number for item in items}) == len(issues)
     middle = _SINCE + (_UNTIL - _SINCE) / 2
-    assert any(f"updated:<{stamp(middle)}" in search for search in searches(github_api))
+    assert any(f"..{stamp(middle)}" in search for search in searches(github_api))
     assert len(github_api.requested) <= 20
+
+
+def _documents() -> dict[str, DocumentNode]:
+    """The GraphQL documents that the reader sends, parsed."""
+    return {
+        "search": parse(_SEARCH_QUERY),
+        "node": parse(_NODE_TIMELINE_QUERY),
+    }
+
+
+class _Variables(Visitor):
+    """The variables that a document uses, in the arguments of its fields."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.used: set[str] = set()
+
+    def enter_variable(self, node: VariableNode, *_args: object) -> None:
+        self.used.add(node.name.value)
+
+
+@pytest.mark.parametrize("name", ["search", "node"])
+def test_a_query_uses_each_variable_that_it_declares(name: str) -> None:
+    """GitHub refuses a query that declares a variable it does not use, so a timeline that
+    continues must send its cursor as the `after` argument."""
+    document = _documents()[name]
+    operation = document.definitions[0]
+    assert isinstance(operation, OperationDefinitionNode)
+    declared = {definition.variable.name.value for definition in operation.variable_definitions}
+    used = _Variables()
+    visit(document, used)
+
+    assert used.used == declared
+
+
+def test_the_timeline_query_of_a_node_reads_after_the_cursor() -> None:
+    """Without `after`, each request of a timeline past one page reads its first page again."""
+    assert _NODE_TIMELINE_QUERY.count("after: $cursor") == 2
+    assert "after: $cursor" not in _SEARCH_QUERY.split("nodes {", 1)[1]
+
+
+def test_the_search_asks_for_the_type_of_each_result() -> None:
+    """The reader keeps the nodes whose `__typename` is `Issue`, so the search must ask for it."""
+    search = _documents()["search"].definitions[0]
+    assert isinstance(search, OperationDefinitionNode)
+    result = search.selection_set.selections[0]
+    assert isinstance(result, FieldNode)
+    assert result.selection_set is not None
+    nodes = next(
+        field
+        for field in result.selection_set.selections
+        if isinstance(field, FieldNode) and field.name.value == "nodes"
+    )
+    assert nodes.selection_set is not None
+    assert "__typename" in {
+        field.name.value for field in nodes.selection_set.selections if isinstance(field, FieldNode)
+    }
+
+
+def test_a_search_of_the_window_holds_one_updated_range() -> None:
+    """GitHub applies one `updated:` qualifier only, so a window is one range, not two bounds."""
+    search = _window_search(RepoRef(_REPO), _SINCE, _UNTIL)
+
+    assert search == (f"repo:{_REPO} is:issue updated:{stamp(_SINCE)}..{stamp(_UNTIL)}")
+    assert search.count("updated:") == 1
 
 
 def test_a_timeline_past_one_page_continues_by_node_id(github_api: GitHubApiFake) -> None:

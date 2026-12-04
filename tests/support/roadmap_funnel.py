@@ -27,8 +27,9 @@ if TYPE_CHECKING:
 PAGE: Final = 100
 SEARCH_LIMIT: Final = 1000
 
-# The `updated:` bounds of a search of the window, as `_window_search` writes them.
-_UPDATED: Final = re.compile(r"updated:(>=|<)(\S+)")
+# The `updated:` range of a search of the window, as `_window_search` writes it. GitHub applies one
+# `updated:` qualifier only, so the fake takes the range form and nothing else.
+_UPDATED: Final = re.compile(r"(?:^| )updated:(\S+)\.\.(\S+)(?: |$)")
 
 
 def stamp(at: datetime) -> str:
@@ -114,9 +115,14 @@ def issue_node(
 
 
 def _window_of(search: str) -> tuple[datetime, datetime]:
-    """The `updated:` bounds that a search of the window holds."""
-    bounds = {sign: datetime.fromisoformat(at) for sign, at in _UPDATED.findall(search)}
-    return bounds[">="], bounds["<"]
+    """The `updated:` range that a search of the window holds, whose two ends GitHub includes."""
+    ranges = _UPDATED.findall(search)
+    if len(ranges) != 1 or len(re.findall(r"updated:", search)) != 1:
+        raise AssertionError(
+            f"GitHub applies one updated: range only, and the search is {search!r}"
+        )
+    start, end = ranges[0]
+    return datetime.fromisoformat(start), datetime.fromisoformat(end)
 
 
 def _page_of(found: list[dict[str, Any]], cursor: int) -> dict[str, Any]:
@@ -144,7 +150,7 @@ def serve_search(api: GitHubApiFake, issues: list[dict[str, Any]]) -> None:
             return None
         start, end = _window_of(search)
         found = sorted(
-            (node for node in issues if start <= datetime.fromisoformat(node["updatedAt"]) < end),
+            (node for node in issues if start <= datetime.fromisoformat(node["updatedAt"]) <= end),
             key=lambda node: node["updatedAt"],
         )
         return github_json({"data": {"search": _page_of(found, int(variables.get("cursor") or 0))}})
