@@ -857,9 +857,22 @@ def unserved_side_channel_port(prevent_external_network_calls: None) -> Iterator
     Both are best-effort side channels the code under test survives without, and every test
     reaches them, so the floor binds one port for the run that refuses them as an unserved
     workstation does. A test that checks either channel installs its own double.
+
+    The process environment names that port for telemetry for the whole run, so a thread that
+    outlives its test builds its tracer from the real settings and exports to a port that refuses
+    it, never to the default collector at `localhost:4318` (#8325). The environment of a test
+    names the same port, and the floor puts this value back after that test.
     """
     with _bound_refusing_socket() as port:
-        yield port
+        previous = os.environ.get("DEVOPS_CLI_TELEMETRY_ENDPOINT")
+        os.environ["DEVOPS_CLI_TELEMETRY_ENDPOINT"] = f"http://127.0.0.1:{port}"
+        try:
+            yield port
+        finally:
+            if previous is None:
+                os.environ.pop("DEVOPS_CLI_TELEMETRY_ENDPOINT", None)
+            else:
+                os.environ["DEVOPS_CLI_TELEMETRY_ENDPOINT"] = previous
 
 
 # Rich reads COLUMNS once, when a console is built, and `devops_cli.output.console` caches one per

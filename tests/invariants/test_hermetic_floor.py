@@ -107,15 +107,17 @@ def _run_with_floor(
     source: str,
     *,
     extra_args: tuple[str, ...] = (),
+    extra_conftest: str = "",
 ) -> pytest.RunResult:
     """Run `source` inside `pytester` with a floor-only conftest in-process (#4890). The real
     home of the inner run, the HOME that its floor replaces, is `pytester.path / "real-home"`.
     pytester sets HOME to `pytester.path`, where the inner run writes its cache, so another
-    path under `pytester.path` lies outside both the inner run and its real home."""
+    path under `pytester.path` lies outside both the inner run and its real home.
+    `extra_conftest` appends a hook or a fixture to that conftest."""
     real_home = pytester.path / "real-home"
     real_home.mkdir(exist_ok=True)
     monkeypatch.setenv("HOME", str(real_home))
-    pytester.makeconftest(_FLOOR_CONFTEST)
+    pytester.makeconftest(_FLOOR_CONFTEST + extra_conftest)
     pytester.makepyfile(test_inner=source)
     return pytester.runpytest(
         "--confcutdir",
@@ -649,6 +651,50 @@ def test_a_dispatch_worker_abandoned_by_a_timeout_is_finished_before_the_next_te
         def test_the_worker_finished_before_this_test_started():
             assert finished == ["_hang_2277"]
         """,
+    )
+    result.assert_outcomes(passed=2)
+
+
+@pytest.mark.real_sleep
+def test_a_thread_that_emits_after_its_test_exports_to_the_floor_refusing_port(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A daemon thread that records a metric after its test ends builds a tracer from the real
+    settings: the isolation of the test is gone, and the settings turn export on. The floor names
+    its refusing port for telemetry in the process environment, so that export reaches no
+    collector, and the test that runs next passes. A worker that waits for its next test gives a
+    wide gap between the two, which the inner hook holds open here (#8325).
+
+    The test removes the config and the endpoint of its own isolation, so the gap of the inner
+    run reads the real settings, as the runner of a test does."""
+    monkeypatch.delenv("DEVOPS_CLI_CONFIG", raising=False)
+    monkeypatch.delenv("DEVOPS_CLI_TELEMETRY_ENDPOINT", raising=False)
+    result = _run_with_floor(
+        pytester,
+        monkeypatch,
+        """
+        import threading
+        import time
+
+        from devops_cli.telemetry.instruments import COMMAND_TOTAL, emit
+
+        def test_a_leaves_a_thread_that_records_a_metric_after_the_test():
+            def record_later():
+                time.sleep(0.1)
+                emit(COMMAND_TOTAL, 1.0, {"command": "probe", "status": "ok"})
+
+            threading.Thread(target=record_later, name="probe-late-record", daemon=True).start()
+
+        def test_the_metric_after_the_test_reaches_no_collector():
+            pass
+        """,
+        extra_conftest="""
+import time
+
+
+def pytest_runtest_logfinish(nodeid, location):
+    time.sleep(0.3)
+""",
     )
     result.assert_outcomes(passed=2)
 
