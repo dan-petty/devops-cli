@@ -168,6 +168,13 @@ CREDENTIALS: tuple[Credential, ...] = (
         "(stored in OS keyring)",
     ),
     Credential(
+        "openrouter.management_key",
+        "OpenRouter management key that reads the activity of the account for the daily spend "
+        "reconciliation, and that `devops k8s push-secrets` writes to Secret "
+        "devops/openrouter-activity (stored in OS keyring). A person creates it in the OpenRouter "
+        "dashboard: the inference key of the gateway cannot read the activity (#8342)",
+    ),
+    Credential(
         "anthropic.api_key",
         "Anthropic API key that `devops k8s push-secrets` writes to the LLM gateway Secret "
         "(stored in OS keyring)",

@@ -654,11 +654,11 @@ def test_table_holds_each_secret_entry_with_its_source_and_restarts() -> None:
         ),
         (
             "devops/openrouter-activity",
-            "DEVOPS_CLI_OPENROUTER_API_KEY",
+            "DEVOPS_CLI_OPENROUTER_MANAGEMENT_KEY",
             "devops",
             False,
             None,
-            "llm/llm-gateway-secrets openrouter-api-key",
+            None,
             (),
         ),
     ]
