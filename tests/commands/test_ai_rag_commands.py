@@ -69,16 +69,16 @@ def test_status_lists_each_collection_with_its_points(
 
     assert result.exit_code == 0
     assert "RAG Vector Store Status" in result.output
-    assert "devops_code" in result.output
+    assert "devops_rag" in result.output
     assert "fake-embed-model" in result.output
     assert "3" in result.output
 
 
-def test_clear_deletes_both_collections(
+def test_clear_deletes_unified_collection(
     cli: Callable[..., Any], qdrant: Any, embedder: Any
 ) -> None:
     seed_chunk(qdrant, embedder, "def f(): pass")
-    qdrant.ensure_collection("devops_docs", 4)
+    qdrant.ensure_collection("devops_rag", 4)
 
     result = cli(*RAG, "clear", "--force")
 
@@ -117,9 +117,7 @@ def test_index_stores_the_workspace_and_reports_it(
 
     assert result.exit_code == 0
     assert "Indexed 1 files" in result.output
-    assert {p["payload"]["project_name"] for p in qdrant.collections["devops_code"]} == {
-        "test_proj"
-    }
+    assert {p["payload"]["project_name"] for p in qdrant.collections["devops_rag"]} == {"test_proj"}
 
 
 @pytest.mark.usefixtures("clock")
@@ -143,7 +141,7 @@ def test_index_with_a_batch_that_fails_each_try_exits_1_and_names_its_file(
         True,
         True,
     )
-    assert {p["payload"]["file_path"] for p in qdrant.collections["devops_code"]} == {"app.py"}
+    assert {p["payload"]["file_path"] for p in qdrant.collections["devops_rag"]} == {"app.py"}
 
 
 def test_index_reports_the_files_it_pruned(
@@ -192,12 +190,12 @@ def test_query_by_category_searches_one_collection(
     result = cli(*RAG, "query", "run_app", "--category", "code")
 
     searched = {call[1][0] for call in qdrant.calls if call[0] == "search_points"}
-    assert (result.exit_code, searched) == (0, {"devops_code"})
+    assert (result.exit_code, searched) == (0, {"devops_rag"})
 
 
 @pytest.mark.usefixtures("kb_ready")
 def test_query_without_a_match_warns(cli: Callable[..., Any], qdrant: Any, embedder: Any) -> None:
-    result = cli(*RAG, "query", "run_app", "--collection", "devops_code")
+    result = cli(*RAG, "query", "run_app", "--collection", "devops_rag")
 
     assert (result.exit_code, "No matching code/documentation" in result.output) == (0, True)
 
@@ -292,7 +290,7 @@ def test_drift_with_auto_sync_indexes_what_changed(
     result = cli(*RAG, "drift", str(_app(tmp_path)), "--auto-sync")
 
     assert (result.exit_code, "Auto-synced 1 file(s)" in result.output) == (0, True)
-    assert {p["payload"]["file_path"] for p in qdrant.collections["devops_code"]} == {"app.py"}
+    assert {p["payload"]["file_path"] for p in qdrant.collections["devops_rag"]} == {"app.py"}
 
 
 def test_drift_with_auto_sync_fails_with_the_embedding_error(

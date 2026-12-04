@@ -221,8 +221,7 @@ def test_removed_repository_cleanup_leaves_workstation_projects(tmp_path: Path) 
     )
 
     # Seed points in Qdrant for removed repo, kept repo, and a workstation project (no state.json)
-    fake_qdrant.ensure_collection("devops_code", vector_size=4)
-    fake_qdrant.ensure_collection("devops_docs", vector_size=4)
+    fake_qdrant.ensure_collection("devops_rag", vector_size=4)
     pts = [
         {
             "id": "p1",
@@ -249,7 +248,7 @@ def test_removed_repository_cleanup_leaves_workstation_projects(tmp_path: Path) 
             },
         },
     ]
-    fake_qdrant.upsert_points("devops_code", pts)
+    fake_qdrant.upsert_points("devops_rag", pts)
 
     settings = Settings(
         service={"repos": ["owner/kept-repo"]},
@@ -269,11 +268,11 @@ def test_removed_repository_cleanup_leaves_workstation_projects(tmp_path: Path) 
     )
 
     # owner/removed-repo points were purged
-    assert fake_qdrant.count_points("devops_code", {"project_name": "owner/removed-repo"}) == 0
+    assert fake_qdrant.count_points("devops_rag", {"project_name": "owner/removed-repo"}) == 0
     # workstation project remains
-    assert fake_qdrant.count_points("devops_code", {"project_name": "workstation-app"}) == 1
+    assert fake_qdrant.count_points("devops_rag", {"project_name": "workstation-app"}) == 1
     # kept-repo remains
-    assert fake_qdrant.count_points("devops_code", {"project_name": "owner/kept-repo"}) >= 1
+    assert fake_qdrant.count_points("devops_rag", {"project_name": "owner/kept-repo"}) >= 1
     # state file for removed repo is deleted
     assert not (rag_dir / "repos" / "owner" / "removed-repo" / "state.json").exists()
 
@@ -358,7 +357,7 @@ def test_visibility_change_rewrites_payload_and_updates_search(tmp_path: Path) -
         indexer=indexer,
     )
 
-    pts = fake_qdrant.collections["devops_code"]
+    pts = fake_qdrant.collections["devops_rag"]
     assert pts[0]["payload"]["visibility"] == "public"
 
     # Second run at same head: now private
@@ -372,7 +371,7 @@ def test_visibility_change_rewrites_payload_and_updates_search(tmp_path: Path) -
     )
 
     # Points updated to private
-    pts = fake_qdrant.collections["devops_code"]
+    pts = fake_qdrant.collections["devops_rag"]
     assert pts[0]["payload"]["visibility"] == "private"
 
 
@@ -434,7 +433,7 @@ def test_push_edits_deletes_renames(tmp_path: Path) -> None:
         indexer=indexer,
     )
 
-    pts = fake_qdrant.collections["devops_code"]
+    pts = fake_qdrant.collections["devops_rag"]
     paths = {p["payload"]["file_path"] for p in pts}
     assert paths == {"a.py", "b.py"}
 
@@ -456,7 +455,7 @@ def test_push_edits_deletes_renames(tmp_path: Path) -> None:
         indexer=indexer,
     )
 
-    pts2 = fake_qdrant.collections["devops_code"]
+    pts2 = fake_qdrant.collections["devops_rag"]
     paths2 = {p["payload"]["file_path"] for p in pts2}
     assert "b.py" not in paths2
     assert "a.py" in paths2
@@ -482,10 +481,10 @@ def test_emptied_collection_causes_reindex(tmp_path: Path) -> None:
         gh_runner=gh_runner,
         indexer=indexer,
     )
-    assert len(fake_qdrant.collections["devops_code"]) >= 1
+    assert len(fake_qdrant.collections["devops_rag"]) >= 1
 
     # Empty points in collection
-    fake_qdrant.collections["devops_code"].clear()
+    fake_qdrant.collections["devops_rag"].clear()
 
     # Re-running must detect missing points and re-index
     ingest_repository(
@@ -495,7 +494,7 @@ def test_emptied_collection_causes_reindex(tmp_path: Path) -> None:
         gh_runner=gh_runner,
         indexer=indexer,
     )
-    assert len(fake_qdrant.collections["devops_code"]) >= 1
+    assert len(fake_qdrant.collections["devops_rag"]) >= 1
 
 
 def test_renamed_default_branch(tmp_path: Path) -> None:
@@ -670,9 +669,9 @@ def test_cleanup_removed_repos_qdrant_error(tmp_path: Path) -> None:
             raise QdrantClientError("delete failed")
 
     fake_qdrant = FailingDeleteQdrant()
-    fake_qdrant.ensure_collection("devops_code", vector_size=4)
+    fake_qdrant.ensure_collection("devops_rag", vector_size=4)
     fake_qdrant.upsert_points(
-        "devops_code",
+        "devops_rag",
         [
             {
                 "id": "old-1",
@@ -713,7 +712,7 @@ def test_update_points_visibility_qdrant_error(tmp_path: Path) -> None:
     )
     # Should log warning and not raise
     update_points_visibility(indexer, "owner/repo", "public")
-    assert len(called) == 2
+    assert called == ["devops_rag"]
 
 
 def test_ingest_empty_repository(tmp_path: Path) -> None:
@@ -970,7 +969,7 @@ def test_reindexes_with_force_when_points_not_intact_at_same_head(tmp_path: Path
         ),
     )
 
-    fake_qdrant.collections["devops_code"].clear()
+    fake_qdrant.collections["devops_rag"].clear()
     shutil.rmtree(rag_dir / "repos" / "owner" / "repo" / "tree")
     fake_qdrant.calls.clear()
     git_calls: list[list[str]] = []
@@ -996,7 +995,7 @@ def test_reindexes_with_force_when_points_not_intact_at_same_head(tmp_path: Path
     assert second.head == first.head
     assert any("clone" in cmd for cmd in git_calls)
     assert any(name == "delete_points_by_project" for name, _args, _kwargs in fake_qdrant.calls)
-    assert fake_qdrant.count_points("devops_code", {"project_name": "owner/repo"}) >= 1
+    assert fake_qdrant.count_points("devops_rag", {"project_name": "owner/repo"}) >= 1
 
 
 def test_failed_index_workspace_writes_no_head_payload(tmp_path: Path) -> None:
@@ -1030,10 +1029,9 @@ def test_cleanup_in_new_data_folder_respects_repo_filter_and_keeps_others(tmp_pa
     """Cleanup in an empty data folder removes unlisted `owner/name` repos and respects `--repo`."""
     bare_a = _make_bare_remote(tmp_path / "a.git", {"a.py": "x = 1\n"})
     fake_qdrant = FakeQdrantClient()
-    fake_qdrant.ensure_collection("devops_code", vector_size=4)
-    fake_qdrant.ensure_collection("devops_docs", vector_size=4)
+    fake_qdrant.ensure_collection("devops_rag", vector_size=4)
     fake_qdrant.upsert_points(
-        "devops_code",
+        "devops_rag",
         [
             {
                 "id": "1",
@@ -1055,16 +1053,15 @@ def test_cleanup_in_new_data_folder_respects_repo_filter_and_keeps_others(tmp_pa
                 "vector": [1.0, 0.0, 0.0, 0.0],
                 "payload": {"project_name": "workstation-proj", "embedding_model": "test-model"},
             },
-        ],
-    )
-    fake_qdrant.upsert_points(
-        "devops_docs",
-        [
             {
                 "id": "5",
                 "vector": [1.0, 0.0, 0.0, 0.0],
-                "payload": {"project_name": "owner/gone", "embedding_model": "test-model"},
-            }
+                "payload": {
+                    "project_name": "owner/gone",
+                    "category": "docs",
+                    "embedding_model": "test-model",
+                },
+            },
         ],
     )
 
@@ -1088,10 +1085,9 @@ def test_cleanup_in_new_data_folder_respects_repo_filter_and_keeps_others(tmp_pa
         indexer=indexer,
     )
 
-    assert fake_qdrant.count_points("devops_code", {"project_name": "owner/gone"}) == 0
-    assert fake_qdrant.count_points("devops_docs", {"project_name": "owner/gone"}) == 0
-    assert fake_qdrant.count_points("devops_code", {"project_name": "owner/b"}) == 1
-    assert fake_qdrant.count_points("devops_code", {"project_name": "workstation-proj"}) == 1
+    assert fake_qdrant.count_points("devops_rag", {"project_name": "owner/gone"}) == 0
+    assert fake_qdrant.count_points("devops_rag", {"project_name": "owner/b"}) == 1
+    assert fake_qdrant.count_points("devops_rag", {"project_name": "workstation-proj"}) == 1
 
 
 def test_project_state_store_methods_fail_soft_on_qdrant_error(tmp_path: Path) -> None:

@@ -164,8 +164,8 @@ def cleanup_removed_repos(
     for proj in sorted(stored_repos - configured_repos):
         logger.info("Cleaning up removed repository '%s'", proj)
         try:
-            indexer.qdrant.delete_points_by_project(indexer.code_collection, proj, wait=True)
-            indexer.qdrant.delete_points_by_project(indexer.docs_collection, proj, wait=True)
+            for coll in dict.fromkeys((indexer.code_collection, indexer.docs_collection)):
+                indexer.qdrant.delete_points_by_project(coll, proj, wait=True)
         except (QdrantClientError, DevOpsCLIError) as exc:
             logger.warning("Failed to delete points for removed repository '%s': %s", proj, exc)
         owner, name = proj.split("/", 1)
@@ -180,8 +180,8 @@ def update_points_visibility(
     repo: str,
     visibility: str,
 ) -> None:
-    """Rewrite visibility payload field on project points in both collections."""
-    for coll in (indexer.code_collection, indexer.docs_collection):
+    """Rewrite visibility payload field on project points."""
+    for coll in dict.fromkeys((indexer.code_collection, indexer.docs_collection)):
         try:
             indexer.qdrant.set_payload(
                 coll,

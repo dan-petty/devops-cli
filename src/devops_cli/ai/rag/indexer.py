@@ -524,8 +524,11 @@ def _build_chunk_point(
         "embedding_model": embedding_model or "",
         "default_excluded": chunk.default_excluded,
     }
-    if chunk.visibility:
-        payload["visibility"] = chunk.visibility
+    if not chunk.visibility or not str(chunk.visibility).strip():
+        raise ValidationError(
+            f"Chunk visibility is required before upsert (file_path={chunk.file_path!r})."
+        )
+    payload["visibility"] = str(chunk.visibility).strip()
     if chunk.commit:
         payload["commit"] = chunk.commit
     if chunk.doc_class:
@@ -536,7 +539,16 @@ def _build_chunk_point(
         payload["adr_status"] = chunk.adr_status
     if chunk.project_name == CONST_RAG_KB_PROJECT:
         payload["kb_digest"] = kb_digest or ""
-    return {"id": chunk.id, "vector": vector, "payload": payload}
+    from qdrant_client.models import Document
+
+    return {
+        "id": chunk.id,
+        "vector": {
+            "dense": vector,
+            "bm25": Document(text=chunk.content, model="qdrant/bm25"),
+        },
+        "payload": payload,
+    }
 
 
 def _stored_file_versions(
@@ -854,7 +866,8 @@ def rag_collection_names(settings: Settings | None = None) -> tuple[str, str]:
 
         settings = load_settings()
     prefix = settings.qdrant.collection_prefix or "devops"
-    return f"{prefix}_code", f"{prefix}_docs"
+    unified = f"{prefix}_rag"
+    return unified, unified
 
 
 def resolve_rag_components(settings: Settings | None = None) -> RagComponents:
@@ -891,8 +904,12 @@ def _extract_collection_vector_size(info: dict[str, Any]) -> int | None:
         params = cfg.get("params")
         if isinstance(params, dict):
             vectors = params.get("vectors")
-            if isinstance(vectors, dict) and isinstance(vectors.get("size"), int):
-                return int(vectors["size"])
+            if isinstance(vectors, dict):
+                if isinstance(vectors.get("size"), int):
+                    return int(vectors["size"])
+                dense = vectors.get("dense")
+                if isinstance(dense, dict) and isinstance(dense.get("size"), int):
+                    return int(dense["size"])
     return None
 
 
@@ -1215,7 +1232,8 @@ class WorkspaceIndexer:
         )
         if hasattr(self.qdrant, "ensure_collection"):
             self.qdrant.ensure_collection(self.code_collection, vector_size=model_dim)
-            self.qdrant.ensure_collection(self.docs_collection, vector_size=model_dim)
+            if self.docs_collection != self.code_collection:
+                self.qdrant.ensure_collection(self.docs_collection, vector_size=model_dim)
 
     def _resolve_scanned_projects(
         self,
@@ -1399,9 +1417,11 @@ class WorkspaceIndexer:
                 progress_callback=progress_callback,
             )
             read_store = stored_files.merge_into(cache)
-            if visibility:
-                for c in all_chunks:
-                    if c.project_name != CONST_RAG_KB_PROJECT and not c.visibility:
+            for c in all_chunks:
+                if not c.visibility:
+                    if c.project_name == CONST_RAG_KB_PROJECT:
+                        c.visibility = "public"
+                    elif visibility:
                         c.visibility = visibility
 
             # Purge files deleted from disk since last index (scoped to scanned projects not forced)

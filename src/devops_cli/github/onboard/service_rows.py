@@ -685,8 +685,17 @@ def _first_point(qdrant: QdrantClient, collection: str, repo: str) -> dict[str, 
 
 
 def _count_points(qdrant: QdrantClient, settings: Settings, repo: str) -> tuple[int, int]:
-    """The points of `repo` in the code collection and in the docs collection."""
+    """The points of `repo` by code and docs category."""
     code_collection, docs_collection = rag_collection_names(settings)
+    if code_collection == docs_collection:
+        return (
+            qdrant.count_points(
+                code_collection, filter_payload={"project_name": repo, "category": "code"}
+            ),
+            qdrant.count_points(
+                docs_collection, filter_payload={"project_name": repo, "category": "docs"}
+            ),
+        )
     return (
         qdrant.count_points(code_collection, filter_payload={"project_name": repo}),
         qdrant.count_points(docs_collection, filter_payload={"project_name": repo}),

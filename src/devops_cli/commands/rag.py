@@ -171,6 +171,7 @@ def index_cmd(
             project=project,
             force=force,
             include_kb=include_kb,
+            visibility="public",
             progress_callback=_on_progress,
         )
 
@@ -620,7 +621,7 @@ def clear_cmd(
         print_error(f"Cannot connect to Qdrant vector store at {qdrant.base_url}", prefix=False)
         raise typer.Exit(1)
 
-    targets = [collection] if collection else [code_coll, docs_coll]
+    targets = [collection] if collection else list(dict.fromkeys([code_coll, docs_coll]))
 
     if not force:
         confirm = typer.confirm(

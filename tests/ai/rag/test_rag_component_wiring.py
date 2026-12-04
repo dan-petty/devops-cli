@@ -36,8 +36,8 @@ def test_the_collections_take_the_default_prefix(qdrant: Any, embedder: Any) -> 
     components = resolve_rag_components()
 
     assert (components.code_collection, components.docs_collection) == (
-        "devops_code",
-        "devops_docs",
+        "devops_rag",
+        "devops_rag",
     )
 
 
@@ -48,7 +48,7 @@ def test_the_collections_take_the_configured_prefix(
 
     components = resolve_rag_components()
 
-    assert (components.code_collection, components.docs_collection) == ("team_code", "team_docs")
+    assert (components.code_collection, components.docs_collection) == ("team_rag", "team_rag")
 
 
 def test_an_empty_prefix_gives_the_default_names(qdrant: Any, embedder: Any) -> None:
@@ -58,8 +58,8 @@ def test_an_empty_prefix_gives_the_default_names(qdrant: Any, embedder: Any) -> 
     components = resolve_rag_components(settings)
 
     assert (components.code_collection, components.docs_collection) == (
-        "devops_code",
-        "devops_docs",
+        "devops_rag",
+        "devops_rag",
     )
 
 
@@ -78,7 +78,7 @@ def test_the_components_follow_the_settings_that_the_caller_gives(
         components.qdrant.base_url,
         components.qdrant.timeout,
         components.code_collection,
-    ) == ("http://127.0.0.1:6334", 42.0, "given_code")
+    ) == ("http://127.0.0.1:6334", 42.0, "given_rag")
 
 
 def test_a_missing_qdrant_address_names_the_setting(

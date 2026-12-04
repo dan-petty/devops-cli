@@ -178,6 +178,19 @@ class FakeQdrantClient(QdrantProtocol):
         self.vector_sizes.pop(name, None)
         return True
 
+    @property
+    def aliases(self) -> dict[str, str]:
+        if not hasattr(self, "_aliases"):
+            self._aliases: dict[str, str] = {}
+        return self._aliases
+
+    def update_alias(self, alias_name: str, collection_name: str) -> bool:
+        if self.refusing:
+            raise QdrantClientError("Server is unreachable")
+        self._record("update_alias", alias_name, collection_name)
+        self.aliases[alias_name] = collection_name
+        return True
+
     def upsert_points(
         self,
         name: str,
@@ -207,6 +220,9 @@ class FakeQdrantClient(QdrantProtocol):
         limit: int = 10,
         filter_payload: dict[str, Any] | None = None,
         score_threshold: float | None = None,
+        query_text: str | None = None,
+        prefetch_limit: int = 100,
+        rrf_k: int = 61,
     ) -> list[dict[str, Any]]:
         if self.refusing:
             raise QdrantClientError("Server is unreachable")
@@ -217,19 +233,59 @@ class FakeQdrantClient(QdrantProtocol):
             limit=limit,
             filter_payload=filter_payload,
             score_threshold=score_threshold,
+            query_text=query_text,
+            prefetch_limit=prefetch_limit,
+            rrf_k=rrf_k,
         )
         if self.on_search is not None:
             self.on_search(name)
-        points = self.collections.get(name, [])
-        scored: list[dict[str, Any]] = []
+        target_name = self.aliases.get(name, name)
+        points = self.collections.get(target_name, [])
+        candidates: list[tuple[dict[str, Any], float]] = []
         for p in points:
             payload = p.get("payload", {})
             if not _matches_fake_filter(payload, filter_payload):
                 continue
-            sim = _cosine_similarity(query_vector, p.get("vector", []))
+            raw_vec = p.get("vector", [])
+            dense_vec = raw_vec.get("dense", []) if isinstance(raw_vec, dict) else raw_vec
+            sim = _cosine_similarity(query_vector, dense_vec)
+            candidates.append((p, sim))
+
+        bm25_query = query_text.strip() if query_text else ""
+        if bm25_query and candidates:
+            from devops_cli.ai.lexical import bm25_scores
+
+            dense_ranked = sorted(
+                ((p, sim) for p, sim in candidates if sim > 0.0),
+                key=lambda pair: pair[1],
+                reverse=True,
+            )[:prefetch_limit]
+            rrf_scores: dict[int, float] = {}
+            for pos, (p, _) in enumerate(dense_ranked):
+                idx = id(p)
+                rrf_scores[idx] = rrf_scores.get(idx, 0.0) + (1.0 / (pos + rrf_k))
+            docs = [str((p.get("payload") or {}).get("content", "")) for p, _ in candidates]
+            for pos, match in enumerate(bm25_scores(bm25_query, docs)[:prefetch_limit]):
+                p = candidates[match.index][0]
+                idx = id(p)
+                rrf_scores[idx] = rrf_scores.get(idx, 0.0) + (1.0 / (pos + rrf_k))
+            point_by_id = {id(p): p for p, _ in candidates}
+            fused = [
+                {
+                    "id": point_by_id[idx].get("id"),
+                    "score": score,
+                    "payload": point_by_id[idx].get("payload", {}),
+                }
+                for idx, score in rrf_scores.items()
+            ]
+            fused.sort(key=lambda x: x["score"], reverse=True)
+            return fused[:limit]
+
+        scored: list[dict[str, Any]] = []
+        for p, sim in candidates:
             if score_threshold is not None and sim < score_threshold:
                 continue
-            scored.append({"id": p.get("id"), "score": sim, "payload": payload})
+            scored.append({"id": p.get("id"), "score": sim, "payload": p.get("payload", {})})
         scored.sort(key=lambda x: x["score"], reverse=True)
         return scored[:limit]
 
@@ -412,7 +468,7 @@ class FakeQdrantClient(QdrantProtocol):
 
 def seed_knowledge_base(
     fake: FakeQdrantClient,
-    docs_collection: str = "devops_docs",
+    docs_collection: str = "devops_rag",
     *,
     embedding_model: str | None = None,
 ) -> None:
@@ -444,7 +500,7 @@ def seed_chunk(
     embedder: Any,
     content: str,
     *,
-    collection: str = "devops_code",
+    collection: str = "devops_rag",
     file_path: str = "src/main.py",
     point_id: str | None = None,
     **payload: Any,
@@ -468,6 +524,7 @@ def seed_chunk(
                     "end_line": 10,
                     "content": content,
                     "language": "python",
+                    "category": "code",
                     "project_name": "devops-cli",
                     "embedding_model": embedder.model,
                     **payload,
@@ -484,7 +541,7 @@ def seed_scored_chunk(
     score: float,
     content: str,
     *,
-    collection: str = "devops_code",
+    collection: str = "devops_rag",
     file_path: str = "src/main.py",
     point_id: str | None = None,
     **payload: Any,
@@ -518,6 +575,7 @@ def seed_scored_chunk(
                     "end_line": 10,
                     "content": content,
                     "language": "python",
+                    "category": "code",
                     **payload,
                 },
             }
@@ -536,6 +594,7 @@ class ServedQdrant:
     drop_connections: int = 0
     error_statuses: list[int] = field(default_factory=list)
     collection_info: dict[str, Any] | None = None
+    aliases: dict[str, str] = field(default_factory=dict)
     requests: list[tuple[str, str, dict[str, str]]] = field(default_factory=list)
     bodies: list[tuple[str, str, Any]] = field(default_factory=list)
 
@@ -544,10 +603,33 @@ class ServedQdrant:
         return [headers for _, _, headers in self.requests]
 
 
+def _apply_alias_actions(served: ServedQdrant) -> None:
+    """Apply `/collections/aliases` actions to the served alias map."""
+    if not served.bodies:
+        return
+    payload = served.bodies[-1][2] or {}
+    for action in payload.get("actions", []):
+        if "delete_alias" in action:
+            served.aliases.pop(action["delete_alias"].get("alias_name", ""), None)
+        elif "create_alias" in action:
+            info = action["create_alias"]
+            served.aliases[info["alias_name"]] = info["collection_name"]
+
+
 def _served_result(served: ServedQdrant, prefix: str, method: str, path: str) -> Any:
     """The `result` of the REST answer for one request, or None for a path the server lacks."""
     if method == "GET" and path == f"{prefix}/collections":
         return {"collections": [{"name": name} for name in served.collections]}
+    if method == "GET" and path == f"{prefix}/aliases":
+        return {
+            "aliases": [
+                {"alias_name": alias_name, "collection_name": coll}
+                for alias_name, coll in served.aliases.items()
+            ]
+        }
+    if method == "POST" and path == f"{prefix}/collections/aliases":
+        _apply_alias_actions(served)
+        return True
     if not path.startswith(f"{prefix}/collections/"):
         return None
     is_collection = path.removeprefix(prefix).count("/") == 2

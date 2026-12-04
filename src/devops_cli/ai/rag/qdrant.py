@@ -7,7 +7,7 @@ import math
 import threading
 import urllib.parse
 import uuid
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from http import HTTPStatus
 from typing import Any, Final, Protocol, runtime_checkable
 
@@ -21,6 +21,7 @@ from devops_cli.config.defaults import (
     DEFAULT_QDRANT_QUANTIZATION_ENABLED,
     DEFAULT_QDRANT_QUANTIZATION_QUANTILE,
     DEFAULT_QDRANT_URL,
+    DEFAULT_RAG_COLLECTION,
 )
 from devops_cli.core import clock as clock_seam
 from devops_cli.core.validation import _validate_dns_name_syntax
@@ -123,10 +124,23 @@ def _coerce_point_id(p_id: Any) -> int | str:
 
 
 def _build_point_struct(p: dict[str, Any]) -> qmodels.PointStruct:
-    """Convert point dictionary to Qdrant PointStruct."""
+    """Convert point dictionary to Qdrant PointStruct with named dense/sparse vectors."""
+    raw_vec = p["vector"]
+    if isinstance(raw_vec, list):
+        vector: dict[str, Any] = {"dense": raw_vec}
+    elif isinstance(raw_vec, dict):
+        vector = dict(raw_vec)
+        bm25_val = vector.get("bm25")
+        if isinstance(bm25_val, dict):
+            vector["bm25"] = qmodels.Document(
+                text=str(bm25_val.get("text", "")),
+                model=str(bm25_val.get("model", "qdrant/bm25")),
+            )
+    else:
+        vector = raw_vec
     return qmodels.PointStruct(
         id=_coerce_point_id(p.get("id")),
-        vector=p["vector"],
+        vector=vector,
         payload=p.get("payload", {}),
     )
 
@@ -345,10 +359,16 @@ class QdrantProtocol(Protocol):
         self,
         name: str,
         query_vector: list[float],
+        *,
         limit: int = 10,
-        filter_payload: dict[str, Any] | None = None,
         score_threshold: float | None = None,
+        filter_payload: dict[str, Any] | None = None,
+        query_text: str | None = None,
+        prefetch_limit: int = 100,
+        rrf_k: int = 61,
     ) -> list[dict[str, Any]]: ...
+
+    def update_alias(self, alias_name: str, collection_name: str) -> bool: ...
 
     def count_points(self, name: str, filter_payload: dict[str, Any] | None = None) -> int: ...
 
@@ -636,7 +656,11 @@ class QdrantClient:
             )
             params = getattr(info.config, "params", None)
             vectors_cfg = getattr(params, "vectors", None)
-            vector_size = getattr(vectors_cfg, "size", None)
+            vector_size = (
+                getattr(vectors_cfg.get("dense"), "size", None)
+                if isinstance(vectors_cfg, dict)
+                else getattr(vectors_cfg, "size", None)
+            )
             return {
                 "status": status_val,
                 "points_count": points_count,
@@ -692,7 +716,13 @@ class QdrantClient:
             self._execute_with_retry(
                 lambda c: c.create_collection(
                     collection_name=name,
-                    vectors_config=qmodels.VectorParams(size=vector_size, distance=dist_enum),
+                    vectors_config={
+                        "dense": qmodels.VectorParams(size=vector_size, distance=dist_enum),
+                    },
+                    sparse_vectors_config={
+                        "bm25": qmodels.SparseVectorParams(modifier=qmodels.Modifier.IDF),
+                    },
+                    hnsw_config=qmodels.HnswConfigDiff(m=16, ef_construct=100),
                     quantization_config=_build_quantization_config(quantize),
                 ),
                 "create_collection",
@@ -796,8 +826,13 @@ class QdrantClient:
             return 0
 
         first_vec = points[0].get("vector")
-        if first_vec and isinstance(first_vec, list):
-            self.ensure_collection(name, vector_size=len(first_vec))
+        vec_dim = 0
+        if isinstance(first_vec, list):
+            vec_dim = len(first_vec)
+        elif isinstance(first_vec, dict) and isinstance(first_vec.get("dense"), list):
+            vec_dim = len(first_vec["dense"])
+        if vec_dim > 0:
+            self.ensure_collection(name, vector_size=vec_dim)
 
         with trace_span(
             "qdrant.upsert_points",
@@ -827,14 +862,41 @@ class QdrantClient:
         limit: int,
         score_threshold: float | None = None,
         filter_payload: dict[str, Any] | None = None,
+        query_text: str | None = None,
+        prefetch_limit: int = 100,
+        rrf_k: int = 61,
     ) -> list[dict[str, Any]]:
-        """Search nearest vector points in the specified collection."""
+        """Search nearest vector points, using server-side dense+BM25 RRF when query_text is set."""
         query_filter = _build_payload_filter(filter_payload)
+        bm25_query = query_text.strip() if query_text else ""
 
         def _query_op(c: NativeQdrantClient) -> Any:
+            if bm25_query:
+                return c.query_points(
+                    collection_name=name,
+                    prefetch=[
+                        qmodels.Prefetch(
+                            query=query_vector,
+                            using="dense",
+                            limit=prefetch_limit,
+                            filter=query_filter,
+                        ),
+                        qmodels.Prefetch(
+                            query=qmodels.Document(text=bm25_query, model="qdrant/bm25"),
+                            using="bm25",
+                            limit=prefetch_limit,
+                            filter=query_filter,
+                        ),
+                    ],
+                    query=qmodels.RrfQuery(rrf=qmodels.Rrf(k=rrf_k)),
+                    limit=limit,
+                    score_threshold=None,
+                    with_payload=True,
+                )
             return c.query_points(
                 collection_name=name,
                 query=query_vector,
+                using="dense",
                 limit=limit,
                 score_threshold=score_threshold,
                 query_filter=query_filter,
@@ -1165,3 +1227,70 @@ class QdrantClient:
             if "not found" in err_str or "404" in err_str:
                 return False
             raise QdrantClientError(f"Set payload failed in '{name}': {_error_text(exc)}") from exc
+
+    def update_alias(self, alias_name: str, collection_name: str) -> bool:
+        """Create or atomically reassign a Qdrant collection alias."""
+
+        def _alias_op(client: NativeQdrantClient) -> Any:
+            ops: list[Any] = []
+            try:
+                existing = client.get_aliases()
+                alias_objs = getattr(existing, "aliases", []) or []
+                if any(getattr(a, "alias_name", None) == alias_name for a in alias_objs):
+                    ops.append(
+                        qmodels.DeleteAliasOperation(
+                            delete_alias=qmodels.DeleteAlias(alias_name=alias_name)
+                        )
+                    )
+            except Exception as exc:
+                logger.debug("Could not inspect existing Qdrant aliases: %s", _error_text(exc))
+            ops.append(
+                qmodels.CreateAliasOperation(
+                    create_alias=qmodels.CreateAlias(
+                        collection_name=collection_name,
+                        alias_name=alias_name,
+                    )
+                )
+            )
+            return client.update_collection_aliases(change_aliases_operations=ops)
+
+        try:
+            res = self._execute_with_retry(_alias_op, "update_alias", alias_name)
+            return bool(res)
+        except Exception as exc:
+            logger.error(
+                "Error updating alias %s -> %s: %s", alias_name, collection_name, _error_text(exc)
+            )
+            raise QdrantClientError(
+                f"Error updating alias '{alias_name}' -> '{collection_name}': {_error_text(exc)}"
+            ) from exc
+
+
+DEFAULT_RAG_ALIAS_MIN_NDCG_AT_10: Final[float] = 0.50
+DEFAULT_RAG_ALIAS_MIN_EXACT_IDENTIFIER_NDCG_AT_10: Final[float] = 0.65
+
+
+def switch_rag_alias(
+    client: Any,
+    target_collection: str,
+    *,
+    eval_result: Mapping[str, float],
+    alias_name: str = DEFAULT_RAG_COLLECTION,
+    min_ndcg_at_10: float = DEFAULT_RAG_ALIAS_MIN_NDCG_AT_10,
+    min_exact_identifier_ndcg_at_10: float = DEFAULT_RAG_ALIAS_MIN_EXACT_IDENTIFIER_NDCG_AT_10,
+) -> bool:
+    """Switch the RAG alias only when gold-set retrieval metrics meet the cutover thresholds."""
+    ndcg = eval_result.get("ndcg_at_10")
+    exact_ndcg = eval_result.get("exact_identifier_ndcg_at_10")
+    if ndcg is None or ndcg < min_ndcg_at_10:
+        raise QdrantClientError(
+            f"Refusing to switch alias '{alias_name}' -> '{target_collection}': "
+            f"ndcg_at_10={ndcg!r} is below threshold {min_ndcg_at_10:.2f}."
+        )
+    if exact_ndcg is None or exact_ndcg < min_exact_identifier_ndcg_at_10:
+        raise QdrantClientError(
+            f"Refusing to switch alias '{alias_name}' -> '{target_collection}': "
+            f"exact_identifier_ndcg_at_10={exact_ndcg!r} is below threshold "
+            f"{min_exact_identifier_ndcg_at_10:.2f}."
+        )
+    return bool(client.update_alias(alias_name, target_collection))
