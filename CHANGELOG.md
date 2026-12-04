@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.283.0](https://github.com/dan-petty/devops-cli/compare/v0.282.0...v0.283.0) (2026-12-04)
+
+
+### Features
+
+* **gh:** pass gh status, label list and secret list through ([#5228](https://github.com/dan-petty/devops-cli/issues/5228)) ([#8402](https://github.com/dan-petty/devops-cli/issues/8402)) ([b99ca58](https://github.com/dan-petty/devops-cli/commit/b99ca58aac183e288f8e95f76075b522ad4bbcef))
+
 ## [0.282.0](https://github.com/dan-petty/devops-cli/compare/v0.281.0...v0.282.0) (2026-12-04)
 
 
