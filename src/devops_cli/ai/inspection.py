@@ -161,14 +161,14 @@ def _validate_inspect_path(target_path: Path, repo_root: Path | None = None) -> 
     if is_forbidden_system_path(resolved):
         raise ValidationError(
             f"Target path points to forbidden system location: {resolved}",
-            details={"path": str(resolved)[:256]},
+            details={"path": str(resolved)},
         )
     if repo_root is not None:
         base_root = repo_root.resolve()
         if not (resolved == base_root or resolved.is_relative_to(base_root)):
             raise ValidationError(
                 f"Target path escapes repository root: {resolved}",
-                details={"path": str(resolved)[:256], "root": str(base_root)[:256]},
+                details={"path": str(resolved), "root": str(base_root)},
             )
     else:
         cwd = Path.cwd().resolve()
@@ -176,12 +176,12 @@ def _validate_inspect_path(target_path: Path, repo_root: Path | None = None) -> 
     if not resolved.is_file():
         raise DevOpsCLIError(
             f"Target file not found: {target_path}",
-            details={"path": str(target_path)[:256]},
+            details={"path": str(target_path)},
         )
     if resolved.stat().st_size > CONST_MAX_INSPECT_FILE_SIZE_BYTES:
         raise DevOpsCLIError(
             f"File exceeds maximum inspection size limit ({CONST_MAX_INSPECT_FILE_SIZE_BYTES} bytes): {target_path}",
-            details={"path": str(target_path)[:256], "size": resolved.stat().st_size},
+            details={"path": str(target_path), "size": resolved.stat().st_size},
         )
     return resolved, base_root
 
@@ -734,7 +734,7 @@ def generate_semantic_outline(
     except OSError as exc:
         raise DevOpsCLIError(
             f"Failed to read target file: {target_path}",
-            details={"path": str(target_path)[:256], "error": str(exc)[:256]},
+            details={"path": str(target_path), "error": str(exc)},
         ) from exc
 
     rel_path = str(resolved_path.relative_to(base_root))

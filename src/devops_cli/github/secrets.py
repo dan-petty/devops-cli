@@ -68,7 +68,7 @@ def encrypt_secret(public_key_b64: str, secret_value: str) -> str:
         raise GitHubOperationError(
             f"Failed to encrypt secret with the Actions public key: {mask_secrets(str(exc)[:256])}",
             operation="encrypt_secret",
-            details={"error": mask_secrets(str(exc)[:256])},
+            details={"error": mask_secrets(str(exc))},
         ) from exc
 
 
@@ -107,8 +107,8 @@ def get_repository_public_key(repo: str, environment: str | None = None) -> GitH
                 f"{err_msg}",
                 operation="get_repository_public_key",
                 details={
-                    "repo": repo[:256],
-                    "environment": (environment or "")[:256],
+                    "repo": repo,
+                    "environment": environment or "",
                     "error": err_msg,
                 },
             )
@@ -123,7 +123,7 @@ def get_repository_public_key(repo: str, environment: str | None = None) -> GitH
             raise GitHubOperationError(
                 f"Invalid public key response from GitHub API: {mask_secrets(str(exc)[:256])}",
                 operation="get_repository_public_key",
-                details={"repo": repo[:256], "error": mask_secrets(str(exc)[:256])},
+                details={"repo": repo, "error": mask_secrets(str(exc))},
             ) from exc
 
 
@@ -245,7 +245,7 @@ def _resolve_secret_from_source(
     raise GitHubOperationError(
         f"Unsupported secret source: '{source}'. Supported sources: 'keyring', 'vault'.",
         operation="resolve_secret_from_source",
-        details={"source": source[:256]},
+        details={"source": source},
     )
 
 

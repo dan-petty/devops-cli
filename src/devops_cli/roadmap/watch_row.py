@@ -227,7 +227,7 @@ class WatchLedger(BaseModel):
             reason = str(exc).splitlines()[0][:200]
             raise RoadmapRunError(
                 f"The watch ledger {path} can't be read ({reason})",
-                details={"path": str(path)[:256]},
+                details={"path": str(path)},
             ) from exc
 
     def write(self, path: Path) -> None:

@@ -31,6 +31,7 @@ from devops_cli.config.defaults import (
 )
 from devops_cli.config.settings import Settings, load_settings
 from devops_cli.core.repo import resolve_review_data_path
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.lang import MESSAGES
 
 if TYPE_CHECKING:
@@ -996,7 +997,7 @@ class PricingRegistry:
 
         fetched = self._fetch_raw_pricing_payload(source_url, timeout)
         if not isinstance(fetched, list):
-            raise ValueError("Expected fetched prices payload to be a provider array")
+            raise ValidationError("Expected fetched prices payload to be a provider array")
 
         fetched_at = datetime.now(tz=UTC)
         bundled = _bundled_snapshot()

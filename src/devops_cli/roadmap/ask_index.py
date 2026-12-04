@@ -11,6 +11,7 @@ from typing import Final
 
 from devops_cli.ai.page_text import PageText
 from devops_cli.config.settings import load_settings
+from devops_cli.exceptions.store import StoreError
 from devops_cli.roadmap.body_hash import hash_text
 
 _DEFAULT_EXPIRY_DAYS: Final[int] = 30
@@ -89,7 +90,7 @@ class ResearchIndex:
         conn = self._get_connection(create=True)
         if conn is None:
             msg = f"Failed to open research index at {self.db_path}"
-            raise RuntimeError(msg)
+            raise StoreError(msg)
         with conn:
             conn.execute(
                 """

@@ -33,6 +33,7 @@ from devops_cli.config.defaults import (
     DEFAULT_AI_SPEND_DB_FILENAME,
 )
 from devops_cli.config.settings import load_settings, setting_default
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.github.request_scope import request_labels
 
 if TYPE_CHECKING:
@@ -416,7 +417,7 @@ def _to_utc_datetime(val: str | datetime) -> datetime:
     try:
         dt = datetime.fromisoformat(clean)
     except (ValueError, TypeError) as exc:
-        raise ValueError(f"Invalid ISO date or datetime: '{val}'") from exc
+        raise ValidationError(f"Invalid ISO date or datetime: '{val}'") from exc
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=UTC)
     else:
@@ -690,7 +691,7 @@ class SpendLedger:
     ) -> list[PeriodSpendSummary]:
         """Aggregate spend and token metrics broken down into day or week intervals (#2193)."""
         if by not in ("day", "week"):
-            raise ValueError(f"Invalid period grouping '{by}'. Must be 'day' or 'week'.")
+            raise ValidationError(f"Invalid period grouping '{by}'. Must be 'day' or 'week'.")
 
         if since is None and days is not None and days > 0:
             since_dt = datetime.now(UTC) - timedelta(days=days)
@@ -711,7 +712,7 @@ class SpendLedger:
             until_dt = datetime.now(UTC)
 
         if until_dt < since_dt:
-            raise ValueError("--until cannot be earlier than --since.")
+            raise ValidationError("--until cannot be earlier than --since.")
 
         step = timedelta(days=1) if by == "day" else timedelta(days=7)
 

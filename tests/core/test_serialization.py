@@ -24,3 +24,14 @@ def test_shared_safe_loader_reads_a_plain_equals_as_a_string() -> None:
         {"kind": "ConfigMap"},
         {"kind": "CustomResourceDefinition", "enum": ["!=", "=", "=~"], "flow": ["=", "a"]},
     ]
+
+
+def test_extract_json_block_rejects_empty_text() -> None:
+    """`extract_json_block` raises `ValidationError` when given blank text without a default (#1877)."""
+    import pytest
+
+    from devops_cli.core.serialization import extract_json_block
+    from devops_cli.exceptions.validation import ValidationError
+
+    with pytest.raises(ValidationError, match="empty string"):
+        extract_json_block("   ")

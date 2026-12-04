@@ -31,6 +31,7 @@ from devops_cli.config.constants import (
     CONST_AI_JEV_MODEL,
 )
 from devops_cli.config.settings import Settings, load_settings
+from devops_cli.exceptions.validation import ValidationError
 
 
 def context_window(model_name: str = CONST_AI_JEV_MODEL) -> int:
@@ -181,7 +182,7 @@ def route_with_jev(
     """Route a task state across model tiers using Jev's probability and rubric primitives."""
     candidate_tiers = dict(tiers or DEFAULT_ROUTING_TIERS)
     if len(candidate_tiers) < 2:
-        raise ValueError("tiers must contain at least two candidate models.")
+        raise ValidationError("tiers must contain at least two candidate models.")
     decision_model = model or create_jev_model(settings=settings, route_threshold=route_threshold)
     fields: dict[str, Any] = {
         "tier": (

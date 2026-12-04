@@ -68,6 +68,8 @@ from devops_cli.config.settings import AIConfig, setting_default
 from devops_cli.core import clock
 from devops_cli.exceptions.base import DevOpsCLIError
 from devops_cli.exceptions.config import ConfigurationError
+from devops_cli.exceptions.validation import ValidationError as DevOpsValidationError
+from devops_cli.exceptions.validation import ValidationTypeError
 from devops_cli.http.egress import configured_level
 from devops_cli.http.entry import http_client
 from devops_cli.lang import ERRORS
@@ -1502,7 +1504,7 @@ class EmbeddingResult(PydanticEmbeddingResult):
                     if text.strip() == item.strip():
                         return self.embeddings[idx]
                 raise KeyError(f"Text '{item}' not found in embedding result inputs.") from None
-        raise TypeError(
+        raise ValidationTypeError(
             f"EmbeddingResult indices must be integers or strings, not {type(item).__name__}"
         )
 
@@ -1525,7 +1527,7 @@ class EmbeddingResult(PydanticEmbeddingResult):
     def first(self) -> list[float]:
         if not self.embeddings:
             msg = "EmbeddingResult contains no vectors."
-            raise ValueError(msg)
+            raise DevOpsValidationError(msg)
         return list(self.embeddings[0])
 
     def to_dict(self) -> dict[str, Any]:

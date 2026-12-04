@@ -972,7 +972,7 @@ def require_value(field: ItemField, value: str | None, operation: str) -> None:
                 field=field.value, value=value[:256], values=", ".join(choices)
             ),
             operation=operation,
-            details={"field": field.value, "value": value[:256]},
+            details={"field": field.value, "value": value},
         )
 
 
@@ -1263,7 +1263,7 @@ def require_milestone(milestones: Iterable[Milestone], name: str, operation: str
         raise GitHubOperationError(
             MESSAGES.roadmap.milestone_missing.format(name=name[:256]),
             operation=operation,
-            details={"milestone": name[:256]},
+            details={"milestone": name},
         )
     return found
 
@@ -1287,7 +1287,7 @@ def milestone_edits(
         raise GitHubOperationError(
             MESSAGES.roadmap.milestone_title_taken.format(title=title[:256]),
             operation="roadmap.milestone.edit",
-            details={"title": title[:256]},
+            details={"title": title},
         )
     requested: dict[str, str | date | None] = {
         "title": title,
@@ -1329,10 +1329,10 @@ def require_unchanged(
         ),
         operation=operation,
         details={
-            "item": name[:256],
+            "item": name,
             "field": field.value,
-            "read": read and read[:256],
-            "now": now and now[:256],
+            "read": read and read,
+            "now": now and now,
         },
     )
 

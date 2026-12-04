@@ -21,6 +21,7 @@ from typing import Any, Final
 
 from devops_cli.config.constants import CONST_GIT_CLI, CONST_KB_SHA_DIGEST_LENGTH
 from devops_cli.core.process import run_subprocess
+from devops_cli.exceptions.validation import ValidationError
 
 CITED_PATH_PATTERN: Final[str] = r"[A-Za-z0-9_][A-Za-z0-9_./-]*\.[A-Za-z0-9_]+"
 LINE_CITATION_RE: Final[re.Pattern[str]] = re.compile(
@@ -118,7 +119,7 @@ def _parse_lines_range(raw_lines: Any) -> tuple[int, int]:
         return (raw_lines, raw_lines)
     if isinstance(raw_lines, (list, tuple)) and len(raw_lines) == 2:
         return (int(raw_lines[0]), int(raw_lines[1]))
-    raise ValueError(f"Expected 1 int or 2-element line range, got {raw_lines!r}")
+    raise ValidationError(f"Expected 1 int or 2-element line range, got {raw_lines!r}")
 
 
 def parse_citation(raw: str | Mapping[str, Any]) -> ParsedCitation:
@@ -148,7 +149,7 @@ def parse_citation(raw: str | Mapping[str, Any]) -> ParsedCitation:
             kind=sym_match["kind"],
             symbol=sym_match["symbol"],
         )
-    raise ValueError(f"Unrecognized citation format: {raw!r}")
+    raise ValidationError(f"Unrecognized citation format: {raw!r}")
 
 
 def defines_symbol(content: str, kind: str, symbol: str) -> bool:

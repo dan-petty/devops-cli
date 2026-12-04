@@ -250,9 +250,9 @@ def _raise_model_mismatch(
         exit_code=CONST_EXIT_FAILURE,
         is_transient=False,
         details={
-            "collection": collection_name[:256],
-            "collection_model": coll_model[:256],
-            "configured_model": configured_model[:256],
+            "collection": collection_name,
+            "collection_model": coll_model,
+            "configured_model": configured_model,
             "fix": "devops ai rag clear --force && devops ai rag index --force",
         },
     )

@@ -129,7 +129,7 @@ def add_pull_labels(store: roadmap_store.RoadmapStore, pull: int, labels: tuple[
         raise GitHubOperationError(
             MESSAGES.pr.labels_refused.format(labels=", ".join(refused), error=reasons),
             operation="pr.labels",
-            details={"pull": pull, "labels": ", ".join(refused)[:256]},
+            details={"pull": pull, "labels": ", ".join(refused)},
         )
 
 
@@ -152,7 +152,7 @@ def remove_pull_labels(
         raise GitHubOperationError(
             MESSAGES.pr.labels_unremoved.format(labels=", ".join(refused), error=reasons),
             operation="pr.labels",
-            details={"pull": pull, "labels": ", ".join(refused)[:256]},
+            details={"pull": pull, "labels": ", ".join(refused)},
         )
 
 

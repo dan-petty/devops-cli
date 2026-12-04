@@ -76,7 +76,7 @@ def _next_endpoint(next_url: str | None, repo: RepoRef) -> str | None:
         raise GitHubOperationError(
             f"GitHub linked the next page of the deliveries of {repo.display} to another origin.",
             operation="gh_api",
-            details={"repo": repo.display[:256], "origin": str(url.origin)[:256]},
+            details={"repo": repo.display, "origin": str(url.origin)},
         )
     return url.raw_path.decode().lstrip("/")
 

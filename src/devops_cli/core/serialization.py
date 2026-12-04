@@ -8,6 +8,8 @@ from typing import Any, cast
 
 import yaml
 
+from devops_cli.exceptions.validation import ValidationError
+
 _MARKDOWN_CODEBLOCK_RE = re.compile(r"```(?:json)?\s*\n?([\s\S]*?)\n?\s*```")
 _JSON_UNSET = object()
 _JSONC_STRING_OR_COMMENT = re.compile(r'("(?:\\.|[^"\\])*")|//[^\n]*|/\*.*?\*/', re.DOTALL)
@@ -67,7 +69,7 @@ def extract_json_block(text: str, *, default: Any = _JSON_UNSET) -> Any:
     if not clean_text:
         if default is not _JSON_UNSET:
             return default
-        raise ValueError("Cannot extract JSON from empty string.")
+        raise ValidationError("Cannot extract JSON from empty string.")
 
     # 1. Check for markdown code fence blocks
     match = _MARKDOWN_CODEBLOCK_RE.search(clean_text)
@@ -88,4 +90,4 @@ def extract_json_block(text: str, *, default: Any = _JSON_UNSET) -> Any:
 
     if default is not _JSON_UNSET:
         return default
-    raise ValueError(f"Could not extract valid JSON from input text: {clean_text[:100]!r}")
+    raise ValidationError(f"Could not extract valid JSON from input text: {clean_text[:100]!r}")

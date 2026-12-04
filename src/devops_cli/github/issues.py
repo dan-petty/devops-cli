@@ -404,7 +404,7 @@ def create_repository_issue(
         raise GitHubOperationError(
             f"Failed to create GitHub issue: {res.stderr or res.stdout}",
             operation="create_issue",
-            details={"repo": repo, "title": title[:256]},
+            details={"repo": repo, "title": title},
         )
     return _parse_created_issue(res.stdout, title, body, assigned_milestone, labels)
 
@@ -533,7 +533,7 @@ def resolve_milestone_number(repo: str, milestone: str | int | None) -> int | No
     raise GitHubOperationError(
         f"Milestone '{cleaned}' was not found in repository {repo}.",
         operation="resolve_milestone",
-        details={"repo": repo, "milestone": cleaned[:256]},
+        details={"repo": repo, "milestone": cleaned},
     )
 
 

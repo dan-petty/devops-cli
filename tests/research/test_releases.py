@@ -327,3 +327,14 @@ def test_an_error_status_on_endoflife_sets_failed_lookup(web: WebFake) -> None:
 
     assert res.status == "failed"
     assert "503" in res.reason
+
+
+def test_parse_v1_releases_rejects_malformed_shapes() -> None:
+    """`_parse_v1_releases` raises `ValidationError` on non-object/list answers or missing release lists (#1877)."""
+    from devops_cli.exceptions.validation import ValidationError
+    from devops_cli.research.releases import _parse_v1_releases
+
+    with pytest.raises(ValidationError, match="not an object or list"):
+        _parse_v1_releases("unexpected")
+    with pytest.raises(ValidationError, match="holds no releases list"):
+        _parse_v1_releases({"result": {"releases": "bad"}})

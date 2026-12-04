@@ -53,6 +53,7 @@ from devops_cli.core import clock
 from devops_cli.exceptions.ai import SearchFailed, SearchQueryRefused
 from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.exceptions.security import SSRFBlockedError
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.http.egress import EgressLevel, configured_level
 from devops_cli.http.entry import http_client
 from devops_cli.http.urls import service_base_url, url_candidates
@@ -152,7 +153,7 @@ class DuckDuckGoProvider:
             )
         resp.raise_for_status()
         if resp.status_code != httpx2.codes.OK:
-            raise ValueError(f"DuckDuckGo answered with HTTP {resp.status_code}")
+            raise ValidationError(f"DuckDuckGo answered with HTTP {resp.status_code}")
         found = engine.post_extract_results(engine.extract_results(resp.text))
         return [
             SearchHit(url=hit.href, title=hit.title, snippet=hit.body, provider=self.name)
@@ -184,11 +185,11 @@ class FirecrawlProvider:
         try:
             data = resp.json()
         except ValueError as exc:
-            raise ValueError("Firecrawl reply is not JSON") from exc
+            raise ValidationError("Firecrawl reply is not JSON") from exc
         found = data.get("data") if isinstance(data, dict) else None
         results = found.get("web") if isinstance(found, dict) else None
         if not isinstance(results, list):
-            raise ValueError("Firecrawl reply has no 'data.web' list")
+            raise ValidationError("Firecrawl reply has no 'data.web' list")
         return [
             SearchHit(
                 url=str(item.get("url") or ""),
@@ -260,14 +261,14 @@ class SearxngProvider:
         ):
             response.raise_for_status()
             if response.status_code != httpx2.codes.OK:
-                raise ValueError(f"SearXNG answered with HTTP {response.status_code}")
+                raise ValidationError(f"SearXNG answered with HTTP {response.status_code}")
             body = _read_capped(response)
         reply = json.loads(body)
         results = reply.get("results") if isinstance(reply, dict) else None
         if not isinstance(results, list):
-            raise ValueError("SearXNG reply has no 'results' list")
+            raise ValidationError("SearXNG reply has no 'results' list")
         if not results and reply.get("unresponsive_engines"):
-            raise ValueError("SearXNG engines did not answer")
+            raise ValidationError("SearXNG engines did not answer")
         return [
             SearchHit(
                 url=str(item["url"]),
@@ -286,7 +287,7 @@ def _read_capped(response: httpx2.Response) -> bytes:
     for chunk in response.iter_bytes():
         body += chunk
         if len(body) > DEFAULT_SEARXNG_MAX_REPLY_BYTES:
-            raise ValueError("SearXNG reply is larger than the byte cap")
+            raise ValidationError("SearXNG reply is larger than the byte cap")
     return bytes(body)
 
 

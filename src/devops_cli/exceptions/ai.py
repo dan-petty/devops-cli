@@ -53,7 +53,7 @@ class ModelGatewayUnreachableError(LLMInferenceError):
         super().__init__(
             f"The model gateway {safe_gateway} did not answer ({type(cause).__name__}: "
             f"{safe_cause}), so {consequence}. Run it again once the gateway answers.",
-            details={"gateway": safe_gateway[:256]},
+            details={"gateway": safe_gateway},
         )
 
 
@@ -163,7 +163,7 @@ class ReviewHandOffRefusedError(DevOpsCLIError):
     error_code = "REVIEW_HAND_OFF_REFUSED"
 
     def __init__(self, message: str, *, session: str) -> None:
-        super().__init__(message, details={"session": session[:CONST_MAX_ERROR_DETAIL_LENGTH]})
+        super().__init__(message, details={"session": session})
 
 
 class ReviewScannerMissingError(DevOpsCLIError):

@@ -65,6 +65,7 @@ from devops_cli.core.cli import new_typer
 from devops_cli.dry_run import is_dry_run, render_dry_run_result
 from devops_cli.dry_run.decorator import dry_run_class
 from devops_cli.dry_run.requests import PlannedRequest, render_request_plan
+from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.http.egress import EgressLevel, vet_addresses
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import (
@@ -422,19 +423,21 @@ def _validate_wizard_service_url(url: str, purpose: str, *, allow_private: bool)
     try:
         parsed = httpx2.URL(clean_url)
     except Exception as exc:
-        raise ValueError(f"Invalid {purpose} URL: {exc}") from exc
+        raise ConfigurationError(f"Invalid {purpose} URL: {exc}") from exc
 
     if parsed.scheme not in ("http", "https"):
-        raise ValueError(f"Invalid {purpose} URL scheme '{parsed.scheme}': must be http or https")
+        raise ConfigurationError(
+            f"Invalid {purpose} URL scheme '{parsed.scheme}': must be http or https"
+        )
     if not parsed.host:
-        raise ValueError(f"{purpose} URL missing valid hostname")
+        raise ConfigurationError(f"{purpose} URL missing valid hostname")
 
     port = parsed.origin.port or 80
     level = EgressLevel.PRIVATE if allow_private else EgressLevel.LOOPBACK
     try:
         vet_addresses(parsed.host, port, level)
     except Exception as exc:
-        raise ValueError(f"{purpose} URL egress check failed: {exc}") from exc
+        raise ConfigurationError(f"{purpose} URL egress check failed: {exc}") from exc
 
 
 @app.command()

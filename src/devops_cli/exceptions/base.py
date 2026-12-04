@@ -4,16 +4,29 @@ from __future__ import annotations
 
 from typing import Any, cast
 
-from devops_cli.config.constants import CONST_EXIT_FAILURE
+from devops_cli.config.constants import CONST_EXIT_FAILURE, CONST_MAX_ERROR_DETAIL_LENGTH
+
+
+def _bound_detail_value(value: Any) -> Any:
+    """Recursively truncate string values inside exception details dictionaries."""
+    if isinstance(value, str):
+        return value[:CONST_MAX_ERROR_DETAIL_LENGTH]
+    if isinstance(value, dict):
+        return {k: _bound_detail_value(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_bound_detail_value(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_bound_detail_value(item) for item in value)
+    return value
 
 
 def _sanitize_exception_details(details: dict[str, Any] | None) -> dict[str, Any]:
-    """Recursively mask secrets and credentials in exception details dictionaries."""
+    """Recursively mask secrets and bound detail string lengths in exception details."""
     if not details:
         return {}
     from devops_cli.security.sanitizer import mask_dict_secrets
 
-    return cast(dict[str, Any], mask_dict_secrets(details))
+    return cast(dict[str, Any], _bound_detail_value(mask_dict_secrets(details)))
 
 
 class DevOpsCLIError(Exception):
@@ -61,3 +74,9 @@ class DevOpsCLIError(Exception):
             "exit_code": self.exit_code,
             "details": self.details,
         }
+
+
+class UnexpectedError(DevOpsCLIError):
+    """Unhandled non-domain exception mapped at the CLI boundary."""
+
+    error_code: str = "UNEXPECTED_ERROR"

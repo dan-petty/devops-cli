@@ -1,0 +1,26 @@
+id: no-bare-builtin-raise
+language: python
+severity: error
+files:
+  - "src/**"
+message: Bare raise of ValueError, RuntimeError, or TypeError outside a validator. Raise a DevOpsCLIError subclass instead.
+note: |
+  A Pydantic validator or a library callback raises the exception that its framework expects.
+  Non-validator domain logic raises a DevOpsCLIError subclass (CONTRIBUTING.md, docs/SDLC.md).
+rule:
+  all:
+    - kind: raise_statement
+    - any:
+        - pattern: raise ValueError($$$ARGS)
+        - pattern: raise ValueError
+        - pattern: raise RuntimeError($$$ARGS)
+        - pattern: raise RuntimeError
+        - pattern: raise TypeError($$$ARGS)
+        - pattern: raise TypeError
+    - not:
+        inside:
+          stopBy: end
+          kind: decorated_definition
+          has:
+            kind: decorator
+            regex: "(field_|model_)?validator"

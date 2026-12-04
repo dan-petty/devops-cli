@@ -255,7 +255,7 @@ def read_failure(proc: subprocess.CompletedProcess[str], what: str, operation: s
     return classified or GitHubOperationError(
         f"Failed to read {what} (exit {proc.returncode}): {said[:256]}",
         operation=operation,
-        details={"read": what[:256]},
+        details={"read": what},
     )
 
 
@@ -273,12 +273,12 @@ def _read_lookup_failure(
         return GitHubNotFoundError(
             f"GitHub has no {what} (HTTP 404)",
             operation=operation,
-            details={"read": what[:256], "exit_code": proc.returncode, "status": 404},
+            details={"read": what, "exit_code": proc.returncode, "status": 404},
         )
     return GitHubUnreadError(
         f"Failed to read {what} (exit {proc.returncode}): {said[:256]}",
         operation=operation,
-        details={"read": what[:256], "exit_code": proc.returncode},
+        details={"read": what, "exit_code": proc.returncode},
     )
 
 
@@ -772,7 +772,7 @@ def gh_read[Payload: BaseModel](
         raise GitHubUnreadError(
             f"GitHub returned empty {what}.",
             operation=operation,
-            details={"read": what[:256]},
+            details={"read": what},
         )
     try:
         return model.model_validate_json(proc.stdout)
@@ -780,7 +780,7 @@ def gh_read[Payload: BaseModel](
         raise GitHubOperationError(
             f"GitHub returned malformed {what}: {str(exc)[:256]}",
             operation=operation,
-            details={"read": what[:256]},
+            details={"read": what},
         ) from exc
 
 

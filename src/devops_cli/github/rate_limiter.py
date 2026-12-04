@@ -73,6 +73,7 @@ from devops_cli.exceptions.git import (
     GitHubRateLimitError,
     GitHubUnreadError,
 )
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.github.error_classifier import (
     classify_gh_failure,
     gh_failure_details,
@@ -105,9 +106,9 @@ def _validate_attr_value(name: str, value: Any) -> None:
         return
     if name in ("remaining", "limit", "used") and value < 0:
         label = "rate limit" if name == "limit" else f"{name} requests"
-        raise ValueError(f"{label} must be non-negative, got {value}")
+        raise ValidationError(f"{label} must be non-negative, got {value}")
     if name in ("reset_epoch", "last_request_epoch") and value < 0.0:
-        raise ValueError(f"{name} must be non-negative, got {value}")
+        raise ValidationError(f"{name} must be non-negative, got {value}")
 
 
 @dataclass
@@ -137,7 +138,7 @@ class QuotaState:
         )
         for name, val in int_fields:
             if val is not None and val < 0:
-                raise ValueError(f"{name} must be non-negative, got {val}")
+                raise ValidationError(f"{name} must be non-negative, got {val}")
 
         float_fields = (
             ("reset_epoch", self.reset_epoch),
@@ -146,7 +147,7 @@ class QuotaState:
         )
         for name, f_val in float_fields:
             if f_val is not None and f_val < 0.0:
-                raise ValueError(f"{name} must be non-negative, got {f_val}")
+                raise ValidationError(f"{name} must be non-negative, got {f_val}")
 
     def is_valid(self, now: float | None = None, max_age: float | None = None) -> bool:
         """Return True if cached quota is active and has not expired past reset epoch or max age.
@@ -168,7 +169,7 @@ class QuotaState:
     def record_utilization(self, cost: int = 1) -> None:
         """Update quota utilization: decrement remaining and increment used."""
         if cost < 0:
-            raise ValueError(f"utilization cost must be non-negative, got {cost}")
+            raise ValidationError(f"utilization cost must be non-negative, got {cost}")
         if self.remaining is not None:
             self.remaining = max(0, self.remaining - cost)
         if self.used is not None:
@@ -215,7 +216,7 @@ class QuotaState:
                 last_request_epoch=last_req,
             )
         except (TypeError, ValueError) as err:
-            raise ValueError(f"Malformed quota state dictionary: {err}") from err
+            raise ValidationError(f"Malformed quota state dictionary: {err}") from err
 
 
 DISK_LOCK_STATE = threading.local()
@@ -433,11 +434,11 @@ def calculate_request_delay(
     forcing the rate to zero until requests become available under the reset.
     """
     if time_until_reset < 0.0:
-        raise ValueError(f"time_until_reset must be non-negative, got {time_until_reset}")
+        raise ValidationError(f"time_until_reset must be non-negative, got {time_until_reset}")
     if remaining < 0:
-        raise ValueError(f"remaining requests must be non-negative, got {remaining}")
+        raise ValidationError(f"remaining requests must be non-negative, got {remaining}")
     if limit is not None and limit < 0:
-        raise ValueError(f"rate limit must be non-negative, got {limit}")
+        raise ValidationError(f"rate limit must be non-negative, got {limit}")
 
     if remaining == 0:
         return time_until_reset
@@ -530,7 +531,7 @@ def parse_reset_epoch(reset_at: str | None) -> float | None:
         dt = datetime.fromisoformat(clean)
         return dt.timestamp()
     except (ValueError, TypeError) as err:
-        raise ValueError(f"Failed to parse resetAt timestamp '{reset_at}': {err}") from err
+        raise ValidationError(f"Failed to parse resetAt timestamp '{reset_at}': {err}") from err
 
 
 def _extract_graphql_ratelimit_json(output: str, limiter: GitHubRateLimiter) -> None:
@@ -850,17 +851,23 @@ class GitHubRateLimiter:
         max_rate_limit_wait: float | None = DEFAULT_GH_MAX_RATE_LIMIT_WAIT,
     ) -> None:
         if mutation_min_interval < 0.0:
-            raise ValueError(
+            raise ValidationError(
                 f"mutation_min_interval must be non-negative, got {mutation_min_interval}"
             )
         if quota_max_age < 0.0:
-            raise ValueError(f"quota_max_age must be non-negative, got {quota_max_age}")
+            raise ValidationError(f"quota_max_age must be non-negative, got {quota_max_age}")
         if secondary_rate_wait < 0.0:
-            raise ValueError(f"secondary_rate_wait must be non-negative, got {secondary_rate_wait}")
+            raise ValidationError(
+                f"secondary_rate_wait must be non-negative, got {secondary_rate_wait}"
+            )
         if secondary_max_cap < 0.0:
-            raise ValueError(f"secondary_max_cap must be non-negative, got {secondary_max_cap}")
+            raise ValidationError(
+                f"secondary_max_cap must be non-negative, got {secondary_max_cap}"
+            )
         if max_rate_limit_wait is not None and max_rate_limit_wait < 0.0:
-            raise ValueError(f"max_rate_limit_wait must be non-negative, got {max_rate_limit_wait}")
+            raise ValidationError(
+                f"max_rate_limit_wait must be non-negative, got {max_rate_limit_wait}"
+            )
         self.persist_path = persist_path
         self.min_interval = min_interval
         self.fallback_delay = fallback_delay
@@ -1049,7 +1056,9 @@ class GitHubRateLimiter:
                     subcommand=subcommand,
                 )
             if state.remaining < 0:
-                raise ValueError(f"remaining requests must be non-negative, got {state.remaining}")
+                raise ValidationError(
+                    f"remaining requests must be non-negative, got {state.remaining}"
+                )
 
             time_left = state.reset_epoch - now
             if time_left <= 0.0:
@@ -1171,9 +1180,9 @@ class GitHubRateLimiter:
             ("used requests", used),
         ):
             if val is not None and val < 0:
-                raise ValueError(f"{name} must be non-negative, got {val}")
+                raise ValidationError(f"{name} must be non-negative, got {val}")
         if reset_epoch is not None and reset_epoch < 0.0:
-            raise ValueError(f"reset_epoch must be non-negative, got {reset_epoch}")
+            raise ValidationError(f"reset_epoch must be non-negative, got {reset_epoch}")
 
     def _apply_quota_update_locked(
         self,
@@ -1291,7 +1300,7 @@ class GitHubRateLimiter:
         """Charge `points`, the cost a response reported, to `subcommand` (#1125), and add them
         to `devops_cli_github_graphql_points_total`."""
         if points < 0:
-            raise ValueError(f"charged points must be non-negative, got {points}")
+            raise ValidationError(f"charged points must be non-negative, got {points}")
         with self._lock:
             self._points_charged[subcommand] = self._points_charged.get(subcommand, 0) + points
         emit(GITHUB_GRAPHQL_POINTS_TOTAL, points)
@@ -1447,12 +1456,12 @@ def validate_gh_cwd(cwd: Path | None) -> Path | None:
         return None
     p = Path(cwd)
     if not p.exists() or not p.is_dir():
-        raise ValueError(f"Invalid cwd directory: '{cwd}'")
+        raise ValidationError(f"Invalid cwd directory: '{cwd}'")
     resolved = p.resolve()
     resolved_str = str(resolved)
     forbidden_prefixes = ("/etc", "/root", "/boot", "/dev", "/proc", "/sys")
     if any(resolved_str == f or resolved_str.startswith(f + "/") for f in forbidden_prefixes):
-        raise ValueError(f"Prohibited system path for cwd: '{cwd}'")
+        raise ValidationError(f"Prohibited system path for cwd: '{cwd}'")
     return resolved
 
 
@@ -1497,7 +1506,7 @@ def _parse_resource_quota(
         raise GitHubRateLimitError(
             f"Malformed rate limit metric for resource '{r_name}': {exc}",
             operation="refresh_quota",
-            details={"resource": str(r_name)[:256], "error": str(exc)[:256]},
+            details={"resource": str(r_name), "error": str(exc)},
         ) from exc
 
 

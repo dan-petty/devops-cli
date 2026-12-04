@@ -64,6 +64,7 @@ def _validate_http_url(url: str) -> None:
         # without devops_cli, and `_get_text` and `run_level` catch the error. Its text goes into
         # the sweep's `last_error`, so it does not name the URL, whose userinfo or query can hold
         # a credential.
+        # ast-grep-ignore: no-bare-builtin-raise
         raise ValueError("Backend URL is not an http or https URL with a host.")
 
 

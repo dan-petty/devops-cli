@@ -23,6 +23,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.core.paths import safe_resolve_subpath
 from devops_cli.exceptions.roadmap import RoadmapStageError
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.git.branch_form import is_valid_slug
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.commit_title import commit_scope, fitted_title
@@ -82,7 +83,7 @@ def capability_name(name: str) -> str:
     """`name` when it names a capability: a slug, or slugs that a slash joins for a nested
     capability `<area>/<name>` (#4622)."""
     if not all(is_valid_slug(part) for part in name.split("/")):
-        raise ValueError(MESSAGES.roadmap.stage_bad_capability.format(capability=name))
+        raise ValidationError(MESSAGES.roadmap.stage_bad_capability.format(capability=name))
     return name
 
 

@@ -22,6 +22,7 @@ from pydantic_ai.toolsets import ToolsetTool
 
 from devops_cli.ai.agents.context import RunContext
 from devops_cli.ai.tools import Tool
+from devops_cli.exceptions.validation import ValidationTypeError
 
 logger = logging.getLogger(__name__)
 
@@ -174,7 +175,7 @@ class FunctionToolset[DepsT = Any](NativeFunctionToolset[DepsT]):
         elif callable(tool):
             self.add_function(tool)
         else:
-            raise TypeError(f"Expected Tool, AgentTool, or callable, got {type(tool)}")
+            raise ValidationTypeError(f"Expected Tool, AgentTool, or callable, got {type(tool)}")
 
     def add_function(  # type: ignore[override]
         self,

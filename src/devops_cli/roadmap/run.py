@@ -305,7 +305,7 @@ def _read_schedule(schedule_path: Path) -> dict[str, datetime]:
         reason = str(exc).splitlines()[0][:200]
         raise RoadmapRunError(
             MESSAGES.roadmap.run_schedule_unreadable.format(path=schedule_path, reason=reason),
-            details={"path": str(schedule_path)[:256]},
+            details={"path": str(schedule_path)},
         ) from exc
     return {job: at if at.tzinfo else at.replace(tzinfo=UTC) for job, at in stamps.items()}
 
@@ -343,7 +343,7 @@ def _read_queues(record: Path) -> dict[str, int]:
         reason = str(exc).splitlines()[0][:200]
         raise RoadmapRunError(
             MESSAGES.roadmap.run_queues_unreadable.format(path=record, reason=reason),
-            details={"path": str(record)[:256]},
+            details={"path": str(record)},
         ) from exc
 
 
@@ -426,7 +426,7 @@ def read_intake_record(path: Path) -> IntakeRecord:
         reason = str(exc).splitlines()[0][:200]
         raise RoadmapRunError(
             MESSAGES.roadmap.run_intake_record_unreadable.format(path=path, reason=reason),
-            details={"path": str(path)[:256]},
+            details={"path": str(path)},
         ) from exc
 
 

@@ -87,7 +87,7 @@ def load_branch_protection_policies(
         raise GitHubOperationError(
             f"Branch protection policy file not found: {path}",
             operation="load_branch_protection_policies",
-            details={"path": str(path)[:256]},
+            details={"path": str(path)},
         )
 
     try:
@@ -96,14 +96,14 @@ def load_branch_protection_policies(
         raise GitHubOperationError(
             f"Failed to parse branch protection YAML {path}: {exc}",
             operation="load_branch_protection_policies",
-            details={"path": str(path)[:256], "error": str(exc)[:256]},
+            details={"path": str(path), "error": str(exc)},
         ) from exc
 
     if not isinstance(raw, list):
         raise GitHubOperationError(
             f"Expected list of branch policies in {path}, got {type(raw).__name__}",
             operation="load_branch_protection_policies",
-            details={"path": str(path)[:256]},
+            details={"path": str(path)},
         )
 
     policies: list[BranchProtectionPolicy] = []
@@ -174,7 +174,7 @@ def get_remote_branch_protection(repo: str, branch: str) -> dict[str, Any] | Non
                     "repo": repo,
                     "branch": branch,
                     "exit_code": res.returncode,
-                    "stderr": err_msg[:256],
+                    "stderr": err_msg,
                 },
             )
         if not res.stdout.strip():
@@ -187,7 +187,7 @@ def get_remote_branch_protection(repo: str, branch: str) -> dict[str, Any] | Non
             raise GitHubOperationError(
                 f"Failed to parse protection JSON for {branch}: {exc}",
                 operation="get_remote_branch_protection",
-                details={"repo": repo, "branch": branch, "error": str(exc)[:256]},
+                details={"repo": repo, "branch": branch, "error": str(exc)},
             ) from exc
 
 
@@ -453,7 +453,7 @@ def apply_remote_protection(repo: str, branch: str, payload: dict[str, Any]) -> 
                 "repo": repo,
                 "branch": branch,
                 "exit_code": res.returncode,
-                "stderr": err_msg[:256],
+                "stderr": err_msg,
             },
         )
     return True

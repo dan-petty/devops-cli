@@ -135,3 +135,12 @@ def test_the_target_and_the_details_are_read_from_positional_arguments(
 
     result = _printed_result(capsys)
     assert (result["target"], result["details"]) == ("item-abc", {"force": True})
+
+
+def test_dry_run_class_rejects_unknown_classification() -> None:
+    """`dry_run_class` raises `ConfigurationError` on unknown classification strings (#1877)."""
+    from devops_cli.dry_run.decorator import dry_run_class
+    from devops_cli.exceptions.config import ConfigurationError
+
+    with pytest.raises(ConfigurationError, match="Unknown dry_run_class"):
+        dry_run_class("invalid")  # type: ignore[arg-type]

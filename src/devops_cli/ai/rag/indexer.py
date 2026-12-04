@@ -951,9 +951,9 @@ def _check_collection_point_model(
             exit_code=CONST_EXIT_FAILURE,
             is_transient=False,
             details={
-                "collection": collection_name[:256],
-                "collection_model": point_model[:256],
-                "configured_model": configured_model[:256],
+                "collection": collection_name,
+                "collection_model": point_model,
+                "configured_model": configured_model,
                 "fix": "devops ai rag clear --force && devops ai rag index --force",
             },
         )
@@ -976,10 +976,10 @@ def _check_collection_dimension(
             exit_code=CONST_EXIT_FAILURE,
             is_transient=False,
             details={
-                "collection": collection_name[:256],
+                "collection": collection_name,
                 "collection_dimension": coll_size,
                 "model_dimension": model_dim,
-                "configured_model": configured_model[:256],
+                "configured_model": configured_model,
                 "fix": "devops ai rag clear --force && devops ai rag index --force",
             },
         )

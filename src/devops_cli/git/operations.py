@@ -32,7 +32,6 @@ from devops_cli.config.constants import (
     CONST_GITHUB_REPO_SUFFIX,
     CONST_GITHUB_SSH_PREFIX,
     CONST_GITHUB_SSH_URL_PREFIX,
-    CONST_MAX_ERROR_DETAIL_LENGTH,
     CONST_PERM_DIR,
     CONST_PERM_PRIVATE_KEY,
     CONST_SAFE_GIT_REF_PATTERN,
@@ -240,8 +239,8 @@ def _remote_error(
         f"Failed to {verb} remote '{remote}' in '{repo_dir}': {reason}",
         operation=operation,
         details={
-            "repository": str(repo_dir)[:CONST_MAX_ERROR_DETAIL_LENGTH],
-            "remote": remote[:CONST_MAX_ERROR_DETAIL_LENGTH],
+            "repository": str(repo_dir),
+            "remote": remote,
         },
     )
 
@@ -309,8 +308,8 @@ def pull_command(repo_dir: Path) -> tuple[str, list[str]] | None:
             f"Remote '{remote}' configured for tracking in '{repo_dir}' not found",
             operation="pull",
             details={
-                "repository": str(repo_dir)[:CONST_MAX_ERROR_DETAIL_LENGTH],
-                "remote": remote[:CONST_MAX_ERROR_DETAIL_LENGTH],
+                "repository": str(repo_dir),
+                "remote": remote,
             },
         )
     return remote, ["pull", remote, branch]
@@ -346,7 +345,7 @@ def create_branch(repo_dir: Path, branch_name: str) -> None:
         raise GitOperationError(
             _reason(proc),
             operation="branch_create",
-            details={"branch_name": branch_name[:CONST_MAX_ERROR_DETAIL_LENGTH]},
+            details={"branch_name": branch_name},
         )
 
 

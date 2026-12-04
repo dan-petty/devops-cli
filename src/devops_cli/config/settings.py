@@ -297,9 +297,9 @@ def _validate_http_url(v: str) -> str:
         raw_url = httpx2.URL(v)
         parsed_url = httpx2.URL(str(parsed))
         if raw_url.origin != parsed_url.origin:
-            raise ValueError("httpx2 would send this URL to a different host or port")
+            raise ConfigurationError("httpx2 would send this URL to a different host or port")
     except httpx2.InvalidURL as exc:
-        raise ValueError("httpx2 cannot parse this URL") from exc
+        raise ConfigurationError("httpx2 cannot parse this URL") from exc
     return v
 
 
@@ -311,7 +311,7 @@ def _validate_service_url(v: str) -> str:
         try:
             parse_service_url(v)
         except ServiceAddressError as exc:
-            raise ValueError(str(exc)) from exc
+            raise ConfigurationError(str(exc)) from exc
         return v
     return _validate_http_url(v)
 
@@ -343,11 +343,11 @@ def _validate_gitea_url(v: str) -> str:
     try:
         parsed = httpx2.URL(v)
     except Exception as exc:
-        raise ValueError("gitea.url is not a valid URL") from exc
+        raise ConfigurationError("gitea.url is not a valid URL") from exc
     if parsed.scheme != "https":
-        raise ValueError("gitea.url must use https scheme")
+        raise ConfigurationError("gitea.url must use https scheme")
     if parsed.path and parsed.path != "/":
-        raise ValueError("gitea.url must have no path")
+        raise ConfigurationError("gitea.url must have no path")
     return str(parsed).rstrip("/")
 
 
@@ -1388,7 +1388,7 @@ class GitHubAppConfig(BaseModel):
 def _check_nested(inner: tuple[int, str], outer: tuple[int, str]) -> None:
     """Refuse an inner limit above its outer limit, with the names of both settings (#5440)."""
     if inner[0] > outer[0]:
-        raise ValueError(f"{inner[1]} must not be above {outer[1]}")
+        raise ConfigurationError(f"{inner[1]} must not be above {outer[1]}")
 
 
 _INTERVAL_MINUTES_TEXT = "The minutes from the start of a round of this row of the Service to the start of its next round, while its queue holds fewer items than `backlog_threshold`. Each round reads it again, so a change needs no restart"
@@ -3720,7 +3720,7 @@ def dotted_set(settings: Settings, key: str, value: Any) -> None:
         try:
             setattr(settings, field_name, coerced)
         except ValidationError as exc:
-            raise ValueError(_format_validation_error(exc)) from exc
+            raise ConfigurationError(_format_validation_error(exc)) from exc
         return
     section = _settings_section(settings, path, key)
     field_info = type(section).model_fields.get(field_name)
@@ -3731,7 +3731,7 @@ def dotted_set(settings: Settings, key: str, value: Any) -> None:
     try:
         setattr(section, field_name, coerced)
     except ValidationError as exc:
-        raise ValueError(_format_validation_error(exc, tuple(path))) from exc
+        raise ConfigurationError(_format_validation_error(exc, tuple(path))) from exc
 
 
 def _settings_section(settings: Settings, path: list[str], key: str) -> BaseModel:

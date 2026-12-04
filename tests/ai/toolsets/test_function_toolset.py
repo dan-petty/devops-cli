@@ -127,3 +127,14 @@ def test_function_toolset_instructions() -> None:
         assert async_inst is not None
 
     asyncio.run(run_inst_test())
+
+
+def test_function_toolset_add_tool_rejects_invalid_type() -> None:
+    """`FunctionToolset.add_tool` raises `ValidationTypeError` on non-tool values (#1877)."""
+    import pytest
+
+    from devops_cli.exceptions.validation import ValidationTypeError
+
+    ts = FunctionToolset()
+    with pytest.raises(ValidationTypeError, match="Expected Tool, AgentTool, or callable"):
+        ts.add_tool("not-a-tool")  # type: ignore[arg-type]

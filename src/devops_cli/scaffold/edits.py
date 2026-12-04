@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import ast
 
+from devops_cli.exceptions.validation import ValidationError
+
 _LINE_LIMIT = 100
 
 
@@ -55,7 +57,7 @@ def append_to_class(source: str, class_name: str, text: str) -> str:
             end = node.body[-1].end_lineno or node.body[-1].lineno
             member = "".join(f"    {line}\n" for line in text.splitlines())
             return "".join([*lines[:end], member, *lines[end:]])
-    raise ValueError(class_name)
+    raise ValidationError(class_name)
 
 
 def append_to_module(source: str, text: str) -> str:

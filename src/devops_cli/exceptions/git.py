@@ -149,7 +149,7 @@ class GitHubNotAnIssueError(GitHubNotFoundError):
         super().__init__(
             f"#{number} is not an issue of {repo}.",
             operation=operation,
-            details={"repo": repo[:256], "number": number},
+            details={"repo": repo, "number": number},
         )
 
     def require_issue(self, number: int | None) -> None:
@@ -251,7 +251,7 @@ class GitHubRateLimitError(GitHubOperationError, ValueError):
         operation: str = "rate_limit_resolve",
         details: dict[str, Any] | None = None,
     ) -> None:
-        err_details: dict[str, Any] = {"subcommand": subcommand[:256]}
+        err_details: dict[str, Any] = {"subcommand": subcommand}
         if details:
             err_details.update({k: _bounded_detail(v) for k, v in details.items()})
         super().__init__(

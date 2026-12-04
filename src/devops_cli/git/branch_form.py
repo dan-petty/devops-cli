@@ -11,6 +11,7 @@ import unicodedata
 from typing import Final, NamedTuple
 
 from devops_cli.config.constants import CONST_BRANCH_SLUG_PATTERN, CONST_BRANCH_TYPES
+from devops_cli.exceptions.git import GitOperationError
 
 _SLUG = re.compile(CONST_BRANCH_SLUG_PATTERN)
 _SLUG_WORDS: Final[int] = 6
@@ -46,7 +47,7 @@ def slug_from_title(title: str, *, max_words: int = _SLUG_WORDS) -> str:
     words = "".join(ch if ch.isalnum() else " " for ch in normalized).split()
     slug = "-".join(words[:max_words])
     if not is_valid_slug(slug):
-        raise ValueError(f"Cannot derive a valid slug from title: {title!r}")
+        raise GitOperationError(f"Cannot derive a valid slug from title: {title!r}")
     return slug
 
 

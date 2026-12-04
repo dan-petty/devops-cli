@@ -142,3 +142,71 @@ def test_every_command_app_passes_its_commands_through_the_exit_seam() -> None:
     )
 
     assert plain == []
+
+
+def test_unexpected_exception_at_cli_boundary_exits_with_unexpected_error(
+    monkeypatch: pytest.MonkeyPatch, cli: Callable[..., Any]
+) -> None:
+    """Unhandled non-domain exceptions exit with `CONST_EXIT_FAILURE` and print `UNEXPECTED_ERROR` (#1877)."""
+    import devops_cli.main as main_module
+    from devops_cli.config.constants import CONST_EXIT_FAILURE
+
+    fake_app = new_typer()
+
+    @fake_app.command("explode")
+    def explode() -> None:
+        raise ValueError("unexpected failure")
+
+    @fake_app.command("noop")
+    def noop() -> None:
+        pass
+
+    class _Module:
+        app = fake_app
+
+    real_import = main_module.import_module
+
+    def _fake_import(name: str, package: str | None = None) -> Any:
+        if name == "devops_cli.commands.status_cmd":
+            return _Module
+        return real_import(name, package)
+
+    monkeypatch.setattr(main_module, "import_module", _fake_import)
+
+    res = cli("status", "explode")
+    assert res.exit_code == CONST_EXIT_FAILURE
+    assert "UNEXPECTED_ERROR" in res.output
+    assert "Traceback" not in res.output
+
+
+def test_typer_exit_passes_through_cli_boundary(
+    monkeypatch: pytest.MonkeyPatch, cli: Callable[..., Any]
+) -> None:
+    """`typer.Exit` raised by a delegated command keeps its exit code without `UNEXPECTED_ERROR` (#1877)."""
+    import devops_cli.main as main_module
+
+    fake_app = new_typer()
+
+    @fake_app.command("exit_custom")
+    def exit_custom() -> None:
+        raise typer.Exit(code=3)
+
+    @fake_app.command("noop")
+    def noop() -> None:
+        pass
+
+    class _Module:
+        app = fake_app
+
+    real_import = main_module.import_module
+
+    def _fake_import(name: str, package: str | None = None) -> Any:
+        if name == "devops_cli.commands.status_cmd":
+            return _Module
+        return real_import(name, package)
+
+    monkeypatch.setattr(main_module, "import_module", _fake_import)
+
+    res = cli("status", "exit_custom")
+    assert res.exit_code == 3
+    assert "UNEXPECTED_ERROR" not in res.output

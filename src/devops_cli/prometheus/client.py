@@ -20,6 +20,7 @@ from typing import Any, Self
 import httpx2
 
 from devops_cli.config.defaults import DEFAULT_HTTP_TIMEOUT_SECONDS
+from devops_cli.exceptions.http import ClientLifecycleError
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
 from devops_cli.http.retry import SERVICE_READ_RETRY, service_error
@@ -137,7 +138,7 @@ class PrometheusClient:
         """GET `path`; raise `ServiceRequestError` for a failed request after its attempts, or
         `PrometheusContentTypeError` for an answer that is not JSON."""
         if self._http is None:
-            raise RuntimeError("PrometheusClient is used outside its `with` block")
+            raise ClientLifecycleError("PrometheusClient is used outside its `with` block")
         try:
             response = self._http.get(
                 f"{self._base_url}{path}", params=params, timeout=self._timeout

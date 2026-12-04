@@ -698,7 +698,7 @@ class QdrantClient:
                     "Fix: run `devops ai rag clear --force`, then `devops ai rag index --force`.",
                     is_transient=False,
                     details={
-                        "collection": name[:256],
+                        "collection": name,
                         "collection_dimension": curr_size,
                         "required_dimension": vector_size,
                         "fix": "devops ai rag clear --force && devops ai rag index --force",
@@ -932,7 +932,7 @@ class QdrantClient:
                         "Fix: run `devops ai rag clear --force`, then `devops ai rag index --force`.",
                         is_transient=False,
                         details={
-                            "collection": name[:256],
+                            "collection": name,
                             "query_dimension": len(query_vector),
                             "error": clean_err,
                             "fix": "devops ai rag clear --force && devops ai rag index --force",

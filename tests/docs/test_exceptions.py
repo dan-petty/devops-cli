@@ -7,6 +7,7 @@ import inspect
 import re
 import sys
 import textwrap
+from pathlib import Path
 
 from devops_cli.docs.generator import DocGenerator
 from devops_cli.exceptions import (
@@ -329,3 +330,69 @@ def test_no_catalog_row_holds_a_module_path_or_ends_mid_sentence() -> None:
     ]
 
     assert [row[0] for row in rows if "." in row[3] or row[4][-1] not in ".):`"] == []
+
+
+def test_devops_cli_error_bounds_top_level_and_nested_details() -> None:
+    """`DevOpsCLIError` truncates every string value in `details` to `CONST_MAX_ERROR_DETAIL_LENGTH` (#1877)."""
+    from devops_cli.config.constants import CONST_MAX_ERROR_DETAIL_LENGTH
+
+    over = CONST_MAX_ERROR_DETAIL_LENGTH + 1
+    err = DevOpsCLIError(
+        "Failed",
+        details={
+            "top": "a" * over,
+            "nested": {"inner": "b" * over},
+            "items": ["c" * over, {"k": "d" * over}],
+            "pair": ("e" * over,),
+        },
+    )
+
+    assert len(err.details["top"]) == CONST_MAX_ERROR_DETAIL_LENGTH
+    assert len(err.details["nested"]["inner"]) == CONST_MAX_ERROR_DETAIL_LENGTH
+    assert len(err.details["items"][0]) == CONST_MAX_ERROR_DETAIL_LENGTH
+    assert len(err.details["items"][1]["k"]) == CONST_MAX_ERROR_DETAIL_LENGTH
+    assert len(err.details["pair"][0]) == CONST_MAX_ERROR_DETAIL_LENGTH
+
+
+def test_unexpected_error_class_declares_expected_codes() -> None:
+    """`UnexpectedError` declares `UNEXPECTED_ERROR` and exit code `CONST_EXIT_FAILURE` (#1877)."""
+    from devops_cli.config.constants import CONST_EXIT_FAILURE
+    from devops_cli.exceptions.base import UnexpectedError
+
+    err = UnexpectedError("boom")
+    assert isinstance(err, DevOpsCLIError)
+    assert err.error_code == "UNEXPECTED_ERROR"
+    assert err.exit_code == CONST_EXIT_FAILURE
+
+
+def _is_manual_detail_slice(node: ast.AST) -> bool:
+    """Whether `node` truncates with `[:256]` or `[:CONST_MAX_ERROR_DETAIL_LENGTH]`."""
+    if not isinstance(node, ast.Subscript) or not isinstance(node.slice, ast.Slice):
+        return False
+    upper = node.slice.upper
+    return (isinstance(upper, ast.Constant) and upper.value == 256) or (
+        isinstance(upper, ast.Name) and upper.id == "CONST_MAX_ERROR_DETAIL_LENGTH"
+    )
+
+
+def _detail_slice_lines(path: Path) -> list[str]:
+    """Return `rel_path:line` entries for manual detail slices inside `details=` keywords."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    rel = path.relative_to(REPO_ROOT)
+    return [
+        f"{rel}:{sub.lineno}"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.keyword) and node.arg == "details"
+        for sub in ast.walk(node.value)
+        if _is_manual_detail_slice(sub)
+    ]
+
+
+def test_no_manual_detail_slices_in_src() -> None:
+    """Call sites in `src/` do not manually slice `details` values to 256 or `CONST_MAX_ERROR_DETAIL_LENGTH` (#1877)."""
+    offenders = [
+        line
+        for path in sorted((REPO_ROOT / "src" / "devops_cli").rglob("*.py"))
+        for line in _detail_slice_lines(path)
+    ]
+    assert offenders == []

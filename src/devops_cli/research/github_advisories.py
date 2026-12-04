@@ -34,6 +34,7 @@ from devops_cli.config.defaults import (
     DEFAULT_GITHUB_ADVISORIES_MAX_RESPONSE_BYTES,
     DEFAULT_VULNERABILITY_LOOKUP_TIMEOUT_SECONDS,
 )
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.http.public_api import public_api_client, read_json
 from devops_cli.telemetry import trace_span
 from devops_cli.telemetry.instruments import VULNERABILITY_LOOKUPS_TOTAL, emit
@@ -164,7 +165,7 @@ class GitHubAdvisoryClient:
             if next_url is None:
                 return
             if not next_url.startswith(f"{self.BASE_URL}/"):
-                raise ValueError("GitHub named a next page on another host")
+                raise ValidationError("GitHub named a next page on another host")
             answer = read_json(
                 self._client,
                 "GET",
@@ -176,7 +177,7 @@ class GitHubAdvisoryClient:
             yield answer.data
             next_url, next_params = answer.next_url, None
         if next_url is not None:
-            raise ValueError(
+            raise ValidationError(
                 f"GitHub listed more than {DEFAULT_GITHUB_ADVISORIES_MAX_PAGES} pages of {what}"
             )
 

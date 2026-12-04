@@ -2290,3 +2290,23 @@ def test_rate_limit_command_writes_no_cache_file_in_working_repository(
         check=True,
     )
     assert status.stdout.strip() == ""
+
+
+def test_rate_limiter_rejects_negative_timing_options_and_negative_points(tmp_path: Path) -> None:
+    """Negative timing arguments and negative GraphQL point charges raise `ValidationError` (#1877)."""
+    from devops_cli.exceptions.validation import ValidationError
+
+    persist = tmp_path / "quota.json"
+    for bad_kwargs in (
+        {"mutation_min_interval": -1.0},
+        {"quota_max_age": -1.0},
+        {"secondary_rate_wait": -1.0},
+        {"secondary_max_cap": -1.0},
+        {"max_rate_limit_wait": -1.0},
+    ):
+        with pytest.raises(ValidationError, match="non-negative"):
+            GitHubRateLimiter(persist_path=persist, **bad_kwargs)
+
+    limiter = GitHubRateLimiter(persist_path=persist)
+    with pytest.raises(ValidationError, match="charged points"):
+        limiter.charge_points("graphql", -1)

@@ -21,6 +21,7 @@ import typer
 from devops_cli.core.repo import find_repo_root, get_repo_origin_name
 from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.exceptions import DevOpsCLIError
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import print_error, write_stdout
 from devops_cli.roadmap.phases.names import RunPhase
@@ -143,7 +144,7 @@ def _run(
     from devops_cli.roadmap.phases.files import RunFolders
 
     if work is None:
-        raise ValueError("A phase of a repair needs --work")
+        raise ValidationError("A phase of a repair needs --work")
     return _phase(target, pull, head, check, repair, phase, RunFolders(work))
 
 

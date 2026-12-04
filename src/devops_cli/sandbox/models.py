@@ -111,22 +111,26 @@ def _parse_whitelist_entry(entry: str) -> tuple[str, int]:
 
     parts = read_url_or_authority(clean)
     if parts is None or not parts.hostname:
-        raise ValueError(f"Whitelist entry '{entry}' names no host.")
+        raise SandboxValidationError(f"Whitelist entry '{entry}' names no host.")
 
     host = parts.hostname
     try:
         port = parts.port
     except ValueError as exc:
-        raise ValueError(f"Whitelist entry '{entry}' is not a host, URL or CIDR: {exc}") from exc
+        raise SandboxValidationError(
+            f"Whitelist entry '{entry}' is not a host, URL or CIDR: {exc}"
+        ) from exc
 
     if not parts.scheme and (parts.path or parts.query or parts.fragment):
-        raise ValueError(
+        raise SandboxValidationError(
             f"Whitelist entry '{entry}' has a path but no scheme; write host:port, or a URL."
         )
     if port == 0:
-        raise ValueError(f"Whitelist entry '{entry}' names port 0; a port must be 1-65535.")
+        raise SandboxValidationError(
+            f"Whitelist entry '{entry}' names port 0; a port must be 1-65535."
+        )
     if port is None and parts.scheme not in CONST_SANDBOX_WHITELIST_DEFAULT_PORTS:
-        raise ValueError(
+        raise SandboxValidationError(
             f"Whitelist entry '{entry}' uses scheme '{parts.scheme}', which has no default port; "
             "name the port."
         )
@@ -170,12 +174,12 @@ def _validate_public_whitelist_item(item: str) -> None:
         network = None
     if network is None:
         if is_loopback_or_private_host(host):
-            raise ValueError(
+            raise SandboxValidationError(
                 f"Public whitelist entry '{item}' (host '{host}') cannot be private, loopback, or metadata."
             )
         return
     if is_cloud_metadata_host(network) or is_non_public_ip(network):
-        raise ValueError(
+        raise SandboxValidationError(
             f"Public whitelist entry '{item}' (host '{host}') cannot be private, loopback, or metadata."
         )
 
@@ -206,11 +210,11 @@ def _validate_local_whitelist_item(item: str) -> None:
             "cannot reach; give the IP address or CIDR the cluster reaches the host on."
         )
     if is_cloud_metadata_host(host):
-        raise ValueError(
+        raise SandboxValidationError(
             f"Cloud metadata '{item}' is forbidden in local whitelist to mitigate SSRF."
         )
     if not is_loopback_or_private_host(host):
-        raise ValueError(
+        raise SandboxValidationError(
             f"Local whitelist entry '{item}' (host '{host}') must resolve to a private or loopback destination."
         )
 
@@ -504,7 +508,7 @@ class SandboxNetworkConfig(BaseModel):
         egress rules to add it to.
         """
         if allow_collector and self.mode not in CONST_SANDBOX_COLLECTOR_LANE_MODES:
-            raise ValueError(
+            raise SandboxValidationError(
                 f"The collector lane applies only to network modes "
                 f"{', '.join(CONST_SANDBOX_COLLECTOR_LANE_MODES)}, not '{self.mode.value}'."
             )

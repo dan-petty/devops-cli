@@ -30,6 +30,7 @@ from devops_cli.config.defaults import (
 )
 from devops_cli.core import clock
 from devops_cli.exceptions.cloudflare import CloudflareAPIError, CloudflareAuthError
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
 from devops_cli.models.cloudflare import (
@@ -202,7 +203,7 @@ def _normalize_ip_cidr(raw_ip: str) -> str:
     try:
         net = ipaddress.ip_network(clean, strict=False)
         if getattr(net.network_address, "scope_id", None) is not None or "%" in clean:
-            raise ValueError("IPv6 zone index is not permitted")
+            raise ValidationError("IPv6 zone index is not permitted")
         return net.with_prefixlen
     except ValueError as exc:
         raise CloudflareAPIError(f"Invalid IP address or CIDR block '{clean}': {exc}") from exc

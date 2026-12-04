@@ -29,6 +29,7 @@ from devops_cli.config.defaults import (
     DEFAULT_SIGNATURE_BODY,
     DEFAULT_TOOL_INTERFACE_FORMAT,
 )
+from devops_cli.exceptions.validation import ValidationTypeError
 
 __all__ = (
     "FunctionParam",
@@ -137,7 +138,9 @@ def signature_from_tool(tool: Any) -> FunctionSignature:
     if callable(tool):
         return signature_from_callable(tool)
 
-    raise TypeError(f"Unsupported tool type for function signature extraction: {type(tool)}")
+    raise ValidationTypeError(
+        f"Unsupported tool type for function signature extraction: {type(tool)}"
+    )
 
 
 def get_tool_signatures(tools: Sequence[Any]) -> list[FunctionSignature]:

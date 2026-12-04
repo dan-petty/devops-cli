@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from devops_cli.ai.gateway_tune import backend_label
 from devops_cli.config.constants import CONST_MAX_PROMETHEUS_WINDOW_SECONDS
 from devops_cli.exceptions import DevOpsCLIError
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
 from devops_cli.models.prometheus import PrometheusQueryResult
@@ -67,10 +68,12 @@ def window_seconds(window: str) -> int:
     """A PromQL duration such as `30m` or `2h`, in seconds."""
     match = _WINDOW.match(window)
     if not match:
-        raise ValueError(f"window {window!r} is not a duration such as 30m, 2h or 1d")
+        raise ValidationError(f"window {window!r} is not a duration such as 30m, 2h or 1d")
     seconds = int(match.group(1)) * _UNIT_SECONDS[match.group(2)]
     if seconds > CONST_MAX_PROMETHEUS_WINDOW_SECONDS:
-        raise ValueError(f"window duration exceeds maximum permitted limit (30 days): {window!r}")
+        raise ValidationError(
+            f"window duration exceeds maximum permitted limit (30 days): {window!r}"
+        )
     return seconds
 
 

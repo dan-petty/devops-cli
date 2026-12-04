@@ -24,6 +24,7 @@ from devops_cli.config.defaults import (
     DEFAULT_AI_FORAGE_MIN_SCORE,
 )
 from devops_cli.core.repo import find_repo_root, find_worktree_root
+from devops_cli.exceptions.validation import ValidationError
 
 
 def _is_valid_candidate(p: Path) -> bool:
@@ -94,7 +95,7 @@ def _resolve_anchor_path(repo_root: Path, anchor: str) -> str:
     if matched:
         return matched
 
-    raise ValueError(f"Anchor '{anchor}' could not be resolved to any repository file.")
+    raise ValidationError(f"Anchor '{anchor}' could not be resolved to any repository file.")
 
 
 def _score_document_scent(repo_root: Path, rel_path: str, query: str) -> float:

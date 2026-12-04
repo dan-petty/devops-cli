@@ -11,6 +11,7 @@ from jinja2 import FileSystemLoader, StrictUndefined
 from jinja2.sandbox import SandboxedEnvironment
 
 from devops_cli.design import THEME_MODES, ThemeMode
+from devops_cli.exceptions.validation import ValidationError
 
 _TOKEN_CSS_FILES: Final[tuple[str, ...]] = (
     "tokens-base.css",
@@ -79,7 +80,7 @@ def render_report(
 ) -> str:
     """Render the shared HTML report template with inline token CSS and Google Fonts."""
     if theme is not None and theme not in THEME_MODES:
-        raise ValueError(f"Unsupported report theme: {theme!r}")
+        raise ValidationError(f"Unsupported report theme: {theme!r}")
     return (
         _report_environment()
         .get_template(_REPORT_TEMPLATE_NAME)

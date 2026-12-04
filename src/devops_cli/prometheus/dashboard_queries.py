@@ -6,6 +6,7 @@ import re
 from collections.abc import Iterator, Mapping
 from typing import Any, Final
 
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.prometheus.client import parse_duration
 
 SHAPES: Final[frozenset[str]] = frozenset(
@@ -34,7 +35,7 @@ def duration_seconds(duration: object) -> int:
     """Return whole seconds of a positive Prometheus duration string."""
     seconds = int(parse_duration(str(duration)))
     if seconds <= 0:
-        raise ValueError(f"{duration!r} is not a positive duration")
+        raise ValidationError(f"{duration!r} is not a positive duration")
     return seconds
 
 
@@ -52,7 +53,7 @@ def grafana_values(given: Mapping[str, object], target: Mapping[str, Any]) -> di
     """Expand dashboard variables and derived Grafana range/interval variables."""
     derived_given = sorted(DERIVED & given.keys())
     if derived_given:
-        raise ValueError(f"give __range and __interval, not {derived_given}")
+        raise ValidationError(f"give __range and __interval, not {derived_given}")
     values = {name: str(value) for name, value in given.items()}
     if "__range" in given:
         range_s = duration_seconds(given["__range"])
@@ -74,7 +75,7 @@ def grafana_values(given: Mapping[str, object], target: Mapping[str, Any]) -> di
 def summed_bars(query: str, bars: object, values: Mapping[str, str]) -> str:
     """Wrap `query` as the subquery sum of bars across the `bars` window."""
     if "__interval" not in values:
-        raise ValueError("a case with bars gives __interval")
+        raise ValidationError("a case with bars gives __interval")
     return f"sum_over_time(({query})[{duration_seconds(bars)}s:{values['__interval']}])"
 
 
@@ -139,7 +140,7 @@ def _render_case(
     panel_key = (case["panel"], case["ref_id"])
     matched = targets.get(panel_key, [])
     if len(matched) != 1:
-        raise ValueError(
+        raise ValidationError(
             f"{name}.json panel {case['panel']!r} refId {case['ref_id']}: expected 1 target, found {len(matched)}"
         )
     values = grafana_values(constants | case.get("variables", {}), matched[0])
@@ -148,7 +149,7 @@ def _render_case(
         query = summed_bars(query, case["bars"], values)
     left = unfilled_variables(query)
     if left:
-        raise ValueError(
+        raise ValidationError(
             f"{name}.json panel {case['panel']!r} refId {case['ref_id']}: unfilled {left}"
         )
     return {k: v for k, v in case.items() if k not in CASE_KEYS} | {"expr": query}

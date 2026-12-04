@@ -53,6 +53,7 @@ from devops_cli.config.constants import (
     CONST_TOOL_DIGEST_UNAVAILABLE,
     CONST_TOOL_VERSION_UNKNOWN,
 )
+from devops_cli.exceptions.validation import ValidationError
 
 if TYPE_CHECKING:
     from devops_cli.security.tool_executor import ToolExecutor, ToolRequest, ToolResult
@@ -644,7 +645,7 @@ def build_canary_request(
     norm = tool.lower()
     builder = _CANARY_ARGUMENT_BUILDERS.get(norm)
     if builder is None:
-        raise ValueError(f"Unsupported canary tool: {tool}")
+        raise ValidationError(f"Unsupported canary tool: {tool}")
     arguments, fixture = builder
     config_files, ruleset_files, writable_dirs, env = _canary_request_io(norm, workdir)
     return ToolRequest(

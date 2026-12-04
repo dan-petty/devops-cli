@@ -25,6 +25,8 @@ import httpx2
 
 from devops_cli.config.defaults import DEFAULT_HTTP_TIMEOUT_SECONDS
 from devops_cli.exceptions import ServiceRequestError, SSRFBlockedError
+from devops_cli.exceptions.http import ClientLifecycleError
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
 from devops_cli.http.retry import SERVICE_READ_RETRY, service_error
@@ -118,7 +120,7 @@ class GrafanaClient:
             raw = json.loads(dash_file.read_text(encoding="utf-8"))
             dashboard = raw.get("dashboard", raw) if isinstance(raw, dict) else None
             if not isinstance(dashboard, dict):
-                raise ValueError("The file does not hold a dashboard object")
+                raise ValidationError("The file does not hold a dashboard object")
             title = dashboard.get("title", dash_file.stem)
             try:
                 self._send(
@@ -151,7 +153,7 @@ class GrafanaClient:
         """Send one request with the headers of the client; raise `ServiceRequestError` for a
         failed request after its attempts."""
         if self._http is None:
-            raise RuntimeError("GrafanaClient is used outside its `with` block")
+            raise ClientLifecycleError("GrafanaClient is used outside its `with` block")
         try:
             response = self._http.request(
                 method,

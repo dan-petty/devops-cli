@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 from devops_cli.ai.review_schema import Finding, SavedFinding
 from devops_cli.config.constants import CONST_VERIFIED_BY_HUMAN
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.review.fingerprint import is_fingerprint_v2
 from devops_cli.review.state import FindingState, assert_finding_state_invariants
 
@@ -112,7 +113,7 @@ def _build_verdict_updates(
         }
     if status == "VERIFIED":
         if not by or not str(by).strip():
-            raise ValueError("VERIFIED status requires a non-empty verified_by adjudicator")
+            raise ValidationError("VERIFIED status requires a non-empty verified_by adjudicator")
         return {
             "status": "VERIFIED",
             "verified": True,
@@ -178,7 +179,9 @@ def apply_verdict[T: (Finding, SavedFinding)](
     """Apply a unified adjudication verdict to a finding, maintaining core invariants."""
     norm_status = status.upper().strip()
     if norm_status not in _VALID_STATUSES:
-        raise ValueError(f"Invalid finding status: {status!r}. Must be one of {_VALID_STATUSES}")
+        raise ValidationError(
+            f"Invalid finding status: {status!r}. Must be one of {_VALID_STATUSES}"
+        )
 
     now_iso = verified_at or datetime.now(UTC).isoformat()
     updates = _build_verdict_updates(
