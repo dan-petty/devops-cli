@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: The product dashboards have their own generator
-`k8s/devops/dashboards/kustomization.yaml` SHALL generate ConfigMap `grafana-devops-cli-dashboards` from `devops-cli.json`, `roadmap-pipeline.json` and `roadmap-service-telemetry.json`, and ConfigMap `grafana-devops-cli-dashboards-2` from `ai-spend.json`, `devops-ai-rag.json` and `project-metrics.json`, in namespace `monitoring`, with no content hash, with the label `grafana_dashboard: "1"` and with the annotation `grafana_folder: "dan-petty/devops-cli"`.
+`k8s/devops/dashboards/kustomization.yaml` SHALL generate two ConfigMaps in namespace `monitoring` from the dashboard files, with no content hash, with the label `grafana_dashboard: "1"` and with the annotation `grafana_folder: "dan-petty/devops-cli"`: `grafana-devops-cli-dashboards` from `devops-cli.json`, `roadmap-pipeline.json` and `roadmap-service-telemetry.json`, and `grafana-devops-cli-dashboards-2` from the other three files. The environment repository applies that folder.
 
 #### Scenario: The generators of the dashboards
 - **WHEN** `kubectl kustomize k8s/devops/dashboards` renders the folder
