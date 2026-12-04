@@ -112,7 +112,6 @@ def test_a_saved_session_carries_the_cited_code_of_its_findings_and_candidates(
 
     orchestrator.generate_consolidated_report(
         [FileReviewPayload(file_path="runner.py", findings=[_finding("runner.py:6")])],
-        personas=["devsecops"],
     )
     orchestrator.session.publish()
 

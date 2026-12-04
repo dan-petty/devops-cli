@@ -40,7 +40,7 @@ logger = logging.getLogger(__name__)
 
 _MAX_SESSION_FILE_BYTES = 50 * 1024 * 1024
 
-# findings.json first: a finding it reports keeps the personas consolidation merged into it,
+# findings.json first: a finding it reports keeps the consolidated metadata merged into it,
 # and the copy candidates.json holds of it adds nothing.
 _SESSION_FILES = (CONST_REVIEW_FINDINGS_FILENAME, CONST_REVIEW_CANDIDATES_FILENAME)
 
@@ -58,7 +58,7 @@ class FeedbackRecord(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     session_id: str
-    # What the session reviewed: its target and a digest of the pages its personas read.
+    # What the session reviewed: its target and a digest of the payloads it analyzed.
     subject: dict[str, str] = Field(default_factory=dict)
     # Equal for the sessions of one subject; None for a session that records no subject (#877).
     subject_key: str | None = None

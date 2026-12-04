@@ -122,8 +122,8 @@ One command reads the dataset: `devops ai prompt-eval` (`commands/ai.py:1868`,
 `ai/prompt_eval.py:104`). It counts the recorded INVALIDATED and VERIFIED verdicts of one producer's
 findings, per labeller; the deterministic layer it once replayed is gone. Nothing indexes the
 dataset for RAG and no prompt is built from it: a prompt changes when someone edits a file under
-`ai/tasks/` or `ai/personas/`, which each review's `prompt_digest` records
-(`ai/personas/__init__.py:80-97`).
+`ai/tasks/`, which each review's `prompt_digest` records
+(`ai/review/profile.py`). Interactive chat personas live under `ai/personas/` (`ai/personas/__init__.py`).
 
 ### Where the Loop Keeps Its Data
 
@@ -169,10 +169,10 @@ feedback loop that changes what it does once the defects are gone:
 
 ---
 
-## 2. Review Protocol & Persona Guidelines
+## 2. Review Protocol & Guidelines
 
-Interactive personas (`devsecops`, `architect`, `auditor`, `qa`, `pm`, and `challenger`) provide domain-specific perspectives for `devops ai chat`. Every persona's system prompt carries [`src/devops_cli/ai/tasks/review.md`](../src/devops_cli/ai/tasks/review.md)
-(`ai/personas/__init__.py:74`). Its protocol has four steps: ground the review in the target,
+Interactive personas (`devsecops`, `architect`, `auditor`, `qa`, `pm`, and `challenger`) provide domain-specific perspectives for `devops ai chat`. Automated reviews use [`src/devops_cli/ai/tasks/review.md`](../src/devops_cli/ai/tasks/review.md)
+(or a deterministic rule lens from `ai/review/profile.py`). Its protocol has four steps: ground the review in the target,
 inspect, falsify before reporting, and formulate (`ai/tasks/review.md:1-3`). The notes below
 follow those steps, and the calibration records under step 3 are what each session taught.
 
@@ -181,7 +181,7 @@ follow those steps, and the calibration records under step 3 are what each sessi
 - Judge against universal standards (OWASP Top 10, CIS benchmarks, SOLID, DRY) and the target's own conventions (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `README.md`); one project's rules are never imposed on another (`ai/tasks/review.md:7`).
 - Lockfiles record exact versions. Dependency advisories come from the scanners; a reviewer never cites a CVE or GHSA identifier from memory (`ai/tasks/review.md:8`).
 - Distinguish production code from test fixtures, mocks (`tests/`), documentation, or configuration templates (`*.example.*`). A finding about a test itself is a test that cannot fail, while a real credential or a genuine vulnerability in a test file is still a finding. Changelogs, change folders, specs and decision records get no findings.
-- The threat model is the project's when its conventions state one. Otherwise `review.md` gives every persona a default (`ai/tasks/review.md:36`), and the DevSecOps persona states its own (`ai/personas/devsecops/prompt.md:1-5`): network and fetched content, model output, PR and issue text, repositories under review, Kubernetes and cloud API data, server requests and MCP or tool-call arguments are untrusted; the operator, their config, environment and arguments, and values the code builds are trusted. A vulnerability is a path the reviewer can quote: the untrusted source, the sink and the missing check between them. When it cannot quote them, it returns no finding.
+- The threat model is the project's when its conventions state one. Otherwise `review.md` states the default threat model (`ai/tasks/review.md:36`): network and fetched content, model output, PR and issue text, repositories under review, Kubernetes and cloud API data, server requests and MCP or tool-call arguments are untrusted; the operator, their config, environment and arguments, and values the code builds are trusted. A vulnerability is a path the reviewer can quote: the untrusted source, the sink and the missing check between them. When it cannot quote them, it returns no finding.
 
 ### 2. Inspect
 
@@ -203,7 +203,7 @@ See [the archived calibration records](agent/archive/calibration-records.md).
 
 ### 4. Formulate
 
-- Name the failure mechanism, the path to it and the blast radius (`ai/tasks/review.md:35`). Severity follows who can trigger the defect and what it costs. Trusted and untrusted input are what the project's conventions say; where they give no threat model, `review.md` states a default one for every persona (`ai/tasks/review.md:36-41`):
+- Name the failure mechanism, the path to it and the blast radius (`ai/tasks/review.md:35`). Severity follows who can trigger the defect and what it costs. Trusted and untrusted input are what the project's conventions say; where they give no threat model, `review.md` states a default one (`ai/tasks/review.md:36-41`):
   - **CRITICAL**: an untrusted input reaches code execution, credential disclosure, or a write outside its root, and every step can be quoted.
   - **HIGH**: an untrusted input reaches harm under a stated precondition, or normal use corrupts or loses data.
   - **MEDIUM**: wrong behaviour on a path normal use reaches: a crash, an unhandled error, a leak in a long-running process.
@@ -211,7 +211,7 @@ See [the archived calibration records](agent/archive/calibration-records.md).
 - `fix` is replacement code for the cited lines. A fix that says to verify, review or consider, or that matches the current code, means there is no finding.
 - `observed_value` is copied exactly from the cited lines, so a mechanical check can find it there.
 - Define 1–3 `verification_criteria` that pass only while the defect exists and 1–3 `invalidation_criteria` that pass only when it is absent. An executable check is a `python -c` command that imports the cited code and asserts the outcome; a check that only finds, imports or prints code is written as a sentence with `"executable": false`.
-- The persona agent is shown a reply schema of only the fields a reviewer writes. The fields the pipeline owns (verdicts, criteria results, citations, confidence) are still parsed but never asked for (`ai/review_schema.py:556-559`).
+- Review output parses into `Finding` and `ReviewResult` (`ai/review_schema.py`), while the pipeline owns verdicts, criteria execution results, citations, and confidence scores.
 
 ---
 
@@ -810,8 +810,7 @@ report per category under `.data/reviews/sample-validations/<run>/`, recording:
 - the language tree-sitter parsed each file as, if it has a grammar for it, and its symbols;
 - what file analysis made of each file: its language, symbols and dependencies;
 - how many files and symbols the multilingual repository map shows of each sample;
-- with `--review`, a review of the category's synthetic defect corpus, scored as above. It uses
-  the default persona, or every persona with `--all`.
+- with `--review`, a review of the category's synthetic defect corpus, scored as above.
 
 Each report ends with its problems: files that yield no symbols, code types with no AST
 support, code the analysis mislabels, an empty repository map, and a review that found nothing
@@ -829,8 +828,8 @@ prompts, or both.
 
 ### 5.1 Symptom Fan-Out (One Root Cause Reported As Many Findings)
 
-A single defect frequently surfaces as several findings, because each persona (and each
-file segment) encounters a different downstream consequence of it. One unassigned
+A single defect frequently surfaces as several findings, because each analyzer and file
+segment encounters a different downstream consequence of it. One unassigned
 attribute produced five findings: the unassigned attribute, the ineffective shutdown, the
 un-joined thread, the delayed stream teardown, and the leaked resource.
 
@@ -839,7 +838,7 @@ un-joined thread, the delayed stream teardown, and the leaked resource.
   path to it and the blast radius — rather than separate findings for downstream symptoms.
 - **Mechanical**: `consolidate_duplicate_findings` merges findings that name the same
   distinctive code symbol over overlapping lines, and merges near-identical titles in one
-  file even when the cited line ranges differ (personas routinely cite different, and often
+  file even when the cited line ranges differ (findings routinely cite different, and often
   both wrong, ranges for the same defect).
 - **Deliberately conservative**: findings that merely share an enclosing function are never
   merged. Losing a real defect is far costlier than leaving a duplicate on the roadmap.
@@ -861,7 +860,7 @@ referencing non-existent commands because the commands are registered in a diffe
   earlier version let it report the unchecked assumption with a lower `confidence_score`
   instead; in session `20261001-224227` verification left 357 findings unverified and all
   of them were reported, so #951 reversed it.
-- **Persona**: the DevSecOps persona carries an explicit rule that a server object's
+- **Rule**: `review.md` carries an explicit check that a server object's
   constructor is not its security boundary; transport, bind address, and loopback
   enforcement live at the launch site.
 
@@ -915,7 +914,7 @@ the calibration records in section 2 read them.
 
 | Signal | Interpretation | Where to read it |
 | :--- | :--- | :--- |
-| False positives per CRITICAL/HIGH finding | Precision where it matters most; the costliest errors to ship. | A person's INVALIDATED verdicts on the CRITICAL and HIGH findings of `findings.json`. `devops review stats` counts statuses and personas, not severities (`commands/review.py:1168-1186`). |
+| False positives per CRITICAL/HIGH finding | Precision where it matters most; the costliest errors to ship. | A person's INVALIDATED verdicts on the CRITICAL and HIGH findings of `findings.json`. `devops review stats` counts statuses and producers, not severities (`commands/review.py`). |
 | Findings per distinct root cause | Symptom fan-out; approaching 1.0 means the loop reports defects, not symptoms. | A person's grouping of `findings.json`. Consolidation has already merged the duplicates it can tell apart (`ai/review_schema.py:1231`). |
 | Share of findings with a non-empty `fix` | Actionability of the output. | The `fix` field of each finding; the failure-signature script of section 4 counts the ones with no code (`no_code_fix`). |
 | Scanner findings suppressed per review | What reviewed suppressions keep out of the report; each has a reason and an expiry. | The Suppressed Findings section of `review.md`, and the admitted findings in the session's SARIF. |

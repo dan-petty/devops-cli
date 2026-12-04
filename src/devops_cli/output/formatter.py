@@ -50,8 +50,6 @@ from devops_cli.output.formatters import (
     format_tflint_table,
     format_timestamp_age,
     format_yaml,
-    render_review_raw,
-    render_review_result,
     render_table,
 )
 
@@ -103,7 +101,5 @@ __all__ = [
     "format_tflint_table",
     "format_timestamp_age",
     "format_yaml",
-    "render_review_raw",
-    "render_review_result",
     "render_table",
 ]

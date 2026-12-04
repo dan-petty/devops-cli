@@ -101,8 +101,6 @@ from devops_cli.output.formatter import (
     format_tflint_table,
     format_timestamp_age,
     format_yaml,
-    render_review_raw,
-    render_review_result,
     render_table,
 )
 from devops_cli.output.models import (
@@ -228,8 +226,6 @@ __all__ = [
     "progress_context",
     "render_chat_response",
     "render_dry_run_result",
-    "render_review_raw",
-    "render_review_result",
     "render_table",
     "reset_console",
     "stream_json_array",

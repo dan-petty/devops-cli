@@ -8,15 +8,9 @@ from devops_cli.lang import MESSAGES
 from devops_cli.output.formatters.scalars import (
     SEV_COLOR_MAP,
     format_finding_status_badge,
-    format_review_recommendation,
-)
-from devops_cli.output.formatters.tables import (
-    format_dependencies_table,
-    format_network_references_table,
-    format_review_findings_table,
 )
 from devops_cli.output.markup import escape_text
-from devops_cli.output.models import MarkdownPayload, PanelPayload
+from devops_cli.output.models import PanelPayload
 
 
 def format_finding_panel(finding: Any, finding_index: int = 1) -> PanelPayload:
@@ -66,52 +60,6 @@ def format_finding_panel(finding: Any, finding_index: int = 1) -> PanelPayload:
         title=title_header,
         border_style=color,
     )
-
-
-def render_review_result(persona: Any, result: Any) -> None:
-    """Render a structured ReviewResult object using tables, panels, and Markdown blocks."""
-    from devops_cli.output.console import print, write_stdout
-    from devops_cli.output.models import MarkdownPayload
-
-    rec = getattr(result, "recommendation", "APPROVE")
-    rec_badge = format_review_recommendation(str(rec))
-    print(f"\u25b6 {rec_badge}\n", level="info", prefix=False)
-
-    findings = getattr(result, "sorted_findings", None) or getattr(result, "findings", None)
-    if findings:
-        print(format_review_findings_table(findings))
-        write_stdout("\n")
-        for finding_index, finding in enumerate(findings, 1):
-            print(format_finding_panel(finding, finding_index))
-        write_stdout("\n")
-
-    deps = getattr(result, "external_dependencies", None)
-    if deps:
-        print(format_dependencies_table(deps))
-        write_stdout("\n")
-
-    refs = getattr(result, "network_references", None)
-    if refs:
-        print(format_network_references_table(refs))
-        write_stdout("\n")
-
-    summary = getattr(result, "summary", None)
-    if summary:
-        print(MESSAGES.review.summary, level="info", prefix=False)
-        print(MarkdownPayload(content=str(summary)))
-
-
-def render_review_raw(persona: Any, raw: str) -> None:
-    """Render a raw string review response using Panel and Markdown."""
-    from devops_cli.output.console import print
-
-    persona_title = getattr(persona, "title", str(persona))
-    panel_payload = PanelPayload(
-        content=MarkdownPayload(content=raw),
-        title=f"[bold cyan]{escape_text(str(persona_title))}[/bold cyan]",
-        border_style="cyan",
-    )
-    print(panel_payload)
 
 
 def format_argo_app_status_panel(

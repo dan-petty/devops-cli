@@ -53,7 +53,7 @@ _UNDATED = datetime.min.replace(tzinfo=UTC)
 
 
 def review_subject(target_type: str, target_ref: str, pages: Sequence[str]) -> dict[str, str]:
-    """What a review session reviewed: its target, and a digest of the pages its personas read.
+    """What a review session reviewed: its target, and a digest of the payloads it analyzed.
 
     The pages are the diff or file contents after paging and redaction, so one rule covers PRs,
     branches, working-tree diffs and paths, with no git or GitHub call.
@@ -235,7 +235,7 @@ def _parse_generated_at(stamp: str) -> datetime | None:
         parsed = datetime.fromisoformat(stamp)
     except ValueError:
         return None
-    # The persona loop stamped local time without an offset before #607.
+    # Older review sessions stamped local time without an offset before #607.
     return parsed if parsed.tzinfo is not None else parsed.astimezone()
 
 
