@@ -612,3 +612,101 @@ def test_check_exits_1_outside_git_work_tree(
 
     assert result.exit_code == 1
     assert "git" in result.output.lower()
+
+
+_PUBLISH_MATRIX_YAML = """name: Publish
+jobs:
+  image:
+    strategy:
+      matrix:
+        include:
+          - image: service
+          - image: runner
+          - image: mcp-server
+          - image: uv-seed
+"""
+
+
+def _write_release_image_tree(tree: Path, images_in_spec: tuple[str, ...]) -> None:
+    publish = tree / ".github/workflows/publish.yml"
+    publish.parent.mkdir(parents=True, exist_ok=True)
+    publish.write_text(_PUBLISH_MATRIX_YAML, encoding="utf-8")
+
+    spec = tree / "openspec/specs/release-images/spec.md"
+    spec.parent.mkdir(parents=True, exist_ok=True)
+    names = ", ".join(images_in_spec)
+    spec.write_text(
+        "# release-images Specification\n\n"
+        "## Purpose\n"
+        "How the release builds images.\n\n"
+        "## Requirements\n\n"
+        "### Requirement: One build per image\n"
+        f"The release SHALL build each of the {names} images in one job.\n\n"
+        "#### Scenario: Builds once\n"
+        "- **WHEN** a release runs\n"
+        "- **THEN** it passes\n",
+        encoding="utf-8",
+    )
+
+
+def test_gate_names_the_image_that_the_requirement_omits(
+    cli: Cli,
+    openspec_fake: OpenSpecFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`devops openspec check` fails when `One build per image` omits an image of publish.yml (#7971)."""
+    tree = openspec_fake.tree("empty")
+    _write_release_image_tree(tree, ("service", "runner", "mcp-server"))
+    monkeypatch.chdir(tree)
+
+    result = cli("openspec", "check")
+
+    assert result.exit_code == 1
+    assert "uv-seed" in result.output
+    assert "One build per image" in result.output
+    assert ".github/workflows/publish.yml" in result.output
+
+
+def test_gate_passes_when_the_requirement_names_each_image(
+    cli: Cli,
+    openspec_fake: OpenSpecFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`devops openspec check` passes when `One build per image` names every matrix image (#7971)."""
+    tree = openspec_fake.tree("empty")
+    _write_release_image_tree(tree, ("service", "runner", "mcp-server", "uv-seed"))
+    monkeypatch.chdir(tree)
+
+    result = cli("openspec", "check")
+
+    assert result.exit_code == 0
+
+
+@pytest.mark.parametrize(
+    ("workflow_text", "spec_text"),
+    [
+        ("jobs: []\n", "### Requirement: One build per image\nNo matrix.\n"),
+        (
+            "jobs:\n  image:\n    strategy:\n      matrix: {}\n",
+            "### Requirement: One build per image\nNo include.\n",
+        ),
+        (_PUBLISH_MATRIX_YAML, "# release-images Specification\n\n## Requirements\n"),
+    ],
+)
+def test_gate_ignores_unpopulated_release_images_or_requirement(
+    openspec_fake: OpenSpecFake,
+    workflow_text: str,
+    spec_text: str,
+) -> None:
+    """Release image checking returns no findings when matrix or requirement is absent (#7971)."""
+    tree = openspec_fake.tree("empty")
+    publish = tree / ".github/workflows/publish.yml"
+    publish.parent.mkdir(parents=True, exist_ok=True)
+    publish.write_text(workflow_text, encoding="utf-8")
+    spec = tree / "openspec/specs/release-images/spec.md"
+    spec.parent.mkdir(parents=True, exist_ok=True)
+    spec.write_text(spec_text, encoding="utf-8")
+
+    findings = check_openspec(tree)
+
+    assert [f for f in findings if f.check == GateCheck.RELEASE_IMAGES] == []

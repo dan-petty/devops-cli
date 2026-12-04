@@ -2697,8 +2697,8 @@ class OpenSpecCommandHelp:
     )
     check: str = (
         "Run the OpenSpec gate: validate every change and archived change, render the "
-        "instructions every agent reads, and find a requirement that two changes rewrite. Exits "
-        "1 on any problem."
+        "instructions every agent reads, check release image specs against the publish matrix, and "
+        "find a requirement that two changes rewrite. Exits 1 on any problem."
     )
     regenerate: str = (
         "Rewrite the committed OpenSpec skills with `openspec update --force` under an isolated "
