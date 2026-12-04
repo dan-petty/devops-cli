@@ -11,7 +11,7 @@ from qdrant_client import models as qmodels
 
 from devops_cli.ai.rag import indexer as indexer_mod
 from devops_cli.ai.rag import retriever as retriever_mod
-from devops_cli.ai.rag.indexer import _build_chunk_point
+from devops_cli.ai.rag.indexer import _build_chunk_point, _extract_collection_vector_size
 from devops_cli.ai.rag.models import CodeChunk
 from devops_cli.ai.rag.qdrant import QdrantClient, QdrantClientError, switch_rag_alias
 from devops_cli.ai.rag.retriever import SemanticRetriever
@@ -166,3 +166,60 @@ def test_switch_rag_alias_blocks_below_eval_bar_and_updates_when_passing() -> No
         eval_result={"ndcg_at_10": 0.55, "exact_identifier_ndcg_at_10": 0.68},
     )
     assert fake.aliases["devops_rag"] == "devops_rag_new"
+
+
+def test_extract_collection_vector_size_supports_legacy_and_named_dense() -> None:
+    assert (
+        _extract_collection_vector_size({"config": {"params": {"vectors": {"size": 768}}}}) == 768
+    )
+    assert (
+        _extract_collection_vector_size(
+            {"config": {"params": {"vectors": {"dense": {"size": 1024}}}}}
+        )
+        == 1024
+    )
+    assert _extract_collection_vector_size({}) is None
+
+
+def test_upsert_named_dense_and_bm25_points_over_rest() -> None:
+    with serving_qdrant() as served:
+        client = QdrantClient(served.url, api_key="test-key", timeout=5.0)
+        count = client.upsert_points(
+            "devops_rag",
+            [
+                {
+                    "id": "pt-1",
+                    "vector": {
+                        "dense": [0.1, 0.2, 0.3],
+                        "bm25": {"text": "def handle(): pass", "model": "qdrant/bm25"},
+                    },
+                    "payload": {"file_path": "app.py", "visibility": "public"},
+                }
+            ],
+        )
+
+    assert count == 1
+    upserts = [
+        body
+        for method, path, body in served.bodies
+        if method == "PUT" and path.split("?")[0].endswith("/points")
+    ]
+    assert len(upserts) == 1
+    point_vec = upserts[0]["points"][0]["vector"]
+    assert point_vec["dense"] == [0.1, 0.2, 0.3]
+    assert point_vec["bm25"]["text"] == "def handle(): pass"
+    assert point_vec["bm25"]["model"] == "qdrant/bm25"
+
+
+def test_qdrant_client_update_alias_creates_reassigns_and_raises_on_error() -> None:
+    with serving_qdrant(collections=["devops_rag_v1", "devops_rag_v2"]) as served:
+        client = QdrantClient(served.url, api_key="test-key", timeout=5.0)
+        assert client.update_alias("devops_rag", "devops_rag_v1") is True
+        assert served.aliases["devops_rag"] == "devops_rag_v1"
+
+        assert client.update_alias("devops_rag", "devops_rag_v2") is True
+        assert served.aliases["devops_rag"] == "devops_rag_v2"
+
+        served.error_statuses = [400, 400]
+        with pytest.raises(QdrantClientError, match="Error updating alias"):
+            client.update_alias("devops_rag", "devops_rag_v3")

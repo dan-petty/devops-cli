@@ -126,10 +126,8 @@ def _coerce_point_id(p_id: Any) -> int | str:
 def _build_point_struct(p: dict[str, Any]) -> qmodels.PointStruct:
     """Convert point dictionary to Qdrant PointStruct with named dense/sparse vectors."""
     raw_vec = p["vector"]
-    if isinstance(raw_vec, list):
-        vector: dict[str, Any] = {"dense": raw_vec}
-    elif isinstance(raw_vec, dict):
-        vector = dict(raw_vec)
+    if isinstance(raw_vec, dict):
+        vector: dict[str, Any] = dict(raw_vec)
         bm25_val = vector.get("bm25")
         if isinstance(bm25_val, dict):
             vector["bm25"] = qmodels.Document(
@@ -137,7 +135,7 @@ def _build_point_struct(p: dict[str, Any]) -> qmodels.PointStruct:
                 model=str(bm25_val.get("model", "qdrant/bm25")),
             )
     else:
-        vector = raw_vec
+        vector = {"dense": raw_vec}
     return qmodels.PointStruct(
         id=_coerce_point_id(p.get("id")),
         vector=vector,
