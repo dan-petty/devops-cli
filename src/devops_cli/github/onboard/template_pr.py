@@ -1,13 +1,14 @@
 """Rows 9 and 11: the template pull request, its checks, its ready mark and its merge (D3).
 
-Row 9 writes each template file that the repository lacks or holds with other text to
-`TEMPLATE_BRANCH` with the Git data API, in one tree and one commit, opens the draft pull request
-(AGENTS.md rule 6), and waits for and reads the checks of its head with `gh pr checks`. Writing
-the rendered baseline text over differing files keeps `.copier-answers.yml` aligned with the
-template so later `copier update` runs from Renovate apply cleanly without conflict markers
-(#7411). `copier update` does not write over a file of `_skip_if_exists`, which belongs to the
-repository, so row 9 writes such a file only when the repository lacks it (#7873). A repository
-that needs no write gives row 10 the checks of the head of its open
+Row 9 writes each template file that the repository lacks to `TEMPLATE_BRANCH` with the Git data
+API, in one tree and one commit, opens the draft pull request (AGENTS.md rule 6), and waits for
+and reads the checks of its head with `gh pr checks`. A file that the repository holds keeps its
+text, also when it differs from the render: the repository owns it, and the render at the version
+of `.copier-answers.yml` cannot tell a local change from a stale file. Renovate brings each new tag
+of the template with `copier update`, a 3-way merge that keeps local text (#8334). The branch is
+always the default head plus one commit: the commit takes the default head as its parent, and a
+run sends no write while the files of the pull request are the files that the repository lacks. A
+repository that needs no write gives row 10 the checks of the head of its open
 template pull request. A merged or closed template pull request gives row 10 no check: its head
 ran the workflows of that time, and the first confirmed run already wrote its checks into the
 live ruleset (#7476). Row 11 marks the pull request ready and runs
@@ -35,8 +36,8 @@ if TYPE_CHECKING:
 
 TEMPLATE_PULL_TITLE: Final[str] = "ci: add the files of the repository template"
 _TEMPLATE_PULL_BODY: Final[str] = (
-    "Add or update the files of the repository template of {template} at {ref} so they match the "
-    "rendered baseline. A file of `_skip_if_exists` that the repository holds keeps its text. "
+    "Add the files of the repository template of {template} at {ref} that the repository lacks. "
+    "A file that the repository holds keeps its text. "
     "`devops repos onboard` renders the template with Copier and Renovate brings each new tag of "
     "the template with `copier update`."
 )
@@ -78,24 +79,6 @@ def _file_states(
         elif live != text:
             kept.append(path)
     return missing, kept
-
-
-def _without_held(
-    baseline: Baseline, missing: list[str], differing: list[str]
-) -> tuple[Baseline, list[str], tuple[str, ...]]:
-    """`baseline` without each file of `repository_owned` that the repository holds, `differing`
-    without them, and the ones of them that hold other text than the render.
-
-    A file that leaves the baseline keeps the text of the default branch, also on a template pull
-    request that holds another text (`_branch_drift`).
-    """
-    held = baseline.repository_owned.difference(missing)
-    files = {path: text for path, text in baseline.files.items() if path not in held}
-    return (
-        replace(baseline, files=files),
-        [path for path in differing if path not in held],
-        tuple(path for path in differing if path in held),
-    )
 
 
 def open_pull(session: GitHubSession, repo: str, owner: str) -> dict[str, Any] | None:
@@ -155,85 +138,47 @@ def _watch_and_read_checks(repo: str, number: int, *, wait: bool) -> CheckVerdic
     return read_pr_checks(number, repo)
 
 
-def _tree_blobs(session: GitHubSession, repo: str, commit_sha: str) -> dict[str, str]:
-    """Map each blob path of `commit_sha`'s tree to its blob sha."""
-    commit = session.rest("GET", f"/repos/{repo}/git/commits/{commit_sha}")
-    tree_sha = str((commit.get("tree") or {}).get("sha") or "")
-    tree = session.rest("GET", f"/repos/{repo}/git/trees/{tree_sha}?recursive=1")
-    return {
-        str(entry["path"]): str(entry.get("sha") or "")
-        for entry in (tree.get("tree") or ())
-        if isinstance(entry, dict) and entry.get("type") == "blob" and "path" in entry
-    }
-
-
-def _branch_drift(
-    session: GitHubSession,
-    repo: str,
-    default_head: str,
-    branch_head: str,
-    baseline: Baseline,
-) -> tuple[list[str], list[str]]:
-    """Return `(removed, restored)` paths between `branch_head` and `default_head` outside baseline.
-
-    A file of `repository_owned` that the default branch holds is restored also when the branch
-    lacks it, so the merge does not delete it.
-    """
-    default_blobs = _tree_blobs(session, repo, default_head)
-    branch_blobs = _tree_blobs(session, repo, branch_head)
-    removed = sorted(
-        path for path in branch_blobs if path not in default_blobs and path not in baseline.files
+def _pull_files(
+    session: GitHubSession, repo: str, default_head: str, branch_head: str
+) -> dict[str, str]:
+    """Map each file that the pull request changes to its status: the files of `branch_head`
+    since its merge base with `default_head`, as the diff of the pull request shows them."""
+    pages = session.paginate(
+        f"/repos/{repo}/compare/{default_head}...{branch_head}?per_page=100", iterable_key="files"
     )
-    changed = {
-        path
-        for path in branch_blobs
-        if path in default_blobs
-        and path not in baseline.files
-        and branch_blobs[path] != default_blobs[path]
-    }
-    deleted = (baseline.repository_owned & default_blobs.keys()) - branch_blobs.keys()
-    return removed, sorted(changed | deleted)
+    return {str(entry["filename"]): str(entry.get("status") or "") for entry in pages}
 
 
 def _template_changes(
     session: GitHubSession,
     repo: str,
-    default_branch: str,
+    default_head: str | None,
     baseline: Baseline,
     missing: list[str],
-    differing: list[str],
     pull: dict[str, Any] | None,
-) -> tuple[str | None, list[str], tuple[str, ...]]:
-    """Compute `(default_head, target_paths, change_lines)` comparing `TEMPLATE_BRANCH` to default + baseline."""
-    missing_set = set(missing)
-    target_paths = [*missing, *differing]
-    default_head = _branch_sha(session, repo, default_branch)
+) -> tuple[str, ...]:
+    """The change lines of row 9. `baseline` holds the files that the repository lacks. With an
+    open pull request, a line names each of them that the branch lacks or holds with other text,
+    and each other file that the pull request changes: the branch holds it from an older run."""
     if pull is None:
-        return (
-            default_head,
-            target_paths,
-            tuple(
-                f"add {path}" if path in missing_set else f"update {path}" for path in target_paths
-            ),
-        )
+        return tuple(f"add {path}" for path in missing)
     stale: list[str] = []
-    if target_paths:
-        absent, branch_differing = _file_states(
-            session, repo, {path: baseline.files[path] for path in target_paths}, TEMPLATE_BRANCH
-        )
+    if missing:
+        absent, branch_differing = _file_states(session, repo, baseline.files, TEMPLATE_BRANCH)
         stale = sorted({*absent, *branch_differing})
-    head = str(pull["head"]["sha"])
-    removed, restored = (
-        _branch_drift(session, repo, default_head, head, baseline)
+    extra = (
+        _pull_files(session, repo, default_head, str(pull["head"]["sha"]))
         if default_head is not None
-        else ([], [])
+        else {}
     )
-    changes = (
-        *(f"add {path}" if path in missing_set else f"update {path}" for path in stale),
-        *(f"remove {path}" for path in removed),
-        *(f"restore {path}" for path in restored),
+    return (
+        *(f"add {path}" for path in stale),
+        *(
+            f"{'remove' if status == 'added' else 'restore'} {path}"
+            for path, status in sorted(extra.items())
+            if path not in baseline.files
+        ),
     )
-    return default_head, target_paths, changes
 
 
 def _push_files(
@@ -243,12 +188,12 @@ def _push_files(
     baseline: Baseline,
     paths: list[str],
     base_head: str,
-    parent: str,
     branch_exists: bool,
 ) -> str | None:
-    """Write `paths` over `base_head`'s tree in one commit on `TEMPLATE_BRANCH` after `parent`.
-    With no path, the commit takes the tree of `base_head` and the run writes no tree, because
-    GitHub refuses a tree write with no entry. In a plan it gives None."""
+    """Write `paths` over `base_head`'s tree in one commit on `TEMPLATE_BRANCH`, with `base_head`
+    as its parent, so the branch is the default head plus this commit. An older branch moves to it
+    with a forced update. With no path, the commit takes the tree of `base_head` and the run writes
+    no tree, because GitHub refuses a tree write with no entry. In a plan it gives None."""
     repo = ctx.repo
     base_commit = session.rest("GET", f"/repos/{repo}/git/commits/{base_head}")
     tree_sha = str(base_commit["tree"]["sha"])
@@ -273,7 +218,7 @@ def _push_files(
     created = writer.rest(
         "template-commit",
         f"/repos/{repo}/git/commits",
-        {"message": TEMPLATE_PULL_TITLE, "tree": tree_sha, "parents": [parent]},
+        {"message": TEMPLATE_PULL_TITLE, "tree": tree_sha, "parents": [base_head]},
     )
     head = str(created["sha"]) if created else None
     if branch_exists:
@@ -364,8 +309,8 @@ def template_row(
     baseline: Baseline,
     template: str,
 ) -> tuple[Row, tuple[str, ...]]:
-    """Row 9, writing missing and differing baseline files (#7411), and returning the paths of
-    the files that the repository owns and holds with other text, which stay (#7873).
+    """Row 9, writing the baseline files that the repository lacks (#8334), and returning the paths
+    of the files that the repository holds with other text, which stay.
 
     When no file needs a write, the row reads the checks of the open template pull request
     so row 10 finds the evidence of a pull request that still waits (#7318). A merged or closed
@@ -377,13 +322,13 @@ def template_row(
     missing, differing = _file_states(
         session, repo, baseline.files, ctx.default_branch, baseline.repository_owned
     )
-    baseline, differing, kept = _without_held(baseline, missing, differing)
+    baseline = replace(baseline, files={path: baseline.files[path] for path in missing})
     pull = open_pull(session, repo, ctx.options.repo.owner)
-    default_head, target_paths, changes = _template_changes(
-        session, repo, ctx.default_branch, baseline, missing, differing, pull
-    )
-    ctx.template_adds_nothing = not target_paths
-    if not target_paths and not changes:
+    default_head = _branch_sha(session, repo, ctx.default_branch)
+    changes = _template_changes(session, repo, default_head, baseline, missing, pull)
+    ctx.template_adds_nothing = not missing
+    kept = tuple(differing)
+    if not missing and not changes:
         _record_open_pull_checks(ctx, pull, repo)
         return Row(9, name, RowState.PRESENT), kept
     head = str(pull["head"]["sha"]) if pull else None
@@ -391,11 +336,8 @@ def template_row(
         if default_head is None:
             reason = f"{repo} has no commit on {ctx.default_branch}"
             return Row(9, name, RowState.NOT_READABLE, reason=reason), kept
-        parent = head or default_head
         branch_exists = pull is not None or _branch_sha(session, repo, TEMPLATE_BRANCH) is not None
-        head = _push_files(
-            session, writer, ctx, baseline, target_paths, default_head, parent, branch_exists
-        )
+        head = _push_files(session, writer, ctx, baseline, missing, default_head, branch_exists)
         if pull is None:
             body = _TEMPLATE_PULL_BODY.format(template=template, ref=baseline.ref)
             pull = writer.rest(

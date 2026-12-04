@@ -186,7 +186,8 @@ def test_a_plan_with_an_invalid_openspec_row_reports_drift(
 
     assert _row(report, 16).state is RowState.INVALID
     counts = drift_counts(report)
-    assert counts.drift == 3
+    assert _row(report, 9).state is P, "row 9 keeps a differing file of the repository"
+    assert counts.drift == 1
     assert counts.not_readable == 0
     assert counts.state is DriftState.DRIFT
 
@@ -725,6 +726,92 @@ def test_a_stale_template_pull_request_gets_a_new_commit(
     assert _row(report, 9).changes == ("add .github/labels.yml",)
     assert f"PATCH /repos/{REPO}/git/refs/heads/{TEMPLATE_BRANCH}" in onboard_github.writes()
     assert f"POST /repos/{REPO}/pulls" not in onboard_github.writes()
+
+
+def _move_main(harness: OnboardHarness, path: str = "CHANGELOG.md") -> str:
+    """One new commit on the default branch that no template file touches, and its sha."""
+    state = harness.state
+    old = state.refs["main"]
+    state.commits["cnext"] = {**state.commits[old], path: "# changes\n"}
+    state.parents["cnext"] = [old]
+    state.refs["main"] = "cnext"
+    return "cnext"
+
+
+def _pull_diff(harness: OnboardHarness) -> set[str]:
+    """The files that the template branch changes since its merge base with the default branch."""
+    session = get_github_session()
+    base, head = harness.state.refs["main"], harness.state.refs[TEMPLATE_BRANCH]
+    answer = session.rest("GET", f"/repos/{REPO}/compare/{base}...{head}")
+    return {entry["filename"] for entry in answer["files"]}
+
+
+def test_a_new_template_commit_has_the_default_head_as_parent(
+    onboard_github: OnboardHarness,
+) -> None:
+    """The branch is the default head plus one commit, so the pull request holds the template
+    change only (#8334)."""
+    state = onboard_github.state
+    _run(onboard_github, confirm=True, only=frozenset({9}))
+    first_head = state.refs[TEMPLATE_BRANCH]
+    state.commits[first_head] = {
+        path: text
+        for path, text in state.commits[first_head].items()
+        if path != ".github/labels.yml"
+    }
+    main_head = _move_main(onboard_github)
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9}))
+
+    assert _row(report, 9).changes == ("add .github/labels.yml",)
+    new_head = state.refs[TEMPLATE_BRANCH]
+    assert new_head != first_head
+    assert state.parents[new_head] == [main_head]
+    assert "CHANGELOG.md" not in _pull_diff(onboard_github)
+    assert ".github/labels.yml" in _pull_diff(onboard_github)
+
+
+def test_a_commit_on_the_default_branch_alone_sends_no_template_write(
+    onboard_github: OnboardHarness,
+) -> None:
+    """A change of the default branch that no template file touches gives no new commit (#8334)."""
+    state = onboard_github.state
+    _run(onboard_github, confirm=True, only=frozenset({9}))
+    first_head = state.refs[TEMPLATE_BRANCH]
+    _move_main(onboard_github)
+    onboard_github.api.sent.clear()
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9}))
+
+    assert onboard_github.writes() == []
+    assert state.refs[TEMPLATE_BRANCH] == first_head
+    assert _row(report, 9).state is not RowState.FAILED, render_report(report)
+
+
+def test_files_that_the_repository_owns_get_no_template_write(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """A repository with its own AGENTS.md, CODEOWNERS and openspec/config.yaml keeps them: the
+    round sends no write and opens no pull request (#8334)."""
+    _onboarded(onboard_github, config)
+    state = onboard_github.state
+    main = state.refs["main"]
+    own = {
+        "AGENTS.md": "# rules of this repository\n",
+        ".github/CODEOWNERS": "* @example-org/maintainers\n",
+        "openspec/config.yaml": "context: |\n  Product: this repository.\n",
+    }
+    assert set(own) <= set(state.commits[main])
+    state.commits[main] = {**state.commits[main], **own}
+    onboard_github.api.sent.clear()
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9}))
+
+    assert _row(report, 9).state is P, render_report(report)
+    assert onboard_github.writes() == []
+    assert state.pulls == []
+    assert {f"file {path}" for path in own} <= set(report.kept)
+    assert {path: state.commits[state.refs["main"]][path] for path in own} == own
 
 
 def test_a_bot_template_pull_request_requests_the_repository_owner(
@@ -1697,32 +1784,29 @@ def test_security_toggle_server_error_makes_row_3_not_readable(
     assert _row(report, 3).state is RowState.NOT_READABLE
 
 
-def test_template_row_writes_rendered_text_over_kept_file(
+def test_template_row_keeps_a_differing_file_and_writes_a_missing_one(
     onboard_github: OnboardHarness,
 ) -> None:
-    """`template_row` writes rendered template text over a differing repository file and returns no kept path (#7411)."""
+    """A file that the repository holds with other text keeps it, and a missing file is written (#8334)."""
     state = onboard_github.state
-    state.commits["c0"] = {
-        **state.commits["c0"],
-        ".github/labels.yml": "# own header\n- name: type/bug\n",
-    }
+    own = "# own header\n- name: type/bug\n"
+    state.commits["c0"] = {**state.commits["c0"], ".github/labels.yml": own}
 
     report = _run(onboard_github, confirm=True, only=frozenset({9}))
 
-    assert not [item for item in report.kept if item.startswith("file ")]
-    labels_on_branch = state.commits[state.refs[TEMPLATE_BRANCH]][".github/labels.yml"]
-    assert labels_on_branch != "# own header\n- name: type/bug\n"
-    assert "scope/ci" in labels_on_branch
+    assert "file .github/labels.yml" in report.kept
+    branch = state.commits[state.refs[TEMPLATE_BRANCH]]
+    assert branch[".github/labels.yml"] == own
+    assert ".copier-answers.yml" in _pull_diff(onboard_github)
+    assert ".github/labels.yml" not in _pull_diff(onboard_github)
 
 
-def test_kept_file_alone_opens_template_pull_request(
+def test_a_kept_file_alone_opens_no_template_pull_request(
     onboard_github: OnboardHarness, config: Any
 ) -> None:
-    """Holding every template file with other text and no missing file still opens the template PR (#7411)."""
+    """A repository that holds every template file, one with other text, gets no pull request (#8334)."""
     _onboarded(onboard_github, config)
     state = onboard_github.state
-    state.pulls.clear()
-    state.refs.pop(TEMPLATE_BRANCH, None)
     main_head = state.refs["main"]
     original = state.commits[main_head][".github/labels.yml"]
     state.commits[main_head] = {
@@ -1733,11 +1817,10 @@ def test_kept_file_alone_opens_template_pull_request(
 
     report = _run(onboard_github, confirm=True, only=frozenset({9}))
 
-    assert len(state.pulls) == 1
-    assert state.pulls[0]["title"] == "ci: add the files of the repository template"
-    assert state.pulls[0]["draft"] is True
-    assert state.commits[state.refs[TEMPLATE_BRANCH]][".github/labels.yml"] == original
-    assert not [item for item in report.kept if item.startswith("file ")]
+    assert _row(report, 9).state is P, render_report(report)
+    assert onboard_github.writes() == []
+    assert state.pulls == []
+    assert "file .github/labels.yml" in report.kept
 
 
 def test_template_row_without_default_branch_commit_is_not_readable(

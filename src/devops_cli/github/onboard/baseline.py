@@ -9,7 +9,7 @@ writes over a folder that holds each of these files, and the files that Copier k
 those of `_skip_if_exists`, which belong to the repository that holds them (#7873). The rendered
 `github/repository.yaml` is the settings baseline. It must match the schema
 `templates/github-repository.schema.json` of the template at the same ref. The rendered files and
-the agent files of `devops ai agents --template` are the content of the template pull request.
+the agent files of `devops ai agents --template` are the source of the template pull request, which holds the files that the repository lacks.
 `read_repository_settings` reads the `github/repository.yaml` that the repository holds on its
 default branch and checks it against the same schema (#7423).
 """

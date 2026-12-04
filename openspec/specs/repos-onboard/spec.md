@@ -170,19 +170,23 @@ Row 8 SHALL create each workflow label of the package and each label of `.github
 - **THEN** the run creates the missing labels, lists the differing label as kept and sends no PATCH of a label
 
 ### Requirement: The template pull request adds the missing files
-Row 9 SHALL write on `ci/repository-template`, in one commit, every baseline file that the default branch lacks, and every baseline file that it holds with other text and that the repository does not own. It SHALL open the draft pull request when a file needs a write. It SHALL wait for the head check runs, failing on a failed check or returning `waiting` past the timeout.
+Row 9 SHALL write on `ci/repository-template`, in one commit, every baseline file that the default branch lacks, and no other file. A file that the default branch holds keeps its text, also when it differs from the render, and the kept files name it. Row 9 SHALL open the draft pull request when a file needs a write. It SHALL wait for the head check runs, failing on a failed check or returning `waiting` past the timeout.
 
 #### Scenario: A repository with its own pre-commit file
 - **WHEN** the repository holds `.pre-commit-config.yaml`, which it owns, with other text and `--confirm` runs
 - **THEN** no tree write holds `.pre-commit-config.yaml`, and the kept files name it
 
 #### Scenario: Repository holds a labels file with another header
-- **WHEN** the repository holds `.github/labels.yml` with another header and `--confirm` runs
-- **THEN** row 9 writes `.github/labels.yml` with the rendered baseline text on `ci/repository-template` and does not name it as kept
+- **WHEN** the repository holds `.github/labels.yml` with another header, lacks `.copier-answers.yml`, and `--confirm` runs
+- **THEN** row 9 writes `.copier-answers.yml`, the branch keeps the text of `.github/labels.yml` of the default branch, and the kept files name it
 
 #### Scenario: Kept file alone opens the template pull request
-- **WHEN** the repository holds every template file, one that the template owns holds other text, and no template pull request is open
-- **THEN** `--confirm` creates `ci/repository-template`, writes the rendered baseline text, and opens draft pull request `ci: add the files of the repository template`
+- **WHEN** the repository holds every template file, one of them holds other text, and no template pull request is open
+- **THEN** row 9 is `present`, the kept files name that file, and the run sends no write and opens no pull request: a file that the repository holds is no reason for a pull request
+
+#### Scenario: Files that the repository owns
+- **WHEN** the repository holds its own `AGENTS.md`, `.github/CODEOWNERS` and `openspec/config.yaml`, each with other text than the render, and `--confirm` runs
+- **THEN** row 9 is `present`, the run sends no write and opens no pull request, and each file keeps its text
 
 #### Scenario: Checks that do not end
 - **WHEN** the check runs of the head stay `in_progress` past the wait
@@ -394,7 +398,7 @@ The command SHALL write `openspec/config.yaml` and `openspec/specs/.gitkeep` onl
 - **THEN** The file in the template pull request equals the file of the render of the template, byte for byte
 
 ### Requirement: The OpenSpec files reach the repository in one pull request
-With `--confirm`, the template pull request of row 9 SHALL carry the OpenSpec files of the template with the other template files. On `ci/repository-template`, row 9 SHALL write the rendered baseline text of each missing template file, and of each differing template file that the repository does not own. A second `--confirm` SHALL create no commit and no second pull request while that pull request is open.
+With `--confirm`, the template pull request of row 9 SHALL carry the OpenSpec files of the template with the other template files. On `ci/repository-template`, row 9 SHALL write the rendered baseline text of each missing template file. A second `--confirm` SHALL create no commit and no second pull request while that pull request is open.
 
 #### Scenario: Both rows need files
 - **WHEN** One run finds the label rule of #3742 and the `openspec` row missing
@@ -402,7 +406,7 @@ With `--confirm`, the template pull request of row 9 SHALL carry the OpenSpec fi
 
 #### Scenario: A config file that already exists with other text
 - **WHEN** The default branch holds `openspec/config.yaml` with other text
-- **THEN** The template pull request updates `openspec/config.yaml` on `ci/repository-template` to the rendered baseline text
+- **THEN** The template pull request writes no `openspec/config.yaml`, and the branch keeps the text of the default branch
 
 #### Scenario: A second confirm
 - **WHEN** The user runs `--confirm` again while the template pull request is open
@@ -639,11 +643,11 @@ The `onboard` row SHALL run the read-only check pass of `onboard_repository` (`c
 - **THEN** the result lists `openspec/config.yaml` as a missing dependency and sends zero `PATCH /repos/{repo}`, ruleset, or merge requests.
 
 ### Requirement: Write pass creates missing labels and one draft template PR without polling checks
-The `onboard` row SHALL run `onboard_repository` with `confirm=True`, `only=frozenset({8, 9})`, and `wait_for_checks=False` when Labels or Template pull request has pending changes. On `ci/repository-template` it SHALL write the rendered baseline text of each missing template file, and of each differing template file that the repository does not own. It SHALL never poll `/check-runs` or commit statuses.
+The `onboard` row SHALL run `onboard_repository` with `confirm=True`, `only=frozenset({8, 9})`, and `wait_for_checks=False` when Labels or Template pull request has pending changes. On `ci/repository-template` it SHALL write the rendered baseline text of each missing template file only. It SHALL never poll `/check-runs` or commit statuses.
 
 #### Scenario: A repository with missing labels, differing AGENTS.md, and no template PR
 - **WHEN** `run_onboard_for_repo` runs over the HTTP and process fakes
-- **THEN** fake GitHub receives `POST /repos/{repo}/labels` for missing labels, one `POST /repos/{repo}/pulls` with `draft: true`, writes `AGENTS.md` on `ci/repository-template` with empty `kept_files`, and sends zero requests to `/check-runs` or `/statuses`.
+- **THEN** fake GitHub receives `POST /repos/{repo}/labels` for missing labels, one `POST /repos/{repo}/pulls` with `draft: true`, no tree entry for `AGENTS.md`, and zero requests to `/check-runs` or `/statuses`, and `kept_files` names `AGENTS.md`
 
 #### Scenario: A repository with a differing file that it owns
 - **WHEN** `run_onboard_for_repo` runs against a fake repository whose default branch holds `.pre-commit-config.yaml`, which it owns, with other text, and no template PR is open
@@ -726,13 +730,6 @@ Row 3 SHALL treat HTTP `403` and `404` responses on `empty_answer=False` toggles
 #### Scenario: Vulnerability alerts returns 404 when disabled
 - **WHEN** the fake GitHub returns `404` for `vulnerability-alerts` and `--plan` runs
 - **THEN** row 3 is `pending` with change `vulnerability_alerts: true`
-
-### Requirement: Clean Copier update after onboarding replaces kept files
-After the template pull request merges, running `copier update --skip-answered --defaults --vcs-ref <next-tag> --conflict inline` on a repository that previously held `.github/labels.yml` with other text SHALL leave no unmerged paths and no conflict markers in `.github/labels.yml`.
-
-#### Scenario: Copier update of a repository that held its own labels header
-- **WHEN** onboarding writes rendered v1 files (`.github/labels.yml` and `.copier-answers.yml`) and `copier update` advances to template tag `v2.0.0`
-- **THEN** `git status --porcelain` lists no unmerged path and `.github/labels.yml` contains no `<<<<<<<`, `=======`, or `>>>>>>>` markers
 
 ### Requirement: Row 9 keeps a file that the repository owns
 A file that the repository owns is a file that `_skip_if_exists` of the template names. Row 9 SHALL write it only when the default branch lacks it. When the default branch holds it, row 9 SHALL return its path as kept when it differs from the render, and SHALL restore the file of the default branch on an open template pull request that changes or deletes it.
@@ -860,3 +857,14 @@ When `service.webhook_url` holds its default, the step of row 12 SHALL name the 
 #### Scenario: A plan with the default webhook URL
 - **WHEN** a test in `tests/commands/test_repos_onboard.py` runs `devops repos onboard --all --plan` over the fake GitHub API with `service.webhook_url` at its default value
 - **THEN** row 12 holds the state `person`, its step names `service.webhook_url` and the variable of the setting, it names no `devops config set`, and the fake records no request to a hooks route
+
+### Requirement: The template branch is the default head plus one commit
+Each commit that row 9 writes to `ci/repository-template` SHALL have the head of the default branch as its only parent, and the branch SHALL move to it with a forced update, so the pull request holds the template files only. Row 9 SHALL send no write while each file that the open pull request changes since its merge base with the default branch is a file that the default branch lacks and the branch holds with the rendered text. A new commit on the default branch alone SHALL give no write.
+
+#### Scenario: The default branch moves and the template changes
+- **WHEN** a template pull request is open, a commit that touches no template file reaches the default branch, the branch lacks one file that the default branch lacks, and `--confirm` runs
+- **THEN** the new head of `ci/repository-template` has the head of the default branch as its parent, and the files of the pull request are the template files
+
+#### Scenario: The default branch moves alone
+- **WHEN** a template pull request is open, a commit that touches no template file reaches the default branch, and `--confirm` runs
+- **THEN** the run sends no write and the branch keeps its head

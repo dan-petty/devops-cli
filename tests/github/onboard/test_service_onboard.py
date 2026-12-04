@@ -136,7 +136,7 @@ def test_managed_repos_run_once_per_configured_repository(
     assert len(results) == 2
 
 
-def test_missing_dependencies_create_labels_draft_pr_and_issue_updating_agents_and_no_settings_writes(
+def test_missing_dependencies_create_labels_draft_pr_and_issue_keeping_agents_and_no_settings_writes(
     onboard_github: OnboardHarness,
 ) -> None:
     tree = onboard_github.state.commits[onboard_github.state.refs["main"]]
@@ -157,7 +157,7 @@ def test_missing_dependencies_create_labels_draft_pr_and_issue_updating_agents_a
     issue_writes = [w for w in writes if w == f"POST /repos/{REPO}/issues"]
 
     assert CONST_OPENSPEC_CONFIG_PATH in result.missing_dependencies
-    assert result.kept_files == ()
+    assert result.kept_files == ("AGENTS.md",)
     assert label_writes
     assert len(pulls) == 1
     assert pulls[0]["draft"] is True
@@ -170,11 +170,12 @@ def test_missing_dependencies_create_labels_draft_pr_and_issue_updating_agents_a
     assert not any(w.startswith(f"PATCH /repos/{REPO}") and "/issues/" not in w for w in writes)
     assert not any("rulesets" in w and w.startswith(("POST", "PUT", "PATCH")) for w in writes)
     assert not onboard_github.state.graphql
-    assert any(
+    assert not any(
         entry["path"] == "AGENTS.md"
         for tree_req in _post_json(onboard_github, "/git/trees")
         for entry in tree_req["tree"]
     )
+    assert tree["AGENTS.md"] == custom_agents
 
 
 def test_second_unchanged_round_sends_zero_writes_and_changed_rows_patch_issue(
