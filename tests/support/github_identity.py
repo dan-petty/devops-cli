@@ -11,6 +11,7 @@ this suite's own run sees them there too.
 from __future__ import annotations
 
 import contextlib
+import subprocess
 from collections.abc import Iterator, Mapping
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -19,6 +20,7 @@ import pytest
 
 from devops_cli.core import process
 from devops_cli.lang import ERRORS
+from tests.support.fakes.process import popen_answering
 
 PINNED_GITHUB_TOKEN = "test-github-token"
 
@@ -39,12 +41,10 @@ def fail_the_github_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
 @contextlib.contextmanager
 def faked_children(**answer: Any) -> Iterator[MagicMock]:
     """Stand in for each child of the process runner with one mock, which `answer` (`side_effect`
-    or `return_value`) sets up: `subprocess.run`, and `_run_in_own_session`, which starts a child
-    that gets the session's token."""
-    with (
-        patch("subprocess.run", **answer) as run,
-        patch.object(process, "_run_in_own_session", run),
-    ):
+    or `return_value`) sets up. The mock gets the run-shaped call of `popen_answering`: the
+    arguments, and `env`, `cwd`, `input` and `timeout` as keyword arguments."""
+    run = MagicMock(**answer)
+    with patch.object(subprocess, "Popen", popen_answering(run)):
         yield run
 
 

@@ -17,7 +17,9 @@ first record, the second call with the second, and the last one again after that
 whose answer changes between two calls. A git command with no record fails the test and names the command, so a change to the commands that the
 code starts fails here until the transcripts are recorded again. A test may script an answer
 (`answer`) for a failure that a recording cannot hold, such as a git that cannot start. The scripted
-answer wins over a record. Every other program is answered as `ProcessFake` answers it.
+answer wins over a record. Every other program is answered as `ProcessFake` answers it, unless the
+test installs `popen_answering` (`tests/support/fakes/process.py`), such as `GitHubFake`'s
+`answer_children`: then that stand-in answers the program.
 
 While `git_fake` is installed, the test cannot start a real git: the fixture refuses it, so the
 `git` fixture or a direct `subprocess` call in the same test fails.
@@ -39,7 +41,8 @@ from tests.support.git_scenarios import ROOT_MARK
 from tests.support.started_programs import started_program, started_words
 
 _PROGRAM = "git"
-_ORIGINAL_SUBPROCESS_RUN = subprocess.run
+# The class of the stdlib: a test that installs `popen_answering` for other programs replaces it.
+_ORIGINAL_POPEN = subprocess.Popen
 # The arguments, the directory, the standard input, and the environment that the caller sets.
 _Key = tuple[tuple[str, ...], str | None, str | None, tuple[tuple[str, str], ...]]
 
@@ -84,7 +87,7 @@ class GitFake(ProcessFake):
             if matches(call):
                 return scripted(call) if callable(scripted) else scripted
         if not call.argv or Path(call.argv[0]).name != _PROGRAM:
-            if subprocess.run is not _ORIGINAL_SUBPROCESS_RUN:
+            if subprocess.Popen is not _ORIGINAL_POPEN:
                 res = subprocess.run(
                     call.argv,
                     input=call.stdin if isinstance(call.stdin, str) else None,

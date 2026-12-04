@@ -46,6 +46,7 @@ from devops_cli.telemetry.tracer import (
     record_completed_span,
     reset_tracer,
 )
+from tests.support.github_identity import faked_children
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS
 
 VALID_TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736"
@@ -319,7 +320,7 @@ def test_a_subprocess_receives_the_active_span_as_its_parent(tracer: Any) -> Non
 
     with tracer.span("parent-operation"):
         trace_id, outer_span_id = tracer.current_trace_id, tracer.current_span_id
-        with patch("subprocess.run", side_effect=fake_run):
+        with faked_children(side_effect=fake_run):
             run_subprocess(["echo", "hello"], quiet=True)
 
     child = extract_env(captured["env"])
@@ -349,7 +350,7 @@ def test_a_subprocess_spawned_outside_a_span_still_carries_a_valid_context(
         captured["env"] = dict(kwargs["env"])
         return subprocess.CompletedProcess(cmd, returncode=0, stdout="", stderr="")
 
-    with patch("subprocess.run", side_effect=fake_run):
+    with faked_children(side_effect=fake_run):
         run_subprocess(["echo", "hello"], quiet=True)
 
     ctx = extract_env(captured["env"])

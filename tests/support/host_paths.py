@@ -8,6 +8,7 @@ conftest.
 from __future__ import annotations
 
 import os
+import re
 import sys
 import sysconfig
 import tempfile
@@ -49,6 +50,12 @@ def is_denied_host_path(norm: str, raw: str) -> bool:
     if raw.startswith("/proc") or raw.startswith("/usr/local/share/tiktoken"):
         return True
     return False
+
+
+def is_process_table_path(norm: str) -> bool:
+    """Report whether a path is one that psutil reads to walk the process table: `/proc/stat`,
+    for the boot time, and `/proc/<pid>/stat` (#8401)."""
+    return re.fullmatch(r"/proc/(?:\d+/)?stat", norm) is not None
 
 
 def checkout_roots(repo_root: Path) -> tuple[Path, ...]:

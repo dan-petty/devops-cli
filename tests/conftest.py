@@ -239,6 +239,9 @@ _ALLOWED_LIVE_BINARIES: set[str] = set()
 _UNREACHABLE_TARGETS: set[str] = set()
 # Whether the running test carries the `bwrap` mark, so it may start bubblewrap (#2096).
 _BWRAP_TEST: list[bool] = [False]
+# Whether the running test carries the `process_table` mark, so psutil may read the process table
+# of the host for the stop of a child tree (#8401).
+_PROCESS_TABLE_TEST: list[bool] = [False]
 
 
 def _matches_unreachable(host: str, port: int | None, unreachable: set[str]) -> bool:
@@ -660,6 +663,7 @@ def _install_host_path_guard() -> None:
         allowed_host_roots,
         is_allowed_host_path,
         is_denied_host_path,
+        is_process_table_path,
     )
     from tests.support.paths import REPO_ROOT
 
@@ -673,6 +677,8 @@ def _install_host_path_guard() -> None:
         if not raw_path:
             return real_open(file, *args, **kwargs)
         norm = os.path.normpath(raw_path)
+        if _PROCESS_TABLE_TEST[0] and is_process_table_path(norm):
+            return real_open(file, *args, **kwargs)
         if is_denied_host_path(norm, raw_path) or not is_allowed_host_path(raw_path, unique_roots):
             msg = f"host path reached without a fake: {raw_path}"
             _UNEXPECTED_LOOPBACK_CONNECTS.append(msg)
@@ -992,6 +998,7 @@ def _hermetic_floor_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     mounts_file.write_text("/dev/root / ext4 rw,relatime 0 0\n", encoding="utf-8")
     proc_root = floor_dir / "proc"
     proc_root.mkdir(parents=True, exist_ok=True)
+    (floor_dir / "process_table").mkdir()
     self_dir = proc_root / "self"
     self_dir.mkdir(parents=True, exist_ok=True)
     dummy_stat = b"1 (python3) R 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 1000 0 0 0\n"
@@ -1074,6 +1081,29 @@ def isolate_proc_root(_hermetic_floor_dir: Path, monkeypatch: pytest.MonkeyPatch
 
     monkeypatch.setattr(tunnel_mod, "process_start_ticks", floor_process_start_ticks)
     return proc_root
+
+
+@pytest.fixture(autouse=True)
+def isolate_process_table(
+    request: pytest.FixtureRequest, _hermetic_floor_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[None]:
+    """Give psutil an empty process table, so the stop of a child tree in the process runner
+    reads no host /proc (#2165, #8401): it finds no descendant, and a faked child is no process.
+    `PROCFS_PATH` is the root of the process table that psutil reads. A test of the process
+    runner that needs the walk of a real child tree takes the `process_table` mark: psutil then
+    reads `/proc/stat` and `/proc/<pid>/stat` of the host, and no other file of /proc."""
+    # The floor sets where psutil reads; only src/devops_cli/core/process.py uses it.
+    import psutil  # noqa: TID251
+
+    if request.node.get_closest_marker("process_table") is None:
+        monkeypatch.setattr(psutil, "PROCFS_PATH", str(_hermetic_floor_dir / "process_table"))
+        yield
+        return
+    _PROCESS_TABLE_TEST[0] = True
+    try:
+        yield
+    finally:
+        _PROCESS_TABLE_TEST[0] = False
 
 
 @pytest.fixture(autouse=True)

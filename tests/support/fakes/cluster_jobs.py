@@ -19,6 +19,7 @@ from unittest.mock import patch
 import pytest
 import yaml
 
+from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.paths import REPO_ROOT
 
 CRONJOB = yaml.safe_load(
@@ -136,13 +137,18 @@ def listed_job(name: str, repo: str, *conditions: str) -> dict[str, Any]:
 
 
 @pytest.fixture
-def cluster_jobs(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeJobs]:
+def cluster_jobs(monkeypatch: pytest.MonkeyPatch, process_fake: ProcessFake) -> Iterator[FakeJobs]:
     """`kubectl` in namespace devops as a fake, for a command that makes a Job (`run-job`, and
-    `roadmap implement --item` outside a runner)."""
+    `roadmap implement --item` outside a runner). It answers every command that `process_fake`
+    gets."""
     monkeypatch.setenv("DEVOPS_CLI_TELEMETRY_ENABLED", "false")
     fake = FakeJobs()
-    with (
-        patch("devops_cli.core.process.subprocess.run", side_effect=fake),
-        patch("devops_cli.commands.k8s.cluster_jobs.time.sleep"),
-    ):
+
+    def answer(call: ProcessCall) -> ProcessAnswer:
+        stdin = call.stdin if isinstance(call.stdin, str) else None
+        done = fake(list(call.argv), input=stdin)
+        return ProcessAnswer(returncode=done.returncode, stdout=done.stdout, stderr=done.stderr)
+
+    process_fake.answer(lambda _call: True, answer)
+    with patch("devops_cli.commands.k8s.cluster_jobs.time.sleep"):
         yield fake

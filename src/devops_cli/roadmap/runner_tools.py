@@ -182,6 +182,9 @@ RUNNER_TOOLS: tuple[RunnerTool, ...] = (
     _base("bash", "test:live"),
     _base("find", "test:live"),
     _base("sleep", "test:live"),
+    # util-linux, an essential package of the Debian base: the stop tests start a grandchild in a
+    # session of its own (#8401).
+    _base("setsid", "test:live"),
     _base("echo", "test:live"),
     _base("pwd", "test:live"),
     _base("true", "test:live"),

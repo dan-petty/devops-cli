@@ -8,9 +8,9 @@ metrics reads (the repository, its Actions runs and its traffic), the hooks of t
 the deliveries of each hook (#5017), `gh api user` with its `login`,
 and `gh api rate_limit` with a full quota that resets in a minute. It keeps every argv, and
 `project_calls` gives each one that names a project board, so a test shows that a roadmap job
-sends none. Neither starts `gh` nor opens a socket. `GitHubFake.process` stands in for
-`subprocess.run` itself, answering `gh` and passing every other program, such as `git`, to the
-real one. `GitHubFake.serve_session` answers the GETs of a GitHub session for the repository
+sends none. Neither starts `gh` nor opens a socket. `GitHubFake.answer_children` answers each
+`gh` child of the real process runner through `popen_answering`, and gives every other program,
+such as `git`, to the real `subprocess.Popen`. `GitHubFake.serve_session` answers the GETs of a GitHub session for the repository
 through the `web` fake in the same way.
 """
 
@@ -19,7 +19,7 @@ from __future__ import annotations
 import json
 import subprocess
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -29,7 +29,7 @@ import httpx2
 
 from devops_cli.config.constants import CONST_GH_CLI
 from tests.support.fakes.github import API
-from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
+from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake, popen_answering
 
 if TYPE_CHECKING:
     from tests.support.fakes.http import WebFake
@@ -376,33 +376,17 @@ class GitHubFake:
             text = f"HTTP/2.0 200 OK\r\nContent-Type: application/json\r\n{link}\r\n{text}"
         return subprocess.CompletedProcess(args, returncode, text, "" if returncode == 0 else text)
 
-    def process(
-        self, run: Callable[..., subprocess.CompletedProcess[str]]
-    ) -> Callable[..., subprocess.CompletedProcess[str]]:
-        """A stand-in for `subprocess.run` that answers `gh`, given as a list or a tuple, as this
-        fake, raising `CalledProcessError` for a failed answer under `check=True` as `run` does,
-        and hands every other program to `run`, the real `subprocess.run`."""
-
-        def dispatch(cmd: Any, *args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
-            if not (isinstance(cmd, list | tuple) and cmd and Path(cmd[0]).name == CONST_GH_CLI):
-                return run(cmd, *args, **kwargs)
-            answer = self(list(cmd[1:]), **kwargs)
-            if kwargs.get("check"):
-                answer.check_returncode()
-            return answer
-
-        return dispatch
-
     def answer_children(self, monkeypatch: Any) -> None:
-        """Answer each `gh` child of the real process runner as this fake, and hand every other
-        program to the real call: through `subprocess.run`, and through `_run_in_own_session`,
-        which starts a child that gets the session's token."""
-        from devops_cli.core import process
+        """Answer each `gh` child of the real process runner as this fake, through
+        `popen_answering`, and give every other program to the real `subprocess.Popen`."""
 
-        monkeypatch.setattr(subprocess, "run", self.process(subprocess.run))
-        monkeypatch.setattr(
-            process, "_run_in_own_session", self.process(process._run_in_own_session)
-        )
+        def is_gh(words: list[str]) -> bool:
+            return bool(words) and Path(words[0]).name == CONST_GH_CLI
+
+        def answer(cmd: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+            return self(list(cmd[1:]), **kwargs)
+
+        monkeypatch.setattr(subprocess, "Popen", popen_answering(answer, answers=is_gh))
 
     def install(self, fake: ProcessFake) -> None:
         """Answer each `gh` command that `fake` is asked to run as this repository, and leave

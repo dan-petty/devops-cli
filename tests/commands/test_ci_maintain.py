@@ -2,18 +2,17 @@
 
 from __future__ import annotations
 
-import subprocess
-
 import pytest
 from typer.testing import CliRunner
 
 from devops_cli.commands.ci import app, get_check_spec
+from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 
 runner = CliRunner()
 
 
 def _answer_audits(
-    monkeypatch: pytest.MonkeyPatch,
+    process_fake: ProcessFake,
     *,
     uv: tuple[int, str] = (0, ""),
     osv: tuple[int, str] = (0, ""),
@@ -22,16 +21,17 @@ def _answer_audits(
     success; the commands started, in order."""
     ran: list[list[str]] = []
 
-    def run(cmd: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+    def answer(call: ProcessCall) -> ProcessAnswer:
+        cmd = list(call.argv)
         ran.append(cmd)
         status, output = (
             {"uv": uv, "osv-scanner": osv}.get(cmd[0], (0, ""))
             if "audit" in cmd or cmd[0] == "osv-scanner"
             else (0, "")
         )
-        return subprocess.CompletedProcess(cmd, status, output, "")
+        return ProcessAnswer(returncode=status, stdout=output)
 
-    monkeypatch.setattr("subprocess.run", run)
+    process_fake.answer(lambda _call: True, answer)
     return ran
 
 
@@ -46,10 +46,10 @@ def test_ci_maintain_dry_run() -> None:
 
 
 def test_maintain_runs_every_audit_of_the_audit_check_and_passes_when_all_are_clean(
-    monkeypatch: pytest.MonkeyPatch,
+    process_fake: ProcessFake,
 ) -> None:
     """The audit runs through the audit check's own commands, never a real `uv audit` (#1697)."""
-    ran = _answer_audits(monkeypatch)
+    ran = _answer_audits(process_fake)
 
     result = runner.invoke(app, ["maintain", "--fix"])
 
@@ -72,11 +72,11 @@ def test_maintain_runs_every_audit_of_the_audit_check_and_passes_when_all_are_cl
     ids=["vulnerable", "could-not-run"],
 )
 def test_maintain_says_whether_uv_audit_found_vulnerabilities_or_could_not_run(
-    monkeypatch: pytest.MonkeyPatch, returncode: int, reported: str, not_reported: str
+    process_fake: ProcessFake, returncode: int, reported: str, not_reported: str
 ) -> None:
     """uv exits 1 when a check fails and 2 when it cannot run, such as with no network: only the
     first means vulnerabilities (#861)."""
-    ran = _answer_audits(monkeypatch, uv=(returncode, ""))
+    ran = _answer_audits(process_fake, uv=(returncode, ""))
 
     result = runner.invoke(app, ["maintain"])
 
@@ -98,11 +98,11 @@ def test_maintain_says_whether_uv_audit_found_vulnerabilities_or_could_not_run(
     ids=["vulnerable", "could-not-run"],
 )
 def test_maintain_says_whether_osv_scanner_found_vulnerabilities_or_could_not_run(
-    monkeypatch: pytest.MonkeyPatch, returncode: int, reported: str, not_reported: str
+    process_fake: ProcessFake, returncode: int, reported: str, not_reported: str
 ) -> None:
     """osv-scanner exits 1 for a finding and 2 for an audit that could not run."""
     output = "scan error"
-    _answer_audits(monkeypatch, osv=(returncode, output))
+    _answer_audits(process_fake, osv=(returncode, output))
 
     result = runner.invoke(app, ["maintain"])
 
@@ -115,9 +115,9 @@ def test_maintain_says_whether_osv_scanner_found_vulnerabilities_or_could_not_ru
     ) == (1, True, False, True)
 
 
-def test_maintain_reports_every_audit_that_failed(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_maintain_reports_every_audit_that_failed(process_fake: ProcessFake) -> None:
     """A vulnerable Python dependency does not hide an osv-scanner audit that could not run."""
-    _answer_audits(monkeypatch, uv=(1, ""), osv=(2, "cannot run"))
+    _answer_audits(process_fake, uv=(1, ""), osv=(2, "cannot run"))
 
     result = runner.invoke(app, ["maintain"])
 
