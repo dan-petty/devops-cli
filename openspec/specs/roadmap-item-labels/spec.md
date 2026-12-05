@@ -410,3 +410,14 @@ A record write to an issue whose block was written for another issue SHALL merge
 #### Scenario: A mark write to the record of the issue
 - **WHEN** the body of issue 7 holds a block with a Status, `stage.branch` `feat/7-add-the-rows`, `stage.pr` and a key of another version, and a job sets `stage.ready`
 - **THEN** the block of the body holds each of these keys with its value and `stage.ready`, and no other key
+
+### Requirement: Closed-issue clear reads the issue fresh
+`clear_closed_labels` SHALL read the issue with `store.issue(number, fresh=True)` before removing its `status/*` and `owner/*` labels, removing those labels when the fresh read reports closed and keeping all labels when the fresh read reports open.
+
+#### Scenario: Cache reports open while GitHub is closed
+- **WHEN** `store.issue(number)` returns a cached open issue, `store.issue(number, fresh=True)` returns a closed issue with `status/in-review`, `owner/agent`, and `priority/p2-medium`, and `clear_closed_issues` runs
+- **THEN** `clear_closed_issues` reads with `fresh=True`, removes `status/in-review` and `owner/agent`, and keeps `priority/p2-medium`
+
+#### Scenario: Cache reports closed while GitHub is open
+- **WHEN** `store.issue(number)` returns a cached closed issue, `store.issue(number, fresh=True)` returns an open issue, and `clear_closed_issues` runs
+- **THEN** `clear_closed_issues` reads with `fresh=True` and sends no label removal

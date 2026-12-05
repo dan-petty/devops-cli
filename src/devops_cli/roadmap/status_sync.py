@@ -276,7 +276,7 @@ def clear_closed_labels(store: RoadmapStore, number: int) -> None:
     """Remove each `status/*` and each `owner/*` label of issue `number`, with one label removal
     request for each, and keep every other label. The issue is read again first: an issue that is
     open, or gone, keeps its labels."""
-    issue = store.issue(number)
+    issue = store.issue(number, fresh=True)
     if issue is None or issue.state is not GitHubState.CLOSED:
         return
     for label in closed_issue_clears(issue.labels):
