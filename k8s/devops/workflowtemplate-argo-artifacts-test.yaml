@@ -1,0 +1,120 @@
+# Verification WorkflowTemplate that passes both a file output artifact and an uncompressed
+# directory output artifact (`archive: none`) between two steps via the default S3 repository
+# (#4769). Leaves artifactGC unset (expiry relies on the 7-day bucket lifecycle rule).
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: argo-artifacts-test
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: argo-artifacts-test
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  entrypoint: main
+  serviceAccountName: devops-cli
+  automountServiceAccountToken: false
+  executor:
+    serviceAccountName: argo-executor
+  activeDeadlineSeconds: 300
+  ttlStrategy:
+    secondsAfterCompletion: 3600
+  podGC:
+    strategy: OnWorkflowSuccess
+  podMetadata:
+    labels:
+      app.kubernetes.io/name: argo-artifacts-test
+      app.kubernetes.io/part-of: devops-cli-stack
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  templates:
+    - name: main
+      steps:
+        - - name: produce
+            template: produce
+        - - name: consume
+            template: consume
+            arguments:
+              artifacts:
+                - name: file-in
+                  from: "{{steps.produce.outputs.artifacts.file-out}}"
+                - name: dir-in
+                  from: "{{steps.produce.outputs.artifacts.dir-out}}"
+    - name: produce
+      metadata:
+        labels:
+          app.kubernetes.io/name: argo-artifacts-test
+          app.kubernetes.io/part-of: devops-cli-stack
+      outputs:
+        artifacts:
+          - name: file-out
+            path: /tmp/out/file.txt
+          - name: dir-out
+            path: /tmp/out/dir
+            archive:
+              none: {}
+      container:
+        image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
+        imagePullPolicy: IfNotPresent
+        command: ["/bin/sh", "-c"]
+        args:
+          - mkdir -p /tmp/out/dir && printf '%s\n' ok > /tmp/out/file.txt && printf '%s\n' dir-ok > /tmp/out/dir/item.txt
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+        volumeMounts:
+          - name: tmp
+            mountPath: /tmp
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: "250m"
+            memory: 256Mi
+      volumes:
+        - name: tmp
+          emptyDir: {}
+    - name: consume
+      metadata:
+        labels:
+          app.kubernetes.io/name: argo-artifacts-test
+          app.kubernetes.io/part-of: devops-cli-stack
+      inputs:
+        artifacts:
+          - name: file-in
+            path: /tmp/in/file.txt
+          - name: dir-in
+            path: /tmp/in/dir
+      container:
+        image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
+        imagePullPolicy: IfNotPresent
+        command: ["/bin/sh", "-c"]
+        args:
+          - test -f /tmp/in/file.txt && test -f /tmp/in/dir/item.txt && grep -Fxq ok /tmp/in/file.txt && grep -Fxq dir-ok /tmp/in/dir/item.txt
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+        volumeMounts:
+          - name: tmp
+            mountPath: /tmp
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: "250m"
+            memory: 256Mi
+      volumes:
+        - name: tmp
+          emptyDir: {}

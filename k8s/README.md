@@ -590,8 +590,10 @@ k8s/
 │   ├── cronworkflow-roadmap-resolve.yaml # CronWorkflow roadmap-resolve: runs WorkflowTemplate roadmap-resolve every 4 hours
 │   ├── workflowtemplate-roadmap-resolve.yaml # WorkflowTemplate roadmap-resolve: runs the question resolver in plan mode
 │   ├── workflowtemplate-devops-cli-noop.yaml # WorkflowTemplate devops-cli-noop: the no-op check of the roadmap Workflows
+│   ├── artifact-repositories.yaml # Default Argo Workflows S3 artifact repository (bucket argo-artifacts on object-store:8333)
+│   ├── workflowtemplate-argo-artifacts-test.yaml # WorkflowTemplate argo-artifacts-test: file and directory artifact handoff check
 │   ├── service-probe.yaml    # Suspended CronJob, the template of the service probe pods
-│   ├── networkpolicy.yaml    # Default-deny perimeter: DNS, the gateway and public HTTPS out; skips the renovate, planner run and valkey-roadmap pods. Lets each Argo Workflow pod reach the API server on TCP 6443
+│   ├── networkpolicy.yaml    # Default-deny perimeter: DNS, the gateway and public HTTPS out; skips the renovate, planner run and valkey-roadmap pods. Lets each Argo Workflow pod reach the API server on TCP 6443 and object-store on TCP 8333
 │   ├── networkpolicy-infra.yaml # Lets the infra pods reach the cluster nodes on TCP 22
 │   ├── networkpolicy-rag-ingest.yaml # Lets the rag-ingest pods reach Qdrant on TCP 6333
 │   ├── networkpolicy-openrouter-reconcile.yaml # Lets openrouter-reconcile pods reach Prometheus on TCP 9090

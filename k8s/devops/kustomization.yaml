@@ -31,6 +31,8 @@ resources:
 - workflowtemplate-grade-check.yaml
 - cronworkflow-grade-check.yaml
 - workflowtemplate-devops-cli-noop.yaml
+- artifact-repositories.yaml
+- workflowtemplate-argo-artifacts-test.yaml
 - mcp-server
 - valkey-roadmap
 - roadmap-service

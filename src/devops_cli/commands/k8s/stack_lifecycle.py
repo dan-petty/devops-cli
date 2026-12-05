@@ -396,6 +396,8 @@ PRODUCT_POST_HELM_BY_STACK: dict[str, tuple[Path, ...]] = {
         Path("cronworkflow-roadmap-resolve.yaml"),
         Path("workflowtemplate-grade-check.yaml"),
         Path("cronworkflow-grade-check.yaml"),
+        Path("artifact-repositories.yaml"),
+        Path("workflowtemplate-argo-artifacts-test.yaml"),
     ),
 }
 
