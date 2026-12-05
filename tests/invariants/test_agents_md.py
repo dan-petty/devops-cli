@@ -506,3 +506,45 @@ def test_each_command_step_goes_to_an_agent_with_a_limit_and_a_review(tmp_path: 
     assert "devops " not in generated_line
     assert "second agent" in generated_line
     assert "settings and homelab nodes" in person_line
+
+
+def test_generated_agents_md_keeps_rules_drops_task_detail_and_fits_worst_case_budget(
+    tmp_path: Path,
+) -> None:
+    """The AGENTS.md template keeps all 11 rule titles, omits moved task detail, and stays within
+    CONST_AGENTS_MD_MAX_CHARS for both devops-cli and an 8-hook worst case (#5430)."""
+    from devops_cli.ai.instruction_generator import ProjectMetadata
+
+    devops_cli_rendered = generate_instruction_content(
+        "AGENTS.md", parse_project_metadata(REPO_ROOT)
+    )
+    worst_case_meta = ProjectMetadata(
+        name="worst-case-project",
+        description="D" * 300,
+        requires_python=">=3.14",
+        entry_point="sample (sample.cli:app)",
+        manifests=["pyproject.toml", "package.json"],
+        plan_system="openspec",
+        routed_documents=[path for path, _ in CONST_AGENTS_MD_ROUTES],
+        check_commands=[
+            f"uv run tool-{index} check --strict --config path/to/config.toml"
+            for index in range(1, 9)
+        ],
+    )
+    worst_case_rendered = generate_instruction_content("AGENTS.md", worst_case_meta)
+
+    for content in (devops_cli_rendered, worst_case_rendered):
+        assert len(content) <= CONST_AGENTS_MD_MAX_CHARS
+        for index in range(1, 12):
+            assert f"\n{index}. **" in content
+        for removed in (
+            "Closes #<issue>",
+            "Conventional Commit",
+            "openspec archive",
+            "devops ci fail-to-pass",
+            "devops pr monitor",
+            "devops pr ready",
+            "Copilot",
+            "superseded",
+        ):
+            assert removed not in content
