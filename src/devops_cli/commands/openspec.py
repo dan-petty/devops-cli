@@ -1,6 +1,6 @@
 """Validate, list, inspect, scaffold, update and archive OpenSpec specifications and changes.
 
-ADR 0053 states the archive and the skills.
+ADR 0056 states the archive and the skills.
 """
 
 from __future__ import annotations
