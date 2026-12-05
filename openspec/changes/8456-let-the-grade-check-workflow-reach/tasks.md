@@ -15,6 +15,7 @@ Kind: manifests.
 
 - [ ] 2.1 In `k8s/devops/roadmap-service/admissionpolicy.yaml:272-286`, replace the last three lines of the pod label expression with the four lines that the design gives, so a non-stage Service Job that sets `app.kubernetes.io/component: grade-check` is refused. Name `grade-check`, the CronWorkflow and `grade-check-loki-egress` in the comment above the rule (`:267-271`), and end the message of the rule (`:285`) with `is never project-review or grade-check.`.
   - Verification: `$ test "$(grep -c 'grade-check' k8s/devops/roadmap-service/admissionpolicy.yaml)" -ge 3`
+  - Verification: `$ uv run python -c 'import yaml; from cel_expr_python import cel; docs=[d for d in yaml.safe_load_all(open("k8s/devops/roadmap-service/admissionpolicy.yaml")) if d]; env=cel.NewEnv(variables={k: cel.Type.DYN for k in ("object","oldObject","request","variables")}); [env.compile(v["expression"]) for d in docs for v in d.get("spec",{}).get("validations",[])]'` (it compiles each rule of the policy, and it fails on an unbalanced parenthesis)
 - [ ] 2.2 Run the manifest check row over the changed policy.
   - Verification: `$ uv run devops ci --check --only kube-linter`
 

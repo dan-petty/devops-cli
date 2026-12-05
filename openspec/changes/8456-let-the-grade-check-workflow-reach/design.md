@@ -19,10 +19,10 @@
           (variables.stage ||
           !("app.kubernetes.io/component" in object.spec.template.metadata.labels) ||
           (object.spec.template.metadata.labels["app.kubernetes.io/component"] != "project-review" &&
-          object.spec.template.metadata.labels["app.kubernetes.io/component"] != "grade-check")))
+          object.spec.template.metadata.labels["app.kubernetes.io/component"] != "grade-check"))))
   ```
 
-  so the group of two comparisons closes with one more `)`. A probe of the plan run takes the expression of the policy, applies that replacement, and evaluates it with `cel-expr-python` 0.1.4 against a Job object and the `variables` of the policy. The unpatched expression admits a non-stage Job with `app.kubernetes.io/component: grade-check` (`now=True`), and the patched expression refuses it (`patched=False`). The patched expression admits a stage Job with `roadmap-stage`, a non-stage Job with `roadmap-implement`, a non-stage Job with no component label, and a planner run Job, and it refuses a non-stage Job with `project-review`, as it does now.
+  so the new group of two comparisons adds one `(` and the last line closes with four `)`, one more than the old last line. A probe of the plan run takes the expression of the policy, applies that replacement, and evaluates it with `cel-expr-python` 0.1.4 against a Job object and the `variables` of the policy. The unpatched expression admits a non-stage Job with `app.kubernetes.io/component: grade-check` (`now=True`), and the patched expression refuses it (`patched=False`). The patched expression admits a stage Job with `roadmap-stage`, a non-stage Job with `roadmap-implement`, a non-stage Job with no component label, and a planner run Job, and it refuses a non-stage Job with `project-review`, as it does now.
 - **The comment above the rule and the message of the rule name `grade-check`.** The comment at `k8s/devops/roadmap-service/admissionpolicy.yaml:267-271` gives the reason of each refused label, so it adds `grade-check` with CronWorkflow `grade-check` and `grade-check-loki-egress` as its evidence. The message at line 285 ends `is never project-review.` and becomes `is never project-review or grade-check.`, so a person who reads a refusal sees the label that the Job carried.
 - **`docs/CLUSTER.md:9` states the perimeter of each Job, not the perimeter of the namespace.** The plan replaces the sentence `Commands that need Qdrant, Prometheus, Grafana, Argo CD or a repository checkout do not run there yet.` with:
 
