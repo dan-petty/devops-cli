@@ -214,3 +214,100 @@ def test_embedding_benchmark_gateway_provider_plans_v1_embeddings(
         "/api/embeddings" in result.output,
         dead_name in result.output,
     ) == (0, True, True, False, False)
+
+
+def _snapshot_render_files(k8s_dir: Path) -> dict[Path, str]:
+    targets = (
+        k8s_dir / "llm" / "gateway" / "config.yaml",
+        k8s_dir / "llm" / "profiles" / "ollama-profiles.yaml",
+        k8s_dir / "llm" / "profiles" / "services.yaml",
+    )
+    return {path: path.read_text(encoding="utf-8") for path in targets}
+
+
+def test_ai_gateway_render_check_exits_1_with_diff_when_stale_and_writes_nothing(
+    cli: Any, tmp_path: Path
+) -> None:
+    write_gateway_render_inputs(tmp_path)
+    config_file = tmp_path / "llm" / "gateway" / "config.yaml"
+    config_file.write_text(
+        config_file.read_text(encoding="utf-8").replace(
+            "      api_base:", "      weight: 100\n      api_base:"
+        ),
+        encoding="utf-8",
+    )
+    before = _snapshot_render_files(tmp_path)
+
+    result = cli("ai", "gateway", "render", "--check", "--k8s-dir", str(tmp_path))
+
+    assert result.exit_code == 1
+    assert "--- " in result.stdout
+    assert "-      weight: 100" in result.stdout
+    assert _snapshot_render_files(tmp_path) == before
+
+
+def test_ai_gateway_render_check_exits_0_with_no_diff_when_current(
+    cli: Any, tmp_path: Path
+) -> None:
+    write_gateway_render_inputs(tmp_path)
+    apply_result = cli("ai", "gateway", "render", "--apply", "--k8s-dir", str(tmp_path))
+    assert apply_result.exit_code == 0
+    before = _snapshot_render_files(tmp_path)
+
+    result = cli("ai", "gateway", "render", "--check", "--k8s-dir", str(tmp_path))
+
+    assert result.exit_code == 0
+    assert "--- " not in result.stdout
+    assert "+++ " not in result.stdout
+    assert _snapshot_render_files(tmp_path) == before
+
+
+def test_ai_gateway_render_check_and_apply_together_are_refused(cli: Any, tmp_path: Path) -> None:
+    write_gateway_render_inputs(tmp_path)
+    before = _snapshot_render_files(tmp_path)
+
+    result = cli("ai", "gateway", "render", "--check", "--apply", "--k8s-dir", str(tmp_path))
+
+    assert result.exit_code == 2
+    assert "--check" in result.output
+    assert "--apply" in result.output
+    assert "mutually exclusive" in result.output
+    assert _snapshot_render_files(tmp_path) == before
+
+
+def test_ai_gateway_render_help_and_docs_name_check(cli: Any) -> None:
+    from tests.support.paths import REPO_ROOT
+
+    help_result = cli("ai", "gateway", "render", "--help")
+    ai_doc = (REPO_ROOT / "docs" / "commands" / "ai.md").read_text(encoding="utf-8")
+    section = ai_doc.partition("### `devops ai gateway render`")[2].partition("\n---\n")[0]
+
+    assert help_result.exit_code == 0
+    assert "--check" in help_result.output
+    assert "--check" in section
+
+
+def test_ai_gateway_render_exits_1_when_target_file_missing(cli: Any, tmp_path: Path) -> None:
+    write_gateway_render_inputs(tmp_path)
+    missing_config = tmp_path / "llm" / "gateway" / "config.yaml"
+    missing_config.unlink()
+
+    result = cli(
+        "ai",
+        "gateway",
+        "render",
+        "--check",
+        "--config",
+        str(missing_config),
+        "--profiles",
+        str(tmp_path / "llm" / "profiles" / "ollama-profiles.yaml"),
+        "--services",
+        str(tmp_path / "llm" / "profiles" / "services.yaml"),
+        "--thresholds",
+        str(tmp_path / "llm" / "gpu-thresholds.yaml"),
+        "--tier-templates",
+        str(tmp_path / "llm" / "tier-templates.yaml"),
+    )
+
+    assert result.exit_code == 1
+    assert "Gateway config file not found:" in result.output

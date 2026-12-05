@@ -1787,6 +1787,7 @@ devops ai gateway render [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--apply` | `boolean` | - | Write rendered gateway configuration to file. |
+| `--check` | `boolean` | - | Exit 1 with unified diff when rendered files differ; write nothing. |
 | `--config` | `path` | - | Path to the gateway's LiteLLM config file. |
 | `--profiles` | `path` | - | Path to Ollama profiles YAML. |
 | `--services` | `path` | - | Path to LLM services YAML. |

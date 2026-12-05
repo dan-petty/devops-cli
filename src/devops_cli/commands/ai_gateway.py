@@ -791,6 +791,12 @@ def render_cmd(
         bool,
         typer.Option("--apply", help="Write rendered gateway configuration to file."),
     ] = False,
+    check: Annotated[
+        bool,
+        typer.Option(
+            "--check", help="Exit 1 with unified diff when rendered files differ; write nothing."
+        ),
+    ] = False,
     config_path: Annotated[
         Path | None,
         typer.Option("--config", help="Path to the gateway's LiteLLM config file."),
@@ -816,6 +822,12 @@ def render_cmd(
     """Render the Ollama tiers of the GPU thresholds and the LLM gateway configuration, showing
     unified diff. Each file that no option names is the file of the environment tree."""
     import sys
+
+    if check and apply:
+        raise typer.BadParameter(
+            "--check and --apply are mutually exclusive.",
+            param_hint="'--check'",
+        )
 
     from devops_cli.ai.gateway_render import (
         diff_gateway_config,
@@ -843,15 +855,14 @@ def render_cmd(
         target_thresholds = thresholds_path or env.require(env.gpu_thresholds)
         target_templates = tier_templates_path or env.require(env.tier_templates)
 
-    if not target_config.is_file():
-        print_error(f"Gateway config file not found: {target_config}", prefix=False)
-        raise typer.Exit(1)
-    if not target_prof.is_file():
-        print_error(f"Profiles file not found: {target_prof}", prefix=False)
-        raise typer.Exit(1)
-    if not target_svc.is_file():
-        print_error(f"Services file not found: {target_svc}", prefix=False)
-        raise typer.Exit(1)
+    for path, label in (
+        (target_config, "Gateway config"),
+        (target_prof, "Profiles"),
+        (target_svc, "Services"),
+    ):
+        if not path.is_file():
+            print_error(f"{label} file not found: {path}", prefix=False)
+            raise typer.Exit(1)
 
     current = TierManifests(
         profiles=target_prof.read_text(encoding="utf-8"),
@@ -884,6 +895,8 @@ def render_cmd(
         return
 
     sys.stdout.write(diff)
+    if check:
+        raise typer.Exit(1)
     if apply:
         for path, (_, after) in rendered.items():
             path.write_text(after, encoding="utf-8")
