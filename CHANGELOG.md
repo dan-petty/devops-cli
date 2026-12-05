@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.293.0](https://github.com/dan-petty/devops-cli/compare/v0.292.0...v0.293.0) (2026-12-05)
+
+
+### Features
+
+* **docs:** one generated block holds the quality limits ([#4915](https://github.com/dan-petty/devops-cli/issues/4915)) ([#8610](https://github.com/dan-petty/devops-cli/issues/8610)) ([dea967b](https://github.com/dan-petty/devops-cli/commit/dea967b4d3d98e7ea82e4e85ab81d4bfe4823f0c))
+* **monitoring:** add steward rows panels and alerts ([#4822](https://github.com/dan-petty/devops-cli/issues/4822)) ([#8592](https://github.com/dan-petty/devops-cli/issues/8592)) ([ebb8851](https://github.com/dan-petty/devops-cli/commit/ebb8851738f34b1808cf395f87b686ee3747195e))
+* **roadmap:** add split row for stalled items ([#4819](https://github.com/dan-petty/devops-cli/issues/4819)) ([#8590](https://github.com/dan-petty/devops-cli/issues/8590)) ([71a0f5d](https://github.com/dan-petty/devops-cli/commit/71a0f5dfe282345dca80bf37fca837c5785dad43))
+* **roadmap:** fit soft-cap values and cuts from outcomes ([#4871](https://github.com/dan-petty/devops-cli/issues/4871)) ([#8607](https://github.com/dan-petty/devops-cli/issues/8607)) ([892a546](https://github.com/dan-petty/devops-cli/commit/892a546c4eb059f9fd414ed8650048321be9d8c3))
+* **roadmap:** tag gateway calls and wait on spent budget ([#3066](https://github.com/dan-petty/devops-cli/issues/3066)) ([#8596](https://github.com/dan-petty/devops-cli/issues/8596)) ([705431f](https://github.com/dan-petty/devops-cli/commit/705431f7d085221386cea867ca832e967dca48f6))
+
+
+### Code Refactoring
+
+* **adr:** supersede ADR 0008 with ADR 0052 ([#8593](https://github.com/dan-petty/devops-cli/issues/8593)) ([edef39b](https://github.com/dan-petty/devops-cli/commit/edef39b93643f9c4b41b5d34c057b9b6eb1ca2e0))
+* **cli:** one poll helper on tenacity that reads the clock seam ([#8597](https://github.com/dan-petty/devops-cli/issues/8597)) ([a22ff2f](https://github.com/dan-petty/devops-cli/commit/a22ff2f9814d1bd79afe9321db3253d94c4c211c))
+
 ## [0.292.0](https://github.com/dan-petty/devops-cli/compare/v0.291.0...v0.292.0) (2026-12-05)
 
 
