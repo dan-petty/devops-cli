@@ -1321,6 +1321,18 @@ def start_metrics_server(host: str, port: int, registry: CollectorRegistry) -> W
     return server
 
 
+def _prepare_service_startup(
+    resolved_secret: str,
+    check_grant: Callable[[], object] | None,
+) -> None:
+    """Emit startup warnings, verify optional grant callback, and silence HTTP client info logs."""
+    _warn_missing_webhook_secret(resolved_secret)
+    if check_grant is not None:
+        check_grant()
+    for http_logger_name in ("httpx", "httpx2", "httpcore"):
+        logging.getLogger(http_logger_name).setLevel(logging.WARNING)
+
+
 def create_service_app(
     jobs: Mapping[str, LaneJob] | None = None,
     settings: Settings | None = None,
@@ -1339,6 +1351,7 @@ def create_service_app(
     metrics_host: str = DEFAULT_REST_HOST,
     metrics_port: int | None = None,
     start_metrics: Callable[[str, int, CollectorRegistry], object] = start_metrics_server,
+    check_grant: Callable[[], object] | None = None,
 ) -> FastAPI:
     """Construct production FastAPI service application. `jobs` is each lane's job, run by one
     worker per lane of each repository, the default logging job in one lane when none is given;
@@ -1359,9 +1372,7 @@ def create_service_app(
     lane_jobs = jobs or {CONST_SERVICE_LANE_DEFAULT: default_service_job}
     pause_reader = pause_until or no_round_pause
 
-    _warn_missing_webhook_secret(resolved_secret)
-    for http_logger_name in ("httpx", "httpx2", "httpcore"):
-        logging.getLogger(http_logger_name).setLevel(logging.WARNING)
+    _prepare_service_startup(resolved_secret, check_grant)
 
     manager = ServiceManager(
         config=active_settings.service,

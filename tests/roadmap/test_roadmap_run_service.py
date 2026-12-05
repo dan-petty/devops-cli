@@ -10,32 +10,53 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 
 from devops_cli.ai.mcp.server import roadmap_run
 from devops_cli.config.constants import (
     CONST_SERVICE_BUDGET_FILENAME,
     CONST_SERVICE_HALT_FILENAME,
 )
+from devops_cli.github.app_installation import required_installation_permissions
 from devops_cli.roadmap.run import (
     DEFAULT_DUE_TABLE,
     service_state_dir,
 )
 from devops_cli.server.service import no_round_pause
+from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_run import PLACED, REPO
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
 
+def _generate_app_pem() -> str:
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    return key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode()
+
+
+_TEST_APP_PEM = _generate_app_pem()
+
+
 @pytest.fixture
-def service_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+def service_settings(monkeypatch: pytest.MonkeyPatch, github_api: GitHubApiFake) -> None:
     """The settings `devops serve --service` needs to manage REPO as a GitHub App."""
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", f'["{REPO}"]')
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_APP_ID", "1001")
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_INSTALLATION_ID", "42")
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_SLUG", "devops-roadmap")
-    monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY", "test-app-private-key")
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY", _TEST_APP_PEM)
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET", "secret-1")
+    github_api.route(
+        "GET",
+        "/app/installations/42",
+        github_json({"permissions": required_installation_permissions()}),
+    )
 
 
 @pytest.mark.usefixtures("service_settings")
