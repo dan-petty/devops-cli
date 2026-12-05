@@ -2,8 +2,8 @@
 
 A finding is one recurring problem of the agent sessions, counted across the sessions by
 `finding.py`. Three failures of one broken command are one issue and not three, so the audit groups
-the findings that share one cause. The grouping is the one job of the audit that needs a model: ADR
-0005 keeps the counting, the ranking and the masking deterministic, and it gives the model the
+the findings that share one cause. The grouping is the one job of the audit that needs a model:
+ADR 0053 keeps the counting, the ranking and the masking deterministic, and it gives the model the
 judgment that a text comparison cannot make.
 
 The model sees the masked signature of each finding and its counts, and nothing else: no line of a

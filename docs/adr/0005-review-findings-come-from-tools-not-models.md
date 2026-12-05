@@ -1,5 +1,6 @@
 ---
-status: accepted
+status: superseded
+superseded-by: ["0053"]
 date: 2026-10-08
 decision-makers: [owner]
 body-hash: 4f754580a2fed845288d1c3ae9a33391bcdf297b0e3a61e92d1ed984b399f37d
@@ -68,3 +69,4 @@ Review work runs as content-addressed jobs pulled by one worker per GPU tier slo
 ## Status History
 
 2026-11-20: Fact out of date: the tools lock is gone; the devtools image installs the review tools, and a review profile hashes the versions of its tool runs (#4363).
+2026-12-05: Superseded by ADR 0053.

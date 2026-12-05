@@ -12,7 +12,7 @@ so read an anchor as the place to start looking. Paths under `src/devops_cli/` a
 there: `ai/review/pipeline.py:2842` is `src/devops_cli/ai/review/pipeline.py`, line 2832.
 
 The review is being redesigned so that findings come from tools and checked facts, and models
-only explain and plan ([ADR 0005](adr/0005-review-findings-come-from-tools-not-models.md)). #1150
+only explain and plan ([ADR 0053](adr/0053-review-findings-come-from-tools-sandbox-checked-facts.md)). #1150
 deleted the model verifier, the hallucination catalog, the model-claim guards and the mitigations
 ledger, and #1151 deleted the persona stage.
 
@@ -302,7 +302,7 @@ Before altering implementation code in `src/`:
 - A false positive that recurs belongs in a reviewed `[[suppressions]]` entry in
   `.devops/review.toml`, with a rule, a path, a reason and an expiry, or in the tool's own
   configuration or a rule-pack rule, changed by a commit. No review stage reads a file of
-  project rules for the model: tools originate the findings (ADR 0005).
+  project rules for the model: tools originate the findings (ADR 0053).
 
 ---
 

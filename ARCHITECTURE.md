@@ -52,7 +52,7 @@ flowchart TD
 
 ## 2. Evidence-First Code Review Pipeline
 
-The code review gets its findings from tools, not from models ([ADR 0005](docs/adr/0005-review-findings-come-from-tools-not-models.md)). Static scanners raise the findings, and the review admits each one against the reviewed code and `.devops/review.toml`. One bounded model call explains each group of admitted findings. No model call of the review gives a verdict: an agent records each verdict with `devops review verify`, with the reviews of [Agent Steps](SECURITY.md#agent-steps). [docs/SELF_IMPROVEMENT.md](docs/SELF_IMPROVEMENT.md#1-the-loop-as-it-runs) gives each stage.
+The code review gets its findings from tools, not from models ([ADR 0053](docs/adr/0053-review-findings-come-from-tools-sandbox-checked-facts.md)). Static scanners raise the findings, and the review admits each one against the reviewed code and `.devops/review.toml`. One bounded model call explains each group of admitted findings. No model call of the review gives a verdict: an agent records each verdict with `devops review verify`, with the reviews of [Agent Steps](SECURITY.md#agent-steps). [docs/SELF_IMPROVEMENT.md](docs/SELF_IMPROVEMENT.md#1-the-loop-as-it-runs) gives each stage.
 
 ```mermaid
 sequenceDiagram

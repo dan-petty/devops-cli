@@ -35,3 +35,7 @@ Chosen option: "The direct executor in the pod of the runner Job", because the p
 - The scanners come with a new devtools image, so a scanner version changes there and not in this project. The image scan of the runner stays report-only (`docs/CLUSTER.md`).
 - Isolation of a scanner depends on the pod. A change to the pod that gives it a Kubernetes token or the job variables in the step shell must come with a new record.
 - ADR 0005 stays as it is. This record is the one exception, and it applies only to the pod of a runner Job.
+
+## Status History
+
+2026-12-05: Fact out of date: ADR 0053 supersedes ADR 0005 and restates the runner-pod exception (#5243).

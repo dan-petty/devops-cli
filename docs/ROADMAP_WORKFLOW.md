@@ -346,7 +346,7 @@ A rule with no row applies as the guideline says.
 | Rule or part of the guideline | devops-cli applies it in |
 | :--- | :--- |
 | P1, AW-L1, AW-L2 | [ADR 0020](adr/0020-a-decision-point-is-a-unit-of-a-workflow-with-a-resolver-chain-and-a-rule-goes-before-a-decision-model.md#2-the-resolver-chain) (the resolver chain; section 5 gives the modes of a decision point) and [ADR 0019](adr/0019-a-decision-step-asks-jev-short-closed-questions-about-evidence-that-tools-extract.md) (the decision steps). The skill [`ask-jev`](../.agents/skills/ask-jev/SKILL.md) gives the model kind for an agent. |
-| P2 | [ADR 0005](adr/0005-review-findings-come-from-tools-not-models.md) |
+| P2 | [ADR 0053](adr/0053-review-findings-come-from-tools-sandbox-checked-facts.md) |
 | P3, AW-J1 | The pipeline split into jobs, tracker #5482 |
 | P7 | [ADR 0047](adr/0047-valkey-keys-are-coordination-keys-or-cache-keys.md#rules-of-the-shared-state), section 3: GitHub is the source of truth, and Valkey holds copies, marks, ledgers and caches |
 | P8, AW-G4 | [SECURITY.md](../SECURITY.md#zero-trust-security--egress-safety-principles), items 11 to 14 |
