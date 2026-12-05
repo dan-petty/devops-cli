@@ -667,6 +667,22 @@ devops roadmap step cleanup [OPTIONS]
 | `--confirm` | `boolean` | - | Delete the branches and write the rejections. Without it, the step prints its plan and writes nothing. |
 | `--dry-run` | `boolean` | - | Make no request and write nothing. |
 
+### `devops roadmap step docs-audit`
+
+**Audit repository documentation links, lint, style, stale pages, and undocumented code (#5155).**
+
+```bash
+devops roadmap step docs-audit [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--confirm` | `boolean` | - | Reconcile finding issues when roadmap.docs_audit.mode is on. Without it, the step prints its plan and writes nothing. |
+| `--dry-run` | `boolean` | - | Make no request, clone nothing, and write nothing. |
+
 ### `devops roadmap step fix-checks`
 
 **Repair a failed check of an open pull request (#5023).**

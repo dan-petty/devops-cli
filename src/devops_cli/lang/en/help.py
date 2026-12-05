@@ -1698,6 +1698,9 @@ class RoadmapCommandHelp:
     )
     step_pages_health_confirm: str = "Reconcile finding issues when roadmap.pages_health.mode is on. Without it, the step prints its plan and writes nothing."
     step_pages_health_dry_run: str = "Make no network request and write nothing."
+    step_docs_audit: str = "Audit repository documentation links, lint, style, stale pages, and undocumented code (#5155)."
+    step_docs_audit_confirm: str = "Reconcile finding issues when roadmap.docs_audit.mode is on. Without it, the step prints its plan and writes nothing."
+    step_docs_audit_dry_run: str = "Make no request, clone nothing, and write nothing."
     step_grade_check: str = "Evaluate daily held grades and manage one issue per workflow (#5173)."
     step_grade_check_all: str = "Run grade-check for each repository listed in service.repos."
     step_grade_check_loki_url: str = "Override the Loki base URL used to query job result lines."

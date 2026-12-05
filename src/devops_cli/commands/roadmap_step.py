@@ -8,6 +8,7 @@ once.
 from __future__ import annotations
 
 from devops_cli.commands.roadmap_step_cleanup import cleanup_cmd
+from devops_cli.commands.roadmap_step_docs_audit import docs_audit_cmd
 from devops_cli.commands.roadmap_step_fix_checks import fix_checks_cmd
 from devops_cli.commands.roadmap_step_fix_conflict import fix_conflict_cmd
 from devops_cli.commands.roadmap_step_grade_check import grade_check_cmd
@@ -23,6 +24,7 @@ from devops_cli.lang import HELP
 
 step_app = new_typer(help=HELP.roadmap.step_app, no_args_is_help=True)
 step_app.command("cleanup", help=HELP.roadmap.step_cleanup)(cleanup_cmd)
+step_app.command("docs-audit", help=HELP.roadmap.step_docs_audit)(docs_audit_cmd)
 step_app.command("fix-checks", help=HELP.roadmap.step_fix_checks)(fix_checks_cmd)
 step_app.command("fix-conflict", help=HELP.roadmap.step_fix_conflict)(fix_conflict_cmd)
 step_app.command("grade-check", help=HELP.roadmap.step_grade_check)(grade_check_cmd)

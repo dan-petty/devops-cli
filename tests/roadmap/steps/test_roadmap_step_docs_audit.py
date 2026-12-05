@@ -1,0 +1,564 @@
+"""Tests for devops_cli.roadmap.steps.docs_audit: docs audit roadmap step (#5155)."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import time
+from pathlib import Path
+from typing import Any, get_type_hints
+from urllib.parse import urlencode
+
+import pytest
+
+from devops_cli.config.constants import CONST_ROADMAP_FINDING_ISSUE_MARKER
+from devops_cli.config.defaults import RowMode
+from devops_cli.config.settings import RoadmapConfig
+from devops_cli.exceptions.tools import DependencyError
+from devops_cli.github import rate_limiter
+from devops_cli.roadmap.finding_issues import FindingCategory, format_finding_marker, group_key_hash
+from devops_cli.roadmap.intake.intake import NewCandidate
+from tests.support.fakes.github import GitHubApiFake, github_json
+from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
+
+docs_audit_module: Any = None
+try:
+    from devops_cli.roadmap.steps import docs_audit as loaded_docs_audit
+
+    docs_audit_module = loaded_docs_audit
+except ImportError:
+    pass
+
+pytestmark = pytest.mark.usefixtures("keyring_store")
+
+REPO = "example/project"
+
+
+@pytest.fixture(autouse=True)
+def _seed_quotas(github_api: GitHubApiFake) -> None:
+    """Seed fake GitHub quotas and default finding-issues search route."""
+    limiter = rate_limiter.get_github_rate_limiter()
+    limiter.update_quota("search", remaining=30, limit=30, reset_epoch=time.time() + 600.0)
+    limiter.update_quota("core", remaining=5000, limit=5000, reset_epoch=time.time() + 3600.0)
+    query = f'"{CONST_ROADMAP_FINDING_ISSUE_MARKER}" in:body is:issue repo:{REPO}'
+    github_api.route(
+        "GET",
+        f"/search/issues?{urlencode({'q': query, 'per_page': 100, 'page': 1})}",
+        github_json({"total_count": 0, "incomplete_results": False, "items": []}),
+    )
+
+
+def _allow_open_search_empty(github_api: GitHubApiFake) -> None:
+    _ = github_api
+
+
+def _snapshot_tree(root: Path) -> dict[Path, str]:
+    return {
+        p.relative_to(root): p.read_text(encoding="utf-8")
+        for p in sorted(root.rglob("*"))
+        if p.is_file()
+    }
+
+
+def _match_bin(name: str) -> Any:
+    return lambda call: Path(call.argv[0]).name == name
+
+
+def test_docs_audit_mode_defaults_to_plan() -> None:
+    """Verify `roadmap.docs_audit.mode` exists on RoadmapConfig and defaults to `plan` (#5155)."""
+    config = RoadmapConfig()
+    hints = get_type_hints(type(config.docs_audit))
+
+    assert config.docs_audit.mode == "plan"
+    assert hints["mode"] is RowMode
+
+
+def test_three_defects_give_three_groups(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """One broken link, one lint defect, and one stale generated page give 3 groups (#5155)."""
+    assert docs_audit_module is not None
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "guide.md").write_text("# Guide\n", encoding="utf-8")
+    (tmp_path / "docs" / "CLI_REFERENCE.md").write_text("# CLI\n", encoding="utf-8")
+    (tmp_path / "src" / "devops_cli").mkdir(parents=True)
+
+    rumdl_payload = json.dumps(
+        [
+            {
+                "file": "docs/guide.md",
+                "line": 3,
+                "column": 1,
+                "rule": "MD057",
+                "message": "Relative link 'missing.md' does not exist",
+                "severity": "error",
+            },
+            {
+                "file": "docs/guide.md",
+                "line": 7,
+                "column": 4,
+                "rule": "MD038",
+                "message": "Spaces inside code span elements",
+                "severity": "warning",
+            },
+        ]
+    )
+    stale_stdout = (
+        f"Out-of-date documentation file: {tmp_path / 'docs' / 'CLI_REFERENCE.md'} "
+        "differs from generated content.\n"
+    )
+    process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=1, stdout=rumdl_payload))
+    process_fake.answer(
+        _match_bin("uv"),
+        ProcessAnswer(
+            side_effect=lambda call: (
+                subprocess.CompletedProcess(call.argv, 1, stdout="", stderr=stale_stdout)
+                if "check" in call.argv
+                else subprocess.CompletedProcess(
+                    call.argv,
+                    0,
+                    stdout=json.dumps(
+                        {"version": "1.0", "groups": [], "env_vars": [], "mcp_tools": []}
+                    ),
+                    stderr="",
+                )
+                if "generate" in call.argv
+                else subprocess.CompletedProcess(
+                    call.argv, 2, stdout="", stderr="No such command 'drift'"
+                )
+            )
+        ),
+    )
+    _allow_open_search_empty(github_api)
+
+    result = docs_audit_module.run_docs_audit(REPO, clone_dir=tmp_path, mode="plan")
+    checks = sorted(group.check for group in result.groups)
+
+    assert len(result.groups) == 3
+    assert checks == ["links", "markdown-lint", "stale-docs"]
+
+
+def test_repository_with_no_markdown_gives_zero_groups(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """Repository without `docs/` or root Markdown files gives 0 groups and no rumdl call (#5155)."""
+    assert docs_audit_module is not None
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "app.py").write_text("x = 1\n", encoding="utf-8")
+    _allow_open_search_empty(github_api)
+
+    result = docs_audit_module.run_docs_audit(REPO, clone_dir=tmp_path, mode="plan")
+
+    assert result.groups == ()
+    assert process_fake.calls == []
+
+
+def test_code_with_no_doc_from_generator_json(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """Empty summary or description in generator JSON produces `code-with-no-doc` group (#5155)."""
+    assert docs_audit_module is not None
+    clone_dir = tmp_path / "clone"
+    (clone_dir / "src" / "devops_cli").mkdir(parents=True)
+
+    schema_json = json.dumps(
+        {
+            "version": "1.0",
+            "groups": [
+                {
+                    "name": "demo",
+                    "module_path": "devops_cli.commands.demo",
+                    "summary": "Demo group",
+                    "description": "Demo group",
+                    "commands": [
+                        {
+                            "name": "orphan",
+                            "full_path": "devops demo orphan",
+                            "summary": "",
+                            "description": "",
+                            "usage": "",
+                            "params": [
+                                {"name": "help", "description": ""},
+                                {"name": "flag", "description": "", "hidden": False},
+                                {"name": "secret", "description": "", "hidden": True},
+                            ],
+                            "subcommands": [
+                                {
+                                    "name": "sub",
+                                    "full_path": "devops demo orphan sub",
+                                    "summary": "",
+                                    "description": "Sub",
+                                    "params": [],
+                                    "subcommands": [],
+                                    "hidden": False,
+                                },
+                                {
+                                    "name": "hidden-sub",
+                                    "full_path": "devops demo orphan hidden",
+                                    "summary": "",
+                                    "description": "",
+                                    "params": [],
+                                    "subcommands": [],
+                                    "hidden": True,
+                                },
+                            ],
+                            "hidden": False,
+                        }
+                    ],
+                }
+            ],
+            "env_vars": [{"env_var": "DEVOPS_EMPTY", "description": ""}],
+            "mcp_tools": [{"name": "ai_empty", "description": ""}],
+            "metrics": [{"name": "devops_empty_metric", "description": ""}],
+        }
+    )
+
+    def _uv_answer(call: ProcessCall) -> subprocess.CompletedProcess[str]:
+        if "generate" in call.argv:
+            out_dir = Path(call.argv[call.argv.index("--output-dir") + 1])
+            assert not out_dir.is_relative_to(clone_dir)
+            out_dir.mkdir(parents=True, exist_ok=True)
+            (out_dir / "cli_schema.json").write_text(schema_json, encoding="utf-8")
+            return subprocess.CompletedProcess(call.argv, 0, stdout="", stderr="")
+        if "drift" in call.argv:
+            return subprocess.CompletedProcess(
+                call.argv, 2, stdout="", stderr="No such command 'drift'"
+            )
+        return subprocess.CompletedProcess(call.argv, 0, stdout="", stderr="")
+
+    process_fake.answer(_match_bin("uv"), ProcessAnswer(side_effect=_uv_answer))
+    _allow_open_search_empty(github_api)
+
+    result = docs_audit_module.run_docs_audit(REPO, clone_dir=clone_dir, mode="plan")
+    keys = [g.key for g in result.groups]
+
+    assert all(g.check == "code-with-no-doc" for g in result.groups)
+    assert all(
+        g.normalized_category() is FindingCategory.MISSING_FUNCTIONALITY for g in result.groups
+    )
+    assert "devops demo orphan" in keys
+    assert "devops demo orphan sub" in keys
+    assert "devops demo orphan hidden" not in keys
+    assert "DEVOPS_EMPTY" in keys
+    assert "ai_empty" in keys
+    assert "devops_empty_metric" in keys
+
+
+def test_plan_mode_writes_nothing_and_on_mode_reconciles_and_updates(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """`plan` writes 0 issues and touches no clone files; `on` creates then edits on second run (#5155)."""
+    assert docs_audit_module is not None
+    clone_dir = tmp_path / "clone"
+    clone_dir.mkdir()
+    (clone_dir / "README.md").write_text("# Project\n", encoding="utf-8")
+    before_tree = _snapshot_tree(clone_dir)
+
+    rumdl_payload = json.dumps(
+        [
+            {
+                "file": "README.md",
+                "line": 2,
+                "column": 1,
+                "rule": "MD057",
+                "message": "Relative link 'broken.md' does not exist",
+                "severity": "error",
+            }
+        ]
+    )
+    process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=1, stdout=rumdl_payload))
+    _allow_open_search_empty(github_api)
+
+    filed: list[NewCandidate] = []
+
+    def fake_filer(candidate: NewCandidate) -> int:
+        filed.append(candidate)
+        return 401
+
+    plan_res = docs_audit_module.run_docs_audit(
+        REPO, clone_dir=clone_dir, mode="plan", confirm=True, filer=fake_filer
+    )
+    assert filed == []
+    assert plan_res.plan is not None
+    assert plan_res.plan.filed == ()
+    assert _snapshot_tree(clone_dir) == before_tree
+    assert all(req.startswith("GET ") for req in github_api.requested)
+
+    # First active write creates issue #401.
+    on_res = docs_audit_module.run_docs_audit(
+        REPO, clone_dir=clone_dir, mode="on", confirm=True, filer=fake_filer
+    )
+    assert len(filed) == 1
+    assert on_res.plan is not None
+    assert on_res.plan.filed[0][1] == 401
+
+    # Second run finds changed finding digest on existing open issue -> edits issue body.
+    rumdl_updated = json.dumps(
+        [
+            {
+                "file": "README.md",
+                "line": 4,
+                "column": 1,
+                "rule": "MD051",
+                "message": "Anchor '#missing' does not exist",
+                "severity": "error",
+            }
+        ]
+    )
+    process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=1, stdout=rumdl_updated))
+    key_hash = group_key_hash(REPO, "links", "README.md")
+    existing_body = (
+        f"{format_finding_marker(job='docs-audit', check='links', key_hash=key_hash, findings_hash='0' * 64, misses=0)}\n"
+        "Old body"
+    )
+    query = f'"{CONST_ROADMAP_FINDING_ISSUE_MARKER}" in:body is:issue repo:{REPO}'
+    github_api.route(
+        "GET",
+        f"/search/issues?{urlencode({'q': query, 'per_page': 100, 'page': 1})}",
+        github_json(
+            {
+                "total_count": 1,
+                "incomplete_results": False,
+                "items": [{"number": 401, "state": "open", "body": existing_body}],
+            }
+        ),
+    )
+    github_api.route(
+        "PATCH",
+        f"/repos/{REPO}/issues/401",
+        github_json({"number": 401}),
+    )
+
+    second_res = docs_audit_module.run_docs_audit(
+        REPO, clone_dir=clone_dir, mode="on", confirm=True, filer=fake_filer
+    )
+    assert len(filed) == 1
+    assert second_res.plan is not None
+    assert second_res.plan.edited == (401,)
+    assert any(
+        req.startswith("PATCH ") and req.endswith(f"/repos/{REPO}/issues/401")
+        for req in github_api.requested
+    )
+
+
+def test_dry_run_sends_zero_requests_and_runs_no_tools(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+) -> None:
+    """`--dry-run` / `dry_run=True` issues 0 network requests, 0 clones, and 0 tool calls (#5155)."""
+    assert docs_audit_module is not None
+
+    dry_res = docs_audit_module.run_docs_audit(REPO, dry_run=True)
+
+    assert dry_res.dry_run is True
+    assert len(dry_res.requests) > 0
+    assert github_api.requested == []
+    assert process_fake.calls == []
+
+
+def test_vale_checks_hand_written_documents_only(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """When `.vale.ini` exists, Vale receives hand-written files only, never generated docs (#5155)."""
+    assert docs_audit_module is not None
+    (tmp_path / ".vale.ini").write_text(
+        "StylesPath = .vale/styles\nMinAlertLevel = suggestion\n", encoding="utf-8"
+    )
+    (tmp_path / "README.md").write_text("# Hand written\n", encoding="utf-8")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "CLI_REFERENCE.md").write_text("# Generated CLI Ref\n", encoding="utf-8")
+
+    process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=0, stdout="[]"))
+    vale_out = json.dumps(
+        {
+            "README.md": [
+                {
+                    "Check": "STE.SentenceLength",
+                    "Message": "Use at most 25 words.",
+                    "Severity": "suggestion",
+                    "Line": 1,
+                }
+            ]
+        }
+    )
+    process_fake.answer(_match_bin("vale"), ProcessAnswer(returncode=0, stdout=vale_out))
+    _allow_open_search_empty(github_api)
+
+    result = docs_audit_module.run_docs_audit(REPO, clone_dir=tmp_path, mode="plan")
+    vale_calls = [call for call in process_fake.calls if Path(call.argv[0]).name == "vale"]
+
+    assert len(vale_calls) == 1
+    assert "README.md" in vale_calls[0].argv
+    assert "docs/CLI_REFERENCE.md" not in vale_calls[0].argv
+    assert [g.check for g in result.groups] == ["style"]
+
+
+def test_repo_markdown_config_precedence_and_fixed_globs(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """Repo config omits `--config`; missing config uses `#4899` config; fixed globs pick docs + root md (#5155)."""
+    assert docs_audit_module is not None
+    repo_with_cfg = tmp_path / "with_cfg"
+    (repo_with_cfg / "docs").mkdir(parents=True)
+    (repo_with_cfg / ".rumdl.toml").write_text('[global]\nenable = ["MD001"]\n', encoding="utf-8")
+    (repo_with_cfg / "docs" / "guide.md").write_text("# Guide\n", encoding="utf-8")
+    (repo_with_cfg / "README.md").write_text("# Readme\n", encoding="utf-8")
+    (repo_with_cfg / "notes").mkdir()
+    (repo_with_cfg / "notes" / "skip.md").write_text("# Skip\n", encoding="utf-8")
+
+    process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=0, stdout="[]"))
+    _allow_open_search_empty(github_api)
+
+    docs_audit_module.run_docs_audit(REPO, clone_dir=repo_with_cfg, mode="plan")
+    cfg_call = next(c for c in process_fake.calls if Path(c.argv[0]).name == "rumdl")
+    assert "--config" not in cfg_call.argv
+    assert "-c" not in cfg_call.argv
+    assert "docs/guide.md" in cfg_call.argv
+    assert "README.md" in cfg_call.argv
+    assert "notes/skip.md" not in cfg_call.argv
+
+    # Now a repo without any rumdl/markdownlint config: must pass `--config`.
+    repo_no_cfg = tmp_path / "no_cfg"
+    (repo_no_cfg / "docs").mkdir(parents=True)
+    (repo_no_cfg / "docs" / "guide.md").write_text("# Guide\n", encoding="utf-8")
+    docs_audit_module.run_docs_audit(REPO, clone_dir=repo_no_cfg, mode="plan")
+    no_cfg_call = [c for c in process_fake.calls if Path(c.argv[0]).name == "rumdl"][1]
+    assert "--config" in no_cfg_call.argv
+
+
+def test_non_devops_cli_repo_and_conditional_drift(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """Repos without `src/devops_cli/` skip uv docs checks; drift runs only when `devops docs drift` exists (#5155)."""
+    assert docs_audit_module is not None
+    plain_repo = tmp_path / "plain"
+    plain_repo.mkdir()
+    (plain_repo / "README.md").write_text("# Plain\n", encoding="utf-8")
+    process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=0, stdout="[]"))
+    _allow_open_search_empty(github_api)
+
+    plain_res = docs_audit_module.run_docs_audit(REPO, clone_dir=plain_repo, mode="plan")
+    assert plain_res.groups == ()
+    assert not any(Path(c.argv[0]).name == "uv" for c in process_fake.calls)
+
+    # Repo with `src/devops_cli/` AND working `devops docs drift` returning 1 finding.
+    cli_repo = tmp_path / "devops"
+    (cli_repo / "src" / "devops_cli").mkdir(parents=True)
+
+    drift_json = json.dumps(
+        {"findings": [{"page": "docs/GUIDE.md", "rule": "drift", "message": "Stale example"}]}
+    )
+
+    def _uv_with_drift(call: ProcessCall) -> subprocess.CompletedProcess[str]:
+        if "drift" in call.argv:
+            if "--help" in call.argv:
+                return subprocess.CompletedProcess(
+                    call.argv, 0, stdout="Usage: devops docs drift", stderr=""
+                )
+            return subprocess.CompletedProcess(call.argv, 1, stdout=drift_json, stderr="")
+        if "generate" in call.argv:
+            return subprocess.CompletedProcess(
+                call.argv,
+                0,
+                stdout=json.dumps(
+                    {"version": "1.0", "groups": [], "env_vars": [], "mcp_tools": []}
+                ),
+                stderr="",
+            )
+        return subprocess.CompletedProcess(call.argv, 0, stdout="", stderr="")
+
+    process_fake.answer(_match_bin("uv"), ProcessAnswer(side_effect=_uv_with_drift))
+    drift_res = docs_audit_module.run_docs_audit(REPO, clone_dir=cli_repo, mode="plan")
+    assert [g.check for g in drift_res.groups] == ["drift"]
+    assert drift_res.groups[0].key == "docs/GUIDE.md"
+
+
+def test_missing_rumdl_raises_dependency_error(
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Missing `rumdl` binary raises `DependencyError` naming `rumdl` (#5155)."""
+    assert docs_audit_module is not None
+    (tmp_path / "README.md").write_text("# Doc\n", encoding="utf-8")
+    monkeypatch.setenv("PATH", str(tmp_path))
+    _allow_open_search_empty(github_api)
+
+    with pytest.raises(DependencyError, match="rumdl"):
+        docs_audit_module.run_docs_audit(REPO, clone_dir=tmp_path, mode="plan")
+
+
+def test_mode_off_pyproject_config_and_malformed_outputs(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """Cover mode=off, pyproject [tool.rumdl], invalid project.toml, malformed tool JSON, and clone errors (#5155)."""
+    from devops_cli.exceptions import GitOperationError
+
+    assert docs_audit_module is not None
+    off_dry = docs_audit_module.dry_run_docs_audit(REPO, mode="off")
+    off_live = docs_audit_module.run_docs_audit(REPO, mode="off")
+    assert off_dry.requests == ()
+    assert off_live.groups == ()
+
+    repo_py = tmp_path / "py"
+    (repo_py / ".devops").mkdir(parents=True)
+    (repo_py / ".devops" / "project.toml").write_text("not = [valid\n", encoding="utf-8")
+    (repo_py / "pyproject.toml").write_text("[tool.rumdl]\nenable = []\n", encoding="utf-8")
+    (repo_py / ".vale.ini").write_text("StylesPath = .vale/styles\n", encoding="utf-8")
+    (repo_py / "README.md").write_text("# Doc\n", encoding="utf-8")
+    (repo_py / "src" / "devops_cli").mkdir(parents=True)
+
+    process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=0, stdout="{}"))
+    process_fake.answer(_match_bin("vale"), ProcessAnswer(returncode=0, stdout="not-json"))
+    process_fake.answer(
+        _match_bin("uv"),
+        ProcessAnswer(
+            side_effect=lambda call: (
+                subprocess.CompletedProcess(call.argv, 1, stdout="Broken output", stderr="")
+                if "check" in call.argv
+                else subprocess.CompletedProcess(call.argv, 0, stdout="[]", stderr="")
+            )
+        ),
+    )
+    _allow_open_search_empty(github_api)
+
+    res = docs_audit_module.run_docs_audit(REPO, clone_dir=repo_py, mode="plan")
+    rumdl_call = next(c for c in process_fake.calls if Path(c.argv[0]).name == "rumdl")
+    assert "--config" not in rumdl_call.argv
+    assert [g.check for g in res.groups] == ["stale-docs"]
+
+    # Exercise ValueError JSON parse paths cleanly too.
+    process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=0, stdout="not-json"))
+    process_fake.answer(_match_bin("vale"), ProcessAnswer(returncode=0, stdout="[]"))
+    process_fake.answer(
+        _match_bin("uv"),
+        ProcessAnswer(
+            side_effect=lambda call: (
+                subprocess.CompletedProcess(call.argv, 0, stdout="", stderr="")
+                if "check" in call.argv
+                else subprocess.CompletedProcess(call.argv, 0, stdout="{bad", stderr="")
+            )
+        ),
+    )
+    bad_res = docs_audit_module.run_docs_audit(REPO, clone_dir=repo_py, mode="plan")
+    assert bad_res.groups == ()
+
+    process_fake.answer("git", ProcessAnswer(returncode=128, stderr="clone fatal"))
+    with pytest.raises(GitOperationError, match="clone fatal"):
+        docs_audit_module.run_docs_audit(REPO, mode="plan")

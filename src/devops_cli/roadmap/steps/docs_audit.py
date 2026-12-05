@@ -1,0 +1,644 @@
+"""The roadmap step `docs-audit`: audit links, lint, style, stale pages, and code docs (#5155)."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any, Final
+
+from devops_cli.config.commands import BIN_GIT, BIN_UV
+from devops_cli.config.constants import CONST_GITHUB_CLONE_URL, CONST_SOURCE_ROOT_DIR
+from devops_cli.config.defaults import RowMode
+from devops_cli.config.settings import load_settings
+from devops_cli.core.binaries import require_binary
+from devops_cli.core.process import run_subprocess
+from devops_cli.docs.inventory import hand_written_documents
+from devops_cli.dry_run import PlannedRequest
+from devops_cli.exceptions import ConfigurationError, GitOperationError
+from devops_cli.github.session import GitHubSession, get_github_session
+from devops_cli.project.profile import resolve_profile
+from devops_cli.roadmap.finding_issues import (
+    FindingCategory,
+    FindingEntry,
+    FindingIssueGroup,
+    FindingIssuesPlan,
+    FindingKind,
+    dry_run_finding_issues,
+    reconcile_finding_issues,
+    render_finding_issues_plan,
+)
+from devops_cli.roadmap.intake.intake import CandidateOutcome, NewCandidate
+from devops_cli.security.sanitizer import mask_secrets
+
+_JOB_NAME: Final[str] = "docs-audit"
+_LINKS_CHECK: Final[str] = "links"
+_LINT_CHECK: Final[str] = "markdown-lint"
+_STYLE_CHECK: Final[str] = "style"
+_STALE_CHECK: Final[str] = "stale-docs"
+_CODE_DOC_CHECK: Final[str] = "code-with-no-doc"
+_DRIFT_CHECK: Final[str] = "drift"
+
+_LINK_RULES: Final[frozenset[str]] = frozenset({"MD051", "MD057"})
+_DEFAULT_DOC_GLOBS: Final[tuple[str, ...]] = ("docs/**/*.md", "*.md")
+_DEFAULT_RUMDL_TOML: Final[str] = '[global]\nenable = ["MD038", "MD051", "MD057"]\n'
+_REPO_MARKDOWN_CONFIGS: Final[tuple[str, ...]] = (
+    ".rumdl.toml",
+    "rumdl.toml",
+    ".markdownlint.json",
+    ".markdownlint.jsonc",
+    ".markdownlint.yaml",
+    ".markdownlint.yml",
+    ".markdownlint-cli2.jsonc",
+    ".markdownlint-cli2.yaml",
+    ".markdownlint-cli2.cjs",
+    ".markdownlint-cli2.mjs",
+)
+_IGNORED_PARAM_NAMES: Final[frozenset[str]] = frozenset(
+    {"help", "install_completion", "show_completion"}
+)
+_STALE_PATTERNS: Final[tuple[tuple[re.Pattern[str], str], ...]] = (
+    (re.compile(r"Out-of-date documentation file:\s*(\S+)"), "stale-generated-doc"),
+    (re.compile(r"Missing documentation file:\s*(\S+)"), "missing-generated-doc"),
+    (re.compile(r"Missing index link in\s+(\S+?):"), "missing-index-link"),
+)
+
+
+@dataclass(frozen=True)
+class DocsAuditResult:
+    """Output of running or dry-running `docs-audit` for one repository."""
+
+    repo: str
+    mode: RowMode
+    groups: tuple[FindingIssueGroup, ...] = ()
+    plan: FindingIssuesPlan | None = None
+    requests: tuple[PlannedRequest, ...] = ()
+    write_requests: tuple[PlannedRequest, ...] = ()
+    dry_run: bool = False
+    result_line: str = ""
+
+    def to_json(self) -> str:
+        """Render a single JSON line summarizing groups, planned requests, and result line."""
+        payload = {
+            "repo": self.repo,
+            "mode": self.mode,
+            "dry_run": self.dry_run,
+            "groups": [
+                {
+                    "job": g.job,
+                    "check": g.check,
+                    "key": g.key,
+                    "category": g.normalized_category().value,
+                    "findings": len(g.findings),
+                }
+                for g in self.groups
+            ],
+            "requests": [{"method": r.method, "target": r.target} for r in self.requests],
+            "result_line": self.result_line,
+        }
+        return json.dumps(payload)
+
+
+def _normalize_repo_path(clone_dir: Path, raw_path: str) -> str:
+    candidate = raw_path.strip().rstrip(":.")
+    path = Path(candidate)
+    if path.is_absolute():
+        try:
+            return path.resolve().relative_to(clone_dir.resolve()).as_posix()
+        except ValueError:
+            pass
+    cleaned = candidate.removeprefix("./")
+    return cleaned or "docs"
+
+
+def _doc_globs(clone_dir: Path) -> tuple[str, ...]:
+    if not (clone_dir / ".devops" / "project.toml").is_file():
+        return _DEFAULT_DOC_GLOBS
+    try:
+        resolved = resolve_profile(clone_dir)
+    except ConfigurationError, OSError:
+        return _DEFAULT_DOC_GLOBS
+    layout = getattr(resolved.profile, "layout", None)
+    if layout is None:
+        return _DEFAULT_DOC_GLOBS
+    docs_globs = tuple(getattr(layout, "docs", ()) or ())
+    gen_globs = tuple(getattr(layout, "generated", ()) or ())
+    combined = tuple(dict.fromkeys([*docs_globs, *gen_globs]))
+    return combined or _DEFAULT_DOC_GLOBS
+
+
+def _collect_markdown_files(clone_dir: Path) -> tuple[str, ...]:
+    patterns = _doc_globs(clone_dir)
+    found: list[str] = []
+    seen: set[str] = set()
+    for pattern in patterns:
+        for path in sorted(clone_dir.glob(pattern)):
+            if not path.is_file() or path.suffix.lower() != ".md":
+                continue
+            rel = path.relative_to(clone_dir).as_posix()
+            if rel.startswith(".git/") or rel in seen:
+                continue
+            seen.add(rel)
+            found.append(rel)
+    return tuple(sorted(found))
+
+
+def _has_repo_markdown_config(clone_dir: Path) -> bool:
+    if any((clone_dir / name).is_file() for name in _REPO_MARKDOWN_CONFIGS):
+        return True
+    pyproject = clone_dir / "pyproject.toml"
+    if not pyproject.is_file():
+        return False
+    text = pyproject.read_text(encoding="utf-8", errors="replace")
+    return "[tool.rumdl" in text
+
+
+def _clone_repo(repo: str, work_dir: Path, recorded: list[PlannedRequest]) -> Path:
+    clone_dir = work_dir / "repo"
+    url = CONST_GITHUB_CLONE_URL.format(repo=repo)
+    argv = (BIN_GIT, "clone", "--depth", "1", url, str(clone_dir))
+    recorded.append(PlannedRequest(method="git", target=f"clone {repo}", argv=argv))
+    proc = run_subprocess(argv, check=False, quiet=True)
+    if proc.returncode != 0:
+        reason = mask_secrets((proc.stderr or proc.stdout or "").strip())
+        raise GitOperationError(f"git clone {repo} failed: {reason}", operation="clone")
+    return clone_dir
+
+
+def _run_rumdl(
+    clone_dir: Path, markdown_files: tuple[str, ...], work_dir: Path
+) -> list[dict[str, Any]]:
+    if not markdown_files:
+        return []
+    rumdl_bin = require_binary(
+        "rumdl", install_hint="Install rumdl to audit repository Markdown links and lint rules."
+    )
+    args = [str(rumdl_bin), "check", "--output-format", "json"]
+    if not _has_repo_markdown_config(clone_dir):
+        fallback_cfg = work_dir / "rumdl-default.toml"
+        fallback_cfg.write_text(_DEFAULT_RUMDL_TOML, encoding="utf-8")
+        args.extend(["--config", str(fallback_cfg)])
+    args.extend(markdown_files)
+    proc = run_subprocess(args, cwd=clone_dir, check=False, quiet=True)
+    try:
+        parsed = json.loads((proc.stdout or "").strip() or "[]")
+    except ValueError:
+        return []
+    if not isinstance(parsed, list):
+        return []
+    return [row for row in parsed if isinstance(row, dict)]
+
+
+def _groups_from_rumdl(
+    repo: str, clone_dir: Path, items: list[dict[str, Any]]
+) -> list[FindingIssueGroup]:
+    links_by_page: dict[str, list[FindingEntry]] = {}
+    lint_by_page: dict[str, list[FindingEntry]] = {}
+    for item in items:
+        rule = str(item.get("rule") or "rumdl").strip()
+        page = _normalize_repo_path(clone_dir, str(item.get("file") or ""))
+        line = item.get("line")
+        location = f"{page}:{line}" if isinstance(line, int) else page
+        entry = FindingEntry(
+            location=location,
+            rule=rule,
+            text=str(item.get("message") or rule).strip(),
+        )
+        bucket = links_by_page if rule in _LINK_RULES else lint_by_page
+        bucket.setdefault(page, []).append(entry)
+
+    groups: list[FindingIssueGroup] = []
+    for page in sorted(links_by_page):
+        groups.append(
+            FindingIssueGroup(
+                repo=repo,
+                job=_JOB_NAME,
+                check=_LINKS_CHECK,
+                key=page,
+                kind=FindingKind.DOCS,
+                category=FindingCategory.LINKS,
+                title=f"fix broken links in {page}",
+                findings=tuple(links_by_page[page]),
+            )
+        )
+    for page in sorted(lint_by_page):
+        groups.append(
+            FindingIssueGroup(
+                repo=repo,
+                job=_JOB_NAME,
+                check=_LINT_CHECK,
+                key=page,
+                kind=FindingKind.DOCS,
+                category=FindingCategory.LINT,
+                title=f"fix Markdown lint defects in {page}",
+                findings=tuple(lint_by_page[page]),
+            )
+        )
+    return groups
+
+
+def _run_vale_style(repo: str, clone_dir: Path) -> list[FindingIssueGroup]:
+    if not (clone_dir / ".vale.ini").is_file():
+        return []
+    hand_written = tuple(
+        path.relative_to(clone_dir).as_posix() for path in hand_written_documents(clone_dir)
+    )
+    if not hand_written:
+        return []
+    vale_bin = require_binary(
+        "vale", install_hint="Install Vale to audit prose style on hand-written pages."
+    )
+    proc = run_subprocess(
+        [str(vale_bin), "--output=JSON", *hand_written],
+        cwd=clone_dir,
+        check=False,
+        quiet=True,
+    )
+    try:
+        parsed = json.loads((proc.stdout or "").strip() or "{}")
+    except ValueError:
+        return []
+    if not isinstance(parsed, dict):
+        return []
+
+    groups: list[FindingIssueGroup] = []
+    for raw_file in sorted(parsed):
+        alerts = parsed[raw_file]
+        if not isinstance(alerts, list) or not alerts:
+            continue
+        page = _normalize_repo_path(clone_dir, str(raw_file))
+        findings = tuple(
+            FindingEntry(
+                location=f"{page}:{alert['Line']}" if isinstance(alert.get("Line"), int) else page,
+                rule=str(alert.get("Check") or "vale"),
+                text=str(alert.get("Message") or alert.get("Check") or "style defect"),
+            )
+            for alert in alerts
+            if isinstance(alert, dict)
+        )
+        if findings:
+            groups.append(
+                FindingIssueGroup(
+                    repo=repo,
+                    job=_JOB_NAME,
+                    check=_STYLE_CHECK,
+                    key=page,
+                    kind=FindingKind.DOCS,
+                    category=FindingCategory.STYLE,
+                    title=f"fix prose style defects in {page}",
+                    findings=findings,
+                )
+            )
+    return groups
+
+
+def _check_stale_docs(repo: str, clone_dir: Path) -> list[FindingIssueGroup]:
+    proc = run_subprocess(
+        [BIN_UV, "run", "devops", "docs", "check"],
+        cwd=clone_dir,
+        check=False,
+        quiet=True,
+    )
+    if proc.returncode == 0:
+        return []
+    combined = "\n".join(part for part in (proc.stdout, proc.stderr) if part)
+    by_page: dict[str, list[FindingEntry]] = {}
+    for line in combined.splitlines():
+        for pattern, rule in _STALE_PATTERNS:
+            match = pattern.search(line)
+            if match is None:
+                continue
+            page = _normalize_repo_path(clone_dir, match.group(1))
+            by_page.setdefault(page, []).append(
+                FindingEntry(location=page, rule=rule, text=line.strip())
+            )
+            break
+    if not by_page:
+        summary = (
+            combined.strip().splitlines()[-1] if combined.strip() else "devops docs check failed"
+        )
+        by_page["docs/CLI_REFERENCE.md"] = [
+            FindingEntry(location="docs/CLI_REFERENCE.md", rule="stale-generated-doc", text=summary)
+        ]
+    return [
+        FindingIssueGroup(
+            repo=repo,
+            job=_JOB_NAME,
+            check=_STALE_CHECK,
+            key=page,
+            kind=FindingKind.DOCS,
+            category=FindingCategory.STALE_DOCS,
+            title=f"regenerate stale doc {page}",
+            findings=tuple(by_page[page]),
+        )
+        for page in sorted(by_page)
+    ]
+
+
+def _inspect_params(full_path: str, params: Any, buckets: dict[str, list[FindingEntry]]) -> None:
+    if not full_path:
+        return
+    for param in params or ():
+        if not isinstance(param, dict) or param.get("hidden"):
+            continue
+        pname = str(param.get("name") or "").strip()
+        if pname in _IGNORED_PARAM_NAMES or str(param.get("description") or "").strip():
+            continue
+        buckets.setdefault(full_path, []).append(
+            FindingEntry(
+                location=f"{full_path} --{pname}",
+                rule="empty-param-description",
+                text=f"Parameter `{pname}` of `{full_path}` has an empty description.",
+            )
+        )
+
+
+def _inspect_command(cmd: dict[str, Any], buckets: dict[str, list[FindingEntry]]) -> None:
+    if cmd.get("hidden"):
+        return
+    full_path = str(cmd.get("full_path") or cmd.get("name") or "").strip()
+    if full_path:
+        if not str(cmd.get("summary") or "").strip():
+            buckets.setdefault(full_path, []).append(
+                FindingEntry(
+                    location=full_path,
+                    rule="empty-summary",
+                    text=f"Command `{full_path}` has an empty help summary.",
+                )
+            )
+        if not str(cmd.get("description") or "").strip():
+            buckets.setdefault(full_path, []).append(
+                FindingEntry(
+                    location=full_path,
+                    rule="empty-description",
+                    text=f"Command `{full_path}` has an empty description.",
+                )
+            )
+    _inspect_params(full_path, cmd.get("params"), buckets)
+    for sub in cmd.get("subcommands") or ():
+        if isinstance(sub, dict):
+            _inspect_command(sub, buckets)
+
+
+def _inspect_named_entries(
+    rows: Any,
+    *,
+    name_keys: tuple[str, ...],
+    rule: str,
+    buckets: dict[str, list[FindingEntry]],
+) -> None:
+    if not isinstance(rows, list):
+        return
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        label = next((str(row.get(k) or "").strip() for k in name_keys if row.get(k)), "")
+        if not label:
+            continue
+        summary = str(row.get("summary") or "").strip() if "summary" in row else None
+        desc = str(row.get("description") or "").strip() if "description" in row else None
+        if summary == "" or desc == "":
+            buckets.setdefault(label, []).append(
+                FindingEntry(
+                    location=label,
+                    rule=rule,
+                    text=f"Entry `{label}` has an empty summary or description.",
+                )
+            )
+
+
+def _check_code_with_no_doc(repo: str, clone_dir: Path, work_dir: Path) -> list[FindingIssueGroup]:
+    schema_dir = work_dir / "docs-schema"
+    schema_dir.mkdir(parents=True, exist_ok=True)
+    proc = run_subprocess(
+        [
+            BIN_UV,
+            "run",
+            "devops",
+            "docs",
+            "generate",
+            "--format",
+            "json",
+            "--output-dir",
+            str(schema_dir),
+        ],
+        cwd=clone_dir,
+        check=False,
+        quiet=True,
+    )
+    schema_file = schema_dir / "cli_schema.json"
+    raw_json = (
+        schema_file.read_text(encoding="utf-8") if schema_file.is_file() else (proc.stdout or "")
+    )
+    try:
+        payload = json.loads(raw_json.strip() or "{}")
+    except ValueError:
+        return []
+    if not isinstance(payload, dict):
+        return []
+
+    buckets: dict[str, list[FindingEntry]] = {}
+    for group in payload.get("groups") or ():
+        if not isinstance(group, dict):
+            continue
+        for cmd in group.get("commands") or ():
+            if isinstance(cmd, dict):
+                _inspect_command(cmd, buckets)
+    _inspect_named_entries(
+        payload.get("env_vars"),
+        name_keys=("env_var", "name"),
+        rule="empty-env-description",
+        buckets=buckets,
+    )
+    _inspect_named_entries(
+        payload.get("mcp_tools"),
+        name_keys=("name",),
+        rule="empty-tool-description",
+        buckets=buckets,
+    )
+    for section in ("settings", "errors", "metrics"):
+        _inspect_named_entries(
+            payload.get(section),
+            name_keys=("name", "key", "option_key", "code"),
+            rule=f"empty-{section}-description",
+            buckets=buckets,
+        )
+
+    return [
+        FindingIssueGroup(
+            repo=repo,
+            job=_JOB_NAME,
+            check=_CODE_DOC_CHECK,
+            key=symbol,
+            kind=FindingKind.FEAT,
+            category=FindingCategory.MISSING_FUNCTIONALITY,
+            area="docs",
+            title=f"add documentation for {symbol}",
+            findings=tuple(buckets[symbol]),
+        )
+        for symbol in sorted(buckets)
+    ]
+
+
+def _check_drift(repo: str, clone_dir: Path) -> list[FindingIssueGroup]:
+    probe = run_subprocess(
+        [BIN_UV, "run", "devops", "docs", "drift", "--help"],
+        cwd=clone_dir,
+        check=False,
+        quiet=True,
+    )
+    probe_text = f"{probe.stdout or ''}\n{probe.stderr or ''}".lower()
+    if probe.returncode != 0 or "no such command" in probe_text:
+        return []
+
+    proc = run_subprocess(
+        [BIN_UV, "run", "devops", "docs", "drift", "--format", "json"],
+        cwd=clone_dir,
+        check=False,
+        quiet=True,
+    )
+    try:
+        payload = json.loads((proc.stdout or "").strip() or "{}")
+    except ValueError:
+        return []
+    if not isinstance(payload, dict):
+        return []
+    raw_findings = payload.get("findings") or payload.get("items") or ()
+    if not isinstance(raw_findings, list):
+        return []
+
+    by_page: dict[str, list[FindingEntry]] = {}
+    for item in raw_findings:
+        if not isinstance(item, dict):
+            continue
+        page = _normalize_repo_path(clone_dir, str(item.get("page") or item.get("file") or ""))
+        by_page.setdefault(page, []).append(
+            FindingEntry(
+                location=page,
+                rule=str(item.get("rule") or "drift"),
+                text=str(item.get("message") or item.get("text") or "documentation drift"),
+            )
+        )
+    return [
+        FindingIssueGroup(
+            repo=repo,
+            job=_JOB_NAME,
+            check=_DRIFT_CHECK,
+            key=page,
+            kind=FindingKind.DOCS,
+            category=FindingCategory.STALE_DOCS,
+            title=f"fix documentation drift in {page}",
+            findings=tuple(by_page[page]),
+        )
+        for page in sorted(by_page)
+    ]
+
+
+def _collect_groups(repo: str, clone_dir: Path, work_dir: Path) -> list[FindingIssueGroup]:
+    groups: list[FindingIssueGroup] = []
+    markdown_files = _collect_markdown_files(clone_dir)
+    if markdown_files:
+        groups.extend(
+            _groups_from_rumdl(repo, clone_dir, _run_rumdl(clone_dir, markdown_files, work_dir))
+        )
+    groups.extend(_run_vale_style(repo, clone_dir))
+    if (clone_dir / CONST_SOURCE_ROOT_DIR / "devops_cli").is_dir():
+        groups.extend(_check_stale_docs(repo, clone_dir))
+        groups.extend(_check_code_with_no_doc(repo, clone_dir, work_dir))
+        groups.extend(_check_drift(repo, clone_dir))
+    return groups
+
+
+def dry_run_docs_audit(repo: str, *, mode: RowMode | None = None) -> DocsAuditResult:
+    """Return planned `docs-audit` requests without cloning, tooling, or network I/O (#5155)."""
+    active_mode: RowMode = mode or load_settings().roadmap.docs_audit.mode
+    if active_mode == "off":
+        return DocsAuditResult(
+            repo=repo,
+            mode=active_mode,
+            dry_run=True,
+            result_line=f"docs-audit skipped for {repo} (mode=off)",
+        )
+    finding_plan = dry_run_finding_issues(repo, job=_JOB_NAME)
+    clone_url = CONST_GITHUB_CLONE_URL.format(repo=repo)
+    reads: tuple[PlannedRequest, ...] = (
+        PlannedRequest(
+            method="git",
+            target=f"clone {repo}",
+            argv=(BIN_GIT, "clone", "--depth", "1", clone_url, "<tmp-clone>"),
+        ),
+        *finding_plan.requests,
+    )
+    return DocsAuditResult(
+        repo=repo,
+        mode=active_mode,
+        plan=finding_plan,
+        requests=reads,
+        write_requests=finding_plan.writes,
+        dry_run=True,
+        result_line=f"docs-audit dry-run for {repo}: {len(reads)} planned read(s)",
+    )
+
+
+def run_docs_audit(
+    repo: str,
+    *,
+    mode: RowMode | None = None,
+    confirm: bool = False,
+    dry_run: bool = False,
+    clone_dir: Path | None = None,
+    session: GitHubSession | None = None,
+    filer: Callable[[NewCandidate], CandidateOutcome | int | None] | None = None,
+    now: datetime | None = None,
+) -> DocsAuditResult:
+    """Audit repository documentation links, lint, style, stale pages, and gaps (#5155)."""
+    active_mode: RowMode = mode or load_settings().roadmap.docs_audit.mode
+    if active_mode == "off":
+        return DocsAuditResult(
+            repo=repo,
+            mode=active_mode,
+            result_line=f"docs-audit skipped for {repo} (mode=off)",
+        )
+    if dry_run:
+        return dry_run_docs_audit(repo, mode=active_mode)
+
+    recorded: list[PlannedRequest] = []
+    with TemporaryDirectory(prefix="devops-docs-audit-") as tmp:
+        work_dir = Path(tmp)
+        target_clone = clone_dir if clone_dir is not None else _clone_repo(repo, work_dir, recorded)
+        groups = _collect_groups(repo, target_clone, work_dir)
+
+    gh_session = session or get_github_session()
+    should_write = active_mode == "on" and confirm
+    finding_plan = reconcile_finding_issues(
+        groups,
+        repo=repo,
+        job=_JOB_NAME,
+        filer=filer,
+        client=gh_session.client,
+        confirm=should_write,
+        now=now,
+        dry_run=False,
+    )
+    summary = render_finding_issues_plan(finding_plan)
+    return DocsAuditResult(
+        repo=repo,
+        mode=active_mode,
+        groups=tuple(groups),
+        plan=finding_plan,
+        requests=tuple(recorded) + finding_plan.requests,
+        write_requests=finding_plan.writes,
+        dry_run=False,
+        result_line=f"docs-audit ({active_mode}) for {repo}: {len(groups)} group(s)\n{summary}",
+    )
+
+
+__all__ = [
+    "DocsAuditResult",
+    "dry_run_docs_audit",
+    "run_docs_audit",
+]

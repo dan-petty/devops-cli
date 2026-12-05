@@ -136,6 +136,7 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_ALTERNATIVES_REFERENCES,
     DEFAULT_ROADMAP_ALTERNATIVES_RETRY_DAYS,
     DEFAULT_ROADMAP_BRAIN_DIGEST,
+    DEFAULT_ROADMAP_DOCS_AUDIT_MODE,
     DEFAULT_ROADMAP_FIX_CHECKS_MAX_WAIT_MINUTES,
     DEFAULT_ROADMAP_FIX_CHECKS_MODE,
     DEFAULT_ROADMAP_FIX_CONFLICT_HARD_CAP,
@@ -2211,6 +2212,21 @@ class RoadmapPagesHealthConfig(BaseModel):
     )
 
 
+class RoadmapDocsAuditConfig(BaseModel):
+    """What the step `docs-audit` does (#5155)."""
+
+    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+
+    mode: Annotated[RowMode, Variable()] = Field(
+        description=(
+            "Mode of `devops roadmap step docs-audit` (`off`, `plan`, or `on`). "
+            "`off` sends no request; `plan` inspects repository docs without writing; "
+            "`on` reconciles finding issues when `--confirm` is passed"
+        ),
+        default=DEFAULT_ROADMAP_DOCS_AUDIT_MODE,
+    )
+
+
 class RoadmapGradeCheckConfig(BaseModel):
     """What the daily step `grade-check` does (#5173)."""
 
@@ -2295,6 +2311,7 @@ class RoadmapConfig(BaseModel):
     fix_checks: RoadmapFixChecksConfig = Field(default_factory=RoadmapFixChecksConfig)
     open: RoadmapOpenConfig = Field(default_factory=RoadmapOpenConfig)
     pages_health: RoadmapPagesHealthConfig = Field(default_factory=RoadmapPagesHealthConfig)
+    docs_audit: RoadmapDocsAuditConfig = Field(default_factory=RoadmapDocsAuditConfig)
     grade_check: RoadmapGradeCheckConfig = Field(default_factory=RoadmapGradeCheckConfig)
     review: RoadmapReviewConfig = Field(default_factory=RoadmapReviewConfig)
     project_review: RoadmapProjectReviewConfig = Field(default_factory=RoadmapProjectReviewConfig)
