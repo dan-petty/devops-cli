@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.299.1](https://github.com/dan-petty/devops-cli/compare/v0.299.0...v0.299.1) (2026-12-05)
+
+
+### Code Refactoring
+
+* **roadmap:** remove the digest clear of an implement stop ([#8180](https://github.com/dan-petty/devops-cli/issues/8180)) ([#8713](https://github.com/dan-petty/devops-cli/issues/8713)) ([34f15da](https://github.com/dan-petty/devops-cli/commit/34f15da3128f2d0874d04fd6543a2671d33ca2ba))
+
 ## [0.299.0](https://github.com/dan-petty/devops-cli/compare/v0.298.0...v0.299.0) (2026-12-05)
 
 
