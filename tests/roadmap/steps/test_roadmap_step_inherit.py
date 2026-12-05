@@ -11,6 +11,7 @@ import pytest
 
 from devops_cli.config.constants import (
     CONST_ROADMAP_CRITICAL_PRIORITY,
+    CONST_ROADMAP_INHERIT_COMMENT_MARKER,
     CONST_ROADMAP_P1_PRIORITY,
     CONST_ROADMAP_P2_PRIORITY,
     CONST_ROADMAP_P3_PRIORITY,
@@ -186,6 +187,7 @@ def test_inherit_writes_record_comment_and_no_supervise_fields(
 
     comments = roadmap_store.comments_on(blocker)
     assert len(comments) == 1
+    assert CONST_ROADMAP_INHERIT_COMMENT_MARKER in comments[0].body
     assert f"#{source}" in comments[0].body
 
     written_fields = [w.key for w in roadmap_store.job_writes() if w.operation == "set_field"]

@@ -30,6 +30,12 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_P2_PRIORITY,
     CONST_ROADMAP_P3_PRIORITY,
 )
+from devops_cli.roadmap.stores.comment_registry import (
+    CommentJob,
+    CommentKind,
+    CommentTarget,
+    JobComment,
+)
 from devops_cli.roadmap.stores.store import GitHubState, InheritRecordKey, ItemField
 from devops_cli.telemetry.instruments import ROADMAP_P0_INFLOW_TOTAL, emit
 
@@ -211,9 +217,19 @@ def run_inherit(
                     InheritRecordKey.AT: timestamp,
                 },
             )
-            store.comment(
-                blocker,
-                _raise_comment(item.priority, target_priority, contributing),
+            store.job_comment(
+                CommentTarget.issue(blocker),
+                JobComment(
+                    job=CommentJob.INHERIT,
+                    key=CommentJob.INHERIT.value,
+                    kind=CommentKind.EVENT,
+                    body=_raise_comment(item.priority, target_priority, contributing),
+                    facts={
+                        "from": item.priority,
+                        "to": target_priority,
+                        "sources": list(contributing),
+                    },
+                ),
             )
             if target_priority == CONST_ROADMAP_CRITICAL_PRIORITY:
                 emit(ROADMAP_P0_INFLOW_TOTAL, 1, {"source": "inherit"})
