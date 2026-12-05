@@ -6,6 +6,7 @@ from __future__ import annotations
 import ast
 import importlib
 import os
+import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -600,3 +601,107 @@ def test_tripwire_passes_when_no_leaks(
         "asyncio_default_fixture_loop_scope=function",
     )
     assert res.ret == pytest.ExitCode.OK
+
+
+def _init_git_pytester(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Turn `pytester.path` into a committed git repository with bootstrap conftest (#8352)."""
+    monkeypatch.setenv("HOME", str(tmp_path / "real-home"))
+    monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
+    monkeypatch.delenv("PYTEST_XDIST_TESTRUNUID", raising=False)
+    (tmp_path / "real-home").mkdir(exist_ok=True)
+    pytester.makeconftest(_BOOTSTRAP_CONFTEST)
+    for cmd in (
+        ("git", "init"),
+        ("git", "config", "user.email", "test@example.com"),
+        ("git", "config", "user.name", "Test User"),
+        ("git", "add", "."),
+        ("git", "commit", "-m", "init"),
+    ):
+        subprocess.run(cmd, cwd=pytester.path, check=True, capture_output=True)
+
+
+def _run_pytester_syrupy(pytester: pytest.Pytester, *extra: str) -> pytest.RunResult:
+    return pytester.runpytest(
+        "-o",
+        f"pythonpath={REPO_ROOT}",
+        "-o",
+        "asyncio_default_fixture_loop_scope=function",
+        "-p",
+        "no:xdist",
+        "-p",
+        "no:cov",
+        "-p",
+        "no:hypothesis",
+        "-p",
+        "no:logfire",
+        "-p",
+        "no:pytest_logfire",
+        "-p",
+        "no:randomly",
+        *extra,
+    )
+
+
+def test_snapshot_update_skips_changed_and_deleted_snapshots_but_fails_on_other_files(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    snap_dir = pytester.path / "__snapshots__"
+    snap_dir.mkdir(parents=True)
+    snap_file = snap_dir / "test_snap.ambr"
+    snap_file.write_text(
+        "# serializer version: 1\n# name: test_it\n  'old'\n---\n", encoding="utf-8"
+    )
+    unused_dir = snap_dir / "test_snap"
+    unused_dir.mkdir()
+    unused_snap = unused_dir / "test_unused.ambr"
+    unused_snap.write_text(
+        "# serializer version: 1\n# name: test_unused\n  'old'\n---\n", encoding="utf-8"
+    )
+    source_file = pytester.path / "source_mod.py"
+    source_file.write_text("VALUE = 1\n", encoding="utf-8")
+    test_file = pytester.makepyfile(
+        test_snap="""
+import os
+from pathlib import Path
+
+def test_it(snapshot):
+    if os.environ.get('MUTATE_SNAP') == '1':
+        Path('__snapshots__/test_snap.ambr').write_text('edited\\n', encoding='utf-8')
+        return
+    if os.environ.get('MUTATE_SRC') == '1':
+        Path('source_mod.py').write_text('VALUE = 2\\n', encoding='utf-8')
+    assert 'new' == snapshot
+"""
+    )
+    _init_git_pytester(pytester, monkeypatch, tmp_path)
+
+    # Normal run without --snapshot-update that rewrites a snapshot fails the tripwire
+    monkeypatch.setenv("MUTATE_SNAP", "1")
+    no_opt_mut = _run_pytester_syrupy(pytester, str(test_file))
+    monkeypatch.delenv("MUTATE_SNAP")
+    assert no_opt_mut.ret == pytest.ExitCode.TESTS_FAILED
+    assert "TRIPWIRE FAILURE: Workspace mutated during test run" in no_opt_mut.stdout.str()
+    assert "__snapshots__/test_snap.ambr (modified by tests)" in no_opt_mut.stdout.str()
+    subprocess.run(
+        ["git", "checkout", "--", "."], cwd=pytester.path, check=True, capture_output=True
+    )
+
+    # With --snapshot-update, syrupy rewriting test_snap.ambr and removing test_unused passes the tripwire
+    with_opt = _run_pytester_syrupy(pytester, "--snapshot-update", str(test_file))
+    assert with_opt.ret == pytest.ExitCode.OK, with_opt.stdout.str()
+    assert "TRIPWIRE FAILURE" not in with_opt.stdout.str()
+    assert not unused_snap.exists()
+
+    subprocess.run(
+        ["git", "checkout", "--", "."], cwd=pytester.path, check=True, capture_output=True
+    )
+    # Other tracked files modified during --snapshot-update still fail the tripwire
+    monkeypatch.setenv("MUTATE_SRC", "1")
+    with_other_mod = _run_pytester_syrupy(pytester, "--snapshot-update", str(test_file))
+    monkeypatch.delenv("MUTATE_SRC")
+    assert with_other_mod.ret == pytest.ExitCode.TESTS_FAILED
+    assert "TRIPWIRE FAILURE: Workspace mutated during test run" in with_other_mod.stdout.str()
+    assert "source_mod.py (modified by tests)" in with_other_mod.stdout.str()
+    assert "__snapshots__/test_snap.ambr" not in with_other_mod.stdout.str()

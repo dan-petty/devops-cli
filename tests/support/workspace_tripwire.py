@@ -75,10 +75,31 @@ def is_git_file_modified(repo_root: Path, rel_path: str) -> bool:
         return True
 
 
-def check_tracked_diff(repo_root: Path, snapshot: dict[str, tuple[int, int]]) -> list[str]:
+def _is_snapshot_path(rel_path: str, snapshot_dirname: str) -> bool:
+    """Whether `rel_path` sits inside a configured syrupy snapshot directory (#8352)."""
+    target_parts = Path(snapshot_dirname).parts
+    if not target_parts:
+        return False
+    parent_parts = Path(rel_path).parent.parts
+    width = len(target_parts)
+    return any(
+        parent_parts[idx : idx + width] == target_parts
+        for idx in range(len(parent_parts) - width + 1)
+    )
+
+
+def check_tracked_diff(
+    repo_root: Path,
+    snapshot: dict[str, tuple[int, int]],
+    *,
+    update_snapshots: bool = False,
+    snapshot_dirname: str = "__snapshots__",
+) -> list[str]:
     """Detect modifications or deletions in git-tracked files."""
     diffs: list[str] = []
     for rel_path, (init_mtime, init_size) in snapshot.items():
+        if update_snapshots and _is_snapshot_path(rel_path, snapshot_dirname):
+            continue
         full = repo_root / rel_path
         if not full.exists():
             diffs.append(f"{rel_path} (deleted by tests)")
@@ -167,7 +188,14 @@ def evaluate_workspace_tripwire(snapshot: dict[str, Any]) -> list[str]:
     cfg_diff = check_config_diff(repo_root, snapshot.get("config_state"))
     if cfg_diff is not None:
         failures.append(cfg_diff)
-    failures.extend(check_tracked_diff(repo_root, snapshot.get("tracked_snapshot", {})))
+    failures.extend(
+        check_tracked_diff(
+            repo_root,
+            snapshot.get("tracked_snapshot", {}),
+            update_snapshots=bool(snapshot.get("update_snapshots", False)),
+            snapshot_dirname=str(snapshot.get("snapshot_dirname", "__snapshots__")),
+        )
+    )
     failures.extend(check_forbidden_test_paths(repo_root))
     failures.extend(check_worker_home_leaks(snapshot))
     return failures
@@ -180,11 +208,22 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     repo_root = session.config.rootpath
     tracked = get_git_tracked_files(repo_root)
     cfg_path = repo_root / "config.yaml"
+    getoption = getattr(session.config, "getoption", None)
+    update_snapshots = (
+        bool(getoption("update_snapshots", default=False)) if callable(getoption) else False
+    )
+    snapshot_dirname = (
+        str(getoption("snapshot_dirname", default="__snapshots__"))
+        if callable(getoption)
+        else "__snapshots__"
+    )
     session.config._tripwire_snapshot = {  # type: ignore[attr-defined]
         "repo_root": repo_root,
         "config_state": cfg_path.read_bytes() if cfg_path.exists() else None,
         "tracked_snapshot": snapshot_tracked_files(repo_root, tracked),
         "basetemp": getattr(session.config, "_tripwire_basetemp", None),
+        "update_snapshots": update_snapshots,
+        "snapshot_dirname": snapshot_dirname,
     }
 
 
