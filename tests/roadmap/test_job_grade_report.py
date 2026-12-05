@@ -333,6 +333,7 @@ def test_a_trend_window_that_is_the_report_window_is_queried_once() -> None:
         "tool_calls@24h",
         "tool_errors@24h",
         "failed_checks@24h",
+        "causes@24h",
         "engine_counts@24h",
         "engine_first_passes@24h",
         "engine_tokens_sum@24h",

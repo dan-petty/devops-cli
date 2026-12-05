@@ -55,7 +55,11 @@ LINE_PREFIX: Final = "roadmap job result:"
 PIPELINE_VERSION: Final[int] = 1
 # The loggers of the lines of an attempt: one line for each review round and gate return, the
 # progress line of each review (`round_log`), and the result line (this module).
-_LINE_LOGGERS: Final[tuple[str, ...]] = ("devops_cli.roadmap.round_log", __name__)
+_LINE_LOGGERS: Final[tuple[str, ...]] = (
+    "devops_cli.roadmap.attempt_evaluation",
+    "devops_cli.roadmap.round_log",
+    __name__,
+)
 
 # A name that a line may hold: an enum value, a class name or a count name of the job.
 _NAME: Final = re.compile(r"[A-Za-z0-9_.-]{1,64}")
