@@ -591,6 +591,9 @@ k8s/
 │   ├── workflowtemplate-infra-drift.yaml # WorkflowTemplate infra-drift
 │   ├── cronworkflow-roadmap-resolve.yaml # CronWorkflow roadmap-resolve: runs WorkflowTemplate roadmap-resolve every 4 hours
 │   ├── workflowtemplate-roadmap-resolve.yaml # WorkflowTemplate roadmap-resolve: runs the question resolver in plan mode
+│   ├── workflowtemplate-roadmap-docs.yaml # WorkflowTemplate roadmap-docs: resolves service.repos and runs docs-audit or pages-health per repository
+│   ├── cronworkflow-roadmap-pages-health.yaml # CronWorkflow roadmap-pages-health: runs WorkflowTemplate roadmap-docs daily for pages-health
+│   ├── cronworkflow-roadmap-docs-audit.yaml # CronWorkflow roadmap-docs-audit: runs WorkflowTemplate roadmap-docs weekly for docs-audit
 │   ├── workflowtemplate-devops-cli-noop.yaml # WorkflowTemplate devops-cli-noop: the no-op check of the roadmap Workflows
 │   ├── artifact-repositories.yaml # Default Argo Workflows S3 artifact repository (bucket argo-artifacts on object-store:8333)
 │   ├── workflowtemplate-argo-artifacts-test.yaml # WorkflowTemplate argo-artifacts-test: file and directory artifact handoff check

@@ -4253,6 +4253,7 @@ CONST_ROADMAP_WEBHOOK_EVENTS: Final[frozenset[str]] = frozenset(
     | CONST_ROADMAP_WATCH_WEBHOOK_EVENTS
     | CONST_ROADMAP_COMMENT_WEBHOOK_EVENTS
     | CONST_ROADMAP_RELEASE_WEBHOOK_EVENTS
+    | frozenset({"push"})
 )
 CONST_PROJECT_TEMPLATE_PATH: Final[str] = ".github/project-template.json"
 CONST_ROADMAP_EPIC_LABEL: Final[str] = "type/epic"

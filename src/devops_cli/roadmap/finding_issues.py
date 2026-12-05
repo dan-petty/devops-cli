@@ -45,6 +45,7 @@ from devops_cli.roadmap.request_plan import planned_session_read
 from devops_cli.roadmap.stores.comment_registry import CommentJob, CommentKind, JobComment
 from devops_cli.roadmap.stores.job_comments import post_client_job_comment
 from devops_cli.roadmap.stores.store import CloseReason, RoadmapStore, get_roadmap_store
+from devops_cli.telemetry.instruments import DOCS_FINDINGS_TOTAL, emit
 
 
 class FindingKind(StrEnum):
@@ -170,6 +171,8 @@ class PlannedBodyEdit:
     reason: str
     findings_hash: str
     misses: int
+    job: str = ""
+    check: str = ""
 
 
 @dataclass(frozen=True)
@@ -179,6 +182,8 @@ class PlannedClose:
     number: int
     comment: str
     reason: str = CloseReason.COMPLETED
+    job: str = ""
+    check: str = ""
 
 
 @dataclass(frozen=True)
@@ -475,6 +480,8 @@ def _plan_present_groups(
                         reason="findings_changed",
                         findings_hash=f_hash,
                         misses=want_misses,
+                        job=group.job,
+                        check=group.check,
                     )
                 )
             continue
@@ -529,11 +536,20 @@ def _plan_missing_groups(
                     reason="clean_run_miss",
                     findings_hash=marker.findings_hash,
                     misses=1,
+                    job=marker.job,
+                    check=marker.check,
                 )
             )
         else:
             comment = MESSAGES.roadmap.finding_issues_close_comment.format(commit=commit_label)
-            closes.append(PlannedClose(number=hit.number, comment=comment))
+            closes.append(
+                PlannedClose(
+                    number=hit.number,
+                    comment=comment,
+                    job=marker.job,
+                    check=marker.check,
+                )
+            )
     return edits, closes
 
 
@@ -662,6 +678,27 @@ def _file_via_intake(
     return result.number
 
 
+def _emit_doc_finding_sample(repo: str, row: str, check: str, action: str) -> None:
+    if not row or not check:
+        return
+    emit(
+        DOCS_FINDINGS_TOTAL,
+        1.0,
+        {"repo": repo, "row": row, "check": check, "action": action},
+    )
+
+
+def _emit_finding_plan_metrics(repo: str, plan: FindingIssuesPlan) -> None:
+    for create in plan.creates:
+        _emit_doc_finding_sample(repo, create.group.job, create.group.check, "plan")
+    for edit in plan.edits:
+        row_name = edit.job or (edit.group.job if edit.group is not None else "")
+        check_name = edit.check or (edit.group.check if edit.group is not None else "")
+        _emit_doc_finding_sample(repo, row_name, check_name, "plan")
+    for close in plan.closes:
+        _emit_doc_finding_sample(repo, close.job, close.check, "plan")
+
+
 def reconcile_finding_issues(
     groups: Sequence[FindingIssueGroup],
     *,
@@ -693,6 +730,8 @@ def reconcile_finding_issues(
         dry_run=dry_run,
     )
     if dry_run or not confirm:
+        if not dry_run:
+            _emit_finding_plan_metrics(repo, plan)
         return plan
 
     gh_client = client or get_github_session().client
@@ -703,6 +742,9 @@ def reconcile_finding_issues(
     for edit in plan.edits:
         gh_client.update_issue_body(repo, edit.number, edit.body)
         edited_numbers.append(edit.number)
+        row_name = edit.job or (edit.group.job if edit.group is not None else "")
+        check_name = edit.check or (edit.group.check if edit.group is not None else "")
+        _emit_doc_finding_sample(repo, row_name, check_name, "edit")
     for close in plan.closes:
         post_client_job_comment(
             repo,
@@ -717,12 +759,14 @@ def reconcile_finding_issues(
         )
         gh_client.close_issue(repo, close.number, reason=close.reason)
         closed_numbers.append(close.number)
+        _emit_doc_finding_sample(repo, close.job, close.check, "close")
     for create in plan.creates:
         number = _file_via_intake(
             create.candidate, repo=repo, store=store, model=model, filer=filer
         )
         if number is not None:
             filed_issues.append((create.group, number))
+            _emit_doc_finding_sample(repo, create.group.job, create.group.check, "create")
 
     return FindingIssuesPlan(
         repo=plan.repo,

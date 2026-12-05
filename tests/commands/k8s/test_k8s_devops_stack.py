@@ -69,10 +69,13 @@ def test_deploy_stack_devops_dry_run(
             "devops/workflowtemplate-argo-artifacts-test.yaml" in result.output,
             "devops/workflowtemplate-roadmap-resolve.yaml" in result.output,
             "devops/cronworkflow-roadmap-resolve.yaml" in result.output,
+            "devops/workflowtemplate-roadmap-docs.yaml" in result.output,
+            "devops/cronworkflow-roadmap-pages-health.yaml" in result.output,
+            "devops/cronworkflow-roadmap-docs-audit.yaml" in result.output,
             "roadmap-service" in result.output,
             "cronjob.yaml" in result.output,
             "networkpolicy-research.yaml" in result.output,
-        ) == (0, True, True, True, True, True, True, True, True, True)
+        ) == (0, True, True, True, True, True, True, True, True, True, True, True, True)
     finally:
         set_dry_run(False)
 
@@ -117,3 +120,40 @@ def test_apply_single_manifest_renders_domain_template(
             False,
         )
     ]
+
+
+def test_roadmap_docs_manifests_and_configmap_modes() -> None:
+    """`roadmap-docs` WorkflowTemplate, two CronWorkflows, and configmap mode rows follow #5159."""
+    import yaml
+
+    from devops_cli.commands.k8s.stack_lifecycle import PRODUCT_POST_HELM_BY_STACK
+    from tests.support.paths import REPO_ROOT
+
+    k8s_dir = REPO_ROOT / "k8s" / "devops"
+    wt = yaml.safe_load((k8s_dir / "workflowtemplate-roadmap-docs.yaml").read_text("utf-8"))
+    pages_cw = yaml.safe_load(
+        (k8s_dir / "cronworkflow-roadmap-pages-health.yaml").read_text("utf-8")
+    )
+    audit_cw = yaml.safe_load((k8s_dir / "cronworkflow-roadmap-docs-audit.yaml").read_text("utf-8"))
+    kustom = yaml.safe_load((k8s_dir / "kustomization.yaml").read_text("utf-8"))
+    cm = yaml.safe_load((k8s_dir / "configmap.yaml").read_text("utf-8"))
+    devops_cfg = yaml.safe_load(cm["data"]["devops-cli.yaml"])
+
+    assert wt["spec"]["activeDeadlineSeconds"] == 7200
+    steps = wt["spec"]["templates"][0]["steps"]
+    assert steps[0][0]["template"] == "resolve-repos"
+    assert steps[1][0]["withParam"] == "{{steps.resolve.outputs.result}}"
+    assert devops_cfg["roadmap"]["docs_audit"]["mode"] == "plan"
+    assert devops_cfg["roadmap"]["pages_health"]["mode"] == "plan"
+    assert pages_cw["spec"]["workflowSpec"]["workflowTemplateRef"]["name"] == "roadmap-docs"
+    assert audit_cw["spec"]["workflowSpec"]["workflowTemplateRef"]["name"] == "roadmap-docs"
+
+    expected = (
+        "workflowtemplate-roadmap-docs.yaml",
+        "cronworkflow-roadmap-pages-health.yaml",
+        "cronworkflow-roadmap-docs-audit.yaml",
+    )
+    post_helm = {p.as_posix() for p in PRODUCT_POST_HELM_BY_STACK["devops"]}
+    for name in expected:
+        assert name in kustom["resources"]
+        assert name in post_helm

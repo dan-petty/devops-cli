@@ -1,0 +1,24 @@
+# Weekly UTC schedule for docs-audit across Service repositories (#5159).
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: roadmap-docs-audit
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: devops-cli-job
+    app.kubernetes.io/component: roadmap-docs-audit
+    app.kubernetes.io/part-of: devops-cli-stack
+    app.kubernetes.io/managed-by: roadmap-service
+spec:
+  schedules:
+    - "0 4 * * 0"
+  timezone: UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  workflowSpec:
+    workflowTemplateRef:
+      name: roadmap-docs
+    arguments:
+      parameters:
+        - name: job
+          value: docs-audit
