@@ -292,10 +292,10 @@ def test_generated_agents_md_names_the_pre_push_checks_of_the_project(tmp_path: 
     unhooked = generate_agents_md(parse_project_metadata(bare))
 
     assert (
-        "Run these before each push: `make check`." in hooked,
+        "The pre-push hooks are: `make check`." in hooked,
         "make lint" in hooked,
         "uv run" in hooked + unhooked,
-        "before each push" in unhooked,
+        "The pre-push hooks are" in unhooked,
     ) == (True, False, False, False)
 
 
@@ -333,11 +333,11 @@ def test_a_folder_with_no_manifest_and_no_hooks_gets_no_toolchain_or_check_line(
 
     assert (
         "It uses Python `>=3.13`." in with_manifest,
-        "devops ci fail-to-pass" in with_manifest,
+        "devops " in with_manifest + without,
         "It uses" in without,
-        "before each push" in without,
+        "The pre-push hooks are" in without,
         "fail-to-pass" in without,
-    ) == (True, True, False, False, False)
+    ) == (True, False, False, False, False)
 
 
 def test_a_project_with_several_manifests_names_each_toolchain(tmp_path: Path) -> None:

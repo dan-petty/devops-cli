@@ -431,7 +431,7 @@ async def test_a_cancellation_after_the_child_exited_stays_a_cancellation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A cancellation that arrives once the child has exited, and its group is gone, stays a
-    CancelledError, so `devops ci test` still exits as cancelled, rather than a
+    CancelledError, so `pytest` still exits as cancelled, rather than a
     ProcessLookupError from killing a child already reaped (#1669)."""
     real_spawn = asyncio.create_subprocess_exec
     started: list[_ExitedProcess] = []
@@ -460,7 +460,7 @@ async def test_a_run_that_hangs_after_its_summary_line_is_stopped_at_its_bound_w
 ) -> None:
     """A serial narrowed run that prints its summary line and then hangs, here a fake pytest
     with a grandchild, is stopped with its whole group at the run's timeout, which counts from
-    the start of the run, not from the summary line (#1669). `devops ci test` has no timeout
+    the start of the run, not from the summary line (#1669). `pytest` has no timeout
     option, so its 1800 s bound cannot be shortened through it; the test drives the runner it
     uses, `run_subprocess_async`, with a short one. The spawn returns only once the child has
     written its pids, so a loaded host cannot stop the child before it writes them (#1902)."""
@@ -485,7 +485,7 @@ async def test_a_run_that_hangs_after_its_summary_line_is_stopped_at_its_bound_w
 async def test_a_timed_out_check_is_stopped_with_sigterm_first_and_reports_as_before(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A timeout, which `devops ci`'s checks share, still sends SIGTERM first, never the SIGINT a
+    """A timeout, which the checks share, still sends SIGTERM first, never the SIGINT a
     cancellation forwards, and still raises TimeoutExpired with the command and timeout (#1669).
     The spawn returns only once the child has written its pids, so its traps are set before the
     timeout fires, however busy the host is (#1902)."""

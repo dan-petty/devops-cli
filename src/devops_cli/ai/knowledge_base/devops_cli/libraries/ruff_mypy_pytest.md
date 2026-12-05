@@ -23,16 +23,16 @@ tags:
 | **Official Documentation** | [docs.astral.sh/ruff/](https://docs.astral.sh/ruff/) • [mypy.readthedocs.io](https://mypy.readthedocs.io/) • [docs.pytest.org](https://docs.pytest.org/) |
 | **Public Git Repository** | [github.com/astral-sh/ruff](https://github.com/astral-sh/ruff) • [github.com/python/mypy](https://github.com/python/mypy) • [github.com/pytest-dev/pytest](https://github.com/pytest-dev/pytest) |
 | **Official PyPI Packages** | `ruff`, `mypy`, `pytest`, `pytest-cov`, `pytest-xdist`, `pytest-asyncio`, `pytest-mock`, `pytest-randomly` (`pyproject.toml` and `uv.lock` own the versions) |
-| **DevOps CLI Integration** | [`src/devops_cli/commands/ci.py`](../../../../../../src/devops_cli/commands/ci.py) • [`pyproject.toml`](../../../../../../pyproject.toml) |
+| **DevOps CLI Integration** | [`.pre-commit-config.yaml`](../../../../../../.pre-commit-config.yaml) • [`pyproject.toml`](../../../../../../pyproject.toml) |
 
 ---
 
 ## 2. General Information & Architecture
 
-**Ruff**, **Mypy**, and **Pytest** form the foundational three-pillar quality assurance suite powering the `devops ci` quality gate.
+**Ruff**, **Mypy**, and **Pytest** form the foundational three-pillar quality assurance suite powering the quality gate of `make lint` and `make test`.
 - **Ruff**: An extremely fast Python linter and formatter written in Rust that replaces Flake8, Black, isort, and pyupgrade, running 10x–100x faster than traditional tools.
 - **Mypy**: The static type checker validating 100% strict type safety across all function signatures with `mypy --strict`.
-- **Pytest**: The industry-standard testing framework combined with `pytest-xdist` (multi-core parallel testing), `pytest-cov` ($\ge 90\%$ coverage enforcement), `pytest-asyncio`, `pytest-mock`, and `pytest-randomly` (shuffled repeat runs through `devops ci test --repeat`, blocked in every other run).
+- **Pytest**: The industry-standard testing framework combined with `pytest-xdist` (multi-core parallel testing), `pytest-cov` ($\ge 90\%$ coverage enforcement), `pytest-asyncio`, `pytest-mock`, and `pytest-randomly` (shuffled repeat runs of the changed tests in `ci.yml`, blocked in every other run).
 
 ---
 
@@ -64,7 +64,8 @@ tags:
 ### Full Quality Gate Execution
 ```bash
 # Run local quality gate
-devops ci
+make lint
+make test
 
 # Targeted lint and auto-format
 uv run ruff check . --fix

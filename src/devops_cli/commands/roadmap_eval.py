@@ -3,7 +3,7 @@
 `grades` reads the live result line of each attempt in Loki and prints the job grade of each
 workflow. Each other subcommand runs a job's real code on a committed set of cases with a chosen
 model, prints a score and stores it under `.data/`. Each is an on-demand command and no part of
-`devops ci`: a golden-set subcommand calls the model through the gateway, and its `--replay` mode
+the test suite: a golden-set subcommand calls the model through the gateway, and its `--replay` mode
 calls no model. The group is defined here, and each subcommand lives in its own module and is
 registered here with one line. `commands/roadmap.py` registers the group once.
 """

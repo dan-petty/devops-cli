@@ -9,7 +9,7 @@ How CI scans each container image for vulnerabilities: one composite action runs
 `.github/actions/image-scan` SHALL run the Trivy image, pinned by tag and digest, on its `image-ref` with `--scanners vuln --severity HIGH,CRITICAL --ignore-unfixed`, its `ignore-file` (default `.trivyignore.yaml`) and its `exit-code` (default 1). It SHALL accept `upload-sarif` (default true) and upload the SARIF with `upload-sarif` under its `category` only when `upload-sarif` is true.
 
 #### Scenario: The action is validated
-- **WHEN** a developer runs `uv run devops ci --check --only actionlint,zizmor`
+- **WHEN** a developer runs `uv run pre-commit run actionlint --hook-stage manual --all-files && uv run pre-commit run zizmor --hook-stage manual --all-files`
 - **THEN** the command exits 0 and reports no finding in `.github/actions/image-scan/action.yml`
 
 #### Scenario: A finding fails the scan and the log names it
@@ -24,7 +24,7 @@ How CI scans each container image for vulnerabilities: one composite action runs
 The image jobs of `ci.yml`, the `Verify` job of `release-image.yml`, the `devcontainer-smoke` job of `publish.yml`, and `devcontainer-image.yml` SHALL call `.github/actions/image-scan`. The Service and MCP Server build scans SHALL use exit code 1. The Runner, DevContainer, and daily rescan runs SHALL use exit code 0.
 
 #### Scenario: The image workflows are validated
-- **WHEN** a developer runs `uv run devops ci --check --only actionlint,zizmor`
+- **WHEN** a developer runs `uv run pre-commit run actionlint --hook-stage manual --all-files && uv run pre-commit run zizmor --hook-stage manual --all-files`
 - **THEN** the command exits 0 and reports no finding in the image workflows
 
 #### Scenario: Code scanning holds each image
@@ -50,7 +50,7 @@ Each entry of `vulnerabilities:` in `.trivyignore.yaml` SHALL name one finding `
 The workflow `.github/workflows/image-rescan.yml` SHALL run daily at 04:45 UTC on a matrix across each image that `publish.yml` publishes: `service`, `runner`, `mcp-server`, `uv-seed` and `devcontainer`. It SHALL scan each image from `ghcr.io` with exit code 0 and upload SARIF under category `trivy-image-<name>`.
 
 #### Scenario: Rescan workflow lint
-- **WHEN** a developer runs `uv run devops ci --check --only actionlint,zizmor`
+- **WHEN** a developer runs `uv run pre-commit run actionlint --hook-stage manual --all-files && uv run pre-commit run zizmor --hook-stage manual --all-files`
 - **THEN** the command exits 0 and reports no finding for `.github/workflows/image-rescan.yml`
 
 #### Scenario: The rescan covers the uv seed image

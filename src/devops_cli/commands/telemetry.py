@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from pathlib import Path
 from typing import Annotated, Any
 
 import typer
@@ -23,7 +24,7 @@ from devops_cli.config.env import env_var_for_option
 from devops_cli.config.settings import load_settings
 from devops_cli.core import clock
 from devops_cli.core.cli import new_typer
-from devops_cli.dry_run import dry_run_class, is_dry_run
+from devops_cli.dry_run import dry_run_class, is_dry_run, render_dry_run_result
 from devops_cli.dry_run.requests import render_request_plan
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import (
@@ -616,4 +617,51 @@ def telemetry_usage_errors_cmd(
             ("Proposal", "bold"),
         ],
         rows=[row_to_table_cells(row) for row in report.rows],
+    )
+
+
+# =============================================================================
+# Command: devops telemetry freshness
+# =============================================================================
+
+
+@app.command("freshness", help=HELP.telemetry.freshness)
+@dry_run_class("request-plan")
+def telemetry_freshness_cmd(
+    report: Annotated[
+        Path | None,
+        typer.Option("--report", help=HELP.telemetry.freshness_report),
+    ] = None,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help=HELP.options.dry_run),
+    ] = False,
+) -> None:
+    """Parse a Renovate JSON file report and export dependency freshness gauges."""
+    if dry_run or is_dry_run():
+        render_dry_run_result(
+            command="devops telemetry freshness",
+            action="export_renovate_freshness",
+            details={"report": str(report) if report is not None else None},
+        )
+        return
+
+    if report is None:
+        print_error("--report is required.", prefix=False)
+        raise typer.Exit(1)
+
+    from devops_cli.telemetry.renovate_freshness import (
+        RenovateReportError,
+        emit_renovate_freshness,
+    )
+
+    try:
+        result = emit_renovate_freshness(report)
+    except RenovateReportError as exc:
+        print_error(str(exc), prefix=False)
+        raise typer.Exit(1) from exc
+
+    print_success(
+        f"Exported freshness metrics for {len(result.oldest_pending_seconds)} repositories "
+        f"({len(result.managers)} manager series)."
     )

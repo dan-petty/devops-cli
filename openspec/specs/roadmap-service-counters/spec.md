@@ -220,5 +220,5 @@ With a metrics port, the stop of the Service SHALL wait `CONST_SERVICE_STOP_SCRA
 The Service pod SHALL carry the annotation `prometheus.io/port` with the value of `CONST_SERVICE_METRICS_PORT` and a container port `metrics` on that port. The NetworkPolicy of the pod SHALL admit that port, and not port 8000, from namespace `monitoring`.
 
 #### Scenario: The manifests of the scrape
-- **WHEN** `uv run devops ci --check --only k8s` runs
-- **THEN** the row passes with the annotation `prometheus.io/port: "8001"`, the container port `metrics` and the ingress rule for TCP 8001 from `monitoring`
+- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` runs
+- **THEN** the check passes with the annotation `prometheus.io/port: "8001"`, the container port `metrics` and the ingress rule for TCP 8001 from `monitoring`

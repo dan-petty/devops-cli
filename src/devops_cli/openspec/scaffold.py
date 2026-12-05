@@ -102,12 +102,12 @@ def scaffold_tasks() -> str:
         "# Tasks\n\n"
         "## 1. Behavior\n\n"
         f"- [ ] 1.1 Write failing test {marker}\n"
-        f"  - Verification: `$ uv run devops ci test tests/test_scaffold.py` {marker}\n"
+        f"  - Verification: `$ uv run pytest tests/test_scaffold.py` {marker}\n"
         f"- [ ] 1.2 Implement the behavior {marker}\n"
-        f"  - Verification: `$ uv run devops ci test tests/test_scaffold.py` {marker}\n\n"
+        f"  - Verification: `$ uv run pytest tests/test_scaffold.py` {marker}\n\n"
         "## 2. Documents\n\n"
         f"- [ ] 2.1 Update documentation {marker}\n"
-        f"  - Verification: `$ uv run devops ci docs` {marker}\n"
+        f"  - Verification: `$ uv run devops docs check` {marker}\n"
     )
 
 

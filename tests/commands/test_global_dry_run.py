@@ -131,10 +131,10 @@ def test_global_dry_run_reaches_the_command_in_each_shape_of_argv(
 def test_global_dry_run_previews_a_group_that_has_its_own_options(
     cli: Callable[..., Any],
 ) -> None:
-    result = cli("--dry-run", "ci", "--check")
+    result = cli("--dry-run", "scan")
 
     assert result.exit_code == 0
-    assert "Dry run: no request was made." in result.output
+    assert "trivy fs" in result.output
 
 
 def test_trailing_dry_run_reaches_the_subcommand(
@@ -209,16 +209,10 @@ def test_no_flag_and_no_variable_still_executes(
             id="flag-before-the-separator",
         ),
         pytest.param(
-            ["--dry-run", "ci", "--check", "lint"],
-            "ruff check --config pyproject.toml",
-            "pytest --durations",
-            id="one-gate-row",
-        ),
-        pytest.param(
-            ["--dry-run", "ci", "--check"],
-            "pytest --durations",
+            ["--dry-run", "scan"],
+            "trivy fs",
             None,
-            id="all-gate-rows",
+            id="group-with-its-own-options",
         ),
     ],
 )

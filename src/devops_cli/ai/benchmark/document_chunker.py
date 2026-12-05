@@ -81,9 +81,7 @@ _DOMAIN_DOCS_TOPIC_MAP: dict[str, list[str]] = {
         "docs/cheatsheets/ai_and_rag.md",
     ],
     "ci_cd": [
-        "docs/commands/ci.md",
         "docs/commands/test.md",
-        "docs/commands/lint.md",
         "docs/commands/pr.md",
         "docs/TESTING.md",
     ],

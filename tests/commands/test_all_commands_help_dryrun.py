@@ -9,7 +9,6 @@ from typer.testing import CliRunner
 
 from devops_cli.commands.ai import app as ai_app
 from devops_cli.commands.argo import app as argo_app
-from devops_cli.commands.ci import app as ci_app
 from devops_cli.commands.config import app as config_app
 from devops_cli.commands.k8s import app as k8s_app
 from devops_cli.commands.mcp import app as mcp_app
@@ -56,13 +55,6 @@ COMMAND_SPECS = [
     (argo_app, ["--help"]),
     (mcp_app, ["--help"]),
     (mcp_app, ["tools", "--help"]),
-    (main_app, ["--dry-run", "format"]),
-    (main_app, ["--dry-run", "lint"]),
-    (main_app, ["format", "--help"]),
-    (main_app, ["lint", "--help"]),
-    (ci_app, ["--help"]),
-    (ci_app, ["format", "--help"]),
-    (ci_app, ["lint", "--help"]),
     (main_app, ["repos", "sync", "--dry-run"]),
     (repos_app, ["sync", "--dry-run"]),
     (main_app, ["branches", "clean", "--dry-run"]),
@@ -118,7 +110,6 @@ def test_all_command_specs_registered(cli: Any) -> None:
         "prometheus",
         "argo",
         "config",
-        "ci",
         "uv",
         "scan",
         "ai",
@@ -140,8 +131,6 @@ def test_all_command_specs_registered(cli: Any) -> None:
         "sandbox",
         "dashboard",
         "tui",
-        "format",
-        "lint",
         "status",
         "survey",
         "research",

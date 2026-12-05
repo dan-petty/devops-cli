@@ -69,8 +69,8 @@ STACK = ArgvPlaceholder(expression="stack", single_token=True)
             _finding(CommandReferenceDefect.UNKNOWN_OPTION, "devops ai benchmark", "--experiment"),
         ),
         (
-            ["lint", "--nope"],
-            _finding(CommandReferenceDefect.UNKNOWN_OPTION, "devops lint", "--nope"),
+            ["docs", "check", "--nope"],
+            _finding(CommandReferenceDefect.UNKNOWN_OPTION, "devops docs check", "--nope"),
         ),
         (
             ["scan", "gitleaks", "--help"],
@@ -107,8 +107,8 @@ def test_a_defective_command_line_is_named_where_it_breaks(
         ["ai", "benchmark", "--models", TARGET, "--dry-run"],
         ["ai", "benchmark", "--type", "embedding", "--samples", NUMBER],
         ["repos", "sync"],
-        ["ci"],
-        ["lint"],
+        ["test"],
+        ["docs", "check"],
         ["--dry-run", "repos", "list"],
         ["k8s", "chaos", TARGET, "--namespace", TARGET, "--dry-run"],
     ],
@@ -286,7 +286,7 @@ def test_a_placeholder_renders_as_its_expression() -> None:
         (["ai", "gateway", "tune", "--concurrency", "<value>"], ("devops ai gateway tune", 2)),
         (["config", "set", "--", "<key>", "<value>"], ("devops config set", 3)),
         (["config", "stray", "<value>"], ("devops config", 2)),
-        (["format", "--check"], ("devops format", 1)),
+        (["test", "run", "--changed"], ("devops test run", 1)),
         (["scan", "sast", "--help"], ("devops scan sast", 1)),
         (["scan", "--show-completion", "bash"], ("devops scan", 2)),
         (["--version"], ("devops", 1)),
@@ -311,23 +311,23 @@ def test_a_command_path_names_only_the_commands_and_counts_the_other_words(
 @pytest.mark.parametrize(
     ("words", "expected"),
     [
-        (["ci", "to", "confirm", "the", "gate"], 1),
+        (["scan", "to", "confirm", "the", "gate"], 1),
         (["roadmap", "intake", "command", "with", "gh"], 2),
         (["roadmap", "bogus", "3076", "to", "see"], 2),
         (["roadmap", "follow", "3076", "to", "see"], 3),
         (["gh", "pages", "verify", "--root_dir", "docs", "to", "check"], 4),
-        (["format", "--check", "to", "confirm"], 2),
+        (["docs", "check", "--output-dir", "x", "to", "confirm"], 4),
         (["--dry-run", "config", "show", "the", "value"], 3),
         (["to", "start"], 1),
         ([], 0),
         (["ai", "ast-graph", "--help", "to", "see"], 2),
-        (["ci", "again", "--", "it", "checks"], 1),
-        (["ci", "fail-to-pass", "--base", "origin/main", "to", "prove"], 4),
-        (["ci", "--only", "lint", "to", "confirm"], 3),
+        (["scan", "again", "--", "it", "checks"], 1),
+        (["test", "fail-to-pass", "--base", "origin/main", "to", "prove"], 4),
+        (["config", "show", "--format", "json", "to", "confirm"], 4),
         (["pr", "monitor", "4982", "--bogus", "to", "watch"], 4),
         (["pr", "monitor", "4982", "until", "it", "passes"], 3),
-        (["ci", "test", "a.py", "b.py", "-x", "to", "confirm"], 5),
-        (["ci", "test", "a.py", "b.py", "to", "confirm"], 3),
+        (["test", "run", "a.py", "b.py", "-x", "to", "confirm"], 5),
+        (["test", "run", "a.py", "b.py", "to", "confirm"], 3),
     ],
 )
 def test_a_cited_command_ends_at_the_first_word_the_tree_does_not_take(
@@ -336,11 +336,11 @@ def test_a_cited_command_ends_at_the_first_word_the_tree_does_not_take(
     """Verify a command cited in a sentence ends at the first word that the command tree does
     not take, and a group that needs a subcommand keeps that word as one (#4956).
 
-    `devops ci` runs with no subcommand and `roadmap intake` has no subcommands, so the next word
+    `devops test` runs with no subcommand and `roadmap intake` has no subcommands, so the next word
     is prose. `devops roadmap` and `devops` need a subcommand, so the next word stays for the
     resolver to report. The tree takes an option, the value of a known option and a declared
     argument, such as the number of `pr monitor`. A sentence puts no option after an English word,
-    so a word before an option stays: `ast-graph` before `--help`, and a second path of `ci test`.
+    so a word before an option stays: `ast-graph` before `--help`, and a second path of `test run`.
     A `--` is a dash in a sentence, not an option. The walk parses no word, so it prints nothing.
     """
     from devops_cli.core.command_resolver import cited_command_length

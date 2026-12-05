@@ -42,8 +42,8 @@ A test MUST assert that each hex value that the linter allows has a contrast of 
 Each of the product dashboard JSON files under `k8s/devops/dashboards/` MUST hold no color outside the allowlist, no color mode outside the four allowed modes, no `fillOpacity` other than 0 on a time series that draws lines, and one unit on each `timeseries` and `stat` panel.
 
 #### Scenario: The k8s row lints the product dashboards
-- **WHEN** `uv run devops ci --check --only k8s` runs on the branch
-- **THEN** the row reports no color, color-mode, fill or unit finding for the dashboards
+- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` runs on the branch
+- **THEN** the check reports no color, color-mode, fill or unit finding for the dashboards
 
 ### Requirement: An upstream copy keeps its published style
 The Grafana linter SHALL treat a dashboard with a `gnetId` or the tag `upstream` as an upstream copy, SHALL report no color, color-mode, fill-opacity or unit finding for it, and SHALL report each other finding.

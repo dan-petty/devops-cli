@@ -77,7 +77,6 @@ dependencies = [
     "valkey==6.2.0",
     "pybreaker==1.4.1",
     "ruamel-yaml==0.19.1",
-    "filelock==4.3.3",
     "ddgs==9.16.1",
     "opentelemetry-exporter-otlp-proto-common==1.45.3",
     "opentelemetry-instrumentation-httpx==0.66b3",
@@ -275,7 +274,6 @@ allowed-confusables = ["–", "×", "ℹ"]
 "src/devops_cli/argo/crd.py" = ["BLE001"]
 "src/devops_cli/argo/fleet.py" = ["BLE001"]
 "src/devops_cli/argo/gitops.py" = ["BLE001", "S112"]
-"src/devops_cli/ci/cache.py" = ["BLE001"]
 "src/devops_cli/commands/ai.py" = ["BLE001"]
 "src/devops_cli/commands/analyze.py" = ["BLE001", "S110", "S112"]
 "src/devops_cli/commands/argo.py" = ["BLE001"]
@@ -409,8 +407,8 @@ pythonpath = ["src"]
 # done; under `worksteal` a worker that runs dry takes half of another's unstarted tests. Over a
 # full run's per-test times, xdist's two schedulers replayed end at 103.7 s (load) and 97.1 s
 # (worksteal) on 16 workers, and at 358 s and 316 s on the CI runner's 4.
-# pytest-randomly is installed for `devops ci test --repeat` and blocked here (-p no:randomly),
-# so every other run keeps file order.
+# pytest-randomly is installed for the repeat run of the changed tests in ci.yml and blocked here
+# (-p no:randomly), so every other run keeps file order.
 # `--hypothesis-profile=ci` (#2092) loads Hypothesis's built-in `ci` profile, which GitHub Actions
 # loads by itself, in every run: no deadline and no `too_slow` health check, since a loaded host
 # stretches an example's time; derandomized; no example database.
@@ -428,7 +426,7 @@ timeout_method = "signal"
 # of a test that passed and keeps the directory of a test that failed, for its debugging.
 tmp_path_retention_policy = "failed"
 markers = [
-    "bwrap: live sandbox tests requiring bubblewrap; a default run deselects them, -m bwrap (the bwrap row of devops ci) selects them, and they skip where bwrap is not installed",
+    "bwrap: live sandbox tests requiring bubblewrap; a default run deselects them, -m bwrap (`make test-bwrap`) selects them, and they skip where bwrap is not installed",
     "k8s: live cluster tests; a default run deselects them, and -m k8s selects them on a host with a reachable cluster",
     "record: live fixture recording tests; a default run deselects them, and -m record selects them",
     "live: live tests requiring the named local tool binaries; skipped where a binary is not installed",
@@ -481,7 +479,7 @@ directory = ".data/htmlcov"
 [tool.coverage.json]
 output = ".data/coverage.json"
 
-# `devops ci mutate` (#853). mutmut copies src, tests, pyproject.toml and uv.lock into mutants/
+# `make mutate` (#853). mutmut copies src, tests, pyproject.toml and uv.lock into mutants/
 # itself; `also_copy` adds the other entries the tests read. `.claude` holds local worktrees and
 # `.vscode` local settings, so only `.claude/skills` is copied: mutmut copies a nested folder, but
 # not a nested file.
@@ -520,8 +518,6 @@ pytest_add_cli_args_test_selection = [
     "--deselect=tests/invariants/test_source_tree.py::test_a_moved_roadmap_module_keeps_its_history",
     # Reads committed files via git ls-files on the checkout.
     "--deselect=tests/invariants/test_committed_addresses.py::test_no_committed_file_holds_a_private_address_or_a_lan_host",
-    # Computes workspace fingerprint from git tracking of the checkout.
-    "--deselect=tests/ci/test_ci_gate_admission.py::test_a_cached_verdict_takes_no_slot",
     # Reads commit diffs and definitions at HEAD of the checkout.
     "--deselect=tests/roadmap/test_premise.py::test_a_name_of_the_adds_line_that_the_commit_defines_is_a_false_premise",
     # Reads definition lines at HEAD commit of the checkout.
@@ -586,7 +582,7 @@ also_copy = [
 # uv has no setting that reports an OSV lookup error as a warning or lengthens its retry, so an
 # already-synced `uv run` aborts before its program starts when api.osv.dev does not resolve. The
 # check therefore runs where a package can arrive: an install step sets UV_MALWARE_CHECK=1, and a
-# check-only gate row, a check hook and an interactive shell set it to 0 (#4881).
+# check hook and an interactive shell set it to 0 (#4881).
 preview-features = ["malware-check", "check-command"]
 
 [tool.ty.environment]

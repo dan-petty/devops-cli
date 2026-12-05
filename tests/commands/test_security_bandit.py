@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import json
+import shlex
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
+import yaml
 from typer.testing import CliRunner
 
 from devops_cli.ai.review_schema import Finding
-from devops_cli.commands.ci import get_check_spec
 from devops_cli.commands.scan import app as scan_app
 from devops_cli.config.commands import BIN_BANDIT
 from devops_cli.config.constants import CONST_BANDIT_INI_NAME
@@ -220,12 +221,17 @@ def _what_bandit_reports(cmd: list[str], cwd: Path) -> list[str]:
     return kept
 
 
+def _hook_config() -> dict[str, Any]:
+    """The `.pre-commit-config.yaml` of this repository."""
+    return yaml.safe_load((REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
+
+
 def test_the_scan_report_runs_bandit_on_this_repository_with_the_gate_s_config(
     tmp_path: Path, scanner_fake: ScannerFake
 ) -> None:
     """Verify `devops scan report` on this repository runs Bandit with the `.bandit` that both of
-    the gate's runs read, over the targets it names, at medium severity, honouring `# nosec`. The
-    gate scans `src` at low severity as well (#1538), so it fails on a low finding in the product,
+    the bandit hooks read, over the targets it names, at medium severity, honouring `# nosec`. The
+    `bandit-src` hook scans `src` at low severity as well (#1538), so it fails on a low finding in the product,
     which the report does not show."""
     scanner_fake.script(BIN_BANDIT, ToolAnswer(stdout=_EMPTY_BANDIT_REPORT))
     sarif = tmp_path / "scan.sarif"
@@ -235,7 +241,11 @@ def test_the_scan_report_runs_bandit_on_this_repository_with_the_gate_s_config(
 
     [(scan_cmd, scan_cwd)] = _bandit_runs(scanner_fake)
     ini = str(REPO_ROOT / CONST_BANDIT_INI_NAME)
-    gate = [_what_bandit_reports(cmd, REPO_ROOT) for cmd in get_check_spec("security").commands]
+    hooks = {hook["id"]: hook for repo in _hook_config()["repos"] for hook in repo["hooks"]}
+    gate = [
+        _what_bandit_reports(shlex.split(hooks[hook_id]["entry"]), REPO_ROOT)
+        for hook_id in ("bandit-src", "bandit-tests")
+    ]
     assert (
         result.exit_code,
         sarif.is_file(),

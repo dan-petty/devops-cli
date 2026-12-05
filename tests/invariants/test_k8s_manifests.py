@@ -3,7 +3,7 @@ keys feed, the sync that reads none of its Secrets back, and the README that lis
 
 The tests read the product rows of the source code and the environment rows of
 `tests/fixtures/cluster-secrets.toml`: devops-cli ships no environment tree (#7290). The form of the manifests under `k8s/` is the work of
-the `k8s` row of `devops ci` and of kube-linter, and no test asserts a value of them (#6060).
+the `kubeconform` and `kube-linter` hooks, and no test asserts a value of them (#6060).
 """
 
 from __future__ import annotations

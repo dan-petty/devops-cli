@@ -82,7 +82,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "The p50, p95 and p99 of the duration of the successful calls (status ok) of the selected job, command and sub-command, over a window of $__rate_interval, at least 1 h (Min step 15m). With All, the quantiles are of all the calls together. Metric: devops_cli_subcommand_duration_seconds. A run of a command group with no sub-command, such as devops ci, sends no point to this histogram (#5192).",
+      "description": "The p50, p95 and p99 of the duration of the successful calls (status ok) of the selected job, command and sub-command, over a window of $__rate_interval, at least 1 h (Min step 15m). With All, the quantiles are of all the calls together. Metric: devops_cli_subcommand_duration_seconds. A run of a command group with no sub-command, such as devops config, sends no point to this histogram (#5192).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -161,7 +161,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "The calls of the selected job, command and sub-command in each hour, ok and error together. Each bar is the hour before its time (Min interval 1h). Metric: histogram_count of devops_cli_subcommand_duration_seconds. A run of a command group with no sub-command, such as devops ci, sends no point to this histogram (#5192). Approximate: increase() needs two samples of a series inside its window, and delta points from one process can arrive out of order (#792), so a count can come out low.",
+      "description": "The calls of the selected job, command and sub-command in each hour, ok and error together. Each bar is the hour before its time (Min interval 1h). Metric: histogram_count of devops_cli_subcommand_duration_seconds. A run of a command group with no sub-command, such as devops config, sends no point to this histogram (#5192). Approximate: increase() needs two samples of a series inside its window, and delta points from one process can arrive out of order (#792), so a count can come out low.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -222,7 +222,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "The share of the calls of the selected job, command and sub-command that ended with the status error, over a window of $__rate_interval, at least 1 h (Min step 15m). A selection with calls and no error shows 0. Metric: devops_cli_subcommand_duration_seconds. A run of a command group with no sub-command, such as devops ci, sends no point to this histogram (#5192).",
+      "description": "The share of the calls of the selected job, command and sub-command that ended with the status error, over a window of $__rate_interval, at least 1 h (Min step 15m). A selection with calls and no error shows 0. Metric: devops_cli_subcommand_duration_seconds. A run of a command group with no sub-command, such as devops config, sends no point to this histogram (#5192).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -393,7 +393,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "The calls of each command in the time range, from the most calls down. Each run of devops counts once, also a run of a command group with no sub-command, such as devops ci, so a command can show more calls here than in the sub-command table. Metric: devops_cli_command_total. Approximate: increase() needs two samples of a series inside its window, and delta points from one process can arrive out of order (#792), so a count can come out low.",
+      "description": "The calls of each command in the time range, from the most calls down. Each run of devops counts once, also a run of a command group with no sub-command, such as devops config, so a command can show more calls here than in the sub-command table. Metric: devops_cli_command_total. Approximate: increase() needs two samples of a series inside its window, and delta points from one process can arrive out of order (#792), so a count can come out low.",
       "fieldConfig": {
         "defaults": {
           "color": {

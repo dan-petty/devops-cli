@@ -38,7 +38,7 @@ Multi-stage Docker builds separate build toolchains from runtime containers:
 - Stage 1: Build virtual environment and compile native extensions using uv
 - Stage 2: Copy virtual environment into distroless with nonroot user privileges
 Workflow concurrency groups terminate obsolete runs upon rapid commit pushes.
-The devops ci quality gate enforces pre-commit verification including actionlint and ruff.
+The pre-commit hooks enforce static verification including actionlint and ruff.
 
 ## 5. Cloud Infrastructure, OpenTofu State Locking & Observability
 Infrastructure as Code (IaC) is provisioned using OpenTofu and Terraform configurations:

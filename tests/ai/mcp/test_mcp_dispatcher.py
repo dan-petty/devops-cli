@@ -9,8 +9,8 @@ import pytest
 from fastmcp import Client
 
 from devops_cli.ai.mcp.dispatcher import InProcessDispatcher
-from devops_cli.ai.mcp.server import ci, get_config_resource, mcp
-from devops_cli.config.constants import CONST_CI_TEST_BUDGET_SECONDS
+from devops_cli.ai.mcp.server import config_show, get_config_resource, mcp
+from devops_cli.config.constants import CONST_MCP_EXPOSURE_TABLE
 from devops_cli.main import app
 from tests.support.fakes.mcp_dispatcher import DispatcherFake
 
@@ -34,7 +34,7 @@ def test_a_tool_returns_the_output_of_its_command_with_secrets_masked(
     """A tool hands its `devops` command to the installed dispatcher and returns the output."""
     mcp_dispatcher.answer("Active Configuration: token ghp_secrettoken1234567890abcdefghijklmn")
 
-    result = ci(check=True)
+    result = config_show()
 
     assert ("Active Configuration: token" in result, "ghp_secrettoken" in result) == (True, False)
 
@@ -96,7 +96,7 @@ async def test_tool_failure_yields_is_error_with_status_and_diagnostic(
     mcp_dispatcher.answer("FAILED tests/test_ci.py::test_gate - Diagnostic details", exit_code=1)
 
     async with Client(mcp) as client:
-        res = await client.call_tool("ci", {"check": True}, raise_on_error=False)
+        res = await client.call_tool("config_show", {}, raise_on_error=False)
 
     text = "\n".join(getattr(b, "text", "") for b in res.content)
     assert (
@@ -106,12 +106,17 @@ async def test_tool_failure_yields_is_error_with_status_and_diagnostic(
     ) == (True, True, True)
 
 
-def test_ci_argv_contains_check_and_timeout_exceeds_budget(mcp_dispatcher: DispatcherFake) -> None:
-    """The argv ci builds contains --check, and its timeout is at least CONST_CI_TEST_BUDGET_SECONDS."""
-    ci(check=True)
+def test_a_tool_argv_names_its_command_and_its_timeout_comes_from_the_exposure_table(
+    mcp_dispatcher: DispatcherFake,
+) -> None:
+    """The argv of `config_show` holds its command words, and its timeout is the one of its
+    row in `CONST_MCP_EXPOSURE_TABLE`."""
+    config_show()
 
     call = mcp_dispatcher.last
-    assert ("--check" in call.argv, call.timeout >= CONST_CI_TEST_BUDGET_SECONDS) == (True, True)
+    timeout = next(row[1] for row in CONST_MCP_EXPOSURE_TABLE if row[0] == ("config", "show"))
+    words = call.argv[call.argv.index("config") :]
+    assert (tuple(words[:2]), call.timeout) == (("config", "show"), timeout)
 
 
 def test_in_process_dispatcher_timeout_stops_command_within_budget() -> None:
@@ -144,14 +149,14 @@ async def test_mcp_tool_stops_at_timeout_when_command_never_returns(
     mcp_dispatcher.time_out()
 
     async with Client(mcp) as client:
-        res = await client.call_tool("ci", {"check": True}, raise_on_error=False)
+        res = await client.call_tool("config_show", {}, raise_on_error=False)
 
     text = "\n".join(getattr(b, "text", "") for b in res.content)
     assert (
         res.is_error,
         "Command exited with status 124:" in text,
         "timed out after" in text,
-        "uv run devops ci" in text,
+        "devops config show" in text,
     ) == (True, True, True, True)
 
 

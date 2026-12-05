@@ -1,4 +1,4 @@
-"""`devops openspec check`, `regenerate` and `archive`: wiring, output and exit code (#1844)."""
+"""`devops openspec regenerate`, `new` and `archive`: wiring, output and exit code (#1844)."""
 
 from __future__ import annotations
 
@@ -27,35 +27,6 @@ def _runs_after_the_settings(fake: OpenSpecFake) -> list[tuple[tuple[str, ...], 
     return [(call.argv, call.cwd) for call in fake.calls if call.argv[0] != "config"]
 
 
-def test_check_passes_a_sound_tree_and_exits_0(
-    cli: Cli, openspec_fake: OpenSpecFake, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The gate reports success in one line."""
-    monkeypatch.chdir(openspec_fake.tree("empty"))
-
-    result = cli("openspec", "check")
-
-    assert (result.exit_code, "OpenSpec check passed." in result.output) == (0, True)
-
-
-def test_check_prints_each_problem_with_its_check_and_exits_1(
-    cli: Cli, openspec_fake: OpenSpecFake, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Every finding is a line led by the check that found it, then the count."""
-    monkeypatch.chdir(openspec_fake.tree("requirement-modified-twice"))
-
-    result = cli("openspec", "check")
-
-    assert result.exit_code == 1
-    assert [line for line in result.output.splitlines() if line.strip()][:2] == [
-        'overlap: widget-export: the requirement "Export widgets" is rewritten by '
-        "1915-export-json (MODIFIED), 1916-export-yaml (MODIFIED): both would archive and the "
-        "later would overwrite the earlier with no signal, so fold the items into one change or "
-        "order them with a blocker, so that the second waits until the first archives.",
-        "OpenSpec check found 1 problem(s).",
-    ]
-
-
 def _locked_version(tree: Path) -> str:
     """The version of OpenSpec that the `package-lock.json` of `tree` pins."""
     lock = json.loads((tree / "package-lock.json").read_text(encoding="utf-8"))
@@ -68,19 +39,6 @@ def _move_the_pin(tree: Path, version: str) -> None:
     lock = json.loads(lockfile.read_text(encoding="utf-8"))
     lock["packages"][LOCKED_PACKAGE]["version"] = version
     lockfile.write_text(json.dumps(lock), encoding="utf-8")
-
-
-def test_check_without_openspec_exits_1_naming_the_install_command(
-    cli: Cli, openspec_fake: OpenSpecFake, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The row fails early with the one command that installs the pinned tool."""
-    monkeypatch.chdir(openspec_fake.tree("empty"))
-    openspec_fake.installed = False
-
-    result = cli("openspec", "check")
-
-    assert result.exit_code == 1
-    assert "npm ci --ignore-scripts" in result.output
 
 
 def test_regenerate_runs_update_under_the_isolated_profile_and_never_a_bare_update(
@@ -374,10 +332,10 @@ def test_a_failed_validation_names_the_failing_spec_after_a_dozen_passing_ones(
 
 
 def test_the_commands_are_registered_under_openspec(cli: Cli) -> None:
-    """`devops openspec --help` lists all four commands, each as the first word of a row."""
+    """`devops openspec --help` lists all three commands, each as the first word of a row."""
     result = cli("openspec", "--help")
 
     assert (result.exit_code, sorted(re.findall(r"^│ (\w+) ", result.output, re.MULTILINE))) == (
         0,
-        ["archive", "check", "new", "regenerate"],
+        ["archive", "new", "regenerate"],
     )

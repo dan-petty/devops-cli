@@ -12,7 +12,7 @@ Defines Prometheus alerting rules and promtool unit tests for stalled or slow ti
 
 #### Scenario: Promtool and k8s gates accept `llm-gateway`
 
-- **WHEN** running `uv run devops ci --only k8s` and `promtool check rules`
+- **WHEN** running `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` and `promtool check rules`
 - **THEN** both rules load with zero errors and every alert has a documented `Do this` step
 
 ### Requirement: Gateway stalls with missing or slow first tokens warn and healthy hours stay quiet

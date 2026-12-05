@@ -66,7 +66,7 @@ TASKS = """\
 Reads: `CONTEXT.md`. Changes: `src/devops_cli/shout.py` (new), `tests/test_shout.py` (new).
 
 - [ ] 1.1 Add `src/devops_cli/shout.py`
-  - Verification: `$ uv run devops ci test tests/test_shout.py`
+  - Verification: `$ uv run pytest tests/test_shout.py`
 
 ## 2. The second group
 

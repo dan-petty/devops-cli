@@ -2,7 +2,7 @@
 
 The line comes from an `atexit` hook, which `CliRunner` never runs, so the pipe and the terminal
 cases start the CLI as a child process. `PYTHONPATH` names this tree's `src`, so a replay of
-`devops ci fail-to-pass --base origin/main` runs the base source rather than the editable install
+`devops test fail-to-pass --base origin/main` runs the base source rather than the editable install
 of the head checkout. The two in-process cases read the hook itself, which the child cases cannot
 cover.
 """

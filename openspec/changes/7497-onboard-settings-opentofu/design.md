@@ -156,7 +156,7 @@ Deleted code, estimated from the function ranges at 70dc18c65:
 
 - **Trust boundary**: CronJob `repos-drift` (`k8s/devops/cronjob-repos-drift.yaml`) runs `devops repos onboard --all --plan` with the installation token minted from `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY` in Secret `devops-cli`, sending only `GET` requests for rows 0, 3, 4 and 6 to 11 with `automountServiceAccountToken: false` and Pod Security `restricted`. No writer App key or `tofu apply` exists in `k8s/` or outside environment `github-settings` of `dan-petty/infra` (D6, D7).
 - **Person confirmation**: the owner approves every `tofu apply` in environment `github-settings` of `dan-petty/infra` and reviews the RBAC of the runner ServiceAccount in namespace `tofu-state` (D7).
-- **Failing checks**: `uv run devops ci --check --only k8s` fails if `repos-drift` weakens pod security or mounts a ServiceAccount token, and the route-ownership test in `tests/github/onboard/test_onboard_routes.py` fails if `ROUTES` holds any OpenTofu write route.
+- **Failing checks**: the hooks `kube-linter` and `kubeconform` (`uv run pre-commit run kube-linter --hook-stage manual --all-files`) fail if `repos-drift` weakens pod security or mounts a ServiceAccount token, and the route-ownership test in `tests/github/onboard/test_onboard_routes.py` fails if `ROUTES` holds any OpenTofu write route.
 
 ## Rejected alternatives
 

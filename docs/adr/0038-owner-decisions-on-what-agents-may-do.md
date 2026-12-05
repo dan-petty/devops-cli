@@ -82,3 +82,4 @@ Chosen option: "One MADR 4 record with dated, limited decisions under `#decision
 - 2026-11-26: Living detail moved to `k8s/agents/` of dan-petty/homelab (#7290).
 - 2026-12-03: Fact out of date: decision 1, an agent pushes and rotates a Secret whose value no agent sees (`SECURITY.md`, Agent Steps, #8243).
 - 2026-12-04: Living detail moved to `SECURITY.md`, section Agent Steps, and to the paragraph "Only a person" of `AGENTS.md` (#8243).
+- 2026-12-05: Fact out of date: Confirmation, `uv run pytest tests/invariants/test_adr_records.py` runs the record test; `devops ci` is gone (#8042).

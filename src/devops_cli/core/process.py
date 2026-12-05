@@ -116,7 +116,7 @@ DEFAULT_ALLOWED_ENV_VARS: frozenset[str] = frozenset(
         "GIT_COMMITTER_EMAIL",
         "CI",
         # A number only. `pytest-xdist` counts the CPUs of the node, not of the pod, so a child that
-        # runs `pytest` (the gate of `devops ci`) must keep the bound that the runner pod sets
+        # runs `pytest` (the test suite) must keep the bound that the runner pod sets
         # (#2806).
         "PYTEST_XDIST_AUTO_NUM_WORKERS",
         "XDG_RUNTIME_DIR",
@@ -1352,7 +1352,7 @@ async def _terminate_process_group_async(
     raised again only once the group is killed, and the SIGKILL is sent from a `finally`. A
     signal handler that raises, as `asyncio.run`'s handler raises KeyboardInterrupt at a second
     Ctrl-C, can raise before the `try` or in the `finally` and skip the SIGKILL, so a caller that
-    must not lose it turns each stop signal into a cancellation, as `devops ci test` does
+    must not lose it turns each stop signal into a cancellation, as the test runs of CI did
     (#2069)."""
     pgid = proc.pid
     if _is_invalid_pgid(pgid) or not _signal_process_group(pgid, first_signal):

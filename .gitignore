@@ -91,7 +91,7 @@ secrets/
 !.claude/skills/ask-jev/
 !.claude/skills/project-brain/
 
-# mutmut's copy of the tree, mutated by `devops ci mutate`; `rm -rf mutants` resets it
+# mutmut's copy of the tree, mutated by `make mutate`; `rm -rf mutants` resets it
 /mutants/
 
 # Kilo Code

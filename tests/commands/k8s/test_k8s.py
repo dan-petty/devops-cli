@@ -1814,7 +1814,7 @@ def test_k8s_lint_of_the_tree_builds_each_kustomize_render_in_the_destination_na
     """kube-linter reads each chart render and each Kustomize build of a path source after a build
     in the namespace that the destination of the Application names. With none, no build gets a
     namespace, and only Helm gets `default`. A folder with no kustomization reads as its files
-    (#7904). The `k8s` row of `devops ci` shows what the real build does with the namespace."""
+    (#7904). The `kubeconform` hook shows what the real build does with the namespace."""
     root = _chart_and_path_lint_tree(tmp_path, process_fake)
     application = root / "k8s" / "argocd" / "apps" / "monitoring.yaml"
     application.write_text(

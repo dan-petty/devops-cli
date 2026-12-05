@@ -36,7 +36,6 @@ class ReviewMessages:
     )
     segment_progress: str = "  ✓ segment {index}/{total} in {elapsed}"
     segment_progress_dryrun: str = "  ✓ segment {index}/{total} (dry-run)"
-    total_elapsed: str = "  total {elapsed}"
     collecting_files: str = "Collecting {pattern} files under {target}..."
     no_files_found: str = "No files found."
     no_reviewable_files_changed: str = "No reviewable files changed."
@@ -486,21 +485,6 @@ class OpenSpecMessages:
     )
     command_timed_out: str = "{command} ran past its {timeout} timeout and was stopped."
     command_failed: str = "{command} failed with exit code {code}: {reason}"
-    check_passed: str = "OpenSpec check passed."
-    check_failed: str = "OpenSpec check found {count} problem(s)."
-    check_dry_run_heading: str = "devops openspec check"
-    check_dry_run_each_change: str = "for each active change"
-    check_dry_run_output: str = "Would run the OpenSpec gate. The commands above are not run."
-    finding_line: str = "{check}: {detail}"
-    overlap: str = (
-        '{spec}: the requirement "{requirement}" is rewritten by {changes}: both would archive '
-        "and the later would overwrite the earlier with no signal, so fold the items into one "
-        "change or order them with a blocker, so that the second waits until the first archives."
-    )
-    config_missing: str = (
-        "{path} is missing: it carries the planning conventions every agent reads through "
-        "`openspec instructions`."
-    )
     version_differs: str = (
         "The openspec command at {path} prints {version}, and package-lock.json pins {locked}. "
         "{hint}"
@@ -514,12 +498,6 @@ class OpenSpecMessages:
         "skills: add {package} to the devDependencies of package.json and run "
         "`npm install --package-lock-only --ignore-scripts`."
     )
-    scaffold_marker_present: str = (
-        "{path} still holds the scaffold marker: replace every line that needs author input."
-    )
-    release_image_missing: str = (
-        '{spec}: requirement "{requirement}" does not name `{image}`, which {workflow} builds.'
-    )
     regenerated: str = "Regenerated the OpenSpec skills under the isolated custom profile."
     archived: str = "Archived {change}. Every spec and change validates."
     archive_failed: str = (
@@ -527,7 +505,7 @@ class OpenSpecMessages:
     )
     archive_left_invalid: str = (
         "{command} failed with exit code {code}. The archive is applied. Fix the specs that the "
-        "tool names above. Then run `uv run devops openspec check`. Do not run the archive again."
+        "tool names above. Then run `uv run pre-commit run openspec-validate --all-files`. Do not run the archive again."
     )
     archive_not_moved: str = (
         "{command} exited with code 0, but the change {change} is not archived: the folder "
@@ -547,14 +525,14 @@ class OpenSpecMessages:
         "Created {folder} on branch {branch}.\n\n"
         "Next steps:\n"
         "  Branch:  {branch}\n"
-        "  Checks:  uv run devops ci\n"
+        "  Checks:  make lint && make test\n"
         "  Archive: uv run devops openspec archive {change}"
     )
     new_next_steps_detached: str = (
         "Created {folder}.\n\n"
         "Next steps:\n"
         "  Branch:  HEAD detached\n"
-        "  Checks:  uv run devops ci\n"
+        "  Checks:  make lint && make test\n"
         "  Archive: uv run devops openspec archive {change}"
     )
     new_suggestion: str = (
@@ -614,6 +592,7 @@ class WorkspaceMessages:
 
 @dataclass(frozen=True)
 class RepoMessages:
+    not_in_work_tree: str = "{path} is not in a git work tree."
     no_org_configured: str = (
         "No GitHub organisation configured. Set github.default_org or pass an org name."
     )
@@ -2372,255 +2351,6 @@ class ArgoMessages:
 
 
 @dataclass(frozen=True)
-class CIMessages:
-    fail_to_pass_dry_run_heading: str = "devops ci fail-to-pass"
-    ci_dry_run_heading: str = (
-        "Dry run: no request was made. CI would make these requests, in order:"
-    )
-    python_version_check: str = "python version check (3.14+)"
-    no_covering_tests: str = (
-        "No covering tests found for: {files}. Changed code without a covering test "
-        "cannot be verified by a narrowed run."
-    )
-    no_testable_files: str = "No source or test files supplied; nothing to verify."
-    path_not_found: str = (
-        "The path '{path}' does not exist. Check the name: a path that is not there gives no test."
-    )
-    directory_without_tests: str = (
-        "No test can be selected for the directory '{directory}'. Name a directory of tests/ "
-        "that holds a test module, a directory of src/, or a file."
-    )
-    selection_fallback: str = (
-        "Falling back to the full suite because the changed sources map to no tests."
-    )
-    selection_empty: str = (
-        "Refusing to report success without running any tests. Re-run with --fallback "
-        "to verify via the full suite, or add a covering test."
-    )
-    repeat_failed: str = "Run {run}/{runs} failed with seed {seed}. Reproduce it with: {command}"
-    repeat_needs_targets: str = (
-        "--repeat needs test files to narrow the run; shuffling the whole suite is not "
-        "supported yet."
-    )
-    repeat_seed_unavailable: str = "Could not read HEAD to derive a shuffle seed; pass --seed."
-    run_above_repeat: str = "Run {run} is above the {runs} runs that --repeat asked for."
-    test_collection_failed: str = (
-        "Could not collect the selected tests, so the workers follow the number of test files: "
-        "{command} failed with {reason}."
-    )
-    run_timed_out: str = (
-        "{command} ran past its {timeout} timeout and was stopped with every process it started."
-    )
-    test_settings: str = "test settings (pytest timeout and conftest environment)"
-    pytest_coverage: str = "pytest & coverage"
-    ruff_check: str = "ruff check"
-    ruff_format: str = "ruff format"
-    mypy_check: str = "mypy (py314 strict)"
-    uv_check: str = "uv check"
-    uv_lock: str = "uv lockfile freshness"
-    uv_build: str = "uv build (wheel and sdist)"
-    uv_outdated: str = "uv tree --outdated"
-    dependency_audit: str = "uv audit and osv-scanner"
-    deptry: str = "deptry"
-    deps: str = "deptry"
-    constructs: str = "ast-grep scan (network constructs and working-directory reads in src, elapsed-time bounds in tests)"
-    bandit_scan: str = "bandit security scan"
-    actionlint: str = "actionlint (github workflows)"
-    zizmor: str = "zizmor (github workflow security)"
-    audit_vulnerable: str = "Dependency audit found vulnerabilities ({tool} audit exited {code})."
-    audit_not_run: str = (
-        "Dependency audit could not run ({tool} audit exited {code}); {tool}'s error is above."
-    )
-    docs_validation: str = "docs validation"
-    devcontainer_validation: str = "devcontainer validation"
-    hadolint: str = "hadolint (dockerfile lint)"
-    hooks: str = "pre-commit hygiene hooks"
-    openspec_validation: str = "openspec validation"
-    git_transcripts: str = "git transcripts (recorded again with the real git)"
-    kube_linter: str = "kube-linter (the checks of .kube-linter.yaml on k8s/devops)"
-    k8s_manifests: str = "k8s manifests (kustomize renders of the committed applications)"
-    test_tree: str = "test tree (invariants over the Python files of src and tests)"
-    startup_imports: str = "startup imports (modules that each command imports at start)"
-    swallowed_failures: str = "swallowed failures (ratchet of blind excepts and unread check=False)"
-    bwrap_contract: str = "bwrap contract suites (the tests marked bwrap, in the real sandbox)"
-    configured_domain: str = (
-        "configured domain (no commit of the branch names k8s.domain or cloudflare.domain)"
-    )
-    domain_not_configured: str = (
-        "no k8s.domain or cloudflare.domain is configured, so the row read no commit"
-    )
-    roadmap_eval_commits: str = (
-        "golden eval base commits (each case names a commit of the repository)"
-    )
-    row_skipped: str = "skipped: {cause}"
-    ci_summary_title: str = "CI Summary"
-    col_check: str = "Check"
-    col_result: str = "Result"
-    python_version_fail: str = "Strict Python {required}+ requirement failed. Current: {current}"
-    cache_hit: str = (
-        "Codebase unchanged since last verification. Utilizing CI cache (all checks passed)."
-    )
-    cache_tree_changed: str = (
-        "Working tree changed while the gate ran; result not recorded in CI cache."
-    )
-    gate_root: str = "Quality gate root: {root}"
-    gate_root_stale: str = (
-        "{root} is a linked git worktree whose git directory is missing, so git-based checks "
-        "fail there. If its main checkout moved, run `git worktree repair {root_arg}` from the "
-        "main checkout. If the worktree was pruned, repair cannot restore it: move {root} "
-        "aside, keeping any uncommitted work, and re-create it with `git worktree add` from "
-        "the main checkout."
-    )
-    gate_root_slow_mount: str = (
-        "{root} is on a {fstype} share of a host folder, where each file check takes hundreds "
-        "of times longer than on a Linux filesystem, so the tests run several times slower. "
-        "Clone the repository into the WSL filesystem or a container volume and reopen it there."
-    )
-    not_in_work_tree: str = "{path} is not in a git work tree."
-    gate_slot_wait: str = (
-        "Waiting for a CI gate slot. Allowed at one time: {slots}. Held by: {holders}."
-    )
-    gate_slot_holder: str = "process {pid} in {worktree}"
-    gate_slot_holder_unknown: str = "another run"
-    test_budget_exceeded: str = "Checks over the {budget} ({budget_seconds} s) budget: {checks}."
-    test_budget_slowest_tests: str = "Slowest tests:"
-    shard_above_total: str = "Shard {shard} is above the {shards} shards that were asked for."
-    job_time_title: str = "{job}: last runs of {workflow} on {scope}"
-    job_time_ok: str = (
-        "The last {count} runs of {job} took {mean:.0f} s on average. The limit is {limit:.0f} s."
-    )
-    job_time_over: str = (
-        "Over the limit: the last {count} runs of {job} took {mean:.0f} s on average, "
-        "and the limit is {limit:.0f} s."
-    )
-    job_time_queue: str = (
-        "The jobs of {job} also waited {queue:.0f} s on average for a runner. "
-        "The limit does not count this time."
-    )
-    job_time_short: str = (
-        "Only {found} of the last {wanted} runs of {job} could be read from {workflow} on "
-        "{scope}, so the mean says nothing yet. The read stops after the jobs of {max_runs} runs."
-    )
-    job_time_no_repo: str = (
-        "No repository to read: the checkout has no origin remote. Give one with --repo."
-    )
-    job_time_dry_run_heading: str = (
-        "Would read the time of {jobs} in the last runs of {workflow} on {scope}"
-    )
-    job_time_issue_filed: str = "Filed the P0 issue https://github.com/{repo}/issues/{number}."
-    job_time_issue_updated: str = (
-        "Wrote the report into the open P0 issue https://github.com/{repo}/issues/{number}."
-    )
-    durations_written: str = (
-        "Wrote the mean seconds of {modules} test modules from {runs} runs to {path}."
-    )
-    durations_none: str = (
-        "No run of {workflow} on {branch} holds a shard report, so no durations were written."
-    )
-    durations_dry_run_heading: str = (
-        "Would write {path} from the shard reports of the last runs of {workflow} on {branch}"
-    )
-    coverage_index_tree_changed: str = (
-        "Files changed during the run; index not saved:\n{files}\n"
-        "Re-run `devops ci coverage --build-index` on a clean working tree."
-    )
-    coverage_index_saved: str = "Coverage index built and saved in {duration}."
-    coverage_index_age: str = (
-        "Coverage index is {age} old ({changed_count} file(s) changed since build)."
-    )
-    coverage_index_missing: str = (
-        "No coverage index found. Run `devops ci coverage --build-index` to build one."
-    )
-    coverage_index_stale: str = (
-        "The coverage index is stale: {file} changed since it was built and can change what any "
-        "test covers, so tests are selected by name and import. Run `devops ci coverage "
-        "--build-index` to rebuild it."
-    )
-    coverage_index_helper_removed: str = (
-        "{file} is gone since the coverage index was built: what it registered, and which tests "
-        "imported it, can no longer be read, so no test selection can cover it."
-    )
-    selection_trigger_full_run: str = (
-        "{file} can change the outcome of tests that never import it. "
-        "Running the full test suite. Run `devops ci coverage --build-index` to update."
-    )
-    selection_trigger_refusal: str = (
-        "Refusing to narrow tests because {file} changed. Run without --no-fallback "
-        "or run the full suite."
-    )
-    mutate_needs_target: str = (
-        "Name the source files to mutate, or pass --changed to mutate the functions changed "
-        "since the merge base with --base."
-    )
-    mutate_nothing: str = (
-        "Nothing to mutate: the selection holds no function mutmut mutates. mutmut leaves out "
-        "__new__, __getattribute__, __setattr__ and a decorated function unless its one "
-        "decorator is @staticmethod or @classmethod."
-    )
-    mutate_base_refused: str = "Refusing to diff against '{base}': it is not a git revision name."
-    mutate_base_missing: str = (
-        "Cannot diff against '{base}': it names no commit in this clone. Fetch it, or pass "
-        "--base a branch, tag or commit the clone has."
-    )
-    mutate_survivor: str = "{path}:{line} {qualname}"
-    mutate_counts: str = "Mutants of the selected functions: {counts}."
-    fail_to_pass_test_line: str = "  {status} on base: {test_id}{detail}"
-    fail_to_pass_summary: str = (
-        "{failed} failed on base ({failed} failed and {passed} passed in {files}; "
-        "{errored} errored)."
-    )
-    fail_to_pass_no_source: str = (
-        "The fix changes no source code (a .py file under src/ outside the knowledge base), so it "
-        "needs no test that fails on its base. A validator or a check command proves a change of "
-        "a prompt, a pin, a manifest or other data."
-    )
-    fail_to_pass_no_tests: str = (
-        "The fix changes no tests/**/test_*.py file. A fix adds or changes a test that fails on "
-        "its base."
-    )
-    fail_to_pass_none_failed: str = (
-        "A fix needs at least one changed test that fails on base, or that errors there at "
-        "collection or setup ({tests})."
-    )
-    fail_to_pass_guard_failed: str = (
-        "The host path guard of the test harness stopped the replay on base ({tests}). The replay "
-        "proves nothing about the fix. The cause is one of two. The harness does not allow a path "
-        "that every checkout reads: merge the change to the harness first, in a pull request that "
-        "is not a fix, and replay this fix against the new base. Or a test reads a host path with "
-        "no fake: fake that path in the test."
-    )
-    fail_to_pass_unchanged_failed: str = (
-        "A test that the fix does not change does not pass on the head ({tests}). A test that fails "
-        "or errors on base must be one that the fix adds or changes."
-    )
-    fail_to_pass_proof: str = (
-        "These changed tests fail or error on base and prove the fix: {tests}."
-    )
-    fail_to_pass_repaired: str = "The head repairs {tests}."
-    fail_to_pass_head_could_not_run: str = (
-        "The fail-to-pass replay could not run on the head: pytest exited with status {status}."
-    )
-    fail_to_pass_head_timeout: str = (
-        "The fail-to-pass replay could not run on the head: pytest stopped after {seconds} "
-        "seconds replaying {files}."
-    )
-    fail_to_pass_replay_timeout: str = (
-        "The fail-to-pass replay could not run on base: pytest stopped after {seconds} seconds "
-        "replaying {files}. The process runner limit is {seconds} seconds; rerun on a host that "
-        "is less busy."
-    )
-    fail_to_pass_could_not_run: str = (
-        "The fail-to-pass replay could not run on base: pytest exited with status {status} "
-        "replaying {files}. Merge the change to the test harness or to the dependencies first, in "
-        "a pull request that is not a fix. Then replay this fix against the new base."
-    )
-    fail_to_pass_replay_output: str = "pytest's last output: {output}"
-    fail_to_pass_worktree_failed: str = (
-        "The replay could not check out {base} as a git worktree: {detail}"
-    )
-
-
-@dataclass(frozen=True)
 class DevcontainerMessages:
     already_exists: str = "devcontainer.json already exists: {path}"
     bootstrap_k8s_deploy_hint: str = (
@@ -2884,6 +2614,80 @@ class PipelineMessages:
 
 @dataclass(frozen=True)
 class TestMessages:
+    fail_to_pass_dry_run_heading: str = "devops test fail-to-pass"
+    fail_to_pass_base_refused: str = (
+        "Refusing to diff against '{base}': it is not a git revision name."
+    )
+    fail_to_pass_base_missing: str = (
+        "Cannot diff against '{base}': it names no commit in this clone. Fetch it, or pass "
+        "--base a branch, tag or commit the clone has."
+    )
+    durations_no_repo: str = (
+        "No repository to read: the checkout has no origin remote. Give one with --repo."
+    )
+    durations_written: str = (
+        "Wrote the mean seconds of {modules} test modules from {runs} runs to {path}."
+    )
+    durations_none: str = (
+        "No run of {workflow} on {branch} holds a shard report, so no durations were written."
+    )
+    durations_dry_run_heading: str = (
+        "Would write {path} from the shard reports of the last runs of {workflow} on {branch}"
+    )
+    fail_to_pass_test_line: str = "  {status} on base: {test_id}{detail}"
+    fail_to_pass_summary: str = (
+        "{failed} failed on base ({failed} failed and {passed} passed in {files}; "
+        "{errored} errored)."
+    )
+    fail_to_pass_no_source: str = (
+        "The fix changes no source code (a .py file under src/ outside the knowledge base), so it "
+        "needs no test that fails on its base. A validator or a check command proves a change of "
+        "a prompt, a pin, a manifest or other data."
+    )
+    fail_to_pass_no_tests: str = (
+        "The fix changes no tests/**/test_*.py file. A fix adds or changes a test that fails on "
+        "its base."
+    )
+    fail_to_pass_none_failed: str = (
+        "A fix needs at least one changed test that fails on base, or that errors there at "
+        "collection or setup ({tests})."
+    )
+    fail_to_pass_guard_failed: str = (
+        "The host path guard of the test harness stopped the replay on base ({tests}). The replay "
+        "proves nothing about the fix. The cause is one of two. The harness does not allow a path "
+        "that every checkout reads: merge the change to the harness first, in a pull request that "
+        "is not a fix, and replay this fix against the new base. Or a test reads a host path with "
+        "no fake: fake that path in the test."
+    )
+    fail_to_pass_unchanged_failed: str = (
+        "A test that the fix does not change does not pass on the head ({tests}). A test that fails "
+        "or errors on base must be one that the fix adds or changes."
+    )
+    fail_to_pass_proof: str = (
+        "These changed tests fail or error on base and prove the fix: {tests}."
+    )
+    fail_to_pass_repaired: str = "The head repairs {tests}."
+    fail_to_pass_head_could_not_run: str = (
+        "The fail-to-pass replay could not run on the head: pytest exited with status {status}."
+    )
+    fail_to_pass_head_timeout: str = (
+        "The fail-to-pass replay could not run on the head: pytest stopped after {seconds} "
+        "seconds replaying {files}."
+    )
+    fail_to_pass_replay_timeout: str = (
+        "The fail-to-pass replay could not run on base: pytest stopped after {seconds} seconds "
+        "replaying {files}. The process runner limit is {seconds} seconds; rerun on a host that "
+        "is less busy."
+    )
+    fail_to_pass_could_not_run: str = (
+        "The fail-to-pass replay could not run on base: pytest exited with status {status} "
+        "replaying {files}. Merge the change to the test harness or to the dependencies first, in "
+        "a pull request that is not a fix. Then replay this fix against the new base."
+    )
+    fail_to_pass_replay_output: str = "pytest's last output: {output}"
+    fail_to_pass_worktree_failed: str = (
+        "The replay could not check out {base} as a git worktree: {detail}"
+    )
     run_dry_run_heading: str = "devops test run"
     sandbox_dry_run_heading: str = "devops test sandbox"
     profile_memory_dry_run: str = (
@@ -4522,11 +4326,6 @@ class RoadmapMessages:
         "'{capability}' is not a name. Use lowercase letters and digits joined by single hyphens, "
         "and a slash between the area and the name of a nested capability."
     )
-    # A requirement text that the strict OpenSpec validation of the spec refuses (#4524).
-    stage_problem_requirement_long: str = (
-        "The text of the requirement {requirement} has {length} characters, and the most is "
-        "{limit}. Move the details into a scenario, or split the requirement."
-    )
     stage_problem_text_placeholder: str = (
         "The text of {field} is the placeholder `{text}`. Write the real text."
     )
@@ -6050,7 +5849,6 @@ class LanguageCatalog:
     prometheus: PrometheusMessages = field(default_factory=PrometheusMessages)
     tools: ToolMessages = field(default_factory=ToolMessages)
     argo: ArgoMessages = field(default_factory=ArgoMessages)
-    ci: CIMessages = field(default_factory=CIMessages)
     devcontainer: DevcontainerMessages = field(default_factory=DevcontainerMessages)
     docker: DockerMessages = field(default_factory=DockerMessages)
     grafana: GrafanaMessages = field(default_factory=GrafanaMessages)

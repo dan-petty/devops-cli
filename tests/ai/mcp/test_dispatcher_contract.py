@@ -196,11 +196,11 @@ def test_the_arguments_after_devops_are_read_from_both_spellings() -> None:
 def test_the_fake_records_each_call_with_its_timeout_and_environment(
     mcp_dispatcher: DispatcherFake,
 ) -> None:
-    mcp_dispatcher.dispatch(["uv", "run", "devops", "ci", "--check"], timeout=30.0, env={"A": "b"})
+    mcp_dispatcher.dispatch(["uv", "run", "devops", "config", "show"], timeout=30.0, env={"A": "b"})
     mcp_dispatcher.dispatch(["devops", "repos", "list"])
 
     assert mcp_dispatcher.calls == [
-        DispatchCall(("uv", "run", "devops", "ci", "--check"), 30.0, {"A": "b"}),
+        DispatchCall(("uv", "run", "devops", "config", "show"), 30.0, {"A": "b"}),
         DispatchCall(("devops", "repos", "list"), DEFAULT_MCP_TOOL_SHORT_TIMEOUT_SECONDS, None),
     ]
     assert (mcp_dispatcher.call_count, mcp_dispatcher.last.sub_args) == (2, ("repos", "list"))
@@ -223,16 +223,16 @@ def test_the_latest_answer_that_matches_wins_and_the_rest_fall_back_to_success(
 def test_a_command_with_no_answer_succeeds_with_the_success_text(
     mcp_dispatcher: DispatcherFake,
 ) -> None:
-    assert mcp_dispatcher.dispatch(["devops", "ci"]) == (0, "Success")
+    assert mcp_dispatcher.dispatch(["devops", "config"]) == (0, "Success")
 
 
 def test_a_scripted_error_is_raised_by_the_dispatch_and_the_call_is_recorded(
     mcp_dispatcher: DispatcherFake,
 ) -> None:
-    mcp_dispatcher.fail(RuntimeError("a handler ran"), command=["ci"])
+    mcp_dispatcher.fail(RuntimeError("a handler ran"), command=["config"])
 
     with pytest.raises(RuntimeError, match="a handler ran"):
-        mcp_dispatcher.dispatch(["devops", "ci"])
+        mcp_dispatcher.dispatch(["devops", "config"])
 
     assert mcp_dispatcher.call_count == 1
 

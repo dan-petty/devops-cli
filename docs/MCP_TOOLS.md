@@ -45,7 +45,6 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`brain_show`](#brain_show) | `true` | Show one brain entry with its sources. |
 | [`brain_update`](#brain_update) | `false` | Write a pending proposal that updates a brain entry. |
 | [`branches_list`](#branches_list) | `true` | List branches across all repos. |
-| [`ci`](#ci) | `false` | Run tests, linting, formatting, and type-checks. A run that selects test, security or typecheck first waits for a free gate slot, so the gates of parallel agents take turns. ci.gate_slots sets how many run at once. |
 | [`config_audit_keys`](#config_audit_keys) | `true` | Audit OS Keyring token health, backend status, and zero-plaintext secret compliance. The audit scans each config file that the settings merge: the global config file and the project config file. It also scans config.yaml and .devops/config.yaml in the current directory. Exits 0 only when the audit is compliant. Exits 1 when a config file holds a plaintext secret, or when a config file cannot be read or parsed, reporting it unaudited. The full report prints before the exit. The alert of a leak names two commands. `devops config set <key>` stores a credential in the keyring. Add `--from-file <path>` for a multi-line credential, such as a PEM key. `DEVOPS_CLI_CONFIG=<file> devops config unset <key>` removes the value from the file of the leak. |
 | [`config_output`](#config_output) | `true` | Output environment variables available for devops-cli configuration. |
 | [`config_show`](#config_show) | `true` | Print every setting that a variable sets and every credential. A credential shows as set or not set, never its value. |
@@ -80,7 +79,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`gh_views_spec`](#gh_views_spec) | `true` | Output JSON schema specification for all configured project views. |
 | [`gh_views_sync`](#gh_views_sync) | `false` | Synchronize standardized views with the remote GitHub Projects v2 board. |
 | [`grafana_dashboards_list`](#grafana_dashboards_list) | `true` | List all dashboards. |
-| [`hydrate_tool_domain`](#hydrate_tool_domain) | `true` | Advertise the tools for one domain, which are withheld from the listing by default.  Call this before browsing a domain's tools. Available lazy domains include `argo`, `benchmark`, `brain`, `branches`, `ci`, `docker`, `docs`, `gh`, `grafana`, `k8s`, `pr`, `prometheus`, `rag`, `repos`, `research`, `roadmap`, `sandbox`, `scan`, `security`, `ssh`, `telemetry`, `tf`, `tls`, `valkey`, `vault` and `verify`. Pass the domain name alone, for example `k8s`. |
+| [`hydrate_tool_domain`](#hydrate_tool_domain) | `true` | Advertise the tools for one domain, which are withheld from the listing by default.  Call this before browsing a domain's tools. Available lazy domains include `argo`, `benchmark`, `brain`, `branches`, `docker`, `docs`, `gh`, `grafana`, `k8s`, `pr`, `prometheus`, `rag`, `repos`, `research`, `roadmap`, `sandbox`, `scan`, `security`, `ssh`, `telemetry`, `tf`, `tls`, `valkey`, `vault` and `verify`. Pass the domain name alone, for example `k8s`. |
 | [`k8s_audit`](#k8s_audit) | `true` | Audit the resources of the current cluster for best practices with Fairwinds Polaris, with its default checks. A .polaris.yaml at the root of the repository that holds the environment tree changes them: the audit names the file that it reads. The tree comes from --k8s-dir, else from the project profile of the current repository or of an infra repo. |
 | [`k8s_bootstrap`](#k8s_bootstrap) | `false` | Bootstrap homelab Kubernetes cluster with Minikube, Calico, and ingress. |
 | [`k8s_chaos`](#k8s_chaos) | `false` | Run resilience and chaos experiments against Kubernetes workloads. |
@@ -89,7 +88,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`k8s_diff_helm`](#k8s_diff_helm) | `true` | Preview Kubernetes manifest diffs before executing a Helm upgrade. |
 | [`k8s_doctor`](#k8s_doctor) | `false` | Diagnose Kubernetes cluster deployment health, correlate failures, and recommend remediations. |
 | [`k8s_enable_tls`](#k8s_enable_tls) | `false` | Generate Homelab certificates and apply TLS secrets across Kubernetes cluster namespaces. |
-| [`k8s_lint`](#k8s_lint) | `true` | Lint Kubernetes manifests with kube-linter. With no TARGET, render each path and Helm chart source of the Argo CD Applications of the environment tree as Argo CD renders it, and lint the builds in one run with the .kube-linter.yaml of the repository that holds the tree. In a chart render and in a Kustomize build of a path source, a namespaced object that names no namespace takes the destination namespace of its Application. A path folder with no kustomization gets it from the set-namespace function of the KRM function catalog, which runs as a container with docker or podman. The function gives a namespace only to a kind that it knows: a custom resource of another kind stays without one. A git source of another public repository is fetched at its revision. With --no-charts, render no chart source and name each one that was not linted. With TARGET, lint it with the .kube-linter.yaml of the repository that holds it. Exits 1 on a finding, when a chart source renders no object, when kube-linter did not run, and when it found no Kubernetes object. The kube-linter row of devops ci lints k8s/devops. |
+| [`k8s_lint`](#k8s_lint) | `true` | Lint Kubernetes manifests with kube-linter. With no TARGET, render each path and Helm chart source of the Argo CD Applications of the environment tree as Argo CD renders it, and lint the builds in one run with the .kube-linter.yaml of the repository that holds the tree. In a chart render and in a Kustomize build of a path source, a namespaced object that names no namespace takes the destination namespace of its Application. A path folder with no kustomization gets it from the set-namespace function of the KRM function catalog, which runs as a container with docker or podman. The function gives a namespace only to a kind that it knows: a custom resource of another kind stays without one. A git source of another public repository is fetched at its revision. With --no-charts, render no chart source and name each one that was not linted. With TARGET, lint it with the .kube-linter.yaml of the repository that holds it. Exits 1 on a finding, when a chart source renders no object, when kube-linter did not run, and when it found no Kubernetes object. The kube-linter hook of pre-commit lints k8s/devops. |
 | [`k8s_logs`](#k8s_logs) | `true` | Stream pod logs or execute LogQL queries across cluster log streams. |
 | [`k8s_pods`](#k8s_pods) | `true` | List running pods with health status, restart counts, and age. |
 | [`k8s_security_stream`](#k8s_security_stream) | `true` | Stream runtime security anomaly events from Kubernetes Falco eBPF probes. |
@@ -750,26 +749,6 @@ List branches across all repos.
 | `base_dir` | `string` | No | - | Base repository root directory. |
 | `all_branches` | `boolean` | No | `False` | Include remote branches. |
 
-### `ci`
-
-Run tests, linting, formatting, and type-checks. A run that selects test, security or typecheck first waits for a free gate slot, so the gates of parallel agents take turns. ci.gate_slots sets how many run at once.
-
-**Annotations:** `readOnlyHint: false`
-
-**Parameters:**
-
-| Parameter | Type | Required | Default | Description |
-|---|---|---|---|---|
-| `fix` | `boolean` | No | `True` | Auto-fix lint/format before reporting status. |
-| `check` | `boolean` | No | `False` | Run in check-only mode without automatically applying formatting or lint fixes. The hooks row still changes the files that a hook fixes. |
-| `cache` | `boolean` | No | `True` | Reuse a cached verdict when the codebase is unchanged. Results are recorded either way. |
-| `force` | `boolean` | No | `False` | Bypass CI execution cache and force re-execution of all quality gates. |
-| `only` | `array[string]` | No | - | Run only the specified check names (test, lint, format, typecheck, audit, security, actionlint, zizmor, docs, uv-check, lockfile, build, outdated, deps, constructs, devcontainer, hadolint, hooks, openspec, bwrap, kube-linter). Comma-separated or repeated. |
-| `skip` | `array[string]` | No | - | Skip the specified check names (test, lint, format, typecheck, audit, security, actionlint, zizmor, docs, uv-check, lockfile, build, outdated, deps, constructs, devcontainer, hadolint, hooks, openspec, bwrap, kube-linter). Comma-separated or repeated. |
-| `shard` | `integer` | No | `1` | Number of the part of the test suite this run covers, from 1 to --shards. CI runs each part on its own runner. |
-| `shards` | `integer` | No | `1` | Number of parts the test suite splits into. Above 1, the run covers one part, checks no coverage floor and leaves no cached verdict. |
-| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
-
 ### `config_audit_keys`
 
 Audit OS Keyring token health, backend status, and zero-plaintext secret compliance. The audit scans each config file that the settings merge: the global config file and the project config file. It also scans config.yaml and .devops/config.yaml in the current directory. Exits 0 only when the audit is compliant. Exits 1 when a config file holds a plaintext secret, or when a config file cannot be read or parsed, reporting it unaudited. The full report prints before the exit. The alert of a leak names two commands. `devops config set <key>` stores a credential in the keyring. Add `--from-file <path>` for a multi-line credential, such as a PEM key. `DEVOPS_CLI_CONFIG=<file> devops config unset <key>` removes the value from the file of the leak.
@@ -1305,7 +1284,7 @@ List all dashboards.
 Advertise the tools for one domain, which are withheld from the listing by default.
 
 Call this before browsing a domain's tools. Available lazy domains include `argo`,
-`benchmark`, `brain`, `branches`, `ci`, `docker`, `docs`, `gh`, `grafana`, `k8s`, `pr`,
+`benchmark`, `brain`, `branches`, `docker`, `docs`, `gh`, `grafana`, `k8s`, `pr`,
 `prometheus`, `rag`, `repos`, `research`, `roadmap`, `sandbox`, `scan`, `security`, `ssh`,
 `telemetry`, `tf`, `tls`, `valkey`, `vault` and `verify`.
 Pass the domain name alone, for example `k8s`.
@@ -1469,7 +1448,7 @@ repository is fetched at its revision. With --no-charts, render no chart source 
 one that was not linted. With TARGET, lint it with the
 .kube-linter.yaml of the repository that holds it. Exits 1 on a finding, when a chart source
 renders no object, when kube-linter did not run, and when it found no Kubernetes object. The
-kube-linter row of devops ci lints k8s/devops.
+kube-linter hook of pre-commit lints k8s/devops.
 
 **Annotations:** `readOnlyHint: true`
 

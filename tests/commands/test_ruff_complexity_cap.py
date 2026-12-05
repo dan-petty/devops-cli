@@ -3,7 +3,7 @@
 
 `.pre-commit-config.yaml` runs `ruff check --config pyproject.toml`, so `pyproject.toml` is the
 only Ruff configuration and a nested `ruff.toml` cannot outrank the caps. The checks that read
-the resolved settings of Ruff ran in the `lint` row of `devops ci`; Ruff and pre-commit give
+the resolved settings of Ruff ran in the `lint` row of the old CI command; Ruff and pre-commit give
 the same guarantee with the two assertions below.
 """
 

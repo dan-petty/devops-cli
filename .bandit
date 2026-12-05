@@ -1,5 +1,5 @@
 # Bandit's scope for this repository: every Python file it tracks lies under these targets.
-# `devops ci security` runs `bandit -r <target> --ini .bandit` once for each target: `src` at low
+# The hooks `bandit-src` and `bandit-tests` run `bandit -r <target> --ini .bandit` once for each target: `src` at low
 # severity and above, `tests` at DEFAULT_BANDIT_SEVERITY (medium) and above (#1538). Bandit 1.9.4
 # reads a `level` set here as text and fails on it, so each threshold is on its command line.
 # `devops scan report` on this tree reads this file too, so it scans the same files and honours

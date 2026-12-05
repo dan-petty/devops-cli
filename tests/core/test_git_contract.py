@@ -4,7 +4,7 @@ what the real git gave, recorded in `tests/fixtures/git/` (#2146, ADR 0007).
 Every transcript is replayed twice, over a `ProcessFake` that answers the recorded commands in
 order and over `GitFake`. Both runs must give the recorded result, and the first must start the
 recorded commands and no other. The suite starts no program: the module refuses every start of
-one. The `git` row of `devops ci` records the transcripts again with the real git and fails when
+one. The test `tests/core/test_git_recording.py` records the transcripts again with the real git and fails when
 one differs (`tests/support/git_recording.py`).
 """
 

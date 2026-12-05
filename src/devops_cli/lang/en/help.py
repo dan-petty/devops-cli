@@ -440,7 +440,6 @@ class K8sCommandHelp:
     )
     teardown_stack: str = "Teardown deployed application stacks."
     urls: str = "Display ingress and service URLs for deployed stacks."
-    lint: str = "Run KubeLinter static analysis on Kubernetes manifests."
     polaris: str = "Run Polaris cluster best-practice audit."
     pluto: str = "Run Pluto deprecated Kubernetes API detection."
     create_tls_secret: str = "Create Kubernetes TLS secret in cluster namespaces."
@@ -1084,158 +1083,6 @@ class ArgoCommandHelp:
 
 
 @dataclass(frozen=True)
-class CICommandHelp:
-    app: str = (
-        "Run tests, linting, formatting, and type-checks. A run that selects test, security or "
-        "typecheck first waits for a free gate slot, so the gates of parallel agents take turns. "
-        "ci.gate_slots sets how many run at once."
-    )
-    remote: str = "Inspect and watch remote GitHub Actions CI workflow runs."
-    test_cmd: str = "Run unit and integration test suite via pytest."
-    coverage: str = "Run test suite and calculate code coverage percentage."
-    lint: str = "Run static analysis checks and automatically apply fixes (ruff check --fix)."
-    format_cmd: str = "Automatically apply code formatting in-place (ruff format)."
-    typecheck: str = "Run strict static type analysis (mypy)."
-    audit: str = "Audit installed dependencies for known vulnerabilities."
-    filter_keyword: str = "Filter tests by keyword expression."
-    stop_fail: str = "Stop after first failure."
-    num_workers: str = (
-        "Number of parallel worker processes. Unset, a run narrowed to one target module runs "
-        "serially with no collection session; across two or more modules it runs serially up to "
-        "50 collected tests and on a few workers above them, never more than "
-        "PYTEST_XDIST_AUTO_NUM_WORKERS, and the full suite on every logical CPU."
-    )
-    test_paths: str = (
-        "Source or test files, or directories of src/ or tests/, to verify. Narrows the run to "
-        "covering tests; a directory of tests/ runs its test modules. A directory that gives no "
-        "test, and a path that does not exist, are refused. Omit to run the full suite."
-    )
-    selection_fallback: str = (
-        "Run the full suite when a changed source has no covering tests, rather than "
-        "reporting success without verifying it."
-    )
-    repeat: str = (
-        "Run the selected test files N times, one run after another, each in a shuffled order, "
-        "with seeds counting up from --seed. Each run uses the workers of -n, or else the "
-        "workers that a narrowed run of the same files gets, with all tests of one file on one "
-        "worker. 0 runs them once in file order. "
-        "Refuses the whole suite."
-    )
-    repeat_run: str = (
-        "Number of the one --repeat run to start, from 1 to --repeat, with the seed of that run. "
-        "CI starts each run on its own runner. Default: all runs, one after another."
-    )
-    seed: str = (
-        "First shuffle seed for --repeat. Defaults to one derived from HEAD's commit hash; "
-        "has no effect without --repeat."
-    )
-    html_report: str = "Generate HTML coverage report in .data/htmlcov/."
-    build_index: str = "Build on-demand coverage reverse index for fast test selection."
-    auto_fix: str = "Auto-fix violations where possible."
-    format_fix: str = "Apply formatting changes in-place."
-    format_check: str = "Check formatting without writing changes to files."
-    lint_check: str = "Check linting without applying automated fixes."
-    check_all: str = (
-        "Run in check-only mode without automatically applying formatting or lint fixes. "
-        "The hooks row still changes the files that a hook fixes."
-    )
-    hooks_row: str = (
-        "Run the pre-commit hygiene hooks over every tracked file. "
-        "A local run fixes the files that a hook changes."
-    )
-    min_severity: str = "Minimum severity for tests/ (low, medium, high); src/ is scanned at low."
-    fix_all: str = "Auto-fix lint/format before reporting status."
-    docs_fix: str = "Regenerate the documents with 'devops docs generate' before the check."
-    fix_sync: str = "Automatically synchronize dependencies and lockfile."
-    maintain: str = (
-        "Run automated toolchain, dependency freshness, and lockfile maintenance checks."
-    )
-    uv_check: str = "Run uv check for fast static type checking and project validation."
-    lockfile: str = "Verify lockfile consistency and freshness via uv lock --check."
-    outdated: str = "Display outdated dependencies and packages via uv tree --outdated."
-    freshness: str = "Parse a Renovate JSON file report and export dependency freshness gauges."
-    freshness_report: str = "Path to the Renovate JSON report (--report-type=file)."
-    deps: str = "Validate dependency hygiene and imports via deptry."
-    cache: str = (
-        "Reuse a cached verdict when the codebase is unchanged. Results are recorded either way."
-    )
-    force: str = "Bypass CI execution cache and force re-execution of all quality gates."
-    mutate: str = (
-        "Mutation-test functions with mutmut and show each mutant no test killed; never a gate."
-        "\n\n"
-        "Each surviving mutant is shown with its diff, then the killed, survived, timeout and "
-        "no-tests counts. There is no score, and the command exits 0 whatever survives. The "
-        "first run copies the whole source tree into mutants/, mutates it and runs the test "
-        "suite once, serially, which can take hours; later runs reuse mutants/ and its test "
-        "stats. `rm -rf mutants` resets it. If none of the selected functions gives mutmut a "
-        "mutant, as when their bodies are only `...`, mutmut fails with 'nothing matches'; on a "
-        "first run, only after the test suite has run."
-    )
-    mutate_paths: str = (
-        "Source files or directories under src/ to mutate: every function in them, or with "
-        "--changed only the changed ones."
-    )
-    mutate_changed: str = (
-        "Mutate the functions the working tree changed since its merge base with --base, "
-        "untracked files included unless git ignores them."
-    )
-    fail_to_pass: str = (
-        "Replay added or modified tests against the merge-base tree to prove a defect fix's "
-        "tests fail unpatched. A fix that changes no source code needs no proof."
-    )
-    fail_to_pass_head: str = (
-        "Head git revision supplying the overlaid tests/ tree and the head replay tree."
-    )
-    job_time: str = (
-        "Fail when the last runs of a CI job average more than the limit. By default, reads the "
-        "test job of ci.yml over 20 runs, and the jobs Build, Verify and Attest & Tag of the MCP "
-        "Server and Runner images under the job Publish of release.yml over 10 runs, on main. It "
-        "also reads the job DevContainer Image of devcontainer-image.yml over 10 pull request "
-        "runs. Each check has the 360 s limit. An option narrows the run to one check. Reads the "
-        "job times from GitHub's Actions API: one read serves the checks of one workflow and "
-        "stops after a fixed count of runs. Fails when any mean is over the limit or a read is "
-        "short."
-    )
-    shard: str = (
-        "Number of the part of the test suite this run covers, from 1 to --shards. CI runs each "
-        "part on its own runner."
-    )
-    shards: str = (
-        "Number of parts the test suite splits into. Above 1, the run covers one part, checks no "
-        "coverage floor and leaves no cached verdict."
-    )
-    job_time_repo: str = "Repository as owner/name. Default: the origin of the current checkout."
-    job_time_job: str = (
-        "Name of the check whose time is read, as the Actions API names the job, such as "
-        "'Publish / Runner Image / Build'. The time is the run time of that job plus the run "
-        "time of the slowest of its shard jobs named '<name> (...)'. Time in the queue is shown "
-        "but not counted. By default, reads the test job, the six release image jobs and the "
-        "DevContainer Image job. An option narrows the run to one check, which reads push runs."
-    )
-    job_time_workflow: str = "Workflow file that holds the job."
-    job_time_branch: str = "Branch whose push runs are read."
-    job_time_runs: str = "How many of the last runs the mean covers."
-    job_time_limit: str = (
-        "Most seconds the mean of the runs may be. Default: the 300 s of AGENTS.md rule 5 and "
-        "the 60 s of tolerance that the owner allows for the variation of the runners."
-    )
-    job_time_file_issue: str = (
-        "When the mean is over the limit, write the report into the body of the open issue of "
-        "the check, or file one with the priority P0 when none is open. The report replaces the "
-        "report of the last run, the text of a person stays, and no comment is posted. The "
-        "search for the open issue reads the line that the command writes in the body of the "
-        "issue, so a changed title or label files no second issue."
-    )
-    durations: str = (
-        "Write the mean seconds of each test module to tests/module_durations.json, from the JUnit "
-        "reports of the test shards of the last push runs of a workflow on a branch. The split "
-        "of the test shards weighs each module by these seconds. gh downloads the artifacts of "
-        "each run. A run whose artifacts GitHub no longer holds is left out."
-    )
-    durations_runs: str = "How many of the last runs with an ended Tests & Coverage check to read."
-
-
-@dataclass(frozen=True)
 class DevcontainerCommandHelp:
     minikube: str = "Forward the ports of the services of the Minikube stack."
     app: str = "Manage devcontainer configurations."
@@ -1862,7 +1709,7 @@ class RoadmapCommandHelp:
     eval_app: str = (
         "Score the roadmap jobs. grades reads the live result lines of each job in Loki. Each "
         "other command runs a job's real code on committed cases with a chosen model. Each is on "
-        "demand and no part of devops ci."
+        "demand and no part of the test suite."
     )
     eval_stage_limit: str = "Run at most this many cases, the first ones of the set."
     eval_stage_json: str = "Print the report as JSON in place of the table."
@@ -2543,6 +2390,8 @@ class ScanCommandHelp:
 @dataclass(frozen=True)
 class TelemetryCommandHelp:
     app: str = "OpenTelemetry tracing, metrics, and Tempo observability."
+    freshness: str = "Parse a Renovate JSON file report and export dependency freshness gauges."
+    freshness_report: str = "Path to the Renovate JSON report (--report-type=file)."
     status: str = "Show telemetry collector connectivity and service configuration."
     connect: str = (
         "Find the cluster's OpenTelemetry collector, check it answers, and send telemetry there."
@@ -2646,12 +2495,7 @@ class ConfigCommandHelp:
 @dataclass(frozen=True)
 class OpenSpecCommandHelp:
     app: str = (
-        "Check the OpenSpec change folders, regenerate the agent skills and archive a change."
-    )
-    check: str = (
-        "Run the OpenSpec gate: validate every change and archived change, render the "
-        "instructions every agent reads, check release image specs against the publish matrix, and "
-        "find a requirement that two changes rewrite. Exits 1 on any problem."
+        "Scaffold an OpenSpec change folder, regenerate the agent skills and archive a change."
     )
     regenerate: str = (
         "Rewrite the committed OpenSpec skills with `openspec update --force` under an isolated "
@@ -2780,6 +2624,23 @@ class RAGCommandHelp:
 
 @dataclass(frozen=True)
 class TestCommandHelp:
+    fail_to_pass: str = (
+        "Replay added or modified tests against the merge-base tree to prove a defect fix's "
+        "tests fail unpatched. A fix that changes no source code needs no proof."
+    )
+    fail_to_pass_head: str = (
+        "Head git revision supplying the overlaid tests/ tree and the head replay tree."
+    )
+    durations: str = (
+        "Write the mean seconds of each test module to tests/module_durations.json, from the JUnit "
+        "reports of the test shards of the last push runs of a workflow on a branch. The split "
+        "of the test shards weighs each module by these seconds. gh downloads the artifacts of "
+        "each run. A run whose artifacts GitHub no longer holds is left out."
+    )
+    durations_runs: str = "How many of the last runs with an ended Tests & Coverage check to read."
+    durations_repo: str = "Repository as owner/name. Default: the origin of the current checkout."
+    durations_workflow: str = "Workflow file that holds the job."
+    durations_branch: str = "Branch whose push runs are read."
     app: str = "Test suite orchestration, git-diff aware test selector, and load testing."
     run: str = "Execute pytest test suite with optional git-diff aware test selection."
     load: str = "Execute developer-centric load and latency tests against services using k6."
@@ -3004,7 +2865,6 @@ class HelpCatalog:
     kustomize: KustomizeCommandHelp = field(default_factory=KustomizeCommandHelp)
     tools: ToolDocHelp = field(default_factory=ToolDocHelp)
     argo: ArgoCommandHelp = field(default_factory=ArgoCommandHelp)
-    ci: CICommandHelp = field(default_factory=CICommandHelp)
     devcontainer: DevcontainerCommandHelp = field(default_factory=DevcontainerCommandHelp)
     docker: DockerCommandHelp = field(default_factory=DockerCommandHelp)
     grafana: GrafanaCommandHelp = field(default_factory=GrafanaCommandHelp)

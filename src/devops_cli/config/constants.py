@@ -138,10 +138,6 @@ CONST_SETTINGS_SECTION_METADATA: Final[dict[str, tuple[str, str]]] = {
         "Sandbox Configuration (`sandbox`)",
         "Isolated container sandbox runtime, resource limits, and network policy settings.",
     ),
-    "ci": (
-        "CI Gate Configuration (`ci`)",
-        "Limit on how many CPU-heavy `devops ci` gates run at once on one host.",
-    ),
     "ai": (
         "AI & LLM Configuration (`ai`)",
         "AI code review, chat agents, RAG semantic search, and embeddings.",
@@ -272,7 +268,6 @@ CONST_MCP_LAZY_DOMAINS: Final[frozenset[str]] = frozenset(
         "benchmark",
         "brain",
         "branches",
-        "ci",
         "docker",
         "docs",
         "gh",
@@ -349,8 +344,6 @@ CONST_MCP_EXPOSURE_TABLE: Final[tuple[tuple[tuple[str, ...], float, bool, bool],
     (("brain", "search"), 60.0, True, True),
     (("brain", "show"), 60.0, True, True),
     (("brain", "update"), 60.0, False, True),
-    # `--fix` is on by default and rewrites files (#3235).
-    (("ci",), 360.0, False, False),
     (("config", "audit-keys"), 30.0, True, False),
     (("config", "output"), 30.0, True, True),
     (("config", "show"), 30.0, True, False),
@@ -547,9 +540,6 @@ CONST_DOCS_NAME_CHECKED_CLASSES: Final[tuple[str, ...]] = (
     CONST_DOCS_CLASS_PROMPT,
     CONST_DOCS_CLASS_HAND_WRITTEN,
 )
-# Internal runtime variables written and read directly by a subprocess boundary (`gate_slots`)
-# rather than user `Settings` or `CREDENTIALS` (#4910).
-CONST_DOCS_RUNTIME_ENV_VARS: Final[frozenset[str]] = frozenset({"DEVOPS_CLI_GATE_SLOT_HELD"})
 # Dotted identifiers in hand-written docs owned by external tools, OTel attributes, audit records,
 # or review fact catalogs whose prefix matches a top-level `Settings` section (#4910).
 CONST_DOCS_EXTERNAL_DOTTED_KEYS: Final[frozenset[str]] = frozenset(
@@ -708,8 +698,6 @@ CONST_REVIEWS_DIR_NAME = "reviews"
 CONST_LOGS_DIR_NAME = "logs"
 CONST_MODELS_DIR_NAME = "models"
 CONST_CACHE_DIR_NAME = "cache"
-CONST_CI_CACHE_FILENAME = "ci_cache.json"
-CONST_COVERAGE_INDEX_FILENAME = "coverage_index.json"
 # Library contracts, under the data directory: the only place they are written and read (#972).
 CONST_LIBRARIES_DIR_NAME = "libraries"
 # The config and ignore files a review's static scanners are handed in place of any in their
@@ -736,8 +724,8 @@ CONST_REVIEW_SCAN_GOLANGCI_LINT_CONFIG: Final[str] = (
     "      enable:\n"
     "        - lostcancel\n"
 )
-# Bandit's project file. This repository's names the targets `devops ci security` and an
-# unisolated `devops scan report` of the tree both scan; a review hands Bandit an empty one in
+# Bandit's project file. This repository's names the targets that the `bandit-src` and
+# `bandit-tests` hooks and an unisolated `devops scan report` of the tree scan; a review hands Bandit an empty one in
 # its place (#972).
 CONST_BANDIT_INI_NAME: Final[str] = ".bandit"
 # Every status a scan outcome can have, most severe first: outcomes merged into one, such as a
@@ -765,38 +753,17 @@ CONST_AGENT_SCAN_STATUS_WORDS: Final[dict[str, str]] = {
     "clean": "ok",
     "unavailable": "not installed",
 }
-# Click context meta key the `devops ci` group sets when a subcommand only prints its help,
-# so the gate does not announce the root it would check.
-CONST_CI_SUBCOMMAND_SHOWS_HELP_META_KEY: Final[str] = "devops_cli.ci.subcommand_shows_help"
-# A check that averages more than 5 minutes is a P0 bug (AGENTS.md rule 5), so each check must
-# stay inside this budget; past it, the gate names slow checks and the slowest tests from a pytest
-# durations report of this many entries.
-CONST_CI_TEST_BUDGET_SECONDS: Final[float] = 300.0
-CONST_CI_SLOWEST_TESTS_SHOWN: Final[int] = 50
-# The owner allows 1 minute over the budget for the variation of the runners (2026-10-23), so the
-# alarm of `devops ci job-time` fails, and files its P0 issue, only above the sum (#5247).
-CONST_CI_TEST_BUDGET_TOLERANCE_SECONDS: Final[float] = 60.0
-CONST_CI_JOB_TIME_LIMIT_SECONDS: Final[float] = (
-    CONST_CI_TEST_BUDGET_SECONDS + CONST_CI_TEST_BUDGET_TOLERANCE_SECONDS
-)
 # A test shard of CI writes the time of each of its tests to this JUnit XML report, beside the
 # coverage data (`data_file` of pyproject.toml), and `ci.yml` uploads both as the artifact of the
-# shard (#4673). `devops ci durations` reads it. The path is relative to the checkout.
+# shard (#4673). `devops test durations` reads it. The path is relative to the checkout.
 CONST_CI_SHARD_JUNIT_PATH: Final[str] = ".data/junit.xml"
-# The recorded seconds of each test module, which `devops ci durations` writes from the reports
+# The recorded seconds of each test module, which `devops test durations` writes from the reports
 # above and the split of the test shards reads (#5247). The path is relative to the checkout.
 CONST_CI_TEST_DURATIONS_PATH: Final[str] = "tests/module_durations.json"
-# The `-r` summary of a test shard: the reason of each skip (s) in the log (#4673). `-r` replaces
-# the default `fE` of pytest, so the shard asks again for the failed (f) and error (E) tests.
-CONST_CI_SHARD_SUMMARY_CHARS: Final[str] = "fEs"
-# The job of `ci.yml` that joins the shards of the test row: `devops ci job-time` reads the time of
-# this check from its last runs (#2699), so the budget above is checked on the runs of the runner
-# and not on the one run of a pull request. The shard jobs are named `<this name> (shard n of N)`.
+# The job of `ci.yml` that joins the shards of the test suite: `devops test durations` reads the
+# time of each test module from the shard reports of its last runs. The shard jobs are named
+# `<this name> (shard n of N)`.
 CONST_CI_TEST_JOB_NAME: Final[str] = "Tests & Coverage"
-# `devops ci` gate slots (#2336): a directory directly under the data directory, outside the
-# subdirectories that `devops workspace clean` prunes, holds one lock file for each slot.
-CONST_CI_GATE_SLOTS_DIRNAME: Final[str] = "ci-gate-slots"
-CONST_CI_GATE_SLOT_FILENAME: Final[str] = "slot-{index}.lock"
 # The branch form `<type>/<issue>-<slug>` (CONTRIBUTING.md, Naming). The types are those of
 # `release-please-config.json`, and the form is the one the `branch-name` pre-commit hook accepts
 # (#2337).
@@ -855,9 +822,6 @@ CONST_WORKTREE_REGENERABLE_PATHSPECS: Final[tuple[str, ...]] = (
     ":(exclude,glob)**/node_modules/**",
 )
 CONST_GIT_REMOTE_ORIGIN: Final[str] = "origin"
-# Host-folder shares (WSL's drvfs over 9p) answer each file check hundreds of times slower than
-# a Linux filesystem, which multiplies the gate's time for a workspace checked out on them.
-CONST_SLOW_WORKSPACE_FSTYPES: Final[frozenset[str]] = frozenset({"9p", "drvfs"})
 CONST_LLM_CACHE_DIR_NAME = "llm"
 # The prefix of an LLM response cache key.
 CONST_LLM_CACHE_KEY_PREFIX: Final[str] = "llm_"
@@ -2223,9 +2187,7 @@ CONST_CODE_LOADING_ENV_PATTERNS: Final[tuple[str, ...]] = (
     "PYTHONEXECUTABLE",
     "__PYVENV_LAUNCHER__",
 )
-# uv's exit status for a check that ran and failed; it exits 2 when it could not run.
-CONST_UV_EXIT_FAILURE: int = 1
-# zizmor audits whose findings fail `devops scan workflows` and the `devops ci` gate (#861).
+# zizmor audits whose findings fail `devops scan workflows` and the `zizmor` hook (#861).
 # Every other audit's findings are shown and do not fail it.
 CONST_ZIZMOR_BLOCKING_RULES: frozenset[str] = frozenset(
     {"template-injection", "unpinned-uses", "excessive-permissions"}
@@ -2246,11 +2208,6 @@ CONST_ZIZMOR_SEVERITIES: Final[dict[str, str]] = {
     "Informational": "INFO",
 }
 CONST_EXIT_CANCELLED: int = 130
-# The signals that cancel a `devops ci test` run, whose pytest runs in a session of its own that
-# no Ctrl-C, terminal hangup or supervisor's SIGTERM reaches (#1669). The run takes over Ctrl-C's
-# SIGINT too: `asyncio.run`'s own handler raised KeyboardInterrupt at a second Ctrl-C wherever the
-# run was, which could skip the SIGKILL of the stop (#2069).
-CONST_CI_RUN_STOP_SIGNAL_NAMES: Final[tuple[str, ...]] = ("SIGINT", "SIGTERM", "SIGHUP")
 
 CONST_MSG_KEYRING_UNAVAILABLE = "OS Keyring service is unavailable; run in headless CI mode"
 CONST_MSG_BRANCH_INVALID = "Branch name is invalid"
@@ -2709,40 +2666,18 @@ CONST_PYTEST_HOOK_PREFIX: Final[str] = "pytest_"
 # register a fixture, which reaches tests that never import the helper (#1312).
 CONST_PYTEST_FIXTURE_NAME: Final[str] = "fixture"
 # Files whose change can alter the outcome of tests that never import them, so a change to one
-# defeats the coverage index and forces a full `devops ci` run.
+# defeats the coverage index and forces a full test run.
 CONST_FULL_RUN_TRIGGER_NAMES: Final[frozenset[str]] = frozenset(
     {CONST_CONFTEST_FILENAME, "pyproject.toml", "uv.lock", ".python-version"}
 )
 
-# ── Mutation Testing (mutmut 3.8, `devops ci mutate`) ────────────────────────
-# How mutmut names what it mutates, a closed domain it defines (`mangle_function_name`): a
-# module-level function is `<module>.x_<function>`, a method of a module-level class
-# `<module>.xǁ<Class>ǁ<method>`, and each of their mutants that name, `__mutmut_` and a number.
-CONST_MUTMUT_FUNCTION_PREFIX: Final[str] = "x_"
-CONST_MUTMUT_CLASS_SEPARATOR: Final[str] = "ǁ"
-CONST_MUTMUT_METHOD_PREFIX: Final[str] = f"x{CONST_MUTMUT_CLASS_SEPARATOR}"
-CONST_MUTMUT_MUTANT_INFIX: Final[str] = "__mutmut_"
-# mutmut leaves a decorated function alone unless this is its one, bare, decorator.
-CONST_MUTMUT_MUTABLE_DECORATORS: Final[frozenset[str]] = frozenset({"staticmethod", "classmethod"})
-# The function names mutmut never mutates (`NEVER_MUTATE_FUNCTION_NAMES`).
-CONST_MUTMUT_NEVER_MUTATED_NAMES: Final[frozenset[str]] = frozenset(
-    {"__getattribute__", "__setattr__", "__new__"}
-)
-# `mutmut results` statuses: those the report counts, and those of a mutant no test killed.
-CONST_MUTMUT_COUNTED_STATUSES: Final[tuple[str, ...]] = (
-    "killed",
-    "survived",
-    "timeout",
-    "no tests",
-)
-CONST_MUTMUT_SURVIVING_STATUSES: Final[tuple[str, ...]] = ("survived", "no tests")
-# ── Fail-to-Pass Test Replay (`devops ci fail-to-pass`, #844) ────────────────
+# ── Fail-to-Pass Test Replay (`devops test fail-to-pass`, #844) ────────────────
 # A changed test file that imports a module the fix adds cannot be collected on base; without
 # `--continue-on-collection-errors` pytest then runs none of the other changed files (#861).
 # The replay keeps the `addopts` of the tree, so a test runs with the plugins, the Hypothesis
 # profile and the `addopts` value of a normal run, and a test that reads them passes (#5599).
 # `-n 0` comes after `addopts` and overrides their `-n logical`: the replay starts no xdist
-# worker, and so takes no gate slot.
+# worker.
 CONST_FAIL_TO_PASS_PYTEST_FLAGS: Final[tuple[str, ...]] = (
     "-n",
     "0",
@@ -5206,16 +5141,6 @@ CONST_OUTPUT_FORMAT_YAML: Final[str] = "yaml"
 CONST_OUTPUT_FORMATS: Final[frozenset[str]] = frozenset(
     {CONST_OUTPUT_FORMAT_TABLE, CONST_OUTPUT_FORMAT_JSON, CONST_OUTPUT_FORMAT_YAML}
 )
-# The trees that the `constructs` scan reads, and the `files` globs of each rule: the network
-# construct rules hold src/, the test rules hold tests/, and the color literal rule holds the
-# hand-written CSS of the docs site (#4745).
-CONST_AST_GREP_SCAN_ROOTS: Final[tuple[str, ...]] = ("src", "tests", "docs/assets/css/site")
-CONST_AST_GREP_SCAN_ARGS: Final[tuple[str, ...]] = (
-    "scan",
-    "--error=unused-suppression",
-    "--error=no-suppress-all",
-    *CONST_AST_GREP_SCAN_ROOTS,
-)
 # Who adjudicated a recorded finding when nothing says. The feedback exporter defaulted to
 # "human", which routed every finding the verifier never reached into the human
 # ground-truth bucket -- the one part of that dataset trusted because a person wrote it.
@@ -6078,21 +6003,6 @@ CONST_OPENSPEC_ISOLATED_SETTINGS: Final[tuple[tuple[str, str], ...]] = (
     ("profile", "custom"),
     ("workflows", json.dumps(list(CONST_OPENSPEC_WORKFLOWS))),
 )
-# The artifacts whose instructions the gate renders for a probe change, and that change's name.
-CONST_OPENSPEC_INSTRUCTION_ARTIFACTS: Final[tuple[str, ...]] = (
-    "proposal",
-    "specs",
-    "design",
-    "tasks",
-    "apply",
-)
-CONST_OPENSPEC_PROBE_CHANGE: Final[str] = "gate-probe"
-# The delta operations that rewrite a requirement a spec already holds: of the four OpenSpec
-# defines, all but ADDED. Two active changes that apply one to one requirement overwrite each other
-# when both archive, and the tool says nothing.
-CONST_OPENSPEC_REWRITING_OPERATIONS: Final[frozenset[str]] = frozenset(
-    {"MODIFIED", "REMOVED", "RENAMED"}
-)
 # The marker in scaffolded lines that an author must replace before merging.
 CONST_OPENSPEC_SCAFFOLD_MARKER: Final[str] = "<!-- devops-openspec-new: replace -->"
 # The path prefixes considered non-observable when deciding skip_specs.
@@ -6106,30 +6016,6 @@ CONST_OPENSPEC_NON_OBSERVABLE_PREFIXES: Final[tuple[str, ...]] = (
 # only presence or compares a presence call with a boolean literal in a tuple certifies
 # an object exists without verifying its values or behavior (#851).
 CONST_PRESENCE_CHECK_NAMES: Final[frozenset[str]] = frozenset({"callable", "hasattr", "isinstance"})
-# The names of every row in the CI check registry, in registry order (#5451).
-CONST_CI_CHECK_ROW_NAMES: Final[tuple[str, ...]] = (
-    "test",
-    "lint",
-    "format",
-    "typecheck",
-    "audit",
-    "security",
-    "actionlint",
-    "zizmor",
-    "docs",
-    "uv-check",
-    "lockfile",
-    "build",
-    "outdated",
-    "deps",
-    "constructs",
-    "devcontainer",
-    "hadolint",
-    "hooks",
-    "openspec",
-    "bwrap",
-    "kube-linter",
-)
 
 # ── Content Store Constants (#4761) ──────────────────────────────────────────
 CONST_STORE_MULTIPART_BYTES: Final[int] = 64 * 1024 * 1024  # 64 MiB

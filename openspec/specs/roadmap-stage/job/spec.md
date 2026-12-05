@@ -320,14 +320,14 @@ The stage Job SHALL count its item in `devops_cli_roadmap_stage_total` before it
 - **THEN** their `OTEL_RESOURCE_ATTRIBUTES` entries carry different `service.instance.id` values with plain `value` fields and no `valueFrom`
 
 #### Scenario: Admission policy admits plain instance ids and rejects fieldRef
-- **WHEN** `uv run devops ci --check --only k8s` validates the stage Job policy
+- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` validates the stage Job policy
 - **THEN** built stage Jobs pass and an env entry using `valueFrom.fieldRef` is refused
 
 ### Requirement: Stage dashboards and alerts aggregate concurrent stage pods
 Stage queries in `k8s/devops/dashboards/devops-cli.json` SHALL aggregate away `instance` so concurrent stage pods combine into one `roadmap-stage` series, and `RoadmapStageGitHubRequestsHigh` SHALL sum by `instance`.
 
 #### Scenario: Concurrent stage pods show one line in dashboards and alerts evaluate cleanly
-- **WHEN** `uv run devops ci --check --only k8s` and `uv run devops ci test tests/prometheus/test_dashboard_queries.py tests/prometheus/test_k8s_monitoring_alerting.py` run on the dashboard and alert fixtures
+- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` and `uv run pytest -n 4 tests/prometheus/test_dashboard_queries.py tests/prometheus/test_k8s_monitoring_alerting.py` run on the dashboard and alert fixtures
 - **THEN** concurrent `roadmap-stage` instances sum into one `job="roadmap-stage"` dashboard series and promtool passes
 
 ### Requirement: Stage Job count rationale drops one model tier

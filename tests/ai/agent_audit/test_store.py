@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from devops_cli.ai.agent_audit.finding import Finding
 
 _DAY = date(2026, 1, 2)
-_SIGNATURE = "uv run devops ci test <path> | exit 1: failed <path>"
+_SIGNATURE = "uv run pytest <path> | exit 1: failed <path>"
 
 
 def _finding(

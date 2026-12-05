@@ -255,7 +255,7 @@ The instruments module SHALL declare `devops_cli_roadmap_inbox_items` as a gauge
 
 #### Scenario: The instrument list holds the inbox gauge
 - **WHEN** The telemetry instruments are listed
-- **THEN** The list holds `devops_cli_roadmap_inbox_items` with kind Gauge, unit `1` and a description naming `repo` and `kind`, and `uv run devops ci docs` reports no error
+- **THEN** The list holds `devops_cli_roadmap_inbox_items` with kind Gauge, unit `1` and a description naming `repo` and `kind`, and `uv run devops docs check` reports no error
 
 ### Requirement: The metrics row and inbox command send the count of each counted kind
 `emit_inbox_counts` SHALL send one value of `devops_cli_roadmap_inbox_items` for each kind of `COUNTED_KINDS`, with the repository as the label `repo` and the kind as `kind`. The metrics row and `inbox_cmd` SHALL call it.
@@ -328,5 +328,5 @@ The implement job SHALL send one sample of `devops_cli_roadmap_step_seconds` wit
 No series of the Service metrics SHALL carry a label named item, branch or worktree.
 
 #### Scenario: The Service series of the metrics registry
-- **WHEN** `uv run devops ci test tests/telemetry/test_service_counter_series.py` runs.
+- **WHEN** `uv run pytest -n 4 tests/telemetry/test_service_counter_series.py` runs.
 - **THEN** The case `test_no_service_series_carries_an_item_branch_or_worktree_label` primes the Service counters, walks each sample of the metrics registry, and finds no label named item, branch or worktree on any of them.

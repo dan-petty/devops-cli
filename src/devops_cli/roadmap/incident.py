@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
 
-from devops_cli.ci.job_time import raise_incident_alarm
 from devops_cli.config.constants import CONST_GIT_MAIN_BRANCH
 from devops_cli.config.defaults import DEFAULT_HTTP_TIMEOUT_SECONDS
 from devops_cli.exceptions.git import GitHubOperationError
@@ -55,6 +54,40 @@ _SECURITY_VALUE_RE: Final[re.Pattern[str]] = re.compile(
     re.IGNORECASE,
 )
 _REVERT_COMMIT_RE: Final[re.Pattern[str]] = re.compile(r"^revert\b", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class Alarm:
+    """The alarm issue of an incident class: its number, and whether this run filed it or
+    commented on it."""
+
+    number: int
+    filed: bool
+
+
+def raise_incident_alarm(
+    client: GitHubClient,
+    repo: str,
+    *,
+    search_marker: str,
+    marker: str,
+    title: str,
+    body: str,
+    repeat_comment: str,
+    labels: Sequence[str],
+) -> Alarm:
+    """Keep one open issue for each alarm class marker; comment on the open issue on a repeat
+    (#5477)."""
+    held = sorted(
+        hit.number
+        for hit in client.search_issue_bodies(repo, search_marker)
+        if hit.state == "open" and marker in (hit.body or "")
+    )
+    if held:
+        client.create_issue_comment(repo, held[0], repeat_comment)
+        return Alarm(number=held[0], filed=False)
+    number = client.create_issue(repo, title=title, body=body, labels=labels)
+    return Alarm(number=number, filed=True)
 
 
 @dataclass(frozen=True)
@@ -519,7 +552,6 @@ def run_incident_job(
             body=body,
             repeat_comment=repeat_comment,
             labels=_INCIDENT_LABELS,
-            replace_report=False,
         )
         if alarm.filed:
             opened.append(alarm.number)

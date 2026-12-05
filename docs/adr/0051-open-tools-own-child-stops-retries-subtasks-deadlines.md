@@ -74,3 +74,7 @@ devops-cli stops children, retries calls, runs sub-tasks and keeps deadlines wit
 ## More Information
 
 The delivery issues carry the API mapping of each mechanism. This record keeps the rules of ADR 0007.
+
+## Status History
+
+- 2026-12-05: Fact out of date: Locks, filelock left the dependencies with the gate slots (#8042); #8516 adds it back for the quota ledger.

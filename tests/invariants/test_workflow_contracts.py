@@ -232,7 +232,7 @@ def _argv(hook: dict[str, Any]) -> list[str]:
 
 # The default limit of the shell tool of an agent, which runs `git push` and so the pre-push
 # hooks, and the time that a push takes outside the hook limits: the start of pre-commit, the
-# transfer to GitHub, and the stop of the rows of two `devops ci` hooks after their limits, each
+# transfer to GitHub, and the stop of the hooks after their limits, each
 # at most SIGINT, SIGTERM and the reap with 3 s each. An inner limit ends before the limit around
 # it (#4775).
 AGENT_SHELL_LIMIT_SECONDS = 120
@@ -255,7 +255,7 @@ def _pre_push_overrun(hooks: list[dict[str, Any]]) -> list[str]:
 def test_the_pre_push_hooks_end_before_the_agent_shell_limit() -> None:
     """Each pre-push hook runs under coreutils `timeout`, and the limits and the rest of the push
     add up to less than the 120 s default limit of the agent shell. So a hook at its limit fails
-    with its name, and `devops ci` stops its rows, before the shell ends the push (#4775)."""
+    with its name, and pre-commit stops its hooks, before the shell ends the push (#4775)."""
     assert _pre_push_overrun(_pre_push_hooks()) == []
 
 
@@ -270,7 +270,7 @@ def test_a_pre_push_sum_past_the_shell_limit_or_a_hook_with_no_limit_is_refused(
     assert (
         _pre_push_overrun(hooks(f"timeout {hook_seconds - 6} sh -c true", "timeout 6 true")),
         _pre_push_overrun(hooks(f"timeout {hook_seconds - 2} true")),
-        _pre_push_overrun(hooks("timeout 20 true", "uv run devops ci --check --only format")),
+        _pre_push_overrun(hooks("timeout 20 true", "uv run pre-commit run --all-files")),
     ) == (["121 s"], [], ["h1"])
 
 
@@ -357,8 +357,7 @@ def _required_check_skip_problems(
     }
     safe_conditions = {
         None,
-        "github.event_name != 'schedule'",
-        "${{ !cancelled() && github.event_name != 'schedule' }}",
+        "${{ !cancelled() }}",
     }
     problems: list[str] = []
     for check_name, workflow in required.items():

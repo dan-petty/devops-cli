@@ -387,7 +387,7 @@ def test_check_tracked_diff_compares_content_in_a_linked_worktree(
     nested_worktree: tuple[Path, Path],
 ) -> None:
     """In a linked worktree, where `.git` is a file, a tracked file rewritten unchanged is not
-    a mutation and an edited one is. `devops ci` regenerates the docs while the tests run, so
+    a mutation and an edited one is. the `docs-check` hook regenerates the docs while the tests run, so
     requiring `.git/index` failed the gate from every worktree."""
     _, worktree = nested_worktree
     touched, edited = worktree / ".gitignore", worktree / "pyproject.toml"

@@ -4,7 +4,7 @@
 Kubernetes stops the pod of a Job for its deadline, an eviction or a node drain with SIGTERM. The
 metrics since the last export were lost then. The child case starts a real interpreter: the
 handler before is the default action there, and that action ends the process. `PYTHONPATH` names
-this tree's `src`, so a replay of `devops ci fail-to-pass --base origin/main` runs the base source.
+this tree's `src`, so a replay of `devops test fail-to-pass --base origin/main` runs the base source.
 Each case imports the handler module in its body, so a replay on the base collects every case.
 """
 

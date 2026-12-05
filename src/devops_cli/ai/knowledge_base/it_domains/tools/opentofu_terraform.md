@@ -107,7 +107,7 @@ tofu import aws_s3_bucket.data_lake my-bucket-name
 
 ## 6. General Standards & Reference Guidelines
 
-- **HCL Formatting**: All files must be formatted with `tofu fmt` (checked during `devops ci`).
+- **HCL Formatting**: All files must be formatted with `tofu fmt` (no hook checks it).
 - **File Structure**:
   - `main.tf`: Primary resource declarations.
   - `variables.tf`: Input variable declarations with types and descriptions.

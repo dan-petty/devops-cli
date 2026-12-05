@@ -1,6 +1,6 @@
 """The SearXNG service (#3924): its row of the cluster Secret table.
 
-The form of the manifests under `k8s/devops/searxng/` is the work of the `k8s` row of `devops ci`
+The form of the manifests under `k8s/devops/searxng/` is the work of the `kubeconform` hook
 and of kube-linter, and `devops k8s searxng-check` checks the live service: its engines, its JSON
 reply and the engines that stay off. No test asserts a value of the manifests (#6060).
 """

@@ -7,9 +7,9 @@ This document serves as the authoritative operational manual for developers, mai
 ## 1. Engineering Principles & Methodology
 
 All routine operations in `devops-cli` adhere to six core engineering tenets:
-1. **Deterministic Execution**: Workflows run through standardized CLI commands (`devops ci`, `devops docs`, `uv`) to guarantee reproducible outcomes across local DevContainers and GitHub Actions CI.
+1. **Deterministic Execution**: Workflows run through standardized CLI commands (`pre-commit`, `make`, `devops docs`, `uv`) to guarantee reproducible outcomes across local DevContainers and GitHub Actions CI.
 2. **Zero-Plaintext Credentials**: No token is stored in git, configuration or logs. Tokens (GitHub, OpenAI, Claude, Grafana, ArgoCD) come from a secret store. Examples are the OS Keyring (`devops config set`, Python `keyring`), the credential store of the owning tool and a Kubernetes Secret in the cluster.
-3. **Strict Quality Assurance**: Changes must pass every check that `devops ci` runs before merging ([`SDLC.md`](SDLC.md), Phase 4, lists them).
+3. **Strict Quality Assurance**: Changes must pass every hook of `.pre-commit-config.yaml` and every test before merging ([`SDLC.md`](SDLC.md), Phase 4, lists them).
 4. **Target Branch & Non-Merge Policy**: Every topic PR targets `main`, and nobody pushes to `main`. Only a person merges a pull request ([`AGENTS.md`](../AGENTS.md)).
 5. **Dynamic Documentation Freshness**: Command matrices, CLI reference guides, and FastMCP schemas are generated dynamically through code introspection (`devops docs generate`) and verified in CI (`devops docs check`).
 6. **Mandatory Defect Incident Tracking (Zero Unrecorded CLI Errors/Warnings)**: Whenever a CLI command produces an unhandled error, subcommand failure, crash, diagnostic warning, or unexpected behavior, agents and maintainers must first search the open issues (`devops gh api "search/issues?q=repo:<owner>/<repo>+is:issue+is:open+<check or error text>"`) and, when one covers the defect, comment there with the new evidence and file nothing. Else they must promptly file it as a candidate (`devops roadmap intake --title "fix(<scope>): …" --body-file <file> --confirm`), in the shape of the standardized bug report template. Intake checks it for a duplicate, labels its type, Status, Value, Effort and Priority, and puts it in the backlog; adjust labels or set a milestone with `devops gh issue edit` afterward if needed. [`SDLC.md`](SDLC.md), Phase 1, Roadmap & Backlog Synchronization, gives the rules of a filed candidate.
@@ -28,11 +28,11 @@ The following matrix categorizes all project routine tasks by operational layer,
 | **Inner Loop (Daily / Per Edit)** | Constant & Config Placement | Step 3 | Manual / Refactor | Put each table beside its one owner, and in `config/` once a second package imports it; put messages in `lang/en/` | No hardcoded string literals in command code |
 | **Inner Loop (Daily / Per Edit)** | Targeted Linting & Formatting | Step 4 | `uv run ruff check --fix <file>` | Fast focused linting on modified files | `ruff check` reports 0 errors |
 | **Inner Loop (Daily / Per Edit)** | Targeted Type Checking | Step 5 | `uv run mypy --strict <file>` | Strict type validation on modified modules | 0 type errors across modified files |
-| **Inner Loop (Daily / Per Edit)** | Targeted Unit Testing | Step 6 | `uv run devops ci test <test-file>` | Fast isolated testing of active features/fixes, with xdist workers sized to the selection | Targeted tests pass |
+| **Inner Loop (Daily / Per Edit)** | Targeted Unit Testing | Step 6 | `uv run pytest -n 4 <test-file>` | Fast isolated testing of active features/fixes | Targeted tests pass |
 | **Inner Loop (Daily / Per Edit)** | Telemetry, Log & CLI Output Review | Step 7 | `devops telemetry status` / log inspection | Inspect CLI command outputs, `.data/logs/`, metrics, and tracing spans for performance bottlenecks, misconfigurations, and warnings | Clean logs, no warnings, nominal latencies |
 | **Final Pre-Commit / Pre-PR** | Documentation Sync | Step 1 | `uv run devops docs generate` | CLI introspection, the command group pages, the command matrix of `docs/CLI_REFERENCE.md`, and code-span path verification across hand-written docs | `uv run devops docs check` passes |
 | **Final Pre-Commit / Pre-PR** | Full Parallel Test Suite | Step 2 | `uv run pytest` | Complete parallel test run (`addopts`' `-n logical --dist worksteal`) | All tests pass |
-| **Final Pre-Commit / Pre-PR** | Full CI Validation Suite | Step 3 | `uv run devops ci` | Runs the full automated verification suite by hand, when you want it before the push. The required checks of CI gate the merge | All checks show `✓ pass` |
+| **Final Pre-Commit / Pre-PR** | Full CI Validation Suite | Step 3 | `make lint` and `make test` | Runs the hooks and the tests by hand, when you want them before the push. The required checks of CI gate the merge | Each hook and each test passes |
 | **Final Pre-Commit / Pre-PR** | Observability, Log & Trace Audit | Step 4 | `devops telemetry status` / `.data/logs/` | Audit CLI command outputs, application logs, metrics, and OpenTelemetry tracing data for performance issues and misconfigurations | Zero unhandled exceptions or warnings in logs/spans |
 | **Feature / PR Lifecycle** | Branch Creation | Step 1 | `devops repos worktrees add <issue> --type <type> --slug <slug>` | Dedicated worktree and topic branch off the fetched `origin/main`, named as [CONTRIBUTING.md](../CONTRIBUTING.md#5-naming) says; the command takes over a staged branch that the App pushed for the issue, and refuses an issue that a worktree or any other pushed branch already holds | Clean worktree based on `origin/main` |
 | **Feature / PR Lifecycle** | PR Submission | Step 2 | `devops pr create --title "<type>(<scope>): <summary>"` | Opens a draft PR into `main` per [CONTRIBUTING.md](../CONTRIBUTING.md#pull-request-life-cycle); the title becomes the changelog line | Draft PR opened with Conventional Commit title |
@@ -42,11 +42,11 @@ The following matrix categorizes all project routine tasks by operational layer,
 | **Feature / PR Lifecycle** | Human Squash Merge | Step 6 | GitHub web UI (a person) | Maintainer squash-merges the approved PR into `main` | PR merged and topic branch deleted |
 | **Feature / PR Lifecycle** | Remote Branch Audit & Pruning | Step 7 | `git fetch --prune origin` | Prunes merged, closed, or superseded remote tracking branches | Zero orphan remote branches on origin |
 | **Release (scheduled)** | Release Pull Request Merge | Every 6 hours | `release-merge.yml`, or a person in the GitHub web UI | The workflow merges the release-please pull request when it passes the guards; a person can merge it at any time or hold it with the label `hold-release`. `release.yml` then publishes. Agents have no step ([`RELEASE_CYCLE.md`](../RELEASE_CYCLE.md)) | GitHub release, tag, packages and images published |
-| **Security & Audits** | Dependency Security Audit | Weekly | `uv run devops ci audit` (`uv audit`, `osv-scanner`) | Scans installed packages and the root `package-lock.json` of the Node tools for known vulnerabilities | 0 known vulnerabilities |
+| **Security & Audits** | Dependency Security Audit | Weekly | `uv run pre-commit run uv-audit --hook-stage manual --all-files` and `uv run pre-commit run osv-scanner --hook-stage manual --all-files` | Scans installed packages and the root `package-lock.json` of the Node tools for known vulnerabilities | 0 known vulnerabilities |
 | **Security & Audits** | Ignore Entry Renewal | Daily / Pre-PR | `git grep -n 'expired_at:' -- '.*-ignore.yaml' .trivyignore.yaml` | Renews or drops each ignore entry before its `expired_at` date, as [SECURITY.md](../SECURITY.md#a-finding-with-no-fix) says | No entry is past its date; the image scans and the audit pass |
-| **Security & Audits** | Static Security Scan (SAST) | Weekly | `uv run devops ci security` (`bandit`) | Static security scan for code vulnerabilities | 0 issues in `src/`; 0 high/medium issues in `tests/` |
+| **Security & Audits** | Static Security Scan (SAST) | Weekly | `uv run pre-commit run bandit-src --hook-stage manual --all-files` and `uv run pre-commit run bandit-tests --hook-stage manual --all-files` | Static security scan for code vulnerabilities | 0 issues in `src/`; 0 high/medium issues in `tests/` |
 | **Security & Audits** | Kubernetes Manifest Scans | Per Manifest Change | `devops k8s lint k8s/devops` / `devops k8s check-deprecated k8s/devops` / `devops scan trivy <dir> --type config` | Validates manifests against K8s security best practices (cluster health: `devops k8s audit`) | Zero deprecated APIs or misconfigurations |
-| **Security & Audits** | Codebase Deduplication & Invariant Audit | Weekly / Pre-PR | `uv run ruff check --config pyproject.toml .` && `uv run devops ci test tests/invariants/test_architectural_invariants.py tests/commands/test_ruff_complexity_cap.py` | Ruff `C901` caps complexity at 10 and `PLR1702` caps nesting at 4 blocks; the tests hold their configuration, the `C901` marker ceiling and shared helper adoption | Zero invariant violations |
+| **Security & Audits** | Codebase Deduplication & Invariant Audit | Weekly / Pre-PR | `uv run ruff check --config pyproject.toml .` && `uv run pytest -n 4 tests/invariants/test_architectural_invariants.py tests/commands/test_ruff_complexity_cap.py` | Ruff `C901` caps complexity at 10 and `PLR1702` caps nesting at 4 blocks; the tests hold their configuration, the `C901` marker ceiling and shared helper adoption | Zero invariant violations |
 | **Observability & Diagnostics** | Command Output, Logs, Metrics & Trace Audit | Continuous / On Execution | `devops telemetry status` / `devops telemetry logfire` | Comprehensive review of command outputs, application logs (`.data/logs/`), metrics, and tracing spans for latency, misconfigurations, and warnings | Nominal latencies, zero unhandled errors/warnings |
 | **Workspace & Sync** | DevContainer Lifecycle Hooks | Daily / On Start | `devops devcontainer run-lifecycle --post-start` | Cross-platform container initialization tasks | All lifecycle tasks complete successfully |
 | **Workspace & Sync** | Multi-Repo Synchronization | Daily / On Demand | `devops repos sync` / `devops repos list` | Pulls upstream changes across all managed repos | All repositories up to date |
@@ -112,7 +112,7 @@ flowchart TD
    ```
 9. **Run Targeted Unit Tests**:
    ```bash
-   uv run devops ci test tests/test_<feature>.py -k <test_name>
+   uv run pytest -n 4 tests/test_<feature>.py -k <test_name>
    ```
 10. **Review CLI Command Outputs, Application Logs, Metrics & Tracing Data**:
    - Actively inspect terminal command outputs, application logs (under `.data/logs/`), metrics, and distributed tracing spans (`@trace_span` / Logfire / OpenTelemetry) emitted during execution.
@@ -132,7 +132,8 @@ Executed at the final stage of work after all iterative feature modifications an
    ```
 2. **Optional: Run the Full Local CI Validation Suite by Hand**: The pre-push hook runs only the fast static checks, and the required checks of CI gate the merge ([`docs/SDLC.md`](SDLC.md), Phase 4).
    ```bash
-   uv run devops ci
+   make lint
+   make test
    ```
 3. **Audit Observability, Telemetry & Application Logs**:
    - Review execution durations, OpenTelemetry spans, metric gauges, and application log output generated during test runs and CLI executions.
@@ -159,7 +160,7 @@ sequenceDiagram
     actor Maintainer as Human Maintainer
 
     Dev->>Git: devops repos worktrees add <issue> --type <type> --slug <slug>
-    Dev->>Git: Code, Test, Format, devops ci
+    Dev->>Git: Code, Test, Format, make lint
     Dev->>Hub: git push -u origin <branch>
     Dev->>Hub: devops pr create (opens a draft into main)
     Hub->>CI: Trigger CI Validation
@@ -187,14 +188,14 @@ Executed weekly, or when dependencies are updated.
 #### 1. Dependency Vulnerability Audit (`uv audit`, `osv-scanner`)
 - **Frequency**: Weekly & in every CI run.
 - **Methodology**: Scans packages in `uv.lock` against Open Source Vulnerabilities (OSV) database, and the root `package-lock.json` of the Node tools against the OSV database via `osv-scanner`, without installing it.
-- **Command**: `uv run devops ci audit`, or `uv audit` and `osv-scanner scan source --lockfile package-lock.json`.
+- **Command**: `uv run pre-commit run uv-audit --hook-stage manual --all-files`, or `uv audit` and `osv-scanner scan source --lockfile package-lock.json`.
 - **Ignore entries**: An entry in an ignore file (`.trivyignore.yaml`, `osv-scanner.toml`) expires by itself, and the scan fails on its expiry date. Before the date, renew or drop the entry as [SECURITY.md](../SECURITY.md#a-finding-with-no-fix) says. This document does not repeat that rule.
 
 #### 2. Static Application Security Testing (SAST - `bandit`)
 - **Frequency**: Pre-commit / CI gate.
 - **Methodology**: Analyzes AST for common security pitfalls (unsafe subshell calls, hardcoded passwords, weak crypto).
 - **Scope**: `src/` at low severity and above, and `tests/` at medium and above: the targets `.bandit` names, with the four low rules it skips (B404, B603, B110, B112) and the reasons it gives. A `# nosec` in `src/` names its rules and, after a second `#`, the reason.
-- **Command**: `uv run devops ci security`, or `uv run bandit -r src --ini .bandit --severity-level low` and `uv run bandit -r tests --ini .bandit --severity-level medium`.
+- **Command**: `uv run pre-commit run bandit-src --hook-stage manual --all-files`, or `uv run bandit -r src --ini .bandit --severity-level low` and `uv run bandit -r tests --ini .bandit --severity-level medium`.
 
 #### 3. Kubernetes & IaC Security Scans
 - **Frequency**: Whenever `k8s/devops/` manifests are modified. dan-petty/homelab scans the manifests of its environment tree in its own CI.
@@ -296,12 +297,12 @@ Executed on workspace initialization (DevContainer startup) or on-demand.
 
 | Failure Scenario | Root Cause | Remediation Procedure |
 | :--- | :--- | :--- |
-| `devops ci` fails at `format` | Unformatted code or non-compliant line lengths | Run `uv run ruff format .` and re-run `devops ci`. |
-| `devops ci` fails at `lint` | Unused imports, bad syntax, or sorting violations | Run `uv run ruff check --fix .` and resolve manual warnings. |
-| `devops ci` fails at `typecheck` | Missing type annotations or strict type mismatch | Run `uv run mypy --strict src` to pinpoint offending line and type. |
-| `devops ci` fails at `docs` | CLI commands or flags changed without updating docs | Run `uv run devops docs generate` and verify with `devops docs check`. |
+| Hook `ruff-format` fails | Unformatted code or non-compliant line lengths | Run `uv run ruff format .` and re-run the hook. |
+| Hook `ruff-check` fails | Unused imports, bad syntax, or sorting violations | Run `uv run ruff check --fix .` and resolve manual warnings. |
+| Hook `mypy` fails | Missing type annotations or strict type mismatch | Run `uv run mypy --strict src` to pinpoint offending line and type. |
+| Hook `docs-check` fails | CLI commands or flags changed without updating docs | Run `uv run devops docs generate` and verify with `devops docs check`. |
 | `pytest` intermittent test failures | Non-deterministic test ordering in multi-threaded code | Ensure assertions use order-independent checks (`any(...)` or sets) rather than fixed array indices. |
 | `uv audit` reports vulnerability | A dependency has a known security advisory | Run `uv lock --upgrade-package <name>` and verify compatibility. |
 | `osv-scanner` reports vulnerability | A package in the root `package-lock.json` has a known security advisory | Bump the devDependency in `package.json` and run `npm install --package-lock-only --ignore-scripts`. When no release holds the fix, add an entry to `osv-scanner.toml` ([A Finding with No Fix](../SECURITY.md#a-finding-with-no-fix)). |
-| `devops ci audit` says an audit could not run | The registry is unreachable, network failed or binary missing; uv exits 2, osv-scanner exits with non-zero status other than 1 | Read the output above the verdict, restore the network or tool installation and re-run. |
+| Hook `uv-audit` or `osv-scanner` says an audit could not run | The registry is unreachable, network failed or binary missing; uv exits 2, osv-scanner exits with non-zero status other than 1 | Read the output above the verdict, restore the network or tool installation and re-run. |
 | Agent PR targeting error | Topic PR opened against a base other than `main` | Update PR base branch via `devops pr edit <id> --base main`. |

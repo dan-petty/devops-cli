@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 
 # OpenBLAS parks an idle thread per CPU in each process that loads numpy, against pids.max.
-# pytest-randomly (`devops ci test --repeat`) loads numpy before this line, so that run keeps them.
+# pytest-randomly (`pytest -p randomly`) loads numpy before this line, so that run keeps them.
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 # Textual reads its animation level once, on import. Off, a tab switch moves its underline at once
 # instead of over 0.3 s of frames that the pilot waits out after every key and pause (#1725).
@@ -34,8 +34,8 @@ import sys
 import tempfile
 import threading
 import weakref
-from collections.abc import Callable, Generator, Iterator
-from contextlib import ExitStack, contextmanager
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -576,7 +576,7 @@ def _is_allowed_process(words: list[str]) -> bool:
     therefore starts only in a test with the `bwrap` mark, which runs the real sandbox. kubectl
     has no allowance, also not for its offline renderers `kubectl kustomize` and `kubectl patch
     --local`: a test doubles the process edge and starts no real tool (ADR 0007), and a runner Job
-    has no cluster token (#5132). The `k8s` row of `devops ci` renders the committed manifests.
+    has no cluster token (#5132). The `kubeconform` hook renders the committed manifests.
     """
     if not words:
         return True
@@ -994,8 +994,6 @@ def _hermetic_floor_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """Session temporary directory holding floor double files outside test tmp_path (#2165)."""
     floor_dir = tmp_path_factory.mktemp("hermetic_floor")
     (floor_dir / "tiktoken_cache").mkdir(parents=True, exist_ok=True)
-    mounts_file = floor_dir / "proc_mounts"
-    mounts_file.write_text("/dev/root / ext4 rw,relatime 0 0\n", encoding="utf-8")
     proc_root = floor_dir / "proc"
     proc_root.mkdir(parents=True, exist_ok=True)
     (floor_dir / "process_table").mkdir()
@@ -1034,16 +1032,6 @@ def isolate_tiktoken_cache(_hermetic_floor_dir: Path, monkeypatch: pytest.Monkey
     monkeypatch.setenv("TIKTOKEN_CACHE_DIR", cache_str)
     monkeypatch.setenv("DATA_GYM_CACHE_DIR", cache_str)
     return cache_dir
-
-
-@pytest.fixture(autouse=True)
-def isolate_proc_mounts(_hermetic_floor_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Ensure tests see an isolated mounts table rather than /proc/mounts (#2165)."""
-    mounts_file = _hermetic_floor_dir / "proc_mounts"
-    import devops_cli.ci.diagnostics as diag
-
-    monkeypatch.setattr(diag, "_PROC_MOUNTS", mounts_file)
-    return mounts_file
 
 
 @pytest.fixture(autouse=True)
@@ -1164,8 +1152,8 @@ def drop_actions_runner_variables() -> Iterator[None]:
     """Keep the environment of a GitHub Actions step out of the tests. A step exports the files of
     the runner (`GITHUB_EVENT_PATH`, `GITHUB_STEP_SUMMARY`, `GITHUB_OUTPUT`, `GITHUB_ENV`,
     `GITHUB_PATH`) and its context (`GITHUB_*`, `RUNNER_*`, `ACTIONS_*`). Code under test reads
-    them, and the host path guard then fails the test. `devops ci` gave pytest an environment
-    with none of them; `make test` runs pytest directly (#8041). A test that needs one sets it.
+    them, and the host path guard then fails the test. `make test` runs pytest directly (#8041), so
+    the tests drop them here. A test that needs one sets it.
     The fixture asks for no `monkeypatch`: a fixture that asks for it early makes it end after
     `tmp_path`, so a test that patches `os.scandir` meets the cleanup of its folder."""
     removed = {
@@ -1354,36 +1342,6 @@ def pytest_configure(config: pytest.Config) -> None:
         config.pluginmanager.import_plugin("pytester")
     _, gen1, gen2 = gc.get_threshold()
     gc.set_threshold(GC_YOUNG_THRESHOLD, gen1, gen2)
-
-
-# The options with which a run starts no xdist worker, although addopts give it `-n logical`.
-_RUNS_WITHOUT_WORKERS = ("collectonly", "help", "version")
-
-
-def _tell(message: str) -> None:
-    """Show a line to the person who started pytest, before pytest's own output starts."""
-    print(message, file=sys.stderr, flush=True)
-
-
-@pytest.hookimpl(wrapper=True, optionalhook=True)
-def pytest_xdist_auto_num_workers(config: pytest.Config) -> Generator[None, int, int]:
-    """Make a run that starts its workers from `-n logical` (addopts) or `-n auto` hold a gate slot
-    as `devops ci` does, and start at most the CPUs of one slot (#4525). A run with an explicit
-    `-n` count never comes here, so it takes no slot.
-
-    xdist asks this hook in the controller only, from its `pytest_cmdline_main`, before
-    `pytest_configure` isolates HOME. So the slot comes from the person's settings and data
-    directory, the same ones `devops ci` reads, and the controller runs no test. The slot is free
-    again when the run ends.
-    """
-    workers = yield
-    if any(config.getoption(name) for name in _RUNS_WITHOUT_WORKERS):
-        return workers
-    from devops_cli.ci.gate_slots import direct_run_slot
-
-    slot = ExitStack()
-    config.add_cleanup(slot.close)
-    return slot.enter_context(direct_run_slot(config.rootpath, workers, notify=_tell))
 
 
 @pytest.fixture(autouse=True)

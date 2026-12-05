@@ -1,6 +1,6 @@
 """The table of the tools that the runner image must hold (#3072).
 
-The first tests read the sources of the gate offline: the rows of `devops ci`, the hooks of
+The first tests read the sources of the checks offline: the `make` targets, the hooks of
 `.pre-commit-config.yaml`, the required jobs of `ci.yml` and the live-marked tests. They fail when a
 program that one of them needs is in neither `RUNNER_TOOLS` nor `NOT_IN_RUNNER`. The last tests run
 the check of a tool over the process fake. No test compares a tool version with the `Dockerfile`:
@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ast
 import importlib.metadata
+import re
 import shlex
 from collections.abc import Iterator, Sequence
 from typing import Any
@@ -18,7 +19,6 @@ from typing import Any
 import pytest
 import yaml
 
-from devops_cli.commands.ci import get_check_specs
 from devops_cli.roadmap.runner_tools import (
     IMAGE_TOOLS,
     NOT_IN_RUNNER,
@@ -61,11 +61,9 @@ def _programs(argv: Sequence[str]) -> list[str]:
     return found
 
 
-def _row_programs() -> dict[str, set[str]]:
-    return {
-        spec.name: {program for argv in spec.commands for program in _programs(argv)}
-        for spec in get_check_specs()
-    }
+def _make_targets() -> set[str]:
+    """The targets of the `Makefile`."""
+    return set(re.findall(r"^([A-Za-z][\w-]*):", _text("Makefile"), flags=re.MULTILINE))
 
 
 def _hooks() -> dict[str, dict[str, Any]]:
@@ -128,12 +126,6 @@ def _live_binaries() -> Iterator[str]:
 # ── The sources of the gate need no program outside the two tables ──────────────────────────
 
 
-def test_each_program_of_a_ci_row_is_held_or_left_out_with_a_reason() -> None:
-    needed = set().union(*_row_programs().values())
-
-    assert sorted(needed - DECIDED) == []
-
-
 def test_each_program_of_a_hook_is_held_or_left_out_with_a_reason() -> None:
     needed = set().union(*_hook_programs().values())
 
@@ -162,10 +154,10 @@ def test_each_tool_is_listed_once_and_has_a_reason_to_be_there() -> None:
     )
 
 
-def test_each_reason_to_hold_a_tool_names_a_real_row_hook_or_job() -> None:
-    rows, hooks, jobs = _row_programs(), _hooks(), _gate_job_tools()
+def test_each_reason_to_hold_a_tool_names_a_real_target_hook_or_job() -> None:
+    hooks, jobs = _hooks(), _gate_job_tools()
     known = {
-        "ci": set(rows),
+        "make": _make_targets(),
         "hook": set(hooks),
         "gate": set(jobs),
     }
@@ -179,20 +171,6 @@ def test_each_reason_to_hold_a_tool_names_a_real_row_hook_or_job() -> None:
                 unknown.append(f"{tool.name}: {reason}")
 
     assert unknown == []
-
-
-def test_a_tool_that_a_row_starts_names_that_row_as_a_reason() -> None:
-    """A program that the argv of a row starts is held for that row, so the table says why."""
-    missing = [
-        f"{program}: ci:{row}"
-        for row, programs in _row_programs().items()
-        for program in programs
-        if program in HELD
-        and not any(tool.name == program and f"ci:{row}" in tool.needed_by for tool in RUNNER_TOOLS)
-        and program not in {"uv", "python", "git", "devops"}
-    ]
-
-    assert missing == []
 
 
 # ── The check of one tool ───────────────────────────────────────────────────────────────────
@@ -237,7 +215,7 @@ def test_a_tool_with_no_command_fails_when_it_is_not_on_path(
 ) -> None:
     monkeypatch.setattr("shutil.which", lambda _name, path=None: None)
 
-    assert tool_failure(RunnerTool("nice", ToolSource.BASE, ("ci:security",))) == (
+    assert tool_failure(RunnerTool("nice", ToolSource.BASE, ("hook:bandit-src",))) == (
         "Runner tool 'nice' is not on PATH."
     )
 

@@ -2,7 +2,7 @@
 
 A linked worktree keeps its own git directory, with the `HEAD` file that the telemetry tracer
 reads, under the common git directory of the checkout it was added from. That checkout can lie
-outside the worktree: `devops ci fail-to-pass` adds its replay tree under the temporary
+outside the worktree: `devops test fail-to-pass` adds its replay tree under the temporary
 directory, and a runner or a sandbox adds one beside its clone.
 """
 

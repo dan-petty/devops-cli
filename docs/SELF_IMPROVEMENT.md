@@ -157,7 +157,7 @@ feedback loop that changes what it does once the defects are gone:
 
 1. **Reactive remediation**: while invariant violations, failing tests or verified findings
    exist, an agent works on nothing else, with minimal, surgical fixes.
-2. **Proactive quality elevation**: once `uv run devops ci` passes, the agent gives public
+2. **Proactive quality elevation**: once `make lint` and `make test` pass, the agent gives public
    interfaces complete docstrings and type hints. The agent also brings tests to the conventions in
    [`docs/TESTING.md`](TESTING.md).
 3. **Continuous self-hardening**: each struggle, failure, inconsistency, bad pattern or useful
@@ -235,7 +235,7 @@ sequenceDiagram
     Agent->>Session: devops review findings (and --candidates)
     Agent->>Code: Write failing tests from the finding
     Agent->>Code: Fix the cited code
-    Agent->>Code: Run the targeted tests, then uv run devops ci
+    Agent->>Code: Run the targeted tests, then make lint
     Agent->>GH: Pull request that closes the issue
     Agent->>Session: devops review verify (evaluation verdict)
     Agent->>Dataset: devops review export-feedback --status ALL
@@ -286,8 +286,8 @@ Before altering implementation code in `src/`:
 
 ### Step 5: Verify
 
-- Run the targeted tests: `uv run devops ci test <test-file>`.
-- Push through the pre-push hook, which runs the fast static checks. The required checks of CI run the full suite before the merge. A plan-only pull request runs `tests/invariants` only (see [The Plan-Only Test Run](SDLC.md#the-plan-only-test-run-ciyml-test-shard-and-test)). Run `uv run devops ci` by hand if you want every check before the push.
+- Run the targeted tests: `uv run pytest -n 4 <test-file>`.
+- Push through the pre-push hook, which runs the fast static checks. The required checks of CI run the full suite before the merge. A plan-only pull request runs `tests/invariants` only (see [The Plan-Only Test Run](SDLC.md#the-plan-only-test-run-ciyml-test-shard-and-test)). Run `make lint` and `make test` by hand if you want every check before the push.
 
 ### Step 6: Record the Verdict and Prevent a Recurrence
 

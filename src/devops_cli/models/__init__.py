@@ -51,11 +51,6 @@ from devops_cli.models.benchmark import (
     PeerGrade,
     TaskResponse,
 )
-from devops_cli.models.ci import (
-    CICheckResult,
-    CIRunRequest,
-    CIRunResult,
-)
 from devops_cli.models.cloudflare import (
     CloudflareDNSRecord,
     CloudflareTokenStatus,
@@ -184,9 +179,6 @@ __all__ = [
     "BuildCacheRecord",
     "BuildCacheReport",
     "CAGenerationRequest",
-    "CICheckResult",
-    "CIRunRequest",
-    "CIRunResult",
     "CertGenerationRequest",
     "CertificateInfo",
     "ChatMessage",

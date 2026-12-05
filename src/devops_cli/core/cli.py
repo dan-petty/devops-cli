@@ -299,7 +299,7 @@ class UsageTaggedGroup(TyperGroup):
             raise
 
     def format_help(self, ctx: Context, formatter: Any) -> None:
-        # Group help keeps fast zero-telemetry dispatch so root `--help`, `ci --help`, and
+        # Group help keeps fast zero-telemetry dispatch so root `--help`, `gh --help`, and
         # `workspace --help` stay free of Pydantic and OTel SDK startup overhead (#5450).
         if (markup_mode := _rich_markup_mode(self)) is not None:
             from typer import rich_utils

@@ -72,7 +72,7 @@ EXCERPT_3484 = (
 )
 # #2924, the review notes of the pull request: ten tests failed on the base.
 EXCERPT_2924 = (
-    "Fail-to-pass run (`uv run devops ci fail-to-pass --base origin/main`): 10 tests failed on "
+    "Fail-to-pass run (`uv run devops test fail-to-pass --base origin/main`): 10 tests failed on "
     "the base and pass now"
 )
 

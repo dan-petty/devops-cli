@@ -1,4 +1,4 @@
-"""zizmor over a repository's GitHub Actions workflows, and the gate `devops ci` runs on it (#861)."""
+"""zizmor over a repository's GitHub Actions workflows, and the `zizmor` hook that runs it (#861)."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
-from devops_cli.commands.ci import get_check_spec
 from devops_cli.config.commands import BIN_ZIZMOR, build_zizmor_cmd
 from devops_cli.config.constants import CONST_EXIT_COMMAND_NOT_FOUND
 from devops_cli.exceptions.tools import ToolExecutionError
@@ -17,6 +17,7 @@ from devops_cli.security.zizmor import parse_zizmor_json, run_zizmor
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.scanners import ScannerFake
 from tests.support.fakes.tool_executor import ToolAnswer
+from tests.support.paths import REPO_ROOT
 
 WORKFLOW = ".github/workflows/release.yml"
 
@@ -116,9 +117,12 @@ def test_scan_workflows_fails_when_zizmor_could_not_run(
     assert (result.exit_code, "zizmor" in result.output) == (1, True)
 
 
-def test_the_ci_gate_runs_the_scan_with_the_pinned_dev_zizmor() -> None:
-    """`devops ci` runs zizmor through `devops scan workflows`, in the environment `uv run` syncs."""
-    assert get_check_spec("zizmor").cmd == ["uv", "run", "devops", "scan", "workflows"]
+def test_the_zizmor_hook_runs_the_pinned_dev_zizmor() -> None:
+    """The `zizmor` hook runs zizmor from the environment that `uv run` holds, over `.github`."""
+    config = yaml.safe_load((REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
+    [hook] = [h for repo in config["repos"] for h in repo["hooks"] if h["id"] == "zizmor"]
+
+    assert "uv run --no-sync zizmor" in hook["entry"]
 
 
 def test_scan_workflows_json_marks_which_findings_block(

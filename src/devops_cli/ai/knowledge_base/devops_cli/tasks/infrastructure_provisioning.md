@@ -63,7 +63,7 @@ devops tf status tf/examples/aws
 
 1. **Always Use Plan Files**: Never run `devops tf apply` without a pre-computed `.tfplan` file in production workflows.
 2. **Provider Caching**: Enable OpenTofu provider caching (`plugin_cache_dir = "$HOME/.terraform.d/plugin-cache"`) in developer workstations to avoid repeated downloads.
-3. **Format All HCL**: Run `devops tf fmt --check tf/` across all `.tf` files (not enforced by `devops ci`).
+3. **Format All HCL**: Run `devops tf fmt --check tf/` across all `.tf` files (no hook enforces it).
 4. **Environment Separation**: Maintain separate variable files (`dev.tfvars`, `staging.tfvars`, `prod.tfvars`) and separate state keys for each environment.
 
 ---

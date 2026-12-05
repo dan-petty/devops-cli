@@ -340,13 +340,6 @@ class ArgoErrorMessages:
 
 
 @dataclass(frozen=True)
-class CIErrorMessages:
-    python_version_fail: str = "Strict Python {required}+ requirement failed. Current: {current}"
-    python_version_failed: str = "Strict Python {version}+ requirement failed. Current: {current}"
-    checks_failed: str = "CI Quality Gate checks failed. Resolve errors before releasing."
-
-
-@dataclass(frozen=True)
 class DevcontainerErrorMessages:
     manifest_not_found: str = "DevContainer manifest not found: {path}"
     parse_failed: str = "Failed to parse DevContainer manifest JSON in {path}: {exc}"
@@ -732,7 +725,6 @@ class ErrorCatalog:
     kustomize: KustomizeErrorMessages = field(default_factory=KustomizeErrorMessages)
     tools: ToolErrorMessages = field(default_factory=ToolErrorMessages)
     argo: ArgoErrorMessages = field(default_factory=ArgoErrorMessages)
-    ci: CIErrorMessages = field(default_factory=CIErrorMessages)
     devcontainer: DevcontainerErrorMessages = field(default_factory=DevcontainerErrorMessages)
     docker: DockerErrorMessages = field(default_factory=DockerErrorMessages)
     grafana: GrafanaErrorMessages = field(default_factory=GrafanaErrorMessages)

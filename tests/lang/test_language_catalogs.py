@@ -49,7 +49,6 @@ def test_domain_message_catalogs() -> None:
     """Verify domain-specific message catalog attributes exist and are non-empty."""
     messages = [
         MESSAGES.argo.url_not_configured,
-        MESSAGES.ci.ci_summary_title,
         MESSAGES.devcontainer.already_exists,
         MESSAGES.docker.pushed_success,
         MESSAGES.grafana.exported_success,
@@ -75,7 +74,6 @@ def test_domain_error_catalogs() -> None:
     """Verify domain-specific error catalog attributes exist and are non-empty."""
     errors = [
         ERRORS.argo.url_not_configured,
-        ERRORS.ci.python_version_fail,
         ERRORS.devcontainer.manifest_not_found,
         ERRORS.docker.cannot_connect,
         ERRORS.grafana.invalid_uid,
@@ -95,7 +93,6 @@ def test_domain_help_catalogs() -> None:
     """Verify domain-specific help catalog attributes exist and are non-empty."""
     helps = [
         HELP.argo.app,
-        HELP.ci.app,
         HELP.devcontainer.app,
         HELP.docker.app,
         HELP.grafana.app,

@@ -51,7 +51,7 @@ None.
 - The plan reads the key lines from the code-scanning summary of the refine context instead of the removed alert filer: `src/devops_cli/roadmap/refine/refine.py:3998:- Rule: {alert.rule_id}` and `src/devops_cli/roadmap/refine/refine.py:4001:- Path: {alert.path}`.
 - Precondition of a call: `src/devops_cli/roadmap/trust.py:def is_bot_filed` calls `src/devops_cli/roadmap/trust.py:def bot_logins`, which reads the settings of the host. It needs no checkout, no client and no network.
 - Precondition of a call: `src/devops_cli/roadmap/body_hash.py:def hash_text` and `src/devops_cli/github/defect_classifier.py:def match_hardening_surface` are pure functions of their arguments. They need no checkout, no client and no network.
-- The plan introduces no program. Each verify runs `uv run devops ci test tests/roadmap/test_roadmap_consolidate_shortlist.py`, which uses `devops` and `pytest` from the runner image, with `readOnlyRootFilesystem: true` and `capabilities.drop: ALL`. It needs no network, no cluster and no scanner, so no failure class applies.
+- The plan introduces no program. Each verify runs `uv run pytest -n 4 tests/roadmap/test_roadmap_consolidate_shortlist.py`, which uses `devops` and `pytest` from the runner image, with `readOnlyRootFilesystem: true` and `capabilities.drop: ALL`. It needs no network, no cluster and no scanner, so no failure class applies.
 - The alternatives check of 2026-11-14 found no tool that derives a family fingerprint from a filer login, a masked title and a first stable key, or that feeds one to these shortlists.
 
 ## Existing Tool Considered

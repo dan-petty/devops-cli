@@ -61,7 +61,7 @@ def _setup_fixture_repo(tmp_path: Path) -> tuple[Path, Path]:
     session_file = projects / slug / "session.jsonl"
     session_file.parent.mkdir(parents=True)
 
-    records = _tool_call("uv run devops ci test")
+    records = _tool_call("uv run pytest")
     with session_file.open("w", encoding="utf-8") as f:
         for record in records:
             f.write(json.dumps(record) + "\n")
@@ -134,7 +134,7 @@ def test_dry_run_makes_no_requests_and_reads_transcripts(
     assert mock_group.call_count == 0
     assert mock_file.call_count == 0
     assert "Recurring problems" in res.stdout
-    assert "uv run devops ci test" in res.stdout
+    assert "uv run pytest" in res.stdout
 
 
 def test_json_output(

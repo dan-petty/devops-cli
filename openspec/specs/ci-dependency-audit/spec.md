@@ -1,28 +1,9 @@
 # ci-dependency-audit Specification
 
 ## Purpose
-What the `audit` row of `devops ci` and `devops ci audit` pass and fail: the findings of `uv audit` and of `osv-scanner` on the root `package-lock.json`, and the time-limited entries of `osv-scanner.toml` for an advisory that no released version fixes.
+What the hooks `uv-audit` and `osv-scanner` pass and fail: the findings of `uv audit` and of `osv-scanner` on the root `package-lock.json`, and the time-limited entries of `osv-scanner.toml` for an advisory that no released version fixes.
 
 ## Requirements
-
-### Requirement: An npm audit finding with an active ignore entry passes
-The `audit` row of `devops ci` and `devops ci audit` SHALL read `osv-scanner.toml`. An `osv-scanner` finding SHALL pass when an active `[[IgnoredVulns]]` entry names its advisory ID until a later day.
-
-#### Scenario: Every advisory of the report is ignored
-- **WHEN** `npm audit` of the OpenSpec lockfile reports only GHSA-fc5q-39xc-vjpf and an entry names that advisory and lockfile until a later day
-- **THEN** the audit passes and prints the advisory, the lockfile and the expiry day
-
-#### Scenario: One advisory has no entry
-- **WHEN** the report holds an advisory that no active entry for its lockfile names
-- **THEN** the audit fails as a finding
-
-#### Scenario: An audit that could not run
-- **WHEN** `npm audit` could not reach the registry
-- **THEN** the audit fails as an audit that could not run, whatever the ignore file holds
-
-#### Scenario: Native ignore config filters findings
-- **WHEN** `osv-scanner` audits the root lockfile and `osv-scanner.toml` holds an active ignore entry for a finding
-- **THEN** `osv-scanner` exits 0 and the audit row passes
 
 ### Requirement: An ignore entry expires on its day
 An ignore entry SHALL apply before its expiry day and SHALL NOT apply on that day or later.
@@ -46,31 +27,38 @@ An entry in `osv-scanner.toml` SHALL name one advisory, an `effectiveUntil` date
 - **WHEN** `check-jsonschema` validates an `osv-scanner.toml` with a wildcard id or missing reason
 - **THEN** pre-commit validation fails
 
-### Requirement: Audit reads the root npm lockfile
-The `audit` row of `devops ci` and `devops ci audit` SHALL run `osv-scanner scan source --lockfile package-lock.json` over the `package-lock.json` at the root, which pins OpenSpec and Style Dictionary.
-
-#### Scenario: The audit row names the root lockfile
-- **WHEN** a test reads the commands of the `audit` check
-- **THEN** they hold `npm audit --package-lock-only --json --no-update-notifier --prefix .` after `uv audit`
-
-#### Scenario: An ignore of the root lockfile applies
-- **WHEN** `npm audit` of the root lockfile reports only GHSA-fc5q-39xc-vjpf and an entry names that advisory and `package-lock.json` until a later day
-- **THEN** the audit passes and names the ignored advisory
-
-#### Scenario: The audit row runs osv-scanner over the root lockfile
-- **WHEN** a test reads the commands of the `audit` check
-- **THEN** they hold `osv-scanner scan source --lockfile package-lock.json` after `uv audit`
-
 ### Requirement: The root npm lockfile holds a fixed cross-spawn
 `package-lock.json` SHALL resolve `cross-spawn` to a release that the advisory GHSA-ghv9-86vm-4v8m does not cover.
 
 #### Scenario: The audit of the lockfile
-- **WHEN** `devops ci --check --only audit` runs
+- **WHEN** `uv run pre-commit run uv-audit --hook-stage manual --all-files && uv run pre-commit run osv-scanner --hook-stage manual --all-files` runs
 - **THEN** it reports no finding for `cross-spawn`
 
 ### Requirement: The root npm lockfile holds a fixed tar
 `package-lock.json` SHALL resolve `tar` to a release that the advisory GHSA-25mm-r35j-6hgm does not cover.
 
 #### Scenario: The audit of the lockfile
-- **WHEN** `devops ci --check --only audit` runs
+- **WHEN** `uv run pre-commit run uv-audit --hook-stage manual --all-files && uv run pre-commit run osv-scanner --hook-stage manual --all-files` runs
 - **THEN** it reports no finding for `tar`
+
+### Requirement: The osv-scanner hook honors the ignore file
+The hook `osv-scanner` SHALL read `osv-scanner.toml`. An `osv-scanner` finding SHALL pass when an active `[[IgnoredVulns]]` entry names its advisory ID until a later day.
+
+#### Scenario: Native ignore config filters findings
+- **WHEN** `osv-scanner` audits the root lockfile and `osv-scanner.toml` holds an active ignore entry for a finding
+- **THEN** `osv-scanner` exits 0
+
+#### Scenario: One advisory has no entry
+- **WHEN** the report holds an advisory that no active entry for its lockfile names
+- **THEN** `osv-scanner` exits 1 and names the advisory
+
+### Requirement: The audit hooks read the lockfiles
+The hook `osv-scanner` SHALL run `osv-scanner scan source --lockfile package-lock.json` over the `package-lock.json` at the root, which pins OpenSpec and Style Dictionary. The hook `uv-audit` SHALL run `uv audit` over the Python lockfile.
+
+#### Scenario: The hook names the root lockfile
+- **WHEN** a test reads the `entry` of the hook `osv-scanner` in `.pre-commit-config.yaml`
+- **THEN** it holds `osv-scanner scan source --lockfile package-lock.json`
+
+#### Scenario: The hook runs only for a change of the lockfile
+- **WHEN** a test reads the hook `osv-scanner`
+- **THEN** it takes no file name, runs in the stage `manual` and matches `package-lock.json`

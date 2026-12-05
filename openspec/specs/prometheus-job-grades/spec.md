@@ -11,4 +11,4 @@ Define Prometheus recording rules computing 6h, 24h, and 7d roadmap job attempts
 
 #### Scenario: Promtool rules check and multi-window unit tests pass
 - **WHEN** `promtool test rules` runs `tests/fixtures/prometheus_rules/roadmap_job_grades_tests.yaml` covering 22 of 25 successes, under-30 attempt gating, infrastructure cuts, all grade bands, and per-success resource ratios
-- **THEN** all `promtool check rules`, `promtool test rules`, `MAX_PROMTOOL_ROUNDS`, and `uv run devops ci --check --only k8s` checks pass
+- **THEN** all `promtool check rules`, `promtool test rules`, `MAX_PROMTOOL_ROUNDS`, and `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` checks pass

@@ -480,7 +480,7 @@ devops roadmap release [OPTIONS] <item>
 
 ## `devops roadmap eval`
 
-**Score the roadmap jobs. grades reads the live result lines of each job in Loki. Each other command runs a job's real code on committed cases with a chosen model. Each is on demand and no part of devops ci.**
+**Score the roadmap jobs. grades reads the live result lines of each job in Loki. Each other command runs a job's real code on committed cases with a chosen model. Each is on demand and no part of the test suite.**
 
 ```bash
 devops roadmap eval COMMAND [ARGS]...

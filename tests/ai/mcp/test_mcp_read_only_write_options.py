@@ -139,7 +139,6 @@ def test_no_read_only_tool_publishes_a_write_option() -> None:
         ("pr_check_readiness", "auto_resolve"),
         ("roadmap_refine", "confirm"),
         ("roadmap_run", "confirm"),
-        ("ci", "fix"),
     ],
 )
 def test_a_tool_that_keeps_a_writing_option_is_not_read_only(tool_name: str, option: str) -> None:

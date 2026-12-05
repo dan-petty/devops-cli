@@ -354,7 +354,7 @@ _CHECK_RULES: Final[tuple[tuple[FailureClass, re.Pattern[str]], ...]] = (
     ),
     _rule(
         FailureClass.TEST,
-        r"\bpytest\b|^FAILED\b|AssertionError|\d+ failed\b|tests? failed|devops ci test",
+        r"\bpytest\b|^FAILED\b|AssertionError|\d+ failed\b|tests? failed",
     ),
 )
 

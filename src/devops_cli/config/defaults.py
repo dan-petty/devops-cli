@@ -187,7 +187,6 @@ DEFAULT_STRUCTURED_RETRY_BACKOFF_SECONDS: float = 0.5
 DEFAULT_LLM_CACHE_ENABLED: bool = True
 DEFAULT_LLM_CACHE_TTL_SECONDS: int = 86400 * 7  # 7 days
 DEFAULT_LLM_CACHE_MAX_ENTRIES: int = 1000
-DEFAULT_PYTHON_VERSION: str = "3.14"
 DEFAULT_PR_STATE = "open"
 DEFAULT_MAX_CONTEXT_TOKENS: int = 32768
 DEFAULT_DIFF_CHUNK_BUDGET: int = 32768
@@ -415,10 +414,6 @@ DEFAULT_GH_SESSION_READ_TIMEOUT_SECONDS: float = 60.0
 DEFAULT_POOL_TIMEOUT_SECONDS: float = 1.0
 DEFAULT_REVIEW_TIMEOUT_SECONDS: float = 1200.0
 DEFAULT_SUBPROCESS_TIMEOUT_SECONDS: float = 1800.0  # 30 minutes (kubectl, helm, minikube, git, gh)
-# `devops ci mutate`'s `mutmut run`. The first run mutates the whole source tree (about 196,000
-# mutants, 506 s with 8 processes at a load average of 25) and then runs the test suite once,
-# serially, for its stats.
-DEFAULT_CI_MUTATE_TIMEOUT_SECONDS: float = 14400.0  # 4 hours
 DEFAULT_HTTP_TIMEOUT_SECONDS: float = 3600.0  # 1 hour (API requests & downloads)
 DEFAULT_HTTP_MAX_REDIRECTS: int = 10  # hops the HTTP broker follows; httpx2 allows 20
 DEFAULT_DNS_TIMEOUT_SECONDS: float = 15.0  # 15 seconds (socket DNS resolution)
@@ -506,63 +501,15 @@ DEFAULT_REVIEW_MAX_CONCURRENCY: int = 32
 DEFAULT_REVIEW_RATE_LIMIT: float = 10.0
 DEFAULT_REVIEW_RATE_CAPACITY: float = 10.0
 DEFAULT_BANDIT_SEVERITY: str = "medium"
-# The niceness `devops ci security` starts Bandit with (#1725). The test row is the full gate's
-# critical path, and Bandit beside its workers took 61 s against 21 s alone; niced, it takes the
-# CPU they leave idle instead of theirs. 10 rather than 19: the scheduler weighs a niceness of 10
-# at about a tenth of 0, and 19 at about a seventieth, so on a host other work keeps busy Bandit
-# still finishes. On an idle CPU a niced process runs at full speed.
-DEFAULT_CI_BANDIT_NICENESS: Final[int] = 10
-# `devops ci test --repeat`: 0 is a single run in file order; ci.yml's pull-request job passes 3.
-DEFAULT_CI_TEST_REPEAT_RUNS: Final[int] = 0
-# The workers of a narrowed `devops ci test <paths>` run given no `-n` (#1669): serial up to this
-# many test modules, then this many workers. The full suite keeps addopts' `-n logical`. Median of
-# 3 runs at load 7-30 on 16 CPUs, wall and CPU seconds at -n 0 / 4 / 16: 1 module 6 / 11 / 15 s
-# and 9 / 30 / 133 CPU-s; 8 modules 36 / 51 / 40 s and 37 / 101 / 303 CPU-s; 12 modules 79 / 82 /
-# 54 s and 84 / 193 / 358 CPU-s, so serial matched 4 workers at less than half their CPU; 19
-# modules 75 / 27 / 39 s and 75 / 89 / 357 CPU-s, so 4 workers ran 2.8 times faster than serial at
-# about the same CPU. A source module selects a median of 3 test modules and a p90 of 12; 90%
-# select at most 12.
-DEFAULT_CI_TEST_SERIAL_MAX_FILES: Final[int] = 12
-# The collected tests below which a narrowed run given no `-n` runs serially (#4472): the issue's
-# selection of 7 test modules held 399 slow tests, which ran serially past the 1800 s timeout.
-# The count is the run's own collection, narrowed by its `-k` filter; the file count above decides
-# only when that collection fails, or when more target modules than this limit, with no `-k`
-# filter, hold more tests than it (#5606).
-DEFAULT_CI_TEST_SERIAL_MAX_TESTS: Final[int] = 50
-# The most workers of a narrowed run, and fewer when PYTEST_XDIST_AUTO_NUM_WORKERS is smaller
-# (#5606): a runner pod sets it to its CPU limit, and an explicit `-n` skips it.
-DEFAULT_CI_TEST_NARROWED_WORKERS: Final[int] = 4
-# The time limit of the collection that counts the tests of a narrowed run (#5606). The collection
-# is a second pytest session, and the start-up of pytest is most of its time. Measured wall time:
-# 6 to 8 s for 1 module and 7 s for the 7 modules of #4472 at a load of 1 to 6 on 16 CPUs, 22 s for
-# the 7 modules with a cold cache, 55 s for the whole suite, and 23 to 47 s for a narrowed
-# selection at a high load. 120 s is above 2.5 times the slowest narrowed sample and far below the
-# 1800 s limit of the run, so it fires first and the run falls back to the file count.
-DEFAULT_CI_TEST_COLLECTION_TIMEOUT_SECONDS: Final[float] = 120.0
-# A shard of the suite inside a 20-minute job (#4677). The row stops first, so its line names the
-# test row and not the job limit (#4683).
-DEFAULT_CI_TEST_SHARD_TIMEOUT_SECONDS: Final[float] = 900.0
-# The coverage-index build took 1,627 s of its old 1,800 s bound once (measured, #4683). The new
-# bound leaves room for one slow run and keeps the build off the test row's bound.
-DEFAULT_CI_COVERAGE_INDEX_TIMEOUT_SECONDS: Final[float] = 3600.0
-# `devops ci job-time` (#2699): how many of the last runs of the test job its mean covers. The
-# issue #3050 states the mean over 20 runs of `main`.
+# How many of the last runs of the test job the job-time premise of the stage job covers (#2699).
+# The issue #3050 states the mean over 20 runs of `main`.
 DEFAULT_CI_JOB_TIME_RUNS: Final[int] = 20
-# The most runs whose jobs one read of `devops ci job-time` asks for (#6734). The release image jobs
+# The most runs whose jobs one read of the job times asks for (#6734). The release image jobs
 # run only on a push that makes a release: on 2026-11-22, 21 of the last 100 runs of release.yml
 # made one, and the tenth release run was run 48, so 100 runs give 10 release runs room twice
 # over. 100 runs are one page of the listing. A job name that no run holds then costs 101 requests
 # and a short read, not one request for each of the 2,385 runs and the 5 min timeout of the job.
 DEFAULT_CI_JOB_TIME_MAX_RUNS: Final[int] = 100
-# `devops ci` gate slots (#2336): one slot for each this many CPUs, at least one. The full suite
-# starts one pytest worker for each CPU, so a gate saturates a host alone. On 16 CPUs on
-# 2026-10-27, 11189 tests took 247 s alone, inside the 300 s test budget, and two gates side by
-# side took 440 s each and used 926 of the 2048 process ids of the container; two gates finished
-# both jobs only 11% sooner than two in turn. So 16 CPUs give 1 slot, 32 give 2, and the 4-CPU
-# GitHub runner gives 1, where a single job never waits.
-DEFAULT_CI_GATE_CPUS_PER_SLOT: Final[int] = 16
-# How long a gate that waits for a slot sleeps before it tries the slots again.
-DEFAULT_CI_GATE_POLL_SECONDS: Final[float] = 2.0
 # How long one `openspec` command may run before the gate stops it. Each ran in 0.3 to 1.5 s
 # against the pinned 1.14.3 on 2026-10-22 (ADR 0010); the bound is a hang bound, since an earlier
 # release of the tool hung `validate --all` under pre-commit.

@@ -1,0 +1,115 @@
+## MODIFIED Requirements
+
+### Requirement: The product alert rules have their own values file
+The product rule file `k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL hold, under `serverFiles.devops_cli_alerting_rules.yml`, each rule group that selects a `devops_cli_` series and the four `slo-` groups of this change.
+
+#### Scenario: The product file holds the groups that watch a devops_cli series
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs
+- **THEN** the command exits 0, the product file holds each group that selects a `devops_cli_` series and the four `slo-` groups
+
+### Requirement: The shared row work series have a recording group
+The group `roadmap-service-recording` of `serverFiles.devops_cli_alerting_rules.yml` SHALL hold one recording rule for each covered row work selector: the failed jobs of the last hour, the budget used ratio and the suspended rows. Each rule SHALL select `job=~"roadmap-service|roadmap-.+"`.
+
+#### Scenario: The recording group holds one rule for each covered selector
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs
+- **THEN** the command exits 0, and a covered selector with no rule, a fourth rule, or a rule whose matcher is not `job=~"roadmap-service|roadmap-.+"` fails the check
+
+#### Scenario: Each rule carries its own name and expression
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs
+- **THEN** the command exits 0, the failed jobs rule is `repo_lane_row:devops_cli_service_jobs_total:increase1h` and keeps the `result` label, the suspended rows rule is `repo_row_class:devops_cli_service_job_suspended:max`, and the budget rule is `service:devops_cli_service_budget_requests_per_limit:ratio` and divides the sum of `devops_cli_service_budget_spent_requests` by the sum of `devops_cli_service_budget_limit_requests`
+
+### Requirement: A recording rule name has three parts
+Each `record` value of the product rule file SHALL have the form `level:metric:operations`, with exactly two colons and no empty or non-identifier part. A ratio SHALL name its two metrics with `_per_` and its operation `ratio`.
+
+#### Scenario: The check parses each record name
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs
+- **THEN** the command exits 0, and a record value without exactly two colons or with an empty or non-identifier part fails the check
+
+### Requirement: A recording rule is not an alert
+The alert-rule checks of the monitoring tests SHALL count only the rules that hold an `alert` key, so a recording rule needs no severity, no row in the Alerting table and no `alert_rule_test` case.
+
+#### Scenario: The alert checks skip a recording rule
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs
+- **THEN** the command exits 0, and a recording rule that reaches the alert-rule list or the baseline rule set fails the check
+
+### Requirement: The monitoring tests count each recorded series as served
+`SERVED_SERIES` SHALL hold each `record` name of every group of the product rule file, including the four `slo-` groups, and each metric that their rules select.
+
+#### Scenario: A recorded series that nothing serves fails
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs
+- **THEN** the command exits 0, and a record name or a selected metric outside `SERVED_SERIES` fails the check
+
+### Requirement: The recording cases stay within the rounds bound
+The promtool test file of `roadmap-service-recording` SHALL hold a `promql_expr_test` case for each of its recording rules, and each case SHALL end within `MAX_PROMTOOL_ROUNDS` rounds of its group.
+
+#### Scenario: The cases of the recording group pass
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs
+- **THEN** the command exits 0, each record value has a case, and a case that evaluates more rounds than `MAX_PROMTOOL_ROUNDS` fails the check
+
+### Requirement: Each burn-rate alert needs 20 events in its long window
+Each burn-rate alert of the four SLOs SHALL require at least 20 events in its long window, and SHALL hold the long window, the short window, the burn rate and the severity of its row of Table 2 of the SRE guideline.
+
+#### Scenario: A quiet row fires no page alert
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs a case of fewer than 20 events in the 1-hour and the 6-hour long windows at a burn rate above the page line
+- **THEN** the command exits 0 and the case shows no page alert for that row
+
+#### Scenario: The ticket windows see a low-traffic row
+- **WHEN** the command runs a case of at most 5 events in the last hour and at least 20 events in the 1-day window at a burn rate above the ticket line
+- **THEN** the command exits 0, the 1-day and the 3-day ticket alerts fire, and the two page alerts stay quiet
+
+#### Scenario: Fewer than 20 events in the long window fires no alert
+- **WHEN** the command runs a case of fewer than 20 events in the long window of every row
+- **THEN** the command exits 0 and no alert of the SLO fires
+
+### Requirement: One promtool case file for each SLO
+`promtool check rules` and `promtool test rules` MUST pass on the four SLO groups, with one case file for each SLO, and each case MUST end within the rounds bound of the monitoring tests.
+
+#### Scenario: Each SLO has a case file
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs
+- **THEN** the command exits 0, `promtool check rules` and `promtool test rules` exit 0, and each alert of the four groups has a case
+
+#### Scenario: A case of days keeps its short window
+- **WHEN** the command runs the case of a 1-day or a 3-day long window
+- **THEN** the command exits 0, the file evaluates its rules each 5 minutes, each case samples each minute, the 5-minute short window holds five samples, and the case ends within the rounds bound
+
+### Requirement: One place for each SLO objective
+The four SLO rows of the Service levels section of `k8s/README.md` that this change covers SHALL name the spec of each SLO and hold no objective and no window, and the SLO 5 row SHALL keep its objective until its own spec holds it.
+
+#### Scenario: Each objective has one place
+- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` runs
+- **THEN** the command exits 0, each of the four SLO rows of this change names its spec, none of the four holds an objective percentage or a window, and the SLO 5 row keeps its objective
+
+### Requirement: A runbook row for each SLO alert
+The Alerting table of `k8s/README.md` SHALL give a row for each alert of the four SLO groups, and each row SHALL render every cell of the header.
+
+#### Scenario: Each SLO alert has a row
+- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` runs
+- **THEN** the command exits 0, and each alert name of the four `slo-` groups has a row that renders every column of the `Alert | Fires when | For | Severity | Do this` header
+
+### Requirement: Each row of the Alerting table fits its header
+Each row of the Alerting table of `k8s/README.md` SHALL have no more cells than its header.
+
+#### Scenario: A row with one cell too many
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` reads a row that holds more cells than the header
+- **THEN** the check fails and names the row
+
+### Requirement: Each product SLO has one Sloth spec
+The product SHALL hold one Sloth `prometheus/v1` spec under `k8s/devops/monitoring/slos/` for each of the four SLOs, and each spec SHALL name its service, the objective of its SLO and the 28-day window.
+
+#### Scenario: Each SLO has one spec
+- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` runs
+- **THEN** the command exits 0, and the four specs of the folder load and render
+
+### Requirement: Duplicate Job series collapse before the duration join and total count
+The `slo-runner-jobs-duration` spec SHALL collapse duplicate time series per `job_name` with `max by (job_name)` on each side of the `error_query` subtraction and on the completion metric inside `total_query`.
+
+#### Scenario: Duplicate Job series do not fail the ratio or inflate the count
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs with two `kube_job_status_start_time` and two `kube_job_status_completion_time` series for the same `job_name`
+- **THEN** the command exits 0, the recorded error ratio equals the ratio over distinct Jobs, and 10 duplicated Jobs stay below the 20-event guard
+
+### Requirement: Each alert row gives a Do this step
+Each row of the alert table under `## Alerting` in `k8s/README.md` and `### Alerts` in `docs/CLUSTER.md` SHALL include a `Do this` column with a non-empty action step, and every product alert rule in `k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL have a row with a non-empty `Do this` step.
+
+#### Scenario: Every product alert rule has a non-empty Do this step
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs
+- **THEN** the command exits 0 and every alert rule in `k8s/devops/monitoring/prometheus-rules-values.yaml` and every row of `## Alerting` in `k8s/README.md` has a non-empty `Do this` step

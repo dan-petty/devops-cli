@@ -2,7 +2,7 @@
 
 ## Decisions
 
-- **Measure with mutmut through the existing `devops ci mutate` setup.** The tool, its `[tool.mutmut]` table and its 4-hour command timeout exist. The change adds no code. Building a harness would cost tokens to write, keep and fix, and would copy a maintained tool.
+- **Measure with mutmut through the existing `make mutate` target.** The tool, its `[tool.mutmut]` table and the target exist. The change adds no code. Building a harness would cost tokens to write, keep and fix, and would copy a maintained tool.
 - **Attribute a mutant to a file with two runs of the same mutants, as the issue proposes.** mutmut 3.8.0 keeps no record of which test killed a mutant. The first run uses the whole suite. The second run leaves the file out. A mutant that the whole suite kills and the second run does not kill is the file's own.
 - **Run only the mutants of the functions a file runs.** A file can kill a mutant only in a function it runs. `mutants/mutmut-stats.json` lists the tests that run each function, so the list of functions is exact and costs no coverage run.
 - **Leave a file out with `PYTEST_ADDOPTS="--deselect=<file>"`.** `pytest.main` reads it in the mutmut process (see Feasibility in `proposal.md`). The `[tool.mutmut]` table in `pyproject.toml` stays unchanged.
@@ -14,7 +14,7 @@
 
 For each file F of a group, in the order of the group:
 
-1. **Functions.** List the functions that F runs: `jq -r --arg f "<F>::" '.tests_by_mangled_function_name | to_entries[] | select(.value | any(startswith($f))) | .key' mutants/mutmut-stats.json`. The first command that builds `mutants/` is `uv run devops ci mutate <one src file>` (group 1). Later groups reuse `mutants/`.
+1. **Functions.** List the functions that F runs: `jq -r --arg f "<F>::" '.tests_by_mangled_function_name | to_entries[] | select(.value | any(startswith($f))) | .key' mutants/mutmut-stats.json`. The first command that builds `mutants/` is `make mutate MUTANTS=<glob of one module>` (group 1). Later groups reuse `mutants/`.
 2. **Whole suite.** Run the mutants of those functions: add `__mutmut_*` to each name and pass the names to `uv run mutmut run`. Leave out the files that earlier steps of the group marked for deletion (`PYTEST_ADDOPTS`, as in step 4). Save `uv run mutmut results --all true` to `.data/agent/scratch/2162/<file>-whole.txt`. The mutants with status `killed` are the killed set K. Write the count of K in the report.
 3. **Functions that only F runs.** A function whose tests all sit in F, or in files already marked for deletion, has no test without F. Its mutants are the file's own. Do not rerun them: pytest ends with exit status 5 when it selects no test, and mutmut then stops.
 4. **Without the file.** Run the mutants of K again, with `PYTEST_ADDOPTS="--deselect=<F> --deselect=<earlier file> ..."`. An explicit mutant name runs again. Read `uv run mutmut results --all true`. A mutant of K with status `survived` is not killed without F. It is the file's own mutant. Write the names in the report.

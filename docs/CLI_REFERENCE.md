@@ -13,7 +13,7 @@ The command groups of `devops` and their commands. The page of each group in `co
 | [`devops branches`](commands/branches.md) | Branch management and Jira workflows. |
 | [`devops devcontainer`](commands/devcontainer.md) | Manage devcontainer configurations. |
 | [`devops workspace`](commands/workspace.md) | Manage multi-root VS Code workspace files (.code-workspace). |
-| [`devops openspec`](commands/openspec.md) | Check the OpenSpec change folders, regenerate the agent skills and archive a change. |
+| [`devops openspec`](commands/openspec.md) | Scaffold an OpenSpec change folder, regenerate the agent skills and archive a change. |
 | [`devops new`](commands/new.md) | Write the files of a new command or a new test in project form. |
 | [`devops k8s`](commands/k8s.md) | Manage Kubernetes clusters, pods, services, and workloads. |
 | [`devops kustomize`](commands/kustomize.md) | Kustomize build and apply operations. |
@@ -22,7 +22,6 @@ The command groups of `devops` and their commands. The page of each group in `co
 | [`devops prometheus`](commands/prometheus.md) | Prometheus metrics querying and analysis. |
 | [`devops argo`](commands/argo.md) | Argo CD, Workflows, and Rollouts management. |
 | [`devops config`](commands/config.md) | Show, set, get, or initialize CLI configuration. |
-| [`devops ci`](commands/ci.md) | Run tests, linting, formatting, and type-checks. A run that selects test, security or typecheck first waits for a free gate slot, so the gates of parallel agents take turns. ci.gate_slots sets how many run at once. |
 | [`devops uv`](commands/uv.md) | uv dependency management proxies. |
 | [`devops scan`](commands/scan.md) | Security scanner suite: Trivy, Gitleaks, Semgrep, Kubeconform. |
 | [`devops ai`](commands/ai.md) | Configure, test, chat, analyze, and review codebases (Ollama, Claude, Copilot). |
@@ -50,8 +49,6 @@ The command groups of `devops` and their commands. The page of each group in `co
 | [`devops research`](commands/research.md) | Read what the project pins and watch the upstream of each pin. |
 | [`devops store`](commands/store.md) | Publish, sync, list, fetch, and verify content-store objects. |
 | [`devops brain`](commands/brain.md) | Search, show, add and update the project brain. |
-| [`devops format`](commands/format.md) | Automatically apply code formatting in-place (ruff format). |
-| [`devops lint`](commands/lint.md) | Run static analysis checks and automatically apply fixes (ruff check --fix). |
 
 ## Command Matrix
 
@@ -91,8 +88,7 @@ The command groups of `devops` and their commands. The page of each group in `co
 |  | `devops workspace generate [OPTIONS]` | Regenerate the workspace file from all repos in the repos directory. |
 |  | `devops workspace open [OPTIONS]` | Open the workspace in VS Code. |
 |  | `devops workspace clean [OPTIONS]` | Clean stale reviews, analysis, logs, traces, benchmarks and cache under the data directory. |
-| [**openspec**](commands/openspec.md) | `devops openspec check` | Run the OpenSpec gate: validate every change and archived change, render the instructions every agent reads, check release image specs against the publish matrix, and find a requirement that two changes rewrite. Exits 1 on any problem. |
-|  | `devops openspec regenerate` | Rewrite the committed OpenSpec skills with `openspec update --force` under an isolated configuration, so no developer's own profile decides what is written. |
+| [**openspec**](commands/openspec.md) | `devops openspec regenerate` | Rewrite the committed OpenSpec skills with `openspec update --force` under an isolated configuration, so no developer's own profile decides what is written. |
 |  | `devops openspec archive [OPTIONS] <change>` | Archive a change with `openspec archive <change> --yes`, then run `openspec validate --all --strict`. Both runs use an isolated configuration with telemetry off. The command exits 1 when a run fails, or when the archive leaves the change folder in place or makes no archive folder. A failed archive skips the validation. With --dry-run, it lists the two commands and runs none. |
 |  | `devops openspec new [OPTIONS] <issue>` | Create an OpenSpec change folder in project form for an issue. |
 | [**new**](commands/new.md) | `devops new command [OPTIONS] <group> <name>` | Add a command to a group that exists: its function, its help and message entries, and a failing test. The command writes over no file and prints the steps that stay manual. The page of the group is docs/commands/\<group\>.md. |
@@ -130,7 +126,7 @@ repository is fetched at its revision. With --no-charts, render no chart source 
 one that was not linted. With TARGET, lint it with the
 .kube-linter.yaml of the repository that holds it. Exits 1 on a finding, when a chart source
 renders no object, when kube-linter did not run, and when it found no Kubernetes object. The
-kube-linter row of devops ci lints k8s/devops. |
+kube-linter hook of pre-commit lints k8s/devops. |
 |  | `devops k8s audit [OPTIONS]` | Audit the resources of the current cluster for best practices with Fairwinds Polaris, with
 its default checks. A .polaris.yaml at the root of the repository that holds the environment
 tree changes them: the audit names the file that it reads. The tree comes from --k8s-dir, else
@@ -224,34 +220,6 @@ the probe measured nothing. |
 |  | `devops config auth-headless <key> <token>` | Load secret tokens into ephemeral memory for headless CI environments lacking DBus. |
 |  | `devops config audit-stream <destination>` | Stream stored audit records to SIEM destination URL. |
 |  | `devops config audit-keys [OPTIONS]` | Audit OS Keyring token health, backend status, and zero-plaintext secret compliance. The audit scans each config file that the settings merge: the global config file and the project config file. It also scans config.yaml and .devops/config.yaml in the current directory. Exits 0 only when the audit is compliant. Exits 1 when a config file holds a plaintext secret, or when a config file cannot be read or parsed, reporting it unaudited. The full report prints before the exit. The alert of a leak names two commands. `devops config set <key>` stores a credential in the keyring. Add `--from-file <path>` for a multi-line credential, such as a PEM key. `DEVOPS_CLI_CONFIG=<file> devops config unset <key>` removes the value from the file of the leak. |
-| [**ci**](commands/ci.md) | `devops ci test [OPTIONS] <paths>` | Run the test suite, or only the tests covering the given source files. |
-|  | `devops ci coverage [OPTIONS]` | Run pytest with parallel code coverage analysis over src/. |
-|  | `devops ci lint [OPTIONS]` | Run ruff linter across the project, automatically applying fixes by default. |
-|  | `devops ci format [OPTIONS]` | Format codebase with ruff format (or verify in check-only mode with --check). |
-|  | `devops ci typecheck [OPTIONS]` | Run mypy static type-checker strictly targeting Python 3.14 over src/. |
-|  | `devops ci audit [OPTIONS]` | Run uv audit and osv-scanner to check for known package vulnerabilities. |
-|  | `devops ci security [OPTIONS]` | Run bandit static security analysis over src/ at low severity and over tests/ at --severity. |
-|  | `devops ci actionlint [OPTIONS]` | Run actionlint to validate GitHub Actions workflows for syntax and schema errors. |
-|  | `devops ci docs [OPTIONS]` | Verify (or update with --fix) that documentation is up to date with CLI commands and configuration. |
-|  | `devops ci uv-check [OPTIONS]` | Run uv check for fast static type checking and project validation. |
-|  | `devops ci lockfile [OPTIONS]` | Verify lockfile consistency and freshness via uv lock --check. |
-|  | `devops ci build [OPTIONS]` | Build the wheel and the sdist via uv build. |
-|  | `devops ci outdated [OPTIONS]` | Display outdated dependencies and packages via uv tree --outdated. |
-|  | `devops ci freshness [OPTIONS]` | Parse a Renovate JSON file report and export dependency freshness gauges. |
-|  | `devops ci devcontainer [OPTIONS]` | Validate devcontainer manifest configuration syntax. |
-|  | `devops ci deps [OPTIONS]` | Validate dependency hygiene and imports via deptry. |
-|  | `devops ci maintain [OPTIONS]` | Run automated toolchain, dependency freshness, and lockfile maintenance checks. |
-|  | `devops ci mutate [OPTIONS] <paths>` | Mutation-test functions with mutmut and show each mutant no test killed; never a gate. |
-|  | `devops ci job-time [OPTIONS]` | Fail when the last runs of a CI job average more than the limit. By default, reads the test job of ci.yml over 20 runs, and the jobs Build, Verify and Attest & Tag of the MCP Server and Runner images under the job Publish of release.yml over 10 runs, on main. It also reads the job DevContainer Image of devcontainer-image.yml over 10 pull request runs. Each check has the 360 s limit. An option narrows the run to one check. Reads the job times from GitHub's Actions API: one read serves the checks of one workflow and stops after a fixed count of runs. Fails when any mean is over the limit or a read is short. |
-|  | `devops ci durations [OPTIONS]` | Write the mean seconds of each test module to tests/module_durations.json, from the JUnit reports of the test shards of the last push runs of a workflow on a branch. The split of the test shards weighs each module by these seconds. gh downloads the artifacts of each run. A run whose artifacts GitHub no longer holds is left out. |
-|  | `devops ci fail-to-pass [OPTIONS]` | Replay added or modified tests against the merge-base tree to prove a defect fix's tests fail unpatched. A fix that changes no source code needs no proof. |
-|  | `devops ci zizmor [OPTIONS]` | Run the zizmor check. |
-|  | `devops ci constructs [OPTIONS]` | Run the constructs check. |
-|  | `devops ci hadolint [OPTIONS]` | Run the hadolint check. |
-|  | `devops ci hooks [OPTIONS]` | Run the pre-commit hygiene hooks over every tracked file. A local run fixes the files that a hook changes. |
-|  | `devops ci openspec [OPTIONS]` | Run the openspec check. |
-|  | `devops ci bwrap [OPTIONS]` | Run the bwrap check. |
-|  | `devops ci kube-linter [OPTIONS]` | Run the kube-linter check. |
 | [**uv**](commands/uv.md) | `devops uv sync [OPTIONS]` | Sync project dependencies into the virtual environment. |
 |  | `devops uv lock [OPTIONS]` | Regenerate the uv lockfile. |
 |  | `devops uv python-install [OPTIONS]` | Install project Python version with uv. |
@@ -348,7 +316,7 @@ and excessive permissions fail it, and every other finding is shown. |
 |  | `devops roadmap return [OPTIONS] <item>` | Return a leaf item to New with an evidence comment, handing it back to refinement when it cannot be built as specified or needs a refactor beyond its scope. Refuses trackers (type/epic or items with open sub-issues), whose open sub-issues or related issues should be worked instead. The item gets the label status/new in place of its other status/* label. |
 |  | `devops roadmap claim [OPTIONS] <item>` | Claim an item for an agent or a person with the label owner/agent or owner/human. An item has one owner. A person can take an item from the Service. The jobs stage and implement take no item that an agent or a person claimed. |
 |  | `devops roadmap release [OPTIONS] <item>` | Release an item: remove its owner/* label, whoever holds it. No job removes the claim of an agent or a person. |
-|  | `devops roadmap eval COMMAND [ARGS]...` | Score the roadmap jobs. grades reads the live result lines of each job in Loki. Each other command runs a job's real code on committed cases with a chosen model. Each is on demand and no part of devops ci. |
+|  | `devops roadmap eval COMMAND [ARGS]...` | Score the roadmap jobs. grades reads the live result lines of each job in Loki. Each other command runs a job's real code on committed cases with a chosen model. Each is on demand and no part of the test suite. |
 |  | `devops roadmap review COMMAND [ARGS]...` | Review a version range or a period of a repository: the facts of the window, each with its source, its query and the time of its read. |
 |  | `devops roadmap step COMMAND [ARGS]...` | Run one step of a roadmap job by hand, the same way the Service runs it. Each step has one purpose. Details: docs/roadmap/stage.md. |
 | [**pr**](commands/pr.md) | `devops pr list [OPTIONS]` | List pull requests with base targeting and review status. |
@@ -422,6 +390,7 @@ and draft readiness. |
 |  | `devops telemetry profile [OPTIONS] <command>` | Run a devops-cli command, or name a trace, and show its span waterfall as Tempo recorded it. |
 |  | `devops telemetry open-ui` | Print and show the Tempo HTTP API endpoint for inspecting traces. |
 |  | `devops telemetry usage-errors [OPTIONS]` | Rank CLI usage errors and assign fix proposal classes. |
+|  | `devops telemetry freshness [OPTIONS]` | Parse a Renovate JSON file report and export dependency freshness gauges. |
 |  | `devops telemetry semconv COMMAND [ARGS]...` | The GenAI semantic conventions that LLM span attributes are checked against. |
 | [**cloudflare**](commands/cloudflare.md) | `devops cloudflare status [OPTIONS]` | Verify Cloudflare API token authentication and inspect zone status. |
 |  | `devops cloudflare dns-records COMMAND [ARGS]...` | List, synchronize, or delete Cloudflare DNS records. |
@@ -432,6 +401,8 @@ and draft readiness. |
 |  | `devops test load [OPTIONS] <script_path>` | Execute developer-centric load, spike, and latency tests against services using k6. |
 |  | `devops test sandbox [OPTIONS] <command>` | Execute test command inside an isolated, disposable Docker container sandbox. |
 |  | `devops test profile-memory [OPTIONS] <target>` | Deterministic async memory and connection pool profiler using tracemalloc. |
+|  | `devops test durations [OPTIONS]` | Write the mean seconds of each test module to tests/module_durations.json, from the JUnit reports of the test shards of the last push runs of a workflow on a branch. The split of the test shards weighs each module by these seconds. gh downloads the artifacts of each run. A run whose artifacts GitHub no longer holds is left out. |
+|  | `devops test fail-to-pass [OPTIONS]` | Replay added or modified tests against the merge-base tree to prove a defect fix's tests fail unpatched. A fix that changes no source code needs no proof. |
 | [**pipeline**](commands/pipeline.md) | `devops pipeline [OPTIONS] <pipeline_path>` | Execute reproducible, containerized developer pipelines with Dagger. |
 | [**vault**](commands/vault.md) | `devops vault health [OPTIONS]` | Inspect HashiCorp Vault cluster health and initialization status. |
 |  | `devops vault read [OPTIONS] <path>` | Fetch a secret from Vault, or from the OS keyring when Vault cannot answer. |
@@ -479,5 +450,3 @@ and draft readiness. |
 |  | `devops brain show [OPTIONS] <entry_id>` | Show one brain entry with its sources. |
 |  | `devops brain add [OPTIONS]` | Add a pending proposal to the project brain. |
 |  | `devops brain update [OPTIONS] <entry_id>` | Write a pending proposal that updates a brain entry. |
-| [**format**](commands/format.md) | `devops format [OPTIONS]` | Format codebase with ruff format (or verify in check-only mode with --check). |
-| [**lint**](commands/lint.md) | `devops lint [OPTIONS]` | Run ruff linter across the project, automatically applying fixes by default. |

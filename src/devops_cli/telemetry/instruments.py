@@ -110,18 +110,6 @@ TELEMETRY_TESTS_TOTAL = Instrument(
     "1",
     "Test points that devops telemetry test sent, to show that metrics reach the collector",
 )
-CI_CHECKS_TOTAL = Instrument(
-    "devops_cli_ci_checks_total",
-    InstrumentKind.COUNTER,
-    "1",
-    "Checks that devops ci ran, by step and outcome: pass or fail",
-)
-CI_GATE_SLOT_WAIT = Instrument(
-    "devops_cli_ci_gate_slot_wait_seconds",
-    InstrumentKind.HISTOGRAM,
-    "s",
-    "Time a gate run waited for a free gate slot before its checks started",
-)
 REVIEW_DURATION = Instrument(
     "devops_cli_review_duration_seconds",
     InstrumentKind.HISTOGRAM,
@@ -1053,8 +1041,6 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     SUBCOMMAND_DURATION,
     SUBPROCESS_DURATION,
     TELEMETRY_TESTS_TOTAL,
-    CI_CHECKS_TOTAL,
-    CI_GATE_SLOT_WAIT,
     REVIEW_DURATION,
     FINDINGS_TOTAL,
     AI_REQUESTS_TOTAL,
@@ -1272,8 +1258,6 @@ __all__ = [
     "BRAIN_REFERENCES_TOTAL",
     "BRAIN_SYNC_LAG",
     "BRAIN_WRITES_TOTAL",
-    "CI_CHECKS_TOTAL",
-    "CI_GATE_SLOT_WAIT",
     "COMMAND_DURATION",
     "COMMAND_TOTAL",
     "DECISION_POINT_DURATION",

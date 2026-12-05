@@ -85,8 +85,6 @@ def test_every_exposed_mcp_command_is_a_command_of_the_tree() -> None:
             if getattr(cmd, "hidden", False):
                 return
             if hasattr(cmd, "commands") and cmd.commands:
-                if path == ("ci",):
-                    all_cli_commands.add(path)
                 for sub_name, sub_cmd in cmd.commands.items():
                     walk(sub_cmd, path + (sub_name,))
             else:

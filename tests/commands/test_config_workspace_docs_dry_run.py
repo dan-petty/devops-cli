@@ -33,9 +33,6 @@ from devops_cli.commands.openspec import (
     archive as openspec_archive_cmd,
 )
 from devops_cli.commands.openspec import (
-    check as openspec_check_cmd,
-)
-from devops_cli.commands.openspec import (
     regenerate as openspec_regenerate_cmd,
 )
 from devops_cli.commands.workspace import (
@@ -74,7 +71,6 @@ COMMANDS_TO_CLASSIFY = [
     (docs_generate_cmd, "no-external-request"),
     # OpenSpec (3)
     (openspec_archive_cmd, "no-external-request"),
-    (openspec_check_cmd, "no-external-request"),
     (openspec_regenerate_cmd, "no-external-request"),
     # Workspace (5)
     (workspace_add_cmd, "no-external-request"),

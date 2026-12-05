@@ -226,7 +226,7 @@ The runbook of an alert is its row in the alert table of the document that owns 
 | Cadence | Task | Tool | Evidence |
 | :--- | :--- | :--- | :--- |
 | Each day | Read the firing alerts and the failed jobs. Renew or remove each ignore entry at its end date. | The `Alertmanager` datasource of Grafana; the ignore files of the scanners ([SECURITY.md](../../SECURITY.md#a-finding-with-no-fix)) | No firing alert without an issue; no ignore entry after its end date |
-| Each week | Read the SLIs and the budgets, and apply rule SRE8. Count the toil. Read the dependency audit. | The service dashboards; [Toil and automation](#toil-and-automation); `devops ci audit` | A comment on the project review of the week |
+| Each week | Read the SLIs and the budgets, and apply rule SRE8. Count the toil. Read the dependency audit. | The service dashboards; [Toil and automation](#toil-and-automation); the hook `uv-audit` | A comment on the project review of the week |
 | Each week | Read the costs: the model spend, the GitHub requests, the GPU power, the CI time and the cloud. | `devops ai cost report`; the spend and telemetry dashboards; `devops tf cost` | The same comment |
 | Each month | Run the restore test of each store. Read the access: the App installations, the RBAC and the keyring entries. Read the health of the cluster resources. | [Backups and restore tests](#backups-and-restore-tests); `devops k8s rbac-audit`; `devops k8s audit` | The restore metric; a comment with the access review |
 | Each quarter | Read the readiness report of each tier 1 and tier 2 service. | [The production readiness guideline](production-readiness.md) | The readiness report |

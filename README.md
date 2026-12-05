@@ -69,9 +69,9 @@ gh auth login
 devops ai config --provider claude
 devops config set ai.api_key "sk-ant-..."
 
-# 4. Verify LLM connectivity and run CI validation
+# 4. Verify LLM connectivity and run the checks of the repository
 devops ai test
-devops ci
+make lint
 ```
 
 ### Reusable Dev Container Package (GHCR)

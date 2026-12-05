@@ -20,11 +20,11 @@ if TYPE_CHECKING:
     TranscriptWriter = Callable[[Path, Sequence[Mapping[str, Any]]], Path]
 
 # A token of the fixture transcript, which no request and no draft may hold.
-_TOKEN = "ghp_1234567890abcdefghij"
+_TOKEN = "ghp_" + "1234567890abcdefghij"
 # The group that the model answers for the failures of the fixture sessions.
 _GROUP = "Test runs that fail on a changed workspace"
 # A failure of a test run, as a signature reduces the line that the shell tool printed.
-_SIGNATURE = "uv run devops ci test <path> | exit 1: failed <path>"
+_SIGNATURE = "uv run pytest <path> | exit 1: failed <path>"
 
 
 def _failed_call(command: str, output: str) -> list[dict[str, Any]]:
@@ -222,7 +222,7 @@ def test_the_groups_hold_their_findings_in_the_order_of_the_report() -> None:
         pointers=(),
         group=_GROUP,
     )
-    ungrouped = _finding("uv run devops ci docs")
+    ungrouped = _finding("uv run devops docs check")
 
     groups = groups_of([first, second, ungrouped])
 

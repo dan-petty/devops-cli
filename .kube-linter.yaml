@@ -1,7 +1,7 @@
-# The kube-linter checks of the manifests of this repository (#6068). The `kube-linter` row of
-# `devops ci` runs `devops k8s lint k8s/devops`: kube-linter builds the product folder with
-# kustomize and lints the build with this file. The Static Analysis job of CI runs that row. A
-# finding fails the row, and so does a folder with no object.
+# The kube-linter checks of the manifests of this repository (#6068). The hook `kube-linter`
+# runs `devops k8s lint k8s/devops`: kube-linter builds the product folder with
+# kustomize and lints the build with this file. The Static Analysis job of CI runs that hook. A
+# finding fails the hook, and so does a folder with no object.
 #
 # The checks are the default checks of kube-linter, and the checks below that
 # docs/SERVICE_PATTERNS.md names. The default checks include run-as-non-root,

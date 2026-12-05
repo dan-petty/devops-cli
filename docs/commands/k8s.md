@@ -497,7 +497,7 @@ repository is fetched at its revision. With --no-charts, render no chart source 
 one that was not linted. With TARGET, lint it with the
 .kube-linter.yaml of the repository that holds it. Exits 1 on a finding, when a chart source
 renders no object, when kube-linter did not run, and when it found no Kubernetes object. The
-kube-linter row of devops ci lints k8s/devops.**
+kube-linter hook of pre-commit lints k8s/devops.**
 
 ```bash
 devops k8s lint [OPTIONS] <target>

@@ -146,7 +146,7 @@ def test_doc_generator_introspect_all_groups(generator: DocGenerator) -> None:
     assert "k8s" in group_names
     assert "config" in group_names
     assert "docs" in group_names
-    assert "ci" in group_names
+    assert "test" in group_names
 
 
 def test_doc_generator_introspect_env_vars(generator: DocGenerator) -> None:
@@ -349,15 +349,6 @@ def test_docs_cli_check_fails_on_stale(runner: CliRunner, tmp_path: Path) -> Non
 
     res = runner.invoke(docs_app, ["check", "--output-dir", str(tmp_path)])
     assert res.exit_code == 1
-
-
-def test_ci_docs_command(runner: CliRunner) -> None:
-    from devops_cli.commands.ci import app as ci_app
-
-    with patch("devops_cli.commands.ci._run", return_value=True) as mock_run:
-        res = runner.invoke(ci_app, ["docs"])
-        assert res.exit_code == 0
-        mock_run.assert_called_once()
 
 
 def test_one_check_docs_call_introspects_once(generator: DocGenerator, tmp_path: Path) -> None:

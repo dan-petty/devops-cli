@@ -32,7 +32,7 @@ The build action SHALL build the image with the Dev Containers CLI of the `devco
 - **THEN** the job exits with code 0 in less than 6 minutes, and its log shows the step `Copy the Dev Containers CLI from the devtools image`
 
 #### Scenario: The workflows pass their checks
-- **WHEN** a person runs `uv run devops ci --check --only actionlint,zizmor`
+- **WHEN** a person runs `uv run pre-commit run actionlint --hook-stage manual --all-files && uv run pre-commit run zizmor --hook-stage manual --all-files`
 - **THEN** both rows pass for `devcontainer-image.yml`, `publish.yml` and the two actions
 
 ### Requirement: Base stage without the project

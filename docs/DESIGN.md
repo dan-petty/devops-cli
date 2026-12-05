@@ -43,7 +43,7 @@ A page selects its theme with the CSS files: `tokens-light.css` on `:root`, `tok
 
 ### Install Style Dictionary
 
-Style Dictionary is a devDependency of `package.json`, and `package-lock.json` pins it with each package that it needs (#6409). The `audit` row of `devops ci` audits that lockfile. `npm ci --ignore-scripts` at the root of the checkout installs it into `node_modules/.bin`, and `make` calls it from there, so a `style-dictionary` on `PATH`, such as the one of the devtools image, has no effect on the build. The devcontainer runs `npm ci --ignore-scripts` at post-create. In a new worktree or on another host, run:
+Style Dictionary is a devDependency of `package.json`, and `package-lock.json` pins it with each package that it needs (#6409). The hook `osv-scanner` audits that lockfile. `npm ci --ignore-scripts` at the root of the checkout installs it into `node_modules/.bin`, and `make` calls it from there, so a `style-dictionary` on `PATH`, such as the one of the devtools image, has no effect on the build. The devcontainer runs `npm ci --ignore-scripts` at post-create. In a new worktree or on another host, run:
 
 ```bash
 npm ci --ignore-scripts
@@ -74,7 +74,7 @@ Renovate's npm manager proposes each new release of Style Dictionary, and the CI
   5. The sequential ramp has a monotonic lightness (`L*`), and the diverging ramp is red at step 1 and blue at step 9 in both themes.
   6. Each width in an `@media` rule of this spec, of the CSS of the package and of the docs theme CSS is `breakpoint.md` or `breakpoint.lg`.
   7. The dash patterns of the package are the patterns of [Line patterns](#line-patterns).
-- **The ast-grep rule `css-color-literal`** rejects a hex color, a call of a CSS color function and a CSS named color in the hand-written CSS of `src/devops_cli/design/css/` and of `docs/assets/css/site/`. The `constructs` row of `devops ci` and the hook `ast-grep-scan` scan both trees. The start page item (#4598) extends the rule to its CSS when it removes its color literals.
+- **The ast-grep rule `css-color-literal`** rejects a hex color, a call of a CSS color function and a CSS named color in the hand-written CSS of `src/devops_cli/design/css/` and of `docs/assets/css/site/`. The hook `ast-grep-scan` scans both trees. The start page item (#4598) extends the rule to its CSS when it removes its color literals.
 
 ## Palette
 

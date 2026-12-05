@@ -43,7 +43,6 @@ from tests.conftest import (
     isolate_kubeconfig,
     isolate_llm_response_cache,
     isolate_own_source_repository,
-    isolate_proc_mounts,
     isolate_proc_root,
     isolate_session_bus,
     isolate_ssh_agent,

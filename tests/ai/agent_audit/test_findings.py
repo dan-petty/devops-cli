@@ -85,7 +85,7 @@ def _failed(
         session=session,
         line=line,
         timestamp=timestamp,
-        command="uv run devops ci test tests/ai/test_x.py",
+        command="uv run pytest tests/ai/test_x.py",
         output="Exit code 1\nFAILED tests/ai/test_x.py::test_y - assert 1 == 2",
         is_error=True,
     )
@@ -104,7 +104,7 @@ def test_one_finding_for_three_sessions(
         transcript_writer(
             project / f"session-{name}.jsonl",
             _failed_call(
-                "uv run devops ci test tests/ai/test_x.py",
+                "uv run pytest tests/ai/test_x.py",
                 "Exit code 1\nFAILED tests/ai/test_x.py::test_y",
             ),
         )
@@ -156,7 +156,7 @@ def test_two_different_failures_are_two_findings() -> None:
             _call(
                 session="session-b",
                 line=2,
-                command="uv run devops ci test tests/ai/test_x.py",
+                command="uv run pytest tests/ai/test_x.py",
                 output="Exit code 2\nno matches found: --include=*.py",
                 is_error=True,
             ),
@@ -203,7 +203,7 @@ def test_ranking_puts_a_finding_with_more_sessions_first() -> None:
     )
 
     assert [finding.sessions for finding in ranked] == [3, 1]
-    assert ranked[0].signature.startswith("uv run devops ci test <path>")
+    assert ranked[0].signature.startswith("uv run pytest <path>")
 
 
 def test_a_tie_of_sessions_is_broken_by_recurrences_then_by_time() -> None:
@@ -277,7 +277,7 @@ def test_the_table_report_names_each_finding_and_its_counts() -> None:
     from devops_cli.ai.agent_audit.report import render_report
 
     finding = Finding(
-        signature="uv run devops ci test <path> | exit 1: failed <path>",
+        signature="uv run pytest <path> | exit 1: failed <path>",
         sessions=3,
         recurrences=4,
         elapsed_seconds=3_725.0,
@@ -308,7 +308,7 @@ def test_a_tracked_finding_renders_apart_from_the_new_ones() -> None:
         tracked=True,
     )
     fresh = Finding(
-        signature="uv run devops ci test <path> | exit 1: failed <path>",
+        signature="uv run pytest <path> | exit 1: failed <path>",
         sessions=1,
         recurrences=1,
         elapsed_seconds=0.0,
@@ -329,7 +329,7 @@ def test_the_report_holds_the_group_of_a_finding() -> None:
     from devops_cli.ai.agent_audit.report import render_report
 
     finding = Finding(
-        signature="uv run devops ci test <path> | exit 1: failed <path>",
+        signature="uv run pytest <path> | exit 1: failed <path>",
         sessions=2,
         recurrences=2,
         elapsed_seconds=0.0,

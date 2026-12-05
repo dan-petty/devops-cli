@@ -134,6 +134,23 @@ devops telemetry usage-errors [OPTIONS]
 
 ---
 
+## `devops telemetry freshness`
+
+**Parse a Renovate JSON file report and export dependency freshness gauges.**
+
+```bash
+devops telemetry freshness [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--report` | `path` | - | Path to the Renovate JSON report (--report-type=file). |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+---
+
 ## `devops telemetry semconv`
 
 **The GenAI semantic conventions that LLM span attributes are checked against.**

@@ -14,7 +14,6 @@ from devops_cli.config.constants import (
     CONST_OPENSPEC_SCAFFOLD_MARKER,
     CONST_OPENSPEC_SPECS_DIR,
 )
-from devops_cli.openspec.gate import GateCheck, check_openspec
 from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.openspec import OpenSpecFake
 from tests.support.paths import REPO_ROOT
@@ -150,8 +149,8 @@ def test_tasks_holds_behavior_and_documents_groups(
     tasks = (tree / "openspec/changes" / CHANGE_NAME / "tasks.md").read_text(encoding="utf-8")
     assert "## 1. Behavior" in tasks
     assert "## 2. Documents" in tasks
-    assert "uv run devops ci docs" in tasks
-    assert "uv run devops ci test" in tasks
+    assert "uv run devops docs check" in tasks
+    assert "uv run pytest" in tasks
 
     pos_behavior = tasks.find("## 1. Behavior")
     pos_documents = tasks.find("## 2. Documents")
@@ -225,22 +224,6 @@ def test_two_runs_write_the_same_bytes(
     yaml1 = re.sub(r"created:.*\n", "", (folder1 / ".openspec.yaml").read_text(encoding="utf-8"))
     yaml2 = re.sub(r"created:.*\n", "", (folder2 / ".openspec.yaml").read_text(encoding="utf-8"))
     assert yaml1 == yaml2
-
-
-def test_gate_refuses_scaffold_marker(
-    cli: Cli, openspec_fake: OpenSpecFake, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Requirement: The gate refuses the scaffold marker."""
-    tree = _clean_tree(openspec_fake)
-    monkeypatch.chdir(tree)
-
-    result = cli("openspec", "new", "3203", "--title", TITLE)
-    assert result.exit_code == 0
-
-    findings = check_openspec(tree)
-    scaffold_findings = [f for f in findings if f.check == GateCheck.SCAFFOLD]
-    assert scaffold_findings
-    assert any("proposal.md" in f.detail for f in scaffold_findings)
 
 
 def test_delta_chooses_modified_or_added_from_base_spec(
@@ -388,7 +371,7 @@ def test_output_names_next_steps(
     result = cli("openspec", "new", "3203", "--title", TITLE)
     assert result.exit_code == 0
     assert BRANCH in result.output
-    assert "uv run devops ci" in result.output
+    assert "make lint && make test" in result.output
     assert f"uv run devops openspec archive {CHANGE_NAME}" in result.output
 
 

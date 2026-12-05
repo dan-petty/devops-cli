@@ -120,3 +120,41 @@ devops test profile-memory [OPTIONS] <target>
 | `--dry-run` | `boolean` | - | Simulate test execution. |
 
 ---
+
+## `devops test durations`
+
+**Write the mean seconds of each test module to tests/module_durations.json, from the JUnit reports of the test shards of the last push runs of a workflow on a branch. The split of the test shards weighs each module by these seconds. gh downloads the artifacts of each run. A run whose artifacts GitHub no longer holds is left out.**
+
+```bash
+devops test durations [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Repository as owner/name. Default: the origin of the current checkout. |
+| `--workflow` | `string` | `ci.yml` | Workflow file that holds the job. |
+| `--branch`, `-b` | `string` | `main` | Branch whose push runs are read. |
+| `--runs` | `integer` | `20` | How many of the last runs with an ended Tests & Coverage check to read. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+---
+
+## `devops test fail-to-pass`
+
+**Replay added or modified tests against the merge-base tree to prove a defect fix's tests fail unpatched. A fix that changes no source code needs no proof.**
+
+```bash
+devops test fail-to-pass [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--base`, `-b` | `string` | `main` | Base git branch to diff against (default: main). |
+| `--head` | `string` | `HEAD` | Head git revision supplying the overlaid tests/ tree and the head replay tree. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+---

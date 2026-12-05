@@ -138,7 +138,7 @@ def cited_command_length(words: Sequence[str]) -> int:
     subcommand keeps the next word as its subcommand, so `resolve_devops_argv` still reports an
     unknown one. A sentence puts no option after an English word, so a word before an option
     stays too: the resolver reports it as an unknown subcommand of a group that runs with no
-    subcommand, such as `devops ci`, or as an extra argument of a command. A variadic argument
+    subcommand, such as `devops test`, or as an extra argument of a command. A variadic argument
     keeps one word, and more only before an option. A `--` is a dash in a sentence, not an
     option. The walk only looks up names: it parses no word, so no callback of a command starts.
     """

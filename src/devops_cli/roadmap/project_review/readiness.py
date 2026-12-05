@@ -233,7 +233,7 @@ READINESS_ROWS: Final[tuple[ReadinessRowSpec, ...]] = (
         CheckKind.SCORECARD,
         "CI tests, SAST, and fail-to-pass gate.",
         scorecard=("CI-Tests", "SAST"),
-        commands=("devops ci fail-to-pass --base <ref>",),
+        commands=("devops test fail-to-pass --base <ref>",),
     ),
     _row(
         "REL-5",
@@ -330,7 +330,7 @@ READINESS_ROWS: Final[tuple[ReadinessRowSpec, ...]] = (
         CheckKind.SCORECARD,
         "Pinned dependencies and vulnerability audit.",
         scorecard=("Pinned-Dependencies", "Vulnerabilities"),
-        commands=("devops ci audit", "devops k8s image-pins"),
+        commands=("devops k8s image-pins",),
     ),
     _row(
         "SEC-5",
