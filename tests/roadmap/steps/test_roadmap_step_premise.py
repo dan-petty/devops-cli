@@ -33,6 +33,7 @@ from devops_cli.roadmap.steps.premise import (
     run_premise,
 )
 from devops_cli.roadmap.stores.store import (
+    CloseReason,
     GitHubState,
     PremiseRecordKey,
 )
@@ -354,3 +355,123 @@ def test_cli_step_premise_dry_run_outputs_json() -> None:
     data = json.loads(result.output.strip())
     assert data["job"] == "premise"
     assert data["dry_run"] is True
+
+
+def test_premise_cli_error_and_installed_store_and_helper_branches(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Cover CLI option validation/live store/error paths, stage guard hash mismatch, and helper
+    branches for diff coverage (#5508)."""
+    from devops_cli.exceptions import GitHubOperationError
+    from devops_cli.roadmap.stage.stage import FalsePremise, StageTarget
+    from devops_cli.roadmap.stage.stage_job_phases import _decide, guard_recorded_premise
+    from devops_cli.roadmap.steps.premise import (
+        PremiseLineResult,
+        PremiseRunSummary,
+        _class_has_field,
+        _remove_dependency_numbers,
+    )
+    from devops_cli.roadmap.stores.store import install_roadmap_store, reset_roadmap_store
+
+    # 1. Invalid --repo and --dry-run + --confirm conflicts in CLI:
+    bad_repo = runner.invoke(app, ["roadmap", "step", "premise", "--repo", "noslash"])
+    assert bad_repo.exit_code == 1
+    both = runner.invoke(
+        app, ["roadmap", "step", "premise", "--repo", REPO, "--dry-run", "--confirm"]
+    )
+    assert both.exit_code == 1
+
+    # 2. Installed store path + non-empty JSON lines + DevOpsCLIError exit 1:
+    store = InMemoryRoadmapStore()
+    num = _seed_triage_item(store, body="   ")
+    install_roadmap_store(lambda *_args, **_kwargs: store)
+    try:
+        ok = runner.invoke(app, ["roadmap", "step", "premise", "--repo", REPO, "--confirm"])
+        assert ok.exit_code == 0, ok.output
+        payload = json.loads(ok.output.strip())
+        assert payload["item"] == num
+        assert payload["verdict"] == "reject"
+
+        def _fail_run(*args: object, **kwargs: object) -> PremiseRunSummary:
+            raise GitHubOperationError("simulated failure")
+
+        monkeypatch.setattr("devops_cli.roadmap.steps.premise.run_premise", _fail_run)
+        err = runner.invoke(app, ["roadmap", "step", "premise", "--repo", REPO, "--confirm"])
+        assert err.exit_code == 1
+    finally:
+        reset_roadmap_store()
+
+    # 3. Serialization with optional cause/shadow_band/reason:
+    summary = PremiseRunSummary(
+        repo=REPO,
+        mode="shadow",
+        dry_run=False,
+        lines=(
+            PremiseLineResult(
+                number=42,
+                verdict="reject",
+                rule="empty_body",
+                repaired=True,
+                cause="premise_reject",
+                shadow_band="review",
+                reason="Body is empty.",
+            ),
+        ),
+    )
+    parsed = json.loads(summary.to_json_lines())
+    assert parsed["cause"] == "premise_reject"
+    assert parsed["shadow_band"] == "review"
+    assert parsed["reason"] == "Body is empty."
+
+    # 4. Closed / claimed items are not due; helper edge cases:
+    closed_item = store.item(num)
+    assert closed_item is not None
+    store.close(num, CloseReason.NOT_PLANNED)
+    assert is_premise_due(store.item(num)) is False  # type: ignore[arg-type]
+
+    claimed = _seed_triage_item(store, body="Fix bug.")
+    store.add_label(claimed, "owner/human")
+    assert is_premise_due(store.item(claimed)) is False  # type: ignore[arg-type]
+
+    partial_dep = "Fix bug.\n\n### Dependencies\n\n- #99 and still blocked by #100\n"
+    cleaned = _remove_dependency_numbers(partial_dep, {99})
+    assert "#100" in cleaned
+    assert "#99" not in cleaned
+    only_dep = "Fix bug.\n\n### Dependencies\n\n- #99\n"
+    assert "None" in _remove_dependency_numbers(only_dep, {99})
+
+    assert _class_has_field("def broken(:\n", "C", "x") is False
+    assert _class_has_field("class C:\n    y = 1\n    def m(self): pass\n", "C", "y") is True
+    assert _class_has_field("class C:\n    def m(self): pass\n", "C", "m") is True
+
+    # 5. stage_job_phases guard hash mismatch and _decide returning FalsePremise:
+    body = "Fix bug in `src/devops_cli/ok.py`."
+    stale_num = _seed_triage_item(
+        store,
+        body=body,
+        status="status/ready",
+        marks={
+            PremiseRecordKey.VERDICT: "reject",
+            PremiseRecordKey.RULE: "empty_body",
+            PremiseRecordKey.BODY_HASH: "stale-hash",
+        },
+    )
+    stale_item = store.item(stale_num)
+    assert stale_item is not None
+    assert guard_recorded_premise(StageTarget(stale_item, "fix", "s")) is None
+
+    outside, _ = body_hashes(body)
+    cur_num = _seed_triage_item(
+        store,
+        body=body,
+        status="status/ready",
+        marks={
+            PremiseRecordKey.VERDICT: "reject",
+            PremiseRecordKey.RULE: "empty_body",
+            PremiseRecordKey.BODY_HASH: outside,
+        },
+    )
+    cur_item = store.item(cur_num)
+    assert cur_item is not None
+    decided = _decide(store, REPO, tmp_path, None, None, StageTarget(cur_item, "fix", "s"))  # type: ignore[arg-type]
+    assert isinstance(decided, FalsePremise)
