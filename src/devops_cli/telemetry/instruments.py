@@ -639,6 +639,30 @@ ROADMAP_P0_INFLOW_TOTAL = Instrument(
     "1",
     "P0 roadmap items raised or placed by source (`intake`, `inherit`, `incident` or `person`) (#5510).",
 )
+ROADMAP_RETITLE_FAULTS_TOTAL = Instrument(
+    "devops_cli_roadmap_retitle_faults_total",
+    InstrumentKind.COUNTER,
+    "1",
+    "Retitle rule faults found by the sweep step, by repo and rule (#5507).",
+)
+ROADMAP_RETITLE_FIXES_TOTAL = Instrument(
+    "devops_cli_roadmap_retitle_fixes_total",
+    InstrumentKind.COUNTER,
+    "1",
+    "Title-rule faults fixed by intake, by repo (#5507).",
+)
+ROADMAP_RETITLE_FIX_LAG_SECONDS = Instrument(
+    "devops_cli_roadmap_retitle_fix_lag_seconds",
+    InstrumentKind.HISTOGRAM,
+    "s",
+    "Lag in seconds from issue edit to title fix by intake, by repo (#5507).",
+)
+ROADMAP_RETITLE_ERRORS_TOTAL = Instrument(
+    "devops_cli_roadmap_retitle_errors_total",
+    InstrumentKind.COUNTER,
+    "1",
+    "Unexpected bug errors in the retitle sweep step (target 0), by repo (#5507).",
+)
 ROADMAP_ROW_QUEUE_ITEMS = Instrument(
     "devops_cli_roadmap_row_queue_items",
     InstrumentKind.GAUGE,
@@ -1111,6 +1135,10 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     ROADMAP_PERSON_CAUSE_AGE,
     ROADMAP_ROW_SECONDS,
     ROADMAP_P0_INFLOW_TOTAL,
+    ROADMAP_RETITLE_FAULTS_TOTAL,
+    ROADMAP_RETITLE_FIXES_TOTAL,
+    ROADMAP_RETITLE_FIX_LAG_SECONDS,
+    ROADMAP_RETITLE_ERRORS_TOTAL,
     ROADMAP_ROW_QUEUE_ITEMS,
     ROADMAP_ROW_INTERVAL_SECONDS,
     ROADMAP_STEP_SECONDS,
@@ -1345,6 +1373,10 @@ __all__ = [
     "ROADMAP_REFINE_COMMENTS_CAPPED_TOTAL",
     "ROADMAP_RESOLVE_ANSWERS_TOTAL",
     "ROADMAP_RESOLVE_USEFUL_TOTAL",
+    "ROADMAP_RETITLE_ERRORS_TOTAL",
+    "ROADMAP_RETITLE_FAULTS_TOTAL",
+    "ROADMAP_RETITLE_FIXES_TOTAL",
+    "ROADMAP_RETITLE_FIX_LAG_SECONDS",
     "ROADMAP_ROW_INTERVAL_SECONDS",
     "ROADMAP_ROW_QUEUE_ITEMS",
     "ROADMAP_ROW_SECONDS",

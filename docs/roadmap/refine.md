@@ -106,8 +106,8 @@ A reply by the owner, a member, or a collaborator answers the question and resum
 
 Refine does not refine an item whose title type the branch types do not list, such as `security(ssh): ...`, also with `--item`. The stage job cannot take such an item, because its branch has no type. The round makes no model call for the item and does not set it Ready. The report and `devops roadmap explain` give the reason `invalid-title-type`:
 
-- For a type that has a correction, `devops roadmap retitle` writes the corrected title, such as `fix(security): ...`. Refine has nothing to do until then.
-- For another type, the retitle job comments on the item, and an agent edits the title to a type of the project. A second agent checks the new title.
+- For a type that has a correction, `devops roadmap step retitle` marks the title fault and `intake` writes the corrected title, such as `fix(security): ...`. Refine has nothing to do until then.
+- For another type, the sweep step checks the title and keeps a person's recent edit, or intake rewrites an unskipped unlisted type. Refine reads the title in each round.
 
 Refine reads the title in each round, so the first round after a title with a listed type refines the item.
 

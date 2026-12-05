@@ -79,6 +79,7 @@ class ModelProposal(BaseModel):
     effort_reason: str = ""
     evidence: ModelEvidence | None = None
     evidence_reason: str = ""
+    title_summary: str = ""
 
 
 def _one_of(values: Sequence[str]) -> tuple[Any, Any]:
@@ -130,10 +131,15 @@ class ProposalRequest:
     # model needs both; the JSON of the user message holds neither (#4298).
     needs_type: bool = True
     type_notes: tuple[tuple[str, str], ...] = ()
+    retitle_fault: str = ""
 
     def as_json(self) -> str:
         """The request as the JSON the user message carries."""
-        sent = {k: v for k, v in asdict(self).items() if k not in _NOT_SENT}
+        sent = {
+            k: v
+            for k, v in asdict(self).items()
+            if k not in _NOT_SENT and (k != "retitle_fault" or v)
+        }
         return json.dumps(sent, ensure_ascii=False, indent=1)
 
 

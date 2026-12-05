@@ -375,6 +375,7 @@ def test_the_implement_row_is_due_on_the_status_lane_by_its_interval_and_by_no_h
         "metrics": NOW - timedelta(minutes=1),
         "inherit": NOW - timedelta(minutes=1),
         "watch": NOW - timedelta(minutes=1),
+        "retitle": NOW - timedelta(minutes=1),
         "stage": NOW - timedelta(minutes=1),
         "cleanup": NOW - timedelta(minutes=1),
         "open": NOW - timedelta(minutes=1),
@@ -395,6 +396,7 @@ def test_the_implement_row_is_due_on_the_status_lane_by_its_interval_and_by_no_h
             "metrics",
             "implement",
             "watch",
+            "retitle",
             "stage",
             "cleanup",
             "open",
@@ -439,7 +441,7 @@ def test_each_lanes_success_stays_in_schedule_json_when_their_rounds_interleave(
         )
         assert (triage_round, model_round) == (
             ("intake",),
-            ("retitle", "refine", "alternatives", "split"),
+            ("refine", "alternatives", "split"),
         )
         return JobOutcome()
 
@@ -456,6 +458,7 @@ def test_each_lanes_success_stays_in_schedule_json_when_their_rounds_interleave(
             "metrics",
             "implement",
             "watch",
+            "retitle",
             "stage",
             "cleanup",
             "open",
@@ -470,12 +473,12 @@ def test_each_lanes_success_stays_in_schedule_json_when_their_rounds_interleave(
         {
             "intake": later.isoformat(),
             "refine": later.isoformat(),
-            "retitle": later.isoformat(),
             "alternatives": later.isoformat(),
             "split": later.isoformat(),
             "metrics": NOW.isoformat(),
             "implement": NOW.isoformat(),
             "watch": NOW.isoformat(),
+            "retitle": NOW.isoformat(),
             "stage": NOW.isoformat(),
             "cleanup": NOW.isoformat(),
             "open": NOW.isoformat(),

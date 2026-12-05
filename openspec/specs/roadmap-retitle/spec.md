@@ -86,38 +86,6 @@ The implement job SHALL leave out a Planned item whose title summary is longer t
 - **WHEN** an open item has the status Blocked and a 70-character summary
 - **THEN** the inbox output includes the item
 
-### Requirement: A Service row runs the job
-`MODEL_ROWS` SHALL hold a row named `retitle` before `refine`, and `DEFAULT_DUE_TABLE` SHALL include it.
-
-#### Scenario: Row order
-- **WHEN** `MODEL_LANE_ROWS` is read.
-- **THEN** it holds `retitle` just before `stage`, and `DEFAULT_DUE_TABLE` holds it too.
-
-### Requirement: The row is due by its interval
-The `retitle` row SHALL be due on its first run and when its last success is at least `DEFAULT_ROADMAP_RETITLE_INTERVAL_MINUTES` (61) old.
-
-#### Scenario: Due at the interval
-- **WHEN** the last success of the row is 61 minutes old, or the row has no success.
-- **THEN** `run_due_jobs` lists `retitle` as due.
-
-#### Scenario: Not due before the interval
-- **WHEN** the last success of the row is 60 minutes old.
-- **THEN** `run_due_jobs` does not list `retitle` as due.
-
-### Requirement: The row plans and applies the retitle job
-The `retitle` row SHALL call `plan_retitle` with the model of the retitle job and `limit=DEFAULT_ROADMAP_RETITLE_LIMIT`, then call `apply_retitle` with the plan it got, and SHALL need no clone.
-
-#### Scenario: Row run
-- **WHEN** the row runs on a store with an open item whose title summary is longer than 60 characters.
-- **THEN** the item gets a title whose summary passes the issue title rules, and the schedule records the success of `retitle`.
-
-### Requirement: Stub table omits the row unless asked
-`build_stub_table` SHALL omit the `retitle` row unless a `retitle` runner or `include_retitle=True` asks for it.
-
-#### Scenario: Default stub table
-- **WHEN** `build_stub_table()` runs with no `retitle` runner.
-- **THEN** the table has no `retitle` row.
-
 ### Requirement: Skip mark
 When the repair pass leaves an item with a long title or an unlisted title type, it SHALL write the mark `retitle.skipped` in the job record of the item, once, with one write. The value SHALL be a hash of the title, the body and the `stage.pr` mark that the decision read. The pass SHALL write no mark for an item that it retitles.
 
@@ -248,3 +216,24 @@ When `devops roadmap retitle` changes an item title, its posted comment SHALL ke
 #### Scenario: A summary over the limit
 - **WHEN** the summary has 61 characters
 - **THEN** the rules find one problem, and its text names the limit 60
+
+### Requirement: Rule faults
+The `retitle` sweep step SHALL evaluate open items against title-length (`title_length`), unlisted-type (`unlisted_type`), and `.github/ISSUE_TEMPLATE/` required-section (`missing_section:<label>`) rules with no model call and no pod, SHALL record `retitle.fault` for items breaking rules, SHALL clear `retitle.fault` when clean, SHALL write `retitle.skipped` on person-edited titles (#4620), and SHALL log `fault`, `clear`, or `skipped` under `RoadmapJob.RETITLE`.
+
+#### Scenario: Table of rule cases
+- **WHEN** `run_retitle_step` evaluates items with an over-60-character summary, an unlisted type, a missing required issue-form section, and a valid item
+- **THEN** the first three receive `retitle.fault` naming each broken rule and the fourth receives no fault
+
+### Requirement: Intake rewrites title faults
+Intake SHALL include `retitle_fault` on triage requests when title rules are marked in `retitle.fault`, SHALL apply `corrected_title` and validated `title_summary` to both candidates and open placed items with title faults, SHALL clear `retitle.fault`, and SHALL emit `devops_cli_roadmap_retitle_fixes_total` and `devops_cli_roadmap_retitle_fix_lag_seconds`.
+
+#### Scenario: Title rewrite during intake
+- **WHEN** `plan_intake` and `apply_intake` process a candidate and a placed item with title-rule `retitle.fault` marks alongside a body-only fault item and a clean item
+- **THEN** only the two title-faulted items receive rewritten titles and cleared `retitle.fault` marks, and the fixes counter increments by 2
+
+### Requirement: Status-lane row and zero-request dry run
+`NO_MODEL_ROWS` SHALL include `retitle`, `MODEL_ROWS` SHALL omit `retitle`, `devops roadmap retitle` SHALL be removed with no shim, `ai.tasks.retitle` SHALL be rejected by configuration loading, and `devops roadmap step retitle --dry-run` SHALL send 0 requests and emit one JSON result line.
+
+#### Scenario: Dry run and command removal
+- **WHEN** `devops roadmap step retitle --dry-run` runs and `devops roadmap retitle --help` is invoked
+- **THEN** `--dry-run` sends 0 GitHub or model requests and `devops roadmap retitle --help` exits non-zero

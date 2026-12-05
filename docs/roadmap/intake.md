@@ -13,9 +13,9 @@ Intake takes no issue that a bot of `roadmap.skip_authors` opened, and does not 
 
 A text that looks like it holds a secret is refused.
 
-A new candidate whose title has a Conventional Commit type and a summary of more than 60 characters is refused with `--title`. An emoji counts as two. The message names the length and the limit, and intake files no issue. The stage job and the implement job leave out an item with such a title, so the filer writes a shorter summary. `devops roadmap retitle` shortens the title of an open item that already has a long summary (see [the retitle job](#the-retitle-job)).
+A new candidate whose title has a Conventional Commit type and a summary of more than 60 characters is refused with `--title`. An emoji counts as two. The message names the length and the limit, and intake files no issue. The stage job and the implement job leave out an item with such a title, so the filer writes a shorter summary. The sweep step `retitle` marks a long summary with `retitle.fault`, and `intake` shortens the title (see [the retitle step](#the-retitle-step)).
 
-Intake does not refuse a title whose type the branch types do not list, such as `security(ssh): ...`, also with a long summary. `devops roadmap retitle` corrects the type of the new item, and refine does not set the item Ready while the type is not listed.
+Intake does not refuse a title whose type the branch types do not list, such as `security(ssh): ...`, also with a long summary. The sweep step `retitle` marks `retitle.fault` for an unlisted type, `intake` writes the new title, and refine does not set the item Ready while the type is not listed.
 
 ## What intake writes
 
@@ -147,20 +147,16 @@ The issue events report no opened issue, so the poll reads the newest issue from
 | `--plan` (the default) | Reads GitHub and calls the model. It writes nothing. It prints each planned change and what the run spent. |
 | `--confirm` | Plans as `--plan` does, then makes the writes. |
 
-## The retitle job
+## The retitle step
 
-`devops roadmap retitle` shortens the title summary of open items that has more than 60 characters. The stage job and the implement job leave out such an item. The job also corrects a title type that the branch types do not list. The stage job leaves out an item with such a type, because its branch has no type.
+`devops roadmap step retitle` checks the title and issue-form rules on open items without a model call or a pod (#5507). The stage job and the implement job leave out an item with a summary over 60 characters or an unlisted type.
 
-- It takes the open items whose title has a Conventional Commit type and a summary of more than 60 characters, and the open items whose title type is not listed, also with a short summary. It takes the lowest number first, at most `--limit` (25) in a run. `--item` names one item.
-- For a listed type, it keeps the type and the scope and writes only the summary. The new title is one line in the form `<type>(<scope>): <summary>`, and its summary passes `summary_problems` of `src/devops_cli/roadmap/pull_form.py`.
-- For an unlisted type that has a correction in the table of `src/devops_cli/roadmap/commit_title.py`, it writes the correction in place of the type and the scope, and keeps the summary: `security(ssh): x` becomes `fix(security): x`. It makes no model call for a short summary. It shortens a long summary of the corrected title in the same run, as for a listed type. When it cannot shorten it, it writes the corrected title with the old summary, and a later run shortens it. The comment names the old type and the types of the project.
-- For an unlisted type that has no correction, it does not change the title. It comments once with the type and the types of the project, and an agent edits the title to one of those types. A second agent checks the new title.
-- A Planned item takes the summary of the title of its plan pull request (`plan #<issue> <summary>`), which its job record names. The job makes no model call for it. When that title gives no valid summary, the job leaves the item and comments the reason once.
-- Another item gets one request to the `triage` model, and one more with the faults of the first reply. A reply that fails twice leaves the item.
-- It leaves a title that someone changed after the last comment of a job. It reads the title changes on the timeline of the item. When that title has an unlisted type, it comments once with the type, because the stage job cannot take the item.
-- When it leaves an item (a person's edit, no plan title, no usable reply of the model, or a type with no correction), it writes the mark `retitle.skipped` once. It also writes one warning log line with the reason key: `invalid-title-type` for an unlisted type, else `long-title`. The value of the mark is a hash of the title, the body and the `stage.pr` mark. The selection leaves the item out while the hash holds, so a later round reads nothing of it and makes no model request for it. A change to the title, the body or `stage.pr` selects it again. A comment does not.
-- Without `--confirm` it prints the new titles and writes nothing. With `--confirm` it writes each title and one comment with the marker `<!-- devops roadmap retitle -->`. `--dry-run` makes no request.
-- The Service runs the job as the row `retitle`, in a lane of its own. The row is due on a first run and every 61 minutes. The stage Jobs that the lane of `stage` submits read the new titles. Each run takes at most 25 items and writes as `--confirm` does. The row needs no clone.
+- It checks open items (lowest number first, up to `DEFAULT_ROADMAP_RETITLE_LIMIT`, 25, in one pass) for three rules: a summary over 60 characters (`title_length`), an unlisted type (`unlisted_type`), and any required section of the repository's `.github/ISSUE_TEMPLATE/` forms that is missing or empty (`missing_section:<label>`). Repositories with no issue form get no body check.
+- It leaves a title that someone changed after the last comment of a job (#4620), writing `retitle.skipped` and no `retitle.fault`, and records the result line `skipped` (`RoadmapJob.RETITLE`).
+- For an item that breaks one or more rules, it records `retitle.fault` in the item's job record, increments `devops_cli_roadmap_retitle_faults_total`, and logs the result line `fault`. When an item breaks no rule, it clears `retitle.fault` and logs `clear`. All three outcomes (`fault`, `clear`, `skipped`) are successes; unexpected errors increment `devops_cli_roadmap_retitle_errors_total`.
+- With `--dry-run`, the step sends 0 requests, creates no Job, and exits 0 with one JSON result line.
+- Intake reads `retitle.fault` before its triage call and rewrites titles that carry `title_length` or `unlisted_type` faults: it replaces a correctable unlisted type (`security(ssh): x` to `fix(security): x`) using `corrected_title`, asks its triage call for a `title_summary` when the summary exceeds 60 characters, clears `retitle.fault`, and records `devops_cli_roadmap_retitle_fixes_total` and `devops_cli_roadmap_retitle_fix_lag_seconds`. It leaves body-only faults alone.
+- The Service runs `retitle` as a row in the status lane, with no clone and no model. The old model-lane row and its command leave with no shim.
 
 ## Where the rules are
 

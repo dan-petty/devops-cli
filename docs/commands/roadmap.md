@@ -93,26 +93,6 @@ devops roadmap alternatives [OPTIONS]
 
 ---
 
-## `devops roadmap retitle`
-
-**Shorten the title summary of open items that is over 60 characters, and correct a title type that the branch types do not list. The job keeps the type and the scope of a listed type. It writes fix(security) in place of the type security, with no model call, and comments once on another unlisted type. A Planned item takes the summary of its plan pull request title and needs no model call; another item gets one model call. The job leaves a title that a person changed after the last job comment. An item that the job leaves gets the mark retitle.skipped and one log line with the reason, and the job does not select it again until its title, body or plan pull request changes. Without --confirm, it prints the new titles and writes nothing.**
-
-```bash
-devops roadmap retitle [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
-| `--item` | `integer` | - | Specific issue number to examine instead of selecting. Retitle examines it when it is open and its title summary is over the limit or its title type is not listed. |
-| `--limit` | `integer` | - | Maximum number of items to examine in this run (default: 25). The lowest numbers go first. |
-| `--dry-run` | `boolean` | - | Make no request: print the requests a run makes, with placeholders. |
-| `--confirm` | `boolean` | - | Write each new title to GitHub, and a comment on the item. |
-
----
-
 ## `devops roadmap resolve`
 
 **Find open questions on trusted items, classify them, and answer each one with a verified source, or frame it for the owner. Reads the Key questions section, pending person criteria, judge findings, staged handoffs and trusted comments, and stops cleanly after any write. One agent run for each item reads the checkout at its HEAD with the read-only tools of refine. A run stops before a model call that would take its spend above roadmap.resolve.run_cap_usd (0.10 USD). A run without --plan needs a stored gold-set score of 52 of 58.**
@@ -200,7 +180,7 @@ devops roadmap stage [OPTIONS]
 
 ## `devops roadmap run`
 
-**Run the roadmap jobs that are due, in order: metrics, then intake, refine and the alternatives check, and record each one's last success. Intake is due on an issue reopened or a new issue, and decides at most 5 candidates a run and keeps a record of those it left beside the schedule; refine is due every roadmap.refine.interval_minutes (7 by default), on a first run, and after an intake that placed a critical fix or a P0 item; retitle is due every 61 minutes and on a first run; the alternatives check is due every roadmap.alternatives.interval_minutes (239 by default) and on a first run, and checks at most roadmap.alternatives.first_pass_limit items while an item has no check, and roadmap.alternatives.limit items after. A row whose last round counted roadmap.\<row\>.backlog_threshold or more items in its queue is due every roadmap.\<row\>.backlog_interval_minutes. Without --confirm, or with --dry-run, prints the due list and runs nothing.**
+**Run the roadmap jobs that are due, in order: metrics, then intake, refine and the alternatives check, and record each one's last success. Intake is due on an issue reopened or a new issue, and decides at most 5 candidates a run and keeps a record of those it left beside the schedule; refine is due every roadmap.refine.interval_minutes (7 by default), on a first run, and after an intake that placed a critical fix or a P0 item; retitle runs in the sweep step; the alternatives check is due every roadmap.alternatives.interval_minutes (239 by default) and on a first run, and checks at most roadmap.alternatives.first_pass_limit items while an item has no check, and roadmap.alternatives.limit items after. A row whose last round counted roadmap.\<row\>.backlog_threshold or more items in its queue is due every roadmap.\<row\>.backlog_interval_minutes. Without --confirm, or with --dry-run, prints the due list and runs nothing.**
 
 ```bash
 devops roadmap run [OPTIONS]
@@ -849,6 +829,24 @@ devops roadmap step ready [OPTIONS]
 | `--head` | `string` | - | Expected commit SHA of the pull request head. |
 | `--force`, `-f` | `boolean` | - | Bypass draft readiness verification. |
 | `--dry-run` | `boolean` | - | Make no network request and mark nothing ready. |
+
+### `devops roadmap step retitle`
+
+**Check open items for title and issue-form faults in the sweep without a model (#5507).**
+
+```bash
+devops roadmap step retitle [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--item` | `integer` | - | Specific issue number to check instead of selecting open items. |
+| `--limit` | `integer` | - | Maximum number of items to check in one pass (default: 25). |
+| `--confirm` | `boolean` | - | Write `retitle.fault` and `retitle.skipped` marks to GitHub. |
+| `--dry-run` | `boolean` | - | Make no request and print one dry-run JSON result line. |
 
 ### `devops roadmap step review`
 

@@ -92,12 +92,6 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_AI_TASK_REFINE_REVIEW_OLLAMA_URLS` | `ai.tasks.refine_review.ollama_urls` | No | Ollama service URLs of this task, in place of `ai.ollama_urls` |
 | `DEVOPS_CLI_AI_TASK_REFINE_REVIEW_PROVIDER` | `ai.tasks.refine_review.provider` | No | AI provider of this task, in place of `ai.provider` |
 | `DEVOPS_CLI_AI_TASK_REFINE_REVIEW_REASONING_EFFORT` | `ai.tasks.refine_review.reasoning_effort` | No | Reasoning effort of this task, in place of `ai.reasoning_effort` |
-| `DEVOPS_CLI_AI_TASK_RETITLE_CONTEXT_WINDOW` | `ai.tasks.retitle.context_window` | No | Context window of this task in tokens, in place of `ai.context_window` |
-| `DEVOPS_CLI_AI_TASK_RETITLE_MAX_TOKENS` | `ai.tasks.retitle.max_tokens` | No | Limit of the reply of this task in tokens, in place of `ai.max_tokens` |
-| `DEVOPS_CLI_AI_TASK_RETITLE_MODEL` | `ai.tasks.retitle.model` | No | AI model of this task, in place of `ai.model` |
-| `DEVOPS_CLI_AI_TASK_RETITLE_OLLAMA_URLS` | `ai.tasks.retitle.ollama_urls` | No | Ollama service URLs of this task, in place of `ai.ollama_urls` |
-| `DEVOPS_CLI_AI_TASK_RETITLE_PROVIDER` | `ai.tasks.retitle.provider` | No | AI provider of this task, in place of `ai.provider` |
-| `DEVOPS_CLI_AI_TASK_RETITLE_REASONING_EFFORT` | `ai.tasks.retitle.reasoning_effort` | No | Reasoning effort of this task, in place of `ai.reasoning_effort` |
 | `DEVOPS_CLI_AI_TASK_REVIEW_CONTEXT_WINDOW` | `ai.tasks.review.context_window` | No | Context window of this task in tokens, in place of `ai.context_window` |
 | `DEVOPS_CLI_AI_TASK_REVIEW_MAX_TOKENS` | `ai.tasks.review.max_tokens` | No | Limit of the reply of this task in tokens, in place of `ai.max_tokens` |
 | `DEVOPS_CLI_AI_TASK_REVIEW_MODEL` | `ai.tasks.review.model` | No | AI model of this task, in place of `ai.model` |

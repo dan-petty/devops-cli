@@ -65,7 +65,6 @@ def test_the_alternatives_row_follows_refine_and_is_due_every_239_minutes_and_by
     recent = {
         "intake": five_minutes_ago,
         "refine": five_minutes_ago,
-        "retitle": five_minutes_ago,
         "stage": five_minutes_ago,
         "split": five_minutes_ago,
     }
@@ -85,7 +84,7 @@ def test_the_alternatives_row_follows_refine_and_is_due_every_239_minutes_and_by
     hinted = ran({OPENED: 1}, **recent, alternatives=NOW - timedelta(hours=2))
 
     assert (first, too_soon, on_time, hinted) == (
-        ("intake", "retitle", "refine", "alternatives", "split"),
+        ("intake", "refine", "alternatives", "split"),
         (),
         ("alternatives",),
         ("intake",),
@@ -106,8 +105,8 @@ def test_the_dry_run_of_the_cli_lists_the_alternatives_row(
 
     assert (
         result.exit_code,
-        "Due: metrics, implement, watch, stage, cleanup, open, release_comments, redeliver,"
-        " onboard, incident, inherit, github_status, cloudflare_status, intake, retitle,"
+        "Due: metrics, implement, watch, retitle, stage, cleanup, open, release_comments, redeliver,"
+        " onboard, incident, inherit, github_status, cloudflare_status, intake,"
         " refine, alternatives, split\n" in result.output,
     ) == (0, True)
 
@@ -289,7 +288,7 @@ def test_each_row_runs_in_a_child_span_of_the_round(
     `service.row` and `service.result` (#5415)."""
     from devops_cli.telemetry import trace_span
 
-    retitle_row = next(row for row in MODEL_ROWS if row.name == "retitle")
+    retitle_row = next(row for row in NO_MODEL_ROWS if row.name == "retitle")
     table = lane_table((*INTAKE_ROWS, retitle_row))
 
     with trace_span(f"service.job {REPO}", attributes={"service.repo": REPO}):
