@@ -47,6 +47,28 @@ Notes on the table:
 - The decision model routes roadmap choices through rules and a resolver chain ([the decision points page](roadmap/decision-points.md), [ADR 0044](adr/0044-the-decision-model-holds-rules-and-a-resolver-chain.md)).
 - Daily gateway tag budgets bound spend by tool and repository ([the model budget page](roadmap/model-budget.md)).
 
+## Pipeline table
+
+Each active row of [the roadmap jobs page](roadmap/jobs.md) appears below with its due predicate (`due_jobs` in `src/devops_cli/roadmap/due.py`, or its schedule), result line job name, intended result, permission row (`ROW_TOKEN_PERMISSIONS` in `src/devops_cli/github/app_installation.py`), mode setting, and tracking issue when a new step is not built yet ([ADR 0049](adr/0049-roadmap-jobs-run-in-pods-and-due-jobs-names-due-work.md)).
+
+| Job row | Due predicate | Result line job | Intended result | Permission row | Config setting | Issue |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `intake` | `Phase.NEW` with no Status, priority, or type label (`due_jobs`) | `intake` | `placed` | `intake` | `roadmap.intake.interval_minutes` | Built |
+| `scoped intake` | Subscribed webhook event scoped to one issue ([ADR 0017](adr/0017-each-subscribed-webhook-event-runs-the-update-scoped-to-it.md)) | `intake` | `placed` | `intake` | `roadmap.intake.interval_minutes` | Built |
+| `alternatives` | Outside body hash differs from `alternatives.body_hash` (`due_jobs`) | `alternatives` | `checked` | `alternatives` | `roadmap.brain.digest` | Built |
+| `refine` | `Phase.NEW` or `Phase.JUDGED` and not `ready` (`due_jobs`) | `refine` | `ready` | `refine` | `roadmap.refine.interval_minutes` | Built |
+| `stage` | `Phase.READY` with no open stage PR (`due_jobs`) | `stage` | `staged` | `stage` | `roadmap.stage.interval_minutes`, `roadmap.stage.jobs` | Built |
+| `implement` | `Phase.PLANNED`, or `Phase.STAGED` when effort passes (`due_jobs`) | `implement` | `drafted` | `implement` | `roadmap.implement.in_runner`, `roadmap.implement.max_parallel_jobs` | Built |
+| `fix-checks` | `watch` returns `DueStep.FIX_CHECKS` on a bot PR (`due_jobs`) | `fix_checks` | `repaired` | `fix_checks` | `roadmap.fix_checks.mode` | #5024 |
+| `fix-conflict` | `watch` returns `DueStep.FIX_CONFLICT` on a bot PR (`due_jobs`) | `fix_conflict` | `rebased` | `fix_conflict` | `roadmap.fix_conflict.mode` | #5028 |
+| `watch`, `ready`, `release_comments`, `retitle` | Sweep schedule and `due_steps` / `_needs_retitle` (`due_jobs`) | `review`, `retitle` | `ready`, `retitled` | `watch`, `sweep` | `roadmap.fix_checks.mode`, `roadmap.open.mode`, `roadmap.review.mode` | Built |
+| `metrics` and status pages | Schedule every 15 minutes | `grade_check` | `checked` | `metrics` | `roadmap.metrics.interval_minutes`, `roadmap.grade_check.mode` | Built |
+| `brain-daily` | Schedule at 02:30 UTC daily | `brain` | `ok` | `brain` | `roadmap.brain.digest` | Built |
+| `brain-weekly` | Schedule at 01:00 UTC Monday | `brain` | `ok` | `brain` | `roadmap.brain.digest` | Built |
+| `resolve` | Schedule `15 */4 * * *` (UTC) | `resolve` | `answered` | `resolve` | `roadmap.resolve.mode` | Built |
+| `split` | Schedule `30 */6 * * *` (UTC) | `split` | `split` | `split` | Schedule `30 */6 * * *` (UTC) | #4819 |
+| `sweep` | Schedule every 5 minutes and router triggers (`due_jobs`) | `sweep` | `checked` | `sweep` | Built-in Service sweep | #4574 |
+
 ## The transitions
 
 Each row is one change of the Status label of an Item. A job never reverts a label that a person set ([ADR 0042](adr/0042-issues-labels-and-body-records-hold-roadmap-state.md)). Every job and command writes the label through one writer, `write_status` in `src/devops_cli/roadmap/status_sync.py` (#5018). It writes the label only when it differs, and reads the issue again after the write. When another writer changed the label in between, the write fails with `ROADMAP_STATUS_LOST`, and the next round derives the Status again. When the label is equal, the writer writes only the marks and the body of its caller. When someone changed the Status since its caller read the item, the writer writes nothing and fails with `ROADMAP_ITEM_CHANGED`, also when the label is equal (#5114). A refine round in the Service skips such an item and does not fail for it, and its next round reads the item again (#5299).

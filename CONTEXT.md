@@ -159,7 +159,7 @@ The reconcile round that a cluster schedule starts every 5 minutes, and that the
 _Avoid_: poll, tick, cron
 
 **Due jobs**:
-The jobs that are due for one subject, an item or a pull request. One pure function, `due_jobs`, names them from the labels, the record block, the facts of the pull request and the list of units (ADR 0049). The sweep, the router and `devops roadmap explain` call it, and no job writes a due mark. Until #5504 builds it, `due_steps` of the watch step names the due steps of a pull request.
+The jobs that are due for one subject, an item or a pull request. One pure function, `due_jobs`, names them from the labels, the record block, the facts of the pull request and the list of units (ADR 0049). The sweep, the router and `devops roadmap explain` call it, and no job writes a due mark. Its implementation in `src/devops_cli/roadmap/due.py` includes `due_steps` in `src/devops_cli/roadmap/steps/watch.py` for a pull request (#5504).
 _Avoid_: due mark, trigger, chain, flag
 
 **Roadmap step**:
