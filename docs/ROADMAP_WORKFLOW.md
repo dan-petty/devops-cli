@@ -106,6 +106,7 @@ Claims are a second family of labels. An Item has at most one `owner/*` label.
 | No owner | An agent makes a worktree for the issue, or claims it | `owner/agent` | Agentic coder |
 | No owner | A person claims the Item | `owner/human` | Person |
 | `owner/service` | A person claims the Item | `owner/human` | Person |
+| `owner/service` | An agent claims the Item when it has no open pull request, branch or passed `publish` job | `owner/agent` | Agentic coder |
 | `owner/service` | The Job ends and a round reports it | No owner | Service job |
 | `owner/agent` or `owner/human` | A person or an agent runs `devops roadmap release` | No owner. A release of `owner/agent` writes the Status that the Item's facts give, and a release of `owner/human` changes no Status | Person or agentic coder |
 | `owner/agent` or `owner/human` | Another actor claims the Item | Refused. The Service takes no claimed Item | Service job, agentic coder |

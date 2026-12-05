@@ -78,7 +78,9 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
         "required": frozenset({"number"}),
     },
     ("gh", "issue", "close"): {
-        "allowed": frozenset({"number", "reason", "comment", "repo", "dry_run"}),
+        "allowed": frozenset(
+            {"number", "reason", "duplicate_of", "comment", "confirm", "repo", "dry_run"}
+        ),
         "required": frozenset({"number"}),
     },
     # Read-only pass-through flags; `-w/--web` omitted and `-L` capped at 100 (#4848).

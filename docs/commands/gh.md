@@ -637,7 +637,7 @@ devops gh issue edit [OPTIONS] <number>
 
 ### `devops gh issue close`
 
-**Close an issue via gh issue close with reason 'completed' or 'not planned' and optional -c comment. Refuses duplicate closing forms (#5226).**
+**Close an issue via gh issue close with reason 'completed', 'not planned', or 'duplicate' (with --duplicate-of and --confirm) and optional -c comment (#5226, #8345).**
 
 ```bash
 devops gh issue close [OPTIONS] <number>
@@ -653,8 +653,10 @@ devops gh issue close [OPTIONS] <number>
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--reason`, `-r` | `choice (completed|not planned)` | `completed` | Why the issue closes: 'completed' (default) or 'not planned'. |
+| `--reason`, `-r` | `choice (completed|not planned|duplicate)` | `completed` | Why the issue closes: 'completed' (default), 'not planned', or 'duplicate'. |
+| `--duplicate-of` | `string` | - | Issue number of the original in the same repository when --reason duplicate is used. |
 | `--comment`, `-c` | `string` | - | Optional closing comment text passed to gh issue close -c. |
+| `--confirm` | `boolean` | - | Confirm a duplicate close write to GitHub. |
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--dry-run` | `boolean` | - | Make no request: print the planned gh invocation. |
 

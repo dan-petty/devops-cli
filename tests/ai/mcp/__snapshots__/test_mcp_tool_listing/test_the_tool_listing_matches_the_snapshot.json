@@ -2023,7 +2023,7 @@
     }
   },
   "gh_issue_close": {
-    "description": "Close an issue via gh issue close with reason 'completed' or 'not planned' and optional -c comment. Refuses duplicate closing forms (#5226).",
+    "description": "Close an issue via gh issue close with reason 'completed', 'not planned', or 'duplicate' (with --duplicate-of and --confirm) and optional -c comment (#5226, #8345).",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -2039,10 +2039,27 @@
           "default": null,
           "description": "Optional closing comment text passed to gh issue close -c."
         },
+        "confirm": {
+          "default": false,
+          "description": "Confirm a duplicate close write to GitHub.",
+          "type": "boolean"
+        },
         "dry_run": {
           "default": false,
           "description": "Make no request: print the planned gh invocation.",
           "type": "boolean"
+        },
+        "duplicate_of": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Issue number of the original in the same repository when --reason duplicate is used."
         },
         "number": {
           "description": "Number of the issue to close.",
@@ -2051,10 +2068,11 @@
         },
         "reason": {
           "default": "completed",
-          "description": "Why the issue closes: 'completed' (default) or 'not planned'.",
+          "description": "Why the issue closes: 'completed' (default), 'not planned', or 'duplicate'.",
           "enum": [
             "completed",
-            "not planned"
+            "not planned",
+            "duplicate"
           ],
           "type": "string"
         },

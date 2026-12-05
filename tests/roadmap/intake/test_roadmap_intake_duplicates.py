@@ -204,8 +204,9 @@ def test_a_candidate_that_asks_for_the_same_change_is_filed_and_names_the_possib
         f"- Possible duplicate: #{number}, which may ask for the same change. "
         + MESSAGES.roadmap.intake_possible_duplicate_reason.format(reason=reason)
         in comment.splitlines(),
+        "--reason duplicate --duplicate-of" in MESSAGES.roadmap.intake_possible_duplicate_reason,
         roadmap.store.closures(filed),
-    ) == (Outcome.PLACE, number, True, True, [])
+    ) == (Outcome.PLACE, number, True, True, True, [])
 
 
 def test_a_related_item_the_model_names_is_reported_and_linked_from_the_reason_comment(

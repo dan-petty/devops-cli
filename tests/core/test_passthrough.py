@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from devops_cli.core.command_resolver import resolve_devops_argv
 from devops_cli.core.passthrough import (
     NEVER_WRAPPED,
@@ -93,3 +95,77 @@ def test_gh_issue_write_entries_and_graphql_porcelain() -> None:
             assert rule.cap is not None
             assert rule.cap > 0
         assert ("issue", verb) in CONST_GH_GRAPHQL_PORCELAIN_COMMANDS
+
+
+def test_gh_issue_close_declares_duplicate_of_and_enforces_20_close_run_limit(
+    cli: Any, gh_edge: Any
+) -> None:
+    import json
+
+    from devops_cli.github.issues import issue_close_args
+    from tests.support.fakes.process import ProcessAnswer
+    from tests.support.gh_process import gh_argv
+
+    entry = get_passthrough_entry("gh issue close")
+    assert "--duplicate-of" in entry.owned_options
+    assert "--duplicate-of" in entry.mcp_allowlist
+    assert "--duplicate-of" not in entry.refused_options
+
+    args = issue_close_args(42, reason="duplicate", duplicate_of="41")
+    assert "issue close 42 --reason duplicate" in " ".join(args)
+    assert "#41" in " ".join(args)
+
+    for idx in range(20):
+        gh_edge.answer(
+            ["gh", "api", f"repos/example/repo/issues/{100 + idx}"],
+            ProcessAnswer(
+                stdout=json.dumps(
+                    {
+                        "number": 100 + idx,
+                        "state": "open",
+                        "sub_issues_summary": {"total": 0, "completed": 0},
+                    }
+                )
+            ),
+        )
+        gh_edge.answer(
+            ["gh", "api", "repos/example/repo/pulls?state=open&per_page=100"],
+            ProcessAnswer(stdout="[]"),
+        )
+        gh_edge.answer(
+            ["gh", "api", "repos/example/repo/issues/41"],
+            ProcessAnswer(stdout=json.dumps({"number": 41, "state": "open"})),
+        )
+        gh_edge.answer(["gh", "issue", "close"], ProcessAnswer(stdout="Closed\n"))
+        ok = cli(
+            "gh",
+            "issue",
+            "close",
+            str(100 + idx),
+            "--reason",
+            "duplicate",
+            "--duplicate-of",
+            "41",
+            "--confirm",
+            "-R",
+            "example/repo",
+        )
+        assert ok.exit_code == 0, ok.output
+
+    gh_edge.calls.clear()
+    over = cli(
+        "gh",
+        "issue",
+        "close",
+        "120",
+        "--reason",
+        "duplicate",
+        "--duplicate-of",
+        "41",
+        "--confirm",
+        "-R",
+        "example/repo",
+    )
+    assert over.exit_code == 1
+    assert gh_edge.calls == []
+    assert not any(argv[:2] == ["issue", "close"] for argv in gh_argv(gh_edge))

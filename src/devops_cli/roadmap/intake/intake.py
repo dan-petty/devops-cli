@@ -138,6 +138,7 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_INTAKE_SHORTLIST,
     DEFAULT_ROADMAP_INTAKE_TEXT_CHARS,
 )
+from devops_cli.core.passthrough import record_intake_flagged_issue
 from devops_cli.dry_run.requests import PlannedRequest, render_request_plan
 from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.exceptions.git import (
@@ -1967,6 +1968,8 @@ def _record_candidate_success(
         _emit_title_fix_metrics(repo, ref_now, decision.subject.updated_at or ref_now)
     number = decision.subject.number
     filed = number if number is not None else next(iter(applied.filed), None)
+    if filed is not None and decision.possible_duplicate is not None:
+        record_intake_flagged_issue(filed)
     _count_candidate(
         repo,
         _written_result(decision),

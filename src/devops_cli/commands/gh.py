@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import json
 import logging
+import re
 import urllib.parse
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -30,12 +31,14 @@ from devops_cli.config.defaults import (
     DEFAULT_PROJECT_METRICS_RELEASE_LIMIT,
 )
 from devops_cli.core.cli import new_typer
+from devops_cli.core.passthrough import record_duplicate_close, require_duplicate_close_slot
 from devops_cli.core.repo import find_repo_root, get_repo_origin_name
 from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.dry_run.requests import PlannedRequest, render_request_plan
 from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.exceptions.validation import ValidationError
+from devops_cli.git.branch_form import issue_of_branch
 from devops_cli.github.app_token import TokenApp
 from devops_cli.github.client import GhCliClient
 from devops_cli.github.issues import (
@@ -1412,6 +1415,97 @@ class IssueCloseReason(StrEnum):
 
     COMPLETED = "completed"
     NOT_PLANNED = "not planned"
+    DUPLICATE = "duplicate"
+
+
+_DUPLICATE_NUM_RE = re.compile(r"#?([1-9]\d*)")
+_DUPLICATE_REPO_RE = re.compile(
+    r"(?:https?://github\.com/)?([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)(?:/issues/|#)([1-9]\d*)"
+)
+
+
+def _parse_duplicate_target(raw: str, *, current_repo: str | None) -> int:
+    """Parse `--duplicate-of`, refusing targets in another repository (#8345)."""
+    value = raw.strip()
+    if match := _DUPLICATE_NUM_RE.fullmatch(value):
+        return int(match.group(1))
+    if match := _DUPLICATE_REPO_RE.fullmatch(value):
+        other_repo, num = match.group(1), int(match.group(2))
+        if current_repo and other_repo.lower() == current_repo.lower():
+            return num
+        print_error(
+            f"Duplicate target '{raw}' names another repository; must be in the same repository."
+        )
+        raise typer.Exit(1)
+    print_error(f"Invalid duplicate target '{raw}': expected an issue number in this repository.")
+    raise typer.Exit(1)
+
+
+def _gh_api_json(endpoint: str) -> Any:
+    """Read a JSON payload from `gh api`, exiting 1 if the read fails."""
+    res = run_gh(["api", endpoint], check=False, max_retries=0)
+    if res.returncode != 0:
+        detail = (res.stderr or res.stdout or "").strip() or f"gh api {endpoint} failed"
+        print_error(detail)
+        raise typer.Exit(1)
+    try:
+        return json.loads(res.stdout or "null")
+    except ValueError:
+        print_error(f"Invalid JSON returned for {endpoint}.")
+        raise typer.Exit(1) from None
+
+
+def _require_duplicate_close_limits(
+    number: int,
+    target_number: int,
+    *,
+    effective_comment: str,
+    repo: str | None,
+) -> None:
+    """Validate all Part B safety limits before closing `number` as a duplicate (#8345)."""
+    if target_number == number:
+        print_error(f"Issue #{number} cannot be closed as a duplicate of itself.")
+        raise typer.Exit(1)
+    if f"#{target_number}" not in effective_comment:
+        print_error(f"Duplicate close comment must name '#{target_number}'.")
+        raise typer.Exit(1)
+    try:
+        require_duplicate_close_slot(number)
+    except ValidationError as exc:
+        print_error(str(exc))
+        raise typer.Exit(1) from None
+
+    target_repo = repo or ":owner/:repo"
+    issue_data = _gh_api_json(f"repos/{target_repo}/issues/{number}")
+    if not isinstance(issue_data, dict) or "pull_request" in issue_data:
+        print_error(f"#{number} is not an issue of this repository.")
+        raise typer.Exit(1)
+    summary = issue_data.get("sub_issues_summary") or {}
+    open_children = int(summary.get("total", 0) or 0) - int(summary.get("completed", 0) or 0)
+    if open_children > 0:
+        print_error(f"Issue #{number} has {open_children} open child issue(s).")
+        raise typer.Exit(1)
+
+    pulls = _gh_api_json(f"repos/{target_repo}/pulls?state=open&per_page=100")
+    if isinstance(pulls, list) and any(
+        issue_of_branch((pull.get("head") or {}).get("ref", "")) == number
+        for pull in pulls
+        if isinstance(pull, dict)
+    ):
+        print_error(f"Issue #{number} has an open pull request.")
+        raise typer.Exit(1)
+
+    original = _gh_api_json(f"repos/{target_repo}/issues/{target_number}")
+    if not isinstance(original, dict) or "pull_request" in original:
+        print_error(f"Duplicate target #{target_number} is not an issue of this repository.")
+        raise typer.Exit(1)
+    state = original.get("state")
+    state_reason = original.get("state_reason")
+    if state != "open" and not (state == "closed" and state_reason == "completed"):
+        print_error(
+            f"Duplicate target #{target_number} must be open or closed as completed (got {state}/{state_reason})."
+        )
+        raise typer.Exit(1)
 
 
 @issue_app.command("close", help=HELP.gh.issue_close)
@@ -1421,18 +1515,67 @@ def issues_close_cmd(
     reason: Annotated[
         IssueCloseReason, typer.Option("--reason", "-r", help=HELP.gh.issue_close_reason)
     ] = IssueCloseReason.COMPLETED,
+    duplicate_of: Annotated[
+        str | None,
+        typer.Option("--duplicate-of", help=HELP.gh.issue_close_duplicate_of),
+    ] = None,
     comment: Annotated[
         str | None,
         typer.Option("--comment", "-c", help=HELP.gh.issue_close_comment),
     ] = None,
+    confirm: Annotated[bool, typer.Option("--confirm", help=HELP.gh.issue_close_confirm)] = False,
     repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.gh.issue_close_dry_run)] = False,
 ) -> None:
-    """Close an issue via gh issue close (#5226)."""
+    """Close an issue via gh issue close (#5226, #8345)."""
+    if reason is IssueCloseReason.DUPLICATE and not duplicate_of:
+        print_error("--reason duplicate requires --duplicate-of <issue>.")
+        raise typer.Exit(2)
+    if reason is not IssueCloseReason.DUPLICATE and duplicate_of is not None:
+        print_error("--duplicate-of requires --reason duplicate.")
+        raise typer.Exit(2)
+
     if dry_run or is_dry_run():
-        planned = plan_issue_close(number, reason=reason.value, comment=comment, repo=repo)
+        planned = plan_issue_close(
+            number,
+            reason=reason.value,
+            duplicate_of=duplicate_of,
+            comment=comment,
+            repo=repo,
+        )
         render_request_plan(f"Planned requests for devops gh issue close {number}:", planned)
         return
+
+    if reason is IssueCloseReason.DUPLICATE and duplicate_of is not None:
+        target_number = _parse_duplicate_target(duplicate_of, current_repo=repo)
+        effective_comment = comment if comment is not None else f"Duplicate of #{target_number}."
+        if not confirm:
+            planned = plan_issue_close(
+                number,
+                reason=reason.value,
+                duplicate_of=str(target_number),
+                comment=effective_comment,
+                repo=repo,
+            )
+            render_request_plan(f"Planned requests for devops gh issue close {number}:", planned)
+            print_info("Plan only: pass --confirm to apply.")
+            return
+        _require_duplicate_close_limits(
+            number, target_number, effective_comment=effective_comment, repo=repo
+        )
+        _run_gh_passthrough(
+            issue_close_args(
+                number,
+                reason=reason.value,
+                duplicate_of=str(target_number),
+                comment=effective_comment,
+                repo=repo,
+            ),
+            max_retries=0,
+        )
+        record_duplicate_close()
+        return
+
     _run_gh_passthrough(
         issue_close_args(number, reason=reason.value, comment=comment, repo=repo),
         max_retries=0,

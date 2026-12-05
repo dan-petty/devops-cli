@@ -2,16 +2,23 @@
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
+import json
+import os
 import subprocess
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
-from typing import Final, Literal
+from pathlib import Path
+from typing import Any, Final, Literal
 
+from devops_cli.config.constants import CONST_ROADMAP_CONSOLIDATE_MAX_LIMIT
 from devops_cli.config.defaults import (
     DEFAULT_GH_REST_PER_PAGE,
     DEFAULT_GH_SUBPROCESS_TIMEOUT_SECONDS,
     DEFAULT_OPENSPEC_COMMAND_TIMEOUT_SECONDS,
 )
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.github.rate_limiter import run_gh
 from devops_cli.openspec.tool import OpenSpecTool
 
@@ -179,14 +186,29 @@ _GH_ISSUE_EDIT_MCP_ALLOWLIST: Final[dict[str, McpOptionRule]] = {
 }
 
 _GH_ISSUE_CLOSE_OWNED: Final[dict[str, OwnedOption]] = {
-    "--reason": OwnedOption(flags=("-r", "--reason"), description="Close reason."),
+    "--reason": OwnedOption(
+        flags=("-r", "--reason"),
+        description="Close reason ('completed', 'not planned', or 'duplicate').",
+    ),
+    "--duplicate-of": OwnedOption(
+        flags=("--duplicate-of",),
+        description="Duplicate target issue number in the same repository.",
+    ),
     "--comment": OwnedOption(flags=("-c", "--comment"), description="Closing comment text."),
+    "--confirm": OwnedOption(
+        flags=("--confirm",),
+        description="Confirm a duplicate close write to GitHub.",
+    ),
     "--repo": OwnedOption(flags=("-R", "--repo"), description="Target OWNER/REPO repository."),
 }
 
 _GH_ISSUE_CLOSE_MCP_ALLOWLIST: Final[dict[str, McpOptionRule]] = {
     "--reason": McpOptionRule(arity=1, max_length=32, description="Close reason."),
+    "--duplicate-of": McpOptionRule(
+        arity=1, max_length=200, description="Duplicate target issue number."
+    ),
     "--comment": McpOptionRule(arity=1, max_length=65536, description="Closing comment."),
+    "--confirm": McpOptionRule(arity=0, max_value=1, description="Confirm duplicate close."),
     "--repo": McpOptionRule(arity=1, max_length=200, description="Target OWNER/REPO."),
 }
 
@@ -409,10 +431,7 @@ REGISTRY: Final[dict[str, PassthroughEntry]] = {
         runner=run_gh,
         mode="write",
         owned_options=_GH_ISSUE_CLOSE_OWNED,
-        refused_options={
-            **_WRITE_REFUSED_OPTIONS,
-            "--duplicate-of": "Duplicate resolution is reserved for a person (#2223).",
-        },
+        refused_options={**_WRITE_REFUSED_OPTIONS},
         mcp_allowlist=_GH_ISSUE_CLOSE_MCP_ALLOWLIST,
         run_cost=1,
         page_rule=_WRITE_PAGE_RULE,
@@ -629,6 +648,91 @@ def get_passthrough_entry(tool_path: str) -> PassthroughEntry:
     return REGISTRY[tool_path]
 
 
+_INTAKE_RUN: Final[contextvars.ContextVar[bool]] = contextvars.ContextVar(
+    "devops_cli_intake_run", default=False
+)
+
+
+def _duplicate_run_state_path() -> Path:
+    """Path holding per-run duplicate close count and intake-flagged issues (#8345)."""
+    cache_home = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
+    run_id = os.environ.get("DEVOPS_AGENT_RUN_ID") or f"ppid-{os.getppid()}"
+    safe_id = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in run_id)
+    return cache_home / "devops-cli" / "passthrough-runs" / f"{safe_id}.json"
+
+
+def _load_duplicate_run_state(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {"duplicate_closes": 0, "intake_flagged": []}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return {"duplicate_closes": 0, "intake_flagged": []}
+    closes = data.get("duplicate_closes", 0)
+    flagged = data.get("intake_flagged", [])
+    return {
+        "duplicate_closes": closes if isinstance(closes, int) else 0,
+        "intake_flagged": [n for n in flagged if isinstance(n, int)]
+        if isinstance(flagged, list)
+        else [],
+    }
+
+
+def _save_duplicate_run_state(path: Path, state: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(state), encoding="utf-8")
+
+
+@contextlib.contextmanager
+def intake_run_context() -> Iterator[None]:
+    """Mark commands inside this context as running during intake (#8345)."""
+    token = _INTAKE_RUN.set(True)
+    try:
+        yield
+    finally:
+        _INTAKE_RUN.reset(token)
+
+
+def record_intake_flagged_issue(number: int) -> None:
+    """Record `number` as flagged by intake during this run so it cannot close (#8345)."""
+    path = _duplicate_run_state_path()
+    state = _load_duplicate_run_state(path)
+    flagged = state["intake_flagged"]
+    if number not in flagged:
+        flagged.append(number)
+        _save_duplicate_run_state(path, state)
+
+
+def require_duplicate_close_slot(number: int) -> None:
+    """Ensure `number` was not flagged in this intake run and run count is under 20 (#8345)."""
+    if _INTAKE_RUN.get():
+        raise ValidationError(
+            "Cannot close a duplicate during the intake run that flagged it (#2223).",
+            field="reason",
+        )
+    state = _load_duplicate_run_state(_duplicate_run_state_path())
+    if number in state["intake_flagged"]:
+        raise ValidationError(
+            f"Issue #{number} was flagged by intake in this run; close in a later step (#2223).",
+            field="number",
+        )
+    closes = state["duplicate_closes"]
+    if closes >= CONST_ROADMAP_CONSOLIDATE_MAX_LIMIT:
+        raise ValidationError(
+            f"Duplicate close run limit ({CONST_ROADMAP_CONSOLIDATE_MAX_LIMIT}) reached (#8345).",
+            field="reason",
+        )
+
+
+def record_duplicate_close() -> int:
+    """Record one completed duplicate close in this run and return the updated count (#8345)."""
+    path = _duplicate_run_state_path()
+    state = _load_duplicate_run_state(path)
+    state["duplicate_closes"] = state["duplicate_closes"] + 1
+    _save_duplicate_run_state(path, state)
+    return int(state["duplicate_closes"])
+
+
 __all__ = [
     "NEVER_WRAPPED",
     "REGISTRY",
@@ -640,4 +744,8 @@ __all__ = [
     "ToolMode",
     "get_passthrough_entry",
     "gh_output_flags",
+    "intake_run_context",
+    "record_duplicate_close",
+    "record_intake_flagged_issue",
+    "require_duplicate_close_slot",
 ]

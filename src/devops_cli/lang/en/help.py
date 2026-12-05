@@ -1434,12 +1434,18 @@ class GHCommandHelp:
     issue_comment_body: str = "Comment text to post."
     issue_comment_body_file: str = "Read comment text from a file (or - for stdin)."
     issue_close: str = (
-        "Close an issue via gh issue close with reason 'completed' or 'not planned' and optional -c "
-        "comment. Refuses duplicate closing forms (#5226)."
+        "Close an issue via gh issue close with reason 'completed', 'not planned', or "
+        "'duplicate' (with --duplicate-of and --confirm) and optional -c comment (#5226, #8345)."
     )
     issue_close_number: str = "Number of the issue to close."
-    issue_close_reason: str = "Why the issue closes: 'completed' (default) or 'not planned'."
+    issue_close_reason: str = (
+        "Why the issue closes: 'completed' (default), 'not planned', or 'duplicate'."
+    )
+    issue_close_duplicate_of: str = (
+        "Issue number of the original in the same repository when --reason duplicate is used."
+    )
     issue_close_comment: str = "Optional closing comment text passed to gh issue close -c."
+    issue_close_confirm: str = "Confirm a duplicate close write to GitHub."
     issue_close_dry_run: str = "Make no request: print the planned gh invocation."
     app_token: str = (
         "Write an installation token of a GitHub App to a file with mode 0600, and print where "
@@ -2018,7 +2024,8 @@ class RoadmapCommandHelp:
     )
     claim: str = (
         "Claim an item for an agent or a person with the label owner/agent or owner/human. An "
-        "item has one owner. A person can take an item from the Service. The jobs stage and "
+        "item has one owner. A person can take an item from the Service, and an agent can take "
+        "one when it has no open pull request, branch, or passed publish job. The jobs stage and "
         "implement take no item that an agent or a person claimed."
     )
     claim_arg: str = "The issue or item number to claim."

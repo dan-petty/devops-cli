@@ -48,6 +48,8 @@ class World(Protocol):
 
     def seed_pull(self, number: int, slug: str = "work") -> int: ...
 
+    def seed_branch(self, number: int, slug: str = "work") -> str: ...
+
     def seed_closed(self, *labels: str) -> int: ...
 
     def person_adds(self, number: int, label: str) -> None: ...
@@ -67,6 +69,11 @@ class MemoryWorld:
 
     def seed_pull(self, number: int, slug: str = "work") -> int:
         return self._roadmap.seed_pull("pr", head_ref=f"feat/{number}-{slug}")
+
+    def seed_branch(self, number: int, slug: str = "work") -> str:
+        name = f"feat/{number}-{slug}"
+        self._roadmap.seed_branch(name)
+        return name
 
     def seed_closed(self, *labels: str) -> int:
         return self._roadmap.seed_issue("done", state=GitHubState.CLOSED, labels=labels)
@@ -97,6 +104,11 @@ class GitHubWorld:
         pr_number = len(self.github.issues) + 1
         self.github.seed_pull(pr_number, "pr", head_ref=f"feat/{number}-{slug}")
         return pr_number
+
+    def seed_branch(self, number: int, slug: str = "work") -> str:
+        name = f"feat/{number}-{slug}"
+        self.github.branches.add(name)
+        return name
 
     def seed_closed(self, *labels: str) -> int:
         number = len(self.github.issues) + 1
@@ -184,7 +196,6 @@ def test_a_person_takes_an_item_from_the_service(world: World) -> None:
     [
         ("owner/human", Claimant.AGENT),
         ("owner/agent", Claimant.HUMAN),
-        ("owner/service", Claimant.AGENT),
     ],
 )
 def test_a_second_owner_is_refused_with_the_owner_named(
@@ -396,3 +407,56 @@ def test_a_release_restores_the_status_of_an_agent_claim(world: World) -> None:
         ["status/planned"],
     )
     assert world.writes() == before_writes + 1
+
+
+def test_an_agent_takes_a_free_service_item(world: World) -> None:
+    number = world.seed(*ITEM, "owner/service")
+    assert claim(world, number, Claimant.AGENT) is True
+    assert (read(world, number).owner, owner_labels(world, number)) == (
+        "Agent",
+        ["owner/agent"],
+    )
+
+
+def test_an_agent_claim_stops_on_service_branch_or_open_pull(world: World) -> None:
+    branched = world.seed(*ITEM, "owner/service")
+    world.seed_branch(branched, "slug")
+    before = world.writes()
+    with pytest.raises(RoadmapClaimError, match="branch"):
+        plan_claim(world.store, branched, Claimant.AGENT, REPO)
+    assert (owner_labels(world, branched), world.writes()) == (["owner/service"], before)
+
+    pulled = world.seed(*ITEM, "owner/service")
+    world.seed_pull(pulled, "slug")
+    before_pull = world.writes()
+    with pytest.raises(RoadmapClaimError, match="pull request"):
+        plan_claim(world.store, pulled, Claimant.AGENT, REPO)
+    assert (owner_labels(world, pulled), world.writes()) == (["owner/service"], before_pull)
+
+
+@pytest.mark.parametrize(
+    "marks",
+    [
+        {ImplementRecordKey.PUBLISHED_SHA: "deadbeef"},
+        {ImplementRecordKey.RESULT: "drafted"},
+    ],
+)
+def test_an_agent_claim_stops_on_a_passed_publish_job(
+    world: World, marks: dict[ImplementRecordKey, str]
+) -> None:
+    number = world.seed(*ITEM, "owner/service")
+    world.store.set_marks(read(world, number), marks)
+    before = world.writes()
+    with pytest.raises(RoadmapClaimError, match="publish"):
+        plan_claim(world.store, number, Claimant.AGENT, REPO)
+    assert (owner_labels(world, number), world.writes()) == (["owner/service"], before)
+
+
+def test_claim_held_refusal_names_agent_and_person(world: World) -> None:
+    number = world.seed(*ITEM, "owner/human")
+    with pytest.raises(RoadmapClaimError) as exc_info:
+        plan_claim(world.store, number, Claimant.AGENT, REPO)
+    text = str(exc_info.value)
+    assert "Only a person can take an item from the Service" not in text
+    assert "agent" in text.lower()
+    assert "person" in text.lower()

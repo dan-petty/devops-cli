@@ -221,5 +221,6 @@ The links to the OpenSpec change, the spec, the settings and the issue.
 | [0052](0052-argo-workflows-is-the-engine-of-the-roadmap-jobs.md) | Argo Workflows is the engine of the roadmap jobs | accepted | 2026-12-05 | supersedes 0008 |
 | [0053](0053-review-findings-come-from-tools-sandbox-checked-facts.md) | Review findings come from tools, sandbox and checked facts | accepted | 2026-12-05 | supersedes 0005 |
 | [0054](0054-zensical-builds-the-docs-site-through-github-pages.md) | Zensical builds the docs site through GitHub Pages | accepted | 2026-12-05 |  |
+| [0055](0055-agent-claims-from-the-service-and-duplicate-closes.md) | Agent claims from the Service and duplicate closes | accepted | 2026-12-05 |  |
 
 <!-- ADR_INDEX_END -->

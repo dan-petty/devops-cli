@@ -811,13 +811,24 @@ def issue_close_args(
     number: int | str,
     *,
     reason: str = "completed",
+    duplicate_of: str | None = None,
     comment: str | None = None,
     repo: str | None = None,
 ) -> list[str]:
-    """CLI arguments for `gh issue close` pass-through (#5226)."""
-    cmd = [CONST_GH_CLI, "issue", "close", str(number), "-r", reason]
-    if comment is not None:
-        cmd.extend(["-c", comment])
+    """CLI arguments for `gh issue close` pass-through (#5226, #8345)."""
+    if reason == "duplicate":
+        cmd = [CONST_GH_CLI, "issue", "close", str(number), "--reason", reason]
+        if duplicate_of is not None:
+            cmd.extend(["--duplicate-of", str(duplicate_of)])
+        resolved_comment = comment
+        if resolved_comment is None and duplicate_of is not None:
+            resolved_comment = f"Duplicate of #{duplicate_of}."
+        if resolved_comment is not None:
+            cmd.extend(["-c", resolved_comment])
+    else:
+        cmd = [CONST_GH_CLI, "issue", "close", str(number), "-r", reason]
+        if comment is not None:
+            cmd.extend(["-c", comment])
     cmd.extend(_issue_repo_flags(repo))
     return cmd
 
@@ -826,6 +837,7 @@ def plan_issue_close(
     number: int | str,
     *,
     reason: str = "completed",
+    duplicate_of: str | None = None,
     comment: str | None = None,
     repo: str | None = None,
 ) -> list[PlannedRequest]:
@@ -833,7 +845,9 @@ def plan_issue_close(
     from devops_cli.roadmap.request_plan import planned_gh
 
     target = repo or ":owner/:repo"
-    args = issue_close_args(number, reason=reason, comment=comment, repo=repo)
+    args = issue_close_args(
+        number, reason=reason, duplicate_of=duplicate_of, comment=comment, repo=repo
+    )
     return [planned_gh(args[1:], f"repos/{target}/issues/{number}")]
 
 
