@@ -1,4 +1,7 @@
-"""Scaffold an OpenSpec change folder, regenerate the agent skills and archive a change (ADR 0053)."""
+"""Scaffold an OpenSpec change folder, regenerate the agent skills and archive a change.
+
+ADR 0053 states the archive and the skills.
+"""
 
 from __future__ import annotations
 

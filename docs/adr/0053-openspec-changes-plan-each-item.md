@@ -6,14 +6,14 @@ issue: 5242
 tracker: 5233
 supersedes: ["0010"]
 kind: tool
-body-hash: 3ae17824e0f3cdd7a84bc725c8ee03733c23f2bcbfd957a15865dd58aff5e805
+body-hash: 3eda65e68b3aa6f824eee4e44eb8cd1c54dd5243751645ffc2213760960d6092
 ---
 
 # OpenSpec changes plan each item
 
 ## Context and Problem Statement
 
-ADR 0010 (2026-10-23) replaced the task files with OpenSpec. Its body has 9,120 words: a trial, a cutover plan and rules that are no longer true. It says that a plan is the first commit of the pull request of its item, but plan pull requests now merge before their code (#8349). It names `tools.lock` and the `devops ci` rows, which #6555 and #8042 deleted. The core decision stays, so this record writes again the rules and the rejected options that stay in force.
+ADR 0010 (2026-10-23) replaced the task files with OpenSpec. Its body has 9,120 words: a trial, a cutover plan and rules that are no longer true. It says that a plan is the first commit of the pull request of its item. But plan pull requests now merge before their code (#8349). It names `tools.lock` and the `devops ci` rows, which #6555 and #8042 deleted. The core decision stays, so this record writes again the rules and the rejected options that stay in force.
 
 ## Decision Drivers
 
@@ -30,7 +30,7 @@ ADR 0010 (2026-10-23) replaced the task files with OpenSpec. Its body has 9,120 
 - **Archive at a release cut, in merge order**: rejected, because no release cut exists and the order needs custom code.
 - **An archive job after the merge**: rejected, because it needs a push to `main` or a second pull request for each item.
 - **A union merge driver for `spec.md`**: rejected, because it hides a lost edit.
-- **The `core` profile with the archive and sync skills**: rejected, because those skills write the living specs outside the pull request that closes the change.
+- **The `core` profile with the archive and sync skills**: rejected. Those skills write the living specs outside the pull request that closes the change.
 - **A forked schema**: rejected, because a fork drifts from each template release of the tool.
 - **An install with no version pin, or `npx`**: rejected, because the version floats.
 - **A custom plan gate with overlap, length and scaffold rules**: rejected, because the upstream validator is the check of a plan (owner, 2026-12-01).
@@ -43,8 +43,8 @@ Chosen option: "OpenSpec changes, archived in the pull request that closes the i
 - A plan comes in one of two paths. A plan pull request merges it first, with one `Plans #<issue>` line and no closing keyword. Or the plan is the first commit of the pull request of the code.
 - The pull request that closes the issue runs `openspec archive` in its last commit. Only this command writes `openspec/specs/<capability>/spec.md`. When two pull requests archive into one capability, the author of the second resolves the conflict.
 - Only `openspec validate` checks a plan, in the pre-commit hooks `openspec-validate` (`--all --strict`) and `openspec-archived` (`--archived`). The validator also fails an archived change that has an open task. #8042 deleted the custom gate `devops openspec check`.
-- `devops pr check-readiness` keeps three rules. A pull request that closes an item adds the archived folder of its change and writes no record of another change: no OpenSpec command expresses these two rules. An implement pull request has no unticked task: `openspec validate --archived` expresses this rule, but the readiness check reads the pull request through the GitHub API, so it also covers a repository whose CI does not run that validator.
-- The committed skills are the four skills of the `custom` profile: propose, explore, apply and update. The project commits no archive or sync skill. OpenSpec runs with telemetry off and with a configuration of the project (`XDG_CONFIG_HOME`), so the profile of a developer does not change the skills.
+- `devops pr check-readiness` keeps three rules. A pull request that closes an item adds the archived folder of its change. It writes no record of another change. No OpenSpec command expresses these two rules. An implement pull request has no unticked task. `openspec validate --archived` also expresses this rule. But the readiness check reads the pull request through the GitHub API, so it covers a repository whose CI does not run that validator.
+- The committed skills are the four skills of the `custom` profile: propose, explore, apply and update. The project commits no archive or sync skill. OpenSpec runs with telemetry off and with a configuration of the project (`XDG_CONFIG_HOME`), so the profile of a developer does not change the skills. The skills stay in the repository (`skillsScope: project`), so a cloud agent or a fresh clone reads them with no install. The Copilot setup workflow is written by hand and installs the pinned version.
 - The root `package.json` pins OpenSpec as a devDependency, `package-lock.json` locks it, and the npm manager of Renovate updates it.
 
 ### Consequences
@@ -65,9 +65,9 @@ Chosen option: "OpenSpec changes, archived in the pull request that closes the i
 
 Interface: the stock `openspec` command and the folders `openspec/changes/<issue>-<slug>/` and `openspec/specs/<capability>/spec.md`. `src/devops_cli/openspec/tool.py` starts the command, and the roadmap reads the folders by path.
 
-Revisit when: OpenSpec has no release for 90 days, changes its license, adds an install script or makes telemetry impossible to switch off by environment. Also revisit when more than half of the changes archived in 30 days have no spec delta (257 of 1,664 on 2026-12-05), or when `openspec archive` stops its spec merge. The help of OpenSpec 2.3.0 says that this merge is in maintenance mode (Fission-AI/OpenSpec#2033).
+Revisit when: OpenSpec has no release for 90 days, changes its license, adds an install script or makes telemetry impossible to switch off by environment. Also revisit when more than half of the changes archived in 30 days have no spec delta (257 of 1,664 on 2026-12-05). Also revisit when `openspec archive` stops its spec merge. The help of OpenSpec 2.3.0 says that this merge is in maintenance mode (Fission-AI/OpenSpec#2033).
 
-Exit cost: on 2026-12-05, a replacement moves 446 living specs and the active changes to its format, and the 2,247 archived changes stay as history. It changes `src/devops_cli/openspec/`, 27 other modules of `src/` that import the OpenSpec package or its constants, the two hooks, the four skills and `openspec/config.yaml`.
+Exit cost: on 2026-12-05, a replacement moves about 450 living specs and the active changes to its format. The about 2,250 archived changes stay as history. It changes `src/devops_cli/openspec/`, about 30 modules of `src/` that import the OpenSpec package or its constants, the two hooks, the four skills and `openspec/config.yaml`.
 
 ## More Information
 
