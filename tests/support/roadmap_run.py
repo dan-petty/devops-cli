@@ -518,6 +518,7 @@ DEFAULT_JOB_NAMES = (
     "inherit",
     "implement",
     "watch",
+    "retitle",
     "stage",
     "cleanup",
     "open",

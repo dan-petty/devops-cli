@@ -803,44 +803,6 @@ def consolidate_requests(
     return tuple(reads), ()
 
 
-def retitle_requests(
-    repo: str,
-    *,
-    item: int | None = None,
-    limit: int | None = None,
-) -> tuple[tuple[PlannedRequest, ...], tuple[PlannedRequest, ...]]:
-    """What `devops roadmap retitle` reads, in order, and the writes `--confirm` makes after them
-    (#3486). The run reads every issue. For each item with a long title it reads the comments and
-    the title changes of the item, then the title of its plan pull request when the item is
-    Planned, or runs the model when it is not. An item that the run leaves gets one write of the
-    body with the skip mark (#4038), and the next run does not read it again. `--item` names the
-    item, and `limit` caps the items of a run."""
-    del limit
-    store = StoreRequests(repo)
-    texts = MESSAGES.roadmap
-    cond, rep, methods = texts.plan_conditions, texts.plan_repeat, texts.plan_methods
-    subject = f"#{item}" if item is not None else _p("item")
-    each_item = rep["retitle_item"]
-    model = PlannedRequest(
-        method=methods["model"],
-        target=texts.plan_targets["model_run"].format(subject=subject),
-    )
-    reads = [
-        *store.every_issue(),
-        *within(
-            [*store.comments_on(subject), *store.renames(subject)],
-            repeat=each_item,
-        ),
-        *within(store.pull_title(subject, _p("pull")), cond["planned"], each_item),
-        *within([model], cond["unplanned"], each_item),
-    ]
-    writes = [
-        *within([*store.set_title(subject), *store.comment(subject)], cond["retitled"], each_item),
-        *within(store.set_marks(subject), cond["retitle_skipped"], each_item),
-    ]
-    return tuple(reads), tuple(writes)
-
-
 def resolve_requests(
     repo: str,
     *,
@@ -1484,7 +1446,6 @@ __all__ = [
     "refine_requests",
     "render_dry_run",
     "resolve_requests",
-    "retitle_requests",
     "stage_requests",
     "within",
 ]

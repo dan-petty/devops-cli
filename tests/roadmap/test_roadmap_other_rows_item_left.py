@@ -34,11 +34,11 @@ from devops_cli.roadmap.refine.refine import (
     raise_for_failed_items,
     select_candidates,
 )
-from devops_cli.roadmap.retitle import RetitleReply, apply_retitle, plan_retitle
 from devops_cli.roadmap.return_item import apply_return, plan_return
 from devops_cli.roadmap.stage.stage import StageFailure, walk_named
 from devops_cli.roadmap.stage.stage_submit import job_name_of, run_stage_round
 from devops_cli.roadmap.steps import open as open_mod
+from devops_cli.roadmap.steps.retitle import run_retitle_step
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
 from devops_cli.roadmap.stores.listing_snapshot import FileSnapshotStore, IncrementalListing
 from devops_cli.roadmap.stores.store import (
@@ -827,53 +827,32 @@ def test_refine_row_skips_item_that_left_and_continues(
 
 def test_retitle_row_skips_item_that_left_and_continues(
     monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """`plan_retitle` and `apply_retitle` leave out items that left and continue (#7363)."""
+    """`run_retitle_step` skips items that left the repository and continues (#7363, #5507)."""
     store = InMemoryRoadmapStore(repo=REPO)
     long_title = "fix(roadmap): " + "very long summary word " * 5
-    gone_plan = store.seed_issue(long_title, fields={ItemField.PRIORITY: "P1-High"})
-    gone_apply = store.seed_issue(long_title, fields={ItemField.PRIORITY: "P1-High"})
-    gone_skip = store.seed_issue(
-        "unlisted(roadmap): " + "very long summary word " * 5,
-        fields={ItemField.PRIORITY: "P1-High"},
-    )
+    gone_comments = store.seed_issue(long_title, fields={ItemField.PRIORITY: "P1-High"})
+    gone_marks = store.seed_issue(long_title, fields={ItemField.PRIORITY: "P1-High"})
     stay = store.seed_issue(long_title, fields={ItemField.PRIORITY: "P1-High"})
     orig_comments = store.comments_on
-    orig_set_title = store.set_title
-
-    class _RetitleModel:
-        def summarize(self, _prompt: str) -> RetitleReply:
-            return RetitleReply(summary="shortened summary of item")
+    orig_set_marks = store.set_marks
 
     def _leave_on_comments(number: int) -> list[Any]:
-        if number == gone_plan:
-            store.leave(gone_plan)
+        if number == gone_comments:
+            store.leave(gone_comments)
         return orig_comments(number)
 
-    def _leave_on_set_title(number: int, title: str) -> Any:
-        if number == gone_apply:
-            store.leave(gone_apply)
-        return orig_set_title(number, title)
+    def _leave_on_set_marks(item: Any, marks: Any, **kwargs: Any) -> Any:
+        if item.number == gone_marks:
+            store.leave(gone_marks)
+        return orig_set_marks(item, marks, **kwargs)
 
-    with caplog.at_level(logging.WARNING):
-        with monkeypatch.context() as m:
-            m.setattr(store, "comments_on", _leave_on_comments)
-            plan = plan_retitle(store, repo=REPO, model=_RetitleModel())
-        store.leave(gone_skip)
-        with monkeypatch.context() as m:
-            m.setattr(store, "set_title", _leave_on_set_title)
-            written = apply_retitle(store, plan)
+    with monkeypatch.context() as m:
+        m.setattr(store, "comments_on", _leave_on_comments)
+        m.setattr(store, "set_marks", _leave_on_set_marks)
+        report = run_retitle_step(store, repo=REPO)
 
-    assert (
-        gone_plan not in [c.item.number for c in plan.changes],
-        [c.item.number for c in plan.changes],
-        [s.item.number for s in plan.skips],
-        written,
-    ) == (True, [gone_apply, stay], [gone_skip], 1)
-    assert _lines_for(caplog, gone_plan) == [ONE % (gone_plan, REPO)]
-    assert _lines_for(caplog, gone_apply) == [ONE % (gone_apply, REPO)]
-    assert ONE % (gone_skip, REPO) in _lines_for(caplog, gone_skip)
+    assert [line.item for line in report.lines] == [stay]
 
 
 # ── intake row & GitHubRoadmapStore GraphQL timeline ──────────────────────────

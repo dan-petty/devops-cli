@@ -457,7 +457,7 @@ def test_idle_records_zero_or_one_store_calls(
         tmp_path,
         intake=TWENTY_MINUTES_AGO,
         refine=recent,
-        retitle=TWENTY_MINUTES_AGO,
+        retitle=recent,
         stage=TWENTY_MINUTES_AGO,
         implement=recent,
         watch=recent,

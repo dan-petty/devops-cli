@@ -152,7 +152,12 @@ from devops_cli.exceptions.security import SecurityError
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.body_hash import issue_references, text_of_a_person
-from devops_cli.roadmap.commit_title import commit_scope, commit_summary, commit_type
+from devops_cli.roadmap.commit_title import (
+    commit_scope,
+    commit_summary,
+    commit_type,
+    corrected_title,
+)
 from devops_cli.roadmap.failure import FailureClass, StepName, failure_class_of, retry_after
 from devops_cli.roadmap.intake.intake_flag import DuplicateFlag, recorded_flag, shares_path
 from devops_cli.roadmap.intake.intake_model import (
@@ -170,6 +175,11 @@ from devops_cli.roadmap.job_result import RoadmapJob, attempt_context, log_job_r
 from devops_cli.roadmap.nearest import embedding_text, nearest
 from devops_cli.roadmap.pull_form import SUMMARY_MAX_CHARS, summary_length
 from devops_cli.roadmap.status_sync import StatusFacts, derive_status
+from devops_cli.roadmap.steps.retitle import (
+    RULE_TITLE_LENGTH,
+    has_title_fault,
+    parse_faults,
+)
 from devops_cli.roadmap.stores.store import (
     ChangeKind,
     CloseReason,
@@ -186,6 +196,7 @@ from devops_cli.roadmap.stores.store import (
     Item,
     ItemField,
     JobComment,
+    RetitleRecordKey,
     RoadmapStore,
     encode_job_record,
     field_label,
@@ -200,7 +211,12 @@ from devops_cli.roadmap.title_labels import (
 )
 from devops_cli.roadmap.workflow_labels import WORKFLOW_TYPE_LABELS
 from devops_cli.security.sanitizer import redact_text
-from devops_cli.telemetry.instruments import ROADMAP_INTAKE_CANDIDATES_TOTAL, emit
+from devops_cli.telemetry.instruments import (
+    ROADMAP_INTAKE_CANDIDATES_TOTAL,
+    ROADMAP_RETITLE_FIX_LAG_SECONDS,
+    ROADMAP_RETITLE_FIXES_TOTAL,
+    emit,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -389,6 +405,7 @@ class IntakeDecision:
     flag: DuplicateFlag | None = None
     fallbacks: int = 0
     tokens: int = 0
+    retitle_title: str | None = None
 
     @property
     def has_writes(self) -> bool:
@@ -432,6 +449,15 @@ class IntakeDecision:
 
 
 @dataclass(frozen=True)
+class TitleFix:
+    """One placed open item whose title intake rewrites from its `retitle.fault` mark (#5507)."""
+
+    item: Item
+    title: str
+    updated_at: datetime
+
+
+@dataclass(frozen=True)
 class IntakePlan:
     """A decision for each candidate, and the asked-for issues that are not candidates; with
     `spend`, the requests the planning run made.
@@ -458,10 +484,12 @@ class IntakePlan:
     requests: tuple[PlannedRequest, ...] = ()
     writes: tuple[PlannedRequest, ...] = ()
     timing: IntakeTiming | None = field(default=None, compare=False)
+    title_fixes: tuple[TitleFix, ...] = ()
+    now: datetime | None = field(default=None, compare=False)
 
     @property
     def has_writes(self) -> bool:
-        return any(decision.has_writes for decision in self.decisions)
+        return any(decision.has_writes for decision in self.decisions) or bool(self.title_fixes)
 
     @property
     def queue(self) -> int:
@@ -1077,6 +1105,36 @@ def _judge(
     return judged, subject
 
 
+def _subject_retitle_fault(item: Item | None) -> str:
+    if item is None:
+        return ""
+    value = item.job_record.get(RetitleRecordKey.FAULT)
+    return str(value) if isinstance(value, str) else ""
+
+
+def _rewritten_title(current_title: str, raw_summary: str, fault_str: str) -> str | None:
+    """Compute a valid Conventional Commit title from `fault_str` and `raw_summary`, or None."""
+    if not has_title_fault(fault_str):
+        return None
+    faults = parse_faults(fault_str)
+    base = corrected_title(current_title) or current_title
+    head = base.partition(":")[0]
+    if RULE_TITLE_LENGTH in faults:
+        clean_summary = " ".join(raw_summary.split())
+        if not clean_summary or summary_length(clean_summary) > SUMMARY_MAX_CHARS:
+            return None
+        candidate_title = f"{head}: {clean_summary}"
+    else:
+        candidate_title = base
+    if (
+        candidate_title == current_title
+        or commit_type(candidate_title) is None
+        or summary_length(commit_summary(candidate_title)) > SUMMARY_MAX_CHARS
+    ):
+        return None
+    return candidate_title
+
+
 def _resolve_raw(
     raw: ModelProposal,
     types: Sequence[str],
@@ -1342,6 +1400,7 @@ class _IntakePlanner:
         links, nor that issue's sub-issues (#1985, #2265)."""
         with self.run.timing.phase("neighbour", self.run.repo):
             shortlist = self._shortlist(vector, _apart(self.run, subject))
+        fault_str = _subject_retitle_fault(subject.item)
         request = ProposalRequest(
             title=subject.title,
             body=subject.body[:DEFAULT_ROADMAP_INTAKE_TEXT_CHARS],
@@ -1353,6 +1412,7 @@ class _IntakePlanner:
             types=self.run.types,
             needs_type=_needs_type(subject, self.run),
             type_notes=tuple((name, self.run.descriptions[name]) for name in self.run.types),
+            retitle_fault=fault_str if has_title_fault(fault_str) else "",
         )
         return self._propose(subject, request, shortlist)
 
@@ -1374,7 +1434,40 @@ class _IntakePlanner:
             return self._skipped(subject, str(exc), ())
         judgement = self._checked_paths(subject, judgement)
         shadow = _shadow_mark(self.run.model, request, raw, judgement)
-        return self._place(subject, proposal, judgement, shadow)
+        retitle_title = _rewritten_title(subject.title, raw.title_summary, request.retitle_fault)
+        return self._place(subject, proposal, judgement, shadow, retitle_title=retitle_title)
+
+    def fix_placed_titles(self, placed_items: Sequence[Item]) -> tuple[TitleFix, ...]:
+        """Plan title rewrites for open placed items that carry a title-rule `retitle.fault`."""
+        fixes: list[TitleFix] = []
+        for item in placed_items:
+            fault_str = _subject_retitle_fault(item)
+            if not has_title_fault(fault_str):
+                continue
+            request = ProposalRequest(
+                title=item.title,
+                body=item.body[:DEFAULT_ROADMAP_INTAKE_TEXT_CHARS],
+                shortlist=(),
+                types=self.run.types,
+                needs_type=False,
+                type_notes=tuple((name, self.run.descriptions[name]) for name in self.run.types),
+                retitle_fault=fault_str,
+            )
+            try:
+                with self.run.timing.phase("model", self.run.repo):
+                    raw = self.run.model.propose(request)
+            except UnusableProposalError:
+                continue
+            new_title = _rewritten_title(item.title, raw.title_summary, fault_str)
+            if new_title is not None:
+                fixes.append(
+                    TitleFix(
+                        item=item,
+                        title=new_title,
+                        updated_at=item.updated_at or self.run.now,
+                    )
+                )
+        return tuple(fixes)
 
     def _checked_paths(self, subject: Subject, judgement: _Judgement) -> _Judgement:
         """A merged pull request flags only when it changed a path that the candidate names
@@ -1404,7 +1497,13 @@ class _IntakePlanner:
         return IntakeDecision(subject, Outcome.SKIP, reason=reason, notes=notes)
 
     def _place(
-        self, subject: Subject, proposal: Proposal, judgement: _Judgement, shadow: str | None
+        self,
+        subject: Subject,
+        proposal: Proposal,
+        judgement: _Judgement,
+        shadow: str | None,
+        *,
+        retitle_title: str | None = None,
     ) -> IntakeDecision:
         title = _title_labels(subject, self.run)
         type_label = subject.type_label or title.type_label or proposal.type
@@ -1441,6 +1540,7 @@ class _IntakePlanner:
             shadow=shadow,
             flag=self._flag(subject, judgement),
             fallbacks=getattr(self.run.model, "fallbacks", 0),
+            retitle_title=retitle_title,
         )
 
 
@@ -1505,9 +1605,24 @@ def plan_intake(
         queue = (
             _Queue(subjects, (), False) if limit is None else _queue(subjects, waiting or {}, limit)
         )
-    decisions = tuple(
-        _IntakePlanner(run, agent_candidates=new is not None).decide_all(queue.decided)
-    )
+    planner = _IntakePlanner(run, agent_candidates=new is not None)
+    decisions = tuple(planner.decide_all(queue.decided))
+    placed_with_faults: list[Item] = []
+    if new is None:
+        placed_with_faults = sorted(
+            (
+                item
+                for item in run.items.values()
+                if item.state is GitHubState.OPEN
+                and has_title_fault(_subject_retitle_fault(item))
+                and (not issues or item.number in issues)
+                and item.number not in held
+            ),
+            key=lambda item: item.number,
+        )
+        if limit is not None:
+            placed_with_faults = placed_with_faults[: max(0, limit - len(queue.decided))]
+    title_fixes = planner.fix_placed_titles(placed_with_faults)
     return IntakePlan(
         decisions=decisions,
         missing=missing,
@@ -1517,6 +1632,8 @@ def plan_intake(
         others_fresh=waiting is not None and any(_fresh(other, waiting) for other in others),
         held=held,
         timing=active_timing,
+        title_fixes=title_fixes,
+        now=at,
     )
 
 
@@ -1595,6 +1712,20 @@ def _placement_target(
     return subject.number, subject.item
 
 
+def _placement_marks(
+    decision: IntakeDecision,
+) -> dict[IntakeRecordKey | RetitleRecordKey, str | None]:
+    marks: dict[IntakeRecordKey | RetitleRecordKey, str | None] = {}
+    if decision.shadow:
+        marks[IntakeRecordKey.JEV_SHADOW] = decision.shadow
+    if decision.flag is not None:
+        marks[IntakeRecordKey.DUPLICATE_OF] = decision.flag.encoded()
+    if decision.retitle_title is not None:
+        marks[RetitleRecordKey.FAULT] = None
+        marks[RetitleRecordKey.CHECKED] = None
+    return marks
+
+
 def _apply_placement(
     store: RoadmapStore,
     decision: IntakeDecision,
@@ -1626,12 +1757,10 @@ def _apply_placement(
                 body=decision.comment,
             ),
         )
-    marks: dict[IntakeRecordKey, str] = {}
-    if decision.shadow:
-        marks[IntakeRecordKey.JEV_SHADOW] = decision.shadow
-    if decision.flag is not None:
-        marks[IntakeRecordKey.DUPLICATE_OF] = decision.flag.encoded()
+    marks = _placement_marks(decision)
     store.set_field(item, ItemField.PRIORITY, priority, marks=marks or None)
+    if decision.retitle_title is not None and decision.subject.number is not None:
+        store.set_title(number, decision.retitle_title)
     return number
 
 
@@ -1783,6 +1912,70 @@ def _reconcile_changed_candidate(
     _count_candidate(repo, CandidateResult.SKIPPED, target_num, logged=False)
 
 
+def _emit_title_fix_metrics(repo: str, reference_now: datetime, edited_at: datetime) -> None:
+    emit(ROADMAP_RETITLE_FIXES_TOTAL, 1, {"repo": repo})
+    emit(
+        ROADMAP_RETITLE_FIX_LAG_SECONDS,
+        max(0.0, (reference_now - edited_at).total_seconds()),
+        {"repo": repo},
+    )
+
+
+def _apply_title_fixes(
+    store: RoadmapStore,
+    plan: IntakePlan,
+    *,
+    repo: str,
+    timing: IntakeTiming,
+    failed: list[PlacementFailure],
+) -> None:
+    ref_now = plan.now or datetime.now(UTC)
+    for fix in plan.title_fixes:
+        try:
+            with timing.phase("write", repo):
+                store.set_marks(
+                    fix.item,
+                    {RetitleRecordKey.FAULT: None, RetitleRecordKey.CHECKED: None},
+                )
+                store.set_title(fix.item.number, fix.title)
+        except GitHubRateLimitError, GitHubUnauthenticatedError:
+            raise
+        except (GitHubNotAnIssueError, RoadmapItemChangedError, GitHubOperationError) as exc:
+            failed.append(
+                PlacementFailure(
+                    fix.item.number,
+                    fix.item.title,
+                    f"{type(exc).__name__}: {redact_text(str(exc))[:CONST_MAX_ERROR_DETAIL_LENGTH]}",
+                    failure_class_of(exc),
+                )
+            )
+        else:
+            _emit_title_fix_metrics(repo, ref_now, fix.updated_at)
+
+
+def _record_candidate_success(
+    plan: IntakePlan,
+    decision: IntakeDecision,
+    applied: IntakeApplied,
+    *,
+    repo: str,
+    written: list[IntakeApplied],
+) -> None:
+    written.append(applied)
+    if decision.retitle_title is not None:
+        ref_now = plan.now or datetime.now(UTC)
+        _emit_title_fix_metrics(repo, ref_now, decision.subject.updated_at or ref_now)
+    number = decision.subject.number
+    filed = number if number is not None else next(iter(applied.filed), None)
+    _count_candidate(
+        repo,
+        _written_result(decision),
+        filed,
+        fallbacks=decision.fallbacks,
+        tokens=decision.tokens,
+    )
+
+
 def apply_intake(
     store: RoadmapStore,
     plan: IntakePlan,
@@ -1847,15 +2040,8 @@ def apply_intake(
                 extra_filed=extra_filed,
             )
         else:
-            written.append(applied)
-            filed = number if number is not None else next(iter(applied.filed), None)
-            _count_candidate(
-                repo,
-                _written_result(decision),
-                filed,
-                fallbacks=decision.fallbacks,
-                tokens=decision.tokens,
-            )
+            _record_candidate_success(plan, decision, applied, repo=repo, written=written)
+    _apply_title_fixes(store, plan, repo=repo, timing=active_timing, failed=failed)
     return IntakeApplied(
         placed=sum(each.placed for each in written),
         placed_critical_or_p0=sum(each.placed_critical_or_p0 for each in written),

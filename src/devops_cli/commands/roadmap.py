@@ -47,7 +47,6 @@ from devops_cli.commands.roadmap_jobs import (
     repair_cmd,
     resolve_cmd,
     resume_cmd,
-    retitle_cmd,
     run_cmd,
     run_roadmap_command,
     split_cmd,
@@ -67,7 +66,6 @@ app.command("intake", help=HELP.roadmap.intake)(intake_cmd)
 app.command("intake-timing", help=HELP.roadmap.intake_timing)(intake_timing_cmd)
 app.command("refine", help=HELP.roadmap.refine)(refine_cmd)
 app.command("alternatives", help=HELP.roadmap.alternatives)(alternatives_cmd)
-app.command("retitle", help=HELP.roadmap.retitle)(retitle_cmd)
 app.command("resolve", help=HELP.roadmap.resolve)(resolve_cmd)
 app.command("split", help=HELP.roadmap.split)(split_cmd)
 app.command("consolidate", help=HELP.roadmap.consolidate)(consolidate_cmd)

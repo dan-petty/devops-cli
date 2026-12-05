@@ -30,9 +30,8 @@ The rows intake, stage, refine and alternatives read their interval at each roun
 that their last round counted holds `roadmap.<row>.backlog_threshold` or more items (#5470). Each
 runner counts its queue from the listing that its round reads, and the round keeps it in
 `queues.json` beside `schedule.json`.
-Retitle is due every 61 minutes and on a first run. It examines at most
-`DEFAULT_ROADMAP_RETITLE_LIMIT` items: it shortens a long title summary (#3535) and corrects a title
-type that the branch types do not list (#4508).
+Retitle runs as a non-model sweep row with no model and no pod: it checks open items against title
+length, type, and required issue-form rules and records `retitle.fault` (#5507).
 The alternatives row is due every 239 minutes by default and on a first run, and checks at most
 `roadmap.alternatives.first_pass_limit` items while an item has no check, else
 `roadmap.alternatives.limit` items after (#2652). Every clone tracks origin's default branch.
@@ -110,8 +109,6 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_ONBOARD_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_REDELIVER_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_RELEASE_COMMENTS_INTERVAL_MINUTES,
-    DEFAULT_ROADMAP_RETITLE_INTERVAL_MINUTES,
-    DEFAULT_ROADMAP_RETITLE_LIMIT,
     DEFAULT_ROADMAP_STATUS_PAGE_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_WATCH_INTERVAL_MINUTES,
 )
@@ -169,7 +166,6 @@ from devops_cli.roadmap.refine.refine import RefineWriter, plan_refine
 from devops_cli.roadmap.release_comments import comment_one_release, comment_releases
 from devops_cli.roadmap.release_feed import GitHubReleaseFeed, ReleaseInfo
 from devops_cli.roadmap.release_roll import cluster_digests, publishes_release_images
-from devops_cli.roadmap.retitle import apply_retitle, build_retitle_model, plan_retitle
 from devops_cli.roadmap.service_stop import service_stopping, stop_before
 from devops_cli.roadmap.split.split import run_split
 
@@ -179,6 +175,7 @@ from devops_cli.roadmap.stage.stage import raise_for_failed
 from devops_cli.roadmap.stage.stage_submit import run_stage_round
 from devops_cli.roadmap.steps.cleanup import run_cleanup
 from devops_cli.roadmap.steps.inherit import run_inherit
+from devops_cli.roadmap.steps.retitle import run_retitle_step
 from devops_cli.roadmap.stores.listing_snapshot import (
     IncrementalListing,
     intake_listing,
@@ -890,15 +887,9 @@ def _run_refine_adapter(
 
 
 def _run_retitle_adapter(store: RoadmapStore, repo: str = "", **_: Any) -> JobOutcome:
-    """Shorten the long title summary, or correct the unlisted title type (#4508), of at most
-    `DEFAULT_ROADMAP_RETITLE_LIMIT` open items, as `devops roadmap retitle --confirm` does, with
-    the model of that command (#3535). The row runs
-    just before the stage row, so the stage job reads the new titles in the same round. It reads and
-    writes the store only, so it needs no clone."""
-    plan = plan_retitle(
-        store, repo=repo, model=build_retitle_model(), limit=DEFAULT_ROADMAP_RETITLE_LIMIT
-    )
-    apply_retitle(store, plan)
+    """Run the deterministic retitle rule sweep step (#5507): checks open items with no model call
+    and no pod, recording `retitle.fault` for intake to rewrite."""
+    run_retitle_step(store, repo=repo)
     return JobOutcome()
 
 
@@ -1289,6 +1280,13 @@ NO_MODEL_ROWS: tuple[JobRow, ...] = (
         first_run_due=True,
     ),
     JobRow(
+        name="retitle",
+        interval=timedelta(minutes=DEFAULT_ROADMAP_WATCH_INTERVAL_MINUTES),
+        batch_keys=CONST_ROADMAP_RETITLE_BATCH_KEYS,
+        runner=_run_retitle_adapter,
+        first_run_due=True,
+    ),
+    JobRow(
         name="stage",
         cadence=attrgetter("stage"),
         batch_keys=CONST_ROADMAP_STAGE_BATCH_KEYS,
@@ -1380,13 +1378,6 @@ INTAKE_ROWS: tuple[JobRow, ...] = (
 
 MODEL_ROWS: tuple[JobRow, ...] = (
     JobRow(
-        name="retitle",
-        interval=timedelta(minutes=DEFAULT_ROADMAP_RETITLE_INTERVAL_MINUTES),
-        batch_keys=CONST_ROADMAP_RETITLE_BATCH_KEYS,
-        runner=_run_retitle_adapter,
-        first_run_due=True,
-    ),
-    JobRow(
         name="refine",
         cadence=attrgetter("refine"),
         batch_keys=CONST_ROADMAP_REFINE_BATCH_KEYS,
@@ -1410,9 +1401,8 @@ MODEL_ROWS: tuple[JobRow, ...] = (
         first_run_due=True,
     ),
 )
-"""The rows that call the model, which answers one call at a time: retitle, refine and the daily
-check for alternative tools (#2652). A stage Job plans in a pod of its own, so stage holds no place
-in `MODEL_ROWS` (#4559)."""
+"""The rows that call the model, which answers one call at a time: refine, alternatives and split
+(#2652). A stage Job plans in a pod of its own, so stage holds no place in `MODEL_ROWS` (#4559)."""
 
 DEFAULT_DUE_TABLE: tuple[JobRow, ...] = (*NO_MODEL_ROWS, *INTAKE_ROWS, *MODEL_ROWS)
 """Every row, the rows that call no model first: what `devops roadmap run` runs in one round. In
@@ -1666,14 +1656,12 @@ def build_stub_table(
     include_implement: bool | None = None,
     include_watch: bool | None = None,
     include_release_comments: bool | None = None,
-    include_retitle: bool | None = None,
 ) -> tuple[JobRow, ...]:
     """The due table's rows, in its order, each running `runners`' stub for its job: metrics,
     implement, watch, stage, cleanup, open, release_comments, github_status,
-    cloudflare_status, intake, retitle, refine and alternatives.
+    cloudflare_status, intake, refine and alternatives.
     Intake is always in; the others are added when asked for or given a stub."""
     r = runners or {}
-    add_retitle = include_retitle if include_retitle is not None else ("retitle" in r)
     add_refine = include_refine if include_refine is not None else ("refine" in r)
     add_metrics = include_metrics if include_metrics is not None else ("metrics" in r)
     add_stage = include_stage if include_stage is not None else ("stage" in r)
@@ -1690,7 +1678,7 @@ def build_stub_table(
     kept = {
         "metrics": add_metrics,
         "refine": add_refine,
-        "retitle": add_retitle,
+        "retitle": "retitle" in r,
         "stage": add_stage,
         "implement": add_implement,
         "watch": add_watch,

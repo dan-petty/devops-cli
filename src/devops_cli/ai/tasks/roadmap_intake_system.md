@@ -46,5 +46,6 @@ Return one JSON object and nothing else, with these keys:
 - `effort_reason`: one line.
 - `evidence`: `null`, or one object `{"kind": ..., "value": ...}` naming evidence that the candidate is critical, copied character for character from the candidate's text. `kind` is `advisory` for a GitHub security advisory ID (`GHSA-xxxx-xxxx-xxxx`), `failed_run` for the numeric id of a failed GitHub Actions run of this repository, or `regression_commit` for the SHA of the commit the candidate says introduced a regression. Give no evidence the text does not contain.
 - `evidence_reason`: one line, or an empty string when there is no evidence.
+- `title_summary`: when the request includes `retitle_fault`, a clear Conventional Commit summary after the colon and space of at most 60 characters; otherwise an empty string.
 
 Each reason is one short sentence of plain text.

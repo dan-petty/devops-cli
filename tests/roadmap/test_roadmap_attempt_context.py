@@ -32,7 +32,6 @@ def test_first_pass_table_and_boundary_values() -> None:
         roadmap_job.INTAKE,
     }
     assert hasattr(roadmap_job, "RETITLE"), "RoadmapJob must have RETITLE"
-    expected_jobs.add(roadmap_job.RETITLE)
     expected_jobs.add(roadmap_job.FIX_CHECKS)
     expected_jobs.add(roadmap_job.FIX_CONFLICT)
     expected_jobs.add(roadmap_job.JEV)
@@ -102,13 +101,6 @@ def test_first_pass_table_and_boundary_values() -> None:
     assert is_fp(roadmap_job.FIX_CHECKS, "ready", {"attempt": 1}) is True
     assert is_fp(roadmap_job.FIX_CHECKS, "repaired", {"attempt": 2}) is False
     assert is_fp(roadmap_job.FIX_CHECKS, "planned", {"attempt": 1}) is False
-
-    # 8. retitle: retitled or kept on first reply (model_calls <= 1)
-    assert is_fp(roadmap_job.RETITLE, "retitled", {"model_calls": 1}) is True
-    assert is_fp(roadmap_job.RETITLE, "retitled", {"model_calls": 0}) is True
-    assert is_fp(roadmap_job.RETITLE, "kept", {"model_calls": 1}) is True
-    assert is_fp(roadmap_job.RETITLE, "retitled", {"model_calls": 2}) is False
-    assert is_fp(roadmap_job.RETITLE, "failed", {"model_calls": 1}) is False
 
 
 def test_attempt_context_tallies_model_calls_tokens_cost_and_gh_requests() -> None:
@@ -214,7 +206,6 @@ def test_for_each_job_writes_attempt_with_efficiency_counts(
         (roadmap_job.REFINE_JUDGE, "approved", {"round": 1, "findings": 0}),
         (roadmap_job.ALTERNATIVES, "covers", {"returns": 0}),
         (roadmap_job.INTAKE, "placed", {"fallbacks": 0}),
-        (roadmap_job.RETITLE, "retitled", {}),
     ]
 
     with caplog.at_level(logging.INFO):

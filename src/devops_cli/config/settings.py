@@ -964,9 +964,6 @@ class AITasksConfig(BaseModel):
         default_factory=AITaskOverride,
         description="The task of roadmap intake and of `devops roadmap eval intake` and `eval jev`",
     )
-    retitle: _JobTask = Field(
-        default_factory=AITaskOverride, description="The task of the retitle row"
-    )
     refine: _JobTask = Field(
         default_factory=AITaskOverride,
         description="The task of the refine job: the proposal and the investigation of an item",

@@ -941,3 +941,26 @@ def test_intake_doc_shadow_mode_names_jev_passthrough() -> None:
     assert "data_collection" in shadow_section
     assert "local" in shadow_section.casefold()
     assert "as in any model call of intake" not in shadow_section
+
+
+def test_roadmap_pages_name_retitle_as_a_sweep_step() -> None:
+    """`docs/roadmap/jobs.md`, `intake.md`, and `job-success.md` describe retitle as a sweep step
+    with `fault`, `clear`, and `skipped` results and no 61-minute model-lane row (#5507)."""
+    jobs = (REPO_ROOT / "docs" / "roadmap" / "jobs.md").read_text(encoding="utf-8")
+    intake = (REPO_ROOT / "docs" / "roadmap" / "intake.md").read_text(encoding="utf-8")
+    success = (REPO_ROOT / "docs" / "roadmap" / "job-success.md").read_text(encoding="utf-8")
+
+    sweep_lines = [
+        line for line in jobs.splitlines() if "retitle" in line and "Steps of the sweep" in line
+    ]
+    assert sweep_lines
+    for text in (jobs, intake, success):
+        assert "61 minute" not in text
+        assert "MODEL_ROWS" not in text
+    retitle_section = intake.split("## The retitle step", 1)[1].split("\n## ", 1)[0]
+    assert "lane of its own" not in retitle_section
+    retitle_success_line = next(
+        line for line in success.splitlines() if line.startswith("| `retitle` |")
+    )
+    for token in ("fault", "clear", "skipped"):
+        assert token in retitle_success_line

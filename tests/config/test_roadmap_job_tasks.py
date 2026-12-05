@@ -12,7 +12,6 @@ from devops_cli.config.settings import AIConfig, load_settings, reset_settings_c
 # it is left out of the fallback to `ai.model`.
 JOB_TASKS = (
     "intake",
-    "retitle",
     "refine",
     "refine_review",
     "alternatives",

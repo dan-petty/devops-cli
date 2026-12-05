@@ -92,7 +92,7 @@ def product_base(checkout: Path) -> Path:
     """The product base of `checkout`, whose Service configuration names `SERVICE_MODELS`."""
     return _write_configmap(
         checkout / "k8s" / "devops",
-        _service_ai(intake=LOCAL_MODEL, retitle=LOCAL_MODEL, embedding=EMBEDDING_MODEL),
+        _service_ai(intake=LOCAL_MODEL, embedding=EMBEDDING_MODEL),
     )
 
 

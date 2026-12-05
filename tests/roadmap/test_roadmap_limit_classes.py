@@ -88,6 +88,8 @@ REMOVED: Final[tuple[str, ...]] = (
     # `read_issue` uses `#6167` window-fit and paged full comment reads (#6189).
     "CONST_ROADMAP_STAGE_ISSUE_COMMENTS",
     "CONST_ROADMAP_STAGE_ISSUE_COMMENT_CHARS",
+    # Removed when `retitle` moved to a status-lane sweep step (#5507).
+    "DEFAULT_ROADMAP_RETITLE_INTERVAL_MINUTES",
 )
 
 LIMITS: Final[dict[str, tuple[str, str]]] = {
@@ -719,7 +721,6 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "the calls of one Jev comparison; protects the spend of an on-demand run",
     ),
     "DEFAULT_ROADMAP_REFINE_INTERVAL_MINUTES": ("other", "a schedule"),
-    "DEFAULT_ROADMAP_RETITLE_INTERVAL_MINUTES": ("other", "a schedule"),
     "DEFAULT_ROADMAP_METRICS_INTERVAL_MINUTES": ("other", "a schedule"),
     "DEFAULT_ROADMAP_STATUS_PAGE_INTERVAL_MINUTES": ("other", "a schedule"),
     "DEFAULT_ROADMAP_STAGE_INTERVAL_MINUTES": ("other", "a schedule"),

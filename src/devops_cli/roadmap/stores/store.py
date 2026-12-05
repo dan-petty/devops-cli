@@ -471,11 +471,14 @@ class ImplementRecordKey(StrEnum):
 
 
 class RetitleRecordKey(StrEnum):
-    """What the retitle job records in an Item's job record (#4038): `retitle.skipped` holds a
-    hash of the title, the body and the `stage.pr` mark that the job read when it left the item
-    with a long title. The selection leaves out the item while the hash holds."""
+    """What the retitle step records in an Item's job record (#4038, #5507): `retitle.skipped`
+    holds a hash of the title, the body and the `stage.pr` mark that the step read when a person's
+    edit kept the title; `retitle.fault` names the broken rules; `retitle.checked` records the
+    last checked hash so capped passes resume with remaining items."""
 
     SKIPPED = "retitle.skipped"
+    FAULT = "retitle.fault"
+    CHECKED = "retitle.checked"
 
 
 class IntakeRecordKey(StrEnum):
