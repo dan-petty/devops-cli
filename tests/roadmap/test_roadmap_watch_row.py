@@ -20,9 +20,11 @@ import httpx2
 import pytest
 
 from devops_cli.config.constants import (
+    CONST_FAIL_TO_PASS_CHECK_NAME,
     CONST_ROADMAP_WATCH_LEDGER_FILENAME,
     CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
 )
+from devops_cli.github.check_verdict import CheckBucket
 from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.stores.job_comments import format_job_comment
@@ -40,6 +42,7 @@ from devops_cli.roadmap.watch_row import (
     WatchLedger,
     WatchLedgerEntry,
     WatchRoundResult,
+    _latest_contexts,
     watch_round,
 )
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
@@ -1583,7 +1586,7 @@ def test_watch_row_rest_fallback_and_closed_stage_plans(
         )
         github_api.route(
             "GET",
-            f"/repos/{REPO}/commits/{HEAD_PASS}/check-runs",
+            f"/repos/{REPO}/commits/{HEAD_PASS}/check-runs?per_page=100",
             github_json(
                 {"check_runs": [{"name": "test", "status": "completed", "conclusion": "success"}]}
             ),
@@ -2027,3 +2030,127 @@ def test_watch_row_skips_fix_checks_job_when_pull_head_moved_after_verdict(
         result.fix_checks.queued,
         cluster.custom_objects.objects.get(("batch", "v1", "jobs"), []),
     ) == ((), (), [])
+
+
+def _graphql_check_run(name: str, conclusion: str, started: str, completed: str) -> dict[str, Any]:
+    return {
+        "__typename": "CheckRun",
+        "name": name,
+        "status": "COMPLETED",
+        "conclusion": conclusion,
+        "startedAt": started,
+        "completedAt": completed,
+    }
+
+
+def test_latest_contexts_keeps_passed_over_newer_skipped_but_prefers_newer_failure() -> None:
+    """GraphQL rollup selection keeps an earlier passed run over a newer skipped run of the same
+    check, prefers a newer failed run over an older pass, and preserves a skipped-only check
+    (#8159)."""
+    passed_f2p = _graphql_check_run(
+        CONST_FAIL_TO_PASS_CHECK_NAME, "SUCCESS", "2026-12-03T10:00:00Z", "2026-12-03T10:01:00Z"
+    )
+    skipped_f2p = _graphql_check_run(
+        CONST_FAIL_TO_PASS_CHECK_NAME, "SKIPPED", "2026-12-03T10:05:00Z", "2026-12-03T10:05:30Z"
+    )
+    passed_a = _graphql_check_run(
+        "Check A", "SUCCESS", "2026-12-03T10:00:00Z", "2026-12-03T10:01:00Z"
+    )
+    failed_a = _graphql_check_run(
+        "Check A", "FAILURE", "2026-12-03T10:05:00Z", "2026-12-03T10:05:30Z"
+    )
+    skipped_b = _graphql_check_run(
+        "Check B", "SKIPPED", "2026-12-03T10:02:00Z", "2026-12-03T10:02:10Z"
+    )
+
+    kept = _latest_contexts([passed_f2p, skipped_f2p, passed_a, failed_a, skipped_b])
+
+    assert kept == [passed_f2p, failed_a, skipped_b]
+
+
+def test_watch_row_rest_read_keeps_passed_fail_to_pass_over_newer_skipped_run(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """In REST fallback, `read_check_runs` receives `Fail-to-Pass Check` in `keep_passed` so a
+    newer skipped run does not hide a passed run and the draft is marked ready (#8159)."""
+    import time
+
+    from devops_cli.github.rate_limiter import get_github_rate_limiter
+    from devops_cli.roadmap import watch_row
+
+    seen_keep_passed: list[tuple[str, ...]] = []
+    seen_buckets: list[tuple[str, CheckBucket]] = []
+    real_read_check_runs = watch_row.read_check_runs
+
+    def spy_read_check_runs(*args: Any, **kwargs: Any) -> Any:
+        seen_keep_passed.append(tuple(kwargs.get("keep_passed") or ()))
+        verdict = real_read_check_runs(*args, **kwargs)
+        seen_buckets.extend((item.name, item.bucket) for item in verdict.items)
+        return verdict
+
+    monkeypatch.setattr(watch_row, "read_check_runs", spy_read_check_runs)
+    get_github_rate_limiter().update_quota(
+        "graphql", remaining=0, limit=5000, reset_epoch=time.time() + 600.0
+    )
+    ledger_path = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+    try:
+        issue_num = store.seed_issue("Deliver item", fields={ItemField.PRIORITY: "P1-High"})
+        pr_num = store.seed_pull("fix: item", head_ref=f"fix/{issue_num}-item")
+        github_api.route(
+            "GET",
+            f"/repos/{REPO}/pulls/{pr_num}",
+            github_json(
+                {
+                    "number": pr_num,
+                    "state": "open",
+                    "merged": False,
+                    "draft": False,
+                    "body": f"Closes #{issue_num}",
+                    "head": {"sha": HEAD_PASS, "ref": f"fix/{issue_num}-item"},
+                    "base": {"ref": "main", "repo": {"default_branch": "main"}},
+                    "user": {"login": "devops-cli-service[bot]"},
+                    "labels": [],
+                    "mergeable": True,
+                    "mergeable_state": "clean",
+                }
+            ),
+        )
+        github_api.route(
+            "GET",
+            f"/repos/{REPO}/commits/{HEAD_PASS}/check-runs?per_page=100",
+            github_json(
+                {
+                    "check_runs": [
+                        {
+                            "name": CONST_FAIL_TO_PASS_CHECK_NAME,
+                            "status": "completed",
+                            "conclusion": "success",
+                            "started_at": "2026-12-03T10:00:00Z",
+                            "app": {"id": 1},
+                        },
+                        {
+                            "name": CONST_FAIL_TO_PASS_CHECK_NAME,
+                            "status": "completed",
+                            "conclusion": "skipped",
+                            "started_at": "2026-12-03T10:05:00Z",
+                            "app": {"id": 1},
+                        },
+                    ]
+                }
+            ),
+        )
+
+        res = watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW)
+    finally:
+        get_github_rate_limiter().update_quota(
+            "graphql", remaining=5000, limit=5000, reset_epoch=time.time() + 600.0
+        )
+
+    assert len(seen_keep_passed) == 1
+    assert CONST_FAIL_TO_PASS_CHECK_NAME in seen_keep_passed[0]
+    assert seen_buckets == [(CONST_FAIL_TO_PASS_CHECK_NAME, CheckBucket.PASS)]
+    assert WatchLedger.read(ledger_path).pulls[pr_num].verdict == "ready"
+    assert pr_num in res.review_due
