@@ -21,6 +21,8 @@ from devops_cli.config.constants import (
     CONST_AGENTS_MD_FILENAME,
     CONST_AGENTS_MD_MANIFESTS,
     CONST_AGENTS_MD_ROUTES,
+    CONST_DOCS_SITE_URL,
+    CONST_GUIDELINES_INDEX,
     CONST_OPENSPEC_CONFIG_PATH,
     CONST_PRE_COMMIT_CONFIG_FILENAME,
     CONST_PRE_COMMIT_PRE_PUSH_STAGE,
@@ -97,6 +99,8 @@ class ProjectMetadata(BaseModel):
     routed_documents: list[str] = Field(default_factory=list)
     # The commands of the pre-push hooks of the project; none when it has no such hook.
     check_commands: list[str] = Field(default_factory=list)
+    # Link to shared repository guidelines: local index if present, else published docs site (#5536).
+    guidelines_link: str = ""
 
     @property
     def toolchains(self) -> list[tuple[str, str]]:
@@ -218,6 +222,11 @@ def parse_project_metadata(repo_path: Path) -> ProjectMetadata:
             path for path, _task in CONST_AGENTS_MD_ROUTES if (resolved_path / path).exists()
         ],
         check_commands=_pre_push_commands(resolved_path),
+        guidelines_link=(
+            CONST_GUIDELINES_INDEX
+            if (resolved_path / CONST_GUIDELINES_INDEX).is_file()
+            else f"{CONST_DOCS_SITE_URL}docs/guidelines/"
+        ),
     )
 
 
@@ -256,6 +265,7 @@ def generate_agents_md(meta: ProjectMetadata) -> str:
         entry_point=meta.entry_point,
         check_commands=meta.check_commands,
         routes=[(path, tasks[path]) for path in meta.routed_documents if path in tasks],
+        guidelines_link=meta.guidelines_link or f"{CONST_DOCS_SITE_URL}docs/guidelines/",
     )
 
 

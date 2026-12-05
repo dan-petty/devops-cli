@@ -205,3 +205,14 @@ The person-only line of `AGENTS.md` SHALL link the section "Agent Steps" of `SEC
 - **WHEN** `tests/invariants/test_agents_md.py` reads `AGENTS.md` and the `AGENTS.md` that `devops ai agents` writes
 - **THEN** the person-only line of `AGENTS.md` links the section "Agent Steps"
 - **AND** the person-only line of the written `AGENTS.md` names `devops tf converge`, `devops infra` and the review of a second agent
+
+### Requirement: Shared guideline route in generated AGENTS.md
+`generate_agents_md` SHALL always include a `Where to look` row for task `apply a shared guideline` pointing to `CONST_GUIDELINES_INDEX` (`docs/guidelines/index.md`) when that file exists in the target repository, and `<CONST_DOCS_SITE_URL>docs/guidelines/` otherwise, without naming individual guideline topics or files.
+
+#### Scenario: Target without local guideline index
+- **WHEN** `generate_agents_md(parse_project_metadata(tmp_path))` runs for a project with no `docs/guidelines/index.md`
+- **THEN** the `Where to look` table includes `apply a shared guideline` linking `<CONST_DOCS_SITE_URL>docs/guidelines/`
+
+#### Scenario: Target with local guideline index
+- **WHEN** `generate_agents_md(parse_project_metadata(tmp_path))` runs for a project containing `docs/guidelines/index.md`
+- **THEN** the `apply a shared guideline` row links `docs/guidelines/index.md`
