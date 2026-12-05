@@ -703,3 +703,45 @@ def test_claims_identifier_rule_set_resolves_source_symbols_and_skips_prose_only
     assert dry_res.dry_run is True
     assert github_api.requested[before_reqs:] == []
     assert process_fake.calls[before_calls:] == []
+
+
+def test_claims_directory_dotted_ident_and_edge_inputs(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """Directories, dotted identifiers, cache hits, invalid ADRs, and non-text assets behave safely."""
+    assert docs_audit_module is not None
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "app.py").write_text("worker_fn = True\n", encoding="utf-8")
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "assets" / "logo.png").write_bytes(b"\x89PNG\r\n")
+    (tmp_path / "assets" / "huge.txt").write_bytes(b"a" * 300_000)
+
+    adr_dir = tmp_path / "docs" / "adr"
+    adr_dir.mkdir(parents=True)
+    (adr_dir / "0003-plain.md").write_text("# Plain ADR\n\n`MISSING_IN_PLAIN`\n", encoding="utf-8")
+    (adr_dir / "0004-bad-yaml.md").write_text(
+        "---\nstatus: [broken\n---\n`MISSING_BAD`\n", encoding="utf-8"
+    )
+    (adr_dir / "0005-list-fm.md").write_text("---\n- item\n---\n`MISSING_LIST`\n", encoding="utf-8")
+
+    (tmp_path / "docs" / "guide.md").write_text(
+        "# Guide\n\n"
+        "Existing dir `src/` and missing dir `no_such_dir/` and colon `a/b:tag` and `a/b.customext`.\n"
+        "Dotted `mod.worker_fn`, missing `mod.missing_leaf`, cached `mod.missing_leaf`, and `spaces here`.\n",
+        encoding="utf-8",
+    )
+    process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=0, stdout="[]"))
+    _allow_open_search_empty(github_api)
+
+    result = docs_audit_module.run_docs_audit(REPO, clone_dir=tmp_path, mode="plan")
+
+    assert len(result.groups) == 1
+    group = result.groups[0]
+    assert (group.check, group.kind, group.key) == ("claims", "docs", "docs/guide.md")
+    reported = [finding.text for finding in group.findings]
+    assert any("no_such_dir/" in text for text in reported)
+    assert any("mod.missing_leaf" in text for text in reported)
+    assert not any("mod.worker_fn" in text for text in reported)
+    assert not any("a/b:tag" in text for text in reported)
