@@ -3313,7 +3313,7 @@ def test_deploy_stack_creates_empty_history_configmap_before_patching_when_absen
 def test_deploy_stack_writes_no_annotation_history_or_log_when_configmap_data_matches(
     isolate_devops_cli_config: Path, make_cluster: ClusterFactory
 ) -> None:
-    """Unchanged ConfigMap data writes no annotation, no history patch, and no WARNING log."""
+    """Unchanged ConfigMap data writes no annotation, no history patch, and no `configmap_changed` log."""
     _configure_service(isolate_devops_cli_config)
     first_cluster = make_cluster(argo=False)
     first_res = _deploy(first_cluster, "--stack", "devops", "--domain", _DOMAIN)
@@ -3387,7 +3387,7 @@ def test_deploy_stack_native_emits_configmap_changed_and_patches_history(
     )
     assert len(sent) == 1
     assert sent[0].body == "configmap_changed"
-    assert sent[0].severity_text == "WARN"
+    assert sent[0].severity_text == "INFO"
 
 
 def test_deploy_stack_exits_nonzero_when_configmap_read_or_history_patch_fails(
