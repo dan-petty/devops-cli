@@ -944,8 +944,19 @@ def test_format_link_and_badges_escape_markup() -> None:
     assert r"\[bold]Status: OK\[/bold]" in badge
 
 
-def test_the_kube_linter_table_names_each_check(snapshot: SnapshotAssertion) -> None:
-    """A kube-linter title is `[<check>] <message>`; the table prints the check, not a tag."""
+def test_the_kube_linter_table_names_each_check(
+    snapshot: SnapshotAssertion, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A kube-linter title is `[<check>] <message>`; the table prints the check, not a tag.
+
+    The test builds its own console, so the colour mode and the width of the shell do not
+    reach the table. It sets the two variables that made the table wrap, so it proves the
+    isolation on every run.
+    """
+    from rich.console import Console
+
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
     finding = Finding(
         severity="MEDIUM",
         location="k8s/cloudflared/deployment.yaml:Deployment/cloudflared/cloudflared",
@@ -954,7 +965,7 @@ def test_the_kube_linter_table_names_each_check(snapshot: SnapshotAssertion) -> 
     )
     buf = io.StringIO()
 
-    get_console(file=buf, color_system=None, width=300).print(
+    Console(file=buf, color_system=None, width=300, force_terminal=False).print(
         format_k8s_lint_table([finding], "deployment.yaml").render()
     )
 
