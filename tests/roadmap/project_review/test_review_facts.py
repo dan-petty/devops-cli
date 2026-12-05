@@ -414,6 +414,29 @@ def test_run_review_omits_functional_change_when_an_openspec_fact_is_ok(
     ]
 
 
+def test_the_complexity_fact_keeps_sys_path_when_it_loads_lizard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """lizard puts the folder of `sys.argv[0]` first on `sys.path` when it loads. The review
+    keeps the path of the process as it was (#8710)."""
+    monkeypatch.delitem(sys.modules, "lizard", raising=False)
+    monkeypatch.setattr(sys, "argv", [str(tmp_path / "bin" / "devops")])
+    window = ReviewWindow(
+        kind=WindowKind.PERIOD,
+        id="w",
+        base_sha="a" * 40,
+        head_sha="b" * 40,
+        start=datetime(2026, 11, 2, tzinfo=UTC),
+        end=datetime(2026, 11, 9, tzinfo=UTC),
+        previous_id=None,
+    )
+    before = list(sys.path)
+
+    complexity_fact(tmp_path, window, [])
+
+    assert sys.path == before
+
+
 def test_a_shell_only_window_keeps_the_churn_rank_and_skips_the_complexity_rank(
     tmp_path: Path,
 ) -> None:

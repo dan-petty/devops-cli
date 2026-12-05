@@ -11,6 +11,7 @@ the blobs of each commit, so the checkout stays as it is.
 from __future__ import annotations
 
 import importlib.util
+import sys
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
@@ -232,9 +233,15 @@ def complexity_fact(checkout: Path, window: ReviewWindow, rows: Sequence[Hotspot
     if importlib.util.find_spec(_LIZARD) is None:
         reason = MESSAGES.roadmap.review_lizard_missing
         return facts.not_ok("lizard.complexity", "ccn", query, FactStatus.SKIPPED, reason)
-    # lizard ships no type information, so the review loads it by name.
-    lizard = importlib.import_module(_LIZARD)
-    lizard_languages = importlib.import_module(_LIZARD_LANGUAGES)
+    # lizard ships no type information, so the review loads it by name. When it loads, lizard puts
+    # the folder of `sys.argv[0]` first on `sys.path`, for an embeddable Python on Windows (lizard
+    # #460). Its own folder is on the path already, so the review keeps the path as it was (#8710).
+    path = list(sys.path)
+    try:
+        lizard = importlib.import_module(_LIZARD)
+        lizard_languages = importlib.import_module(_LIZARD_LANGUAGES)
+    finally:
+        sys.path[:] = path
     read = [row for row in rows if lizard_languages.get_reader_for(row.path) is not None]
     if rows and not read:
         return facts.not_ok(
