@@ -67,6 +67,12 @@ class Target(BaseModel):
         default=None,
         description="Server-side expression of a target of the Grafana expression datasource",
     )
+    query_type: str | None = Field(
+        default=None,
+        alias="queryType",
+        description="Query operation for plugin datasources such as grafana-github-datasource",
+    )
+    options: dict[str, Any] = Field(default_factory=dict)
     legend_format: str = Field(default="", alias="legendFormat")
     ref_id: str = Field(
         default="",
@@ -118,6 +124,7 @@ class Panel(BaseModel):
     datasource: Datasource | None = Field(default=None)
     field_config: FieldConfig | None = Field(default=None, alias="fieldConfig")
     options: dict[str, Any] = Field(default_factory=dict)
+    time_from: str | None = Field(default=None, alias="timeFrom")
     collapsed: bool | None = Field(default=None)
     description: str | None = Field(default=None)
     panels: list[Panel] = Field(default_factory=list)

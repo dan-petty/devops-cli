@@ -2594,6 +2594,8 @@ CONST_GRAFANA_UPSTREAM_TAG: Final[str] = "upstream"
 # The type of the Grafana expression datasource: its targets hold a server-side expression over
 # the other targets of the panel in `expression`, and no `expr`.
 CONST_GRAFANA_EXPRESSION_DATASOURCE_TYPE: Final[str] = "__expr__"
+# The type and uid of the Grafana GitHub data source plugin provisioned for direct GitHub queries.
+CONST_GRAFANA_GITHUB_DATASOURCE_TYPE: Final[str] = "grafana-github-datasource"
 
 # Panel types emitted by the builder library.
 CONST_GRAFANA_PANEL_TYPE_TIMESERIES: Final[str] = "timeseries"

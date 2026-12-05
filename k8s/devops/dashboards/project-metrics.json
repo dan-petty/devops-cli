@@ -23,8 +23,8 @@
     },
     {
       "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
+        "type": "grafana-github-datasource",
+        "uid": "grafana-github-datasource"
       },
       "description": "Total releases tracked. It shows the latest value of each series in the time range, and no data when none was sent in it.",
       "fieldConfig": {
@@ -59,9 +59,9 @@
         "orientation": "auto",
         "reduceOptions": {
           "calcs": [
-            "lastNotNull"
+            "count"
           ],
-          "fields": "",
+          "fields": "/^tag$/",
           "values": false
         }
       },
@@ -70,20 +70,20 @@
       "targets": [
         {
           "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
+            "type": "grafana-github-datasource",
+            "uid": "grafana-github-datasource"
           },
-          "expr": "max(last_over_time(devops_cli_project_releases{job=\"$job\",repo=\"$repo\"}[1h]))",
-          "instant": true,
-          "legendFormat": "Releases",
-          "refId": "A"
+          "owner": "$owner",
+          "queryType": "Releases",
+          "refId": "A",
+          "repository": "$repository"
         }
       ]
     },
     {
       "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
+        "type": "grafana-github-datasource",
+        "uid": "grafana-github-datasource"
       },
       "description": "Average interval in days between published releases.",
       "fieldConfig": {
@@ -118,9 +118,9 @@
         "orientation": "auto",
         "reduceOptions": {
           "calcs": [
-            "lastNotNull"
+            "mean"
           ],
-          "fields": "",
+          "fields": "/^interval_days$/",
           "values": false
         }
       },
@@ -129,20 +129,77 @@
       "targets": [
         {
           "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
+            "type": "grafana-github-datasource",
+            "uid": "grafana-github-datasource"
           },
-          "expr": "histogram_avg(sum(last_over_time(devops_cli_project_release_interval_days{job=\"$job\",repo=\"$repo\"}[1h])))",
-          "instant": true,
-          "legendFormat": "Days",
-          "refId": "A"
+          "owner": "$owner",
+          "queryType": "Releases",
+          "refId": "A",
+          "repository": "$repository"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "filterByValue",
+          "options": {
+            "filters": [
+              {
+                "config": {
+                  "id": "isNull",
+                  "options": {}
+                },
+                "fieldName": "published_at"
+              }
+            ],
+            "match": "all",
+            "type": "exclude"
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "fields": {},
+            "sort": [
+              {
+                "desc": false,
+                "field": "published_at"
+              }
+            ]
+          }
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "alias": "interval_ms",
+            "mode": "windowFunctions",
+            "window": {
+              "field": "published_at",
+              "windowAlignment": "trailing",
+              "windowSize": 2,
+              "windowSizeMode": "count",
+              "windowType": "trailing",
+              "reducer": "diff"
+            }
+          }
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "alias": "interval_days",
+            "binary": {
+              "left": "interval_ms",
+              "operator": "/",
+              "right": "86400000"
+            },
+            "mode": "binary"
+          }
         }
       ]
     },
     {
       "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
+        "type": "grafana-github-datasource",
+        "uid": "grafana-github-datasource"
       },
       "description": "Release cadence percentiles (p50 and p95) in days.",
       "fieldConfig": {
@@ -175,7 +232,7 @@
           "calcs": [
             "lastNotNull"
           ],
-          "fields": "",
+          "fields": "/^interval_days$/",
           "values": false
         },
         "textMode": "auto"
@@ -185,30 +242,88 @@
       "targets": [
         {
           "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
+            "type": "grafana-github-datasource",
+            "uid": "grafana-github-datasource"
           },
-          "expr": "histogram_quantile(0.5, sum(last_over_time(devops_cli_project_release_interval_days{job=\"$job\",repo=\"$repo\"}[1h])))",
-          "legendFormat": "p50",
+          "owner": "$owner",
+          "queryType": "Releases",
           "refId": "A",
-          "instant": true
+          "repository": "$repository"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "filterByValue",
+          "options": {
+            "filters": [
+              {
+                "config": {
+                  "id": "isNull",
+                  "options": {}
+                },
+                "fieldName": "published_at"
+              }
+            ],
+            "match": "all",
+            "type": "exclude"
+          }
         },
         {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "histogram_quantile(0.95, sum(last_over_time(devops_cli_project_release_interval_days{job=\"$job\",repo=\"$repo\"}[1h])))",
-          "legendFormat": "p95",
-          "refId": "B",
-          "instant": true
+          "id": "sortBy",
+          "options": {
+            "fields": {},
+            "sort": [
+              {
+                "desc": false,
+                "field": "published_at"
+              }
+            ]
+          }
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "alias": "interval_ms",
+            "mode": "windowFunctions",
+            "window": {
+              "field": "published_at",
+              "windowAlignment": "trailing",
+              "windowSize": 2,
+              "windowSizeMode": "count",
+              "windowType": "trailing",
+              "reducer": "diff"
+            }
+          }
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "alias": "interval_days",
+            "binary": {
+              "left": "interval_ms",
+              "operator": "/",
+              "right": "86400000"
+            },
+            "mode": "binary"
+          }
+        },
+        {
+          "id": "reduce",
+          "options": {
+            "includeTimeField": false,
+            "mode": "reduceFields",
+            "reducers": [
+              "median",
+              "p95"
+            ]
+          }
         }
       ]
     },
     {
       "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
+        "type": "grafana-github-datasource",
+        "uid": "grafana-github-datasource"
       },
       "description": "Interval in days per release.",
       "fieldConfig": {
@@ -233,20 +348,95 @@
       },
       "id": 5,
       "options": {
-        "xField": "release"
+        "xField": "tag"
       },
       "title": "Release Intervals",
       "type": "barchart",
       "targets": [
         {
           "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
+            "type": "grafana-github-datasource",
+            "uid": "grafana-github-datasource"
           },
-          "expr": "histogram_avg(sum by (release) (last_over_time(devops_cli_project_release_interval_days{job=\"$job\",repo=\"$repo\",release=~\"$release\"}[1h])))",
-          "legendFormat": "{{release}}",
+          "owner": "$owner",
+          "queryType": "Releases",
           "refId": "A",
-          "instant": true
+          "repository": "$repository"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "filterByValue",
+          "options": {
+            "filters": [
+              {
+                "config": {
+                  "id": "isNull",
+                  "options": {}
+                },
+                "fieldName": "published_at"
+              }
+            ],
+            "match": "all",
+            "type": "exclude"
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "fields": {},
+            "sort": [
+              {
+                "desc": false,
+                "field": "published_at"
+              }
+            ]
+          }
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "alias": "interval_ms",
+            "mode": "windowFunctions",
+            "window": {
+              "field": "published_at",
+              "windowAlignment": "trailing",
+              "windowSize": 2,
+              "windowSizeMode": "count",
+              "windowType": "trailing",
+              "reducer": "diff"
+            }
+          }
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "alias": "interval_days",
+            "binary": {
+              "left": "interval_ms",
+              "operator": "/",
+              "right": "86400000"
+            },
+            "mode": "binary"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "created_at": true,
+              "created_by": true,
+              "interval_ms": true,
+              "is_draft": true,
+              "is_prerelease": true,
+              "name": true,
+              "published_at": true,
+              "url": true
+            },
+            "includeByName": {},
+            "indexByName": {},
+            "renameByName": {}
+          }
         }
       ]
     },
@@ -333,8 +523,8 @@
     },
     {
       "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
+        "type": "grafana-github-datasource",
+        "uid": "grafana-github-datasource"
       },
       "description": "Overall pass rate percentage across all CI workflows. It shows the latest value of each series in the time range, and no data when none was sent in it.",
       "fieldConfig": {
@@ -378,29 +568,97 @@
           "calcs": [
             "lastNotNull"
           ],
-          "fields": "",
+          "fields": "/^pass_rate$/",
           "values": false
         }
       },
-      "title": "CI pass rate, last 50 runs",
+      "title": "CI pass rate (7d)",
       "type": "stat",
       "targets": [
         {
           "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
+            "type": "grafana-github-datasource",
+            "uid": "grafana-github-datasource"
           },
-          "expr": "sum(last_over_time(devops_cli_project_ci_runs{job=\"$job\",repo=\"$repo\",conclusion=\"success\"}[1h])) / clamp_min(sum(last_over_time(devops_cli_project_ci_runs{job=\"$job\",repo=\"$repo\"}[1h])), 1)",
-          "instant": true,
-          "legendFormat": "Pass Rate",
-          "refId": "A"
+          "owner": "$owner",
+          "queryType": "Workflow_Runs",
+          "refId": "A",
+          "repository": "$repository",
+          "options": {
+            "workflow": "$workflow"
+          }
+        }
+      ],
+      "timeFrom": "7d",
+      "transformations": [
+        {
+          "id": "groupBy",
+          "options": {
+            "fields": {
+              "conclusion": {
+                "aggregations": [],
+                "operation": "groupby"
+              },
+              "id": {
+                "aggregations": [
+                  "count"
+                ],
+                "operation": "count"
+              },
+              "workflow_id": {
+                "aggregations": [],
+                "operation": "groupby"
+              }
+            }
+          }
+        },
+        {
+          "id": "groupingToMatrix",
+          "options": {
+            "columnField": "conclusion",
+            "rowField": "workflow_id",
+            "valueField": "id (count)"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "workflow_id": true
+            },
+            "includeByName": {},
+            "indexByName": {},
+            "renameByName": {}
+          }
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "alias": "total",
+            "mode": "reduceRow",
+            "reduce": {
+              "reducer": "sum"
+            }
+          }
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "alias": "pass_rate",
+            "binary": {
+              "left": "success",
+              "operator": "/",
+              "right": "total"
+            },
+            "mode": "binary"
+          }
         }
       ]
     },
     {
       "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
+        "type": "grafana-github-datasource",
+        "uid": "grafana-github-datasource"
       },
       "description": "CI workflow run completions by workflow name and conclusion (success vs failure). It shows the latest value of each series in the time range, and no data when none was sent in it.",
       "fieldConfig": {
@@ -433,25 +691,65 @@
       "targets": [
         {
           "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
+            "type": "grafana-github-datasource",
+            "uid": "grafana-github-datasource"
           },
-          "expr": "sum by (workflow, conclusion) (last_over_time(devops_cli_project_ci_runs{job=\"$job\",repo=\"$repo\",workflow=~\"$workflow\"}[1h]))",
-          "legendFormat": "{{workflow}} ({{conclusion}})",
+          "owner": "$owner",
+          "queryType": "Workflow_Runs",
           "refId": "A",
-          "instant": true
+          "repository": "$repository",
+          "options": {
+            "workflow": "$workflow"
+          }
         }
       ],
       "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "includeByName": {
+              "conclusion": true,
+              "id": true,
+              "name": true
+            },
+            "indexByName": {},
+            "renameByName": {
+              "name": "workflow"
+            }
+          }
+        },
+        {
+          "id": "groupBy",
+          "options": {
+            "fields": {
+              "conclusion": {
+                "aggregations": [],
+                "operation": "groupby"
+              },
+              "id": {
+                "aggregations": [
+                  "count"
+                ],
+                "operation": "count"
+              },
+              "workflow": {
+                "aggregations": [],
+                "operation": "groupby"
+              }
+            }
+          }
+        },
         {
           "id": "groupingToMatrix",
           "options": {
             "columnField": "conclusion",
             "rowField": "workflow",
-            "valueField": "Value"
+            "valueField": "id (count)"
           }
         }
-      ]
+      ],
+      "timeFrom": "7d"
     },
     {
       "collapsed": false,
@@ -855,7 +1153,7 @@
           "calcs": [
             "lastNotNull"
           ],
-          "fields": "",
+          "fields": "/^(Stars|forks|Value)$/",
           "values": false
         }
       },
@@ -874,13 +1172,13 @@
         },
         {
           "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
+            "type": "grafana-github-datasource",
+            "uid": "grafana-github-datasource"
           },
-          "expr": "max(last_over_time(devops_cli_project_forks{job=\"$job\",repo=\"$repo\"}[1h]))",
-          "instant": true,
-          "legendFormat": "Forks",
-          "refId": "B"
+          "owner": "$owner",
+          "queryType": "Repositories",
+          "refId": "B",
+          "repository": "$repository"
         }
       ]
     },
@@ -1301,6 +1599,64 @@
         "type": "query"
       },
       {
+        "allValue": null,
+        "current": {
+          "selected": true,
+          "text": "dan-petty",
+          "value": "dan-petty"
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "definition": "label_values(devops_cli_project_items{job=\"$job\",repo=\"$repo\"}, repo)",
+        "hide": 2,
+        "includeAll": false,
+        "label": "Owner",
+        "multi": false,
+        "name": "owner",
+        "options": [],
+        "query": {
+          "qryType": 1,
+          "query": "label_values(devops_cli_project_items{job=\"$job\",repo=\"$repo\"}, repo)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 1,
+        "regex": "/^([^/]+)\\//",
+        "skipUrlSync": true,
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": null,
+        "current": {
+          "selected": true,
+          "text": "devops-cli",
+          "value": "devops-cli"
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "definition": "label_values(devops_cli_project_items{job=\"$job\",repo=\"$repo\"}, repo)",
+        "hide": 2,
+        "includeAll": false,
+        "label": "Repository",
+        "multi": false,
+        "name": "repository",
+        "options": [],
+        "query": {
+          "qryType": 1,
+          "query": "label_values(devops_cli_project_items{job=\"$job\",repo=\"$repo\"}, repo)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 1,
+        "regex": "/^[^/]+\\/(.+)$/",
+        "skipUrlSync": true,
+        "sort": 1,
+        "type": "query"
+      },
+      {
         "allValue": ".*",
         "current": {
           "selected": true,
@@ -1334,31 +1690,29 @@
         "type": "query"
       },
       {
-        "allValue": ".*",
-        "current": {
-          "selected": true,
-          "text": [
-            "All"
-          ],
-          "value": [
-            "$__all"
-          ]
-        },
+        "allValue": null,
+        "current": {},
         "datasource": {
-          "type": "prometheus",
-          "uid": "prometheus"
+          "type": "grafana-github-datasource",
+          "uid": "grafana-github-datasource"
         },
-        "definition": "label_values(devops_cli_project_ci_runs{job=\"$job\",repo=\"$repo\"}, workflow)",
+        "definition": "GitHub - Workflows",
         "hide": 0,
-        "includeAll": true,
+        "includeAll": false,
         "label": "Workflow",
-        "multi": true,
+        "multi": false,
         "name": "workflow",
         "options": [],
         "query": {
-          "qryType": 1,
-          "query": "label_values(devops_cli_project_ci_runs{job=\"$job\",repo=\"$repo\"}, workflow)",
-          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+          "field": "name",
+          "key": "id",
+          "options": {
+            "timeField": 0
+          },
+          "owner": "$owner",
+          "queryType": "Workflows",
+          "refId": "GitHubVariableQueryEditor-VariableQuery",
+          "repository": "$repository"
         },
         "refresh": 1,
         "regex": "",

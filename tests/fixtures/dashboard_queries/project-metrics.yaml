@@ -57,35 +57,6 @@ tests:
     shape: snapshot_gauge
     interval: 15m
     input_series:
-      - series: 'devops_cli_project_releases{job="roadmap-service", repo="dan-petty/devops-cli"}'
-        values: '10x96'
-      - series: 'devops_cli_project_releases{job="roadmap-service", repo="other-org/other-repo"}'
-        values: '20x96'
-      - series: 'devops_cli_project_releases{job="other-service", repo="dan-petty/devops-cli"}'
-        values: '30x96'
-
-      - series: 'devops_cli_project_release_interval_days{job="roadmap-service", repo="dan-petty/devops-cli", release="v0.1.0"}'
-        values: '{{schema:0 count:10 sum:50 buckets:[10] offset:1}}x96'
-      - series: 'devops_cli_project_release_interval_days{job="roadmap-service", repo="dan-petty/devops-cli", release="v0.2.0"}'
-        values: '{{schema:0 count:5 sum:25 buckets:[5] offset:1}}x96'
-      - series: 'devops_cli_project_release_interval_days{job="roadmap-service", repo="other-org/other-repo", release="v1.0.0"}'
-        values: '{{schema:0 count:10 sum:200 buckets:[10] offset:1}}x96'
-      - series: 'devops_cli_project_release_interval_days{job="other-service", repo="dan-petty/devops-cli", release="v1.0.0"}'
-        values: '{{schema:0 count:10 sum:200 buckets:[10] offset:1}}x96'
-
-      - series: 'devops_cli_project_ci_runs{job="roadmap-service", repo="dan-petty/devops-cli", workflow="ci", conclusion="success"}'
-        values: '30x96'
-      - series: 'devops_cli_project_ci_runs{job="roadmap-service", repo="dan-petty/devops-cli", workflow="ci", conclusion="failure"}'
-        values: '3x96'
-      - series: 'devops_cli_project_ci_runs{job="roadmap-service", repo="dan-petty/devops-cli", workflow="release", conclusion="success"}'
-        values: '11x96'
-      - series: 'devops_cli_project_ci_runs{job="roadmap-service", repo="dan-petty/devops-cli", workflow="release", conclusion="failure"}'
-        values: '1x96'
-      - series: 'devops_cli_project_ci_runs{job="roadmap-service", repo="other-org/other-repo", workflow="ci", conclusion="success"}'
-        values: '100x96'
-      - series: 'devops_cli_project_ci_runs{job="other-service", repo="dan-petty/devops-cli", workflow="ci", conclusion="success"}'
-        values: '200x96'
-
       - series: 'devops_cli_project_commits{job="roadmap-service", repo="dan-petty/devops-cli", release="v0.1.0"}'
         values: '10x96'
       - series: 'devops_cli_project_commits{job="roadmap-service", repo="dan-petty/devops-cli", release="v0.2.0"}'
@@ -169,8 +140,6 @@ tests:
         values: '1234x96'
       - series: 'devops_cli_project_stars{job="roadmap-service", repo="other-org/other-repo"}'
         values: '5000x96'
-      - series: 'devops_cli_project_forks{job="roadmap-service", repo="dan-petty/devops-cli"}'
-        values: '56x96'
       - series: 'devops_cli_project_traffic_views{job="roadmap-service", repo="dan-petty/devops-cli"}'
         values: '500x96'
       - series: 'devops_cli_project_traffic_views_uniques{job="roadmap-service", repo="dan-petty/devops-cli"}'
@@ -184,95 +153,6 @@ tests:
       - series: 'devops_cli_project_traffic_paths{job="roadmap-service", repo="dan-petty/devops-cli", path="/docs"}'
         values: '150x96'
     promql_expr_test:
-      - panel: Total Releases Tracked
-        ref_id: A
-        variables:
-          job: roadmap-service
-          repo: dan-petty/devops-cli
-        expr: 'max(last_over_time(devops_cli_project_releases{job="$job",repo="$repo"}[1h]))'
-        eval_time: 24h
-        exp_samples:
-          - labels: '{}'
-            value: 10
-
-      - panel: Average Cadence
-        ref_id: A
-        variables:
-          job: roadmap-service
-          repo: dan-petty/devops-cli
-        expr: 'histogram_avg(sum(last_over_time(devops_cli_project_release_interval_days{job="$job",repo="$repo"}[1h])))'
-        eval_time: 24h
-        exp_samples:
-          - labels: '{}'
-            value: 5
-
-      - panel: Release Cadence Distribution (p50, p95)
-        ref_id: A
-        variables:
-          job: roadmap-service
-          repo: dan-petty/devops-cli
-        expr: 'histogram_quantile(0.5, sum(last_over_time(devops_cli_project_release_interval_days{job="$job",repo="$repo"}[1h])))'
-        eval_time: 24h
-        exp_samples:
-          - labels: '{}'
-            value: 1.414213562373095
-
-      - panel: Release Cadence Distribution (p50, p95)
-        ref_id: B
-        variables:
-          job: roadmap-service
-          repo: dan-petty/devops-cli
-        expr: 'histogram_quantile(0.95, sum(last_over_time(devops_cli_project_release_interval_days{job="$job",repo="$repo"}[1h])))'
-        eval_time: 24h
-        exp_samples:
-          - labels: '{}'
-            value: 1.931872657849691
-
-      - panel: Release Intervals
-        ref_id: A
-        variables:
-          job: roadmap-service
-          repo: dan-petty/devops-cli
-          release: ".*"
-        expr: 'histogram_avg(sum by (release) (last_over_time(devops_cli_project_release_interval_days{job="$job",repo="$repo",release=~"$release"}[1h])))'
-        eval_time: 24h
-        exp_samples:
-          - labels: '{release="v0.1.0"}'
-            value: 5
-          - labels: '{release="v0.2.0"}'
-            value: 5
-
-      # 41 successes and 4 failures give 91.1 % (41/45).
-      - panel: CI pass rate, last 50 runs
-        ref_id: A
-        variables:
-          job: roadmap-service
-          repo: dan-petty/devops-cli
-        expr: 'sum(last_over_time(devops_cli_project_ci_runs{job="$job",repo="$repo",conclusion="success"}[1h])) / clamp_min(sum(last_over_time(devops_cli_project_ci_runs{job="$job",repo="$repo"}[1h])), 1)'
-        eval_time: 24h
-        exp_samples:
-          - labels: '{}'
-            value: 0.9111111111111111
-
-      # Workflow conclusions return one row for each workflow and conclusion.
-      - panel: CI Runs by Workflow & Conclusion
-        ref_id: A
-        variables:
-          job: roadmap-service
-          repo: dan-petty/devops-cli
-          workflow: ".*"
-        expr: 'sum by (workflow, conclusion) (last_over_time(devops_cli_project_ci_runs{job="$job",repo="$repo",workflow=~"$workflow"}[1h]))'
-        eval_time: 24h
-        exp_samples:
-          - labels: '{workflow="ci", conclusion="failure"}'
-            value: 3
-          - labels: '{workflow="ci", conclusion="success"}'
-            value: 30
-          - labels: '{workflow="release", conclusion="failure"}'
-            value: 1
-          - labels: '{workflow="release", conclusion="success"}'
-            value: 11
-
       # At most 10 releases: the lowest release v0.1.0 is cut.
       - panel: Commits & Pull Requests per Release
         ref_id: A
@@ -395,17 +275,6 @@ tests:
         exp_samples:
           - labels: '{}'
             value: 1234
-
-      - panel: GitHub Stars & Forks
-        ref_id: B
-        variables:
-          job: roadmap-service
-          repo: dan-petty/devops-cli
-        expr: 'max(last_over_time(devops_cli_project_forks{job="$job",repo="$repo"}[1h]))'
-        eval_time: 24h
-        exp_samples:
-          - labels: '{}'
-            value: 56
 
       - panel: Views (14d Total & Uniques)
         ref_id: A

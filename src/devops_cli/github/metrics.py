@@ -73,14 +73,10 @@ from devops_cli.roadmap.stores.store import (
     field_label,
 )
 from devops_cli.telemetry.instruments import (
-    PROJECT_CI_RUNS,
     PROJECT_COMMITS,
-    PROJECT_FORKS,
     PROJECT_ITEM_LABELS,
     PROJECT_ITEMS,
     PROJECT_PRS,
-    PROJECT_RELEASE_INTERVAL_DAYS,
-    PROJECT_RELEASES,
     PROJECT_STARS,
     PROJECT_TRAFFIC_CLONES,
     PROJECT_TRAFFIC_CLONES_UNIQUES,
@@ -981,6 +977,8 @@ def collect_project_metrics_report(
     clock: Callable[[], datetime.datetime] = _utc_now,
     session: GitHubSession | None = None,
     label_times_record: Path | None = None,
+    workflow_runs: bool = True,
+    milestones: bool = True,
 ) -> ProjectMetricsReport:
     """Aggregate complete project metrics across releases, CI checks, milestones, and the
     roadmap's Items.
@@ -1014,9 +1012,17 @@ def collect_project_metrics_report(
         roadmap, get_item_releases(project_root), milestone_filter=milestone_filter
     )
     releases = get_release_cadence_metrics(project_root, limit=release_limit)
-    workflow_runs = get_ci_workflow_metrics(target_repo, limit=ci_limit, session=active_session)
-    milestones = get_milestone_metrics(
-        target_repo, milestone_filter=milestone_filter, session=active_session
+    workflow_run_metrics = (
+        get_ci_workflow_metrics(target_repo, limit=ci_limit, session=active_session)
+        if workflow_runs
+        else []
+    )
+    milestone_metrics = (
+        get_milestone_metrics(
+            target_repo, milestone_filter=milestone_filter, session=active_session
+        )
+        if milestones
+        else []
     )
     taxonomy_labels = get_label_taxonomy_metrics(roadmap)
     traffic = get_repository_traffic_metrics(target_repo)
@@ -1036,8 +1042,8 @@ def collect_project_metrics_report(
         total_releases=len(releases),
         average_cadence_days=avg_cadence,
         releases=releases,
-        workflow_runs=workflow_runs,
-        milestones=milestones,
+        workflow_runs=workflow_run_metrics,
+        milestones=milestone_metrics,
         items=items,
         taxonomy_labels=taxonomy_labels,
         traffic=traffic,
@@ -1161,9 +1167,7 @@ def emit_project_metrics_telemetry(report: ProjectMetricsReport) -> None:
     metrics row of the Service sends the reports of several repositories from one process, and
     with no `repo` label they overwrote each other's series (#4690)."""
     repo = {"repo": RepoRef(report.repo).key}
-    emit(PROJECT_RELEASES, float(report.total_releases), repo)
     emit(PROJECT_STARS, float(report.traffic.stars), repo)
-    emit(PROJECT_FORKS, float(report.traffic.forks), repo)
     if report.traffic.traffic_collected:
         _emit_traffic(repo, report.traffic)
 
@@ -1171,13 +1175,6 @@ def emit_project_metrics_telemetry(report: ProjectMetricsReport) -> None:
         release = {**repo, "release": rel.tag}
         emit(PROJECT_COMMITS, float(rel.commit_count), release)
         emit(PROJECT_PRS, float(rel.pr_count), release)
-        if rel.days_since_prev > 0:
-            emit(PROJECT_RELEASE_INTERVAL_DAYS, rel.days_since_prev, release)
-
-    for run in report.workflow_runs:
-        completed = {**repo, "workflow": run.workflow, "status": "completed"}
-        emit(PROJECT_CI_RUNS, float(run.passed), {**completed, "conclusion": "success"})
-        emit(PROJECT_CI_RUNS, float(run.failed), {**completed, "conclusion": "failure"})
 
     _emit_item_counts(repo, report.items)
     _emit_item_ages(repo, report)

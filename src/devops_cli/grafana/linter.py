@@ -21,6 +21,7 @@ from devops_cli.config.constants import (
     CONST_GRAFANA_DASHBOARD_GRID_WIDTH,
     CONST_GRAFANA_DEFAULT_DATASOURCE_TYPE,
     CONST_GRAFANA_EXPRESSION_DATASOURCE_TYPE,
+    CONST_GRAFANA_GITHUB_DATASOURCE_TYPE,
     CONST_GRAFANA_UNBOUNDED_LABELS,
 )
 from devops_cli.design import grafana_color, tokens
@@ -28,6 +29,7 @@ from devops_cli.grafana.schema import Dashboard, Datasource, Panel, Target
 from devops_cli.models.grafana import DashboardLintIssue, DashboardLintReport
 
 _GRAPH_PANEL_TYPES: Final[frozenset[str]] = frozenset({"timeseries", "graph", "barchart"})
+_MAX_GITHUB_WORKFLOW_RUNS_WINDOW_SECONDS: Final[float] = 7 * 86400.0
 _UNIT_REQUIRED_PANEL_TYPES: Final[frozenset[str]] = frozenset({"timeseries", "stat"})
 _TIME_SERIES_PANEL_TYPES: Final[frozenset[str]] = frozenset({"timeseries", "graph"})
 _DURATION_UNITS: Final[frozenset[str]] = frozenset({"s", "ms"})
@@ -258,6 +260,45 @@ def _target_rule_issues(
     return issues
 
 
+def _github_time_from_seconds(raw: str | None) -> float:
+    """Parse Grafana relative `timeFrom` into seconds, returning 0 on missing or invalid input."""
+    from devops_cli.prometheus.client import DurationTooLongError, parse_duration
+
+    text = (raw or "").strip()
+    if not text:
+        return 0.0
+    if text[-1].lower() == "w" and text[:-1].isdigit():
+        return float(int(text[:-1]) * 7 * 86400)
+    try:
+        return parse_duration(text)
+    except DurationTooLongError:
+        return _MAX_GITHUB_WORKFLOW_RUNS_WINDOW_SECONDS + 1.0
+
+
+def _check_github_target(panel: Panel, query: Target) -> list[DashboardLintIssue]:
+    """Validate `queryType` and cost bounds for a `grafana-github-datasource` target (#4747)."""
+    query_type = (query.query_type or "").strip()
+    if not query_type:
+        return [
+            _issue(
+                "error",
+                f"Panel {panel.title!r} target has missing queryType for {CONST_GRAFANA_GITHUB_DATASOURCE_TYPE}",
+                panel.title,
+            )
+        ]
+    if query_type == "Workflow_Runs":
+        window_seconds = _github_time_from_seconds(panel.time_from)
+        if window_seconds <= 0 or window_seconds > _MAX_GITHUB_WORKFLOW_RUNS_WINDOW_SECONDS:
+            return [
+                _issue(
+                    "error",
+                    f"Panel {panel.title!r} Workflow_Runs target exceeds 7d timeFrom bound (got {panel.time_from!r})",
+                    panel.title,
+                )
+            ]
+    return []
+
+
 def _check_one_target(
     dashboard_uid: str, panel: Panel, query: Target, ref_id: str
 ) -> list[DashboardLintIssue]:
@@ -269,6 +310,8 @@ def _check_one_target(
         if not (query.label_selector or "").strip() or not (query.profile_type_id or "").strip():
             return [_issue("error", "Panel target has an empty Pyroscope query", panel.title)]
         return []
+    if datasource.type == CONST_GRAFANA_GITHUB_DATASOURCE_TYPE:
+        return _check_github_target(panel, query)
 
     expression = datasource.type == CONST_GRAFANA_EXPRESSION_DATASOURCE_TYPE
     text = (query.expression or "") if expression else query.expr

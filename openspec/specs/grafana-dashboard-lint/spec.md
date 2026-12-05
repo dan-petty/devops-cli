@@ -115,3 +115,10 @@ The dashboard section of `k8s/README.md` SHALL name each of the five rules and t
 #### Scenario: Rules in the k8s README
 - **WHEN** `uv run pytest tests/grafana/test_grafana_dashboards.py -k rules_documented` runs
 - **THEN** the test passes and the dashboard section of `k8s/README.md` names the five rules and the ten labels
+
+### Requirement: The linter checks GitHub data source targets and Workflow_Runs bounds
+For a target whose datasource type is `grafana-github-datasource`, the linter SHALL require a non-empty `queryType`, SHALL NOT report `"Panel target has an empty query"`, SHALL NOT validate `expr` as PromQL, and for `queryType == "Workflow_Runs"` SHALL require a panel `timeFrom` of 7 days or less.
+
+#### Scenario: Valid GitHub target, missing queryType, and unbounded Workflow_Runs
+- **WHEN** `devops grafana dashboards lint` inspects a `grafana-github-datasource` target with `Releases`, a target with empty `queryType`, and a `Workflow_Runs` target whose panel has no `timeFrom`
+- **THEN** the `Releases` target produces no error, the empty `queryType` target reports an error naming the panel and missing query type, and the unbounded `Workflow_Runs` target reports an error naming the panel and bound

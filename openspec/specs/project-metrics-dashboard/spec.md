@@ -24,7 +24,7 @@ Each counter that devops-cli sends SHALL have a name that ends in `_total`, and 
 
 #### Scenario: The project gauges
 - **WHEN** devops-cli sends the project snapshot
-- **THEN** the gauges are `devops_cli_project_releases`, `devops_cli_project_commits`, `devops_cli_project_prs`, `devops_cli_project_ci_runs`, `devops_cli_project_items`, `devops_cli_project_traffic_views`, `devops_cli_project_traffic_views_uniques`, `devops_cli_project_traffic_clones`, `devops_cli_project_traffic_clones_uniques`, `devops_cli_project_traffic_referrers`, `devops_cli_project_traffic_paths`, `devops_cli_project_stars` and `devops_cli_project_forks`
+- **THEN** the gauges are `devops_cli_project_commits`, `devops_cli_project_prs`, `devops_cli_project_items`, `devops_cli_project_traffic_views`, `devops_cli_project_traffic_views_uniques`, `devops_cli_project_traffic_clones`, `devops_cli_project_traffic_clones_uniques`, `devops_cli_project_traffic_referrers`, `devops_cli_project_traffic_paths` and `devops_cli_project_stars`
 
 ### Requirement: A label set that has no items is sent as 0 once
 After a snapshot of a repository, `emit_project_metrics_telemetry` SHALL send the value 0, with the `repo` of that repository, for each label set that the last snapshot of the same repository in the same process sent and the new snapshot does not hold. It SHALL send that 0 once, and SHALL send no 0 for a label set of another repository.
@@ -102,11 +102,11 @@ A process that acts as the GitHub App or as a person SHALL send one request to e
 - **THEN** its traffic line says "not collected" and shows no count of views or clones
 
 ### Requirement: A report without traffic sends no traffic gauge
-`emit_project_metrics_telemetry` SHALL send none of the six `devops_cli_project_traffic_*` gauges for a report whose `traffic_collected` is false, and SHALL still send the stars and the forks.
+`emit_project_metrics_telemetry` SHALL send none of the six `devops_cli_project_traffic_*` gauges for a report whose `traffic_collected` is false, and SHALL still send `devops_cli_project_stars`.
 
 #### Scenario: A round of the metrics row under the App
 - **WHEN** the metrics row runs in a process that acts as the GitHub App, and GitHub, faked at the `gh` edge, refuses the traffic paths with 403 "Resource not accessible by integration"
-- **THEN** the row sends no `devops_cli_project_traffic_*` point and sends `devops_cli_project_stars` and `devops_cli_project_forks`
+- **THEN** the row sends no `devops_cli_project_traffic_*` point and sends `devops_cli_project_stars`
 
 ### Requirement: A path that the token cannot read is not asked again
 The project metrics collector SHALL NOT send a GitHub path again in the same process after GitHub answered that path with HTTP 403 and the message "Resource not accessible by integration". After such a traffic refusal it SHALL send no traffic request for that repository and SHALL log one warning that names the repository and `administration: read`. Another repository and any other failure SHALL NOT set the guard. A new process SHALL start with no refused path.
@@ -286,3 +286,17 @@ When the record file of the metrics row cannot be written, the row SHALL log one
 #### Scenario: The write fails
 - **WHEN** the record file of the row cannot be written
 - **THEN** the round sends its ages and logs one error that names the file, and the next round writes the file again
+
+### Requirement: GitHub data source panels read releases, CI runs, and forks directly
+Panels 2, 3, 4, and 5 SHALL query `Releases`, panels 10 and 11 SHALL query `Workflow_Runs` with `options.workflow` set to `$workflow` and `timeFrom` of 7 days or less, the `workflow` variable SHALL query `Workflows`, panel 18 SHALL query `Repositories` for forks alongside `devops_cli_project_stars`, and hidden `owner` and `repository` query variables SHALL derive from `$repo`.
+
+#### Scenario: Dashboard lint and removed gauge grep
+- **WHEN** `uv run devops grafana dashboards lint k8s/devops/dashboards` runs and `git grep` searches `src`, `k8s`, `docs`, `openspec/specs`, and `tests/fixtures/dashboard_queries` for the four removed metrics
+- **THEN** dashboard lint exits 0 with 0 errors and `git grep` finds no match
+
+### Requirement: Metrics collection flags skip workflow runs and milestones for the Service row
+`collect_project_metrics_report` MUST accept `workflow_runs` and `milestones` flags defaulting to `True`, and `_run_metrics_adapter` MUST pass both as `False`.
+
+#### Scenario: Service row skips unused GitHub reads while CLI keeps them
+- **WHEN** `_run_metrics_adapter` runs and when `collect_project_metrics_report` is called with default flags
+- **THEN** `_run_metrics_adapter` sends no request to `actions/runs` or `milestones`, and default `collect_project_metrics_report` calls request both

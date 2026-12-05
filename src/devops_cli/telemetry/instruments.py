@@ -901,12 +901,6 @@ THREAT_INTEL_LOOKUPS_TOTAL = Instrument(
     "unavailable or failed. A domain that the cache answered is not counted",
 )
 
-PROJECT_RELEASES = Instrument(
-    "devops_cli_project_releases",
-    InstrumentKind.GAUGE,
-    "1",
-    "Total project releases tracked, by repo",
-)
 PROJECT_COMMITS = Instrument(
     "devops_cli_project_commits",
     InstrumentKind.GAUGE,
@@ -918,12 +912,6 @@ PROJECT_PRS = Instrument(
     InstrumentKind.GAUGE,
     "1",
     "Project pull requests merged by repo and release",
-)
-PROJECT_CI_RUNS = Instrument(
-    "devops_cli_project_ci_runs",
-    InstrumentKind.GAUGE,
-    "1",
-    "CI workflow runs by repo, workflow, status and conclusion",
 )
 PROJECT_ITEMS = Instrument(
     "devops_cli_project_items",
@@ -937,12 +925,6 @@ PROJECT_ITEMS = Instrument(
 )
 PROJECT_ITEM_LABELS = ("release", "state", "type", "priority")
 """The labels of `PROJECT_ITEMS`, in the order the dashboard names them."""
-PROJECT_RELEASE_INTERVAL_DAYS = Instrument(
-    "devops_cli_project_release_interval_days",
-    InstrumentKind.HISTOGRAM,
-    "d",
-    "Days elapsed between consecutive project releases, by repo and release",
-)
 PROJECT_TRAFFIC_VIEWS = Instrument(
     "devops_cli_project_traffic_views",
     InstrumentKind.GAUGE,
@@ -984,12 +966,6 @@ PROJECT_STARS = Instrument(
     InstrumentKind.GAUGE,
     "1",
     "GitHub repository stargazers count, by repo",
-)
-PROJECT_FORKS = Instrument(
-    "devops_cli_project_forks",
-    InstrumentKind.GAUGE,
-    "1",
-    "GitHub repository forks count, by repo",
 )
 UPSTREAM_SERVICE_STATUS = Instrument(
     "devops_cli_upstream_service_status",
@@ -1166,12 +1142,9 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     RAG_INGEST_LAST_SUCCESS_TIMESTAMP,
     VULNERABILITY_LOOKUPS_TOTAL,
     THREAT_INTEL_LOOKUPS_TOTAL,
-    PROJECT_RELEASES,
     PROJECT_COMMITS,
     PROJECT_PRS,
-    PROJECT_CI_RUNS,
     PROJECT_ITEMS,
-    PROJECT_RELEASE_INTERVAL_DAYS,
     PROJECT_TRAFFIC_VIEWS,
     PROJECT_TRAFFIC_VIEWS_UNIQUES,
     PROJECT_TRAFFIC_CLONES,
@@ -1179,7 +1152,6 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     PROJECT_TRAFFIC_REFERRERS,
     PROJECT_TRAFFIC_PATHS,
     PROJECT_STARS,
-    PROJECT_FORKS,
     UPSTREAM_SERVICE_STATUS,
     UPSTREAM_COMPONENT_STATUS,
     RESEARCH_OPEN_FINDINGS,
@@ -1317,14 +1289,10 @@ __all__ = [
     "INFRA_RUNS_TOTAL",
     "INSTRUMENTS",
     "PAGE_TEXT_FETCHES_TOTAL",
-    "PROJECT_CI_RUNS",
     "PROJECT_COMMITS",
-    "PROJECT_FORKS",
     "PROJECT_ITEMS",
     "PROJECT_ITEM_LABELS",
     "PROJECT_PRS",
-    "PROJECT_RELEASES",
-    "PROJECT_RELEASE_INTERVAL_DAYS",
     "PROJECT_REVIEW_NARRATIVE_TOTAL",
     "PROJECT_STARS",
     "PROJECT_TRAFFIC_CLONES",
