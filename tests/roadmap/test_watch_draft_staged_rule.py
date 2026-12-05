@@ -16,12 +16,16 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_WATCH_LEDGER_FILENAME,
 )
 from devops_cli.exceptions import DevOpsCLIError
+from devops_cli.exceptions.git import GitHubOperationError, GitHubRateLimitError
 from devops_cli.github.check_verdict import CheckBucket, PRCheckItem
 from devops_cli.roadmap.failure import ACTION_BY_CLASS, FailureAction, FailureClass
+from devops_cli.roadmap.steps.ready import mark_ready
 from devops_cli.roadmap.steps.watch import (
     DueStep,
     WatchState,
     due_steps,
+    increment_watch_cycles,
+    is_app_bot_author,
     verdict,
     watch_cycles,
 )
@@ -555,3 +559,49 @@ def test_watch_ignores_non_required_failed_check_on_ready_bot_pr() -> None:
     )
     assert due_steps(optional_only) == ()
     assert due_steps(required_fail) == (DueStep.DRAFT,)
+
+
+def test_is_app_bot_author_and_cycle_map_edge_formats(config: Any) -> None:
+    """`is_app_bot_author` respects `service.github_app.slug`, and `watch_cycles` /
+    `increment_watch_cycles` handle legacy ints, whitespace, invalid JSON, and lists (#5505)."""
+    config(service={"github_app": {"slug": "my-roadmap-app"}})
+    assert is_app_bot_author("my-roadmap-app[bot]") is True
+    assert is_app_bot_author("app/my-roadmap-app") is True
+    assert is_app_bot_author("other[bot]") is False
+
+    assert watch_cycles({WatchRecordKey.CYCLES: "   "}, 99) == 0
+    assert watch_cycles({WatchRecordKey.CYCLES: "3"}, 99) == 3
+    assert json.loads(increment_watch_cycles({WatchRecordKey.CYCLES: "3"}, 99)) == {"99": 4}
+    assert json.loads(increment_watch_cycles({WatchRecordKey.CYCLES: "{bad"}, 99)) == {"99": 1}
+    assert json.loads(increment_watch_cycles({WatchRecordKey.CYCLES: "[1, 2]"}, 99)) == {"99": 1}
+
+
+def test_mark_ready_check_head_maps_rate_limit_and_retryable_errors_to_exit_75(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`mark_ready` maps rate limits and retryable 5xx from `get_pull_status` to `CONST_EXIT_TEMPFAIL`
+    (#5505)."""
+
+    class _FakeClient:
+        def __init__(self, err: Exception) -> None:
+            self._err = err
+
+        def get_pull_status(self, _repo: str, _pull: int) -> Any:
+            raise self._err
+
+    class _FakeSession:
+        def __init__(self, err: Exception) -> None:
+            self.client = _FakeClient(err)
+
+    for err, expected in (
+        (GitHubRateLimitError("rate limited"), CONST_EXIT_TEMPFAIL),
+        (GitHubOperationError("502 bad gateway"), CONST_EXIT_TEMPFAIL),
+        (GitHubOperationError("422 unprocessable"), 1),
+    ):
+        monkeypatch.setattr(
+            "devops_cli.roadmap.steps.ready.get_github_session",
+            lambda _err=err: _FakeSession(_err),
+        )
+        with pytest.raises(DevOpsCLIError) as exc_info:
+            mark_ready(REPO, 42, expected_head=HEAD_FAIL, force=True)
+        assert exc_info.value.exit_code == expected
