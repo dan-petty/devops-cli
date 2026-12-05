@@ -3229,8 +3229,8 @@ def test_k8s_pods_colours_a_status_by_health_not_by_phase(cluster: FakeCluster) 
     table = _build_pods_table(None, None, all_namespaces=True)
 
     assert [row[2] for row in table.rows] == [
-        "[green]Running[/green]",
-        "[red]CrashLoopBackOff[/red]",
+        "[status.ok]Running[/status.ok]",
+        "[status.error]CrashLoopBackOff[/status.error]",
     ]
 
 

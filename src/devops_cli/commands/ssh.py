@@ -211,7 +211,9 @@ def register(
 
     _configure_git_signing(key_file)
     print_success(f"Registered [bold]{key_title}[/bold] on GitHub (auth + signing).")
-    print_success("Configured [dim]gpg.format=ssh[/dim] and [dim]commit.gpgsign=true[/dim].")
+    print_success(
+        "Configured [muted]gpg.format=ssh[/muted] and [muted]commit.gpgsign=true[/muted]."
+    )
 
 
 # =============================================================================
@@ -448,7 +450,7 @@ def status(
     age = get_key_age_days(newest)
     days_left = rotation_days - age
 
-    print_info(f"Active key:  [bold cyan]{newest.name}[/bold cyan]", prefix=False)
+    print_info(f"Active key:  [bold][accent]{newest.name}[/accent][/bold]", prefix=False)
     print_info(f"Age:         [bold]{age}[/bold] days", prefix=False)
     if days_left > 7:
         print_success(f"Rotation:    {days_left} days remaining", prefix=False)

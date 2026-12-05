@@ -175,6 +175,6 @@ def test_the_network_table_colors_an_unchecked_reference_yellow() -> None:
     )
 
     assert [(row[0], row[3]) for row in table.rows] == [
-        ("https://unchecked-corp.com", "[yellow]Unchecked[/yellow]"),
-        ("https://safe-corp.com", "[green]✓ Safe (Ports: 80)[/green]"),
+        ("https://unchecked-corp.com", "[status.warn]Unchecked[/status.warn]"),
+        ("https://safe-corp.com", "[status.ok]✓ Safe (Ports: 80)[/status.ok]"),
     ]

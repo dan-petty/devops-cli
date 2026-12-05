@@ -1200,7 +1200,7 @@ def port_forward(
         raise typer.Exit(1)
 
     print_info(
-        f"[bold cyan]Port-forwarding k8s {stack} services to localhost ports...[/bold cyan]",
+        f"[bold][accent]Port-forwarding k8s {stack} services to localhost ports...[/accent][/bold]",
         prefix=False,
     )
     services = _collect_port_forward_services(selected_stacks, ports)

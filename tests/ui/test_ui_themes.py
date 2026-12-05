@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from rich.text import Text
+from textual.content import Content
 
 from devops_cli.config.settings import Settings
 from devops_cli.ui.dashboard import DashboardApp
@@ -32,8 +32,8 @@ async def test_dashboard_app_registers_devops_themes_and_honors_setting() -> Non
 
 
 def _words_of(dot: str) -> list[str]:
-    """The words of a status dot outside its Rich markup, with the dot glyph left out."""
-    return [token for token in Text.from_markup(dot).plain.split() if token.isalpha()]
+    """The words of a status dot outside its Textual markup, with the dot glyph left out."""
+    return [token for token in Content.from_markup(dot).plain.split() if token.isalpha()]
 
 
 def test_each_status_dot_carries_a_word_that_no_other_dot_has() -> None:

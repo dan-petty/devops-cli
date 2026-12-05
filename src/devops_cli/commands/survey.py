@@ -48,7 +48,7 @@ app = new_typer(
 def _render_dependencies_table(dependencies: list[DependencyMaturity]) -> None:
     """Render table of pinned dependencies and mechanical maintenance signals."""
     columns = [
-        ("Dependency", "bold cyan"),
+        ("Dependency", "accent"),
         "Version",
         "Last Commit",
         "Cadence",
@@ -58,14 +58,18 @@ def _render_dependencies_table(dependencies: list[DependencyMaturity]) -> None:
     ]
     rows = []
     for dep in dependencies:
-        arch_style = "[bold red]archived[/bold red]" if dep.is_archived else "[green]active[/green]"
+        arch_style = (
+            "[status.error]archived[/status.error]"
+            if dep.is_archived
+            else "[status.ok]active[/status.ok]"
+        )
         score_val = dep.maintenance_score
         score_str = (
-            f"[green]{score_val:.1f}[/green]"
+            f"[status.ok]{score_val:.1f}[/status.ok]"
             if score_val >= 80.0
-            else f"[yellow]{score_val:.1f}[/yellow]"
+            else f"[status.warn]{score_val:.1f}[/status.warn]"
             if score_val >= 50.0
-            else f"[red]{score_val:.1f}[/red]"
+            else f"[status.error]{score_val:.1f}[/status.error]"
         )
         rows.append(
             [
@@ -84,7 +88,7 @@ def _render_dependencies_table(dependencies: list[DependencyMaturity]) -> None:
 def _render_capabilities_table(comparisons: list[CapabilityComparison]) -> None:
     """Render table of assessed capabilities across comparable tools."""
     columns = [
-        ("Capability", "bold cyan"),
+        ("Capability", "accent"),
         "Tool",
         "devops-cli",
         "Tool Status",
@@ -93,7 +97,9 @@ def _render_capabilities_table(comparisons: list[CapabilityComparison]) -> None:
     ]
     rows = []
     for comp in comparisons:
-        gap_badge = "[bold red]YES[/bold red]" if comp.is_gap else "[green]NO[/green]"
+        gap_badge = (
+            "[status.error]YES[/status.error]" if comp.is_gap else "[status.ok]NO[/status.ok]"
+        )
         rows.append(
             [
                 comp.capability,

@@ -35,9 +35,9 @@ from devops_cli.ui.data_providers import (
 )
 from devops_cli.ui.state import DomainSnapshot
 
-CONST_STATUS_DOT_OK = "[green]● OK[/green]"
-CONST_STATUS_DOT_WARN = "[yellow]● Warn[/yellow]"
-CONST_STATUS_DOT_ERROR = "[red]● Fail[/red]"
+CONST_STATUS_DOT_OK = "[$success]● OK[/]"
+CONST_STATUS_DOT_WARN = "[$warning]● Warn[/]"
+CONST_STATUS_DOT_ERROR = "[$error]● Fail[/]"
 
 DOMAIN_COLUMNS: dict[str, tuple[str, ...]] = {
     CONST_DASHBOARD_DOMAIN_DOCKER: ("Container ID", "Name", "Image", "Status"),
@@ -150,7 +150,7 @@ def error_banner(domain: str, error: str) -> str:
 
 def stale_banner(domain: str, banner: str, age_seconds: float) -> str:
     """Mark an otherwise-successful banner as showing aged data."""
-    return f"{banner}  [dim](stale: {age_seconds:.0f}s)[/dim]"
+    return f"{banner}  [$text-muted](stale: {age_seconds:.0f}s)[/]"
 
 
 # =============================================================================

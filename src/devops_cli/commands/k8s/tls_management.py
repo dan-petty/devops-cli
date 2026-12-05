@@ -174,7 +174,7 @@ def create_tls_secret(
         )
         raise typer.Exit(1)
     print_success(
-        f"Applied TLS secret [cyan]{secret_name}[/cyan] in namespace [magenta]{namespace}[/magenta]"
+        f"Applied TLS secret [accent]{secret_name}[/accent] in namespace [accent]{namespace}[/accent]"
     )
 
 

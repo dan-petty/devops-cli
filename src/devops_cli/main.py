@@ -338,7 +338,7 @@ def _version_callback(value: bool) -> None:
     if value:
         from devops_cli.output import get_console
 
-        get_console().print(f"devops-cli [bold green]{__version__}[/bold green]")
+        get_console().print(f"devops-cli [bold][status.ok]{__version__}[/status.ok][/bold]")
         raise typer.Exit()
 
 

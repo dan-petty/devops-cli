@@ -6,17 +6,25 @@ from devops_cli.models.vulnerability import NetworkReference, SecurityStatus
 from devops_cli.output.formatters.tables import format_network_references_table
 
 STATUS_CELLS = [
-    ("✓ Safe / Low Risk", "[green]✓ Safe / Low Risk[/green]", None),
-    ("LOW CONFIDENCE RISK", "[green]LOW CONFIDENCE RISK[/green]", None),
-    ("✓ Safe (Local)", "[green]✓ Safe (Local)[/green]", None),
-    ("✓ Safe (Ports: 80)", "[green]✓ Safe (Ports: 80)[/green]", None),
-    ("✓ Safe (Documented Example)", "[green]✓ Safe (Documented Example)[/green]", None),
-    ("✓ Safe", "[green]✓ Safe[/green]", None),
-    ("Unchecked", "[yellow]Unchecked[/yellow]", None),
-    ("Flagged (known botnet)", "[red]Flagged (known botnet)[/red]", SecurityStatus.FLAGGED),
-    ("! Flagged Low Risk", "[red]! Flagged Low Risk[/red]", SecurityStatus.FLAGGED),
-    ("High Risk", "[red]High Risk[/red]", None),
-    ("MALICIOUS host", "[red]MALICIOUS host[/red]", None),
+    ("✓ Safe / Low Risk", "[status.ok]✓ Safe / Low Risk[/status.ok]", None),
+    ("LOW CONFIDENCE RISK", "[status.ok]LOW CONFIDENCE RISK[/status.ok]", None),
+    ("✓ Safe (Local)", "[status.ok]✓ Safe (Local)[/status.ok]", None),
+    ("✓ Safe (Ports: 80)", "[status.ok]✓ Safe (Ports: 80)[/status.ok]", None),
+    ("✓ Safe (Documented Example)", "[status.ok]✓ Safe (Documented Example)[/status.ok]", None),
+    ("✓ Safe", "[status.ok]✓ Safe[/status.ok]", None),
+    ("Unchecked", "[status.warn]Unchecked[/status.warn]", None),
+    (
+        "Flagged (known botnet)",
+        "[status.error]Flagged (known botnet)[/status.error]",
+        SecurityStatus.FLAGGED,
+    ),
+    (
+        "! Flagged Low Risk",
+        "[status.error]! Flagged Low Risk[/status.error]",
+        SecurityStatus.FLAGGED,
+    ),
+    ("High Risk", "[status.error]High Risk[/status.error]", None),
+    ("MALICIOUS host", "[status.error]MALICIOUS host[/status.error]", None),
 ]
 
 

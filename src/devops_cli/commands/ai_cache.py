@@ -36,7 +36,9 @@ def cache_status(
         write_stdout(format_json(stats) + "\n")
         return
 
-    status_str = "[green]Enabled[/green]" if stats.enabled else "[yellow]Disabled[/yellow]"
+    status_str = (
+        "[status.ok]Enabled[/status.ok]" if stats.enabled else "[status.warn]Disabled[/status.warn]"
+    )
 
     # Format bytes
     disk_bytes = stats.disk_size_bytes
@@ -68,7 +70,7 @@ def cache_status(
 
     print_table(
         title=MESSAGES.ai.cache_title,
-        columns=[("Metric", "cyan"), ("Value", "bold green")],
+        columns=[("Metric", "accent"), ("Value", "status.ok")],
         rows=rows,
         box_style=None,
     )

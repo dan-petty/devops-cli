@@ -30,7 +30,7 @@ app = new_typer(
 
 def _render_all_services_overview(statuses: dict[str, Any]) -> None:
     """Render high-level overview table of all monitored upstream services."""
-    columns = [("Service", "bold cyan"), "Status", "Indicator", "Description", "Active Incidents"]
+    columns = [("Service", "accent"), "Status", "Indicator", "Description", "Active Incidents"]
     rows = []
     for svc_key, summary in statuses.items():
         svc_name = svc_key.capitalize()
@@ -42,9 +42,9 @@ def _render_all_services_overview(statuses: dict[str, Any]) -> None:
                 status_badge,
                 summary.status.indicator,
                 summary.status.description,
-                f"[bold red]{inc_count}[/bold red]"
+                f"[status.error]{inc_count}[/status.error]"
                 if summary.active_incidents
-                else "[green]0[/green]",
+                else "[status.ok]0[/status.ok]",
             ]
         )
     print_table("Monitored Upstream Platforms Status", columns, rows)

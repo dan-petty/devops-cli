@@ -156,13 +156,13 @@ def show(
         emit_serialized([{"key": key, "value": value} for key, value in values], resolved)
         return
 
-    not_set_str = f"[dim]{MESSAGES.config.not_set}[/dim]"
+    not_set_str = f"[muted]{MESSAGES.config.not_set}[/muted]"
     rows: list[list[str]] = []
     for key, value in values:
         if value is None or value == []:
             display = not_set_str
         elif key in _SECRET_FIELDS:
-            display = "[green]set (****)[/green]"
+            display = "[status.ok]set (****)[/status.ok]"
         elif isinstance(value, list):
             display = ", ".join(str(v) for v in value)
         elif isinstance(value, dict):
@@ -173,10 +173,10 @@ def show(
 
     print_table(
         title=MESSAGES.config.header,
-        columns=[(MESSAGES.config.key_col, "bold cyan"), MESSAGES.config.val_col],
+        columns=[(MESSAGES.config.key_col, "accent"), MESSAGES.config.val_col],
         rows=rows,
     )
-    print_info(f"\nConfig file: [dim]{get_active_config_path()}[/dim]", prefix=False)
+    print_info(f"\nConfig file: [muted]{get_active_config_path()}[/muted]", prefix=False)
     # The pricing registry logs a warning for each reference model it cannot price. It is not a
     # load error, so a registry update cannot break config loading (#1672).
     from devops_cli.ai.spend.ledger import resolve_reference_pricing
@@ -210,7 +210,7 @@ def get_value(
         if json_output:
             write_stdout(json.dumps(value, separators=(",", ":"), default=str) + "\n")
             return
-        print_info(str(value) if value is not None else "[dim](not set)[/dim]", prefix=False)
+        print_info(str(value) if value is not None else "[muted](not set)[/muted]", prefix=False)
     except AttributeError as exc:
         raise _unknown_key(key) from exc
 
@@ -498,7 +498,7 @@ def init(  # noqa: C901
     print_info("[bold]devops-cli setup wizard[/bold]\n", prefix=False)
 
     # ── GitHub ─────────────────────────────────────────────────────────────
-    print_info("[cyan]GitHub[/cyan]", prefix=False)
+    print_info("[accent]GitHub[/accent]", prefix=False)
     if not check_binary(CONST_GH_CLI):
         print_warning(
             "GitHub CLI (gh) not found. devops-cli acts on GitHub as gh's login: "
@@ -526,12 +526,12 @@ def init(  # noqa: C901
         settings.github.default_org = default_org
 
     # ── Repositories ───────────────────────────────────────────────────────
-    print_info("\n[cyan]Repositories[/cyan]", prefix=False)
+    print_info("\n[accent]Repositories[/accent]", prefix=False)
     base_dir = typer.prompt("Repos base directory", default=str(settings.repos.base_dir))
     settings.repos.base_dir = Path(base_dir)
 
     # ── Grafana ────────────────────────────────────────────────────────────
-    print_info("\n[cyan]Grafana[/cyan]", prefix=False)
+    print_info("\n[accent]Grafana[/accent]", prefix=False)
     grafana_url = typer.prompt("Grafana URL (leave blank to skip)", default="")
     if grafana_url:
         try:
@@ -549,7 +549,7 @@ def init(  # noqa: C901
                 _render_secret_store_error("grafana.token", exc)
 
     # ── Prometheus ─────────────────────────────────────────────────────────
-    print_info("\n[cyan]Prometheus[/cyan]", prefix=False)
+    print_info("\n[accent]Prometheus[/accent]", prefix=False)
     prom_url = typer.prompt("Prometheus URL (leave blank to skip)", default="")
     if prom_url:
         try:
@@ -561,7 +561,7 @@ def init(  # noqa: C901
             print_error(f"{exc}", prefix=False)
 
     # ── ArgoCD ─────────────────────────────────────────────────────────────
-    print_info("\n[cyan]ArgoCD[/cyan]", prefix=False)
+    print_info("\n[accent]ArgoCD[/accent]", prefix=False)
     argocd_url = typer.prompt("ArgoCD URL (leave blank to skip)", default="")
     if argocd_url:
         try:
@@ -582,7 +582,7 @@ def init(  # noqa: C901
     config_path = get_active_config_path()
     save_settings(settings, config_path)
     print_success("Configuration saved!")
-    print_info(f"Config file: [dim]{config_path}[/dim]", prefix=False)
+    print_info(f"Config file: [muted]{config_path}[/muted]", prefix=False)
 
 
 # =============================================================================
@@ -703,23 +703,25 @@ def output_env_vars(  # noqa: C901
     rows: list[list[str]] = []
     for spec in specs:
         val, is_from_env = _resolve_env_spec_value(spec, settings)
-        key_display = spec.option_key or "[dim](config file)[/dim]"
+        key_display = spec.option_key or "[muted](config file)[/muted]"
         if spec.is_secret:
-            val_display = "[green]set (****)[/green]" if val else "[dim]not set[/dim]"
+            val_display = "[status.ok]set (****)[/status.ok]" if val else "[muted]not set[/muted]"
         elif is_from_env:
-            val_display = f"[bold yellow]{val}[/bold yellow] [cyan](via env)[/cyan]"
+            val_display = (
+                f"[bold][status.warn]{val}[/status.warn][/bold] [accent](via env)[/accent]"
+            )
         elif val is not None:
             val_display = str(val)
         else:
-            val_display = "[dim]not set[/dim]"
+            val_display = "[muted]not set[/muted]"
 
         rows.append([spec.env_var, key_display, val_display, spec.description])
 
     print_table(
         title="devops-cli environment variables",
         columns=[
-            ("Environment Variable", "bold cyan"),
-            ("Config Key", "dim"),
+            ("Environment Variable", "accent"),
+            ("Config Key", "muted"),
             "Current Value",
             "Description",
         ],
@@ -866,19 +868,19 @@ def audit_keys_cmd(
         is_leaked = any(option_key in leak for leak in plaintext_leaks)
         effective = "CONFIGURED" if (has_keyring or has_env) else "UNSET"
 
-        keyring_state = "[green]STORED[/green]" if has_keyring else "[dim]EMPTY[/dim]"
-        env_state = f"[cyan]OVERRIDE ({env_var})[/cyan]" if has_env else "[dim]NONE[/dim]"
+        keyring_state = "[status.ok]STORED[/status.ok]" if has_keyring else "[muted]EMPTY[/muted]"
+        env_state = f"[accent]OVERRIDE ({env_var})[/accent]" if has_env else "[muted]NONE[/muted]"
         if is_leaked:
-            leak_state = "[red]LEAK DETECTED[/red]"
-            comp_state = "[red]NON-COMPLIANT[/red]"
+            leak_state = "[status.error]LEAK DETECTED[/status.error]"
+            comp_state = "[status.error]NON-COMPLIANT[/status.error]"
         elif unaudited_files:
-            leak_state = comp_state = "[yellow]UNAUDITED[/yellow]"
+            leak_state = comp_state = "[status.warn]UNAUDITED[/status.warn]"
         else:
-            leak_state = "[green]CLEAN (0 Plaintext)[/green]"
+            leak_state = "[status.ok]CLEAN (0 Plaintext)[/status.ok]"
             comp_state = (
-                "[green]COMPLIANT[/green]"
+                "[status.ok]COMPLIANT[/status.ok]"
                 if effective == "CONFIGURED"
-                else "[yellow]UNSET[/yellow]"
+                else "[status.warn]UNSET[/status.warn]"
             )
 
         rows.append(
@@ -927,7 +929,7 @@ def audit_keys_cmd(
 
     print_info(
         f"[bold]Keyring & Secret Health Audit[/bold] "
-        f"(Backend: [cyan]{backend_name}[/cyan], Priority: {backend_priority})",
+        f"(Backend: [accent]{backend_name}[/accent], Priority: {backend_priority})",
         prefix=False,
     )
     print_table(
@@ -940,7 +942,7 @@ def audit_keys_cmd(
             "Compliance",
         ],
         rows=rows,
-        border_style="cyan",
+        border_style="accent",
     )
 
     if plaintext_leaks:

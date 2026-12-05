@@ -359,10 +359,13 @@ def test_format_output_serializers() -> None:
 def test_rich_formatters() -> None:
     """Test format_status_badge, format_link, format_duration, format_latency, format_severity, format_code_span, format_key_value_pairs."""
     # 1. Status badge
-    assert format_status_badge(True) == "[green]Active[/green]"
-    assert format_status_badge(False) == "[red]Disabled[/red]"
-    assert format_status_badge(True, label="Connected") == "[green]Connected[/green]"
-    assert format_status_badge("warn", label="Warning State") == "[yellow]Warning State[/yellow]"
+    assert format_status_badge(True) == "[status.ok]Active[/status.ok]"
+    assert format_status_badge(False) == "[status.error]Disabled[/status.error]"
+    assert format_status_badge(True, label="Connected") == "[status.ok]Connected[/status.ok]"
+    assert (
+        format_status_badge("warn", label="Warning State")
+        == "[status.warn]Warning State[/status.warn]"
+    )
 
     # 2. Hyperlinks
     assert (
@@ -416,7 +419,7 @@ def test_rich_formatters() -> None:
     assert format_severity("medium") == "[sev.medium]MEDIUM[/sev.medium]"
     assert format_severity("low") == "[sev.low]LOW[/sev.low]"
     assert format_severity("clean") == "[status.ok]CLEAN[/status.ok]"
-    assert format_code_span("my-service") == "[cyan]my-service[/cyan]"
+    assert format_code_span("my-service") == "[code]my-service[/code]"
 
     # 5. Bytes and Timestamp age
     from devops_cli.output import format_bytes, format_timestamp_age
@@ -436,11 +439,11 @@ def test_output_pydantic_models() -> None:
     """Test TablePayload, KeyValuePayload, StatusBadge, PanelPayload, MarkdownPayload, SyntaxPayload, RulePayload, ProgressStep."""
     # 1. StatusBadge
     badge = StatusBadge(status=True, label="Online")
-    assert badge.render() == "[green]Online[/green]"
-    assert str(badge) == "[green]Online[/green]"
+    assert badge.render() == "[status.ok]Online[/status.ok]"
+    assert str(badge) == "[status.ok]Online[/status.ok]"
 
     badge_warn = StatusBadge(status="warn", label="Degraded")
-    assert badge_warn.render() == "[yellow]Degraded[/yellow]"
+    assert badge_warn.render() == "[status.warn]Degraded[/status.warn]"
 
     # 2. KeyValuePayload
     kv = KeyValuePayload(title="Summary", items={"Region": "us-east-1", "Pods": 4})
@@ -955,6 +958,8 @@ def test_the_kube_linter_table_names_each_check(
     """
     from rich.console import Console
 
+    from devops_cli.output import ensure_output_theme
+
     monkeypatch.setenv("FORCE_COLOR", "1")
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
     finding = Finding(
@@ -965,9 +970,9 @@ def test_the_kube_linter_table_names_each_check(
     )
     buf = io.StringIO()
 
-    Console(file=buf, color_system=None, width=300, force_terminal=False).print(
-        format_k8s_lint_table([finding], "deployment.yaml").render()
-    )
+    ensure_output_theme(
+        Console(file=buf, color_system=None, width=300, force_terminal=False)
+    ).print(format_k8s_lint_table([finding], "deployment.yaml").render())
 
     assert "[no-anti-affinity] object has 2 replicas" in buf.getvalue()
     assert buf.getvalue() == snapshot

@@ -14,6 +14,7 @@ from rich.text import Text as Text
 
 from devops_cli.models.vulnerability import SecurityStatus
 from devops_cli.output.console import (
+    ensure_output_theme,
     escape_text,
     get_console,
     get_stderr_console,
@@ -156,6 +157,7 @@ __all__ = [
     "TablePayload",
     "Text",
     "box",
+    "ensure_output_theme",
     "escape_text",
     "format_argo_app_status_panel",
     "format_argo_apps_table",

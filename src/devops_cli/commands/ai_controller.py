@@ -28,10 +28,10 @@ from devops_cli.output.serialization import SerializationFormat, emit_serialized
 def _build_status_badge(state: QuiesceState) -> str:
     """Format constellation lifecycle status badge."""
     badge_map = {
-        QuiesceState.IDLE: "[dim]IDLE[/dim]",
-        QuiesceState.QUIESCED: "[bold yellow]QUIESCED[/bold yellow]",
-        QuiesceState.FAILOVER: "[bold red]FAILOVER[/bold red]",
-        QuiesceState.RESUMED: "[bold green]RESUMED[/bold green]",
+        QuiesceState.IDLE: "[muted]IDLE[/muted]",
+        QuiesceState.QUIESCED: "[bold][status.warn]QUIESCED[/status.warn][/bold]",
+        QuiesceState.FAILOVER: "[status.error]FAILOVER[/status.error]",
+        QuiesceState.RESUMED: "[bold][status.ok]RESUMED[/status.ok][/bold]",
     }
     return badge_map.get(state, state.value)
 
@@ -45,11 +45,11 @@ def _render_constellation_status_table(status: ConstellationStatus) -> None:
     )
     badge = _build_status_badge(status.state)
 
-    print_info(f"Constellation State: {badge} | Active Fallback: [cyan]{active_fb_str}[/cyan]")
+    print_info(f"Constellation State: {badge} | Active Fallback: [accent]{active_fb_str}[/accent]")
     if status.reason:
-        print_info(f"Reason: [dim]{status.reason}[/dim]")
+        print_info(f"Reason: [muted]{status.reason}[/muted]")
     if status.quiesced_at:
-        print_info(f"Set at: [dim]{status.quiesced_at}[/dim]")
+        print_info(f"Set at: [muted]{status.quiesced_at}[/muted]")
     print_info(MESSAGES.ai.constellation_flag_only)
 
 

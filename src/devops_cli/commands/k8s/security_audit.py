@@ -95,7 +95,7 @@ def rbac_audit(
             escape_text(v.binding),
             escape_text(v.role),
             escape_text(v.subject),
-            f"[red]FAIL[/red] {escape_text(v.reason)}",
+            f"[status.error]FAIL[/status.error] {escape_text(v.reason)}",
         ]
         for v in violations
     ]
@@ -141,7 +141,7 @@ def k8s_lint(
         target_abs = target.resolve() if target.exists() else target
         if not is_dry_run():
             print_info(
-                f"[dim]Executing Kube-linter manifest audit on '{target_abs}'...[/dim]",
+                f"[muted]Executing Kube-linter manifest audit on '{target_abs}'...[/muted]",
                 prefix=False,
             )
         repo = find_repository(target_abs.resolve())
@@ -269,7 +269,7 @@ def k8s_audit(
     sev_colors = {"HIGH": "red", "MEDIUM": "yellow", "LOW": "cyan", "INFO": "dim"}
     rows: list[list[str]] = []
     for finding in findings:
-        style = sev_colors.get(finding.severity.upper(), "white")
+        style = sev_colors.get(finding.severity.upper(), "status.info")
         rows.append(
             [
                 f"[{style}]{finding.severity}[/{style}]",
@@ -312,7 +312,7 @@ def k8s_check_deprecated(
 
     target_abs = target.resolve() if target.exists() else target
     print_info(
-        f"[dim]Checking for deprecated Kubernetes APIs in '{target_abs}'...[/dim]", prefix=False
+        f"[muted]Checking for deprecated Kubernetes APIs in '{target_abs}'...[/muted]", prefix=False
     )
 
     findings = run_pluto_scan(target=target_abs)
@@ -322,7 +322,7 @@ def k8s_check_deprecated(
         return
 
     columns: list[TableColumn | str | tuple[str, str | int]] = [
-        TableColumn(header="Severity", style="bold red"),
+        TableColumn(header="Severity", style="status.error"),
         TableColumn(header="Resource Location"),
         TableColumn(header="Deprecation Warning"),
         TableColumn(header="Migration Target"),

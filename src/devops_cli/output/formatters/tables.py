@@ -93,7 +93,7 @@ def render_table(
         title=effective_title,
         border_style=effective_border,
         box=effective_box,
-        title_style="bold cyan",
+        title_style="heading",
         header_style=effective_header_style,
         show_header=effective_show_header,
         caption=effective_caption,
@@ -112,21 +112,21 @@ def format_review_findings_table(findings: list[Any]) -> TablePayload:
 
     columns: list[TableColumn | str | tuple[str, str | int]] = [
         TableColumn(header="Sev"),
-        TableColumn(header="Location", style="dim"),
+        TableColumn(header="Location", style="muted"),
         TableColumn(header="Title"),
         TableColumn(header="✓"),
     ]
     rows: list[list[str]] = []
     for finding in findings:
-        color = SEV_COLOR_MAP.get(getattr(finding, "severity", ""), "white")
+        color = SEV_COLOR_MAP.get(getattr(finding, "severity", ""), "sev.info")
         is_verified = getattr(finding, "verified", False)
         is_mitigated = getattr(finding, "mitigated", False)
         mark = (
-            "[green]✓[/green]"
+            "[status.ok]✓[/status.ok]"
             if is_verified and not is_mitigated
-            else "[yellow]~[/yellow]"
+            else "[status.warn]~[/status.warn]"
             if is_mitigated
-            else "[dim]?[/dim]"
+            else "[muted]?[/muted]"
         )
         sev_str = str(getattr(finding, "severity", ""))
         loc_str = str(getattr(finding, "location", ""))
@@ -147,17 +147,17 @@ def format_dependencies_table(deps: list[Any]) -> TablePayload:
 
     columns: list[TableColumn | str | tuple[str, str | int]] = [
         TableColumn(header="Severity"),
-        TableColumn(header="Dependency", style="bold cyan"),
+        TableColumn(header="Dependency", style="accent"),
         TableColumn(header="Version Range"),
         TableColumn(header="Ecosystem"),
         TableColumn(header="Security Status"),
-        TableColumn(header="Location", style="dim"),
+        TableColumn(header="Location", style="muted"),
     ]
     rows: list[list[str]] = []
     for dependency in deps:
         sev = getattr(dependency, "severity", "INFO")
         sev_upper = str(sev).upper()
-        color = SEV_COLOR_MAP.get(sev_upper, "green")
+        color = SEV_COLOR_MAP.get(sev_upper, "status.ok")
         name = getattr(dependency, "name", str(dependency))
         version_range = getattr(dependency, "version_range", "any")
         ecosystem = getattr(dependency, "ecosystem", "-")
@@ -200,24 +200,24 @@ def format_network_references_table(refs: list[Any]) -> TablePayload:
     processed_refs = sort_network_references(deduplicate_network_references(clean_refs))
 
     columns: list[TableColumn | str | tuple[str, str | int]] = [
-        TableColumn(header="Target / Reference", style="bold cyan"),
+        TableColumn(header="Target / Reference", style="accent"),
         TableColumn(header="Type"),
         TableColumn(header="Scope"),
         TableColumn(header="Status"),
-        TableColumn(header="Location", style="dim"),
+        TableColumn(header="Location", style="muted"),
     ]
     rows: list[list[str]] = []
     for network_reference in processed_refs:
         is_local = getattr(network_reference, "is_local", False)
-        scope_str = "[dim]Local[/dim]" if is_local else "[bold cyan]External[/bold cyan]"
+        scope_str = "[muted]Local[/muted]" if is_local else "[bold][accent]External[/accent][/bold]"
         status_val = getattr(network_reference, "security_status", "Safe")
         classified = classify_network_status(network_reference)
         if classified in (SecurityStatus.MALICIOUS, SecurityStatus.FLAGGED):
-            color = "red"
+            color = "status.error"
         elif classified == SecurityStatus.UNCHECKED:
-            color = "yellow"
+            color = "status.warn"
         else:
-            color = "green"
+            color = "status.ok"
         target = getattr(network_reference, "target", str(network_reference))
         ref_type = getattr(network_reference, "reference_type", "url")
         loc_str = getattr(network_reference, "location", "-")
@@ -242,17 +242,17 @@ def format_benchmark_leaderboard_table(report: Any) -> TablePayload:
 
     columns: list[Any] = [
         ("Rank", "bold"),
-        ("Model", "cyan"),
-        ("Score", "bold green"),
-        ("Peer Score", "green"),
+        ("Model", "accent"),
+        ("Score", "status.ok"),
+        ("Peer Score", "status.ok"),
         "Accuracy",
         "Security",
         "Complete",
         "Clarity",
-        ("Judge Wt", "magenta"),
-        ("Latency", "dim"),
-        ("Bias (Judge)", "dim"),
-        ("Self-Bias", "yellow"),
+        ("Judge Wt", "accent"),
+        ("Latency", "muted"),
+        ("Bias (Judge)", "muted"),
+        ("Self-Bias", "status.warn"),
     ]
     rows: list[list[str]] = []
     leaderboard = getattr(report, "leaderboard", [])
@@ -266,9 +266,9 @@ def format_benchmark_leaderboard_table(report: Any) -> TablePayload:
         bias_str = f"+{grading_bias:.1f}%" if grading_bias > 0 else f"{grading_bias:.1f}%"
         self_bias = getattr(model_summary, "self_preference_bias", 0.0)
         if self_bias < -5.0:
-            self_bias_str = f"[green]{self_bias:.1f}%[/green] (strict)"
+            self_bias_str = f"[status.ok]{self_bias:.1f}%[/status.ok] (strict)"
         elif self_bias > 15.0:
-            self_bias_str = f"[red]+{self_bias:.1f}%[/red] (inflated)"
+            self_bias_str = f"[status.error]+{self_bias:.1f}%[/status.error] (inflated)"
         elif self_bias > 0:
             self_bias_str = f"+{self_bias:.1f}%"
         else:
@@ -304,7 +304,7 @@ def format_benchmark_category_table(report: Any) -> TablePayload | None:
     if len(tasks_run) <= 1:
         return None
     categories = sorted({getattr(task, "category", "") for task in tasks_run})
-    category_columns: list[Any] = [("Model", "cyan")]
+    category_columns: list[Any] = [("Model", "accent")]
     for category in categories:
         category_columns.append(category.capitalize())
 
@@ -334,14 +334,14 @@ def format_benchmark_server_table(report: Any) -> TablePayload | None:
         return None
 
     server_cols: list[Any] = [
-        ("Server / Worker Node", "cyan"),
-        ("Avg Latency", "bold yellow"),
-        ("Speed Factor", "magenta"),
-        ("Total Time", "dim"),
-        ("Tasks", "dim"),
-        ("Avg Score Given", "magenta"),
+        ("Server / Worker Node", "accent"),
+        ("Avg Latency", "status.warn"),
+        ("Speed Factor", "accent"),
+        ("Total Time", "muted"),
+        ("Tasks", "muted"),
+        ("Avg Score Given", "accent"),
         "Server Bias",
-        ("Per-Model Latency Breakdown", "dim"),
+        ("Per-Model Latency Breakdown", "muted"),
     ]
 
     fastest_latency = min(
@@ -363,7 +363,7 @@ def format_benchmark_server_table(report: Any) -> TablePayload | None:
         gen_avg = getattr(s, "generation_duration_avg", 0.0)
         is_fastest = multi_server and fastest_latency > 0 and gen_avg == fastest_latency
         if is_fastest:
-            speed_str = "[bold green]1.00x (fastest)[/bold green]"
+            speed_str = "[bold][status.ok]1.00x (fastest)[/status.ok][/bold]"
         elif multi_server and fastest_latency > 0:
             speed_str = f"{gen_avg / fastest_latency:.2f}x slower"
         else:
@@ -396,7 +396,7 @@ def _k8s_pod_row(pod: Any) -> list[str]:
 
     info = PodInfo.from_pod(pod)
     created = getattr(getattr(pod, "metadata", None), "creation_timestamp", None)
-    colour = "red" if info.unhealthy else "green"
+    colour = "status.error" if info.unhealthy else "status.ok"
     return [
         info.namespace,
         info.name or "—",
@@ -411,8 +411,8 @@ def format_k8s_pods_table(pods: Sequence[Any]) -> TablePayload:
     """Build a structured TablePayload for Kubernetes pod status."""
 
     columns: list[TableColumn | str | tuple[str, str | int]] = [
-        TableColumn(header="Namespace", style="dim"),
-        TableColumn(header="Name", style="cyan", no_wrap=True),
+        TableColumn(header="Namespace", style="muted"),
+        TableColumn(header="Name", style="accent", no_wrap=True),
         TableColumn(header="Status"),
         TableColumn(header="Ready", justify="center"),
         TableColumn(header="Restarts", justify="right"),
@@ -427,7 +427,7 @@ def format_k8s_pods_table(pods: Sequence[Any]) -> TablePayload:
         columns=columns,
         rows=rows,
         show_header=True,
-        header_style="bold cyan",
+        header_style="heading",
     )
 
 
@@ -436,7 +436,7 @@ def format_k8s_contexts_table(contexts: Sequence[Any], active_name: str = "") ->
 
     columns: list[TableColumn | str | tuple[str, str | int]] = [
         TableColumn(header="", width=2),
-        TableColumn(header="Context", style="cyan"),
+        TableColumn(header="Context", style="accent"),
         TableColumn(header="Cluster"),
         TableColumn(header="User"),
     ]
@@ -447,7 +447,7 @@ def format_k8s_contexts_table(contexts: Sequence[Any], active_name: str = "") ->
             continue
         if isinstance(ctx, dict):
             name = ctx.get("name", "")
-            indicator = "[green]●[/green]" if name == active_name else ""
+            indicator = "[status.ok]●[/status.ok]" if name == active_name else ""
             ctx_data = ctx.get("context", {})
             rows.append(
                 [
@@ -459,7 +459,7 @@ def format_k8s_contexts_table(contexts: Sequence[Any], active_name: str = "") ->
             )
         else:
             name = getattr(ctx, "name", str(ctx))
-            indicator = "[green]●[/green]" if name == active_name else ""
+            indicator = "[status.ok]●[/status.ok]" if name == active_name else ""
             rows.append([indicator, name, "", ""])
     return TablePayload(
         title=MESSAGES.k8s.table_title_contexts,
@@ -474,7 +474,7 @@ def format_k8s_nodes_table(nodes: Sequence[Any]) -> TablePayload:
     from devops_cli.models.k8s import node_is_ready
 
     columns: list[TableColumn | str | tuple[str, str | int]] = [
-        TableColumn(header="Name", style="cyan"),
+        TableColumn(header="Name", style="accent"),
         TableColumn(header="Status"),
         TableColumn(header="Roles"),
         TableColumn(header="Version"),
@@ -499,9 +499,9 @@ def format_k8s_nodes_table(nodes: Sequence[Any]) -> TablePayload:
         node_info = getattr(node_status, "node_info", None) if node_status else None
         version = getattr(node_info, "kubelet_version", "Unknown") if node_info else "Unknown"
         status_str = (
-            f"[green]{MESSAGES.k8s.node_ready}[/green]"
+            f"[status.ok]{MESSAGES.k8s.node_ready}[/status.ok]"
             if node_is_ready(node)
-            else f"[red]{MESSAGES.k8s.node_not_ready}[/red]"
+            else f"[status.error]{MESSAGES.k8s.node_not_ready}[/status.error]"
         )
         rows.append([name, status_str, roles, version])
     return TablePayload(
@@ -515,7 +515,7 @@ def format_k8s_rbac_table(rows: list[list[str]]) -> TablePayload:
     """Build a structured TablePayload for Kubernetes RBAC audit violations."""
 
     columns: list[TableColumn | str | tuple[str, str | int]] = [
-        TableColumn(header="Namespace", style="cyan"),
+        TableColumn(header="Namespace", style="accent"),
         TableColumn(header="Binding", style="bold"),
         TableColumn(header="Role"),
         TableColumn(header="Subject"),
@@ -532,7 +532,7 @@ def format_k8s_lint_table(findings: list[Any], target_name: str) -> TablePayload
     """Build a structured TablePayload for Kube-linter security audit findings."""
 
     columns: list[TableColumn | str | tuple[str, str | int]] = [
-        TableColumn(header="Severity", style="bold yellow"),
+        TableColumn(header="Severity", style="status.warn"),
         TableColumn(header="Resource Location"),
         TableColumn(header="Title"),
         TableColumn(header="Remediation"),
@@ -557,7 +557,7 @@ def format_k8s_schema_table(findings: list[Any], target_name: str) -> TablePaylo
     """Build a structured TablePayload for Kubeconform schema validation issues."""
 
     columns: list[TableColumn | str | tuple[str, str | int]] = [
-        TableColumn(header="Severity", style="bold red"),
+        TableColumn(header="Severity", style="status.error"),
         TableColumn(header="Location"),
         TableColumn(header="Error"),
         TableColumn(header="Remediation"),
@@ -585,14 +585,14 @@ def format_k8s_policy_table(report: Any) -> TablePayload:
         TableColumn(header="Policy"),
         TableColumn(header="Rule"),
         TableColumn(header="Resource"),
-        TableColumn(header="Status", style="bold red"),
+        TableColumn(header="Status", style="status.error"),
         TableColumn(header="Message"),
     ]
     rows: list[list[str]] = []
     rule_results = getattr(report, "rule_results", [])
     for rule in rule_results:
         st = getattr(rule, "status", "")
-        st_style = "green" if st in ("pass", "success") else "bold red"
+        st_style = "status.ok" if st in ("pass", "success") else "status.error"
         rows.append(
             [
                 getattr(rule, "policy_name", ""),
@@ -614,8 +614,8 @@ def format_k8s_service_targets_table(configured: dict[str, str], stack: str) -> 
     """Build a structured TablePayload for detected Kubernetes service endpoints."""
 
     columns: list[TableColumn | str | tuple[str, str | int]] = [
-        TableColumn(header="Config Key / Service", style="cyan"),
-        TableColumn(header="Detected Target URL", style="green"),
+        TableColumn(header="Config Key / Service", style="accent"),
+        TableColumn(header="Detected Target URL", style="status.ok"),
     ]
     rows = [[k, v] for k, v in configured.items()]
     return TablePayload(
@@ -629,15 +629,19 @@ def format_k8s_tls_secrets_table(results: list[Any]) -> TablePayload:
     """Build a structured TablePayload for deployed Kubernetes TLS secrets."""
 
     columns: list[TableColumn | str | tuple[str, str | int]] = [
-        TableColumn(header="Namespace", style="cyan"),
-        TableColumn(header="Secret Name", style="white"),
+        TableColumn(header="Namespace", style="accent"),
+        TableColumn(header="Secret Name", style="status.info"),
         TableColumn(header="Status", style="bold"),
     ]
     rows: list[list[str]] = []
     for r in results:
         is_created = getattr(r, "created", False)
         err = getattr(r, "error", "")
-        status_str = "[green]✓ Created[/green]" if is_created else f"[red]✗ Failed: {err}[/red]"
+        status_str = (
+            "[status.ok]✓ Created[/status.ok]"
+            if is_created
+            else f"[status.error]✗ Failed: {err}[/status.error]"
+        )
         ns = getattr(r, "namespace", "")
         sec_name = getattr(r, "secret_name", "")
         rows.append([ns, sec_name, status_str])
@@ -652,7 +656,7 @@ def format_docker_stats_table(rows: list[list[str]]) -> TablePayload:
     """Build a structured TablePayload for live Docker container stats."""
 
     columns: list[TableColumn | str | tuple[str, str | int]] = [
-        TableColumn(header="Container", style="cyan", no_wrap=True),
+        TableColumn(header="Container", style="accent", no_wrap=True),
         TableColumn(header="CPU %", justify="right"),
         TableColumn(header="MEM Usage / Limit", justify="right"),
         TableColumn(header="NET I/O (RX/TX)", justify="right"),
@@ -662,7 +666,7 @@ def format_docker_stats_table(rows: list[list[str]]) -> TablePayload:
         columns=columns,
         rows=rows,
         show_header=True,
-        header_style="bold cyan",
+        header_style="heading",
     )
 
 
@@ -670,18 +674,18 @@ def format_argo_apps_table(rows: list[list[str]]) -> TablePayload:
     """Build a structured TablePayload for ArgoCD applications."""
 
     columns: list[TableColumn | str | tuple[str, str | int]] = [
-        TableColumn(header="Name", style="cyan"),
+        TableColumn(header="Name", style="accent"),
         TableColumn(header="Project"),
         TableColumn(header="Sync"),
         TableColumn(header="Health"),
-        TableColumn(header="Repo", style="dim"),
+        TableColumn(header="Repo", style="muted"),
     ]
     return TablePayload(
         title=MESSAGES.argo.table_title_apps,
         columns=columns,
         rows=rows,
         show_header=True,
-        header_style="bold cyan",
+        header_style="heading",
     )
 
 
@@ -690,7 +694,7 @@ def format_ssh_keys_table(keys: Sequence[Any], rotation_days: int) -> TablePaylo
     from devops_cli.config.constants import CONST_SSH_GRACE_DAYS
 
     columns: list[TableColumn | str | tuple[str, str | int]] = [
-        TableColumn(header="Key", style="cyan"),
+        TableColumn(header="Key", style="accent"),
         TableColumn(header="Age (days)", justify="right"),
         TableColumn(header="Status"),
     ]
@@ -710,9 +714,9 @@ def format_ssh_keys_table(keys: Sequence[Any], rotation_days: int) -> TablePaylo
         if age_val > rotation_days + CONST_SSH_GRACE_DAYS:
             status_text = format_status_badge("overdue for deletion")
         elif age_val > rotation_days:
-            status_text = format_status_badge("grace period", warn_color="yellow")
+            status_text = format_status_badge("grace period", warn_color="status.warn")
         elif age_val > rotation_days - 7:
-            status_text = format_status_badge("rotation soon", warn_color="yellow")
+            status_text = format_status_badge("rotation soon", warn_color="status.warn")
         else:
             status_text = format_status_badge("active")
         rows.append([key_name, str(age_val), status_text])
@@ -735,21 +739,24 @@ def format_tf_status_table(
     """Build a structured TablePayload for OpenTofu / Terraform status."""
 
     columns: list[TableColumn | str | tuple[str, str | int]] = [
-        TableColumn(header="Property", style="bold white"),
-        TableColumn(header="Status / Value", style="green"),
+        TableColumn(header="Property", style="heading"),
+        TableColumn(header="Status / Value", style="status.ok"),
     ]
     rows = [
         ["Directory", target_dir],
         ["Resolved Binary", binary],
-        ["Initialized (.terraform)", "✓ Yes" if initialized else "[red]✗ No[/red]"],
-        ["Lock File (.lock.hcl)", "✓ Yes" if has_lock else "[dim]None[/dim]"],
-        ["Local State File", "✓ Yes" if has_state else "[dim]None[/dim]"],
+        [
+            "Initialized (.terraform)",
+            "✓ Yes" if initialized else "[status.error]✗ No[/status.error]",
+        ],
+        ["Lock File (.lock.hcl)", "✓ Yes" if has_lock else "[muted]None[/muted]"],
+        ["Local State File", "✓ Yes" if has_state else "[muted]None[/muted]"],
     ]
     return TablePayload(
         title=MESSAGES.tf.table_title_status.format(name=target_name),
         columns=columns,
         rows=rows,
-        border_style="cyan",
+        border_style="accent",
     )
 
 
@@ -786,7 +793,7 @@ def format_argo_fleet_sync_table(result: Any) -> TablePayload:
     """Build a structured TablePayload for Argo multi-cluster fleet synchronization."""
 
     columns: list[TableColumn | str | tuple[str, str | int]] = [
-        TableColumn(header="Cluster", style="bold cyan"),
+        TableColumn(header="Cluster", style="accent"),
         TableColumn(header="Application", style="bold"),
         TableColumn(header="Status"),
         TableColumn(header="Duration (s)", justify="right"),
@@ -796,7 +803,11 @@ def format_argo_fleet_sync_table(result: Any) -> TablePayload:
     targets = getattr(result, "targets", [])
     for t in targets:
         st = getattr(t, "status", "Unknown")
-        status_styled = f"[green]{st}[/green]" if st == "Synced" else f"[red]{st}[/red]"
+        status_styled = (
+            f"[status.ok]{st}[/status.ok]"
+            if st == "Synced"
+            else f"[status.error]{st}[/status.error]"
+        )
         rows.append(
             [
                 getattr(t, "cluster", ""),
@@ -820,7 +831,7 @@ def format_argo_rollout_analysis_table(result: Any) -> TablePayload:
     """Build a structured TablePayload for Argo Rollout metric gate analysis."""
 
     columns: list[TableColumn | str | tuple[str, str | int]] = [
-        TableColumn(header="Metric", style="bold cyan"),
+        TableColumn(header="Metric", style="accent"),
         TableColumn(header="Value", justify="right"),
         TableColumn(header="Operator"),
         TableColumn(header="Threshold", justify="right"),
@@ -830,7 +841,9 @@ def format_argo_rollout_analysis_table(result: Any) -> TablePayload:
     metric_results = getattr(result, "metric_results", [])
     for m in metric_results:
         passed = m.get("passed", False) if isinstance(m, dict) else getattr(m, "passed", False)
-        status_styled = "[green]PASSED[/green]" if passed else "[red]FAILED[/red]"
+        status_styled = (
+            "[status.ok]PASSED[/status.ok]" if passed else "[status.error]FAILED[/status.error]"
+        )
         metric_name = m.get("metric", "") if isinstance(m, dict) else getattr(m, "metric_name", "")
         val = m.get("value", 0.0) if isinstance(m, dict) else getattr(m, "value", 0.0)
         op = m.get("operator", "") if isinstance(m, dict) else getattr(m, "operator", "")
@@ -864,8 +877,8 @@ def format_tf_cost_table(
         or f"Cloud Cost Breakdown: {getattr(cost, 'directory', 'tf')} ({getattr(cost, 'source', 'infracost')})"
     )
     columns: list[TableColumn | str | tuple[str, str | int]] = [
-        TableColumn(header="Resource", style="cyan"),
-        TableColumn(header="Type", style="magenta"),
+        TableColumn(header="Resource", style="accent"),
+        TableColumn(header="Type", style="accent"),
         TableColumn(header="Hourly Cost", justify="right"),
         TableColumn(header="Monthly Cost", justify="right"),
     ]
@@ -896,7 +909,7 @@ def format_tf_cost_table(
         title=tbl_title,
         columns=columns,
         rows=rows,
-        border_style="green",
+        border_style="status.ok",
     )
 
 
@@ -904,15 +917,15 @@ def format_gitops_drift_table(events: Any) -> TablePayload:
     """Build structured TablePayload for detected GitOps manifest drift events."""
     columns: list[TableColumn | str | tuple[str, str | int]] = [
         TableColumn(header="Change Type", style="bold"),
-        TableColumn(header="Path", style="cyan"),
-        TableColumn(header="Hash", style="dim"),
+        TableColumn(header="Path", style="accent"),
+        TableColumn(header="Hash", style="muted"),
         TableColumn(header="Detected At", justify="right"),
     ]
     rows: list[list[str]] = []
-    style_map = {"modified": "yellow", "created": "green", "deleted": "red"}
+    style_map = {"modified": "status.warn", "created": "status.ok", "deleted": "status.error"}
     for event in events or []:
         ctype = str(getattr(event, "change_type", "modified"))
-        cstyle = style_map.get(ctype, "white")
+        cstyle = style_map.get(ctype, "status.info")
         ts = getattr(event, "timestamp", 0.0)
         ts_str = time.strftime("%H:%M:%S", time.localtime(ts)) if ts else "—"
         fhash = str(getattr(event, "file_hash", ""))[:12] or "—"
@@ -926,15 +939,15 @@ def format_gitops_drift_table(events: Any) -> TablePayload:
         )
     count = len(rows)
     title = f"GitOps Manifest Drift: {count} change{'s' if count != 1 else ''} detected"
-    border = "yellow" if count > 0 else "green"
+    border = "status.warn" if count > 0 else "status.ok"
     return TablePayload(title=title, columns=columns, rows=rows, border_style=border)
 
 
 def format_gitops_sync_table(results: Any) -> TablePayload:
     """Build structured TablePayload for GitOps synchronization triggers."""
     columns: list[TableColumn | str | tuple[str, str | int]] = [
-        TableColumn(header="Application", style="bold cyan"),
-        TableColumn(header="Mode", style="dim"),
+        TableColumn(header="Application", style="accent"),
+        TableColumn(header="Mode", style="muted"),
         TableColumn(header="Status"),
         TableColumn(header="Duration (s)", justify="right"),
         TableColumn(header="Files", justify="right"),
@@ -943,7 +956,7 @@ def format_gitops_sync_table(results: Any) -> TablePayload:
     rows: list[list[str]] = []
     for res in results or []:
         st = str(getattr(res, "status", "Unknown"))
-        st_style = "green" if st in ("Synced", "Triggered", "DryRun") else "red"
+        st_style = "status.ok" if st in ("Synced", "Triggered", "DryRun") else "status.error"
         files_count = len(getattr(res, "changed_files", []))
         rows.append(
             [
@@ -959,5 +972,5 @@ def format_gitops_sync_table(results: Any) -> TablePayload:
         title="GitOps Synchronization History",
         columns=columns,
         rows=rows,
-        border_style="cyan",
+        border_style="accent",
     )
