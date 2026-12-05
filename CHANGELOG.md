@@ -2,6 +2,30 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.295.0](https://github.com/dan-petty/devops-cli/compare/v0.294.0...v0.295.0) (2026-12-05)
+
+
+### Features
+
+* **github:** check App installation grant at Service start ([#5252](https://github.com/dan-petty/devops-cli/issues/5252)) ([#8616](https://github.com/dan-petty/devops-cli/issues/8616)) ([3597a62](https://github.com/dan-petty/devops-cli/commit/3597a6286712e2f0b0f4bb991f33de0d35413078))
+* **k8s:** run LogQL instant metric queries with k8s logs --metrics ([#8623](https://github.com/dan-petty/devops-cli/issues/8623)) ([3e57b05](https://github.com/dan-petty/devops-cli/commit/3e57b059af29a7e4cb0e046b05f9a4ad83c09cd7)), closes [#5486](https://github.com/dan-petty/devops-cli/issues/5486)
+* **pr:** infer describe issue from branch and add json format ([#8620](https://github.com/dan-petty/devops-cli/issues/8620)) ([b66c412](https://github.com/dan-petty/devops-cli/commit/b66c412e9a17bc34a1bf75b3daaef42721fb1963))
+* **roadmap:** add docs-audit step for docs defects ([#5155](https://github.com/dan-petty/devops-cli/issues/5155)) ([#8613](https://github.com/dan-petty/devops-cli/issues/8613)) ([979e876](https://github.com/dan-petty/devops-cli/commit/979e8765050a22ff18e72e4d48a0d251ae2c9cbf))
+* **roadmap:** add model tier trials with share routing and rules ([#8622](https://github.com/dan-petty/devops-cli/issues/8622)) ([9c9514d](https://github.com/dan-petty/devops-cli/commit/9c9514d29329c9b6d18c6f27aa2edbae9c9725d5)), closes [#5177](https://github.com/dan-petty/devops-cli/issues/5177)
+* **roadmap:** add pure due_jobs predicates and pipeline table ([#8625](https://github.com/dan-petty/devops-cli/issues/8625)) ([3d2bea3](https://github.com/dan-petty/devops-cli/commit/3d2bea39ff2fdfeddaf759691f1f791d0dddd7b9))
+* **roadmap:** extend refine tries while judge findings fall ([#4867](https://github.com/dan-petty/devops-cli/issues/4867)) ([#8614](https://github.com/dan-petty/devops-cli/issues/8614)) ([14566f2](https://github.com/dan-petty/devops-cli/commit/14566f2b56dc24e17cb735bfd940dc83fca2d1ae))
+
+
+### Bug Fixes
+
+* **k8s:** move Ollama Services and URLs to ollama namespace ([#5012](https://github.com/dan-petty/devops-cli/issues/5012)) ([#8611](https://github.com/dan-petty/devops-cli/issues/8611)) ([a0aa687](https://github.com/dan-petty/devops-cli/commit/a0aa68793c24f0c50ef3ef3f39ca812dc32f2563))
+
+
+### Code Refactoring
+
+* **adr:** supersede ADR 0005 with review rules in force ([#5243](https://github.com/dan-petty/devops-cli/issues/5243)) ([#8615](https://github.com/dan-petty/devops-cli/issues/8615)) ([4b4cec9](https://github.com/dan-petty/devops-cli/commit/4b4cec9103f046d417c4dc4c053a06dee7727400))
+* **gh:** remove classic devops gh branch-protection group ([#8619](https://github.com/dan-petty/devops-cli/issues/8619)) ([231d166](https://github.com/dan-petty/devops-cli/commit/231d166047b885d2eccbccd23c4cf6c0abac8fbd))
+
 ## [0.294.0](https://github.com/dan-petty/devops-cli/compare/v0.293.0...v0.294.0) (2026-12-05)
 
 
