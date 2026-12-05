@@ -71,6 +71,7 @@ dependencies = [
     "mdit-py-plugins==0.7.0",
     "graphql-core==3.3.2",
     "statsmodels==0.15.0",
+    "scipy==1.18.1",
     "prometheus-client==0.26.0",
     "gidgethub==6.0.1",
     "cachetools==8.0.5",
@@ -390,10 +391,9 @@ enable_error_code = ["ignore-without-code"]
 # which runs the `--jq` filter of `devops gh api --paginate` (#4737).
 mypy_path = "typings"
 
-# statsmodels ships no type information; `devops review score` calls its fleiss_kappa and
-# aggregate_raters (#1138).
+# statsmodels and scipy ship no type information (#1138, #5177).
 [[tool.mypy.overrides]]
-module = "statsmodels.*"
+module = ["scipy.*", "statsmodels.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

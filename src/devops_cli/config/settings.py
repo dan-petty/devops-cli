@@ -15,6 +15,7 @@ import types
 import typing
 from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass, field
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
@@ -2280,6 +2281,60 @@ class RoadmapStateConfig(BaseModel):
         )
 
 
+class TrialMode(StrEnum):
+    """Execution mode for a roadmap model trial (#5177)."""
+
+    SHADOW = "shadow"
+    SHARE = "share"
+
+
+class TrialReason(StrEnum):
+    """Target tier rationale for a roadmap model trial (#5177)."""
+
+    LOCAL = "local"
+    FRONTIER = "frontier"
+
+
+class ModelTrialConfig(BaseModel):
+    """Configuration for a model tier trial on a roadmap task (#5177)."""
+
+    model_config = ConfigDict(extra="forbid", validate_assignment=True, hide_input_in_errors=True)
+
+    task: str = Field(min_length=1, description="Task name under `ai.tasks` or `decision_model`")
+    candidate: str = Field(min_length=1, description="Candidate gateway model or route")
+    mode: TrialMode = Field(description="`shadow` (record beside current) or `share` (route share)")
+    share: float = Field(
+        default=0.2,
+        ge=0.0,
+        le=1.0,
+        description="Share of items routed to `candidate` when `mode` is `share`",
+    )
+    min_attempts: int = Field(
+        default=30,
+        ge=1,
+        description="Minimum attempts per arm before statistical comparison unless `max_days` elapses",
+    )
+    max_days: int = Field(
+        default=7,
+        ge=1,
+        description="Maximum trial duration in days before statistical evaluation runs",
+    )
+    reason: TrialReason = Field(
+        description="Tier rationale (`local` requires grade 80 and <=25% cost/time increase; `frontier` holds current grade)",
+    )
+    name: str | None = Field(
+        default=None,
+        description="Optional explicit trial identifier logged as `trial=<name>`",
+    )
+
+    @property
+    def trial_name(self) -> str:
+        """Normalized identifier recorded on attempt result lines and trial records."""
+        raw = self.name.strip() if self.name else f"{self.task}-{self.candidate}"
+        cleaned = re.sub(r"[^A-Za-z0-9_.-]+", "-", raw).strip("-")
+        return cleaned[:64] if cleaned else self.task
+
+
 class RoadmapConfig(BaseModel):
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
@@ -2323,6 +2378,14 @@ class RoadmapConfig(BaseModel):
         default_factory=dict,
         description='The mode of each decision point of the roadmap jobs (ADR 0044, #4847), by the name of the point, as a JSON object such as `{"brain.reference_relevance": "shadow"}`. `off` runs nothing. `rule` runs the deterministic rule and guards without a cuts file and records any configured model answers without acting. `shadow` runs the resolver chain (guards, proven rule, then the model of `ai.decision_model`, then the current behavior), records its band and the real result, and changes nothing. `on` lets the band act once fitted cuts pass the fit bar. A point that is not in the mapping is off. A key that names no registered point stops the settings from loading. A point in `shadow` or in `on` needs a cuts file in the repository for its fitted cuts, and the load stops when the file is absent',
     )
+    model_trials: Annotated[list[ModelTrialConfig], Variable()] = Field(
+        default_factory=list,
+        description=(
+            "Model-tier trials for roadmap workflows (#5177). Each entry names `task`, "
+            "`candidate`, `mode` (`shadow` or `share`), `share`, `min_attempts`, `max_days`, "
+            "and `reason` (`local` or `frontier`). Defaults to empty (no active trial)"
+        ),
+    )
 
     @model_validator(mode="after")
     def _stage_job_timeouts_nest(self) -> RoadmapConfig:
@@ -2333,6 +2396,23 @@ class RoadmapConfig(BaseModel):
                 "roadmap.stage.time_budget_seconds must be above roadmap.mcp.timeout_seconds"
             )
         return self
+
+    @field_validator("model_trials", mode="before")
+    @classmethod
+    def _parse_model_trials(cls, value: Any) -> Any:
+        """Parse `roadmap.model_trials` from a JSON list when passed through an env variable."""
+        if isinstance(value, str):
+            text = value.strip()
+            if not text:
+                return []
+            try:
+                parsed = json.loads(text)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"roadmap.model_trials must be a JSON list: {exc.msg}") from exc
+            if not isinstance(parsed, list):
+                raise ValueError("roadmap.model_trials must be a JSON list of trial objects")
+            return parsed
+        return value
 
     @field_validator("decisions", mode="before")
     @classmethod
