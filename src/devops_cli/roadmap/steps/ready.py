@@ -13,8 +13,12 @@ import logging
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
-from devops_cli.config.constants import CONST_GH_CLI
-from devops_cli.exceptions import RoadmapImplementError
+from devops_cli.config.constants import CONST_EXIT_TEMPFAIL, CONST_GH_CLI
+from devops_cli.exceptions import (
+    GitHubOperationError,
+    GitHubRateLimitError,
+    RoadmapImplementError,
+)
 from devops_cli.github.check_verdict import CheckVerdictSummary, read_check_runs
 from devops_cli.github.client import PullStatus
 from devops_cli.github.rate_limiter import run_gh
@@ -58,11 +62,37 @@ def read_ready_draft(
     return read_draft(repo, pull, pull=status, checks=checks, store=store, client=client)
 
 
+def _is_retryable_ready_error(output: str) -> bool:
+    """Whether `gh pr ready` output indicates a transient GraphQL hold or rate limit (#5505)."""
+    lower = output.lower()
+    return any(
+        token in lower
+        for token in (
+            "rate limit",
+            "graphql",
+            "try again",
+            "502",
+            "503",
+            "504",
+            "429",
+            "timeout",
+            "timed out",
+            "temporarily unavailable",
+        )
+    )
+
+
 def _check_head(repo: str, pull: int, expected_head: str | None) -> None:
     """Raise `RoadmapImplementError` when the remote head of `pull` is not `expected_head`."""
     if expected_head:
         client = get_github_session().client
-        status = client.get_pull_status(repo, pull)
+        try:
+            status = client.get_pull_status(repo, pull)
+        except GitHubRateLimitError as exc:
+            raise RoadmapImplementError(str(exc), exit_code=CONST_EXIT_TEMPFAIL) from exc
+        except GitHubOperationError as exc:
+            code = CONST_EXIT_TEMPFAIL if _is_retryable_ready_error(str(exc)) else None
+            raise RoadmapImplementError(str(exc), exit_code=code) from exc
         if status.head_sha != expected_head:
             raise RoadmapImplementError(
                 f"PR #{pull} head moved: current {status.head_sha[:12]} does not match "
@@ -114,8 +144,10 @@ def _run_ready(repo: str, pull: int, expected_head: str | None, *, undo: bool = 
     if done.returncode != 0:
         raw_output = (done.stderr or done.stdout or "").strip()
         output = mask_secrets(raw_output)
+        code = CONST_EXIT_TEMPFAIL if _is_retryable_ready_error(raw_output) else None
         err = RoadmapImplementError(
-            MESSAGES.roadmap.implement_stop_ready_failed.format(output=output)
+            MESSAGES.roadmap.implement_stop_ready_failed.format(output=output),
+            exit_code=code,
         )
         setattr(err, "output", raw_output)
         raise err

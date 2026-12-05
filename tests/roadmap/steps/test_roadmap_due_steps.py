@@ -62,26 +62,37 @@ def test_due_steps_ready(is_bot: bool, is_plan: bool, expected_steps: tuple[DueS
 
 
 @pytest.mark.parametrize(
-    ("is_bot", "delivery", "conflict_repairs", "conflict_ended", "labels", "expected_values"),
+    (
+        "is_bot",
+        "draft",
+        "delivery",
+        "conflict_repairs",
+        "conflict_ended",
+        "labels",
+        "expected_values",
+    ),
     [
-        (True, True, False, False, (), ["stop"]),
-        (True, True, True, False, (), ["fix_conflict"]),
-        (True, True, True, True, (), ["stop"]),
-        (True, False, False, False, (), ["fix_conflict"]),
-        (True, False, False, False, ("owner/person",), []),
-        (False, False, False, False, (), ["comment_conflict"]),
+        (True, True, True, False, False, (), ["stop"]),
+        (True, True, True, True, False, (), ["fix_conflict"]),
+        (True, True, True, True, True, (), ["stop"]),
+        (True, True, False, False, False, (), ["fix_conflict"]),
+        (True, False, False, False, False, (), ["draft"]),
+        (True, True, False, False, False, ("owner/person",), []),
+        (False, False, False, False, False, (), ["comment_conflict"]),
     ],
     ids=[
         "delivery-draft-mode-not-on",
         "delivery-draft-mode-on",
         "delivery-draft-ended",
-        "bot",
+        "bot-draft",
+        "bot-ready",
         "claimed-bot",
         "person",
     ],
 )
 def test_due_steps_conflict(
     is_bot: bool,
+    draft: bool,
     delivery: bool,
     conflict_repairs: bool,
     conflict_ended: bool,
@@ -89,12 +100,14 @@ def test_due_steps_conflict(
     expected_values: list[str],
 ) -> None:
     """A CONFLICT verdict gives one comment per head for person PRs, nothing for a claimed bot PR,
-    `fix_conflict` for an unclaimed bot PR (or a delivery draft in mode `on` whose unit has not
-    ended), and `stop` for a delivery draft that no repair owner takes (#5028, #6559)."""
+    `draft` for an unclaimed ready bot PR (#5505), `fix_conflict` for an unclaimed bot draft (or
+    delivery draft in mode `on` whose unit has not ended), and `stop` for a delivery draft that no
+    repair owner takes (#5028, #6559)."""
     state = WatchState(
         pull=102,
         head_sha="b" * 40,
         checks=_passing_checks(),
+        draft=draft,
         mergeable=False,
         mergeable_state="dirty",
         is_bot=is_bot,
@@ -111,24 +124,26 @@ def test_due_steps_conflict(
 
 
 @pytest.mark.parametrize(
-    ("is_bot", "check_name", "expected_steps"),
+    ("is_bot", "draft", "check_name", "expected_steps"),
     [
-        (True, "Tests & Coverage", (DueStep.FIX_CHECKS,)),
-        (True, "Static Analysis", (DueStep.FIX_CHECKS,)),
-        (True, "ci-infra-check", ()),
-        (True, "Semantic PR title", ()),
-        (False, "Tests & Coverage", ()),
-        (False, "ci-infra-check", ()),
+        (True, True, "Tests & Coverage", (DueStep.FIX_CHECKS,)),
+        (True, True, "Static Analysis", (DueStep.FIX_CHECKS,)),
+        (True, True, "ci-infra-check", ()),
+        (True, True, "Semantic PR title", ()),
+        (True, False, "Tests & Coverage", (DueStep.DRAFT,)),
+        (False, False, "Tests & Coverage", ()),
+        (False, False, "ci-infra-check", ()),
     ],
 )
 def test_due_steps_failed(
-    is_bot: bool, check_name: str, expected_steps: tuple[DueStep, ...]
+    is_bot: bool, draft: bool, check_name: str, expected_steps: tuple[DueStep, ...]
 ) -> None:
-    """FAILED verdict gives fix_checks for a bot PR whose check failed with the class test, lint
-    or types (#5027), and nothing for a CI_INFRA failure or a person's PR."""
+    """FAILED verdict gives `draft` for a ready bot PR (#5505), `fix_checks` for a draft bot PR
+    whose check failed with test, lint or types (#5027), and nothing for CI_INFRA or person PRs."""
     state = WatchState(
         pull=103,
         head_sha="c" * 40,
+        draft=draft,
         checks=_failing_checks(check_name),
         is_bot=is_bot,
     )
@@ -183,22 +198,25 @@ def test_the_draft_of_a_stopped_item_gets_no_fix_unit() -> None:
 
 @pytest.mark.parametrize("draft", [True, False], ids=["draft", "ready"])
 @pytest.mark.parametrize(
-    ("claimed", "labels", "expected_steps"),
+    ("claimed", "labels", "expected_draft", "expected_ready"),
     [
-        (False, (), (DueStep.FIX_CHECKS,)),
-        (True, (), ()),
-        (False, ("owner/agent",), ()),
-        (False, ("owner/service",), (DueStep.FIX_CHECKS,)),
+        (False, (), (DueStep.FIX_CHECKS,), (DueStep.DRAFT,)),
+        (True, (), (), ()),
+        (False, ("owner/agent",), (), ()),
+        (False, ("owner/service",), (DueStep.FIX_CHECKS,), (DueStep.DRAFT,)),
     ],
     ids=["no-claim", "claimed-item", "claimed-pull", "claim-of-the-service"],
 )
 def test_a_failed_check_of_a_claimed_bot_pull_request_gets_no_fix_unit(
-    claimed: bool, labels: tuple[str, ...], expected_steps: tuple[DueStep, ...], draft: bool
+    claimed: bool,
+    labels: tuple[str, ...],
+    expected_draft: tuple[DueStep, ...],
+    expected_ready: tuple[DueStep, ...],
+    draft: bool,
 ) -> None:
-    """A bot pull request with a failed test check, a draft or a ready one, gets `fix_checks` only
-    while no agent and no person claims its item or the pull request. The step `fix-checks`
-    refuses a claimed item, so a unit on it always stops (#8177). The claim of the Service holds
-    nothing against its jobs."""
+    """A bot pull request with a failed test check gets `fix_checks` (draft) or `draft` (ready,
+    #5505) only while no agent and no person claims its item or the pull request (#8177)."""
+    expected_steps = expected_draft if draft else expected_ready
     state = WatchState(
         pull=110,
         head_sha="d" * 40,

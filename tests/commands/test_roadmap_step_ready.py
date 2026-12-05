@@ -9,6 +9,8 @@ from typing import Any
 import pytest
 
 from devops_cli.exceptions import RoadmapImplementError
+from tests.support.fakes.github import GitHubApiFake, github_json
+from tests.support.fakes.process import ProcessAnswer, ProcessFake
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -92,6 +94,36 @@ def test_ready_cmd_dry_run_exits_zero(cli: Cli) -> None:
         "--dry-run",
     )
     assert result.exit_code == 0
+
+
+def test_ready_cmd_retryable_hold_exits_75(
+    cli: Cli, github_api_and_gh: tuple[GitHubApiFake, ProcessFake]
+) -> None:
+    """When `gh pr ready` fails with a retryable GraphQL hold, the step exits 75 (#5505)."""
+    api, process = github_api_and_gh
+    api.route(
+        "GET",
+        "/repos/owner/repo/pulls/42",
+        github_json({"state": "open", "draft": True, "head": {"sha": "1234567890ab"}}),
+    )
+    process.answer(
+        "gh pr ready",
+        ProcessAnswer(stdout="", stderr="GraphQL error: try again later", returncode=1),
+    )
+
+    result = cli(
+        "roadmap",
+        "step",
+        "ready",
+        "--repo",
+        "owner/repo",
+        "--pull",
+        "42",
+        "--head",
+        "1234567890ab",
+        "--force",
+    )
+    assert result.exit_code == 75
 
 
 def test_ready_cmd_invalid_repo_exits_one(cli: Cli) -> None:

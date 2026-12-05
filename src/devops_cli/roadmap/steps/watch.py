@@ -6,14 +6,16 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Final
+from typing import Any, Final
 
 from devops_cli.config.constants import (
     CONST_CI_TEST_JOB_NAME,
+    CONST_ROADMAP_WATCH_MAX_DRAFT_CYCLES,
 )
+from devops_cli.config.settings import load_settings
 from devops_cli.github.check_verdict import CheckBucket, CheckVerdictSummary, PRCheckItem
 from devops_cli.github.merge_readiness import merge_conflict
 from devops_cli.github.pr_threads import ReviewThread
@@ -25,7 +27,7 @@ from devops_cli.roadmap.failure import (
     classify_failure,
 )
 from devops_cli.roadmap.pr_verdict import VERDICT_LABEL_NAMES
-from devops_cli.roadmap.stores.store import FixChecksResult
+from devops_cli.roadmap.stores.store import FixChecksResult, WatchRecordKey
 
 logger = logging.getLogger(__name__)
 
@@ -54,9 +56,10 @@ class PRVerdict(StrEnum):
 
 
 class DueStep(StrEnum):
-    """The due steps that a pull request verdict routes to (#5024)."""
+    """The due steps that a pull request verdict routes to (#5024, #5505)."""
 
     READY = "ready"
+    DRAFT = "draft"
     COMMENT_CONFLICT = "comment_conflict"
     STOP = "stop"
     FIX_CHECKS = "fix_checks"
@@ -125,19 +128,74 @@ class WatchState:
     conflict_ended: bool = False
     review_head: str = ""
     fix_checks_result: str = ""
+    draft_cycles: int = 0
+    required_checks: frozenset[str] | None = None
 
     @property
     def bot(self) -> bool:
         """Whether this pull request was created by the Service or App bot."""
         if self.is_bot:
             return True
-        if self.author:
-            return (
-                self.author.endswith("[bot]")
-                or self.author.startswith("app/")
-                or self.author == "devops-cli-service"
-            )
+        return is_app_bot_author(self.author)
+
+
+_MAX_CYCLE_ENTRIES: Final[int] = 8
+
+
+def is_app_bot_author(author: str) -> bool:
+    """Whether `author` matches the configured App bot login (#5505).
+
+    When `service.github_app.slug` is configured, matches `<slug>[bot]`, `<slug>`, or
+    `app/<slug>`. Without a configured slug (such as unconfigured tests), matches standard bot
+    suffixes or `devops-cli-service`.
+    """
+    if not author:
         return False
+    app = load_settings().service.github_app
+    if app.slug:
+        return author in {app.bot_login, app.slug, f"app/{app.slug}"}
+    return author.endswith("[bot]") or author.startswith("app/") or author == "devops-cli-service"
+
+
+def _read_cycle_map(raw: str | None) -> dict[str, int]:
+    """Parse stored per-pull draft cycle counts from `watch.cycles`."""
+    if not raw:
+        return {}
+    stripped = raw.strip()
+    if not stripped:
+        return {}
+    if stripped.isdigit():
+        return {}
+    try:
+        parsed = json.loads(stripped)
+    except ValueError:
+        return {}
+    if not isinstance(parsed, dict):
+        return {}
+    out: dict[str, int] = {}
+    for key, val in parsed.items():
+        if isinstance(val, int) and not isinstance(val, bool) and val >= 0:
+            out[str(key)] = val
+    return out
+
+
+def watch_cycles(record: Mapping[Any, Any], pull: int) -> int:
+    """Return the recorded draft cycle count for `pull` from `watch.cycles` (#5505)."""
+    raw = record.get(WatchRecordKey.CYCLES)
+    if not raw:
+        return 0
+    stripped = str(raw).strip()
+    if stripped.isdigit():
+        return int(stripped)
+    return _read_cycle_map(stripped).get(str(pull), 0)
+
+
+def increment_watch_cycles(record: Mapping[Any, Any], pull: int) -> str:
+    """Return updated `watch.cycles` JSON with `pull`'s cycle count incremented by 1 (#5505)."""
+    counts = _read_cycle_map(record.get(WatchRecordKey.CYCLES))
+    counts[str(pull)] = watch_cycles(record, pull) + 1
+    bounded = dict(list(counts.items())[-_MAX_CYCLE_ENTRIES:])
+    return json.dumps(bounded, sort_keys=True)
 
 
 def _first_failure(failing: Sequence[PRCheckItem]) -> PRCheckItem:
@@ -339,14 +397,27 @@ def _owner_holds(state: WatchState) -> bool:
     return state.stopped or state.claimed or bool(claim_labels(state.labels))
 
 
+def _has_failed_required_check(state: WatchState) -> bool:
+    """Whether a required check (or any FAIL check when required set is unknown) failed."""
+    return any(
+        check.bucket is CheckBucket.FAIL
+        and (state.required_checks is None or check.name in state.required_checks)
+        for check in _check_items(state)
+    )
+
+
 def _failed_steps(state: WatchState) -> tuple[DueStep, ...]:
-    """The due step of a bot pull request with a failed check. A delivery draft gets `fix_checks`
-    only when a unit owns the check (`repair_owner`), else `stop`: no actor takes the draft
-    (#6559). The pull request of a stopped or claimed item gets neither (`_owner_holds`): a person
-    or an agent owns it, and the ready path leaves it too. Another bot pull request gets
-    `fix_checks` for the check that `fix_checks_check` names (#5027)."""
+    """The due step of a bot pull request with a failed check (#5027, #6559, #5505)."""
     if _owner_holds(state):
         return ()
+    if not state.draft and not state.delivery:
+        if not _has_failed_required_check(state):
+            return ()
+        return (
+            (DueStep.DRAFT,)
+            if state.draft_cycles < CONST_ROADMAP_WATCH_MAX_DRAFT_CYCLES
+            else (DueStep.STOP,)
+        )
     if state.delivery:
         if repair_owner(state) is not None:
             return (DueStep.FIX_CHECKS,)
@@ -355,11 +426,17 @@ def _failed_steps(state: WatchState) -> tuple[DueStep, ...]:
 
 
 def _conflict_steps(state: WatchState) -> tuple[DueStep, ...]:
-    """The due step of a pull request with a `CONFLICT` verdict (#5028, #6559)."""
+    """The due step of a pull request with a `CONFLICT` verdict (#5028, #6559, #5505)."""
     if not state.bot:
         return (DueStep.COMMENT_CONFLICT,)
     if _owner_holds(state):
         return ()
+    if not state.draft and not state.delivery:
+        return (
+            (DueStep.DRAFT,)
+            if state.draft_cycles < CONST_ROADMAP_WATCH_MAX_DRAFT_CYCLES
+            else (DueStep.STOP,)
+        )
     if state.delivery:
         if state.conflict_repairs and not state.conflict_ended:
             return (DueStep.FIX_CONFLICT,)

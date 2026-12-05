@@ -41,6 +41,20 @@ def watch_cmd(
         print_error("Pass --pull <number>.")
         raise typer.Exit(1)
     if dry_run or is_dry_run():
+        target = _repository(repo)
+        write_stdout(
+            json.dumps(
+                {
+                    "job": "watch",
+                    "repo": target,
+                    "pull": pull,
+                    "head": head,
+                    "dry_run": True,
+                    "action": "dry_run",
+                }
+            )
+            + "\n"
+        )
         return
 
     from devops_cli.roadmap.steps.watch import watch
@@ -50,7 +64,7 @@ def watch_cmd(
         verdict = watch(target, pull, expected_head=head)
     except DevOpsCLIError as exc:
         print_error(f"Could not watch PR #{pull}: {exc}", safe=True)
-        raise typer.Exit(1) from exc
+        raise typer.Exit(exc.exit_code) from exc
 
     payload = {
         "job": "watch",

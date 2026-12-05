@@ -940,6 +940,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "other",
         "fallback 28-day observation window when 14d holds fewer than 30 outcomes (#4871)",
     ),
+    "CONST_ROADMAP_WATCH_MAX_DRAFT_CYCLES": (
+        "kept",
+        "maximum draft watch cycles on a Ready item pull request before stopping (#5505)",
+    ),
 }
 
 

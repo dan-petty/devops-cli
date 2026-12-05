@@ -268,6 +268,7 @@ def test_a_bot_pull_request_with_a_failed_test_check_gets_one_fix_job_and_no_git
     node = _graphql_pr_node(
         number=pr_num,
         head=HEAD_FAIL,
+        is_draft=True,
         body=f"Closes #{issue}",
         author="devops-cli-service",
     )
@@ -413,7 +414,11 @@ def test_a_kubernetes_or_configuration_error_of_the_fix_round_does_not_fail_the_
     )
     pr_num = store.seed_pull("feat: delivery PR", head_ref=f"feat/{issue}-deliv")
     node = _graphql_pr_node(
-        number=pr_num, head=HEAD_FAIL, body=f"Closes #{issue}", author="devops-cli-service"
+        number=pr_num,
+        head=HEAD_FAIL,
+        is_draft=True,
+        body=f"Closes #{issue}",
+        author="devops-cli-service",
     )
     _route_graphql(github_api, [node])
     github_api.route(
@@ -1996,6 +2001,7 @@ def test_watch_row_skips_fix_checks_job_when_pull_head_moved_after_verdict(
     node = _graphql_pr_node(
         number=pr_num,
         head=HEAD_FAIL,
+        is_draft=True,
         body=f"Closes #{issue}",
         author="devops-cli-service",
     )
