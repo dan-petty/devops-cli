@@ -268,7 +268,8 @@ def check_in(
     if item is None or item.job_record.get(StageRecordKey.JOB) != job:
         return None
     if item.job_record.get(StageRecordKey.PR) and (
-        failure is not None or result == StageJobEnd.EVICTED
+        failure is not None
+        or result in {StageJobEnd.EVICTED.value, "gone", "evicted", "oom", "failed", "deadline"}
     ):
         result, failure, marks = StageJobEnd.SUCCEEDED.value, None, None
     written: dict[StageRecordKey, str | None] = {

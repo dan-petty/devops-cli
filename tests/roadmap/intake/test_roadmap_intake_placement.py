@@ -27,12 +27,19 @@ def test_the_writes_follow_the_order_that_leaves_priority_last(roadmap: Roadmap)
     number = roadmap.issue("feat: one")
     writes = roadmap.run(FakeModel(proposals={"feat: one": {"priority": "P1-High"}}))
     assert [(w.operation, w.key) for w in writes] == [
+        ("set_mark", "intake.job"),
+        ("set_mark", "intake.job_at"),
+        ("set_mark", "intake.job_deadline"),
         ("label_issue", None),
         ("set_fields", "Status"),
         ("set_fields", "Value"),
         ("set_fields", "Effort"),
         ("comment", None),
         ("set_field", "Priority"),
+        ("set_mark", "intake.job_result"),
+        ("set_mark", "intake.job"),
+        ("set_mark", "intake.job_at"),
+        ("set_mark", "intake.job_deadline"),
     ]
     assert {w.number for w in writes} == {number}
 
@@ -83,9 +90,16 @@ def test_a_candidate_with_a_value_a_person_set_gets_only_its_empty_fields(
         ("New", "P2-Medium", "High", "Low", LATER),
         ("type/docs",),
         [
+            ("set_mark", "intake.job"),
+            ("set_mark", "intake.job_at"),
+            ("set_mark", "intake.job_deadline"),
             ("set_fields", "Status"),
             ("set_fields", "Effort"),
             ("set_field", "Priority"),
+            ("set_mark", "intake.job_result"),
+            ("set_mark", "intake.job"),
+            ("set_mark", "intake.job_at"),
+            ("set_mark", "intake.job_deadline"),
         ],
         [],
         False,

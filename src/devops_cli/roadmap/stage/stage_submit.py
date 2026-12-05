@@ -11,7 +11,7 @@ that ended with no check-in (`stage_job.check_in`). The record is text of the is
 author can edit, so the round acts on a listed Job only when the item label of the Job, which the
 Service sets, names the item. The round reads its items before it lists the Jobs, so a Job can
 check in between the two: `check_in` reads the item again, and an item that no check-out names now
-is no recovery. Recovery runs only when the stage row runs, until the poll of #5524.
+is no recovery. Recovery runs in the poll (`checkout.recover_checkouts`, #5524), not in the stage round.
 
 - `evicted`: the Job is gone, such as a Job that a person or a drain deleted. The item is due at
   once, and the round records the count of these ends on the body in `stage.evictions`. The
@@ -56,7 +56,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -67,7 +67,6 @@ from pydantic import BaseModel, ConfigDict
 from devops_cli.config.constants import (
     CONST_ROADMAP_IMPLEMENT_JOB_LOG_LINES,
     CONST_ROADMAP_STAGE_FREE_EVICTIONS,
-    CONST_ROADMAP_STAGE_JOB_OVERRUN_SECONDS,
     CONST_SERVICE_METRIC_STAGE_JOBS,
 )
 from devops_cli.config.settings import load_settings
@@ -109,8 +108,6 @@ from devops_cli.telemetry.metrics import GLOBAL_METRICS
 
 logger = logging.getLogger(__name__)
 
-# The reason of the condition Failed of a Job over its `activeDeadlineSeconds`.
-_DEADLINE_EXCEEDED: Final[str] = "DeadlineExceeded"
 # The message of a pod failure policy rule names the exit code of the container.
 _EXIT_CODE: Final = re.compile(r"exit code (\d+)")
 _NONE: Final[str] = "none"
@@ -173,28 +170,6 @@ def _count(repo: str, result: str, failure: FailureClass | None = None) -> None:
     )
 
 
-def _time(item: Item, key: StageRecordKey) -> datetime | None:
-    try:
-        return datetime.fromisoformat(item.job_record.get(key) or "")
-    except ValueError:
-        return None
-
-
-def _end_of(job: ClusterJob | None, item: Item, now: datetime) -> StageJobEnd | None:
-    """The end of the Job of a check-out, or None while it runs inside its deadline."""
-    if job is None:
-        return StageJobEnd.EVICTED
-    if job.state is JobState.SUCCEEDED:
-        return StageJobEnd.SUCCEEDED
-    if job.state is JobState.FAILED:
-        return StageJobEnd.DEADLINE if job.reason == _DEADLINE_EXCEEDED else StageJobEnd.FAILED
-    deadline = _time(item, StageRecordKey.JOB_DEADLINE)
-    overrun = timedelta(seconds=CONST_ROADMAP_STAGE_JOB_OVERRUN_SECONDS)
-    if deadline is not None and now > deadline + overrun:
-        return StageJobEnd.DEADLINE
-    return None
-
-
 def _evictions(item: Item) -> Evictions:
     """The evictions of the body of `item` with this one: a record of another body, or no
     record, starts at 1."""
@@ -236,55 +211,55 @@ def _failure_of(
     return None
 
 
-def _recover(
+def _stage_end_for_class(cls: str) -> StageJobEnd:
+    """Map a poll recovery class name to its `StageJobEnd` category."""
+    if cls in {"gone", "evicted"}:
+        return StageJobEnd.EVICTED
+    if cls == "deadline":
+        return StageJobEnd.DEADLINE
+    if cls == "succeeded":
+        return StageJobEnd.SUCCEEDED
+    return StageJobEnd.FAILED
+
+
+def recover_stage_checkout(
     store: RoadmapStore,
     api: ClusterJobs,
-    held: Mapping[str, ClusterJob],
+    *,
     repo: str,
+    item: Item,
+    unit: str,
+    cls: str,
+    job_obj: ClusterJob | None,
     now: datetime,
-) -> tuple[list[Recovered], list[str]]:
-    """Check in for each Job of a check-out that ended with no check-in, as the module says. The
-    recovered items, and the Jobs that the round deleted. A listed Job whose item label is not the
-    item of the check-out is not the Job of that item: the round leaves it and the item alone."""
-    recovered: list[Recovered] = []
-    deleted: list[str] = []
-    for item in store.items():
-        name = item.job_record.get(StageRecordKey.JOB)
-        if not name:
-            continue
-        job = held.get(name)
-        if job is not None and job.labels.get(ITEM_LABEL) != str(item.number):
-            continue
-        if (end := _end_of(job, item, now)) is None:
-            continue
-        evictions = _evictions(item)
-        failure = _failure_of(api, job, end, evictions)
-        try:
-            if job is not None and job.state is JobState.RUNNING:
-                api.delete_job(name)
-                deleted.append(name)
-            marks: dict[StageRecordKey, str | None] = {}
-            if end is StageJobEnd.EVICTED and failure is None:
-                marks[StageRecordKey.EVICTIONS] = evictions.record
-            written = check_in(
-                store,
-                item.number,
-                repo=repo,
-                job=name,
-                result=end.value,
-                now=now,
-                failure=failure,
-                marks=marks,
-                log_line=not (job is not None and LINE_PREFIX in _log_tail(api, job.name)),
-            )
-        except GitHubNotAnIssueError as gone:
-            gone.require_issue(item.number)
-            continue
-        if written is None:
-            continue
-        _count(repo, written.result, written.failure)
-        recovered.append(Recovered(item.number, name, StageJobEnd(written.result), written.failure))
-    return recovered, deleted
+) -> str | None:
+    """Apply stage failure/eviction accounting and check in a stale `stage.job` (#4559, #5524)."""
+    if job_obj is not None and job_obj.labels.get(ITEM_LABEL) != str(item.number):
+        return None
+    end = _stage_end_for_class(cls)
+    evictions = _evictions(item)
+    failure = FailureClass.OOM if cls == "oom" else _failure_of(api, job_obj, end, evictions)
+    marks: dict[StageRecordKey, str | None] = {}
+    if end is StageJobEnd.EVICTED and failure is None:
+        marks[StageRecordKey.EVICTIONS] = evictions.record
+    written = check_in(
+        store,
+        item.number,
+        repo=repo,
+        job=unit,
+        result=cls,
+        now=now,
+        failure=failure,
+        marks=marks,
+        log_line=not (job_obj is not None and LINE_PREFIX in _log_tail(api, job_obj.name)),
+    )
+    if written is None:
+        return None
+    metric_result = (
+        StageJobEnd.SUCCEEDED.value if written.result == StageJobEnd.SUCCEEDED.value else end.value
+    )
+    _count(repo, metric_result, written.failure)
+    return written.result
 
 
 def _of_repo(job: ClusterJob, ref: RepoRef) -> bool:
@@ -366,10 +341,9 @@ def run_stage_round(
     ref = RepoRef(repo)
     listed = api.list_jobs(stage_jobs_selector())
     held = {job.name: job for job in listed if _of_repo(job, ref)}
-    recovered, deleted = _recover(store, api, held, repo, at)
-    running = [
-        job for job in held.values() if job.state is JobState.RUNNING and job.name not in deleted
-    ]
+    recovered: tuple[Recovered, ...] = ()
+    deleted: list[str] = []
+    running = [job for job in held.values() if job.state is JobState.RUNNING]
     elsewhere = sum(1 for job in listed if job.state is JobState.RUNNING and job.name not in held)
     stage_slots = max(load_settings().roadmap.stage.jobs - len(running) - elsewhere, 0)
     slots = min(stage_slots, model_slots(api).for_new) if stage_slots else 0
@@ -409,7 +383,7 @@ def run_stage_round(
     swept = sync_statuses(store, repo=repo, planned=read.planned).failed
     return StageSubmitResult(
         read.plan,
-        recovered=tuple(recovered),
+        recovered=recovered,
         created=tuple(created),
         existed=tuple(existed),
         deleted=tuple(deleted),
@@ -423,5 +397,6 @@ __all__ = [
     "Recovered",
     "StageSubmitResult",
     "job_name_of",
+    "recover_stage_checkout",
     "run_stage_round",
 ]

@@ -98,6 +98,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "other",
         "schedule interval of the priority-inheritance row (#5510)",
     ),
+    "DEFAULT_ROADMAP_RECOVER_INTERVAL_MINUTES": (
+        "other",
+        "schedule interval of the checkout recovery poll row (#5524)",
+    ),
     "CONST_ROADMAP_REFINE_INVESTIGATION_MAX_REQUESTS": (
         "guard",
         "was 12; the window ends the run first",

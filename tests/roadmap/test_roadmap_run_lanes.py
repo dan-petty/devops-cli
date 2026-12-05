@@ -372,6 +372,7 @@ def test_the_implement_row_is_due_on_the_status_lane_by_its_interval_and_by_no_h
         return poll_round(seeded_store, tmp_path, table=lane_table(NO_MODEL_ROWS), batch=batch)
 
     fresh = {
+        "recover": NOW - timedelta(minutes=1),
         "metrics": NOW - timedelta(minutes=1),
         "inherit": NOW - timedelta(minutes=1),
         "watch": NOW - timedelta(minutes=1),
@@ -393,6 +394,7 @@ def test_the_implement_row_is_due_on_the_status_lane_by_its_interval_and_by_no_h
 
     assert (first, too_soon, seven_minutes, hinted) == (
         (
+            "recover",
             "metrics",
             "implement",
             "watch",
@@ -455,6 +457,7 @@ def test_each_lanes_success_stays_in_schedule_json_when_their_rounds_interleave(
     )
     assert (ran, read_schedule(tmp_path)) == (
         (
+            "recover",
             "metrics",
             "implement",
             "watch",
@@ -475,6 +478,7 @@ def test_each_lanes_success_stays_in_schedule_json_when_their_rounds_interleave(
             "refine": later.isoformat(),
             "alternatives": later.isoformat(),
             "split": later.isoformat(),
+            "recover": NOW.isoformat(),
             "metrics": NOW.isoformat(),
             "implement": NOW.isoformat(),
             "watch": NOW.isoformat(),

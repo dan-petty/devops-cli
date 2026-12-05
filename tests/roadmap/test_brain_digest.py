@@ -546,7 +546,7 @@ def test_a_digest_of_eleven_entries_records_ten_used_entries_in_one_write(
     assert (
         item.job_record.get(AlternativesRecordKey.BRAIN_USED),
         store.writes[before:],
-    ) == (" ".join(used[:10]), ["set_marks", "comment"])
+    ) == (" ".join(used[:10]), ["set_marks", "set_marks", "comment"])
 
 
 @pytest.mark.usefixtures("searches", "roadmap_state_valkey")

@@ -81,6 +81,7 @@ def test_service_wiring(cli: Callable[..., Any], server_starter: Any) -> None:
     ) == (
         0,
         [
+            "recover",
             "metrics",
             "implement",
             "watch",

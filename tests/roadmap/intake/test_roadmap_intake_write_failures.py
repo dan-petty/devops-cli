@@ -70,8 +70,15 @@ def test_a_run_that_stops_after_the_batched_write_is_finished_by_the_next_run(
         1,
         ("type/feature",),
         [
+            ("set_mark", "intake.job"),
+            ("set_mark", "intake.job_at"),
+            ("set_mark", "intake.job_deadline"),
             ("comment", None),
             ("set_field", "Priority"),
+            ("set_mark", "intake.job_result"),
+            ("set_mark", "intake.job"),
+            ("set_mark", "intake.job_at"),
+            ("set_mark", "intake.job_deadline"),
         ],
     )
 
@@ -145,7 +152,7 @@ def test_a_rate_limit_or_a_refused_token_stops_the_round_with_no_further_writes(
         roadmap.run(FakeModel())
     assert raised.value is refusal
     assert (roadmap.store.writes, roadmap.store.item(second), labels_of(roadmap, second)) == (
-        ["label_issue"],
+        ["set_marks", "label_issue"],
         None,
         (),
     )
