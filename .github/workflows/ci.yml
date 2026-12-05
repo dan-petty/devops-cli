@@ -344,7 +344,7 @@ jobs:
           git fetch --no-tags origin "$BASE_REF"
           uv run coverage xml -q
           status=0
-          uv run diff-cover .data/coverage.xml --compare-branch="origin/${BASE_REF}" --fail-under 90 --format "markdown:${GITHUB_STEP_SUMMARY}" || status=$?
+          uv run diff-cover .data/coverage.xml --compare-branch="origin/${BASE_REF}" --config-file pyproject.toml --format "markdown:${GITHUB_STEP_SUMMARY}" || status=$?
           {
             echo "### Added pragma: no cover lines"
             echo "~~~diff"

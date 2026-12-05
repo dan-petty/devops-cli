@@ -135,7 +135,7 @@ devops review export-feedback --status INVALIDATED
 5. **Ground-Truth Symbol & Export Verification**: Analysis stages must inspect actual source module ASTs or exports before asserting that imported variables, constants, or classes are missing or cause `ImportError`. Invalidate a false missing-symbol claim with `devops review verify`, and add a recurring tool false positive as a `.devops/review.toml` suppression.
 6. **Closed-Loop Finding Remediation Workflow**: When remediating reported review findings:
    - **Step 1 (Test-First Specification)**: Author unit/regression tests asserting the defect and desired behavior before modifying source files.
-   - **Step 2 (Clean Implementation & Architectural Invariants)**: Implement fixes adhering strictly to cyclomatic complexity $\le 10$ (Ruff `C901`) and at most 4 nested blocks (Ruff `PLR1702`) project-wide. Ruthlessly prune zombie code.
+   - **Step 2 (Clean Implementation & Architectural Invariants)**: Implement fixes adhering strictly to Ruff `C901` complexity and `PLR1702` nesting caps in `pyproject.toml` ([Quality limits](../../../../../../CONTRIBUTING.md#quality-limits)). Ruthlessly prune zombie code.
    - **Step 3 (Record the Verdict)**: An agent evaluating findings or a person records the verdict, `MITIGATED` or `INVALIDATED` with explicit step-by-step causal rationale, via `devops review verify <session> --index <n> --status <STATUS> --reason "..."`. A recurring false positive becomes a `.devops/review.toml` suppression with a reason and an expiry.
    - **Step 4 (Export the Verdicts)**: Run `devops review export-feedback --status ALL` to append the verdicts to the feedback dataset (`.data/feedback_dataset.jsonl`), which `devops ai prompt-eval` counts per labeller.
 
