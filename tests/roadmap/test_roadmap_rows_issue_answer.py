@@ -248,9 +248,7 @@ def test_the_status_passes_of_the_implement_row_leave_out_an_item_that_left_and_
     with caplog.at_level(logging.INFO):
         swept = sync_statuses(store, repo=REPO, planned=planned)
         closed = clear_closed_issues(store, repo=REPO)
-        stops = clear_stops(
-            store, planned=planned, digest=lambda: None, limits=ClearLimits(1, 3, 2)
-        )
+        stops = clear_stops(store, planned=planned, limits=ClearLimits(2))
 
     read = [args[0] for args in fake.calls if "/comments" in args[0]]
     assert (swept, closed, stops, _numbers(store), _numbers(_round(fake, listing))) == (

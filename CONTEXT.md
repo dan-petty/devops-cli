@@ -49,7 +49,7 @@ An item that is in progress, in review or done.
 _Avoid_: active, claimed
 
 **Blocked**:
-An item waiting on something outside the roadmap, such as hardware, an upstream release or a decision that only the owner makes (AGENTS.md). A blocked item is not started. A stop of the implement job also blocks an item, until an agent or a person comments `implement: retry`. An agent comments it only after the fix of the cause is on the default branch, at most 1 time for each stop. The Service also clears a stop whose class a retry can fix. It continues a Job that has no result, within a limit. It also clears the stop when a new runner image rolls out (see docs/ROADMAP_WORKFLOW.md). Waiting on another item is a dependency, not blocked.
+An item waiting on something outside the roadmap, such as hardware, an upstream release or a decision that only the owner makes (AGENTS.md). A blocked item is not started. A stop of the implement job also blocks an item, until an agent or a person comments `implement: retry`. An agent comments it only after the fix of the cause is on the default branch, at most 1 time for each stop. The Service also clears a stop whose class a retry can fix: it continues a Job that has no result, within a limit (see docs/ROADMAP_WORKFLOW.md). Waiting on another item is a dependency, not blocked.
 _Avoid_: on hold, waiting
 
 **Dependency**:

@@ -172,15 +172,8 @@ The comment of a continuation SHALL name the rule, the Job and the class, and SH
 - **WHEN** a Job with a continuation count of 1 ends with no result and its class has the action `retry`
 - **THEN** the round records `implement.continuations` as 2, comments "continuation 2 of 2" and "No continuation is left", and makes a new Job
 
-### Requirement: A continuation spends no clear by digest
-The rule `continue` SHALL run before the rule `digest`, SHALL read no template and SHALL add no entry to `implement.digest_clears`.
-
-#### Scenario: A continuation and a new image
-- **WHEN** a Job ends with no result and the template names a new digest
-- **THEN** the round clears the stop by the rule `continue`, `implement.digest_clears` is not set, and the new Job records the new digest in `implement.job_digest`
-
 ### Requirement: The report of a Job with no result says what the Service does next
-The report of a Job with no result SHALL say that the Service starts a new Job when a retry can fix the class of the stop. It SHALL name the setting `roadmap.implement.continuations_per_item` and the comment `implement: retry`. It SHALL say that a new runner image also clears the stop within its limits.
+The report of a Job with no result SHALL say that the Service starts a new Job when a retry can fix the class of the stop. It SHALL name the setting `roadmap.implement.continuations_per_item` and the comment `implement: retry`.
 
 #### Scenario: A Job that failed
 - **WHEN** the round reports a Job that ended Failed and left its item In Progress

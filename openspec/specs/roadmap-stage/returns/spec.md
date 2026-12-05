@@ -213,7 +213,7 @@ The record of a rejected plan MUST hold only the paths that the default branch h
 - **THEN** the record of `stage.rejected` holds that file and neither value
 
 ### Requirement: A rejected plan clears the implement run keys
-When `stage` records a closed, unmerged plan pull request as rejected, it SHALL clear the implement run keys while preserving non-run history (`implement.continuations`, `implement.digest_clears`, `implement.spend`).
+When `stage` records a closed, unmerged plan pull request as rejected, it SHALL clear the implement run keys while preserving non-run history (`implement.continuations`, `implement.spend`).
 
 #### Scenario: Rejected plan clears implement run keys
 - **WHEN** `stage` records a rejected plan for an item holding `implement.job`, `implement.job_state`, `implement.stopped`, `implement.failure`, `implement.branch`, `implement.pr`, and `implement.continuations`

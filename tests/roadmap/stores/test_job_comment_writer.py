@@ -238,9 +238,7 @@ def test_implement_stop_and_clear_keyed_by_job_and_retry_runs_once(
     clear_stops(
         store,
         planned=PlannedChanges("main", {}, {}),
-        digest=lambda: None,
-        limits=ClearLimits(per_class=2, per_item=3, continuations=2),
-        now=NOW,
+        limits=ClearLimits(continuations=2),
     )
     comments = store.comments_on(num)
     assert retry_asked(comments) is False

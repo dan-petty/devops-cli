@@ -117,7 +117,6 @@ from devops_cli.roadmap.claim import claimed_by
 from devops_cli.roadmap.clone_git import branch_authors, default_branch, git
 from devops_cli.roadmap.commit_title import commit_summary, commit_type, unlisted_type_reason
 from devops_cli.roadmap.dependencies import open_blockers, open_dependency
-from devops_cli.roadmap.digest_clears import has_digest_clear
 from devops_cli.roadmap.failure import FailureClass, StepName, failure_class_of, retry_after
 from devops_cli.roadmap.implement.record_clear import run_clear_marks
 from devops_cli.roadmap.intake.intake_flag import flag_holds
@@ -661,13 +660,11 @@ def _target_of(item: Item) -> StageTarget:
     return StageTarget(item, commit_type(item.title) or "", _slug_of(item.title))
 
 
-def priority_order(item: Item) -> tuple[int, bool, int]:
-    """The sort key of an item: highest priority first, then an item with no digest clear before
-    an item with one (#3481), then the lowest number. Priority comes first, so a retried item of a
-    higher priority still goes before a new item of a lower priority."""
+def priority_order(item: Item) -> tuple[int, int]:
+    """The sort key of an item: highest priority first, then the lowest number (#3481)."""
     values = CONST_ROADMAP_PRIORITY_VALUES
     rank = values.index(item.priority) if item.priority in values else len(values)
-    return rank, has_digest_clear(item), item.number
+    return rank, item.number
 
 
 def _named_item(
