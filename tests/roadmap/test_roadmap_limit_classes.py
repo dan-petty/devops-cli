@@ -92,6 +92,10 @@ REMOVED: Final[tuple[str, ...]] = (
 
 LIMITS: Final[dict[str, tuple[str, str]]] = {
     # ── Refine investigation ──────────────────────────────────────────────────────────────
+    "DEFAULT_ROADMAP_INHERIT_INTERVAL_MINUTES": (
+        "other",
+        "schedule interval of the priority-inheritance row (#5510)",
+    ),
     "CONST_ROADMAP_REFINE_INVESTIGATION_MAX_REQUESTS": (
         "guard",
         "was 12; the window ends the run first",
