@@ -49,10 +49,10 @@ from devops_cli.commands.rag import (
     ingest_cmd as rag_ingest_cmd,
 )
 from devops_cli.commands.rag import (
-    rag_main,
+    query as rag_query_cmd,
 )
 from devops_cli.commands.rag import (
-    search as rag_search_cmd,
+    rag_main,
 )
 from devops_cli.commands.rag import (
     status_cmd as rag_status_cmd,
@@ -88,8 +88,7 @@ REQUEST_PLAN_COMMANDS = [
     ("ai rag index", rag_index_cmd, ["ai", "rag", "index", "--dry-run"]),
     ("ai rag index-kb", rag_index_kb_cmd, ["ai", "rag", "index-kb", "--dry-run"]),
     ("ai rag ingest", rag_ingest_cmd, ["ai", "rag", "ingest", "--dry-run"]),
-    ("ai rag query", rag_search_cmd, ["ai", "rag", "query", "search test", "--dry-run"]),
-    ("ai rag search", rag_search_cmd, ["ai", "rag", "search", "search test", "--dry-run"]),
+    ("ai rag query", rag_query_cmd, ["ai", "rag", "query", "search test", "--dry-run"]),
     ("ai rag status", rag_status_cmd, ["ai", "rag", "status", "--dry-run"]),
     (
         "ai research analogies",

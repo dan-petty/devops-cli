@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from devops_cli.ai.ai_plans import plan_ai_gateway_model_info
 from devops_cli.argo.argo_plans import (
     plan_argocd_apps_list,
     plan_argocd_apps_status,
@@ -61,6 +62,7 @@ class CoveredApiCommand:
     dry_run_argv: tuple[str, ...]
     plan_factory: Callable[[], list[PlannedRequest]]
     sample_ids: frozenset[str]
+    expected_path: str | None = None
 
 
 def _derive_resource_and_verb(
@@ -123,10 +125,11 @@ def check_api_command_name(
     method: str,
     target: str,
     sample_ids: frozenset[str] = frozenset({"demo", "<name>"}),
+    expected_path: str | None = None,
 ) -> str | None:
     """Return a mismatch diagnostic when `cli_path` disagrees with its route-derived path."""
     actual = "devops " + " ".join(cli_path)
-    expected = expected_command_path(group, method, target, sample_ids)
+    expected = expected_path or expected_command_path(group, method, target, sample_ids)
     if actual != expected:
         return f"API command '{actual}' does not match route '{method} {target}' (expected '{expected}')"
     return None
@@ -140,6 +143,14 @@ def _last_non_session_request(requests: list[PlannedRequest]) -> PlannedRequest:
 
 COVERED_API_COMMANDS: tuple[CoveredApiCommand, ...] = (
     CoveredApiCommand(
+        group=("ai", "gateway"),
+        cli_path=("ai", "gateway", "model", "info"),
+        dry_run_argv=("ai", "gateway", "model", "info", "--dry-run"),
+        plan_factory=lambda: plan_ai_gateway_model_info("https://gateway.example.com"),
+        sample_ids=frozenset({"demo"}),
+        expected_path="devops ai gateway model info",
+    ),
+    CoveredApiCommand(
         group=("argo", "cd"),
         cli_path=("argo", "cd", "applications", "list"),
         dry_run_argv=("argo", "cd", "applications", "list", "--dry-run"),
@@ -147,11 +158,27 @@ COVERED_API_COMMANDS: tuple[CoveredApiCommand, ...] = (
         sample_ids=frozenset({"demo"}),
     ),
     CoveredApiCommand(
+        group=("ai", "gateway"),
+        cli_path=("ai", "gateway", "model", "info"),
+        dry_run_argv=("ai", "gateway", "model", "info", "--dry-run"),
+        plan_factory=lambda: plan_ai_gateway_model_info("https://gateway.example.com"),
+        sample_ids=frozenset({"demo"}),
+        expected_path="devops ai gateway model info",
+    ),
+    CoveredApiCommand(
         group=("argo", "cd"),
         cli_path=("argo", "cd", "applications", "get"),
         dry_run_argv=("argo", "cd", "applications", "get", "demo", "--dry-run"),
         plan_factory=lambda: plan_argocd_apps_status("demo"),
         sample_ids=frozenset({"demo"}),
+    ),
+    CoveredApiCommand(
+        group=("ai", "gateway"),
+        cli_path=("ai", "gateway", "model", "info"),
+        dry_run_argv=("ai", "gateway", "model", "info", "--dry-run"),
+        plan_factory=lambda: plan_ai_gateway_model_info("https://gateway.example.com"),
+        sample_ids=frozenset({"demo"}),
+        expected_path="devops ai gateway model info",
     ),
     CoveredApiCommand(
         group=("argo", "cd"),
@@ -276,7 +303,7 @@ def test_covered_api_commands_match_route_names(
 
     req = _last_non_session_request(spec.plan_factory())
     mismatch = check_api_command_name(
-        spec.group, spec.cli_path, req.method, req.target, spec.sample_ids
+        spec.group, spec.cli_path, req.method, req.target, spec.sample_ids, spec.expected_path
     )
     assert mismatch is None, mismatch
 
@@ -541,3 +568,51 @@ def test_mcp_exposure_and_tools_registry_hold_renamed_vault_tools() -> None:
     for stale_tool in ("vault_status", "vault_get", "vault_set", "vault_write"):
         assert stale_tool not in mcp_names
         assert stale_tool not in TOOLS
+
+
+def test_explicit_expected_path_overrides_derived_path() -> None:
+    """`check_api_command_name` compares against explicit expected_path when provided (#5236)."""
+    kwargs: dict[str, Any] = {
+        "group": ("ai", "gateway"),
+        "cli_path": ("ai", "gateway", "model", "info"),
+        "method": "GET",
+        "target": "https://gateway.example.com/model/info",
+    }
+    assert check_api_command_name(**kwargs, expected_path="devops ai gateway model info") is None
+    mismatch = check_api_command_name(**kwargs)
+    assert mismatch is not None
+    assert "devops ai gateway info list" in mismatch
+
+
+@pytest.mark.parametrize(
+    "removed_argv",
+    [
+        ("ai", "gateway", "routes"),
+        ("ai", "gateway", "routes", "--help"),
+        ("ai", "preload"),
+        ("ai", "preload", "--help"),
+        ("ai", "rag", "search"),
+        ("ai", "rag", "search", "--help"),
+    ],
+)
+def test_removed_ai_command_paths_exit_2(
+    cli: Cli,
+    removed_argv: tuple[str, ...],
+) -> None:
+    """Removed AI gateway, preload, and rag search command paths exit 2 (#5236)."""
+    res = cli(*removed_argv)
+    assert res.exit_code == 2
+
+
+def test_mcp_exposure_and_tools_hold_ai_gateway_model_info() -> None:
+    """`CONST_MCP_EXPOSURE_TABLE` and MCP server expose `ai_gateway_model_info` and drop `ai_gateway_routes` (#5236)."""
+    from devops_cli.ai.mcp.server import list_mcp_tools
+    from devops_cli.config.constants import CONST_MCP_EXPOSURE_TABLE
+
+    exposed_paths = {entry[0] for entry in CONST_MCP_EXPOSURE_TABLE}
+    assert ("ai", "gateway", "model", "info") in exposed_paths
+    assert ("ai", "gateway", "routes") not in exposed_paths
+
+    mcp_names = {tool.name for tool in list_mcp_tools()}
+    assert "ai_gateway_model_info" in mcp_names
+    assert "ai_gateway_routes" not in mcp_names

@@ -259,6 +259,34 @@ class TestCLIPrewarmCommand:
             True,
         )
 
+    def test_cli_prewarm_keep_alive_minus_one_sends_numeric_value(
+        self, cli: Callable[..., Any], config: Callable[..., Any], model_fake: ModelFake
+    ) -> None:
+        """`devops ai prewarm --keep-alive -1` sends integer `-1` to servers and dry-run plan."""
+        config(
+            ai={
+                "provider": "ollama",
+                "ollama_urls": ["http://example.com:11434", "http://example.org:11434"],
+            }
+        )
+        model_fake.set_preload_results(
+            {"http://example.com:11434": True, "http://example.org:11434": True}
+        )
+
+        dry = cli("ai", "prewarm", "--keep-alive", "-1", "--dry-run", "--format", "json")
+        assert dry.exit_code == 0, dry.output
+        dry_requests = json.loads(dry.stdout)["requests"]
+        assert len(dry_requests) == 2
+        for req in dry_requests:
+            payload = json.loads(req["stdin"])
+            assert payload["keep_alive"] == -1
+            assert type(payload["keep_alive"]) is int
+
+        res = cli("ai", "prewarm", "--keep-alive", "-1")
+        assert res.exit_code == 0, res.output
+        assert model_fake.preload_calls[-1]["keep_alive"] == -1
+        assert type(model_fake.preload_calls[-1]["keep_alive"]) is int
+
     def test_cli_prewarm_failure_exits_code_1(
         self, cli: Callable[..., Any], model_fake: ModelFake
     ) -> None:
@@ -521,17 +549,6 @@ class TestPrewarmNamesEachServerByHostAndPort:
             0,
             {"example.com:11434": True},
         )
-
-    @pytest.mark.usefixtures("served")
-    def test_the_preload_command_shows_no_url_text(self, cli: Callable[..., Any]) -> None:
-        """`devops ai preload` prints `example.com:11434` and none of the URL text."""
-        result = cli("ai", "preload")
-
-        assert (
-            result.exit_code,
-            "example.com:11434" in result.output,
-            [text for text in _SECRET_TEXT if text in result.output],
-        ) == (0, True, [])
 
     @pytest.mark.parametrize(
         ("nodes", "outcome"),

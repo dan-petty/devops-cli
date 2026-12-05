@@ -129,16 +129,16 @@ def test_ai_chat_explain_renders_explanation(
     assert res.exit_code == 0
 
 
-def test_ai_preload_warms_configured_models(
+def test_ai_prewarm_warms_configured_models(
     cli: Callable[..., Any],
     config: Callable[..., Path],
     model_fake: ModelFake,
     unserved_side_channel_port: int,
 ) -> None:
-    """Verify devops ai preload warms configured models."""
+    """Verify devops ai prewarm warms configured models."""
     _setup_telemetry_and_ollama(config, unserved_side_channel_port)
     model_fake.set_preload_results({"qwen2.5-coder": True})
-    res = cli("ai", "preload")
+    res = cli("ai", "prewarm")
     assert res.exit_code == 0
 
 
@@ -387,27 +387,27 @@ def test_ai_models_reports_api_error(cli: Callable[..., Any], model_fake: ModelF
     )
 
 
-def test_ai_preload_skips_non_ollama_provider(
+def test_ai_prewarm_reports_no_nodes_for_non_ollama_provider(
     cli: Callable[..., Any],
     config: Callable[..., Path],
     unserved_side_channel_port: int,
 ) -> None:
-    """Verify preload informs user when active provider is not Ollama."""
+    """Verify prewarm exits 1 when active provider has no Ollama nodes."""
     _setup_telemetry_and_ollama(config, unserved_side_channel_port, provider="openai")
-    res = cli("ai", "preload")
+    res = cli("ai", "prewarm")
     assert (
         res.exit_code,
-        "Model preloading is for Ollama provider" in res.stdout,
-    ) == (0, True)
+        "No candidate Ollama nodes" in res.stdout,
+    ) == (1, True)
 
 
-def test_ai_preload_preloads_ollama_endpoints(
+def test_ai_prewarm_preloads_ollama_endpoints(
     cli: Callable[..., Any],
     config: Callable[..., Path],
     model_fake: ModelFake,
     unserved_side_channel_port: int,
 ) -> None:
-    """Verify preload triggers preload across configured Ollama endpoints."""
+    """Verify prewarm triggers preload across configured Ollama endpoints."""
     _setup_telemetry_and_ollama(
         config,
         unserved_side_channel_port,
@@ -415,8 +415,12 @@ def test_ai_preload_preloads_ollama_endpoints(
         ollama_urls=["http://example.com:11434"],
     )
     model_fake.set_preload_results({"http://example.com:11434": True})
-    res = cli("ai", "preload")
-    assert (res.exit_code, "preloaded" in res.stdout) == (0, True)
+    res = cli("ai", "prewarm", "--keep-alive", "-1")
+    assert (
+        res.exit_code,
+        "prewarmed" in res.stdout,
+        model_fake.preload_calls[-1]["keep_alive"],
+    ) == (0, True, -1)
 
 
 def test_ai_chat_interactive_session(

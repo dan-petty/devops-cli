@@ -29,7 +29,7 @@ The MCP tool `ai_prewarm` SHALL publish no `url` parameter. It SHALL send its re
 - **THEN** the command sends `POST /api/generate` to `example.com:11434` and exits 0
 
 ### Requirement: A prewarm reply names each server by host and port
-The output of `devops ai prewarm` and `devops ai preload`, and the reply of the MCP tool `ai_prewarm`, SHALL name each Ollama server as `host[:port]`. They SHALL NOT show the URL text of `ai.ollama_urls`, with its user name, password, path or query. The `nodes` of the JSON and YAML output SHALL use that text as keys. Two URLs with one host and port SHALL show as one node that is ok only when both URLs are ok.
+The output of `devops ai prewarm` and the reply of the MCP tool `ai_prewarm` SHALL name each Ollama server as `host[:port]`. They SHALL NOT show the URL text of `ai.ollama_urls`, with its user name, password, path or query. The `nodes` of the JSON and YAML output SHALL use that text as keys. Two URLs with one host and port SHALL show as one node that is ok only when both URLs are ok.
 
 #### Scenario: A URL with a user name and a query value
 - **WHEN** `ai.ollama_urls` holds `http://FAKE-2676-user@example.com:11434/?x=FAKE-2676-query` and a client calls `ai_prewarm`
@@ -38,10 +38,6 @@ The output of `devops ai prewarm` and `devops ai preload`, and the reply of the 
 #### Scenario: The JSON nodes
 - **WHEN** `devops ai prewarm --json` runs with that URL
 - **THEN** `nodes` is `{"example.com:11434": true}`
-
-#### Scenario: The preload command
-- **WHEN** `devops ai preload` runs with that URL
-- **THEN** the output shows `example.com:11434` and shows neither `FAKE-2676-user` nor `FAKE-2676-query`
 
 #### Scenario: Two URLs of one server
 - **WHEN** two URLs have one host and port, and one of them fails

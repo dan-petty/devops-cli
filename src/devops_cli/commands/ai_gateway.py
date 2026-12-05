@@ -69,6 +69,11 @@ app = new_typer(
     help="LLM Gateway and distributed inference mesh management.",
     no_args_is_help=True,
 )
+model_app = new_typer(
+    help="Inspect registered LLM Gateway model routes.",
+    no_args_is_help=True,
+)
+app.add_typer(model_app, name="model")
 
 
 def _render_routes_table(routes: list[GatewayRoute]) -> None:
@@ -160,8 +165,8 @@ def status_cmd(
 
 
 @dry_run_class("request-plan")
-@app.command("routes")
-def routes_cmd(
+@model_app.command("info")
+def info_cmd(
     gateway_url: Annotated[
         str | None,
         typer.Option(
@@ -185,14 +190,14 @@ def routes_cmd(
 ) -> None:
     """List registered virtual models and target backend inference instances."""
     if dry_run or is_dry_run():
-        from devops_cli.ai.ai_plans import plan_ai_gateway_routes
+        from devops_cli.ai.ai_plans import plan_ai_gateway_model_info
 
-        planned = plan_ai_gateway_routes(gateway_url)
+        planned = plan_ai_gateway_model_info(gateway_url)
         resolved = normalize_format(output_format)
         if resolved != CONST_OUTPUT_FORMAT_TABLE:
             emit_serialized({"dry_run": True, "requests": [r.__dict__ for r in planned]}, resolved)
             return
-        render_request_plan("Plan for LLM gateway routes", planned)
+        render_request_plan("Plan for LLM gateway model info", planned)
         return
 
     settings = load_settings()
