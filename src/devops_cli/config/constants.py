@@ -4402,6 +4402,7 @@ CONST_ROADMAP_RESOLVE_USEFUL_DAYS: Final[int] = 7
 # The marker and title of the single onboarding issue that the `onboard` Service row maintains in
 # a repository that lacks a project dependency (#4664).
 CONST_ROADMAP_ONBOARD_ISSUE_MARKER: Final[str] = "<!-- devops roadmap onboard -->"
+CONST_ROADMAP_ONBOARD_ISSUE_END_MARKER: Final[str] = "<!-- devops roadmap onboard end -->"
 CONST_ROADMAP_ONBOARD_ISSUE_TITLE: Final[str] = "chore(repo): onboard repository dependencies"
 # The Valkey key holding the maintenance window pause end time under `valkey-roadmap` (#7454).
 CONST_ROADMAP_PAUSE_KEY: Final[str] = "roadmap:pause"

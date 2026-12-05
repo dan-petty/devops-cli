@@ -499,6 +499,7 @@ class RepositoryState:
             ("POST", rf"{repo}/pulls/(?P<number>\d+)/requested_reviewers", self._request_reviewers),
             ("GET", rf"{repo}/pulls/(?P<number>\d+)", self._pull),
             ("GET", rf"{repo}/issues", self._issues),
+            ("GET", rf"{repo}/issues/(?P<number>\d+)", self._get_issue),
             ("POST", rf"{repo}/issues", self._create_issue),
             ("PATCH", rf"{repo}/issues/(?P<number>\d+)", self._update_issue),
             ("POST", rf"{repo}/issues/(?P<number>\d+)/comments", self._create_comment),
@@ -729,10 +730,19 @@ class RepositoryState:
         state = query.get("state", "open")
         return github_json([issue for issue in self.issues if state in {issue["state"], "all"}])
 
+    def _get_issue(self, found: re.Match[str], *_: Any) -> httpx2.Response:
+        number = int(found["number"])
+        if not 1 <= number <= len(self.issues):
+            return github_json({"message": "Not Found"}, status=404)
+        issue = self.issues[number - 1]
+        issue.setdefault("html_url", f"https://github.com/{self.repo}/issues/{number}")
+        return github_json(issue)
+
     def _create_issue(self, _found: Any, _query: Any, body: dict[str, Any]) -> httpx2.Response:
         number = len(self.issues) + 1
         issue = {
             "number": number,
+            "html_url": f"https://github.com/{self.repo}/issues/{number}",
             "state": "open",
             "title": body["title"],
             "body": body.get("body", ""),
@@ -751,7 +761,9 @@ class RepositoryState:
     def _update_issue(
         self, found: re.Match[str], _query: Any, body: dict[str, Any]
     ) -> httpx2.Response:
-        issue = self.issues[int(found["number"]) - 1]
+        number = int(found["number"])
+        issue = self.issues[number - 1]
+        issue.setdefault("html_url", f"https://github.com/{self.repo}/issues/{number}")
         for field_name in ("body", "title", "state"):
             if field_name in body:
                 issue[field_name] = body[field_name]
