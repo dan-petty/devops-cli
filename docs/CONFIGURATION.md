@@ -326,6 +326,7 @@ roadmap configuration settings.
 | `pages_health` | `RoadmapPagesHealthConfig` | `mode='plan'` | - | - |
 | `docs_audit` | `RoadmapDocsAuditConfig` | `mode='plan'` | - | - |
 | `grade_check` | `RoadmapGradeCheckConfig` | `mode='plan'` | - | - |
+| `premise` | `RoadmapPremiseConfig` | `mode='plan'` | - | - |
 | `review` | `RoadmapReviewConfig` | `toolset='base' mode='plan' rounds=3 token_budget=16000000 infra_wait_hours=6` | - | - |
 | `project_review` | `RoadmapProjectReviewConfig` | `namespaces=['agents', 'argo-workflows', 'argocd', 'cert-manager', 'cloudflared', 'cnpg-system', 'devops', 'gitea', 'llm', 'logging', 'mattermost', 'mattermost-operator', 'monitoring', 'object-store', 'otel'] incident_triggers=RoadmapIncidentTriggersConfig(burn_rate=14.4, burn_rate_hours=1.0, min_events=20, budget_used_percent=50.0, critical_alert_minutes=30.0, revert_on_main=True) narrative_max_cost_usd=0.05 job_deadline_seconds=1800.0` | - | - |
 | `refine` | `RoadmapRefineConfig` | `interval_minutes=7 backlog_interval_minutes=None backlog_threshold=None` | - | - |

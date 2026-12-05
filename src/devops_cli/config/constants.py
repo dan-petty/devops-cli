@@ -4507,6 +4507,8 @@ CONST_ROADMAP_DECISION_STEP_CONCURRENCY: Final[int] = 8
 # may write: the bound of ADR 0044 section 7 (60 series for the first catalogue, 24 for the three
 # `brain.*` points, and 8 for `resolve.question_class`).
 CONST_ROADMAP_DECISION_POINT_MAX_SERIES: Final[int] = 92
+# At most five items are judged per triage premise pass in the intake row (#5508).
+CONST_ROADMAP_PREMISE_CAP: Final[int] = 5
 # The fit-bar thresholds required before enabling mode `on` with fitted cuts (#4847).
 CONST_ROADMAP_DECISION_POINT_FIT_MIN_CASES: Final[int] = 30
 CONST_ROADMAP_DECISION_POINT_FIT_MIN_PER_LABEL: Final[int] = 10

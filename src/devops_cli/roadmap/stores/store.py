@@ -575,6 +575,17 @@ class WatchRecordKey(StrEnum):
     CYCLES = "watch.cycles"
 
 
+class PremiseRecordKey(StrEnum):
+    """Job record keys written by the triage premise step (#5508)."""
+
+    VERDICT = "premise.verdict"
+    RULE = "premise.rule"
+    AT = "premise.at"
+    BODY_HASH = "premise.body_hash"
+    REPAIRED = "premise.repaired"
+    CAUSE = "premise.cause"
+
+
 JobRecord = dict[
     ItemField
     | RefineRecordKey
@@ -592,7 +603,8 @@ JobRecord = dict[
     | ResolveRecordKey
     | SplitRecordKey
     | InheritRecordKey
-    | WatchRecordKey,
+    | WatchRecordKey
+    | PremiseRecordKey,
     str | None,
 ]
 
@@ -1047,6 +1059,7 @@ _JOB_RECORD_KEYS = frozenset(
         *SplitRecordKey,
         *InheritRecordKey,
         *WatchRecordKey,
+        *PremiseRecordKey,
     )
 )
 
@@ -1837,6 +1850,7 @@ __all__ = [
     "Milestone",
     "OwnerQuestionRecordKey",
     "PostedComment",
+    "PremiseRecordKey",
     "RecordedPlan",
     "ReferenceFacts",
     "RefineRecordKey",

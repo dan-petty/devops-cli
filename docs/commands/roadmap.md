@@ -814,6 +814,22 @@ devops roadmap step pages-health [OPTIONS]
 | `--confirm` | `boolean` | - | Reconcile finding issues when roadmap.pages_health.mode is on. Without it, the step prints its plan and writes nothing. |
 | `--dry-run` | `boolean` | - | Make no network request and write nothing. |
 
+### `devops roadmap step premise`
+
+**Judge premise of due status/new triage items via GitHub API (#5508).**
+
+```bash
+devops roadmap step premise [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--confirm` | `boolean` | - | Apply premise verdict marks and repair fixable items. |
+| `--dry-run` | `boolean` | - | Make no write and print planned premise verdicts. |
+
 ### `devops roadmap step ready`
 
 **Mark a draft pull request ready for review after checks pass (#5021).**
