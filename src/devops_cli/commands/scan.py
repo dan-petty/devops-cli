@@ -47,6 +47,7 @@ from devops_cli.output.serialization import SerializationFormat, emit_serialized
 from devops_cli.security.aibom import generate_aibom
 from devops_cli.security.complexity import run_complexity_scan
 from devops_cli.security.gitleaks import run_gitleaks_scan
+from devops_cli.security.ignore_expiry import IgnoreExpiryReport, evaluate_ignore_expiry
 from devops_cli.security.pipeline import (
     ScanReport,
     build_report,
@@ -636,6 +637,21 @@ def _warn_missing_scanners(report: ScanReport) -> None:
             print_warning(f"Scanner '{name}' failed during execution: {outcome.reason}", safe=True)
 
 
+def _render_expiring_ignores(ignore_report: IgnoreExpiryReport) -> None:
+    """Render expiring or ended scanner ignore entries (#8318)."""
+    if not ignore_report.entries:
+        return
+    rows = [
+        [entry.finding_id, entry.expires_on.isoformat(), entry.issue, entry.source]
+        for entry in ignore_report.entries
+    ]
+    print_table(
+        "Ignore entries ending soon",
+        ["Finding ID", "End Date", "Tracking Issue", "Source"],
+        rows,
+    )
+
+
 def _enforce_gate(
     report: ScanReport,
     *,
@@ -862,16 +878,20 @@ def scan_report(
 
     results = global_scanner_registry.scan_all(target_abs, names=selected)
     report = build_report(results, target_abs, min_severity=min_severity)
+    ignore_report = evaluate_ignore_expiry(target_abs)
 
     if sarif is not None:
         write_sarif(report.findings, sarif, report.outcomes)
 
     resolved = resolve_format(output_format, json_output=json_output)
     if resolved != CONST_OUTPUT_FORMAT_TABLE:
-        emit_serialized(report.as_dict(), resolved)
+        payload = report.as_dict()
+        payload["expiring_ignores"] = [entry.as_dict() for entry in ignore_report.entries]
+        emit_serialized(payload, resolved)
     else:
         _render_report_table(report)
         _warn_missing_scanners(report)
+        _render_expiring_ignores(ignore_report)
         if sarif is not None:
             print_success(f"SARIF document written to {sarif}")
 
@@ -881,6 +901,8 @@ def scan_report(
         explicit_scanners=explicit_scanners,
         json_output=(resolved != CONST_OUTPUT_FORMAT_TABLE),
     )
+    if ignore_report.exit_code != 0:
+        raise typer.Exit(ignore_report.exit_code)
 
 
 @app.command("sarif")
