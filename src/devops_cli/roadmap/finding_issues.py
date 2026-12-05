@@ -42,6 +42,8 @@ from devops_cli.roadmap.intake.intake_model import IntakeModel, build_intake_mod
 from devops_cli.roadmap.pull_form import SUMMARY_MAX_CHARS, summary_length
 from devops_cli.roadmap.pull_labels import checkout_labels
 from devops_cli.roadmap.request_plan import planned_session_read
+from devops_cli.roadmap.stores.comment_registry import CommentJob, CommentKind, JobComment
+from devops_cli.roadmap.stores.job_comments import post_client_job_comment
 from devops_cli.roadmap.stores.store import CloseReason, RoadmapStore, get_roadmap_store
 
 
@@ -702,7 +704,17 @@ def reconcile_finding_issues(
         gh_client.update_issue_body(repo, edit.number, edit.body)
         edited_numbers.append(edit.number)
     for close in plan.closes:
-        gh_client.create_issue_comment(repo, close.number, close.comment)
+        post_client_job_comment(
+            repo,
+            close.number,
+            JobComment(
+                job=CommentJob.FINDING_ISSUES,
+                key=f"close-{close.number}",
+                kind=CommentKind.EVENT,
+                body=close.comment,
+            ),
+            client=gh_client,
+        )
         gh_client.close_issue(repo, close.number, reason=close.reason)
         closed_numbers.append(close.number)
     for create in plan.creates:

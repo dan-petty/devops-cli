@@ -898,7 +898,7 @@ def _publish_done(
             report.pull = pull
     if state.pull is None and facts.body is not None:
         report.delivery_metadata(pull, facts.title, facts.body)
-    report.comment(pull)
+    report.write_pull_comment(pull)
     _require_complete(store, state, pull, facts, outcome.report)
     report.end_drafted(pull, published.commit)
     return ImplementResult.DRAFTED

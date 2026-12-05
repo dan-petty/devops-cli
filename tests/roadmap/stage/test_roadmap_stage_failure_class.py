@@ -67,10 +67,10 @@ class _WriteRefused(InMemoryRoadmapStore):
     refused = 0
     error: Exception = GitHubOperationError("comment refused", operation="roadmap.issue.comment")
 
-    def comment(self, number: int, body: str) -> None:
-        if number == self.refused:
+    def job_comment(self, target: Any, comment: Any) -> Any:
+        if target.number == self.refused:
             raise self.error
-        super().comment(number, body)
+        return super().job_comment(target, comment)
 
 
 class _Counting(InMemoryRoadmapStore):

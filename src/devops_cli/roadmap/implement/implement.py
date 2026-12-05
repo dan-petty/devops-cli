@@ -63,7 +63,6 @@ from typing import Final, NamedTuple
 
 from devops_cli.config.constants import (
     CONST_OPENSPEC_DIR,
-    CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER,
     CONST_ROADMAP_IMPLEMENT_PLAN_CHARS,
     CONST_ROADMAP_IMPLEMENT_RETRY_COMMENT,
     CONST_ROADMAP_STATUS_IN_PROGRESS,
@@ -115,6 +114,7 @@ from devops_cli.roadmap.stage.stage import (
 from devops_cli.roadmap.stage.stage_change import issue_dependencies
 from devops_cli.roadmap.status_sync import job_holds
 from devops_cli.roadmap.step_files import section_text, task_boxes
+from devops_cli.roadmap.stores.comment_registry import CommentJob, classify_comment_job
 from devops_cli.roadmap.stores.store import (
     GitHubState,
     ImplementRecordKey,
@@ -255,7 +255,10 @@ def retry_asked(comments: Sequence[IssueComment]) -> bool:
     marked = [
         index
         for index, comment in enumerate(comments)
-        if comment.body.startswith(CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER)
+        if (
+            (spec := classify_comment_job(comment.body)) is not None
+            and spec.job is CommentJob.IMPLEMENT
+        )
     ]
     after = comments[marked[-1] + 1 :] if marked else comments
     return any(

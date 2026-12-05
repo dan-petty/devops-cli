@@ -61,7 +61,6 @@ from pydantic import BaseModel, ConfigDict
 from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.constants import (
     CONST_BRANCH_TYPES,
-    CONST_ROADMAP_JOB_COMMENT_MARKERS,
     CONST_ROADMAP_RETITLE_COMMENT_MARKER,
 )
 from devops_cli.config.defaults import (
@@ -90,9 +89,14 @@ from devops_cli.roadmap.job_result import (
     log_job_result,
 )
 from devops_cli.roadmap.pull_form import SUMMARY_MAX_CHARS, summary_length, summary_problems
+from devops_cli.roadmap.stores.comment_registry import is_registered_job_comment
 from devops_cli.roadmap.stores.store import (
+    CommentJob,
+    CommentKind,
+    CommentTarget,
     IssueComment,
     Item,
+    JobComment,
     RetitleRecordKey,
     RoadmapStore,
     StageRecordKey,
@@ -264,7 +268,7 @@ def retitle_items(store: RoadmapStore, item_number: int | None = None) -> list[I
 
 
 def _is_job_comment(comment: IssueComment) -> bool:
-    return any(marker in comment.body for marker in CONST_ROADMAP_JOB_COMMENT_MARKERS)
+    return is_registered_job_comment(comment.body)
 
 
 def person_changed_title(comments: Sequence[IssueComment], renamed_at: datetime | None) -> bool:
@@ -503,7 +507,15 @@ def apply_retitle(store: RoadmapStore, plan: RetitlePlan) -> int:
                 )
                 continue
             store.set_title(change.item.number, change.title)
-            store.comment(change.item.number, _comment_of(change))
+            store.job_comment(
+                CommentTarget.issue(change.item.number),
+                JobComment(
+                    job=CommentJob.RETITLE,
+                    key=f"retitle-{change.item.number}",
+                    kind=CommentKind.EVENT,
+                    body=_comment_of(change),
+                ),
+            )
         except GitHubNotAnIssueError as gone:
             gone.require_issue(change.item.number)
             continue
@@ -519,7 +531,15 @@ def apply_retitle(store: RoadmapStore, plan: RetitlePlan) -> int:
         body = _skip_comment_of(skip)
         try:
             if skip.comment and all(c.body != body for c in store.comments_on(skip.item.number)):
-                store.comment(skip.item.number, body)
+                store.job_comment(
+                    CommentTarget.issue(skip.item.number),
+                    JobComment(
+                        job=CommentJob.RETITLE,
+                        key=f"skip-{skip.item.number}",
+                        kind=CommentKind.EVENT,
+                        body=body,
+                    ),
+                )
             store.set_marks(skip.item, {RetitleRecordKey.SKIPPED: skip_hash(skip.item)})
         except GitHubNotAnIssueError as gone:
             gone.require_issue(skip.item.number)

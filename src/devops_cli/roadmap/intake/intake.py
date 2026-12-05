@@ -174,6 +174,9 @@ from devops_cli.roadmap.stores.store import (
     ChangeKind,
     CloseReason,
     Closure,
+    CommentJob,
+    CommentKind,
+    CommentTarget,
     Evidence,
     EvidenceKind,
     GitHubState,
@@ -182,6 +185,7 @@ from devops_cli.roadmap.stores.store import (
     IssueRecord,
     Item,
     ItemField,
+    JobComment,
     RoadmapStore,
     encode_job_record,
     field_label,
@@ -1613,7 +1617,15 @@ def _apply_placement(
         if decision.fields:
             store.set_fields(item, dict(decision.fields))
     if decision.comment:
-        store.comment(number, decision.comment)
+        store.job_comment(
+            CommentTarget.issue(number),
+            JobComment(
+                job=CommentJob.INTAKE,
+                key=f"intake-{number}",
+                kind=CommentKind.EVENT,
+                body=decision.comment,
+            ),
+        )
     marks: dict[IntakeRecordKey, str] = {}
     if decision.shadow:
         marks[IntakeRecordKey.JEV_SHADOW] = decision.shadow

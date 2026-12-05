@@ -22,7 +22,6 @@ from typing import TYPE_CHECKING, Final
 
 from devops_cli.config.constants import (
     CONST_ROADMAP_CRITICAL_PRIORITY,
-    CONST_ROADMAP_JOB_COMMENT_MARKERS,
     CONST_ROADMAP_OWNER_AGENT,
     CONST_ROADMAP_P0_PRIORITY,
     CONST_ROADMAP_P1_PRIORITY,
@@ -39,10 +38,15 @@ from devops_cli.roadmap.body_hash import extract_section_and_outside
 from devops_cli.roadmap.consolidate_apply import CONSOLIDATE_SECTION_START
 from devops_cli.roadmap.refine.refine import body_questions
 from devops_cli.roadmap.request_plan import resolve_requests
+from devops_cli.roadmap.stores.comment_registry import is_registered_job_comment
 from devops_cli.roadmap.stores.store import (
+    CommentJob,
+    CommentKind,
+    CommentTarget,
     GitHubState,
     IssueComment,
     Item,
+    JobComment,
     JudgeVerdict,
     RefineRecordKey,
     ResolveRecordKey,
@@ -477,7 +481,7 @@ def _extract_stage_pending_question(raw: str | None) -> str | None:
 def _is_resolvable_comment(comment: IssueComment) -> bool:
     if comment.on_pull_request:
         return False
-    if any(marker in comment.body for marker in CONST_ROADMAP_JOB_COMMENT_MARKERS):
+    if is_registered_job_comment(comment.body):
         return False
     return is_trusted(comment)
 
@@ -595,7 +599,7 @@ def read_owner_decisions(
     """Read dated owner decisions from ADR 0038 followed by explicit owner-decision comments."""
     decisions = _read_adr_0038_decisions(adr_path or _default_adr_0038())
     for comment in comments:
-        if any(marker in comment.body for marker in CONST_ROADMAP_JOB_COMMENT_MARKERS):
+        if is_registered_job_comment(comment.body):
             continue
         if (comment.author_association or "").upper() != "OWNER":
             continue
@@ -656,8 +660,18 @@ def _apply_item_resolve(
         ResolveRecordKey.COMMENTED_AT: now.isoformat(),
         ResolveRecordKey.FAILED_REASON: None,
     }
-    if last_answers_hash(comments) != answers_hash and store.comment(
-        item.number, render_answers_comment(item, answers)
+    if (
+        last_answers_hash(comments) != answers_hash
+        and store.job_comment(
+            CommentTarget.issue(item.number),
+            JobComment(
+                job=CommentJob.RESOLVE,
+                key=f"resolve-{item.number}",
+                kind=CommentKind.EVENT,
+                body=render_answers_comment(item, answers),
+                facts={"answers_hash": answers_hash},
+            ),
+        ).posted
     ):
         # A repeat that the store refuses (#4793) posts nothing, so it counts nothing.
         emit_answer_counts(answers)

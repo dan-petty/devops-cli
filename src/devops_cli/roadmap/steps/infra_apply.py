@@ -7,6 +7,7 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Final
 
+from devops_cli.config.constants import CONST_ROADMAP_INFRA_APPLY_MARKER
 from devops_cli.config.settings import Settings, load_settings
 from devops_cli.exceptions.k8s import ClusterJobExistsError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
@@ -42,14 +43,20 @@ from devops_cli.models.infra import (
 from devops_cli.output import print_info
 from devops_cli.roadmap.implement.implement_size import RUNNER_SIZES
 from devops_cli.roadmap.job_launcher import RunnerUnit, launch
-from devops_cli.roadmap.steps.comment import Target, post
+from devops_cli.roadmap.stores.comment_registry import (
+    CommentJob,
+    CommentKind,
+    JobComment,
+    infra_apply_failure_marker,
+)
+from devops_cli.roadmap.stores.job_comments import post_client_job_comment, write_job_comment
 
 if TYPE_CHECKING:
     from devops_cli.github.client import GitHubClient
 
 logger = logging.getLogger(__name__)
 
-INFRA_APPLY_MARKER: Final[str] = "<!-- devops roadmap infra-apply -->"
+INFRA_APPLY_MARKER: Final[str] = CONST_ROADMAP_INFRA_APPLY_MARKER
 
 
 def infra_apply_unit(
@@ -179,7 +186,7 @@ def render_failed_plan_comment(
 
 def failure_marker(repo: str, host: str) -> str:
     """The marker string for an apply failure issue."""
-    return f"<!-- devops roadmap infra-apply failure: repo={repo} host={host} -->"
+    return infra_apply_failure_marker(repo, host)
 
 
 def manage_apply_failure_issue(
@@ -236,7 +243,7 @@ def run_infra_apply(
     playbook: str = "site.yaml",
     settings: Settings | None = None,
     client: GitHubClient | None = None,
-    target: Target | Any = None,
+    target: Any = None,
     dry_run: bool = False,
     plan_runner: Callable[..., tuple[InfraPlan, Any]] | None = None,
     apply_runner: Callable[..., ApplyReport] | None = None,
@@ -262,12 +269,34 @@ def run_infra_apply(
     request = PlanRequest(playbook=playbook, ref=commit)
     plan_record, read = runner_plan(target_obj, plan_cfg, active_settings, request)
 
-    post_target = target if target is not None else Target(repo, pull, client=client)
     gh_client = client if client is not None else get_github_session().client
+
+    def _write_apply_comment(body_text: str) -> None:
+        job_comment = JobComment(
+            job=CommentJob.INFRA_APPLY,
+            key=commit,
+            kind=CommentKind.STATE,
+            body=body_text,
+        )
+        if target is None:
+            post_client_job_comment(repo, pull, job_comment, client=client)
+            return
+        from datetime import UTC, datetime
+
+        write_job_comment(
+            pull,
+            job_comment,
+            list_comments=target.list_comments,
+            create_comment=lambda rendered: target.create_comment(rendered) and None,
+            edit_comment=target.update_comment,
+            actor=getattr(target, "session_login", None) or None,
+            now=datetime.now(UTC),
+            make_result=lambda _url, posted: posted,
+        )
 
     if plan_record.status is not PlanStatus.OK:
         body = render_failed_plan_comment(repo, commit, plan_record, read)
-        post(post_target, INFRA_APPLY_MARKER, commit, body)
+        _write_apply_comment(body)
         failed_host = next((h for h in plan_record.hosts if h.failed), None)
         host_name = (
             failed_host.host
@@ -286,7 +315,7 @@ def run_infra_apply(
     report = runner_apply(target_obj, active_settings, apply_req, approve=lambda _: True)
 
     body = render_apply_comment(repo, commit, report)
-    post(post_target, INFRA_APPLY_MARKER, commit, body)
+    _write_apply_comment(body)
 
     if report.result is not ApplyResult.OK:
         stopped_host = next((h for h in report.hosts if h.outcome is HostOutcome.STOPPED), None)

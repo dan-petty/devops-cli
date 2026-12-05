@@ -48,7 +48,14 @@ from devops_cli.roadmap.pull_labels import (
 )
 from devops_cli.roadmap.stage.stage_change import safe_text
 from devops_cli.roadmap.status_sync import StatusFacts, write_status
-from devops_cli.roadmap.steps.comment import Target, post
+from devops_cli.roadmap.stores.comment_registry import (
+    CommentJob,
+    CommentKind,
+    CommentTarget,
+    JobComment,
+    implement_run_marker,
+)
+from devops_cli.roadmap.stores.job_comments import post_client_job_comment
 from devops_cli.roadmap.stores.store import (
     ImplementRecordKey,
     ImplementResult,
@@ -141,7 +148,7 @@ class RunReport:
 
     # ── The comment of the run on the pull request ──
 
-    def comment(self, pull: int, *, stopped: str = "") -> None:
+    def write_pull_comment(self, pull: int, *, stopped: str = "") -> None:
         """Write the comment of this run on the pull request: the warnings about the repository,
         and the tool calls and repair rounds of the run. A stop gives `stopped`, the line that links
         the stop comment on the issue (#3997). A run has one comment, that the second line marks
@@ -159,18 +166,22 @@ class RunReport:
         body = "\n\n".join(part for part in (stopped, "\n".join(lines)) if part)
         if not body:
             return
-        run = texts.implement_pull_comment_run.format(
-            run=self.target.item.job_record.get(ImplementRecordKey.JOB) or _MANUAL_RUN
-        )
+        job_name = self.target.item.job_record.get(ImplementRecordKey.JOB) or _MANUAL_RUN
+        run = implement_run_marker(job_name)
         comment = texts.implement_pull_comment.format(
             marker=CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER, run=run, lines=body
         )
         client = get_github_session().client
-        post(
-            Target(self.repo, pull, client=client),
-            CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER,
-            run,
-            comment,
+        post_client_job_comment(
+            self.repo,
+            pull,
+            JobComment(
+                job=CommentJob.IMPLEMENT,
+                key=run,
+                kind=CommentKind.STATE,
+                body=comment,
+            ),
+            client=client,
         )
 
     # ── The draft ──
@@ -198,11 +209,16 @@ class RunReport:
             raise
         except GitHubOperationError as exc:
             note = texts.implement_pull_labels_failed.format(error=exc)
-            post(
-                Target(self.repo, pull, client=client),
-                CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER,
-                f"labels-failed-{pull}",
-                f"{CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER}\nlabels-failed-{pull}\n\n{note}",
+            post_client_job_comment(
+                self.repo,
+                pull,
+                JobComment(
+                    job=CommentJob.IMPLEMENT,
+                    key=f"labels-failed-{pull}",
+                    kind=CommentKind.STATE,
+                    body=f"{CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER}\nlabels-failed-{pull}\n\n{note}",
+                ),
+                client=client,
             )
 
     def end_drafted(self, pull: int, sha: str) -> None:
@@ -217,12 +233,19 @@ class RunReport:
             ImplementRecordKey.RESULT: ImplementResult.DRAFTED.value,
         }
         write_status(self.store, self.fresh(), StatusFacts(pull_ready=True), marks=marks)
-        self.store.comment(
-            self.number,
-            MESSAGES.roadmap.implement_comment_finished.format(
-                marker=CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER,
-                pull=pull,
-                **self.spend().model_dump(),
+        job_key = self.target.item.job_record.get(ImplementRecordKey.JOB) or str(self.number)
+        self.store.job_comment(
+            CommentTarget.issue(self.number),
+            JobComment(
+                job=CommentJob.IMPLEMENT,
+                key=job_key,
+                kind=CommentKind.EVENT,
+                body=MESSAGES.roadmap.implement_comment_finished.format(
+                    marker=CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER,
+                    pull=pull,
+                    **self.spend().model_dump(),
+                ),
+                facts={"kind": "drafted", "pull": pull, **self.spend().model_dump()},
             ),
         )
 
@@ -231,10 +254,17 @@ class RunReport:
     def yield_to(self, owner: str, boundary: str) -> None:
         """Tell the item why the run ended: an agent or a person holds it. Nothing is pushed, and
         the Status and the owner stay as the new owner has them."""
-        self.store.comment(
-            self.number,
-            MESSAGES.roadmap.implement_comment_claimed.format(
-                marker=CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER, owner=owner, boundary=boundary
+        job_key = self.target.item.job_record.get(ImplementRecordKey.JOB) or str(self.number)
+        self.store.job_comment(
+            CommentTarget.issue(self.number),
+            JobComment(
+                job=CommentJob.IMPLEMENT,
+                key=job_key,
+                kind=CommentKind.EVENT,
+                body=MESSAGES.roadmap.implement_comment_claimed.format(
+                    marker=CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER, owner=owner, boundary=boundary
+                ),
+                facts={"kind": "yielded", "owner": owner, "boundary": boundary},
             ),
         )
         self.store.set_marks(
@@ -267,9 +297,24 @@ class RunReport:
             reason=reason,
             last=last or texts.implement_comment_last_none,
         )
-        posted = self.store.comment(self.number, stopped)
+        job_key = self.target.item.job_record.get(ImplementRecordKey.JOB) or str(self.number)
+        posted = self.store.job_comment(
+            CommentTarget.issue(self.number),
+            JobComment(
+                job=CommentJob.IMPLEMENT,
+                key=job_key,
+                kind=CommentKind.EVENT,
+                body=stopped,
+                facts={
+                    "kind": "stopped",
+                    "step": stop.step,
+                    "class": klass.value,
+                    "check": check,
+                },
+            ),
+        )
         if self.pull is not None:
-            self.comment(
+            self.write_pull_comment(
                 self.pull,
                 stopped=texts.implement_pull_comment_stopped.format(
                     step=stop.step, issue=self.number, url=posted.url or self.target.item.url

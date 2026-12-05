@@ -322,9 +322,15 @@ def test_a_clean_round_closes_the_marked_issue_with_one_comment(
         f"POST /repos/{REPO}/issues/{number}/comments",
         f"PATCH /repos/{REPO}/issues/{number}",
     ]
-    assert _post_json(onboard_github, f"/issues/{number}/comments") == [
-        {"body": "The Service onboarding round found no missing row and no person step."}
-    ]
+    from devops_cli.roadmap.stores.comment_registry import parse_key_line
+
+    posted_comments = _post_json(onboard_github, f"/issues/{number}/comments")
+    assert len(posted_comments) == 1
+    assert parse_key_line(posted_comments[0]["body"]) is not None
+    assert posted_comments[0]["body"].rsplit("\n", 1)[0] == (
+        "<!-- devops roadmap onboard -->\n"
+        "The Service onboarding round found no missing row and no person step."
+    )
     assert _patch_json(onboard_github, f"/issues/{number}") == [
         {"state": "closed", "state_reason": "completed"}
     ]

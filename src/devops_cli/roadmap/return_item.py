@@ -19,6 +19,12 @@ from devops_cli.roadmap.dependencies import TrackerEntry, tracker_work
 from devops_cli.roadmap.implement.record_clear import run_clear_marks
 from devops_cli.roadmap.request_plan import StoreRequests
 from devops_cli.roadmap.status_sync import StatusFacts, derive_status, write_status
+from devops_cli.roadmap.stores.comment_registry import (
+    CommentKind,
+    CommentTarget,
+    JobComment,
+    classify_comment_job,
+)
 
 if TYPE_CHECKING:
     from devops_cli.roadmap.stores.store import PostedComment, RoadmapStore
@@ -101,7 +107,18 @@ def apply_return(
         if store.issue(plan.item_number) is None:
             raise GitHubNotAnIssueError(plan.repo, plan.item_number, operation="roadmap.return")
         raise DevOpsCLIError(f"#{plan.item_number} is not an item of the roadmap.")
-    posted = store.comment(plan.item_number, plan.comment)
+    if (spec := classify_comment_job(plan.comment)) is not None:
+        posted = store.job_comment(
+            CommentTarget.issue(plan.item_number),
+            JobComment(
+                job=spec.job,
+                key=f"return-{plan.item_number}",
+                kind=CommentKind.EVENT,
+                body=plan.comment,
+            ),
+        )
+    else:
+        posted = store.person_comment(plan.item_number, plan.comment)
     marks = {**run_clear_marks(item), **(plan.marks or {})} if clear_implement else plan.marks
     write_status(store, item, _RETURNED, marks=marks)
     return posted
@@ -118,7 +135,7 @@ def dry_run_return(
     writes = [
         *store_req.issue(subject),
         # The comment is the person's text, with no job marker, so no read of the comments.
-        *store_req.comment(subject, job=False),
+        *store_req.person_comment(subject),
         *store_req.write_status(subject),
     ]
     return reads, writes

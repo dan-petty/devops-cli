@@ -78,6 +78,13 @@ from devops_cli.review.suppression import (
 from devops_cli.review.targets import (
     is_secret_scan_only,
 )
+from devops_cli.roadmap.stores.comment_registry import (
+    CommentJob,
+    CommentKind,
+    JobComment,
+    ai_review_head_marker,
+)
+from devops_cli.roadmap.stores.job_comments import format_job_comment, post_client_job_comment
 from devops_cli.security.sanitizer import (
     redact_text,
 )
@@ -92,9 +99,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _MAX_DIFF_CHARS = DEFAULT_REVIEW_MAX_DIFF_CHARS
-# The first line of the review comment on a pull request. The head commit is its key: a rerun on
-# the same head edits the comment, and a new head gets a new comment (#6199).
-_REVIEW_COMMENT_MARKER = "<!-- devops review pr: {head} -->"
 
 
 class ReviewClients(BaseModel):
@@ -308,13 +312,23 @@ def post_pr_review_comment(
     from devops_cli.output import print_success, print_warning
 
     all_files = resolve_pr_files(pages, base_revision)
-    marker = _REVIEW_COMMENT_MARKER.format(head=head_sha)
+    marker = ai_review_head_marker(head_sha)
     review = format_pr_review_comment(reviews=reviews, files=all_files, target_dir=head_dir)
     comment_body = f"{marker}\n{review}"
+    job_comment = JobComment(
+        job=CommentJob.AI_REVIEW,
+        key=head_sha,
+        kind=CommentKind.STATE,
+        body=comment_body,
+    )
     if is_dry_run():
         _debug_block(
             f"Would post PR comment on #{number}",
-            {"repo": repo_name, "pr_number": number, "comment_body": comment_body},
+            {
+                "repo": repo_name,
+                "pr_number": number,
+                "comment_body": format_job_comment(job_comment),
+            },
         )
         print_warning(MESSAGES.dry_run.skipped_pr_comment.format(number=number), prefix=False)
         return
@@ -331,11 +345,12 @@ def post_pr_review_comment(
         ),
         None,
     )
-    if held is None:
-        client.create_issue_comment(repo_name, number, comment_body)
+    changed = post_client_job_comment(
+        repo_name, number, job_comment, client=client, actor=session_login
+    )
+    if held is None and changed:
         print_success(MESSAGES.review.review_posted_pr.format(number=number))
-    elif held.body != comment_body:
-        client.update_issue_comment(repo_name, held.id, comment_body)
+    elif changed:
         print_success(MESSAGES.review.review_updated_pr.format(number=number, head=head_sha))
     else:
         print_success(MESSAGES.review.review_unchanged_pr.format(number=number, head=head_sha))

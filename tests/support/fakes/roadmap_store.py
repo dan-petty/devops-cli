@@ -51,12 +51,14 @@ from devops_cli.roadmap.stores.store import (
     ChangeKind,
     CloseReason,
     Closure,
+    CommentTarget,
     Evidence,
     GitHubState,
     IssueComment,
     IssueRecord,
     Item,
     ItemField,
+    JobComment,
     Milestone,
     OpenPull,
     RepositoryFacts,
@@ -760,6 +762,35 @@ class InMemoryRoadmapStore(RoadmapStore):
         """Whether the evidence was seeded as one GitHub confirms."""
         return evidence in self._roadmap.evidence
 
+    def job_comment(self, target: CommentTarget, comment: JobComment) -> _Posted:
+        """Write one job comment (`STATE` or `EVENT`) on issue or pull request `target` (#6200)."""
+        from devops_cli.roadmap.stores.job_comments import write_job_comment
+
+        def create_fn(rendered: str) -> str | None:
+            self._attempt(
+                "comment",
+                target.number,
+                lambda: self._comment(target.number, rendered, pull_request=target.is_pull_request),
+            )
+            return self._roadmap.comments[target.number][-1].url
+
+        result = write_job_comment(
+            target.number,
+            comment,
+            list_comments=lambda: self.comments_on(target.number),
+            create_comment=create_fn,
+            edit_comment=lambda cid, rendered: self.edit_comment(target.number, cid, rendered),
+            actor=self._actor,
+            now=self._roadmap.clock(),
+            make_result=lambda url, posted: _Posted(url, posted=posted),
+        )
+        return result  # type: ignore[no-any-return]
+
+    def person_comment(self, number: int, body: str) -> _Posted:
+        """Post an unmarked person-authored comment (#6200)."""
+        self._attempt("comment", number, lambda: self._comment(number, body))
+        return _Posted(self._roadmap.comments[number][-1].url, posted=True)
+
     def comment(self, number: int, body: str, *, allow_repeat: bool = False) -> _Posted:
         """Comment `body` on issue `number`, and give the page of the comment, as the GitHub
         adapter does (#6194). Unless `allow_repeat` is true (#6378), a repeat of a recent
@@ -794,8 +825,8 @@ class InMemoryRoadmapStore(RoadmapStore):
         held = reversed(self.comments_on(number))
         return next((c.url for c in held if fingerprint(c.body) == wanted), None)
 
-    def _comment(self, number: int, body: str) -> None:
-        issue = self._require_issue(number, "roadmap.issue.comment")
+    def _comment(self, number: int, body: str, *, pull_request: bool = False) -> None:
+        issue = self._require_issue(number, "roadmap.issue.comment", pull_request=pull_request)
         self._update_issue(issue)
         made_id = self._next_comment_id()
         made = IssueComment(

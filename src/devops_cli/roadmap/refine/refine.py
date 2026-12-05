@@ -177,7 +177,6 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_ALTERNATIVES_END_MARKER,
     CONST_ROADMAP_ALTERNATIVES_START_MARKER,
     CONST_ROADMAP_CRITICAL_PRIORITY,
-    CONST_ROADMAP_JOB_COMMENT_MARKERS,
     CONST_ROADMAP_P0_PRIORITY,
     CONST_ROADMAP_P1_PRIORITY,
     CONST_ROADMAP_P2_PRIORITY,
@@ -294,6 +293,14 @@ from devops_cli.roadmap.step_rules import (
     RULES_HEADING,
     generic_rules,
     rules_section,
+)
+from devops_cli.roadmap.stores.comment_registry import (
+    CommentJob,
+    CommentKind,
+    CommentTarget,
+    JobComment,
+    classify_comment_job,
+    is_registered_job_comment,
 )
 from devops_cli.roadmap.stores.store import (
     AlternativesRecordKey,
@@ -829,7 +836,7 @@ def _linked_frame_answer(
             comment
             for comment in frame_comments
             if frame_hash(comment.body) == question_hash
-            or _comments_without((comment,), CONST_ROADMAP_JOB_COMMENT_MARKERS)
+            or not is_registered_job_comment(comment.body)
         ]
         return question_answer_of(filtered, question_hash, actor=actor)
     return None
@@ -858,9 +865,7 @@ def covers_question(
         return None
     question = MESSAGES.roadmap.refine_alternatives_question.format(url=check.tool)
     after_check = replies_after_marker(comments, CONST_ROADMAP_ALTERNATIVES_COMMENT_MARKER)
-    persons = _comments_without(
-        comments if after_check is None else after_check, CONST_ROADMAP_JOB_COMMENT_MARKERS
-    )
+    persons = comments_without_jobs(comments if after_check is None else after_check)
     frame_reply = (
         _linked_frame_answer(check.tool, question, frame_comments, actor)
         if linked_frame_item(comments) is not None
@@ -2986,24 +2991,18 @@ def replies_since_refine(comments: Sequence[IssueComment]) -> list[IssueComment]
     return None if replies is None else _without_other_jobs_comments(replies)
 
 
-def _comments_without(
-    comments: Sequence[IssueComment], markers: Sequence[str]
-) -> list[IssueComment]:
-    """The comments that hold none of `markers`, oldest first."""
-    return [c for c in comments if not any(marker in c.body for marker in markers)]
-
-
 def comments_without_jobs(comments: Sequence[IssueComment]) -> list[IssueComment]:
     """The comments that no roadmap job wrote, oldest first (#2650, #4960)."""
-    return _comments_without(comments, CONST_ROADMAP_JOB_COMMENT_MARKERS)
+    return [c for c in comments if not is_registered_job_comment(c.body)]
 
 
 def _without_other_jobs_comments(comments: Sequence[IssueComment]) -> list[IssueComment]:
     """The comments that no roadmap job but refine wrote: those of persons and of refine."""
-    others = [
-        m for m in CONST_ROADMAP_JOB_COMMENT_MARKERS if m != CONST_ROADMAP_REFINE_COMMENT_MARKER
+    return [
+        c
+        for c in comments
+        if (spec := classify_comment_job(c.body)) is None or spec.job is CommentJob.REFINE
     ]
-    return _comments_without(comments, others)
 
 
 def changed_since(store: RoadmapStore, paths: Sequence[str], since: datetime) -> bool:
@@ -5459,13 +5458,19 @@ def _tell_outside_authors(store: RoadmapStore, plan: RefinePlan) -> int:
     told = [waiting.item for waiting in plan.waiting_items if waiting.notice]
     for item in told:
         unknown = MESSAGES.roadmap.refine_author_unknown
-        store.comment(
-            item.number,
-            MESSAGES.roadmap.refine_outside_notice.format(
-                marker=CONST_ROADMAP_REFINE_OUTSIDE_MARKER,
-                author=item.author_login or unknown,
-                association=item.author_association or unknown,
-                number=item.number,
+        body = MESSAGES.roadmap.refine_outside_notice.format(
+            marker=CONST_ROADMAP_REFINE_OUTSIDE_MARKER,
+            author=item.author_login or unknown,
+            association=item.author_association or unknown,
+            number=item.number,
+        )
+        store.job_comment(
+            CommentTarget.issue(item.number),
+            JobComment(
+                job=CommentJob.REFINE_OUTSIDE,
+                key=f"outside-{item.number}",
+                kind=CommentKind.EVENT,
+                body=body,
             ),
         )
     return len(told)
@@ -5583,10 +5588,24 @@ def _apply_refined(store: RoadmapStore, r: RefinedItem, *, repo: str) -> RefineA
     # Comment: a round whose result changed posts it (#6196); `read_at` is already recorded above.
     comments = 0
     comment = r.reason_comment
-    if comment and (
-        store.comment(r.item.number, comment, allow_repeat=True)
-        if deferred_changed
-        else store.comment(r.item.number, comment)
+    if (
+        comment
+        and store.job_comment(
+            CommentTarget.issue(r.item.number),
+            JobComment(
+                job=CommentJob.REFINE,
+                key=f"refine-{r.item.number}",
+                kind=CommentKind.EVENT,
+                body=comment,
+                facts={
+                    "section_hash": section_hash or "",
+                    "next_step": r.next_step.value,
+                    "deferred": _numbers_text(deferred),
+                    "body": comment,
+                },
+                allow_repeat=deferred_changed,
+            ),
+        ).posted
     ):
         comments = 1
     return RefineApplied(

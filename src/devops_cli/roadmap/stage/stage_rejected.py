@@ -28,7 +28,6 @@ from pydantic import BaseModel, ConfigDict
 
 from devops_cli.ai.context_budget import truncate_to_token_limit
 from devops_cli.config.constants import (
-    CONST_ROADMAP_JOB_COMMENT_MARKERS,
     CONST_ROADMAP_REFINE_MAX_REPLY_TOKENS,
     CONST_ROADMAP_STAGE_COMMENT_MARKER,
     CONST_ROADMAP_STAGE_REJECTED_MARKER,
@@ -42,6 +41,7 @@ from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.body_hash import body_hashes
 from devops_cli.roadmap.planned import PlannedChanges
 from devops_cli.roadmap.refine.refine import changed_since, stage_comment_text, text_paths
+from devops_cli.roadmap.stores.comment_registry import is_registered_job_comment
 from devops_cli.roadmap.stores.store import (
     GitHubState,
     IssueComment,
@@ -112,7 +112,7 @@ def reason_comment(
             comment
             for comment in reversed(trusted_replies(comments))
             if (service_login is None or comment.author_login != service_login)
-            and not any(marker in comment.body for marker in CONST_ROADMAP_JOB_COMMENT_MARKERS)
+            and not is_registered_job_comment(comment.body)
             and len(comment.body.strip()) > EVIDENCE_MIN_CHARS
         ),
         None,

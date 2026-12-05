@@ -572,17 +572,17 @@ def test_watch_row_skips_item_that_left_and_continues(
         ),
     )
     orig_set_marks = store.set_marks
-    orig_comment = store.comment
+    orig_job_comment = store.job_comment
 
     def _leave_closed_gql(item: Any, marks: Any, **kwargs: Any) -> None:
         if item.number == gone and StageRecordKey.READY in marks:
             store.leave(gone)
         orig_set_marks(item, marks, **kwargs)
 
-    def _leave_on_stop_comment(number: int, body: str) -> Any:
-        if number in {gone_gql, gone_rest_open}:
-            store.leave(number)
-        return orig_comment(number, body)
+    def _leave_on_stop_comment(target: Any, comment: Any) -> Any:
+        if target.number in {gone_gql, gone_rest_open}:
+            store.leave(target.number)
+        return orig_job_comment(target, comment)
 
     def _leave_on_rest_closed(item: Any, marks: Any, **kwargs: Any) -> None:
         if item.number == gone_rest and StageRecordKey.READY in marks:
@@ -592,7 +592,7 @@ def test_watch_row_skips_item_that_left_and_continues(
     with caplog.at_level(logging.WARNING):
         with monkeypatch.context() as m:
             m.setattr(store, "set_marks", _leave_closed_gql)
-            m.setattr(store, "comment", _leave_on_stop_comment)
+            m.setattr(store, "job_comment", _leave_on_stop_comment)
             res: WatchRoundResult = watch_round(
                 store, repo=REPO, ledger_path=tmp_path / "watch.json", now=NOW
             )
@@ -605,7 +605,7 @@ def test_watch_row_skips_item_that_left_and_continues(
         try:
             with monkeypatch.context() as m:
                 m.setattr(store, "set_marks", _leave_on_rest_closed)
-                m.setattr(store, "comment", _leave_on_stop_comment)
+                m.setattr(store, "job_comment", _leave_on_stop_comment)
                 rest_res = watch_round(
                     store, repo=REPO, ledger_path=tmp_path / "watch-rest.json", now=NOW
                 )

@@ -213,9 +213,13 @@ from devops_cli.roadmap.refine.refine_investigation import (
 )
 from devops_cli.roadmap.stores.store import (
     AlternativesRecordKey,
+    CommentJob,
+    CommentKind,
+    CommentTarget,
     GitHubState,
     IssueComment,
     Item,
+    JobComment,
     RoadmapStore,
     Verdict,
 )
@@ -2067,7 +2071,20 @@ class AlternativesWriter:
         marks |= _brain_used_mark(outcome)
         self._store.set_marks(outcome.item, marks, body=outcome.new_body)
         if posts:
-            self._store.comment(number, outcome.comment)
+            self._store.job_comment(
+                CommentTarget.issue(number),
+                JobComment(
+                    job=CommentJob.ALTERNATIVES,
+                    key=f"alternatives-{number}",
+                    kind=CommentKind.EVENT,
+                    body=outcome.comment,
+                    facts={
+                        "verdict": outcome.verdict.value,
+                        "tool": outcome.tool.url if outcome.tool else "",
+                        "body_hash": body_hash_of(outcome.new_body),
+                    },
+                ),
+            )
         for link in links:
             count(link.provider, Result.LINKED)
         emit(ROADMAP_ALTERNATIVES_TOTAL, 1, {"verdict": outcome.verdict.value})

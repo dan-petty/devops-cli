@@ -35,7 +35,6 @@ from enum import StrEnum
 from functools import partial
 
 from devops_cli.config.constants import (
-    CONST_ROADMAP_JOB_COMMENT_MARKERS,
     CONST_ROADMAP_REFINE_COMMENT_MARKER,
     CONST_ROADMAP_STAGE_COMMENT_MARKER,
     CONST_ROADMAP_STATUS_NEW,
@@ -50,6 +49,7 @@ from devops_cli.roadmap.refine.refine import NextStep, replies_after_marker
 from devops_cli.roadmap.stage.stage import StageFailure, write_each
 from devops_cli.roadmap.status_sync import StatusFacts, job_holds, write_status
 from devops_cli.roadmap.step_files import section_text
+from devops_cli.roadmap.stores.comment_registry import is_registered_job_comment
 from devops_cli.roadmap.stores.store import (
     GitHubState,
     IssueComment,
@@ -134,9 +134,7 @@ def _unanswered(comments: Sequence[IssueComment], marker: str) -> str:
     it or a person replied after it. A comment of another roadmap job, such as the alternatives
     check, is no reply (#4799)."""
     replies = replies_after_marker(comments, marker)
-    if replies is None or any(
-        not any(job in reply.body for job in CONST_ROADMAP_JOB_COMMENT_MARKERS) for reply in replies
-    ):
+    if replies is None or any(not is_registered_job_comment(reply.body) for reply in replies):
         return ""
     return next(c.body for c in reversed(comments) if marker in c.body)
 

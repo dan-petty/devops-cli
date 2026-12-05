@@ -54,6 +54,12 @@ from devops_cli.roadmap.pull_labels import (
 )
 from devops_cli.roadmap.status_sync import StatusFacts, write_status
 from devops_cli.roadmap.steps.comment import Target, post
+from devops_cli.roadmap.stores.comment_registry import (
+    CommentKind,
+    JobComment,
+    classify_comment_job,
+)
+from devops_cli.roadmap.stores.job_comments import post_client_job_comment
 from devops_cli.roadmap.stores.store import (
     ImplementRecordKey,
     RoadmapStore,
@@ -253,6 +259,17 @@ def _shipping_title(request: OpenRequest, title: str, config: dict[str, Any]) ->
 
 def _upsert_marked_comment(repo: str, pull_number: int, comment_body: str) -> bool:
     """Upsert one marked comment on pull request `pull_number` (#5020, #5025)."""
+    if spec := classify_comment_job(comment_body):
+        return post_client_job_comment(
+            repo,
+            pull_number,
+            JobComment(
+                job=spec.job,
+                key=spec.job.value,
+                kind=CommentKind.STATE,
+                body=comment_body,
+            ),
+        )
     marker = ""
     for line in comment_body.splitlines():
         if line.startswith("<!--") and line.endswith("-->"):

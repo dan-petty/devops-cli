@@ -169,12 +169,17 @@ from devops_cli.roadmap.stage.stage_time import (
     job_time_premise,
 )
 from devops_cli.roadmap.step_metrics import observe_step
+from devops_cli.roadmap.stores.comment_registry import classify_comment_job
 from devops_cli.roadmap.stores.store import (
     STAGE_PLAN_KEYS,
     STAGE_REMOVAL_KEYS,
+    CommentJob,
+    CommentKind,
+    CommentTarget,
     GitHubState,
     Item,
     ItemTree,
+    JobComment,
     OpenPull,
     RefineRecordKey,
     RoadmapStore,
@@ -1600,13 +1605,18 @@ def _stage_one(
     number = target.item.number
     write_state(store, repo, number, pull.number, state_text(target.branch, pull.number))
     unvalidated = "" if change.validated else MESSAGES.roadmap.stage_comment_not_validated
-    store.comment(
-        number,
-        MESSAGES.roadmap.stage_comment_event.format(
-            marker=CONST_ROADMAP_STAGE_COMMENT_MARKER,
-            key=event_key(pull.number),
-            pull=pull.number,
-            notes=f"{unvalidated}{label_note}",
+    store.job_comment(
+        CommentTarget.issue(number),
+        JobComment(
+            job=CommentJob.STAGE,
+            key=f"event-{pull.number}",
+            kind=CommentKind.EVENT,
+            body=MESSAGES.roadmap.stage_comment_event.format(
+                marker=CONST_ROADMAP_STAGE_COMMENT_MARKER,
+                key=event_key(pull.number),
+                pull=pull.number,
+                notes=f"{unvalidated}{label_note}",
+            ),
         ),
     )
     return pull.number
@@ -1687,7 +1697,16 @@ def _reject_plan(
         | {StageRecordKey.REJECTED: rejection.plan.record}
     )
     if staged:
-        store.comment(rejection.number, rejection.comment)
+        spec = classify_comment_job(rejection.comment)
+        store.job_comment(
+            CommentTarget.issue(rejection.number),
+            JobComment(
+                job=spec.job if spec is not None else CommentJob.STAGE,
+                key=f"reject-{rejection.number}",
+                kind=CommentKind.EVENT,
+                body=rejection.comment,
+            ),
+        )
         store.set_marks(rejection.item, marks)
     else:
         target_repo = repo or getattr(store, "repo", getattr(store, "_repo", ""))

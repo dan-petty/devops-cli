@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 
 from devops_cli.config.constants import (
     CONST_ROADMAP_FIX_PLAN_COMMENT_MARKER,
@@ -25,8 +25,12 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_STAGE_COMMENT_MARKER,
 )
 from devops_cli.lang import MESSAGES
-from devops_cli.roadmap.steps.comment import Target, post
-from devops_cli.roadmap.trust import trusted_replies
+from devops_cli.roadmap.stores.store import (
+    CommentJob,
+    CommentKind,
+    CommentTarget,
+    JobComment,
+)
 
 if TYPE_CHECKING:
     from devops_cli.roadmap.stores.store import IssueComment, RoadmapStore
@@ -93,19 +97,19 @@ def plan_comment_of(comments: Sequence[IssueComment], pull: int) -> str:
     return state.body if state is not None else legacy_comment(comments, pull)
 
 
-class _TrustedTarget(Target):
-    """The issue of an item, whose comments of a trusted author (`trusted_replies`) the upsert
-    reads: a comment of another account that copies the key is never the state comment."""
-
-    def list_comments(self) -> Sequence[Any]:
-        return trusted_replies(super().list_comments())
-
-
 def write_state(store: RoadmapStore, repo: str, number: int, pull: int, body: str) -> bool:
     """Write `body` as the plan-state comment of `pull` on issue `number`: an edit of the comment
     that holds its key, or a new comment when none does. It returns whether it wrote."""
-    target = _TrustedTarget(repo, number, store=store)
-    return post(target, CONST_ROADMAP_STAGE_COMMENT_MARKER, state_key(pull), body)
+    del repo
+    return store.job_comment(
+        CommentTarget.issue(number),
+        JobComment(
+            job=CommentJob.STAGE,
+            key=state_key(pull),
+            kind=CommentKind.STATE,
+            body=body,
+        ),
+    ).posted
 
 
 __all__ = [

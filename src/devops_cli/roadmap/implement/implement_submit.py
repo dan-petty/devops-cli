@@ -153,11 +153,15 @@ from devops_cli.roadmap.status_sync import (
 )
 from devops_cli.roadmap.stop_clear import clear_stops
 from devops_cli.roadmap.stores.store import (
+    CommentJob,
+    CommentKind,
+    CommentTarget,
     GitHubState,
     ImplementRecordKey,
     ImplementResult,
     Item,
     ItemField,
+    JobComment,
     RoadmapStore,
     StageRecordKey,
 )
@@ -425,17 +429,28 @@ def _report(
     failure = _failure_of(item, log, pod=pod, stops=stops, stalled=stalled, failed=failed)
     digest = _record(item, ImplementRecordKey.JOB_DIGEST)
     if stops or ended is None:
-        store.comment(
-            item.number,
-            _comment(
-                name,
-                state,
-                log,
-                failure=failure,
-                stopped=stops,
-                digest=digest,
-                stall=stall,
-                evicted=pod.message if pod.reason == CONST_K8S_REASON_EVICTED else "",
+        store.job_comment(
+            CommentTarget.issue(item.number),
+            JobComment(
+                job=CommentJob.IMPLEMENT,
+                key=name,
+                kind=CommentKind.EVENT,
+                body=_comment(
+                    name,
+                    state,
+                    log,
+                    failure=failure,
+                    stopped=stops,
+                    digest=digest,
+                    stall=stall,
+                    evicted=pod.message if pod.reason == CONST_K8S_REASON_EVICTED else "",
+                ),
+                facts={
+                    "kind": "submit_stop",
+                    "job": name,
+                    "state": state,
+                    "failure": failure.value if failure else "",
+                },
             ),
         )
     spend = _spend_tokens(item)

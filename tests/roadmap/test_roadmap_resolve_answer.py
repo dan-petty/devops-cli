@@ -482,8 +482,8 @@ def test_a_stop_after_each_write_writes_nothing_new_on_the_second_run() -> None:
     class _StopAfterWrites(InMemoryRoadmapStore):
         stop = True
 
-        def comment(self, number: int, body: str, **kwargs: Any) -> Any:
-            posted = super().comment(number, body, **kwargs)
+        def job_comment(self, target: Any, comment: Any) -> Any:
+            posted = super().job_comment(target, comment)
             if self.stop:
                 self.stop = False
                 raise RuntimeError("stopped after the comment")

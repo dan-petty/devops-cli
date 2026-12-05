@@ -49,6 +49,8 @@ from devops_cli.roadmap.job_result import (
 )
 from devops_cli.roadmap.pull_labels import checkout_labels
 from devops_cli.roadmap.request_plan import planned_session_read
+from devops_cli.roadmap.stores.comment_registry import CommentJob, CommentKind, JobComment
+from devops_cli.roadmap.stores.job_comments import post_client_job_comment
 from devops_cli.roadmap.stores.store import CloseReason
 
 logger = logging.getLogger(__name__)
@@ -822,7 +824,17 @@ def _apply_grade_actions(
         edited.append(e.number)
     closed: list[int] = []
     for cl in closes:
-        gh_client.create_issue_comment(repo, cl.number, cl.comment)
+        post_client_job_comment(
+            repo,
+            cl.number,
+            JobComment(
+                job=CommentJob.GRADE_CHECK,
+                key=cl.job,
+                kind=CommentKind.EVENT,
+                body=cl.comment,
+            ),
+            client=gh_client,
+        )
         gh_client.close_issue(repo, cl.number, reason=cl.reason)
         closed.append(cl.number)
     filed: list[tuple[str, int]] = []

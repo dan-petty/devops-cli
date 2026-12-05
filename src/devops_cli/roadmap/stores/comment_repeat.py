@@ -31,40 +31,15 @@ from datetime import datetime, timedelta
 from itertools import takewhile
 from typing import Final
 
-from devops_cli.config.constants import (
-    CONST_ROADMAP_ALTERNATIVES_COMMENT_MARKER,
-    CONST_ROADMAP_FIX_PLAN_COMMENT_MARKER,
-    CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER,
-    CONST_ROADMAP_INTAKE_REASON_MARKER,
-    CONST_ROADMAP_REFINE_COMMENT_MARKER,
-    CONST_ROADMAP_REFINE_OUTSIDE_MARKER,
-    CONST_ROADMAP_RESOLVE_COMMENT_MARKER,
-    CONST_ROADMAP_RETITLE_COMMENT_MARKER,
-    CONST_ROADMAP_REVIEW_COMMENT_MARKER,
-    CONST_ROADMAP_SPLIT_COMMENT_MARKER,
-    CONST_ROADMAP_STAGE_COMMENT_MARKER,
-)
 from devops_cli.roadmap.owner_question import frame_hash
+from devops_cli.roadmap.stores.comment_registry import (
+    COMMENT_JOBS,
+    classify_comment_job,
+)
 from devops_cli.roadmap.stores.store import IssueComment
 from devops_cli.telemetry.instruments import ROADMAP_COMMENT_REPEATS_REFUSED_TOTAL, emit
 
 logger = logging.getLogger(__name__)
-
-# The marker of each roadmap job's comments, in the order of `CONST_ROADMAP_JOB_COMMENT_MARKERS`,
-# and the job that the label `row` of a refused repeat names: the row of the job in the Service.
-COMMENT_JOBS: Final[tuple[tuple[str, str], ...]] = (
-    (CONST_ROADMAP_RETITLE_COMMENT_MARKER, "retitle"),
-    (CONST_ROADMAP_REFINE_COMMENT_MARKER, "refine"),
-    (CONST_ROADMAP_REFINE_OUTSIDE_MARKER, "refine"),
-    (CONST_ROADMAP_ALTERNATIVES_COMMENT_MARKER, "alternatives"),
-    (CONST_ROADMAP_INTAKE_REASON_MARKER, "intake"),
-    (CONST_ROADMAP_STAGE_COMMENT_MARKER, "stage"),
-    (CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER, "implement"),
-    (CONST_ROADMAP_FIX_PLAN_COMMENT_MARKER, "fix_plan"),
-    (CONST_ROADMAP_REVIEW_COMMENT_MARKER, "review"),
-    (CONST_ROADMAP_RESOLVE_COMMENT_MARKER, "resolve"),
-    (CONST_ROADMAP_SPLIT_COMMENT_MARKER, "split"),
-)
 
 # How long an earlier comment of a job refuses the same text.
 _WINDOW: Final[timedelta] = timedelta(days=7)
@@ -77,7 +52,9 @@ _IDENTIFIER_RE: Final[re.Pattern[str]] = re.compile(r"\b(?=[0-9a-f]*[0-9])[0-9a-
 def comment_job(body: str) -> tuple[str, str] | None:
     """The marker of the job that wrote `body`, and the name of the job, or None for a comment
     that holds no job marker."""
-    return next(((marker, job) for marker, job in COMMENT_JOBS if marker in body), None)
+    if spec := classify_comment_job(body):
+        return (spec.marker, spec.row)
+    return None
 
 
 def fingerprint(body: str) -> str:
@@ -96,7 +73,16 @@ def recent_repeat(
     run = takewhile(lambda comment: marker in comment.body, reversed(comments))
     wanted = fingerprint(body)
     since = now - _WINDOW
-    return next((c for c in run if c.created_at > since and fingerprint(c.body) == wanted), None)
+    return next(
+        (
+            c
+            for c in run
+            if (created_at := getattr(c, "created_at", None)) is not None
+            and created_at > since
+            and fingerprint(c.body) == wanted
+        ),
+        None,
+    )
 
 
 def refused_repeat(
@@ -124,3 +110,12 @@ def refused_repeat(
     )
     emit(ROADMAP_COMMENT_REPEATS_REFUSED_TOTAL, 1, {"row": job})
     return earlier
+
+
+__all__ = [
+    "COMMENT_JOBS",
+    "comment_job",
+    "fingerprint",
+    "recent_repeat",
+    "refused_repeat",
+]

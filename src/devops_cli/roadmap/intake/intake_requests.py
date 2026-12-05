@@ -179,7 +179,7 @@ class _Steps:
             ]
         )
         steps += [
-            ("comment", store.comment(subject), {}),
+            ("comment", store.job_comment(subject), {}),
             ("priority", store.set_field(subject, "Priority"), {}),
         ]
         return [

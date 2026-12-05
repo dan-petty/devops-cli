@@ -239,12 +239,12 @@ class _CommentRefused(InMemoryRoadmapStore):
     refused = 0
     stopped = 0
 
-    def comment(self, number: int, body: str) -> None:
-        if number == self.stopped:
+    def job_comment(self, target: Any, comment: Any) -> Any:
+        if target.number == self.stopped:
             raise stop_error()
-        if number == self.refused:
+        if target.number == self.refused:
             raise GitHubOperationError("comment refused", operation="roadmap.issue.comment")
-        super().comment(number, body)
+        return super().job_comment(target, comment)
 
 
 def _two_items(stage_repo: StageRepo, store: _CommentRefused, model_fake: ModelFake) -> StagePlan:

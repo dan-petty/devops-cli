@@ -6,6 +6,7 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Final
 
+from devops_cli.config.constants import CONST_ROADMAP_INFRA_PLAN_MARKER
 from devops_cli.config.settings import Settings, load_settings
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.infra.access import _ORDER, AgentAccess
@@ -23,14 +24,15 @@ from devops_cli.models.infra import InfraPlan, PlanStatus, ReadCommit
 from devops_cli.output import print_info
 from devops_cli.roadmap.implement.implement_size import RUNNER_SIZES
 from devops_cli.roadmap.job_launcher import RunnerUnit
-from devops_cli.roadmap.steps.comment import Target, post
+from devops_cli.roadmap.stores.comment_registry import CommentJob, CommentKind, JobComment
+from devops_cli.roadmap.stores.job_comments import post_client_job_comment, write_job_comment
 
 if TYPE_CHECKING:
     from devops_cli.github.client import GitHubClient
 
 logger = logging.getLogger(__name__)
 
-INFRA_PLAN_MARKER: Final[str] = "<!-- devops roadmap infra-plan -->"
+INFRA_PLAN_MARKER: Final[str] = CONST_ROADMAP_INFRA_PLAN_MARKER
 
 
 def infra_plan_unit(
@@ -103,7 +105,7 @@ def run_infra_plan(
     playbook: str = "site.yaml",
     settings: Settings | None = None,
     client: GitHubClient | None = None,
-    target: Target | Any = None,
+    target: Any = None,
     dry_run: bool = False,
     plan_runner: Callable[..., tuple[InfraPlan, Any]] | None = None,
 ) -> int:
@@ -129,8 +131,27 @@ def run_infra_plan(
     plan_record, read = runner(target_obj, plan_cfg, active_settings, request)
 
     body = render_plan_comment(repo, head, plan_record, read)
-    post_target = target if target is not None else Target(repo, pull, client=client)
-    post(post_target, INFRA_PLAN_MARKER, None, body)
+    job_comment = JobComment(
+        job=CommentJob.INFRA_PLAN,
+        key=CommentJob.INFRA_PLAN.value,
+        kind=CommentKind.STATE,
+        body=body,
+    )
+    if target is None:
+        post_client_job_comment(repo, pull, job_comment, client=client)
+    else:
+        from datetime import UTC, datetime
+
+        write_job_comment(
+            pull,
+            job_comment,
+            list_comments=target.list_comments,
+            create_comment=lambda rendered: target.create_comment(rendered) and None,
+            edit_comment=target.update_comment,
+            actor=getattr(target, "session_login", None) or None,
+            now=datetime.now(UTC),
+            make_result=lambda _url, posted: posted,
+        )
 
     return 1 if plan_record.status is PlanStatus.FAILED else 0
 

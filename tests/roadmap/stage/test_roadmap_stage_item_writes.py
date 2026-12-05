@@ -140,10 +140,10 @@ class _Journal(InMemoryRoadmapStore):
         super().__init__(**options)
         self.events: list[tuple[Any, ...]] = []
 
-    def comment(self, number: int, body: str) -> None:
-        kind = "rejected" if CONST_ROADMAP_STAGE_REJECTED_MARKER in body else "staged"
-        self.events.append(("comment", number, kind))
-        super().comment(number, body)
+    def job_comment(self, target: Any, comment: Any) -> Any:
+        kind = "rejected" if CONST_ROADMAP_STAGE_REJECTED_MARKER in comment.body else "staged"
+        self.events.append(("comment", target.number, kind))
+        return super().job_comment(target, comment)
 
     def set_marks(self, item: Any, marks: Any, **options: Any) -> None:
         self.events.append(("marks", item.number))

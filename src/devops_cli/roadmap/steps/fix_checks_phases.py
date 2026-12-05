@@ -103,9 +103,7 @@ from devops_cli.roadmap.phases.publish import (
     publish_patch,
 )
 from devops_cli.roadmap.phases.rebase import holds, rebase_or_abort
-from devops_cli.roadmap.steps.comment import Target, post
 from devops_cli.roadmap.steps.fix_checks import (
-    MARKER,
     FixChecksReport,
     FixRound,
     PullCheckout,
@@ -119,6 +117,8 @@ from devops_cli.roadmap.steps.fix_checks import (
     repair_comment,
     shown_check,
 )
+from devops_cli.roadmap.stores.comment_registry import CommentJob, CommentKind, JobComment
+from devops_cli.roadmap.stores.job_comments import post_client_job_comment
 from devops_cli.roadmap.stores.store import FixChecksRecordKey, FixChecksResult, Item, RoadmapStore
 from devops_cli.security.sanitizer import mask_secrets
 
@@ -606,11 +606,16 @@ def publish_round(
             # The commit of a rebased branch holds all its work, so it names no file of the fix.
             files = () if judged.onto else published.paths
             body = repair_comment(facts.check, files, outcome.warnings)
-            post(
-                Target(facts.repo, facts.pull, client=client),
-                MARKER,
-                shown_check(facts.check),
-                body,
+            post_client_job_comment(
+                facts.repo,
+                facts.pull,
+                JobComment(
+                    job=CommentJob.FIX_CHECKS,
+                    key=shown_check(facts.check),
+                    kind=CommentKind.STATE,
+                    body=body,
+                ),
+                client=client,
             )
         return facts.report(result, reason, head=published.commit, rounds=rounds, tokens=tokens)
 

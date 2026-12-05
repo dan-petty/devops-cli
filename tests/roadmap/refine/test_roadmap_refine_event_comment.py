@@ -666,6 +666,9 @@ def test_second_deferred_change_with_no_intervening_comment_posts_event_without_
 
     assert len(comments_after_first) == 1
 
+    from devops_cli.roadmap.stores.comment_registry import parse_key_line
+
     assert len(comments_after_second) == 2
-    assert comments_after_second[1] == comments_after_first[0]
+    assert all(parse_key_line(body) is not None for body in comments_after_second)
+    assert comments_after_second[1].rsplit("\n", 1)[0] == comments_after_first[0].rsplit("\n", 1)[0]
     assert f"#{second_filed.number}" not in comments_after_second[1]

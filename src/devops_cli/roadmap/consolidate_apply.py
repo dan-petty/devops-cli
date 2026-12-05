@@ -12,8 +12,12 @@ from devops_cli.roadmap.consolidate import Group, Plan
 from devops_cli.roadmap.consolidate_judge import Shape
 from devops_cli.roadmap.stores.store import (
     CloseReason,
+    CommentJob,
+    CommentKind,
+    CommentTarget,
     GitHubState,
     ItemField,
+    JobComment,
     RoadmapStore,
     item_of,
 )
@@ -150,7 +154,15 @@ def _apply_parent(store: RoadmapStore, plan: Plan, group: Group) -> None:
     lines = ["Consolidated parent task with children in order:"]
     for member in group.members:
         lines.append(f"- #{member.number}")
-    store.comment(group.anchor, "\n".join(lines))
+    store.job_comment(
+        CommentTarget.issue(group.anchor),
+        JobComment(
+            job=CommentJob.CONSOLIDATE,
+            key=f"merge-{group.anchor}",
+            kind=CommentKind.EVENT,
+            body="\n".join(lines),
+        ),
+    )
 
 
 def _apply_close(store: RoadmapStore, plan: Plan, group: Group) -> None:
@@ -174,7 +186,15 @@ def _apply_close(store: RoadmapStore, plan: Plan, group: Group) -> None:
 def _apply_link_only(store: RoadmapStore, plan: Plan, group: Group) -> None:
     comment = MESSAGES.roadmap.consolidate_link_comment.format(anchor=group.anchor)
     for member in group.members:
-        store.comment(member.number, comment)
+        store.job_comment(
+            CommentTarget.issue(member.number),
+            JobComment(
+                job=CommentJob.CONSOLIDATE,
+                key=f"link-{group.anchor}-{member.number}",
+                kind=CommentKind.EVENT,
+                body=comment,
+            ),
+        )
 
 
 def apply_group(store: RoadmapStore, plan: Plan, group_id: str, *, confirm: bool) -> None:
