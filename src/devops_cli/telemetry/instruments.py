@@ -431,6 +431,12 @@ ROADMAP_PAGE_FETCHES_TOTAL = Instrument(
     "fetches for one item, and error for a fetch that failed. The fetches that reach the browser "
     "server also count in devops_cli_page_text_fetches_total",
 )
+PROJECT_REVIEW_NARRATIVE_TOTAL = Instrument(
+    "devops_cli_project_review_narrative_total",
+    InstrumentKind.COUNTER,
+    "1",
+    "Project review narrative runs, by result (`model` when validated prose is kept, `fallback` when data-only prose is used).",
+)
 ROADMAP_STAGE_TOTAL = Instrument(
     "devops_cli_roadmap_stage_total",
     InstrumentKind.COUNTER,
@@ -1088,6 +1094,7 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     ROADMAP_ALTERNATIVES_SEARCHES,
     ROADMAP_CONFLICTED_PULLS,
     ROADMAP_PAGE_FETCHES_TOTAL,
+    PROJECT_REVIEW_NARRATIVE_TOTAL,
     DECISION_POINT_TOTAL,
     DECISION_POINT_DURATION,
     DECISION_POINT_FAILED_TOTAL,
@@ -1299,6 +1306,7 @@ __all__ = [
     "PROJECT_PRS",
     "PROJECT_RELEASES",
     "PROJECT_RELEASE_INTERVAL_DAYS",
+    "PROJECT_REVIEW_NARRATIVE_TOTAL",
     "PROJECT_STARS",
     "PROJECT_TRAFFIC_CLONES",
     "PROJECT_TRAFFIC_CLONES_UNIQUES",

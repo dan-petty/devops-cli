@@ -1,0 +1,493 @@
+"""Tests for model-written project review narrative (#4726)."""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import sqlite3
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import httpx2
+import pytest
+from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+
+from devops_cli.config.defaults import (
+    DEFAULT_PROJECT_REVIEW_JOB_DEADLINE_SECONDS,
+    DEFAULT_PROJECT_REVIEW_NARRATIVE_MAX_COST_USD,
+)
+from devops_cli.config.settings import load_settings
+from devops_cli.roadmap.project_review.data import (
+    Collection,
+    Fact,
+    FactStatus,
+    IncidentActionItem,
+    IncidentImpact,
+    IncidentSection,
+    QueriedNumber,
+    ReviewData,
+    ReviewWindow,
+    SloRow,
+    SreReview,
+    WindowKind,
+)
+from devops_cli.roadmap.project_review.narrative import (
+    effective_narrative_timeout,
+    generate_review_narrative,
+)
+from devops_cli.roadmap.project_review.page import render_review_page
+from devops_cli.telemetry.instruments import PROJECT_REVIEW_NARRATIVE_TOTAL
+from tests.support.fakes.http import WebFake
+from tests.support.fakes.otlp import FakeCollector
+from tests.support.paths import FIXTURES
+
+pytestmark = pytest.mark.usefixtures("keyring_store")
+
+_NOW = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
+_START = _NOW - timedelta(days=7)
+_GATEWAY_URL = "http://example.com:4000/v1"
+
+
+def _fact(
+    fact_id: str,
+    value: Any,
+    *,
+    section: str = "delivery",
+    unit: str = "count",
+    n: int | None = 1,
+    source: str = "listing",
+) -> Fact:
+    return Fact(
+        id=fact_id,
+        section=section,
+        value=value,
+        unit=unit,
+        n=n,
+        source=source,
+        query="fixture",
+        definition=f"Fixture fact {fact_id}",
+        read_at=_NOW,
+        status=FactStatus.OK,
+    )
+
+
+def _sample_data(
+    *, with_incident: bool = False, extra_facts: list[Fact] | None = None
+) -> ReviewData:
+    window = ReviewWindow(
+        kind=WindowKind.VERSION,
+        id="v0.111.0..v0.112.1",
+        base_sha="a" * 40,
+        head_sha="b" * 40,
+        start=_START,
+        end=_NOW,
+        previous_id="v0.110.0..v0.111.0",
+    )
+    facts = [
+        _fact(
+            "functional.change",
+            [
+                "feat(ai): label gateway spend by repository (#4578)",
+                "feat(roadmap): HTML review page (#4720)",
+            ],
+            section="changes",
+            unit="changes",
+            n=2,
+            source="functional",
+        ),
+        _fact("listing.merged_prs", 12, section="delivery", unit="prs", n=12, source="listing"),
+        *(extra_facts or []),
+    ]
+    sre: SreReview | None = None
+    if with_incident:
+        sre = SreReview(
+            slos=[
+                SloRow(
+                    slo="roadmap-service/availability",
+                    service="roadmap-service",
+                    name="availability",
+                    sli_definition="good/total",
+                    objective=0.99,
+                    events=QueriedNumber(value=100, query="q1"),
+                    bad_events=QueriedNumber(value=2, query="q2"),
+                    sli=QueriedNumber(value=0.98, query="q3"),
+                    budget=QueriedNumber(value=1, query="q4"),
+                    budget_used=QueriedNumber(value=2.0, query="q5"),
+                    budget_left=QueriedNumber(value=0.0, query="q6"),
+                    status="breached",
+                )
+            ],
+            incident=IncidentSection(
+                summary="Burn rate exceeded on roadmap-service (#4999).",
+                triggers=["burn_rate"],
+                impact=IncidentImpact(slo="roadmap-service/availability"),
+                root_cause="Transient upstream rate limit.",
+                action_items=[
+                    IncidentActionItem(
+                        item="Adjust retry jitter",
+                        type="mitigate",
+                        owner_role="sre",
+                        issue="#4999",
+                        state="open",
+                    )
+                ],
+            ),
+        )
+    return ReviewData(
+        repo="dan-petty/devops-cli",
+        window=window,
+        facts=facts,
+        collection=Collection(reads={"listing": 1}, seconds=0.5),
+        sre=sre,
+    )
+
+
+def _tool_reply(statements: list[dict[str, Any]], info: AgentInfo) -> ModelResponse:
+    tool_name = info.output_tools[0].name
+    return ModelResponse(parts=[ToolCallPart(tool_name=tool_name, args={"response": statements})])
+
+
+def test_valid_statements_render_fact_numbers_label_and_count_model(otlp: FakeCollector) -> None:
+    calls: list[str] = []
+
+    def handler(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        prompt_text = str(messages)
+        calls.append(prompt_text)
+        if '"call": "functional_change"' in prompt_text or "functional_change" in prompt_text:
+            return _tool_reply(
+                [
+                    {
+                        "text": "The window shipped functional capabilities for gateway spend and review pages.",
+                        "fact_ids": ["functional.change"],
+                        "issue_refs": [4578, 4720],
+                    }
+                ],
+                info,
+            )
+        return _tool_reply(
+            [
+                {
+                    "text": "Merged pull requests remained steady across the release window.",
+                    "fact_ids": ["listing.merged_prs"],
+                    "issue_refs": [4578],
+                }
+            ],
+            info,
+        )
+
+    narrative = generate_review_narrative(
+        _sample_data(),
+        model=FunctionModel(handler, model_name="deepseek/deepseek-chat"),
+    )
+
+    assert (narrative.result, len(narrative.paragraphs), len(calls)) == ("model", 2, 2)
+    lead = narrative.paragraphs[1]
+    assert "model-written" in lead.text
+    assert "deepseek/deepseek-chat" in lead.text
+    assert "12" in lead.text
+    assert "4578" in lead.text
+    assert otlp.points(PROJECT_REVIEW_NARRATIVE_TOTAL.name) == [({"result": "model"}, 1.0)]
+
+    data_with_narrative = _sample_data().model_copy(update={"narrative": narrative})
+    html = render_review_page(data_with_narrative)
+    assert "model-written" in html
+    assert "deepseek/deepseek-chat" in html
+    assert "Merged pull requests remained steady" in html
+
+
+@pytest.mark.parametrize(
+    "bad_statement",
+    [
+        {
+            "text": "Merged 7 pull requests this week.",
+            "fact_ids": ["listing.merged_prs"],
+            "issue_refs": [],
+        },
+        {"text": "Missing fact was cited cleanly.", "fact_ids": ["f-9999"], "issue_refs": []},
+        {
+            "text": "Nonexistent issue was cited.",
+            "fact_ids": ["listing.merged_prs"],
+            "issue_refs": [999999],
+        },
+    ],
+    ids=["digit-in-text", "unknown-fact-id", "unknown-issue-ref"],
+)
+def test_validators_refuse_and_retry_once_then_fallback(
+    otlp: FakeCollector, bad_statement: dict[str, Any]
+) -> None:
+    attempts = 0
+
+    def bad_then_fallback(_messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        nonlocal attempts
+        attempts += 1
+        return _tool_reply([bad_statement], info)
+
+    narrative = generate_review_narrative(
+        _sample_data(),
+        model=FunctionModel(bad_then_fallback, model_name="deepseek/deepseek-chat"),
+    )
+
+    # First call fails twice (attempt 1 + 1 retry) -> falls back cleanly with zero 3rd attempt.
+    assert attempts == 2
+    assert narrative.result == "fallback"
+    assert all(p.source == "fallback" for p in narrative.paragraphs)
+    assert all("model-written" not in p.text for p in narrative.paragraphs)
+    assert otlp.points(PROJECT_REVIEW_NARRATIVE_TOTAL.name) == [({"result": "fallback"}, 1.0)]
+
+
+def test_validator_succeeds_after_single_retry(otlp: FakeCollector) -> None:
+    call_num = 0
+
+    def retry_then_ok(_messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        nonlocal call_num
+        call_num += 1
+        if call_num == 1:
+            return _tool_reply(
+                [
+                    {
+                        "text": "Contains digit 7.",
+                        "fact_ids": ["listing.merged_prs"],
+                        "issue_refs": [],
+                    }
+                ],
+                info,
+            )
+        return _tool_reply(
+            [
+                {
+                    "text": "Validated summary without digits.",
+                    "fact_ids": ["listing.merged_prs"],
+                    "issue_refs": [4578],
+                }
+            ],
+            info,
+        )
+
+    narrative = generate_review_narrative(
+        _sample_data(),
+        model=FunctionModel(retry_then_ok, model_name="deepseek/deepseek-chat"),
+    )
+
+    # Functional call used 2 attempts (1 failure + 1 retry), lead call used 1 attempt -> 3 total.
+    assert (narrative.result, call_num) == ("model", 3)
+    assert otlp.points(PROJECT_REVIEW_NARRATIVE_TOTAL.name) == [({"result": "model"}, 1.0)]
+
+
+def test_incident_draft_runs_only_when_incident_trigger_fires() -> None:
+    seen_calls: list[str] = []
+
+    def handler(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        text = str(messages)
+        if "incident" in text.lower() and '"call": "incident"' in text:
+            seen_calls.append("incident")
+        elif '"call": "functional_change"' in text:
+            seen_calls.append("functional_change")
+        else:
+            seen_calls.append("lead")
+        return _tool_reply(
+            [
+                {
+                    "text": "Factual statement without digits.",
+                    "fact_ids": ["listing.merged_prs"],
+                    "issue_refs": [],
+                }
+            ],
+            info,
+        )
+
+    no_incident = generate_review_narrative(
+        _sample_data(with_incident=False),
+        model=FunctionModel(handler, model_name="deepseek/deepseek-chat"),
+    )
+    assert (seen_calls, len(no_incident.paragraphs)) == (["functional_change", "lead"], 2)
+
+    seen_calls.clear()
+    with_incident = generate_review_narrative(
+        _sample_data(with_incident=True),
+        model=FunctionModel(handler, model_name="deepseek/deepseek-chat"),
+    )
+    assert (seen_calls, len(with_incident.paragraphs)) == (
+        ["functional_change", "lead", "incident"],
+        3,
+    )
+
+
+def test_large_window_projects_to_headings_and_titles(config: Callable[..., Path]) -> None:
+    config(
+        ai={
+            "tasks": {
+                "project_review": {
+                    "model": "deepseek/deepseek-chat",
+                    "context_window": 200,
+                }
+            }
+        }
+    )
+    captured_inputs: list[str] = []
+
+    def handler(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        captured_inputs.append(str(messages[-1]))
+        return _tool_reply(
+            [{"text": "Projected summary.", "fact_ids": ["functional.change"], "issue_refs": []}],
+            info,
+        )
+
+    long_fact = _fact(
+        "openspec.changes",
+        [
+            {"title": "Tight change title", "body": "HUGE_CHANGE_BODY " * 200},
+        ],
+        section="changes",
+    )
+    generate_review_narrative(
+        _sample_data(extra_facts=[long_fact]),
+        settings=load_settings(),
+        model=FunctionModel(handler, model_name="deepseek/deepseek-chat"),
+    )
+
+    joined = "\n".join(captured_inputs)
+    assert "Tight change title" in joined
+    assert "HUGE_CHANGE_BODY" not in joined
+
+
+def test_cost_cap_refuses_calls_over_five_cents(
+    config: Callable[..., Path], otlp: FakeCollector
+) -> None:
+    config(
+        ai={
+            "provider": "gateway",
+            "gateway_url": _GATEWAY_URL,
+            "price_overrides": {
+                "stub-expensive": {
+                    "prompt_usd_per_million": 100000.0,
+                    "completion_usd_per_million": 100000.0,
+                }
+            },
+            "tasks": {"project_review": {"model": "stub-expensive"}},
+        }
+    )
+    calls = 0
+
+    def never_called(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        nonlocal calls
+        calls += 1
+        return _tool_reply([{"text": "Should not run.", "fact_ids": [], "issue_refs": []}], info)
+
+    narrative = generate_review_narrative(
+        _sample_data(),
+        settings=load_settings(),
+        model=FunctionModel(never_called, model_name="stub-expensive"),
+    )
+
+    assert DEFAULT_PROJECT_REVIEW_NARRATIVE_MAX_COST_USD == 0.05
+    assert (calls, narrative.result) == (0, "fallback")
+    assert narrative.estimated_cost_usd > DEFAULT_PROJECT_REVIEW_NARRATIVE_MAX_COST_USD
+    assert otlp.points(PROJECT_REVIEW_NARRATIVE_TOTAL.name) == [({"result": "fallback"}, 1.0)]
+
+
+def test_gateway_route_and_spend_stage_project_review(
+    config: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+    web: WebFake,
+    spend_ledger: Any,
+) -> None:
+    monkeypatch.setenv("DEVOPS_CLI_AI_API_KEY", "sk-gateway")
+    config(
+        ai={
+            "provider": "gateway",
+            "gateway_url": _GATEWAY_URL,
+            "price_overrides": {
+                "stub-model": {"prompt_usd_per_million": 4.0, "completion_usd_per_million": 4.0}
+            },
+            "tasks": {"project_review": {"model": "stub-model"}},
+        }
+    )
+
+    def _reply(request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content or b"{}")
+        assert body["model"] == "stub-model"
+        tool_name = body["tools"][0]["function"]["name"]
+        payload = {
+            "id": "chatcmpl-1",
+            "object": "chat.completion",
+            "model": "stub-model",
+            "choices": [
+                {
+                    "index": 0,
+                    "finish_reason": "tool_calls",
+                    "message": {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            {
+                                "id": "call_1",
+                                "type": "function",
+                                "function": {
+                                    "name": tool_name,
+                                    "arguments": json.dumps(
+                                        {
+                                            "response": [
+                                                {
+                                                    "text": "Gateway test statement without digits.",
+                                                    "fact_ids": ["listing.merged_prs"],
+                                                    "issue_refs": [4578],
+                                                }
+                                            ]
+                                        }
+                                    ),
+                                },
+                            }
+                        ],
+                    },
+                }
+            ],
+            "usage": {"prompt_tokens": 500, "completion_tokens": 500, "total_tokens": 1000},
+        }
+        return httpx2.Response(200, json=payload)
+
+    web.serve(_reply)
+    narrative = generate_review_narrative(_sample_data(), settings=load_settings())
+
+    with contextlib.closing(sqlite3.connect(spend_ledger.db_path)) as conn:
+        rows = conn.execute(
+            "SELECT model, stage, cost_usd FROM ai_spend_records ORDER BY id"
+        ).fetchall()
+
+    assert (narrative.result, len(web.sent), rows) == (
+        "model",
+        2,
+        [("stub-model", "project_review", 0.004), ("stub-model", "project_review", 0.004)],
+    )
+
+
+def test_model_timeout_is_shorter_than_job_deadline() -> None:
+    assert effective_narrative_timeout(120.0, DEFAULT_PROJECT_REVIEW_JOB_DEADLINE_SECONDS) < (
+        DEFAULT_PROJECT_REVIEW_JOB_DEADLINE_SECONDS
+    )
+    assert effective_narrative_timeout(5000.0, 600.0) < 600.0
+
+
+def test_golden_replay_v0_111_0_to_v0_112_1() -> None:
+    fixture = json.loads(
+        (FIXTURES / "project_review" / "narrative_v0.111.0_v0.112.1.json").read_text(
+            encoding="utf-8"
+        )
+    )
+
+    def replay(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        text = str(messages[-1])
+        key = "functional_change" if '"call": "functional_change"' in text else "lead"
+        return _tool_reply(fixture["replies"][key], info)
+
+    narrative = generate_review_narrative(
+        _sample_data(),
+        model=FunctionModel(replay, model_name=fixture["model"]),
+    )
+    assert narrative.result == "model"
+    assert [
+        {"kind": p.kind, "text": p.text, "source": p.source, "model_name": p.model_name}
+        for p in narrative.paragraphs
+    ] == fixture["expected_paragraphs"]

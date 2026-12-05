@@ -752,6 +752,7 @@ PROJECT_INSTRUMENT_NAMES = tuple(
     instrument.name
     for instrument in INSTRUMENTS
     if instrument.name.startswith("devops_cli_project_")
+    and not instrument.name.startswith("devops_cli_project_review_")
 )
 
 

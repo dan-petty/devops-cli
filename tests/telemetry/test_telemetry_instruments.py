@@ -209,7 +209,12 @@ SRC = REPO_ROOT / "src" / "devops_cli"
 def test_each_project_instrument_names_the_repo_label() -> None:
     """Each project gauge carries the repository of its report as `repo`, so the description
     that the dashboards read names it, and the items gauge also names its own labels (#4690)."""
-    project = [i for i in INSTRUMENTS if i.name.startswith("devops_cli_project_")]
+    project = [
+        i
+        for i in INSTRUMENTS
+        if i.name.startswith("devops_cli_project_")
+        and not i.name.startswith("devops_cli_project_review_")
+    ]
     unnamed = [i.name for i in project if not re.search(r"\brepo\b", i.description)]
     items_labels = [
         label for label in PROJECT_ITEM_LABELS if label not in PROJECT_ITEMS.description

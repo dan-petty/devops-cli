@@ -1,0 +1,35 @@
+{
+  "window_id": "v0.111.0..v0.112.1",
+  "repo": "dan-petty/devops-cli",
+  "model": "deepseek/deepseek-chat",
+  "replies": {
+    "functional_change": [
+      {
+        "text": "The release added repository spend attribution and offline review HTML generation.",
+        "fact_ids": ["functional.change"],
+        "issue_refs": [4578, 4720]
+      }
+    ],
+    "lead": [
+      {
+        "text": "Development in this window landed targeted roadmap capabilities.",
+        "fact_ids": ["listing.merged_prs"],
+        "issue_refs": [4578]
+      }
+    ]
+  },
+  "expected_paragraphs": [
+    {
+      "kind": "functional_change",
+      "text": "model-written (deepseek/deepseek-chat): The release added repository spend attribution and offline review HTML generation. [functional.change: 2; issues: #4578, #4720]",
+      "source": "model",
+      "model_name": "deepseek/deepseek-chat"
+    },
+    {
+      "kind": "lead",
+      "text": "model-written (deepseek/deepseek-chat): Development in this window landed targeted roadmap capabilities. [listing.merged_prs: 12; issues: #4578]",
+      "source": "model",
+      "model_name": "deepseek/deepseek-chat"
+    }
+  ]
+}

@@ -241,6 +241,49 @@ class SreReview(BaseModel):
     )
 
 
+class Statement(BaseModel):
+    """One structured statement emitted by the project review narrative model (#4726)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    text: str = Field(description="Prose containing zero digits; numbers come from cited facts.")
+    fact_ids: list[str] = Field(
+        default_factory=list, description="Fact identifiers cited from `ReviewData.facts`."
+    )
+    issue_refs: list[int] = Field(
+        default_factory=list, description="Issue numbers referenced in the review window."
+    )
+
+
+NarrativeKind = Literal["functional_change", "lead", "incident"]
+NarrativeSource = Literal["model", "fallback"]
+
+
+class NarrativeParagraph(BaseModel):
+    """One rendered paragraph of the project review narrative (#4726)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    kind: NarrativeKind = Field(description="Paragraph role: functional_change, lead, or incident.")
+    text: str = Field(description="Final rendered prose including verified numbers and labels.")
+    statements: list[Statement] = Field(
+        default_factory=list, description="Structured model statements backing the paragraph."
+    )
+    source: NarrativeSource = Field(description="Whether prose came from the model or fallback.")
+    model_name: str = Field(default="", description="Configured model name when source is model.")
+
+
+class ReviewNarrative(BaseModel):
+    """Validated narrative section for `ReviewData` (#4726)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    paragraphs: list[NarrativeParagraph] = Field(default_factory=list)
+    result: NarrativeSource = Field(description="Overall outcome: model or fallback.")
+    model_name: str = Field(default="")
+    estimated_cost_usd: float = Field(default=0.0)
+
+
 class ReviewData(BaseModel):
     """The contents of `data.json`."""
 
@@ -268,6 +311,10 @@ class ReviewData(BaseModel):
     sre: SreReview | None = Field(
         default=None,
         description="Sloth SLO rows, stage SLI, and incident section when SRE metrics or triggers run.",
+    )
+    narrative: ReviewNarrative | None = Field(
+        default=None,
+        description="Validated model-written or data-only fallback narrative paragraphs (#4726).",
     )
 
 

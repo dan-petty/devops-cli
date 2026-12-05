@@ -103,6 +103,14 @@ details.figure-table summary {
         <p>{{ summary }}</p>
       </section>
 
+      {% if narrative_paragraphs %}
+      <section class="report-narrative" aria-label="Narrative">
+        {% for para in narrative_paragraphs %}
+        <p>{{ para }}</p>
+        {% endfor %}
+      </section>
+      {% endif %}
+
       {% for section in sections %}
       <section>
         <h2>{{ section.number }}. {{ section.title }}</h2>
