@@ -112,12 +112,13 @@ spec:
           port: 443
 ---
 # The executor of each Argo Workflow pod writes the task results of the pod through the
-# Kubernetes API server (#7364). The controller sets the label `workflows.argoproj.io/workflow` on
-# each Workflow pod, so this policy selects each pod that has the label, and lets it reach the API
-# server on TCP 6443 only. It adds to `devops-default-perimeter-egress`, which gives no such port.
-# The `kubernetes` Service resolves to the node's address on 6443, which no namespace selector
-# matches, so the peer is an ipBlock with the cloud metadata address excluded, as in
-# `roadmap-service-egress`. A Job pod has no such label, so it gets no path to the API server.
+# Kubernetes API server (#7364) and SeaweedFS S3 artifact gateway (#4769). The controller sets
+# the label `workflows.argoproj.io/workflow` on each Workflow pod, so this policy selects each pod
+# that has the label, and lets it reach the API server on TCP 6443 and namespace `object-store` on
+# TCP 8333. It adds to `devops-default-perimeter-egress`, which gives neither port. The `kubernetes`
+# Service resolves to the node's address on 6443, which no namespace selector matches, so the peer
+# is an ipBlock with the cloud metadata address excluded, as in `roadmap-service-egress`. A Job pod
+# has no such label, so it gets no path to the API server or store.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -141,3 +142,10 @@ spec:
       ports:
         - protocol: TCP
           port: 6443
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: object-store
+      ports:
+        - protocol: TCP
+          port: 8333

@@ -23,3 +23,59 @@ WorkflowTemplate `devops-cli-noop` in namespace `devops` MUST set `automountServ
 #### Scenario: Pending a person after the merge
 - **WHEN** Argo CD syncs Application `devops`, and a person submits `devops-cli-noop` once and then two Workflows of one item with a `hold` on the first
 - **THEN** a comment on #4566 gives the Workflow names and times, the 401 or 403 answer of the API server to the main container, if the mutex wait counts toward the deadline, if the wait keeps its place across a controller restart, and the template spec that a queued Workflow starts
+
+### Requirement: Artifact repository files render in the devops base
+The `k8s/devops/kustomization.yaml` kustomization SHALL list `artifact-repositories.yaml` and `workflowtemplate-argo-artifacts-test.yaml` in its resources.
+
+#### Scenario: The render holds both new objects
+- **WHEN** `kubectl kustomize k8s/devops` runs on the change.
+- **THEN** The command exits 0 and its output holds ConfigMap `artifact-repositories` of namespace `devops` and WorkflowTemplate `argo-artifacts-test`.
+
+### Requirement: The devops stack applies both files after the charts
+The `devops` entry of `PRODUCT_POST_HELM_BY_STACK` SHALL name `artifact-repositories.yaml` and `workflowtemplate-argo-artifacts-test.yaml`.
+
+#### Scenario: The deploy-stack dry run lists both files
+- **WHEN** `uv run devops k8s deploy-stack --stack devops --dry-run` runs on the change.
+- **THEN** The command exits 0 and `details.post_helm` names `artifact-repositories.yaml` and `workflowtemplate-argo-artifacts-test.yaml`.
+
+### Requirement: The default entry names the store and the Secret
+The `default` entry of ConfigMap `artifact-repositories` MUST hold the annotation `workflows.argoproj.io/default-artifact-repository: default`, bucket `argo-artifacts` at the S3 gateway Service of namespace `object-store` on port 8333, `s3ForcePathStyle: true`, `insecure: true`, `region: us-east-1`, a `keyFormat`, `archiveLogs: false`, and both keys of Secret `object-store-argo` through `accessKeySecret` and `secretKeySecret`.
+
+#### Scenario: The render holds the endpoint, the object settings and the secret selectors
+- **WHEN** `kubectl kustomize k8s/devops` runs on the change.
+- **THEN** The output holds one entry under data key `default` with the default annotation, the bucket on port 8333, the path style, the region `us-east-1`, the `keyFormat`, `archiveLogs: false`, `accessKeySecret` and `secretKeySecret` with name `object-store-argo`, and no literal `accessKey` or `secretKey` value.
+
+### Requirement: The test template passes both artifact types
+WorkflowTemplate `argo-artifacts-test` SHALL declare a file output, a directory output with `archive: none`, a second step that takes both as inputs, and the `ttlStrategy` and `podGC` of `workflowtemplate-devops-cli-noop.yaml`.
+
+#### Scenario: The render holds both artifacts and the cleanup settings
+- **WHEN** `kubectl kustomize k8s/devops` runs on the change.
+- **THEN** The output holds WorkflowTemplate `argo-artifacts-test` with the file output, the directory output with `archive: none`, both inputs in its second step, and the `ttlStrategy` and `podGC` fields.
+
+### Requirement: No artifact garbage collection
+Every Workflow and WorkflowTemplate of `k8s/devops` MUST leave `artifactGC` unset, and `artifact-repositories.yaml` MUST carry a comment that names the 7-day bucket lifecycle as the expiry.
+
+#### Scenario: The render holds no artifactGC
+- **WHEN** `kubectl kustomize k8s/devops` runs on the change.
+- **THEN** The output holds no `artifactGC` field in a Workflow or a WorkflowTemplate.
+
+### Requirement: The workflow pods reach the S3 gateway
+NetworkPolicy `argo-workflow-egress` SHALL allow egress from the pods with the label `workflows.argoproj.io/workflow` to namespace `object-store` on TCP port 8333, and SHALL keep its rule to TCP port 6443.
+
+#### Scenario: The render holds both rules of the policy
+- **WHEN** `kubectl kustomize k8s/devops` runs on the change.
+- **THEN** The output holds NetworkPolicy `argo-workflow-egress` with a namespace selector peer `kubernetes.io/metadata.name: object-store` on TCP 8333 and a peer on TCP 6443, and the new peer holds no pod selector.
+
+### Requirement: The rendered objects pass the schema check
+Each new object MUST pass the pre-commit hook `kubeconform` on the render of `k8s/devops`.
+
+#### Scenario: kubeconform reports no invalid object
+- **WHEN** `uv run pre-commit run --hook-stage manual kubeconform --all-files` runs on the change.
+- **THEN** The hook exits 0 and reports no invalid or failed object for ConfigMap `artifact-repositories` and WorkflowTemplate `argo-artifacts-test`.
+
+### Requirement: The rendered objects pass the lint check
+Each new object MUST pass the pre-commit hook `kube-linter`.
+
+#### Scenario: kube-linter reports no finding
+- **WHEN** `uv run pre-commit run --hook-stage manual kube-linter --all-files` runs on the change.
+- **THEN** The hook exits 0 and reports no finding for the objects of `k8s/devops`.

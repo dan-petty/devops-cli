@@ -1,0 +1,34 @@
+# Default Argo Workflows artifact repository for namespace devops (#4769).
+#
+# Uses the SeaweedFS S3 gateway on HTTP port 8333 with path-style addressing because Argo
+# Workflows v4.1.7 has no HTTP or OCI artifact repository type (ADR 0034). Credentials come from
+# ExternalSecret `object-store-argo` (provisioned by dan-petty/homelab).
+#
+# No artifactGC is configured: argoproj/argo-workflows#15765 (duplicate of #14565; fix PR #15766
+# unmerged in v4.1.7) loops when deleting directory artifacts (`archive: none`) on SeaweedFS. The
+# 7-day BucketLifecyclePolicy on bucket `argo-artifacts` expires objects instead.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: artifact-repositories
+  namespace: devops
+  annotations:
+    workflows.argoproj.io/default-artifact-repository: default
+  labels:
+    app.kubernetes.io/part-of: devops-cli-stack
+data:
+  default: |
+    archiveLogs: false
+    s3:
+      bucket: argo-artifacts
+      endpoint: seaweedfs-s3.object-store.svc.cluster.local:8333
+      insecure: true
+      s3ForcePathStyle: true
+      region: us-east-1
+      keyFormat: "{{workflow.namespace}}/{{workflow.name}}/{{pod.name}}"
+      accessKeySecret:
+        name: object-store-argo
+        key: accessKey
+      secretKeySecret:
+        name: object-store-argo
+        key: secretKey
