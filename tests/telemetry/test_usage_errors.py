@@ -85,7 +85,7 @@ def _record(
     [
         (("gh", "prr", "list"), _record("unknown_command", "gh", "prr", "pr")),
         (("pr", "view", "1", "--repoo"), _record("unknown_option", "pr view", "--repoo", "--repo")),
-        (("pr", "describe"), _record("missing_argument", "pr describe", "issue")),
+        (("pr", "view"), _record("missing_argument", "pr view", "number")),
         (("pr", "describe", "1"), _record("missing_option", "pr describe", "summary")),
         (("pr", "view", "1", "2"), _record("extra_argument", "pr view")),
         (("pr", "list", "--limit", "many"), _record("bad_value", "pr list", "limit")),

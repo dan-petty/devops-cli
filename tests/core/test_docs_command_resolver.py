@@ -357,8 +357,8 @@ def test_resolver_reports_missing_required_option() -> None:
 
 def test_resolver_reports_missing_required_argument() -> None:
     """A command line omitting a required argument reports missing_required (#4862)."""
-    assert resolve_devops_argv(["pr", "describe", "--summary", "x"]) == _finding(
-        CommandReferenceDefect.MISSING_REQUIRED, "devops pr describe", "issue"
+    assert resolve_devops_argv(["pr", "view", "--comments"]) == _finding(
+        CommandReferenceDefect.MISSING_REQUIRED, "devops pr view", "number"
     )
 
 

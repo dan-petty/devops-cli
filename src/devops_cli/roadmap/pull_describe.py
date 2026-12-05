@@ -151,6 +151,10 @@ def describe_pull(
     `attribution`. Every refusal is a `ValidationError`."""
     item = store.item(issue)
     if item is None:
+        if store.pull_title(issue) is not None:
+            raise ValidationError(
+                MESSAGES.pr.describe_is_pull_request.format(issue=issue), field="issue"
+            )
         raise ValidationError(
             MESSAGES.pr.describe_no_item.format(issue=issue, repo=repo), field="issue"
         )
