@@ -285,3 +285,29 @@ def test_ai_gateway_render_help_and_docs_name_check(cli: Any) -> None:
     assert help_result.exit_code == 0
     assert "--check" in help_result.output
     assert "--check" in section
+
+
+def test_ai_gateway_render_exits_1_when_target_file_missing(cli: Any, tmp_path: Path) -> None:
+    write_gateway_render_inputs(tmp_path)
+    missing_config = tmp_path / "llm" / "gateway" / "config.yaml"
+    missing_config.unlink()
+
+    result = cli(
+        "ai",
+        "gateway",
+        "render",
+        "--check",
+        "--config",
+        str(missing_config),
+        "--profiles",
+        str(tmp_path / "llm" / "profiles" / "ollama-profiles.yaml"),
+        "--services",
+        str(tmp_path / "llm" / "profiles" / "services.yaml"),
+        "--thresholds",
+        str(tmp_path / "llm" / "gpu-thresholds.yaml"),
+        "--tier-templates",
+        str(tmp_path / "llm" / "tier-templates.yaml"),
+    )
+
+    assert result.exit_code == 1
+    assert "Gateway config file not found:" in result.output
