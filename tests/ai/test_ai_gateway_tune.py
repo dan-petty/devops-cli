@@ -35,7 +35,7 @@ from devops_cli.config.settings import AIConfig
 runner = CliRunner()
 
 REMOTE_OPENAI = "http://remote.example.com:8000/v1"
-OLLAMA_0 = "http://ollama-0.ollama-nodes.llm.svc.cluster.local:11434"
+OLLAMA_0 = "http://ollama-0.ollama-nodes.ollama.svc.cluster.local:11434"
 
 
 def _deployment(
@@ -348,12 +348,12 @@ class TestTune:
 
         assert (
             backend_pods(OLLAMA_0, None),
-            backend_pods("http://ollama-16gib.llm.svc.cluster.local:11434", "lab"),
+            backend_pods("http://ollama-16gib.ollama.svc.cluster.local:11434", "lab"),
             backend_pods("http://ollama.example.com:11434", None),
             [c[3:6] for c in calls],
         ) == (
-            ("llm", ["ollama-0"]),
-            ("llm", ["ollama-16gib-7c9"]),
+            ("ollama", ["ollama-0"]),
+            ("ollama", ["ollama-16gib-7c9"]),
             (None, []),
             [["get", "svc", "ollama-16gib"], ["get", "pods", "-n"]],
         )

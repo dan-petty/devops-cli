@@ -19,19 +19,19 @@ model_list:
   - model_name: devops-chat
     litellm_params:
       model: ollama_chat/qwen3.8:27b
-      api_base: http://ollama-48gib-fast.llm.svc.cluster.local:11434
+      api_base: http://ollama-48gib-fast.ollama.svc.cluster.local:11434
     model_info:
       max_input_tokens: 262144
   - model_name: devops-background
     litellm_params:
       model: ollama_chat/qwen3.8:27b
-      api_base: http://ollama-64gib-standard.llm.svc.cluster.local:11434
+      api_base: http://ollama-64gib-standard.ollama.svc.cluster.local:11434
     model_info:
       max_input_tokens: 262144
   - model_name: qwen3-embedding:0.6b
     litellm_params:
       model: ollama/qwen3-embedding:0.6b
-      api_base: http://ollama-24gib-embed-gpu0.llm.svc.cluster.local:11434
+      api_base: http://ollama-24gib-embed-gpu0.ollama.svc.cluster.local:11434
     model_info:
       mode: embedding
   - model_name: gemini-3.8-flash

@@ -231,7 +231,7 @@ def test_a_gateway_call_is_priced_by_the_backend_that_served_it(tmp_path: Path) 
         server="example.com:4000",
         provider="gateway",
         request_timestamp=peak_ts,
-        served_by="http://ollama-16gib.llm.svc.cluster.local:11434",
+        served_by="http://ollama-16gib.ollama.svc.cluster.local:11434",
     )
 
     assert (hosted, hosted_rate.prompt_usd_per_million, local) == (
@@ -727,7 +727,7 @@ def test_a_gateway_call_is_local_by_the_backend_that_served_it(
     from devops_cli.ai.spend.pricing import is_local
 
     config(ai={"ollama_urls": ["http://ollama.example.com:11434"]})
-    cluster_ollama = "http://ollama-16gib.llm.svc.cluster.local:11434"
+    cluster_ollama = "http://ollama-16gib.ollama.svc.cluster.local:11434"
 
     assert [
         is_local("example.com:4000", "gateway", served_by=cluster_ollama),
@@ -775,7 +775,7 @@ def test_a_gateway_reply_that_names_a_deployment_model_and_no_backend_is_hosted(
 
     config(k8s={"domain": "example.com"}, ai={"gateway_url": "https://gw.example.com/v1"})
     claude = "anthropic/claude-haiku-5-5"
-    cluster_ollama = "http://ollama-16gib.llm.svc.cluster.local:11434"
+    cluster_ollama = "http://ollama-16gib.ollama.svc.cluster.local:11434"
 
     assert [
         is_local("localhost:4000", "gateway", served_model=claude),
@@ -853,7 +853,7 @@ def test_the_gateway_group_that_answered_decides_whether_a_call_is_local(
     ("served_by", "expected"),
     [
         pytest.param(
-            "http://ollama-48gib-fast.llm.svc.cluster.local:11434", True, id="cluster-local"
+            "http://ollama-48gib-fast.ollama.svc.cluster.local:11434", True, id="cluster-local"
         ),
         pytest.param("http://workstation.local:11434", True, id="mdns-local"),
         pytest.param("http://localhost:11434", True, id="localhost"),
@@ -995,7 +995,7 @@ def test_gateway_server_detection_branches(config: Callable[..., Path]) -> None:
     assert is_local(server=gw_server, provider=None, model="deepseek-v4.1-flash-1017") is False
     assert is_local(served_by=gw_url, provider=None, model="deepseek-v4.1-flash-1017") is False
     assert is_local(server=gw_server, provider=None, model="local/devops-chat") is True
-    assert is_local(served_by="http://ollama-fast.llm.svc.cluster.local:11434") is True
+    assert is_local(served_by="http://ollama-fast.ollama.svc.cluster.local:11434") is True
 
 
 @pytest.mark.parametrize(
@@ -1307,7 +1307,7 @@ def test_a_gateway_call_is_priced_at_the_litellm_reference_of_its_deployment_mod
             "openai/gpt-9-preview",
         )
     ]
-    local = price("ollama_chat/qwen3.8:27b", "http://ollama-16gib.llm.svc.cluster.local:11434")
+    local = price("ollama_chat/qwen3.8:27b", "http://ollama-16gib.ollama.svc.cluster.local:11434")
 
     assert (
         hosted,

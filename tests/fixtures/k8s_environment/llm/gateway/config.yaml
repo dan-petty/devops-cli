@@ -3,4 +3,4 @@ model_list:
   - model_name: example-chat
     litellm_params:
       model: ollama_chat/qwen3.8:27b
-      api_base: http://ollama-48gib-fast.llm.svc.cluster.local:11434
+      api_base: http://ollama-48gib-fast.ollama.svc.cluster.local:11434

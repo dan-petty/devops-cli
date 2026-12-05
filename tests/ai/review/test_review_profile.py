@@ -440,7 +440,7 @@ def test_backend_labels_drop_the_cluster_dns_suffix() -> None:
     `unknown`.
     """
     assert [
-        _backend_host("http://ollama-0.ollama-nodes.llm.svc.cluster.local:11434"),
+        _backend_host("http://ollama-0.ollama-nodes.ollama.svc.cluster.local:11434"),
         _backend_host("http://OLLAMA-16GIB.llm.svc.cluster.local.:11434"),
         _backend_host("http://evil-svc.cluster.local.evil.com:11434"),
         _backend_host("http://[::1]:11434"),

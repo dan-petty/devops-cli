@@ -404,7 +404,13 @@ def test_configure_urls_persists_all_llm_endpoints(
         "valkey": 6379,
     }
     cluster.core.answers["list_namespaced_service"] = [
-        service(name, "llm", port=port, load_balancer="192.0.2.2") for name, port in ports.items()
+        service(
+            name,
+            "ollama" if name == DEFAULT_OLLAMA_CLUSTER_SERVICE else "llm",
+            port=port,
+            load_balancer="192.0.2.2",
+        )
+        for name, port in ports.items()
     ]
 
     configure_urls(stack="llm")

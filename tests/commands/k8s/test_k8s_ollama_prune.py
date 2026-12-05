@@ -39,7 +39,7 @@ def _ollama_pod(
     }
     if gpu_instance is not None:
         labels["llm.devops.io/gpu-instance"] = gpu_instance
-    p = pod(name=name, namespace="llm", node_name=node)
+    p = pod(name=name, namespace="ollama", node_name=node)
     p.metadata.labels = labels
     return p
 

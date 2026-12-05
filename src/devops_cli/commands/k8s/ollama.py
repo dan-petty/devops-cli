@@ -10,7 +10,7 @@ import typer
 
 from devops_cli.commands.k8s.cluster_runtime import _run_cmd
 from devops_cli.config.constants import CONST_K8S_OLLAMA_PRUNE_HEADING
-from devops_cli.config.defaults import DEFAULT_LLM_NAMESPACE
+from devops_cli.config.defaults import DEFAULT_OLLAMA_NAMESPACE
 from devops_cli.core.cli import new_typer
 from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.dry_run.requests import render_request_plan
@@ -42,7 +42,7 @@ def _list_node_models(
             "kubectl",
             *(["--context", context] if context else []),
             "-n",
-            DEFAULT_LLM_NAMESPACE,
+            DEFAULT_OLLAMA_NAMESPACE,
             "exec",
             chosen_pod,
             "--",
@@ -84,7 +84,7 @@ def _execute_prune(
                 "kubectl",
                 *(["--context", context] if context else []),
                 "-n",
-                DEFAULT_LLM_NAMESPACE,
+                DEFAULT_OLLAMA_NAMESPACE,
                 "exec",
                 pod_name,
                 "--",
@@ -122,7 +122,7 @@ def ollama_prune_cmd(
     services_text = services_path.read_text(encoding="utf-8")
 
     core = get_k8s_client(context=context)
-    pods = read_ollama_pods(core, namespace=DEFAULT_LLM_NAMESPACE)
+    pods = read_ollama_pods(core, namespace=DEFAULT_OLLAMA_NAMESPACE)
 
     pods_by_node: dict[str, list[OllamaPod]] = {}
     for p in pods:

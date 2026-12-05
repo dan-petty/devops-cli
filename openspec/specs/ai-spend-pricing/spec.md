@@ -465,7 +465,7 @@ The spend hook of `build_agent` SHALL pass `served_by` to `track_request_spend`,
 All traffic routed to a `*.local` `api_base` SHALL count as local savings, unless `served_by` names the AI gateway proxy endpoint itself. All requests not routed to a `*.local` `api_base` SHALL count as spend. When `served_by` names the gateway proxy endpoint, model routing rules SHALL decide whether the call is local savings or spend.
 
 #### Scenario: Traffic routed to a cluster local backend
-- **WHEN** a request has `served_by` set to `http://ollama-48gib-fast.llm.svc.cluster.local:11434`
+- **WHEN** a request has `served_by` set to `http://ollama-48gib-fast.ollama.svc.cluster.local:11434`
 - **THEN** `is_local` is true and the tokens carry `local` `true`
 
 #### Scenario: Traffic routed to a cloud backend
@@ -623,7 +623,7 @@ Local savings by backend server: USD per hour SHALL show one series for each Kub
 `backend_label` SHALL return the host label of `served_by` before reading the provider prefix of `served_model`.
 
 #### Scenario: Ollama deployment that sets an API base
-- **WHEN** A test calls `track_request_spend` with `served_by="http://ollama-48gib-fast.llm.svc.cluster.local:11434"` and `served_model="ollama_chat/qwen3.8:27b"`
+- **WHEN** A test calls `track_request_spend` with `served_by="http://ollama-48gib-fast.ollama.svc.cluster.local:11434"` and `served_model="ollama_chat/qwen3.8:27b"`
 - **THEN** the `backend` label is `ollama-48gib-fast`
 
 ### Requirement: No header names no backend

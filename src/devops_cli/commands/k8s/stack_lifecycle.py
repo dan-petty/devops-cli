@@ -947,7 +947,7 @@ def _post_deploy_credentials(
         )
     if "llm" in selected_stacks:
         _bootstrap_openwebui_account(context=effective_context)
-        print_info("[dim]Ollama: http://localhost:11434 (namespace: llm)[/dim]", prefix=False)
+        print_info("[dim]Ollama: http://localhost:11434 (namespace: ollama)[/dim]", prefix=False)
         print_info(
             "[dim]Open-WebUI: http://localhost:3000 (Admin: admin@localhost | Sign-ups: enabled)[/dim]",
             prefix=False,
