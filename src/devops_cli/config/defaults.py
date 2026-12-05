@@ -511,7 +511,7 @@ DEFAULT_CI_JOB_TIME_RUNS: Final[int] = 20
 # and a short read, not one request for each of the 2,385 runs and the 5 min timeout of the job.
 DEFAULT_CI_JOB_TIME_MAX_RUNS: Final[int] = 100
 # How long one `openspec` command may run before the gate stops it. Each ran in 0.3 to 1.5 s
-# against the pinned 1.14.3 on 2026-10-22 (ADR 0010); the bound is a hang bound, since an earlier
+# against the pinned 1.14.3 on 2026-10-22 (#1753); the bound is a hang bound, since an earlier
 # release of the tool hung `validate --all` under pre-commit.
 DEFAULT_OPENSPEC_COMMAND_TIMEOUT_SECONDS: Final[float] = 120.0
 DEFAULT_TRIVY_HIGH_SEVERITY: str = "HIGH,CRITICAL"

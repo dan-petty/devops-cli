@@ -4,7 +4,7 @@ name: Copilot Setup Steps
 # the agent starts, from the default branch only. It gives the agent the pinned OpenSpec, which the
 # skills committed in `.agents/skills` call. It is written by hand because `openspec init
 # --copilot-cloud` generates a workflow that runs an unpinned `actions/checkout@v4` and
-# `npm install -g @fission-ai/openspec` (ADR 0010).
+# `npm install -g @fission-ai/openspec` (ADR 0053).
 
 on:
   workflow_dispatch:

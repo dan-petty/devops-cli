@@ -1,4 +1,4 @@
-"""The agent skills OpenSpec generates, written under the isolated `custom` profile (ADR 0010).
+"""The agent skills OpenSpec generates, written under the isolated `custom` profile (ADR 0053).
 
 The skills are committed, because a cloud agent or a fresh clone never runs an install but reads
 the checkout. `openspec update` has no project-level profile pin, so a developer's wider global

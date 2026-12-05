@@ -515,7 +515,7 @@ def test_a_check_records_the_canonical_id_of_its_tool_and_the_hash_of_its_adrs(
 
 # ── The ADRs ──────────────────────────────────────────────────────────────────
 
-# ADR 0010 adopts OpenSpec, and two of its rejected options name OpenSpec too (#3258).
+# A record that adopts OpenSpec can name OpenSpec in two rejected options too (#3258).
 ADR_0010 = Adr(
     10,
     "OpenSpec is the spec and change proposal layer",

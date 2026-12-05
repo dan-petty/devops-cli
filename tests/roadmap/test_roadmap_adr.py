@@ -473,7 +473,7 @@ def _real_adr(number: int) -> Adr:
         (52, ("APScheduler",), True),
         (49, ("argoproj/argo-events", "Argo Events"), True),
         (5, ("github/codeql", "CodeQL"), False),
-        (10, ("Fission-AI/OpenSpec", "OpenSpec"), False),
+        (53, ("Fission-AI/OpenSpec", "OpenSpec"), False),
         (51, ("hynek/stamina", "stamina"), True),
         (51, ("jd/tenacity", "tenacity"), False),
         (51, ("agronholm/anyio", "anyio"), False),
