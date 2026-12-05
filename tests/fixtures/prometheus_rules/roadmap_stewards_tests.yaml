@@ -1,0 +1,85 @@
+# promtool rule unit tests of the alert group roadmap-stewards in
+# k8s/devops/monitoring/prometheus-rules-values.yaml (#4822).
+rule_files:
+  - roadmap-stewards.rules.yaml
+
+evaluation_interval: 2m
+
+tests:
+  - name: A row spend above 1 USD in a day fires
+    interval: 1h
+    input_series:
+      - series: 'devops_cli_ai_spend_usd_total{job="roadmap-service", instance="roadmap-service", row="resolve"}'
+        values: '0+0.03x24'
+      - series: 'devops_cli_ai_spend_usd_total{job="roadmap-service", instance="roadmap-service", row="split"}'
+        values: '0+0.02x24'
+    alert_rule_test:
+      - eval_time: 24h
+        alertname: RoadmapStewardSpendDailyHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "The resolve and split spend in the last 24 hours is 1.20 USD"
+              description: "The resolve and split rows together spent more than 1 USD in the last 24 hours. Check the Steward Row Spend panel on the roadmap pipeline dashboard and stop the failing row if spend exceeds its cap (k8s/README.md, Alerting)."
+
+  - name: A row spend at or below 1 USD in a day stays quiet
+    interval: 1h
+    input_series:
+      - series: 'devops_cli_ai_spend_usd_total{job="roadmap-service", instance="roadmap-service", row="resolve"}'
+        values: '0+0.02x24'
+      - series: 'devops_cli_ai_spend_usd_total{job="roadmap-service", instance="roadmap-service", row="split"}'
+        values: '0+0.01x24'
+    alert_rule_test:
+      - eval_time: 24h
+        alertname: RoadmapStewardSpendDailyHigh
+        exp_alerts: []
+
+  - name: Two periods of the resolve row with no success
+    interval: 4h
+    input_series:
+      - series: 'devops_cli_service_jobs_total{job="roadmap-service", instance="roadmap-service", repo="dan-petty/devops-cli", lane="resolve", row="resolve", result="error"}'
+        values: '0 1 2'
+    alert_rule_test:
+      - eval_time: 8h
+        alertname: RoadmapResolveNoSuccess
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: dan-petty/devops-cli
+            exp_annotations:
+              summary: "No resolve run succeeded for dan-petty/devops-cli in the last 8 hours"
+              description: "The resolve row ran for dan-petty/devops-cli in the last 8 hours with no successful run across two 4-hour schedule periods. Check logs of CronWorkflow roadmap-resolve and `devops roadmap resolve --dry-run` (k8s/README.md, Alerting)."
+
+  - name: A success in the two periods
+    interval: 4h
+    input_series:
+      - series: 'devops_cli_service_jobs_total{job="roadmap-service", instance="roadmap-service", repo="dan-petty/devops-cli", lane="resolve", row="resolve", result="error"}'
+        values: '0 1 2'
+      - series: 'devops_cli_service_jobs_total{job="roadmap-service", instance="roadmap-service", repo="dan-petty/devops-cli", lane="resolve", row="resolve", result="success"}'
+        values: '0 0 1'
+    alert_rule_test:
+      - eval_time: 8h
+        alertname: RoadmapResolveNoSuccess
+        exp_alerts: []
+
+  - name: The eight hour boundary
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_jobs_total{job="roadmap-service", instance="roadmap-service", repo="dan-petty/devops-cli", lane="resolve", row="resolve", result="success"}'
+        values: '0 1x500'
+      - series: 'devops_cli_service_jobs_total{job="roadmap-service", instance="roadmap-service", repo="dan-petty/devops-cli", lane="resolve", row="resolve", result="error"}'
+        values: '0x239 1x240 2x21'
+    alert_rule_test:
+      - eval_time: 7h59m
+        alertname: RoadmapResolveNoSuccess
+        exp_alerts: []
+      - eval_time: 8h01m
+        alertname: RoadmapResolveNoSuccess
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: dan-petty/devops-cli
+            exp_annotations:
+              summary: "No resolve run succeeded for dan-petty/devops-cli in the last 8 hours"
+              description: "The resolve row ran for dan-petty/devops-cli in the last 8 hours with no successful run across two 4-hour schedule periods. Check logs of CronWorkflow roadmap-resolve and `devops roadmap resolve --dry-run` (k8s/README.md, Alerting)."

@@ -85,3 +85,51 @@ tests:
             value: 1.25
           - labels: '{repo="no repository"}'
             value: 0.40
+
+  - name: steward row inbox, runs, spend, and useful share match sample series
+    shape: sparse_counter
+    interval: 15m
+    input_series:
+      - series: 'devops_cli_roadmap_inbox_items{job="roadmap-service", repo="dan-petty/devops-cli", kind="refine"}'
+        values: "3x9"
+      - series: 'devops_cli_service_jobs_total{job="roadmap-service", repo="dan-petty/devops-cli", row="resolve", result="success"}'
+        values: "0+0x7 2"
+      - series: 'devops_cli_ai_spend_usd_total{job="roadmap-service", row="resolve"}'
+        values: "0+0x7 0.08"
+      - series: 'devops_cli_roadmap_resolve_useful_total{job="roadmap-resolve", useful="true"}'
+        values: "0+0x7 3"
+      - series: 'devops_cli_roadmap_resolve_useful_total{job="roadmap-resolve", useful="false"}'
+        values: "0+0x7 1"
+    promql_expr_test:
+      - panel: "Steward Inbox by Kind"
+        ref_id: A
+        variables: { job: roadmap-service, repo: dan-petty/devops-cli }
+        expr: 'sum by (kind) (last_over_time(devops_cli_roadmap_inbox_items{job=~"$job",repo=~"$repo"}[1h]))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{kind="refine"}'
+            value: 3
+      - panel: "Steward Row Runs by Result"
+        ref_id: A
+        variables: { __interval: 2h, job: roadmap-service, repo: dan-petty/devops-cli }
+        expr: 'sum by (row, result) (increase(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo",row=~"resolve|split"}[$__interval]))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{row="resolve", result="success"}'
+            value: 2
+      - panel: "Steward Row Spend"
+        ref_id: A
+        variables: { __range: 2h, job: roadmap-service }
+        expr: 'sum by (row) (increase(devops_cli_ai_spend_usd_total{job=~"$job",row=~"resolve|split"}[$__range]))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{row="resolve"}'
+            value: 0.08
+      - panel: "Steward Useful Share"
+        ref_id: A
+        variables: { __range: 2h, job: roadmap-resolve }
+        expr: '(sum(increase(devops_cli_roadmap_resolve_useful_total{job=~"$job",useful="true"}[$__range])) or sum(increase(devops_cli_roadmap_resolve_useful_total{job=~"$job"}[$__range])) * 0) / clamp_min(sum(increase(devops_cli_roadmap_resolve_useful_total{job=~"$job"}[$__range])), 1)'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{}'
+            value: 0.75

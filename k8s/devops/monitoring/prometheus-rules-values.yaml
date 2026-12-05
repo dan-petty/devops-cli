@@ -664,6 +664,29 @@ serverFiles:
             annotations:
               summary: "Decision point {{ $labels.point }} fell back in {{ $value | humanizePercentage }} of calls over 1h"
               description: "More than 20% of decisions for point {{ $labels.point }} used the fallback resolver for 1 hour. Read decision records in Loki and check ai.decision_model and the cuts file of the point (docs/CLUSTER.md, Roadmap service)."
+      # Steward rows: daily spend and resolve no-success over two 4-hour periods (#4822).
+      - name: roadmap-stewards
+        rules:
+          - alert: RoadmapStewardSpendDailyHigh
+            expr: >-
+              sum(increase(devops_cli_ai_spend_usd_total{row=~"resolve|split"}[24h])) > 1
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: 'The resolve and split spend in the last 24 hours is {{ printf "%.2f" $value }} USD'
+              description: "The resolve and split rows together spent more than 1 USD in the last 24 hours. Check the Steward Row Spend panel on the roadmap pipeline dashboard and stop the failing row if spend exceeds its cap (k8s/README.md, Alerting)."
+          - alert: RoadmapResolveNoSuccess
+            expr: >-
+              sum by (repo) (increase(devops_cli_service_jobs_total{row="resolve"}[8h])) > 0
+              unless on (repo)
+              sum by (repo) (increase(devops_cli_service_jobs_total{row="resolve", result="success"}[8h])) > 0
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: "No resolve run succeeded for {{ $labels.repo }} in the last 8 hours"
+              description: "The resolve row ran for {{ $labels.repo }} in the last 8 hours with no successful run across two 4-hour schedule periods. Check logs of CronWorkflow roadmap-resolve and `devops roadmap resolve --dry-run` (k8s/README.md, Alerting)."
       # First-token stall and latency alerts per hosted model group (#5999). LiteLLM failure
       # counters miss in-stream stalls (on 2026-11-16 deepseek-v4.1-flash-1017 had 202 calls,
       # 27 counted failures, and only 156 first-token samples). Subtracting the TTFT _count
