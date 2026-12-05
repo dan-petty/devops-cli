@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.291.0](https://github.com/dan-petty/devops-cli/compare/v0.290.1...v0.291.0) (2026-12-05)
+
+
+### Features
+
+* **argo:** use the store as the Argo artifact repository ([#4769](https://github.com/dan-petty/devops-cli/issues/4769)) ([#8583](https://github.com/dan-petty/devops-cli/issues/8583)) ([797cdac](https://github.com/dan-petty/devops-cli/commit/797cdac79ec3d822377602e38cfe49fc6b58eea1))
+* **ci:** match --no-verify flags in deny rules ([#4771](https://github.com/dan-petty/devops-cli/issues/4771)) ([#8586](https://github.com/dan-petty/devops-cli/issues/8586)) ([6319e9b](https://github.com/dan-petty/devops-cli/commit/6319e9ba8a9c0f0ced2c0c4fbaf29c9f78722c67))
+* **roadmap:** refine reads the answers of the question resolver ([#4806](https://github.com/dan-petty/devops-cli/issues/4806)) ([#8588](https://github.com/dan-petty/devops-cli/issues/8588)) ([9e61142](https://github.com/dan-petty/devops-cli/commit/9e61142efdeee45a82a900138e97ac19e1259990))
+* **roadmap:** write project review narrative with a model ([#4726](https://github.com/dan-petty/devops-cli/issues/4726)) ([#8576](https://github.com/dan-petty/devops-cli/issues/8576)) ([d0063c3](https://github.com/dan-petty/devops-cli/commit/d0063c36b70ceb89eeecd95e23b60f1afdf5621e))
+
+
+### Code Refactoring
+
+* **ci:** delete the devops ci command ([#8578](https://github.com/dan-petty/devops-cli/issues/8578)) ([39cc9ed](https://github.com/dan-petty/devops-cli/commit/39cc9ed87c20b32f1782e6882ca8bb5b8d27432a)), closes [#8042](https://github.com/dan-petty/devops-cli/issues/8042)
+
 ## [0.290.1](https://github.com/dan-petty/devops-cli/compare/v0.290.0...v0.290.1) (2026-12-05)
 
 
