@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.301.0](https://github.com/dan-petty/devops-cli/compare/v0.300.0...v0.301.0) (2026-12-05)
+
+
+### Features
+
+* **roadmap:** recover stale item check-outs in poll ([#8630](https://github.com/dan-petty/devops-cli/issues/8630)) ([e04d345](https://github.com/dan-petty/devops-cli/commit/e04d345747ab7be15b7e706d863b175ea29e57ab))
+
+
+### Bug Fixes
+
+* **tests:** enforce the program allowlist and supersede ADR 0007 ([#5250](https://github.com/dan-petty/devops-cli/issues/5250)) ([#8678](https://github.com/dan-petty/devops-cli/issues/8678)) ([8e0f317](https://github.com/dan-petty/devops-cli/commit/8e0f3175b3c313713b7901741b588fab46cce611))
+
 ## [0.300.0](https://github.com/dan-petty/devops-cli/compare/v0.299.1...v0.300.0) (2026-12-05)
 
 
