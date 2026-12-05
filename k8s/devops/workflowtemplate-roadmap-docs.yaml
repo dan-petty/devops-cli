@@ -1,0 +1,191 @@
+# Scheduled docs-audit and pages-health Workflow (#5159, ADR 0021).
+# Resolves `service.repos` as JSON for withParam and runs one pod per repository.
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: roadmap-docs
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: devops-cli-job
+    app.kubernetes.io/component: roadmap-docs
+    app.kubernetes.io/part-of: devops-cli-stack
+    app.kubernetes.io/managed-by: roadmap-service
+spec:
+  entrypoint: docs-all
+  arguments:
+    parameters:
+      - name: job
+        value: pages-health
+  synchronization:
+    mutexes:
+      - name: roadmap-docs
+    semaphores:
+      - configMapKeyRef:
+          name: roadmap-limits
+          key: steward
+  serviceAccountName: devops-cli
+  automountServiceAccountToken: false
+  executor:
+    serviceAccountName: argo-executor
+  activeDeadlineSeconds: 7200
+  ttlStrategy:
+    secondsAfterCompletion: 3600
+  podGC:
+    strategy: OnWorkflowSuccess
+  podMetadata:
+    labels:
+      app.kubernetes.io/name: devops-cli-job
+      app.kubernetes.io/component: roadmap-docs
+      app.kubernetes.io/part-of: devops-cli-stack
+      app.kubernetes.io/managed-by: roadmap-service
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  templates:
+    - name: docs-all
+      steps:
+        - - name: resolve
+            template: resolve-repos
+        - - name: run-repo
+            template: run-step
+            arguments:
+              parameters:
+                - name: repo
+                  value: "{{item}}"
+            withParam: "{{steps.resolve.outputs.result}}"
+    - name: resolve-repos
+      metadata:
+        labels:
+          app.kubernetes.io/name: devops-cli-job
+          app.kubernetes.io/component: roadmap-docs
+          app.kubernetes.io/part-of: devops-cli-stack
+          app.kubernetes.io/managed-by: roadmap-service
+      container:
+        image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
+        imagePullPolicy: IfNotPresent
+        command: [devops]
+        args: ["config", "get", "service.repos", "--json"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+        env:
+          - name: DEVOPS_CLI_CONFIG
+            value: /config/devops-cli.yaml
+          - name: DEVOPS_CLI_CONFIG_OVERRIDE
+            value: /config/overrides.yaml
+          - name: DEVOPS_CLI_DATA_DIR
+            value: /home/devops/.data
+          - name: K8S_CONTEXT
+            value: homelab-k3s
+          - name: POD_NAMESPACE
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.namespace
+        volumeMounts:
+          - name: tmp
+            mountPath: /tmp
+          - name: home
+            mountPath: /home/devops
+          - name: config
+            mountPath: /config
+            readOnly: true
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: "1"
+            memory: 512Mi
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: home
+          emptyDir: {}
+        - name: config
+          projected:
+            sources:
+              - configMap:
+                  name: devops-cli-config
+              - configMap:
+                  name: devops-cli-config-overrides
+    - name: run-step
+      inputs:
+        parameters:
+          - name: repo
+      metadata:
+        labels:
+          app.kubernetes.io/name: devops-cli-job
+          app.kubernetes.io/component: roadmap-docs
+          app.kubernetes.io/part-of: devops-cli-stack
+          app.kubernetes.io/managed-by: roadmap-service
+      retryStrategy:
+        limit: "3"
+        expression: "asInt(lastRetry.exitCode) == 75"
+      container:
+        image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
+        imagePullPolicy: IfNotPresent
+        command: [devops]
+        args:
+          - "roadmap"
+          - "step"
+          - "{{workflow.parameters.job}}"
+          - "--repo"
+          - "{{inputs.parameters.repo}}"
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+        envFrom:
+          - secretRef:
+              name: devops-cli
+        env:
+          - name: DEVOPS_CLI_CONFIG
+            value: /config/devops-cli.yaml
+          - name: DEVOPS_CLI_CONFIG_OVERRIDE
+            value: /config/overrides.yaml
+          - name: DEVOPS_CLI_DATA_DIR
+            value: /home/devops/.data
+          - name: OTEL_SERVICE_NAME
+            value: roadmap-docs
+          - name: K8S_CONTEXT
+            value: homelab-k3s
+          - name: POD_NAMESPACE
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.namespace
+        volumeMounts:
+          - name: tmp
+            mountPath: /tmp
+          - name: home
+            mountPath: /home/devops
+          - name: config
+            mountPath: /config
+            readOnly: true
+        resources:
+          requests:
+            cpu: 250m
+            memory: 512Mi
+          limits:
+            cpu: "2"
+            memory: 2Gi
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: home
+          emptyDir: {}
+        - name: config
+          projected:
+            sources:
+              - configMap:
+                  name: devops-cli-config
+              - configMap:
+                  name: devops-cli-config-overrides

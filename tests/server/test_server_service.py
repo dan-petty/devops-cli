@@ -2189,7 +2189,7 @@ def _delivery_series(client: TestClient) -> dict[tuple[str, str, str], float]:
     ("event", "payload"),
     [
         ("create", _event_payload(None, ref="v1", ref_type="tag")),
-        ("push", _event_payload(None, ref="refs/heads/main", deleted=False)),
+        ("delete", _event_payload(None, ref="v1", ref_type="tag")),
         ("workflow_run", _event_payload("completed")),
         ("milestone", _event_payload("closed")),
     ],
@@ -2197,10 +2197,9 @@ def _delivery_series(client: TestClient) -> dict[tuple[str, str, str], float]:
 def test_an_event_no_consumer_subscribes_to_gets_no_subscriber_and_starts_no_round(
     event: str, payload: dict[str, Any]
 ) -> None:
-    """Branch and tag creations, pushes (a default-branch push included), milestones and every
-    other event the roadmap's jobs read nothing from are acknowledged and run nothing. A repeat
-    of such a delivery is acknowledged again, since the delivery cache holds only deliveries a
-    consumer took."""
+    """Branch and tag creations/deletions, milestones and every other event the roadmap's jobs
+    read nothing from are acknowledged and run nothing. A repeat of such a delivery is
+    acknowledged again, since the delivery cache holds only deliveries a consumer took."""
     lanes = _unblocked_lanes()
     app = _lanes_app(lanes)
     with TestClient(app) as client:

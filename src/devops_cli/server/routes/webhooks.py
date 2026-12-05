@@ -269,6 +269,29 @@ def _build_delivery_and_subject(
     return delivery, subject
 
 
+def _handle_docs_audit_push_event(
+    repo: str,
+    event: str,
+    payload: GitHubWebhookPayload | None,
+) -> bool:
+    """Launch one `docs-audit` runner Job when a default-branch `push` edits docs globs (#5159)."""
+    if event != "push":
+        return False
+    if payload is None:
+        return True
+    default_branch = (
+        payload.repository.default_branch if payload.repository is not None else None
+    ) or "main"
+    if payload.ref != f"refs/heads/{default_branch}":
+        return True
+    from devops_cli.roadmap.steps.docs_audit import launch_docs_audit, matches_docs_globs
+
+    if matches_docs_globs(payload.changed_paths):
+        head = payload.commits[-1].id if payload.commits and payload.commits[-1].id else "push"
+        launch_docs_audit(repo, head=head)
+    return True
+
+
 def _handle_and_filter_infra(
     repo: str,
     event: str,
@@ -276,10 +299,12 @@ def _handle_and_filter_infra(
     payload: GitHubWebhookPayload | None,
     service_manager: ServiceManager,
 ) -> bool:
-    """Launch infra plan or apply jobs if applicable; return True to skip roadmap delivery."""
+    """Launch infra plan, infra apply, or docs-audit push jobs; return True to skip roadmap delivery."""
     if _handle_infra_plan_event(repo, event, action, payload, service_manager):
         return True
     if _handle_infra_apply_event(repo, event, action, payload, service_manager):
+        return True
+    if _handle_docs_audit_push_event(repo, event, payload):
         return True
     return False
 
