@@ -1,0 +1,30 @@
+## MODIFIED Requirements
+
+### Requirement: The cluster jobs name devops-cli's cache Valkey and send its password
+The devops ConfigMap template SHALL set `valkey.url` to `valkey://valkey-devops.llm.svc.cluster.local:6379/0`, set `valkey.username` to `sweep`, and hold no password. Secret `devops/devops-cli` SHALL carry `DEVOPS_CLI_VALKEY_PASSWORD` plus `VALKEY_SWEEP_PASSWORD`, `VALKEY_BRAIN_PASSWORD`, and `VALKEY_AGENT_PASSWORD` adopted from `llm/valkey-devops-auth` (`password`, `sweep`, `brain`, `agent`), and each workload reads its role password into `DEVOPS_CLI_VALKEY_PASSWORD`.
+
+#### Scenario: The ConfigMap and the Secret name the devops cache Valkey
+- **WHEN** a person runs `kubectl -n devops get configmap devops-cli-config -o yaml` after `uv run devops k8s deploy-stack --stack devops`, and a runner Job reads the cache
+- **THEN** the config's `valkey` section names `valkey-devops` with `username: sweep` and no password, and the Job reaches the cache with `DEVOPS_CLI_VALKEY_PASSWORD` reading `VALKEY_SWEEP_PASSWORD`
+
+### Requirement: The valkey-devops pod loads its ACL users from a Secret
+The push of Secret `llm/valkey-devops-auth` SHALL build the aclfile of key `users.acl`. The aclfile SHALL disable `default` (`user default off >{password}` with no key pattern and no command), grant no ACL commands to role users, and define `sweep`, `brain`, `agent` and `metrics`, each with its own password.
+
+#### Scenario: Rendered aclfile
+- **WHEN** a test plans `llm/valkey-devops-auth` with an empty keyring
+- **THEN** the planned `users.acl` holds `user default off >` and one `user <name> on` line for each of `sweep`, `brain`, `agent` and `metrics`, and no other user line
+
+### Requirement: Each valkey-devops role user holds the key patterns of its role
+The `sweep` user SHALL hold `~valkey:roadmap:*`, `~valkey:gh:*`, `~valkey:rag:*`, `~valkey:brain:*`, and `~valkey:threat_intel:*`. The `brain` user SHALL hold `~valkey:brain:*` and `%R~valkey:roadmap:*`. The `agent` user SHALL hold `~valkey:rag:*` and `%R~valkey:brain:v1:fact:*`. The `metrics` user SHALL hold the nine exporter scrape commands (`+info`, `+config|get`, `+latency|latest`, `+latency|histogram`, `+slowlog|len`, `+slowlog|get`, `+commandlog|len`, `+command|info`, `+client|setname`), no key pattern, and no write command. The `agent` user SHALL receive `NOPERM` on a `valkey:roadmap:*` key.
+
+#### Scenario: Agent key patterns
+- **WHEN** A person runs `kubectl -n llm exec deploy/valkey-devops -c valkey -- sh -c "grep '^user agent ' /run/valkey/users.acl | sed -E 's/>[^ ]+/>***/'"`
+- **THEN** The line holds `~valkey:rag:*` and `%R~valkey:brain:v1:fact:*`, and no pattern that matches `valkey:roadmap:*`
+
+#### Scenario: Agent refuses a roadmap key
+- **WHEN** A person runs `kubectl -n llm exec deploy/valkey-devops -c valkey -- valkey-cli --user agent --pass "$AGENT_PASSWORD" --no-auth-warning GET valkey:roadmap:probe` with the `agent` password of Secret `llm/valkey-devops-auth`
+- **THEN** The command prints an error that starts with `NOPERM` and reads no value
+
+#### Scenario: Metrics user line
+- **WHEN** A person runs `kubectl -n llm exec deploy/valkey-devops -c valkey -- sh -c "grep '^user metrics ' /run/valkey/users.acl"`
+- **THEN** The line holds the nine exporter scrape commands and no `+dbsize`, `+client|list`, `+memory|usage`, `+ping`, `+@write`, `+@all`, or `~` key pattern

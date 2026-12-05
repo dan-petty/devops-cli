@@ -67,6 +67,10 @@ QDRANT_READ_ONLY_KEY = "qdrant-read-only-keyring-value-0001"
 RUNS_PASSWORD = "runs-keyring-value-0001"
 CACHE_PASSWORD = "cache-keyring-value-0001"
 DEVOPS_CACHE_PASSWORD = "devops-cache-keyring-value-0001"
+DEVOPS_CACHE_SWEEP_PASSWORD = "devops-cache-sweep-value-0001"
+DEVOPS_CACHE_BRAIN_PASSWORD = "devops-cache-brain-value-0001"
+DEVOPS_CACHE_AGENT_PASSWORD = "devops-cache-agent-value-0001"
+DEVOPS_CACHE_METRICS_PASSWORD = "devops-cache-metrics-value-0001"
 TUNNEL_TOKEN = "tunnel-keyring-value-0001"
 SEARXNG_SECRET = "searxng-keyring-value-0001"
 SEARXNG_METRICS_PASSWORD = "searxng-metrics-keyring-value-0001"
@@ -86,6 +90,10 @@ FULL_KEYRING = {
     "runs_index_password": RUNS_PASSWORD,
     "valkey_password": CACHE_PASSWORD,
     DEVOPS_CACHE_VALKEY_AUTH_KEY: DEVOPS_CACHE_PASSWORD,
+    DEVOPS_CACHE_VALKEY_SWEEP_KEY: DEVOPS_CACHE_SWEEP_PASSWORD,
+    DEVOPS_CACHE_VALKEY_BRAIN_KEY: DEVOPS_CACHE_BRAIN_PASSWORD,
+    DEVOPS_CACHE_VALKEY_AGENT_KEY: DEVOPS_CACHE_AGENT_PASSWORD,
+    DEVOPS_CACHE_VALKEY_METRICS_KEY: DEVOPS_CACHE_METRICS_PASSWORD,
     "cloudflare_tunnel_token": TUNNEL_TOKEN,
     "service_github_app_private_key": APP_KEY,
     "searxng_secret_key": SEARXNG_SECRET,
@@ -324,6 +332,9 @@ def test_apply_is_one_server_side_apply_of_a_list_on_stdin(
                 "DEVOPS_CLI_QDRANT_API_KEY",
                 APP_KEY_ENTRY,
                 "DEVOPS_CLI_VALKEY_PASSWORD",
+                "VALKEY_AGENT_PASSWORD",
+                "VALKEY_BRAIN_PASSWORD",
+                "VALKEY_SWEEP_PASSWORD",
             ],
             "devops/roadmap-service-llm-key": ["api-key"],
             "devops/qdrant-api-key": ["api-key"],
@@ -352,6 +363,9 @@ def test_keyring_values_without_live_secrets_are_created_and_restart_readers(
             "DEVOPS_CLI_MCP_IMPLEMENT_TOKEN": MCP_TOKEN,
             "DEVOPS_CLI_MCP_STAGE_TOKEN": MCP_TOKEN,
             "DEVOPS_CLI_VALKEY_PASSWORD": DEVOPS_CACHE_PASSWORD,
+            "VALKEY_SWEEP_PASSWORD": DEVOPS_CACHE_SWEEP_PASSWORD,
+            "VALKEY_BRAIN_PASSWORD": DEVOPS_CACHE_BRAIN_PASSWORD,
+            "VALKEY_AGENT_PASSWORD": DEVOPS_CACHE_AGENT_PASSWORD,
             "DEVOPS_CLI_QDRANT_API_KEY": QDRANT_READ_ONLY_KEY,
         },
         [
@@ -468,13 +482,26 @@ def test_the_devops_api_key_is_adopted_from_the_gateway_secret_never_generated(
         },
     )
     cluster.add_secret("llm", "llm-gateway-secrets", {"master-key": "sk-live-gateway-0001"})
-    cluster.add_secret("llm", "valkey-devops-auth", {"password": "live-devops-cache-0001"})
+    sweep_val, brain_val, agent_val = ("sweep-role-1", "brain-role-1", "agent-role-1")
+    cluster.add_secret(
+        "llm",
+        "valkey-devops-auth",
+        {
+            "password": "live-devops-cache-0001",
+            "sweep": sweep_val,
+            "brain": brain_val,
+            "agent": agent_val,
+        },
+    )
     result = _push("--stack", "devops")
     assert (result.exit_code, backend.writes, cluster.live_data("devops", "devops-cli")) == (
         0,
         {
             LLM_GATEWAY_MASTER_KEY: "sk-live-gateway-0001",
             DEVOPS_CACHE_VALKEY_AUTH_KEY: "live-devops-cache-0001",
+            DEVOPS_CACHE_VALKEY_SWEEP_KEY: sweep_val,
+            DEVOPS_CACHE_VALKEY_BRAIN_KEY: brain_val,
+            DEVOPS_CACHE_VALKEY_AGENT_KEY: agent_val,
             "qdrant_read_only_api_key": backend.writes["qdrant_read_only_api_key"],
             # The push generates the passwords of the users of valkey-roadmap (#7294).
             **{key: backend.writes[key] for key in VALKEY_ROADMAP_KEYS},
@@ -485,6 +512,9 @@ def test_the_devops_api_key_is_adopted_from_the_gateway_secret_never_generated(
             "DEVOPS_CLI_MCP_IMPLEMENT_TOKEN": MCP_TOKEN,
             "DEVOPS_CLI_MCP_STAGE_TOKEN": MCP_TOKEN,
             "DEVOPS_CLI_VALKEY_PASSWORD": "live-devops-cache-0001",
+            "VALKEY_SWEEP_PASSWORD": sweep_val,
+            "VALKEY_BRAIN_PASSWORD": brain_val,
+            "VALKEY_AGENT_PASSWORD": agent_val,
             "DEVOPS_CLI_QDRANT_API_KEY": backend.writes["qdrant_read_only_api_key"],
         },
     )
@@ -663,6 +693,9 @@ def test_stack_devops_reads_the_app_key_gateway_key_and_webhook_secret_and_runs_
             "service_github_app_webhook_secret",
             "firecrawl_api_key",
             DEVOPS_CACHE_VALKEY_AUTH_KEY,
+            DEVOPS_CACHE_VALKEY_SWEEP_KEY,
+            DEVOPS_CACHE_VALKEY_BRAIN_KEY,
+            DEVOPS_CACHE_VALKEY_AGENT_KEY,
             "roadmap_service_llm_key",
             "mcp_token",
             "argocd_token",

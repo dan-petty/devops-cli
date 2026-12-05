@@ -104,6 +104,12 @@ spec:
                     secretKeyRef:
                       name: devops-cli
                       key: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+                - name: DEVOPS_CLI_VALKEY_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: devops-cli
+                      key: VALKEY_SWEEP_PASSWORD
+                      optional: true
                 - name: DEVOPS_CLI_SERVICE_GITHUB_APP_DRIFT_CHECK
                   value: "true"
                 # The alerts select the series of this job name, so a run on a workstation

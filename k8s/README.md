@@ -293,6 +293,9 @@ Every Secret the stacks read comes from the workstation's OS keyring. `devops k8
 | `devops/devops-cli` | `DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET` | keyring `service_github_app_webhook_secret` | no | adopt the live value; else skip with a warning | devops | `deployment/roadmap-service` |
 | `devops/devops-cli` | `DEVOPS_CLI_FIRECRAWL_API_KEY` | keyring `firecrawl_api_key` | no | adopt the live value; else skip with a warning | devops | `deployment/roadmap-service` |
 | `devops/devops-cli` | `DEVOPS_CLI_VALKEY_PASSWORD` | keyring `valkey_devops_password` | yes | adopt from `llm/valkey-devops-auth password`; else generate 64 hex | devops | `deployment/roadmap-service` |
+| `devops/devops-cli` | `VALKEY_SWEEP_PASSWORD` | keyring `valkey_devops_sweep` | yes | adopt from `llm/valkey-devops-auth sweep`; else generate 64 hex | devops | `deployment/roadmap-service` |
+| `devops/devops-cli` | `VALKEY_BRAIN_PASSWORD` | keyring `valkey_devops_brain` | yes | adopt from `llm/valkey-devops-auth brain`; else generate 64 hex | devops | `deployment/roadmap-service` |
+| `devops/devops-cli` | `VALKEY_AGENT_PASSWORD` | keyring `valkey_devops_agent` | yes | adopt from `llm/valkey-devops-auth agent`; else generate 64 hex | devops | `deployment/roadmap-service` |
 | `devops/devops-cli` | `DEVOPS_CLI_MCP_STAGE_TOKEN` | keyring `mcp_token` | no | adopt from `devops/mcp-server DEVOPS_CLI_MCP_TOKEN`; else skip with a warning | devops | `deployment/roadmap-service` |
 | `devops/devops-cli` | `DEVOPS_CLI_MCP_IMPLEMENT_TOKEN` | keyring `mcp_token` | no | adopt from `devops/mcp-server DEVOPS_CLI_MCP_TOKEN`; else skip with a warning | devops | `deployment/roadmap-service` |
 | `devops/devops-cli` | `DEVOPS_CLI_QDRANT_API_KEY` | keyring `qdrant_read_only_api_key` | yes | adopt from `llm/qdrant-api-key read-only-api-key`; else generate `token_urlsafe(32)` | devops | `deployment/roadmap-service` |

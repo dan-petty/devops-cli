@@ -112,12 +112,12 @@ spec:
                       name: devops-cli
                       key: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
                 # The password of the cache Valkey (`valkey.password`): without it each read of
-                # the shared tier of the project brain fails and goes to GitHub (#7293).
+                # the shared tier of the project brain fails and goes to GitHub (#7293, #6600).
                 - name: DEVOPS_CLI_VALKEY_PASSWORD
                   valueFrom:
                     secretKeyRef:
                       name: devops-cli
-                      key: DEVOPS_CLI_VALKEY_PASSWORD
+                      key: VALKEY_SWEEP_PASSWORD
                 # The telemetry of a stage Job has the `job` roadmap-stage in Prometheus (ADR 0022).
                 - name: OTEL_SERVICE_NAME
                   value: roadmap-stage
@@ -247,7 +247,7 @@ spec:
                   valueFrom:
                     secretKeyRef:
                       name: devops-cli
-                      key: DEVOPS_CLI_VALKEY_PASSWORD
+                      key: VALKEY_SWEEP_PASSWORD
                 - name: OTEL_SERVICE_NAME
                   value: roadmap-stage
                 - name: OTEL_RESOURCE_ATTRIBUTES

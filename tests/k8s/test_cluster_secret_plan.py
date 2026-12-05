@@ -25,7 +25,11 @@ from devops_cli.config.env import (
 from devops_cli.config.settings import ArgoCDConfig, reset_settings_cache
 from devops_cli.k8s.cluster_secrets import (
     CLUSTER_SECRETS,
+    DEVOPS_CACHE_VALKEY_AGENT_KEY,
     DEVOPS_CACHE_VALKEY_AUTH_KEY,
+    DEVOPS_CACHE_VALKEY_BRAIN_KEY,
+    DEVOPS_CACHE_VALKEY_METRICS_KEY,
+    DEVOPS_CACHE_VALKEY_SWEEP_KEY,
     LLM_GATEWAY_MASTER_KEY,
     ClusterSecret,
     DerivedSource,
@@ -78,6 +82,10 @@ FULL_KEYRING = {
     "runs_index_password": RUNS_PASSWORD,
     "valkey_password": CACHE_PASSWORD,
     DEVOPS_CACHE_VALKEY_AUTH_KEY: DEVOPS_CACHE_PASSWORD,
+    DEVOPS_CACHE_VALKEY_SWEEP_KEY: "devops-cache-sweep-value-0001",
+    DEVOPS_CACHE_VALKEY_BRAIN_KEY: "devops-cache-brain-value-0001",
+    DEVOPS_CACHE_VALKEY_AGENT_KEY: "devops-cache-agent-value-0001",
+    DEVOPS_CACHE_VALKEY_METRICS_KEY: "devops-cache-metrics-value-0001",
     "cloudflare_tunnel_token": TUNNEL_TOKEN,
     "service_github_app_private_key": APP_KEY,
     "searxng_metrics_password": SEARXNG_METRICS_PASSWORD,
@@ -609,6 +617,33 @@ def test_table_holds_each_secret_entry_with_its_source_and_restarts() -> None:
         ),
         (
             "devops/devops-cli",
+            "VALKEY_SWEEP_PASSWORD",
+            "devops",
+            True,
+            SecretGenerator(encoding="hex", nbytes=32, prefix=""),
+            "llm/valkey-devops-auth sweep",
+            ("deployment/roadmap-service",),
+        ),
+        (
+            "devops/devops-cli",
+            "VALKEY_BRAIN_PASSWORD",
+            "devops",
+            True,
+            SecretGenerator(encoding="hex", nbytes=32, prefix=""),
+            "llm/valkey-devops-auth brain",
+            ("deployment/roadmap-service",),
+        ),
+        (
+            "devops/devops-cli",
+            "VALKEY_AGENT_PASSWORD",
+            "devops",
+            True,
+            SecretGenerator(encoding="hex", nbytes=32, prefix=""),
+            "llm/valkey-devops-auth agent",
+            ("deployment/roadmap-service",),
+        ),
+        (
+            "devops/devops-cli",
             "DEVOPS_CLI_MCP_STAGE_TOKEN",
             "devops",
             False,
@@ -667,9 +702,10 @@ def test_table_holds_each_secret_entry_with_its_source_and_restarts() -> None:
 def test_valkey_role_passwords_and_derived_aclfile(
     cluster: FakeCluster, monkeypatch: pytest.MonkeyPatch, keyring_store: FakeKeyring
 ) -> None:
-    """The plan generates one hex password for each role user of the cache Valkey and builds the
-    aclfile of Secret llm/valkey-devops-auth from them and from key `password`, so a second plan
-    changes nothing (#4704)."""
+    """The plan generates one hex password for each role user of the cache Valkey, disables the
+    default user, grants `sweep` all five cache prefixes, restricts role users from ACL, gives
+    `metrics` the nine scrape commands, and adopts role passwords into `devops/devops-cli`
+    (#4704, #6600)."""
     backend = _install(monkeypatch, cluster, keyring_store, values={})
     (row,) = [s for s in load_cluster_secrets_table() if s.ref == "llm/valkey-devops-auth"]
     plan = plan_push([row], PushOptions(context="test-ctx"))
@@ -677,17 +713,28 @@ def test_valkey_role_passwords_and_derived_aclfile(
     roles = ("sweep", "brain", "agent", "metrics")
     acl = values.get("users.acl", "")
     users = {line.split()[1]: line for line in acl.splitlines() if line.startswith("user ")}
+    default_line = users.get("default", "")
     assert (
         [key for key in roles if len(values.get(key, "")) != 64],
         [key for key in roles if not set(values.get(key, "")) <= set("0123456789abcdef")],
         list(users),
-        f"user default on >{values.get('password', '')} " in acl,
+        default_line.startswith(f"user default off >{values.get('password', '')}"),
+        "user default on" in acl,
+        "~" in default_line or "+" in default_line,
         [f"user {key} on >{values.get(key, '')} " in acl for key in roles],
-    ) == ([], [], ["default", "sweep", "brain", "agent", "metrics"], True, [True] * 4)
+    ) == ([], [], ["default", "sweep", "brain", "agent", "metrics"], True, False, False, [True] * 4)
 
     assert (
-        "~valkey:roadmap:*" in users.get("sweep", ""),
-        "~valkey:gh:*" in users.get("sweep", ""),
+        [
+            pattern in users.get("sweep", "")
+            for pattern in (
+                "~valkey:roadmap:*",
+                "~valkey:gh:*",
+                "~valkey:rag:*",
+                "~valkey:brain:*",
+                "~valkey:threat_intel:*",
+            )
+        ],
         "~valkey:brain:*" in users.get("brain", ""),
         "%R~valkey:roadmap:*" in users.get("brain", ""),
         "~valkey:rag:*" in users.get("agent", ""),
@@ -698,20 +745,49 @@ def test_valkey_role_passwords_and_derived_aclfile(
             for token in (
                 "+info",
                 "+config|get",
-                "+dbsize",
-                "+client|list",
+                "+latency|latest",
+                "+latency|histogram",
+                "+slowlog|len",
                 "+slowlog|get",
-                "+memory|usage",
-                "+ping",
+                "+commandlog|len",
+                "+command|info",
+                "+client|setname",
             )
         ],
-        [token in users.get("metrics", "") for token in ("+@all", "+@write", "~")],
+        [
+            token in users.get("metrics", "")
+            for token in (
+                "+dbsize",
+                "+client|list",
+                "+memory|usage",
+                "+ping",
+                "+@all",
+                "+@write",
+                "~",
+            )
+        ],
         [
             token in users.get(key, "")
             for key in ("sweep", "brain", "agent")
             for token in ("+@all", "-@dangerous")
         ],
-    ) == (True, True, True, True, True, True, False, [True] * 7, [False] * 3, [True] * 6)
+        [
+            token in users.get(key, "")
+            for key in ("sweep", "brain", "agent", "metrics")
+            for token in ("+acl", "+acl|list")
+        ],
+    ) == (
+        [True] * 5,
+        True,
+        True,
+        True,
+        True,
+        False,
+        [True] * 9,
+        [False] * 7,
+        [True] * 6,
+        [False] * 8,
+    )
 
     backend.values.update(
         {
@@ -726,6 +802,20 @@ def test_valkey_role_passwords_and_derived_aclfile(
         [(entry.entry.key, entry.state) for entry in again.secrets[0].entries],
         again.secrets[0].data().get("users.acl"),
     ) == ([(key, EntryState.UNCHANGED) for key in values], values["users.acl"])
+
+    (devops_row,) = [s for s in load_cluster_secrets_table() if s.ref == "devops/devops-cli"]
+    adopted = {
+        entry.key: str(entry.adopt_from) if entry.adopt_from else None
+        for entry in devops_row.entries
+    }
+    assert {
+        k: adopted.get(k)
+        for k in ("VALKEY_SWEEP_PASSWORD", "VALKEY_BRAIN_PASSWORD", "VALKEY_AGENT_PASSWORD")
+    } == {
+        "VALKEY_SWEEP_PASSWORD": "llm/valkey-devops-auth sweep",
+        "VALKEY_BRAIN_PASSWORD": "llm/valkey-devops-auth brain",
+        "VALKEY_AGENT_PASSWORD": "llm/valkey-devops-auth agent",
+    }
 
 
 def test_valkey_roadmap_user_passwords_and_derived_aclfile(
@@ -1189,7 +1279,7 @@ def test_the_dry_run_lists_exactly_the_requests_a_push_then_makes(
         [call.argv for call in cluster.calls],
         [f"devops-cli/{key}" for key in stub_keyring.reads],
         [{**i, "data": sorted(i["data"])} for i in applied],
-        ["<>"] * 10,
+        ["<>"] * 13,
     )
 
 
