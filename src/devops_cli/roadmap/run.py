@@ -1426,7 +1426,7 @@ MODEL_ROWS: tuple[JobRow, ...] = (
         name="split",
         interval=timedelta(hours=6),
         runner=_run_split_adapter,
-        needs_clone=False,
+        needs_clone=True,
         first_run_due=True,
     ),
 )

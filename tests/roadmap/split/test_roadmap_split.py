@@ -306,6 +306,15 @@ def test_dry_run_and_two_item_bound(
     assert "bound" in res.stopped_reason
 
 
+def test_the_split_row_declares_the_clone_it_reads() -> None:
+    """The runner of the `split` row reads the job clone, so the row sets `needs_clone` and the
+    round makes the clone of its lane before the run (#8676)."""
+    from devops_cli.roadmap.run import DEFAULT_DUE_TABLE
+
+    row = next(row for row in DEFAULT_DUE_TABLE if row.name == ServiceRow.SPLIT.value)
+    assert row.needs_clone is True
+
+
 def test_split_row_due_predicate_in_due_table_and_docs(
     store: InMemoryRoadmapStore, cli: Any
 ) -> None:
