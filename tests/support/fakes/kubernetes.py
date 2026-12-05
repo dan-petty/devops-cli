@@ -291,11 +291,17 @@ def event(
     )
 
 
-def api_exception(status_code: int, reason: str) -> Exception:
-    """The SDK's `ApiException`, with the status and reason the API server sends."""
+def api_exception(status_code: int, reason: str, message: str | None = None) -> Exception:
+    """The SDK's `ApiException`, with the status and reason the API server sends. With `message`,
+    its body is the `Status` object of the API server that holds the message."""
     from kubernetes.client.exceptions import ApiException
 
-    return ApiException(status=status_code, reason=reason)
+    body = (
+        json.dumps({"kind": "Status", "status": "Failure", "message": message, "code": status_code})
+        if message is not None
+        else None
+    )
+    return ApiException(status=status_code, reason=reason, body=body)
 
 
 def not_found() -> Exception:
@@ -349,6 +355,8 @@ class _FakeApi:
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        # The method names of every call of the cluster in order, shared by its API objects.
+        self.journal: list[str] = []
         self.refused = False
         self.failures: dict[str, Exception] = {}
 
@@ -358,6 +366,7 @@ class _FakeApi:
 
     def _record(self, method: str, kwargs: dict[str, Any]) -> None:
         self.calls.append((method, kwargs))
+        self.journal.append(method)
         if self.refused:
             raise connection_refused(method)
         if method in self.failures:
@@ -871,6 +880,10 @@ class FakeCluster:
             )
         )
         self.connects: list[str | None] = []
+        # One list of the calls of all API objects, in the order that the code made them.
+        self.journal: list[str] = []
+        for api in (self.core, self.custom_objects, self.version):
+            api.journal = self.journal
 
     def unreachable(self) -> FakeCluster:
         """Refuse every API call as a cluster whose API server does not listen refuses it."""

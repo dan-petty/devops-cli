@@ -5,8 +5,8 @@ The browser pod runs under RuntimeClass `gvisor`, and a `kubectl port-forward` t
 carries the label `browser-client: "true"`. It then tries TCP 3000 of the browser Service from a
 pod of the same namespace with no `browser-client` label, and that connect must be refused.
 
-The tests fake the process edge, the DNS edge and the Playwright driver, and none skips on the state
-of the host.
+The tests fake the Kubernetes API of the check Job, the process edge of the label probe, the DNS
+edge and the Playwright driver, and none skips on the state of the host.
 """
 
 from __future__ import annotations
@@ -21,8 +21,9 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from devops_cli.k8s.browser_check import BROWSER_CLIENT_LABEL, internal_targets
 from tests.support.fakes.browser import BrowserFake
-from tests.support.fakes.cluster_jobs import CRONJOB
+from tests.support.fakes.cluster_jobs import CRONJOB, JobCluster, job_pod
 from tests.support.fakes.dns import DnsFake
+from tests.support.fakes.kubernetes import FAKE_CONTEXT
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.kubectl_calls import (
     context_of,
@@ -76,24 +77,14 @@ def _is_kubectl(call: ProcessCall, *words: str) -> bool:
     return call.argv[:1] == ("kubectl",) and all(word in call.argv for word in words)
 
 
-def _is_pod_field(path: str) -> Callable[[ProcessCall], bool]:
-    return lambda call: _is_kubectl(call, "get", "pods") and any(path in word for word in call.argv)
-
-
 @pytest.fixture
-def cluster(process_fake: ProcessFake) -> ProcessFake:
-    """A cluster that holds CronJob devops-cli and the probe template, runs the check Job to exit
-    code 0, and refuses the connect of the label probe."""
+def probe(process_fake: ProcessFake) -> ProcessFake:
+    """The process edge of the label probe: it holds the probe template and refuses the connect of
+    the probe. The check Job runs on the fake Kubernetes API (`cluster_jobs`)."""
     process_fake.answer(
         lambda call: _is_kubectl(call, "get", "cronjob", "service-probe"),
         ProcessAnswer(stdout=_PROBE_TEMPLATE_JSON),
     )
-    process_fake.answer(
-        lambda call: _is_kubectl(call, "get", "cronjob", "devops-cli"),
-        ProcessAnswer(stdout=json.dumps(CRONJOB)),
-    )
-    process_fake.answer(_is_pod_field("status.phase"), ProcessAnswer(stdout="Running"))
-    process_fake.answer(_is_pod_field("terminated.exitCode"), ProcessAnswer(stdout="0"))
     process_fake.answer(lambda call: _is_kubectl(call, "exec"), ProcessAnswer(returncode=1))
     return process_fake
 
@@ -102,29 +93,32 @@ def _check(cli: Callable[..., Any], *args: str) -> Any:
     return cli("k8s", "browser-check", *args)
 
 
-def _created_job(cluster: ProcessFake) -> dict[str, Any]:
+def _created_job(cluster_jobs: JobCluster) -> dict[str, Any]:
     """The Job of the one create call that the command made."""
-    (create,) = [call for call in cluster.calls if _is_kubectl(call, "create")]
-    created: dict[str, Any] = json.loads(str(create.stdin))
+    (created,) = cluster_jobs.created
     return created
 
 
 def test_the_check_job_carries_the_browser_client_label(
-    cli: Callable[..., Any], cluster: ProcessFake
+    cli: Callable[..., Any], cluster_jobs: JobCluster, probe: ProcessFake
 ) -> None:
     result = _check(cli)
 
-    job = _created_job(cluster)
+    job = _created_job(cluster_jobs)
     pod = job["spec"]["template"]
-    create = next(call.argv for call in cluster.calls if _is_kubectl(call, "create"))
+    (create,) = (
+        call[1]
+        for call in cluster_jobs.cluster.custom_objects.calls
+        if call[0] == "create_namespaced_custom_object"
+    )
     assert (
         result.exit_code,
         job["metadata"]["labels"][BROWSER_CLIENT_LABEL],
         pod["metadata"]["labels"][BROWSER_CLIENT_LABEL],
         pod["spec"]["containers"][0]["args"],
         pod["spec"]["containers"][0]["image"],
-        namespace_of(create),
-        [argv for argv in kubectl_calls(cluster) if verb(argv) == "port-forward"],
+        create["namespace"],
+        [argv for argv in kubectl_calls(probe) if verb(argv) in {"port-forward", "create", "logs"}],
     ) == (
         0,
         "true",
@@ -137,21 +131,24 @@ def test_the_check_job_carries_the_browser_client_label(
 
 
 def test_the_label_probe_runs_from_a_pod_with_no_browser_client_label(
-    cli: Callable[..., Any], cluster: ProcessFake
+    cli: Callable[..., Any], cluster_jobs: JobCluster, probe: ProcessFake
 ) -> None:
     result = _check(cli)
 
-    (run,) = [argv for argv in kubectl_calls(cluster) if verb(argv) == "run"]
+    (run,) = [argv for argv in kubectl_calls(probe) if verb(argv) == "run"]
     assert (
         result.exit_code,
         flag(run, "--labels"),
         namespace_of(run),
-        verb(kubectl_calls(cluster)[-1]),
+        verb(kubectl_calls(probe)[-1]),
     ) == (0, _PROBE_LABELS, "devops", "delete")
 
 
 def test_the_dry_run_lists_the_job_and_the_probe_and_sends_nothing(
-    cli: Callable[..., Any], process_fake: ProcessFake, browser_server: BrowserFake
+    cli: Callable[..., Any],
+    cluster_jobs: JobCluster,
+    process_fake: ProcessFake,
+    browser_server: BrowserFake,
 ) -> None:
     result = _check(cli, "--dry-run")
 
@@ -159,20 +156,22 @@ def test_the_dry_run_lists_the_job_and_the_probe_and_sends_nothing(
     assert (
         result.exit_code,
         process_fake.calls,
+        cluster_jobs.calls,
         browser_server.started,
-        "kubectl -n devops create -f - -o name" in output,
-        "kubectl -n devops logs -f" in output,
-        "state.terminated.exitCode" in output,
+        "POST job devops/<devops-cli-yyyymmdd-hhmmss-xxxx>" in output,
+        "GET log of container devops-cli of the newest pod of job" in output,
+        "until the exit code is set" in output,
         "kubectl run 'browser-check-probe-<suffix>'" in output,
         "kubectl exec browser-check-probe-<suffix> -> <browser-service>" in output,
         "port-forward" in output,
-    ) == (0, [], 0, True, True, True, True, True, False)
+        "(context fake)" in output,
+    ) == (0, [], [], 0, True, True, True, True, True, False, True)
 
 
 def test_the_unlabeled_probe_that_connects_exits_one(
-    cli: Callable[..., Any], cluster: ProcessFake
+    cli: Callable[..., Any], cluster_jobs: JobCluster, probe: ProcessFake
 ) -> None:
-    cluster.answer(lambda call: _is_kubectl(call, "exec"), ProcessAnswer(returncode=0))
+    probe.answer(lambda call: _is_kubectl(call, "exec"), ProcessAnswer(returncode=0))
 
     result = _check(cli)
 
@@ -181,16 +180,18 @@ def test_the_unlabeled_probe_that_connects_exits_one(
         result.exit_code,
         f"no {BROWSER_CLIENT_LABEL} label" in output,
         "<browser-service>" in output,
-        verb(kubectl_calls(cluster)[-1]),
+        verb(kubectl_calls(probe)[-1]),
     ) == (1, True, True, "delete")
 
 
-def test_a_failed_check_job_exits_one(cli: Callable[..., Any], cluster: ProcessFake) -> None:
-    cluster.answer(_is_pod_field("terminated.exitCode"), ProcessAnswer(stdout="1"))
+def test_a_failed_check_job_exits_one(
+    cli: Callable[..., Any], cluster_jobs: JobCluster, probe: ProcessFake
+) -> None:
+    cluster_jobs.pods(job_pod(containers={"devops-cli": 1}))
 
     result = _check(cli)
 
-    job = _created_job(cluster)
+    job = _created_job(cluster_jobs)
     assert (result.exit_code, job["metadata"]["name"] in result.output) == (1, True)
 
 
@@ -235,12 +236,27 @@ def test_the_removed_local_port_option_exits_two(cli: Callable[..., Any]) -> Non
     assert (result.exit_code, "no such option" in result.output.lower()) == (2, True)
 
 
-def test_the_context_option_reaches_every_kubectl_call(
-    cli: Callable[..., Any], cluster: ProcessFake
+def test_the_context_option_reaches_the_job_and_every_kubectl_call(
+    cli: Callable[..., Any], cluster_jobs: JobCluster, probe: ProcessFake
 ) -> None:
-    result = _check(cli, "--context", "test-ctx")
+    result = _check(cli, "--context", FAKE_CONTEXT)
 
-    assert (result.exit_code, {context_of(argv) for argv in kubectl_calls(cluster)}) == (
-        0,
-        {"test-ctx"},
-    )
+    assert (
+        result.exit_code,
+        {context_of(argv) for argv in kubectl_calls(probe)},
+        cluster_jobs.cluster.connects,
+    ) == (0, {FAKE_CONTEXT}, [FAKE_CONTEXT])
+
+
+def test_the_configured_context_reaches_the_job_and_the_probe_when_no_option_is_given(
+    cli: Callable[..., Any], cluster_jobs: JobCluster, probe: ProcessFake
+) -> None:
+    """kubectl would take the current context of the kubeconfig here. The command resolves the
+    configured context one time and gives it to the Job and to the label probe."""
+    result = _check(cli)
+
+    assert (
+        result.exit_code,
+        {context_of(argv) for argv in kubectl_calls(probe)},
+        cluster_jobs.cluster.connects,
+    ) == (0, {FAKE_CONTEXT}, [FAKE_CONTEXT])

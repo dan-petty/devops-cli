@@ -6,19 +6,25 @@ Job (#5483). It uses the
 process's `KubernetesService`, so a pod connects with its projected service account token and a
 test connects to the fake cluster. The generic `CustomObjectsApi` reaches `batch/v1` `jobs` and
 `cronjobs`, as it reaches the custom resources, and returns the objects as dicts.
+
+`devops k8s run-job` uses it too, with the context of its option (#8507). Each call has a connect
+bound and a read bound (`_REQUEST_TIMEOUT`). They limit the silence of the API server, not the
+total time of a call, and the client sends a GET again after a connect error (urllib3 `Retry(3)`).
 """
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 
+from devops_cli.config.defaults import DEFAULT_K8S_CONNECT_TIMEOUT_SECONDS
 from devops_cli.exceptions.k8s import ClusterJobError, ClusterJobExistsError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
-from devops_cli.k8s.api import api_error_type
+from devops_cli.k8s.api import CoreApi, CustomObjectsApi, api_error_type
 from devops_cli.k8s.cluster_job import (
     DEFAULT_TEMPLATE,
     JOB_NAMESPACE,
@@ -28,13 +34,18 @@ from devops_cli.k8s.cluster_job import (
     image_digest,
     job_name,
 )
-from devops_cli.k8s.service import KubernetesService, read_pod_log_text
+from devops_cli.k8s.service import KubernetesService, PodLogStream, read_pod_log_text
 from devops_cli.lang import MESSAGES
 
 _BATCH = ("batch", "v1")
 _APPS = ("apps", "v1")
 _NOT_FOUND = 404
 _CONFLICT = 409
+# The read bound of one API call: the time that the API server may send no byte (#8507).
+_API_READ_TIMEOUT_SECONDS = 10.0
+_REQUEST_TIMEOUT = (DEFAULT_K8S_CONNECT_TIMEOUT_SECONDS, _API_READ_TIMEOUT_SECONDS)
+# The longest text of the status message of the API server that an error keeps.
+_STATUS_MESSAGE_CHARS = 512
 # The conditions of a Job that ended.
 _END_CONDITIONS = frozenset({"Complete", "Failed"})
 
@@ -214,11 +225,50 @@ def _running_or_ended(status: Any) -> str | None:
     return ended[0] if ended is not None else None
 
 
+def _status_of(pod: Any, container: str) -> Any | None:
+    """The status of `container` in the pod, from the init containers and the app containers, or
+    None when the pod reports none for it yet."""
+    return next(
+        (
+            status
+            for status in _statuses(getattr(pod, "status", None))
+            if getattr(status, "name", None) == container
+        ),
+        None,
+    )
+
+
+def container_started(pod: Any, container: str) -> bool:
+    """Whether `container` of the pod runs or ended: it has started, or it has an exit code."""
+    status = _status_of(pod, container)
+    if status is None:
+        return False
+    running = getattr(getattr(status, "state", None), "running", None)
+    return running is not None or _terminated(status) is not None
+
+
+def container_exit_code(pod: Any, container: str) -> int | None:
+    """The exit code of `container` of the pod, read as `_terminated` reads it, or None while the
+    container has not ended or the pod reports no status for it."""
+    status = _status_of(pod, container)
+    ended = _terminated(status) if status is not None else None
+    return ended[0] if ended is not None else None
+
+
 class ClusterJobs:
     """Create, list, read and delete the Jobs of namespace `devops` through the Kubernetes API."""
 
-    def __init__(self, service: KubernetesService | None = None) -> None:
+    def __init__(
+        self, service: KubernetesService | None = None, context: str | None = None
+    ) -> None:
         self._service = service or KubernetesService.get_instance()
+        self._context = context
+
+    def _core(self) -> CoreApi:
+        return self._service.core_api(self._context)
+
+    def _custom(self) -> CustomObjectsApi:
+        return self._service.custom_objects_api(self._context)
 
     def create(
         self,
@@ -266,8 +316,8 @@ class ClusterJobs:
             suspend=suspend,
         )
         try:
-            self._service.custom_objects_api().create_namespaced_custom_object(
-                *_BATCH, JOB_NAMESPACE, "jobs", job
+            self._custom().create_namespaced_custom_object(
+                *_BATCH, JOB_NAMESPACE, "jobs", job, _request_timeout=_REQUEST_TIMEOUT
             )
         except api_error_type() as error:
             if getattr(error, "status", None) == _CONFLICT:
@@ -291,8 +341,8 @@ class ClusterJobs:
         refuses the read.
         """
         try:
-            deployment = self._service.custom_objects_api().get_namespaced_custom_object(
-                *_APPS, JOB_NAMESPACE, "deployments", name
+            deployment = self._custom().get_namespaced_custom_object(
+                *_APPS, JOB_NAMESPACE, "deployments", name, _request_timeout=_REQUEST_TIMEOUT
             )
         except api_error_type() as error:
             if getattr(error, "status", None) == _NOT_FOUND:
@@ -309,11 +359,15 @@ class ClusterJobs:
 
     def list_jobs(self, labels: Mapping[str, str]) -> tuple[ClusterJob, ...]:
         """The Jobs that carry every one of `labels`, selected by the API server."""
-        custom = self._service.custom_objects_api()
+        custom = self._custom()
         selector = ",".join(f"{key}={value}" for key, value in labels.items())
         try:
             listed = custom.list_namespaced_custom_object(
-                *_BATCH, JOB_NAMESPACE, "jobs", label_selector=selector
+                *_BATCH,
+                JOB_NAMESPACE,
+                "jobs",
+                label_selector=selector,
+                _request_timeout=_REQUEST_TIMEOUT,
             )
         except api_error_type() as error:
             raise self._refused("list Jobs", error) from error
@@ -345,8 +399,8 @@ class ClusterJobs:
         if spec:
             body["spec"] = spec
         try:
-            self._service.custom_objects_api().patch_namespaced_custom_object(
-                *_BATCH, JOB_NAMESPACE, "jobs", name, body
+            self._custom().patch_namespaced_custom_object(
+                *_BATCH, JOB_NAMESPACE, "jobs", name, body, _request_timeout=_REQUEST_TIMEOUT
             )
         except api_error_type() as error:
             raise self._refused("patch Job", error) from error
@@ -360,8 +414,13 @@ class ClusterJobs:
         Raises ClusterJobError when the API refuses the delete.
         """
         try:
-            self._service.custom_objects_api().delete_namespaced_custom_object(
-                *_BATCH, JOB_NAMESPACE, "jobs", name, propagation_policy="Background"
+            self._custom().delete_namespaced_custom_object(
+                *_BATCH,
+                JOB_NAMESPACE,
+                "jobs",
+                name,
+                propagation_policy="Background",
+                _request_timeout=_REQUEST_TIMEOUT,
             )
         except api_error_type() as error:
             if getattr(error, "status", None) == _NOT_FOUND:
@@ -378,23 +437,34 @@ class ClusterJobs:
         (#3700), the read takes `container`, else the container that runs, else the container
         that ended the pod (`_ended_by`).
         """
-        core = self._service.core_api()
+        core = self._core()
         try:
             pods = core.list_namespaced_pod(
-                JOB_NAMESPACE, label_selector=f"{JOB_POD_SELECTOR_LABEL}={name}"
+                JOB_NAMESPACE,
+                label_selector=f"{JOB_POD_SELECTOR_LABEL}={name}",
+                _request_timeout=_REQUEST_TIMEOUT,
             )
             if not pods.items:
                 return ""
             job_pod = pods.items[0]
             if _one_container(job_pod):
                 return read_pod_log_text(
-                    core, job_pod.metadata.name, JOB_NAMESPACE, tail_lines=lines
+                    core,
+                    job_pod.metadata.name,
+                    JOB_NAMESPACE,
+                    tail_lines=lines,
+                    _request_timeout=_REQUEST_TIMEOUT,
                 )
             read = container or _running_or_ended(getattr(job_pod, "status", None))
             if read is None:
                 return ""
             return read_pod_log_text(
-                core, job_pod.metadata.name, JOB_NAMESPACE, tail_lines=lines, container=read
+                core,
+                job_pod.metadata.name,
+                JOB_NAMESPACE,
+                tail_lines=lines,
+                container=read,
+                _request_timeout=_REQUEST_TIMEOUT,
             )
         except api_error_type() as error:
             raise self._refused("read the log of a Job", error) from error
@@ -419,16 +489,62 @@ class ClusterJobs:
 
         Raises ClusterJobError when the API refuses the read.
         """
-        core = self._service.core_api()
+        core = self._core()
         try:
             pods = core.list_namespaced_pod(
-                JOB_NAMESPACE, label_selector=f"{JOB_POD_SELECTOR_LABEL}={name}"
+                JOB_NAMESPACE,
+                label_selector=f"{JOB_POD_SELECTOR_LABEL}={name}",
+                _request_timeout=_REQUEST_TIMEOUT,
             )
         except api_error_type() as error:
             raise self._refused("read the status of a Job pod", error) from error
         if not pods.items:
             return PodEnd()
         return _pod_snapshot(pods.items[0]).end
+
+    def newest_pod(self, name: str) -> Any | None:
+        """The pod of Job `name` that the API created last, or None while the Job has no pod.
+
+        A stage Job runs a pod again after exit 75 and after a disruption, so one Job can have
+        more than one pod (#8507). The newest pod is the one that the Job runs now.
+
+        Raises ClusterJobError when the API refuses the read.
+        """
+        try:
+            pods = self._core().list_namespaced_pod(
+                JOB_NAMESPACE,
+                label_selector=f"{JOB_POD_SELECTOR_LABEL}={name}",
+                _request_timeout=_REQUEST_TIMEOUT,
+            )
+        except api_error_type() as error:
+            raise self._refused("read the pods of a Job", error) from error
+        created = datetime.min.replace(tzinfo=UTC)
+        return max(
+            pods.items, key=lambda item: item.metadata.creation_timestamp or created, default=None
+        )
+
+    def follow_log(self, pod: str, container: str | None, *, timeout: float) -> PodLogStream:
+        """The whole log of `container` of pod `pod` as it grows, until the container ends.
+
+        The read has no tail limit, as `kubectl logs -f` has none. `timeout` is the read bound of
+        the follow: the time that the stream may send no byte. The caller reads the lines of the
+        stream, and an error of the connection raises from that read.
+
+        Raises ClusterJobError when the API refuses the read.
+        """
+        extra = {"container": container} if container else {}
+        try:
+            response = self._core().read_namespaced_pod_log(
+                pod,
+                JOB_NAMESPACE,
+                follow=True,
+                _preload_content=False,
+                _request_timeout=(DEFAULT_K8S_CONNECT_TIMEOUT_SECONDS, timeout),
+                **extra,
+            )
+        except api_error_type() as error:
+            raise self._refused("read the log of a Job pod", error) from error
+        return PodLogStream(response)
 
     def cronjob(self, template: JobTemplate) -> dict[str, Any]:
         """The CronJob of `template`, as the API returns it.
@@ -437,8 +553,12 @@ class ClusterJobs:
         """
         try:
             return dict(
-                self._service.custom_objects_api().get_namespaced_custom_object(
-                    *_BATCH, JOB_NAMESPACE, "cronjobs", template.cronjob
+                self._custom().get_namespaced_custom_object(
+                    *_BATCH,
+                    JOB_NAMESPACE,
+                    "cronjobs",
+                    template.cronjob,
+                    _request_timeout=_REQUEST_TIMEOUT,
                 )
             )
         except api_error_type() as error:
@@ -450,8 +570,26 @@ class ClusterJobs:
 
     @staticmethod
     def _refused(action: str, error: Exception) -> ClusterJobError:
+        """The error for a refused call: the status, the reason and, when the body is a `Status`
+        of the API server, its message, such as an admission denial or a quota refusal."""
         status = getattr(error, "status", "?")
         reason = getattr(error, "reason", "") or ""
-        return ClusterJobError(
-            MESSAGES.k8s.job_api_refused.format(action=action, status=status, reason=reason)
-        )
+        refused = MESSAGES.k8s.job_api_refused.format(action=action, status=status, reason=reason)
+        if message := _status_message(error):
+            return ClusterJobError(
+                MESSAGES.k8s.job_api_refused_why.format(refused=refused, message=message)
+            )
+        return ClusterJobError(refused)
+
+
+def _status_message(error: Exception) -> str:
+    """The `message` of the `Status` object in the body of an API error, or "" when there is none."""
+    body = getattr(error, "body", None)
+    if not isinstance(body, str | bytes):
+        return ""
+    try:
+        status = json.loads(body)
+    except ValueError:
+        return ""
+    message = status.get("message") if isinstance(status, dict) else None
+    return " ".join(str(message).split())[:_STATUS_MESSAGE_CHARS] if message else ""

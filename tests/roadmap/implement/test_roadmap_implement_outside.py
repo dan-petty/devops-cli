@@ -1,7 +1,7 @@
 """`devops roadmap implement --item <n> --confirm` outside a runner (#2913): the command starts the
 runner Job through the code of `devops k8s run-job`, and refuses what cannot succeed. The cluster
-is the fake `kubectl` of `tests/support/fakes/cluster_jobs.py`, the roadmap is in memory, and the
-step itself is tested in `test_roadmap_implement_job.py`."""
+is the fake Kubernetes API of `tests/support/fakes/cluster_jobs.py`, the roadmap is in memory, and
+the step itself is tested in `test_roadmap_implement_job.py`."""
 
 from __future__ import annotations
 
@@ -13,7 +13,9 @@ from unittest.mock import patch
 import pytest
 
 from devops_cli.roadmap.stores.store import GitHubState, ItemField
-from tests.support.fakes.cluster_jobs import FakeJobs, listed_job
+from tests.support.fakes.cluster_jobs import JobCluster, job_pod, listed_job
+from tests.support.fakes.kubernetes import FAKE_CONTEXT
+from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 
 REPO = "example/roadmap"
@@ -49,15 +51,11 @@ def _item(
 def _implement(cli: Callable[..., Any], number: int | None, *flags: str, repo: bool = True) -> Any:
     item = ["--item", str(number)] if number is not None else []
     base = ["--repo", REPO] if repo else []
-    return cli("roadmap", "implement", *base, *item, "--context", "test-ctx", *flags)
+    return cli("roadmap", "implement", *base, *item, "--context", FAKE_CONTEXT, *flags)
 
 
 def _output(result: Any) -> str:
     return " ".join(result.output.split())
-
-
-def _kubectl(cluster_jobs: FakeJobs, *verb: str) -> list[list[str]]:
-    return [call for call in cluster_jobs.calls if call[3 : 3 + len(verb)] == list(verb)]
 
 
 # ── The start ─────────────────────────────────────────────────────────────────────────────
@@ -68,7 +66,7 @@ def test_confirm_starts_the_runner_job_with_the_args_and_the_repository(
     cli: Callable[..., Any],
     roadmap_store: InMemoryRoadmapStore,
     roadmap_store_repos: list[str],
-    cluster_jobs: FakeJobs,
+    cluster_jobs: JobCluster,
     status: str,
 ) -> None:
     number = _item(roadmap_store, status)
@@ -99,44 +97,43 @@ def test_confirm_starts_the_runner_job_with_the_args_and_the_repository(
 
 
 def test_confirm_follows_the_log_and_exits_with_the_exit_code_of_the_container(
-    cli: Callable[..., Any], roadmap_store: InMemoryRoadmapStore, cluster_jobs: FakeJobs
+    cli: Callable[..., Any], roadmap_store: InMemoryRoadmapStore, cluster_jobs: JobCluster
 ) -> None:
-    cluster_jobs.exit_code = "3"
+    cluster_jobs.pods(job_pod("job-pod", containers={"runner": 3}))
     number = _item(roadmap_store)
 
     result = _implement(cli, number, "--confirm")
 
-    name = cluster_jobs.created[0]["metadata"]["name"]
-    assert (result.exit_code, _kubectl(cluster_jobs, "logs")) == (
+    (read,) = cluster_jobs.log_reads()
+    assert (result.exit_code, read["name"], read["container"], read["follow"]) == (
         3,
-        [["kubectl", "-n", "devops", "logs", "-f", f"job/{name}"]],
+        "job-pod",
+        "runner",
+        True,
     )
 
 
 def test_no_wait_prints_the_name_of_the_job_and_follows_nothing(
-    cli: Callable[..., Any], roadmap_store: InMemoryRoadmapStore, cluster_jobs: FakeJobs
+    cli: Callable[..., Any], roadmap_store: InMemoryRoadmapStore, cluster_jobs: JobCluster
 ) -> None:
     number = _item(roadmap_store)
 
     result = _implement(cli, number, "--confirm", "--no-wait")
 
     name = cluster_jobs.created[0]["metadata"]["name"]
-    assert (result.exit_code, name in _output(result), _kubectl(cluster_jobs, "logs")) == (
-        0,
-        True,
-        [],
-    )
+    assert (result.exit_code, name in _output(result), cluster_jobs.log_reads()) == (0, True, [])
 
 
 def test_the_repository_is_the_origin_of_the_checkout_when_repo_is_not_given(
     cli: Callable[..., Any],
     roadmap_store: InMemoryRoadmapStore,
     roadmap_store_repos: list[str],
-    cluster_jobs: FakeJobs,
-    monkeypatch: pytest.MonkeyPatch,
+    cluster_jobs: JobCluster,
+    process_fake: ProcessFake,
 ) -> None:
-    monkeypatch.setattr(
-        "devops_cli.commands.roadmap_shared.get_repo_origin_name", lambda _: "example/origin"
+    process_fake.answer(
+        ("git", "remote", "get-url", "origin"),
+        ProcessAnswer(stdout="https://example.com/example/origin.git\n"),
     )
     number = _item(roadmap_store)
 
@@ -151,7 +148,7 @@ def test_the_repository_is_the_origin_of_the_checkout_when_repo_is_not_given(
 
 
 def test_an_item_that_the_service_holds_without_a_running_job_is_started(
-    cli: Callable[..., Any], roadmap_store: InMemoryRoadmapStore, cluster_jobs: FakeJobs
+    cli: Callable[..., Any], roadmap_store: InMemoryRoadmapStore, cluster_jobs: JobCluster
 ) -> None:
     number = _item(roadmap_store, "Ready", "owner/service")
 
@@ -167,7 +164,7 @@ def test_an_item_that_the_service_holds_without_a_running_job_is_started(
 def test_an_item_that_another_owner_claimed_is_refused_and_no_request_reaches_the_cluster(
     cli: Callable[..., Any],
     roadmap_store: InMemoryRoadmapStore,
-    cluster_jobs: FakeJobs,
+    cluster_jobs: JobCluster,
     owner: str,
 ) -> None:
     number = _item(roadmap_store, "Ready", f"owner/{owner}")
@@ -181,7 +178,7 @@ def test_an_item_that_another_owner_claimed_is_refused_and_no_request_reaches_th
 def test_an_item_that_is_not_ready_or_planned_is_refused_and_names_its_status(
     cli: Callable[..., Any],
     roadmap_store: InMemoryRoadmapStore,
-    cluster_jobs: FakeJobs,
+    cluster_jobs: JobCluster,
     status: str,
 ) -> None:
     number = _item(roadmap_store, status)
@@ -192,7 +189,7 @@ def test_an_item_that_is_not_ready_or_planned_is_refused_and_names_its_status(
 
 
 def test_an_issue_that_is_no_item_is_refused(
-    cli: Callable[..., Any], roadmap_store: InMemoryRoadmapStore, cluster_jobs: FakeJobs
+    cli: Callable[..., Any], roadmap_store: InMemoryRoadmapStore, cluster_jobs: JobCluster
 ) -> None:
     result = _implement(cli, 99, "--confirm")
 
@@ -201,7 +198,7 @@ def test_an_issue_that_is_no_item_is_refused(
 
 
 def test_a_closed_item_is_refused(
-    cli: Callable[..., Any], roadmap_store: InMemoryRoadmapStore, cluster_jobs: FakeJobs
+    cli: Callable[..., Any], roadmap_store: InMemoryRoadmapStore, cluster_jobs: JobCluster
 ) -> None:
     number = _item(roadmap_store, "Ready", state=GitHubState.CLOSED)
 
@@ -211,7 +208,7 @@ def test_a_closed_item_is_refused(
 
 
 def test_a_runner_job_of_the_repository_that_has_not_ended_refuses_the_start(
-    cli: Callable[..., Any], roadmap_store: InMemoryRoadmapStore, cluster_jobs: FakeJobs
+    cli: Callable[..., Any], roadmap_store: InMemoryRoadmapStore, cluster_jobs: JobCluster
 ) -> None:
     cluster_jobs.listed = [listed_job("devops-cli-runner-20261031-010101-abcd", REPO)]
     number = _item(roadmap_store)
@@ -226,14 +223,14 @@ def test_a_runner_job_of_the_repository_that_has_not_ended_refuses_the_start(
 
 
 def test_a_running_job_blocks_the_start_for_another_spelling_of_the_repository(
-    cli: Callable[..., Any], roadmap_store: InMemoryRoadmapStore, cluster_jobs: FakeJobs
+    cli: Callable[..., Any], roadmap_store: InMemoryRoadmapStore, cluster_jobs: JobCluster
 ) -> None:
     cluster_jobs.listed = [listed_job("devops-cli-runner-20261031-010101-abcd", REPO)]
     number = _item(roadmap_store)
 
     result = cli(
         "roadmap", "implement", "--repo", "Example/Roadmap", "--item", str(number),
-        "--context", "test-ctx", "--confirm",
+        "--context", FAKE_CONTEXT, "--confirm",
     )  # fmt: skip
 
     assert (result.exit_code, cluster_jobs.created) == (1, [])
@@ -244,13 +241,13 @@ def test_a_repository_that_is_no_owner_and_name_is_refused_before_any_read(
     cli: Callable[..., Any],
     roadmap_store: InMemoryRoadmapStore,
     roadmap_store_repos: list[str],
-    cluster_jobs: FakeJobs,
+    cluster_jobs: JobCluster,
     repo: str,
 ) -> None:
     number = _item(roadmap_store)
 
     result = cli(
-        "roadmap", "implement", "--repo", repo, "--item", str(number), "--context", "test-ctx",
+        "roadmap", "implement", "--repo", repo, "--item", str(number), "--context", FAKE_CONTEXT,
         "--confirm",
     )  # fmt: skip
 
@@ -263,7 +260,7 @@ def test_a_repository_that_is_no_owner_and_name_is_refused_before_any_read(
 def test_a_dry_run_ignores_the_options_that_need_the_runner_and_prints_the_job(
     cli: Callable[..., Any],
     roadmap_store: InMemoryRoadmapStore,
-    cluster_jobs: FakeJobs,
+    cluster_jobs: JobCluster,
     flags: list[str],
 ) -> None:
     number = _item(roadmap_store)
@@ -273,7 +270,7 @@ def test_a_dry_run_ignores_the_options_that_need_the_runner_and_prints_the_job(
     assert (
         result.exit_code,
         f"gh api repos/{REPO}/issues/{number}" in _output(result),
-        f"get jobs -l implement-repo={_label(REPO)}" in _output(result),
+        f"GET jobs in devops with the labels implement-repo={_label(REPO)}" in _output(result),
         cluster_jobs.calls,
     ) == (0, True, True, [])
 
@@ -291,7 +288,7 @@ def test_an_option_that_needs_the_runner_is_refused_with_the_run_job_command(
     cli: Callable[..., Any],
     roadmap_store: InMemoryRoadmapStore,
     roadmap_store_repos: list[str],
-    cluster_jobs: FakeJobs,
+    cluster_jobs: JobCluster,
     flags: list[str],
     option: str,
 ) -> None:
@@ -312,7 +309,7 @@ def test_a_start_with_no_item_names_the_setting_and_the_run_job_command(
     cli: Callable[..., Any],
     roadmap_store: InMemoryRoadmapStore,
     roadmap_store_repos: list[str],
-    cluster_jobs: FakeJobs,
+    cluster_jobs: JobCluster,
 ) -> None:
     result = _implement(cli, None, "--confirm")
 
@@ -332,7 +329,7 @@ def test_a_dry_run_makes_no_request_and_prints_the_read_of_the_item_and_the_job(
     cli: Callable[..., Any],
     roadmap_store: InMemoryRoadmapStore,
     roadmap_store_repos: list[str],
-    cluster_jobs: FakeJobs,
+    cluster_jobs: JobCluster,
 ) -> None:
     result = _implement(cli, 7, "--dry-run")
 
@@ -340,8 +337,8 @@ def test_a_dry_run_makes_no_request_and_prints_the_read_of_the_item_and_the_job(
     assert (
         result.exit_code,
         f"gh api repos/{REPO}/issues/7" in output,
-        "get cronjob devops-cli-runner" in output,
-        f"get jobs -l implement-repo={_label(REPO)}" in output,
+        "GET cronjob devops/devops-cli-runner" in output,
+        f"GET jobs in devops with the labels implement-repo={_label(REPO)}" in output,
         '"roadmap", "implement", "--repo", "example/roadmap", "--item", "7", "--confirm"'
         in " ".join(result.output.replace("\n", " ").split()),
         "no request was made" in output,
@@ -354,8 +351,10 @@ def test_an_exported_dry_run_wins_over_confirm(
     cli: Callable[..., Any],
     roadmap_store: InMemoryRoadmapStore,
     roadmap_store_repos: list[str],
-    cluster_jobs: FakeJobs,
+    cluster_jobs: JobCluster,
 ) -> None:
+    # The variable DEVOPS_CLI_DRY_RUN cannot stand in for this patch (#8507): the lazy proxy adds
+    # `--dry-run` to the arguments, and `--confirm` with it is refused before the code runs.
     with patch("devops_cli.commands.roadmap_jobs.is_dry_run", return_value=True):
         result = _implement(cli, 7, "--confirm")
 
@@ -369,7 +368,7 @@ def test_an_exported_dry_run_wins_over_confirm(
 def test_in_a_runner_the_command_starts_no_job_and_keeps_the_guard(
     cli: Callable[..., Any],
     roadmap_store: InMemoryRoadmapStore,
-    cluster_jobs: FakeJobs,
+    cluster_jobs: JobCluster,
     config: Callable[..., Path],
 ) -> None:
     config(roadmap={"implement": {"in_runner": True}})

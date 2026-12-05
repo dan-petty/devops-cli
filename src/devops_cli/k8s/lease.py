@@ -40,8 +40,7 @@ from devops_cli.config.constants import (
     CONST_SERVICE_ROWS_LEASE_RENEW_DEADLINE_SECONDS,
     CONST_SERVICE_ROWS_LEASE_RETRY_SECONDS,
 )
-from devops_cli.exceptions.k8s import KubernetesContextError
-from devops_cli.k8s.api import CustomObjectsApi, api_error_type
+from devops_cli.k8s.api import CustomObjectsApi, call_errors, described_call_error
 from devops_cli.k8s.service import KubernetesService
 from devops_cli.lang import MESSAGES
 
@@ -71,21 +70,6 @@ class LeaseTiming:
 def _micro_time(moment: datetime) -> str:
     """`moment` as a `MicroTime` of the Kubernetes API: RFC 3339 in UTC, with microseconds."""
     return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
-
-
-def _call_errors() -> tuple[type[Exception], ...]:
-    """The errors of one call: the reply of the API server, no configuration, or no connection."""
-    from urllib3.exceptions import HTTPError
-
-    return (api_error_type(), KubernetesContextError, HTTPError, OSError)
-
-
-def _described(error: Exception) -> str:
-    """The status and the reason of a reply of the API server, else the first line of `error`."""
-    status = getattr(error, "status", None)
-    if status is not None:
-        return f"HTTP {status} {getattr(error, 'reason', '') or ''}".strip()
-    return (str(error).splitlines() or [""])[0][:200]
 
 
 class LeaseHolder:
@@ -168,7 +152,7 @@ class LeaseHolder:
                     "renewTime": stamp,
                 }
                 await asyncio.to_thread(self._replace, lease)
-            except _call_errors() as error:
+            except call_errors() as error:
                 if retried or getattr(error, "status", None) != _CONFLICT:
                     self._report("release", error)
                     return False
@@ -185,7 +169,7 @@ class LeaseHolder:
         """Take or renew the Lease one time. Return whether this process holds it now."""
         try:
             lease = await asyncio.to_thread(self._read)
-        except _call_errors() as error:
+        except call_errors() as error:
             if getattr(error, "status", None) != _NOT_FOUND:
                 self._report("read", error)
                 return False
@@ -212,7 +196,7 @@ class LeaseHolder:
         }
         try:
             await asyncio.to_thread(self._replace, lease)
-        except _call_errors() as error:
+        except call_errors() as error:
             self._report("update", error)
             return False
         return self._took(lease["spec"])
@@ -236,7 +220,7 @@ class LeaseHolder:
         }
         try:
             await asyncio.to_thread(self._create_body, body)
-        except _call_errors() as error:
+        except call_errors() as error:
             self._report("create", error)
             return False
         return self._took(spec)
@@ -275,7 +259,7 @@ class LeaseHolder:
                 identity=self.identity,
                 seconds=f"{self.timing.retry:g}",
                 kind=type(error).__name__,
-                error=_described(error),
+                error=described_call_error(error),
             )
         )
 

@@ -10,17 +10,28 @@ from typing import Any
 import pytest
 import typer
 from click.testing import CliRunner
+from urllib3.exceptions import ProtocolError, ReadTimeoutError
 
 from devops_cli.commands.k8s.cluster_jobs import run_job
 from devops_cli.exceptions.k8s import ClusterJobError
 from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE, build_job, job_name
+from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.cluster_jobs import (
     CRONJOB,
-    FakeJobs,
+    WAITING,
+    JobCluster,
+    job_pod,
     listed_job,
     phase_runner_cronjob_manifest,
     runner_cronjob_manifest,
 )
+from tests.support.fakes.kubernetes import (
+    FAKE_CONTEXT,
+    NOW,
+    api_exception,
+    connection_refused,
+)
+from tests.support.fakes.process import ProcessFake
 
 REPO = "example/roadmap"
 PHASES = ("prepare", "agent", "publish")
@@ -40,7 +51,7 @@ def _label(repo: str) -> str:
 
 
 def _run(*args: str) -> Any:
-    return CliRunner().invoke(RUN_JOB, ["--context", "test-ctx", *args])
+    return CliRunner().invoke(RUN_JOB, ["--context", FAKE_CONTEXT, *args])
 
 
 def _without(job: dict[str, Any]) -> dict[str, Any]:
@@ -91,19 +102,57 @@ def test_job_names_carry_utc_time_and_four_hex() -> None:
     )
 
 
-def test_the_command_exits_with_the_containers_exit_code(cluster_jobs: FakeJobs) -> None:
-    cluster_jobs.exit_code = "3"
+def test_the_command_exits_with_the_containers_exit_code(
+    cluster_jobs: JobCluster, process_fake: ProcessFake
+) -> None:
+    cluster_jobs.pods(job_pod("job-pod", containers={"devops-cli": 3}))
+    cluster_jobs.logs(b"first line\nsecond line\n")
     result = _run("--", "no-such-command", "--dry-run")
     created = cluster_jobs.created[0]
+    (read,) = cluster_jobs.log_reads()
     assert (
         result.exit_code,
         created["spec"]["template"]["spec"]["containers"][0]["args"],
-        ["kubectl", "-n", "devops", "logs", "-f", f"job/{created['metadata']['name']}"]
-        in cluster_jobs.calls,
-    ) == (3, ["no-such-command", "--dry-run"], True)
+        (read["name"], read["namespace"], read["container"], read["follow"]),
+        "first line\nsecond line" in result.output,
+        process_fake.calls,
+    ) == (3, ["no-such-command", "--dry-run"], ("job-pod", "devops", "devops-cli", True), True, [])
 
 
-def test_no_wait_creates_the_job_and_prints_its_name(cluster_jobs: FakeJobs) -> None:
+def test_the_follow_streams_the_whole_log_and_is_bound_by_the_deadline_of_the_cronjob(
+    cluster_jobs: JobCluster,
+) -> None:
+    result = _run("--", "--version")
+    (read,) = cluster_jobs.log_reads()
+    assert (
+        result.exit_code,
+        read["_preload_content"],
+        "tail_lines" in read,
+        read["_request_timeout"],
+    ) == (0, False, False, (5.0, 7200.0 + 300.0))
+
+
+def test_the_follow_of_a_stage_job_is_bound_by_its_longer_deadline(
+    cluster_jobs: JobCluster,
+) -> None:
+    result = _run("--template", "stage", "--repo", REPO, "--item", "7", "--", *STAGE_ARGS)
+    reads = cluster_jobs.log_reads()
+    assert (result.exit_code, {read["_request_timeout"] for read in reads}) == (
+        0,
+        {(5.0, 10800.0 + 300.0)},
+    )
+
+
+def test_the_follow_masks_a_secret_in_a_log_line(cluster_jobs: JobCluster) -> None:
+    secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+    cluster_jobs.logs(f"token {secret}\n".encode())
+
+    result = _run("--", "--version")
+
+    assert (result.exit_code, secret in result.output, "token" in result.output) == (0, False, True)
+
+
+def test_no_wait_creates_the_job_and_prints_its_name(cluster_jobs: JobCluster) -> None:
     result = _run("--no-wait", "--", "--version")
     name = cluster_jobs.created[0]["metadata"]["name"]
     output = " ".join(result.output.split())
@@ -116,20 +165,33 @@ def test_no_wait_creates_the_job_and_prints_its_name(cluster_jobs: FakeJobs) -> 
         True,
         True,
     )
-    assert [c for c in cluster_jobs.calls if "logs" in c] == []
+    assert cluster_jobs.calls == ["get_namespaced_custom_object", "create_namespaced_custom_object"]
 
 
-def test_dry_run_makes_no_request_and_prints_the_requests_in_order() -> None:
+def test_the_job_is_created_from_the_cronjob_that_the_command_read_once(
+    cluster_jobs: JobCluster,
+) -> None:
+    result = _run("--no-wait", "--", "--version")
+    cronjob_reads = [
+        call[1]["name"]
+        for call in cluster_jobs.cluster.custom_objects.calls
+        if call[0] == "get_namespaced_custom_object"
+    ]
+    assert (result.exit_code, cronjob_reads) == (0, ["devops-cli"])
+
+
+def test_dry_run_makes_no_request_and_prints_the_requests_in_order(
+    cluster_jobs: JobCluster,
+) -> None:
     result = _run("--dry-run", "--", "ai", "gateway", "status")
-    output = result.output
+    output = " ".join(result.output.split())
     order = [
-        "kubectl -n devops get cronjob devops-cli --ignore-not-found -o json --context test-ctx",
-        "kubectl -n devops create -f - -o name --context test-ctx",
+        "GET cronjob devops/devops-cli (context fake)",
+        "POST job devops/<devops-cli-yyyymmdd-hhmmss-xxxx> (context fake)",
         '"args": [',
-        "kubectl -n devops get pods -l "
-        "'batch.kubernetes.io/job-name=<devops-cli-yyyymmdd-hhmmss-xxxx>'",
-        "kubectl -n devops logs -f 'job/<devops-cli-yyyymmdd-hhmmss-xxxx>' --context test-ctx",
-        "state.terminated.exitCode",
+        "GET pods of job <devops-cli-yyyymmdd-hhmmss-xxxx> (context fake)",
+        "GET log of container devops-cli of the newest pod of job "
+        "<devops-cli-yyyymmdd-hhmmss-xxxx> (context fake)",
     ]
     positions = [output.find(text) for text in order]
     assert (
@@ -138,41 +200,49 @@ def test_dry_run_makes_no_request_and_prints_the_requests_in_order() -> None:
         -1 in positions,
         positions == sorted(positions),
         "no request was made" in output,
-    ) == (0, None, False, True, True), output
+        "kubectl" in output,
+        cluster_jobs.calls,
+    ) == (0, None, False, True, True, False, []), output
 
 
 def test_dry_run_with_no_wait_lists_only_the_read_and_the_create() -> None:
     from devops_cli.commands.k8s.cluster_jobs import JobRun, dry_run_job
 
-    result = dry_run_job(["--version"], "test-ctx", wait=False, start_timeout=5.0)
+    result = dry_run_job(["--version"], FAKE_CONTEXT, wait=False, start_timeout=5.0)
     assert (
         type(result),
         result.dry_run,
         result.exit_code,
         [r.method for r in result.requests],
-    ) == (JobRun, True, None, ["kubectl get", "kubectl create"])
+    ) == (JobRun, True, None, ["GET", "POST"])
 
 
-def test_the_dry_run_lists_exactly_the_requests_a_run_then_makes(cluster_jobs: FakeJobs) -> None:
+_CALL_OF = {
+    "cronjob": "get_namespaced_custom_object",
+    "jobs": "list_namespaced_custom_object",
+    "job": "create_namespaced_custom_object",
+    "pods": "list_namespaced_pod",
+    "log": "read_namespaced_pod_log",
+}
+
+
+def test_the_dry_run_lists_exactly_the_requests_a_run_then_makes(
+    cluster_jobs: JobCluster,
+) -> None:
     """A run whose pod starts at once and reports its exit code at once makes each listed
-    request once, in order, with the Job's name where the placeholder stood."""
+    request once, in order."""
     from devops_cli.commands.k8s.cluster_jobs import dry_run_job
 
-    cluster_jobs.phases = ["Running"]
-    planned = dry_run_job(["--version"], "test-ctx", wait=True, start_timeout=5.0).requests
+    planned = dry_run_job(["--version"], FAKE_CONTEXT, wait=True, start_timeout=5.0).requests
     result = _run("--", "--version")
-    name = cluster_jobs.created[0]["metadata"]["name"]
-    expected = [
-        [a.replace("<devops-cli-yyyymmdd-hhmmss-xxxx>", name) for a in r.argv] for r in planned
-    ]
     assert (result.exit_code, cluster_jobs.calls) == (
         0,
-        [[a for a in argv if a not in ("--context", "test-ctx")] for argv in expected],
+        [_CALL_OF[request.target.split()[0]] for request in planned],
     )
 
 
-def test_a_missing_cronjob_exits_1_with_the_deploy_stack_hint(cluster_jobs: FakeJobs) -> None:
-    cluster_jobs.cronjob = None
+def test_a_missing_cronjob_exits_1_with_the_deploy_stack_hint(cluster_jobs: JobCluster) -> None:
+    cluster_jobs.set_cronjob("devops-cli", None)
     result = _run("--", "--version")
     assert (
         result.exit_code,
@@ -185,12 +255,177 @@ def test_a_missing_cronjob_exits_1_with_the_deploy_stack_hint(cluster_jobs: Fake
     )
 
 
-def test_a_pod_that_never_starts_exits_1_naming_describe(cluster_jobs: FakeJobs) -> None:
-    cluster_jobs.phases = ["Pending"]
+def test_a_pod_that_never_starts_exits_1_naming_describe(cluster_jobs: JobCluster) -> None:
+    cluster_jobs.pods(job_pod(containers={"devops-cli": WAITING}))
     result = _run("--start-timeout", "0", "--", "--version")
     name = cluster_jobs.created[0]["metadata"]["name"]
     output = " ".join(result.output.split())
-    assert (result.exit_code, f"kubectl -n devops describe job/{name}" in output) == (1, True)
+    assert (
+        result.exit_code,
+        f"kubectl -n devops describe job/{name}" in output,
+        "Container devops-cli of Job" in output,
+        cluster_jobs.log_reads(),
+    ) == (1, True, True, [])
+
+
+def test_a_pod_that_is_running_but_whose_container_waits_has_not_started(
+    cluster_jobs: JobCluster, clock: ClockFake
+) -> None:
+    """The start wait follows the container, not the phase of the pod: the pod is Running while an
+    init container runs."""
+    cluster_jobs.pods(job_pod(containers={"devops-cli": WAITING}, init={"prepare": None}))
+
+    result = _run("--start-timeout", "6", "--", "--version")
+
+    assert (result.exit_code, clock.waits) == (1, [2.0, 2.0, 2.0])
+
+
+def test_the_wait_ends_when_the_container_starts(
+    cluster_jobs: JobCluster, clock: ClockFake
+) -> None:
+    cluster_jobs.pods(job_pod(containers={"devops-cli": WAITING}))
+    clock.after_each_sleep(lambda: cluster_jobs.pods(job_pod(containers={"devops-cli": 0})))
+
+    result = _run("--", "--version")
+
+    assert (result.exit_code, clock.waits, len(cluster_jobs.log_reads())) == (0, [2.0], 1)
+
+
+def test_the_exit_code_is_read_again_until_the_status_lands(
+    cluster_jobs: JobCluster, clock: ClockFake
+) -> None:
+    cluster_jobs.pods(job_pod(containers={"devops-cli": None}))
+    clock.after_each_sleep(lambda: cluster_jobs.pods(job_pod(containers={"devops-cli": 4})))
+
+    result = _run("--", "--version")
+
+    assert (result.exit_code, clock.waits) == (4, [2.0])
+
+
+def test_a_status_that_never_lands_exits_1_after_ten_reads(
+    cluster_jobs: JobCluster, clock: ClockFake
+) -> None:
+    cluster_jobs.pods(job_pod(containers={"devops-cli": None}))
+
+    result = _run("--", "--version")
+
+    assert (result.exit_code, "reported no exit code" in " ".join(result.output.split())) == (
+        1,
+        True,
+    )
+    assert clock.waits == [2.0] * 9
+
+
+@pytest.mark.parametrize("newest_first", [True, False])
+def test_the_follow_and_the_exit_code_read_the_newest_pod_of_the_job(
+    cluster_jobs: JobCluster, newest_first: bool
+) -> None:
+    """A stage Job runs a pod again after exit 75, so one Job can have more than one pod."""
+    old = job_pod("job-pod-old", containers={"devops-cli": 75}, created=NOW)
+    new = job_pod("job-pod-new", containers={"devops-cli": 0}, created=NOW + timedelta(minutes=5))
+    cluster_jobs.pods(*((new, old) if newest_first else (old, new)))
+
+    result = _run("--", "--version")
+
+    assert (result.exit_code, [read["name"] for read in cluster_jobs.log_reads()]) == (
+        0,
+        ["job-pod-new"],
+    )
+
+
+def test_a_stream_that_breaks_ends_run_job_with_exit_1_and_names_the_job(
+    cluster_jobs: JobCluster,
+) -> None:
+    cluster_jobs.logs([b"partial line\n", ProtocolError("Connection broken: IncompleteRead")])
+
+    result = _run("--", "--version")
+
+    name = cluster_jobs.created[0]["metadata"]["name"]
+    output = " ".join(result.output.split())
+    assert (
+        result.exit_code,
+        f"Following Job {name} stopped" in output,
+        "partial line" in output,
+    ) == (
+        1,
+        True,
+        True,
+    )
+
+
+def test_a_read_that_times_out_ends_run_job_with_exit_1_and_names_the_job(
+    cluster_jobs: JobCluster,
+) -> None:
+    cluster_jobs.cluster.core.fail(
+        "list_namespaced_pod",
+        ReadTimeoutError(None, "/api/v1/pods", "Read timed out."),  # type: ignore[arg-type]
+    )
+
+    result = _run("--", "--version")
+
+    name = cluster_jobs.created[0]["metadata"]["name"]
+    output = " ".join(result.output.split())
+    assert (
+        result.exit_code,
+        f"Following Job {name} stopped" in output,
+        "Read timed out" in output,
+    ) == (
+        1,
+        True,
+        True,
+    )
+
+
+def test_an_api_server_that_does_not_answer_ends_run_job_before_any_job(
+    cluster_jobs: JobCluster,
+) -> None:
+    cluster_jobs.cluster.custom_objects.fail(
+        "get_namespaced_custom_object", connection_refused("/apis/batch/v1")
+    )
+
+    result = _run("--", "--version")
+
+    assert (
+        result.exit_code,
+        "A call to the Kubernetes API failed" in " ".join(result.output.split()),
+        cluster_jobs.created,
+    ) == (1, True, [])
+
+
+def test_a_context_that_the_kubeconfig_does_not_name_ends_run_job_with_a_message(
+    cluster_jobs: JobCluster,
+) -> None:
+    result = CliRunner().invoke(RUN_JOB, ["--context", "no-such-context", "--", "--version"])
+
+    assert (
+        result.exit_code,
+        "A call to the Kubernetes API failed" in " ".join(result.output.split()),
+        cluster_jobs.created,
+    ) == (1, True, [])
+
+
+def test_a_refusal_of_the_api_server_shows_its_status_message(cluster_jobs: JobCluster) -> None:
+    cluster_jobs.cluster.custom_objects.fail(
+        "create_namespaced_custom_object",
+        api_exception(403, "Forbidden", 'denied by policy "roadmap-service-jobs"'),
+    )
+
+    result = _run("--", "--version")
+
+    output = " ".join(result.output.split())
+    assert (
+        result.exit_code,
+        "HTTP 403 Forbidden" in output,
+        'denied by policy "roadmap-service-jobs"' in output,
+    ) == (1, True, True)
+
+
+def test_a_command_that_reaches_the_cluster_starts_no_kubectl(
+    cluster_jobs: JobCluster, process_fake: ProcessFake
+) -> None:
+    result = _run("--template", "runner", "--repo", REPO, "--", "roadmap", "implement")
+
+    assert (result.exit_code, process_fake.calls) == (0, [])
 
 
 def test_a_runner_job_changes_only_the_args_of_the_runner_container_and_adds_env_and_labels() -> (
@@ -250,58 +485,50 @@ def test_an_env_name_that_the_template_sets_is_replaced_not_repeated() -> None:
 
 
 def test_the_runner_template_reads_its_own_cronjob_and_follows_its_container(
-    cluster_jobs: FakeJobs,
+    cluster_jobs: JobCluster,
 ) -> None:
     result = _run(
         "--template", "runner", "--repo", REPO, "--", "roadmap", "implement", "--item", "7"
     )
     name = cluster_jobs.created[0]["metadata"]["name"]
     (container,) = cluster_jobs.created[0]["spec"]["template"]["spec"]["containers"]
-    exit_code_read = next(
-        c for c in cluster_jobs.calls if "jsonpath" in c[-1] and "exitCode" in c[-1]
-    )
+    (read,) = cluster_jobs.log_reads()
     assert (
         result.exit_code,
-        ["kubectl", "-n", "devops", "get", "cronjob", "devops-cli-runner"]
-        == cluster_jobs.calls[0][:6],
+        cluster_jobs.cluster.custom_objects.calls[0][1]["name"],
         name.startswith("devops-cli-implement-"),
         container["name"],
         container["args"],
-        '@.name=="runner"' in exit_code_read[-1],
-    ) == (0, True, True, "runner", ["roadmap", "implement", "--item", "7"], True)
+        read["container"],
+    ) == (0, "devops-cli-runner", True, "runner", ["roadmap", "implement", "--item", "7"], "runner")
 
 
 def test_the_runner_template_on_the_phases_follows_each_container_in_turn(
-    cluster_jobs: FakeJobs,
+    cluster_jobs: JobCluster,
 ) -> None:
     """Each container runs its phase, and run-job follows `prepare`, `agent` and `publish` in
     turn and reads the exit code of each by its name (#3700, #6690)."""
-    cluster_jobs.runner_cronjob = phase_runner_cronjob_manifest()
-    cluster_jobs.container_exit_codes = {"prepare": "0", "agent": "0", "publish": "0"}
+    cluster_jobs.set_cronjob("devops-cli-runner", phase_runner_cronjob_manifest())
     result = _run(
         "--template", "runner", "--repo", REPO, "--", "roadmap", "implement", "--item", "7"
     )
-    name = cluster_jobs.created[0]["metadata"]["name"]
-    followed = [c[3:] for c in cluster_jobs.calls if c[3:5] == ["logs", "-f"]]
-    assert (result.exit_code, followed) == (
-        0,
-        [["logs", "-f", f"job/{name}", "-c", phase] for phase in ("prepare", "agent", "publish")],
-    )
+    followed = [read["container"] for read in cluster_jobs.log_reads()]
+    assert (result.exit_code, followed) == (0, ["prepare", "agent", "publish"])
 
 
-def test_a_phase_that_fails_ends_the_follow_with_its_exit_code(cluster_jobs: FakeJobs) -> None:
+def test_a_phase_that_fails_ends_the_follow_with_its_exit_code(cluster_jobs: JobCluster) -> None:
     """`publish` does not start after `agent` failed, so run-job follows no more containers."""
-    cluster_jobs.runner_cronjob = phase_runner_cronjob_manifest()
-    cluster_jobs.container_exit_codes = {"prepare": "0", "agent": "137"}
+    cluster_jobs.set_cronjob("devops-cli-runner", phase_runner_cronjob_manifest())
+    cluster_jobs.pods(job_pod(containers={"publish": WAITING}, init={"prepare": 0, "agent": 137}))
     result = _run(
         "--template", "runner", "--repo", REPO, "--", "roadmap", "implement", "--item", "7"
     )
-    followed = [c[-1] for c in cluster_jobs.calls if c[3:5] == ["logs", "-f"]]
+    followed = [read["container"] for read in cluster_jobs.log_reads()]
     assert (result.exit_code, followed) == (137, ["prepare", "agent"])
 
 
-def test_a_missing_runner_cronjob_names_it(cluster_jobs: FakeJobs) -> None:
-    cluster_jobs.runner_cronjob = None
+def test_a_missing_runner_cronjob_names_it(cluster_jobs: JobCluster) -> None:
+    cluster_jobs.set_cronjob("devops-cli-runner", None)
     result = _run("--template", "runner", "--repo", REPO, "--", "--version")
     assert (result.exit_code, "CronJob devops/devops-cli-runner not found" in result.output) == (
         1,
@@ -313,9 +540,9 @@ def test_the_dry_run_of_the_runner_template_names_its_cronjob() -> None:
     result = _run("--template", "runner", "--repo", REPO, "--dry-run", "--", "roadmap", "implement")
     assert (
         result.exit_code,
-        "get cronjob devops-cli-runner" in result.output,
+        "GET cronjob devops/devops-cli-runner" in result.output,
         "<devops-cli-implement-name-xxxxxx>" in result.output,
-        "get cronjob devops-cli --" in result.output,
+        "GET cronjob devops/devops-cli " in result.output,
     ) == (0, True, True, False), result.output
 
 
@@ -326,7 +553,7 @@ def test_the_dry_run_of_the_runner_template_lists_the_reads_of_each_phase_contai
     output = " ".join(result.output.split())
     assert (
         result.exit_code,
-        [f"-c {phase}" in output for phase in ("prepare", "agent", "publish")],
+        [f"log of container {phase}" in output for phase in ("prepare", "agent", "publish")],
         "one container" in output,
     ) == (0, [True, True, True], False), result.output
 
@@ -372,7 +599,7 @@ def test_an_unknown_template_is_refused() -> None:
 
 
 def test_the_runner_template_scopes_the_token_of_the_job_to_the_repository(
-    cluster_jobs: FakeJobs,
+    cluster_jobs: JobCluster,
 ) -> None:
     """A runner Job refuses to run unless its token names the one repository (#2667), so
     `--repo` sets the variable that the Service sets on the Jobs it creates."""
@@ -386,7 +613,7 @@ def test_the_runner_template_scopes_the_token_of_the_job_to_the_repository(
 
 
 def test_the_runner_template_without_a_repository_is_refused_before_any_request(
-    cluster_jobs: FakeJobs,
+    cluster_jobs: JobCluster,
 ) -> None:
     result = _run("--template", "runner", "--", "roadmap", "implement")
 
@@ -415,7 +642,7 @@ def test_the_dry_run_of_the_runner_template_shows_the_token_repository() -> None
     assert (result.exit_code, REPO_ENV in result.output, REPO in result.output) == (0, True, True)
 
 
-def test_a_repository_with_the_default_template_is_refused(cluster_jobs: FakeJobs) -> None:
+def test_a_repository_with_the_default_template_is_refused(cluster_jobs: JobCluster) -> None:
     result = _run("--repo", REPO, "--", "--version")
 
     assert (result.exit_code, "--template runner" in result.output, cluster_jobs.created) == (
@@ -425,7 +652,7 @@ def test_a_repository_with_the_default_template_is_refused(cluster_jobs: FakeJob
     )
 
 
-def test_a_repository_that_is_not_owner_slash_name_is_refused(cluster_jobs: FakeJobs) -> None:
+def test_a_repository_that_is_not_owner_slash_name_is_refused(cluster_jobs: JobCluster) -> None:
     result = _run("--template", "runner", "--repo", "no-slash", "--", "--version")
 
     assert (result.exit_code, cluster_jobs.created) == (2, [])
@@ -451,7 +678,7 @@ def test_the_repository_label_is_the_same_for_every_spelling_of_the_name() -> No
 
 
 def test_a_running_job_blocks_a_runner_job_of_another_spelling_of_the_repository(
-    cluster_jobs: FakeJobs,
+    cluster_jobs: JobCluster,
 ) -> None:
     cluster_jobs.listed = [listed_job("devops-cli-runner-20261031-010101-abcd", REPO)]
 
@@ -461,7 +688,7 @@ def test_a_running_job_blocks_a_runner_job_of_another_spelling_of_the_repository
 
 
 def test_a_running_job_of_another_repository_does_not_block_a_runner_job(
-    cluster_jobs: FakeJobs,
+    cluster_jobs: JobCluster,
 ) -> None:
     cluster_jobs.listed = [listed_job("devops-cli-runner-20261031-010101-abcd", "example/other")]
 
@@ -470,7 +697,9 @@ def test_a_running_job_of_another_repository_does_not_block_a_runner_job(
     assert (result.exit_code, len(cluster_jobs.created)) == (0, 1)
 
 
-def test_a_runner_job_and_its_pod_carry_the_label_of_the_repository(cluster_jobs: FakeJobs) -> None:
+def test_a_runner_job_and_its_pod_carry_the_label_of_the_repository(
+    cluster_jobs: JobCluster,
+) -> None:
     result = _run("--template", "runner", "--repo", REPO, "--", "roadmap", "implement")
 
     (job,) = cluster_jobs.created
@@ -482,22 +711,24 @@ def test_a_runner_job_and_its_pod_carry_the_label_of_the_repository(cluster_jobs
     ) == (0, _label(REPO), _label(REPO))
 
 
-def test_a_job_of_the_default_template_carries_no_repository_label(cluster_jobs: FakeJobs) -> None:
+def test_a_job_of_the_default_template_carries_no_repository_label(
+    cluster_jobs: JobCluster,
+) -> None:
     result = _run("--", "--version")
 
     (job,) = cluster_jobs.created
     assert (result.exit_code, LOCK_LABEL in job["metadata"]["labels"]) == (0, False)
-    assert [call for call in cluster_jobs.calls if call[3:5] == ["get", "jobs"]] == []
+    assert "list_namespaced_custom_object" not in cluster_jobs.calls
 
 
-def test_extra_labels_go_on_the_job_and_on_its_pod(cluster_jobs: FakeJobs) -> None:
+def test_extra_labels_go_on_the_job_and_on_its_pod(cluster_jobs: JobCluster) -> None:
     """A caller that names extra labels gives them to the Job and to its pod, beside the job label,
     and the running-Job guard still looks for the labels of a repository alone (#8122)."""
     from devops_cli.commands.k8s.cluster_jobs import execute_job
 
     execute_job(
         ["--version"],
-        "test-ctx",
+        FAKE_CONTEXT,
         wait=False,
         start_timeout=5.0,
         labels={"browser-client": "true"},
@@ -508,8 +739,8 @@ def test_extra_labels_go_on_the_job_and_on_its_pod(cluster_jobs: FakeJobs) -> No
         job["metadata"]["labels"]["browser-client"],
         job["spec"]["template"]["metadata"]["labels"]["browser-client"],
         job["metadata"]["labels"]["app.kubernetes.io/name"],
-        [call for call in cluster_jobs.calls if call[3:5] == ["get", "jobs"]],
-    ) == ("true", "true", "devops-cli-job", [])
+        "list_namespaced_custom_object" in cluster_jobs.calls,
+    ) == ("true", "true", "devops-cli-job", False)
 
 
 def test_the_dry_run_shows_the_extra_labels_and_looks_for_no_job() -> None:
@@ -517,42 +748,34 @@ def test_the_dry_run_shows_the_extra_labels_and_looks_for_no_job() -> None:
 
     planned = dry_run_job(
         ["--version"],
-        "test-ctx",
+        FAKE_CONTEXT,
         wait=False,
         start_timeout=5.0,
         labels={"browser-client": "true"},
     )
-    create = next(request for request in planned.requests if request.method == "kubectl create")
+    create = next(request for request in planned.requests if request.method == "POST")
     job = json.loads(create.stdin or "{}")
     assert (
         [request.method for request in planned.requests],
         job["metadata"]["labels"]["browser-client"],
         job["spec"]["template"]["metadata"]["labels"]["browser-client"],
-    ) == (["kubectl get", "kubectl create"], "true", "true")
+    ) == (["GET", "POST"], "true", "true")
 
 
 def test_a_runner_job_looks_for_the_jobs_of_the_repository_by_their_label(
-    cluster_jobs: FakeJobs,
+    cluster_jobs: JobCluster,
 ) -> None:
     _run("--template", "runner", "--repo", REPO, "--", "roadmap", "implement")
 
-    lookups = [call for call in cluster_jobs.calls if call[3:5] == ["get", "jobs"]]
-    assert lookups == [
-        [
-            "kubectl",
-            "-n",
-            "devops",
-            "get",
-            "jobs",
-            "-l",
-            f"{LOCK_LABEL}={_label(REPO)}",
-            "-o",
-            "json",
-        ]
+    lookups = [
+        (call[1]["label_selector"], call[1]["namespace"], call[1]["plural"])
+        for call in cluster_jobs.cluster.custom_objects.calls
+        if call[0] == "list_namespaced_custom_object"
     ]
+    assert lookups == [(f"{LOCK_LABEL}={_label(REPO)}", "devops", "jobs")]
 
 
-def test_a_running_job_of_the_repository_blocks_a_runner_job(cluster_jobs: FakeJobs) -> None:
+def test_a_running_job_of_the_repository_blocks_a_runner_job(cluster_jobs: JobCluster) -> None:
     cluster_jobs.listed = [listed_job("devops-cli-runner-20261031-010101-abcd", REPO)]
 
     result = _run("--template", "runner", "--repo", REPO, "--", "roadmap", "implement")
@@ -568,7 +791,7 @@ def test_a_running_job_of_the_repository_blocks_a_runner_job(cluster_jobs: FakeJ
 
 @pytest.mark.parametrize("condition", ["Complete", "Failed"])
 def test_a_job_that_ended_does_not_block_a_runner_job(
-    cluster_jobs: FakeJobs, condition: str
+    cluster_jobs: JobCluster, condition: str
 ) -> None:
     cluster_jobs.listed = [listed_job("devops-cli-runner-20261031-010101-abcd", REPO, condition)]
 
@@ -577,7 +800,7 @@ def test_a_job_that_ended_does_not_block_a_runner_job(
     assert (result.exit_code, len(cluster_jobs.created)) == (0, 1)
 
 
-def test_a_running_job_blocks_a_runner_job_after_one_that_ended(cluster_jobs: FakeJobs) -> None:
+def test_a_running_job_blocks_a_runner_job_after_one_that_ended(cluster_jobs: JobCluster) -> None:
     cluster_jobs.listed = [
         listed_job("devops-cli-runner-old", REPO, "Complete"),
         listed_job("devops-cli-runner-new", REPO),
@@ -603,24 +826,23 @@ def test_the_dry_run_of_the_runner_template_lists_the_lookup_and_the_label() -> 
     output = " ".join(result.output.split())
     assert (
         result.exit_code,
-        f"get jobs -l {LOCK_LABEL}={_label(REPO)} -o json" in output,
+        f"GET jobs in devops with the labels {LOCK_LABEL}={_label(REPO)}" in output,
         f'"{LOCK_LABEL}": "{_label(REPO)}"' in result.output,
     ) == (0, True, True), result.output
 
 
 def test_the_dry_run_lists_exactly_the_requests_of_a_run_on_the_phases(
-    cluster_jobs: FakeJobs,
+    cluster_jobs: JobCluster,
 ) -> None:
     """For a CronJob on the phases, a run makes each request of the dry run: the shared requests
     and the reads of each container (#3700, #6690, #6691)."""
     from devops_cli.commands.k8s.cluster_jobs import dry_run_job
 
-    cluster_jobs.runner_cronjob = phase_runner_cronjob_manifest()
-    cluster_jobs.container_exit_codes = {"prepare": "0", "agent": "0", "publish": "0"}
+    cluster_jobs.set_cronjob("devops-cli-runner", phase_runner_cronjob_manifest())
     args = ["roadmap", "implement"]
     planned = dry_run_job(
         args,
-        "test-ctx",
+        FAKE_CONTEXT,
         wait=True,
         start_timeout=5.0,
         template=RUNNER_TEMPLATE,
@@ -628,13 +850,9 @@ def test_the_dry_run_lists_exactly_the_requests_of_a_run_on_the_phases(
         repo=REPO,
     ).requests
     result = _run("--template", "runner", "--repo", REPO, "--", *args)
-    name = cluster_jobs.created[0]["metadata"]["name"]
-    expected = [
-        [a.replace("<devops-cli-implement-name-xxxxxx>", name) for a in r.argv] for r in planned
-    ]
     assert (result.exit_code, cluster_jobs.calls) == (
         0,
-        [[a for a in argv if a not in ("--context", "test-ctx")] for argv in expected],
+        [_CALL_OF[request.target.split()[0]] for request in planned],
     )
 
 
@@ -656,7 +874,7 @@ STAGE_ARGS = ("roadmap", "stage", "--repo", REPO, "--job-item", "7", "--confirm"
 
 
 def test_a_stage_job_carries_the_labels_of_its_item_and_names_itself_and_its_deadline(
-    cluster_jobs: FakeJobs,
+    cluster_jobs: JobCluster,
 ) -> None:
     before = datetime.now(UTC)
 
@@ -691,12 +909,18 @@ def test_a_stage_job_carries_the_labels_of_its_item_and_names_itself_and_its_dea
     )
 
 
-def test_a_running_stage_job_of_the_item_blocks_a_second_one(cluster_jobs: FakeJobs) -> None:
+def test_a_running_stage_job_of_the_item_blocks_a_second_one(cluster_jobs: JobCluster) -> None:
     from devops_cli.github.repo_ref import RepoRef
     from devops_cli.k8s.cluster_job import stage_job_labels
 
     cluster_jobs.listed = [
-        {"metadata": {"name": "devops-cli-stage-a", "labels": stage_job_labels(RepoRef(REPO), 7)}}
+        {
+            "metadata": {
+                "name": "devops-cli-stage-a",
+                "namespace": "devops",
+                "labels": stage_job_labels(RepoRef(REPO), 7),
+            }
+        }
     ]
 
     result = _run("--template", "stage", "--repo", REPO, "--item", "7", "--", *STAGE_ARGS)
@@ -715,7 +939,7 @@ def test_a_running_stage_job_of_the_item_blocks_a_second_one(cluster_jobs: FakeJ
     ],
 )
 def test_the_item_goes_with_the_stage_template_and_its_repository(
-    cluster_jobs: FakeJobs, args: tuple[str, ...]
+    cluster_jobs: JobCluster, args: tuple[str, ...]
 ) -> None:
     result = _run(*args, "--", *STAGE_ARGS)
 
@@ -726,5 +950,5 @@ def test_the_dry_run_of_the_stage_template_names_its_cronjob_and_its_labels() ->
     result = _run("--template", "stage", "--repo", REPO, "--item", "7", "--dry-run", "--", "x")
 
     assert result.exit_code == 0, result.output
-    assert "cronjob roadmap-stage" in result.output
+    assert "GET cronjob devops/roadmap-stage" in result.output
     assert "roadmap.devops-cli/item=7" in result.output

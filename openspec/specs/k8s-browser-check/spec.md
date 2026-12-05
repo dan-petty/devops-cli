@@ -57,8 +57,8 @@ The output SHALL name each internal target by a role, never by an address or a h
 `devops k8s browser-check` SHALL run the browser checks in a Job in namespace `devops` whose pod carries the label `browser-client: "true"`, and MUST NOT start a port-forward.
 
 #### Scenario: The command creates the check Job
-- **WHEN** the command runs with the kubectl process seam
-- **THEN** the seam records a Job create whose pod carries the browser client label and records no port-forward call
+- **WHEN** the command runs with the Kubernetes API faked
+- **THEN** the fake records a Job create whose pod carries the browser client label, and the process seam records no port-forward call
 
 ### Requirement: The check Job uses the CronJob template
 The check Job SHALL use the pod template of CronJob `devops-cli` in namespace `devops`, and SHALL run the container args `k8s browser-check --in-cluster`.
@@ -94,3 +94,10 @@ The option `--local-port` MUST NOT exist. The command SHALL take no local port.
 #### Scenario: The local port option is refused
 - **WHEN** a person runs the command with the local port option
 - **THEN** the command refuses the unknown option and exits 2
+
+### Requirement: One context reaches the Job and the label probe
+`devops k8s browser-check` SHALL resolve the context one time: the option `--context`, else the configured context. It SHALL give the result to the check Job and to the label probe.
+
+#### Scenario: No option
+- **WHEN** the command runs with no `--context` and the configuration names a context
+- **THEN** the Job connects to that context and each kubectl call of the label probe has `--context` with it
