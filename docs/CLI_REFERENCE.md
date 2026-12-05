@@ -324,7 +324,6 @@ and excessive permissions fail it, and every other finding is shown. |
 |  | `devops pr status [OPTIONS]` | Show status of relevant pull requests. |
 |  | `devops pr checks [OPTIONS] <number>` | Check remote CI quality gate status on a pull request. |
 |  | `devops pr evidence [OPTIONS] <number>` | Post the check results of a pull request as one comment: the head commit, a table of the checks with their conclusion and link, the fail-to-pass run of a fix, and the skipped checks. Every number comes from GitHub. A new head commit updates the comment. |
-|  | `devops pr wait [OPTIONS] <number>` | Wait until the checks of a PR settle, then name every blocker of its merge. |
 |  | `devops pr monitor [OPTIONS] <number>` | Wait until the checks of a PR settle, then name every blocker of its merge. |
 |  | `devops pr edit [OPTIONS] <number>` | Edit pull request base branch, title, body, or milestone. |
 |  | `devops pr describe [OPTIONS] <issue>` | Print the title and the body of the pull request that delivers an issue. Line 1 is the title. Line 2 is empty. The body starts on line 3. |

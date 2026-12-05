@@ -87,7 +87,6 @@ PR_COMMAND_CALLBACKS = [
     ),
     ("pr threads unresolve", unresolve_thread, ["pr", "threads", "unresolve", "PRRT_kwDOAbc"]),
     ("pr view", view_pr, ["pr", "view", "42", "-R", "owner/repo"]),
-    ("pr wait", monitor_pr_command, ["pr", "wait", "42", "-R", "owner/repo"]),
 ]
 
 
@@ -135,16 +134,7 @@ def test_pr_commands_dry_run_json_output(
     assert "requests" in data_mon
     assert len(data_mon["requests"]) > 0
 
-    # 2. pr wait --format json --dry-run
-    res_wait = runner.invoke(
-        app, ["pr", "wait", "42", "-R", "owner/repo", "--format", "json", "--dry-run"]
-    )
-    assert res_wait.exit_code == 0, res_wait.output
-    data_wait = json.loads(res_wait.output)
-    assert data_wait.get("dry_run") is True
-    assert "requests" in data_wait
-
-    # 3. pr hardening-report --format json --dry-run
+    # 2. pr hardening-report --format json --dry-run
     res_hr = runner.invoke(
         app,
         [

@@ -873,7 +873,6 @@ def _handle_monitor_dry_run(
 
 
 @app.command("monitor")
-@app.command("wait")
 @dry_run_class("request-plan")
 def monitor_pr_command(
     number: Annotated[
