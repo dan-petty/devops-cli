@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.292.0](https://github.com/dan-petty/devops-cli/compare/v0.291.0...v0.292.0) (2026-12-05)
+
+
+### Features
+
+* **monitoring:** point timing panel at row-seconds histogram ([#4577](https://github.com/dan-petty/devops-cli/issues/4577)) ([#8598](https://github.com/dan-petty/devops-cli/issues/8598)) ([80b964e](https://github.com/dan-petty/devops-cli/commit/80b964e70827ee95fd9b56fe75b934d805601066))
+
+
+### Bug Fixes
+
+* **tests:** kube-linter table test fails with FORCE_COLOR ([#8595](https://github.com/dan-petty/devops-cli/issues/8595)) ([82eb9c0](https://github.com/dan-petty/devops-cli/commit/82eb9c01edd36eac5fe4263a0243d1b12e4da3f5))
+
 ## [0.291.0](https://github.com/dan-petty/devops-cli/compare/v0.290.1...v0.291.0) (2026-12-05)
 
 
