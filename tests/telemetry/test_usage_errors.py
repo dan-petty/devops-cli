@@ -13,10 +13,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import typer.rich_utils
 from syrupy.assertion import SnapshotAssertion
 
 from devops_cli import __version__
 from devops_cli.ai.mcp.dispatcher import InProcessDispatcher
+from devops_cli.core.usage_hints import reset_usage_hint_caches
 from devops_cli.lang import MESSAGES
 from devops_cli.telemetry.exporter import OtlpSignal
 from devops_cli.telemetry.instruments import TELEMETRY_TESTS_TOTAL, emit
@@ -179,13 +181,70 @@ def test_the_log_record_holds_the_names_of_the_ledger_line(
     ]
 
 
-def test_the_error_box_and_the_exit_code_of_a_usage_error_stay_the_same(
-    cli: Callable[..., Any], ledger: Ledger, snapshot: SnapshotAssertion
+def _assert_usage_error_snapshot(
+    cli: Callable[..., Any],
+    snapshot: SnapshotAssertion,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The record is silent: the person sees the error box of Typer and nothing of the record."""
+    import devops_cli.output.console as console_module
+
+    for var in ("FORCE_COLOR", "PY_COLORS", "CLICOLOR", "CLICOLOR_FORCE"):
+        monkeypatch.delenv(var, raising=False)
+    for key, value in (
+        ("COLUMNS", "250"),
+        ("NO_COLOR", "1"),
+        ("TERM", "dumb"),
+        ("TYPER_USE_RICH", "1"),
+    ):
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(typer.rich_utils, "FORCE_TERMINAL", False)
+    console_module.reset_console()
+    reset_usage_hint_caches()
+
     result = cli("gh", "prr", "list")
 
     assert {"exit_code": result.exit_code, "output": result.output} == snapshot
+
+
+def test_the_error_box_and_the_exit_code_of_a_usage_error_stay_the_same(
+    cli: Callable[..., Any],
+    ledger: Ledger,
+    snapshot: SnapshotAssertion,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The record is silent: the person sees the error box of Typer and nothing of the record."""
+    _assert_usage_error_snapshot(cli, snapshot, monkeypatch)
+
+
+def test_usage_error_snapshot_isolates_narrow_terminal_and_force_color(
+    cli: Callable[..., Any],
+    ledger: Ledger,
+    snapshot: SnapshotAssertion,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Polluting terminal width or color env before the snapshot does not change the error box."""
+    import devops_cli.output.console as console_module
+
+    monkeypatch.setenv("COLUMNS", "40")
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    monkeypatch.setenv("PY_COLORS", "1")
+    monkeypatch.setenv("CLICOLOR_FORCE", "1")
+    monkeypatch.setattr(typer.rich_utils, "FORCE_TERMINAL", True)
+    console_module.reset_console()
+
+    _assert_usage_error_snapshot(cli, snapshot, monkeypatch)
+
+
+def test_usage_error_snapshot_isolates_prior_usage_error(
+    cli: Callable[..., Any],
+    ledger: Ledger,
+    snapshot: SnapshotAssertion,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Running a prior usage error command does not taint the error-box snapshot."""
+    cli("pr", "view", "1", "--repoo")
+
+    _assert_usage_error_snapshot(cli, snapshot, monkeypatch)
 
 
 @pytest.mark.parametrize(
