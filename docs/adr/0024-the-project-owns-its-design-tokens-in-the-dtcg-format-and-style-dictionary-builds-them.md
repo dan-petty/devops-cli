@@ -52,3 +52,5 @@ The merge of the pull request that adds this record is the approval of this reco
 2026-11-20: Fact out of date: Style Dictionary is a devDependency of the root package.json, which package-lock.json pins; the tool lock folder is gone (#6409).
 
 2026-12-04: Fact out of date: `make design-tokens` runs nine builds, four of them from `design/sd/hosted/`, and `devops_cli.design` holds about 830 lines with the charts (#7608, #7683, #8275).
+
+2026-12-05: Fact out of date: [ADR 0054](0054-zensical-builds-the-docs-site-through-github-pages.md) holds the Zensical docs site builder decision, replacing the Jekyll reason (#5254).
