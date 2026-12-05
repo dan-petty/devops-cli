@@ -2,7 +2,9 @@
 
 ## Why
 
-`tests/output/test_output.py::test_the_kube_linter_table_names_each_check` fails when the shell sets `FORCE_COLOR=1` and `GITHUB_ACTIONS=true` (#8400). A CI runner sets both, so the test fails on the base of `main`. It passes when neither variable is set.
+`tests/output/test_output.py::test_the_kube_linter_table_names_each_check` fails when the shell sets `FORCE_COLOR=1` and `GITHUB_ACTIONS=true` (#8400). The trigger is `FORCE_COLOR`. No workflow, devcontainer file or Makefile on `main` sets it, so CI stays green. The test fails in a developer or agent shell that exports `FORCE_COLOR`, on the base of `main`. It passes when neither variable is set.
+
+The cause is shared. Other tests of `tests/output` and `tests/commands` fail in the same shell for the same reason: `TERM=dumb` from `tests/conftest.py` and a forced terminal make Rich report 80 columns. This change fixes the one test that #8400 names. The other tests are out of scope, and a comment on #8400 lists them.
 
 ## What Changes
 

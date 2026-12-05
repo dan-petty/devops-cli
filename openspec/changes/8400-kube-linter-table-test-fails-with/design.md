@@ -22,6 +22,7 @@ Two settings of the test run meet at that console:
 - Change `get_console` or any other code under `src/`.
 - Change `_TERMINAL_ENV` or the terminal pins of `tests/conftest.py` for every test.
 - Change the table, the message or the assertions of the test.
+- Fix the other tests that fail under `FORCE_COLOR`. They share the cause and need a source fix for every test, which is a separate change. The comment on #8400 names them.
 
 ## Decisions
 
@@ -41,7 +42,7 @@ None.
 
 ## Rejected alternatives
 
-- **Pin `FORCE_COLOR` and `GITHUB_ACTIONS` in `_TERMINAL_ENV` of `tests/conftest.py` (`tests/conftest.py:888`).** A global pin hides the condition from every test, and no test shows that the table test is independent of it. The issue asks for a guard that sets both variables, so the change leaves `_TERMINAL_ENV` as it is.
+- **Pin `FORCE_COLOR` and `GITHUB_ACTIONS` in `_TERMINAL_ENV` of `tests/conftest.py` (`tests/conftest.py:888`).** A global pin hides the condition from every test, and no test shows that the table test is independent of it. The issue asks for a guard that sets both variables, so the change leaves `_TERMINAL_ENV` as it is. A pin for every test is the likely fix for the other failing tests, and it belongs to a separate change.
 - **Set a fixed `COLUMNS`.** The console already gets `width=300`, and `Console.size` applies `_width` once the terminal is not dumb, so `COLUMNS` adds a second input that cannot change the result. A probe with `COLUMNS=250` under the two variables wrote the same 537 characters.
 - **Change `get_console` in `src/devops_cli/output/console.py:104`.** The issue reports no product defect, and the helper serves every caller. `AGENTS.md` rule 2 also forbids product code that detects tests. The console helper keeps its behaviour.
 - **Pass `height` with the width, such as `Console(..., width=300, height=25)`.** `Console.size` returns `_width` when both `_width` and `_height` are set, so this passes, but the height is a value that the table does not use. `force_terminal=False` states the fact that the buffer is not a terminal, and it also keeps Rich from reading the terminal state of the shell.

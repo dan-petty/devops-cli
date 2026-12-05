@@ -11,7 +11,7 @@ Kind: other. Reads: `tests/output/test_output.py`, `tests/conftest.py`, `src/dev
   - Verification: `$ env -u FORCE_COLOR -u GITHUB_ACTIONS uv run pytest tests/output/test_output.py::test_the_kube_linter_table_names_each_check -n0` reports 1 passed after the restore
   - Verification: `$ git diff --exit-code origin/main -- tests/output/__snapshots__/test_output.ambr` exits 0
 - [ ] 1.3 Run the file and the checks of the edit.
-  - Verification: `$ uv run devops ci test tests/output/test_output.py` passes
+  - Verification: `$ uv run pytest tests/output/test_output.py -n0` passes
   - Verification: `$ uv run ruff check tests/output/test_output.py` passes
   - Verification: `$ make lint` passes
 
