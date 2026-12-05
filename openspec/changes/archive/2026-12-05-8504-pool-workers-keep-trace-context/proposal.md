@@ -32,7 +32,7 @@ None.
 - Each plain pool that the tests use carries `# noqa: TID251` and a reason. `RecordingPool` of the image pins and catalog tests subclasses `ContextPropagatingThreadPoolExecutor`.
 - The `_ATTEMPT_CONTEXT` and the LLM call observers now count the work of pool workers.
 - A worker that copies a context from code under `anyio.run` must not call code that detects the async library (sniffio, `anyio.from_thread`).
-- `ai/gateway_bench.py` keeps the plain pool: its source runs in a container that has only the standard library. `ai/review/pool.py`, `ai/tools/__init__.py`, `docs/generator.py` and `k8s/app_render.py` keep a plain pool until #8513, #8512 and #7907 delete it.
+- `ai/gateway_bench.py` keeps the plain pool: its source runs in a container that has only the standard library. `ai/review/pool.py`, `ai/tools/__init__.py` and `docs/generator.py` keep a plain pool until #8513 and #8512 delete it.
 
 ## Feasibility
 
