@@ -36,6 +36,7 @@ from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.output.formatters.scalars import format_duration
 from devops_cli.roadmap.dependencies import TrackerEntry, TrackerWork, tracker_work
+from devops_cli.roadmap.due import DueSubject, due_jobs
 from devops_cli.roadmap.follow import follow_command
 from devops_cli.roadmap.implement.implement import (
     ImplementPlan,
@@ -83,6 +84,7 @@ class Explanation:
     implement_effort: str = ""
     phase: str = ""
     phase_age: float = 0.0
+    due_jobs: tuple[str, ...] = ()
     stop: StopState | None = None
     is_tracker: bool = False
     tracker_sub_issues: tuple[TrackerEntry, ...] = ()
@@ -242,6 +244,9 @@ def explain_item(
     pulls = _delivery_pulls(repo, item)
     item_phase = derive_phase(item, pulls=pulls).value
     item_phase_age = derive_phase_age(item, pulls=pulls)
+    item_due = tuple(
+        sorted(job.value for job in due_jobs(DueSubject(item=item, pulls=pulls or {})))
+    )
     work = tracker_work(item, store.open_items()) if item.is_tracker else TrackerWork()
     stage = _stage_verdict(
         store,
@@ -266,6 +271,7 @@ def explain_item(
         implement_effort=implement_effort,
         phase=item_phase,
         phase_age=item_phase_age,
+        due_jobs=item_due,
         stop=stop_state_of(item),
         is_tracker=item.is_tracker,
         tracker_sub_issues=work.sub_issues,
@@ -375,6 +381,12 @@ def render_explanation(explained: Explanation) -> str:
             texts.explain_phase_line.format(
                 phase=explained.phase,
                 age=format_duration(explained.phase_age),
+            )
+        )
+    if explained.phase or explained.due_jobs:
+        lines.append(
+            texts.explain_due_jobs_line.format(
+                jobs=", ".join(explained.due_jobs) if explained.due_jobs else "none",
             )
         )
     lines.append("")

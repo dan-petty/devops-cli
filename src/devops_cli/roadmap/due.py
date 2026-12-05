@@ -1,0 +1,192 @@
+"""Pure single-source due-job predicates for roadmap items (ADR 0049, #5504).
+
+Derives `due_jobs(subject) -> frozenset[Job]` strictly from:
+- Issue labels (`owner/*`, `status/*`, `needs-split`, priority/type labels)
+- Structured body hashes outside the refine and alternatives marker blocks (`body_hash.py`)
+- Job record keys (`stores/store.py`), pipeline phase (`phase.py`), and person causes
+- Pull request facts and watch states (`watch.due_steps`)
+- Running cluster units (`running_units`)
+
+Makes no network, git, or model call, and leaves no due stamp behind.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import Final
+
+from devops_cli.config.constants import CONST_ROADMAP_OWNER_SERVICE
+from devops_cli.github.client import PullStatus
+from devops_cli.roadmap.body_hash import hash_text, text_of_a_person
+from devops_cli.roadmap.claim import claim_labels
+from devops_cli.roadmap.phase import Phase, has_person_cause, phase
+from devops_cli.roadmap.retitle import _is_skipped as _retitle_skipped
+from devops_cli.roadmap.retitle import _needs_retitle
+from devops_cli.roadmap.steps.watch import DueStep, WatchState, due_steps
+from devops_cli.roadmap.stores.store import (
+    AlternativesRecordKey,
+    GitHubState,
+    Item,
+    RefineRecordKey,
+    StageRecordKey,
+)
+
+_NEEDS_SPLIT_LABEL: Final[str] = "needs-split"
+
+
+class Job(StrEnum):
+    """Runnable roadmap jobs or pull-request steps evaluated by `due_jobs` (#5504)."""
+
+    INTAKE = "intake"
+    RETITLE = "retitle"
+    ALTERNATIVES = "alternatives"
+    REFINE = "refine"
+    STAGE = "stage"
+    IMPLEMENT = "implement"
+    FIX_CHECKS = "fix-checks"
+    FIX_CONFLICT = "fix-conflict"
+    READY = "ready"
+    STATUS_SYNC = "status-sync"
+    CLEANUP = "cleanup"
+    STOP = "stop"
+    COMMENT_CONFLICT = "comment-conflict"
+
+
+_DUE_STEP_TO_JOB: Final[dict[DueStep, Job]] = {
+    DueStep.READY: Job.READY,
+    DueStep.COMMENT_CONFLICT: Job.COMMENT_CONFLICT,
+    DueStep.STOP: Job.STOP,
+    DueStep.FIX_CHECKS: Job.FIX_CHECKS,
+    DueStep.FIX_CONFLICT: Job.FIX_CONFLICT,
+    DueStep.STATUS_SYNC: Job.STATUS_SYNC,
+    DueStep.CLEANUP: Job.CLEANUP,
+}
+
+
+@dataclass(frozen=True)
+class DueSubject:
+    """Pure input bundle for `due_jobs`: item, PR facts, running units, and watch states."""
+
+    item: Item
+    pulls: Mapping[int, PullStatus] = field(default_factory=dict)
+    running_units: Collection[int] = ()
+    watch_states: Sequence[WatchState] = ()
+    effort_passes: bool = True
+    outside_hash: str | None = None
+
+
+def _is_skipped(subject: DueSubject) -> bool:
+    """True when an item is claimed, split-marked, stopped on a person cause, or running."""
+    item = subject.item
+    if claim_labels(item.labels) or (
+        item.owner is not None and item.owner.casefold() != CONST_ROADMAP_OWNER_SERVICE.casefold()
+    ):
+        return True
+    if _NEEDS_SPLIT_LABEL in item.labels:
+        return True
+    if has_person_cause(item):
+        return True
+    return item.number in subject.running_units
+
+
+def _outside_hash(subject: DueSubject) -> str:
+    """SHA-256 hash of `item.body` outside both refine and alternatives marker blocks."""
+    if subject.outside_hash is not None:
+        return subject.outside_hash
+    return hash_text(text_of_a_person(subject.item.body))
+
+
+def _watch_jobs(watch_states: Sequence[WatchState]) -> set[Job]:
+    """Translate active `watch.due_steps` verdicts on associated PRs into `Job` entries."""
+    found: set[Job] = set()
+    for state in watch_states:
+        for step in due_steps(state):
+            mapped = _DUE_STEP_TO_JOB.get(step)
+            if mapped is not None:
+                found.add(mapped)
+    return found
+
+
+def _needs_intake(item: Item, current_phase: Phase) -> bool:
+    if current_phase is not Phase.NEW or item.status is not None:
+        return False
+    return not any(lbl.startswith(("status/", "priority/", "type/")) for lbl in item.labels)
+
+
+def _new_or_judged_jobs(item: Item, current_phase: Phase, outside: str) -> set[Job]:
+    """Jobs due in `NEW`, `JUDGED`, or `RESEARCHED` phases."""
+    record = item.job_record
+    due: set[Job] = set()
+    if _needs_intake(item, current_phase):
+        due.add(Job.INTAKE)
+    if _needs_retitle(item.title) and not _retitle_skipped(item):
+        due.add(Job.RETITLE)
+    if record.get(AlternativesRecordKey.BODY_HASH) != outside:
+        due.add(Job.ALTERNATIVES)
+    if record.get(RefineRecordKey.NEXT_STEP) != "ready" and (
+        current_phase is Phase.NEW
+        or record.get(RefineRecordKey.BODY_HASH) != outside
+        or record.get(AlternativesRecordKey.VERDICT) is not None
+    ):
+        due.add(Job.REFINE)
+    return due
+
+
+def _staged_jobs(subject: DueSubject, watch: set[Job]) -> set[Job]:
+    """Single-path rule for `Phase.STAGED`: effort continuation OR G1 watch/wait, never both."""
+    if subject.effort_passes:
+        # Effort passes: repair failing plan PR if watch demands it, else proceed directly once.
+        repairs = watch & {Job.FIX_CHECKS, Job.FIX_CONFLICT}
+        if repairs:
+            return repairs
+        return {Job.IMPLEMENT}
+    # Effort does not pass: wait for gate G1 (ready/fix watch steps only; no implement or re-stage).
+    return watch - {Job.IMPLEMENT, Job.STAGE}
+
+
+def _ready_jobs(item: Item, outside: str) -> set[Job]:
+    """Jobs due in `Phase.READY`."""
+    due: set[Job] = set()
+    if _needs_retitle(item.title) and not _retitle_skipped(item):
+        due.add(Job.RETITLE)
+    if item.job_record.get(AlternativesRecordKey.BODY_HASH) != outside:
+        due.add(Job.ALTERNATIVES)
+    if not item.job_record.get(StageRecordKey.READY):
+        due.add(Job.STAGE)
+    return due
+
+
+def due_jobs(subject: DueSubject | Item) -> frozenset[Job]:
+    """Return the set of due jobs for `subject` as one pure deterministic function (#5504)."""
+    normalized = subject if isinstance(subject, DueSubject) else DueSubject(item=subject)
+    if _is_skipped(normalized):
+        return frozenset()
+
+    item = normalized.item
+    watch = _watch_jobs(normalized.watch_states)
+    if item.state is GitHubState.CLOSED or item.is_tracker:
+        return frozenset(watch)
+
+    current_phase = phase(item, pulls=normalized.pulls)
+    if current_phase is Phase.STAGED:
+        return frozenset(_staged_jobs(normalized, watch))
+
+    outside = _outside_hash(normalized)
+    due = set(watch)
+    if current_phase in (Phase.NEW, Phase.JUDGED, Phase.RESEARCHED):
+        due.update(_new_or_judged_jobs(item, current_phase, outside))
+    elif current_phase is Phase.READY:
+        due.update(_ready_jobs(item, outside))
+    elif current_phase is Phase.PLANNED and not watch:
+        due.add(Job.IMPLEMENT)
+
+    return frozenset(due)
+
+
+__all__ = [
+    "DueSubject",
+    "Job",
+    "due_jobs",
+]
