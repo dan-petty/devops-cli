@@ -497,8 +497,16 @@ def apply_retitle(store: RoadmapStore, plan: RetitlePlan) -> int:
     once.
     An item whose title changed since the plan read it is left. Returns the number of titles
     written."""
+    from devops_cli.roadmap.checkout import (
+        CheckoutJob,
+        check_in,
+        check_out,
+        write_check_in_end,
+    )
+
     written = 0
     for change in plan.changes:
+        unit: str | None = None
         try:
             if _changed_since_read(store, change):
                 logger.warning(
@@ -506,6 +514,9 @@ def apply_retitle(store: RoadmapStore, plan: RetitlePlan) -> int:
                     change.item.number,
                 )
                 continue
+            unit = check_out(
+                store, change.item.number, CheckoutJob.RETITLE, repo=plan.repo, item=change.item
+            )
             store.set_title(change.item.number, change.title)
             store.job_comment(
                 CommentTarget.issue(change.item.number),
@@ -516,6 +527,7 @@ def apply_retitle(store: RoadmapStore, plan: RetitlePlan) -> int:
                     body=_comment_of(change),
                 ),
             )
+            check_in(store, change.item.number, CheckoutJob.RETITLE, unit=unit, result="retitled")
         except GitHubNotAnIssueError as gone:
             gone.require_issue(change.item.number)
             continue
@@ -530,6 +542,9 @@ def apply_retitle(store: RoadmapStore, plan: RetitlePlan) -> int:
         )
         body = _skip_comment_of(skip)
         try:
+            unit = check_out(
+                store, skip.item.number, CheckoutJob.RETITLE, repo=plan.repo, item=skip.item
+            )
             if skip.comment and all(c.body != body for c in store.comments_on(skip.item.number)):
                 store.job_comment(
                     CommentTarget.issue(skip.item.number),
@@ -540,7 +555,15 @@ def apply_retitle(store: RoadmapStore, plan: RetitlePlan) -> int:
                         body=body,
                     ),
                 )
-            store.set_marks(skip.item, {RetitleRecordKey.SKIPPED: skip_hash(skip.item)})
+            target_item = store.item(skip.item.number, fresh=True) or skip.item
+            write_check_in_end(
+                store,
+                target_item,
+                CheckoutJob.RETITLE,
+                unit=unit,
+                result="skipped",
+                marks={RetitleRecordKey.SKIPPED: skip_hash(skip.item)},
+            )
         except GitHubNotAnIssueError as gone:
             gone.require_issue(skip.item.number)
             continue

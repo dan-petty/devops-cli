@@ -1885,7 +1885,11 @@ def test_a_covering_tool_makes_one_comment_one_block_and_the_record(
         after.state.value,
         comments,
         store.read_issue_body(number),
-        {k.value: v for k, v in after.job_record.items() if k.value.startswith("alternatives.")},
+        {
+            k.value: v
+            for k, v in after.job_record.items()
+            if k.value.startswith("alternatives.") and not k.value.startswith("alternatives.job")
+        },
     ) == (
         1,
         True,

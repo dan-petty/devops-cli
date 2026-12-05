@@ -181,9 +181,28 @@ class RoundSnapshotStore(InMemoryRoadmapStore):
         self.listing = {item.number: item for item in super().items()}
 
     def items(self, *, milestone: int | None = None) -> list[Item]:
-        if self.listing is None or milestone is not None:
-            return super().items(milestone=milestone)
-        return list(self.listing.values())
+        return (
+            [
+                self.listing[item.number]
+                if (self.listing is not None and item.number in self.listing)
+                else item
+                for item in super().items(milestone=milestone)
+            ]
+            if self.listing is None or milestone is not None
+            else list(self.listing.values())
+        )
+
+    def issues(self) -> list[Any]:
+        issues = super().issues()
+        if self.listing is None:
+            return issues
+        by_num = {item.number: item for item in self.listing.values()}
+        return [
+            issue.model_copy(update={"body": by_num[issue.number].body})
+            if issue.number in by_num
+            else issue
+            for issue in issues
+        ]
 
     def set_marks(self, item: Item, marks: Any, **kwargs: Any) -> None:
         super().set_marks(item, marks, **kwargs)
@@ -202,6 +221,13 @@ class RoundSnapshotStore(InMemoryRoadmapStore):
         written = super().item(number)
         if self.listing is not None and written is not None:
             self.listing[number] = written
+
+
+def _poll(store: InMemoryRoadmapStore, *, now: datetime = NOW) -> tuple[Any, ...]:
+    from devops_cli.k8s.cluster_job_api import ClusterJobs
+    from devops_cli.roadmap.checkout import recover_checkouts
+
+    return recover_checkouts(store, repo=STAGE_REPO, jobs=ClusterJobs(), now=now)
 
 
 def _pending(minutes: int = 0) -> str:
@@ -248,6 +274,7 @@ def test_the_row_is_a_status_lane_submit_on_the_status_clone_and_no_model_lane_r
         None if cadence is None else cadence(RoadmapConfig()).interval_minutes,
     ) == (
         [
+            "recover",
             "metrics",
             "implement",
             "watch",
@@ -602,7 +629,7 @@ def test_a_check_out_that_names_the_job_of_another_item_deletes_nothing_and_writ
 ) -> None:
     """The record block is text of the issue, which its author can edit. A check-out on item 2
     that names the running Job of item 1 with a past deadline leaves that Job running: the round
-    acts on a Job only for the item that its label names."""
+    and the poll act on a Job only for the item that its label names."""
     seed_stageable(store)
     seed_stageable(store, "fix(roadmap): the job drops a label")
     _check_out(store, 1, _name(store, 1))
@@ -610,22 +637,24 @@ def test_a_check_out_that_names_the_job_of_another_item_deletes_nothing_and_writ
     _check_out(store, 2, _name(store, 1), deadline=NOW - timedelta(hours=1))
 
     result = _round(store, stage_repo)
+    recovered = _poll(store)
 
     assert (
         _deletes(kube),
         result.recovered,
+        recovered,
         _record(store, 1)["stage.job"],
         _record(store, 2)["stage.job"],
         "stage.job_result" in _record(store, 2),
         "stage.failed_at" in _record(store, 2),
-    ) == ([], (), _name(store, 1), _name(store, 1), False, False)
+    ) == ([], (), (), _name(store, 1), _name(store, 1), False, False)
 
 
 def test_a_check_in_after_the_round_read_its_items_is_no_recovery_and_keeps_the_draft(
     stage_repo: StageRepo, kube: FakeCluster
 ) -> None:
-    """The round reads its items once, before it lists the Jobs. A Job that published its draft
-    and checked in between the two is no Job to recover, and the round frees nothing: the branch
+    """The poll reads its items once, before it lists the Jobs. A Job that published its draft
+    and checked in between the two is no Job to recover, and the poll frees nothing: the branch
     of its draft stays."""
     store = RoundSnapshotStore(STAGE_REPO)
     seed_stageable(store)
@@ -648,21 +677,23 @@ def test_a_check_in_after_the_round_read_its_items_is_no_recovery_and_keeps_the_
     )
     _hold(kube, _listed(name, 1, "Complete"))
 
+    recovered = _poll(store)
     result = _round(store, stage_repo)
 
     assert (
+        recovered,
         result.recovered,
         _counted("succeeded"),
         _branches(stage_repo),
         _record(store)["stage.pr"],
         _end(store),
-    ) == ((), 0.0, sorted(["main", BRANCH]), "5", (name, "staged"))
+    ) == ((), (), 0.0, sorted(["main", BRANCH]), "5", (name, "staged"))
 
 
 def test_an_orphan_of_a_counted_end_keeps_the_failure_ledger_and_the_item_waits(
     store: InMemoryRoadmapStore, stage_repo: StageRepo, kube: FakeCluster
 ) -> None:
-    """The round keeps the branch (#5499) and its pending mark (#6668) of a recovered Ready item,
+    """The poll keeps the branch (#5499) and its pending mark (#6668) of a recovered Ready item,
     and keeps the failure marks and the count of the item: the item waits for its class, and the
     count grows."""
     seed_stageable(store)
@@ -672,6 +703,7 @@ def test_an_orphan_of_a_counted_end_keeps_the_failure_ledger_and_the_item_waits(
     _hold(kube, _listed(name, 1, "Failed", reason="DeadlineExceeded"))
     _pod_log(kube, name, "The stage Job planned item #1.")
 
+    _poll(store)
     result = _round(store, stage_repo)
     again = _round(store, stage_repo, now=NOW + timedelta(minutes=10))
 
@@ -694,6 +726,7 @@ def test_a_free_eviction_with_an_orphan_keeps_its_count(
     _check_out(store, 1, _name(store), marks={StageRecordKey.PENDING: _pending(10)})
     stage_repo.push_branch(BRANCH, author=STAGE_NAME)
 
+    _poll(store)
     _round(store, stage_repo)
 
     assert (_branches(stage_repo), json.loads(_record(store)["stage.evictions"])["count"]) == (
@@ -725,16 +758,16 @@ def test_a_job_that_ended_after_it_published_its_plan_checks_in_as_succeeded(
         github_json({"state": "open", "draft": True, "merged": False}),
     )
 
-    result = _round(store, stage_repo)
+    recovered = _poll(store)
 
     record = _record(store)
     assert (
-        [(found.end, found.failure) for found in result.recovered],
+        [found.result for found in recovered],
         [key for key in record if key.startswith("stage.failed")],
         "stage.plan_defects" in record,
         _end(store),
         _counted("succeeded"),
-    ) == ([("succeeded", None)], [], False, (name, "succeeded"), 1.0)
+    ) == (["succeeded"], [], False, (name, "succeeded"), 1.0)
 
 
 def _end(store: InMemoryRoadmapStore) -> tuple[str | None, str | None]:
@@ -748,18 +781,19 @@ def test_a_missing_job_is_evicted_freed_and_submitted_again_at_once(
     seed_stageable(store)
     _check_out(store, 1, _name(store))
 
+    recovered = _poll(store)
     result = _round(store, stage_repo)
 
     record = _record(store)
     assert (
-        [(r.number, r.end) for r in result.recovered],
+        [(r.number, r.result) for r in recovered],
         _end(store),
         "stage.failed_at" in record,
         json.loads(record["stage.evictions"])["count"],
         result.created,
         record["stage.job"],
-        _counted("evicted"),
-    ) == ([(1, "evicted")], (_name(store), "evicted"), False, 1, (_name(store),), _name(store), 1.0)
+        _counted("gone"),
+    ) == ([(1, "gone")], (_name(store), "gone"), False, 1, (_name(store),), _name(store), 1.0)
 
 
 def test_the_fourth_eviction_on_one_body_counts_as_a_failure(
@@ -769,6 +803,7 @@ def test_the_fourth_eviction_on_one_body_counts_as_a_failure(
     first = _round(store, stage_repo)
     for _ in range(4):
         _jobs(kube).clear()
+        _poll(store)
         _round(store, stage_repo)
 
     record = _record(store)
@@ -777,8 +812,8 @@ def test_the_fourth_eviction_on_one_body_counts_as_a_failure(
         record["stage.failed_class"],
         "stage.plan_defects" in record,
         "stage.job" in record,
-        _counted("evicted"),
-        _counted("evicted", "ci_infra"),
+        _counted("gone"),
+        _counted("gone", "ci_infra"),
     ) == ((_name(store),), "ci_infra", False, False, 3.0, 1.0)
 
 
@@ -790,7 +825,7 @@ def test_a_job_failed_by_its_deadline_records_deadline_and_counts(
     _hold(kube, _listed(_name(store), 1, "Failed", reason="DeadlineExceeded"))
     _pod_log(kube, _name(store), "The stage Job planned item #1.")
 
-    result = _round(store, stage_repo)
+    _poll(store)
 
     record = _record(store)
     assert (
@@ -799,9 +834,8 @@ def test_a_job_failed_by_its_deadline_records_deadline_and_counts(
         record["stage.failed_error"],
         record["stage.plan_defects"],
         _deletes(kube),
-        result.created,
         _counted("deadline", "timeout"),
-    ) == ((_name(store), "deadline"), "timeout", "deadline", "1", [], (), 1.0)
+    ) == ((_name(store), "deadline"), "timeout", "deadline", "1", [], 1.0)
 
 
 def test_a_job_whose_pod_never_ran_before_its_deadline_is_ci_infra_and_does_not_count(
@@ -813,7 +847,7 @@ def test_a_job_whose_pod_never_ran_before_its_deadline_is_ci_infra_and_does_not_
     _check_out(store, 1, _name(store))
     _hold(kube, _listed(_name(store), 1, "Failed", reason="DeadlineExceeded"))
 
-    _round(store, stage_repo)
+    _poll(store)
 
     record = _record(store)
     assert (
@@ -836,7 +870,7 @@ def test_a_failed_job_of_a_provider_outage_waits_and_does_not_count_toward_a_spl
     _hold(kube, _listed(name, 1, "Failed", reason="PodFailurePolicy", message=message))
     _pod_log(kube, name, "AIClientError: HTTP 503 ServiceUnavailable")
 
-    _round(store, stage_repo)
+    _poll(store)
 
     record = _record(store)
     assert (record["stage.failed_class"], "stage.plan_defects" in record) == ("provider", False)
@@ -850,7 +884,7 @@ def test_a_job_that_runs_past_its_recorded_deadline_is_deleted_and_records_deadl
     _hold(kube, _listed(_name(store), 1))
     _pod_log(kube, _name(store), "The stage Job planned item #1.")
 
-    _round(store, stage_repo)
+    _poll(store)
 
     assert (_deletes(kube), _end(store), _record(store)["stage.failed_class"]) == (
         [_name(store)],
@@ -870,7 +904,7 @@ def test_a_job_failed_by_its_pod_failure_policy_with_no_check_in_is_failed_by_it
     )
     _hold(kube, _listed(_name(store), 1, "Failed", reason="PodFailurePolicy", message=message))
 
-    _round(store, stage_repo)
+    _poll(store)
 
     assert (_end(store), _record(store)["stage.failed_class"], _counted("failed", "oom")) == (
         (_name(store), "failed"),
@@ -887,7 +921,7 @@ def test_a_succeeded_job_with_a_lost_check_in_is_freed_with_no_failure(
     _hold(kube, _listed(_name(store), 1, "Complete"))
     stage_repo.push_branch(BRANCH, author=STAGE_NAME)
 
-    _round(store, stage_repo)
+    _poll(store)
 
     record = _record(store)
     assert (
@@ -906,7 +940,7 @@ def test_a_failed_job_is_deleted_only_when_the_failure_wait_of_its_item_ended(
     message = "Container stage for pod devops/x failed with exit code 1 matching FailJob rule"
     _hold(kube, _listed(_name(store), 1, "Failed", reason="PodFailurePolicy", message=message))
 
-    _round(store, stage_repo)
+    _poll(store)
     waiting = _round(store, stage_repo, now=NOW + timedelta(minutes=30))
     deleted_while_waiting = list(_deletes(kube))
     after = _round(store, stage_repo, now=NOW + timedelta(hours=2))
@@ -939,7 +973,7 @@ def test_the_third_counted_end_on_one_body_returns_the_item_to_new_and_asks_for_
     _hold(kube, _listed(_name(store), 1, "Failed", reason="DeadlineExceeded"))
     _pod_log(kube, _name(store), "The stage Job planned item #1.")
 
-    _round(store, stage_repo)
+    _poll(store)
 
     record = _record(store)
     (comment,) = [c.body for c in store.comments_on(1)]

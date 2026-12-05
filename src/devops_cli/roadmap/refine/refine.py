@@ -318,6 +318,7 @@ from devops_cli.roadmap.stores.store import (
     StageRecordKey,
     Verdict,
     as_utc,
+    closed_body,
 )
 from devops_cli.roadmap.trust import (
     is_approved,
@@ -4565,6 +4566,38 @@ def _validate_and_investigate(
     )
 
 
+def _review_bot_proposal(
+    verifier: Callable[[], StageClient],
+    item: Item,
+    current_body: str,
+    proposal: RefinementProposal,
+    source: Path,
+    *,
+    repo: str,
+    alert: CodeScanningAlert | None,
+    replies: Sequence[IssueComment],
+    begin_work: Callable[[int], str | None] | None,
+) -> tuple[JudgeVerdict, tuple[str, ...]]:
+    """Run `refine_judge` under refine check-out for a bot-opened Ready proposal."""
+    from devops_cli.roadmap.refine.refine_judge import judge as review
+    from devops_cli.roadmap.stage.stage_pull_files import session_pull_reads
+
+    if begin_work is not None:
+        begin_work(item.number)
+    return review(
+        verifier,
+        item,
+        current_body,
+        proposal,
+        source,
+        unchanged=is_unchanged(item, current_body),
+        repo=repo,
+        alert=alert,
+        replies=replies,
+        pull_reads=None if not repo else session_pull_reads,
+    )
+
+
 def refine_one_item(
     store: RoadmapStore,
     item: Item,
@@ -4582,6 +4615,7 @@ def refine_one_item(
     graph: DependencyGraph | None = None,
     actor: str | None = None,
     open_numbers: Collection[int] | None = None,
+    begin_work: Callable[[int], str | None] | None = None,
 ) -> RefinedItem:
     """Refines one item through context collection, proposal, validation and, when a question
     stays open, the investigation with `web`'s search and the `investigator` model (#2398). A
@@ -4756,20 +4790,16 @@ def refine_one_item(
         judge: JudgeVerdict | None = None
         findings: tuple[str, ...] = ()
         if is_ready and is_bot_filed(item):
-            from devops_cli.roadmap.refine.refine_judge import judge as review
-            from devops_cli.roadmap.stage.stage_pull_files import session_pull_reads
-
-            judge, findings = review(
+            judge, findings = _review_bot_proposal(
                 verifier,
                 item,
                 current_body,
                 proposal,
                 source,
-                unchanged=is_unchanged(item, current_body),
                 repo=repo,
                 alert=alert,
                 replies=comments,
-                pull_reads=None if not repo else session_pull_reads,
+                begin_work=begin_work,
             )
             is_ready = judge is JudgeVerdict.APPROVED
         needs_split = not proposal.fits_one_pr
@@ -5231,37 +5261,31 @@ def _refine_selected_candidates(
     for cand in candidates:
         raise_if_service_stops(f"the refine of #{cand.number}")
         with attempt_context():
-            try:
-                res = refine_one_item(
-                    store,
-                    cand,
-                    repo=repo,
-                    source=source,
-                    sha=sha,
-                    client=client,
-                    web=web,
-                    investigator=investigator,
-                    verifier=verifier,
-                    max_context_tokens=max_context_tokens,
-                    intake_model=intake_model,
-                    frames=frames,
-                    graph=graph,
-                    actor=actor,
-                    open_numbers=open_numbers,
-                )
-            except AICredentialsError as refused:
-                # A refused key says nothing about the item, so the round writes nothing to it.
-                # The error line of the item shows the outage in the result lines (#8184).
-                _log_attempt(repo, RefineFailure.of(cand, refused))
-                raise
-            except GitHubNotAnIssueError as gone:
-                gone.require_issue(cand.number)
-                continue
-            except AIClientError as exc:
+            res, exc = _refine_candidate_safe(
+                store,
+                cand,
+                repo=repo,
+                source=source,
+                sha=sha,
+                client=client,
+                web=web,
+                investigator=investigator,
+                verifier=verifier,
+                max_context_tokens=max_context_tokens,
+                intake_model=intake_model,
+                frames=frames,
+                graph=graph,
+                actor=actor,
+                open_numbers=open_numbers,
+                writer=writer,
+            )
+            if exc is not None:
                 failure = _failed_item(cand, repo, exc)
                 failed.append(failure)
                 if writer is not None:
                     writer.settle(failure)
+                continue
+            if res is None:
                 continue
             refined.append(res)
             if res.skip_reason is None:
@@ -5273,6 +5297,62 @@ def _refine_selected_candidates(
             if writer is not None:
                 writer.settle(res)
     return refined, failed
+
+
+def _refine_candidate_safe(
+    store: RoadmapStore,
+    cand: Item,
+    *,
+    repo: str,
+    source: Path,
+    sha: str,
+    client: Any,
+    web: WebSearch,
+    investigator: Any,
+    verifier: Callable[[], StageClient],
+    max_context_tokens: int,
+    intake_model: Any,
+    frames: dict[str, Item],
+    graph: DependencyGraph,
+    actor: str | None,
+    open_numbers: frozenset[int],
+    writer: RefineWriter | None,
+) -> tuple[RefinedItem | None, AIClientError | None]:
+    """Run `refine_one_item` for one candidate inside `attempt_context` and handle gone/client errors."""
+    try:
+        res = refine_one_item(
+            store,
+            cand,
+            repo=repo,
+            source=source,
+            sha=sha,
+            client=client,
+            web=web,
+            investigator=investigator,
+            verifier=verifier,
+            max_context_tokens=max_context_tokens,
+            intake_model=intake_model,
+            frames=frames,
+            graph=graph,
+            actor=actor,
+            open_numbers=open_numbers,
+            begin_work=writer.begin_item if writer is not None else None,
+        )
+    except AICredentialsError as refused:
+        # A refused key says nothing about the item, so the round writes nothing to it.
+        # The error line of the item shows the outage in the result lines (#8184).
+        _log_attempt(repo, RefineFailure.of(cand, refused))
+        if writer is not None:
+            writer.finish_item(cand.number, _ATTEMPT_ERROR)
+        raise
+    except GitHubNotAnIssueError as gone:
+        gone.require_issue(cand.number)
+        if writer is not None:
+            writer.drop_unit(cand.number)
+        return None, None
+    except AIClientError as exc:
+        return None, exc
+    return res, None
 
 
 def dry_run_refine(
@@ -5360,13 +5440,24 @@ def _body_unchanged_since_read(store: RoadmapStore, number: int, body_hash: str)
     return False
 
 
-def _outside_unchanged_since_read(store: RoadmapStore, number: int, read_hash: str) -> bool:
+def _outside_unchanged_since_read(
+    store: RoadmapStore,
+    number: int,
+    read_hash: str,
+    *,
+    closed_fallback: str | None = None,
+) -> bool:
     """Whether issue `number` still holds the body outside its section that `read_hash` hashes,
     the job's block included: a write of the new body would replace anything the job or a person
     wrote since the read."""
     fresh_outside, _ = extract_section_and_outside(store.read_issue_body(number))
-    if hash_text(fresh_outside) == read_hash:
+    fresh_hash = hash_text(fresh_outside)
+    if fresh_hash == read_hash:
         return True
+    if closed_fallback is not None:
+        closed_outside, _ = extract_section_and_outside(closed_body(closed_fallback))
+        if fresh_hash == hash_text(closed_outside):
+            return True
     logger.warning("Skipping #%d: the body changed between the read and the write.", number)
     return False
 
@@ -5394,34 +5485,42 @@ def _clear_failed_marks(item: Item) -> JobRecord:
     return {key: None for key in keys if key in item.job_record}
 
 
-def _record_failure(store: RoadmapStore, failure: RefineFailure) -> None:
+def _record_failure(
+    store: RoadmapStore,
+    failure: RefineFailure,
+    *,
+    repo: str = "",
+    unit: str | None = None,
+) -> None:
     """Record a failed model call, but not a placeholder reply (#3478). The record holds the time,
     the step and the class, so the next round waits (#4061). When the item's own text caused the
     failure, the first one records the body it was about in the same write, and a second on the
     same body settles the item as unchanged, like the size guard, and clears the wait: only an
     edit of the body ends that wait (#1526)."""
+    from devops_cli.roadmap.checkout import CheckoutJob, check_out, write_check_in_end
+
     item = failure.item
+    marks: JobRecord
     if not failure.item_caused:
-        store.set_marks(item, _failed_marks(failure))
-        return
-    body_hash, section_hash = body_hashes(item.body)
-    if not _body_unchanged_since_read(store, item.number, body_hash):
-        return
-    if item.job_record.get(RefineRecordKey.FAILED_BODY_HASH) != body_hash:
-        store.set_marks(
-            item, {RefineRecordKey.FAILED_BODY_HASH: body_hash, **_failed_marks(failure)}
-        )
-        return
-    store.set_marks(
-        item,
-        {
-            RefineRecordKey.BODY_HASH: body_hash,
-            RefineRecordKey.SECTION_HASH: section_hash,
-            RefineRecordKey.FAILED_BODY_HASH: None,
-            RefineRecordKey.NEXT_STEP: NextStep.EDIT.value,
-            **_clear_failed_marks(item),
-            **_without_verdict(item),
-        },
+        marks = _failed_marks(failure)
+    else:
+        body_hash, section_hash = body_hashes(item.body)
+        if not _body_unchanged_since_read(store, item.number, body_hash):
+            return
+        if item.job_record.get(RefineRecordKey.FAILED_BODY_HASH) != body_hash:
+            marks = {RefineRecordKey.FAILED_BODY_HASH: body_hash, **_failed_marks(failure)}
+        else:
+            marks = {
+                RefineRecordKey.BODY_HASH: body_hash,
+                RefineRecordKey.SECTION_HASH: section_hash,
+                RefineRecordKey.FAILED_BODY_HASH: None,
+                RefineRecordKey.NEXT_STEP: NextStep.EDIT.value,
+                **_clear_failed_marks(item),
+                **_without_verdict(item),
+            }
+    held_unit = unit or check_out(store, item.number, CheckoutJob.REFINE, repo=repo, item=item)
+    write_check_in_end(
+        store, item, CheckoutJob.REFINE, unit=held_unit, result=_ATTEMPT_ERROR, marks=marks
     )
 
 
@@ -5454,11 +5553,24 @@ def _failure_marks(item: Item, failure: JobFailure | None, tries: int) -> JobRec
     }
 
 
-def _record_unwritten(store: RoadmapStore, r: RefinedItem) -> None:
+def _record_unwritten(
+    store: RoadmapStore,
+    r: RefinedItem,
+    *,
+    repo: str = "",
+    unit: str | None = None,
+) -> None:
     """Record what refine saw of an item it wrote no section to, where the next round would
     only repeat it: an item too big to refine, or an item whose job failed (#3632). A Ready item
     whose job failed before a round decided its new covering tool goes back to New, so that the
     stage job takes no item with an open `covers` question (#8248)."""
+    from devops_cli.roadmap.checkout import (
+        CheckoutJob,
+        check_out,
+        end_write_check_in,
+        write_check_in_end,
+    )
+
     if r.record_only and _body_unchanged_since_read(store, r.item.number, r.body_hash):
         marks: JobRecord = {
             RefineRecordKey.BODY_HASH: r.body_hash,
@@ -5469,15 +5581,37 @@ def _record_unwritten(store: RoadmapStore, r: RefinedItem) -> None:
         }
         if RefineRecordKey.CANNOT_BUILD in r.item.job_record:
             marks[RefineRecordKey.CANNOT_BUILD] = None
+        held_unit = unit or check_out(
+            store, r.item.number, CheckoutJob.REFINE, repo=repo, item=r.item
+        )
         if (
             r.failure is not None
             and r.item.status == CONST_ROADMAP_STATUS_READY
             and owns_status(r.item)
             and _needs_second_look(r.item)
         ):
-            write_status(store, r.item, StatusFacts(needs_refine=True), marks=marks)
+            checkin = end_write_check_in(
+                store,
+                r.item.number,
+                CheckoutJob.REFINE,
+                unit=held_unit,
+                result=r.next_step.value,
+            )
+            write_status(
+                store,
+                r.item,
+                StatusFacts(needs_refine=True),
+                marks={**marks, **checkin},
+            )
         else:
-            store.set_marks(r.item, marks)
+            write_check_in_end(
+                store,
+                r.item,
+                CheckoutJob.REFINE,
+                unit=held_unit,
+                result=r.next_step.value,
+                marks=marks,
+            )
 
 
 def _record_cap_stops(store: RoadmapStore, plan: RefinePlan) -> None:
@@ -5604,23 +5738,48 @@ def _refine_marks(r: RefinedItem, deferred: Sequence[int], section_hash: str | N
     return marks
 
 
-def _apply_refined(store: RoadmapStore, r: RefinedItem, *, repo: str) -> RefineApplied:
+def _apply_refined(
+    store: RoadmapStore,
+    r: RefinedItem,
+    *,
+    repo: str,
+    unit: str | None = None,
+) -> RefineApplied:
     """Write the result of one item: its body, marks, Status and comment, or only the record of
     an item too big to refine or whose job failed. The counts are zero for an item that refine
     leaves as it is. A body that changed since the read counts as a changed item (#5299)."""
+    from devops_cli.roadmap.checkout import (
+        CheckoutJob,
+        check_in,
+        check_out,
+        end_write_check_in,
+        write_check_in_end,
+    )
+
     if r.skip_reason is not None:
-        _record_unwritten(store, r)
+        if unit is not None and not r.record_only:
+            check_in(store, r.item.number, CheckoutJob.REFINE, unit=unit, result=r.next_step.value)
+        _record_unwritten(store, r, repo=repo, unit=unit)
         return RefineApplied()
 
     # Race condition check: ensure body did not change between read and write
-    if not _outside_unchanged_since_read(store, r.item.number, r.read_hash):
+    if not _outside_unchanged_since_read(
+        store,
+        r.item.number,
+        r.read_hash,
+        closed_fallback=r.item.body if unit is not None else None,
+    ):
+        if unit is not None:
+            check_in(store, r.item.number, CheckoutJob.REFINE, unit=unit, result="changed")
         return RefineApplied(changed_count=1)
 
+    held_unit = unit or check_out(store, r.item.number, CheckoutJob.REFINE, repo=repo, item=r.item)
     # The deferred parts are filed first: an item whose parts are not all filed is not set
     # Ready, and the next round files the rest (#2423)
     recorded_deferred = tuple(_recorded_numbers(r.item))
     deferred = _file_deferrals(store, r, repo=repo) if r.deferred else ()
     if deferred is None:
+        check_in(store, r.item.number, CheckoutJob.REFINE, unit=held_unit, result=r.next_step.value)
         return RefineApplied()
     deferred_changed = bool(deferred) and deferred != recorded_deferred
     # The section names the new items, the last part of it, and the record holds its hash (#6196)
@@ -5628,17 +5787,44 @@ def _apply_refined(store: RoadmapStore, r: RefinedItem, *, repo: str) -> RefineA
     section_hash = body_hashes(body)[1]
     marks = _refine_marks(r, deferred, section_hash)
     body_to_write = None if r.cannot_build is not None else body
+    result_name = _CANNOT_BUILD_RESULT if r.cannot_build is not None else r.next_step.value
 
     # Status change & marks: a Ready item refine finds not ready goes back to New (#1515), unless
     # a person set the label (#2951, ADR 0042).
     readied = 0
     if r.is_ready:
-        write_status(store, r.item, StatusFacts(), marks=marks, body=body_to_write)
+        checkin = end_write_check_in(
+            store, r.item.number, CheckoutJob.REFINE, unit=held_unit, result=result_name
+        )
+        write_status(
+            store,
+            r.item,
+            StatusFacts(),
+            marks={**marks, **checkin},
+            body=body_to_write,
+        )
         readied = 1
     elif r.item.status == CONST_ROADMAP_STATUS_READY and owns_status(r.item):
-        write_status(store, r.item, StatusFacts(needs_refine=True), marks=marks, body=body_to_write)
+        checkin = end_write_check_in(
+            store, r.item.number, CheckoutJob.REFINE, unit=held_unit, result=result_name
+        )
+        write_status(
+            store,
+            r.item,
+            StatusFacts(needs_refine=True),
+            marks={**marks, **checkin},
+            body=body_to_write,
+        )
     else:
-        store.set_marks(r.item, marks, body=body_to_write)
+        write_check_in_end(
+            store,
+            r.item,
+            CheckoutJob.REFINE,
+            unit=held_unit,
+            result=result_name,
+            marks=marks,
+            body=body_to_write,
+        )
 
     # Comment: a round whose result changed posts it (#6196); `read_at` is already recorded above.
     comments = 0
@@ -5672,14 +5858,22 @@ def _apply_refined(store: RoadmapStore, r: RefinedItem, *, repo: str) -> RefineA
 
 
 def _apply_result(
-    store: RoadmapStore, result: RefinedItem | RefineFailure, *, repo: str
+    store: RoadmapStore,
+    result: RefinedItem | RefineFailure,
+    *,
+    repo: str,
+    unit: str | None = None,
 ) -> RefineApplied:
     """Write the result of one item: a refinement, or the record of a failure that the item's
     own text caused (#3631)."""
     if isinstance(result, RefinedItem):
-        return _apply_refined(store, result, repo=repo)
+        return _apply_refined(store, result, repo=repo, unit=unit)
     if not result.placeholder:
-        _record_failure(store, result)
+        _record_failure(store, result, repo=repo, unit=unit)
+    elif unit is not None:
+        from devops_cli.roadmap.checkout import CheckoutJob, check_in
+
+        check_in(store, result.item.number, CheckoutJob.REFINE, unit=unit, result=_ATTEMPT_ERROR)
     return RefineApplied()
 
 
@@ -5796,7 +5990,29 @@ class RefineWriter:
         self._written = 0
         self._failures: list[RefineFailure] = []
         self._unwritten: list[int] = []
+        self._units: dict[int, str] = {}
         self.readied_count = 0
+
+    def begin_item(self, number: int) -> str | None:
+        """Check out `number` under refine when a sub-step starts during planning (#5524)."""
+        from devops_cli.roadmap.checkout import CheckoutJob, check_out
+
+        unit = check_out(self._store, number, CheckoutJob.REFINE, repo=self._repo)
+        if unit is not None:
+            self._units[number] = unit
+        return unit
+
+    def finish_item(self, number: int, result: str) -> None:
+        """Check in `number` when a sub-step aborts before `settle` (#5524)."""
+        from devops_cli.roadmap.checkout import CheckoutJob, check_in
+
+        unit = self._units.pop(number, None)
+        if unit is not None:
+            check_in(self._store, number, CheckoutJob.REFINE, unit=unit, result=result)
+
+    def drop_unit(self, number: int) -> None:
+        """Forget a tracked unit when the issue no longer exists."""
+        self._units.pop(number, None)
 
     @property
     def failed_count(self) -> int:
@@ -5827,8 +6043,9 @@ class RefineWriter:
     def _apply_or_record(
         self, result: RefinedItem | RefineFailure, number: int
     ) -> RefineApplied | None:
+        unit = self._units.pop(number, None)
         try:
-            return _apply_result(self._store, result, repo=self._repo)
+            return _apply_result(self._store, result, repo=self._repo, unit=unit)
         except GitHubUnauthenticatedError, ServiceStoppingError:
             raise
         except GitHubNotAnIssueError as gone:

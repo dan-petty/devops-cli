@@ -1132,6 +1132,8 @@ DEFAULT_ROADMAP_RESOLVE_MAX_QUESTIONS: int = 6
 DEFAULT_ROADMAP_RESOLVE_MAX_TOOL_CALLS: int = 60
 DEFAULT_ROADMAP_RESOLVE_MAX_TOKENS: int = 400_000
 DEFAULT_ROADMAP_RESOLVE_RUN_CAP_USD: float = 0.10
+# How often the recover row frees stale item check-outs (#5524).
+DEFAULT_ROADMAP_RECOVER_INTERVAL_MINUTES: int = 3
 # How often the watch row is due on its own, besides its first run (ADR 0049; #5024).
 DEFAULT_ROADMAP_WATCH_INTERVAL_MINUTES: int = 3
 # How often the release_comments row is due on its own, besides its first run (#2917). Image

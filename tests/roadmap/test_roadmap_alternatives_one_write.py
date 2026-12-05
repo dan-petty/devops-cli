@@ -66,7 +66,7 @@ def test_a_stop_after_write_leaves_the_block_and_checked_at_together() -> None:
     `checked_at` together, so the next round does not take the item again (#4049)."""
     store = InMemoryRoadmapStore(repo=REPO)
     number, check = _checked_item(store)
-    store.fail_write(at=2, error=stop_error())
+    store.fail_write(at=3, error=stop_error())
 
     with pytest.raises(RoadmapRunError) as stopped:
         AlternativesWriter(store, REPO).settle(check)
@@ -98,4 +98,4 @@ def test_a_check_is_one_write_that_holds_the_block_and_the_marks_then_the_commen
         store.issues()[0].labels,
         CONST_ROADMAP_ALTERNATIVES_START_MARKER in item.body,
         item.job_record.get(AlternativesRecordKey.CHECKED_AT),
-    ) == (["set_marks", "comment"], labels, True, NOW.isoformat())
+    ) == (["set_marks", "set_marks", "comment"], labels, True, NOW.isoformat())

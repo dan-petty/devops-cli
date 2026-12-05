@@ -206,6 +206,10 @@ class RefineRecordKey(StrEnum):
     CANNOT_BUILD = "refine.cannot_build"
     # The hash of resolve's answers that refine's last round read (#4806).
     RESOLVE_ANSWERS_HASH = "refine.resolve_answers_hash"
+    JOB = "refine.job"
+    JOB_AT = "refine.job_at"
+    JOB_DEADLINE = "refine.job_deadline"
+    JOB_RESULT = "refine.job_result"
 
 
 class JudgeVerdict(StrEnum):
@@ -255,6 +259,10 @@ class AlternativesRecordKey(StrEnum):
     FAILED_REASON = "alternatives.failed_reason"
     REFS = "alternatives.refs"
     BRAIN_USED = "alternatives.brain_used"
+    JOB = "alternatives.job"
+    JOB_AT = "alternatives.job_at"
+    JOB_DEADLINE = "alternatives.job_deadline"
+    JOB_RESULT = "alternatives.job_result"
 
 
 class StageRecordKey(StrEnum):
@@ -460,6 +468,9 @@ class ImplementRecordKey(StrEnum):
     SPEND = "implement.spend"
     SPEND_COUNTED = "implement.spend_counted"
     JOB = "implement.job"
+    JOB_AT = "implement.job_at"
+    JOB_DEADLINE = "implement.job_deadline"
+    JOB_RESULT = "implement.job_result"
     JOB_STATE = "implement.job_state"
     JOB_DIGEST = "implement.job_digest"
     DIGEST_CLEARS = "implement.digest_clears"
@@ -476,6 +487,10 @@ class RetitleRecordKey(StrEnum):
     with a long title. The selection leaves out the item while the hash holds."""
 
     SKIPPED = "retitle.skipped"
+    JOB = "retitle.job"
+    JOB_AT = "retitle.job_at"
+    JOB_DEADLINE = "retitle.job_deadline"
+    JOB_RESULT = "retitle.job_result"
 
 
 class IntakeRecordKey(StrEnum):
@@ -490,6 +505,10 @@ class IntakeRecordKey(StrEnum):
 
     JEV_SHADOW = "intake.jev_shadow"
     DUPLICATE_OF = "intake.duplicate_of"
+    JOB = "intake.job"
+    JOB_AT = "intake.job_at"
+    JOB_DEADLINE = "intake.job_deadline"
+    JOB_RESULT = "intake.job_result"
 
 
 class ConsolidateRecordKey(StrEnum):

@@ -331,8 +331,11 @@ def test_stage_row_skips_item_that_left_and_continues(
 
     with caplog.at_level(logging.WARNING):
         with monkeypatch.context() as m:
+            from devops_cli.roadmap.checkout import recover_checkouts
+
             m.setattr(store, "set_field", _fail_gone_hooks)
             result = run_stage_round(store, repo=REPO, source=stage_repo.clone, jobs=jobs, now=NOW)
+            recover_checkouts(store, repo=REPO, jobs=jobs, now=NOW)
         walked = walk_named([gw_item, stay_item], _walk_judge, limit=2)
         store.leave(gone_fail)
         stage_mod._record_failures(
