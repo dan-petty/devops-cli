@@ -1,0 +1,56 @@
+{
+  "step": "resolve.question_class",
+  "model": "typesafe/jev-1.14",
+  "fitted": "2026-12-05",
+  "cases": 87,
+  "cuts": {
+    "K_TOOL": {
+      "continue_below": 1.0,
+      "flag_at": 1.0,
+      "pinned": false
+    },
+    "K_REC": {
+      "continue_below": 1.0,
+      "flag_at": 1.0,
+      "pinned": false
+    },
+    "K_DOC": {
+      "continue_below": 1.0,
+      "flag_at": 1.0,
+      "pinned": false
+    },
+    "K_BP": {
+      "continue_below": 1.0,
+      "flag_at": 1.0,
+      "pinned": false
+    },
+    "P_STEP": {
+      "continue_below": 1.0,
+      "flag_at": 1.0,
+      "pinned": false
+    },
+    "OWNER": {
+      "continue_below": 0.475,
+      "flag_at": 0.9,
+      "pinned": false
+    }
+  },
+  "report": {
+    "rules_date": "2026-12-03",
+    "halves_passed": true,
+    "second_half": {
+      "cases": 42,
+      "skipped": 37,
+      "lost": 0
+    },
+    "label_counts": {
+      "K_TOOL": 15,
+      "K_REC": 15,
+      "K_DOC": 16,
+      "K_BP": 12,
+      "P_STEP": 19,
+      "OWNER": 10
+    }
+  },
+  "pinned": false
+}

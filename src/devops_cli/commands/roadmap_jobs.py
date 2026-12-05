@@ -340,9 +340,11 @@ def resolve_cmd(
     from devops_cli.config.settings import load_settings
     from devops_cli.roadmap.refine.refine import inspect_checkout
     from devops_cli.roadmap.resolve_answer import AgentAnswerer, CheckoutSources, SpendCap
+    from devops_cli.roadmap.resolve_question_class import question_class_of
 
     with _exit_on_failure("Could not resolve open questions"):
-        limits = load_settings().roadmap.resolve
+        settings = load_settings()
+        limits = settings.roadmap.resolve
         sha = inspect_checkout(source, target)
         _, store = _open_store(target)
         answerer = AgentAnswerer(
@@ -363,6 +365,7 @@ def resolve_cmd(
             limit=limit,
             plan_only=plan_only,
             max_questions=limits.max_questions,
+            question_chain=question_class_of(settings),
         )
     write_stdout(job.render_resolve_plan(result) + "\n")
 

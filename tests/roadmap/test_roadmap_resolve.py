@@ -592,3 +592,23 @@ def test_read_owner_decisions_uses_repo_root_when_installed_outside_src_tree(
     monkeypatch.setattr(resolve_mod, "find_repo_root", lambda: empty_root)
     monkeypatch.setattr(resolve_mod, "_DEFAULT_ADR_0038", adr)
     assert read_owner_decisions() == decisions
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Who approves the model spend and runs the live eval commands?",
+        "Does the owner approve the cloud spend for the baseline runs?",
+        "Does the first paid comparison run need a person?",
+        "Who lifts the park or accepts the spend of the baseline run of #3566?",
+        "What is the maximum allowed cost rise?",
+    ],
+)
+def test_spend_approvals_paid_runs_and_cost_rises_classify_as_owner(question: str) -> None:
+    """Approvals of spend, paid runs, and cost rises classify as OWNER under spend caps (#8283)."""
+    classified = classify_question(question, source="key_questions")
+
+    assert (classified.question_class, classified.owner_class) == (
+        QuestionClass.OWNER,
+        "spend caps",
+    )
