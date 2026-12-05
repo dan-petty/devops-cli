@@ -1,6 +1,22 @@
 {
   "annotations": {
-    "list": []
+    "list": [
+      {
+        "builtIn": 0,
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "enable": true,
+        "expr": "sum by (name) (increase(argocd_app_sync_total{phase=\"Succeeded\", name=\"devops\"}[2m])) > 0",
+        "hide": false,
+        "iconColor": "text",
+        "name": "Deploys",
+        "placement": "inControlsMenu",
+        "step": "60s",
+        "titleFormat": "{{name}} sync"
+      }
+    ]
   },
   "editable": true,
   "fiscalYearStartMonth": 0,
