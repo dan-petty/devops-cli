@@ -1,10 +1,10 @@
 """Find a delivered issue that a living document still names as pending (#4912).
 
-A pull request that adds the change folder of issue N delivers N. A hand-written or generated
-document, or an ADR in force, that names N in a sentence with a pending cue is then wrong, which
-breaks the rule that a pull request repairs the documents that its change makes wrong. The check
-reads the paths of the change folders that the branch adds, and the text of the documents. It sends
-no request to GitHub.
+A pull request that adds the archived change folder of issue N delivers N (#8320). A hand-written
+or generated document, or an ADR in force, that names N in a sentence with a pending cue is then
+wrong, which breaks the rule that a pull request repairs the documents that its change makes wrong.
+The check reads the paths of the archived change folders that the branch adds, and the text of the
+documents. It sends no request to GitHub.
 """
 
 from __future__ import annotations
@@ -20,7 +20,6 @@ from devops_cli.config.constants import (
     CONST_GIT_MAIN_BRANCH,
     CONST_GIT_REMOTE_ORIGIN,
     CONST_OPENSPEC_ARCHIVED_FOLDER_RE,
-    CONST_OPENSPEC_CHANGE_FOLDER_RE,
     CONST_OPENSPEC_CHANGES_DIR,
     CONST_ROADMAP_ADR_DIRECTORY,
 )
@@ -46,7 +45,6 @@ STALE_ISSUE_PENDING_CUES: Final[tuple[str, ...]] = (
     r"\bawaits #{issue}\b",
     r"\bwaits for #{issue}\b",
 )
-_ACTIVE_FOLDER: Final = re.compile(CONST_OPENSPEC_CHANGE_FOLDER_RE)
 _ARCHIVED_FOLDER: Final = re.compile(CONST_OPENSPEC_ARCHIVED_FOLDER_RE)
 _ISSUE_REFERENCE: Final = re.compile(r"#(\d+)\b")
 _ISSUE_PLACEHOLDER: Final = "{issue}"
@@ -54,11 +52,9 @@ _SENTENCE_BOUNDARY: Final = re.compile(r"(?<=[.!?])\s+(?=[^a-z\s])")
 
 
 def _delivered_issues(added_paths: Iterable[str]) -> set[int]:
-    """The issue numbers of the change folders that the added paths name."""
+    """The issue numbers of the archived change folders that the added paths name."""
     listing = "\n".join(added_paths)
-    return set(folders_by_issue(listing, _ACTIVE_FOLDER)) | set(
-        folders_by_issue(listing, _ARCHIVED_FOLDER)
-    )
+    return set(folders_by_issue(listing, _ARCHIVED_FOLDER))
 
 
 def _matching_cue(sentence: str, issue: int) -> str | None:

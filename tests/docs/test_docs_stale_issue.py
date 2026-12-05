@@ -8,7 +8,12 @@ import pytest
 
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 
-_ACTIVE = "openspec/changes/2162-mutation-runs-decide-which-of-the/proposal.md"
+_ACTIVE = "openspec/changes/4563-shared-github-budget/proposal.md"
+_ACTIVE_2162 = "openspec/changes/2162-mutation-runs-decide-which-of-the/proposal.md"
+_ARCHIVED_2162 = (
+    "openspec/changes/archive/2026-12-03-2162-mutation-runs-decide-which-of-the/proposal.md"
+)
+_ARCHIVED_4563 = "openspec/changes/archive/2026-12-03-4563-shared-github-budget/proposal.md"
 _ARCHIVED = "openspec/changes/archive/2026-10-23-1847-openspec-change-folders/proposal.md"
 _ARCHIVED_RECORD = "openspec/changes/archive/2026-10-23-1847-openspec-change-folders/tasks.md"
 
@@ -27,14 +32,23 @@ def test_pending_cue_list_holds_the_seven_cues_of_the_issue() -> None:
     assert len(STALE_ISSUE_PENDING_CUES) == 7
 
 
-def test_change_folder_and_pending_cue_fails(tmp_path: Path) -> None:
-    """A delivered issue on a line with a pending cue is a finding with its file, line, issue, and cue."""
+def test_active_part_folder_gives_no_finding(tmp_path: Path) -> None:
+    """An added active change folder is a plan or part delivery, so it flags no pending line."""
     from devops_cli.docs.stale_issue import check_stale_issue_cues
 
-    _write(tmp_path, "docs/TESTING.md", "Not yet (#2162)\n")
+    _write(tmp_path, "docs/CLUSTER.md", "once #4563 lands\n")
 
-    assert check_stale_issue_cues(tmp_path, [_ACTIVE]) == [
-        'docs/TESTING.md:1: #2162 with "not yet"'
+    assert check_stale_issue_cues(tmp_path, [_ACTIVE]) == []
+
+
+def test_archive_folder_and_pending_cue_fails(tmp_path: Path) -> None:
+    """An archived change folder on a line with a pending cue fails with its file, line, issue, and cue."""
+    from devops_cli.docs.stale_issue import check_stale_issue_cues
+
+    _write(tmp_path, "docs/CLUSTER.md", "until #4563 lands\n")
+
+    assert check_stale_issue_cues(tmp_path, [_ARCHIVED_4563]) == [
+        'docs/CLUSTER.md:1: #4563 with "until"'
     ]
 
 
@@ -79,7 +93,7 @@ def test_another_issue_number_passes(tmp_path: Path) -> None:
 
     _write(tmp_path, "docs/TESTING.md", "Not yet (#9999)\n")
 
-    assert check_stale_issue_cues(tmp_path, [_ACTIVE]) == []
+    assert check_stale_issue_cues(tmp_path, [_ARCHIVED_2162]) == []
 
 
 def test_no_added_change_folder_reports_nothing(tmp_path: Path) -> None:
@@ -97,7 +111,7 @@ def test_line_with_no_pending_cue_passes(tmp_path: Path) -> None:
 
     _write(tmp_path, "docs/TESTING.md", "Delivered in #2162.\n")
 
-    assert check_stale_issue_cues(tmp_path, [_ACTIVE]) == []
+    assert check_stale_issue_cues(tmp_path, [_ARCHIVED_2162]) == []
 
 
 def test_generated_document_and_adr_in_force_are_scanned(tmp_path: Path) -> None:
@@ -112,7 +126,7 @@ def test_generated_document_and_adr_in_force_are_scanned(tmp_path: Path) -> None
     )
     _write(tmp_path, "openspec/specs/docs-reference-checks/spec.md", "Not yet (#2162)\n")
 
-    assert check_stale_issue_cues(tmp_path, [_ACTIVE]) == [
+    assert check_stale_issue_cues(tmp_path, [_ARCHIVED_2162]) == [
         'docs/CLI_REFERENCE.md:3: #2162 with "not yet"',
         'docs/adr/0003-a-record-in-force.md:7: #2162 with "not yet"',
     ]
@@ -124,10 +138,10 @@ def test_no_request_to_github(tmp_path: Path, process_fake: ProcessFake) -> None
 
     process_fake.answer(
         lambda call: "diff" in call.argv,
-        ProcessAnswer(returncode=0, stdout=f"{_ACTIVE}\n{_ARCHIVED}\n"),
+        ProcessAnswer(returncode=0, stdout=f"{_ACTIVE_2162}\n{_ARCHIVED}\n"),
     )
 
-    assert added_change_folder_paths(tmp_path) == [_ACTIVE, _ARCHIVED]
+    assert added_change_folder_paths(tmp_path) == [_ACTIVE_2162, _ARCHIVED]
     assert [call.argv for call in process_fake.calls] == [
         (
             "git",
@@ -166,7 +180,8 @@ def test_cue_list_reports_the_census_lines_and_no_prose(tmp_path: Path) -> None:
     from devops_cli.docs.stale_issue import check_stale_issue_cues
 
     delivered = [
-        f"openspec/changes/{issue}-census/proposal.md" for issue in (1562, 1721, 1723, 2174)
+        f"openspec/changes/archive/2026-12-03-{issue}-census/proposal.md"
+        for issue in (1562, 1721, 1723, 2174)
     ]
     _write(
         tmp_path,
@@ -196,7 +211,7 @@ def test_check_docs_reports_the_stale_issue_cue(tmp_path: Path, process_fake: Pr
     _write(tmp_path, "docs/TESTING.md", "Not yet (#2162)\n")
     process_fake.answer(
         lambda call: "git" in call.argv and "diff" in call.argv,
-        ProcessAnswer(returncode=0, stdout=f"{_ACTIVE}\n"),
+        ProcessAnswer(returncode=0, stdout=f"{_ARCHIVED_2162}\n"),
     )
 
     ok, errors = DocGenerator(tmp_path).check_docs(
@@ -219,7 +234,7 @@ def test_cue_in_another_sentence_gives_no_finding(tmp_path: Path) -> None:
         "The plan landed (#2162). The row waits until a person stops it.\n",
     )
 
-    assert check_stale_issue_cues(tmp_path, [_ACTIVE]) == []
+    assert check_stale_issue_cues(tmp_path, [_ARCHIVED_2162]) == []
 
 
 def test_cue_in_the_issue_sentence_gives_a_finding(tmp_path: Path) -> None:
@@ -228,7 +243,7 @@ def test_cue_in_the_issue_sentence_gives_a_finding(tmp_path: Path) -> None:
 
     _write(tmp_path, "docs/TESTING.md", "The row waits until a person stops it (#2162).\n")
 
-    assert len(check_stale_issue_cues(tmp_path, [_ACTIVE])) == 1
+    assert len(check_stale_issue_cues(tmp_path, [_ARCHIVED_2162])) == 1
 
 
 def test_the_finding_names_the_issue_and_the_cue(tmp_path: Path) -> None:
@@ -241,7 +256,9 @@ def test_the_finding_names_the_issue_and_the_cue(tmp_path: Path) -> None:
         "See v0.279.4 e.g. the row waits until a person stops it (#2162).\n",
     )
 
-    assert check_stale_issue_cues(tmp_path, [_ACTIVE]) == ['docs/TESTING.md:1: #2162 with "until"']
+    assert check_stale_issue_cues(tmp_path, [_ARCHIVED_2162]) == [
+        'docs/TESTING.md:1: #2162 with "until"'
+    ]
 
 
 def test_adr_with_status_history_entry_for_issue_allows_frozen_body_cue(tmp_path: Path) -> None:
@@ -258,7 +275,7 @@ def test_adr_with_status_history_entry_for_issue_allows_frozen_body_cue(tmp_path
         "2026-12-05: Fact out of date: #2162 landed (#2162).\n",
     )
 
-    assert check_stale_issue_cues(tmp_path, [_ACTIVE]) == []
+    assert check_stale_issue_cues(tmp_path, [_ARCHIVED_2162]) == []
 
 
 def test_adr_with_unrelated_status_history_still_fails_body_cue(tmp_path: Path) -> None:
@@ -275,6 +292,6 @@ def test_adr_with_unrelated_status_history_still_fails_body_cue(tmp_path: Path) 
         "2026-12-01: Fact out of date: #9999 changed something else (#9999).\n",
     )
 
-    assert check_stale_issue_cues(tmp_path, [_ACTIVE]) == [
+    assert check_stale_issue_cues(tmp_path, [_ARCHIVED_2162]) == [
         'docs/adr/0028-sample.md:7: #2162 with "until"'
     ]
