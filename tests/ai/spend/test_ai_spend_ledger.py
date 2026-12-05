@@ -1034,7 +1034,7 @@ def test_the_report_counts_a_gateway_call_as_local_by_the_backend_that_served_it
     (#1631)."""
     ledger = SpendLedger(db_path=tmp_path / "spend.db")
     for served_by, cost in (
-        ("http://ollama-16gib.llm.svc.cluster.local:11434", 0.0),
+        ("http://ollama-16gib.ollama.svc.cluster.local:11434", 0.0),
         ("https://api.openai.com", 2.5),
     ):
         ledger.record_request(
@@ -1454,7 +1454,7 @@ def test_spend_ledger_period_report_validation_and_defaults(tmp_path: Path) -> N
         (None, "openrouter/deepseek/deepseek-v4.1-flash-1017:floor", "openrouter"),
         (None, "anthropic/claude-sonnet-5-5", "anthropic"),
         (
-            "http://ollama-48gib-fast.llm.svc.cluster.local:11434",
+            "http://ollama-48gib-fast.ollama.svc.cluster.local:11434",
             "ollama_chat/qwen3.8:27b",
             "ollama-48gib-fast",
         ),

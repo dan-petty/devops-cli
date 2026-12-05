@@ -33,6 +33,7 @@ from devops_cli.config.defaults import (
     DEFAULT_K8S_STACK,
     DEFAULT_OLLAMA_CLUSTER_SERVICE,
     DEFAULT_OLLAMA_EMBEDDING_CLUSTER_SERVICE,
+    DEFAULT_OLLAMA_NAMESPACE,
     DEFAULT_OLLAMA_PORT,
     DEFAULT_OPEN_WEBUI_PORT,
     DEFAULT_OTEL_PORT,
@@ -512,10 +513,12 @@ def _configure_llm_stack_urls(
     from devops_cli.config.defaults import DEFAULT_QDRANT_URL
 
     raw_ollama = _detect_service_url(
-        DEFAULT_OLLAMA_CLUSTER_SERVICE, "llm", context=effective_context
+        DEFAULT_OLLAMA_CLUSTER_SERVICE, DEFAULT_OLLAMA_NAMESPACE, context=effective_context
     )
     raw_embedding = _detect_service_url(
-        DEFAULT_OLLAMA_EMBEDDING_CLUSTER_SERVICE, "llm", context=effective_context
+        DEFAULT_OLLAMA_EMBEDDING_CLUSTER_SERVICE,
+        DEFAULT_OLLAMA_NAMESPACE,
+        context=effective_context,
     )
     raw_webui = _detect_service_url("open-webui", "llm", context=effective_context)
     raw_qdrant = _detect_service_url("qdrant", "llm", context=effective_context)
@@ -1037,7 +1040,12 @@ def _collect_port_forward_services(
     if "llm" in selected_stacks:
         services.extend(
             [
-                ("llm", f"svc/{DEFAULT_OLLAMA_CLUSTER_SERVICE}", ports["ollama"], 11434),
+                (
+                    DEFAULT_OLLAMA_NAMESPACE,
+                    f"svc/{DEFAULT_OLLAMA_CLUSTER_SERVICE}",
+                    ports["ollama"],
+                    11434,
+                ),
                 ("llm", "svc/open-webui", ports["open_webui"], 8080),
                 ("llm", "svc/qdrant", ports["qdrant"], 6333),
                 ("llm", "svc/valkey", ports["valkey"], 6379),

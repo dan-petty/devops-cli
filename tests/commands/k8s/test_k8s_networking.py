@@ -286,7 +286,7 @@ def test_ollama_is_forwarded_and_detected_through_one_service(
     forward answers on localhost."""
     ports = dict.fromkeys(("ollama", "open_webui", "qdrant", "valkey"), DEFAULT_OLLAMA_PORT)
     cluster.core.answers["list_namespaced_service"] = [
-        service(DEFAULT_OLLAMA_CLUSTER_SERVICE, "llm", port=DEFAULT_OLLAMA_PORT)
+        service(DEFAULT_OLLAMA_CLUSTER_SERVICE, "ollama", port=DEFAULT_OLLAMA_PORT)
     ]
     process_fake.answer("kubectl", ProcessAnswer(returncode=1))
     process_fake.answer("minikube", ProcessAnswer(returncode=1))
@@ -305,10 +305,15 @@ def test_ollama_is_forwarded_and_detected_through_one_service(
     ]
     assert (
         forwarded,
-        ("llm", DEFAULT_OLLAMA_CLUSTER_SERVICE) in reads,
+        ("ollama", DEFAULT_OLLAMA_CLUSTER_SERVICE) in reads,
         settings.ai.ollama_urls if "ai.ollama_urls" in configured else None,
     ) == (
-        ("llm", f"svc/{DEFAULT_OLLAMA_CLUSTER_SERVICE}", DEFAULT_OLLAMA_PORT, DEFAULT_OLLAMA_PORT),
+        (
+            "ollama",
+            f"svc/{DEFAULT_OLLAMA_CLUSTER_SERVICE}",
+            DEFAULT_OLLAMA_PORT,
+            DEFAULT_OLLAMA_PORT,
+        ),
         True,
         saved,
     )
@@ -712,8 +717,8 @@ def test_configure_urls_writes_embedding_ollama_urls(
     tcp_probe.listen("192.0.2.10", 11434)
     tcp_probe.listen("192.0.2.11", 11434)
     cluster.core.answers["list_namespaced_service"] = [
-        service("ollama-fast", "llm", port=11434, load_balancer="192.0.2.10"),
-        service("ollama-24gib-embed-gpu0", "llm", port=11434, load_balancer="192.0.2.11"),
+        service("ollama-fast", "ollama", port=11434, load_balancer="192.0.2.10"),
+        service("ollama-24gib-embed-gpu0", "ollama", port=11434, load_balancer="192.0.2.11"),
     ]
     settings = Settings()
     configured: dict[str, str] = {}

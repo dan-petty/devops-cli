@@ -21,7 +21,7 @@ _GATEWAY_CONFIG: Final[str] = (
     "  - model_name: example-chat\n"
     "    litellm_params:\n"
     "      model: ollama_chat/qwen3.8:27b\n"
-    "      api_base: http://ollama-48gib-fast.llm.svc.cluster.local:11434\n"
+    "      api_base: http://ollama-48gib-fast.ollama.svc.cluster.local:11434\n"
     + "".join(f"  {line}\n" for line in _REGION.splitlines())
     + "router_settings:\n"
     "  routing_strategy: least-busy\n"

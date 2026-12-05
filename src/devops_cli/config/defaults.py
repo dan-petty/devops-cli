@@ -154,17 +154,16 @@ DEFAULT_AI_GATEWAY_URL: str = "http://localhost:4000/v1"
 # The default Ollama Service (llm/profiles/services.yaml of the environment tree): the fast tier's
 # speed Service. It names no VRAM size, so a host change moves its selector and not this name
 # (#1637).
+DEFAULT_OLLAMA_NAMESPACE: str = "ollama"
 DEFAULT_OLLAMA_CLUSTER_SERVICE: str = "ollama-fast"
 DEFAULT_OLLAMA_CLUSTER_URL: str = (
-    f"http://{DEFAULT_OLLAMA_CLUSTER_SERVICE}.llm.svc.cluster.local:11434"
+    f"http://{DEFAULT_OLLAMA_CLUSTER_SERVICE}.{DEFAULT_OLLAMA_NAMESPACE}.svc.cluster.local:11434"
 )
 # The Service of an Ollama instance that serves embedding models. The default Service above names
 # a tier that loads one chat model and no embedding model (#3567). The Service name comes from
 # the GPU thresholds (llm/profiles/gpu-thresholds.yaml of the environment tree).
 DEFAULT_OLLAMA_EMBEDDING_CLUSTER_SERVICE: str = "ollama-24gib-embed-gpu0"
-DEFAULT_OLLAMA_EMBEDDING_CLUSTER_URL: str = (
-    f"http://{DEFAULT_OLLAMA_EMBEDDING_CLUSTER_SERVICE}.llm.svc.cluster.local:11434"
-)
+DEFAULT_OLLAMA_EMBEDDING_CLUSTER_URL: str = f"http://{DEFAULT_OLLAMA_EMBEDDING_CLUSTER_SERVICE}.{DEFAULT_OLLAMA_NAMESPACE}.svc.cluster.local:11434"
 DEFAULT_AI_GATEWAY_ENABLED: bool = False
 DEFAULT_AI_GATEWAY_HEALTH_TIMEOUT_SECONDS: float = 5.0
 # `devops ai gateway tune`: the sweep runs in an ephemeral container attached to the gateway pod,
@@ -491,8 +490,8 @@ DEFAULT_HOST_SANDBOX_BINARY: Final[str] = "/usr/bin/bwrap"
 DEFAULT_PRE_ANALYSIS_WORKERS: int = 4
 DEFAULT_REVIEW_CONCURRENCY: int = 4
 DEFAULT_GATEWAY_REVIEW_SLOTS: dict[str, int] = {
-    "http://ollama-48gib-fast.llm.svc.cluster.local:11434": 1,
-    "http://ollama-64gib-standard.llm.svc.cluster.local:11434": 1,
+    "http://ollama-48gib-fast.ollama.svc.cluster.local:11434": 1,
+    "http://ollama-64gib-standard.ollama.svc.cluster.local:11434": 1,
 }
 DEFAULT_GATEWAY_REVIEW_CONCURRENCY: int = sum(DEFAULT_GATEWAY_REVIEW_SLOTS.values())
 # The longest a gateway chat request waits for one of those slots, as long as an Ollama lease.

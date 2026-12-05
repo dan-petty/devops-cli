@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 
 import yaml
 
-from devops_cli.config.defaults import DEFAULT_LLM_NAMESPACE
+from devops_cli.config.defaults import DEFAULT_OLLAMA_NAMESPACE
 from devops_cli.dry_run.requests import PlannedRequest
 
 
@@ -149,7 +149,7 @@ def plan_ollama_prune(
     )
 
 
-def read_ollama_pods(core: Any, namespace: str = DEFAULT_LLM_NAMESPACE) -> list[OllamaPod]:
+def read_ollama_pods(core: Any, namespace: str = DEFAULT_OLLAMA_NAMESPACE) -> list[OllamaPod]:
     """Read the Ollama pods in `namespace` with label `llm.devops.io/provider=ollama`."""
     pods = core.list_namespaced_pod(
         namespace=namespace, label_selector="llm.devops.io/provider=ollama"
@@ -182,7 +182,7 @@ def plan_ollama_prune_requests(
             "exec",
             *(["--context", context] if context else []),
             "-n",
-            DEFAULT_LLM_NAMESPACE,
+            DEFAULT_OLLAMA_NAMESPACE,
             f"<{target}-pod>",
             "--",
             "ollama",

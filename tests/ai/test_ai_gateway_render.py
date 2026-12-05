@@ -152,21 +152,21 @@ model_list:
   - model_name: devops-chat
     litellm_params:
       model: ollama_chat/qwen3.8:27b
-      api_base: http://ollama-16gib-fast.llm.svc.cluster.local:11434
+      api_base: http://ollama-16gib-fast.ollama.svc.cluster.local:11434
       model_info:
         max_input_tokens: 96000
       weight: 10
   - model_name: devops-chat
     litellm_params:
       model: ollama_chat/qwen3.8:27b
-      api_base: http://ollama-48gib-fast.llm.svc.cluster.local:11434
+      api_base: http://ollama-48gib-fast.ollama.svc.cluster.local:11434
       model_info:
         max_input_tokens: 128000
       weight: 5
   - model_name: devops-chat
     litellm_params:
       model: ollama_chat/qwen3.8:27b
-      api_base: http://ollama-64gib-standard.llm.svc.cluster.local:11434
+      api_base: http://ollama-64gib-standard.ollama.svc.cluster.local:11434
       model_info:
         max_input_tokens: 128000
       weight: 3
@@ -175,7 +175,7 @@ model_list:
   - model_name: devops-background
     litellm_params:
       model: ollama_chat/qwen3.8:27b
-      api_base: http://ollama-48gib-slow.llm.svc.cluster.local:11434
+      api_base: http://ollama-48gib-slow.ollama.svc.cluster.local:11434
       timeout: 1100
       num_retries: 0
 
@@ -393,7 +393,7 @@ def test_embedding_model_info_id_sets_service_name_from_api_base(tmp_path: Path)
   - model_name: qwen3-embedding:0.6b
     litellm_params:
       model: ollama/qwen3-embedding:0.6b
-      api_base: http://ollama-24gib-embed-gpu0.llm.svc.cluster.local:11434
+      api_base: http://ollama-24gib-embed-gpu0.ollama.svc.cluster.local:11434
       num_ctx: 8192
       order: 1
     model_info:
@@ -401,7 +401,7 @@ def test_embedding_model_info_id_sets_service_name_from_api_base(tmp_path: Path)
   - model_name: qwen3-embedding:0.6b
     litellm_params:
       model: ollama/qwen3-embedding:0.6b
-      api_base: http://ollama-24gib-embed-gpu1.llm.svc.cluster.local:11434
+      api_base: http://ollama-24gib-embed-gpu1.ollama.svc.cluster.local:11434
       num_ctx: 8192
       order: 1
     model_info:

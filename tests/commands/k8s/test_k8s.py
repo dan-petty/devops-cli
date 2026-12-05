@@ -3503,3 +3503,66 @@ def test_deploy_stack_resolves_trivy_operator_chart_version_from_application(
         upgrade[upgrade.index("--version") + 1],
         upgrade[upgrade.index("--namespace") + 1],
     ) == (True, "aquasecurity/trivy-operator", "0.38.1", "trivy-system")
+
+
+def test_ollama_namespace_constant_and_command_paths(
+    cluster: FakeCluster,
+    process_fake: ProcessFake,
+    tcp_probe: TcpProbe,
+) -> None:
+    """DEFAULT_OLLAMA_NAMESPACE targets ollama while DEFAULT_LLM_NAMESPACE stays llm (#5012)."""
+    from devops_cli.commands.k8s.networking import (
+        _collect_port_forward_services,
+        _configure_llm_stack_urls,
+    )
+    from devops_cli.config.defaults import (
+        DEFAULT_LLM_NAMESPACE,
+        DEFAULT_OLLAMA_CLUSTER_SERVICE,
+        DEFAULT_OLLAMA_NAMESPACE,
+    )
+    from devops_cli.config.settings import Settings
+    from devops_cli.k8s.ollama_prune import plan_ollama_prune_requests
+
+    assert DEFAULT_OLLAMA_NAMESPACE == "ollama"
+    assert DEFAULT_LLM_NAMESPACE == "llm"
+
+    ports = dict.fromkeys(
+        (
+            "argocd",
+            "grafana",
+            "prometheus",
+            "tempo",
+            "otel",
+            "pyroscope",
+            "ollama",
+            "open_webui",
+            "qdrant",
+            "valkey",
+        ),
+        11434,
+    )
+    forwarded = _collect_port_forward_services(["llm"], ports)
+    assert forwarded[0][0] == "ollama"
+    assert all(row[0] == "llm" for row in forwarded[1:])
+
+    process_fake.answer("kubectl", ProcessAnswer(returncode=1))
+    process_fake.answer("minikube", ProcessAnswer(returncode=1))
+    _ = tcp_probe
+    cluster.core.answers["list_namespaced_service"] = [
+        service(DEFAULT_OLLAMA_CLUSTER_SERVICE, "ollama", port=11434)
+    ]
+    _configure_llm_stack_urls(None, Settings(), {})
+    reads = [
+        (req["namespace"], req["name"])
+        for method, req in cluster.core.calls
+        if method == "read_namespaced_service"
+    ]
+    assert ("ollama", DEFAULT_OLLAMA_CLUSTER_SERVICE) in reads
+
+    requests = plan_ollama_prune_requests(
+        "model_list:\n"
+        "  - litellm_params:\n"
+        "      model: ollama/qwen3:8b\n"
+        "      api_base: http://ollama-fast.ollama.svc.cluster.local:11434\n"
+    )
+    assert all("ollama" in req.argv for req in requests)

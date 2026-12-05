@@ -23,8 +23,8 @@ from tests.support.fakes.http import WebFake
 
 def _fake_prometheus(expr: str) -> list[tuple[dict[str, str], float]]:
     """Answers shaped like Prometheus's for a pool of two Ollama nodes."""
-    ollama_0 = "http://ollama-0.ollama-nodes.llm.svc.cluster.local:11434/v1"
-    ollama_1 = "http://ollama-1.ollama-nodes.llm.svc.cluster.local:11434/v1"
+    ollama_0 = "http://ollama-0.ollama-nodes.ollama.svc.cluster.local:11434/v1"
+    ollama_1 = "http://ollama-1.ollama-nodes.ollama.svc.cluster.local:11434/v1"
     if "litellm_deployment_total_requests_total[" in expr:
         return [({"api_base": ollama_1}, 120.0), ({"api_base": ollama_0}, 30.0)]
     if "litellm_deployment_failure_responses_total" in expr:
@@ -69,8 +69,8 @@ def _fake_prometheus_http(request: httpx2.Request) -> httpx2.Response | None:
     if "/api/v1/query" not in str(request.url):
         return None
     expr = request.url.params.get("query", "")
-    ollama_0 = "http://ollama-0.ollama-nodes.llm.svc.cluster.local:11434/v1"
-    ollama_1 = "http://ollama-1.ollama-nodes.llm.svc.cluster.local:11434/v1"
+    ollama_0 = "http://ollama-0.ollama-nodes.ollama.svc.cluster.local:11434/v1"
+    ollama_1 = "http://ollama-1.ollama-nodes.ollama.svc.cluster.local:11434/v1"
     results: list[dict[str, Any]] = []
     if "litellm_deployment_total_requests_total[" in expr:
         results = [

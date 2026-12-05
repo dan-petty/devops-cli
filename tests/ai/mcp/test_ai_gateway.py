@@ -106,7 +106,7 @@ class TestGatewayRouter:
                             "virtual_model": "devops-chat",
                             "target_model": "qwen2.5-coder:7b",
                             "backend_type": "ollama",
-                            "backend_url": "http://ollama-fast.llm.svc.cluster.local:11434",
+                            "backend_url": "http://ollama-fast.ollama.svc.cluster.local:11434",
                         }
                     ],
                 }
@@ -129,7 +129,7 @@ class TestGatewayRouter:
                             "virtual_model": "devops-chat",
                             "target_model": "qwen3.8:27b",
                             "backend_type": "failover:ollama",
-                            "backend_url": "http://ollama-fast.llm.svc.cluster.local:11434",
+                            "backend_url": "http://ollama-fast.ollama.svc.cluster.local:11434",
                         }
                     ],
                 }

@@ -41,3 +41,9 @@ def test_embeddings_engine_uses_embedding_url_not_chat_url() -> None:
     config = AIConfig(provider="ollama", ollama_urls=[DEFAULT_OLLAMA_CLUSTER_URL])
     engine = EmbeddingsEngine(config)
     assert engine._get_ollama_urls() == [DEFAULT_OLLAMA_EMBEDDING_CLUSTER_URL]
+
+
+def test_default_ollama_urls_use_ollama_namespace() -> None:
+    """Default Ollama cluster URLs target the ollama Namespace (#5012)."""
+    assert DEFAULT_OLLAMA_CLUSTER_URL.endswith(".ollama.svc.cluster.local:11434")
+    assert DEFAULT_OLLAMA_EMBEDDING_CLUSTER_URL.endswith(".ollama.svc.cluster.local:11434")

@@ -548,7 +548,7 @@ def test_ai_calls_count_requests_tokens_and_spend_by_backend(
 @pytest.mark.parametrize(
     ("server", "served_by", "spent", "saved"),
     [
-        ("example.com:4000", "http://ollama-16gib.llm.svc.cluster.local:11434", False, True),
+        ("example.com:4000", "http://ollama-16gib.ollama.svc.cluster.local:11434", False, True),
         ("localhost:4000", "https://api.openai.com", True, False),
         ("localhost:4000", "http://10.0.0.1:8000", True, False),
         ("localhost:4000", "http://cloud.internal:8000", True, False),
@@ -721,7 +721,7 @@ def test_a_local_call_sends_its_tokens_as_local_and_no_price_of_its_own(
         provider="ollama",
         model="qwen2.5-coder:7b",
         server="http://localhost:11434",
-        served_by="http://ollama-0.ollama.llm.svc.cluster.local:11434",
+        served_by="http://ollama-0.ollama.ollama.svc.cluster.local:11434",
         prompt_tokens=1000,
         completion_tokens=200,
         cached=False,
@@ -848,7 +848,7 @@ def test_a_review_sends_its_duration_and_findings_by_severity_and_status(
 @pytest.mark.parametrize(
     ("served_by", "name"),
     [
-        ("http://ollama-16gib.llm.svc.cluster.local:11434", "ollama-16gib"),
+        ("http://ollama-16gib.ollama.svc.cluster.local:11434", "ollama-16gib"),
         ("ollama-0.ollama:11434", "ollama-0"),
         (None, ""),
     ],
@@ -862,7 +862,7 @@ def test_backends_are_named_by_their_hosts_first_label(served_by: str | None, na
     ("served_by", "served_model", "expected"),
     [
         (
-            "http://ollama-48gib-fast.llm.svc.cluster.local:11434",
+            "http://ollama-48gib-fast.ollama.svc.cluster.local:11434",
             "ollama_chat/qwen3.8:27b",
             "ollama-48gib-fast",
         ),

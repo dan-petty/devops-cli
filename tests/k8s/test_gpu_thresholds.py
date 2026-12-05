@@ -25,14 +25,14 @@ from devops_cli.k8s.gpu_thresholds import (
 
 runner = CliRunner()
 
-SLOW = "http://ollama-48gib-slow.llm.svc.cluster.local:11434"
+SLOW = "http://ollama-48gib-slow.ollama.svc.cluster.local:11434"
 
 _TEMPLATE = """\
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   name: ollama-48gib-slow
-  namespace: llm
+  namespace: ollama
   labels:
     app.kubernetes.io/name: ollama-48gib-slow
     llm.devops.io/provider: ollama
@@ -94,7 +94,7 @@ model_list:
   - model_name: devops-chat
     litellm_params:
       model: ollama_chat/qwen3.8:27b
-      api_base: http://ollama-64gib-standard.llm.svc.cluster.local:11434
+      api_base: http://ollama-64gib-standard.ollama.svc.cluster.local:11434
     model_info:
       max_input_tokens: 160000
   # BEGIN rendered by devops ai gateway render from gpu-thresholds.yaml
@@ -186,12 +186,12 @@ def test_a_tier_at_both_thresholds_runs_one_embedding_instance_per_gpu() -> None
         [
             (
                 "qwen3-embedding:0.6b",
-                "http://ollama-24gib-embed-gpu0.llm.svc.cluster.local:11434",
+                "http://ollama-24gib-embed-gpu0.ollama.svc.cluster.local:11434",
                 1,
             ),
             (
                 "qwen3-embedding:0.6b",
-                "http://ollama-24gib-embed-gpu1.llm.svc.cluster.local:11434",
+                "http://ollama-24gib-embed-gpu1.ollama.svc.cluster.local:11434",
                 1,
             ),
         ],
@@ -284,7 +284,7 @@ def test_the_two_thresholds_act_alone() -> None:
         ["ollama-48gib-embed"],
         "1",
         "1",
-        [("qwen3-embedding:0.6b", "http://ollama-48gib-embed.llm.svc.cluster.local:11434", 1)],
+        [("qwen3-embedding:0.6b", "http://ollama-48gib-embed.ollama.svc.cluster.local:11434", 1)],
         "1",
         "1",
         False,
