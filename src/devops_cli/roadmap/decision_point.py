@@ -559,8 +559,8 @@ class ResolverChain[T]:
         trial_name, candidate_name = entry
         cand_resp: StepDecision | DecisionResponse | None = None
         try:
-            (cand_resp,) = decide_all(
-                [req],
+            cand_resp = decide(
+                req,
                 model=self._candidate_model,
                 model_name=candidate_name,
                 settings=self._settings,
@@ -580,8 +580,8 @@ class ResolverChain[T]:
         trial_name, candidate_name = entry
         cand_resp: StepDecision | DecisionResponse | None = None
         try:
-            (cand_resp,) = await adecide_all(
-                [req],
+            cand_resp = await adecide(
+                req,
                 model=self._candidate_model,
                 model_name=candidate_name,
                 settings=self._settings,

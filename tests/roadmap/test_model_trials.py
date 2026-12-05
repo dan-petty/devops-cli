@@ -485,14 +485,14 @@ async def test_shadow_candidate_handles_async_and_scoring_errors(
         assert names["current_band"] == "flag"
         assert names["candidate_band"] == "continue"
 
-    real_adecide = dp_mod.adecide_all
+    real_adecide = dp_mod.adecide
 
     async def _fail_cand_adecide(*args: Any, **kwargs: Any) -> Any:
         if kwargs.get("model_name") == "typesafe/jev-2.0":
             raise TimeoutError("candidate timed out")
         return await real_adecide(*args, **kwargs)
 
-    monkeypatch.setattr(dp_mod, "adecide_all", _fail_cand_adecide)
+    monkeypatch.setattr(dp_mod, "adecide", _fail_cand_adecide)
     record_async_err = await chain.adecide({"count": 3}, subject=13)
     assert record_async_err.band is Band.FLAG
     assert record_async_err.candidate_band is None
@@ -555,14 +555,14 @@ def test_shadow_candidate_handles_sync_and_scoring_errors(
         settings=settings,
     )
 
-    real_decide = dp_mod.decide_all
+    real_decide = dp_mod.decide
 
     def _fail_cand_decide(*args: Any, **kwargs: Any) -> Any:
         if kwargs.get("model_name") == "typesafe/jev-2.0":
             raise TimeoutError("candidate timed out")
         return real_decide(*args, **kwargs)
 
-    monkeypatch.setattr(dp_mod, "decide_all", _fail_cand_decide)
+    monkeypatch.setattr(dp_mod, "decide", _fail_cand_decide)
     record_sync_err = chain.decide({"count": 3}, subject=12)
     assert record_sync_err.band is Band.FLAG
     assert record_sync_err.candidate_band is None
@@ -577,7 +577,7 @@ def test_shadow_candidate_handles_sync_and_scoring_errors(
             raise ValueError("bad probs")
         return real_probs(resp)
 
-    monkeypatch.setattr(dp_mod, "decide_all", real_decide)
+    monkeypatch.setattr(dp_mod, "decide", real_decide)
     monkeypatch.setattr(dp_mod, "probabilities_of", _fail_second_probs)
     record_bad_prob = chain.decide({"count": 3}, subject=14)
     assert record_bad_prob.band is Band.FLAG

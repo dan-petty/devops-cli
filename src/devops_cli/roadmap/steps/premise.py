@@ -37,7 +37,7 @@ from devops_cli.roadmap.decision_step import (
     FAILED,
     Band,
     band_of,
-    decide_all,
+    decide,
     probabilities_of,
 )
 from devops_cli.roadmap.phase import has_person_cause
@@ -385,8 +385,8 @@ def evaluate_premise_decision(
     if mode is not Mode.OFF and (model is not None or model_name):
         try:
             req = point.request(state)
-            (response,) = decide_all(
-                [req],
+            response = decide(
+                req,
                 model=model,
                 model_name=model_name or (model.model_name if model else ""),
                 settings=settings,
