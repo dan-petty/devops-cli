@@ -4531,7 +4531,8 @@ class RoadmapMessages:
                 "or raise roadmap.stage.planned_limit."
             ),
             "owner": (
-                'Answer it in a comment on #{number}: `gh issue comment {number} --body "<answer>"`'
+                "Answer it in a comment on #{number}: `devops gh issue comment {number} "
+                "--repo {repo} --body-file <file>`"
             ),
         }
     )
