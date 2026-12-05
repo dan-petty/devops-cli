@@ -437,3 +437,221 @@ def test_add_says_nothing_of_a_failed_reclaim_when_a_parallel_run_removed_the_wo
     assert report["reclaim_error"] is None
     assert new_dir.is_dir()
     assert "not reclaimed" not in " ".join(result.output.split())
+
+
+def test_clean_outside_merged_holder_names_pr_and_cleanup_commands(
+    cli: Cli, repo: Path, git: Git, github_api: GitHubApiFake, tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside-wt"
+    branch = "fix/7899-k8s-lint-folder-namespace"
+    tip = _worktree(git, repo, branch, outside)
+    request = _merged(github_api, tip, number=8300)
+
+    result = _add(cli, repo, issue=7899)
+    said = " ".join(result.output.split())
+    assert result.exit_code == 1
+    assert outside.is_dir()
+    assert (
+        branch
+        in subprocess.run(
+            ["git", "-C", str(repo), "branch", "--list", branch],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    )
+    assert github_api.requested == [request]
+    assert "#8300" in said
+    assert f"git worktree remove {outside}" in result.output
+    assert f"git branch -D {branch}" in result.output
+
+
+def test_outside_holder_with_ignored_data_gives_kept_reason_and_no_cleanup_commands(
+    cli: Cli, repo: Path, git: Git, github_api: GitHubApiFake, tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside-data"
+    branch = "fix/7899-k8s-lint-folder-namespace"
+    tip = _worktree(git, repo, branch, outside)
+    _merged(github_api, tip, number=8300)
+    (outside / ".gitignore").write_text("*.sqlite\n", encoding="utf-8")
+    git(outside, "add", ".gitignore")
+    git(outside, "commit", "-m", "ignore data")
+    (outside / "state.sqlite").write_text("data\n", encoding="utf-8")
+
+    result = _add(cli, repo, issue=7899)
+    said = " ".join(result.output.split())
+    assert result.exit_code == 1
+    assert "ignored data file" in said
+    assert github_api.requested == []
+    assert "git worktree remove" not in result.output
+    assert "git branch -D" not in result.output
+
+
+def test_locked_managed_holder_gives_prune_reason_and_no_cleanup_commands(
+    cli: Cli, repo: Path, git: Git, managed: Path, github_api: GitHubApiFake
+) -> None:
+    locked = managed / "w-7899"
+    branch = "fix/7899-k8s-lint-folder-namespace"
+    tip = _worktree(git, repo, branch, locked)
+    _merged(github_api, tip, number=8300)
+    git(repo, "worktree", "lock", "--reason", "held by agent", str(locked))
+
+    result = _add(cli, repo, issue=7899)
+    said = " ".join(result.output.split())
+    assert result.exit_code == 1
+    assert "locked (held by agent)" in said
+    assert github_api.requested == []
+    assert "git worktree remove" not in result.output
+    assert "git branch -D" not in result.output
+
+
+def test_outside_holder_with_commit_after_merged_head_states_unmerged_commit(
+    cli: Cli, repo: Path, git: Git, github_api: GitHubApiFake, tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside-ahead"
+    branch = "fix/7899-k8s-lint-folder-namespace"
+    _worktree(git, repo, branch, outside)
+    (outside / "extra.txt").write_text("more\n", encoding="utf-8")
+    git(outside, "add", "extra.txt")
+    git(outside, "commit", "-m", "extra commit")
+    tip = subprocess.run(
+        ["git", "-C", str(outside), "rev-parse", "HEAD"], check=True, capture_output=True, text=True
+    ).stdout.strip()
+    github_api.route("GET", PULLS_PATH.format(sha=tip), github_json([]))
+
+    result = _add(cli, repo, issue=7899)
+    said = " ".join(result.output.split())
+    assert result.exit_code == 1
+    assert "unmerged commit" in said
+    assert github_api.requested == [f"GET https://api.github.com{PULLS_PATH.format(sha=tip)}"]
+    assert "git worktree remove" not in result.output
+    assert "git branch -D" not in result.output
+
+
+def test_add_reuses_prune_merged_pull_decision_for_holder(
+    cli: Cli,
+    repo: Path,
+    git: Git,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from devops_cli.git import worktree_inventory
+
+    outside = tmp_path / "outside-patched"
+    branch = "fix/7899-k8s-lint-folder-namespace"
+    _worktree(git, repo, branch, outside)
+    monkeypatch.setattr(worktree_inventory, "merged_pull_of_commit", lambda *_a, **_kw: 9123)
+
+    result = _add(cli, repo, issue=7899)
+    said = " ".join(result.output.split())
+    assert result.exit_code == 1
+    assert "#9123" in said
+    assert f"git worktree remove {outside}" in result.output
+    assert f"git branch -D {branch}" in result.output
+
+
+def test_outside_holder_with_uncommitted_change_states_dirty_and_no_cleanup_commands(
+    cli: Cli, repo: Path, git: Git, github_api: GitHubApiFake, tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside-dirty"
+    branch = "fix/7899-k8s-lint-folder-namespace"
+    _worktree(git, repo, branch, outside)
+    (outside / "note.txt").write_text("wip\n", encoding="utf-8")
+
+    result = _add(cli, repo, issue=7899)
+    said = " ".join(result.output.split())
+    assert result.exit_code == 1
+    assert "dirty (1 uncommitted path)" in said
+    assert github_api.requested == []
+    assert "git worktree remove" not in result.output
+    assert "git branch -D" not in result.output
+
+
+def test_managed_holder_with_unmerged_commit_states_prune_refused_reason(
+    cli: Cli, repo: Path, git: Git, managed: Path, github_api: GitHubApiFake
+) -> None:
+    managed_wt = managed / "w-7899"
+    branch = "fix/7899-k8s-lint-folder-namespace"
+    _worktree(git, repo, branch, managed_wt)
+    (managed_wt / "extra.txt").write_text("more\n", encoding="utf-8")
+    git(managed_wt, "add", "extra.txt")
+    git(managed_wt, "commit", "-m", "extra commit")
+    tip = subprocess.run(
+        ["git", "-C", str(managed_wt), "rev-parse", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    github_api.route("GET", PULLS_PATH.format(sha=tip), github_json([]))
+
+    result = _add(cli, repo, issue=7899)
+    said = " ".join(result.output.split())
+    assert result.exit_code == 1
+    assert "has an unmerged commit" in said
+    assert "git worktree remove" not in result.output
+    assert "git branch -D" not in result.output
+
+
+def test_outside_holder_api_error_treats_commit_as_unmerged(
+    cli: Cli, repo: Path, git: Git, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from devops_cli.exceptions.base import DevOpsCLIError
+    from devops_cli.git import worktree_inventory
+
+    outside = tmp_path / "outside-api-err"
+    branch = "fix/7899-k8s-lint-folder-namespace"
+    _worktree(git, repo, branch, outside)
+
+    def _boom(*_a: object, **_kw: object) -> int | None:
+        raise DevOpsCLIError("rate limited")
+
+    monkeypatch.setattr(worktree_inventory, "merged_pull_of_commit", _boom)
+
+    result = _add(cli, repo, issue=7899)
+    said = " ".join(result.output.split())
+    assert result.exit_code == 1
+    assert "unmerged commit" in said
+    assert "git worktree remove" not in result.output
+    assert "git branch -D" not in result.output
+
+
+def test_outside_holder_with_unknown_dirty_or_data_state_no_cleanup_commands(
+    cli: Cli, repo: Path, git: Git, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from devops_cli.git import worktree_add, worktree_inventory
+    from devops_cli.git.worktree_inventory import WorktreeEntry
+
+    outside = tmp_path / "outside-unknown"
+    branch = "fix/7899-k8s-lint-folder-namespace"
+    _worktree(git, repo, branch, outside)
+    real_enrich = worktree_add.enrich_worktree_entry
+    monkeypatch.setattr(worktree_inventory, "merged_pull_of_commit", lambda *_a, **_kw: 99)
+
+    dirty_unknown_mode = True
+    monkeypatch.setattr(
+        worktree_add,
+        "enrich_worktree_entry",
+        lambda r, info: (
+            WorktreeEntry(
+                path=str(info.path),
+                head=info.head,
+                branch=info.branch,
+                ahead=0,
+                dirty=None,
+                locked=False,
+            )
+            if dirty_unknown_mode and Path(info.path) == outside.resolve()
+            else real_enrich(r, info)
+        ),
+    )
+    dirty_unknown = _add(cli, repo, issue=7899)
+    assert dirty_unknown.exit_code == 1
+    assert "dirty state unknown" in " ".join(dirty_unknown.output.split())
+    assert "git worktree remove" not in dirty_unknown.output
+
+    dirty_unknown_mode = False
+    monkeypatch.setattr(worktree_add, "ignored_data_files", lambda _path: None)
+    data_unknown = _add(cli, repo, issue=7899)
+    assert data_unknown.exit_code == 1
+    assert "ignored data files are unknown" in " ".join(data_unknown.output.split())
+    assert "git worktree remove" not in data_unknown.output

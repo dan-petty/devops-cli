@@ -43,6 +43,7 @@ from devops_cli.core.repo import get_repo_origin_name, resolve_data_path
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions.base import DevOpsCLIError
 from devops_cli.exceptions.git import GitOperationError
+from devops_cli.git import worktree_inventory
 from devops_cli.git.branch_authors import LOG_FORMAT, person_authors
 from devops_cli.git.branch_form import (
     BranchParts,
@@ -54,8 +55,11 @@ from devops_cli.git.branch_form import (
 from devops_cli.git.worktree_inventory import (
     CONST_REFS_HEADS_PREFIX,
     WorktreeEntry,
+    WorktreeInfo,
     WorktreePruneItem,
+    enrich_worktree_entry,
     git_message,
+    ignored_data_files,
     inventory_worktrees,
     list_worktree_infos,
     plan_prune,
@@ -74,12 +78,15 @@ logger = logging.getLogger(__name__)
 class ReclaimResult(BaseModel):
     """What the reclaim of merged worktrees did: the worktrees it removed, the worktrees it kept
     for a reason of scope (`kept`: outside the managed folder, or holding ignored data files), the
+    managed worktrees `prune` kept (`refused`: locked, dirty, or no merged pull request), the
     GitHub reads that a dry run lists, and the reason it removed nothing when it could not run."""
 
     removed: list[WorktreePruneItem] = Field(default_factory=list)
     kept: list[WorktreePruneItem] = Field(default_factory=list)
+    refused: list[WorktreePruneItem] = Field(default_factory=list)
     requests: list[str] = Field(default_factory=list)
     error: str | None = None
+    enabled: bool = False
 
 
 class WorktreeAddReport(BaseModel):
@@ -132,16 +139,99 @@ def _require_origin(repo_root: Path) -> None:
         raise _failure(MESSAGES.repos.worktrees_add_no_origin)
 
 
-def local_holder(repo_root: Path, issue: int, directory: Path) -> str | None:
+def _matching_item_reason(items: list[WorktreePruneItem], path: str) -> str | None:
+    """Return the recorded prune/kept reason for `path`, matching resolved paths (#8351)."""
+    resolved = Path(path).resolve()
+    for item in items:
+        if Path(item.path).resolve() == resolved:
+            return item.reason
+    return None
+
+
+def _local_unsafe_reason(entry: WorktreeEntry) -> str | None:
+    """Return a local safety reason blocking cleanup, without GitHub requests (#8351)."""
+    if entry.locked:
+        return f"locked ({entry.lock_reason})" if entry.lock_reason else "locked"
+    if entry.dirty is None:
+        return "dirty state unknown (git status failed)"
+    if entry.dirty > 0:
+        plural = "s" if entry.dirty != 1 else ""
+        return f"dirty ({entry.dirty} uncommitted path{plural})"
+    files = ignored_data_files(Path(entry.path))
+    if files is None:
+        return MESSAGES.repos.worktrees_kept_data_unknown
+    if files:
+        return MESSAGES.repos.worktrees_kept_data.format(
+            count=len(files),
+            plural="s" if len(files) != 1 else "",
+            files=", ".join(files[:3])
+            + (f", ... (+{len(files) - 3} more)" if len(files) > 3 else ""),
+        )
+    return None
+
+
+def _worktree_holder_message(
+    repo_root: Path,
+    issue: int,
+    info: WorktreeInfo,
+    branch: str,
+    reclaim: ReclaimResult | None,
+) -> str:
+    """Build refusal message for a blocking holder, classifying safe merged worktrees (#8351)."""
+    if reclaim is None or not reclaim.enabled:
+        return MESSAGES.repos.worktrees_add_held_by_worktree.format(
+            issue=issue, path=info.path, branch=branch
+        )
+    entry = enrich_worktree_entry(repo_root, info)
+    if (unsafe := _local_unsafe_reason(entry)) is not None:
+        return MESSAGES.repos.worktrees_add_held_with_reason.format(
+            issue=issue, path=info.path, branch=branch, reason=unsafe
+        )
+    if (refused := _matching_item_reason(reclaim.refused, str(info.path))) is not None:
+        reason = (
+            f"has an unmerged commit ({refused})"
+            if refused == "no merged pull request has this commit as its head"
+            else refused
+        )
+        return MESSAGES.repos.worktrees_add_held_with_reason.format(
+            issue=issue, path=info.path, branch=branch, reason=reason
+        )
+    kept_reason = _matching_item_reason(reclaim.kept, str(info.path))
+    try:
+        pr_number = worktree_inventory.merged_pull_of_commit(
+            get_repo_origin_name(repo_root), entry.head, operation=_OPERATION
+        )
+    except DevOpsCLIError:
+        pr_number = None
+    if pr_number is not None:
+        return MESSAGES.repos.worktrees_add_held_merged.format(
+            issue=issue,
+            path=info.path,
+            branch=branch,
+            reason=kept_reason or "outside the managed folder",
+            pr=pr_number,
+        )
+    detail = "has an unmerged commit (no merged pull request has this commit as its head)"
+    full_reason = f"{kept_reason}; {detail}" if kept_reason else detail
+    return MESSAGES.repos.worktrees_add_held_with_reason.format(
+        issue=issue, path=info.path, branch=branch, reason=full_reason
+    )
+
+
+def local_holder(
+    repo_root: Path,
+    issue: int,
+    directory: Path,
+    *,
+    reclaim: ReclaimResult | None = None,
+) -> str | None:
     """Who holds `issue` in this repository, as a sentence: a worktree on a branch for it, or the
     standard directory of its worktree; None when nobody does. A local branch with no worktree
     holds nothing, since `prune` leaves such a branch after a merge."""
     for info in list_worktree_infos(repo_root):
         branch = info.branch.removeprefix(CONST_REFS_HEADS_PREFIX) if info.branch else None
-        if issue_of_branch(branch) == issue:
-            return MESSAGES.repos.worktrees_add_held_by_worktree.format(
-                issue=issue, path=info.path, branch=branch
-            )
+        if branch is not None and issue_of_branch(branch) == issue:
+            return _worktree_holder_message(repo_root, issue, info, branch, reclaim)
     if directory.exists():
         return MESSAGES.repos.worktrees_add_held_by_directory.format(issue=issue, path=directory)
     return None
@@ -373,7 +463,9 @@ def reclaim_merged_worktrees(repo_root: Path, *, dry_run: bool = False) -> Recla
         return ReclaimResult(
             removed=[item for item in report.items if item.status == "removed"],
             kept=kept,
+            refused=[item for item in report.items if item.status == "refused"],
             error="; ".join(failed) or None,
+            enabled=True,
         )
 
 
@@ -578,7 +670,8 @@ def add_worktree(
     reclaim = reclaim or ReclaimResult()
     directory = worktree_directory(issue, repo_root)
     _require_origin(repo_root)
-    if (held := local_holder(repo_root, issue, directory)) is not None:
+    holder_reclaim = None if dry_run else reclaim
+    if (held := local_holder(repo_root, issue, directory, reclaim=holder_reclaim)) is not None:
         raise _failure(held)
     if dry_run:
         branch = _new_branch(issue, type_, slug)
