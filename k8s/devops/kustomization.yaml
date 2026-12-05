@@ -30,6 +30,9 @@ resources:
 - cronworkflow-roadmap-resolve.yaml
 - workflowtemplate-roadmap-split.yaml
 - cronworkflow-roadmap-split.yaml
+- workflowtemplate-roadmap-docs.yaml
+- cronworkflow-roadmap-pages-health.yaml
+- cronworkflow-roadmap-docs-audit.yaml
 - workflowtemplate-grade-check.yaml
 - cronworkflow-grade-check.yaml
 - workflowtemplate-devops-cli-noop.yaml

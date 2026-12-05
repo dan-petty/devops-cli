@@ -215,7 +215,7 @@ the probe measured nothing. |
 |  | `devops argo workflows COMMAND [ARGS]...` | Argo Workflows management. |
 |  | `devops argo rollouts COMMAND [ARGS]...` | Argo Rollouts management. |
 | [**config**](commands/config.md) | `devops config show [OPTIONS]` | Print every setting that a variable sets and every credential. A credential shows as set or not set, never its value. |
-|  | `devops config get <key>` | Print a single configuration value. |
+|  | `devops config get [OPTIONS] <key>` | Print a single configuration value. |
 |  | `devops config set [OPTIONS] <key> <value>` | Set a configuration value. Credentials go to the OS keyring; omit VALUE to type one hidden. |
 |  | `devops config unset <key>` | Remove a key from the config file, also a key that stops the settings from loading. |
 |  | `devops config init [OPTIONS]` | Interactive first-time setup wizard. |

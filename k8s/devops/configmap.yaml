@@ -277,6 +277,11 @@ data:
         repos:
           - owner/repo
         limit: 5
+      # Scheduled docs-audit and pages-health step modes (#5159): start in `plan`.
+      docs_audit:
+        mode: plan
+      pages_health:
+        mode: plan
       implement:
         # The items that the job takes: bug and security items only (#7975).
         filter:

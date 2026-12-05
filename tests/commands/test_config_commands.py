@@ -58,6 +58,12 @@ def test_config_get_command(config: Callable[..., Path]) -> None:
     assert res_unk.exit_code == 1
     assert "Unknown config key" in res_unk.output
 
+    # JSON output for service.repos (#5159)
+    config(service={"repos": ["octo/a", "octo/b"]})
+    res_json = runner.invoke(config_app, ["get", "service.repos", "--json"])
+    assert res_json.exit_code == 0
+    assert res_json.output.strip() == '["octo/a","octo/b"]'
+
 
 def test_config_set_command(keyring_store: FakeKeyring) -> None:
     """Verify devops config set for regular and secret keys and error branches."""
