@@ -321,17 +321,17 @@ def _render_logql_results(result: Any, output_format: str) -> None:
 
     if not result.entries:
         print_info(
-            f"[dim]No log entries matched query (source: {result.source}).[/dim]", prefix=False
+            f"[muted]No log entries matched query (source: {result.source}).[/muted]", prefix=False
         )
         return
 
     for entry in result.entries:
         trace_badge = (
-            f" [bold cyan][trace:{entry.trace_id[:8]}][/bold cyan]" if entry.trace_id else ""
+            f" [bold][accent][trace:{entry.trace_id[:8]}][/accent][/bold]" if entry.trace_id else ""
         )
         ns_pod = ""
         if entry.stream_labels.get("pod"):
-            ns_pod = f"[dim][{entry.stream_labels.get('pod')}][/dim] "
+            ns_pod = f"[muted][{entry.stream_labels.get('pod')}][/muted] "
         escaped_line = escape_text(entry.line)
         print(f"{ns_pod}{escaped_line}{trace_badge}")
 

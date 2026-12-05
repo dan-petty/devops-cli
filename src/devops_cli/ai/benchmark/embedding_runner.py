@@ -350,7 +350,7 @@ class EmbeddingBenchmarkRunner:
 
         with self._print_lock:
             print_info(
-                f"[bold cyan]⏳ Benchmarking:[/bold cyan] {clean_model} [dim]on {server}[/dim]...",
+                f"[bold][accent]⏳ Benchmarking:[/accent][/bold] {clean_model} [muted]on {server}[/muted]...",
                 prefix=False,
             )
 
@@ -461,7 +461,7 @@ class EmbeddingBenchmarkRunner:
 
         with self._print_lock:
             print_info(
-                f"  [bold green]✓[/bold green] {clean_model} on {server} | "
+                f"  [bold][status.ok]✓[/status.ok][/bold] {clean_model} on {server} | "
                 f"dim={dimension} | R@1={recall_1:.0f}% | MRR={mrr:.2f} | "
                 f"p50={_format_latency(p50_lat)} | {items_per_sec:.1f} items/s → "
                 f"[bold]{overall:.1f}%[/bold]",
@@ -498,7 +498,7 @@ class EmbeddingBenchmarkRunner:
         logger.warning("Embedding benchmark of %s on %s failed: %s", model, server, reason)
         with self._print_lock:
             print_info(
-                f"  [bold red]✗[/bold red] {model} on {server} | {escape_text(reason)}",
+                f"  [status.error]✗[/status.error] {model} on {server} | {escape_text(reason)}",
                 prefix=False,
             )
         p50_lat, p95_lat = _latency_percentiles(query_latencies)
@@ -556,9 +556,9 @@ class EmbeddingBenchmarkRunner:
 
         print_info("\n[bold]⚡ DevOps CLI Embedding Model Benchmark Suite[/bold]", prefix=False)
         print_info(
-            f"[dim]Session: {self.session_id} | {corpus_summary} | "
+            f"[muted]Session: {self.session_id} | {corpus_summary} | "
             f"Evaluation Sections: {len(eval_tasks)} | Models: {len(self.models)} | "
-            f"Servers: {len(self.servers)} | Total Executions: {len(target_runs)}[/dim]\n",
+            f"Servers: {len(self.servers)} | Total Executions: {len(target_runs)}[/muted]\n",
             prefix=False,
         )
 
@@ -615,18 +615,18 @@ class EmbeddingBenchmarkRunner:
 
         # 1. Overall Leaderboard Table
         columns = [
-            ("Rank", "dim"),
-            ("Model", "bold cyan"),
-            ("Server", "dim"),
+            ("Rank", "muted"),
+            ("Model", "accent"),
+            ("Server", "muted"),
             "Dim",
-            ("Recall@1", "green"),
+            ("Recall@1", "status.ok"),
             "Recall@3",
             "MRR",
             "NDCG@5",
             "Margin",
             "p50 (ms)",
-            ("Items/s", "yellow"),
-            ("Score", "bold magenta"),
+            ("Items/s", "status.warn"),
+            ("Score", "accent"),
         ]
         rows: list[list[str]] = [
             [_rank_badge(rank, res), res.model, res.server, *_leaderboard_metric_cells(res)]
@@ -642,7 +642,7 @@ class EmbeddingBenchmarkRunner:
         # 2. Domain Breakdown Table
         categories = sorted({cat for res in report.models for cat in res.category_accuracies})
         if categories:
-            cat_cols = [("Model", "bold"), ("Server", "dim"), *categories]
+            cat_cols = [("Model", "bold"), ("Server", "muted"), *categories]
             cat_rows: list[list[str]] = [
                 _format_category_accuracy_row(res, categories)
                 for res in report.models
@@ -662,8 +662,8 @@ class EmbeddingBenchmarkRunner:
                 "Models Evaluated",
                 "Avg Latency (p50)",
                 "Avg Throughput",
-                ("Fastest Model", "cyan"),
-                ("Top Scoring Model", "magenta"),
+                ("Fastest Model", "accent"),
+                ("Top Scoring Model", "accent"),
             ]
             srv_rows: list[list[str]] = [
                 _format_server_perf_row(srv) for srv in report.server_benchmarks
@@ -682,8 +682,8 @@ class EmbeddingBenchmarkRunner:
             print_panel(rec_text, title="💡 Architectural Insights & Recommendations")
 
         print_info(
-            f"\n[dim]Report persisted to .data/benchmarks/{report.session_id}/"
-            "embedding_report.json[/dim]",
+            f"\n[muted]Report persisted to .data/benchmarks/{report.session_id}/"
+            "embedding_report.json[/muted]",
             prefix=False,
         )
 

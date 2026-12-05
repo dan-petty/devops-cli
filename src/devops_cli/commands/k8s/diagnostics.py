@@ -58,7 +58,9 @@ def _build_pods_table(
         from devops_cli.security.sanitizer import mask_secrets
 
         safe_err = mask_secrets(str(exc))
-        return format_k8s_pods_table([["—", f"[red]Error: {safe_err}[/red]", "—", "—", "—", "—"]])
+        return format_k8s_pods_table(
+            [["—", f"[status.error]Error: {safe_err}[/status.error]", "—", "—", "—", "—"]]
+        )
 
 
 def _stream_pods_watch(namespace: str | None, label: str | None, all_namespaces: bool) -> None:
@@ -67,7 +69,7 @@ def _stream_pods_watch(namespace: str | None, label: str | None, all_namespaces:
     from devops_cli.output import print
 
     ns_label = "all namespaces" if all_namespaces else f"namespace '{namespace or 'default'}'"
-    print(f"[cyan]Streaming Pod events from {ns_label} (press Ctrl+C to exit)...[/cyan]")
+    print(f"[accent]Streaming Pod events from {ns_label} (press Ctrl+C to exit)...[/accent]")
     try:
         with contextlib.closing(
             KubernetesService.get_instance().watch_pods(
@@ -508,7 +510,7 @@ def _render_stack_checks(report: Any) -> None:
 
     rows = [
         [
-            "[green]PASS[/green]" if check.passed else "[red]FAIL[/red]",
+            "[status.ok]PASS[/status.ok]" if check.passed else "[status.error]FAIL[/status.error]",
             check.name,
             check.resource,
             check.reason,

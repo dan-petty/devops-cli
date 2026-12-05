@@ -194,10 +194,10 @@ def _render_pr_table(prs: list[dict[str, Any]], state: str) -> None:
         columns=[
             ("#", "right"),
             ("Title", "bold"),
-            ("Branch", "cyan"),
-            ("Base", "magenta"),
-            ("Author", "dim"),
-            ("Updated", "dim"),
+            ("Branch", "accent"),
+            ("Base", "accent"),
+            ("Author", "muted"),
+            ("Updated", "muted"),
             "URL",
         ],
         rows=rows,
@@ -394,7 +394,7 @@ def _render_pr_view_fallback(number: int, repo: str | None = None) -> bool:
         return False
     title = str(pr.get("title", ""))
     state = str(pr.get("state", "open")).upper()
-    draft = " [yellow](Draft)[/yellow]" if pr.get("draft") else ""
+    draft = " [status.warn](Draft)[/status.warn]" if pr.get("draft") else ""
     head = str(pr.get("head", {}).get("ref", ""))
     base = str(pr.get("base", {}).get("ref", ""))
     user_data = pr.get("user", {})
@@ -433,16 +433,16 @@ def _format_bucket_badge(bucket: Any) -> str:
     """Format check bucket with color coding."""
     val = bucket.value if hasattr(bucket, "value") else str(bucket)
     if val == "pass":
-        return "[green]✓ pass[/green]"
+        return "[status.ok]✓ pass[/status.ok]"
     if val == "skipping":
-        return "[dim]– skipping[/dim]"
+        return "[muted]– skipping[/muted]"
     if val == "pending":
-        return "[yellow]● pending[/yellow]"
+        return "[status.warn]● pending[/status.warn]"
     if val == "cancel":
-        return "[bold magenta]⊘ cancel[/bold magenta]"
+        return "[bold][accent]⊘ cancel[/accent][/bold]"
     if val == "fail":
-        return "[bold red]✗ fail[/bold red]"
-    return "[bold red]? unread[/bold red]"
+        return "[status.error]✗ fail[/status.error]"
+    return "[status.error]? unread[/status.error]"
 
 
 def _render_check_verdict_table(number: int, verdict: Any) -> None:
@@ -1896,7 +1896,11 @@ def _render_threads_table(threads: list[Any]) -> None:
 
     rows: list[list[str]] = []
     for t in threads:
-        status = "[green]Resolved[/green]" if t.is_resolved else "[bold yellow]Open[/bold yellow]"
+        status = (
+            "[status.ok]Resolved[/status.ok]"
+            if t.is_resolved
+            else "[bold][status.warn]Open[/status.warn][/bold]"
+        )
         loc = f"{t.path}:{t.line}" if t.line else t.path
         author = t.comments[0].author if t.comments else ""
         raw_body = mask_secrets(t.comments[0].body) if (t.comments and t.comments[0].body) else ""
@@ -2325,7 +2329,11 @@ def _render_hardening_table(audits: list[PRHardeningAudit]) -> None:
             if a.is_hardened
             else "—"
         )
-        status_desc = "[green]Hardened[/green]" if a.is_hardened else "[red]Missing[/red]"
+        status_desc = (
+            "[status.ok]Hardened[/status.ok]"
+            if a.is_hardened
+            else "[status.error]Missing[/status.error]"
+        )
         rows.append(
             [
                 f"#{a.number}",
@@ -2340,9 +2348,9 @@ def _render_hardening_table(audits: list[PRHardeningAudit]) -> None:
         columns=[
             ("#", "right"),
             ("Title", "bold"),
-            ("Defect Classification", "cyan"),
+            ("Defect Classification", "accent"),
             "Status",
-            ("Surfaces Added", "green"),
+            ("Surfaces Added", "status.ok"),
         ],
         rows=rows,
     )

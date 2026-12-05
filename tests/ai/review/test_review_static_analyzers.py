@@ -94,8 +94,8 @@ def test_the_summary_names_what_ran_and_what_was_not_installed() -> None:
     lines = _static_analyzer_summary(_ONLY_BANDIT, findings=0)
 
     assert lines == [
-        "    [dim]✓ Static analyzers found 0 finding(s): Bandit ran[/dim]",
-        "    [yellow]! Not installed, so not run: Kube-linter, Pluto, Trivy, Semgrep, Gitleaks[/yellow]",
+        "    [muted]✓ Static analyzers found 0 finding(s): Bandit ran[/muted]",
+        "    [status.warn]! Not installed, so not run: Kube-linter, Pluto, Trivy, Semgrep, Gitleaks[/status.warn]",
     ]
 
 
@@ -105,8 +105,8 @@ def test_the_summary_names_an_analyzer_with_a_coverage_gap_apart_from_those_that
     lines = _static_analyzer_summary({"Bandit": "ran", "Semgrep": "coverage_gap"}, findings=0)
 
     assert lines == [
-        "    [dim]✓ Static analyzers found 0 finding(s): Bandit ran[/dim]",
-        "    [yellow]! Coverage gap: Semgrep (the report's Static Analyzers table says why)[/yellow]",
+        "    [muted]✓ Static analyzers found 0 finding(s): Bandit ran[/muted]",
+        "    [status.warn]! Coverage gap: Semgrep (the report's Static Analyzers table says why)[/status.warn]",
     ]
 
 
@@ -115,8 +115,8 @@ def test_the_summary_says_when_no_analyzer_ran() -> None:
     lines = _static_analyzer_summary({"Bandit": "not installed", "Pluto": "no files"}, 0)
 
     assert lines == [
-        "    [yellow]! No static analyzer ran[/yellow]",
-        "    [yellow]! Not installed, so not run: Bandit[/yellow]",
+        "    [status.warn]! No static analyzer ran[/status.warn]",
+        "    [status.warn]! Not installed, so not run: Bandit[/status.warn]",
     ]
 
 
@@ -152,7 +152,7 @@ def test_a_review_with_only_bandit_is_not_reported_as_a_clean_scan(
         _ONLY_BANDIT,
     )
     assert printed[-1] == (
-        "    [yellow]! Not installed, so not run: Kube-linter, Pluto, Trivy, Semgrep, Gitleaks[/yellow]"
+        "    [status.warn]! Not installed, so not run: Kube-linter, Pluto, Trivy, Semgrep, Gitleaks[/status.warn]"
     )
     assert not any("completed" in line for line in printed)
 
@@ -227,8 +227,8 @@ def test_the_report_says_why_an_analyzer_failed_and_the_console_points_there(
     ) == (
         "| Bandit | failed: Scanner exited with code 1; output was not JSON, starting "
         '"a \\| b" next |',
-        "    [yellow]! Failed during execution: Bandit "
-        "(the report's Static Analyzers table says why)[/yellow]",
+        "    [status.warn]! Failed during execution: Bandit "
+        "(the report's Static Analyzers table says why)[/status.warn]",
     )
 
 

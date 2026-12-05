@@ -751,48 +751,48 @@ def render_markdown(report: ReportInput) -> str:
 # ── The terminal ──────────────────────────────────────────────────────────────
 
 _CONSOLE_FINDING_COLUMNS: list[Any] = [
-    ("#", "dim"),
+    ("#", "muted"),
     ("Severity", "center"),
-    ("Location", "bold cyan"),
+    ("Location", "accent"),
     "Title",
     ("Status", "center"),
-    ("Producer", "dim"),
-    ("Conf", "dim"),
+    ("Producer", "muted"),
+    ("Conf", "muted"),
 ]
 _CONSOLE_STATUS_BADGES: dict[str, str] = {
-    "VERIFIED": "[green]VERIFIED[/green]",
-    "FLAGGED": "[yellow]FLAGGED[/yellow]",
-    "MITIGATED": "[cyan]MITIGATED[/cyan]",
-    "INVALIDATED": "[red]INVALIDATED[/red]",
+    "VERIFIED": "[status.ok]VERIFIED[/status.ok]",
+    "FLAGGED": "[status.warn]FLAGGED[/status.warn]",
+    "MITIGATED": "[accent]MITIGATED[/accent]",
+    "INVALIDATED": "[status.error]INVALIDATED[/status.error]",
 }
 _CONSOLE_DEPENDENCY_COLUMNS: list[Any] = [
     ("Severity", "center"),
-    ("Dependency", "bold cyan"),
+    ("Dependency", "accent"),
     "Version Range",
     "Ecosystem",
     "Security Status",
-    ("Location", "dim"),
+    ("Location", "muted"),
 ]
 _CONSOLE_NO_DEPENDENCIES_ROW = [
-    "[green]CLEAN[/green]",
+    "[status.ok]CLEAN[/status.ok]",
     "No external package dependencies declared in reviewed files",
     "—",
     "—",
-    "[green]✓ Clean (0 dependencies)[/green]",
+    "[status.ok]✓ Clean (0 dependencies)[/status.ok]",
     "—",
 ]
 _CONSOLE_NETWORK_COLUMNS: list[Any] = [
-    ("Target", "bold cyan"),
+    ("Target", "accent"),
     "Type",
     "Scope",
     "Security Status",
-    ("Location", "dim"),
+    ("Location", "muted"),
 ]
 _CONSOLE_NO_NETWORK_ROW = [
     "No network endpoints or remote addresses referenced in reviewed files",
     "—",
     "—",
-    "[green]✓ Clean (0 endpoints)[/green]",
+    "[status.ok]✓ Clean (0 endpoints)[/status.ok]",
     "—",
 ]
 _DEP_SEV_STYLES: dict[str, tuple[str, str]] = {
@@ -812,23 +812,23 @@ _DEP_SEV_STYLES: dict[str, tuple[str, str]] = {
         f"[{SEV_COLOR_MAP['LOW']}]LOW[/{SEV_COLOR_MAP['LOW']}]",
         f"[{SEV_COLOR_MAP['LOW']}]{{status}}[/{SEV_COLOR_MAP['LOW']}]",
     ),
-    "CLEAN": ("[green]CLEAN[/green]", "[green]{status}[/green]"),
-    "UNCHECKED": ("[dim]UNCHECKED[/dim]", "[dim]{status}[/dim]"),
-    "NOT_QUERIED": ("[dim]NOT QUERIED[/dim]", "[dim]{status}[/dim]"),
+    "CLEAN": ("[status.ok]CLEAN[/status.ok]", "[status.ok]{status}[/status.ok]"),
+    "UNCHECKED": ("[muted]UNCHECKED[/muted]", "[muted]{status}[/muted]"),
+    "NOT_QUERIED": ("[muted]NOT QUERIED[/muted]", "[muted]{status}[/muted]"),
 }
-_DEFAULT_DEP_SEV_STYLE: tuple[str, str] = ("[dim]UNCHECKED[/dim]", "[dim]{status}[/dim]")
+_DEFAULT_DEP_SEV_STYLE: tuple[str, str] = ("[muted]UNCHECKED[/muted]", "[muted]{status}[/muted]")
 
 
 def _finding_status_badge(status: str) -> str:
     """A color-styled badge for a finding's verification status."""
     st_upper = status.upper()
     if st_upper == "VERIFIED":
-        return "[green]✓ VERIFIED[/green]"
+        return "[status.ok]✓ VERIFIED[/status.ok]"
     if st_upper == "MITIGATED":
-        return "[cyan]~ MITIGATED[/cyan]"
+        return "[accent]~ MITIGATED[/accent]"
     if st_upper == "INVALIDATED":
-        return "[red]✗ INVALIDATED[/red]"
-    return f"[yellow]? {status}[/yellow]"
+        return "[status.error]✗ INVALIDATED[/status.error]"
+    return f"[status.warn]? {status}[/status.warn]"
 
 
 def _dependency_row(d: DependencySpec) -> list[str]:
@@ -848,14 +848,14 @@ def _dependency_row(d: DependencySpec) -> list[str]:
 
 def _network_reference_row(n: NetworkReference) -> list[str]:
     """A network reference's table cells, its text escaped."""
-    scope_str = "[dim]Local[/dim]" if n.is_local else "[bold cyan]External[/bold cyan]"
+    scope_str = "[muted]Local[/muted]" if n.is_local else "[bold][accent]External[/accent][/bold]"
     classified = classify_network_status(n)
     if classified in (SecurityStatus.MALICIOUS, SecurityStatus.FLAGGED):
-        color = "red"
+        color = "status.error"
     elif classified == SecurityStatus.UNCHECKED:
-        color = "yellow"
+        color = "status.warn"
     else:
-        color = "cyan" if n.is_local else "green"
+        color = "accent" if n.is_local else "status.ok"
     return [
         escape_text(n.target),
         escape_text(n.reference_type),
@@ -874,7 +874,7 @@ def _finding_row(finding_index: int, finding: SavedFinding) -> list[str]:
         format_severity(sev_upper),
         escape_text(finding.location),
         escape_text(finding.title.strip()),
-        _CONSOLE_STATUS_BADGES.get(finding.status.upper(), f"[dim]{finding.status}[/dim]"),
+        _CONSOLE_STATUS_BADGES.get(finding.status.upper(), f"[muted]{finding.status}[/muted]"),
         escape_text(finding.producer),
         f"{int(confidence * 100)}%" if confidence is not None else "—",
     ]
@@ -987,7 +987,7 @@ def render_finding_panel(
     st_badge = _finding_status_badge(finding.status)
     title_header = f"[{sev_color} bold]Finding #{finding_index}: [{sev_upper}] {escape_text(finding.title)}[/{sev_color} bold]  {st_badge}"
     panel_lines = [
-        f"[bold]Location:[/bold] [cyan]{escape_text(finding.location)}[/cyan]  |  [bold]Producer:[/bold] [magenta]{escape_text(finding.producer)}[/magenta]",
+        f"[bold]Location:[/bold] [accent]{escape_text(finding.location)}[/accent]  |  [bold]Producer:[/bold] [accent]{escape_text(finding.producer)}[/accent]",
     ]
     if finding.description:
         clean_desc = escape_text(format_clean_text_field(finding.description).strip())
@@ -998,14 +998,14 @@ def render_finding_panel(
     if finding.invalidation_reason:
         clean_inv = escape_text(finding.invalidation_reason.strip())
         label = "Mitigation" if finding.status == "MITIGATED" else "Invalidation Reason"
-        panel_lines.extend(["", f"[bold yellow]{label}:[/bold yellow] {clean_inv}"])
+        panel_lines.extend(["", f"[bold][status.warn]{label}:[/status.warn][/bold] {clean_inv}"])
     if finding.references:
         refs_list = (
             finding.references
             if isinstance(finding.references, list)
             else [str(finding.references)]
         )
-        panel_lines.extend(["", f"[dim]References: {escape_text(', '.join(refs_list))}[/dim]"])
+        panel_lines.extend(["", f"[muted]References: {escape_text(', '.join(refs_list))}[/muted]"])
 
     print_panel(
         "\n".join(panel_lines),
@@ -1105,15 +1105,15 @@ def _print_errored_files(report: ReportInput, console: Console | None) -> None:
         return
 
     columns = [
-        ("File Path", "bold red"),
-        ("Stage / Error Details", "yellow"),
+        ("File Path", "status.error"),
+        ("Stage / Error Details", "status.warn"),
     ]
     rows = [[fpath, reason] for fpath, reason in sorted(report.errored_files.items())]
     print_table(
         title="Skipped / Errored Files During Review",
         columns=columns,
         rows=rows,
-        border_style="yellow",
+        border_style="status.warn",
         console=console,
     )
 
@@ -1128,7 +1128,10 @@ def _severity_count_label(severity: str, count: int) -> str:
 def _findings_count(reportable_findings: Sequence[SavedFinding]) -> tuple[str, str]:
     """The terminal's count of the findings by severity, and their verification rate."""
     if not reportable_findings:
-        return "[bold green]0 findings (Clean)[/bold green]", "[green]✓ All clean[/green]"
+        return (
+            "[bold][status.ok]0 findings (Clean)[/status.ok][/bold]",
+            "[status.ok]✓ All clean[/status.ok]",
+        )
 
     counts = _severity_counts(reportable_findings)
     sev_parts = [
@@ -1164,13 +1167,13 @@ def _dependency_summary(all_deps: Sequence[DependencySpec]) -> str:
         or (dep.severity or "").upper() in ("CLEAN", "CRITICAL", "HIGH", "MEDIUM", "LOW")
     )
     if vuln_count:
-        vuln_note = f" ([red]{vuln_count} vulnerable[/red])"
+        vuln_note = f" ([status.error]{vuln_count} vulnerable[/status.error])"
     elif queried_count and queried_count == len(all_deps):
-        vuln_note = " ([green]clean[/green])"
+        vuln_note = " ([status.ok]clean[/status.ok])"
     elif queried_count:
-        vuln_note = f" ([green]{queried_count} clean[/green], [dim]{len(all_deps) - queried_count} unchecked[/dim])"
+        vuln_note = f" ([status.ok]{queried_count} clean[/status.ok], [muted]{len(all_deps) - queried_count} unchecked[/muted])"
     else:
-        vuln_note = " ([dim]unchecked[/dim])"
+        vuln_note = " ([muted]unchecked[/muted])"
     return f"{len(all_deps)} audited{vuln_note}"
 
 
@@ -1194,13 +1197,13 @@ def verdict_distribution_rows(findings_pool: Sequence[Finding | SavedFinding]) -
     rep_disc = is_field_discriminating(rep_counts)
     rep_str = f"{rep_counts.get('true', 0)} true, {rep_counts.get('false', 0)} false"
     if not rep_disc and sum(rep_counts.values()) > 0:
-        rep_str += " [bold yellow](does not discriminate)[/bold yellow]"
+        rep_str += " [bold][status.warn](does not discriminate)[/status.warn][/bold]"
 
     ver_counts = dists.get("verified", {})
     ver_disc = is_field_discriminating(ver_counts)
     ver_str = f"{ver_counts.get('true', 0)} true, {ver_counts.get('false', 0)} false"
     if not ver_disc and sum(ver_counts.values()) > 0:
-        ver_str += " [dim](does not discriminate)[/dim]"
+        ver_str += " [muted](does not discriminate)[/muted]"
 
     return [
         ["Verdict Status", status_str],
@@ -1233,14 +1236,14 @@ def _print_summary(report: ReportInput, console: Console | None) -> None:
     fp_rate_str = f"{inval_count}/{total_count} ({fp_rate:.1%})"
 
     rows = [
-        ["Session ID", f"[cyan]{report.session_id}[/cyan]"],
+        ["Session ID", f"[accent]{report.session_id}[/accent]"],
         ["Files Reviewed", str(report.files_reviewed)],
     ]
     if report.errored_files:
         rows.append(
             [
                 "Skipped / Errored Files",
-                f"[bold red]{len(report.errored_files)} file(s) skipped[/bold red]",
+                f"[status.error]{len(report.errored_files)} file(s) skipped[/status.error]",
             ]
         )
     rows.extend(
@@ -1273,7 +1276,7 @@ def _print_summary(report: ReportInput, console: Console | None) -> None:
         title="Review Summary",
         columns=[("Metric", "bold"), "Result"],
         rows=rows,
-        border_style="cyan",
+        border_style="accent",
         console=console,
     )
 
@@ -1281,6 +1284,10 @@ def _print_summary(report: ReportInput, console: Console | None) -> None:
 def render_console(report: ReportInput, console: Console | None = None) -> None:
     """Print the terminal view of the session: errored files, findings, dependencies, network
     references and the summary."""
+    from devops_cli.output import ensure_output_theme
+
+    if console is not None:
+        ensure_output_theme(console)
     _print_errored_files(report, console)
     _print_findings(report, console)
     _print_dependencies(report, console)

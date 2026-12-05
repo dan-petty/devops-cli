@@ -163,10 +163,10 @@ def test_format_status_badge() -> None:
     b_crit = format_status_badge("critical")
 
     assert (
-        "[bold green]" in b_op,
-        "[bold yellow]" in b_min,
-        "[bold red]" in b_maj,
-        "[bold red reverse]" in b_crit,
+        "[bold][status.ok]" in b_op,
+        "[bold][status.warn]" in b_min,
+        "[status.error]" in b_maj,
+        "[reverse][status.error]" in b_crit,
     ) == (True, True, True, True)
 
 

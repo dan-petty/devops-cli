@@ -155,9 +155,9 @@ def index_cmd(
     )
 
     print_section(
-        f" [cyan]RAG Workspace Indexer[/cyan]  "
-        f"[dim]Qdrant: {qdrant.base_url} | Model: {embedder.model}[/dim] ",
-        style="cyan",
+        f" [accent]RAG Workspace Indexer[/accent]  "
+        f"[muted]Qdrant: {qdrant.base_url} | Model: {embedder.model}[/muted] ",
+        style="accent",
     )
 
     with progress_context("Scanning files...", multi_stage=True) as update_progress:
@@ -255,9 +255,9 @@ def index_kb_cmd(
     )
 
     print_section(
-        f" [cyan]RAG Knowledge Base Indexer[/cyan]  "
-        f"[dim]Qdrant: {qdrant.base_url} | Model: {embedder.model}[/dim] ",
-        style="cyan",
+        f" [accent]RAG Knowledge Base Indexer[/accent]  "
+        f"[muted]Qdrant: {qdrant.base_url} | Model: {embedder.model}[/muted] ",
+        style="accent",
     )
 
     with progress_context("Scanning knowledge base...", multi_stage=True) as update_progress:
@@ -275,9 +275,9 @@ def index_kb_cmd(
     chunks_count = results.get("total_chunks", results.get("chunks_indexed", 0))
     print_success(
         f"Knowledge Base indexing complete! "
-        f"Indexed [cyan]{indexed_files}[/cyan] KB file(s), "
-        f"upserted [cyan]{chunks_count}[/cyan] chunk(s) "
-        f"into [magenta]{docs_coll}[/magenta]."
+        f"Indexed [accent]{indexed_files}[/accent] KB file(s), "
+        f"upserted [accent]{chunks_count}[/accent] chunk(s) "
+        f"into [accent]{docs_coll}[/accent]."
     )
 
 
@@ -391,9 +391,9 @@ def search(
         return
 
     print_section(
-        f" [cyan]RAG Semantic Search[/cyan]: '{query}' "
+        f" [accent]RAG Semantic Search[/accent]: '{query}' "
         f"({len(results)} matches, min_score={min_score}) ",
-        style="cyan",
+        style="accent",
     )
 
     for idx, r in enumerate(results, 1):
@@ -401,21 +401,21 @@ def search(
         proj_tag = f"[{chunk.project_name}] " if chunk.project_name != "default" else ""
         final_score = r.rerank_score if r.rerank_score is not None else r.score
         title = (
-            f"[bold cyan]#{idx}[/bold cyan] {proj_tag}[green]{chunk.file_path}[/green]:"
-            f"[yellow]{chunk.start_line}-{chunk.end_line}[/yellow] "
-            f"([blue]{chunk.language}[/blue], Score: [magenta]{final_score:.3f}[/magenta], "
-            f"Cosine: [magenta]{r.vector_score:.3f}[/magenta])"
+            f"[bold][accent]#{idx}[/accent][/bold] {proj_tag}[status.ok]{chunk.file_path}[/status.ok]:"
+            f"[status.warn]{chunk.start_line}-{chunk.end_line}[/status.warn] "
+            f"([accent]{chunk.language}[/accent], Score: [accent]{final_score:.3f}[/accent], "
+            f"Cosine: [accent]{r.vector_score:.3f}[/accent])"
         )
         if chunk.section_path:
-            title += f" [dim]path: {' > '.join(chunk.section_path)}[/dim]"
+            title += f" [muted]path: {' > '.join(chunk.section_path)}[/muted]"
         elif chunk.symbol_names:
-            title += f" [dim]symbols: {', '.join(chunk.symbol_names)}[/dim]"
+            title += f" [muted]symbols: {', '.join(chunk.symbol_names)}[/muted]"
 
         print_syntax_panel(
             chunk.content,
             language=chunk.language,
             title=title,
-            border_style="blue",
+            border_style="accent",
             line_numbers=True,
             start_line=chunk.start_line,
         )
@@ -504,7 +504,7 @@ def _render_collections_table(qdrant: Any, collections: list[str]) -> None:
     print_table(
         title="Active Vector Collections",
         columns=[
-            ("Collection", "cyan"),
+            ("Collection", "accent"),
             ("Points", "right"),
             "Embedding Model",
             ("Dimension", "right"),
@@ -552,7 +552,9 @@ def status_cmd(
     settings = load_settings()
 
     is_alive = qdrant.is_alive()
-    status_str = "[green]✓ online[/green]" if is_alive else "[red]✗ offline[/red]"
+    status_str = (
+        "[status.ok]✓ online[/status.ok]" if is_alive else "[status.error]✗ offline[/status.error]"
+    )
 
     rows = [
         ["Qdrant Endpoint", qdrant.base_url],
@@ -567,7 +569,7 @@ def status_cmd(
 
     print_table(
         title="RAG Vector Store Status",
-        columns=[("Setting", "cyan"), "Value"],
+        columns=[("Setting", "accent"), "Value"],
         rows=rows,
     )
 
@@ -661,7 +663,7 @@ def _print_drift_file_lists(report: Any) -> None:
     """Print lists of new, stale, and deleted files."""
     if report.new_files:
         print_info(
-            f"[cyan]New files ({len(report.new_files)}):[/cyan] "
+            f"[accent]New files ({len(report.new_files)}):[/accent] "
             + ", ".join(report.new_files[:10])
             + ("..." if len(report.new_files) > 10 else ""),
             prefix=False,
@@ -674,7 +676,7 @@ def _print_drift_file_lists(report: Any) -> None:
         )
     if report.deleted_files:
         print_info(
-            f"[red]Deleted files ({len(report.deleted_files)}):[/red] "
+            f"[status.error]Deleted files ({len(report.deleted_files)}):[/status.error] "
             + ", ".join(report.deleted_files[:10])
             + ("..." if len(report.deleted_files) > 10 else ""),
             prefix=False,
@@ -693,9 +695,9 @@ def _render_drift_report(
         return
 
     status_str = (
-        "[green]Clean (0% drift)[/green]"
+        "[status.ok]Clean (0% drift)[/status.ok]"
         if report.drift_score == 0
-        else f"[yellow]{int(report.drift_score * 100)}% drift[/yellow]"
+        else f"[status.warn]{int(report.drift_score * 100)}% drift[/status.warn]"
     )
     print_info(
         f"[bold]RAG Index Drift[/bold]: {status_str} (Project: {report.project}, {report.synced_files}/{report.total_files} synced)\n",
@@ -798,14 +800,16 @@ def _render_ingest_results(
             r.branch or "-",
             r.head[:8] if r.head else "-",
             r.visibility or "public",
-            "[green]indexed[/green]" if r.success else "[red]failed[/red]",
+            "[status.ok]indexed[/status.ok]"
+            if r.success
+            else "[status.error]failed[/status.error]",
         ]
         for r in results
     ]
     print_table(
         title="RAG Repository Ingestion",
         columns=[
-            ("Repository", "cyan"),
+            ("Repository", "accent"),
             "Branch",
             "Head",
             "Visibility",

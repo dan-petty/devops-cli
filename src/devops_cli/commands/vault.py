@@ -590,7 +590,7 @@ def vault_audit(
 
     print_table(
         title="Credential Access Audit",
-        columns=[("Credential", "cyan"), "Provider", "Resolved", "Timestamp"],
+        columns=[("Credential", "accent"), "Provider", "Resolved", "Timestamp"],
         rows=[
             [
                 entry.credential_id,

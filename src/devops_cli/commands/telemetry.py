@@ -116,7 +116,7 @@ def telemetry_status_cmd(
 
     print_table(
         title=MESSAGES.telemetry.status_title,
-        columns=[("Property", "cyan"), ("Value", "white")],
+        columns=[("Property", "accent"), ("Value", "status.info")],
         rows=[
             [
                 "Telemetry Enabled",
@@ -141,7 +141,8 @@ def telemetry_status_cmd(
     )
     if tempo_url:
         print_info(
-            f"\n[dim]To query traces via Tempo API: {format_link(tempo_url)}[/dim]", prefix=False
+            f"\n[muted]To query traces via Tempo API: {format_link(tempo_url)}[/muted]",
+            prefix=False,
         )
 
 
@@ -225,7 +226,7 @@ def telemetry_logfire_cmd(
 
     print_table(
         title="Logfire Structured AI Observability Status",
-        columns=[("Property", "cyan"), ("Value", "white")],
+        columns=[("Property", "accent"), ("Value", "status.info")],
         rows=[
             [
                 "Logfire Active",
@@ -286,7 +287,7 @@ def telemetry_test_cmd(
     tempo_url = tempo_cfg.url if tempo_cfg and hasattr(tempo_cfg, "url") else None
     if tempo_url:
         print_info(
-            f"[dim]Query in Tempo: {format_link(tempo_url)} (Service: {tracer.service_name})[/dim]",
+            f"[muted]Query in Tempo: {format_link(tempo_url)} (Service: {tracer.service_name})[/muted]",
             prefix=False,
         )
 
@@ -439,7 +440,9 @@ def telemetry_profile_cmd(
         bar_display = _render_waterfall_bar(
             node.relative_offset_pct, node.relative_duration_pct, is_error=is_err
         )
-        status_badge = "[red]ERROR[/red]" if is_err else "[green]OK[/green]"
+        status_badge = (
+            "[status.error]ERROR[/status.error]" if is_err else "[status.ok]OK[/status.ok]"
+        )
 
         table_rows.append(
             [
@@ -452,14 +455,14 @@ def telemetry_profile_cmd(
         )
 
     print_info(
-        f"[bold]Trace Waterfall Profile[/bold] (Trace ID: [cyan]{total_trace_id}[/cyan], "
-        f"Total Latency: [green]{format_latency(total_dur_ms)}[/green], Spans: {len(spans)})",
+        f"[bold]Trace Waterfall Profile[/bold] (Trace ID: [accent]{total_trace_id}[/accent], "
+        f"Total Latency: [status.ok]{format_latency(total_dur_ms)}[/status.ok], Spans: {len(spans)})",
         prefix=False,
     )
     print_table(
         columns=["Span / Subsystem", "Duration", "Offset", "Latency Waterfall Heatmap", "Status"],
         rows=table_rows,
-        border_style="cyan",
+        border_style="accent",
     )
 
 
@@ -606,14 +609,14 @@ def telemetry_usage_errors_cmd(
             groups=report.total_groups,
         ),
         columns=[
-            ("Group", "cyan"),
-            ("Count", "magenta"),
-            ("Days", "white"),
-            ("Callers", "blue"),
-            ("First", "white"),
-            ("Last", "white"),
-            ("Suggestion", "yellow"),
-            ("Class", "green"),
+            ("Group", "accent"),
+            ("Count", "accent"),
+            ("Days", "status.info"),
+            ("Callers", "accent"),
+            ("First", "status.info"),
+            ("Last", "status.info"),
+            ("Suggestion", "status.warn"),
+            ("Class", "status.ok"),
             ("Proposal", "bold"),
         ],
         rows=[row_to_table_cells(row) for row in report.rows],

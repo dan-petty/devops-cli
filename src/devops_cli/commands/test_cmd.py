@@ -459,11 +459,13 @@ def _render_memory_report(report: MemoryProfileReport) -> None:
     """Render memory profile summary and top allocation table using output subsystem."""
     from devops_cli.output import print_key_values, print_table
 
-    status_str = "[green]PASSED[/green]" if report.passed else "[red]FAILED[/red]"
+    status_str = (
+        "[status.ok]PASSED[/status.ok]" if report.passed else "[status.error]FAILED[/status.error]"
+    )
     leak_str = (
-        f"[red]{report.socket_leak_count}[/red]"
+        f"[status.error]{report.socket_leak_count}[/status.error]"
         if report.socket_leak_count > 0
-        else "[green]0[/green]"
+        else "[status.ok]0[/status.ok]"
     )
     summary_items = [
         ("Target", str(report.target)),

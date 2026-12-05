@@ -972,12 +972,12 @@ def _render_finding_badge(status: str) -> str:
     """Format finding verification status badge."""
     st = status.upper()
     if st == "VERIFIED":
-        return "[green]✓ VERIFIED[/green]"
+        return "[status.ok]✓ VERIFIED[/status.ok]"
     if st == "INVALIDATED":
-        return "[red]✗ INVALIDATED[/red]"
+        return "[status.error]✗ INVALIDATED[/status.error]"
     if st == "MITIGATED":
-        return "[cyan]~ MITIGATED[/cyan]"
-    return f"[yellow]? {status}[/yellow]"
+        return "[accent]~ MITIGATED[/accent]"
+    return f"[status.warn]? {status}[/status.warn]"
 
 
 def _build_finding_panel_lines(f: Any) -> list[str]:
@@ -986,18 +986,16 @@ def _build_finding_panel_lines(f: Any) -> list[str]:
         getattr(f, "producer", "") or getattr(f, "persona_title", None) or getattr(f, "persona", "")
     )
     producer_badge = (
-        f"  |  [bold]Producer:[/bold] [magenta]{escape_text(producer)}[/magenta]"
-        if producer
-        else ""
+        f"  |  [bold]Producer:[/bold] [accent]{escape_text(producer)}[/accent]" if producer else ""
     )
     lines = [
-        f"[bold]Location:[/bold] [cyan]{escape_text(f.location)}[/cyan]{producer_badge}",
+        f"[bold]Location:[/bold] [accent]{escape_text(f.location)}[/accent]{producer_badge}",
     ]
     state = getattr(f, "state", None)
     if state:
         confirmed_by = getattr(f, "confirmed_by", None)
         state_str = f"{state} (by {confirmed_by})" if confirmed_by else str(state)
-        lines.append(f"[bold]State:[/bold] [yellow]{escape_text(state_str)}[/yellow]")
+        lines.append(f"[bold]State:[/bold] [status.warn]{escape_text(state_str)}[/status.warn]")
     if f.description:
         clean_desc = escape_text(format_clean_text_field(f.description).strip())
         lines.extend(["", "[bold]Description:[/bold]", clean_desc])
@@ -1006,10 +1004,12 @@ def _build_finding_panel_lines(f: Any) -> list[str]:
         lines.extend(["", "[bold]Suggested Fix:[/bold]", clean_fix])
     if f.invalidation_reason:
         clean_inv = escape_text(f.invalidation_reason.strip())
-        lines.extend(["", f"[bold yellow]Invalidation Reason:[/bold yellow] {clean_inv}"])
+        lines.extend(
+            ["", f"[bold][status.warn]Invalidation Reason:[/status.warn][/bold] {clean_inv}"]
+        )
     if f.references:
         refs_list = f.references if isinstance(f.references, list) else [str(f.references)]
-        lines.extend(["", f"[dim]References: {escape_text(', '.join(refs_list))}[/dim]"])
+        lines.extend(["", f"[muted]References: {escape_text(', '.join(refs_list))}[/muted]"])
     return lines
 
 
@@ -1046,7 +1046,7 @@ def _listed_findings(
 def _finding_row(number: int, f: SavedFinding) -> list[str]:
     """A finding's `devops review findings` table cells, its text escaped."""
     color = _STATUS_COLORS.get(f.status)
-    st_fmt = f"[{color}]{f.status}[/{color}]" if color else "[yellow]UNVERIFIED[/yellow]"
+    st_fmt = f"[{color}]{f.status}[/{color}]" if color else "[status.warn]UNVERIFIED[/status.warn]"
     by = f.verified_by or ""
     reason = f.invalidation_reason or ""
     info = f"{by}: {reason}".strip(": ") if (by or reason) else "—"
@@ -1210,7 +1210,7 @@ def list_findings(
         title=f"{noun}s: {session_title}",
         columns=[
             ("#", "right"),
-            ("Producer", "cyan"),
+            ("Producer", "accent"),
             ("Sev", "bold"),
             ("Conf", "right"),
             "Location",
@@ -1480,7 +1480,7 @@ def _render_status_breakdown_table(by_status: dict[str, int], total_findings: in
 
     print_table(
         title="Finding Status Breakdown",
-        columns=[("Status", "cyan"), ("Count", "right"), ("Percentage", "right")],
+        columns=[("Status", "accent"), ("Count", "right"), ("Percentage", "right")],
         rows=status_rows,
     )
 
@@ -1500,7 +1500,7 @@ def _render_producer_stats_table(
     print_table(
         title="Producer False Positive Rate (Invalidated)",
         columns=[
-            ("Producer", "magenta"),
+            ("Producer", "accent"),
             ("Total Findings", "right"),
             ("Invalidated", "right"),
             ("False-Positive Rate", "right"),
@@ -1528,7 +1528,7 @@ def _render_category_stats_table(category_metrics: dict[str, Any]) -> None:
     print_table(
         title="Category False Positive Rate (Invalidated)",
         columns=[
-            ("Category", "cyan"),
+            ("Category", "accent"),
             ("Total Findings", "right"),
             ("Invalidated", "right"),
             ("Verified", "right"),
@@ -1566,7 +1566,7 @@ def review_stats(
     findings = [f for session in history.counted for f in session.findings]
     by_status, by_producer_total, by_producer_invalidated = tally_findings(findings)
 
-    print_section(" AI Code Review Accuracy & Verification Stats ", style="bold cyan")
+    print_section(" AI Code Review Accuracy & Verification Stats ", style="accent")
     print_info(
         MESSAGES.review.sessions_counted.format(
             total=len(history.sessions),
@@ -1630,7 +1630,7 @@ def _busy_shares(stage: StageSummary) -> str:
 def _render_benchmark(summary: BenchmarkSummary, saved: Path) -> None:
     """Show the median review and the median of each stage."""
     per_candidate = summary.median_seconds_per_candidate
-    print_section(" Review Benchmark ", style="bold cyan")
+    print_section(" Review Benchmark ", style="accent")
     median = format_duration(summary.median_wall_seconds)
     print_info(
         f"[bold]{summary.runs} run(s)[/bold] over {escape_text(summary.target)} "
@@ -1663,7 +1663,7 @@ def _render_benchmark(summary: BenchmarkSummary, saved: Path) -> None:
     print_table(
         title="Median per Stage",
         columns=[
-            ("Stage", "cyan"),
+            ("Stage", "accent"),
             ("Wall (s)", "right"),
             ("LLM Calls", "right"),
             ("Prompt Tokens", "right"),
@@ -1720,7 +1720,7 @@ def benchmark(
     # normalises for runs that happen to verify more findings.
     with collect_profiles() as profiles:
         for run in range(1, runs + 1):
-            print_section(f" Benchmark Run {run}/{runs} ", style="bold cyan")
+            print_section(f" Benchmark Run {run}/{runs} ", style="accent")
             path(
                 targets=targets,
                 pattern=pattern,
@@ -1769,12 +1769,12 @@ def _agreement_text(agreement: Agreement, unit: str) -> str:
 
 def _render_score(report: ScoreReport) -> None:
     """Show each session's precision and recall, each input's stability, and what is unlabelled."""
-    print_section(" Review Score ", style="bold cyan")
+    print_section(" Review Score ", style="accent")
     sessions = report.sessions
     print_table(
         title="Precision per Session",
         columns=[
-            ("Session", "cyan"),
+            ("Session", "accent"),
             ("Input", ""),
             ("Rows", "right"),
             ("Lenient", "right"),
@@ -1790,7 +1790,7 @@ def _render_score(report: ScoreReport) -> None:
     print_table(
         title="VERIFIED, HIGH/CRITICAL and Recall per Session",
         columns=[
-            ("Session", "cyan"),
+            ("Session", "accent"),
             ("VERIFIED", "right"),
             ("VERIFIED, Strict", "right"),
             ("HIGH/CRITICAL", "right"),
@@ -1809,7 +1809,7 @@ def _render_score(report: ScoreReport) -> None:
     print_table(
         title="Precision by Producer",
         columns=[
-            ("Session", "cyan"),
+            ("Session", "accent"),
             ("Producer", ""),
             ("Rows", "right"),
             ("Lenient", "right"),
@@ -1830,7 +1830,7 @@ def _render_score_inputs(report: ScoreReport) -> None:
     print_table(
         title="Inputs: Pooled Precision and Stability",
         columns=[
-            ("Input", "cyan"),
+            ("Input", "accent"),
             ("Split", ""),
             ("Sessions", "right"),
             ("Lenient", "right"),
@@ -1854,7 +1854,7 @@ def _render_score_inputs(report: ScoreReport) -> None:
     if report.recall_set:
         print_table(
             title="Recall Set",
-            columns=[("Finding", "cyan"), ("Reported In", "right")],
+            columns=[("Finding", "accent"), ("Reported In", "right")],
             rows=[
                 [escape_text(e.location), f"{e.reported_in}/{e.sessions}"]
                 for e in report.recall_set
@@ -1864,11 +1864,11 @@ def _render_score_inputs(report: ScoreReport) -> None:
         print_table(
             title=f"Unlabelled Rows ({len(report.unlabelled)})",
             columns=[
-                ("Session", "cyan"),
+                ("Session", "accent"),
                 ("Row", "right"),
                 ("Location", ""),
                 ("Producer", ""),
-                ("Identity", "dim"),
+                ("Identity", "muted"),
             ],
             rows=[
                 [escape_text(u.session), str(u.row), escape_text(u.location), u.producer]
@@ -1901,7 +1901,7 @@ def _materialise_golden(
     )
     print_table(
         title="Accepted Recall Loss",
-        columns=[("Defect", "cyan"), ("Why No Tool Can Express It", "")],
+        columns=[("Defect", "accent"), ("Why No Tool Can Express It", "")],
         rows=[
             [escape_text(loss.defect_id), escape_text(loss.reason)] for loss in golden.accepted_loss
         ],
@@ -2087,14 +2087,14 @@ def corpus_generate(
         counts[injection.template] = counts.get(injection.template, 0) + 1
     print_table(
         title=f"{len(corpus.injections)} Injected Defect(s)",
-        columns=[("Template", "cyan"), ("Injections", "right")],
+        columns=[("Template", "accent"), ("Injections", "right")],
         rows=[[name, str(count)] for name, count in sorted(counts.items())],
     )
     files_dir = corpus_dir / CORPUS_FILES_DIR
     print_success(f"Corpus written → [bold]{corpus_dir}[/bold]")
     print_info(f"Review it:  devops review path {files_dir}", prefix=False)
     print_info(f"Score it:   devops review corpus score {corpus_dir}", prefix=False)
-    print_info(f"[dim]{corpus.caveat}[/dim]", prefix=False)
+    print_info(f"[muted]{corpus.caveat}[/muted]", prefix=False)
 
 
 def _corpus_session_dirs(files_dir: Path) -> list[Path]:
@@ -2171,7 +2171,7 @@ def _render_arm_totals(arm: CorpusRunsScore) -> None:
     print_table(
         title=f"Injections Caught Across {k} Run(s)",
         columns=[
-            ("Outcome", "cyan"),
+            ("Outcome", "accent"),
             (f"In at least one run (pass@{k})", "right"),
             (f"In every run (pass^{k})", "right"),
             ("In no run", "right"),
@@ -2185,7 +2185,7 @@ def _render_arm_means(arm: CorpusRunsScore) -> None:
     spread = arm.spread or {}
     print_table(
         title="Mean per Run",
-        columns=[("Figure", "cyan"), ("Mean", "right"), ("Range across runs", "right")],
+        columns=[("Figure", "accent"), ("Mean", "right"), ("Range across runs", "right")],
         rows=[
             [
                 name,
@@ -2201,7 +2201,7 @@ def _render_arm_sessions(arm: CorpusRunsScore) -> None:
     print_table(
         title="Runs",
         columns=[
-            ("Session", "magenta"),
+            ("Session", "accent"),
             ("Recall found", "right"),
             ("Recall reported", "right"),
             ("Candidates", "right"),
@@ -2236,7 +2236,7 @@ def _render_arm_templates(arm: CorpusRunsScore) -> None:
     print_table(
         title="By Template",
         columns=[
-            ("Template", "cyan"),
+            ("Template", "accent"),
             ("Injections", "right"),
             ("Found in any run", "right"),
             ("Found in every run", "right"),
@@ -2253,11 +2253,11 @@ def _render_arm_injections(arm: CorpusRunsScore) -> None:
     print_table(
         title="Injections",
         columns=[
-            ("Injection", "magenta"),
-            ("Template", "cyan"),
+            ("Injection", "accent"),
+            ("Template", "accent"),
             ("Found", "right"),
             ("Reported", "right"),
-            ("Matched findings (any run)", "dim"),
+            ("Matched findings (any run)", "muted"),
         ],
         rows=[
             [
@@ -2275,14 +2275,14 @@ def _render_arm_injections(arm: CorpusRunsScore) -> None:
 def _render_corpus_runs(arm: CorpusRunsScore) -> None:
     print_section(
         f" Synthetic Defect Recall: {arm.runs} run(s), prompts {arm.prompt_digest or 'unrecorded'} ",
-        style="bold cyan",
+        style="accent",
     )
     _render_arm_totals(arm)
     _render_arm_means(arm)
     _render_arm_sessions(arm)
     _render_arm_templates(arm)
     _render_arm_injections(arm)
-    print_info(f"[dim]{arm.caveat}[/dim]", prefix=False)
+    print_info(f"[muted]{arm.caveat}[/muted]", prefix=False)
 
 
 def _warn_unpinned(setup: dict[str, Any], *, to_stderr: bool) -> None:
@@ -2394,11 +2394,11 @@ def samples_list(
     print_table(
         title=f"{len(samples)} Sample Repositories ({root})",
         columns=[
-            ("Name", "cyan"),
+            ("Name", "accent"),
             ("Category", ""),
             ("Languages", ""),
             ("Licence", ""),
-            ("Commit", "dim"),
+            ("Commit", "muted"),
             ("Paths", ""),
             ("Fetched", ""),
         ],
@@ -2516,7 +2516,7 @@ def _render_validation(reports: list[CategoryReport], run_dir: Path) -> None:
     print_table(
         title="devops ai Tooling on the Sample Repositories",
         columns=[
-            ("Category", "cyan"),
+            ("Category", "accent"),
             ("Files", "right"),
             ("Symbols", "right"),
             ("Repomap files", "right"),
@@ -2627,17 +2627,19 @@ def _render_templates_table(templates: tuple[DefectTemplate, ...]) -> None:
     print_table(
         title="Synthetic Defect Templates",
         columns=[
-            ("Template", "cyan"),
-            ("Severity", "magenta"),
-            ("Suffixes / Languages", "green"),
-            ("Description", "white"),
+            ("Template", "accent"),
+            ("Severity", "accent"),
+            ("Suffixes / Languages", "status.ok"),
+            ("Description", "status.info"),
         ],
         rows=rows,
     )
 
 
 def _render_sweep_summary(report: TemplateSweepReport) -> None:
-    status_str = "[green]✓ Pass[/green]" if report.passed else "[red]✗ Fail[/red]"
+    status_str = (
+        "[status.ok]✓ Pass[/status.ok]" if report.passed else "[status.error]✗ Fail[/status.error]"
+    )
     rows = [
         ["Samples Checked", str(report.samples_checked)],
         ["Files Checked", str(report.files_checked)],
@@ -2650,7 +2652,7 @@ def _render_sweep_summary(report: TemplateSweepReport) -> None:
     ]
     print_table(
         title="Defect Template Sweep Summary",
-        columns=[("Metric", "cyan"), ("Value", "white")],
+        columns=[("Metric", "accent"), ("Value", "status.info")],
         rows=rows,
     )
 
@@ -2662,7 +2664,7 @@ def _render_sweep_breakdowns(report: TemplateSweepReport) -> None:
         ]
         print_table(
             title="Sites per Template",
-            columns=[("Template", "cyan"), ("Sites", "right")],
+            columns=[("Template", "accent"), ("Sites", "right")],
             rows=t_rows,
         )
     if report.sites_per_category:
@@ -2671,19 +2673,19 @@ def _render_sweep_breakdowns(report: TemplateSweepReport) -> None:
         ]
         print_table(
             title="Sites per Category",
-            columns=[("Category", "magenta"), ("Sites", "right")],
+            columns=[("Category", "accent"), ("Sites", "right")],
             rows=c_rows,
         )
     ch_rows = [
-        [ch, str(n), "[green]Run[/green]"] for ch, n in sorted(report.checkers_run.items())
+        [ch, str(n), "[status.ok]Run[/status.ok]"] for ch, n in sorted(report.checkers_run.items())
     ] + [
-        [ch, str(n), "[yellow]Not Run (missing tool)[/yellow]"]
+        [ch, str(n), "[status.warn]Not Run (missing tool)[/status.warn]"]
         for ch, n in sorted(report.checkers_not_run.items())
     ]
     if ch_rows:
         print_table(
             title="Checker Execution Status",
-            columns=[("Checker", "cyan"), ("Mutations", "right"), ("Status", "white")],
+            columns=[("Checker", "accent"), ("Mutations", "right"), ("Status", "status.info")],
             rows=ch_rows,
         )
 
@@ -2701,13 +2703,13 @@ def _render_sweep_failures(report: TemplateSweepReport) -> None:
             for f in report.parse_failures
         ]
         print_table(
-            title="[red]Syntax Parse Failures[/red]",
+            title="[status.error]Syntax Parse Failures[/status.error]",
             columns=[
-                ("Template", "cyan"),
-                ("Sample", "magenta"),
-                ("Location", "yellow"),
-                ("Checker", "white"),
-                ("Error", "red"),
+                ("Template", "accent"),
+                ("Sample", "accent"),
+                ("Location", "status.warn"),
+                ("Checker", "status.info"),
+                ("Error", "status.error"),
             ],
             rows=p_rows,
         )
@@ -2717,8 +2719,8 @@ def _render_sweep_failures(report: TemplateSweepReport) -> None:
             for c in report.comment_collisions
         ]
         print_table(
-            title="[red]Comment Collisions[/red]",
-            columns=[("Template", "cyan"), ("Sample", "magenta"), ("Location", "yellow")],
+            title="[status.error]Comment Collisions[/status.error]",
+            columns=[("Template", "accent"), ("Sample", "accent"), ("Location", "status.warn")],
             rows=cc_rows,
         )
 

@@ -298,7 +298,7 @@ def _print_task_override(task: str, override: Any) -> None:
     ]
     print_table(
         title=f"AI Configuration: {task} task",
-        columns=[("Setting", "cyan"), "Value"],
+        columns=[("Setting", "accent"), "Value"],
         rows=rows,
     )
 
@@ -372,7 +372,7 @@ def config(
             or os.environ.get("OPENAI_API_KEY")
             or has_keyring_secret(credential("ai.api_key").keyring_name)
         )
-        key_display = "[green]***set***[/green]" if has_key else "[dim](not set)[/dim]"
+        key_display = "[status.ok]***set***[/status.ok]" if has_key else "[muted](not set)[/muted]"
         rows = [
             ["provider", ai.provider],
             ["model", ai.model],
@@ -384,7 +384,7 @@ def config(
         ]
         print_table(
             title="AI Configuration",
-            columns=[("Setting", "cyan"), "Value"],
+            columns=[("Setting", "accent"), "Value"],
             rows=rows,
         )
         return
@@ -486,7 +486,7 @@ def models(
 
     print_table(
         title=f"Available Models — {settings.ai.provider}",
-        columns=[("Model", "cyan")],
+        columns=[("Model", "accent")],
         rows=[[m] for m in model_list],
     )
 
@@ -522,12 +522,14 @@ def preload(
         return
     client = get_llm_client(settings=settings)
     print_info(
-        f"Preloading model [bold cyan]{settings.ai.model}[/bold cyan] across Ollama nodes...",
+        f"Preloading model [bold][accent]{settings.ai.model}[/accent][/bold] across Ollama nodes...",
         prefix=False,
     )
     results = _results_by_server(client.preload_models())
     for server, ok in results.items():
-        status = "[green]✓ preloaded[/green]" if ok else "[red]✗ failed[/red]"
+        status = (
+            "[status.ok]✓ preloaded[/status.ok]" if ok else "[status.error]✗ failed[/status.error]"
+        )
         print_info(f"  {server}: {status}", prefix=False)
 
 
@@ -563,9 +565,9 @@ _test_single_ollama_endpoint = probe_single_ollama_endpoint
 def print_chat_thought(th: str) -> None:
     """Print thinking block stream during interactive chat."""
     print_info(
-        f"\n[dim cyan]💭 Thinking...[/dim cyan]\n"
-        f"[dim italic]{escape_text(th)}[/dim italic]\n"
-        f"[dim cyan]✓ Thought complete[/dim cyan]\n",
+        f"\n[muted][accent]💭 Thinking...[/accent][/muted]\n"
+        f"[italic][muted]{escape_text(th)}[/muted][/italic]\n"
+        f"[muted][accent]✓ Thought complete[/accent][/muted]\n",
         prefix=False,
     )
 
@@ -579,12 +581,13 @@ def print_chat_tool(t_name: str, t_args: dict[str, Any], t_res: Any) -> None:
     if len(args_str) > 60:
         args_str = args_str[:57] + "..."
     print_info(
-        f"\n[dim yellow]🔧 Tool: [bold]{t_name}[/bold]({args_str})[/dim yellow]", prefix=False
+        f"\n[muted][status.warn]🔧 Tool: [bold]{t_name}[/bold]({args_str})[/status.warn][/muted]",
+        prefix=False,
     )
     res_str = str(t_res).strip()
     if len(res_str) > 200:
         res_str = res_str[:197] + "..."
-    print_info(f"[dim green]✓ Result: {res_str}[/dim green]\n", prefix=False)
+    print_info(f"[muted][status.ok]✓ Result: {res_str}[/status.ok][/muted]\n", prefix=False)
 
 
 _print_chat_tool = print_chat_tool
@@ -675,8 +678,8 @@ def test(
 
     client = get_llm_client(config=cfg, settings=settings, cache_enabled=False)
     print_info(
-        f"Testing provider: [cyan]{client.backend_info}[/cyan] | "
-        f"model: [cyan]{settings.ai.model}[/cyan]...",
+        f"Testing provider: [accent]{client.backend_info}[/accent] | "
+        f"model: [accent]{settings.ai.model}[/accent]...",
         prefix=False,
     )
     try:
@@ -687,7 +690,7 @@ def test(
             if getattr(resp, "wall_seconds", None) is not None
             else ""
         )
-        print_success(f"{str(resp).strip()} [dim](handled by {handled}{wall_sec})[/dim]")
+        print_success(f"{str(resp).strip()} [muted](handled by {handled}{wall_sec})[/muted]")
     except Exception as exc:
         print_error(f"AI provider test failed: {exc}", prefix=False)
         raise typer.Exit(1) from exc
@@ -726,7 +729,7 @@ def render_prewarm_results(
         return False
 
     status_word = "evicted from" if is_evict else "prewarmed into"
-    print_info(f"{action} model [cyan]{model}[/cyan] ({status_word} VRAM)...", prefix=False)
+    print_info(f"{action} model [accent]{model}[/accent] ({status_word} VRAM)...", prefix=False)
     for endpoint, ok in results.items():
         if ok:
             print_success(
@@ -911,7 +914,7 @@ def _write_stubs(repo: Path, stubs: list[str]) -> list[Path]:
         return []
     written = scaffold_agent_instructions(repo, force=True, template=True, files=stubs)
     for path in written:
-        print_section(f" {path.relative_to(repo)} ", style="cyan")
+        print_section(f" {path.relative_to(repo)} ", style="accent")
         print_info(MESSAGES.ai.written_file.format(path=path.relative_to(repo)), prefix=False)
     return written
 
@@ -936,7 +939,7 @@ def _generate_agents_content(repo: Path, template: bool) -> str:
         return generate_agents_md(meta)
 
     print_info(
-        MESSAGES.ai.generating_agents.format(target=f"[cyan]{CONST_AGENTS_MD_FILENAME}[/cyan]"),
+        MESSAGES.ai.generating_agents.format(target=f"[accent]{CONST_AGENTS_MD_FILENAME}[/accent]"),
         prefix=False,
     )
     system = _agents_system_prompt(meta)
@@ -1021,7 +1024,7 @@ def agents(
     _write_stubs(repo, stub_targets)
 
     if has_agents:
-        print_section(f" {CONST_AGENTS_MD_FILENAME} ", style="cyan")
+        print_section(f" {CONST_AGENTS_MD_FILENAME} ", style="accent")
         content = _generate_agents_content(repo, template)
         if not content.endswith("\n"):
             content += "\n"
@@ -1260,15 +1263,15 @@ def _run_chat_loop(
 
     while True:
         try:
-            user_input = get_console().input("[bold cyan]You:[/bold cyan] ").strip()
+            user_input = get_console().input("[bold][accent]You:[/accent][/bold] ").strip()
         except EOFError, KeyboardInterrupt:
-            print_info(f"\n[dim]{MESSAGES.messages.goodbye}[/dim]", prefix=False)
+            print_info(f"\n[muted]{MESSAGES.messages.goodbye}[/muted]", prefix=False)
             break
 
         if not user_input:
             continue
         if user_input.lower() in {"exit", "quit", "/exit", "/quit"}:
-            print_info("[dim]Goodbye.[/dim]", prefix=False)
+            print_info("[muted]Goodbye.[/muted]", prefix=False)
             break
 
         effective_prompt = user_input
@@ -1278,7 +1281,9 @@ def _run_chat_loop(
                 effective_prompt = f"{rag_snippet}\n\nUser Question: {user_input}"
 
         try:
-            get_console().print(f"\n[bold dark_orange]{persona_title}:[/bold dark_orange] ", end="")
+            get_console().print(
+                f"\n[bold][status.warn]{persona_title}:[/status.warn][/bold] ", end=""
+            )
             sys.stdout.flush()
             _run_interactive_chat_turn(
                 agent,
@@ -1288,7 +1293,7 @@ def _run_chat_loop(
                 stream=stream and not tools,
             )
         except KeyboardInterrupt:
-            print_info("\n[dim]Interrupted.[/dim]\n", prefix=False)
+            print_info("\n[muted]Interrupted.[/muted]\n", prefix=False)
         except Exception as exc:
             print_error(f"\nError: {exc}\n", prefix=False)
             continue
@@ -1389,8 +1394,8 @@ def chat(
         if ollama_urls:
             n_nodes = len(ollama_urls)
             print_info(
-                f"[dim]Prewarming model '{client.model}' in background across "
-                f"{n_nodes} node(s)...[/dim]",
+                f"[muted]Prewarming model '{client.model}' in background across "
+                f"{n_nodes} node(s)...[/muted]",
                 prefix=False,
             )
             client.preload_models(blocking=False)
@@ -1406,12 +1411,12 @@ def chat(
     message_history: list[Any] = []
 
     print_section(
-        f" [bold dark_orange]{persona_def.title}[/bold dark_orange] (Pydantic Agent)  "
-        f"[dim]{client.backend_info} / {client.model}[/dim] ",
-        style="dark_orange",
+        f" [bold][status.warn]{persona_def.title}[/status.warn][/bold] (Pydantic Agent)  "
+        f"[muted]{client.backend_info} / {client.model}[/muted] ",
+        style="status.warn",
     )
     print_info(
-        "[dim]Type your message and press Enter. Ctrl+C or [bold]exit[/bold] to quit.[/dim]\n",
+        "[muted]Type your message and press Enter. Ctrl+C or [bold]exit[/bold] to quit.[/muted]\n",
         prefix=False,
     )
 
@@ -1532,7 +1537,7 @@ def token_count(
         title=MESSAGES.ai.token_budget_title,
         columns=[("Property", "bold"), ("Value", "green" if fits else "red")],
         rows=rows,
-        border_style="cyan",
+        border_style="accent",
     )
     return report
 
@@ -1593,7 +1598,7 @@ def spec_verify_cmd(
         title=f"Architecture Spec Invariants: {report.spec_name}",
         columns=["Rule", "Location", "Status", "Details"],
         rows=rows,
-        border_style="red",
+        border_style="status.error",
     )
     raise typer.Exit(1)
 
@@ -2182,7 +2187,7 @@ def prompt_eval_cmd(
                 for labeller, count in res.excluded_labels.items()
             ),
         ],
-        border_style="cyan",
+        border_style="accent",
     )
     print_table(
         title="By labeller",
@@ -2191,7 +2196,7 @@ def prompt_eval_cmd(
             [labeller, *(str(counts[field]) for field in counts)]
             for labeller, counts in res.by_labeller.items()
         ],
-        border_style="cyan",
+        border_style="accent",
     )
     announce_run(saved)
 

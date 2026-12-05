@@ -39,14 +39,14 @@ def _format_profile_row(profile: GpuProfile) -> list[str]:
 def _build_profiles_table(profiles: list[GpuProfile]) -> Any:
     """Render Rich table of GPU profiles."""
     columns = [
-        ("GPUs (Total VRAM)", "cyan"),
-        ("Backend", "green"),
+        ("GPUs (Total VRAM)", "accent"),
+        ("Backend", "status.ok"),
         ("Model ID", "bold"),
-        ("Quant", "yellow"),
-        ("Context", "magenta"),
-        ("TP", "blue"),
-        ("Service Alias", "white"),
-        ("Virtual Model", "cyan"),
+        ("Quant", "status.warn"),
+        ("Context", "accent"),
+        ("TP", "accent"),
+        ("Service Alias", "status.info"),
+        ("Virtual Model", "accent"),
     ]
     rows = [_format_profile_row(p) for p in profiles]
     return render_table(
@@ -59,12 +59,12 @@ def _build_profiles_table(profiles: list[GpuProfile]) -> Any:
 def _build_aliases_table(aliases: dict[str, dict[str, Any]]) -> Any:
     """Render Rich table of Kubernetes Provider-VRAM Service Aliases."""
     columns = [
-        ("Service Alias", "cyan"),
+        ("Service Alias", "accent"),
         ("Service Name", "bold"),
-        ("Virtual Model", "magenta"),
-        ("Target Model", "green"),
-        ("Ports", "yellow"),
-        ("Description", "white"),
+        ("Virtual Model", "accent"),
+        ("Target Model", "status.ok"),
+        ("Ports", "status.warn"),
+        ("Description", "status.info"),
     ]
     rows = []
     for alias_key, info in aliases.items():
