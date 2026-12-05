@@ -207,7 +207,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Mean duration of completed Service rounds in seconds for each lane across the range.",
+      "description": "Mean duration of completed roadmap row runs in seconds for each repository and row across the range.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -235,7 +235,7 @@
           "values": false
         }
       },
-      "title": "Duration: mean round seconds by lane in the range",
+      "title": "Duration: mean row seconds by repository and row in the range",
       "type": "bargauge",
       "targets": [
         {
@@ -243,9 +243,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (lane) (increase(devops_cli_service_job_seconds_total{job=~\"$job\",repo=~\"$repo\"}[$__range])) / sum by (lane) (increase(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__range]))",
+          "expr": "histogram_avg(sum by (repo, row) (increase(devops_cli_roadmap_row_seconds{job=~\"$job\",repo=~\"$repo\"}[$__range])))",
           "instant": true,
-          "legendFormat": "{{lane}}",
+          "legendFormat": "{{repo}} {{row}}",
           "refId": "A"
         }
       ]
@@ -2160,7 +2160,7 @@
           "type": "prometheus",
           "uid": "prometheus"
         },
-        "definition": "label_values({__name__=~\"devops_cli_service_jobs_total|devops_cli_service_webhook_deliveries_total\"}, repo)",
+        "definition": "label_values({__name__=~\"devops_cli_service_jobs_total|devops_cli_service_webhook_deliveries_total|devops_cli_roadmap_row_seconds\"}, repo)",
         "hide": 0,
         "includeAll": true,
         "label": "Repository",
@@ -2169,7 +2169,7 @@
         "options": [],
         "query": {
           "qryType": 1,
-          "query": "label_values({__name__=~\"devops_cli_service_jobs_total|devops_cli_service_webhook_deliveries_total\"}, repo)",
+          "query": "label_values({__name__=~\"devops_cli_service_jobs_total|devops_cli_service_webhook_deliveries_total|devops_cli_roadmap_row_seconds\"}, repo)",
           "refId": "PrometheusVariableQueryEditor-VariableQuery"
         },
         "refresh": 2,

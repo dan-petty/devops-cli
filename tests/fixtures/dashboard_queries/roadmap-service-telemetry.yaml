@@ -78,10 +78,10 @@ tests:
         values: "0+0x8"
       - series: 'devops_cli_service_jobs_total{job="roadmap-service", repo="dan-petty/devops-cli", lane="refine", row="refine", result="ok"}'
         values: "0+12x8"
-      - series: 'devops_cli_service_job_seconds_total{job="roadmap-service", repo="dan-petty/devops-cli", lane="intake"}'
-        values: "0+120x8"
-      - series: 'devops_cli_service_job_seconds_total{job="roadmap-service", repo="dan-petty/devops-cli", lane="refine"}'
-        values: "0+1080x8"
+      - series: 'devops_cli_roadmap_row_seconds{job="roadmap-service", repo="dan-petty/devops-cli", row="intake", result="success"}'
+        values: "{{schema:0 count:0 sum:0}}+{{schema:0 count:100 sum:120 buckets:[100] offset:1}}x8"
+      - series: 'devops_cli_roadmap_row_seconds{job="roadmap-refine", repo="dan-petty/devops-cli", row="refine", result="success"}'
+        values: "{{schema:0 count:0 sum:0}}+{{schema:0 count:1 sum:90 buckets:[1] offset:7}}x8"
       - series: 'devops_cli_service_job_start_timestamp_seconds{job="roadmap-service", repo="dan-petty/devops-cli", lane="intake"}'
         values: "6600x9"
       - series: 'devops_cli_roadmap_alternatives_searches{job="roadmap-service", verdict="use"}'
@@ -120,16 +120,16 @@ tests:
         exp_samples:
           - labels: '{repo="dan-petty/devops-cli", row="intake"}'
             value: 56
-      - panel: "Duration: mean round seconds by lane in the range"
+      - panel: "Duration: mean row seconds by repository and row in the range"
         ref_id: A
         variables:
-          { __range: 2h, job: roadmap-service, repo: dan-petty/devops-cli }
-        expr: 'sum by (lane) (increase(devops_cli_service_job_seconds_total{job=~"$job",repo=~"$repo"}[$__range])) / sum by (lane) (increase(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo"}[$__range]))'
+          { __range: 2h, job: "roadmap-service|roadmap-refine", repo: dan-petty/devops-cli }
+        expr: 'histogram_avg(sum by (repo, row) (increase(devops_cli_roadmap_row_seconds{job=~"$job",repo=~"$repo"}[$__range])))'
         eval_time: 2h
         exp_samples:
-          - labels: '{lane="intake"}'
+          - labels: '{repo="dan-petty/devops-cli", row="intake"}'
             value: 1.2
-          - labels: '{lane="refine"}'
+          - labels: '{repo="dan-petty/devops-cli", row="refine"}'
             value: 90
       - panel: "Age: time since round start by repository and lane"
         ref_id: A
