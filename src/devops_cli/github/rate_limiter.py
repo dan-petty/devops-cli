@@ -1731,7 +1731,7 @@ def _handle_attempt_backoff(
     limiter.hold_requests(backoff)
     if attempt >= max_retries:
         return False
-    logger.warning(
+    logger.info(
         "[RateLimit] Rate limit encountered on attempt %d for '%s'. Pausing %.2fs",
         attempt + 1,
         target_resource,

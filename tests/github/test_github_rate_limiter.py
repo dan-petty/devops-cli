@@ -446,6 +446,35 @@ def test_run_gh_rate_limit_retry(
     )
 
 
+def test_a_gh_retry_after_a_rate_limit_logs_at_info(
+    monkeypatch: pytest.MonkeyPatch,
+    clock: ClockFake,
+    process_fake: ProcessFake,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The pause before the retry is an event of the run, not a warning (#8410)."""
+    import logging
+
+    limiter = get_github_rate_limiter()
+    monkeypatch.setattr(limiter, "min_interval", 0.01)
+    answers = iter(
+        [
+            ProcessAnswer(returncode=1, stderr="API rate limit already exceeded for user ID 7."),
+            ProcessAnswer(returncode=0, stdout="[]"),
+        ]
+    )
+    process_fake.answer(
+        ["gh", "api", "issues"], ProcessAnswer(side_effect=lambda call: next(answers))
+    )
+
+    with caplog.at_level(logging.DEBUG, logger="devops_cli.github.rate_limiter"):
+        run_gh(["api", "issues"], max_retries=2)
+
+    assert [r.levelname for r in caplog.records if "Rate limit encountered" in r.getMessage()] == [
+        "INFO"
+    ]
+
+
 def test_run_gh_check_raises_called_process_error(process_fake: ProcessFake) -> None:
     """Verify run_gh raises CalledProcessError when check=True on non-zero exit."""
     process_fake.answer(

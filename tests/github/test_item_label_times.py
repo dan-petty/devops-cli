@@ -98,5 +98,9 @@ def test_a_record_that_cannot_be_written_logs_one_error(
     with caplog.at_level(logging.ERROR, logger="devops_cli.github.item_label_times"):
         keep_item_label_times(path, record)
 
-    errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
-    assert (len(errors), str(path) in errors[0]) == (1, True)
+    errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert (
+        len(errors),
+        str(path) in errors[0].getMessage(),
+        errors[0].exc_info is not None and isinstance(errors[0].exc_info[1], OSError),
+    ) == (1, True, True)

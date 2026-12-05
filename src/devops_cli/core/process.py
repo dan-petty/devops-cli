@@ -300,6 +300,9 @@ def _validate_subprocess_cwd(cwd: Path | str | None) -> None:
 # starts no `gh auth token` before each git call (#6691).
 _github_tokens: dict[frozenset[tuple[str, str]] | None, tuple[str, datetime | None]] = {}
 _git_lookup_failed = False
+# The permission keys whose failed renewal is already logged. A run of failed renewals logs once;
+# a renewal that works ends the run, so the next failure logs again (#8410).
+_renewal_failure_logged: set[frozenset[tuple[str, str]] | None] = set()
 _GITHUB_TOKEN_LOCK = threading.Lock()
 _PHASE_TOKEN_PERMISSIONS: ContextVar[dict[str, str] | None] = ContextVar(
     "github_phase_token_permissions", default=None
@@ -463,6 +466,26 @@ def _hold_after_rate_limited_mint(error: GitHubRateLimitError) -> None:
     identity_rate_limiter(github_identity().key).hold_for_rate_limit(wait, resource="core")
 
 
+def _log_failed_renewal(
+    permissions_key: frozenset[tuple[str, str]] | None,
+    failure: GitHubUnreadError | GitHubRateLimitError | None,
+    why: str,
+) -> None:
+    """Warn once for a run of failed renewals, with the error or the reason of the lookup. The
+    kept token serves, so the state of the session changes only when the run starts. The caller
+    holds `_GITHUB_TOKEN_LOCK`."""
+    if permissions_key in _renewal_failure_logged:
+        return
+    _renewal_failure_logged.add(permissions_key)
+    cause = str(failure) if failure is not None else why
+    detail = f" ({cause})" if cause else ""
+    logger.warning(
+        "The renewal of the GitHub token failed%s; the kept token serves until it expires",
+        detail,
+        exc_info=failure,
+    )
+
+
 def _session_github_token() -> tuple[str, str]:
     """The session's token, looked up on first use; or "" and why there is none.
 
@@ -475,6 +498,7 @@ def _session_github_token() -> tuple[str, str]:
     permissions_key = _permissions_key(permissions)
     _wait_github_hold(permissions_key)
     rate_limit_error: GitHubRateLimitError | None = None
+    failure: GitHubUnreadError | GitHubRateLimitError | None = None
     try:
         with _GITHUB_TOKEN_LOCK:
             held = _github_tokens.get(permissions_key)
@@ -482,22 +506,23 @@ def _session_github_token() -> tuple[str, str]:
                 return held[0], ""
             try:
                 token, why, expires_at = _lookup_session_token()
-            except GitHubUnreadError:
+            except GitHubUnreadError as err:
                 if not _kept_token(permissions_key):
                     raise
+                failure = err
                 token, why, expires_at = "", "", None
             except GitHubRateLimitError as err:
                 rate_limit_error = err
                 if not _kept_token(permissions_key):
                     raise
+                failure = err
                 token, why, expires_at = "", "", None
             if token:
                 _github_tokens[permissions_key] = (token, expires_at)
+                _renewal_failure_logged.discard(permissions_key)
                 return token, ""
             if kept := _kept_token(permissions_key):
-                logger.warning(
-                    "The renewal of the GitHub token failed; the kept token serves until it expires"
-                )
+                _log_failed_renewal(permissions_key, failure, why)
                 return kept, ""
             return "", why
     except GitHubRateLimitError as err:
@@ -548,6 +573,7 @@ def reset_github_token() -> None:
     global _git_lookup_failed
     with _GITHUB_TOKEN_LOCK:
         _github_tokens.clear()
+        _renewal_failure_logged.clear()
         _git_lookup_failed = False
 
 

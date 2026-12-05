@@ -158,4 +158,8 @@ def test_keep_locked_oserror(
     )
     with caplog.at_level(logging.ERROR):
         tracker.failed(REPO, FailureClass.TEST.value)
-    assert "Failed to write consecutive failures" in caplog.text
+    (error,) = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert (
+        "Failed to write consecutive failures" in error.getMessage(),
+        error.exc_info is not None and isinstance(error.exc_info[1], OSError),
+    ) == (True, True)

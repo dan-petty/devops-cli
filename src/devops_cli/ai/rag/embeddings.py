@@ -1258,7 +1258,7 @@ class EmbeddingsEngine:
                 res = client.post(endpoint, headers=headers, json={"model": model, "input": batch})
                 if res.status_code in (429, 502, 503, 504) and attempt < max_retries:
                     delay = _compute_retry_delay(attempt, res)
-                    logger.warning(
+                    logger.info(
                         "Transient HTTP %d from %s (attempt %d/%d). Retrying in %.2fs...",
                         res.status_code,
                         _endpoint_text(endpoint),
@@ -1278,7 +1278,7 @@ class EmbeddingsEngine:
                 if isinstance(exc, (httpx2.TimeoutException, TimeoutError)):
                     self._apply_aimd_decrease(len(batch))
                 delay = _compute_retry_delay(attempt)
-                logger.warning(
+                logger.info(
                     "Transient network error in embedding %s (attempt %d/%d): %s. Retrying in %.2fs...",
                     _endpoint_text(endpoint),
                     attempt,

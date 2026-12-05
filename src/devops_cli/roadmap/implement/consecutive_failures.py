@@ -121,7 +121,12 @@ class ConsecutiveFailures:
                 ]
                 write_json_file(self._record, payload, indent=2, atomic=True)
             except OSError as exc:
-                logger.error("Failed to write consecutive failures to %s: %s", self._record, exc)
+                logger.error(
+                    "Failed to write consecutive failures to %s: %s",
+                    self._record,
+                    exc,
+                    exc_info=True,
+                )
 
 
 def get_consecutive_failures(record: Path | None = None) -> ConsecutiveFailures:
