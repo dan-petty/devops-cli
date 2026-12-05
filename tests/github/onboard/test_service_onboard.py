@@ -24,13 +24,14 @@ from devops_cli.config.settings import load_settings
 from devops_cli.core.process import github_token
 from devops_cli.github.onboard.model import RowState
 from devops_cli.github.onboard.service_onboard import (
+    _session_issue_runner,
     run_onboard_for_repo,
     run_onboard_managed_repos,
 )
 from devops_cli.github.session import get_github_session, reset_github_session
 from devops_cli.roadmap.run import NO_MODEL_ROWS, run_due_jobs
 from devops_cli.roadmap.stores.store import encode_job_record, with_record
-from tests.support.fakes.github import github_json
+from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.github_repository import (
     APP_SETTINGS,
@@ -720,3 +721,20 @@ def test_open_issue_without_end_marker_migrates_with_end_marker_on_changed_repor
     assert written_body.index(CONST_ROADMAP_ONBOARD_ISSUE_END_MARKER) < written_body.index(
         CONST_ROADMAP_REFINE_START_MARKER
     )
+
+
+def test_session_runner_translates_github_operation_error_to_nonzero_exit(
+    github_api: GitHubApiFake,
+) -> None:
+    """`_session_issue_runner` converts `GitHubOperationError` to exit 1 with HTTP stderr."""
+    github_api.route(
+        "PATCH",
+        f"/repos/{REPO}/issues/999",
+        github_json({"message": "Not Found"}, status=404),
+    )
+    runner = _session_issue_runner(get_github_session())
+    result = runner(
+        ["api", "-X", "PATCH", f"repos/{REPO}/issues/999"],
+        input='{"body": "updated"}',
+    )
+    assert (result.returncode, f"repos/{REPO}/issues/999" in result.stderr) == (1, True)
