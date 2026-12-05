@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -61,24 +62,24 @@ def _build_pods_table(
 
 
 def _stream_pods_watch(namespace: str | None, label: str | None, all_namespaces: bool) -> None:
-    """Stream pod lifecycle events using ResourceInformer."""
-    from devops_cli.k8s.informer import ResourceInformer
+    """Stream pod lifecycle events until Ctrl+C, through the client's own Watch loop."""
+    from devops_cli.k8s.service import KubernetesService
     from devops_cli.output import print
 
-    informer = ResourceInformer(
-        resource_kind="Pod",
-        namespace="" if all_namespaces else (namespace or "default"),
-        label_selector=label,
-    )
+    ns_label = "all namespaces" if all_namespaces else f"namespace '{namespace or 'default'}'"
+    print(f"[cyan]Streaming Pod events from {ns_label} (press Ctrl+C to exit)...[/cyan]")
     try:
-        ns_label = "all namespaces" if all_namespaces else f"namespace '{namespace or 'default'}'"
-        print(f"[cyan]Streaming Pod events from {ns_label} (press Ctrl+C to exit)...[/cyan]")
-        for event in informer.stream_events():
-            print(
-                f"[{event.timestamp}] [bold]{event.event_type:<8}[/bold] {event.namespace}/{event.name} ({event.status})"
+        with contextlib.closing(
+            KubernetesService.get_instance().watch_pods(
+                namespace=namespace, label_selector=label, all_namespaces=all_namespaces
             )
+        ) as events:
+            for event in events:
+                print(
+                    f"[{event.timestamp}] [bold]{event.event_type:<8}[/bold] {event.namespace}/{event.name} ({event.status})"
+                )
     except KeyboardInterrupt, SystemExit:
-        informer.stop()
+        pass
 
 
 # =============================================================================

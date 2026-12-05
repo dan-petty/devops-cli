@@ -4690,17 +4690,10 @@ CONST_LOCAL_TRANSPORT_LABELS: Final[frozenset[str]] = frozenset(
     {"local", "in-process", "internal", "none"}
 )
 
-# ── Kubernetes Informer & Service Constants ──────────────────────────────────
+# ── Kubernetes Pod Watch Constants ───────────────────────────────────────────
 CONST_K8S_EVENT_ADDED: Final[str] = "ADDED"
 CONST_K8S_EVENT_MODIFIED: Final[str] = "MODIFIED"
 CONST_K8S_EVENT_DELETED: Final[str] = "DELETED"
-CONST_K8S_EVENT_ERROR: Final[str] = "ERROR"
-CONST_K8S_INFORMER_EVENTS: Final[tuple[str, ...]] = (
-    CONST_K8S_EVENT_ADDED,
-    CONST_K8S_EVENT_MODIFIED,
-    CONST_K8S_EVENT_DELETED,
-    CONST_K8S_EVENT_ERROR,
-)
 
 # ── Stack Credential Sync (`devops k8s sync-secrets`, #2156) ─────────────────
 # The HTTP statuses with which Argo CD and Grafana refuse a token. Any other status is a failed

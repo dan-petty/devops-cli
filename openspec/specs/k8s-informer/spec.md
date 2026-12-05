@@ -1,35 +1,32 @@
 # k8s-informer Specification
 
 ## Purpose
-Streams Kubernetes pod events with typed model objects, backoff reconnection, and expired bookmark relisting.
+Streams Kubernetes pod events with typed model objects through the Watch loop of the Kubernetes client, which resumes from the last resourceVersion.
 
 ## Requirements
 
-### Requirement: Informer streams typed pod models directly
-The pod informer SHALL invoke the Kubernetes Watch stream with direct function references to `list_namespaced_pod` or `list_pod_for_all_namespaces` without lambda wrappers, yielding typed `V1Pod` objects for downstream event processing.
+### Requirement: The pod watch streams typed pod events
+`KubernetesService.watch_pods` SHALL invoke the Kubernetes Watch stream with direct function references to `list_namespaced_pod` or `list_pod_for_all_namespaces`, without lambda wrappers. It SHALL yield one `K8sEvent` for each ADDED, MODIFIED or DELETED event, with the status that `PodInfo.from_pod` gives, and it SHALL NOT yield a BOOKMARK event. It SHALL send `allow_watch_bookmarks=True`, and it SHALL send `timeout_seconds` only when the caller gives a value.
 
 #### Scenario: Namespaced pod watch yields typed V1Pod
-- **WHEN** the informer streams events for a specific namespace
-- **THEN** the watch yields events containing `V1Pod` objects and status is resolved via `PodInfo.from_pod`
+- **WHEN** the watch reads a namespace in which a pod is added, modified and deleted
+- **THEN** the watch yields three events with the pod name, the namespace and the status that `PodInfo.from_pod` gives
 
 #### Scenario: All-namespace pod watch yields typed V1Pod
-- **WHEN** the informer streams events across all namespaces
-- **THEN** the watch yields events containing `V1Pod` objects
+- **WHEN** `devops k8s pods --watch -A` opens the watch
+- **THEN** the call of `list_pod_for_all_namespaces` has `allow_watch_bookmarks=True` and no `timeout_seconds` key
 
-### Requirement: Informer reconnect loop applies exponential backoff
-The informer worker thread SHALL reconnect failed watch streams using exponential backoff with tenacity, resuming from the latest observed `resourceVersion`.
+### Requirement: The pod watch resumes through the client's Watch loop
+The pod watch SHALL continue from the last resourceVersion when the server ends a stream, through the `Watch` loop of the Kubernetes client, until the caller closes it. A second 410 Gone in a row SHALL end the watch with a `KubernetesContextError`.
 
 #### Scenario: Reconnection passes last seen resource version
-- **WHEN** a watch stream disconnects or raises an error after observing events with resource version `100`
-- **THEN** the subsequent reconnection attempt passes `resource_version="100"`
+- **WHEN** a stream gives an ADDED event with resourceVersion `7` and the server ends the stream
+- **THEN** the next request sends `resource_version="7"`
 
-#### Scenario: Persistent error backs off
-- **WHEN** repeated watch stream failures occur
-- **THEN** reconnect attempts wait with exponential backoff rather than immediately looping
+#### Scenario: A bookmark gives the version of the next request
+- **WHEN** a stream gives an ADDED event with resourceVersion `7` and then a BOOKMARK event with resourceVersion `9`, and the server ends the stream
+- **THEN** the watch yields no BOOKMARK event, and the next request sends `resource_version="9"`
 
-### Requirement: Informer relists on expired watch bookmarks
-When the Kubernetes API server returns HTTP 410 Gone for an expired resource version, the informer SHALL relist pods from the API server to synchronize state and resume watching with the fresh resource version.
-
-#### Scenario: Relist on 410 Gone error
-- **WHEN** a watch stream raises an `ApiException` with status 410 Gone
-- **THEN** the informer lists pods again, updates the resource version and cache, and restarts streaming
+#### Scenario: A second 410 in a row
+- **WHEN** a watch that has read resourceVersion `7` gets a 410 Gone, retries with `resource_version="7"` and gets a second 410 Gone
+- **THEN** the watch raises a `KubernetesContextError` after one retry with the same resourceVersion

@@ -4078,11 +4078,6 @@
           "description": "Preview execution plan without mutating external state.",
           "type": "boolean"
         },
-        "interval": {
-          "default": 3.0,
-          "description": "Auto-refresh polling interval in seconds.",
-          "type": "number"
-        },
         "label": {
           "anyOf": [
             {
@@ -4106,11 +4101,6 @@
           ],
           "default": null,
           "description": "Kubernetes namespace."
-        },
-        "watch": {
-          "default": false,
-          "description": "Continuously refresh pod list in real-time terminal display.",
-          "type": "boolean"
         }
       },
       "type": "object"

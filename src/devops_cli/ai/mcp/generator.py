@@ -151,6 +151,9 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
     ("valkey", "info"): {"allowed": frozenset({"section"}), "required": frozenset()},
     ("valkey", "get"): {"allowed": frozenset({"key"}), "required": frozenset()},
     ("sandbox", "deploy"): {"denied": frozenset({"env"})},
+    # `watch` runs until Ctrl+C, so a tool call that sets it never returns (#8505). The command
+    # does not read `interval`.
+    ("k8s", "pods"): {"denied": frozenset({"watch", "interval"})},
     ("valkey", "flush"): {
         "allowed": frozenset({"all_databases", "dry_run"}),
         "required": frozenset(),

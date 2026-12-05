@@ -1516,8 +1516,6 @@ List running pods with health status, restart counts, and age.
 | `namespace` | `string` | No | - | Kubernetes namespace. |
 | `label` | `string` | No | - | Kubernetes label selector filter (e.g. app=frontend). |
 | `all_namespaces` | `boolean` | No | `False` | Query pods across all namespaces. |
-| `watch` | `boolean` | No | `False` | Continuously refresh pod list in real-time terminal display. |
-| `interval` | `number` | No | `3.0` | Auto-refresh polling interval in seconds. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `k8s_security_stream`

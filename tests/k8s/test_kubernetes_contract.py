@@ -10,8 +10,7 @@ fake is wrong.
 Covered: each call on the seam's Protocols (`devops_cli.k8s.api`), list and read results, a 404
 and a 403 as the SDK's `ApiException` with the same status, the 409 of a create of a name that
 exists and of a replace from an old `resourceVersion` (the Lease of #6058), a watch stream through
-the informer,
-a context the kubeconfig does not name, and an API server that does not listen, which the
+`watch_pods`, a context the kubeconfig does not name, and an API server that does not listen, which the
 `refusing_port` double stands in for.
 """
 
@@ -29,7 +28,6 @@ import pytest
 
 from devops_cli.exceptions.k8s import KubernetesContextError
 from devops_cli.k8s.api import KubernetesClientSource
-from devops_cli.k8s.informer import ResourceInformer
 from devops_cli.k8s.service import KubernetesService
 from tests.support.fakes.kubernetes import (
     FakeCluster,
@@ -495,10 +493,8 @@ def test_the_server_version_is_read_and_the_cluster_is_reachable(
     assert (service.is_cluster_reachable(), service.server_version()) == (True, "v1.34.1")
 
 
-def test_a_pod_watch_streams_typed_events_through_the_informer(service: KubernetesService) -> None:
-    informer = ResourceInformer(service=service, namespace="default")
-
-    events = list(informer.stream_events(timeout_seconds=1))
+def test_a_pod_watch_streams_typed_events(service: KubernetesService) -> None:
+    events = list(service.watch_pods(namespace="default", timeout_seconds=1))
 
     assert [(e.event_type, e.namespace, e.name, e.status) for e in events] == [
         ("ADDED", "default", "web-0", "Running"),
