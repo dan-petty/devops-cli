@@ -35,5 +35,5 @@ Kind: documents. Reads: `docs/roadmap/stage.md`. Changes: `docs/roadmap/stage.md
 
 ## Workflow follow-up
 
-- Acceptance criterion 3 of #8489: after the release of this change, the next stage Job of item #929 of the homelab repository ends its `publish` phase with no `stage_title_long` error and reaches a draft plan pull request. A second agent reads the log of that Job and posts the result on #8489 (`SECURITY.md:72`). This check needs the release and the live Service, so it does not hold Ready.
+- Acceptance criterion 3 of #8489: after the release of this change, the next stage Job of an item whose issue title is too long, such as #8515 (its Job failed with `stage_title_long` at 69 characters on 2026-12-05; item #929 of the homelab repository is closed and has no next Job), ends its `publish` phase with no `stage_title_long` error and reaches a draft plan pull request. A second agent reads the log of that Job and posts the result on #8489 (`SECURITY.md:72`). This check needs the release and the live Service, so it does not hold Ready.
 - Pending a person: review the diff in tuicr (tuicr -r origin/main..HEAD).

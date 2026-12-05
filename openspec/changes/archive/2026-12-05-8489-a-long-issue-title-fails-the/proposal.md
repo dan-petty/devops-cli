@@ -33,7 +33,7 @@ None.
 - Documents: `docs/roadmap/stage.md`.
 - No setting, no dependency, no command and no message: `stage_title_long` stays as the backstop, so `devops docs generate` writes no new text.
 - The active change of #7921 also edits `plan_texts`, to pass the fact `pull_request.refuse_breaking` of the project profile. The two changes touch different lines of that function, and no requirement is MODIFIED by both. The change that merges second rebases.
-- After the release, the next stage Job of item #929 of the homelab repository builds a title of at most 60 characters after the colon, and its `publish` phase ends with no `stage_title_long` error.
+- After the release, the next stage Job of an item whose issue title is too long, such as #8515 (its Job failed with `stage_title_long` at 69 characters on 2026-12-05, after item #929 of the homelab repository was closed), builds a title of at most 60 characters after the colon, and its `publish` phase ends with no `stage_title_long` error.
 
 ## Feasibility
 
