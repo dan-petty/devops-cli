@@ -61,3 +61,15 @@ tests:
         exp_samples:
           - labels: 'service:devops_cli_service_budget_requests_per_limit:ratio'
             value: 0.8
+
+  - name: A roadmap-refine row pod feeds repo_lane_row:devops_cli_service_jobs_total:increase1h
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_jobs_total{job="roadmap-refine", repo="example/app", lane="model", row="refine", result="error"}'
+        values: '0+1x60'
+    promql_expr_test:
+      - expr: repo_lane_row:devops_cli_service_jobs_total:increase1h
+        eval_time: 60m
+        exp_samples:
+          - labels: 'repo_lane_row:devops_cli_service_jobs_total:increase1h{repo="example/app", lane="model", row="refine", result="error"}'
+            value: 60

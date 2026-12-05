@@ -510,8 +510,13 @@ def test_cli_dashboard_service_row_reads_each_series_of_the_service() -> None:
     """Each metric name that the Service declares has a query in the row, so a new series of the
     Service that the row does not chart fails here (#2479). The metrics of #3069 are charted by
     #3655."""
+    # #4577 moved the timing panel onto devops_cli_roadmap_row_seconds; the Service still
+    # emits CONST_SERVICE_METRIC_JOB_SECONDS on /metrics while its lanes remain active.
+    superseded_by_row_metrics = {constants.CONST_SERVICE_METRIC_JOB_SECONDS}
     declared = {
-        value for name, value in vars(constants).items() if name.startswith("CONST_SERVICE_METRIC_")
+        value
+        for name, value in vars(constants).items()
+        if name.startswith("CONST_SERVICE_METRIC_") and value not in superseded_by_row_metrics
     }
     queried = {
         name
