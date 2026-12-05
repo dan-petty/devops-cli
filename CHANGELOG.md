@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.290.0](https://github.com/dan-petty/devops-cli/compare/v0.289.1...v0.290.0) (2026-12-05)
+
+
+### Features
+
+* **ai:** label gateway spend by repository ([#4578](https://github.com/dan-petty/devops-cli/issues/4578)) ([#8569](https://github.com/dan-petty/devops-cli/issues/8569)) ([6391ee2](https://github.com/dan-petty/devops-cli/commit/6391ee2baf2d7f1ddf21908a6d4bb58070582e94))
+
 ## [0.289.1](https://github.com/dan-petty/devops-cli/compare/v0.289.0...v0.289.1) (2026-12-05)
 
 
