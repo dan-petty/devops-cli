@@ -1581,7 +1581,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "devops-cli's own spend of its gateway calls (`devops_cli_ai_spend_usd_total{provider=\"gateway\"}`), as a share of the spend that the gateway counts (`litellm_spend_metric_total`) over the dashboard's time range (#4724). A value under 95 % or over 105 % shows red. The rest is gateway spend whose devops-cli telemetry did not arrive, or spend of other callers; Gateway Requests and Tokens by Caller tells the callers apart. Approximate: increase() needs two samples of a series inside its window, so a series' first sample, and any series seen only once in the window, add nothing, and delta points from one process can arrive out of order (#792). The spend lost can fall on either side of the ratio, so a share can come out high or low.",
+      "description": "devops-cli's own spend of its gateway calls (`devops_cli_ai_spend_usd_total{provider=\"gateway\"}`), as a share of the spend that the gateway counts (`litellm_spend_metric_total`) over the dashboard's time range (#4724). A value under 95 % or over 105 % shows red. The rest is gateway spend whose devops-cli telemetry did not arrive, or spend of other callers; Gateway Requests by Caller tells the callers apart. Approximate: increase() needs two samples of a series inside its window, so a series' first sample, and any series seen only once in the window, add nothing, and delta points from one process can arrive out of order (#792). The spend lost can fall on either side of the ratio, so a share can come out high or low.",
       "fieldConfig": {
         "defaults": {
           "color": {

@@ -53,8 +53,11 @@ ALLOWED_GRAFANA_COLOR_NAMES: Final[frozenset[str]] = frozenset(
 # The Grafana default palette, and the legend that Grafana writes from the labels of a series.
 _PALETTE_MODE: Final = "palette-classic"
 _AUTO_LEGEND: Final = "__auto"
-# A query of one line for each label value ranks its entities with one of these (#8692).
-_RANKED_QUERY_RE: Final = re.compile(r"\b(?:topk|bottomk|limitk)\s*\(")
+# A query of one line for each label value shows one of the 2 largest entities (#8692): topk of
+# 1 or 2 over a window that the `@` modifier pins to one end of the range, so that the rank is
+# the same at each step.
+_RANKED_QUERY_RE: Final = re.compile(r"\btopk\s*\(\s*[12]\s*,")
+_PINNED_RE: Final = re.compile(r"@\s*(?:end|start)\s*\(\s*\)")
 # The matchers of an override that give one query its color.
 _QUERY_MATCHERS: Final = frozenset({"byFrameRefID", "byName"})
 ALLOWED_COLOR_MODES: Final[frozenset[str]] = frozenset(
@@ -480,7 +483,10 @@ def _check_series_colors(panel: Panel) -> list[DashboardLintIssue]:
     (C7, #8692). Lines in the one color `text` cannot be told apart."""
     if panel.type not in _TIME_SERIES_PANEL_TYPES or panel.field_config is None:
         return []
-    if panel.field_config.defaults.color.get("mode") != "fixed":
+    defaults = panel.field_config.defaults
+    # Grafana draws a panel that states no color in its default palette, whatever the schema
+    # default of `color` is.
+    if "color" not in defaults.model_fields_set or defaults.color.get("mode") != "fixed":
         return []
     ref_ids = grafana_ref_ids([target.ref_id for target in panel.targets])
     shown = [
@@ -495,10 +501,12 @@ def _check_series_colors(panel: Panel) -> list[DashboardLintIssue]:
     for ref_id, target in shown:
         if ref_id not in colored and target.legend_format not in colored:
             message = f"query {ref_id} has no color override of its own"
-        elif _per_label(target) and not _RANKED_QUERY_RE.search(target.expr):
+        elif _per_label(target) and not (
+            _RANKED_QUERY_RE.search(target.expr) and _PINNED_RE.search(target.expr)
+        ):
             message = (
-                f"query {ref_id} draws a line for each label value and has no topk; show the "
-                "2 largest entities and a query Other"
+                f"query {ref_id} draws a line for each label value and has no topk of 1 or 2 "
+                "over the range pinned with @ end(); show the 2 largest entities and a query Other"
             )
         else:
             continue

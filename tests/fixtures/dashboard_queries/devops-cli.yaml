@@ -339,7 +339,7 @@ tests:
       - panel: 'GitHub rate limit: share used by resource'
         ref_id: A
         variables: {__interval: 15m, job: '.*', __range: 24h}
-        expr: '(max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~"$job"}[$__rate_interval])) / max by (resource) (last_over_time(devops_cli_github_rate_limit_limit{job=~"$job"}[$__rate_interval]))) and on (resource) topk(1, sum_over_time((max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~"$job"}[$__rate_interval])) / max by (resource) (last_over_time(devops_cli_github_rate_limit_limit{job=~"$job"}[$__rate_interval])))[$__range:$__interval] @ end()))'
+        expr: '(max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~"$job"}[$__rate_interval]) / last_over_time(devops_cli_github_rate_limit_limit{job=~"$job"}[$__rate_interval]))) and on (resource) topk(1, sum_over_time((max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~"$job"}[$__rate_interval]) / last_over_time(devops_cli_github_rate_limit_limit{job=~"$job"}[$__rate_interval])))[$__range:$__interval] @ end()))'
         eval_time: 45m
         exp_samples:
           - labels: '{resource="graphql"}'
@@ -347,8 +347,61 @@ tests:
       - panel: 'GitHub rate limit: share used by resource'
         ref_id: B
         variables: {__interval: 15m, job: '.*', __range: 24h}
-        expr: '(max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~"$job"}[$__rate_interval])) / max by (resource) (last_over_time(devops_cli_github_rate_limit_limit{job=~"$job"}[$__rate_interval]))) and on (resource) (topk(2, sum_over_time((max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~"$job"}[$__rate_interval])) / max by (resource) (last_over_time(devops_cli_github_rate_limit_limit{job=~"$job"}[$__rate_interval])))[$__range:$__interval] @ end())) unless on (resource) topk(1, sum_over_time((max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~"$job"}[$__rate_interval])) / max by (resource) (last_over_time(devops_cli_github_rate_limit_limit{job=~"$job"}[$__rate_interval])))[$__range:$__interval] @ end())))'
+        expr: '(max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~"$job"}[$__rate_interval]) / last_over_time(devops_cli_github_rate_limit_limit{job=~"$job"}[$__rate_interval]))) and on (resource) (topk(2, sum_over_time((max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~"$job"}[$__rate_interval]) / last_over_time(devops_cli_github_rate_limit_limit{job=~"$job"}[$__rate_interval])))[$__range:$__interval] @ end())) unless on (resource) topk(1, sum_over_time((max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~"$job"}[$__rate_interval]) / last_over_time(devops_cli_github_rate_limit_limit{job=~"$job"}[$__rate_interval])))[$__range:$__interval] @ end())))'
         eval_time: 45m
         exp_samples:
           - labels: '{resource="core"}'
             value: 0.0084
+
+  # The share of each job before the maximum (#8692): devops-cli has used 4,900 of 5,000 core
+  # requests and roadmap-service 1,000 of 15,000, so core shows 0.98, not 4,900 / 15,000. Other
+  # is the highest share of the rest: search and code_search at 0.1.
+  - name: the rate-limit share divides the use and the limit of one job
+    shape: snapshot_gauge
+    interval: 15m
+    input_series:
+      - series: 'devops_cli_github_rate_limit_used{job="devops-cli", resource="core"}'
+        values: "4900x8"
+      - series: 'devops_cli_github_rate_limit_limit{job="devops-cli", resource="core"}'
+        values: "5000x8"
+      - series: 'devops_cli_github_rate_limit_used{job="devops-cli", resource="search"}'
+        values: "3x8"
+      - series: 'devops_cli_github_rate_limit_limit{job="devops-cli", resource="search"}'
+        values: "30x8"
+      - series: 'devops_cli_github_rate_limit_used{job="roadmap-service", resource="core"}'
+        values: "1000x8"
+      - series: 'devops_cli_github_rate_limit_limit{job="roadmap-service", resource="core"}'
+        values: "15000x8"
+      - series: 'devops_cli_github_rate_limit_used{job="roadmap-service", resource="graphql"}'
+        values: "2500x8"
+      - series: 'devops_cli_github_rate_limit_limit{job="roadmap-service", resource="graphql"}'
+        values: "5000x8"
+      - series: 'devops_cli_github_rate_limit_used{job="roadmap-service", resource="code_search"}'
+        values: "1x8"
+      - series: 'devops_cli_github_rate_limit_limit{job="roadmap-service", resource="code_search"}'
+        values: "10x8"
+    promql_expr_test:
+      - panel: "GitHub rate limit: share used by resource"
+        ref_id: A
+        variables: { __interval: 15m, job: '.*', __range: 24h }
+        expr: '(max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~"$job"}[$__rate_interval]) / last_over_time(devops_cli_github_rate_limit_limit{job=~"$job"}[$__rate_interval]))) and on (resource) topk(1, sum_over_time((max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~"$job"}[$__rate_interval]) / last_over_time(devops_cli_github_rate_limit_limit{job=~"$job"}[$__rate_interval])))[$__range:$__interval] @ end()))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{resource="core"}'
+            value: 0.98
+      - panel: "GitHub rate limit: share used by resource"
+        ref_id: B
+        variables: { __interval: 15m, job: '.*', __range: 24h }
+        expr: '(max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~"$job"}[$__rate_interval]) / last_over_time(devops_cli_github_rate_limit_limit{job=~"$job"}[$__rate_interval]))) and on (resource) (topk(2, sum_over_time((max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~"$job"}[$__rate_interval]) / last_over_time(devops_cli_github_rate_limit_limit{job=~"$job"}[$__rate_interval])))[$__range:$__interval] @ end())) unless on (resource) topk(1, sum_over_time((max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~"$job"}[$__rate_interval]) / last_over_time(devops_cli_github_rate_limit_limit{job=~"$job"}[$__rate_interval])))[$__range:$__interval] @ end())))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{resource="graphql"}'
+            value: 0.5
+      - panel: "GitHub rate limit: share used by resource"
+        ref_id: C
+        variables: { __interval: 15m, job: '.*', __range: 24h }
+        expr: 'max((max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~"$job"}[$__rate_interval]) / last_over_time(devops_cli_github_rate_limit_limit{job=~"$job"}[$__rate_interval]))) unless on (resource) topk(2, sum_over_time((max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~"$job"}[$__rate_interval]) / last_over_time(devops_cli_github_rate_limit_limit{job=~"$job"}[$__rate_interval])))[$__range:$__interval] @ end())))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{}'
+            value: 0.1

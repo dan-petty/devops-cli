@@ -1,18 +1,18 @@
 ## ADDED Requirements
 
 ### Requirement: A fixed-color time series gives each series its own color
-In a dashboard that is not an upstream copy, the Grafana linter SHALL report each query of a time series of the color mode `fixed` that draws 2 or more series when no color override (`byFrameRefID` or `byName`) names the query. It SHALL also report each such query whose legend names a label and whose expression has no `topk`, `bottomk` or `limitk`. A hidden query draws no series.
+In a dashboard that is not an upstream copy, the Grafana linter SHALL report each query of a time series of the color mode `fixed` that draws 2 or more series when no color override (`byFrameRefID` or `byName`) names the query. It SHALL also report each such query whose legend names a label and whose expression has no `topk` of 1 or 2 over a window that `@ end()` or `@ start()` pins. A hidden query draws no series, and a panel that states no color is drawn in the Grafana default palette.
 
 #### Scenario: Two series and one override
 - **WHEN** the test lints a fixed-color time series with the queries p50 and p95 and a color override of query A only
 - **THEN** the report holds one series color finding, for query B
 
 #### Scenario: One line for each label value
-- **WHEN** the test lints a fixed-color time series with the query `sum by (job) (x)` and the legend `{{job}}`, with and without a color override of the query
+- **WHEN** the test lints a fixed-color time series with the legend `{{job}}` and the query `sum by (job) (x)` with no color override, or with a color override and the query `sum by (job) (x)`, `topk(3, ...)`, `topk(1, ...)` with no `@ end()`, or `bottomk(1, ...)`
 - **THEN** the report holds one finding for the query each time, and the finding with the override names `topk`
 
 #### Scenario: The default palette and other panels
-- **WHEN** the test lints a time series of the mode `palette-classic`, a stat and a bar gauge, each with two series
+- **WHEN** the test lints a time series of the mode `palette-classic`, a time series that states no color, a stat and a bar gauge, each with two series
 - **THEN** the report holds no series color finding
 
 ### Requirement: The product time series have the colors of the Service template

@@ -264,7 +264,7 @@ def test_two_stated_ref_ids_stay_duplicates_next_to_a_target_with_none() -> None
         load_dashboard({"uid": "u", "title": "T", "panels": [_panel_with(targets)]})
     )
 
-    assert [issue.message for issue in report.errors if "in one color" not in issue.message] == [
+    assert [issue.message for issue in report.errors] == [
         "Duplicate target refId 'A'; a series will be dropped"
     ]
 
@@ -773,9 +773,7 @@ def test_graph_panel_with_unbounded_label_without_filter_fails_and_passes_with_f
         type="timeseries",
         grid_pos=GridPos(h=8, w=12, x=0, y=0),
         datasource=Datasource(),
-        field_config=FieldConfig(
-            defaults=FieldDefaults(unit="reqps", color={"mode": "palette-classic"})
-        ),
+        field_config=FieldConfig(defaults=FieldDefaults(unit="reqps")),
         targets=[
             Target(
                 ref_id="A",
@@ -1114,9 +1112,11 @@ def _series_findings(
     overrides: list[dict[str, Any]] | None = None,
     *,
     panel_type: str = "timeseries",
-    mode: str = "fixed",
+    mode: str | None = "fixed",
 ) -> list[str]:
-    """The series color findings of one panel in the color `text` of `mode`."""
+    """The series color findings of one panel in the color `text` of `mode`; with no mode, the
+    panel states no color."""
+    color = {} if mode is None else {"color": {"mode": mode, "fixedColor": "text"}}
     panel = {
         "id": 1,
         "type": panel_type,
@@ -1124,7 +1124,7 @@ def _series_findings(
         "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
         "datasource": {"type": "prometheus", "uid": "prometheus"},
         "fieldConfig": {
-            "defaults": {"unit": "short", "color": {"mode": mode, "fixedColor": "text"}},
+            "defaults": {"unit": "short"} | color,
             "overrides": overrides or [],
         },
         "targets": targets,
@@ -1135,7 +1135,8 @@ def _series_findings(
 
 _P50 = {"expr": "a", "refId": "A", "legendFormat": "p50"}
 _P95 = {"expr": "b", "refId": "B", "legendFormat": "p95"}
-_TOP = {"expr": "x and on (job) topk(1, r)", "refId": "A", "legendFormat": "{{job}}"}
+_RANK = "sum_over_time((sum by (job) (x))[$__range:$__interval] @ end())"
+_TOP = {"expr": f"x and on (job) topk(1, {_RANK})", "refId": "A", "legendFormat": "{{job}}"}
 _PER_JOB = {"expr": "sum by (job) (x)", "refId": "A", "legendFormat": "{{job}}"}
 
 
@@ -1170,10 +1171,23 @@ def test_a_fixed_color_time_series_gives_each_query_its_own_color(
     assert [re.search(r"query (\w+)", m)[1] for m in findings] == refused, findings  # type: ignore[index]
 
 
-def test_a_query_of_a_line_each_label_value_ranks_its_entities() -> None:
-    """One color for each line of a label is still one color: the query shows the largest
-    entities with topk, and the rest in a query "Other" (#8692)."""
-    findings = _series_findings([_PER_JOB], [_color_override("byFrameRefID", "A")])
+@pytest.mark.parametrize(
+    "expr",
+    [
+        "sum by (job) (x)",
+        f"x and on (job) topk(3, {_RANK})",
+        "x and on (job) topk(1, sum by (job) (rate(x[5m])))",
+        f"x and on (job) bottomk(1, {_RANK})",
+    ],
+    ids=["no-rank", "three-entities", "a-rank-at-each-step", "the-smallest"],
+)
+def test_a_query_of_a_line_each_label_value_ranks_its_entities(expr: str) -> None:
+    """One color for each line of a label is still one color: the query shows one of the 2
+    largest entities with topk over the range pinned to its end, and the rest in a query
+    "Other". A rank at each step moves a color from one entity to another (#8692)."""
+    target = {"expr": expr, "refId": "A", "legendFormat": "{{job}}"}
+
+    findings = _series_findings([target], [_color_override("byFrameRefID", "A")])
 
     assert len(findings) == 1
     assert "topk" in findings[0]
@@ -1181,12 +1195,18 @@ def test_a_query_of_a_line_each_label_value_ranks_its_entities() -> None:
 
 @pytest.mark.parametrize(
     ("panel_type", "mode"),
-    [("timeseries", "palette-classic"), ("stat", "fixed"), ("bargauge", "fixed")],
+    [
+        ("timeseries", "palette-classic"),
+        ("timeseries", None),
+        ("stat", "fixed"),
+        ("bargauge", "fixed"),
+    ],
 )
 def test_the_series_color_rule_holds_only_a_fixed_color_time_series(
-    panel_type: str, mode: str
+    panel_type: str, mode: str | None
 ) -> None:
-    """The default palette gives each line a color, and a stat or a bar has no line (#8692)."""
+    """The default palette gives each line a color, also when a panel states no color, and a
+    stat or a bar has no line (#8692)."""
     assert _series_findings([_P50, _PER_JOB], panel_type=panel_type, mode=mode) == []
 
 

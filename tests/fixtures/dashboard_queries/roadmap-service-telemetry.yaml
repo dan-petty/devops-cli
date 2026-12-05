@@ -282,8 +282,91 @@ tests:
       - panel: "Decisions: fallback share by point"
         ref_id: A
         variables: { __interval: 15m, job: roadmap-service, __range: 24h }
-        expr: '((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job",resolver="fallback"}[$__rate_interval])) or sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])) * 0) / sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval]))) and on (point) topk(1, sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job",resolver="fallback"}[$__rate_interval])))[$__range:$__interval] @ end()))'
+        expr: '((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job",resolver="fallback"}[$__rate_interval])) or sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])) * 0) / sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval]))) and on (point) topk(1, (sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job",resolver="fallback"}[$__rate_interval])))[$__range:$__interval] @ end()) or sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])))[$__range:$__interval] @ end()) * 0) / sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])))[$__range:$__interval] @ end()))'
         eval_time: 2h
         exp_samples:
           - labels: '{point="alternatives.reply_fixable"}'
             value: 0.25
+
+  # The 2 largest entities and Other (#8692). Three decision points call the fallback in 1 of 4
+  # calls (intake.duplicate), 4 of 10 (refine.split) and 1 of 2 (stage.fixable). The rank is the
+  # share over the range, so stage.fixable shows first although it has the fewest fallbacks.
+  # Three repositories spend 300,000, 200,000 and 100,000 tokens in each 15 min for 1, 4 and 1
+  # ready pull requests; the rank is the tokens, and Other is the ratio of the rest.
+  - name: three decision points and three repositories show 2 entities and Other
+    shape: sparse_counter
+    interval: 15m
+    input_series:
+      - series: 'devops_cli_decision_point_total{job="roadmap-service", point="intake.duplicate", resolver="rule", band="none", mode="shadow"}'
+        values: "0+3x8"
+      - series: 'devops_cli_decision_point_total{job="roadmap-service", point="intake.duplicate", resolver="fallback", band="none", mode="shadow"}'
+        values: "0+1x8"
+      - series: 'devops_cli_decision_point_total{job="roadmap-service", point="refine.split", resolver="rule", band="none", mode="shadow"}'
+        values: "0+6x8"
+      - series: 'devops_cli_decision_point_total{job="roadmap-service", point="refine.split", resolver="fallback", band="none", mode="shadow"}'
+        values: "0+4x8"
+      - series: 'devops_cli_decision_point_total{job="roadmap-service", point="stage.fixable", resolver="rule", band="none", mode="shadow"}'
+        values: "0+1x8"
+      - series: 'devops_cli_decision_point_total{job="roadmap-service", point="stage.fixable", resolver="fallback", band="none", mode="shadow"}'
+        values: "0+1x8"
+      - series: 'devops_cli_service_implement_tokens_total{job="roadmap-service", repo="example-org/a", item_class="feat"}'
+        values: "0+300000x8"
+      - series: 'devops_cli_service_fix_checks_jobs_total{job="roadmap-service", repo="example-org/a", result="ready"}'
+        values: "0+1x8"
+      - series: 'devops_cli_service_implement_tokens_total{job="roadmap-service", repo="example-org/b", item_class="feat"}'
+        values: "0+200000x8"
+      - series: 'devops_cli_service_fix_checks_jobs_total{job="roadmap-service", repo="example-org/b", result="ready"}'
+        values: "0+4x8"
+      - series: 'devops_cli_service_implement_tokens_total{job="roadmap-service", repo="example-org/c", item_class="feat"}'
+        values: "0+100000x8"
+      - series: 'devops_cli_service_fix_checks_jobs_total{job="roadmap-service", repo="example-org/c", result="ready"}'
+        values: "0+1x8"
+    promql_expr_test:
+      - panel: "Decisions: fallback share by point"
+        ref_id: A
+        variables: { __interval: 15m, job: roadmap-service, __range: 24h }
+        expr: '((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job",resolver="fallback"}[$__rate_interval])) or sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])) * 0) / sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval]))) and on (point) topk(1, (sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job",resolver="fallback"}[$__rate_interval])))[$__range:$__interval] @ end()) or sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])))[$__range:$__interval] @ end()) * 0) / sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])))[$__range:$__interval] @ end()))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{point="stage.fixable"}'
+            value: 0.5
+      - panel: "Decisions: fallback share by point"
+        ref_id: B
+        variables: { __interval: 15m, job: roadmap-service, __range: 24h }
+        expr: '((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job",resolver="fallback"}[$__rate_interval])) or sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])) * 0) / sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval]))) and on (point) (topk(2, (sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job",resolver="fallback"}[$__rate_interval])))[$__range:$__interval] @ end()) or sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])))[$__range:$__interval] @ end()) * 0) / sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])))[$__range:$__interval] @ end())) unless on (point) topk(1, (sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job",resolver="fallback"}[$__rate_interval])))[$__range:$__interval] @ end()) or sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])))[$__range:$__interval] @ end()) * 0) / sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])))[$__range:$__interval] @ end())))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{point="refine.split"}'
+            value: 0.4
+      - panel: "Decisions: fallback share by point"
+        ref_id: C
+        variables: { __interval: 15m, job: roadmap-service, __range: 24h }
+        expr: '(sum((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job",resolver="fallback"}[$__rate_interval]))) unless on (point) topk(2, (sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job",resolver="fallback"}[$__rate_interval])))[$__range:$__interval] @ end()) or sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])))[$__range:$__interval] @ end()) * 0) / sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])))[$__range:$__interval] @ end()))) or sum((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval]))) unless on (point) topk(2, (sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job",resolver="fallback"}[$__rate_interval])))[$__range:$__interval] @ end()) or sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])))[$__range:$__interval] @ end()) * 0) / sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])))[$__range:$__interval] @ end()))) * 0) / sum((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval]))) unless on (point) topk(2, (sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job",resolver="fallback"}[$__rate_interval])))[$__range:$__interval] @ end()) or sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])))[$__range:$__interval] @ end()) * 0) / sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])))[$__range:$__interval] @ end())))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{}'
+            value: 0.25
+      - panel: "Outcomes: tokens per ready implement PR"
+        ref_id: A
+        variables: { __interval: 2h, job: roadmap-service, repo: '.*', __range: 24h }
+        expr: '(sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval])) / sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job=~"$job",repo=~"$repo",result="ready"}[$__interval]))) and on (repo) topk(1, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval])))[$__range:$__interval] @ end()))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{repo="example-org/a"}'
+            value: 300000
+      - panel: "Outcomes: tokens per ready implement PR"
+        ref_id: B
+        variables: { __interval: 2h, job: roadmap-service, repo: '.*', __range: 24h }
+        expr: '(sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval])) / sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job=~"$job",repo=~"$repo",result="ready"}[$__interval]))) and on (repo) (topk(2, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval])))[$__range:$__interval] @ end())) unless on (repo) topk(1, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval])))[$__range:$__interval] @ end())))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{repo="example-org/b"}'
+            value: 50000
+      - panel: "Outcomes: tokens per ready implement PR"
+        ref_id: C
+        variables: { __interval: 2h, job: roadmap-service, repo: '.*', __range: 24h }
+        expr: 'sum((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval]))) unless on (repo) topk(2, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval])))[$__range:$__interval] @ end()))) / sum((sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job=~"$job",repo=~"$repo",result="ready"}[$__interval]))) unless on (repo) topk(2, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval])))[$__range:$__interval] @ end())))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{}'
+            value: 100000

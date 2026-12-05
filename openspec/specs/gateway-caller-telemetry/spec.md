@@ -111,7 +111,7 @@ The panel Spend by provider and model: USD per hour SHALL name the hosted provid
 - **THEN** the panel uses legends `{{api_provider}}: {{model}}` and `{{provider}}: {{model}}` with zero lint errors
 
 ### Requirement: Hourly request and token panels use gateway counters and follow the step
-`Tokens per hour` and `Requests per hour` in `ai-spend.json` SHALL draw bars of `increase(...[$__interval])` with a Min interval of `1h`, reading gateway traffic from `litellm_total_tokens_metric_total` and `litellm_proxy_total_requests_metric_total` and direct calls with `provider!="gateway"`. Response Cache Hit Share, Gateway Attempts by Status, and Gateway Requests and Tokens by Caller SHALL follow `$__interval`.
+`Tokens per hour` and `Requests per hour` in `ai-spend.json` SHALL draw bars of `increase(...[$__interval])` with a Min interval of `1h`, reading gateway traffic from `litellm_total_tokens_metric_total` and `litellm_proxy_total_requests_metric_total` and direct calls with `provider!="gateway"`. Response Cache Hit Share, Gateway Attempts by Status, Gateway Requests by Caller and Gateway Tokens by Caller SHALL follow `$__interval`.
 
 #### Scenario: Hourly request and token bars and 15m rolling queries evaluate cleanly
 - **WHEN** promtool evaluates the `ai-spend.yaml` cases for hourly bars (`__interval: 1h`) and rolling panels (`__interval: 15m`)

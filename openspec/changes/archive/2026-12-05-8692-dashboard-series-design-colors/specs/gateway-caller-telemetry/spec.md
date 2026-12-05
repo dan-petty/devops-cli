@@ -10,3 +10,10 @@ The AI spend dashboard SHALL hold Gateway Attempts by Status (the gateway's chat
 #### Scenario: The coverage of the fixture series
 - **WHEN** promtool evaluates the coverage stat over 24 h of fixture series in which devops-cli counts $0.75 of each $1 that the gateway counts
 - **THEN** the stat gives 0.75
+
+### Requirement: Hourly request and token panels use gateway counters and follow the step
+`Tokens per hour` and `Requests per hour` in `ai-spend.json` SHALL draw bars of `increase(...[$__interval])` with a Min interval of `1h`, reading gateway traffic from `litellm_total_tokens_metric_total` and `litellm_proxy_total_requests_metric_total` and direct calls with `provider!="gateway"`. Response Cache Hit Share, Gateway Attempts by Status, Gateway Requests by Caller and Gateway Tokens by Caller SHALL follow `$__interval`.
+
+#### Scenario: Hourly request and token bars and 15m rolling queries evaluate cleanly
+- **WHEN** promtool evaluates the `ai-spend.yaml` cases for hourly bars (`__interval: 1h`) and rolling panels (`__interval: 15m`)
+- **THEN** the bars add up to the fixture total within 1% and the 15m queries return expected values

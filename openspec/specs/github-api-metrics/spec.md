@@ -166,8 +166,12 @@ The panels "GitHub quota: core requests per hour" and "GitHub quota: GraphQL poi
 - **THEN** query A gives the requests of that job, such as 2,880 in 24 h for roadmap-service
 
 ### Requirement: GitHub API row rate-limit panel
-The `GitHub API` row of `k8s/devops/dashboards/devops-cli.json` SHALL include the timeseries panel `GitHub rate limit: share used by resource`, which divides `last_over_time` of `devops_cli_github_rate_limit_used` by `last_over_time` of `devops_cli_github_rate_limit_limit` for each resource. It SHALL show the 2 resources with the largest share in the range, the highest share of the rest as Other, and a reference line at 100 %.
+The `GitHub API` row of `k8s/devops/dashboards/devops-cli.json` SHALL include the timeseries panel `GitHub rate limit: share used by resource`, which divides `last_over_time` of `devops_cli_github_rate_limit_used` by `last_over_time` of `devops_cli_github_rate_limit_limit` of the same series, and takes the highest share of a job for each resource. It SHALL show the 2 resources with the largest share in the range, the highest share of the rest as Other, and a reference line at 100 %.
 
 #### Scenario: Dashboard lint and query tests pass
 - **WHEN** `tests/telemetry/test_telemetry_instruments.py` and `tests/prometheus/test_dashboard_queries.py` run
 - **THEN** The panel sits in the `GitHub API` row, and its fixture cases give 0.0132 for graphql (66 of 5,000) and 0.0084 for core (42 of 5,000) in `promtool test rules`.
+
+#### Scenario: Two jobs use one resource
+- **WHEN** promtool evaluates the panel on fixture gauges where devops-cli has used 4,900 of 5,000 core requests and roadmap-service 1,000 of 15,000
+- **THEN** query A gives 0.98 for core, not 4,900 of 15,000

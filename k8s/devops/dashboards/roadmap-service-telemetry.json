@@ -3007,7 +3007,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Implement runner tokens spent per ready implement pull request by repository in the range. The lines show the 2 repositories with the largest values in the time range, and Other shows the tokens per ready pull request of the rest, as on the Service dashboard (#8692).",
+      "description": "Implement runner tokens spent per ready implement pull request by repository in the range. The lines show the 2 repositories that spent the most tokens in the time range, and Other shows the tokens per ready pull request of the rest, as on the Service dashboard (#8692).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -3477,7 +3477,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\",resolver=\"fallback\"}[$__rate_interval])) or sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])) * 0) / sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval]))) and on (point) topk(1, sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\",resolver=\"fallback\"}[$__rate_interval])))[$__range:$__interval] @ end()))",
+          "expr": "((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\",resolver=\"fallback\"}[$__rate_interval])) or sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])) * 0) / sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval]))) and on (point) topk(1, (sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\",resolver=\"fallback\"}[$__rate_interval])))[$__range:$__interval] @ end()) or sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end()) * 0) / sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end()))",
           "legendFormat": "{{point}}",
           "refId": "A"
         },
@@ -3486,7 +3486,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\",resolver=\"fallback\"}[$__rate_interval])) or sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])) * 0) / sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval]))) and on (point) (topk(2, sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\",resolver=\"fallback\"}[$__rate_interval])))[$__range:$__interval] @ end())) unless on (point) topk(1, sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\",resolver=\"fallback\"}[$__rate_interval])))[$__range:$__interval] @ end())))",
+          "expr": "((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\",resolver=\"fallback\"}[$__rate_interval])) or sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])) * 0) / sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval]))) and on (point) (topk(2, (sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\",resolver=\"fallback\"}[$__rate_interval])))[$__range:$__interval] @ end()) or sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end()) * 0) / sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end())) unless on (point) topk(1, (sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\",resolver=\"fallback\"}[$__rate_interval])))[$__range:$__interval] @ end()) or sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end()) * 0) / sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end())))",
           "legendFormat": "{{point}}",
           "refId": "B"
         },
@@ -3495,7 +3495,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\",resolver=\"fallback\"}[$__rate_interval]))) unless on (point) topk(2, sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\",resolver=\"fallback\"}[$__rate_interval])))[$__range:$__interval] @ end()))) or sum((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval]))) unless on (point) topk(2, sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\",resolver=\"fallback\"}[$__rate_interval])))[$__range:$__interval] @ end()))) * 0) / sum((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval]))) unless on (point) topk(2, sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\",resolver=\"fallback\"}[$__rate_interval])))[$__range:$__interval] @ end())))",
+          "expr": "(sum((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\",resolver=\"fallback\"}[$__rate_interval]))) unless on (point) topk(2, (sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\",resolver=\"fallback\"}[$__rate_interval])))[$__range:$__interval] @ end()) or sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end()) * 0) / sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end()))) or sum((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval]))) unless on (point) topk(2, (sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\",resolver=\"fallback\"}[$__rate_interval])))[$__range:$__interval] @ end()) or sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end()) * 0) / sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end()))) * 0) / sum((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval]))) unless on (point) topk(2, (sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\",resolver=\"fallback\"}[$__rate_interval])))[$__range:$__interval] @ end()) or sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end()) * 0) / sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end())))",
           "legendFormat": "Other",
           "refId": "C"
         },
