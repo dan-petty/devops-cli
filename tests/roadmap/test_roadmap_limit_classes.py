@@ -945,6 +945,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "maximum draft watch cycles on a Ready item pull request before stopping (#5505)",
     ),
+    "CONST_ROADMAP_PREMISE_CAP": (
+        "kept",
+        "at most five triage items judged per premise pass (#5508)",
+    ),
 }
 
 

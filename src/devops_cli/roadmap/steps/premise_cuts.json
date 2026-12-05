@@ -1,0 +1,15 @@
+{
+  "step": "premise.verdict",
+  "model": "typesafe/jev-1.14",
+  "fitted": "2026-12-05",
+  "cases": 0,
+  "cuts": {
+    "premise_false": {
+      "continue_below": 0.5,
+      "flag_at": 0.9
+    }
+  },
+  "report": {
+    "note": "Start cuts of the shadow run for premise.verdict with zero labelled cases; fit bar refuses mode on until 30 cases."
+  }
+}

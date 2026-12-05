@@ -34,6 +34,7 @@ from devops_cli.roadmap.stores.store import (
     Item,
     JobRecord,
     OwnerQuestionRecordKey,
+    PremiseRecordKey,
     RefineRecordKey,
     StageRecordKey,
 )
@@ -274,6 +275,7 @@ def has_person_cause(item: Item) -> bool:
             ImplementRecordKey.STOPPED,
             StageRecordKey.NEEDS_SPLIT,
             StageRecordKey.NEEDS_FIX,
+            PremiseRecordKey.CAUSE,
         )
     )
 

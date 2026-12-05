@@ -24,6 +24,7 @@ from devops_cli.roadmap.claim import claim_labels
 from devops_cli.roadmap.phase import Phase, has_person_cause, phase
 from devops_cli.roadmap.retitle import _is_skipped as _retitle_skipped
 from devops_cli.roadmap.retitle import _needs_retitle
+from devops_cli.roadmap.steps.premise import is_premise_due
 from devops_cli.roadmap.steps.watch import DueStep, WatchState, due_steps
 from devops_cli.roadmap.stores.store import (
     AlternativesRecordKey,
@@ -40,6 +41,7 @@ class Job(StrEnum):
     """Runnable roadmap jobs or pull-request steps evaluated by `due_jobs` (#5504)."""
 
     INTAKE = "intake"
+    PREMISE = "premise"
     RETITLE = "retitle"
     ALTERNATIVES = "alternatives"
     REFINE = "refine"
@@ -121,6 +123,8 @@ def _new_or_judged_jobs(item: Item, current_phase: Phase, outside: str) -> set[J
     due: set[Job] = set()
     if _needs_intake(item, current_phase):
         due.add(Job.INTAKE)
+    if is_premise_due(item, outside_hash=outside):
+        due.add(Job.PREMISE)
     if _needs_retitle(item.title) and not _retitle_skipped(item):
         due.add(Job.RETITLE)
     if record.get(AlternativesRecordKey.BODY_HASH) != outside:

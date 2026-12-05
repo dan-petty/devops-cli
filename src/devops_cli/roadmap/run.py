@@ -650,7 +650,10 @@ def _run_intake_adapter(
     decided again after the fresh ones. A candidate whose write fails is skipped, the round's
     others are placed, and the job then fails naming it (#1443). The outcome holds the candidates
     of the round as the queue of the row (#5470)."""
+    from devops_cli.config.constants import CONST_ROADMAP_PREMISE_CAP
+    from devops_cli.config.settings import load_settings
     from devops_cli.roadmap.intake.intake_model import build_intake_model
+    from devops_cli.roadmap.steps.premise import run_premise
 
     record_path = repo_dir / CONST_ROADMAP_INTAKE_RECORD_FILENAME
     record = read_intake_record(record_path)
@@ -669,6 +672,9 @@ def _run_intake_adapter(
     outcome = _apply_round(
         store, plan, record=after, record_path=record_path, repo=repo, repo_dir=repo_dir, now=now
     )
+    premise_mode = load_settings().roadmap.premise.mode
+    if premise_mode != "off":
+        run_premise(store, repo=repo, mode=premise_mode, limit=CONST_ROADMAP_PREMISE_CAP, now=now)
     return replace(outcome, queue=plan.queue)
 
 

@@ -74,6 +74,7 @@ from devops_cli.lang import MESSAGES
 from devops_cli.output import print_muted
 from devops_cli.roadmap.agent_run import ensure_agent_run_context
 from devops_cli.roadmap.attempt_kill import AttemptKill, AttemptKilled, kill_of, sigterm_raises
+from devops_cli.roadmap.body_hash import body_hashes
 from devops_cli.roadmap.clone_git import git
 from devops_cli.roadmap.failure import FailureClass, StepName
 from devops_cli.roadmap.item_comments import HeldComment, held_comments
@@ -131,7 +132,7 @@ from devops_cli.roadmap.stage.stage_phases import clone_at_base, clone_for_agent
 from devops_cli.roadmap.stage.stage_probe import blocked_by, probe_premise
 from devops_cli.roadmap.stage.stage_rejected import reasons_of
 from devops_cli.roadmap.stage.stage_validate import validate_change
-from devops_cli.roadmap.stores.store import RoadmapStore, StageRecordKey
+from devops_cli.roadmap.stores.store import PremiseRecordKey, RoadmapStore, StageRecordKey
 from devops_cli.roadmap.time_budget import TimeBudget
 from devops_cli.security.sanitizer import mask_secrets, redact_text
 from devops_cli.server.service import RequestBudget
@@ -241,6 +242,22 @@ class _Reads:
         self.comments = comments
 
 
+def guard_recorded_premise(target: StageTarget) -> FalsePremise | None:
+    """Guard against re-judging premise at stage start when `premise.verdict` holds (#5508)."""
+    record = target.item.job_record
+    verdict = record.get(PremiseRecordKey.VERDICT)
+    if verdict is None:
+        return None
+    recorded_hash = record.get(PremiseRecordKey.BODY_HASH)
+    outside_hash, _ = body_hashes(target.item.body)
+    if recorded_hash is not None and recorded_hash != outside_hash:
+        return None
+    if verdict == "reject":
+        rule = record.get(PremiseRecordKey.RULE) or "premise_reject"
+        return FalsePremise(target, (f"Recorded triage premise rejection ({rule}).",))
+    return None
+
+
 def _decide(
     store: RoadmapStore,
     repo: str,
@@ -254,13 +271,16 @@ def _decide(
     premise, and the paths that the open plans create for a blocker, in the order of the planner
     of `--phase all`. A failed read of one of them fails the item, as the planner fails it. None
     for an item that is no issue of the repository now, which has no result (`item_left`)."""
+    if (recorded := guard_recorded_premise(target)) is not None:
+        return recorded
     decided = job_time_decision(repo, target)
     if decided is not None:
         return decided
     try:
         comments = held_comments(store.comments_on(target.item.number))
+        skip_body_premise = target.item.job_record.get(PremiseRecordKey.VERDICT) == "pass"
         probe = probe_premise(clone, plan.sha, target.item.body)
-        if probe.false_premises:
+        if not skip_body_premise and probe.false_premises:
             return FalsePremise(target, probe.false_premises)
         creates = open_plan_creates(store, clone, planned, operation=_GIT_OPERATION)
     except AICredentialsError:

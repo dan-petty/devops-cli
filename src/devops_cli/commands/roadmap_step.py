@@ -17,6 +17,7 @@ from devops_cli.commands.roadmap_step_infra_plan import infra_plan_cmd
 from devops_cli.commands.roadmap_step_inherit import inherit_cmd
 from devops_cli.commands.roadmap_step_open import open_cmd
 from devops_cli.commands.roadmap_step_pages_health import pages_health_cmd
+from devops_cli.commands.roadmap_step_premise import premise_cmd
 from devops_cli.commands.roadmap_step_ready import ready_cmd
 from devops_cli.commands.roadmap_step_retitle import retitle_step_cmd
 from devops_cli.commands.roadmap_step_review import review_cmd
@@ -35,6 +36,7 @@ step_app.command("infra-plan", help=HELP.roadmap.step_infra_plan)(infra_plan_cmd
 step_app.command("inherit", help=HELP.roadmap.step_inherit)(inherit_cmd)
 step_app.command("open", help=HELP.roadmap.step_open)(open_cmd)
 step_app.command("pages-health", help=HELP.roadmap.step_pages_health)(pages_health_cmd)
+step_app.command("premise", help=HELP.roadmap.step_premise)(premise_cmd)
 step_app.command("ready", help=HELP.roadmap.step_ready)(ready_cmd)
 step_app.command("retitle", help=HELP.roadmap.step_retitle)(retitle_step_cmd)
 step_app.command("review", help=HELP.roadmap.step_review)(review_cmd)

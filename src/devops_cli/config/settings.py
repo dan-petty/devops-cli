@@ -183,6 +183,7 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_OPEN_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_OPEN_MODE,
     DEFAULT_ROADMAP_PAGES_HEALTH_MODE,
+    DEFAULT_ROADMAP_PREMISE_MODE,
     DEFAULT_ROADMAP_PROJECT_REVIEW_ALERT_MINUTES,
     DEFAULT_ROADMAP_PROJECT_REVIEW_BUDGET_USED_PERCENT,
     DEFAULT_ROADMAP_PROJECT_REVIEW_BURN_RATE_HOURS,
@@ -2294,6 +2295,21 @@ class RoadmapGradeCheckConfig(BaseModel):
     )
 
 
+class RoadmapPremiseConfig(BaseModel):
+    """What the triage step `premise` does (#5508)."""
+
+    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+
+    mode: Annotated[RowMode, Variable()] = Field(
+        description=(
+            "Mode of `devops roadmap step premise` (`off`, `plan`, or `on`). "
+            "`off` runs nothing; `plan` records premise recommendations without `premise_reject`; "
+            "`on` records `premise_reject` after one failed repair check"
+        ),
+        default=DEFAULT_ROADMAP_PREMISE_MODE,
+    )
+
+
 class RoadmapStallConfig(BaseModel):
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
@@ -2419,6 +2435,7 @@ class RoadmapConfig(BaseModel):
     pages_health: RoadmapPagesHealthConfig = Field(default_factory=RoadmapPagesHealthConfig)
     docs_audit: RoadmapDocsAuditConfig = Field(default_factory=RoadmapDocsAuditConfig)
     grade_check: RoadmapGradeCheckConfig = Field(default_factory=RoadmapGradeCheckConfig)
+    premise: RoadmapPremiseConfig = Field(default_factory=RoadmapPremiseConfig)
     review: RoadmapReviewConfig = Field(default_factory=RoadmapReviewConfig)
     project_review: RoadmapProjectReviewConfig = Field(default_factory=RoadmapProjectReviewConfig)
     refine: RoadmapRefineConfig = Field(default_factory=RoadmapRefineConfig)
