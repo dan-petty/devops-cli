@@ -30,6 +30,11 @@ _REQUIRED_PIPELINE_PANELS: Final[tuple[tuple[str, str, str | None], ...]] = (
         constants.CONST_SERVICE_METRIC_IMPLEMENT_TOKENS,
         None,
     ),
+    (
+        "Gateway Spend by Repository",
+        "litellm_spend_metric_total",
+        None,
+    ),
 )
 
 _REPO_SCOPED_METRICS: Final[frozenset[str]] = frozenset(
@@ -109,7 +114,7 @@ def _window_at_least_one_hour(expr: str, gauge: str) -> bool:
 def _check_query_filters_and_gauges(panel: Panel, expr: str) -> list[str]:
     """Check job/repo variable filtering and last_over_time >= 1h for snapshot gauges."""
     errors: list[str] = []
-    if "$job" not in expr:
+    if _METRIC_NAME_RE.search(expr) and "$job" not in expr:
         errors.append(f"{panel.title}: missing job variable filter in query")
     needs_repo = bool(_BY_REPO_RE.search(expr)) or any(m in expr for m in _REPO_SCOPED_METRICS)
     if needs_repo and "$repo" not in expr:

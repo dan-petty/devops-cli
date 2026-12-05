@@ -65,3 +65,23 @@ tests:
         exp_samples:
           - labels: '{item_class="feat"}'
             value: 50000
+
+  - name: gateway spend groups by repository and labels unscoped calls as no repository
+    shape: sparse_counter
+    interval: 15m
+    input_series:
+      - series: 'litellm_spend_metric_total{job="llm-gateway", repo="dan-petty/devops-cli"}'
+        values: "0+0x7 1.25"
+      - series: 'litellm_spend_metric_total{job="llm-gateway", repo="None"}'
+        values: "0+0x7 0.40"
+    promql_expr_test:
+      - panel: "Gateway Spend by Repository"
+        ref_id: A
+        variables: { __range: 2h, repo: ".*" }
+        expr: 'label_replace(sum by (repo) (increase(litellm_spend_metric_total{repo=~"$repo"}[$__range])), "repo", "no repository", "repo", "None")'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{repo="dan-petty/devops-cli"}'
+            value: 1.25
+          - labels: '{repo="no repository"}'
+            value: 0.40

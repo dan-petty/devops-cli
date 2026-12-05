@@ -553,12 +553,14 @@ def _stage_phase(
     from devops_cli.roadmap.job_result import job_lines_to_stderr
     from devops_cli.roadmap.phases.files import RunFolders
     from devops_cli.roadmap.stage import stage_job_phases
+    from devops_cli.telemetry.repo_context import repo_scope
 
     folders = RunFolders(work)
     with (
         _exit_on_failure("Could not run the phase of the stage Job"),
         job_lines_to_stderr(),
         request_scope(repo=target, row="stage"),
+        repo_scope(target),
     ):
         if phase is StagePhase.AGENT:
             try:
@@ -787,48 +789,50 @@ def _implement_job(
     elif not plan_only:
         print_info(MESSAGES.roadmap.implement_job_plain_note)
     from devops_cli.roadmap.run import model_clone
+    from devops_cli.telemetry.repo_context import repo_scope
 
-    with _exit_on_failure("Could not plan the job"):
-        _, store = _open_store(target)
-        clone = source or model_clone(target)
-        plan = plan_implement(
-            store,
-            repo=target,
-            source=clone,
-            filters=parsed,
-            item_number=item,
-            limit=limit,
-            why=why,
-        )
-    write_stdout(render_implement_plan(plan) + "\n")
-    if not confirm:
-        print_info(MESSAGES.roadmap.preview_only)
-        return
+    with repo_scope(target):
+        with _exit_on_failure("Could not plan the job"):
+            _, store = _open_store(target)
+            clone = source or model_clone(target)
+            plan = plan_implement(
+                store,
+                repo=target,
+                source=clone,
+                filters=parsed,
+                item_number=item,
+                limit=limit,
+                why=why,
+            )
+        write_stdout(render_implement_plan(plan) + "\n")
+        if not confirm:
+            print_info(MESSAGES.roadmap.preview_only)
+            return
 
-    from devops_cli.ai.client.factory import get_task_model
-    from devops_cli.github.request_scope import request_scope
+        from devops_cli.ai.client.factory import get_task_model
+        from devops_cli.github.request_scope import request_scope
 
-    # The runner Job does the work of the implement row, so its series name that row (#4475).
-    with _exit_on_failure("Could not run the job"), request_scope(row="implement"):
-        applied = apply_implement(
-            store,
-            plan,
-            rebase=rebase,
-            model=get_task_model("implement"),
-            window=load_settings().ai.for_task("implement").context_window,
+        # The runner Job does the work of the implement row, so its series name that row (#4475).
+        with _exit_on_failure("Could not run the job"), request_scope(row="implement"):
+            applied = apply_implement(
+                store,
+                plan,
+                rebase=rebase,
+                model=get_task_model("implement"),
+                window=load_settings().ai.for_task("implement").context_window,
+            )
+        print_success(
+            MESSAGES.roadmap.implement_job_applied.format(
+                drafted=len(applied.drafted), stopped=len(applied.stopped)
+            )
         )
-    print_success(
-        MESSAGES.roadmap.implement_job_applied.format(
-            drafted=len(applied.drafted), stopped=len(applied.stopped)
-        )
-    )
-    if applied.yielded:
-        print_info(
-            MESSAGES.roadmap.implement_job_yielded.format(yielded=len(applied.yielded)),
-            prefix=False,
-        )
-    with _exit_on_failure("The job is incomplete"):
-        raise_for_failed(applied.failed)
+        if applied.yielded:
+            print_info(
+                MESSAGES.roadmap.implement_job_yielded.format(yielded=len(applied.yielded)),
+                prefix=False,
+            )
+        with _exit_on_failure("The job is incomplete"):
+            raise_for_failed(applied.failed)
 
 
 def _implement_phase(
@@ -850,10 +854,11 @@ def _implement_phase(
     from devops_cli.roadmap.implement import implement_phases as phases
     from devops_cli.roadmap.phases.files import RunFolders
     from devops_cli.roadmap.phases.guard import require_agent_runner, require_runner
+    from devops_cli.telemetry.repo_context import repo_scope
 
     folders = RunFolders(work)
     target = _target(repo)
-    with _exit_on_failure("Could not run the phase"):
+    with _exit_on_failure("Could not run the phase"), repo_scope(target):
         if phase is RunPhase.AGENT:
             require_agent_runner()
             from devops_cli.ai.client.factory import get_task_model

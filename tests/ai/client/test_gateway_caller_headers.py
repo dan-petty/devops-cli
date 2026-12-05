@@ -20,12 +20,13 @@ from pydantic_ai import Agent
 from devops_cli import __version__
 from devops_cli.ai.client import LLMClient
 from devops_cli.ai.client.factory import build_agent
-from devops_cli.ai.client.network import gateway_caller_headers
+from devops_cli.ai.client.network import apply_gateway_caller_headers, gateway_caller_headers
 from devops_cli.ai.client.run_context import agent_run_context, build_run_id, current_run_id
 from devops_cli.ai.rag.embeddings import EmbeddingsEngine
 from devops_cli.config.constants import CONST_AI_GATEWAY_TRACE_HEADER
 from devops_cli.config.settings import AIConfig, Settings
 from devops_cli.http.entry import request_headers
+from devops_cli.telemetry.repo_context import repo_scope
 from tests.support.fakes.http import WebFake
 from tests.support.llm_stream_fakes import OPENAI_DONE, openai_chunk, reply, serve_llm
 
@@ -248,3 +249,71 @@ def test_llm_client_and_build_agent_send_one_trace_id_per_run_and_none_outside(
         run_two,
     ]
     assert run_one != run_two
+
+
+def test_gateway_caller_headers_reflect_active_repo_scope() -> None:
+    """`gateway_caller_headers` carries `x-litellm-spend-logs-metadata` with lowercase `repo`
+    only inside an active valid `repo_scope`, and `apply_gateway_caller_headers` clears stale
+    metadata outside a scope (#4578)."""
+    header = "x-litellm-spend-logs-metadata"
+    assert header not in gateway_caller_headers()
+
+    with repo_scope("Dan-Petty/DevOps-CLI"):
+        headers = gateway_caller_headers()
+        assert json.loads(headers[header]) == {"repo": "dan-petty/devops-cli"}
+
+    with repo_scope(None):
+        assert header not in gateway_caller_headers()
+    with repo_scope("not-a-repo"):
+        assert header not in gateway_caller_headers()
+
+    assert header not in gateway_caller_headers()
+
+    stale_request = httpx2.Request("POST", GATEWAY_URL, headers={header: '{"repo": "old/repo"}'})
+    apply_gateway_caller_headers(stale_request)
+    assert header not in stale_request.headers
+
+
+def test_llm_client_and_build_agent_send_repo_metadata_header(
+    monkeypatch: pytest.MonkeyPatch, web: WebFake, spend_ledger: Any
+) -> None:
+    """Both `LLMClient` and `build_agent` send `x-litellm-spend-logs-metadata` matching the active
+    `repo_scope` and omit it outside any scope (#4578)."""
+    from devops_cli.ai import pydantic_ai_bridge
+
+    del spend_ledger
+    monkeypatch.setattr(pydantic_ai_bridge, "get_ai_api_key", lambda _settings: "sk-gateway")
+    web.serve(
+        lambda request: (
+            _chat_reply(request)
+            if json.loads(request.content or b"{}").get("stream")
+            else _completion(request)
+        )
+    )
+    client = LLMClient(
+        AIConfig(provider="gateway", gateway_url=GATEWAY_URL, model="devops-chat"),
+        api_key="sk-gateway",
+        cache_enabled=False,
+    )
+    settings = Settings()
+    settings.ai.provider = "gateway"
+    settings.ai.gateway_url = GATEWAY_URL
+
+    client.chat("You are terse.", "Reply with OK.", use_cache=False)
+    build_agent("devops-chat", settings=settings).run_sync("Reply with OK.")
+
+    with repo_scope("Dan-Petty/DevOps-CLI"):
+        client.chat("You are terse.", "Reply with OK.", use_cache=False)
+        build_agent("devops-chat", settings=settings).run_sync("Reply with OK.")
+
+    client.chat("You are terse.", "Reply with OK.", use_cache=False)
+
+    chat_requests = [req for req in web.sent if req.url.path.endswith("/chat/completions")]
+    metadata_values = [req.headers.get("x-litellm-spend-logs-metadata") for req in chat_requests]
+    assert [json.loads(v) if v is not None else None for v in metadata_values] == [
+        None,
+        None,
+        {"repo": "dan-petty/devops-cli"},
+        {"repo": "dan-petty/devops-cli"},
+        None,
+    ]

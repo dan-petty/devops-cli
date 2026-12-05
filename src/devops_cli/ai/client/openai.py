@@ -48,6 +48,7 @@ from devops_cli.ai.client.network import (
 from devops_cli.ai.client.run_context import current_run_id
 from devops_cli.config.constants import (
     CONST_AI_GATEWAY_PROVIDER,
+    CONST_AI_GATEWAY_SPEND_METADATA_HEADER,
     CONST_AI_GATEWAY_TRACE_HEADER,
     CONST_OPENAI_FINISH_REASONS,
     CONST_URL_GITHUB_COPILOT_API_BASE,
@@ -56,6 +57,7 @@ from devops_cli.exceptions import ConfigurationError
 from devops_cli.models.ai import ChatMessage
 from devops_cli.security.sanitizer import mask_secrets
 from devops_cli.telemetry import inject_trace_context
+from devops_cli.telemetry.repo_context import current_repo
 
 logger = logging.getLogger(__name__)
 
@@ -86,14 +88,14 @@ class OpenAICompatProviderMixin(BaseLLMProviderMixin):
         else:
             base_url = None
 
-        # A call to the gateway names devops-cli and its service as the caller, in place of the
-        # SDK's own User-Agent (#1668). Keep per-run trace ids in per-request `extra_headers` so
-        # reused cached clients reflect the active run context (#5437).
+        # Keep per-run trace ids and per-repo spend metadata in per-request `extra_headers` so
+        # reused cached clients reflect the active context (#5437, #4578).
+        dynamic_headers = {CONST_AI_GATEWAY_TRACE_HEADER, CONST_AI_GATEWAY_SPEND_METADATA_HEADER}
         caller = (
             {
                 key: value
                 for key, value in gateway_caller_headers().items()
-                if key != CONST_AI_GATEWAY_TRACE_HEADER
+                if key not in dynamic_headers
             }
             if self._config.provider == CONST_AI_GATEWAY_PROVIDER
             else None
@@ -203,6 +205,10 @@ class OpenAICompatProviderMixin(BaseLLMProviderMixin):
         if self._config.provider == CONST_AI_GATEWAY_PROVIDER:
             if run_id := current_run_id():
                 extra_headers[CONST_AI_GATEWAY_TRACE_HEADER] = run_id
+            if repo := current_repo():
+                extra_headers[CONST_AI_GATEWAY_SPEND_METADATA_HEADER] = json.dumps(
+                    {"repo": repo.key}
+                )
         if not self._api_key:
             import openai
 

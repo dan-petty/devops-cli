@@ -3517,6 +3517,8 @@ CONST_AI_PROVIDER_IDS: Final[tuple[str, ...]] = (
 CONST_AI_GATEWAY_SERVED_BY_HEADER: Final[str] = "x-litellm-model-api-base"
 # Request header read by LiteLLM and mapped to `metadata.session_id` to group one agent run (#5437).
 CONST_AI_GATEWAY_TRACE_HEADER: Final[str] = "x-litellm-trace-id"
+# Request header read by LiteLLM for per-repository spend metric labels (#4578).
+CONST_AI_GATEWAY_SPEND_METADATA_HEADER: Final[str] = "x-litellm-spend-logs-metadata"
 CONST_CAPABILITY_PROBE_NAMES: Final[tuple[str, ...]] = (
     "json_adherence",
     "tool_choice",

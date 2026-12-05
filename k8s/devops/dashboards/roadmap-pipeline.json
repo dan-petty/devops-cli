@@ -273,6 +273,54 @@
       ],
       "title": "Tokens per Delivered Item",
       "type": "bargauge"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Gateway LLM spend in USD by repository from litellm_spend_metric_total (limit: count(litellm_spend_metric_total) < 2000). Calls outside a repository scope appear as no repository.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "min": 0,
+          "unit": "currencyUSD"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 17
+      },
+      "id": 7,
+      "options": {
+        "displayMode": "gradient",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "label_replace(sum by (repo) (increase(litellm_spend_metric_total{repo=~\"$repo\"}[$__range])), \"repo\", \"no repository\", \"repo\", \"None\")",
+          "instant": true,
+          "legendFormat": "{{repo}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Gateway Spend by Repository",
+      "type": "bargauge"
     }
   ],
   "refresh": "1m",

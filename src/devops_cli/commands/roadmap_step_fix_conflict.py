@@ -98,21 +98,26 @@ def _run(
         # unreadable to its children before anything else, as the fix-checks Job is.
         process_hardening.deny_environment_reads()
     target = _repository(repo)
-    if confirm:
-        from devops_cli.roadmap.phases.guard import require_agent_runner, require_runner
+    from devops_cli.telemetry.repo_context import repo_scope
 
-        # The agent phase holds the model key only; the other phases act as the App.
-        if phase is RunPhase.AGENT:
-            require_agent_runner()
-        else:
-            require_runner(target)
-    if phase is RunPhase.ALL or (not confirm and phase is RunPhase.PREPARE):
-        return run_fix_conflict(get_roadmap_store(target), target, pull, head=head, confirm=confirm)
-    # The command refuses a confirmed phase with no `--work`, so a phase with no run folder is a
-    # plan: `agent` and `publish` of a plan do nothing.
-    if not confirm or work is None:
-        return None
-    return _phase(target, pull, head, phase, work)
+    with repo_scope(target):
+        if confirm:
+            from devops_cli.roadmap.phases.guard import require_agent_runner, require_runner
+
+            # The agent phase holds the model key only; the other phases act as the App.
+            if phase is RunPhase.AGENT:
+                require_agent_runner()
+            else:
+                require_runner(target)
+        if phase is RunPhase.ALL or (not confirm and phase is RunPhase.PREPARE):
+            return run_fix_conflict(
+                get_roadmap_store(target), target, pull, head=head, confirm=confirm
+            )
+        # The command refuses a confirmed phase with no `--work`, so a phase with no run folder is a
+        # plan: `agent` and `publish` of a plan do nothing.
+        if not confirm or work is None:
+            return None
+        return _phase(target, pull, head, phase, work)
 
 
 def _phase(

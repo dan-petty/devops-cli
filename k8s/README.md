@@ -326,7 +326,7 @@ To rotate a value whose row has a generator and a setting, an agent runs `devops
 
 ## LLM Gateway
 
-Gateway model requests send `x-litellm-end-user-id` for caller attribution and, inside an automated agent run, send `x-litellm-trace-id` with a per-run id of the form `<job>-<item>-<attempt>-<8 hex>` (at most 64 characters and free of `@`) so LiteLLM groups every call of that run under one session.
+Gateway model requests send `x-litellm-end-user-id` for caller attribution, send `x-litellm-spend-logs-metadata` with `{"repo": "<owner/name>"}` (casefolded `RepoRef.key`, or omitted outside a repository scope) so gateway spend series carry `repo` under a 2,000-series ceiling (`count(litellm_spend_metric_total) < 2000`), and, inside an automated agent run, send `x-litellm-trace-id` with a per-run id of the form `<job>-<item>-<attempt>-<8 hex>` (at most 64 characters and free of `@`) so LiteLLM groups every call of that run under one session.
 
 Hosted trial groups in `llm/gateway/config.yaml` of `dan-petty/homelab` (`#5568`, `homelab#303`) add `qwen3.8-flash`, `qwen3.8-max-0902`, and `auto-code` alongside `deepseek-v4.1-flash-1017` and `deepseek-v4.1-flash`. All three ask OpenRouter for `data_collection: deny`, no pool, fallback, or Service setting names them, the Qwen groups carry OpenRouter list prices with no quantization filter, and `auto-code` excludes `anthropic/*` and `*/claude-*` with no fixed price so LiteLLM records the billed cost of the picked model.
 

@@ -22,6 +22,7 @@ from devops_cli.config.constants import (
     CONST_AI_GATEWAY_PROVIDER,
     CONST_AI_GATEWAY_SERVED_BY_HEADER,
     CONST_AI_GATEWAY_SERVED_MODEL_HEADER,
+    CONST_AI_GATEWAY_SPEND_METADATA_HEADER,
     CONST_AI_GATEWAY_TRACE_HEADER,
     CONST_OTEL_SERVICE_NAME,
 )
@@ -37,6 +38,7 @@ from devops_cli.config.defaults import (
 from devops_cli.http.client import user_agent
 from devops_cli.telemetry import trace_span
 from devops_cli.telemetry.instruments import AI_GATEWAY_SLOT_WAIT, AI_OLLAMA_SLOT_WAIT, emit
+from devops_cli.telemetry.repo_context import current_repo
 from devops_cli.telemetry.tracer import otel_service_name
 
 if TYPE_CHECKING:
@@ -65,11 +67,12 @@ _GATEWAY_END_USER_HEADER = "x-litellm-end-user-id"
 
 
 def gateway_caller_headers() -> dict[str, str]:
-    """What each call to the LLM gateway says about its caller (#1668, #5437).
+    """What each call to the LLM gateway says about its caller (#1668, #5437, #4578).
 
     Every caller sends the gateway's one key, so the gateway tells callers apart by these: the
     process's OTel service name as the end user, from a closed set that the workloads set,
-    devops-cli and its release as the user agent, and the active agent run id as `x-litellm-trace-id`.
+    devops-cli and its release as the user agent, the active agent run id as `x-litellm-trace-id`,
+    and the active repository scope as `x-litellm-spend-logs-metadata`.
     """
     # A process that sets OTEL_SERVICE_NAME to an empty value sends no caller; the gateway then
     # counts its calls as None (#3578).
@@ -79,14 +82,18 @@ def gateway_caller_headers() -> dict[str, str]:
     }
     if run_id := current_run_id():
         headers[CONST_AI_GATEWAY_TRACE_HEADER] = run_id
+    if repo := current_repo():
+        headers[CONST_AI_GATEWAY_SPEND_METADATA_HEADER] = json.dumps({"repo": repo.key})
     return headers
 
 
 def apply_gateway_caller_headers(request: httpx2.Request) -> None:
-    """Apply gateway caller headers onto `request` and clear any trace header outside a run."""
+    """Apply gateway caller headers onto `request` and clear scoped headers outside a scope."""
     request.headers.update(gateway_caller_headers())
     if not current_run_id():
         request.headers.pop(CONST_AI_GATEWAY_TRACE_HEADER, None)
+    if not current_repo():
+        request.headers.pop(CONST_AI_GATEWAY_SPEND_METADATA_HEADER, None)
 
 
 async def name_gateway_caller(request: httpx2.Request) -> None:

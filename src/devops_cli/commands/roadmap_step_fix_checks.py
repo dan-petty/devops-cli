@@ -102,10 +102,6 @@ def _run(
     """The round, or the phase of it, that the options ask for: the report, or None for the agent
     phase, for a `prepare` that hands the round on, for a `publish` of a round that `prepare`
     ended and reported, and for `agent` and `publish` of a plan."""
-    from devops_cli.roadmap.steps.fix_checks import run_fix_checks
-    from devops_cli.roadmap.stores.store import get_roadmap_store
-
-    repair: Repair | None = None
     if confirm:
         from devops_cli.core import process_hardening
 
@@ -117,6 +113,26 @@ def _run(
 
         set_root_span_attribute("service.row", "fix_checks")
     target = _repository(repo)
+    from devops_cli.telemetry.repo_context import repo_scope
+
+    with repo_scope(target):
+        return _run_in_scope(target, pull, head, check, confirm, phase, work)
+
+
+def _run_in_scope(
+    target: str,
+    pull: int,
+    head: str | None,
+    check: str | None,
+    confirm: bool,
+    phase: RunPhase,
+    work: Path | None,
+) -> FixChecksReport | None:
+    """Execute fix-checks inside the repository scope."""
+    from devops_cli.roadmap.steps.fix_checks import run_fix_checks
+    from devops_cli.roadmap.stores.store import get_roadmap_store
+
+    repair: Repair | None = None
     if confirm:
         from devops_cli.roadmap.phases.guard import require_agent_runner, require_runner
         from devops_cli.roadmap.steps.fix_checks_phases import job_repair
