@@ -175,6 +175,19 @@ def _running(github: _GitHub) -> None:
     github.checks(_check("Tests & Coverage", "IN_PROGRESS", "pending"))
 
 
+_ARCHIVE_TASKS = "openspec/changes/archive/2026-10-23-704-x/tasks.md"
+_PRE_MERGE_TASKS = (
+    "# Tasks\n\n"
+    "## 1. The code\n\n- [x] 1.1 Write the code\n\n"
+    "## 2. Agent step before the merge\n\n- [ ] Run the live move\n"
+)
+
+
+def _pre_merge(github: _GitHub) -> None:
+    """Answer the `tasks.md` of the change of PR #335 with an unfinished step before the merge."""
+    route_file(github.api, _REPO, _ARCHIVE_TASKS, _HEAD, _PRE_MERGE_TASKS)
+
+
 @pytest.mark.parametrize(
     ("setup", "flags", "code", "line"),
     [
@@ -288,6 +301,7 @@ def _running(github: _GitHub) -> None:
             1,
             "GitHub lists at most 300 files of one comparison",
         ),
+        (_pre_merge, (), 1, "Run the live move"),
     ],
     ids=[
         "ready",
@@ -309,6 +323,7 @@ def _running(github: _GitHub) -> None:
         "threads-unread",
         "not-grounded",
         "compare-at-the-file-limit",
+        "step-before-the-merge",
     ],
 )
 def test_check_readiness_prints_the_verdict_and_exits_on_it(
@@ -486,6 +501,7 @@ _SCENARIOS = {
     "no-ci": lambda g: _no_checks(g, False),
     "checks-not-started": lambda g: _no_checks(g, True),
     "rules-unread": lambda g: _no_checks(g, None),
+    "pre-merge-step": _pre_merge,
 }
 
 
@@ -514,6 +530,20 @@ def test_pr_ready_exits_on_the_checks_of_the_verdict(
         setup(draft)
     exit_code, output = _ready(cli)
     assert (exit_code, _readied(draft)) == (code, marked), output
+
+
+def test_pr_ready_warns_of_a_step_before_the_merge_and_marks_the_draft(
+    cli: Callable[..., Any], draft: _GitHub
+) -> None:
+    """A step before the merge is no check, so `pr ready` warns of it and marks the draft ready:
+    the pull request stays ready and unmerged with the step named (#8585)."""
+    _pre_merge(draft)
+
+    exit_code, output = _ready(cli)
+
+    assert (exit_code, _readied(draft)) == (0, True), output
+    assert "Still blocks the merge:" in output
+    assert "Run the live move" in output
 
 
 def test_pr_ready_says_that_a_repository_with_no_ci_has_nothing_to_wait_for(
@@ -789,6 +819,7 @@ def test_check_readiness_adds_readiness_blocker_when_reading_draft_fails(
         ("checks-unread", 1),
         ("unresolved-thread", 2),
         ("draft", 2),
+        ("pre-merge-step", 2),
     ],
 )
 def test_pr_monitor_exits_on_the_verdict_once_the_checks_settle(

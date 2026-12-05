@@ -26,7 +26,7 @@ The state of an Item is in labels on its issue ([ADR 0042](adr/0042-issues-label
 | 4. Claim | One `owner/*` label | Row `implement` sets `owner/service` when it makes a Job | `devops repos worktrees add <issue> --type <type> --slug <slug>` sets `owner/agent`, then `status/in-progress` when the Status moves forward | `devops roadmap claim <number> --as human --confirm` | None |
 | 5. Implement | `status/in-progress` | The runner Job runs one agent on the change of the Item ([implement page](roadmap/implement.md)) | Tests first, then code, in a draft pull request made with `devops pr create` | The same | None |
 | 6. Verify | `status/in-review` | The runner Job ends when the draft holds the final title and body (#6559). In mode `on` of `roadmap.fix_checks.mode`, the watch row runs the ready path of the step `fix-checks`, which asks the readiness function before it marks the draft ready, and starts a fix-checks Job for an unclaimed bot pull request with a failed check whose name gives `test`, `lint` or `types`. For an unclaimed bot pull request with a conflict, the watch row starts a `fix-conflict` Job in `roadmap.fix_conflict.mode` `plan` or `on` (#5028). In each other case it stops the item: another failed check, a cancelled check, an unhandled conflict, a fix Job that ended with no repair, or another mode | `devops pr monitor <pr_number>`, then `devops pr ready <pr_number>`, which asks the same function | The same | None |
-| 7. Review and merge | The issue is closed | None | None | Review, then merge | G2 |
+| 7. Review and merge | The issue is closed | Row `watch` turns off an armed auto-merge while the change `tasks.md` names a step before the merge that has not run, and keeps one comment that names each such step (#8585). `devops pr check-readiness` holds the same step | None | Review, then merge | G2 |
 | 8. Release and learn | The release is out | Row `release_comments` comments `Released in <version>` and `Live since <time>` on each closed issue that the release carries | None | The release pull request merges by itself every 6 hours, or a person merges it. Read the release. File each problem as a new candidate | G3 |
 
 Notes on the table:
@@ -268,6 +268,8 @@ Only a person passes a gate. No agent and no Service job merges a pull request.
 | G3 | The workflow `release-merge.yml` merges the release pull request every 6 hours, or a person merges it | release-please makes the release. The images roll ([RELEASE_CYCLE.md](../RELEASE_CYCLE.md)) |
 
 A pull request of the Service waits at G2 for an independent review with evidence: the tests that ran, the fail-to-pass result of a fix, and the scope against the plan. A person merges it only when that review shows that it is safe. The Service continues to run during this time.
+
+A pull request whose change holds a section that names a step before the merge does not merge while a task of that section is unticked, a `Pending` item of it stands or a step of it has no checkbox to record its run (#8585). The step runs first, or the pull request stays ready and unmerged with the step named. The command `devops pr check-readiness` names each unfinished step. The row `watch` turns off an armed auto-merge and keeps one comment that names each step.
 
 ## The Staged rule
 

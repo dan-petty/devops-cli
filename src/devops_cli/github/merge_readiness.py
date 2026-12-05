@@ -65,6 +65,7 @@ from devops_cli.roadmap.grounding import (
     plan_blockers,
     plan_issue,
 )
+from devops_cli.roadmap.pre_merge import read_pre_merge
 
 
 @dataclass(frozen=True)
@@ -99,6 +100,7 @@ class BlockerKind(StrEnum):
     THREADS_UNREAD = "threads_unread"
     GROUNDING = "grounding"
     READINESS = "readiness"
+    PRE_MERGE = "pre_merge"
 
 
 CHECK_FAILURE_KINDS = frozenset({BlockerKind.CHECKS_FAILING, BlockerKind.CHECKS_UNREAD})
@@ -549,7 +551,7 @@ def _judge_grounding(
     repo_name: str,
     changed: ChangedFilesRead,
     runner: GhRun,
-) -> None:
+) -> bool:
     """Hold a PR to the one Item it delivers, where the base holds `openspec/changes/`.
 
     A lookup of the change directory that fails for any reason but a 404 can't rule grounding
@@ -559,6 +561,9 @@ def _judge_grounding(
     A compare answer that holds GitHub's limit of files can be truncated, so no rule that reads
     the file list judges it: one blocker names the limit, and the rules of a plan body and of the
     issues the PR closes still apply (#2530).
+
+    It returns whether the rules apply, which the gate over the steps before the merge reads: a
+    repository that keeps no change folder has no such step.
     """
     try:
         applies = _base_has_change_folders(pr_data, owner, repo_name, runner)
@@ -581,7 +586,7 @@ def _judge_grounding(
                     number=pr_num, limit=CONST_GITHUB_COMPARE_FILES_LIMIT
                 )
             )
-        return
+        return applies
     repo = f"{owner}/{repo_name}"
     grounding = Grounding(
         pr_num, owner, repo, _branch_ref(pr_data, "base"), _default_branch(pr_data), changed
@@ -598,7 +603,7 @@ def _judge_grounding(
         )
         for text in texts:
             verdict.block(BlockerKind.GROUNDING, text)
-        return
+        return applies
     if grounding.into_default:
         grounding = grounding._replace(
             closing=read_closing_issues(owner, repo_name, pr_num, runner=runner)
@@ -606,6 +611,46 @@ def _judge_grounding(
     verdict.grounding = grounding
     for text in grounding_blockers(grounding):
         verdict.block(BlockerKind.GROUNDING, text)
+    return applies
+
+
+def _judge_pre_merge(
+    verdict: _Verdict,
+    pr_data: dict[str, Any],
+    owner: str,
+    repo_name: str,
+    changed: ChangedFilesRead,
+    session: GitHubSession | None,
+    applies: bool,
+) -> None:
+    """Hold a delivery whose change names a step before the merge that has not run (#8585).
+
+    A plan delivers nothing, so it gets no such blocker. A file list that is unread or truncated
+    cannot be judged, and the item rules already block it. Each change folder of the pull request
+    gives one blocker that names its unfinished steps, and a read that fails gives one that names
+    the path and the error.
+    """
+    if not applies or not changed.complete:
+        return
+    if plan_issue(str(pr_data.get("title") or "")) is not None:
+        return
+    client = (session or get_github_session()).client
+    head = str(pr_data.get("head", {}).get("sha") or "")
+    for folder in read_pre_merge(client, f"{owner}/{repo_name}", changed.files, head):
+        if folder.error:
+            verdict.block(
+                BlockerKind.PRE_MERGE,
+                MESSAGES.pr.pre_merge_unread.format(path=folder.path, error=folder.error),
+            )
+            continue
+        verdict.block(
+            BlockerKind.PRE_MERGE,
+            MESSAGES.pr.pre_merge_steps.format(
+                folder=folder.path,
+                count=len(folder.steps),
+                steps="; ".join(step.text for step in folder.steps),
+            ),
+        )
 
 
 def perimeter_advisory(files: list[PullRequestFile], repo_root: Path) -> Advisory | None:
@@ -670,7 +715,8 @@ def assess_merge_readiness(
     changed = read_changed_files(owner, repo_name, base, head_sha, session=session, repo_root=root)
     _judge_checks(verdict, head_sha, pr_num, owner, repo_name, base, reads)
     _judge_threads(verdict, pr_num, owner, repo_name, reads)
-    _judge_grounding(verdict, pr_data, pr_num, owner, repo_name, changed, runner)
+    applies = _judge_grounding(verdict, pr_data, pr_num, owner, repo_name, changed, runner)
+    _judge_pre_merge(verdict, pr_data, owner, repo_name, changed, session, applies)
     if changed.files and not changed.truncated:
         advisory = perimeter_advisory(changed.files, root)
         if advisory is not None:

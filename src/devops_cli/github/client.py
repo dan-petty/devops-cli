@@ -153,7 +153,8 @@ class PullStatus(BaseModel):
     (#3503). `head_sha` is empty when GitHub names no head, and `closed_at` is None for a pull
     request that is open. `mergeable` and `mergeable_state` are GitHub's merge state, and
     `base_ref` and `default_branch` are the branch it merges into and the default branch of
-    that repository (#4027)."""
+    that repository (#4027). `node_id` is the GraphQL node id of the pull request, and
+    `auto_merge` says whether an actor armed auto-merge on it (#8585)."""
 
     model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)
 
@@ -176,6 +177,8 @@ class PullStatus(BaseModel):
         default="",
         validation_alias=AliasChoices(AliasPath("user", "login"), "author"),
     )
+    node_id: str = Field(default="", validation_alias=AliasChoices("node_id", "id"))
+    auto_merge: bool = False
 
     @field_validator("labels", mode="before")
     @classmethod
@@ -187,6 +190,12 @@ class PullStatus(BaseModel):
     def _turn_null_body(cls, value: Any) -> str:
         """GitHub gives the body as null when the pull request holds no body."""
         return "" if value is None else str(value)
+
+    @field_validator("auto_merge", mode="before")
+    @classmethod
+    def _turn_auto_merge(cls, value: Any) -> bool:
+        """GitHub gives the armed auto-merge as an object, or as null when it is not armed."""
+        return value is not None and value is not False
 
     @property
     def is_open_draft(self) -> bool:
@@ -478,6 +487,13 @@ class CompareFiles(NamedTuple):
     merge_base: str
 
 
+# The GraphQL mutation that turns off an armed auto-merge of the pull request of a node (#8585).
+_DISABLE_AUTO_MERGE_MUTATION: Final = (
+    "mutation($id: ID!) { disablePullRequestAutoMerge(input: {pullRequestId: $id})"
+    " { pullRequest { number } } }"
+)
+
+
 def _read_as[M: BaseModel](model: type[M], answer: Any, *, path: str) -> M:
     """`answer` as a `model`, raising `GitHubUnreadError` naming `path` when it is none."""
     try:
@@ -678,6 +694,21 @@ class GitHubClient:
         """Close the pull request `number` without a merge."""
         path = _repo_path(repo, f"pulls/{number}")
         self._session.rest("PATCH", path, body={"state": "closed"})
+
+    def disable_auto_merge(self, pull_id: str) -> None:
+        """Turn off the auto-merge that an actor armed on the pull request of node `pull_id`
+        (#8585). GitHub refuses the mutation when the pull request holds no armed auto-merge,
+        which raises `GitHubOperationError`."""
+        reply = self.graphql(_DISABLE_AUTO_MERGE_MUTATION, {"id": pull_id})
+        errors = reply.get("errors")
+        if not errors:
+            return
+        first = errors[0] if isinstance(errors, list) else errors
+        message = first.get("message") if isinstance(first, dict) else first
+        raise GitHubOperationError(
+            f"GitHub refused to disable the auto-merge of node {pull_id}: "
+            f"{message or 'GraphQL error'}"
+        )
 
     def get_file_at(self, repo: str, path: str, ref: str) -> str | None:
         """A file's text at a commit; None when it is absent, binary or too large to fetch.

@@ -4419,6 +4419,7 @@ CONST_ROADMAP_WINDOW_WAIT_FLOOR_SECONDS: Final[float] = 0.05
 # The marker of every roadmap job's comment, derived from `CommentJob` (#6200).
 CONST_ROADMAP_FIX_CHECKS_COMMENT_MARKER: Final[str] = "<!-- devops roadmap fix-checks -->"
 CONST_ROADMAP_PR_CONFLICTS_MARKER: Final[str] = "<!-- devops roadmap pr_conflicts -->"
+CONST_ROADMAP_PRE_MERGE_MARKER: Final[str] = "<!-- devops roadmap pre_merge -->"
 CONST_ROADMAP_DRAFT_READINESS_MARKER: Final[str] = "<!-- devops roadmap draft_readiness -->"
 CONST_ROADMAP_PLAN_DRIFT_MARKER: Final[str] = "<!-- devops roadmap plan_drift -->"
 CONST_ROADMAP_IMPLEMENT_RUN_MARKER: Final[str] = "<!-- devops roadmap implement run -->"
