@@ -265,3 +265,33 @@ def test_a_telemetry_warning_is_not_printed_twice_when_a_handler_of_the_root_wri
     logging.getLogger("devops_cli.telemetry.tracer").warning("The OTel export queue is full")
 
     assert (capsys.readouterr().err, seen) == ("", ["The OTel export queue is full"])
+
+
+def test_a_telemetry_warning_is_printed_when_the_handler_of_the_root_takes_only_errors(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A handler that drops the record at its own level does not write it, so the fallback must."""
+    kept = logging.Handler(level=logging.ERROR)
+    seen: list[str] = []
+    kept.emit = lambda record: seen.append(record.getMessage())  # type: ignore[method-assign]
+    _bridge_on_a_bare_root(monkeypatch, kept)
+
+    logging.getLogger("devops_cli.telemetry.tracer").warning("The OTel export queue is full")
+
+    assert (capsys.readouterr().err, seen) == ("The OTel export queue is full\n", [])
+
+
+def test_the_fallback_is_attached_when_the_bridge_is_already_on_the_logger(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = logging.getLogger()
+    bridge = OTelLoggingHandler(exporter=MagicMock())
+    monkeypatch.setattr(root, "handlers", [bridge])
+    monkeypatch.setattr(root, "filters", [])
+    telemetry = logging.getLogger("devops_cli.telemetry")
+    monkeypatch.setattr(telemetry, "handlers", [])
+
+    attach_otel_logging_handler(root)
+    attach_otel_logging_handler(root)
+
+    assert [type(h).__name__ for h in telemetry.handlers] == ["_TelemetryLastResortHandler"]

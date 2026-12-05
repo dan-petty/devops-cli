@@ -1435,8 +1435,9 @@ class DocGenerator:
             "whether a usage hint matched (`hinted` / `usage.hinted`), "
             "the agent tool and the version. A word that is not in the form of a CLI name, such as "
             "a token, a number or a path, is recorded as `<value>`. No record holds the message, "
-            "an argument value or the command line. The ledger keeps 1 MiB in each of 4 files, "
-            "and `telemetry.usage_ledger` set to `false` stops it.",
+            "an argument value or the command line. The record is an INFO event, and the log "
+            "export keeps the INFO records of its logger `devops_cli.usage`. The ledger keeps "
+            "1 MiB in each of 4 files, and `telemetry.usage_ledger` set to `false` stops it.",
             "- **Help Requests**: `devops_cli_help_requests_total` counts each help request "
             "(`-h`, `--help`, or missing command) by `command_path` below `devops` and `caller` "
             "(`person`, `agent`, `ci`, or `mcp`). When `TYPER_USE_RICH` is unset, agent callers "
@@ -1455,7 +1456,9 @@ class DocGenerator:
             "(Ctrl-C) gives the exit code 130 and the `error.type` `KeyboardInterrupt`. When no "
             "class is known, `error.type` is `_OTHER`. A command that reports its own failure "
             "gives an "
-            "INFO record, because its caller has the error and the exit code. The log export "
+            "INFO record, because its caller has the error and the exit code. A person who "
+            "declines a prompt (`typer.Abort`) ends the command with exit code 1 and gives an "
+            "INFO record with the `error.type` `Abort`, and no traceback. The log export "
             "keeps the INFO records of this logger, as it keeps the result line of a roadmap "
             "job. An exception that no command handles gives an ERROR record with its traceback. "
             "A usage error gives no record on this logger, because the usage-error record is its "
