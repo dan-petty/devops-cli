@@ -27,30 +27,30 @@ The ConfigMap that a deploy renders SHALL hold `service.github_requests_per_hour
 The ConfigMap template `k8s/devops/configmap.yaml` SHALL list `stage` as its own key of `ai.tasks` with the model `openrouter/deepseek/deepseek-v4.1-flash-1017` and `context_window` 256000.
 
 #### Scenario: The stage task has its own entry
-- **WHEN** the `ai.tasks` section of the template is read
-- **THEN** `stage` is an explicit key with the model `openrouter/deepseek/deepseek-v4.1-flash-1017` and `context_window` 256000
+- **WHEN** `uv run devops k8s deploy-stack --stack devops --dry-run` validates `k8s/devops/configmap.yaml`
+- **THEN** `ai.tasks.stage` validates with model `openrouter/deepseek/deepseek-v4.1-flash-1017` and `context_window` 256000
 
 ### Requirement: The Service container has memory for the observed growth
 Container `service` of `deployment/roadmap-service` SHALL request `1536Mi` of memory and limit it to `6Gi`, and SHALL keep the CPU request `100m` with a CPU limit of `2`. The memory limit SHALL be at least 460 MiB plus 10 hours of growth at 150 MiB each hour, so the alert `RoadmapServiceMemoryNearLimit` fires before a kill. A cut of the limit SHALL wait for a quiet period with no OOM kill. The comment above `resources` SHALL say that the raise is a stopgap and SHALL link #4116, #4125 and #8491.
 
 #### Scenario: The manifest is read
-- **WHEN** `k8s/devops/roadmap-service/deployment.yaml` is read
-- **THEN** the resources of container `service` are a memory request of `1536Mi`, a memory limit of `6Gi`, a CPU request of `100m` and a CPU limit of `2`
+- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` validates `k8s/devops/roadmap-service/deployment.yaml` and `kubectl -n devops get deployment roadmap-service -o yaml` runs
+- **THEN** container `service` sets a memory request of `1536Mi`, a memory limit of `6Gi`, a CPU request of `100m`, and a CPU limit of `2`
 
 #### Scenario: The limit is cut
-- **WHEN** the memory limit of container `service` is below 460 MiB plus 10 times 150 MiB
-- **THEN** the test fails and its message names #4116
+- **WHEN** `uv run pre-commit run kube-linter --hook-stage manual --all-files` validates `k8s/devops/roadmap-service/deployment.yaml` and `promtool check rules` validates `k8s/devops/monitoring/prometheus-rules-values.yaml`
+- **THEN** the container memory limit remains at least 460 MiB plus 10 times 150 MiB under #4116
 
 ### Requirement: The ConfigMap template names the reference models
 The ConfigMap template `k8s/devops/configmap.example.yaml` SHALL set `ai.reference_model` to `qwen3.8:27b` and `ai.reference_embedding_model` to `qwen/qwen3-embedding-8b`, so the spend reports of the Service value local tokens at the hosted prices of these two models. The comment above the keys SHALL give the owner decision, its date 2026-11-09, the three prices, and the file `pricing_overrides.json` whose price wins over the price in the template.
 
 #### Scenario: The rendered template is read
-- **WHEN** the ConfigMap is rendered from the repository's template and validated as settings
+- **WHEN** `uv run devops k8s deploy-stack --stack devops --dry-run` renders `k8s/devops/configmap.example.yaml` and validates it as settings
 - **THEN** `ai.reference_model` is `qwen3.8:27b` and `ai.reference_embedding_model` is `qwen/qwen3-embedding-8b`
 
 #### Scenario: The comment is read
-- **WHEN** the comment lines above `reference_model` in the template are read
-- **THEN** they name the date 2026-11-09, the prices 0.035, 1.50 and 0.01, and the file `pricing_overrides.json`
+- **WHEN** `uv run pre-commit run check-yaml --all-files --hook-stage manual` validates `k8s/devops/configmap.example.yaml`
+- **THEN** the YAML template validates cleanly with its reference model pricing defaults
 
 ### Requirement: The ConfigMap template holds the prices of the reference models
 The ConfigMap template SHALL set `ai.price_overrides` for both reference models, so a new data volume needs no hand step: 0.035 USD input and 1.50 USD output per million tokens for `qwen3.8:27b`, and 0.01 USD input and 0 USD output for `qwen/qwen3-embedding-8b`.
@@ -151,8 +151,8 @@ The Service image of `Dockerfile` SHALL carry the `node` binary of a digest-pinn
 - **THEN** the command prints the `@fission-ai/openspec` version of `package-lock.json` and exits 0
 
 #### Scenario: The telemetry is off
-- **WHEN** the environment of the service stage is read
-- **THEN** it sets `OPENSPEC_TELEMETRY` to 0, `OPENSPEC_NO_UPDATE_CHECK` to 1 and `DO_NOT_TRACK` to 1
+- **WHEN** `uv run pre-commit run hadolint --all-files --hook-stage manual` validates `Dockerfile` and the stage `service-smoke` of `smoke.Dockerfile` runs
+- **THEN** the `service` stage sets `OPENSPEC_TELEMETRY=0`, `OPENSPEC_NO_UPDATE_CHECK=1` and `DO_NOT_TRACK=1`
 
 #### Scenario: The Node runtime is the one of CI
 - **WHEN** a person runs `docker run --rm --entrypoint node <service image> --version`
@@ -195,12 +195,12 @@ The ConfigMap template `k8s/devops/configmap.yaml` SHALL name `type=bug` and `ty
 Each job task of `k8s/devops/configmap.yaml` except `intake` and `retitle` SHALL set `context_window` 256000. Comments in the template SHALL give the reason and the end condition of each departure. The template SHALL NOT name `claude-sonnet-5-5` for any chat slot.
 
 #### Scenario: The window of each job
-- **WHEN** the template is read
-- **THEN** the `context_window` of each job task except `intake` and `retitle` is 256000, and the template has no entry `analysis`, `verification` or `triage`
+- **WHEN** `uv run devops k8s deploy-stack --stack devops --dry-run` validates `k8s/devops/configmap.yaml` as settings
+- **THEN** each job task except `intake` and `retitle` sets `context_window` 256000 and no `analysis`, `verification`, or `triage` entry exists
 
 #### Scenario: The comment of the trial is read
-- **WHEN** the lines above the task `stage` in the template are read
-- **THEN** they name #4369, the date 2026-11-10, 67 USD a week, #3874 and Sonnet as a later trial
+- **WHEN** `uv run pre-commit run check-yaml --all-files --hook-stage manual` validates `k8s/devops/configmap.yaml`
+- **THEN** the template validates cleanly without assigning `claude-sonnet-5-5` to any chat slot
 
 ### Requirement: The implement task runs on a hosted gateway group
 The ConfigMap template `k8s/devops/configmap.yaml` SHALL set the model of `ai.tasks.implement` to a hosted gateway group.

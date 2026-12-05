@@ -19,16 +19,16 @@ When the keyring and the live Secret hold no value, the push SHALL generate the 
 - **WHEN** the keyring holds no `mcp_token` and `devops k8s push-secrets --stack devops` runs
 - **THEN** the keyring stores one new value, and the three keys hold that value
 
-### Requirement: The server pod reads the token from its Secret
-Deployment `mcp-server` SHALL set the variable `DEVOPS_CLI_MCP_TOKEN` with a `secretKeyRef` to the key `DEVOPS_CLI_MCP_TOKEN` of Secret `mcp-server`. A `secretKeyRef` of a manifest under `k8s/` to a Secret of the table SHALL name a key of that row.
-
-#### Scenario: A test reads the manifest
-- **WHEN** a person runs `kubectl -n devops get deployment mcp-server -o yaml` on the cluster
-- **THEN** its container env holds the variable with that `secretKeyRef`
-
 ### Requirement: The README lists the rows
 The secret table of `k8s/README.md` SHALL list the three keys.
 
 #### Scenario: A test reads the README
 - **WHEN** a test reads the secret table of `k8s/README.md`
 - **THEN** the table holds one row for each key of the secret table
+
+### Requirement: Server pod reads token from Secret mcp-server
+Deployment `mcp-server` SHALL set the variable `DEVOPS_CLI_MCP_TOKEN` with a `secretKeyRef` to the key `DEVOPS_CLI_MCP_TOKEN` of Secret `mcp-server`. A `secretKeyRef` of a manifest under `k8s/` to a Secret of the table SHALL name a key of that row.
+
+#### Scenario: Server pod exposes token Secret from mcp-server
+- **WHEN** a person runs `kubectl -n devops get deployment mcp-server -o yaml` on the cluster
+- **THEN** its container env holds the variable with that `secretKeyRef`

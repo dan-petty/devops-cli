@@ -9,9 +9,8 @@ How the Grafana dashboard `k8s/devops/dashboards/devops-cli.json` shows the devo
 The first row of `devops-cli.json` SHALL be "Golden signals: devops commands", with four time series of `w12 h8`, two to a line, in the order latency (`s`), traffic (`short`), errors (`percentunit`) and saturation (`percentunit`). Traffic, errors and saturation SHALL start their y axis at 0.
 
 #### Scenario: The first row is read
-- **WHEN** a test reads the panels of `devops-cli.json`
-- **THEN** the first panel is the row "Golden signals: devops commands"
-- **AND** its panels have the titles that start with "Latency", "Traffic", "Errors" and "Saturation", the units `s`, `short`, `percentunit` and `percentunit`, and the positions (0, 1), (12, 1), (0, 9) and (12, 9)
+- **WHEN** `uv run devops grafana dashboards lint k8s/devops/dashboards/devops-cli.json` runs
+- **THEN** the first row is "Golden signals: devops commands" with panels starting with "Latency", "Traffic", "Errors" and "Saturation", units `s`, `short`, `percentunit` and `percentunit` at `(0, 1)`, `(12, 1)`, `(0, 9)` and `(12, 9)`, and zero lint errors
 
 ### Requirement: The golden signals read the sub-command histogram of the selection
 Latency, traffic and errors SHALL read `devops_cli_subcommand_duration_seconds` filtered by `$job`, `$command` and `$sub_command`. Latency SHALL show the p50, p95 and p99 of the calls with `status="ok"`. Traffic SHALL show the calls of each hour as bars with a Min interval of 1h. Errors SHALL show the share of the calls with `status="error"`, and 0 for a selection with calls and no error.
@@ -39,9 +38,8 @@ The saturation panel SHALL divide `devops_cli_service_budget_spent_requests` by 
 The row "Breakdown by command" SHALL hold a sorted bar gauge of the calls of each command, and a table of each command with the columns Calls, Errors, Error share, p50, p95 and p99 over `$__range`. The row "Sub-commands" SHALL hold the same table for each sub-command. Each table SHALL be sorted by Errors, then by Calls, and a row SHALL link to the dashboard with `var-command`, and `var-sub_command` for a sub-command, set to the row.
 
 #### Scenario: The tables are read
-- **WHEN** a test reads the tables of the two rows
-- **THEN** the last transformation of each sorts by Errors, then by Calls, both descending
-- **AND** the link of the command table ends with `&var-command=${__data.fields.command}`, and the link of the sub-command table ends with `&var-sub_command=${__data.fields.sub_command:percentencode}`
+- **WHEN** `uv run devops grafana dashboards lint k8s/devops/dashboards/devops-cli.json` runs
+- **THEN** the breakdown tables sort descending by Errors then Calls, link with `&var-command=${__data.fields.command}` and `&var-sub_command=${__data.fields.sub_command:percentencode}`, and report zero lint errors
 
 #### Scenario: A command with no error series
 - **WHEN** promtool evaluates the errors and the error share columns on fixture series where ci sends no error series
@@ -69,8 +67,8 @@ Each panel of `devops-cli.json` SHALL have a description, a title in the form "S
 The dashboard SHALL open on `now-24h` and refresh each minute, because an OTLP series gets about 4 samples an hour.
 
 #### Scenario: The defaults are read
-- **WHEN** a test reads the time and the refresh of `devops-cli.json`
-- **THEN** they are `now-24h` to `now` and `1m`
+- **WHEN** `uv run pre-commit run check-json --all-files --hook-stage manual` and `uv run devops grafana dashboards lint k8s/devops/dashboards/devops-cli.json` run
+- **THEN** `devops-cli.json` validates with time range `now-24h` to `now` and refresh `1m`
 
 ### Requirement: The devops-cli dashboard provides navigation links to sibling dashboards
 The dashboard `devops-cli.json` SHALL define top-level links pointing to `devops-roadmap-service-telemetry` and `devops-ai-rag` dashboards.

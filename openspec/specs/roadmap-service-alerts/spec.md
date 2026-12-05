@@ -20,8 +20,8 @@ Each selector of a `devops_cli_` series in the group SHALL have `job="roadmap-se
 
 #### Scenario: The selectors of the group
 
-- **WHEN** a test reads the selectors of the group
-- **THEN** each `devops_cli_` selector has `job="roadmap-service"`, each `kube_` selector has `namespace="devops"` and `deployment="roadmap-service"` or `pod=~"roadmap-service-.+"`, and each `container_` selector has `namespace="devops"`
+- **WHEN** `promtool check rules` validates `k8s/devops/monitoring/prometheus-rules-values.yaml`
+- **THEN** each `devops_cli_` selector uses `job="roadmap-service"`, each `kube_` selector uses `namespace="devops"` and `deployment="roadmap-service"` or `pod=~"roadmap-service-.+"`, and each `container_` selector uses `namespace="devops"`
 
 #### Scenario: A workstation's series
 
@@ -135,7 +135,7 @@ Each description in the group SHALL end with `(docs/CLUSTER.md, Roadmap service)
 The rule group `roadmap-service-webhooks` in `k8s/devops/monitoring/prometheus-rules-values.yaml`, separate from the group `roadmap-service`, SHALL hold the warning alert `RoadmapServiceWebhooksRejected`. Its description SHALL end with `(docs/CLUSTER.md, Roadmap service)`, and that section SHALL name the alert.
 
 #### Scenario: The rule names the Service
-- **WHEN** a test reads the selectors of the group
+- **WHEN** `promtool check rules` validates `k8s/devops/monitoring/prometheus-rules-values.yaml`
 - **THEN** each selector of `devops_cli_service_webhook_deliveries_total` has `job="roadmap-service"` and `outcome="rejected"`
 
 #### Scenario: The README section
@@ -165,8 +165,8 @@ The rule group `roadmap-service-webhooks` in `k8s/devops/monitoring/prometheus-r
 The rule group `roadmap-service-activity` in `k8s/devops/monitoring/prometheus-rules-values.yaml`, apart from the group `roadmap-service`, SHALL hold the warning alerts `RoadmapServiceGitHubWritesHigh`, `RoadmapServiceSelfDeliveriesHigh`, `RoadmapServiceWebSearchRefused` and `RoadmapServiceAlternativesNotSearching`. promtool SHALL accept them. Each SHALL select only the Service's job and point to the section "Roadmap service" of `docs/CLUSTER.md`.
 
 #### Scenario: The selectors of the group
-- **WHEN** a test reads the selectors of the group
-- **THEN** each `devops_cli_` selector has `job="roadmap-service"`
+- **WHEN** `promtool check rules` validates `k8s/devops/monitoring/prometheus-rules-values.yaml`
+- **THEN** each `devops_cli_` selector uses `job="roadmap-service"`
 
 ### Requirement: A burst of writes or of own deliveries warns
 `RoadmapServiceGitHubWritesHigh` SHALL fire above 300 REST writes of the Service in 1 hour: requests with the method `POST`, `PUT`, `PATCH` or `DELETE`. It SHALL name each method that the request classifier calls a REST write, and SHALL NOT count a request whose series has no `method` label. `RoadmapServiceSelfDeliveriesHigh` SHALL fire above 150 deliveries with the outcome `self` in 1 hour. Both SHALL count the first value of a series that starts in the hour.
@@ -184,8 +184,8 @@ The rule group `roadmap-service-activity` in `k8s/devops/monitoring/prometheus-r
 - **THEN** `RoadmapServiceGitHubWritesHigh` stays quiet
 
 #### Scenario: The write methods of the rule
-- **WHEN** a test reads the method matchers of `RoadmapServiceGitHubWritesHigh`
-- **THEN** each one names the methods of `CONST_GH_MUTATION_HTTP_METHODS`, and no other
+- **WHEN** `promtool test rules` evaluates `tests/fixtures/prometheus_rules/roadmap_service_activity_tests.yaml`
+- **THEN** `RoadmapServiceGitHubWritesHigh` matches each method of `CONST_GH_MUTATION_HTTP_METHODS` and no other
 
 #### Scenario: 180 deliveries of the Service's own writes
 - **WHEN** `promtool test rules` evaluates 180 deliveries with the outcome `self` in an hour
@@ -210,8 +210,8 @@ The rule group `roadmap-service-activity` in `k8s/devops/monitoring/prometheus-r
 The rule group `roadmap-service-items` in `k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL hold the warning alert `RoadmapServiceItemStuck`. promtool SHALL accept it. Each `devops_cli_` selector of the group SHALL have `job="roadmap-service"`. The description SHALL point to the section "Roadmap service" of `docs/CLUSTER.md`. That section SHALL say what to do.
 
 #### Scenario: The selectors of the group
-- **WHEN** a test reads the selectors of the group
-- **THEN** each `devops_cli_` selector has `job="roadmap-service"` and names a series that the Service sends
+- **WHEN** `promtool check rules` validates `k8s/devops/monitoring/prometheus-rules-values.yaml`
+- **THEN** each `devops_cli_` selector uses `job="roadmap-service"` and names a series that the Service sends
 
 ### Requirement: A stuck item warns and is named
 `RoadmapServiceItemStuck` SHALL fire when `devops_cli_roadmap_stalled_items` is above 0 for 1 hour. Its summary SHALL name the repository, the phase, and the oldest item number that `devops_cli_roadmap_oldest_item_number` holds for the same `repo` and `phase`.
@@ -240,8 +240,8 @@ The rule group `roadmap-service-items` in `k8s/devops/monitoring/prometheus-rule
 The rule group `roadmap-service-tools` in `k8s/devops/monitoring/prometheus-rules-values.yaml`, apart from the other groups of the Service, SHALL hold the warning alert `RoadmapServiceToolUnused`. Each `devops_cli_` selector of the group SHALL have `job="roadmap-service"`. Its description SHALL end with `(docs/CLUSTER.md, Roadmap service)`, and that section SHALL name the alert. promtool SHALL accept the rule.
 
 #### Scenario: The selectors of the group
-- **WHEN** a test reads the selectors of the group
-- **THEN** each `devops_cli_` selector has `job="roadmap-service"`
+- **WHEN** `promtool check rules` validates `k8s/devops/monitoring/prometheus-rules-values.yaml`
+- **THEN** each `devops_cli_` selector uses `job="roadmap-service"`
 
 #### Scenario: The README section
 - **WHEN** a test reads the description of the alert and "Roadmap service" in `docs/CLUSTER.md`

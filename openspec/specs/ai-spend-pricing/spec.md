@@ -542,8 +542,8 @@ Local savings: USD per hour and Local savings by backend server: USD per hour SH
 - **THEN** the bars add up to $48
 
 #### Scenario: The panel settings
-- **WHEN** a test reads the two panels
-- **THEN** each has the Min interval `1h`, the draw style `bars` and the unit `currencyUSD`, the bars by backend stack, and the chart rules find no problem
+- **WHEN** `uv run devops grafana dashboards lint k8s/devops/dashboards/ai-spend.json` runs
+- **THEN** Local savings: USD per hour and Local savings by backend server: USD per hour each have Min interval `1h`, draw style `bars`, and unit `currencyUSD`, the backend bars stack, and dashboard lint reports zero errors
 
 ### Requirement: Observer call record holds cache token counts
 The call record passed to `observe_llm_calls` callbacks via `_notify_call_observers` SHALL include `cache_read_tokens` and `cache_write_tokens` from the tracked spend call.

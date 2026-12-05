@@ -208,13 +208,6 @@ The run report of the job SHALL name the effort pass that the run uses. When the
 - **WHEN** the Service round creates a Job for a medium-effort item because no low-effort item is selectable
 - **THEN** the round log names the effort pass `medium` and states that it is the fallback pass
 
-### Requirement: The example ConfigMap holds the effort setting
-The example ConfigMap SHALL hold `roadmap.implement.effort` with its default value.
-
-#### Scenario: A test reads the example ConfigMap
-- **WHEN** a test reads `k8s/devops/configmap.example.yaml`
-- **THEN** the value of `roadmap.implement.effort` is `low` and then `medium`
-
 ### Requirement: The reads of one run give the same selection as a read for each item
 The implement selection SHALL return for each item the target or the left-out reason that a run over that item alone returns.
 
@@ -347,3 +340,10 @@ The implement job SHALL give the reason "Its plan pull request #<number> is read
 #### Scenario: A closed plan pull request
 - **WHEN** the plan pull request of the item is closed or merged
 - **THEN** the reason keeps "is not an open draft"
+
+### Requirement: Example ConfigMap sets default implement effort
+The example ConfigMap SHALL hold `roadmap.implement.effort` with its default value.
+
+#### Scenario: Example ConfigMap validates default implement effort
+- **WHEN** `uv run devops k8s deploy-stack --stack devops --dry-run` renders `k8s/devops/configmap.example.yaml`
+- **THEN** the validated `roadmap.implement.effort` setting is `low` and then `medium`

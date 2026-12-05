@@ -9,8 +9,8 @@ The alert rules that tell an operator when the hosted AI spend of one day is hig
 The rule group `ai-spend` in `k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL hold the warning alerts `ClaudeSpendDailyHigh` and `HostedSpendDailyHigh`. promtool SHALL accept them. The alert table of `k8s/README.md` SHALL have a row for each alert, and the row SHALL give the first step: read the cost page of the AI spend dashboard, find the caller by the `end_user` label, and stop the job.
 
 #### Scenario: The group and the README
-- **WHEN** a test reads the group and the alert table of `k8s/README.md`
-- **THEN** both alerts have severity `warning`, read only `devops_cli_ai_spend_usd_total`, and have a row in the table that names the label `end_user`
+- **WHEN** `promtool check rules` validates the `ai-spend` rule group in `k8s/devops/monitoring/prometheus-rules-values.yaml`
+- **THEN** both alerts validate with severity `warning` and read only `devops_cli_ai_spend_usd_total`, and `k8s/README.md` documents the `end_user` triage row
 
 ### Requirement: A high Claude spend warns
 `ClaudeSpendDailyHigh` SHALL fire when the sum of the 24 hour increase of `devops_cli_ai_spend_usd_total{model="claude-sonnet-5-5"}` is above 15 USD. It SHALL add the increases of every series, and it SHALL keep the spend of a series that resets to 0 in the window.

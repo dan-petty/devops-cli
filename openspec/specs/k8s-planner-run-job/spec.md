@@ -9,8 +9,8 @@ The manifest, the NetworkPolicy, the Role row and the admission rules of the pla
 The devops stack SHALL hold the suspended CronJob `devops-cli-planner-run` with the pod of the planner run Job.
 
 #### Scenario: The CronJob is read from the stack
-- **WHEN** a test renders `k8s/devops/roadmap-service/`
-- **THEN** the CronJob sets `suspend: true`, `backoffLimit: 0`, `restartPolicy: Never`, `activeDeadlineSeconds: 120` and `ttlSecondsAfterFinished`
+- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` validates `k8s/devops/roadmap-service/`
+- **THEN** CronJob `devops-cli-planner-run` sets `suspend: true`, `backoffLimit: 0`, `restartPolicy: Never`, `activeDeadlineSeconds: 120` and `ttlSecondsAfterFinished`
 
 ### Requirement: The pod holds two writable volumes and two read-only ones
 The pod SHALL mount `emptyDir` `home` at `/home/devops` and `emptyDir` `tmp` at `/tmp`, each with a size limit. It SHALL mount projected ConfigMaps `devops-cli-config-sandbox` and `devops-cli-config-overrides` at `/config` read only and claim `roadmap-service-home` at `/repo` read only, and it SHALL hold no other volume.
@@ -30,15 +30,15 @@ The pod SHALL set `automountServiceAccountToken: false`, and its container SHALL
 The pod SHALL set `runAsNonRoot: true`, `runAsUser: 1000`, `runAsGroup: 1000` and `seccompProfile: RuntimeDefault`, and the container SHALL set `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: true` and drop every capability.
 
 #### Scenario: The security context of the pod and of the container
-- **WHEN** a test renders the Job from the template
-- **THEN** the pod and the container hold each field of the security context
+- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` validates `k8s/devops/roadmap-service/`
+- **THEN** the CronJob pod and container hold each non-root, read-only, seccomp, and capability-drop field
 
 ### Requirement: The run Job caps CPU and memory
 The container SHALL request and limit 1 CPU and 2Gi of memory, and the Job SHALL set a deadline of 120 seconds.
 
 #### Scenario: The resources and the deadline
-- **WHEN** a test renders the Job from the template
-- **THEN** both the request and the limit are 1 CPU and 2Gi, and the deadline is 120
+- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` validates `k8s/devops/roadmap-service/`
+- **THEN** both the request and limit are 1 CPU and 2Gi and the deadline is 120 seconds
 
 ### Requirement: The Role allows get on the CronJob
 Role `roadmap-service-jobs` SHALL allow `get` on CronJob `devops-cli-planner-run`.

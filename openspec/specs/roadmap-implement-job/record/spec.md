@@ -38,8 +38,8 @@ The record of an implement run: the job record, the trace, the comment of each r
 Each panel and alert rule of `k8s/` that reads `devops_cli_service_implement_failures_total` SHALL match the label `class` only with values of the taxonomy.
 
 #### Scenario: A matcher with an unknown value
-- **WHEN** a test reads the files of `k8s/` that name the metric
-- **THEN** every value of a `class` matcher in them is a class of the taxonomy
+- **WHEN** `uv run devops grafana dashboards lint k8s/devops/dashboards` and `promtool check rules k8s/devops/monitoring/prometheus-rules-values.yaml` run
+- **THEN** every `class` matcher on `devops_cli_service_implement_failures_total` uses only values of the failure taxonomy
 
 ### Requirement: Implement job outcome counter
 The roadmap Service SHALL increment `devops_cli_service_implement_jobs_total` with the labels `repo`, `item_class` and `result` once for each runner Job that a round reports as an attempt. The `result` SHALL be `failed` when the report finds a failure class, and the state of the Job (`succeeded`, `failed` or `gone`) otherwise.

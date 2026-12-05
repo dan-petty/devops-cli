@@ -146,8 +146,8 @@ The router SHALL count a closed roadmap item whose `sender.login` is the App bot
 The dashboard `k8s/devops/dashboards/roadmap-service-telemetry.json` SHALL chart `devops_cli_service_roadmap_items_closed_total` by `repo` and `reason` in the row "Roadmap Service".
 
 #### Scenario: The dashboard row queries the counter
-- **WHEN** the dashboard test reads the row "Roadmap Service" of `k8s/devops/dashboards/roadmap-service-telemetry.json`
-- **THEN** a panel with the unit `short` queries `devops_cli_service_roadmap_items_closed_total` with `job=~"$job"`, grouped by `repo` and `reason`
+- **WHEN** `uv run devops grafana dashboards lint k8s/devops/dashboards/roadmap-service-telemetry.json` runs
+- **THEN** the row "Roadmap Service" includes a `short` panel querying `devops_cli_service_roadmap_items_closed_total` with `job=~"$job"`, grouped by `repo` and `reason`, with zero lint errors
 
 ### Requirement: The Service starts the implement Job counters at zero
 The Service SHALL create each bounded label set of its implement pipeline counters at zero when it starts. The bounded label sets are: each repository, item class and result on `devops_cli_service_implement_jobs_total`; each repository and item class on `devops_cli_service_implement_repair_rounds_total` and `devops_cli_service_implement_tokens_total`.
