@@ -253,3 +253,67 @@ def test_old_retitle_command_removed_config_and_env_docs_clean(
         cm = yaml.safe_load((REPO_ROOT / "k8s" / "devops" / name).read_text(encoding="utf-8"))
         cfg_data = yaml.safe_load(cm["data"]["devops-cli.yaml"])
         assert "retitle" not in cfg_data.get("ai", {}).get("tasks", {})
+
+
+def test_retitle_step_form_parsing_clear_and_dry_run_edges(tmp_path: Path) -> None:
+    """Cover YAML form edge cases, heading extraction, clearing prior faults, and dry run (#5507)."""
+    from devops_cli.exceptions.git import GitHubFileNotFoundError, GitHubOperationError
+    from devops_cli.roadmap.steps.retitle import (
+        _body_sections,
+        _forms_from_directory,
+        _forms_from_store,
+        _required_labels_from_yaml,
+    )
+
+    assert _required_labels_from_yaml("not: [valid") == ()
+    assert _required_labels_from_yaml("- list") == ()
+    assert _required_labels_from_yaml("body: not-a-list") == ()
+    assert (
+        _required_labels_from_yaml("body:\n  - just-a-string\n  - validations: {required: false}")
+        == ()
+    )
+
+    missing_dir = tmp_path / "missing"
+    assert _forms_from_directory(missing_dir) == ()
+    tdir = tmp_path / "templates"
+    tdir.mkdir()
+    (tdir / "config.yml").write_text("blank_issues_enabled: false\n", encoding="utf-8")
+    (tdir / "notes.txt").write_text("ignored\n", encoding="utf-8")
+    (tdir / "bug.yml").write_text(
+        "body:\n  - attributes:\n      label: Summary\n    validations:\n      required: true\n",
+        encoding="utf-8",
+    )
+    assert _forms_from_directory(tdir) == (("Summary",),)
+
+    sections = _body_sections("### Summary\nLine 1\n\n### Acceptance\nDone\n")
+    assert sections["summary"] == "Line 1"
+    assert sections["acceptance"] == "Done"
+
+    class _StoreWithMissingForm(InMemoryRoadmapStore):
+        def repository_files(self, path: str) -> list[str]:
+            return [f"{path}/config.yml", f"{path}/missing.yml", f"{path}/feature.yml"]
+
+        def repository_file(self, path: str) -> str:
+            if path.endswith("missing.yml"):
+                raise GitHubFileNotFoundError("gone")
+            return "body:\n  - attributes:\n      label: Motivation\n    validations:\n      required: true\n"
+
+    store = _StoreWithMissingForm(repo=REPO)
+    num = store.seed_issue(
+        "feat(roadmap): clear existing fault now",
+        body="### Motivation\nBecause it is fixed.",
+        fields={ItemField.PRIORITY: "P2-Medium", RetitleRecordKey.FAULT: "title_length"},
+    )
+    assert _forms_from_store(store, REPO) == (("Motivation",),)
+    assert run_retitle_step(store, repo=REPO, dry_run=True).status == "dry_run"
+
+    report = run_retitle_step(store, repo=REPO)
+    assert report.lines[0].result == "clear"
+    assert store.item(num).job_record.get(RetitleRecordKey.FAULT) is None  # type: ignore[union-attr]
+
+    class _FailingStore(InMemoryRoadmapStore):
+        def issues(self, *args: Any, **kwargs: Any) -> list[Any]:
+            raise GitHubOperationError("gh down")
+
+    with pytest.raises(GitHubOperationError, match="gh down"):
+        run_retitle_step(_FailingStore(repo=REPO), repo=REPO, required_sections_by_form=())
