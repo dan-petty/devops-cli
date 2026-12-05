@@ -374,8 +374,8 @@ def test_a_common_word_in_a_code_span_a_link_or_the_owner_name_form_names_the_to
     assert names(text, tool) is True
 
 
-# The options of ADR 0010 as the repository holds them: the chosen option and three rejected ones
-# name OpenSpec (#3258, #4661).
+# A record that adopts OpenSpec and names it in rejected options: the chosen option and three
+# rejected ones name OpenSpec (#3258, #4661).
 OPENSPEC_OPTIONS = (
     "## Considered Options\n\n"
     "- **Adopt OpenSpec and delete the task files** (chosen): one planning format.\n"
