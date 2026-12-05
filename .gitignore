@@ -74,7 +74,7 @@ secrets/
 .data/*
 !.data/.gitkeep
 
-# Claude: the shared project settings, the skills OpenSpec generates (ADR 0010) and the project
+# Claude: the shared project settings, the skills OpenSpec generates (ADR 0053) and the project
 # skills are committed; local settings, scratch, worktrees and every other skill are not. Each
 # OpenSpec skill is a link to its folder in `.agents/skills`, and a pattern that ends in `/`
 # matches no link, so its pattern has no `/` at the end.

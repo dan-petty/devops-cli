@@ -1,9 +1,10 @@
 ---
-status: accepted
+status: superseded
 date: 2026-10-23
 decision-makers: [owner]
 issue: 1753
 amended-by: ["0012"]
+superseded-by: ["0053"]
 body-hash: 18b15b3111b263b31fef5d3e30e1a4ce7db30cea6c1177da9cca928739fd45d9
 ---
 
@@ -209,3 +210,4 @@ Two decisions the sequence depends on, confirmed by merging this ADR and reversi
 - 2026-11-20: Amended by the owner decision in #6409, section Considered Options.
 - 2026-11-20: Fact out of date: the root package.json and package-lock.json pin OpenSpec, and tools.lock holds no OpenSpec entry (#6409).
 - 2026-12-05: Fact out of date: `devops ci` and its `audit` and `openspec` rows are gone; pre-commit hooks and make targets run the checks (#8042).
+- 2026-12-05: Superseded by ADR 0053.

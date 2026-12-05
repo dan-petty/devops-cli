@@ -1,4 +1,4 @@
-"""Validate, list, inspect, scaffold, update and archive OpenSpec specifications and changes (ADR 0010)."""
+"""Validate, list, inspect, scaffold, update and archive OpenSpec specifications and changes (ADR 0053)."""
 
 from __future__ import annotations
 

@@ -1,5 +1,5 @@
 """The committed OpenSpec scaffold: its configuration, the skills it generates and what git keeps
-of them (#1844, ADR 0010).
+of them (#1844, ADR 0053).
 
 OpenSpec fails quietly: a plain scalar containing ` #` is cut at the comment, an unknown
 top-level key is ignored, and a skill hand-edited or generated under a wider profile only shows
@@ -27,7 +27,7 @@ from tests.support.paths import REPO_ROOT
 
 CONFIG_PATH = REPO_ROOT / "openspec/config.yaml"
 # The top-level keys of `openspec/config.yaml` the project allows. OpenSpec reads others it
-# ignores without a word, and the project plans with these four (ADR 0010, Design). OpenSpec 2.1
+# ignores without a word, and the project plans with these four (#1753). OpenSpec 2.1
 # reads `skillsScope`, the choice to keep the skills in the repository.
 CONFIG_KEYS = frozenset({"schema", "skillsScope", "context", "rules", "operations"})
 # The YAML scalar styles that read a text as written: folded (`>`) and literal (`|`).

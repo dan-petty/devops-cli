@@ -130,7 +130,7 @@ repos:
         files: ^(\.ast-grep/|sgconfig\.yml$)
         pass_filenames: false
 
-      # `openspec validate` checks the change folders and the specs (ADR 0010). It needs Node and
+      # `openspec validate` checks the change folders and the specs (ADR 0053). It needs Node and
       # the openspec that `npm ci --ignore-scripts` installs from package-lock.json, so it runs only
       # when a commit touches `openspec/`. The tool runs directly, with no `uv run` start and no
       # time limit under the limit of AGENTS.md rule 5 (#7928). `openspec-archived` checks the

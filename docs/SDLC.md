@@ -67,7 +67,7 @@ Every significant feature, structural refactoring, or tooling upgrade begins wit
 
 #### Operational Requirements
 1. **Planning Artifacts**:
-   - Plan every item as an OpenSpec change, `openspec/changes/<issue>-<slug>/` ([`openspec/config.yaml`](../openspec/config.yaml), [ADR 0010](adr/0010-openspec-is-the-spec-and-change-proposal-layer.md)). The change folder is the only in-repo record of the item. The proposal records the feasibility check and the existing tool considered.
+   - Plan every item as an OpenSpec change, `openspec/changes/<issue>-<slug>/` ([`openspec/config.yaml`](../openspec/config.yaml), [ADR 0053](adr/0053-openspec-changes-plan-each-item.md)). The change folder is the only in-repo record of the item. The proposal records the feasibility check and the existing tool considered.
    - The pull request that closes the issue archives the change in its last commit with `uv run devops openspec archive <change>`, after every task is ticked. `devops pr check-readiness` blocks an implement pull request with an unticked task group, and blocks a pull request that does not add `openspec/changes/archive/<date>-<issue>-<slug>/` for its issue. It also blocks a pull request that writes `openspec/specs/` or another issue's archived folder. A plan pull request (title `docs(spec): plan #<issue> <summary>`) delivers nothing, so readiness asks it for no closing issue and no archive. It needs one `Plans #<issue>` line, no closing keyword, a file added or changed in `openspec/changes/<issue>-<slug>/`, and no change under `openspec/specs/`. The archive appends the requirements of the change to `openspec/specs/<capability>/spec.md`, so two open pull requests that archive into one capability conflict in that file. Resolve such a conflict in the rebase before the next push: keep the requirement blocks of both sides.
 2. **Roadmap & Backlog Synchronization**:
    - Before you file, search the open issues, and fold the finding into an open item that has the same root cause or the same change surface. File one candidate at a time, and link it to the work that found it. Do not fix it in the current pull request unless it blocks the task.
@@ -157,7 +157,7 @@ flowchart TD
         H5[check-yaml / toml / json]
         H6[ruff check & format]
         H7["ast-grep scan over src, tests and docs/assets/css/site & test"]
-        H8[openspec gate]
+        H8[openspec validate]
     end
 
     subgraph PrePush["Git Pre-Push Hook (fast static checks)"]

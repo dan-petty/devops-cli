@@ -1,4 +1,4 @@
-"""The pinned OpenSpec, run with telemetry off under a configuration of its own (ADR 0010).
+"""The pinned OpenSpec, run with telemetry off under a configuration of its own (ADR 0053).
 
 The `package-lock.json` at the root of a checkout pins OpenSpec as a devDependency, and
 `npm ci --ignore-scripts` links it into `node_modules/.bin` (#6409). A run in a checkout starts
