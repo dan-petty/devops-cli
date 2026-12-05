@@ -206,5 +206,5 @@ The generated CLI reference and `docs/commands/store.md` MUST list each `devops 
 The project MUST pin boto3 to one exact version, resolve that version in the lockfile, and take the newest release that passes the tests with no minimum release age.
 
 #### Scenario: Dependency pin
-- **WHEN** A user runs `uv run pre-commit run uv-lock-check --all-files` and `uv run pre-commit run deptry --all-files`.
+- **WHEN** A user runs `uv run pre-commit run uv-lock-check --hook-stage manual --all-files` and `uv run pre-commit run deptry --hook-stage manual --all-files`.
 - **THEN** The lockfile and dependency checks pass.

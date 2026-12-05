@@ -1152,8 +1152,8 @@ def drop_actions_runner_variables() -> Iterator[None]:
     """Keep the environment of a GitHub Actions step out of the tests. A step exports the files of
     the runner (`GITHUB_EVENT_PATH`, `GITHUB_STEP_SUMMARY`, `GITHUB_OUTPUT`, `GITHUB_ENV`,
     `GITHUB_PATH`) and its context (`GITHUB_*`, `RUNNER_*`, `ACTIONS_*`). Code under test reads
-    them, and the host path guard then fails the test. the old gate gave pytest an environment
-    with none of them; `make test` runs pytest directly (#8041). A test that needs one sets it.
+    them, and the host path guard then fails the test. `make test` runs pytest directly (#8041), so
+    the tests drop them here. A test that needs one sets it.
     The fixture asks for no `monkeypatch`: a fixture that asks for it early makes it end after
     `tmp_path`, so a test that patches `os.scandir` meets the cleanup of its folder."""
     removed = {

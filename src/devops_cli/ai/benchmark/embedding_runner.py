@@ -93,7 +93,7 @@ _NO_SERVER = "default"
 
 def _server_name(server_url: str) -> str:
     """The `server` of a result: the label of its server URL, or `default` for no server."""
-    return server_url if server_url == _NO_SERVER else server_label(server_url)
+    return _NO_SERVER if server_url == _NO_SERVER else server_label(server_url)
 
 
 def _failure_reason(exc: Exception) -> str:

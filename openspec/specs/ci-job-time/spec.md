@@ -6,7 +6,7 @@ How `check_job_time` in `devops_cli.roadmap.stage.stage_time` finds out whether 
 ## Requirements
 
 ### Requirement: The test jobs skip the bytecode compile
-`setup-toolchain` SHALL take a `compile-bytecode` input with the default `true`, and the `test-shard`, `changed-tests`, `job-time` and Service Image Tests jobs SHALL pass `false`.
+`setup-toolchain` SHALL take a `compile-bytecode` input with the default `true`, and the `test-shard`, `changed-tests` and Service Image Tests jobs SHALL pass `false`.
 
 #### Scenario: A test job synchronizes dependencies
 - **WHEN** the `test-shard` job runs `setup-toolchain` with `compile-bytecode: "false"`

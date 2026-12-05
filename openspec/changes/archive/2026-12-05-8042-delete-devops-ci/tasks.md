@@ -26,7 +26,7 @@ Kind: other. Reads: `Makefile`, `.github/workflows/ci.yml`. Changes: `Makefile`,
 
 - [x] 3.1 Add the target `mutate`, delete the job `Test Job Duration` with its schedule, and point the two workflows at the moved commands.
   - Verification: `$ make -n mutate MUTANTS='devops_cli.ai.personas.*'`
-  - Verification: `$ uv run pre-commit run actionlint --all-files`
+  - Verification: `$ uv run pre-commit run actionlint --hook-stage manual --all-files`
 
 ## 4. Change the text that names the command
 

@@ -17,7 +17,6 @@ from pydantic import BaseModel
 from devops_cli.config.constants import (
     CONST_DOCS_CLASS_PROMPT,
     CONST_DOCS_EXTERNAL_DOTTED_KEYS,
-    CONST_DOCS_RUNTIME_ENV_VARS,
     CONST_GIT_CLI,
 )
 from devops_cli.config.env import get_all_env_var_specs, keyring_names, secret_keys
@@ -272,7 +271,7 @@ def check_documented_paths(root_dir: Path | None = None) -> list[str]:
 def _known_devops_env_vars() -> frozenset[str]:
     specs = {spec.env_var for spec in get_all_env_var_specs()}
     rings = {val for val in keyring_names().values()} | set(keyring_names().keys())
-    return frozenset(specs | rings | CONST_DOCS_RUNTIME_ENV_VARS)
+    return frozenset(specs | rings)
 
 
 def _extract_env_candidates(segment: str) -> Iterator[str]:

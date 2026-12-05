@@ -540,9 +540,6 @@ CONST_DOCS_NAME_CHECKED_CLASSES: Final[tuple[str, ...]] = (
     CONST_DOCS_CLASS_PROMPT,
     CONST_DOCS_CLASS_HAND_WRITTEN,
 )
-# Internal runtime variables written and read directly by a subprocess boundary (`gate_slots`)
-# rather than user `Settings` or `CREDENTIALS` (#4910).
-CONST_DOCS_RUNTIME_ENV_VARS: Final[frozenset[str]] = frozenset({"DEVOPS_CLI_GATE_SLOT_HELD"})
 # Dotted identifiers in hand-written docs owned by external tools, OTel attributes, audit records,
 # or review fact catalogs whose prefix matches a top-level `Settings` section (#4910).
 CONST_DOCS_EXTERNAL_DOTTED_KEYS: Final[frozenset[str]] = frozenset(

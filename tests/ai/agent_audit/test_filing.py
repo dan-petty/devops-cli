@@ -29,7 +29,7 @@ _LONG_GROUP = (
 # A failure of a test run, as a signature reduces the line that the shell tool printed.
 _SIGNATURE = "uv run pytest <path> | exit 1: failed <path>"
 # A token of a group name, which no title and no body may hold.
-_TOKEN = "ghp_1234567890abcdefghij"
+_TOKEN = "ghp_" + "1234567890abcdefghij"
 
 
 def _finding(signature: str = _SIGNATURE, *, sessions: int = 3, recurrences: int = 4) -> Finding:

@@ -13,8 +13,8 @@ Kind: other. Reads: `.github/workflows/fail-to-pass.yml`, `.github/workflows/ci.
 
 ## Criteria
 
-- Group 1: `uv run devops ci --check --only actionlint,zizmor` exits 0 and reports no finding for `.github/workflows/fail-to-pass.yml`.
-- Group 1: `uv run devops ci test tests/invariants/test_workflow_contracts.py` passes, so the job keeps a limit and each step limit of the job stays under it.
+- Group 1: the hooks `actionlint` and `zizmor` (`uv run pre-commit run <hook> --hook-stage manual --all-files`) exit 0 and reports no finding for `.github/workflows/fail-to-pass.yml`.
+- Group 1: `uv run pytest -n 4 tests/invariants/test_workflow_contracts.py` passes, so the job keeps a limit and each step limit of the job stays under it.
 - Group 1: The job `fail-to-pass` holds the two new steps in the order `Set up uv toolchain`, the copy, the `PATH` write, `Replay changed tests against base`, and it keeps its `paths` filter, its `if` and its `timeout-minutes: 20`.
 
 ## Workflow follow-up

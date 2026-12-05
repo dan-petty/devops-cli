@@ -2,7 +2,7 @@
 
 ## Context
 
-See proposal.md, Why. The job `fail-to-pass` of `.github/workflows/fail-to-pass.yml` has three steps: the checkout, `Set up uv toolchain` and `Replay changed tests against base`. The last one runs `uv run devops ci fail-to-pass --base "origin/${BASE_REF}"`, which replays the changed test files with the `pytest` of the checkout on the base tree and on the head tree.
+See proposal.md, Why. The job `fail-to-pass` of `.github/workflows/fail-to-pass.yml` has three steps: the checkout, `Set up uv toolchain` and `Replay changed tests against base`. The last one runs `uv run devops test fail-to-pass --base "origin/${BASE_REF}"`, which replays the changed test files with the `pytest` of the checkout on the base tree and on the head tree.
 
 A test that carries `@pytest.mark.live("<binary>")` skips when the binary is absent: `tests/conftest.py:1447-1450` adds `pytest.mark.skip(reason=f"{missing} is not installed")`. The replay prints each result as `{status} on base: {test_id}{detail}` (`src/devops_cli/lang/en/messages.py:2567`), so a skipped case shows as `skipped on base: ... (promtool is not installed)` and counts as no proof.
 

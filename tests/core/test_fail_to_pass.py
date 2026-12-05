@@ -607,7 +607,7 @@ def test_a_test_that_reads_addopts_passes_in_the_replay_and_starts_no_workers(
 ) -> None:
     """The replay keeps the `addopts` of the project (#5599): a test that reads them passes in
     the replay as in a normal run, so the replay gives no false failure on base. The replay
-    stops only the xdist workers, so it runs in one process and takes no gate slot."""
+    stops only the xdist workers, so it runs in one process."""
     # The inner run loads no installed plugin: autoloading each plugin costs seconds.
     monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
     pytester.makepyprojecttoml(

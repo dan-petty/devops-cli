@@ -13,6 +13,20 @@ The base, plain-base and head replays SHALL use this report.
 
 ## MODIFIED Requirements
 
+### Requirement: The job that runs the check holds promtool on PATH
+
+The job `fail-to-pass` of `.github/workflows/fail-to-pass.yml` SHALL copy `promtool` from the devtools image with `.github/actions/devtools-commands`, and SHALL add the directory that the action outputs to `PATH` in the step after it, before the step `Replay changed tests against base`. It SHALL name no version of its own and SHALL run no download.
+
+#### Scenario: The workflow checks pass
+
+- **WHEN** a developer runs `uv run pre-commit run actionlint --hook-stage manual --all-files` and `uv run pre-commit run zizmor --hook-stage manual --all-files` on the branch
+- **THEN** both hooks exit 0 and report no finding for `.github/workflows/fail-to-pass.yml`
+
+#### Scenario: A fix whose only proof is a promtool rule case
+
+- **WHEN** a fix pull request changes a case of `tests/fixtures/prometheus_rules/` and a line under `src/` that the `paths` filter matches, after the merge of this change
+- **THEN** the log of the job `Fail-to-Pass Check` holds no `promtool is not installed` line, and the job passes
+
 ### Requirement: The replay reads no title, label or body
 `devops test fail-to-pass` SHALL take no pull request title, label or body. It SHALL fail unless at least one changed test fails on base, or errors there at collection or setup, or a case of a changed gate check fails on base and passes on head.
 

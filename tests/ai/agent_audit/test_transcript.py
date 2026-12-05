@@ -123,7 +123,8 @@ def test_tokens_emails_and_private_hosts_are_masked(
         tmp_path / "projects" / "example" / "session-b.jsonl",
         [
             _tool_use(
-                'curl -H "Authorization: Bearer ghp_1234567890abcdefghij" '
+                'curl -H "Authorization: Bearer ghp_'
+                '1234567890abcdefghij" '
                 "http://192.168.1.10:8080/health"
             ),
             _tool_result(

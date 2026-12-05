@@ -4,7 +4,7 @@
 CronJob `repos-drift` in `k8s/devops/` SHALL run `devops repos onboard --all --plan` once each day in the runner image, one Job at a time and with no retry. It SHALL run only the rows of the command that the token of the drift check can read: rows 0, 3, 4 and 6 to 11. The roots of OpenTofu hold the other settings, and the drift Job of #5328 plans them (ADR 0041).
 
 #### Scenario: The manifest
-- **WHEN** `uv run devops ci --check --only k8s` renders and lints `k8s/devops/`
+- **WHEN** `uv run pre-commit run kube-linter --hook-stage manual --all-files` and `uv run pre-commit run kubeconform --hook-stage manual --all-files` render and lint `k8s/devops/`
 - **THEN** it passes with CronJob `repos-drift` in the render, and its arguments hold `--only 0,3,4,6,7,8,9,10,11`
 
 #### Scenario: A run in the cluster

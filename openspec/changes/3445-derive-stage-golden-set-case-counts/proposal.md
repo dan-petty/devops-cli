@@ -46,7 +46,7 @@ None.
 - The new guard covers those 49 reviewed pulls and 5 good cases. Each of the 49 pulls stays in `EVALUATED_PULLS` and is allowlisted with a reason: it is a reviewed case of the golden set, and the guard removes or restricts none of them, so no follow-up issue is needed for the rest.
 - `shutil.copytree` reads `REPO_ROOT / CASES_DIRECTORY`, so it needs a checkout of the repository; the test needs no client and no network.
 - `load_cases` receives `tmp_path / "stage"`, so it reads no checkout, no client and no network; `read_file` of `src/devops_cli/roadmap/stage/stage_eval_cases.py` showed `load_cases` at line 249 takes the case directory and `CASES_DIRECTORY` at line 70 holds `tests/fixtures/roadmap_eval/stage`.
-- The first check of the implementation is `uv run devops ci test tests/roadmap/stage/test_roadmap_stage_eval_cases.py`, which runs the derived count, the reviewed-set guard and the new temporary-set test offline.
+- The first check of the implementation is `uv run pytest -n 4 tests/roadmap/stage/test_roadmap_stage_eval_cases.py`, which runs the derived count, the reviewed-set guard and the new temporary-set test offline.
 - The issue asks for no prompt and no gate change, and the plan makes none: the change stays in the one test module.
 
 ## Existing Tool Considered

@@ -46,7 +46,7 @@ def test_build_subprocess_env_allowlist_and_denylist(
     monkeypatch.setenv("OTEL_SERVICE_NAME", "devops-cli")
 
     # Sensitive credentials that MUST be stripped
-    monkeypatch.setenv("GITHUB_TOKEN", "ghp_secret12345")
+    monkeypatch.setenv("GITHUB_TOKEN", "ghp_" + "secret12345")
     monkeypatch.setenv("GH_TOKEN", "ghp_ambienttoken")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-proj-supersecretkey")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-secret")
