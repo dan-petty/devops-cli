@@ -6,9 +6,9 @@ delivery into path `G1` (merged plan pull request before a new delivery branch) 
 queries.
 
 One GraphQL search reads 100 issues of the window with their labeled, unlabeled and
-cross-referenced timeline events, and with the pull request of each reference and its
-ready-for-review and convert-to-draft events (#8203). A window whose search holds more results
-than GitHub returns is read in date slices of the `updated:` qualifier.
+cross-referenced timeline events, closing pull request references (#8204), and the pull request of
+each reference and its ready-for-review and convert-to-draft events (#8203). A window whose search
+holds more results than GitHub returns is read in date slices of the `updated:` qualifier.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from __future__ import annotations
 import math
 import re
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -192,7 +192,10 @@ query($search: String!, $cursor: String) {{
         id
         number
         state
-        createdAt{_item_timeline()}
+        createdAt
+        closedByPullRequestsReferences(first: {_SEARCH_PAGE_SIZE}) {{
+          nodes {{ number }}
+        }}{_item_timeline()}
       }}
     }}
   }}
@@ -543,11 +546,14 @@ def parse_issue_timeline(
     state: str,
     events: Sequence[Mapping[str, Any]],
     pr_timelines: Mapping[int, Sequence[Mapping[str, Any]]] | None = None,
+    closing_pulls: Collection[int] | None = None,
 ) -> FunnelItem | None:
     """Extract an item's latest active `status/ready` cohort and PR milestones from its timeline.
 
     Each `cross-referenced` event of `events` names a pull request of the repository of the item:
-    `read_repo_funnel_items` removes each reference from another repository (#8178)."""
+    `read_repo_funnel_items` removes each reference from another repository (#8178). When
+    `closing_pulls` is given, only a referenced pull request whose number is in `closing_pulls` can
+    be the item's `delivery_pr` (#8204)."""
     pr_map = pr_timelines or {}
 
     timed = sorted(
@@ -589,6 +595,7 @@ def parse_issue_timeline(
         for pull in referenced_pulls.values()
         if pass_reset_at is None or pull.created_at >= pass_reset_at
     ]
+    closing = set(closing_pulls) if closing_pulls is not None else None
     return FunnelItem(
         repo=repo,
         number=number,
@@ -599,7 +606,12 @@ def parse_issue_timeline(
         state=state,
         plan_pr=_pick_plan_pull([p for p in active_pulls if pull_kind(p.title) is PullKind.PLAN]),
         delivery_pr=_pick_delivery_pull(
-            [p for p in active_pulls if pull_kind(p.title) is PullKind.DELIVERY]
+            [
+                p
+                for p in active_pulls
+                if pull_kind(p.title) is PullKind.DELIVERY
+                and (closing is None or p.number in closing)
+            ]
         ),
     )
 
@@ -926,14 +938,23 @@ class _Source(_Answered):
     timeline_items: _Events = Field(default_factory=_Events)
 
 
+class _ClosingRef(_Answered):
+    number: int
+
+
+class _ClosingRefs(_Answered):
+    nodes: list[_ClosingRef] = Field(default_factory=list)
+
+
 class _IssueNode(_Answered):
-    """One issue of the search, with its timeline events."""
+    """One issue of the search, with its closing PR references and timeline events."""
 
     typename: str = Field(default="", alias="__typename")
     id: str = ""
     number: int | None = None
     state: str = "OPEN"
     created_at: datetime | None = None
+    closed_by_pull_requests_references: _ClosingRefs = Field(default_factory=_ClosingRefs)
     timeline_items: _Events = Field(default_factory=_Events)
 
 
@@ -1198,6 +1219,7 @@ def read_repo_funnel_items(
         if node.number is None or node.created_at is None:
             continue
         events, pulls = _item_events(reads, node)
+        closing_pulls = tuple(ref.number for ref in node.closed_by_pull_requests_references.nodes)
         item = parse_issue_timeline(
             repo.display,
             node.number,
@@ -1205,6 +1227,7 @@ def read_repo_funnel_items(
             state=_rest_state(node.state),
             events=events,
             pr_timelines=pulls,
+            closing_pulls=closing_pulls,
         )
         if item is not None:
             parsed.append(item)

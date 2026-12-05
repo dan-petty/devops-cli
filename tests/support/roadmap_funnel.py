@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
 
@@ -100,6 +101,7 @@ def issue_node(
     updated_at: datetime,
     state: str = "OPEN",
     events: list[dict[str, Any]] | None = None,
+    closing_pulls: Sequence[int] = (),
     cursor: str | None = None,
 ) -> dict[str, Any]:
     """One issue of the GraphQL search, with its timeline events."""
@@ -110,6 +112,9 @@ def issue_node(
         "state": state,
         "createdAt": stamp(created_at),
         "updatedAt": stamp(updated_at),
+        "closedByPullRequestsReferences": {
+            "nodes": [{"number": n} for n in closing_pulls],
+        },
         "timelineItems": timeline(events or [], cursor=cursor),
     }
 
