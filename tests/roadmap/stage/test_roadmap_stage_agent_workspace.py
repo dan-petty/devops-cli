@@ -349,6 +349,18 @@ def test_the_instructions_of_the_agent_match_the_snapshot(snapshot: SnapshotAsse
     assert load_task_prompt("roadmap_stage_coder.md") == snapshot
 
 
+def test_the_instructions_hold_the_pending_agent_and_person_rules() -> None:
+    prompt = load_task_prompt("roadmap_stage_coder.md")
+    normalized = " ".join(prompt.split())
+
+    assert "Pending an agent:" in normalized
+    assert "Pending a person:" in normalized
+    assert "SECURITY.md" in normalized
+    assert "Agent Steps" in normalized
+    assert "review" in normalized
+    assert "comment" in normalized
+
+
 def test_the_task_text_of_an_item_matches_the_snapshot(snapshot: SnapshotAssertion) -> None:
     warnings = ("Warning: the repository has no `Makefile`.",)
 
