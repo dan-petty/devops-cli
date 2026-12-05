@@ -198,6 +198,8 @@ class RefineRecordKey(StrEnum):
     RULES = "refine.rules"
     FRAME = "refine.frame"
     CANNOT_BUILD = "refine.cannot_build"
+    # The hash of resolve's answers that refine's last round read (#4806).
+    RESOLVE_ANSWERS_HASH = "refine.resolve_answers_hash"
 
 
 class JudgeVerdict(StrEnum):

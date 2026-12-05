@@ -275,6 +275,17 @@ from devops_cli.roadmap.refine.refine_investigation import (
     investigate,
     task_window,
 )
+from devops_cli.roadmap.refine.refine_resolve import (
+    ResolvedAnswerEntry,
+    ResolvedInputs,
+    parse_resolve_inputs,
+    resolve_answers_changed,
+    resolve_answers_hash_of,
+    resolve_owner_frame_reply,
+    resolved_request,
+    strip_analogy_mark,
+    verify_resolve_quote,
+)
 from devops_cli.roadmap.service_stop import raise_if_service_stops
 from devops_cli.roadmap.status_sync import StatusFacts, owns_status, write_status
 from devops_cli.roadmap.step_files import section_text
@@ -570,6 +581,7 @@ class RefinedItem:
     tool_calls: tuple[tuple[int, tuple[tuple[str, int], ...]], ...] = ()
     cannot_build: CannotBuild | None = None
     stop_reason: str | None = None
+    resolve_answers_hash: str | None = None
 
 
 @dataclass(frozen=True)
@@ -867,10 +879,15 @@ def covers_question(
     )
 
 
-def _asked_questions(body: str, covers: CoversQuestion | None) -> list[str]:
-    """The questions the request numbers: the body's unanswered key questions, then the `covers`
-    question, which the refine model decides (#8248)."""
-    asked = body_questions(body)
+def _asked_questions(
+    body: str,
+    covers: CoversQuestion | None,
+    *,
+    resolved_hashes: Collection[str] = (),
+) -> list[str]:
+    """The questions the request numbers: the body's unanswered key questions not already answered
+    by `resolve` (#4806), then the `covers` question, which the refine model decides (#8248)."""
+    asked = [q for q in body_questions(body) if hash_text(q) not in resolved_hashes]
     return [*asked, covers.text] if covers is not None else asked
 
 
@@ -1783,17 +1800,31 @@ def _is_valid_source(src: str, allowed_urls: set[str], source: Path, sha: str) -
     return True
 
 
-def _marked(qa: QuestionAnswer, owner_decisions: Sequence[str]) -> QuestionAnswer:
+def _marked(
+    qa: QuestionAnswer,
+    owner_decisions: Sequence[str],
+    *,
+    verified_owner_quote: bool = False,
+    rule_issue: int | None = None,
+) -> QuestionAnswer:
     """`qa` with the one mark of its kind: a person's question, or a decision that quotes an
-    owner decision, follows a best practice with a verified source, or is only proposed (#2398).
-    A mark the model copied from an earlier section goes first, so the answer holds one."""
+    owner decision (from the body or a verified quote), follows an analogy rule of `#N`, follows
+    a best practice with a verified source, or is only proposed (#2398, #4806). A mark the model
+    copied from an earlier section goes first, so the answer holds one."""
     if qa.kind == "fact":
         return qa
-    answer = " ".join(_MARKS_RE.sub("", qa.answer).split())
+    answer = " ".join(_MARKS_RE.sub("", strip_analogy_mark(qa.answer)).split())
     marker = _A_PERSON_DECIDES
     if qa.kind == "decision":
-        quotes_owner = any(d in answer.lower() for d in owner_decisions if len(d) > 5)
-        marker = _OWNER_DECISION if quotes_owner else _BEST_PRACTICE if qa.sources else _PROPOSED
+        quotes_owner = verified_owner_quote or any(
+            d in answer.lower() for d in owner_decisions if len(d) > 5
+        )
+        if quotes_owner:
+            marker = _OWNER_DECISION
+        elif rule_issue is not None:
+            marker = f"(proposed, by the rule of #{rule_issue})"
+        else:
+            marker = _BEST_PRACTICE if qa.sources else _PROPOSED
     return qa.model_copy(update={"answer": f"{answer} {marker}".strip()})
 
 
@@ -1834,6 +1865,120 @@ def _is_post_merge_person_question(question: str) -> bool:
     )
 
 
+def _verified_resolve_quote(
+    entry: ResolvedAnswerEntry | None,
+    qa_sources: Sequence[str],
+    source: Path,
+    sha: str,
+    comments: Sequence[IssueComment],
+) -> tuple[str, str] | None:
+    """Return `(verified_ref, quote)` when `entry` carries a quote matching a tracked doc or
+    trusted comment (#4806)."""
+    if entry is None or not entry.quote:
+        return None
+    candidate_sources = tuple(dict.fromkeys([*qa_sources, *entry.sources]))
+    return verify_resolve_quote(
+        entry.quote,
+        candidate_sources,
+        read_git_file=_read_git_file,
+        source=source,
+        sha=sha,
+        comments=comments,
+    )
+
+
+def _resolve_entry_for(
+    resolved: ResolvedInputs | None, question: str
+) -> tuple[ResolvedAnswerEntry | None, str, str]:
+    clean = " ".join(_MARKS_RE.sub("", strip_analogy_mark(question)).split())
+    entry = (
+        resolved.entry_for_question(clean) or resolved.entry_for_question(question)
+        if resolved is not None
+        else None
+    )
+    return entry, hash_text(clean), hash_text(question)
+
+
+def _valid_qa_sources(
+    qa: QuestionAnswer,
+    res_entry: ResolvedAnswerEntry | None,
+    allowed_urls: set[str],
+    source: Path,
+    sha: str,
+) -> list[str]:
+    valid_srcs = [s for s in qa.sources if _is_valid_source(s, allowed_urls, source, sha)]
+    if res_entry is not None and res_entry.sources:
+        valid_srcs.extend(
+            s
+            for s in res_entry.sources
+            if s not in valid_srcs and _is_valid_source(s, allowed_urls, source, sha)
+        )
+    return valid_srcs
+
+
+def _synthesized_resolve_qas(
+    resolved: ResolvedInputs | None,
+    seen_question_hashes: set[str],
+    owner_decisions: Sequence[str],
+    allowed_urls: set[str],
+    source: Path,
+    sha: str,
+    comments: Sequence[IssueComment],
+) -> list[QuestionAnswer]:
+    if resolved is None:
+        return []
+    synthesized_list: list[QuestionAnswer] = []
+    for res_entry in resolved.answers:
+        if (
+            not res_entry.is_answered
+            or res_entry.is_p_step
+            or not res_entry.answer
+            or res_entry.question_hash in seen_question_hashes
+        ):
+            continue
+        verified_quote = _verified_resolve_quote(
+            res_entry, res_entry.sources, source, sha, comments
+        )
+        valid_entry_srcs = [
+            s for s in res_entry.sources if _is_valid_source(s, allowed_urls, source, sha)
+        ]
+        if verified_quote is not None and verified_quote[0] not in valid_entry_srcs:
+            valid_entry_srcs.append(verified_quote[0])
+        if verified_quote is None and res_entry.rule_issue is None and not valid_entry_srcs:
+            continue
+        synthesized = QuestionAnswer(
+            question=res_entry.text or res_entry.question_hash,
+            answer=res_entry.answer,
+            kind="decision",
+            sources=valid_entry_srcs,
+        )
+        synthesized_list.append(
+            _marked(
+                synthesized,
+                owner_decisions,
+                verified_owner_quote=verified_quote is not None,
+                rule_issue=res_entry.rule_issue if verified_quote is None else None,
+            )
+        )
+        seen_question_hashes.add(res_entry.question_hash)
+    return synthesized_list
+
+
+def _resolved_owner_decisions(
+    proposal: RefinementProposal,
+    resolved: ResolvedInputs,
+    source: Path,
+    sha: str,
+    comments: Sequence[IssueComment],
+) -> list[tuple[str, str]]:
+    items: list[tuple[str, str]] = []
+    for qa in proposal.key_questions:
+        res_e, _, _ = _resolve_entry_for(resolved, qa.question)
+        if vq := _verified_resolve_quote(res_e, qa.sources, source, sha, comments):
+            items.append((vq[1], vq[0]))
+    return items
+
+
 def validate_proposal(
     proposal: RefinementProposal,
     body: str,
@@ -1842,6 +1987,10 @@ def validate_proposal(
     sha: str,
     store: RoadmapStore,
     covers: CoversQuestion | None = None,
+    *,
+    resolved: ResolvedInputs | None = None,
+    comments: Sequence[IssueComment] = (),
+    answered_hashes: Collection[str] = (),
 ) -> tuple[RefinementProposal, list[str]]:
     """Deterministically validates proposal sources, key questions, decisions and block paths.
     Returns (validated_proposal, open_questions).
@@ -1849,17 +1998,22 @@ def validate_proposal(
     A fact with no verified source and a pre-build question only a person decides are open
     questions, and so is each of the body's unanswered key questions whose number no answer names
     (#2398). Post-merge merge and post-release live-proof `person` questions convert into a
-    `Pending a person after the merge` criterion with no open question (#6445). The key questions
-    and owner decisions are the person's, read from the body outside refine's own section, so a
-    refined item's section never asks its own questions again (#1758). Only the block paths that
-    the checkout holds are kept (#2005). A `covers` question (#2652) is numbered after the body's
-    questions, and it is open, with no mark of a question for a person, until a review of options
-    (`_reviews_options`) names it (#8248).
+    `Pending a person after the merge` criterion with no open question (#6445). Resolved question
+    hashes from `resolve` (#4806) are not asked again, `P_STEP` resolve entries convert to the
+    post-merge criterion, and `(owner decision)` requires an outside owner decision or a verified
+    quote. The key questions and owner decisions are the person's, read from the body outside
+    refine's own section, so a refined item's section never asks its own questions again (#1758).
+    Only the block paths that the checkout holds are kept (#2005). A `covers` question (#2652) is
+    numbered after the body's questions, and it is open, with no mark of a question for a person,
+    until a review of options (`_reviews_options`) names it (#8248).
     """
     open_questions: list[str] = []
     validated_qa: list[QuestionAnswer] = []
-    has_post_merge_step = False
-    asked = _asked_questions(body, covers)
+    skip_hashes = set(answered_hashes) | (
+        set(resolved.answered_hashes) if resolved is not None else set()
+    )
+    has_post_merge_step = bool(resolved is not None and resolved.has_p_step)
+    asked = _asked_questions(body, covers, resolved_hashes=skip_hashes)
     covers_number = len(asked) if covers is not None else None
     covers_decided = False
     persons_text, _ = extract_section_and_outside(body)
@@ -1867,20 +2021,42 @@ def validate_proposal(
         line.strip().lower()
         for line in _extract_heading_bullets(persons_text, _OWNER_DECISIONS_HEADING_RE)
     ]
+    seen_question_hashes: set[str] = set()
 
     for qa in proposal.key_questions:
-        valid_srcs = [s for s in qa.sources if _is_valid_source(s, allowed_urls, source, sha)]
+        res_entry, q_hash, raw_hash = _resolve_entry_for(resolved, qa.question)
+        valid_srcs = _valid_qa_sources(qa, res_entry, allowed_urls, source, sha)
         if covers_number is not None and qa.body_question == covers_number:
             covers_decided = covers_decided or _reviews_options(qa, valid_srcs)
         if qa.kind == "fact" and not valid_srcs:
             open_questions.append(f"{qa.question} {_MISSING_SOURCE}")
             continue
         if qa.kind == "person":
+            if q_hash in skip_hashes or raw_hash in skip_hashes:
+                has_post_merge_step = has_post_merge_step or bool(res_entry and res_entry.is_p_step)
+                continue
             if _is_post_merge_person_question(qa.question):
                 has_post_merge_step = True
                 continue
             open_questions.append(f"{qa.question} {_A_PERSON_DECIDES}")
-        validated_qa.append(_marked(qa.model_copy(update={"sources": valid_srcs}), owner_decisions))
+        verified_quote = _verified_resolve_quote(res_entry, qa.sources, source, sha, comments)
+        if verified_quote is not None and verified_quote[0] not in valid_srcs:
+            valid_srcs.append(verified_quote[0])
+        validated_qa.append(
+            _marked(
+                qa.model_copy(update={"sources": valid_srcs}),
+                owner_decisions,
+                verified_owner_quote=verified_quote is not None,
+                rule_issue=res_entry.rule_issue if (res_entry and verified_quote is None) else None,
+            )
+        )
+        seen_question_hashes.update((q_hash, raw_hash))
+
+    validated_qa.extend(
+        _synthesized_resolve_qas(
+            resolved, seen_question_hashes, owner_decisions, allowed_urls, source, sha, comments
+        )
+    )
 
     # Only a review of options closes the `covers` question (#8248): any other answer leaves it
     # open, and the round is a job failure.
@@ -2139,6 +2315,7 @@ class OwnerAnswer:
     text: str
     frame: str
     at: datetime
+    question: str | None = None
 
 
 def _asked_question(item: Item) -> str | None:
@@ -2169,17 +2346,25 @@ def owner_answer_of(
     or of `actor`, the account that the job acts as, is no answer (`trust.is_person_comment`), so
     such a reply resumes nothing. None also when the record holds no question, and when no open
     item holds the frame."""
-    question_hash = _asked_question(item)
-    if question_hash is None:
-        return None
-    holder = frames.get(question_hash)
-    if holder is None:
-        return None
     read = comments_on or (lambda number: trusted_replies(store.comments_on(number)))
-    reply = question_answer_of(read(holder.number), question_hash, actor=actor)
-    if reply is None:
+    question_hash = _asked_question(item)
+    if question_hash is not None:
+        holder = frames.get(question_hash)
+        if holder is not None:
+            reply = question_answer_of(read(holder.number), question_hash, actor=actor)
+            if reply is not None:
+                return OwnerAnswer(text=reply.body, frame=holder.url, at=as_utc(reply.created_at))
+    resolved_frame = resolve_owner_frame_reply(
+        store,
+        item,
+        frames=frames,
+        actor=actor,
+        comments_on=read,
+    )
+    if resolved_frame is None:
         return None
-    return OwnerAnswer(text=reply.body, frame=holder.url, at=as_utc(reply.created_at))
+    q_text, ans_text, reply_at, frame_url, _ = resolved_frame
+    return OwnerAnswer(text=ans_text, frame=frame_url, at=reply_at, question=q_text)
 
 
 def _person_comments(comments: Sequence[IssueComment], actor: str | None) -> list[IssueComment]:
@@ -2214,7 +2399,7 @@ def _owner_answer_request(item: Item, answer: OwnerAnswer | None) -> dict[str, s
     if answer is None:
         return None
     return {
-        "question": item.job_record.get(OwnerQuestionRecordKey.TEXT) or "",
+        "question": answer.question or item.job_record.get(OwnerQuestionRecordKey.TEXT) or "",
         "answer": answer.text,
         "frame": answer.frame,
     }
@@ -2602,6 +2787,19 @@ def _cycle_line(cycle: Sequence[int] | None) -> list[str]:
     return [MESSAGES.roadmap.dependency_cycle.format(cycle=cycle_text(cycle))]
 
 
+def _owner_decisions_lines(owner_decisions: Sequence[tuple[str, str]]) -> list[str]:
+    if not owner_decisions:
+        return []
+    return [
+        "",
+        "### Owner decisions",
+        *(
+            f"- {quote_text.strip()} [sources: {src_ref}]"
+            for quote_text, src_ref in owner_decisions
+        ),
+    ]
+
+
 def render_proposal_section(
     proposal: RefinementProposal,
     open_questions: list[str],
@@ -2611,6 +2809,7 @@ def render_proposal_section(
     block_paths: Sequence[str] = (),
     deferred: Sequence[int] = (),
     cycle: Sequence[int] | None = None,
+    owner_decisions: Sequence[tuple[str, str]] = (),
 ) -> str:
     """Builds the sanitized plain text markdown section between markers.
 
@@ -2681,6 +2880,8 @@ def render_proposal_section(
         lines.append(f"### {_PART_WATCHED_FILES}")
         lines.append(MESSAGES.roadmap.refine_block_paths)
         lines.extend(f"- `{path}`" for path in sorted(set(block_paths)))
+
+    lines.extend(_owner_decisions_lines(owner_decisions))
 
     section = close_open_block(sanitize_text("\n".join(lines), allowed_urls))
     return (
@@ -3602,6 +3803,7 @@ class _Selection:
             item.status != CONST_ROADMAP_STATUS_READY
             and is_unchanged(item, item.body)
             and not _needs_second_look(item)
+            and not resolve_answers_changed(item)
         ):
             waits = _still_waiting(
                 self.store,
@@ -3735,6 +3937,7 @@ def _refinable(
             due = (
                 (unrefined_ready and _is_unrefined_ready(it))
                 or _needs_second_look(it)
+                or resolve_answers_changed(it)
                 or not is_approved(it)
                 or _ready_body_edited(it)
                 or (
@@ -4049,6 +4252,11 @@ def _proposal_context(ctx: str, alert: CodeScanningAlert | None) -> str:
     return f"{alert_block}\n{ctx}".strip()
 
 
+def _answered_hashes_for(resolved: ResolvedInputs, answer: OwnerAnswer | None) -> set[str]:
+    extra = {hash_text(answer.question)} if (answer is not None and answer.question) else set()
+    return set(resolved.answered_hashes) | extra
+
+
 def _proposal_request(
     item: Item,
     current_body: str,
@@ -4061,6 +4269,9 @@ def _proposal_request(
     ctx: str,
     alert: CodeScanningAlert | None,
     repo: str,
+    *,
+    resolved: ResolvedInputs | None = None,
+    resolved_hashes: Collection[str] = (),
 ) -> dict[str, Any]:
     """The JSON document that the proposal model receives."""
     request: dict[str, Any] = {
@@ -4070,10 +4281,14 @@ def _proposal_request(
         "replies": _replies_for_model(comments, read_at=_read_at(item)),
         "stage_return": _stage_evidence(returned),
         "alternatives": _alternatives_request(check, comments, covers),
+        "resolved": resolved_request(item, comments, resolved),
         "context": _proposal_context(ctx, alert),
         "body_questions": [
             {"number": number, "question": asked}
-            for number, asked in enumerate(_asked_questions(current_body, covers), start=1)
+            for number, asked in enumerate(
+                _asked_questions(current_body, covers, resolved_hashes=resolved_hashes),
+                start=1,
+            )
         ],
         "deferred_issues": [
             {"number": number, "title": title} for number, title in _recorded_deferrals(store, item)
@@ -4209,6 +4424,9 @@ def _validate_and_investigate(
     covers: CoversQuestion | None,
     web: WebSearch,
     investigator: Any,
+    resolved: ResolvedInputs | None = None,
+    comments: Sequence[IssueComment] = (),
+    answered_hashes: Collection[str] = (),
 ) -> tuple[
     RefinementProposal,
     list[str],
@@ -4224,7 +4442,16 @@ def _validate_and_investigate(
 
     allowed_urls: set[str] = set(alert_urls)
     proposal, open_questions = validate_proposal(
-        raw_proposal, current_body, allowed_urls, source, sha, store, covers
+        raw_proposal,
+        current_body,
+        allowed_urls,
+        source,
+        sha,
+        store,
+        covers,
+        resolved=resolved,
+        comments=comments,
+        answered_hashes=answered_hashes,
     )
     pages = (
         PageFetch(TOOLSET_REFINE, named=named_urls(item.title, current_body)) if web.fetch else None
@@ -4258,7 +4485,16 @@ def _validate_and_investigate(
         else:
             allowed_urls = tools.allowed_urls | alert_urls
             proposal, open_questions = validate_proposal(
-                revised, current_body, allowed_urls, source, sha, store, covers
+                revised,
+                current_body,
+                allowed_urls,
+                source,
+                sha,
+                store,
+                covers,
+                resolved=resolved,
+                comments=comments,
+                answered_hashes=answered_hashes,
             )
     tool_tuples = tuple(
         (run_idx, tuple(sorted(counts.items())))
@@ -4354,6 +4590,7 @@ def refine_one_item(
         body=current_body,
         tool_name=item.job_record.get(AlternativesRecordKey.TOOL_NAME) or "",
     )
+    resolved = parse_resolve_inputs(item, comments)
     answer = owner_answer_of(
         store,
         item,
@@ -4361,8 +4598,22 @@ def refine_one_item(
         actor=actor,
         comments_on=partial(_frame_comments, store, item.number, comments),
     )
+    answered_hashes = _answered_hashes_for(resolved, answer)
+    resolve_hash = resolve_answers_hash_of(item)
     request = _proposal_request(
-        item, current_body, comments, returned, check, covers, answer, store, ctx, alert, repo
+        item,
+        current_body,
+        comments,
+        returned,
+        check,
+        covers,
+        answer,
+        store,
+        ctx,
+        alert,
+        repo,
+        resolved=resolved,
+        resolved_hashes=answered_hashes,
     )
     with ensure_agent_run_context("refine", item.number, 1):
         alert_urls = _alert_urls(alert, repo)
@@ -4409,6 +4660,9 @@ def refine_one_item(
             covers=covers,
             web=web,
             investigator=investigator,
+            resolved=resolved,
+            comments=comments,
+            answered_hashes=answered_hashes,
         )
         if revised_cannot_build is not None:
             return _cannot_build_refined(
@@ -4505,7 +4759,14 @@ def refine_one_item(
     shown = [*open_questions, refused] if refused is not None else open_questions
     moved = _recorded_numbers(item)
     rendered_section = render_proposal_section(
-        proposal, shown, sha, allowed_urls, block_paths=block_paths, deferred=moved, cycle=cycle
+        proposal,
+        shown,
+        sha,
+        allowed_urls,
+        block_paths=block_paths,
+        deferred=moved,
+        cycle=cycle,
+        owner_decisions=_resolved_owner_decisions(proposal, resolved, source, sha, comments),
     )
     # A block that the text outside leaves open gets its close before the section, so the markers
     # stay HTML blocks of their own and the next round finds the section (#6627)
@@ -4587,6 +4848,7 @@ def refine_one_item(
         context_before=getattr(ctx, "before", 0),
         context_after=getattr(ctx, "after", 0),
         tool_calls=tool_tuples,
+        resolve_answers_hash=resolve_hash,
     )
 
 
@@ -5255,6 +5517,7 @@ def _refine_marks(r: RefinedItem, deferred: Sequence[int], section_hash: str | N
         RefineRecordKey.BLOCKED_BY: ",".join(str(number) for number in r.blocked_by) or None,
         RefineRecordKey.BLOCK_PATHS: ",".join(r.block_paths) or None,
         RefineRecordKey.ALTERNATIVES_ASKED: r.alternatives_asked,
+        RefineRecordKey.RESOLVE_ANSWERS_HASH: r.resolve_answers_hash,
         RefineRecordKey.RETURNED_BODY_HASH: r.body_hash if r.after_stage_return else None,
         OwnerQuestionRecordKey.HASH: r.owner_question.hash
         if r.owner_question is not None
