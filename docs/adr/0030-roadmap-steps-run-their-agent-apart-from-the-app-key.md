@@ -1,10 +1,12 @@
 ---
-status: proposed
+status: superseded
 date: 2026-11-21
 decision-makers: [owner]
 issue: 6601
 tracker: 3702
 amended-by: ["0036"]
+body-hash: 515da2cd48e9d2554ef7e4c784e16f659184c0e53016398b2d84cdc533a56c85
+superseded-by: ["0057"]
 ---
 
 # Roadmap steps run their agent apart from the App key
@@ -60,3 +62,5 @@ The implement agent rebases onto the tip of the default branch that `prepare` re
 2026-11-23: Amended by ADR 0036, section Decision Outcome.
 
 2026-12-01: Fact out of date: section Confirmation. `tests/roadmap/implement/test_roadmap_implement_job.py` replaced `test_roadmap_implement_phases.py` (#8040).
+
+2026-12-05: Superseded by ADR 0057.

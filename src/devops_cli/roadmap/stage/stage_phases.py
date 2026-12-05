@@ -1,4 +1,4 @@
-"""The write of a staged plan on the phases of ADR 0030 (#6704).
+"""The write of a staged plan on the phases of ADR 0057 (#6704).
 
 The stage round runs the three phases of the plan commit in sequence, in one process:
 

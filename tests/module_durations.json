@@ -1081,7 +1081,6 @@
   "tests/roadmap/test_roadmap_run_lane_table.py": 0.2,
   "tests/roadmap/test_roadmap_run_lanes.py": 2.0,
   "tests/roadmap/test_roadmap_run_metrics.py": 3.0,
-  "tests/roadmap/test_roadmap_run_output.py": 0.1,
   "tests/roadmap/test_roadmap_run_request_rows.py": 1.3,
   "tests/roadmap/test_roadmap_run_retire.py": 0.1,
   "tests/roadmap/test_roadmap_run_row_cadence.py": 0.5,

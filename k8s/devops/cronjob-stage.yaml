@@ -2,7 +2,7 @@
 # never runs on a schedule: `devops k8s run-job --template stage` and the roadmap Service create a
 # Job from it with only the args of each container, the name, the labels and the plain
 # environment values of the Job changed. The Job runs `devops roadmap stage --job-item <n>
-# --confirm` in three containers of the runner image, one after the other (#6814, ADR 0030, as the
+# --confirm` in three containers of the runner image, one after the other (#6814, ADR 0057, as the
 # runner template): the init containers `prepare` and `agent`, then the container `publish`. Only
 # `prepare` and `publish` read the private key of the App and the password of the cache, and only
 # `agent` reads the key of the gateway, so the agent, which has a shell (#6705), holds no GitHub

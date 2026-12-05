@@ -465,9 +465,9 @@ def _real_adr(number: int) -> Adr:
 @pytest.mark.parametrize(
     ("number", "tool_names", "rejected"),
     [
-        (18, ("google/gvisor", "gVisor"), True),
-        (18, ("containers/bubblewrap", "bubblewrap"), True),
-        (18, ("kubernetes-sigs/agent-sandbox",), True),
+        (57, ("google/gvisor", "gVisor"), True),
+        (57, ("containers/bubblewrap", "bubblewrap"), True),
+        (57, ("kubernetes-sigs/agent-sandbox",), True),
         (24, ("IBM Carbon",), True),
         (24, ("GitHub Primer", "Primer"), True),
         (52, ("APScheduler",), True),

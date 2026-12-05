@@ -1,7 +1,7 @@
 # k8s-planner-run-job Specification
 
 ## Purpose
-The manifest, the NetworkPolicy, the Role row and the admission rules of the planner's sandboxed run Job (ADR 0018): one read-only command in a pod with no credential, no token, no network and no writable path but two small volumes.
+The manifest, the NetworkPolicy, the Role row and the admission rules of the planner's sandboxed run Job (ADR 0057, which keeps it for the scan Job of #8730): one read-only command in a pod with no credential, no token, no network and no writable path but two small volumes.
 
 ## Requirements
 

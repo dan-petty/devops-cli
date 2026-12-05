@@ -553,7 +553,7 @@ def _repo_adr(number: int) -> Adr:
 def test_genuine_adr_rejection_stays_ahead_of_inventory(
     store: InMemoryRoadmapStore,
 ) -> None:
-    """ADR 0018 rejects bubblewrap even when the deployed inventory holds bubblewrap (#6441)."""
+    """ADR 0057 rejects bubblewrap even when the deployed inventory holds bubblewrap (#6441)."""
     number = _item(store, "Run commands safely")
     inventory = Inventory(frozenset(), "RUN apt-get install -y bubblewrap\n")
 
@@ -565,12 +565,12 @@ def test_genuine_adr_rejection_stays_ahead_of_inventory(
             project="github.com/containers/bubblewrap",
         ),
         inventory=inventory,
-        adrs=(_repo_adr(18),),
-        adr=18,
+        adrs=(_repo_adr(57),),
+        adr=57,
         tool_name="bubblewrap",
     )
 
-    assert (check.verdict, check.adr) == (Verdict.REJECTED, 18)
+    assert (check.verdict, check.adr) == (Verdict.REJECTED, 57)
 
 
 def test_own_repository_returns_in_use_before_adr_rejection() -> None:

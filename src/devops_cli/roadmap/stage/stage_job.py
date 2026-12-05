@@ -58,7 +58,7 @@ Its end is `succeeded`, with no failure.
 - 143 (`deadline`): SIGTERM after the time budget, or a time budget that ends before a model call.
   The Job records the failure with the class `timeout` and checks in with the result `deadline`.
 
-The planner run tool (ADR 0018) has no wiring in a plan run, so the stage Job has none.
+No code makes a run Job (ADR 0057), so the stage Job has none.
 """
 
 from __future__ import annotations
