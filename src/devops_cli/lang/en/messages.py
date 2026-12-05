@@ -5171,6 +5171,11 @@ class RoadmapMessages:
         "  Signal: infrastructure. More than {share:.0%} of {attempts} attempts or more in 24 h "
         "are infrastructure cuts."
     )
+    grades_signal_under_normal: str = (
+        "  Signal: under its own normal. 7 d success ratio {ratio} is below the binomial lower "
+        "limit {limit} (28 d baseline {baseline})."
+    )
+    grades_signal_efficiency: str = "  Signal: efficiency ({metrics}). {detail}"
     grades_dry_run: str = (
         "Dry run: no request was made. A run sends these {count} LogQL instant queries to Loki "
         "at {url}, in order:"

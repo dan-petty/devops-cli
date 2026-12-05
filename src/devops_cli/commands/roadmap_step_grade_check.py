@@ -40,6 +40,10 @@ def grade_check_cmd(
     loki_url: Annotated[
         str | None, typer.Option("--loki-url", help=HELP.roadmap.step_grade_check_loki_url)
     ] = None,
+    prometheus_url: Annotated[
+        str | None,
+        typer.Option("--prometheus-url", help=HELP.roadmap.step_grade_check_prometheus_url),
+    ] = None,
     confirm: Annotated[
         bool, typer.Option("--confirm", help=HELP.roadmap.step_grade_check_confirm)
     ] = False,
@@ -60,7 +64,7 @@ def grade_check_cmd(
     targets = _repositories(repo, run_all)
     if dry_run or is_dry_run():
         for target in targets:
-            planned = dry_run_grade_check(target, loki_url=loki_url)
+            planned = dry_run_grade_check(target, loki_url=loki_url, prometheus_url=prometheus_url)
             render_dry_run("grade-check", target, planned.requests, planned.write_requests)
         return
 
@@ -68,7 +72,9 @@ def grade_check_cmd(
         with job_lines_to_stderr():
             for target in targets:
                 with request_scope(repo=target, row="grade_check"):
-                    result = run_grade_check(target, loki_url=loki_url, confirm=confirm)
+                    result = run_grade_check(
+                        target, loki_url=loki_url, prometheus_url=prometheus_url, confirm=confirm
+                    )
                 write_stdout(f"{result.to_json()}\n")
     except DevOpsCLIError as exc:
         print_error(f"Could not run grade-check: {exc}", safe=True)

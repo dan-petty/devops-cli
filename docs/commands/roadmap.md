@@ -571,6 +571,7 @@ devops roadmap eval grades [OPTIONS]
 | `--repo` | `string` | - | Report only this repository (owner/name). Default: all repositories. |
 | `--window` | `choice (6h|24h|7d)` | `7d` | The window of the grade. The policy grade uses 7d; the trend columns always show 24h and 6h. |
 | `--loki-url` | `string` | - | The Loki to query. Without it, the loki.url setting. |
+| `--prometheus-url` | `string` | - | Prometheus base URL for recorded 28-day baseline limits and efficiency signals. Without it, the prometheus.url setting. |
 | `--by-model` | `boolean` | - | Also report one row for each workflow, served model, and route, with input-token percentiles and tier recommendations. |
 | `--by` | `choice (effort)` | - | Split workflow rows by item attribute (`effort`). |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
@@ -740,6 +741,7 @@ devops roadmap step grade-check [OPTIONS]
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--all` | `boolean` | - | Run grade-check for each repository listed in service.repos. |
 | `--loki-url` | `string` | - | Override the Loki base URL used to query job result lines. |
+| `--prometheus-url` | `string` | - | Override the Prometheus base URL used to read recorded baseline limits and efficiency signals. |
 | `--confirm` | `boolean` | - | File, edit, and close workflow grade issues when roadmap.grade_check.mode is on. Without it, the step prints its plan and writes nothing. |
 | `--dry-run` | `boolean` | - | Make no network request and write nothing. |
 

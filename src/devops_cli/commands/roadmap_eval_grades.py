@@ -32,8 +32,14 @@ def _print_plan(
     *,
     by_model: bool = False,
     by_effort: bool = False,
+    prometheus_url: str | None = None,
 ) -> None:
-    from devops_cli.roadmap.job_grade_report import plan_grade_queries, plan_verdict_search
+    from devops_cli.config.settings import load_settings
+    from devops_cli.roadmap.job_grade_report import (
+        plan_grade_queries,
+        plan_prometheus_baseline_query,
+        plan_verdict_search,
+    )
     from devops_cli.roadmap.pr_verdict import plan_verdict_request
 
     queries = plan_grade_queries(window, repo, by_model=by_model, by_effort=by_effort)
@@ -45,6 +51,18 @@ def _print_plan(
             for query in queries
         ],
     )
+    resolved_prom = prometheus_url or load_settings().prometheus.url
+    if resolved_prom:
+        prom_endpoint = f"{str(resolved_prom).strip().rstrip('/')}/api/v1/query"
+        render_request_plan(
+            f"Then read recorded 28-day baseline limits and efficiency signals from {resolved_prom}:",
+            [
+                PlannedRequest(
+                    method="GET",
+                    target=f"{prom_endpoint}?query={plan_prometheus_baseline_query(repo)}",
+                )
+            ],
+        )
     search = plan_verdict_search(window, repo)
     if search is None:
         write_stdout(MESSAGES.roadmap.grades_verdicts_unread + "\n")
@@ -60,6 +78,10 @@ def grades_cmd(
     ] = GradeWindow.D7,
     loki_url: Annotated[
         str | None, typer.Option("--loki-url", help=HELP.roadmap.eval_grades_loki_url)
+    ] = None,
+    prometheus_url: Annotated[
+        str | None,
+        typer.Option("--prometheus-url", help=HELP.roadmap.eval_grades_prometheus_url),
     ] = None,
     by_model: Annotated[
         bool, typer.Option("--by-model", help=HELP.roadmap.eval_grades_by_model)
@@ -90,9 +112,18 @@ def grades_cmd(
     url = resolve_loki_url(loki_url)
     by_effort = by is GradeBy.EFFORT
     if dry_run or is_dry_run():
-        _print_plan(window, ref, url, by_model=by_model, by_effort=by_effort)
+        _print_plan(
+            window,
+            ref,
+            url,
+            by_model=by_model,
+            by_effort=by_effort,
+            prometheus_url=prometheus_url,
+        )
         return
-    report = grade_report(window, ref, url, by_model=by_model, by_effort=by_effort)
+    report = grade_report(
+        window, ref, url, by_model=by_model, by_effort=by_effort, prometheus_url=prometheus_url
+    )
     if fmt == CONST_OUTPUT_FORMAT_TABLE:
         write_stdout(render_grade_report(report))
         return

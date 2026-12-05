@@ -1,4 +1,4 @@
-# Grade-check Workflow pods read Loki result lines in namespace logging on TCP 3100.
+# Grade-check Workflow pods read Loki result lines in logging (TCP 3100) and Prometheus series in monitoring (TCP 9090).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -20,3 +20,10 @@ spec:
       ports:
         - protocol: TCP
           port: 3100
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 9090
