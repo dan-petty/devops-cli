@@ -2945,6 +2945,10 @@ class ResearchCommandHelp:
     releases_report: str = (
         "Path to the Renovate JSON report file. Defaults to .data/renovate-report.json."
     )
+    ingest: str = (
+        "Ingest curated security notice feeds and documentation pages from "
+        ".devops/research-sources.toml into the Qdrant research store."
+    )
 
 
 @dataclass(frozen=True)

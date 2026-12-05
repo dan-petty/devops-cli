@@ -6005,6 +6005,13 @@ class ResearchMessages:
     releases_limit_warning: str = (
         "Stopped at research.max_requests_per_sweep limit ({made}/{limit} requests)."
     )
+    ingest_title: str = "Curated research ingestion"
+    ingest_plan: str = "Plan for research ingest"
+    ingest_source_column: str = "Source"
+    ingest_points_column: str = "Points"
+    ingest_summary: str = (
+        "{total_points} points upserted across {sources} sources ({failures} failures)."
+    )
 
 
 @dataclass(frozen=True)
