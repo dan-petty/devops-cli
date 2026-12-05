@@ -1508,11 +1508,44 @@ def test_init_scaffolds_claude_settings_that_allow_the_standard_project_commands
             "Bash(git rebase *)",
         ],
         "deny": [
-            "Bash(git push * --no-verify*)",
-            "Bash(git commit * --no-verify*)",
+            "Bash(git push *--no-verify*)",
+            "Bash(git commit *--no-verify*)",
             "Bash(gh *)",
         ],
     }
+
+
+def test_claude_settings_deny_rules_match_all_no_verify_forms(
+    runner: CliRunner, tmp_path: Path
+) -> None:
+    """Deny rules refuse `--no-verify` before or after other git arguments (#4771)."""
+    import fnmatch
+
+    result = runner.invoke(app, ["init", str(tmp_path), "--name", "test-project"])
+    assert result.exit_code == 0
+
+    deny = json.loads((tmp_path / ".claude" / "settings.json").read_text(encoding="utf-8"))[
+        "permissions"
+    ]["deny"]
+    repo_deny = json.loads(Path(".claude/settings.json").read_text(encoding="utf-8"))[
+        "permissions"
+    ]["deny"]
+    assert deny == repo_deny
+
+    patterns = [rule.removeprefix("Bash(").removesuffix(")") for rule in deny]
+    for blocked in (
+        "git push --no-verify origin main",
+        "git push origin main --no-verify",
+        "git commit --no-verify -m x",
+        "git commit -m x --no-verify",
+    ):
+        assert any(fnmatch.fnmatch(blocked, pat) for pat in patterns), blocked
+
+    for allowed in (
+        "git pushx --no-verify",
+        "git commit --amend --no-edit",
+    ):
+        assert not any(fnmatch.fnmatch(allowed, pat) for pat in patterns), allowed
 
 
 def test_init_scaffolds_claude_settings_that_stop_the_uv_noise_lines(
