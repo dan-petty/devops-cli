@@ -33,6 +33,7 @@ from devops_cli.roadmap.finding_issues import (
     render_finding_issues_plan,
 )
 from devops_cli.roadmap.intake.intake import CandidateOutcome, NewCandidate
+from devops_cli.roadmap.steps.docs_audit_claims import collect_claim_groups
 from devops_cli.security.sanitizer import mask_secrets
 
 _JOB_NAME: Final[str] = "docs-audit"
@@ -546,6 +547,7 @@ def _collect_groups(repo: str, clone_dir: Path, work_dir: Path) -> list[FindingI
             _groups_from_rumdl(repo, clone_dir, _run_rumdl(clone_dir, markdown_files, work_dir))
         )
     groups.extend(_run_vale_style(repo, clone_dir))
+    groups.extend(collect_claim_groups(repo, clone_dir, markdown_files))
     if (clone_dir / CONST_SOURCE_ROOT_DIR / "devops_cli").is_dir():
         groups.extend(_check_stale_docs(repo, clone_dir))
         groups.extend(_check_code_with_no_doc(repo, clone_dir, work_dir))
