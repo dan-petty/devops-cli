@@ -16,6 +16,8 @@ from devops_cli.github.check_verdict import CheckBucket, read_check_runs, read_r
 from devops_cli.github.session import get_github_session
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
+from devops_cli.roadmap.stores.comment_registry import CommentJob, CommentKind, JobComment
+from devops_cli.roadmap.stores.job_comments import post_client_job_comment
 from devops_cli.security.sanitizer import mask_private_hosts, mask_secrets
 
 if TYPE_CHECKING:
@@ -84,7 +86,17 @@ def raise_incident_alarm(
         if hit.state == "open" and marker in (hit.body or "")
     )
     if held:
-        client.create_issue_comment(repo, held[0], repeat_comment)
+        post_client_job_comment(
+            repo,
+            held[0],
+            JobComment(
+                job=CommentJob.INCIDENT,
+                key=marker,
+                kind=CommentKind.EVENT,
+                body=repeat_comment,
+            ),
+            client=client,
+        )
         return Alarm(number=held[0], filed=False)
     number = client.create_issue(repo, title=title, body=body, labels=labels)
     return Alarm(number=number, filed=True)

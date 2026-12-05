@@ -22,6 +22,8 @@ from devops_cli.github.onboard.model import OnboardOptions, OnboardReport, Perso
 from devops_cli.github.onboard.run import onboard_repository
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.body_hash import block_marker_spans
+from devops_cli.roadmap.stores.comment_registry import CommentJob, CommentKind, JobComment
+from devops_cli.roadmap.stores.job_comments import post_client_job_comment
 from devops_cli.roadmap.stores.store import record_block, split_record, with_record
 from devops_cli.security.sanitizer import mask_secrets
 
@@ -245,7 +247,17 @@ def _close_onboarding_issue(session: GitHubSession, repo: str) -> int | None:
     if existing is None:
         return None
     number = int(existing["number"])
-    session.client.create_issue_comment(repo, number, _CLOSING_COMMENT)
+    post_client_job_comment(
+        repo,
+        number,
+        JobComment(
+            job=CommentJob.ONBOARD,
+            key=f"onboard-{number}",
+            kind=CommentKind.EVENT,
+            body=_CLOSING_COMMENT,
+        ),
+        client=session.client,
+    )
     session.client.close_issue(repo, number)
     return number
 

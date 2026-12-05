@@ -42,7 +42,6 @@ from pydantic import ValidationError as MalformedRecordError
 
 from devops_cli.config.constants import (
     CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER,
-    CONST_ROADMAP_STAGE_COMMENT_MARKER,
 )
 from devops_cli.config.defaults import (
     DEFAULT_GH_GRAPHQL_BUDGET_FLOOR,
@@ -102,7 +101,6 @@ from devops_cli.roadmap.status_sync import (
     sync_status,
     write_status,
 )
-from devops_cli.roadmap.steps.comment import Target, post
 from devops_cli.roadmap.steps.fix_checks import (
     has_owner_label,
     run_fix_checks,
@@ -121,6 +119,13 @@ from devops_cli.roadmap.steps.watch import (
     unrepaired_check,
     verdict,
 )
+from devops_cli.roadmap.stores.comment_registry import (
+    CommentJob,
+    CommentKind,
+    CommentTarget,
+    JobComment,
+)
+from devops_cli.roadmap.stores.job_comments import post_client_job_comment
 from devops_cli.roadmap.stores.store import (
     FixChecksRecordKey,
     FixChecksResult,
@@ -139,7 +144,6 @@ from devops_cli.telemetry.instruments import ROADMAP_CONFLICTED_PULLS, emit
 logger = logging.getLogger(__name__)
 
 _HEAD_CHARS = 12
-_DRAFT_READINESS_MARKER: Final[str] = "<!-- devops roadmap draft_readiness -->"
 
 _OPEN_ROADMAP_PULLS_QUERY: Final[str] = """
 query OpenRoadmapPulls($owner: String!, $name: String!, $cursor: String) {
@@ -359,11 +363,16 @@ def _jev_holds(
         return False
     error_mark = f"{head}:{CompletenessOutcome.ERROR}"
     if not (result.outcome is CompletenessOutcome.ERROR and mark == error_mark):
-        post(
-            Target(repo, number, client=client),
-            CONST_ROADMAP_STAGE_COMMENT_MARKER,
-            f"jev-{head}",
-            completeness_note(result, number),
+        post_client_job_comment(
+            repo,
+            number,
+            JobComment(
+                job=CommentJob.STAGE,
+                key=f"jev-{head}",
+                kind=CommentKind.STATE,
+                body=completeness_note(result, number),
+            ),
+            client=client,
         )
     store.set_marks(item, {StageRecordKey.JEV: f"{head}:{result.outcome}"})
     return True
@@ -619,13 +628,25 @@ def _stop_unowned_draft(
         reason = texts.watch_stop_check.format(pull=state.pull, check=check)
     left = left_action(klass, None)
     step = texts.implement_step_names["pull_request"]
-    ctx.store.comment(
-        item.number,
-        texts.watch_stop_comment.format(
-            marker=CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER,
-            step=step,
-            reason=reason,
-            failure=failure_lines(klass, left=left),
+    job_key = item.job_record.get(ImplementRecordKey.JOB) or str(item.number)
+    ctx.store.job_comment(
+        CommentTarget.issue(item.number),
+        JobComment(
+            job=CommentJob.IMPLEMENT,
+            key=job_key,
+            kind=CommentKind.EVENT,
+            body=texts.watch_stop_comment.format(
+                marker=CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER,
+                step=step,
+                reason=reason,
+                failure=failure_lines(klass, left=left),
+            ),
+            facts={
+                "kind": "watch_stop",
+                "pull": state.pull,
+                "class": klass.value,
+                "check": check or "",
+            },
         ),
     )
     held = ctx.store.item(item.number) or item
@@ -672,11 +693,16 @@ def _post_draft_readiness_comment(ctx: _WatchContext, pull: int, readiness: Read
         answer=readiness.answer.value,
         reason=readiness.reason,
     )
-    post(
-        Target(ctx.repo, pull, client=get_github_session().client),
-        _DRAFT_READINESS_MARKER,
-        None,
-        note,
+    post_client_job_comment(
+        ctx.repo,
+        pull,
+        JobComment(
+            job=CommentJob.DRAFT_READINESS,
+            key=CommentJob.DRAFT_READINESS.value,
+            kind=CommentKind.STATE,
+            body=note,
+        ),
+        client=get_github_session().client,
     )
 
 
@@ -797,10 +823,17 @@ def _apply_due_steps(
             note = MESSAGES.roadmap.pr_conflicts_comment.format(
                 number=pr_number, base=base_ref, head=head_sha[:_HEAD_CHARS]
             )
-            # The marker alone is the key: the pull request holds one conflict comment, and a new
-            # head edits it in place with that head (#6199).
-            marker = "<!-- devops roadmap pr_conflicts -->"
-            post(Target(ctx.repo, pr_number, client=client), marker, None, note)
+            post_client_job_comment(
+                ctx.repo,
+                pr_number,
+                JobComment(
+                    job=CommentJob.PR_CONFLICTS,
+                    key=CommentJob.PR_CONFLICTS.value,
+                    kind=CommentKind.STATE,
+                    body=note,
+                ),
+                client=client,
+            )
             if pr_number in ctx.recorded_pulls:
                 ctx.recorded_pulls[pr_number].commented_head = head_sha
             ctx.commented_conflicts.append(pr_number)

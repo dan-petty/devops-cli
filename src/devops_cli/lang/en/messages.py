@@ -3713,7 +3713,7 @@ class RoadmapMessages:
     )
     implement_pull_labels_failed: str = "Labels not updated: {error}"
     implement_pull_comment: str = "{marker}\n{run}\nThe run of the job:\n\n{lines}"
-    implement_pull_comment_run: str = "<!-- devops roadmap implement run: {run} -->"
+    implement_pull_comment_run: str = "{run}"
     implement_pull_comment_tools: str = (
         "- tool calls: {calls}, errors: {errors}, repair rounds after the hooks: {rounds}"
     )
@@ -4173,13 +4173,11 @@ class RoadmapMessages:
         "and posts none twice."
     )
     pr_conflicts_comment: str = (
-        "<!-- devops roadmap pr_conflicts -->\n"
         "Pull request #{number} has merge conflicts with `{base}` at commit `{head}`. GitHub "
         "cannot merge it. Rebase the branch onto the current `{base}`, resolve the conflicts and "
         "push the branch."
     )
     watch_draft_readiness_comment: str = (
-        "<!-- devops roadmap draft_readiness -->\n"
         "The watch row leaves pull request #{number} a draft (`{answer}`): {reason}\n\n"
         "Next step: resolve the blocker above, or inspect the draft with "
         "`devops pr check-readiness {number} --repo {repo}`."

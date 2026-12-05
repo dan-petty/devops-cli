@@ -27,9 +27,13 @@ from devops_cli.roadmap.intake.intake import (
 )
 from devops_cli.roadmap.stores.store import (
     ClaimRecordKey,
+    CommentJob,
+    CommentKind,
+    CommentTarget,
     ImplementRecordKey,
     Item,
     ItemField,
+    JobComment,
     RoadmapStore,
     SplitRecordKey,
     StageRecordKey,
@@ -531,7 +535,15 @@ def _process_one_item(
 ) -> SplitEntry:
     if item.milestone is not None:
         if not plan_only:
-            store.comment(item.number, _parent_comment(item, reason, 0))
+            store.job_comment(
+                CommentTarget.issue(item.number),
+                JobComment(
+                    job=CommentJob.SPLIT,
+                    key=f"split-{item.number}",
+                    kind=CommentKind.EVENT,
+                    body=_parent_comment(item, reason, 0),
+                ),
+            )
         return SplitEntry(number=item.number, action="commented", reason=reason)
     plan, err = _plan_with_repair(model, item, budget)
     if plan is None:
@@ -550,7 +562,15 @@ def _process_one_item(
         budget.filed_today += 1
         _checkpoint_parts(store, item, current_hash, filed_map, now)
     ordered = tuple(filed_map[idx] for idx in sorted(filed_map))
-    store.comment(item.number, _parent_comment(item, reason, len(ordered)))
+    store.job_comment(
+        CommentTarget.issue(item.number),
+        JobComment(
+            job=CommentJob.SPLIT,
+            key=f"split-{item.number}",
+            kind=CommentKind.EVENT,
+            body=_parent_comment(item, reason, len(ordered)),
+        ),
+    )
     return SplitEntry(
         number=item.number,
         action="split",

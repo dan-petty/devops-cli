@@ -669,5 +669,12 @@ def test_raise_incident_alarm_files_one_issue_and_comments_on_a_repeat(
     )
     second = raise_incident_alarm(client, _REPO, body="Ignored second body", **alarm)
 
+    from devops_cli.roadmap.stores.comment_registry import parse_key_line
+
     assert (first.filed, first.number, second.filed, second.number) == (True, 10, False, 10)
-    assert comments == ["Repeated breach at T+15m"]
+    assert len(comments) == 1
+    assert parse_key_line(comments[0]) is not None
+    assert (
+        comments[0].rsplit("\n", 1)[0]
+        == "<!-- devops roadmap incident -->\nRepeated breach at T+15m"
+    )

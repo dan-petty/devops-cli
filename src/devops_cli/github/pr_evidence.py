@@ -15,6 +15,8 @@ from devops_cli.exceptions.git import GitHubUnreadError
 from devops_cli.github.check_verdict import CheckBucket, PRCheckItem, read_check_runs
 from devops_cli.github.defect_classifier import is_defect_pr
 from devops_cli.github.session import GitHubSession
+from devops_cli.roadmap.stores.comment_registry import CommentJob, CommentKind, JobComment
+from devops_cli.roadmap.stores.job_comments import format_job_comment, post_client_job_comment
 
 _NO_LINK = "-"
 
@@ -130,8 +132,15 @@ def publish_pr_evidence(
         ),
         None,
     )
-    if own is None:
-        client.create_issue_comment(repo, number, body)
-        return EvidenceOutcome(EvidenceAction.CREATED, body)
-    client.update_issue_comment(repo, own.id, body)
-    return EvidenceOutcome(EvidenceAction.UPDATED, body)
+    job_comment = JobComment(
+        job=CommentJob.PR_EVIDENCE,
+        key=CommentJob.PR_EVIDENCE.value,
+        kind=CommentKind.STATE,
+        body=body,
+    )
+    rendered = format_job_comment(job_comment)
+    post_client_job_comment(repo, number, job_comment, client=client, actor=session.login)
+    return EvidenceOutcome(
+        EvidenceAction.CREATED if own is None else EvidenceAction.UPDATED,
+        rendered,
+    )

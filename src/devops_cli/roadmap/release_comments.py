@@ -36,7 +36,13 @@ from devops_cli.exceptions.k8s import ClusterJobError
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.release_feed import GitHubReleaseFeed, ReleaseInfo
 from devops_cli.roadmap.release_roll import RolledDigests, live_release
-from devops_cli.roadmap.stores.store import RoadmapStore
+from devops_cli.roadmap.stores.store import (
+    CommentJob,
+    CommentKind,
+    CommentTarget,
+    JobComment,
+    RoadmapStore,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -112,7 +118,15 @@ def _windowed(releases: Sequence[ReleaseInfo], now: datetime) -> tuple[ReleaseIn
 def _comment_once(store: RoadmapStore, number: int, first_line: str, body: str) -> None:
     """Post `body` on issue `number` unless one of its comments starts with `first_line`."""
     if not any(c.body.startswith(first_line) for c in store.comments_on(number)):
-        store.comment(number, body)
+        store.job_comment(
+            CommentTarget.issue(number),
+            JobComment(
+                job=CommentJob.RELEASE,
+                key=first_line,
+                kind=CommentKind.EVENT,
+                body=body,
+            ),
+        )
 
 
 def comment_one_release(

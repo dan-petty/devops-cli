@@ -866,7 +866,7 @@ def test_fix_checks_phases_scope_token_permissions(
     )
     monkeypatch.setattr(fix_checks_phases, "read_output", lambda *_a, **_k: b"diff")
     monkeypatch.setattr(fix_checks_phases, "record_outcome", lambda *_a, **_k: None)
-    monkeypatch.setattr(fix_checks_phases, "post", lambda *_a, **_k: None)
+    monkeypatch.setattr(fix_checks_phases, "post_client_job_comment", lambda *_a, **_k: False)
     monkeypatch.setattr(fix_checks_phases, "_target", capture_ambient_target)
 
     def run_publish(workflows: tuple[str, ...]) -> None:

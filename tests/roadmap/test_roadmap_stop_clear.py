@@ -9,6 +9,7 @@ The roadmap is in memory. The digest of the CronJob template is a function that 
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 
@@ -393,14 +394,14 @@ def test_a_change_of_a_person_after_the_cached_read_is_not_written_over(
 def test_one_item_that_fails_does_not_stop_the_others(store: InMemoryRoadmapStore) -> None:
     first = _blocked(store)
     second = _blocked(store)
-    real_comment = store.comment
+    real_job_comment = store.job_comment
 
-    def comment(number: int, body: str) -> None:
-        if number == first:
+    def job_comment(target: Any, comment: Any) -> Any:
+        if target.number == first:
             raise ClusterJobError("boom")
-        real_comment(number, body)
+        return real_job_comment(target, comment)
 
-    store.comment = comment  # type: ignore[method-assign]
+    store.job_comment = job_comment  # type: ignore[method-assign]
 
     cleared = _clear(store, Template(DIGEST_B))
 
@@ -410,10 +411,10 @@ def test_one_item_that_fails_does_not_stop_the_others(store: InMemoryRoadmapStor
 def test_a_rate_limit_stops_the_pass(store: InMemoryRoadmapStore) -> None:
     _blocked(store)
 
-    def limited(number: int, body: str) -> None:
+    def limited(target: Any, comment: Any) -> Any:
         raise GitHubRateLimitError("rate limit")
 
-    store.comment = limited  # type: ignore[method-assign]
+    store.job_comment = limited  # type: ignore[method-assign]
 
     with pytest.raises(GitHubRateLimitError, match="rate limit"):
         _clear(store, Template(DIGEST_B))

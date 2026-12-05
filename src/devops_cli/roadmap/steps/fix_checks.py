@@ -43,7 +43,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
-from devops_cli.config.constants import CONST_ROADMAP_OWNER_SERVICE
+from devops_cli.config.constants import (
+    CONST_ROADMAP_FIX_CHECKS_COMMENT_MARKER,
+    CONST_ROADMAP_OWNER_SERVICE,
+)
 from devops_cli.config.settings import load_settings
 from devops_cli.exceptions.roadmap import RoadmapImplementError
 from devops_cli.git.branch_form import parse_branch
@@ -71,8 +74,9 @@ from devops_cli.roadmap.phases.agent import AgentReport, AgentRequest
 from devops_cli.roadmap.phases.publish import NewTree, Published, PublishTarget
 from devops_cli.roadmap.refine.refine import sanitize_text
 from devops_cli.roadmap.status_sync import job_holds
-from devops_cli.roadmap.steps.comment import Target, post
 from devops_cli.roadmap.steps.ready import draft_readiness, mark_ready
+from devops_cli.roadmap.stores.comment_registry import CommentJob, CommentKind, JobComment
+from devops_cli.roadmap.stores.job_comments import post_client_job_comment
 from devops_cli.roadmap.stores.store import (
     FixChecksRecordKey,
     FixChecksResult,
@@ -86,7 +90,7 @@ from devops_cli.security.sanitizer import mask_secrets
 
 _BOT_SUFFIX: Final[str] = "[bot]"
 # The marker of the comment of the step on a pull request (ADR 0049).
-MARKER: Final[str] = "<!-- devops roadmap fix-checks -->"
+MARKER: Final[str] = CONST_ROADMAP_FIX_CHECKS_COMMENT_MARKER
 # The distinct heads with a failed check that the step repairs on one pull request.
 _MAX_HEADS: Final[int] = 3
 
@@ -578,11 +582,16 @@ def judge_round(
             f"CI infrastructure failure detected on check `{failed_check.name}`. "
             "Waiting for infrastructure resolution."
         )
-        post(
-            Target(repo, pull, client=client),
-            MARKER,
-            failed_check.name,
-            f"{MARKER}\n{failed_check.name}\n\n{comment}",
+        post_client_job_comment(
+            repo,
+            pull,
+            JobComment(
+                job=CommentJob.FIX_CHECKS,
+                key=failed_check.name,
+                kind=CommentKind.STATE,
+                body=f"{MARKER}\n{failed_check.name}\n\n{comment}",
+            ),
+            client=client,
         )
         end_round(store, facts, FixChecksResult.WAIT)
         return facts.report(

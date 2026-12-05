@@ -65,6 +65,12 @@ from devops_cli.config.settings import load_settings
 from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.exceptions.roadmap import RoadmapItemChangedError
 from devops_cli.lang import MESSAGES
+from devops_cli.roadmap.stores.comment_registry import (
+    CommentJob,
+    CommentKind,
+    CommentTarget,
+    JobComment,
+)
 
 if TYPE_CHECKING:
     from devops_cli.roadmap.stores.github_store import GhRunner
@@ -1632,6 +1638,12 @@ class RoadmapStore(Protocol):
     def repository_is_private(self) -> bool:
         """Whether the repository is private."""
 
+    def job_comment(self, target: CommentTarget, comment: JobComment) -> PostedComment:
+        """Write one job comment (`STATE` or `EVENT`) on issue or pull request `target` (#6200)."""
+
+    def person_comment(self, number: int, body: str) -> PostedComment:
+        """Post an unmarked person-authored comment (`commands/`, `return_item`, #6200)."""
+
     def comment(self, number: int, body: str, *, allow_repeat: bool = False) -> PostedComment:
         """Comment `body` on issue `number`, and give the page of the comment and whether it
         posted: unless `allow_repeat` is true (#6378), it does not post `body` that repeats a
@@ -1777,6 +1789,9 @@ __all__ = [
     "CloseReason",
     "Closure",
     "CodeSearchHit",
+    "CommentJob",
+    "CommentKind",
+    "CommentTarget",
     "ConsolidateRecordKey",
     "Evidence",
     "EvidenceKind",
@@ -1791,6 +1806,7 @@ __all__ = [
     "Item",
     "ItemField",
     "ItemTree",
+    "JobComment",
     "JobRecord",
     "Milestone",
     "OwnerQuestionRecordKey",

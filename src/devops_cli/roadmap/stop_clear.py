@@ -85,9 +85,13 @@ from devops_cli.roadmap.planned import PlannedChanges
 from devops_cli.roadmap.stage.stage import StageFailure, write_each
 from devops_cli.roadmap.status_sync import StatusFacts, job_holds, plan_merged, write_status
 from devops_cli.roadmap.stores.store import (
+    CommentJob,
+    CommentKind,
+    CommentTarget,
     GitHubState,
     ImplementRecordKey,
     Item,
+    JobComment,
     RoadmapStore,
 )
 
@@ -355,7 +359,16 @@ def _clear_one(
     facts = StatusFacts(plan_merged=plan_merged(current, planned))
     status = write_status(store, current, facts, marks=_marks(decided, current, now)).status
     if decided.comment:
-        store.comment(current.number, _comment(decided, current, status, limits))
+        job_key = current.job_record.get(ImplementRecordKey.JOB) or str(current.number)
+        store.job_comment(
+            CommentTarget.issue(current.number),
+            JobComment(
+                job=CommentJob.IMPLEMENT,
+                key=job_key,
+                kind=CommentKind.EVENT,
+                body=_comment(decided, current, status, limits),
+            ),
+        )
     cleared.append(current.number)
 
 

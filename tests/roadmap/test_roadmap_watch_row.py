@@ -25,10 +25,14 @@ from devops_cli.config.constants import (
 )
 from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE
 from devops_cli.lang import MESSAGES
+from devops_cli.roadmap.stores.job_comments import format_job_comment
 from devops_cli.roadmap.stores.store import (
+    CommentJob,
+    CommentKind,
     FixChecksRecordKey,
     ImplementRecordKey,
     ItemField,
+    JobComment,
     ReviewRecordKey,
     StageRecordKey,
 )
@@ -1285,8 +1289,15 @@ def test_watch_row_edits_the_conflict_comment_of_an_older_head_in_place(
     one conflict comment (#6199)."""
     issue_num = store.seed_issue("Conflict Issue", fields={ItemField.PRIORITY: "P2-Medium"})
     pr_num = store.seed_pull("feat: delivery PR", head_ref="feat/conflict")
-    old_note = MESSAGES.roadmap.pr_conflicts_comment.format(
-        number=pr_num, base="main", head=HEAD_FAIL[:12]
+    old_note = format_job_comment(
+        JobComment(
+            job=CommentJob.PR_CONFLICTS,
+            key=CommentJob.PR_CONFLICTS.value,
+            kind=CommentKind.STATE,
+            body=MESSAGES.roadmap.pr_conflicts_comment.format(
+                number=pr_num, base="main", head=HEAD_FAIL[:12]
+            ),
+        )
     )
     node = _graphql_pr_node(
         number=pr_num,
@@ -1319,8 +1330,15 @@ def test_watch_row_edits_the_conflict_comment_of_an_older_head_in_place(
         for sent in github_api.sent
         if sent.method in {"POST", "PATCH"} and "/graphql" not in sent.url.path
     ]
-    new_note = MESSAGES.roadmap.pr_conflicts_comment.format(
-        number=pr_num, base="main", head=HEAD_NEW[:12]
+    new_note = format_job_comment(
+        JobComment(
+            job=CommentJob.PR_CONFLICTS,
+            key=CommentJob.PR_CONFLICTS.value,
+            kind=CommentKind.STATE,
+            body=MESSAGES.roadmap.pr_conflicts_comment.format(
+                number=pr_num, base="main", head=HEAD_NEW[:12]
+            ),
+        )
     )
     assert (pr_num in res.commented_conflicts, writes) == (
         True,

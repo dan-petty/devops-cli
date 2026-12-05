@@ -53,7 +53,7 @@ from email.parser import HeaderParser
 from http import HTTPStatus
 from itertools import islice
 from pathlib import PurePosixPath
-from typing import Any, Final, Protocol, runtime_checkable
+from typing import Any, Final, Protocol, cast, runtime_checkable
 from urllib.parse import quote, urlencode, urlsplit
 
 from pydantic import AliasPath, BaseModel, Field, TypeAdapter
@@ -104,6 +104,7 @@ from devops_cli.roadmap.stores.brain_issues import (
     remember_issue,
 )
 from devops_cli.roadmap.stores.comment_repeat import refused_repeat
+from devops_cli.roadmap.stores.job_comments import write_job_comment
 from devops_cli.roadmap.stores.listing_snapshot import FULL_LISTING, ListingRead
 from devops_cli.roadmap.stores.store import (
     Candidate,
@@ -112,6 +113,7 @@ from devops_cli.roadmap.stores.store import (
     CloseReason,
     Closure,
     CodeSearchHit,
+    CommentTarget,
     Evidence,
     EvidenceKind,
     GitHubState,
@@ -120,6 +122,7 @@ from devops_cli.roadmap.stores.store import (
     IssueRecord,
     Item,
     ItemField,
+    JobComment,
     Milestone,
     OpenPull,
     PostedComment,
@@ -1496,6 +1499,40 @@ class GitHubRoadmapStore(RoadmapStore):
             self._path_changes[path] = commits[0].committed_at if commits else None
         return self._path_changes[path]
 
+    def _create_raw_comment(self, number: int, body: str) -> PostedComment:
+        action = f"comment on #{number}"
+        written = self._write(
+            comment_args(self._repo, number, body), action, permission="issues: write"
+        )
+        return _Posted(self._validate(written, _POSTED_COMMENT, action).html_url or None, True)
+
+    def _actor_login(self) -> str | None:
+        return getattr(self._session, "login", None) or None
+
+    def job_comment(self, target: CommentTarget, comment: JobComment) -> PostedComment:
+        """Write one job comment (`STATE` or `EVENT`) on issue or pull request `target` (#6200)."""
+
+        def create_fn(rendered: str) -> str | None:
+            return self._create_raw_comment(target.number, rendered).url
+
+        return cast(
+            PostedComment,
+            write_job_comment(
+                target.number,
+                comment,
+                list_comments=lambda: self.comments_on(target.number),
+                create_comment=create_fn,
+                edit_comment=lambda cid, rendered: self.edit_comment(target.number, cid, rendered),
+                actor=self._actor_login(),
+                now=self._clock(),
+                make_result=lambda url, posted: _Posted(url, posted=posted),
+            ),
+        )
+
+    def person_comment(self, number: int, body: str) -> PostedComment:
+        """Post an unmarked person-authored comment without job repeat deduplication (#6200)."""
+        return self._create_raw_comment(number, body)
+
     def comment(self, number: int, body: str, *, allow_repeat: bool = False) -> PostedComment:
         """Comment `body` on issue `number`, and give the page of the comment that GitHub
         answers (#6194). Unless `allow_repeat` is true (#6378), a repeat of a recent comment of
@@ -1507,11 +1544,7 @@ class GitHubRoadmapStore(RoadmapStore):
             )
             if earlier is not None:
                 return _Posted(earlier.url, posted=False)
-        action = f"comment on #{number}"
-        written = self._write(
-            comment_args(self._repo, number, body), action, permission="issues: write"
-        )
-        return _Posted(self._validate(written, _POSTED_COMMENT, action).html_url or None, True)
+        return self._create_raw_comment(number, body)
 
     def edit_comment(self, number: int, comment_id: int, body: str) -> None:
         """Write `body` as the text of the comment `comment_id` on issue `number`, in one `PATCH`
@@ -1532,7 +1565,7 @@ class GitHubRoadmapStore(RoadmapStore):
         if comment is None:
             self._send_edit(number, issue_close(reason))
             return
-        self.comment(number, comment)
+        self._create_raw_comment(number, comment)
         try:
             self._send_edit(number, issue_close(reason))
         except GitHubOperationError as exc:

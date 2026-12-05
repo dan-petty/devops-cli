@@ -298,6 +298,14 @@ class StoreRequests:
         args = gh.issue_args(self.repo, _number(subject))
         return [self.gh(args, "status_read_back", subject=subject)]
 
+    def job_comment(self, subject: str) -> Requests:
+        """A roadmap job comment plan (`job_comment`, #6200)."""
+        return self.comment(subject, job=True)
+
+    def person_comment(self, subject: str) -> Requests:
+        """A person/operator comment plan (`person_comment`, #6200)."""
+        return self.comment(subject, job=False)
+
     def comment(self, subject: str, *, job: bool = True) -> Requests:
         """The comment. A comment that can be a roadmap job's (`job`) first reads the comments
         of the issue, and a repeat of a recent comment of the job does not post (#4793)."""

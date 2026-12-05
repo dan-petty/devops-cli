@@ -163,7 +163,7 @@ STORE_OPERATIONS: dict[str, str] = {
     "field": "set_field",
     "fields": "set_fields",
     "status_read_back": "issue",
-    "comment": "comment",
+    "comment": "job_comment",
     "priority": "set_field",
 }
 

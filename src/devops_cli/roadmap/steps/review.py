@@ -93,7 +93,6 @@ from devops_cli.roadmap.pr_verdict import PullKind, Verdict, verdict_label
 from devops_cli.roadmap.pull_labels import add_pull_labels, remove_pull_labels
 from devops_cli.roadmap.return_item import apply_return, plan_return
 from devops_cli.roadmap.status_sync import job_holds
-from devops_cli.roadmap.steps.comment import Target, post
 from devops_cli.roadmap.steps.fix_checks import is_bot_author
 from devops_cli.roadmap.steps.ready import mark_draft, mark_ready, read_ready_draft
 from devops_cli.roadmap.steps.review_facts import (
@@ -109,6 +108,13 @@ from devops_cli.roadmap.steps.review_facts import (
     record_number,
     safe,
 )
+from devops_cli.roadmap.stores.comment_registry import (
+    CommentJob,
+    CommentKind,
+    JobComment,
+    review_key_marker,
+)
+from devops_cli.roadmap.stores.job_comments import post_client_job_comment
 from devops_cli.roadmap.stores.store import (
     STAGE_REMOVAL_KEYS,
     ImplementRecordKey,
@@ -455,9 +461,14 @@ def _guard(
 
 def _comment(call: ReviewCall, key: str, body: str) -> None:
     """Post or update the comment of the step for `key` on the pull request."""
-    keyed = f"<!-- devops roadmap review: {key} -->"
+    keyed = review_key_marker(key)
     text = f"{CONST_ROADMAP_REVIEW_COMMENT_MARKER}\n{keyed}\n{body}"
-    post(Target(call.repo, call.pull, client=get_github_session().client), keyed, None, text)
+    post_client_job_comment(
+        call.repo,
+        call.pull,
+        JobComment(job=CommentJob.REVIEW, key=key, kind=CommentKind.STATE, body=text),
+        client=get_github_session().client,
+    )
 
 
 def _review(call: ReviewCall, body: str) -> None:
@@ -466,7 +477,7 @@ def _review(call: ReviewCall, body: str) -> None:
     then writes no second review (#5521). The review never approves."""
     session = get_github_session()
     client = session.client
-    marker = f"<!-- devops roadmap review: {call.key} -->"
+    marker = review_key_marker(call.key)
     held = any(
         marker in review.body and review.author == session.login
         for review in client.list_pull_reviews(call.repo, call.pull)

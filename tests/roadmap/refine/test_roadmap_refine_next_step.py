@@ -113,7 +113,16 @@ def test_an_item_refine_cannot_ready_gets_one_comment_and_a_record_of_its_next_s
 
     marker = constants.CONST_ROADMAP_REFINE_COMMENT_MARKER
     record_keys = ("refine.next_step", "refine.needs_split", "refine.blocked_by")
-    comments = {number: comment_bodies(store, number) for number in (asked, split, blocked)}
+    from devops_cli.roadmap.stores.comment_registry import parse_key_line
+
+    raw_comments = {number: comment_bodies(store, number) for number in (asked, split, blocked)}
+    assert all(
+        parse_key_line(body) is not None for bodies in raw_comments.values() for body in bodies
+    )
+    comments = {
+        number: [body.rsplit("\n", 1)[0] for body in bodies]
+        for number, bodies in raw_comments.items()
+    }
     sections = {
         number: extract_section_and_outside(store.read_issue_body(number))[1] or ""
         for number in (split, blocked)

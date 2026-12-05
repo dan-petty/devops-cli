@@ -66,8 +66,11 @@ def test_evidence_ends_the_comment_with_each_attribution_paragraph(
 ) -> None:
     cli("pr", "evidence", "42", "--repo", _REPO, "--attribution", "One.", "--attribution", "Two.")
 
+    from devops_cli.roadmap.stores.comment_registry import parse_key_line
+
     posted = [json.loads(r.content)["body"] for r in pull.sent if r.method == "POST"]
-    assert posted[0].endswith("One.\n\nTwo.\n")
+    assert parse_key_line(posted[0]) is not None
+    assert posted[0].rsplit("\n", 1)[0].endswith("One.\n\nTwo.")
 
 
 def test_evidence_refuses_free_text_and_sends_no_request(

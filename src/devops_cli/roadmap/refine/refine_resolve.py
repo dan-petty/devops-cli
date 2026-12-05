@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Any, Final
 
 from devops_cli.config.constants import (
-    CONST_ROADMAP_JOB_COMMENT_MARKERS,
     CONST_ROADMAP_RESOLVE_COMMENT_MARKER,
 )
 from devops_cli.lang import MESSAGES
@@ -24,6 +23,7 @@ from devops_cli.roadmap.owner_question import (
 from devops_cli.roadmap.owner_question import (
     answer_of as question_answer_of,
 )
+from devops_cli.roadmap.stores.comment_registry import is_registered_job_comment
 from devops_cli.roadmap.stores.store import (
     IssueComment,
     Item,
@@ -462,7 +462,7 @@ def _path_source_holds_quote(
 
 
 def _comment_holds_quote(comment: IssueComment, stripped_quote: str) -> str | None:
-    if any(marker in comment.body for marker in CONST_ROADMAP_JOB_COMMENT_MARKERS):
+    if is_registered_job_comment(comment.body):
         return None
     if not is_person_comment(comment, None):
         return None

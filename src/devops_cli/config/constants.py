@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING, Any, Final
 if TYPE_CHECKING:
     from pydantic_ai.messages import FinishReason
 
+    CONST_ROADMAP_JOB_COMMENT_MARKERS: tuple[str, ...]
+
 # ── Application & Configuration ───────────────────────────────────────────────
 CONST_APP_NAME = "devops-cli"
 CONST_HELP_OPTION_NAMES = ("-h", "--help")
@@ -4395,20 +4397,36 @@ CONST_ROADMAP_WINDOW_WAIT_SLICE_SECONDS: Final[float] = 1.0
 # The shortest wait for a full shared request window. A window holds its oldest entry up to
 # and with its reset time, so a wait of 0 would read the full window again at once (#4563).
 CONST_ROADMAP_WINDOW_WAIT_FLOOR_SECONDS: Final[float] = 0.05
-# The marker of every roadmap job's comment: a comment that holds none of them is a person's.
-CONST_ROADMAP_JOB_COMMENT_MARKERS: Final[tuple[str, ...]] = (
-    CONST_ROADMAP_RETITLE_COMMENT_MARKER,
-    CONST_ROADMAP_REFINE_COMMENT_MARKER,
-    CONST_ROADMAP_REFINE_OUTSIDE_MARKER,
-    CONST_ROADMAP_ALTERNATIVES_COMMENT_MARKER,
-    CONST_ROADMAP_INTAKE_REASON_MARKER,
-    CONST_ROADMAP_STAGE_COMMENT_MARKER,
-    CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER,
-    CONST_ROADMAP_FIX_PLAN_COMMENT_MARKER,
-    CONST_ROADMAP_REVIEW_COMMENT_MARKER,
-    CONST_ROADMAP_RESOLVE_COMMENT_MARKER,
-    CONST_ROADMAP_SPLIT_COMMENT_MARKER,
+# The marker of every roadmap job's comment, derived from `CommentJob` (#6200).
+CONST_ROADMAP_FIX_CHECKS_COMMENT_MARKER: Final[str] = "<!-- devops roadmap fix-checks -->"
+CONST_ROADMAP_PR_CONFLICTS_MARKER: Final[str] = "<!-- devops roadmap pr_conflicts -->"
+CONST_ROADMAP_DRAFT_READINESS_MARKER: Final[str] = "<!-- devops roadmap draft_readiness -->"
+CONST_ROADMAP_PLAN_DRIFT_MARKER: Final[str] = "<!-- devops roadmap plan_drift -->"
+CONST_ROADMAP_IMPLEMENT_RUN_MARKER: Final[str] = "<!-- devops roadmap implement run -->"
+CONST_ROADMAP_IMPLEMENT_RUN_KEY_MARKER: Final[str] = "<!-- devops roadmap implement run: {run} -->"
+CONST_ROADMAP_REVIEW_KEY_MARKER: Final[str] = "<!-- devops roadmap review: {key} -->"
+CONST_AI_REVIEW_COMMENT_MARKER: Final[str] = "<!-- devops review pr -->"
+CONST_AI_REVIEW_HEAD_MARKER: Final[str] = "<!-- devops review pr: {head} -->"
+CONST_ROADMAP_INFRA_APPLY_MARKER: Final[str] = "<!-- devops roadmap infra-apply -->"
+CONST_ROADMAP_INFRA_APPLY_FAILURE_MARKER: Final[str] = (
+    "<!-- devops roadmap infra-apply failure: repo={repo} host={host} -->"
 )
+CONST_ROADMAP_INFRA_PLAN_MARKER: Final[str] = "<!-- devops roadmap infra-plan -->"
+CONST_ROADMAP_CONSOLIDATE_COMMENT_MARKER: Final[str] = "<!-- devops roadmap consolidate -->"
+CONST_ROADMAP_INCIDENT_COMMENT_MARKER: Final[str] = "<!-- devops roadmap incident -->"
+CONST_ROADMAP_FINDING_ISSUES_COMMENT_MARKER: Final[str] = "<!-- devops roadmap finding-issues -->"
+CONST_ROADMAP_GRADE_CHECK_COMMENT_MARKER: Final[str] = "<!-- devops roadmap grade-check -->"
+CONST_ROADMAP_JOB_KEY_PREFIX: Final[str] = "<!-- devops roadmap key "
+
+
+def __getattr__(name: str) -> Any:
+    if name == "CONST_ROADMAP_JOB_COMMENT_MARKERS":
+        from devops_cli.roadmap.stores.comment_registry import JOB_COMMENT_MARKERS
+
+        return JOB_COMMENT_MARKERS
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 # `devops roadmap consolidate` (#1127): where its files are, under the data directory.
 CONST_ROADMAP_CONSOLIDATE_DIR: Final[str] = "roadmap/consolidate"
 # The run budget and request timeouts of `devops roadmap consolidate` (#4856). The run budget is

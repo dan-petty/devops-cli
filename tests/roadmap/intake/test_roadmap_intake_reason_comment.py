@@ -30,12 +30,20 @@ def test_an_item_with_no_related_item_and_the_usual_fields_gets_no_reason_commen
     )
 
 
+def _visible_comments(roadmap: Roadmap, number: int) -> list[str]:
+    from devops_cli.roadmap.stores.comment_registry import parse_key_line
+
+    raw = roadmap.comments(number)
+    assert all(parse_key_line(body) is not None for body in raw)
+    return [body.rsplit("\n", 1)[0] for body in raw]
+
+
 def test_an_item_with_a_related_item_gets_a_reason_comment_of_one_line(roadmap: Roadmap) -> None:
     umbrella = roadmap.finished("perf(ci): the gate finishes in 2 minutes")
     number = roadmap.issue(RELATED_TITLE)
     answer = {"related_to": umbrella, "related_reason": "it is the umbrella item."}
     roadmap.run(FakeModel(proposals={RELATED_TITLE: answer}))
-    assert roadmap.comments(number) == [
+    assert _visible_comments(roadmap, number) == [
         f"{CONST_ROADMAP_INTAKE_REASON_MARKER}\n"
         f"- Related: #{umbrella}, which asks for a different change. `it is the umbrella item.`"
     ]
@@ -50,7 +58,7 @@ def test_a_priority_other_than_p2_medium_gives_its_reason_and_no_label_again(
     number = roadmap.issue("The board is slow")
     proposal = {"type": "type/bug", "priority": "P1-High", "priority_reason": "users wait."}
     roadmap.run(FakeModel(proposals={"The board is slow": proposal}))
-    assert roadmap.comments(number) == [
+    assert _visible_comments(roadmap, number) == [
         f"{CONST_ROADMAP_INTAKE_REASON_MARKER}\n- Priority: `users wait.`"
     ]
 
@@ -77,7 +85,9 @@ def test_possible_duplicate_stays_when_body_references_its_number(roadmap: Roadm
     model = FakeModel(duplicates={title: "fix(cli): keep duplicate warnings"})
     roadmap.run(model)
     expected = possible_duplicate_line(original, "fix(cli): keep duplicate warnings")
-    assert roadmap.comments(number) == [f"{CONST_ROADMAP_INTAKE_REASON_MARKER}\n{expected}"]
+    assert _visible_comments(roadmap, number) == [
+        f"{CONST_ROADMAP_INTAKE_REASON_MARKER}\n{expected}"
+    ]
 
 
 def test_p0_grant_and_refusal_drop_label_value_and_keep_reason(roadmap: Roadmap) -> None:

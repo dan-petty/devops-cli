@@ -32,6 +32,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.settings import load_settings
 from devops_cli.roadmap.body_hash import is_unchanged
+from devops_cli.roadmap.stores.comment_registry import is_registered_job_comment
 from devops_cli.roadmap.stores.store import IssueComment, Item, JudgeVerdict, RefineRecordKey
 
 _BOT_LOGIN_SUFFIX = "[bot]"
@@ -101,6 +102,7 @@ def is_person_comment(comment: IssueComment, actor: str | None) -> bool:
         and login != actor
         and not login.endswith(_BOT_LOGIN_SUFFIX)
         and not comment.on_pull_request
+        and not is_registered_job_comment(comment.body)
     )
 
 

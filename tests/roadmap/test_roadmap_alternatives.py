@@ -1872,9 +1872,13 @@ def test_a_covering_tool_makes_one_comment_one_block_and_the_record(
     plan = _plan(store, script)
     written = apply_alternatives(store, plan)
 
+    from devops_cli.roadmap.stores.comment_registry import parse_key_line
+
     after = store.item(number)
     assert after is not None
-    comments = [c.body for c in store.comments_on(number)]
+    raw_comments = [c.body for c in store.comments_on(number)]
+    assert all(parse_key_line(body) is not None for body in raw_comments)
+    comments = [body.rsplit("\n", 1)[0] for body in raw_comments]
     assert (
         written,
         after.labels == before.labels,
@@ -2037,10 +2041,13 @@ def test_ten_searches_stay_folded_and_the_comment_shows_only_the_change_of_the_r
 
     apply_alternatives(store, _plan(store, script))
 
+    from devops_cli.roadmap.stores.comment_registry import parse_key_line
+
     (comment,) = [c.body for c in store.comments_on(number)]
+    assert parse_key_line(comment) is not None
     shown, folded = _fold_of(comment)
     assert (
-        [line for line in shown.splitlines() if line],
+        [line for line in shown.splitlines() if line and parse_key_line(line) is None],
         folded.startswith("<details><summary>Searches (10)</summary>\n"),
         [query for query in queries if f"- {query}, results: 2" in folded],
     ) == (
