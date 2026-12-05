@@ -899,7 +899,7 @@ def _implement_phase(
 
             # Only this container holds no GitHub credential, so only it installs the git hooks.
             tools = phases.AgentTools(
-                get_task_model("implement"),
+                get_task_model("implement", item=item),
                 load_settings().ai.for_task("implement").context_window,
                 install_hooks=True,
             )

@@ -43,7 +43,7 @@ import re
 import time
 import uuid
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import cached_property
 from pathlib import Path
@@ -92,6 +92,7 @@ DECISION_PREFIX: Final[str] = "decision "
 OUTCOME_PREFIX: Final[str] = "decision outcome "
 _NAME: Final[re.Pattern[str]] = re.compile(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*")
 _ERROR_CHARS: Final[int] = 300
+_SHADOW_ERRORS: Final[tuple[type[BaseException], ...]] = (*FAILED, KeyError, TypeError, ValueError)
 
 
 class Mode(StrEnum):
@@ -221,6 +222,9 @@ class DecisionRecord(BaseModel):
     flagged: list[str] = Field(default_factory=list)
     digest: dict[str, Any] | None = None
     digest_sha256: str = ""
+    trial: str | None = None
+    candidate: str | None = None
+    candidate_band: Band | None = None
 
     @property
     def acts(self) -> bool:
@@ -266,6 +270,9 @@ class _Resolved:
     rule_band: Band | None = None
     model_band: Band | None = None
     guard: str | None = None
+    trial: str | None = None
+    candidate: str | None = None
+    candidate_band: Band | None = None
 
 
 class ResolverChain[T]:
@@ -279,6 +286,7 @@ class ResolverChain[T]:
         *,
         model_name: str = "",
         model: DecisionModel[Any] | None = None,
+        candidate_model: DecisionModel[Any] | None = None,
         settings: Settings | None = None,
     ) -> None:
         if mode is Mode.OFF:
@@ -289,6 +297,7 @@ class ResolverChain[T]:
         self.mode = mode
         self._model_name = model_name if point.asks_model else ""
         self._model = model
+        self._candidate_model = candidate_model
         self._settings = settings
         if point.rule is None and not self._model_name:
             raise DevOpsValidationError(
@@ -437,7 +446,8 @@ class ResolverChain[T]:
                 timeout=self.point.timeout,
                 output_type=self.point.output_type,
             )
-            return self._finish_model_attempt(response, answers, subject)
+            resolved = self._finish_model_attempt(response, answers, subject)
+            return self._with_shadow_candidate(req, resolved)
         except BaseException as exc:
             log_jev_decision(self.point.name, item=subject, error=exc)
             raise
@@ -460,10 +470,92 @@ class ResolverChain[T]:
                 timeout=self.point.timeout,
                 output_type=self.point.output_type,
             )
-            return self._finish_model_attempt(response, answers, subject)
+            resolved = self._finish_model_attempt(response, answers, subject)
+            return await self._awith_shadow_candidate(req, resolved)
         except BaseException as exc:
             log_jev_decision(self.point.name, item=subject, error=exc)
             raise
+
+    def _shadow_trial_entry(self) -> tuple[str, str] | None:
+        """Return `(trial_name, candidate_model)` when a `shadow` trial applies here (#5177)."""
+        if self._settings is None:
+            return None
+        from devops_cli.roadmap.model_trials import active_shadow_trial
+
+        trial = active_shadow_trial(self._settings.roadmap.model_trials, self.point.name)
+        return None if trial is None else (trial.trial_name, trial.candidate)
+
+    def _finish_shadow_candidate(
+        self,
+        trial_name: str,
+        candidate_name: str,
+        cand_resp: StepDecision | DecisionResponse | None,
+        resolved: _Resolved,
+    ) -> _Resolved:
+        """Score candidate response without acting on it and attach trial metadata (#5177)."""
+        cand_band: Band | None = None
+        if cand_resp is not None:
+            try:
+                cand_answers = probabilities_of(cand_resp)
+                cand_band = band_of(cand_answers, self._thresholds.cuts)
+            except _SHADOW_ERRORS as exc:
+                logger.warning("Shadow candidate scoring failed for %s: %s", trial_name, exc)
+        from devops_cli.roadmap.job_result import record_attempt_trial
+
+        record_attempt_trial(
+            trial_name,
+            model=resolved.model or self._model_name,
+            current_band=resolved.band.value if resolved.band is not None else None,
+            candidate_band=cand_band.value if cand_band is not None else None,
+        )
+        return replace(
+            resolved,
+            trial=trial_name,
+            candidate=candidate_name,
+            candidate_band=cand_band,
+        )
+
+    def _with_shadow_candidate(self, req: DecisionRequest, resolved: _Resolved) -> _Resolved:
+        entry = self._shadow_trial_entry()
+        if entry is None:
+            return resolved
+        trial_name, candidate_name = entry
+        cand_resp: StepDecision | DecisionResponse | None = None
+        try:
+            (cand_resp,) = decide_all(
+                [req],
+                model=self._candidate_model,
+                model_name=candidate_name,
+                settings=self._settings,
+                timeout=self.point.timeout,
+                output_type=self.point.output_type,
+            )
+        except _SHADOW_ERRORS as exc:
+            logger.warning(
+                "Shadow candidate failed for %s (%s): %s", trial_name, candidate_name, exc
+            )
+        return self._finish_shadow_candidate(trial_name, candidate_name, cand_resp, resolved)
+
+    async def _awith_shadow_candidate(self, req: DecisionRequest, resolved: _Resolved) -> _Resolved:
+        entry = self._shadow_trial_entry()
+        if entry is None:
+            return resolved
+        trial_name, candidate_name = entry
+        cand_resp: StepDecision | DecisionResponse | None = None
+        try:
+            (cand_resp,) = await adecide_all(
+                [req],
+                model=self._candidate_model,
+                model_name=candidate_name,
+                settings=self._settings,
+                timeout=self.point.timeout,
+                output_type=self.point.output_type,
+            )
+        except _SHADOW_ERRORS as exc:
+            logger.warning(
+                "Shadow candidate failed for %s (%s): %s", trial_name, candidate_name, exc
+            )
+        return self._finish_shadow_candidate(trial_name, candidate_name, cand_resp, resolved)
 
     def _check_cuts_model(self) -> None:
         """Refuse the cuts of another model than the model in use, before any request goes to that
@@ -543,11 +635,18 @@ class ResolverChain[T]:
             flagged=list(resolved.flagged),
             digest=state if self.point.counts_only and mask_secrets(text) == text else None,
             digest_sha256=hashlib.sha256(text.encode()).hexdigest(),
+            trial=resolved.trial,
+            candidate=resolved.candidate,
+            candidate_band=resolved.candidate_band,
         )
 
 
 def chain_of[T](
-    point: DecisionPoint[T], settings: Settings, *, model: DecisionModel[Any] | None = None
+    point: DecisionPoint[T],
+    settings: Settings,
+    *,
+    model: DecisionModel[Any] | None = None,
+    candidate_model: DecisionModel[Any] | None = None,
 ) -> ResolverChain[T] | None:
     """The chain of `point` under `settings`, or None when the point does not run: its mode in
     `roadmap.decisions` is `off`, or it has no rule while no decision model can answer it."""
@@ -555,7 +654,14 @@ def chain_of[T](
     model_name = settings.ai.decision_model if point.asks_model else ""
     if mode is Mode.OFF or (point.rule is None and not model_name):
         return None
-    return ResolverChain(point, mode, model_name=model_name, model=model, settings=settings)
+    return ResolverChain(
+        point,
+        mode,
+        model_name=model_name,
+        model=model,
+        candidate_model=candidate_model,
+        settings=settings,
+    )
 
 
 def record_outcome(

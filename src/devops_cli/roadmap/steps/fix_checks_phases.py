@@ -401,6 +401,7 @@ def agent_phase(folders: RunFolders, repair: Repair, *, install_hooks: bool) -> 
                 task=_task(inputs, default),
                 row=_TASK,
                 install_hooks=install_hooks,
+                item=inputs.item,
             )
         )
         outcome = _outcome(report, rebased=bool(inputs.onto))
@@ -713,7 +714,7 @@ def job_repair(repo: str) -> Repair:
 
     def agent(request: AgentRequest) -> AgentReport:
         window = load_settings().ai.for_task(_TASK).context_window
-        return run_agent(get_task_model(_TASK), request, window=window)
+        return run_agent(get_task_model(_TASK, item=request.item), request, window=window)
 
     def publish(
         target: PublishTarget,

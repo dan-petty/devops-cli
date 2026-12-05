@@ -678,7 +678,7 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
     if model is None:
         from devops_cli.ai.client.factory import get_task_model
 
-        model = get_task_model("stage")
+        model = get_task_model("stage", item=inputs.item)
     home = Path(tempfile.mkdtemp(prefix="devops-stage-home-"))
     log = StageRunLog()
     started = clock.monotonic()

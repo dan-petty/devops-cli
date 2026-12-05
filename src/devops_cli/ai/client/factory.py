@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     import httpx2
 
     from devops_cli.ai.client.unified import LLMClient
-    from devops_cli.config.settings import AIConfig, Settings
+    from devops_cli.config.settings import AIConfig, ModelTrialConfig, Settings
 
 from devops_cli.ai.client import unified as _unified
 from devops_cli.ai.client.style_request import with_style_request
@@ -140,10 +140,16 @@ def get_llm_client(
 build_llm_client = get_llm_client
 
 
-def get_task_model(task: str, *, settings: Settings | None = None) -> Any:
-    """The pydantic-ai model that serves `task` (#2398): the client override when it is a
+def get_task_model(
+    task: str,
+    *,
+    settings: Settings | None = None,
+    item: int | None = None,
+    trial: ModelTrialConfig | None = None,
+) -> Any:
+    """The pydantic-ai model that serves `task` (#2398, #5177): the client override when it is a
     pydantic-ai `Model` (#1001, ADR 0007), else the task's model resolved with the task's own
-    configuration, so its provider and gateway URL are the ones `get_llm_client(task)` uses."""
+    configuration (and active share trial routing when `item` is given) without mutating settings."""
     from pydantic_ai.models import Model
 
     if isinstance(_client_override, Model):
@@ -151,11 +157,27 @@ def get_task_model(task: str, *, settings: Settings | None = None) -> Any:
 
     from devops_cli.ai.pydantic_ai_bridge import resolve_pydantic_ai_model
     from devops_cli.config.settings import load_settings
+    from devops_cli.roadmap.job_result import record_attempt_trial
+    from devops_cli.roadmap.model_trials import resolve_task_model_choice
 
     active_settings = settings or load_settings()
     task_config = active_settings.ai.for_task(task)
-    task_settings = active_settings.model_copy(update={"ai": task_config})
-    return resolve_pydantic_ai_model(task_config.model, settings=task_settings)
+    selected_model, active_trial, _ = resolve_task_model_choice(
+        task,
+        task_config.model,
+        trials=active_settings.roadmap.model_trials,
+        item=item,
+        trial=trial,
+    )
+    if active_trial is not None:
+        record_attempt_trial(active_trial.trial_name, model=selected_model)
+    effective_config = (
+        task_config.model_copy(update={"model": selected_model})
+        if selected_model != task_config.model
+        else task_config
+    )
+    task_settings = active_settings.model_copy(update={"ai": effective_config})
+    return resolve_pydantic_ai_model(effective_config.model, settings=task_settings)
 
 
 def _spend_capability(request_type: str, stage: str | None) -> Any:

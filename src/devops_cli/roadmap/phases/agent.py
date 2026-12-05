@@ -106,6 +106,7 @@ class AgentRequest:
     task: str
     row: str
     install_hooks: bool
+    item: int | None = None
 
 
 class AgentSpend(BaseModel):

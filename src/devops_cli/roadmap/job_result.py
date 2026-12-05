@@ -255,6 +255,10 @@ class AttemptContext:
     model_request_counts: dict[str, int] = field(default_factory=dict)
     model_routes: dict[str, str] = field(default_factory=dict)
     input_token_samples: list[int] = field(default_factory=list)
+    trial: str | None = None
+    fallback_model: str | None = None
+    current_band: str | None = None
+    candidate_band: str | None = None
 
     @property
     def seconds(self) -> int:
@@ -360,6 +364,23 @@ class AttemptContext:
             out["input_tokens_max"] = maximum
         return out
 
+    def record_trial(
+        self,
+        trial: str,
+        *,
+        model: str | None = None,
+        current_band: str | None = None,
+        candidate_band: str | None = None,
+    ) -> None:
+        """Attach active trial metadata and fallback model name to the attempt context (#5177)."""
+        self.trial = trial
+        if model:
+            self.fallback_model = model
+        if current_band is not None:
+            self.current_band = current_band
+        if candidate_band is not None:
+            self.candidate_band = candidate_band
+
     def names(self) -> dict[str, str]:
         out = {
             "tool_error_top": self.tool_error_top(),
@@ -368,6 +389,14 @@ class AttemptContext:
         if self.model_request_counts:
             out["model"] = self.primary_model()
             out["route"] = self.primary_route()
+        elif self.fallback_model:
+            out["model"] = self.fallback_model
+        if self.trial:
+            out["trial"] = self.trial
+        if self.current_band:
+            out["current_band"] = self.current_band
+        if self.candidate_band:
+            out["candidate_band"] = self.candidate_band
         return out
 
 
@@ -421,6 +450,24 @@ def record_attempt_tool(tool: str, *, error_class: str = _NONE) -> None:
     ctx = _ATTEMPT_CONTEXT.get()
     if ctx is not None:
         ctx.record_tool(tool, error_class=error_class)
+
+
+def record_attempt_trial(
+    trial: str,
+    *,
+    model: str | None = None,
+    current_band: str | None = None,
+    candidate_band: str | None = None,
+) -> None:
+    """Attach active model-trial metadata to the open attempt context (#5177)."""
+    ctx = _ATTEMPT_CONTEXT.get()
+    if ctx is not None:
+        ctx.record_trial(
+            trial,
+            model=model,
+            current_band=current_band,
+            candidate_band=candidate_band,
+        )
 
 
 def _clean_tool_counts(
@@ -538,4 +585,5 @@ __all__ = [
     "record_attempt_ai",
     "record_attempt_gh",
     "record_attempt_tool",
+    "record_attempt_trial",
 ]
