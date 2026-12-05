@@ -498,6 +498,7 @@ class RepositoryState:
             ("POST", rf"{repo}/pulls", self._create_pull),
             ("POST", rf"{repo}/pulls/(?P<number>\d+)/requested_reviewers", self._request_reviewers),
             ("GET", rf"{repo}/pulls/(?P<number>\d+)", self._pull),
+            ("PATCH", rf"{repo}/pulls/(?P<number>\d+)", self._update_pull),
             ("GET", rf"{repo}/issues", self._issues),
             ("GET", rf"{repo}/issues/(?P<number>\d+)", self._get_issue),
             ("POST", rf"{repo}/issues", self._create_issue),
@@ -829,6 +830,15 @@ class RepositoryState:
         return github_json(
             {**pull, "head": {**pull["head"], "sha": self.refs.get(pull["head"]["ref"], "")}}
         )
+
+    def _update_pull(
+        self, found: re.Match[str], _query: Any, body: dict[str, Any]
+    ) -> httpx2.Response:
+        pull = self.pulls[int(found["number"]) - 1]
+        for field_name in ("state", "title", "body"):
+            if field_name in body:
+                pull[field_name] = body[field_name]
+        return github_json(self._with_head(pull))
 
     def _check_runs(self, *_: Any) -> httpx2.Response:
         answer = github_json({"total_count": len(self.check_runs), "check_runs": self.check_runs})

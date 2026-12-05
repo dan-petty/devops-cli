@@ -146,11 +146,11 @@ When the open template pull request needs a repair and the default branch needs 
 - **THEN** the first run sends no tree write and leaves the branch with the tree of the default branch, and row 9 of the second run is `present`
 
 ### Requirement: Row 11 merges no pull request that adds no file
-When the default branch needs no file of an open template pull request that row 9 repairs, row 11 SHALL be `skipped` with a reason and SHALL send no write or merge command, because a merge would only add an empty commit.
+When the default branch needs no file of an open template pull request that row 9 repairs, row 9 SHALL close that pull request and row 11 SHALL be `skipped` with a reason and SHALL send no write or merge command, because a merge would only add an empty commit.
 
 #### Scenario: A pull request that adds no file
-- **WHEN** `--confirm` repairs a template pull request whose files the default branch holds, and its checks pass
-- **THEN** row 11 is `skipped`, and no `gh pr merge` command is started
+- **WHEN** `--confirm` repairs a template pull request whose files the default branch holds, or finds an open template pull request that changes no file
+- **THEN** row 9 closes the pull request, and row 11 is `skipped` with no `gh pr merge` command started
 
 ### Requirement: The template repository gets no template pull request
 Rows 9 and 11 of `github.template_repository` SHALL be `skipped` with a reason that names the template repository, and SHALL send no write and start no `gh pr` command. The command SHALL know the repository under its configured name in any case, and under the name that GitHub gives the configured repository now. While that name cannot be read, the two rows of another repository SHALL be `not readable` and SHALL send no write.
@@ -293,3 +293,14 @@ The onboard job SHALL add the end marker to an open issue that has none.
 #### Scenario: Migration of an open issue
 - **WHEN** The issue body holds the report and a job block and no end marker, and the job writes a changed report.
 - **THEN** The body of the `PATCH` request holds the end marker after the report.
+
+### Requirement: Row 9 closes a template pull request with no file difference
+Row 9 SHALL close the open template pull request with `PATCH /repos/{repo}/pulls/{number}` (`{"state": "closed"}`) when its head tree equals the default branch tree after repair, end `applied` with a reason naming the pull request number and `closed`, leave pull requests with a file difference open, and leave no open template pull request for a second confirmed run.
+
+#### Scenario: Empty template pull request is closed and second run finds none
+- **WHEN** a confirmed run of row 9 finds or repairs an open template pull request whose head tree equals the default branch tree
+- **THEN** row 9 sends one `PATCH /repos/{repo}/pulls/{number}` with `{"state": "closed"}`, returns `applied` naming the pull request number and `closed`, and a second confirmed run finds no open template pull request
+
+#### Scenario: Template pull request with a file difference stays open
+- **WHEN** a confirmed run of row 9 finds an open template pull request whose head tree differs from the default branch tree
+- **THEN** row 9 sends no close request and the pull request stays open

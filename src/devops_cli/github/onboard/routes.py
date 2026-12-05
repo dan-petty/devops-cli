@@ -263,6 +263,14 @@ ROUTES: Final[tuple[Route, ...]] = (
         "review request on the template pull request",
     ),
     Route(
+        "template-pull-close",
+        9,
+        "PATCH",
+        "/repos/{repo}/pulls/{pull}",
+        RouteOwner.TEMPLATE_PULL,
+        "close empty template pull request",
+    ),
+    Route(
         "ruleset-create",
         10,
         "POST",

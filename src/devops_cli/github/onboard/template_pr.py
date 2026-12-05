@@ -45,7 +45,7 @@ _FILE_MODE: Final[str] = "100644"
 # Why row 11 does not merge a template pull request that the default branch needs no file of.
 _ADDS_NOTHING_REASON: Final[str] = (
     "the template pull request adds no file to the default branch, so the run does not merge it; "
-    "close it"
+    "row 9 closes it"
 )
 # The check runs of a new pull request start within a minute and end within a few on GitHub's
 # runners; a watch timeout past this bound leaves the row waiting, and the next run goes on.
@@ -298,6 +298,50 @@ def _record_open_pull_checks(ctx: RowContext, pull: dict[str, Any] | None, repo:
         ctx.successful_checks, ctx.skipped_checks = _successful_and_skipped(summary)
 
 
+def _request_pull_reviewers(writer: RouteWriter, ctx: RowContext, pull: dict[str, Any]) -> None:
+    """Request review from the repository owner unless the owner authored the pull request."""
+    existing_reviewers = tuple(
+        str(entry.get("login") or "")
+        for entry in (pull.get("requested_reviewers") or ())
+        if isinstance(entry, dict)
+    )
+    author = str((pull.get("user") or {}).get("login") or "")
+    needed = missing_pull_reviewers(
+        (ctx.options.repo.owner,), author=author, existing=existing_reviewers
+    )
+    if needed:
+        writer.rest(
+            "template-pull-reviewers",
+            f"/repos/{ctx.repo}/pulls/{pull['number']}/requested_reviewers",
+            {"reviewers": list(needed)},
+        )
+
+
+def _close_empty_pull(
+    writer: RouteWriter,
+    ctx: RowContext,
+    pull: dict[str, Any],
+    changes: tuple[str, ...],
+    kept: tuple[str, ...],
+) -> tuple[Row, tuple[str, ...]]:
+    """Close an open template pull request whose head tree changes no file (#7888)."""
+    number = int(pull["number"])
+    all_changes = (*changes, f"close #{number}")
+    writer.rest("template-pull-close", f"/repos/{ctx.repo}/pulls/{number}", {"state": "closed"})
+    if not writer.confirm:
+        return Row(9, "Template pull request", RowState.PENDING, changes=all_changes), kept
+    return (
+        Row(
+            9,
+            "Template pull request",
+            RowState.APPLIED,
+            changes=all_changes,
+            reason=f"closed #{number}: changes no file",
+        ),
+        kept,
+    )
+
+
 def template_row(
     session: GitHubSession,
     writer: RouteWriter,
@@ -305,13 +349,14 @@ def template_row(
     baseline: Baseline,
     template: str,
 ) -> tuple[Row, tuple[str, ...]]:
-    """Row 9, writing the baseline files that the repository lacks (#8334), and returning the paths
-    of the files that the repository holds with other text, which stay.
+    """Row 9, writing the baseline files that the repository lacks (#8334), closing an open
+    template pull request when it changes no file (#7888), and returning the paths of the files
+    that the repository holds with other text, which stay.
 
-    When no file needs a write, the row reads the checks of the open template pull request
-    so row 10 finds the evidence of a pull request that still waits (#7318). A merged or closed
-    template pull request gives row 10 no check, because a name that its head reported can be a name
-    that no workflow reports now (#7476).
+    When no file needs a write and no close runs, the row reads the checks of the open template
+    pull request so row 10 finds the evidence of a pull request that still waits (#7318). A
+    merged or closed template pull request gives row 10 no check, because a name that its head
+    reported can be a name that no workflow reports now (#7476).
     """
     name = "Template pull request"
     repo = ctx.repo
@@ -328,6 +373,8 @@ def template_row(
     kept = tuple(differing)
     if not missing and not changes:
         _record_open_pull_checks(ctx, pull, repo)
+        if pull is not None and default_head is not None:
+            return _close_empty_pull(writer, ctx, pull, changes, kept)
         return Row(9, name, RowState.PRESENT), kept
     head = str(pull["head"]["sha"]) if pull else None
     if changes:
@@ -336,6 +383,8 @@ def template_row(
             return Row(9, name, RowState.NOT_READABLE, reason=reason), kept
         branch_exists = pull is not None or _branch_sha(session, repo, TEMPLATE_BRANCH) is not None
         head = _push_files(session, writer, ctx, baseline, missing, default_head, branch_exists)
+        if not missing and pull is not None:
+            return _close_empty_pull(writer, ctx, pull, changes, kept)
         if pull is None:
             body = _TEMPLATE_PULL_BODY.format(template=template, ref=baseline.ref)
             pull = writer.rest(
@@ -351,21 +400,7 @@ def template_row(
             )
     if pull is None or head is None:
         return Row(9, name, RowState.PENDING, changes=changes), kept
-    existing_reviewers = tuple(
-        str(entry.get("login") or "")
-        for entry in (pull.get("requested_reviewers") or ())
-        if isinstance(entry, dict)
-    )
-    author = str((pull.get("user") or {}).get("login") or "")
-    needed = missing_pull_reviewers(
-        (ctx.options.repo.owner,), author=author, existing=existing_reviewers
-    )
-    if needed:
-        writer.rest(
-            "template-pull-reviewers",
-            f"/repos/{repo}/pulls/{pull['number']}/requested_reviewers",
-            {"reviewers": list(needed)},
-        )
+    _request_pull_reviewers(writer, ctx, pull)
     ctx.template_pull = int(pull["number"])
     ctx.template_head = head
     if changes and not writer.confirm:

@@ -2003,14 +2003,86 @@ def test_an_owned_file_that_alone_differs_on_the_branch_is_restored_and_not_merg
     report = _run(onboard_github, confirm=True, only=frozenset({9, 11}))
     again = _run(onboard_github, confirm=True, only=frozenset({9, 11}))
 
-    assert _row(report, 9).changes == (f"restore {owned}",), render_report(report)
+    assert _row(report, 9).changes == (f"restore {owned}", "close #1"), render_report(report)
+    assert "1" in str(_row(report, 9).reason)
+    assert "closed" in str(_row(report, 9).reason).lower()
     assert state.commits[state.refs[TEMPLATE_BRANCH]] == state.commits[main]
+    assert state.pulls[0]["state"] == "closed"
     assert _tree_paths(onboard_github) == set()
     assert _states(planned) == {9: RowState.PENDING, 11: RowState.SKIPPED}
     assert _states(report) == {9: RowState.APPLIED, 11: RowState.SKIPPED}, render_report(report)
     assert "adds no file" in str(_row(report, 11).reason)
     assert onboard_github.calls("merge") == []
     assert _states(again) == {9: P, 11: P}, render_report(again)
+
+
+def test_empty_open_template_pull_request_is_closed_and_second_run_finds_none(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """An already-empty open template pull request is closed by row 9 and reported as closed."""
+    _onboarded(onboard_github, config)
+    state = onboard_github.state
+    main = state.refs["main"]
+    state.commits["empty"] = dict(state.commits[main])
+    state.parents["empty"] = [main]
+    state.refs[TEMPLATE_BRANCH] = "empty"
+    state.pulls[:] = [_open_template_pull("empty")]
+    onboard_github.api.sent.clear()
+
+    planned = _run(onboard_github, only=frozenset({9, 11}))
+    assert _row(planned, 9).state is RowState.PENDING, render_report(planned)
+    assert onboard_github.writes() == []
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9, 11}))
+
+    close_requests = [
+        req
+        for req in onboard_github.api.sent
+        if req.method == "PATCH" and req.url.path.endswith("/pulls/1")
+    ]
+    assert len(close_requests) == 1
+    assert close_requests[0].content == b'{"state":"closed"}' or close_requests[
+        0
+    ].content.decode() in (
+        '{"state": "closed"}',
+        '{"state":"closed"}',
+    )
+    assert _row(report, 9).state is RowState.APPLIED, render_report(report)
+    assert "#1" in str(_row(report, 9).reason)
+    assert "closed" in str(_row(report, 9).reason).lower()
+    assert state.pulls[0]["state"] == "closed"
+
+    onboard_github.api.sent.clear()
+    again = _run(onboard_github, confirm=True, only=frozenset({9, 11}))
+    assert _states(again) == {9: P, 11: P}, render_report(again)
+    assert not any(
+        req.method == "PATCH" and "/pulls/" in req.url.path for req in onboard_github.api.sent
+    )
+
+
+def test_template_pull_request_with_file_difference_stays_open(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """A template pull request that still adds a baseline file stays open."""
+    _onboarded(onboard_github, config)
+    state = onboard_github.state
+    main = state.refs["main"]
+    without_file = {k: v for k, v in state.commits[main].items() if k != ".github/labels.yml"}
+    state.commits["c_missing"] = without_file
+    state.refs["main"] = "c_missing"
+    state.commits["pr_head"] = dict(state.commits[main])
+    state.parents["pr_head"] = ["c_missing"]
+    state.refs[TEMPLATE_BRANCH] = "pr_head"
+    state.pulls[:] = [_open_template_pull("pr_head")]
+    onboard_github.api.sent.clear()
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9}))
+
+    assert state.pulls[0]["state"] == "open"
+    assert not any(
+        req.method == "PATCH" and "/pulls/" in req.url.path for req in onboard_github.api.sent
+    )
+    assert _row(report, 9).state is not RowState.FAILED
 
 
 def test_an_owned_path_that_reads_as_no_text_is_not_written(
