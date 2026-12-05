@@ -72,7 +72,7 @@ The 16 external-request commands in `gh issue`, `gh label`, `gh milestones`, `gh
 - **THEN** no external request is made and the planned survey requests are printed
 
 ### Requirement: pr-commands-request-plans
-Each external-request command of `devops pr`, such as `pr checks`, `pr create`, `pr evidence`, `pr list`, `pr threads reply` and `pr wait`, SHALL carry the `request-plan` dry-run class. Each command SHALL expose `--dry-run`, make zero external requests during a dry run, and output its planned requests.
+Each external-request command of `devops pr`, such as `pr checks`, `pr create`, `pr evidence`, `pr list`, `pr monitor` and `pr threads reply`, SHALL carry the `request-plan` dry-run class. Each command SHALL expose `--dry-run`, make zero external requests during a dry run, and output its planned requests.
 
 #### Scenario: Dry run on pr list
 - **WHEN** user executes `devops pr list --dry-run`

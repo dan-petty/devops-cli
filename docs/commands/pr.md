@@ -122,42 +122,6 @@ devops pr evidence [OPTIONS] <number>
 
 ---
 
-## `devops pr wait`
-
-**Wait until the checks of a PR settle, then name every blocker of its merge.**
-
-Wait until the checks of a PR settle, then name every blocker of its merge.
-
-While a check runs or a Copilot review is active, it waits. Then it reports the blockers of
-the merge-readiness verdict and of its review gate (requested changes, Copilot's review, an
-approval of the head with --require-reviews). A merged or closed PR stops the wait at once.
-Exit 0: ready, or merged; 1: a check failed or could not be read; 2: another blocker, or
-closed without a merge; 3: the timeout passed first.
-
-```bash
-devops pr wait [OPTIONS] <number>
-```
-
-**Arguments:**
-
-| Argument | Type | Required | Description |
-|---|---|---|---|
-| `<number>` | `integer` | No | Pull request number. |
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--interval`, `-i` | `integer` | `60` | Polling interval in seconds between check queries. |
-| `--timeout`, `-t` | `integer` | `600` | Maximum time in seconds to wait for checks and reviews. |
-| `--settle-timeout`, `-s` | `integer` | `60` | Grace period in seconds to allow Copilot review sessions to initialize. |
-| `--require-reviews` / `--no-require-reviews` | `boolean` | `True` | Wait for active Copilot review sessions to conclude and check for unresolved threads. |
-| `--format`, `-f` | `choice (table|json|yaml|markdown)` | `table` | Output format type (json, table, yaml, yml). |
-| `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-
----
-
 ## `devops pr monitor`
 
 **Wait until the checks of a PR settle, then name every blocker of its merge.**

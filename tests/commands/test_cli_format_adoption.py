@@ -94,7 +94,6 @@ CONST_CLI_VALUE_COMMANDS: Final[frozenset[str]] = frozenset(
         "gh pr hardening-report",
         "gh pr monitor",
         "gh pr threads list",
-        "gh pr wait",
         "gh project workflows list",
         "gh rate-limit",
         "gh run list",
@@ -110,7 +109,6 @@ CONST_CLI_VALUE_COMMANDS: Final[frozenset[str]] = frozenset(
         "pr hardening-report",
         "pr monitor",
         "pr threads list",
-        "pr wait",
         "prometheus analyze",
         "repos worktrees prune",
         "repos worktrees status",
@@ -194,6 +192,6 @@ def test_negative_control_detects_missing_format_option() -> None:
 
 
 def test_value_commands_registry_is_non_empty_and_sorted() -> None:
-    """Verify CONST_CLI_VALUE_COMMANDS invariant: 132 registered value commands."""
+    """Verify CONST_CLI_VALUE_COMMANDS invariant: 130 registered value commands."""
     assert isinstance(CONST_CLI_VALUE_COMMANDS, frozenset)
-    assert len(CONST_CLI_VALUE_COMMANDS) == 132
+    assert len(CONST_CLI_VALUE_COMMANDS) == 130
