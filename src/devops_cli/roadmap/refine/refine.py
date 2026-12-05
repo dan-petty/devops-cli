@@ -5260,41 +5260,42 @@ def _refine_selected_candidates(
     failed: list[RefineFailure] = []
     for cand in candidates:
         raise_if_service_stops(f"the refine of #{cand.number}")
-        res, exc = _refine_candidate_safe(
-            store,
-            cand,
-            repo=repo,
-            source=source,
-            sha=sha,
-            client=client,
-            web=web,
-            investigator=investigator,
-            verifier=verifier,
-            max_context_tokens=max_context_tokens,
-            intake_model=intake_model,
-            frames=frames,
-            graph=graph,
-            actor=actor,
-            open_numbers=open_numbers,
-            writer=writer,
-        )
-        if exc is not None:
-            failure = _failed_item(cand, repo, exc)
-            failed.append(failure)
-            if writer is not None:
-                writer.settle(failure)
-            continue
-        if res is None:
-            continue
-        refined.append(res)
-        if res.skip_reason is None:
-            graph = graph.with_edges(
-                cand.number, _open_dependencies(open_numbers, res.proposal, cand, graph.tree)
+        with attempt_context():
+            res, exc = _refine_candidate_safe(
+                store,
+                cand,
+                repo=repo,
+                source=source,
+                sha=sha,
+                client=client,
+                web=web,
+                investigator=investigator,
+                verifier=verifier,
+                max_context_tokens=max_context_tokens,
+                intake_model=intake_model,
+                frames=frames,
+                graph=graph,
+                actor=actor,
+                open_numbers=open_numbers,
+                writer=writer,
             )
-        if res.owner_question is not None:
-            frames.setdefault(res.owner_question.hash, cand)
-        if writer is not None:
-            writer.settle(res)
+            if exc is not None:
+                failure = _failed_item(cand, repo, exc)
+                failed.append(failure)
+                if writer is not None:
+                    writer.settle(failure)
+                continue
+            if res is None:
+                continue
+            refined.append(res)
+            if res.skip_reason is None:
+                graph = graph.with_edges(
+                    cand.number, _open_dependencies(open_numbers, res.proposal, cand, graph.tree)
+                )
+            if res.owner_question is not None:
+                frames.setdefault(res.owner_question.hash, cand)
+            if writer is not None:
+                writer.settle(res)
     return refined, failed
 
 
@@ -5318,41 +5319,40 @@ def _refine_candidate_safe(
     writer: RefineWriter | None,
 ) -> tuple[RefinedItem | None, AIClientError | None]:
     """Run `refine_one_item` for one candidate inside `attempt_context` and handle gone/client errors."""
-    with attempt_context():
-        try:
-            res = refine_one_item(
-                store,
-                cand,
-                repo=repo,
-                source=source,
-                sha=sha,
-                client=client,
-                web=web,
-                investigator=investigator,
-                verifier=verifier,
-                max_context_tokens=max_context_tokens,
-                intake_model=intake_model,
-                frames=frames,
-                graph=graph,
-                actor=actor,
-                open_numbers=open_numbers,
-                begin_work=writer.begin_item if writer is not None else None,
-            )
-        except AICredentialsError as refused:
-            # A refused key says nothing about the item, so the round writes nothing to it.
-            # The error line of the item shows the outage in the result lines (#8184).
-            _log_attempt(repo, RefineFailure.of(cand, refused))
-            if writer is not None:
-                writer.finish_item(cand.number, _ATTEMPT_ERROR)
-            raise
-        except GitHubNotAnIssueError as gone:
-            gone.require_issue(cand.number)
-            if writer is not None:
-                writer.drop_unit(cand.number)
-            return None, None
-        except AIClientError as exc:
-            return None, exc
-        return res, None
+    try:
+        res = refine_one_item(
+            store,
+            cand,
+            repo=repo,
+            source=source,
+            sha=sha,
+            client=client,
+            web=web,
+            investigator=investigator,
+            verifier=verifier,
+            max_context_tokens=max_context_tokens,
+            intake_model=intake_model,
+            frames=frames,
+            graph=graph,
+            actor=actor,
+            open_numbers=open_numbers,
+            begin_work=writer.begin_item if writer is not None else None,
+        )
+    except AICredentialsError as refused:
+        # A refused key says nothing about the item, so the round writes nothing to it.
+        # The error line of the item shows the outage in the result lines (#8184).
+        _log_attempt(repo, RefineFailure.of(cand, refused))
+        if writer is not None:
+            writer.finish_item(cand.number, _ATTEMPT_ERROR)
+        raise
+    except GitHubNotAnIssueError as gone:
+        gone.require_issue(cand.number)
+        if writer is not None:
+            writer.drop_unit(cand.number)
+        return None, None
+    except AIClientError as exc:
+        return None, exc
+    return res, None
 
 
 def dry_run_refine(
