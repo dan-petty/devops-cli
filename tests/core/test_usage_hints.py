@@ -167,7 +167,7 @@ def test_cross_group_lookup_matches_whole_words_and_splits(
     assert expected_hint == _hint_after_box(result.output)
 
 
-@pytest.mark.parametrize("args", [("ai", "cost-rep"), ("ai", "repo"), ("expl",)])
+@pytest.mark.parametrize("args", [("ai", "cost-rep"), ("ai", "repom"), ("expl",)])
 def test_cross_group_lookup_ignores_prefixes(cli: CliRunnerFn, args: tuple[str, ...]) -> None:
     """Partial prefixes never trigger cross-group command hints."""
     result = cli(*args)
