@@ -347,14 +347,14 @@ def test_a_dry_run_makes_no_request_and_prints_the_read_of_the_item_and_the_job(
     ) == (0, True, True, True, True, True, [], [])
 
 
-def test_an_exported_dry_run_wins_over_confirm(
+def test_the_dry_run_state_skips_the_job_even_when_confirm_is_given(
     cli: Callable[..., Any],
     roadmap_store: InMemoryRoadmapStore,
     roadmap_store_repos: list[str],
     cluster_jobs: JobCluster,
 ) -> None:
-    # The variable DEVOPS_CLI_DRY_RUN cannot stand in for this patch (#8507): the lazy proxy adds
-    # `--dry-run` to the arguments, and `--confirm` with it is refused before the code runs.
+    # The variable DEVOPS_CLI_DRY_RUN cannot stand in for this patch (#8507, #8612): the lazy proxy
+    # adds `--dry-run` to the arguments, and `--confirm` with it is refused before the code runs.
     with patch("devops_cli.commands.roadmap_jobs.is_dry_run", return_value=True):
         result = _implement(cli, 7, "--confirm")
 

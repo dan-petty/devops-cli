@@ -6,11 +6,12 @@ runner template (`tests.support.job_templates`), not the values of a committed m
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from urllib3.exceptions import ProtocolError
+from urllib3.exceptions import ProtocolError, ReadTimeoutError
 
 from devops_cli.exceptions.k8s import ClusterJobError
 from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE
@@ -780,11 +781,66 @@ def test_the_follow_reads_the_whole_log_of_the_container_and_yields_its_lines(
     )
 
 
-def test_a_follow_of_a_log_that_breaks_raises_the_error_of_the_stream(kube: FakeCluster) -> None:
+def test_a_follow_of_a_log_that_breaks_raises_a_cluster_job_error_with_the_cause(
+    kube: FakeCluster,
+) -> None:
     kube.core.answers["read_namespaced_pod_log"] = [b"one\n", ProtocolError("Connection broken")]
 
-    with pytest.raises(ProtocolError, match="Connection broken"):
+    with pytest.raises(ClusterJobError, match="Connection broken") as raised:
         list(ClusterJobs().follow_log("job-x-1", None, timeout=900.0))
+
+    assert isinstance(raised.value.__cause__, ProtocolError)
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        pytest.param(lambda jobs: jobs.list_jobs({"implement-repo": "aaaa"}), id="list_jobs"),
+        pytest.param(lambda jobs: jobs.cronjob(RUNNER_TEMPLATE), id="cronjob"),
+        pytest.param(lambda jobs: jobs.create(["roadmap"], template=RUNNER_TEMPLATE), id="create"),
+        pytest.param(lambda jobs: jobs.patch_job("job-x", deadline=60), id="patch_job"),
+        pytest.param(lambda jobs: jobs.delete_job("job-x"), id="delete_job"),
+    ],
+)
+def test_a_silent_api_server_raises_a_cluster_job_error_with_the_cause(
+    kube: FakeCluster, call: Callable[[ClusterJobs], object]
+) -> None:
+    """The client has a read bound, so a silent API server raises urllib3's error. A caller of
+    `ClusterJobs` catches one type."""
+    timeout = ReadTimeoutError(None, "/apis/batch/v1", "Read timed out.")  # type: ignore[arg-type]
+    for method in (
+        "list_namespaced_custom_object",
+        "get_namespaced_custom_object",
+        "create_namespaced_custom_object",
+        "patch_namespaced_custom_object",
+        "delete_namespaced_custom_object",
+    ):
+        kube.custom_objects.fail(method, timeout)
+
+    with pytest.raises(ClusterJobError, match="Read timed out") as raised:
+        call(ClusterJobs())
+
+    assert raised.value.__cause__ is timeout
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        pytest.param(lambda jobs: jobs.log_tail("job-x", 10), id="log_tail"),
+        pytest.param(lambda jobs: jobs.pod_end("job-x"), id="pod_end"),
+        pytest.param(lambda jobs: jobs.newest_pod("job-x"), id="newest_pod"),
+    ],
+)
+def test_a_silent_api_server_raises_a_cluster_job_error_on_the_pod_reads(
+    kube: FakeCluster, call: Callable[[ClusterJobs], object]
+) -> None:
+    timeout = ReadTimeoutError(None, "/api/v1/pods", "Read timed out.")  # type: ignore[arg-type]
+    kube.core.fail("list_namespaced_pod", timeout)
+
+    with pytest.raises(ClusterJobError, match="Read timed out") as raised:
+        call(ClusterJobs())
+
+    assert raised.value.__cause__ is timeout
 
 
 def test_a_refused_follow_is_an_error_that_names_the_action_and_the_status(
