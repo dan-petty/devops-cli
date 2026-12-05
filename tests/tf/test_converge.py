@@ -15,7 +15,8 @@ import pytest
 from typer.testing import CliRunner
 
 from devops_cli.commands.tf import app
-from devops_cli.config.constants import CONST_TF_CONVERGE_ALLOWED_CHANGES
+from devops_cli.config import constants
+from devops_cli.config.constants import CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES
 from devops_cli.core.repo import user_data_root
 from devops_cli.exceptions import (
     DevOpsCLIError,
@@ -90,10 +91,11 @@ def _plan_json(*changes: Any) -> str:
             "resource_changes": [
                 {
                     "address": address,
+                    **({"type": more[0]["type"]} if more and "type" in more[0] else {}),
                     "change": {
                         "actions": actions,
                         "importing": importing,
-                        **(more[0] if more else {}),
+                        **({k: v for k, v in more[0].items() if k != "type"} if more else {}),
                     },
                 }
                 for address, actions, importing, *more in changes
@@ -357,7 +359,26 @@ def test_counts_rule_allows_imports_and_the_one_known_change() -> None:
         ([("x.swap", ["delete", "create"], False)], "add x.swap"),
         ([("x.other", ["update"], False)], "change x.other"),
         (
-            [(EMPTY_RULE_ADDRESS, ["delete", "create"], False)],
+            [("github_actions_secret.token", ["create"], False, {"type": "github_actions_secret"})],
+            "add github_actions_secret.token",
+        ),
+        (
+            [("github_actions_secret.token", ["update"], False, {"type": "github_actions_secret"})],
+            "change github_actions_secret.token",
+        ),
+        (
+            [(EMPTY_RULE_ADDRESS, ["delete"], False, {"type": "github_repository_ruleset"})],
+            f"destroy {EMPTY_RULE_ADDRESS}",
+        ),
+        (
+            [
+                (
+                    EMPTY_RULE_ADDRESS,
+                    ["delete", "create"],
+                    False,
+                    {"type": "github_repository_ruleset"},
+                )
+            ],
             f"destroy {EMPTY_RULE_ADDRESS}",
         ),
     ],
@@ -372,97 +393,57 @@ def test_counts_rule_stops_on_any_other_count(
     assert caught.value.details["step"] == "counts"
 
 
-@pytest.mark.parametrize(
-    "change",
-    [
-        _removal(enforcement="disabled"),
-        _removal(enforcement="evaluate"),
-        _removal(bypass_actors=[{"actor_id": 5, "actor_type": "Team", "bypass_mode": "always"}]),
-        _removal(conditions=[{"ref_name": [{"include": ["refs/heads/dev"], "exclude": []}]}]),
-        _removal(
-            rules=[
-                {
-                    "non_fast_forward": False,
-                    "pull_request": [{"required_approving_review_count": 0}],
-                    "required_status_checks": [],
-                }
-            ]
-        ),
-        _removal(
-            rules=[
-                {
-                    "non_fast_forward": True,
-                    "pull_request": [{"required_approving_review_count": 0}],
-                    "required_status_checks": [REAL_CHECK],
-                }
-            ]
-        ),
-        _removal(name="other"),
-        # No empty rule is removed: before and after hold the same fields.
-        {"before": _ruleset_fields([]), "after": _ruleset_fields([]), "after_unknown": {}},
-        # A change that keeps the empty rule and changes another field.
-        {
-            "before": _ruleset_fields([EMPTY_CHECK]),
-            "after": {**_ruleset_fields([EMPTY_CHECK]), "enforcement": "disabled"},
-            "after_unknown": {},
-        },
-        # A missing before and after cannot prove anything.
-        {},
-    ],
-    ids=[
-        "disabled",
-        "evaluate",
-        "bypass-actor",
-        "branch-condition",
-        "other-rule-field",
-        "real-check-added",
-        "renamed",
-        "nothing-removed",
-        "empty-rule-kept",
-        "no-detail",
-    ],
-)
-def test_counts_rule_stops_on_a_change_of_the_ruleset_that_is_not_the_empty_rule_removal(
-    change: dict[str, Any],
+def test_counts_rule_allows_update_on_second_repository_ruleset(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
 ) -> None:
-    counts = parse_plan_counts(_plan_json((EMPTY_RULE_ADDRESS, ["update"], True, change)))
+    address = 'module.repository["github-workflows"].github_repository_ruleset.main'
+    host.plan = _plan_json(
+        (address, ["update"], False, {"type": "github_repository_ruleset", **_removal()})
+    )
+
+    result = run()
+
+    assert result.counts.change == 1
+    assert len(host.tofu("apply")) == 1
+
+
+def test_counts_rule_allows_github_repository_create(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    address = 'module.repository["new-repo"].github_repository.this'
+    host.plan = _plan_json((address, ["create"], False, {"type": "github_repository"}))
+
+    result = run()
+
+    assert result.counts.add == 1
+    assert len(host.tofu("apply")) == 1
+
+
+def test_counts_rule_reads_allowed_types_from_constant(
+    host: Host,
+    rulesets: RulesetApi,
+    run: Callable[[], Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from devops_cli.tf import converge as converge_mod
+
+    monkeypatch.setattr(converge_mod, "CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES", ())
+    host.plan = _plan_json(
+        (EMPTY_RULE_ADDRESS, ["update"], True, {"type": "github_repository_ruleset", **_removal()})
+    )
 
     with pytest.raises(TFConvergeError) as caught:
-        require_allowed_counts(counts)
+        run()
 
-    assert f"change {EMPTY_RULE_ADDRESS}" in str(caught.value)
-    assert caught.value.details["step"] == "counts"
-
-
-def test_counts_rule_allows_the_removal_of_the_empty_rule_with_computed_fields_unknown() -> None:
-    change = _removal()
-    change["after_unknown"] = {"etag": True, "node_id": True}
-    change["before"]["node_id"] = "n1"
-
-    counts = parse_plan_counts(_plan_json((EMPTY_RULE_ADDRESS, ["update"], True, change)))
-
-    assert refused_resources(counts) == []
+    assert EMPTY_RULE_ADDRESS in str(caught.value)
+    assert host.tofu("apply") == []
 
 
-def test_counts_rule_keeps_a_real_check_when_it_removes_the_empty_one() -> None:
-    change = _removal(
-        rules=[
-            {
-                "non_fast_forward": True,
-                "pull_request": [{"required_approving_review_count": 0}],
-                "required_status_checks": [REAL_CHECK],
-            }
-        ]
+def test_the_allowlist_holds_only_repository_and_ruleset_types() -> None:
+    assert CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES == frozenset(
+        {"github_repository", "github_repository_ruleset"}
     )
-    change["before"]["rules"][0]["required_status_checks"] = [EMPTY_CHECK, REAL_CHECK]
-
-    counts = parse_plan_counts(_plan_json((EMPTY_RULE_ADDRESS, ["update"], True, change)))
-
-    assert refused_resources(counts) == []
-
-
-def test_the_allowlist_names_only_the_empty_rule_of_danielpetty_com() -> None:
-    assert CONST_TF_CONVERGE_ALLOWED_CHANGES == {EMPTY_RULE_ADDRESS}
+    assert not hasattr(constants, "CONST_TF_CONVERGE_ALLOWED_CHANGES")
 
 
 # ── the run: pass conditions and order ────────────────────────────────────────

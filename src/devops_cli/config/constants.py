@@ -2752,13 +2752,10 @@ CONST_TF_CONVERGE_REMOTE: Final[str] = "origin"
 CONST_TF_CONVERGE_MOVED_RULES: Final[tuple[str, ...]] = ("code_quality", "code_coverage")
 CONST_TF_CONVERGE_QUALITY_RULESET: Final[str] = "quality"
 CONST_TF_CONVERGE_MAIN_RULESET: Final[str] = "main"
-# The one resource whose change a plan may hold: the ruleset `main` of danielpetty.com holds a rule
-# of required status checks with no check, which the provider cannot write, so the plan removes it
-# (dan-petty/infra#382). The rule enforces nothing. The change must be that removal and nothing
-# else: any other field of the ruleset that differs, any other change, any add and any destroy stop
-# the command.
-CONST_TF_CONVERGE_ALLOWED_CHANGES: Final[frozenset[str]] = frozenset(
-    {'module.repository["danielpetty.com"].github_repository_ruleset.main'}
+# The Terraform resource types whose `create` and `update` changes `devops tf converge` may
+# apply after a merge (ADR 0046). Any delete, replace, or other resource type stops the run.
+CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES: Final[frozenset[str]] = frozenset(
+    {"github_repository", "github_repository_ruleset"}
 )
 # The only host of the origin of a checkout, over https or ssh. A clone of another host, or a local
 # path, can hold other code under the name dan-petty/infra.
@@ -3939,7 +3936,7 @@ CONST_ROADMAP_ALTERNATIVES_MAINTAINED_DAYS: Final[int] = 365
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384
 # The ADRs of a repository, as the check reads them (#3505, #5049): the directory that holds them,
 # and the most tokens of their titles and options that reach the model with an item.
-# The 35 ADRs in force of this repository hold 9972 tokens of options; the cap keeps at least a 1000-token margin.
+# The 36 ADRs in force of this repository hold 10194 tokens of options; the cap keeps at least a 1000-token margin.
 CONST_ROADMAP_ADR_DIRECTORY: Final[str] = "docs/adr"
 CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 11300
 # The class of error that the job records for a reply it refused (#2949): a refusal raises no

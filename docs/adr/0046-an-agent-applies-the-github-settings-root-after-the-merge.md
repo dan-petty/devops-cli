@@ -1,9 +1,10 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-03
 decision-makers: [owner]
 issue: 8160
 amends: ["0041"]
+body-hash: 5c9e948c2200b7837c7107189a5098dc20d3941a6967ac9f0ac71b8fb758400b
 ---
 
 # An agent applies the GitHub settings root after the merge
@@ -38,7 +39,7 @@ This replaces the last bullet of section 5 of ADR 0041 for one root. The CI appl
 
 - `devops tf converge <root>` runs in order: preflight, the move of the rules to `quality`, `tofu init`, `tofu plan -out`, the check of the counts, `tofu apply` of that saved plan, and the drift check. Each step is safe to run twice.
 - The root is `tf/github/dan-petty` only. The checkout is dan-petty/infra on `main` at `origin/main` with a clean tree. The same checks hold for a person and for an agent. The origin is on `github.com` over https or ssh, so a clone of other code cannot take the name. `git fetch` must exit 0, so a stale `origin/main` never passes. An ignored file other than `.terraform` makes the tree not clean, because OpenTofu reads `terraform.tfvars`.
-- The plan file is made in the same run, and the apply starts only after the counts check passed. The counts are 0 to add, 0 to destroy, and one change: the removal of the empty rule of required status checks from the ruleset `main` of `danielpetty.com` (dan-petty/infra#382). The command compares `before` and `after`, so a change of `enforcement`, `conditions`, `bypass_actors` or another rule stops the run. A text that is no plan stops the run.
+- The plan file is made in the same run, and the apply starts only after the counts check passed. The counts allow 0 deletes, 0 replaces (`delete` with `create`), and `create` or `update` changes only for resource types in `CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES` (`github_repository` and `github_repository_ruleset`). Any delete, replace, or other resource type stops the run before the apply. A text that is no plan stops the run.
 - The first apply changes no setting rule. The move creates `quality` with the same branch condition, enforcement `active` and no bypass actor before it edits `main`, so each rule stays in force. An existing `quality` must hold each moved rule, be `active`, have the conditions of `main` and no bypass actor, or the run stops before it writes. The old `main` goes to `ruleset-backup` under the user data root first, outside every checkout, so it never makes the tree dirty.
 - The move runs before the plan, because a plan before it would show the removal of both rules and would not be the plan to apply. A later stop (`init`, `plan`, the counts) leaves the move done, and a stop in one repository leaves the earlier ones moved. Each rule stays in force: `quality` exists before `main` loses a rule. A stop between the two writes leaves a rule in force twice, and the next run writes `main` only.
 - The writes of the move use the GitHub session inside the command. `devops gh api` still refuses an agent write to a ruleset, and `devops tf apply` and `devops tf destroy` still refuse an agent. The setting `tf.stacks[].agent_access` does not change.
