@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 import yaml
 
-from devops_cli.roadmap.run import STATUS_LANE_ROWS, run_due_jobs
+from devops_cli.roadmap.run import NO_MODEL_ROWS, run_due_jobs
 from devops_cli.roadmap.stores.store import (
     CloseReason,
     GitHubState,
@@ -38,8 +38,8 @@ from tests.support.roadmap_stage import STAGE_REPO, StageRepo
 
 pytestmark = pytest.mark.usefixtures("keyring_store", "app_slug", "cluster")
 
-IMPLEMENT_ROW = next(row for row in STATUS_LANE_ROWS if row.name == "implement")
-WATCH_ROW = next(row for row in STATUS_LANE_ROWS if row.name == "watch")
+IMPLEMENT_ROW = next(row for row in NO_MODEL_ROWS if row.name == "implement")
+WATCH_ROW = next(row for row in NO_MODEL_ROWS if row.name == "watch")
 HEAD = "a" * 40
 DELIVERY_PULL = 7
 CRONJOBS = ("batch", "v1", "cronjobs")

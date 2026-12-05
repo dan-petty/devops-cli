@@ -5,11 +5,11 @@ The Service row `pr_conflicts` finds each ready delivery pull request that has m
 
 ## Requirements
 
-### Requirement: The status lane runs the conflict row last
-The status lane SHALL hold a row named `pr_conflicts` after `cloudflare_status`. The row SHALL need no clone, SHALL call no model, and SHALL be due on a first run and every `DEFAULT_ROADMAP_PR_CONFLICTS_INTERVAL_MINUTES` minutes.
+### Requirement: The due table runs the conflict row after cloudflare_status
+`NO_MODEL_ROWS` SHALL hold a row named `pr_conflicts` after `cloudflare_status`. The row SHALL need no clone, SHALL call no model, and SHALL be due on a first run and every `DEFAULT_ROADMAP_PR_CONFLICTS_INTERVAL_MINUTES` minutes.
 
-#### Scenario: The status lane table
-- **WHEN** the status lane table is read
+#### Scenario: The due table order
+- **WHEN** `DEFAULT_DUE_TABLE` (`NO_MODEL_ROWS`) is read
 - **THEN** its last two rows are `cloudflare_status` and `pr_conflicts`, and `pr_conflicts` needs no clone and is due on a first run
 
 ### Requirement: The row judges only delivery pull requests

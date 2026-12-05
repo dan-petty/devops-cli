@@ -38,23 +38,23 @@ The Service SHALL create the one series of `devops_cli_service_budget_holds_tota
 The Service SHALL add 1 to `devops_cli_service_jobs_total` with the labels `repo`, `lane`, `row` and `result` for each row of a lane that ends in the roadmap run. A scoped update SHALL add 1 with the name of its job as the label `row`. The Service SHALL NOT count a lane batch as one job. The label `result` SHALL be `success`, `error` or `stopped`. A row or a scoped update that the stop of the Service ends SHALL count under `stopped`, and not under `error`.
 
 #### Scenario: A row that succeeds
-- **WHEN** the status lane runs the row `metrics` for `example/app` and the row succeeds
-- **THEN** the job counter for `repo` `example/app`, `lane` `status`, `row` `metrics` and `result` `success` grows by 1
+- **WHEN** `NO_MODEL_ROWS` runs the row `metrics` for `example/app` and the row succeeds
+- **THEN** the job counter for `repo` `example/app`, `lane` `metrics`, `row` `metrics` and `result` `success` grows by 1
 
 #### Scenario: Two rows of one batch
-- **WHEN** one round of the status lane runs the rows `metrics` and `implement`, and both fail
+- **WHEN** one round of `NO_MODEL_ROWS` runs the rows `metrics` and `implement`, and both fail
 - **THEN** the job counter for each row with `result` `error` grows by 1, and no series counts the batch
 
 #### Scenario: A row that the stop of the Service ends
-- **WHEN** the stop of the Service ends the row `implement` of the status lane
+- **WHEN** the stop of the Service ends the row `implement` of `NO_MODEL_ROWS`
 - **THEN** the job counter of that row with `result` `stopped` grows by 1, and the counter with `result` `error` does not change
 
 ### Requirement: The job failure alert reads each row
 `RoadmapServiceJobsFailing` SHALL group and join on `repo`, `lane` and `row`, so that a success of another row of the lane does not hide a row whose jobs all failed.
 
 #### Scenario: A row fails while another row of its lane succeeds
-- **WHEN** `promtool test rules` evaluates a status lane whose row `implement` fails each round and whose row `metrics` succeeds
-- **THEN** `RoadmapServiceJobsFailing` fires with the labels `repo`, `lane` `status` and `row` `implement`
+- **WHEN** `promtool test rules` evaluates a `metrics` lane whose row `implement` fails each round and whose row `metrics` succeeds
+- **THEN** `RoadmapServiceJobsFailing` fires with the labels `repo`, `lane` `metrics` and `row` `implement`
 
 ### Requirement: Alerts read a counter that starts at zero with increase
 The alerts `RoadmapServiceWebhooksRejected` and `RoadmapServiceSelfDeliveriesHigh` SHALL read their counter with `increase()` and no `offset` term, because the Service starts each label set at zero.
@@ -82,7 +82,7 @@ The dashboard `k8s/devops/dashboards/devops-cli.json` SHALL have the row "Roadma
 - **THEN** it has one query for `devops_cli_service_budget_spent_requests` and one for `devops_cli_service_budget_limit_requests`
 
 ### Requirement: A status read fails its own row
-The status lane SHALL read the GitHub status page in the row `github_status` and the Cloudflare status page in the row `cloudflare_status`. The row `metrics` SHALL read the project metrics only. A row SHALL catch no error of its read, and each row SHALL have its own entry in `schedule.json`, in the record of failed rounds and in the label `row`. A failed read SHALL NOT change the result, the stamp or the suspension of another row.
+The `NO_MODEL_ROWS` due-table group SHALL read the GitHub status page in the row `github_status` and the Cloudflare status page in the row `cloudflare_status`. The row `metrics` SHALL read the project metrics only. A row SHALL catch no error of its read, and each row SHALL have its own entry in `schedule.json`, in the record of failed rounds and in the label `row`. A failed read SHALL NOT change the result, the stamp or the suspension of another row.
 
 #### Scenario: One status read fails
 - **WHEN** the GitHub status page does not answer and the Cloudflare status page answers in the same round
@@ -160,15 +160,15 @@ The Service SHALL create each bounded label set of its implement pipeline counte
 The Service SHALL add 1 to `devops_cli_service_round_failures_total` with the labels `repo` and `lane` each time a round of a lane or a scoped update ends with an error that is not the stop of the Service. The Service SHALL create each `repo` and `lane` label set of the counter at zero when it starts. The Service SHALL NOT count a round that the stop of the Service ends.
 
 #### Scenario: A round that fails before its first row
-- **WHEN** the status lane runs a round for `example/app` and the job of the round raises an error before any row runs
-- **THEN** the round failure counter with `repo` `example/app` and `lane` `status` grows by 1, and no series of the job counter grows for that round
+- **WHEN** `NO_MODEL_ROWS` runs a round for `example/app` and the job of the round raises an error before any row runs
+- **THEN** the round failure counter with `repo` `example/app` and `lane` `metrics` grows by 1, and no series of the job counter grows for that round
 
 #### Scenario: The counter exists at zero after start
 - **WHEN** the Service starts with the repositories `example/app` and `example/tools`
 - **THEN** the round failure counter exists at 0 for each repository and each lane of `service.lanes`
 
 #### Scenario: A round that the stop of the Service ends
-- **WHEN** the stop of the Service ends a round of the status lane
+- **WHEN** the stop of the Service ends a round of `NO_MODEL_ROWS`
 - **THEN** the round failure counter does not change
 
 ### Requirement: The rounds failing alert fires when a lane fails before any row runs
@@ -176,7 +176,7 @@ The Service SHALL add 1 to `devops_cli_service_round_failures_total` with the la
 
 #### Scenario: Rounds fail and no row of the lane runs
 - **WHEN** `promtool test rules` evaluates a lane of `example/app` whose round failure counter grows and whose job counter does not grow
-- **THEN** `RoadmapServiceRoundsFailing` fires with the labels `repo` `example/app` and `lane` `status`
+- **THEN** `RoadmapServiceRoundsFailing` fires with the labels `repo` `example/app` and `lane` `metrics`
 
 #### Scenario: A row of the lane runs while the rounds fail
 - **WHEN** `promtool test rules` evaluates a lane whose round failure counter grows and whose row `metrics` succeeds in the same hour

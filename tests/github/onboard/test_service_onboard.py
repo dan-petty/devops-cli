@@ -27,7 +27,7 @@ from devops_cli.github.onboard.service_onboard import (
     run_onboard_managed_repos,
 )
 from devops_cli.github.session import get_github_session, reset_github_session
-from devops_cli.roadmap.run import STATUS_LANE_ROWS, run_due_jobs
+from devops_cli.roadmap.run import NO_MODEL_ROWS, run_due_jobs
 from devops_cli.roadmap.stores.store import encode_job_record, with_record
 from tests.support.fakes.github import github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -106,7 +106,7 @@ def _as_other_jobs_write(report: str, section: str) -> str:
 
 
 def test_onboard_row_lives_on_status_lane_without_clone() -> None:
-    row = next(row for row in STATUS_LANE_ROWS if row.name == "onboard")
+    row = next(row for row in NO_MODEL_ROWS if row.name == "onboard")
 
     assert (row.needs_clone, row.first_run_due, row.interval) == (
         False,
@@ -525,14 +525,14 @@ def test_due_table_runs_onboard_row_for_managed_repo(
             "release_app_client_id": "Iv23example",
         },
     )
-    onboard_row = next(row for row in STATUS_LANE_ROWS if row.name == "onboard")
+    onboard_row = next(row for row in NO_MODEL_ROWS if row.name == "onboard")
     store = InMemoryRoadmapStore()
 
     ran = run_due_jobs(
         REPO,
         store,
         {POLL_KEY: 1},
-        table=lane_table(STATUS_LANE_ROWS, onboard=onboard_row.runner),
+        table=lane_table(NO_MODEL_ROWS, onboard=onboard_row.runner),
         data_dir=tmp_path,
     )
 

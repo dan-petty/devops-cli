@@ -20,7 +20,7 @@ from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE, repository_label
 from devops_cli.k8s.cluster_job_api import ClusterJobs
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.implement.implement_deadline import manage_deadlines
-from devops_cli.roadmap.run import STATUS_LANE_ROWS
+from devops_cli.roadmap.run import NO_MODEL_ROWS
 from devops_cli.roadmap.stores.store import ImplementRecordKey
 from devops_cli.telemetry.tracer import get_tracer, reset_tracer
 from tests.support.fakes.clock import ClockFake
@@ -40,7 +40,7 @@ from tests.support.roadmap_stage import STAGE_REPO, StageRepo
 
 pytestmark = pytest.mark.usefixtures("keyring_store", "app_slug", "openspec_passes")
 
-IMPLEMENT_ROW = next(row for row in STATUS_LANE_ROWS if row.name == "implement")
+IMPLEMENT_ROW = next(row for row in NO_MODEL_ROWS if row.name == "implement")
 JOBS = ("batch", "v1", "jobs")
 CRONJOBS = ("batch", "v1", "cronjobs")
 LABELS = {"implement-repo": repository_label(STAGE_REPO)}

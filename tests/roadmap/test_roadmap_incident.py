@@ -597,9 +597,9 @@ def test_run_incident_adapter_skips_empty_repo_and_delegates(
 ) -> None:
     """The registered `incident` row skips empty repos and delegates to `run_incident_job` (#5477)."""
     from devops_cli.roadmap import incident as incident_mod
-    from devops_cli.roadmap.run import STATUS_LANE_ROWS, JobOutcome
+    from devops_cli.roadmap.run import NO_MODEL_ROWS, JobOutcome
 
-    incident_row = next(row for row in STATUS_LANE_ROWS if row.name == "incident")
+    incident_row = next(row for row in NO_MODEL_ROWS if row.name == "incident")
     assert incident_row.runner(repo="") == JobOutcome()
 
     called: list[tuple[str, str, datetime | None]] = []

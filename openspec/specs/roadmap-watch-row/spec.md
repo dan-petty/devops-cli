@@ -5,11 +5,11 @@ Observe all open plan and delivery pull requests for a repository with batched G
 
 ## Requirements
 
-### Requirement: The status lane runs the watch row
-The status lane SHALL hold a row named `watch` that replaces `pr_conflicts`. The row SHALL need no clone, SHALL call no model, and SHALL be due on a first run and every `DEFAULT_ROADMAP_WATCH_INTERVAL_MINUTES` minutes.
+### Requirement: NO_MODEL_ROWS holds the watch row
+`NO_MODEL_ROWS` SHALL hold a row named `watch` that replaces `pr_conflicts`. The row SHALL need no clone, SHALL call no model, and SHALL be due on a first run and every `DEFAULT_ROADMAP_WATCH_INTERVAL_MINUTES` minutes.
 
-#### Scenario: The status lane table holds watch
-- **WHEN** the status lane table is read
+#### Scenario: The due table holds watch
+- **WHEN** `DEFAULT_DUE_TABLE` (`NO_MODEL_ROWS`) is read
 - **THEN** it holds `watch` and not `pr_conflicts`, and `watch` needs no clone and is due on a first run
 
 ### Requirement: Watch reads open roadmap pull requests with one GraphQL query

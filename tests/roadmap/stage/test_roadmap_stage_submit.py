@@ -36,7 +36,7 @@ from devops_cli.k8s.cluster_job import (
 )
 from devops_cli.roadmap import run
 from devops_cli.roadmap.job_launcher import CREATED_AT_ANNOTATION
-from devops_cli.roadmap.run import MODEL_LANE_ROWS, STATUS_LANE_ROWS, JobOutcome
+from devops_cli.roadmap.run import MODEL_ROWS, NO_MODEL_ROWS, JobOutcome
 from devops_cli.roadmap.stage.stage_job import JobCheckIn, recorded_check_in
 from devops_cli.roadmap.stage.stage_left_out import LeftOutKind
 from devops_cli.roadmap.stage.stage_submit import job_name_of, run_stage_round
@@ -56,7 +56,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
-STAGE_ROW = next(row for row in STATUS_LANE_ROWS if row.name == "stage")
+STAGE_ROW = next(row for row in NO_MODEL_ROWS if row.name == "stage")
 JOBS = ("batch", "v1", "jobs")
 CRONJOBS = ("batch", "v1", "cronjobs")
 REPO = RepoRef(STAGE_REPO)
@@ -241,8 +241,8 @@ def test_the_row_is_a_status_lane_submit_on_the_status_clone_and_no_model_lane_r
     and watch, so a long model-lane round never holds back a submit (#4559)."""
     cadence = STAGE_ROW.cadence
     assert (
-        [row.name for row in STATUS_LANE_ROWS],
-        [row.name for row in MODEL_LANE_ROWS],
+        [row.name for row in NO_MODEL_ROWS],
+        [row.name for row in MODEL_ROWS],
         STAGE_ROW.needs_clone,
         STAGE_ROW.first_run_due,
         None if cadence is None else cadence(RoadmapConfig()).interval_minutes,

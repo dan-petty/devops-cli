@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The cleanup step and the `cleanup` row of the status lane. They delete the orphan, rejected and App-only branches of the roadmap and judge the closed plan pull requests, with no model call. The stage row of the Service plans only.
+The cleanup step and the `cleanup` row of `NO_MODEL_ROWS`. They delete the orphan, rejected and App-only branches of the roadmap and judge the closed plan pull requests, with no model call. The stage row of the Service plans only.
 
 ## Requirements
 
@@ -17,8 +17,8 @@ The change SHALL add the cleanup as one roadmap step module `src/devops_cli/road
 - **WHEN** a caller runs the step without `--confirm` on a repository with an old orphan
 - **THEN** the result line plans the delete and the branch stays on `origin`
 
-### Requirement: Status-lane cleanup row
-The status lane SHALL hold the row `cleanup` in `STATUS_LANE_ROWS` after the row `stage`. The row SHALL be due every `DEFAULT_ROADMAP_CLEANUP_INTERVAL_MINUTES` minutes and on a first run, and it SHALL need a clone.
+### Requirement: No-model due table cleanup row
+`NO_MODEL_ROWS` SHALL hold the row `cleanup` after the row `stage`. The row SHALL be due every `DEFAULT_ROADMAP_CLEANUP_INTERVAL_MINUTES` minutes and on a first run, and it SHALL need a clone.
 
 #### Scenario: The row list holds cleanup
 - **WHEN** the tuple `STATUS_LANE_ROWS` is imported

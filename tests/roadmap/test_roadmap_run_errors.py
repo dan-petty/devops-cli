@@ -19,8 +19,8 @@ from devops_cli.exceptions import (
 )
 from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.roadmap.run import (
-    STATUS_LANE_ROWS,
-    TRIAGE_LANE_ROWS,
+    INTAKE_ROWS,
+    NO_MODEL_ROWS,
     JobOutcome,
     build_stub_table,
     run_due_jobs,
@@ -215,7 +215,7 @@ def test_a_service_round_needs_no_roadmap_file(
     ran: list[str] = []
     service_job(
         batch,
-        table=lane_table(STATUS_LANE_ROWS, metrics=recorded(ran, "metrics")),
+        table=lane_table(NO_MODEL_ROWS, metrics=recorded(ran, "metrics")),
         lane="metrics",
     )
     assert (ran, roadmap_store_repos) == (["metrics"], ["example/repo"])
@@ -231,7 +231,7 @@ def test_service_job_unreadable_github_roadmap_propagates_unchanged(
     batch = TriggerBatch(repo="example/repo", counts={OPENED: 1}, first_at=NOW, last_at=NOW)
 
     with pytest.raises(GitHubOperationError) as exc_info:
-        service_job(batch, table=TRIAGE_LANE_ROWS, lane="intake")
+        service_job(batch, table=INTAKE_ROWS, lane="intake")
 
     assert not isinstance(exc_info.value, ConfigurationError)
 

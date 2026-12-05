@@ -25,7 +25,7 @@ from devops_cli.roadmap.retitle import (
     render_retitle_plan,
     retitle_items,
 )
-from devops_cli.roadmap.run import MODEL_LANE_ROWS
+from devops_cli.roadmap.run import MODEL_ROWS
 from devops_cli.roadmap.stores.store import ItemField
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 
@@ -191,7 +191,7 @@ def test_the_service_row_corrects_a_security_title_before_the_stage_row(
 ) -> None:
     monkeypatch.setattr("devops_cli.roadmap.run.build_retitle_model", FakeModel)
     number = _item(store, SHORT)
-    row = next(row for row in MODEL_LANE_ROWS if row.name == "retitle")
+    row = next(row for row in MODEL_ROWS if row.name == "retitle")
 
     row.runner(store=store, repo=REPO)
 

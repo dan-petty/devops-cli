@@ -18,9 +18,9 @@ from devops_cli.ai.client import LLMClient
 from devops_cli.config.settings import AIConfig
 from devops_cli.exceptions.roadmap import RoadmapRunError
 from devops_cli.roadmap.run import (
-    MODEL_LANE_ROWS,
-    STATUS_LANE_ROWS,
-    TRIAGE_LANE_ROWS,
+    INTAKE_ROWS,
+    MODEL_ROWS,
+    NO_MODEL_ROWS,
     FailureLedger,
     JobOutcome,
     run_due_jobs,
@@ -75,7 +75,7 @@ def test_the_alternatives_row_follows_refine_and_is_due_every_239_minutes_and_by
         return poll_round(
             seeded_store,
             tmp_path,
-            table=lane_table((*TRIAGE_LANE_ROWS, *MODEL_LANE_ROWS)),
+            table=lane_table((*INTAKE_ROWS, *MODEL_ROWS)),
             batch=batch,
         )
 
@@ -130,7 +130,7 @@ def test_the_dry_run_of_the_cli_lists_the_read_of_the_newest_issue(
     assert (events > -1, newest > events) == (True, True)
 
 
-RELEASE_COMMENTS_ROW = next(row for row in STATUS_LANE_ROWS if row.name == "release_comments")
+RELEASE_COMMENTS_ROW = next(row for row in NO_MODEL_ROWS if row.name == "release_comments")
 
 
 def test_the_release_comments_row_calls_no_model_needs_no_clone_and_is_due_every_eleven_minutes() -> (
@@ -141,7 +141,7 @@ def test_the_release_comments_row_calls_no_model_needs_no_clone_and_is_due_every
         RELEASE_COMMENTS_ROW.needs_clone,
         RELEASE_COMMENTS_ROW.first_run_due,
         RELEASE_COMMENTS_ROW.interval,
-        "release_comments" in [row.name for row in MODEL_LANE_ROWS],
+        "release_comments" in [row.name for row in MODEL_ROWS],
     ) == (False, True, timedelta(minutes=11), False)
 
 
@@ -239,7 +239,7 @@ def test_rounds_with_a_404_on_a_new_release_up_to_the_limit_suspend_no_row(
                 image_repo,
                 store,
                 batch={POLL_KEY: 1},
-                table=lane_table(STATUS_LANE_ROWS, release_comments=run_release_comments_adapter),
+                table=lane_table(NO_MODEL_ROWS, release_comments=run_release_comments_adapter),
                 data_dir=tmp_path / str(step),
                 now=NOW + timedelta(minutes=step),
                 failures=failures,
@@ -289,8 +289,8 @@ def test_each_row_runs_in_a_child_span_of_the_round(
     `service.row` and `service.result` (#5415)."""
     from devops_cli.telemetry import trace_span
 
-    retitle_row = next(row for row in MODEL_LANE_ROWS if row.name == "retitle")
-    table = lane_table((*TRIAGE_LANE_ROWS, retitle_row))
+    retitle_row = next(row for row in MODEL_ROWS if row.name == "retitle")
+    table = lane_table((*INTAKE_ROWS, retitle_row))
 
     with trace_span(f"service.job {REPO}", attributes={"service.repo": REPO}):
         ran = run_due_jobs(
@@ -327,7 +327,7 @@ def test_a_failed_row_span_has_status_error(
     def _boom(**_: Any) -> JobOutcome:
         raise RuntimeError("boom")
 
-    table = lane_table(TRIAGE_LANE_ROWS, intake=_boom)
+    table = lane_table(INTAKE_ROWS, intake=_boom)
 
     with (
         trace_span(f"service.job {REPO}", attributes={"service.repo": REPO}),
@@ -370,7 +370,7 @@ def test_a_row_span_is_the_parent_of_its_model_requests(
         client.chat("secret-system-prompt", "secret-user-prompt", use_cache=False)
         return JobOutcome()
 
-    refine_row = next(row for row in MODEL_LANE_ROWS if row.name == "refine")
+    refine_row = next(row for row in MODEL_ROWS if row.name == "refine")
     table = lane_table((refine_row,), refine=_refine_call)
 
     with trace_span(f"service.job {REPO}", attributes={"service.repo": REPO}):

@@ -87,7 +87,7 @@ The implement job SHALL leave out a Planned item whose title summary is longer t
 - **THEN** the inbox output includes the item
 
 ### Requirement: A Service row runs the job
-The model lane SHALL hold a row named `retitle` just before `stage`, and `DEFAULT_DUE_TABLE` SHALL include it.
+`MODEL_ROWS` SHALL hold a row named `retitle` before `refine`, and `DEFAULT_DUE_TABLE` SHALL include it.
 
 #### Scenario: Row order
 - **WHEN** `MODEL_LANE_ROWS` is read.

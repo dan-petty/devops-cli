@@ -18,9 +18,9 @@ import pytest
 from devops_cli.config.constants import CONST_SERVICE_METRIC_QUEUE_DEPTH
 from devops_cli.config.settings import ServiceConfig
 from devops_cli.roadmap.run import (
-    MODEL_LANE_ROWS,
-    STATUS_LANE_ROWS,
-    TRIAGE_LANE_ROWS,
+    INTAKE_ROWS,
+    MODEL_ROWS,
+    NO_MODEL_ROWS,
     JobOutcome,
     JobRow,
     run_due_jobs,
@@ -92,7 +92,7 @@ def test_a_poll_of_the_lanes_of_the_rows_that_call_no_model_reads_no_change_and_
     github = service_github(labeled_changes(2, "alice"))
     serve_over(tmp_path, monkeypatch, github)
     jobs = service_jobs(tmp_path)
-    for lane in _lanes_within(jobs, STATUS_LANE_ROWS):
+    for lane in _lanes_within(jobs, NO_MODEL_ROWS):
         jobs[lane](POLL)
     assert [args for args in github.calls if "rate_limit" not in " ".join(args)] == []
 
@@ -116,7 +116,7 @@ def test_a_poll_of_the_lanes_of_the_model_rows_when_not_due_reads_no_change_and_
         split=recent,
     )
     jobs = service_jobs(tmp_path)
-    for lane in _lanes_within(jobs, MODEL_LANE_ROWS):
+    for lane in _lanes_within(jobs, MODEL_ROWS):
         jobs[lane](POLL)
     assert [args for args in github.calls if "rate_limit" not in " ".join(args)] == []
 
@@ -131,7 +131,7 @@ def test_each_lane_reads_every_issue_through_its_own_snapshot(
     writer. Each local file sits under the shared tier of the process (#4668)."""
     github = service_github([])
     serve_over(tmp_path, monkeypatch, github, stamped=False)
-    rows = (*STATUS_LANE_ROWS, *TRIAGE_LANE_ROWS, *MODEL_LANE_ROWS)
+    rows = (*NO_MODEL_ROWS, *INTAKE_ROWS, *MODEL_ROWS)
     recent = datetime.now(UTC) - timedelta(minutes=1)
     stamp_successes(tmp_path, **{row.name: recent for row in rows})
     snapshots: list[SnapshotStore | None] = []
@@ -172,7 +172,7 @@ def test_a_lane_round_with_a_kept_snapshot_reads_only_the_changed_issues(
         )
     )
     recent = datetime.now(UTC) - timedelta(minutes=1)
-    others = {row.name: recent for row in STATUS_LANE_ROWS if row.name != "watch"}
+    others = {row.name: recent for row in NO_MODEL_ROWS if row.name != "watch"}
     jobs = service_jobs(tmp_path)
     lane = jobs[_lane_of(jobs, "watch")]
     for _ in range(2):
@@ -214,15 +214,13 @@ def test_a_blocked_model_lane_holds_back_none_of_the_status_lanes_rounds(
         "status": partial(
             service_job,
             table=lane_table(
-                STATUS_LANE_ROWS,
+                NO_MODEL_ROWS,
                 metrics=recorded(measured, "metrics"),
                 implement=recorded(measured, "implement", implement),
             ),
             lane="status",
         ),
-        "model": partial(
-            service_job, table=lane_table(MODEL_LANE_ROWS, refine=refine), lane="model"
-        ),
+        "model": partial(service_job, table=lane_table(MODEL_ROWS, refine=refine), lane="model"),
     }
     manager = ServiceManager(
         ServiceConfig(repos=[REPO]), {}, lanes, lambda: datetime.now(UTC), asyncio.sleep
@@ -326,12 +324,8 @@ def test_opened_issue_webhook_runs_triage_lane_while_model_lane_blocked_and_repo
         return JobOutcome()
 
     lanes = {
-        "triage": partial(
-            service_job, table=lane_table(TRIAGE_LANE_ROWS, intake=intake), lane="triage"
-        ),
-        "model": partial(
-            service_job, table=lane_table(MODEL_LANE_ROWS, refine=refine), lane="model"
-        ),
+        "triage": partial(service_job, table=lane_table(INTAKE_ROWS, intake=intake), lane="triage"),
+        "model": partial(service_job, table=lane_table(MODEL_ROWS, refine=refine), lane="model"),
     }
     manager = ServiceManager(
         ServiceConfig(repos=[REPO]), {}, lanes, lambda: datetime.now(UTC), asyncio.sleep
@@ -375,7 +369,7 @@ def test_the_implement_row_is_due_on_the_status_lane_by_its_interval_and_by_no_h
 
     def ran(batch: dict[tuple[str, str, str], int], **stamps: datetime) -> tuple[str, ...]:
         stamp_successes(tmp_path, **stamps)
-        return poll_round(seeded_store, tmp_path, table=lane_table(STATUS_LANE_ROWS), batch=batch)
+        return poll_round(seeded_store, tmp_path, table=lane_table(NO_MODEL_ROWS), batch=batch)
 
     fresh = {
         "metrics": NOW - timedelta(minutes=1),
@@ -429,7 +423,7 @@ def test_each_lanes_success_stays_in_schedule_json_when_their_rounds_interleave(
             REPO,
             seeded_store,
             batch={POLL_KEY: 1},
-            table=lane_table(TRIAGE_LANE_ROWS),
+            table=lane_table(INTAKE_ROWS),
             data_dir=tmp_path,
             now=later,
         )
@@ -437,7 +431,7 @@ def test_each_lanes_success_stays_in_schedule_json_when_their_rounds_interleave(
             REPO,
             seeded_store,
             batch={POLL_KEY: 1},
-            table=lane_table(MODEL_LANE_ROWS),
+            table=lane_table(MODEL_ROWS),
             data_dir=tmp_path,
             now=later,
         )
@@ -451,7 +445,7 @@ def test_each_lanes_success_stays_in_schedule_json_when_their_rounds_interleave(
         REPO,
         seeded_store,
         batch={POLL_KEY: 1},
-        table=lane_table(STATUS_LANE_ROWS, metrics=metrics),
+        table=lane_table(NO_MODEL_ROWS, metrics=metrics),
         data_dir=tmp_path,
         now=NOW,
     )

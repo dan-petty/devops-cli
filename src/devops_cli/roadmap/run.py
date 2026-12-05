@@ -1247,7 +1247,7 @@ def _run_onboard_adapter(
     return JobOutcome()
 
 
-STATUS_LANE_ROWS: tuple[JobRow, ...] = (
+NO_MODEL_ROWS: tuple[JobRow, ...] = (
     JobRow(
         name="metrics",
         cadence=attrgetter("metrics"),
@@ -1337,10 +1337,10 @@ the one that deletes the orphan, rejected and App-only branches (#5026),
 the one that opens the pull request of a pushed delivery branch that has none (#5974),
 the one that comments a release on its issues, which talks to GitHub, the registry and the Kubernetes API,
 and the two that read the GitHub and the Cloudflare status page, one row each, so a failed read fails its own row (#4052).
-The model runs in the Job, so a model-lane round that is still running never delays the rows (#2757, #2865).
+The model runs in the Job, so a slow model row never delays these rows (#2757, #2865).
 `watch` follows `implement`, `stage` follows `watch`, `cleanup` follows `stage`, and `open` follows `cleanup`. `release_comments` and the two status reads come last."""
 
-TRIAGE_LANE_ROWS: tuple[JobRow, ...] = (
+INTAKE_ROWS: tuple[JobRow, ...] = (
     JobRow(
         name="intake",
         cadence=attrgetter("intake"),
@@ -1352,7 +1352,7 @@ TRIAGE_LANE_ROWS: tuple[JobRow, ...] = (
 )
 """The row that runs intake, in a lane of its own in the Service (#1534, #5553)."""
 
-MODEL_LANE_ROWS: tuple[JobRow, ...] = (
+MODEL_ROWS: tuple[JobRow, ...] = (
     JobRow(
         name="retitle",
         interval=timedelta(minutes=DEFAULT_ROADMAP_RETITLE_INTERVAL_MINUTES),
@@ -1386,9 +1386,9 @@ MODEL_LANE_ROWS: tuple[JobRow, ...] = (
 )
 """The rows that call the model, which answers one call at a time: retitle, refine and the daily
 check for alternative tools (#2652). A stage Job plans in a pod of its own, so stage holds no place
-on this lane (#4559)."""
+in `MODEL_ROWS` (#4559)."""
 
-DEFAULT_DUE_TABLE: tuple[JobRow, ...] = (*STATUS_LANE_ROWS, *TRIAGE_LANE_ROWS, *MODEL_LANE_ROWS)
+DEFAULT_DUE_TABLE: tuple[JobRow, ...] = (*NO_MODEL_ROWS, *INTAKE_ROWS, *MODEL_ROWS)
 """Every row, the rows that call no model first: what `devops roadmap run` runs in one round. In
 the Service, each row runs in a lane of its own by default (`service_lanes`, #5553)."""
 
@@ -2565,10 +2565,10 @@ def retire_lane_state(
 
 __all__ = [
     "DEFAULT_DUE_TABLE",
-    "MODEL_LANE_ROWS",
+    "INTAKE_ROWS",
+    "MODEL_ROWS",
+    "NO_MODEL_ROWS",
     "SCOPED_UPDATES",
-    "STATUS_LANE_ROWS",
-    "TRIAGE_LANE_ROWS",
     "FailureLedger",
     "JobOutcome",
     "JobRow",

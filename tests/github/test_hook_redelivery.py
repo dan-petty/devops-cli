@@ -314,7 +314,7 @@ def test_the_row_asks_once_for_the_app_from_the_first_repository_of_the_service(
     """The App owns the deliveries, so a round of each repository sends one attempt for each
     delivery in total. The first repository of `service.repos` keeps the ledger at the path it
     had, so a ledger of an earlier release carries its cursor and pending guids over (#7925)."""
-    from devops_cli.roadmap.run import STATUS_LANE_ROWS, run_due_jobs
+    from devops_cli.roadmap.run import NO_MODEL_ROWS, run_due_jobs
 
     second = "example/second"
     config(service={"repos": [REPO, second]})
@@ -323,7 +323,7 @@ def test_the_row_asks_once_for_the_app_from_the_first_repository_of_the_service(
     kept = {"id": 90, "delivered_at": (NOW - timedelta(hours=1)).isoformat(), "status_code": 502}
     ledger.write_text(json.dumps({"cursor": 100, "pending": {"guid-kept": kept}}), "utf-8")
     redeliver_api.seed((101, "guid-new", 2.0, 502), (100, "guid-seen", 3.0, 200))
-    table = tuple(row for row in STATUS_LANE_ROWS if row.name == "redeliver")
+    table = tuple(row for row in NO_MODEL_ROWS if row.name == "redeliver")
 
     for repo in (second, REPO):
         run_due_jobs(
