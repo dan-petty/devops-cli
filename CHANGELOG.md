@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.300.0](https://github.com/dan-petty/devops-cli/compare/v0.299.1...v0.300.0) (2026-12-05)
+
+
+### Features
+
+* **docs:** generate the job result contract and the setting bounds ([#8633](https://github.com/dan-petty/devops-cli/issues/8633)) ([bcd173a](https://github.com/dan-petty/devops-cli/commit/bcd173a942f22224995efa5b40bc398ee8fedc3e))
+* **roadmap:** add daily project brain upkeep ([#4687](https://github.com/dan-petty/devops-cli/issues/4687)) ([#8604](https://github.com/dan-petty/devops-cli/issues/8604)) ([30fceec](https://github.com/dan-petty/devops-cli/commit/30fceec221cee742dfd949d5cebabcf61468020f))
+* **roadmap:** add optional post-attempt evaluation step ([#8632](https://github.com/dan-petty/devops-cli/issues/8632)) ([cb31d02](https://github.com/dan-petty/devops-cli/commit/cb31d02e55942a596fc4e35862b75629caf32e1a))
+
+
+### Bug Fixes
+
+* **ci:** add OCI index annotations to published containers ([#8728](https://github.com/dan-petty/devops-cli/issues/8728)) ([59b9146](https://github.com/dan-petty/devops-cli/commit/59b9146d529ea09b0ea076dba19a1e94acbfdb7d))
+* **telemetry:** log the cause of a failure at the right level ([#8603](https://github.com/dan-petty/devops-cli/issues/8603)) ([e0af994](https://github.com/dan-petty/devops-cli/commit/e0af994e24eec7bc5736fd48f54c16425a15f912))
+
+
+### Code Refactoring
+
+* **output:** move inline Rich markup to theme roles ([#4760](https://github.com/dan-petty/devops-cli/issues/4760)) ([#8582](https://github.com/dan-petty/devops-cli/issues/8582)) ([7845acc](https://github.com/dan-petty/devops-cli/commit/7845acc2fb27d5264263d198bcd45c1410ddf45a))
+
 ## [0.299.1](https://github.com/dan-petty/devops-cli/compare/v0.299.0...v0.299.1) (2026-12-05)
 
 
