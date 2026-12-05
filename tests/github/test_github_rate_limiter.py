@@ -504,6 +504,41 @@ def test_a_rate_limited_gh_makes_every_attempt_and_waits_between_them(
     )
 
 
+@pytest.mark.parametrize(
+    ("case", "max_retries", "stderr", "calls"),
+    [
+        pytest.param("negative", -1, "API rate limit exceeded", 0, id="negative-max-retries"),
+        pytest.param("plain", 2, "gh: Not Found (HTTP 404)", 1, id="plain-failure"),
+        pytest.param("zero-wait", 2, "API rate limit exceeded", 1, id="wait-of-zero"),
+    ],
+)
+def test_retry_path_without_a_backoff_makes_the_attempts_it_should(
+    case: str,
+    max_retries: int,
+    stderr: str,
+    calls: int,
+    monkeypatch: pytest.MonkeyPatch,
+    clock: ClockFake,
+    process_fake: ProcessFake,
+) -> None:
+    """No attempt for `max_retries < 0` (exit status 1), one attempt for a failure that is not a
+    rate limit, and one for a rate limit whose wait is 0: none of them waits or retries."""
+    limiter = get_github_rate_limiter()
+    monkeypatch.setattr(limiter, "min_interval", 0.01)
+    if case == "zero-wait":
+        monkeypatch.setattr(limiter, "secondary_rate_wait", 0.0)
+        monkeypatch.setattr(limiter, "secondary_max_cap", 0.0)
+    process_fake.answer(["gh", "api", "issues"], ProcessAnswer(returncode=1, stderr=stderr))
+
+    res = run_gh(["api", "issues"], max_retries=max_retries)
+
+    assert (res.returncode, len(process_fake.calls), max(clock.waits, default=0.0) < 1.0) == (
+        1,
+        calls,
+        True,
+    )
+
+
 def test_a_retry_after_header_past_the_maximum_wait_raises_after_one_attempt(
     monkeypatch: pytest.MonkeyPatch, clock: ClockFake, process_fake: ProcessFake
 ) -> None:

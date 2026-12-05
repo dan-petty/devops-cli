@@ -598,7 +598,8 @@ def parse_rate_limit_headers(headers: Mapping[str, str]) -> dict[str, Any]:
 def parse_gh_include_output(stdout: str) -> tuple[str, dict[str, str], str]:
     """Split the output of `gh api --include` into its status line, its headers and its body.
 
-    The headers have lower-case names. A line of the body is never a header.
+    The headers have lower-case names. Only the first header block is read: for `--paginate`
+    output, that is the headers of page 1. A line of the body is never a header.
     """
     answer = stdout.replace("\r\n", "\n")
     head, _, body = answer.partition("\n\n")
