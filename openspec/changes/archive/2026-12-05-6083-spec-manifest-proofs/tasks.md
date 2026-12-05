@@ -4,6 +4,6 @@
 - [x] 1.3 Rewrite config, workflow, label, lockfile, and CSS theme scenarios (`ai-benchmark-ranking`, `branch-name-hook`, `coverage-branch-measurement`, `design-tokens`, `docs-cli-reference`, `github-pages`, `pr-hardening-audit`, `roadmap-item-labels`, `uv-malware-check`)
 
 ## 2. Verification
-- [ ] 2.1 Archive `6083-spec-manifest-proofs` with `uv run devops openspec archive 6083-spec-manifest-proofs`
-- [ ] 2.2 Run `uv run pre-commit run openspec-validate --all-files --hook-stage manual` and `uv run pre-commit run docs-check --all-files --hook-stage manual`
-- [ ] 2.3 Verify every changed capability holds 80 or fewer requirements and record the after-census count
+- [x] 2.1 Archive `6083-spec-manifest-proofs` with `uv run devops openspec archive 6083-spec-manifest-proofs`
+- [x] 2.2 Run `uv run pre-commit run openspec-validate --all-files --hook-stage manual` and `uv run pre-commit run docs-check --all-files --hook-stage manual`
+- [x] 2.3 Verify every changed capability holds 80 or fewer requirements and record the after-census count
