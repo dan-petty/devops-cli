@@ -157,6 +157,7 @@ The roadmap lives on GitHub: the issues are its items, their labels hold their S
 - [Releases](https://github.com/dan-petty/devops-cli/releases) — The release notes, the wheel and the sdist of each release.
 - [VISION.md](docs/VISION.md) — Principles and themes.
 - [KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) — Operational edge cases and intentional design trade-offs.
+- [2026-11-05 LLM Gateway Postmortem](docs/postmortems/2026-11-05-litellm-gateway-failures.md) — SLO 3 gateway failure analysis and telemetry retention gap.
 
 ---
 

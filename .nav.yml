@@ -25,6 +25,8 @@ nav:
           - "docs/repos/*.md"
       - Cheatsheets:
           - "docs/cheatsheets/*.md"
+      - Postmortems:
+          - "docs/postmortems/*.md"
   - Guidelines:
       - Overview: docs/guidelines/index.md
       - "docs/guidelines/*.md"
