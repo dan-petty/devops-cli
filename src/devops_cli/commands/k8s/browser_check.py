@@ -26,6 +26,7 @@ from devops_cli.k8s.browser_check import (
     run_checks,
 )
 from devops_cli.k8s.cluster_job import JOB_NAMESPACE
+from devops_cli.k8s.context import resolve_context
 from devops_cli.k8s.service_probe import probe_from_pod
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import TableColumn, TablePayload, print, print_success
@@ -128,14 +129,16 @@ def k8s_browser_check(
     Service from a pod with no browser-client label, and that connect must be refused. Run it after
     each update of the Playwright release. Exits 1 when a check fails."""
     set_dry_run(dry_run)
+    # The Job and the label probe reach one cluster: the option, else the configured context.
+    resolved = resolve_context(context)
     if dry_run or is_dry_run():
         render_request_plan(
             "devops k8s browser-check would make these calls:",
-            _plan(context),
+            _plan(resolved),
             [MESSAGES.k8s.browser_check_dry_run],
         )
         return
     if in_cluster:
         _check_server(in_cluster_server())
         return
-    _check_from_cluster(context)
+    _check_from_cluster(resolved)

@@ -981,6 +981,12 @@ class K8sMessages:
     job_api_refused: str = (
         "The Kubernetes API refused to {action} in namespace devops: HTTP {status} {reason}"
     )
+    job_api_refused_why: str = "{refused}. The API server says: {message}"
+    job_call_failed: str = "A call to the Kubernetes API failed: {error}"
+    job_follow_failed: str = (
+        "Following Job {name} stopped: {error}. The Job can still run. Inspect it: "
+        "kubectl -n devops describe job/{name}"
+    )
     job_created: str = "Created Job {name}. Follow it with: kubectl -n devops logs -f job/{name}"
     job_exists: str = "Job devops/{name} exists already. No second Job was created."
     # The Kubernetes Lease that one process holds at a time (#6058).
@@ -994,11 +1000,7 @@ class K8sMessages:
         "in {seconds} s: {kind}: {error}"
     )
     job_dry_run_heading: str = (
-        "Dry run: no request was made. run-job would make these requests, in order:"
-    )
-    job_not_started: str = (
-        "Job {name} did not start within {seconds:g} s. Inspect it: "
-        "kubectl -n devops describe job/{name}"
+        "Dry run: no request was made. run-job would make these Kubernetes API calls, in order:"
     )
     job_no_exit_code: str = (
         "Job {name} reported no exit code. Inspect it: kubectl -n devops describe job/{name}"

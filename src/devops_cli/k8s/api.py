@@ -244,3 +244,19 @@ def api_error_type() -> type[Exception]:
 
     error: type[Exception] = k8s_client.ApiException
     return error
+
+
+def call_errors() -> tuple[type[Exception], ...]:
+    """The errors of one API call: the reply of the API server, no configuration, or no
+    connection (urllib3's `ReadTimeoutError`, `ProtocolError` and `MaxRetryError`, and `OSError`)."""
+    from urllib3.exceptions import HTTPError
+
+    return (api_error_type(), KubernetesContextError, HTTPError, OSError)
+
+
+def described_call_error(error: Exception) -> str:
+    """The status and the reason of a reply of the API server, else the first line of `error`."""
+    status = getattr(error, "status", None)
+    if status is not None:
+        return f"HTTP {status} {getattr(error, 'reason', '') or ''}".strip()
+    return (str(error).splitlines() or [""])[0][:200]
