@@ -6,11 +6,15 @@ How `devops gh` names a command that does the work of a gh command, so that an a
 ## Requirements
 
 ### Requirement: A devops gh command for a gh noun has the gh name
-The `devops gh` group SHALL name each command that does the work of a gh command with gh's noun: `issue`, `pr`, `run`, `label`, `secret`, `project`, `api` and `status`, where `devops gh status` passes through to `gh status` and accepts `--json`, `-q/--jq`, `-o/--org`, `-e/--exclude` and `-t/--template`. A plural group name and `rate_limit` SHALL be no command: each SHALL exit 2 with a usage error that names the gh name.
+The `devops gh` group SHALL name each command that does the work of a gh command with gh's noun: `issue`, `pr`, `run`, `label`, `secret`, `project`, `api`, `status`, `repo`, `ruleset`, `variable` and `org`, where `devops gh status` passes through to `gh status` and accepts `--json`, `-q/--jq`, `-o/--org`, `-e/--exclude` and `-t/--template`. A plural group name and `rate_limit` SHALL be no command: each SHALL exit 2 with a usage error that names the gh name.
 
 #### Scenario: The gh noun reaches the command
 - **WHEN** user executes `devops gh issue --help`
 - **THEN** the command exits 0
+
+#### Scenario: The new gh nouns reach their command groups
+- **WHEN** user executes `devops gh <noun> --help` for `repo`, `ruleset`, `variable`, and `org`
+- **THEN** each command exits 0 with its group summary
 
 #### Scenario: A plural name is a usage error
 - **WHEN** user executes `devops gh` with the plural group `issues` and the command `list`

@@ -11,7 +11,10 @@ from devops_cli.config.defaults import (
     DEFAULT_GH_REST_PER_PAGE,
     DEFAULT_GH_SUBPROCESS_TIMEOUT_SECONDS,
 )
+from devops_cli.core.caller import is_agent_caller
+from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.github.rate_limiter import run_gh
+from devops_cli.lang import ERRORS
 
 ToolMode = Literal["read", "write"]
 PassthroughRunner = Callable[..., subprocess.CompletedProcess[str]]
@@ -312,6 +315,124 @@ _GH_SECRET_LIST_MCP_ALLOWLIST: Final[dict[str, McpOptionRule]] = {
 _WRITE_PAGE_RULE: Final[PageRule] = PageRule(
     flags=(), default_limit=1, max_limit=1, items_per_unit=1
 )
+_LIMIT_PAGE_RULE: Final[PageRule] = PageRule(
+    flags=("-L", "--limit"),
+    default_limit=30,
+    max_limit=DEFAULT_GH_REST_PER_PAGE,
+    items_per_unit=DEFAULT_GH_REST_PER_PAGE,
+)
+_READ_REFUSED_OPTIONS: Final[dict[str, str]] = {
+    "--hostname": "Custom GitHub Enterprise hosts are refused to prevent unintended egress.",
+    "--web": "Interactive browser launches are refused in automated and wrapper execution.",
+}
+_OUTPUT_OWNED: Final[dict[str, OwnedOption]] = {
+    "--json": OwnedOption(flags=("--json",), description="Output JSON with selected fields."),
+    "--jq": OwnedOption(
+        flags=("-q", "--jq"), description="Filter JSON output using a jq expression."
+    ),
+    "--template": OwnedOption(
+        flags=("-t", "--template"), description="Format JSON output using a Go template."
+    ),
+}
+_OUTPUT_MCP: Final[dict[str, McpOptionRule]] = {
+    "--json": McpOptionRule(arity=1, max_length=512, description="Comma-separated JSON fields."),
+    "--jq": McpOptionRule(arity=1, max_length=512, description="jq filter expression."),
+    "--template": McpOptionRule(arity=1, max_length=512, description="Go template expression."),
+}
+_REPO_OWNED: Final[dict[str, OwnedOption]] = {
+    "--repo": OwnedOption(flags=("-R", "--repo"), description="Target OWNER/REPO repository."),
+}
+_REPO_MCP: Final[dict[str, McpOptionRule]] = {
+    "--repo": McpOptionRule(arity=1, max_length=200, description="Validated OWNER/REPO."),
+}
+
+
+def _gh_entry(
+    devops_path: str,
+    *,
+    mode: ToolMode,
+    owned_options: Mapping[str, OwnedOption],
+    mcp_allowlist: Mapping[str, McpOptionRule],
+    page_rule: PageRule = _WRITE_PAGE_RULE,
+    refused_options: Mapping[str, str] | None = None,
+) -> PassthroughEntry:
+    default_refused = _WRITE_REFUSED_OPTIONS if mode == "write" else _READ_REFUSED_OPTIONS
+    return PassthroughEntry(
+        devops_paths=(devops_path,),
+        runner=run_gh,
+        mode=mode,
+        owned_options=owned_options,
+        refused_options=refused_options if refused_options is not None else default_refused,
+        mcp_allowlist=mcp_allowlist,
+        run_cost=1,
+        page_rule=page_rule,
+        timeout=DEFAULT_GH_SUBPROCESS_TIMEOUT_SECONDS,
+    )
+
+
+_GH_REPO_EDIT_OWNED: Final[dict[str, OwnedOption]] = {
+    "--accept-visibility-change-consequences": OwnedOption(
+        flags=("--accept-visibility-change-consequences",),
+        description="Accept visibility change consequences.",
+    ),
+    "--add-topic": OwnedOption(flags=("--add-topic",), description="Add repository topic."),
+    "--allow-forking": OwnedOption(
+        flags=("--allow-forking",), description="Allow repository forking."
+    ),
+    "--allow-update-branch": OwnedOption(
+        flags=("--allow-update-branch",), description="Allow updating pull request head branches."
+    ),
+    "--default-branch": OwnedOption(
+        flags=("--default-branch",), description="Set repository default branch."
+    ),
+    "--delete-branch-on-merge": OwnedOption(
+        flags=("--delete-branch-on-merge",), description="Delete head branches after merge."
+    ),
+    "--description": OwnedOption(
+        flags=("-d", "--description"), description="Repository description."
+    ),
+    "--enable-advanced-security": OwnedOption(
+        flags=("--enable-advanced-security",), description="Toggle GitHub Advanced Security."
+    ),
+    "--enable-auto-merge": OwnedOption(
+        flags=("--enable-auto-merge",), description="Toggle repository auto-merge."
+    ),
+    "--enable-discussions": OwnedOption(
+        flags=("--enable-discussions",), description="Toggle repository Discussions."
+    ),
+    "--enable-issues": OwnedOption(
+        flags=("--enable-issues",), description="Toggle repository Issues."
+    ),
+    "--enable-merge-commit": OwnedOption(
+        flags=("--enable-merge-commit",), description="Toggle merge commits."
+    ),
+    "--enable-projects": OwnedOption(
+        flags=("--enable-projects",), description="Toggle repository Projects."
+    ),
+    "--enable-rebase-merge": OwnedOption(
+        flags=("--enable-rebase-merge",), description="Toggle rebase merging."
+    ),
+    "--enable-secret-scanning": OwnedOption(
+        flags=("--enable-secret-scanning",), description="Toggle secret scanning."
+    ),
+    "--enable-secret-scanning-push-protection": OwnedOption(
+        flags=("--enable-secret-scanning-push-protection",),
+        description="Toggle secret scanning push protection.",
+    ),
+    "--enable-squash-merge": OwnedOption(
+        flags=("--enable-squash-merge",), description="Toggle squash merging."
+    ),
+    "--enable-wiki": OwnedOption(flags=("--enable-wiki",), description="Toggle repository Wiki."),
+    "--homepage": OwnedOption(flags=("--homepage",), description="Repository homepage URL."),
+    "--remove-topic": OwnedOption(
+        flags=("--remove-topic",), description="Remove repository topic."
+    ),
+    "--squash-merge-commit-message": OwnedOption(
+        flags=("--squash-merge-commit-message",), description="Default squash merge commit message."
+    ),
+    "--template": OwnedOption(flags=("--template",), description="Mark repository as a template."),
+    "--visibility": OwnedOption(flags=("--visibility",), description="Set repository visibility."),
+}
 
 REGISTRY: Final[dict[str, PassthroughEntry]] = {
     "gh status": PassthroughEntry(
@@ -427,6 +548,340 @@ REGISTRY: Final[dict[str, PassthroughEntry]] = {
         page_rule=_WRITE_PAGE_RULE,
         timeout=DEFAULT_GH_SUBPROCESS_TIMEOUT_SECONDS,
     ),
+    "gh repo view": _gh_entry(
+        "devops gh repo view",
+        mode="read",
+        owned_options={
+            "--branch": OwnedOption(
+                flags=("-b", "--branch"), description="View a specific branch of the repository."
+            ),
+            **_OUTPUT_OWNED,
+        },
+        mcp_allowlist={
+            "--branch": McpOptionRule(arity=1, max_length=200, description="Git branch name."),
+            **_OUTPUT_MCP,
+        },
+    ),
+    "gh repo list": _gh_entry(
+        "devops gh repo list",
+        mode="read",
+        owned_options={
+            "--archived": OwnedOption(
+                flags=("--archived",), description="Show only archived repositories."
+            ),
+            "--fork": OwnedOption(flags=("--fork",), description="Show only forks."),
+            "--language": OwnedOption(
+                flags=("-l", "--language"), description="Filter by primary coding language."
+            ),
+            "--limit": OwnedOption(
+                flags=("-L", "--limit"), description="Maximum number of repositories to list."
+            ),
+            "--no-archived": OwnedOption(
+                flags=("--no-archived",), description="Omit archived repositories."
+            ),
+            "--source": OwnedOption(
+                flags=("--source",), description="Show only non-fork repositories."
+            ),
+            "--topic": OwnedOption(flags=("--topic",), description="Filter by repository topic."),
+            "--visibility": OwnedOption(
+                flags=("--visibility",), description="Filter by repository visibility."
+            ),
+            **_OUTPUT_OWNED,
+        },
+        mcp_allowlist={
+            "--archived": McpOptionRule(arity=0, max_value=1, description="Archived filter."),
+            "--fork": McpOptionRule(arity=0, max_value=1, description="Fork filter."),
+            "--language": McpOptionRule(arity=1, max_length=64, description="Language filter."),
+            "--limit": McpOptionRule(
+                arity=1, max_value=DEFAULT_GH_REST_PER_PAGE, description="Max repositories."
+            ),
+            "--no-archived": McpOptionRule(arity=0, max_value=1, description="Exclude archived."),
+            "--source": McpOptionRule(arity=0, max_value=1, description="Non-forks only."),
+            "--topic": McpOptionRule(arity=1, max_length=128, description="Topic filter."),
+            "--visibility": McpOptionRule(arity=1, max_length=32, description="Visibility filter."),
+            **_OUTPUT_MCP,
+        },
+        page_rule=_LIMIT_PAGE_RULE,
+    ),
+    "gh repo edit": _gh_entry(
+        "devops gh repo edit",
+        mode="write",
+        owned_options=_GH_REPO_EDIT_OWNED,
+        mcp_allowlist={
+            "--description": McpOptionRule(
+                arity=1, max_length=512, description="Repository description."
+            ),
+            "--homepage": McpOptionRule(
+                arity=1, max_length=512, description="Repository homepage URL."
+            ),
+            "--default-branch": McpOptionRule(
+                arity=1, max_length=200, description="Default branch name."
+            ),
+        },
+    ),
+    "gh repo archive": _gh_entry(
+        "devops gh repo archive",
+        mode="write",
+        owned_options={
+            "--yes": OwnedOption(flags=("-y", "--yes"), description="Skip confirmation prompt."),
+        },
+        mcp_allowlist={
+            "--yes": McpOptionRule(arity=0, max_value=1, description="Skip confirmation prompt."),
+        },
+    ),
+    "gh repo unarchive": _gh_entry(
+        "devops gh repo unarchive",
+        mode="write",
+        owned_options={
+            "--yes": OwnedOption(flags=("-y", "--yes"), description="Skip confirmation prompt."),
+        },
+        mcp_allowlist={
+            "--yes": McpOptionRule(arity=0, max_value=1, description="Skip confirmation prompt."),
+        },
+    ),
+    "gh repo rename": _gh_entry(
+        "devops gh repo rename",
+        mode="write",
+        owned_options={
+            **_REPO_OWNED,
+            "--yes": OwnedOption(flags=("-y", "--yes"), description="Skip confirmation prompt."),
+        },
+        mcp_allowlist={
+            **_REPO_MCP,
+            "--yes": McpOptionRule(arity=0, max_value=1, description="Skip confirmation prompt."),
+        },
+    ),
+    "gh repo autolink list": _gh_entry(
+        "devops gh repo autolink list",
+        mode="read",
+        owned_options={**_REPO_OWNED, **_OUTPUT_OWNED},
+        mcp_allowlist={**_REPO_MCP, **_OUTPUT_MCP},
+    ),
+    "gh repo autolink view": _gh_entry(
+        "devops gh repo autolink view",
+        mode="read",
+        owned_options={**_REPO_OWNED, **_OUTPUT_OWNED},
+        mcp_allowlist={**_REPO_MCP, **_OUTPUT_MCP},
+    ),
+    "gh repo autolink create": _gh_entry(
+        "devops gh repo autolink create",
+        mode="write",
+        owned_options={
+            **_REPO_OWNED,
+            "--numeric": OwnedOption(
+                flags=("-n", "--numeric"), description="Mark autolink reference as numeric."
+            ),
+        },
+        mcp_allowlist={
+            **_REPO_MCP,
+            "--numeric": McpOptionRule(arity=0, max_value=1, description="Numeric autolink."),
+        },
+    ),
+    "gh repo autolink delete": _gh_entry(
+        "devops gh repo autolink delete",
+        mode="write",
+        owned_options={
+            **_REPO_OWNED,
+            "--yes": OwnedOption(flags=("--yes",), description="Confirm deletion without prompt."),
+        },
+        mcp_allowlist={
+            **_REPO_MCP,
+            "--yes": McpOptionRule(arity=0, max_value=1, description="Confirm deletion."),
+        },
+    ),
+    "gh repo deploy-key list": _gh_entry(
+        "devops gh repo deploy-key list",
+        mode="read",
+        owned_options={**_REPO_OWNED, **_OUTPUT_OWNED},
+        mcp_allowlist={**_REPO_MCP, **_OUTPUT_MCP},
+    ),
+    "gh repo deploy-key add": _gh_entry(
+        "devops gh repo deploy-key add",
+        mode="write",
+        owned_options={
+            **_REPO_OWNED,
+            "--allow-write": OwnedOption(
+                flags=("-w", "--allow-write"), description="Allow write access for deploy key."
+            ),
+            "--title": OwnedOption(flags=("-t", "--title"), description="Title of the deploy key."),
+        },
+        mcp_allowlist={
+            **_REPO_MCP,
+            "--allow-write": McpOptionRule(arity=0, max_value=1, description="Allow write."),
+            "--title": McpOptionRule(arity=1, max_length=200, description="Deploy key title."),
+        },
+    ),
+    "gh repo deploy-key delete": _gh_entry(
+        "devops gh repo deploy-key delete",
+        mode="write",
+        owned_options=_REPO_OWNED,
+        mcp_allowlist=_REPO_MCP,
+    ),
+    "gh ruleset list": _gh_entry(
+        "devops gh ruleset list",
+        mode="read",
+        owned_options={
+            **_REPO_OWNED,
+            "--limit": OwnedOption(
+                flags=("-L", "--limit"), description="Maximum number of rulesets to list."
+            ),
+            "--org": OwnedOption(
+                flags=("-o", "--org"), description="List organization-wide rulesets."
+            ),
+            "--parents": OwnedOption(
+                flags=("-p", "--parents"), description="Include inherited higher-level rulesets."
+            ),
+        },
+        mcp_allowlist={
+            **_REPO_MCP,
+            "--limit": McpOptionRule(
+                arity=1, max_value=DEFAULT_GH_REST_PER_PAGE, description="Max rulesets."
+            ),
+            "--org": McpOptionRule(arity=1, max_length=200, description="GitHub org login."),
+            "--parents": McpOptionRule(
+                arity=0, max_value=1, description="Include inherited rulesets."
+            ),
+        },
+        page_rule=_LIMIT_PAGE_RULE,
+    ),
+    "gh ruleset view": _gh_entry(
+        "devops gh ruleset view",
+        mode="read",
+        owned_options={
+            **_REPO_OWNED,
+            "--org": OwnedOption(
+                flags=("-o", "--org"), description="Organization name for org-level ruleset."
+            ),
+            "--parents": OwnedOption(
+                flags=("-p", "--parents"), description="Include inherited higher-level rulesets."
+            ),
+        },
+        mcp_allowlist={
+            **_REPO_MCP,
+            "--org": McpOptionRule(arity=1, max_length=200, description="GitHub org login."),
+            "--parents": McpOptionRule(
+                arity=0, max_value=1, description="Include inherited rulesets."
+            ),
+        },
+    ),
+    "gh ruleset check": _gh_entry(
+        "devops gh ruleset check",
+        mode="read",
+        owned_options={
+            **_REPO_OWNED,
+            "--default": OwnedOption(
+                flags=("--default",), description="Check rules on default branch."
+            ),
+        },
+        mcp_allowlist={
+            **_REPO_MCP,
+            "--default": McpOptionRule(arity=0, max_value=1, description="Default branch check."),
+        },
+    ),
+    "gh variable list": _gh_entry(
+        "devops gh variable list",
+        mode="read",
+        owned_options={
+            **_REPO_OWNED,
+            "--env": OwnedOption(
+                flags=("-e", "--env"), description="List variables for an environment."
+            ),
+            "--org": OwnedOption(
+                flags=("-o", "--org"), description="List variables for an organization."
+            ),
+            **_OUTPUT_OWNED,
+        },
+        mcp_allowlist={
+            **_REPO_MCP,
+            "--env": McpOptionRule(arity=1, max_length=200, description="Environment name."),
+            "--org": McpOptionRule(arity=1, max_length=200, description="GitHub org login."),
+            **_OUTPUT_MCP,
+        },
+    ),
+    "gh variable get": _gh_entry(
+        "devops gh variable get",
+        mode="read",
+        owned_options={
+            **_REPO_OWNED,
+            "--env": OwnedOption(
+                flags=("-e", "--env"), description="Get variable for an environment."
+            ),
+            "--org": OwnedOption(
+                flags=("-o", "--org"), description="Get variable for an organization."
+            ),
+            **_OUTPUT_OWNED,
+        },
+        mcp_allowlist={
+            **_REPO_MCP,
+            "--env": McpOptionRule(arity=1, max_length=200, description="Environment name."),
+            "--org": McpOptionRule(arity=1, max_length=200, description="GitHub org login."),
+            **_OUTPUT_MCP,
+        },
+    ),
+    "gh variable set": _gh_entry(
+        "devops gh variable set",
+        mode="write",
+        owned_options={
+            **_REPO_OWNED,
+            "--body": OwnedOption(flags=("-b", "--body"), description="Value for the variable."),
+            "--env": OwnedOption(
+                flags=("-e", "--env"), description="Set deployment environment variable."
+            ),
+            "--env-file": OwnedOption(
+                flags=("-f", "--env-file"), description="Load variables from a dotenv file."
+            ),
+            "--org": OwnedOption(flags=("-o", "--org"), description="Set organization variable."),
+            "--repos": OwnedOption(
+                flags=("-r", "--repos"),
+                description="Repositories allowed access to an organization variable.",
+            ),
+            "--visibility": OwnedOption(
+                flags=("-v", "--visibility"),
+                description="Organization variable visibility: all, private, or selected.",
+            ),
+        },
+        mcp_allowlist={
+            **_REPO_MCP,
+            "--env": McpOptionRule(arity=1, max_length=200, description="Environment name."),
+            "--org": McpOptionRule(arity=1, max_length=200, description="GitHub org login."),
+            "--visibility": McpOptionRule(
+                arity=1, max_length=32, description="Organization visibility."
+            ),
+        },
+    ),
+    "gh variable delete": _gh_entry(
+        "devops gh variable delete",
+        mode="write",
+        owned_options={
+            **_REPO_OWNED,
+            "--env": OwnedOption(
+                flags=("-e", "--env"), description="Delete variable from an environment."
+            ),
+            "--org": OwnedOption(
+                flags=("-o", "--org"), description="Delete variable from an organization."
+            ),
+        },
+        mcp_allowlist={
+            **_REPO_MCP,
+            "--env": McpOptionRule(arity=1, max_length=200, description="Environment name."),
+            "--org": McpOptionRule(arity=1, max_length=200, description="GitHub org login."),
+        },
+    ),
+    "gh org list": _gh_entry(
+        "devops gh org list",
+        mode="read",
+        owned_options={
+            "--limit": OwnedOption(
+                flags=("-L", "--limit"), description="Maximum number of organizations to list."
+            ),
+        },
+        mcp_allowlist={
+            "--limit": McpOptionRule(
+                arity=1, max_value=DEFAULT_GH_REST_PER_PAGE, description="Max organizations."
+            ),
+        },
+        page_rule=_LIMIT_PAGE_RULE,
+    ),
 }
 
 
@@ -452,6 +907,21 @@ def get_passthrough_entry(tool_path: str) -> PassthroughEntry:
     return REGISTRY[tool_path]
 
 
+def require_passthrough_write_access(tool_path: str) -> None:
+    """Refuse an agent caller on registered write pass-through commands before building requests (#5323)."""
+    entry = get_passthrough_entry(tool_path)
+    if entry.mode != "write" or not is_agent_caller():
+        return
+    raise GitHubOperationError(
+        ERRORS.git.gh_passthrough_agent_refused.format(
+            tool_path=tool_path,
+            devops_path=entry.devops_paths[0],
+        ),
+        operation="passthrough_write_guard",
+        details={"tool_path": tool_path, "mode": entry.mode},
+    )
+
+
 __all__ = [
     "NEVER_WRAPPED",
     "REGISTRY",
@@ -463,4 +933,5 @@ __all__ = [
     "ToolMode",
     "get_passthrough_entry",
     "gh_output_flags",
+    "require_passthrough_write_access",
 ]
