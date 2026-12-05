@@ -16,7 +16,9 @@ from devops_cli.roadmap.stage.stage_change import (
     SUMMARY_MAX_CHARS,
     delivery_title,
     plan_summary,
+    plan_title,
     staging_title,
+    title_room,
 )
 from devops_cli.roadmap.stores.store import ItemField
 from tests.support.builders import make_plan_reply
@@ -108,17 +110,24 @@ def test_a_staging_title_has_the_type_docs_spec_the_issue_and_the_summary() -> N
     )
 
 
-def test_stage_plan_title_selects_prefix_from_spec_scope() -> None:
-    from devops_cli.roadmap.stage.stage_change import stage_plan_title
-
+def test_a_plan_title_selects_the_prefix_from_the_spec_scope() -> None:
     assert (
-        stage_plan_title(issue=166, summary="add the plan", has_spec_scope=False),
-        stage_plan_title(issue=166, summary="add the plan", has_spec_scope=True),
+        plan_title(166, "add the plan", has_spec_scope=False),
+        plan_title(166, "add the plan", has_spec_scope=True),
         plan_summary("docs: plan #166 add the plan", 166),
     ) == (
         "docs: plan #166 add the plan",
         "docs(spec): plan #166 add the plan",
         "add the plan",
+    )
+
+
+def test_the_room_of_the_title_leaves_out_the_lead_of_the_issue_number() -> None:
+    assert tuple(title_room(number) for number in (7, 929, LARGEST_NUMBER, 10**6)) == (
+        52,
+        50,
+        47,
+        46,
     )
 
 
