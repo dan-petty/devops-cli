@@ -885,6 +885,42 @@ def test_the_monitor_does_not_wait_for_a_repository_with_no_ci(
     assert (exit_code, clock.waits, "READY FOR MERGING" in output) == (0, [], True), output
 
 
+def _unreadable_pull(github: _GitHub, *, failures: int) -> list[int]:
+    """Fail the next `failures` reads of the pull request with a server error that is no rate
+    limit, then answer them. The list counts the reads."""
+    reads: list[int] = []
+
+    def answer(_call: ProcessCall) -> ProcessAnswer:
+        reads.append(1)
+        if len(reads) <= failures:
+            return ProcessAnswer(returncode=1, stderr="HTTP 502: Bad Gateway")
+        return ProcessAnswer(stdout=json.dumps(_pr()))
+
+    github.gh.answer(lambda call: " ".join(call.argv).endswith(_PULL), answer)
+    return reads
+
+
+def test_a_failed_read_says_so_and_the_monitor_polls_again(
+    cli: Callable[..., Any], monitored: _GitHub, clock: ClockFake
+) -> None:
+    """One slow read is no verdict: the monitor counts it, says so, waits one interval and reads
+    again, and a good read ends the watch (#4838)."""
+    reads = _unreadable_pull(monitored, failures=2)
+    exit_code, output = _monitor(cli, "--timeout", "1800")
+    assert (exit_code, len(reads), clock.waits) == (0, 3, [60.0, 60.0]), output
+    assert ("1 of 3" in output, "2 of 3" in output) == (True, True), output
+
+
+def test_three_failed_reads_in_a_row_end_the_monitor_with_the_last_error(
+    cli: Callable[..., Any], monitored: _GitHub, clock: ClockFake
+) -> None:
+    """The third failed read in a row ends the watch with the error, after two waits (#4838)."""
+    reads = _unreadable_pull(monitored, failures=99)
+    exit_code, output = _monitor(cli, "--timeout", "1800")
+    assert (exit_code != 0, len(reads), clock.waits) == (True, 3, [60.0, 60.0]), output
+    assert "502" in output, output
+
+
 def test_a_missing_priority_label_warns_and_pr_ready_still_marks_it(
     cli: Callable[..., Any], draft: _GitHub
 ) -> None:

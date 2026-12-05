@@ -8,6 +8,7 @@ socket the test binds stands in for cloudflared's listener.
 
 from __future__ import annotations
 
+import signal
 import socket
 import subprocess
 from collections.abc import Callable, Iterator
@@ -19,8 +20,10 @@ import pytest
 from devops_cli.config.defaults import DEFAULT_REST_HOST
 from devops_cli.k8s.service import KubernetesService
 from devops_cli.k8s.tunnel import TunnelRecord, load_tunnel, tunnel_state_file
+from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.kubernetes import FAKE_CONTEXT, FakeCluster, FakeVersion, api_exception
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
+from tests.support.tcp_probe import TcpProbe
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS
 
 _HOST = "k8s.example.com"
@@ -323,3 +326,38 @@ def test_a_record_counts_only_while_its_process_runs(stand_in: subprocess.Popen[
     stand_in.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)
 
     assert (running, record.is_alive) == (True, False)
+
+
+class _ForwardThatRuns:
+    """A forward child that runs and never listens: `poll()` gives None, and `pid` names no
+    process, so the stop of its group sends no signal."""
+
+    pid = -1
+
+    def poll(self) -> None:
+        return None
+
+
+def test_start_gives_up_when_the_port_never_listens_after_the_timeout_on_the_clock_seam(
+    cli: Callable[..., Any],
+    config: Callable[..., Path],
+    process_fake: ProcessFake,
+    tcp_probe: TcpProbe,
+    clock: ClockFake,
+) -> None:
+    """A port that never listens ends the start at the timeout of the clock seam: it waits 15 s in
+    steps of 0.2 s, stops the forward and forgets its record."""
+    config(k8s={"tunnel_host": _HOST})
+    process_fake.answer(
+        lambda call: _is_tcp_forward(call.argv), ProcessAnswer(process=_ForwardThatRuns())
+    )
+
+    result = cli("k8s", "tunnel", "start", "--port", "45123")
+
+    assert (
+        result.exit_code != 0,
+        set(clock.waits),
+        15.0 <= sum(clock.waits) < 15.5,
+        process_fake.terminated_pids,
+        tunnel_state_file().exists(),
+    ) == (True, {0.2}, True, [(-1, signal.SIGTERM)], False)

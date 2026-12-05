@@ -79,7 +79,7 @@ from devops_cli.config.defaults import (
     DEFAULT_K8S_VOLUME_MOVE_WAIT_SECONDS,
 )
 from devops_cli.config.settings import load_settings
-from devops_cli.core import clock
+from devops_cli.core.polling import poll
 from devops_cli.core.process import run_subprocess
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions.k8s import (
@@ -1220,16 +1220,15 @@ class _MoveRun:
         ]
 
     def _discard_late_volumes(self, uid: str) -> None:
-        deadline = clock.monotonic() + DEFAULT_K8S_VOLUME_MOVE_LATE_VOLUME_WAIT_SECONDS
-        while True:
-            volumes = self._claim_ref_volumes(uid)
-            if volumes:
-                for name in volumes:
-                    self._set_reclaim(name, CONST_K8S_RECLAIM_DELETE)
-                return
-            if clock.monotonic() >= deadline:
-                return
-            clock.sleep(DEFAULT_K8S_VOLUME_MOVE_LATE_VOLUME_POLL_SECONDS)
+        volumes = poll(
+            lambda: self._claim_ref_volumes(uid),
+            bool,
+            interval=DEFAULT_K8S_VOLUME_MOVE_LATE_VOLUME_POLL_SECONDS,
+            timeout=DEFAULT_K8S_VOLUME_MOVE_LATE_VOLUME_WAIT_SECONDS,
+            on_timeout=lambda last: last,
+        )
+        for name in volumes:
+            self._set_reclaim(name, CONST_K8S_RECLAIM_DELETE)
 
     def _discard_move_claim(self) -> None:
         """Delete the temporary claim and the volume that the move made for it (#7416, #7452).

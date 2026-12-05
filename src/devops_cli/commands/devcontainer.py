@@ -42,8 +42,8 @@ from devops_cli.config.constants import (
 from devops_cli.config.defaults import DEFAULT_CURRENT_PATH
 from devops_cli.config.metadata import get_project_python_version
 from devops_cli.config.settings import load_settings
-from devops_cli.core import clock
 from devops_cli.core.cli import new_typer, repo_label
+from devops_cli.core.polling import poll
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.serialization import strip_json_comments
 from devops_cli.core.templating import render_json_template
@@ -900,12 +900,13 @@ def _wait_for_docker_daemon(timeout_seconds: int = 45) -> bool:
     """Poll for Docker daemon availability up to timeout_seconds."""
     from devops_cli.docker.engine import get_engine
 
-    start_time = clock.monotonic()
-    while clock.monotonic() - start_time < timeout_seconds:
-        if get_engine().ping():
-            return True
-        clock.sleep(2)
-    return False
+    return poll(
+        lambda: get_engine().ping(),
+        bool,
+        interval=2,
+        timeout=timeout_seconds,
+        on_timeout=lambda last: False,
+    )
 
 
 def _start_minikube_cluster(

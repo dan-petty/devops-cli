@@ -8,21 +8,21 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
-import time
 from typing import Any
 
 from devops_cli.argo.crd import get_argo_crd_service
 from devops_cli.config.commands import build_kubectl_cmd
-from devops_cli.config.constants import CONST_ARGO_PLURAL_APPLICATIONS
+from devops_cli.config.constants import CONST_ARGO_API_GROUP, CONST_ARGO_PLURAL_APPLICATIONS
 from devops_cli.config.defaults import DEFAULT_ARGOCD_NAMESPACE
 from devops_cli.config.settings import get_gitea_token, load_settings
-from devops_cli.core.clock import sleep
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.validation import validate_k8s_name
-from devops_cli.exceptions.argo import ArgoError, ArgoResourceNotFoundError
+from devops_cli.exceptions.argo import ArgoError
 from devops_cli.gitea.client import GiteaClient
 from devops_cli.gitea.exceptions import GiteaAccessBlocked, GiteaError
+from devops_cli.k8s.context import resolve_context
 from devops_cli.output import format_timestamp_age
 
 logger = logging.getLogger(__name__)
@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_TRIAL_REPO = "dan-petty/devops-cli"
 TRIAL_PROJECT = "trial"
 TRIAL_WAIT_TIMEOUT_SECONDS = 120.0
-TRIAL_POLL_INTERVAL_SECONDS = 2.0
+TRIAL_DELETE_MARGIN_SECONDS = 10.0
 
 
 def branch_to_dns_label(branch: str) -> str:
@@ -220,24 +220,24 @@ def end_trial(
     app_name = normalize_trial_name(name)
 
     if not dry_run:
-        crd = get_argo_crd_service(context=context)
-        try:
-            crd.delete_application(app_name, namespace=DEFAULT_ARGOCD_NAMESPACE)
-        except ArgoResourceNotFoundError:
-            pass
-
-        # Wait for Application removal
-        start_time = time.monotonic()
-        while time.monotonic() - start_time < timeout_seconds:
-            try:
-                crd.get_resource(
-                    CONST_ARGO_PLURAL_APPLICATIONS, app_name, namespace=DEFAULT_ARGOCD_NAMESPACE
-                )
-                sleep(TRIAL_POLL_INTERVAL_SECONDS)
-            except ArgoResourceNotFoundError:
-                break
-        else:
-            raise ArgoError(f"Timed out waiting for Application '{app_name}' to be deleted.")
+        # kubectl waits for the removal itself. Whole seconds, at least 1: `--timeout=0` means 168 h.
+        wait_seconds = max(1, math.ceil(timeout_seconds))
+        cmd = build_kubectl_cmd(
+            [
+                "delete",
+                f"{CONST_ARGO_PLURAL_APPLICATIONS}.{CONST_ARGO_API_GROUP}/{app_name}",
+                "-n",
+                DEFAULT_ARGOCD_NAMESPACE,
+                "--ignore-not-found",
+                "--wait=true",
+                f"--timeout={wait_seconds}s",
+            ],
+            context=resolve_context(context),
+        )
+        result = run_subprocess(cmd, quiet=True, timeout=wait_seconds + TRIAL_DELETE_MARGIN_SECONDS)
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout or "").strip()
+            raise ArgoError(f"Failed to delete Application '{app_name}': {detail}")
 
         delete_trial_namespace(app_name, context=context)
 

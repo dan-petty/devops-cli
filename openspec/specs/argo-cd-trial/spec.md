@@ -14,7 +14,11 @@ The CLI SHALL provide `devops argo cd trial start`, `end`, and `list`.
 
 #### Scenario: Ending a trial application
 - **WHEN** `devops argo cd trial end trial-feature` runs
-- **THEN** it deletes Application `trial-feature`, waits for resource removal, and deletes Namespace `trial-feature`
+- **THEN** it runs `kubectl delete applications.argoproj.io/trial-feature -n argocd --ignore-not-found --wait=true --timeout=120s`, which waits for the removal of the Application, and then deletes Namespace `trial-feature`
+
+#### Scenario: The wait for the removal fails
+- **WHEN** kubectl exits with a code that is not 0 during `devops argo cd trial end`
+- **THEN** the command exits 1 with the error text of kubectl and deletes no Namespace
 
 #### Scenario: Listing trial applications
 - **WHEN** `devops argo cd trial list` runs

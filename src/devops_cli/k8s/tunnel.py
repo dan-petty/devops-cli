@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import logging
 import socket
-import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -198,8 +197,8 @@ def _wait_until_listening(
     process: DetachedProcess, record: TunnelRecord, state_file: Path, timeout: float
 ) -> None:
     """Return once the port accepts connections; stop and forget the forward when it does not."""
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    deadline = clock.monotonic() + timeout
+    while clock.monotonic() < deadline:
         if port_listening(record.address, record.port):
             return
         code = process.poll()

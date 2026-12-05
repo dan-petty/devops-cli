@@ -1,0 +1,12 @@
+id: clock-seam-by-attribute
+valid:
+  - 'from devops_cli.core import clock'
+  - |
+    from devops_cli.core import clock
+
+    clock.sleep(1.0)
+  - 'from time import sleep'
+invalid:
+  - 'from devops_cli.core.clock import sleep'
+  - 'from devops_cli.core.clock import monotonic as now'
+  - 'from devops_cli.core.clock import monotonic, sleep'

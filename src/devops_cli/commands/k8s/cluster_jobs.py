@@ -221,6 +221,7 @@ def _pod_field(name: str, context: str | None, path: str) -> str:
 def _wait_until_started(name: str, context: str | None, timeout: float) -> bool:
     """Whether the Job's pod left Pending within the timeout."""
     deadline = time.monotonic() + timeout
+    # ast-grep-ignore: clock-seam-deadline
     while True:
         phase = _pod_field(name, context, _PHASE_PATH)
         if phase and phase != "Pending":
@@ -269,6 +270,7 @@ def _container_started(
     """Whether `container` of the Job's pod runs or ended within the timeout. The pod of a Job on
     the phases stays Pending while its init containers run, so run-job waits for each container."""
     deadline = time.monotonic() + timeout
+    # ast-grep-ignore: clock-seam-deadline
     while True:
         if _pod_field(name, context, _started_path(container, statuses)) or _pod_field(
             name, context, _exit_code_path(container, statuses)

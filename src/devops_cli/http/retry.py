@@ -32,10 +32,10 @@ from tenacity import (
     stop_after_attempt,
     wait_exponential_jitter,
 )
-from tenacity.stop import stop_base
 
 from devops_cli.config.constants import CONST_MAX_ERROR_DETAIL_LENGTH
 from devops_cli.core import clock
+from devops_cli.core.polling import StopBeforeDelay
 from devops_cli.exceptions.http import ServiceRequestError
 from devops_cli.lang import ERRORS
 
@@ -151,7 +151,7 @@ class ReadRetryTransport(httpx2.BaseTransport):
         """The loop of one request that started at `started` on the clock seam."""
         return Retrying(
             stop=stop_after_attempt(self._policy.attempts)
-            | _StopPastBudget(started, self._policy.budget_seconds),
+            | StopBeforeDelay(self._policy.budget_seconds, started=started),
             wait=self._wait,
             retry=retry_if_exception_type(_RETRY_ERRORS) | retry_if_result(_is_transient_reply),
             before_sleep=_close_reply,
@@ -164,22 +164,6 @@ class ReadRetryTransport(httpx2.BaseTransport):
         backoff = float(self._backoff(state))
         asked = _retry_after(state)
         return backoff if asked is None else max(backoff, asked)
-
-
-class _StopPastBudget(stop_base):
-    """Stop when the time since `started` plus the next wait is `budget` seconds or more.
-
-    Tenacity's own `stop_before_delay` reads `time.monotonic`, which the clock seam does not
-    reach. The waits go through the seam too, so a test moves both.
-    """
-
-    def __init__(self, started: float, budget: float) -> None:
-        self._started = started
-        self._budget = budget
-
-    def __call__(self, retry_state: RetryCallState) -> bool:
-        elapsed = clock.monotonic() - self._started
-        return elapsed + retry_state.upcoming_sleep >= self._budget
 
 
 def _is_transient_reply(response: httpx2.Response) -> bool:

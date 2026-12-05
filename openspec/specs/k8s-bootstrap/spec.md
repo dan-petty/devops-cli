@@ -54,11 +54,15 @@ When `devops k8s bootstrap`, `devops devcontainer bootstrap-k8s` or the internal
 - **THEN** the hint names `--addons=storage-provisioner-rancher`
 
 ### Requirement: Docker daemon poll uses the clock seam
-`_wait_for_docker_daemon` SHALL measure elapsed time with `clock.monotonic()` and wait with `clock.sleep(2)` from `devops_cli.core.clock`, and SHALL keep its default timeout of 45 seconds.
+`_wait_for_docker_daemon` SHALL poll through `poll` of `devops_cli.core.polling` with an interval of 2 seconds, and SHALL keep its default timeout of 45 seconds. It SHALL check the deadline after a ping, so it pings at least once.
 
 #### Scenario: Unreachable Docker engine
 - **WHEN** the Docker engine is unreachable and the poll runs with the default timeout under the fake clock
-- **THEN** the function returns False and the clock records 23 waits of 2 seconds
+- **THEN** the function returns False, the clock records 23 waits of 2 seconds and the engine is asked 24 times
+
+#### Scenario: A timeout of 0
+- **WHEN** the Docker engine is unreachable and the poll runs with a timeout of 0
+- **THEN** the function returns False after one ping and records no wait
 
 ### Requirement: Minikube driver and socket
 The devcontainer bootstrap SHALL start Minikube with the `docker` driver and set `DOCKER_HOST=unix:///var/run/docker.sock` when `k8s.context` is `minikube`.

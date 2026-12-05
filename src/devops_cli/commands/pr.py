@@ -31,6 +31,7 @@ from devops_cli.config.defaults import (
 from devops_cli.core import clock
 from devops_cli.core.binaries import check_binary
 from devops_cli.core.cli import new_typer
+from devops_cli.core.polling import poll
 from devops_cli.core.process import run_subprocess
 from devops_cli.dry_run import dry_run_class
 from devops_cli.dry_run.requests import PlannedRequest, render_request_plan
@@ -1316,20 +1317,22 @@ def _created_status_recorded(repo: str | None, number: int) -> bool:
     target = _target_repo(repo)
     if not target or "/" not in target:
         return True
-    for attempt in range(DEFAULT_PR_CREATE_CLOSING_POLL_ATTEMPTS):
-        try:
-            closed = set_delivered_status(target, number, CONST_ROADMAP_STATUS_IN_PROGRESS)
-        except GitHubOperationError as exc:
-            print_error(
-                MESSAGES.pr.status_not_set.format(number=number, state="open", error=exc),
-                safe=True,
-            )
-            return False
-        if closed is not None:
-            return True
-        if attempt + 1 < DEFAULT_PR_CREATE_CLOSING_POLL_ATTEMPTS:
-            clock.sleep(DEFAULT_PR_CREATE_CLOSING_POLL_INTERVAL_SECONDS)
-    print_warning(MESSAGES.pr.status_no_closing_issue.format(number=number))
+    try:
+        closed = poll(
+            lambda: set_delivered_status(target, number, CONST_ROADMAP_STATUS_IN_PROGRESS),
+            lambda closing: closing is not None,
+            interval=DEFAULT_PR_CREATE_CLOSING_POLL_INTERVAL_SECONDS,
+            attempts=DEFAULT_PR_CREATE_CLOSING_POLL_ATTEMPTS,
+            on_timeout=lambda last: last,
+        )
+    except GitHubOperationError as exc:
+        print_error(
+            MESSAGES.pr.status_not_set.format(number=number, state="open", error=exc),
+            safe=True,
+        )
+        return False
+    if closed is None:
+        print_warning(MESSAGES.pr.status_no_closing_issue.format(number=number))
     return True
 
 
@@ -2055,14 +2058,21 @@ def _poll_head_sha_change(
     pre_sha: str,
 ) -> tuple[dict[str, Any], bool]:
     """Poll PR details until head SHA changes or attempt bound is reached."""
-    latest_pr: dict[str, Any] = {}
-    for _ in range(DEFAULT_PR_UPDATE_HEAD_POLL_ATTEMPTS):
-        clock.sleep(DEFAULT_PR_UPDATE_HEAD_POLL_INTERVAL_SECONDS)
-        latest_pr = _shown_pr(number, target_repo)
-        current_sha = latest_pr.get("head", {}).get("sha", "")
-        if current_sha and current_sha != pre_sha:
-            return latest_pr, True
-    return latest_pr, False
+
+    def head_moved(pr: dict[str, Any]) -> bool:
+        current_sha = pr.get("head", {}).get("sha", "")
+        return bool(current_sha) and current_sha != pre_sha
+
+    # GitHub needs time to move the head, so the first read waits too.
+    clock.sleep(DEFAULT_PR_UPDATE_HEAD_POLL_INTERVAL_SECONDS)
+    latest_pr = poll(
+        lambda: _shown_pr(number, target_repo),
+        head_moved,
+        interval=DEFAULT_PR_UPDATE_HEAD_POLL_INTERVAL_SECONDS,
+        attempts=DEFAULT_PR_UPDATE_HEAD_POLL_ATTEMPTS,
+        on_timeout=lambda last: last,
+    )
+    return latest_pr, head_moved(latest_pr)
 
 
 def _dispatch_ci_for_head(

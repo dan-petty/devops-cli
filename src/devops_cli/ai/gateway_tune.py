@@ -365,6 +365,7 @@ def _wait_for_running(
 ) -> None:
     """Poll the ephemeral container until it is running."""
     deadline = time.monotonic() + timeout
+    # ast-grep-ignore: clock-seam-deadline
     while True:
         state = _container_state(pod, container, namespace, context)
         if "running" in state:
