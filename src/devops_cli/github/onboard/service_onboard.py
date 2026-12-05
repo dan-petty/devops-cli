@@ -22,7 +22,14 @@ from devops_cli.config.constants import (
 from devops_cli.config.defaults import DEFAULT_GH_REST_PER_PAGE
 from devops_cli.core.process import token_permissions_scope
 from devops_cli.exceptions import GitHubOperationError
-from devops_cli.github.onboard.model import OnboardOptions, OnboardReport, PersonStep, Row, RowState
+from devops_cli.github.onboard.model import (
+    AgentStep,
+    OnboardOptions,
+    OnboardReport,
+    PersonStep,
+    Row,
+    RowState,
+)
 from devops_cli.github.onboard.run import onboard_repository
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.body_hash import block_marker_spans
@@ -124,6 +131,7 @@ def _render_onboarding_issue(
     steps: Sequence[PersonStep],
     *,
     kept_files: Sequence[str],
+    agent_steps: Sequence[AgentStep] = (),
 ) -> str:
     """Format the marker-identified onboarding issue body with secret redaction."""
     lines: list[str] = [
@@ -139,6 +147,10 @@ def _render_onboarding_issue(
         lines.extend(["", "## Kept existing files"])
         for path in kept_files:
             lines.append(f"- `{path}`")
+    if agent_steps:
+        lines.extend(["", "## Agent steps"])
+        for index, agent_step in enumerate(agent_steps, start=1):
+            lines.append(f"{index}. {agent_step.summary()} ({agent_step.document})")
     if steps:
         lines.extend(["", "## Person steps"])
         for index, step in enumerate(steps, start=1):
@@ -335,7 +347,7 @@ def _run_with_workdir(
         workdir=workdir,
     )
     actionable = _actionable_rows(final_report)
-    if not actionable and not final_report.person_steps:
+    if not actionable and not final_report.person_steps and not final_report.agent_steps:
         closed = _close_onboarding_issue(session, repo_ref.display)
         return OnboardServiceResult(
             repo=repo_ref.display,
@@ -350,6 +362,7 @@ def _run_with_workdir(
         actionable,
         final_report.person_steps,
         kept_files=kept_files,
+        agent_steps=final_report.agent_steps,
     )
     number, action = _sync_onboarding_issue(session, repo_ref.display, body)
     return OnboardServiceResult(

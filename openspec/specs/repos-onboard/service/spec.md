@@ -1,7 +1,7 @@
 # repos-onboard/service Specification
 
 ## Purpose
-How the Service `onboard` lane checks managed repositories, maintains idempotent onboarding issues, and runs template pull request updates (#7413, #8221).
+How the Service `onboard` lane checks managed repositories, maintains idempotent onboarding issues, and runs template pull request updates (#7413, #8221, #8262).
 
 ## Requirements
 
