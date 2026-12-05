@@ -131,3 +131,39 @@ def test_plan_k8s_logs_metrics_targets_instant_query_endpoint(config: Callable[.
     assert len(requests) == 1
     assert requests[0].method == "GET"
     assert requests[0].target.startswith("http://example.com:3100/loki/api/v1/query?")
+
+
+def test_k8s_logs_metrics_table_warns_on_empty_series(
+    web: WebFake, config: Callable[..., Path], cli: Callable[..., Any]
+) -> None:
+    """Table rendering warns when a Loki instant query returns an empty vector (#5486)."""
+    config(loki={"url": "http://example.com:3100"})
+    web.serve(
+        lambda _req: httpx2.Response(
+            200,
+            json={"status": "success", "data": {"resultType": "vector", "result": []}},
+        )
+    )
+    empty_res = cli("k8s", "logs", "--metrics", "-q", 'count_over_time({app="x"}[1h])')
+    assert empty_res.exit_code == 0, empty_res.output
+    assert "no" in empty_res.output.lower()
+
+
+def test_k8s_logs_metrics_table_exits_on_error_status(
+    web: WebFake, config: Callable[..., Path], cli: Callable[..., Any]
+) -> None:
+    """Table rendering exits 1 when Loki returns a non-success query status (#5486)."""
+    config(loki={"url": "http://example.com:3100"})
+    web.serve(
+        lambda _req: httpx2.Response(
+            200,
+            json={
+                "status": "error",
+                "error": "parse error at line 1",
+                "data": {"resultType": "vector", "result": []},
+            },
+        )
+    )
+    err_res = cli("k8s", "logs", "--metrics", "-q", "bad_metric_query(")
+    assert err_res.exit_code == 1
+    assert "parse error at line 1" in err_res.output
