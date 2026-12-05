@@ -421,3 +421,30 @@ def test_review_workflow_hands_full_output_to_the_orchestrator(tmp_path: Path) -
             )
 
     assert [orchestrator.full_output for orchestrator in built] == [True, False]
+
+
+def test_finding_badge_invalidated_and_dependency_summary_unchecked_variants() -> None:
+    """Console report formats invalidated badges and partial/unchecked dependency summaries."""
+    from devops_cli.ai.review_schema import DependencySpec
+    from devops_cli.review.report import _dependency_summary, _finding_status_badge
+
+    assert _finding_status_badge("INVALIDATED") == "[status.error]✗ INVALIDATED[/status.error]"
+
+    partial = [
+        DependencySpec(
+            name="a", version_range="1.0", ecosystem="PyPI", severity="CLEAN", location="req.txt"
+        ),
+        DependencySpec(
+            name="b",
+            version_range="1.0",
+            ecosystem="PyPI",
+            severity="UNCHECKED",
+            location="req.txt",
+        ),
+    ]
+    none_queried = [partial[1]]
+    assert (
+        _dependency_summary(partial)
+        == "2 audited ([status.ok]1 clean[/status.ok], [muted]1 unchecked[/muted])"
+    )
+    assert _dependency_summary(none_queried) == "1 audited ([muted]unchecked[/muted])"
