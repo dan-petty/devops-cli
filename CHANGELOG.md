@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.289.1](https://github.com/dan-petty/devops-cli/compare/v0.289.0...v0.289.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **repos:** close the onboarding issue when no row is missing ([#8486](https://github.com/dan-petty/devops-cli/issues/8486)) ([3ccf500](https://github.com/dan-petty/devops-cli/commit/3ccf500ab17f209e8d8bb5a7485912845f2d8f9b))
+
 ## [0.289.0](https://github.com/dan-petty/devops-cli/compare/v0.288.0...v0.289.0) (2026-12-05)
 
 
