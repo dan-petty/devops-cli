@@ -53,6 +53,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from pydantic import ValidationError as MalformedRecordError
 
 from devops_cli.config.constants import (
+    CONST_ROADMAP_BRAIN_TRACKER_MARKER,
     CONST_ROADMAP_EPIC_LABEL,
     CONST_ROADMAP_OWNER_VALUES,
     CONST_ROADMAP_PRIORITY_VALUES,
@@ -1422,13 +1423,23 @@ def select_items(issues: Iterable[IssueRecord]) -> list[Item]:
     return sorted((item for item in items if item.priority is not None), key=lambda i: i.number)
 
 
+def is_brain_tracker_issue(issue: IssueRecord | Item) -> bool:
+    """Whether `issue` is the per-repository project brain tracker (`type/epic` + marker) (#4687)."""
+    return (
+        CONST_ROADMAP_EPIC_LABEL in issue.labels
+        and CONST_ROADMAP_BRAIN_TRACKER_MARKER in issue.body
+    )
+
+
 def select_candidates(issues: Iterable[IssueRecord]) -> list[Candidate]:
     """The Candidates among `issues`: the open issues of `roadmap_issues` with no Priority."""
     return sorted(
         (
             Candidate.model_validate(issue.model_dump(include=set(Candidate.model_fields)))
             for issue in roadmap_issues(issues)
-            if issue.state is GitHubState.OPEN and item_of(issue).priority is None
+            if issue.state is GitHubState.OPEN
+            and item_of(issue).priority is None
+            and not is_brain_tracker_issue(issue)
         ),
         key=lambda candidate: candidate.number,
     )
@@ -1848,6 +1859,7 @@ __all__ = [
     "get_roadmap_store",
     "has_installed_roadmap_store",
     "install_roadmap_store",
+    "is_brain_tracker_issue",
     "item_of",
     "milestone_edits",
     "milestone_order",

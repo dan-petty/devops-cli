@@ -162,7 +162,12 @@ def test_a_mode_that_is_not_off_shadow_rule_or_on_is_refused() -> None:
 
 
 def test_the_registry_holds_each_point_with_its_fitted_cuts() -> None:
-    fitted = {"alternatives.reply_fixable", "brain.reference_relevance"}
+    fitted = {
+        "alternatives.reply_fixable",
+        "brain.entry_quality",
+        "brain.merge_same_need",
+        "brain.reference_relevance",
+    }
     for name in REGISTRY.names:
         point = REGISTRY.point(name)
         if name in fitted:
@@ -170,8 +175,13 @@ def test_the_registry_holds_each_point_with_its_fitted_cuts() -> None:
             assert point.thresholds().step == name
         else:
             assert not point.requires_fit_bar or not point.cuts.is_file()
-    assert REGISTRY.names == ("alternatives.reply_fixable", "brain.reference_relevance")
-    assert REGISTRY.series_count == 16
+    assert REGISTRY.names == (
+        "alternatives.reply_fixable",
+        "brain.entry_quality",
+        "brain.merge_same_need",
+        "brain.reference_relevance",
+    )
+    assert REGISTRY.series_count == 32
 
 
 def test_the_reference_relevance_runs_in_shadow_and_its_start_cuts_refuse_the_mode_on(
