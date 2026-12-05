@@ -228,3 +228,6 @@ Check the size of a file before you read it into memory (`MAX_REPOMAP_FILE_SIZE_
 - **Source of truth**: GitHub holds the truth, and the issues, the labels and the releases show the state of the project. Valkey is a cache and a coordination store, and it never holds the only copy of a decision.
 - **Shared capabilities**: A shared capability, such as the Valkey cache, Gitea, the cluster or a content store, is eventually consistent, and it falls back to a local tier when its shared part is down. Its design gives the tiers, the read path and the write path, the behavior in an outage, the rule of convergence and conflict, the versions of its keys, the TTLs, the size limits, the cleanup and a test of the fallback.
 - **Repository names**: Each name, label, annotation, Valkey key, Qdrant collection or telemetry value that holds a repository comes from one `RepoRef` (`src/devops_cli/github/repo_ref.py`, [ADR 0022](docs/adr/0022-one-repository-reference-names-the-objects-labels-and-keys-of-each-repository.md)). Code does not parse `owner/name` itself.
+
+### 8. Tool Adapters
+Tool-specific code stays behind one adapter, so a replacement changes that adapter and the configuration, not the callers. A decision record that picks a tool says how to replace it (`## Leaving the Tool`, [docs/adr/README.md](docs/adr/README.md)).

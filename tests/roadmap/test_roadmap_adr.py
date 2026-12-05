@@ -94,6 +94,16 @@ def test_an_adr_keeps_its_number_its_title_its_front_matter_and_its_options_sect
     )
 
 
+def test_a_front_matter_with_kind_tool_keeps_the_kind_and_a_record_without_it_has_none() -> None:
+    tool = adr_of("docs/adr/0052-tool.md", "---\nkind: tool\n---\n# A tool\n")
+    plain = adr_of("docs/adr/0053-plain.md", "---\nstatus: proposed\n---\n# Plain\n")
+
+    assert tool is not None
+    assert tool.front_matter.kind == "tool"
+    assert plain is not None
+    assert plain.front_matter.kind is None
+
+
 def test_an_adr_with_no_options_section_keeps_its_title_and_no_options() -> None:
     adr = adr_of(
         "docs/adr/0013-releases.md", "# Releases use release-please\n\n## Decision\n\nGo.\n"
@@ -117,6 +127,7 @@ def test_an_adr_with_no_front_matter_has_no_status_and_is_in_force() -> None:
         pytest.param("status: superseded\nsuperseded-by: ['12']", id="not-four-digits"),
         pytest.param("status: superseded by ADR-0021", id="unknown-status"),
         pytest.param("- accepted", id="not-a-mapping"),
+        pytest.param("kind: library", id="unknown-kind"),
     ],
 )
 def test_a_front_matter_that_is_not_valid_stops_the_read_and_names_the_file(
