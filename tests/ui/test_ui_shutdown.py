@@ -113,11 +113,12 @@ async def test_the_stream_reader_runs_on_a_daemon_thread(
         release.set()
 
 
-async def test_the_stream_reader_keeps_the_trace_of_the_span_that_started_the_stream(
+async def test_the_stream_reader_starts_its_own_trace_when_a_span_starts_the_stream(
     patched_fetchers: Callable[..., None], otlp: FakeCollector
 ) -> None:
-    """A span that the source opens on the reader thread is a child of the span that started the
-    stream: the stream serves the operation that opened it (#8504)."""
+    """A span that the source opens on the reader thread is a root span, even when a span starts
+    the stream: the reader polls until the dashboard exits, so a child span of the command span
+    would grow one trace without an end (#8504)."""
     read = threading.Event()
 
     def source() -> Any:
@@ -136,7 +137,8 @@ async def test_the_stream_reader_keeps_the_trace_of_the_span_that_started_the_st
 
     spans = {span.name: span for span in otlp.spans}
     start, reader = spans["stream.start"], spans["stream.read"]
-    assert (reader.parent_span_id, reader.trace_id) == (start.span_id, start.trace_id)
+    assert not reader.parent_span_id
+    assert reader.trace_id != start.trace_id
 
 
 async def test_a_producer_faster_than_the_terminal_does_not_grow_without_bound(

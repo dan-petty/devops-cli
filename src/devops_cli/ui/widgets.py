@@ -574,13 +574,13 @@ class LogPane(Vertical, can_focus=True):
         self._source = source
         self._stop = threading.Event()
         self._lines = queue.Queue(maxsize=CONST_LOG_STREAM_QUEUE_SIZE)
-        # The reader serves the operation that opened the stream, so its spans nest under the
-        # span that calls `start_stream`. The stop flag, not the context, ends the thread.
+        # The reader polls until the dashboard exits. An empty context makes each poll its own
+        # short trace; a copy would hang every poll under the span that calls `start_stream`.
         self._producer = threading.Thread(
             target=self._produce,
             args=(source, self._stop, self._lines),
             daemon=True,
-            context=contextvars.copy_context(),
+            context=contextvars.Context(),
         )
         self._producer.start()
         self._consume(self._stop, self._lines)

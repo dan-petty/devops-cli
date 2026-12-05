@@ -9,7 +9,7 @@ An image pins or catalog render that fails also does not stop the queued renders
 ## What Changes
 
 - The 11 plain pools of `argo/fleet.py`, `security/vulnerability_lookup.py`, `k8s/image_pins.py` (3), `k8s/catalog.py`, `ai/benchmark/runner.py` (2), `ai/benchmark/embedding_runner.py`, `roadmap/project_review/openspec_read.py` and `commands/ai.py` use `ContextPropagatingThreadPoolExecutor`. Their spans become children of the caller's span.
-- `ContextPropagatingThread` is deleted. The Ollama prewarm thread and the producer thread of `LogPane.start_stream` pass `context=contextvars.copy_context()`.
+- `ContextPropagatingThread` is deleted. The Ollama prewarm thread passes `context=contextvars.copy_context()`. The producer thread of `LogPane.start_stream` passes `context=contextvars.Context()`: it polls until the dashboard exits, so each poll stays its own short trace.
 - Ruff rule `TID251` bans `concurrent.futures.ThreadPoolExecutor` and `concurrent.futures.thread.ThreadPoolExecutor`. A plain pool that stays carries `# noqa: TID251` and the reason on the line above. No per-file ignore names `TID251`.
 - The renders of `image_pins` and `catalog` run through `map_stopping_at_failure`: the first render that fails cancels the queued renders.
 - `ARCHITECTURE.md`, section 7, item 1, states the thread rule.
@@ -38,7 +38,7 @@ None.
 
 - `git grep -n "ThreadPoolExecutor" -- src` on `origin/main` shows each site of the issue. `devops ci` and `src/devops_cli/ci/` (deleted by #8578) hold none.
 - On Python 3.14.10, `ThreadPoolExecutor(context=...)` raises `TypeError`, and only `threading.Thread` takes `context=`.
-- The new tests fail on the base: the spans of the argo fleet, of the vulnerability lookup batch, of the Ollama prewarm thread and of the log stream reader have no parent, and the render of the 10th application runs after the first failure.
+- The new tests fail on the base: the spans of the argo fleet, of the vulnerability lookup batch, and of the Ollama prewarm thread have no parent, and the render of the 10th application runs after the first failure.
 
 ## Existing Tool Considered
 

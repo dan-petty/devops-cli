@@ -4,9 +4,9 @@
 
 Kind: behavior.
 
-- [x] 1.1 Add the tests: the spans of the argo fleet sync, of the domain lookup batch, of the Ollama prewarm thread and of the log stream reader have the caller's span as parent, and a failed image pins or catalog render stops the queued renders. Change the two thread tests of `test_trace_propagation.py` to `threading.Thread(context=...)`.
+- [x] 1.1 Add the tests: the spans of the argo fleet sync, of the domain lookup batch and of the Ollama prewarm thread have the caller's span as parent, the span of the log stream reader has no parent, and a failed image pins or catalog render stops the queued renders. Change the two thread tests of `test_trace_propagation.py` to `threading.Thread(context=...)`.
   - Verification: `$ uv run pytest -n 4 tests/argo/test_argo_fleet.py tests/security/test_vulnerability_lookup.py tests/ai/client/test_ai_client_security.py tests/ui/test_ui_shutdown.py tests/k8s/test_image_pins.py tests/k8s/test_k8s_catalog.py tests/telemetry/test_trace_propagation.py`
-- [x] 1.2 Change the 11 plain pools to `ContextPropagatingThreadPoolExecutor`, delete `ContextPropagatingThread`, give the Ollama prewarm thread and the log stream reader `context=contextvars.copy_context()`, and add `map_stopping_at_failure` for the image pins and catalog renders.
+- [x] 1.2 Change the 11 plain pools to `ContextPropagatingThreadPoolExecutor`, delete `ContextPropagatingThread`, give the Ollama prewarm thread `context=contextvars.copy_context()` and the log stream reader `context=contextvars.Context()`, and add `map_stopping_at_failure` for the image pins and catalog renders.
   - Verification: `$ uv run pytest -n 4 tests/argo tests/security/test_vulnerability_lookup.py tests/ai/client tests/ui tests/k8s tests/telemetry`
 
 ## 2. The ban on a plain pool

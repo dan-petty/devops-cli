@@ -9,7 +9,7 @@ CPU quota of a container, so the count comes from `loky.cpu_count`.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from concurrent.futures import Executor, as_completed
+from concurrent.futures import Executor, Future, as_completed
 from typing import Final
 
 import loky
@@ -30,8 +30,9 @@ def map_stopping_at_failure[T, R](
     the renders that still wait in the queue, and its error is raised (#8504). `Executor.map`
     cancels them only when its iterator reaches the failed result in input order, so the queued
     renders go on while an earlier one still runs."""
-    futures = [pool.submit(function, item) for item in items]
+    futures: list[Future[R]] = []
     try:
+        futures.extend(pool.submit(function, item) for item in items)
         for future in as_completed(futures):
             future.result()
     except BaseException:
