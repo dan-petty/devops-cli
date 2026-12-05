@@ -117,6 +117,21 @@ def test_a_budget_write_error_logs_sets_the_gauge_and_raises_nothing_in_admit(
     )
 
 
+@pytest.mark.parametrize("record", RECORDS)
+def test_a_write_error_logs_one_error_record_with_its_traceback(
+    record: str, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The record keeps the OSError of the refused write, so the log shows which call failed
+    (#8410)."""
+    name, write = WRITERS[record]
+
+    with caplog.at_level(logging.ERROR, logger="devops_cli.server.service"):
+        write(_blocked(tmp_path, name))
+
+    errors = [r for r in caplog.records if "Could not write" in r.getMessage()]
+    assert [e.exc_info is not None and isinstance(e.exc_info[1], OSError) for e in errors] == [True]
+
+
 def test_a_halt_write_error_sets_the_gauge_for_the_halt_record(tmp_path: Path) -> None:
     """A refused identity halts the rounds in memory when the halt file cannot be written."""
     pause = RoundPause(

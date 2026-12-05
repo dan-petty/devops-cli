@@ -573,7 +573,10 @@ class AlternativesTools(ResearchToolset):
             raise
         except GitHubOperationError as exc:
             logger.warning(
-                "A repository read of the alternatives check failed: %s.", type(exc).__name__
+                "The read of the repository %s for the alternatives check failed: %s",
+                name,
+                exc,
+                exc_info=True,
             )
             return texts.alternatives_read_failed.format(error=type(exc).__name__)
         if repository is None:

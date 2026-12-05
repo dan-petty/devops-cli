@@ -574,6 +574,7 @@ class GeneralMessages:
         "(DEVOPS_CLI_AI_ALLOW_PRIVATE_NETWORK=true); other URLs must be public."
     )
     elapsed_time: str = "Elapsed: {elapsed}"
+    command_declined: str = "Aborted!"
 
 
 @dataclass(frozen=True)

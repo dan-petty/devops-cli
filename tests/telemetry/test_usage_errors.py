@@ -158,6 +158,17 @@ def test_the_counter_holds_only_the_kind_the_command_path_and_the_caller(
     ]
 
 
+def test_the_log_record_is_an_exported_event_at_info_not_a_warning(
+    cli: Callable[..., Any], ledger: Ledger, otlp: FakeCollector
+) -> None:
+    """A usage error is an event that the bridge exports. It is not a degraded state of the
+    program, so it has no WARNING level (#8410)."""
+    cli("gh", "prr", "list")
+
+    levels = [r["severityText"] for r in otlp.log_records if r["body"]["stringValue"] == _LOG_BODY]
+    assert levels == ["INFO"]
+
+
 def test_the_log_record_holds_the_names_of_the_ledger_line(
     cli: Callable[..., Any], ledger: Ledger, otlp: FakeCollector
 ) -> None:

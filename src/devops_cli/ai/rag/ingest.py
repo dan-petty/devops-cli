@@ -379,7 +379,8 @@ def run_ingest_pass(
                 )
                 emit(RAG_INGEST_RUNS_TOTAL, 1.0, {"repo": repo, "result": "error"})
                 if isinstance(exc, ConfigurationError):
-                    logger.error("Repository '%s' failed: %s", repo, exc)
+                    # A configuration fault has no traceback: the message names the setting.
+                    logger.error("Repository '%s' failed: %s", repo, exc)  # noqa: TRY400
                 else:
                     logger.error("Repository '%s' failed: %s", repo, exc, exc_info=True)
                 failed_repos.append(repo)

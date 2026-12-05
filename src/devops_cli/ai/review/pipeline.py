@@ -2923,7 +2923,7 @@ class ReviewPipelineOrchestrator:
                 net_cache,
             )
         except Exception as exc:
-            logger.error("Error creating review payload for %s: %s", fpath, exc)
+            logger.error("Error creating review payload for %s: %s", fpath, exc, exc_info=True)
             err_desc = _format_error_detail("Initialization", exc)
             _record_coverage_gap(self.errored_files, fpath, err_desc)
             self.errored_causes.setdefault(fpath, exc)

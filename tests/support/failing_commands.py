@@ -48,6 +48,11 @@ def interrupt() -> None:
     raise KeyboardInterrupt
 
 
+def decline() -> None:
+    """Stop as a person who declines `typer.confirm(..., abort=True)` stops the command."""
+    raise typer.Abort
+
+
 def crash() -> None:
     """Raise an error that no code handles."""
     raise ValueError("no code handles this error")
@@ -59,12 +64,13 @@ def succeed() -> None:
 
 
 def _stub_app() -> OTelTyper:
-    """The stub group: `refuse`, `leave`, `interrupt`, `crash` and `succeed`, and `report` in the
+    """The stub group: `refuse`, `leave`, `interrupt`, `decline`, `crash` and `succeed`, and `report` in the
     group `nested`."""
     stub = new_typer()
     stub.command("refuse")(refuse)
     stub.command("leave")(leave)
     stub.command("interrupt")(interrupt)
+    stub.command("decline")(decline)
     stub.command("crash")(crash)
     stub.command("succeed")(succeed)
     nested = new_typer()

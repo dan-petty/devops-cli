@@ -19,8 +19,8 @@ written as `other`. A run with no repository writes `repo=none`, and a candidate
 not an issue yet writes `item=none`.
 
 The Service logs the line as JSON, with the line in `message` (`server/json_logs.py`). A command
-that a Job pod runs writes the line, and the round lines of the attempt, to stderr as plain text
-in `job_lines_to_stderr` (#5363, #5556). The OpenTelemetry logging handler sends `INFO` records
+that a Job pod runs writes the line, and the round lines of the attempt, to stderr in the same
+JSON form in `job_lines_to_stderr` (#5363, #5556, #8410). The OpenTelemetry logging handler sends `INFO` records
 of this module to the collector (#5169).
 """
 
@@ -586,10 +586,17 @@ def log_job_result(
 
 @contextmanager
 def job_lines_to_stderr() -> Iterator[None]:
-    """Write the `INFO` lines of the round log and the result lines to stderr as plain text while
-    the block runs. The lines hold counts and names, and no text of a model or of an issue."""
+    """Write the `INFO` lines of the round log and the result lines to stderr as JSON, in the form
+    of the Service lines, while the block runs: each line has its time and its level (#8410). The
+    lines hold counts and names, and no text of a model or of an issue."""
+    from devops_cli.server.json_logs import JsonLogFormatter
+    from devops_cli.telemetry.logging_bridge import TraceCorrelationFilter
+    from devops_cli.telemetry.repo_context import RepoContextFilter
+
     handler = logging.StreamHandler(sys.stderr)
-    handler.setFormatter(logging.Formatter("%(message)s"))
+    handler.setFormatter(JsonLogFormatter())
+    handler.addFilter(TraceCorrelationFilter())
+    handler.addFilter(RepoContextFilter())
     loggers = [logging.getLogger(name) for name in _LINE_LOGGERS]
     levels = [each.level for each in loggers]
     for each in loggers:

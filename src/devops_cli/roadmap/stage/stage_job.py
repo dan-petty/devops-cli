@@ -43,7 +43,7 @@ an attempt that the Service does not know. When the check-in finds no check-out 
 Service knows, the Service ended the attempt and wrote the line of a failed end. When the check-in
 fails, the check-out stays, and the Service checks in for the `failed` end and writes its line; an
 item that holds its draft then ends `succeeded`, and no actor writes a line. The line goes to
-stderr as plain text (`devops roadmap stage --job-item`). `devops_cli_roadmap_stage_total` counts
+stderr as a JSON line (`devops roadmap stage --job-item`). `devops_cli_roadmap_stage_total` counts
 the item before the check-in, as a round does.
 
 **A published item.** An item whose record holds its draft (`stage.pr`) at the check-in was

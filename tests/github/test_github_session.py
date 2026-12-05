@@ -1189,6 +1189,31 @@ def test_a_lost_get_waits_through_the_identity_ledger(github_api: GitHubApiFake)
     ) == (True, 1, wait)
 
 
+@pytest.mark.parametrize(
+    "first",
+    [
+        github_json({"message": "slow down"}, status=429, headers={"retry-after": "1"}),
+        httpx2.RemoteProtocolError,
+    ],
+    ids=["rate-limit", "lost-connection"],
+)
+def test_a_resend_that_the_next_attempt_can_fix_logs_at_info(
+    github_api: GitHubApiFake, caplog: pytest.LogCaptureFixture, first: Any
+) -> None:
+    """A resend is an event of the run, not a degraded state: the last failed attempt is the
+    one that warns (#8410)."""
+    import logging
+
+    github_api.route("GET", "/user", first, github_json({"login": "octocat"}))
+
+    with caplog.at_level(logging.DEBUG, logger="devops_cli.github.session_transport"):
+        get_github_session().rest("GET", "/user")
+
+    assert [
+        r.levelname for r in caplog.records if r.name == "devops_cli.github.session_transport"
+    ] == ["INFO"]
+
+
 def test_a_connect_timeout_on_first_listing_request_is_resent_and_succeeds(
     github_api: GitHubApiFake,
 ) -> None:

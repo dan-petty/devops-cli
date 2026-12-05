@@ -1239,9 +1239,9 @@ CONST_K8S_ANNOTATION_CHANGED_AT: Final[str] = "roadmap.devops-cli/changed-at"
 CONST_K8S_ANNOTATION_CHANGE_REASON: Final[str] = "roadmap.devops-cli/change-reason"
 """Optional annotation recording the caller-supplied reason (for example `#5221`) for the apply."""
 CONST_K8S_CONFIGMAP_CHANGED_EVENT: Final[str] = "configmap_changed"
-"""WARNING log message emitted when `devops k8s deploy-stack` applies changed `devops-cli-config` data."""
+"""INFO log message emitted when `devops k8s deploy-stack` applies changed `devops-cli-config` data."""
 CONST_K8S_CONFIGMAP_CHANGED_LOGGER: Final[str] = "devops_cli.k8s.configmap"
-"""Logger name used for `configmap_changed` WARNING records exported by `OTelLoggingHandler`."""
+"""Logger name used for `configmap_changed` INFO records exported by `OTelLoggingHandler`."""
 CONST_K8S_PLACEHOLDER_HOST_APPLICATIONS: Final[tuple[str, ...]] = (
     "devops",
     "ingress",
