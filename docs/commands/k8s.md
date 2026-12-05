@@ -135,6 +135,7 @@ devops k8s logs [OPTIONS] <pod> <query_arg>
 | `--limit` | `integer` | `100` | Max lines for LogQL query |
 | `--since` | `string` | `1h` | Time range for LogQL query |
 | `--loki-url` | `string` | - | Loki service endpoint; overrides the `loki.url` setting. |
+| `--metrics` | `boolean` | - | Run an instant LogQL metric query via Loki instead of fetching log streams. |
 | `--format` | `choice (text|json)` | `text` | Output format (text, json) |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 

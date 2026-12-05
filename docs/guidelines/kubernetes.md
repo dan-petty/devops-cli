@@ -150,6 +150,13 @@ A runtime or a node setting changes every pod on a node. So it gets an A/B measu
 
 Run a PromQL query with `devops prometheus query '<expr>'`. A query that groups by `node` or `instance` prints the names of the hosts. Do not copy those names into a document or an issue.
 
+Run an instant LogQL metric query against Loki with `devops k8s logs --metrics '<expr>'` (when `loki.url` or `--loki-url` is configured):
+
+- **Image pull time** (from kubelet `Pulled` events):
+  `sum by (reason) (count_over_time({reason="Pulled"} |~ "Successfully pulled image" [24h]))`
+- **Count of each Kubernetes event reason**:
+  `sum by (reason) (count_over_time({reason=~".+"} [24h]))`
+
 ## Sources
 
 - Kubernetes: [Resource Management for Pods and Containers](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/), [Pod Quality of Service Classes](https://kubernetes.io/docs/concepts/workloads/pods/pod-qos/), [Configure Liveness, Readiness and Startup Probes](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/), [Node-pressure Eviction](https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/), [Reserve Compute Resources for System Daemons](https://kubernetes.io/docs/tasks/administer-cluster/reserve-compute-resources/), [Process ID Limits And Reservations](https://kubernetes.io/docs/concepts/policy/pid-limiting/), [Runtime Class](https://kubernetes.io/docs/concepts/containers/runtime-class/), [Pod Priority and Preemption](https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/), [Graceful node shutdown](https://kubernetes.io/docs/concepts/cluster-administration/node-shutdown/), [Jobs](https://kubernetes.io/docs/concepts/workloads/controllers/job/), [Kubelet Configuration](https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/).

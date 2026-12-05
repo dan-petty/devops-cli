@@ -457,6 +457,24 @@ def resolve_loki_url(loki_url: str | None = None) -> str:
     )
 
 
+def execute_logql_metrics_query(
+    query: str,
+    *,
+    loki_url: str | None = None,
+    at: str | None = None,
+) -> PrometheusQueryResult:
+    """Run an instant LogQL metric query against Loki; refuse kubectl fallback when unset (#5486)."""
+    try:
+        url = resolve_loki_url(loki_url)
+    except KubernetesLoggingError as exc:
+        raise KubernetesLoggingError(
+            "The kubectl fallback cannot run a LogQL metric query. Configure `loki.url` or pass `--loki-url`.",
+            query=query,
+        ) from exc
+    with trace_span("k8s.logql.metrics", attributes={"query": query}):
+        return query_loki_metrics([query], url, at=at)[0]
+
+
 def execute_logql_query(
     query: LogQLQuery | str,
     namespace: str | None = None,
