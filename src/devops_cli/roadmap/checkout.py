@@ -43,6 +43,9 @@ _DEADLINE_MARGIN: Final[timedelta] = timedelta(minutes=5)
 _DEADLINE_EXCEEDED: Final[str] = "DeadlineExceeded"
 _ACTIVE_POD_PHASES: Final[frozenset[str]] = frozenset({"Running", "Pending"})
 _FAILED_POD_PHASE: Final[str] = "Failed"
+# Implement Jobs report via implement_submit._report_ended first; poll only frees stale
+# check-outs once implement.job_state has settled as failed or gone (#5524).
+_IMPLEMENT_RECOVERABLE_STATES: Final[frozenset[str]] = frozenset({"failed", "gone"})
 
 
 class CheckoutJob(StrEnum):
@@ -261,7 +264,7 @@ def active_checkouts(item: Item) -> tuple[tuple[CheckoutJob, str, datetime | Non
         unit = record.get(keys.job)
         if not unit:
             continue
-        if keys.state is not None and record.get(keys.state):
+        if keys.state is not None and record.get(keys.state) not in _IMPLEMENT_RECOVERABLE_STATES:
             continue
         found.append((job, unit, _parse_time(record.get(keys.deadline))))
     return tuple(found)

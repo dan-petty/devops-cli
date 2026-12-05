@@ -152,19 +152,6 @@ def _listed(job: Mapping[str, Any]) -> ClusterJob:
         message=str(failed.get("message") or ""),
         suspended=bool((job.get("spec") or {}).get("suspend")),
     )
-    failed = _failed(job)
-    return ClusterJob(
-        job["metadata"]["name"],
-        job_state(job),
-        started=_started(job),
-        deadline=(job.get("spec") or {}).get("activeDeadlineSeconds"),
-        annotations=dict(job["metadata"].get("annotations") or {}),
-        ended=_ended(job),
-        labels=dict(job["metadata"].get("labels") or {}),
-        reason=str(failed.get("reason") or ""),
-        message=str(failed.get("message") or ""),
-        suspended=bool((job.get("spec") or {}).get("suspend")),
-    )
 
 
 def job_state(job: Mapping[str, Any]) -> JobState:

@@ -793,7 +793,7 @@ def test_a_missing_job_is_evicted_freed_and_submitted_again_at_once(
         json.loads(record["stage.evictions"])["count"],
         result.created,
         record["stage.job"],
-        _counted("gone"),
+        _counted("evicted"),
     ) == ([(1, "gone")], (_name(store), "gone"), False, 1, (_name(store),), _name(store), 1.0)
 
 
@@ -813,8 +813,8 @@ def test_the_fourth_eviction_on_one_body_counts_as_a_failure(
         record["stage.failed_class"],
         "stage.plan_defects" in record,
         "stage.job" in record,
-        _counted("gone"),
-        _counted("gone", "ci_infra"),
+        _counted("evicted"),
+        _counted("evicted", "ci_infra"),
     ) == ((_name(store),), "ci_infra", False, False, 3.0, 1.0)
 
 

@@ -466,10 +466,15 @@ def test_poll_covers_stage_and_implement_and_stage_row_leaves_recovery_to_poll(
     n_impl = store.seed_issue(
         "fix(ci): stale impl", fields={**PLACED, ItemField.STATUS: "In Progress"}
     )
+    n_impl_pending = store.seed_issue(
+        "fix(ci): unreported impl", fields={**PLACED, ItemField.STATUS: "In Progress"}
+    )
     stage_item = store.item(n_stage)
     impl_item = store.item(n_impl)
+    pending_impl = store.item(n_impl_pending)
     assert stage_item is not None
     assert impl_item is not None
+    assert pending_impl is not None
     store.set_field(
         stage_item,
         ItemField.OWNER,
@@ -486,12 +491,27 @@ def test_poll_covers_stage_and_implement_and_stage_row_leaves_recovery_to_poll(
         CONST_ROADMAP_OWNER_SERVICE,
         marks={
             ImplementRecordKey.JOB: "devops-cli-implement-roadmap-2-stale",
+            ImplementRecordKey.JOB_STATE: "failed",
+        },
+    )
+    store.set_field(
+        pending_impl,
+        ItemField.OWNER,
+        CONST_ROADMAP_OWNER_SERVICE,
+        marks={
+            ImplementRecordKey.JOB: "devops-cli-implement-roadmap-3-unreported",
         },
     )
     cluster.custom_objects.objects[JOBS] = [
         _listed_job(
             "devops-cli-implement-roadmap-2-stale", n_impl, "Failed", reason="BackoffLimitExceeded"
-        )
+        ),
+        _listed_job(
+            "devops-cli-implement-roadmap-3-unreported",
+            n_impl_pending,
+            "Failed",
+            reason="BackoffLimitExceeded",
+        ),
     ]
 
     stage_res = run_stage_round(
@@ -509,8 +529,10 @@ def test_poll_covers_stage_and_implement_and_stage_row_leaves_recovery_to_poll(
     )
     after_stage = store.item(n_stage)
     after_impl = store.item(n_impl)
+    after_pending = store.item(n_impl_pending)
     assert after_stage is not None
     assert after_impl is not None
+    assert after_pending is not None
     assert (
         {(r.number, r.job, r.result) for r in recovered},
         after_stage.job_record.get(StageRecordKey.JOB),
@@ -518,6 +540,9 @@ def test_poll_covers_stage_and_implement_and_stage_row_leaves_recovery_to_poll(
         after_impl.job_record.get(ImplementRecordKey.JOB),
         job_holds(after_impl),
         after_impl.owner,
+        after_pending.job_record.get(ImplementRecordKey.JOB),
+        job_holds(after_pending),
+        after_pending.owner,
     ) == (
         {(n_stage, CheckoutJob.STAGE, "gone"), (n_impl, CheckoutJob.IMPLEMENT, "failed")},
         None,
@@ -525,6 +550,9 @@ def test_poll_covers_stage_and_implement_and_stage_row_leaves_recovery_to_poll(
         None,
         False,
         None,
+        "devops-cli-implement-roadmap-3-unreported",
+        True,
+        CONST_ROADMAP_OWNER_SERVICE,
     )
 
 

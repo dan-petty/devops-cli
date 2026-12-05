@@ -67,7 +67,6 @@ from pydantic import BaseModel, ConfigDict
 from devops_cli.config.constants import (
     CONST_ROADMAP_IMPLEMENT_JOB_LOG_LINES,
     CONST_ROADMAP_STAGE_FREE_EVICTIONS,
-    CONST_ROADMAP_STAGE_JOB_OVERRUN_SECONDS,
     CONST_SERVICE_METRIC_STAGE_JOBS,
 )
 from devops_cli.config.settings import load_settings
@@ -109,8 +108,6 @@ from devops_cli.telemetry.metrics import GLOBAL_METRICS
 
 logger = logging.getLogger(__name__)
 
-# The reason of the condition Failed of a Job over its `activeDeadlineSeconds`.
-_DEADLINE_EXCEEDED: Final[str] = "DeadlineExceeded"
 # The message of a pod failure policy rule names the exit code of the container.
 _EXIT_CODE: Final = re.compile(r"exit code (\d+)")
 _NONE: Final[str] = "none"
@@ -171,28 +168,6 @@ def _count(repo: str, result: str, failure: FailureClass | None = None) -> None:
         CONST_SERVICE_METRIC_STAGE_JOBS,
         labels={"repo": repo, "result": result, "class": failure.value if failure else _NONE},
     )
-
-
-def _time(item: Item, key: StageRecordKey) -> datetime | None:
-    try:
-        return datetime.fromisoformat(item.job_record.get(key) or "")
-    except ValueError:
-        return None
-
-
-def _end_of(job: ClusterJob | None, item: Item, now: datetime) -> StageJobEnd | None:
-    """The end of the Job of a check-out, or None while it runs inside its deadline."""
-    if job is None:
-        return StageJobEnd.EVICTED
-    if job.state is JobState.SUCCEEDED:
-        return StageJobEnd.SUCCEEDED
-    if job.state is JobState.FAILED:
-        return StageJobEnd.DEADLINE if job.reason == _DEADLINE_EXCEEDED else StageJobEnd.FAILED
-    deadline = _time(item, StageRecordKey.JOB_DEADLINE)
-    overrun = timedelta(seconds=CONST_ROADMAP_STAGE_JOB_OVERRUN_SECONDS)
-    if deadline is not None and now > deadline + overrun:
-        return StageJobEnd.DEADLINE
-    return None
 
 
 def _evictions(item: Item) -> Evictions:
@@ -280,7 +255,10 @@ def recover_stage_checkout(
     )
     if written is None:
         return None
-    _count(repo, written.result, written.failure)
+    metric_result = (
+        StageJobEnd.SUCCEEDED.value if written.result == StageJobEnd.SUCCEEDED.value else end.value
+    )
+    _count(repo, metric_result, written.failure)
     return written.result
 
 

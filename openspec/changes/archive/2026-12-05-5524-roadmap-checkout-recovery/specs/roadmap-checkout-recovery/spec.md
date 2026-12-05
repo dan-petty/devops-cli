@@ -30,3 +30,7 @@ The poll SHALL free check-outs for `gone`, `failed`, `deadline` (`deadline + 5m`
 #### Scenario: Stage row leaves recovery to the poll
 - **WHEN** `run_stage_round` runs on a repository with a stale `stage.job`
 - **THEN** `run_stage_round` leaves `stage.job` unchanged and `recover_checkouts` frees it
+
+#### Scenario: Implement check-out freed only after implement reporting settles failed or gone
+- **WHEN** the poll reads an item with `implement.job` and no `implement.job_state`, versus an item with `implement.job_state` equal to `failed` or `gone`
+- **THEN** the poll leaves the unreported `implement.job` unchanged and frees the settled `failed` or `gone` check-out
