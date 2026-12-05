@@ -197,6 +197,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_REFINE_MAX_REQUIREMENTS_PER_SPEC,
     CONST_ROADMAP_REFINE_MAX_SPECS,
     CONST_ROADMAP_REFINE_MAX_TRIES,
+    CONST_ROADMAP_REFINE_MAX_TRIES_CEILING,
     CONST_ROADMAP_REFINE_MAX_WAIT_CHECKS,
     CONST_ROADMAP_REFINE_MIN_OPTIONS,
     CONST_ROADMAP_REFINE_NO_BLOCK_TEXTS,
@@ -3320,15 +3321,25 @@ def _returned_wait(item: Item, comments: Sequence[IssueComment]) -> str | None:
     return texts.refine_stage_returned_twice if _returned_twice(item) else None
 
 
+def _failure_limit(tries: int, *, extended: bool = False) -> int:
+    return (
+        CONST_ROADMAP_REFINE_MAX_TRIES_CEILING
+        if extended or tries > CONST_ROADMAP_REFINE_MAX_TRIES
+        else CONST_ROADMAP_REFINE_MAX_TRIES
+    )
+
+
 def _recorded_failure(item: Item) -> str:
     """The line that the job record of `item` holds for its failed round: the checks, the count of
     tries and the last error (#3632)."""
     record = item.job_record
     texts = MESSAGES.roadmap
+    raw_tries = record.get(RefineRecordKey.TRIES) or ""
+    tries_int = int(raw_tries) if raw_tries.isdecimal() else 0
     return texts.refine_failure_line.format(
         checks=record.get(RefineRecordKey.FAILED_CHECK) or "",
-        tries=record.get(RefineRecordKey.TRIES) or "",
-        limit=CONST_ROADMAP_REFINE_MAX_TRIES,
+        tries=raw_tries,
+        limit=_failure_limit(tries_int),
         error=record.get(RefineRecordKey.FAILURE) or texts.refine_failure_form,
     )
 
@@ -4152,26 +4163,69 @@ def _refusal(findings: Sequence[str]) -> JobFailure:
     return JobFailure((JobCheck.JUDGE_REFUSED,), lines[0], lines)
 
 
-def _tries_on(item: Item, body_hash: str) -> tuple[int, NextStep]:
-    """The count of the rounds whose job failed on the body that hashes as `body_hash`, this round
-    included, and the next step that the count gives (#3632): `RETRY` below
-    `CONST_ROADMAP_REFINE_MAX_TRIES` tries and `FAILED` at the limit. A body edit starts the count
-    at 1 again, and so does the one new round of a `FAILED` wait that older rules set (#8185)."""
+def _prior_judge_findings_count(item: Item) -> int:
+    """Number of open judge findings stored from the preceding round on `item`."""
+    recorded = item.job_record.get(RefineRecordKey.JUDGE_FINDINGS) or ""
+    return sum(1 for line in recorded.splitlines() if line.strip())
+
+
+def _resolve_tries(
+    item: Item, body_hash: str, failure: JobFailure | None
+) -> tuple[int, NextStep, JobFailure | None]:
+    """Resolve `tries`, next step, and optional extended failure on `body_hash` (#3632, #4867)."""
     prior = item.job_record.get(RefineRecordKey.TRIES) or ""
     same_body = item.job_record.get(RefineRecordKey.BODY_HASH) == body_hash
     restarted = (
         same_body and _recorded_step(item) is NextStep.FAILED and _failed_wait_restarted(item)
     )
     tries = (int(prior) if same_body and prior.isdecimal() and not restarted else 0) + 1
-    return tries, NextStep.FAILED if tries >= CONST_ROADMAP_REFINE_MAX_TRIES else NextStep.RETRY
+    if tries < CONST_ROADMAP_REFINE_MAX_TRIES:
+        return tries, NextStep.RETRY, failure
+    if tries >= CONST_ROADMAP_REFINE_MAX_TRIES_CEILING:
+        return tries, NextStep.FAILED, failure
+
+    is_refusal = (
+        failure is not None
+        and failure.checks == (JobCheck.JUDGE_REFUSED,)
+        and bool(failure.findings)
+    )
+    prior_refused = (
+        same_body
+        and not restarted
+        and item.job_record.get(RefineRecordKey.FAILED_CHECK) == JobCheck.JUDGE_REFUSED.value
+    )
+    prior_count = _prior_judge_findings_count(item)
+    if (
+        failure is not None
+        and is_refusal
+        and prior_refused
+        and prior_count > 0
+        and len(failure.findings) < prior_count
+    ):
+        extended = MESSAGES.roadmap.refine_failure_extended.format(
+            prior=prior_count,
+            current=len(failure.findings),
+            error=failure.error,
+        )
+        return tries, NextStep.RETRY, replace(failure, error=extended)
+    return tries, NextStep.FAILED, failure
 
 
-def _failure_line(failure: JobFailure, tries: int) -> str:
+def _tries_on(item: Item, body_hash: str) -> tuple[int, NextStep]:
+    """The count of the rounds whose job failed on the body that hashes as `body_hash`, this round
+    included, and the next step that the count gives (#3632, #4867): `RETRY` below
+    `CONST_ROADMAP_REFINE_MAX_TRIES` tries and `FAILED` at the limit. A body edit starts the count
+    at 1 again, and so does the one new round of a `FAILED` wait that older rules set (#8185)."""
+    tries, step, _ = _resolve_tries(item, body_hash, None)
+    return tries, step
+
+
+def _failure_line(failure: JobFailure, tries: int, *, extended: bool = False) -> str:
     """The line of the report for a round whose job failed: the checks, the count and the error."""
     return MESSAGES.roadmap.refine_failure_line.format(
         checks=",".join(failure.checks),
         tries=tries,
-        limit=CONST_ROADMAP_REFINE_MAX_TRIES,
+        limit=_failure_limit(tries, extended=extended),
         error=failure.error,
     )
 
@@ -4732,9 +4786,10 @@ def refine_one_item(
         tries = 0
         if findings:
             # The review refused the item: a job failure, so the next round refines it again with the
-            # findings, and no comment asks a person (#4798).
-            refusal = _refusal(findings)
-            tries, step = _tries_on(item, body_hashes(current_body)[0])
+            # findings, and no comment asks a person (#4798). At or above the soft cap, extend while
+            # open findings fall, up to the hard ceiling (#4867).
+            raw_refusal = _refusal(findings)
+            tries, step, refusal = _resolve_tries(item, body_hashes(current_body)[0], raw_refusal)
             model_details, blocked_by = (), ()
         deferred, refused = (
             _plan_deferrals(store, item, proposal, repo=repo, model=intake_model, urls=allowed_urls)
@@ -4748,7 +4803,7 @@ def refine_one_item(
     # code is the code that the report shows (#2525). No comment holds them (#6196).
     details = tuple(sanitize_text(" ".join(d.split()), allowed_urls) for d in model_details)
     if refusal is not None:
-        details = (_failure_line(refusal, tries),)
+        details = (_failure_line(refusal, tries, extended=step is NextStep.RETRY),)
     # The paths are the cause of a block: an open dependency or a suspected block (#2005).
     blocked = bool(blocked_by) or _suspected_block(proposal) is not None
     block_paths = tuple(proposal.block_paths) if blocked else ()

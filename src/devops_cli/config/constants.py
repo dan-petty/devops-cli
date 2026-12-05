@@ -3774,6 +3774,9 @@ CONST_ROADMAP_REFINE_MAX_WAIT_CHECKS: Final[int] = 5
 # The most rounds that try an item whose proposal fails a form check, or whose question no tool
 # answers, before refine records a job failure for an agent to see in the inbox (#3632).
 CONST_ROADMAP_REFINE_MAX_TRIES: Final[int] = 3
+# The hard ceiling of tries on the same body when the review refuses a proposal and its open
+# findings fall from round to round, matching fix-checks (#4867).
+CONST_ROADMAP_REFINE_MAX_TRIES_CEILING: Final[int] = 5
 # The fewest options that a decision of the refine model on the question of a `covers` verdict
 # compares, 1 of them chosen, before the decision closes the question (owner decision of
 # 2026-12-03, #8248): adopt the tool, and keep the item.

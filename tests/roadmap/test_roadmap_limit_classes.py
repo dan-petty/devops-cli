@@ -204,6 +204,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "stops a refine job that fails on the same body, so the item waits on a body edit",
     ),
+    "CONST_ROADMAP_REFINE_MAX_TRIES_CEILING": (
+        "kept",
+        "hard ceiling of tries when judge open findings keep falling (#4867)",
+    ),
     "CONST_ROADMAP_REFINE_MIN_OPTIONS": (
         "other",
         "a policy value: the review of options of SECURITY.md (Agent Steps) compares 2 or more",
