@@ -122,6 +122,12 @@ FINDINGS_TOTAL = Instrument(
     "1",
     "Review findings, by producer, severity and status",
 )
+DOCS_FINDINGS_TOTAL = Instrument(
+    "devops_cli_docs_findings_total",
+    InstrumentKind.COUNTER,
+    "1",
+    "Documentation and Pages finding actions reconciled, by repo, row, check and action",
+)
 AI_REQUESTS_TOTAL = Instrument(
     "devops_cli_ai_requests_total",
     InstrumentKind.COUNTER,
@@ -1049,6 +1055,7 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     TELEMETRY_TESTS_TOTAL,
     REVIEW_DURATION,
     FINDINGS_TOTAL,
+    DOCS_FINDINGS_TOTAL,
     AI_REQUESTS_TOTAL,
     AI_TOKENS_TOTAL,
     AI_SPEND_USD_TOTAL,
@@ -1274,6 +1281,7 @@ __all__ = [
     "DEPENDENCIES_OUTDATED",
     "DEPENDENCIES_TRACKED",
     "DEPENDENCY_UPDATE_OLDEST_PENDING_SECONDS",
+    "DOCS_FINDINGS_TOTAL",
     "EMBEDDING_CACHE_LOOKUPS_TOTAL",
     "EMBEDDING_CACHE_SIZE",
     "FINDINGS_TOTAL",

@@ -28,6 +28,9 @@ resources:
 - cronworkflow-infra-drift.yaml
 - workflowtemplate-roadmap-resolve.yaml
 - cronworkflow-roadmap-resolve.yaml
+- workflowtemplate-roadmap-docs.yaml
+- cronworkflow-roadmap-pages-health.yaml
+- cronworkflow-roadmap-docs-audit.yaml
 - workflowtemplate-grade-check.yaml
 - cronworkflow-grade-check.yaml
 - workflowtemplate-devops-cli-noop.yaml

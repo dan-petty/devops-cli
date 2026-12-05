@@ -72,6 +72,7 @@ class ServiceRow(StrEnum):
     FIX_CONFLICT = "fix-conflict"
     INFRA_PLAN = "infra-plan"
     INFRA_APPLY = "infra-apply"
+    DOCS_AUDIT = "docs-audit"
 
 
 def is_name_segment(text: str) -> bool:

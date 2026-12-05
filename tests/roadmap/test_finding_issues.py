@@ -574,3 +574,34 @@ def test_a_labels_file_that_is_no_label_list_stops_a_finding_title(
 
     with pytest.raises(ValidationError, match=r"\.github/labels\.yml can't be read"):
         render_finding_title(_group(kind=FindingKind.FEAT, area="roadmap"))
+
+
+def test_reconcile_emits_docs_findings_counter_sample(otlp: Any) -> None:
+    """Reconciling a finding group emits `devops_cli_docs_findings_total` with 4 labels (#5159)."""
+    from devops_cli.telemetry.instruments import DOCS_FINDINGS_TOTAL
+
+    group = FindingIssueGroup(
+        repo="octo/repo",
+        job="docs-audit",
+        check="links",
+        key="README.md",
+        kind=FindingKind.DOCS,
+        findings=(FindingEntry(location="README.md:1", rule="MD057", text="Broken link"),),
+    )
+    otlp.clear()
+    reconcile_finding_issues(
+        [group],
+        repo="octo/repo",
+        job="docs-audit",
+        existing_issues=(),
+        filer=lambda _c: 101,
+        confirm=True,
+    )
+
+    points = otlp.points(DOCS_FINDINGS_TOTAL.name)
+    assert points == [
+        (
+            {"repo": "octo/repo", "row": "docs-audit", "check": "links", "action": "create"},
+            1.0,
+        )
+    ]

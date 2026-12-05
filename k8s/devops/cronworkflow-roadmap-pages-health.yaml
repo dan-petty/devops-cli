@@ -1,0 +1,24 @@
+# Daily UTC schedule for pages-health across Service repositories (#5159).
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: roadmap-pages-health
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: devops-cli-job
+    app.kubernetes.io/component: roadmap-pages-health
+    app.kubernetes.io/part-of: devops-cli-stack
+    app.kubernetes.io/managed-by: roadmap-service
+spec:
+  schedules:
+    - "0 5 * * *"
+  timezone: UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  workflowSpec:
+    workflowTemplateRef:
+      name: roadmap-docs
+    arguments:
+      parameters:
+        - name: job
+          value: pages-health

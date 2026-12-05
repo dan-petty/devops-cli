@@ -74,6 +74,7 @@ from devops_cli.output import (
     print_success,
     print_table,
     print_warning,
+    write_stdout,
 )
 from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
 
@@ -192,6 +193,10 @@ def show(
 @dry_run_class("no-external-request")
 def get_value(
     key: Annotated[str, typer.Argument(help=HELP.config.key)],
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Print the value as compact JSON."),
+    ] = False,
 ) -> None:
     """Print a single configuration value."""
     if key in _SECRET_FIELDS:
@@ -202,6 +207,9 @@ def get_value(
     settings = load_settings()
     try:
         value = dotted_get(settings, key)
+        if json_output:
+            write_stdout(json.dumps(value, separators=(",", ":"), default=str) + "\n")
+            return
         print_info(str(value) if value is not None else "[dim](not set)[/dim]", prefix=False)
     except AttributeError as exc:
         raise _unknown_key(key) from exc

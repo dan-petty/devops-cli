@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from typing import Any, Final
 
@@ -20,6 +20,7 @@ from devops_cli.core.process import run_subprocess
 from devops_cli.docs.inventory import hand_written_documents
 from devops_cli.dry_run import PlannedRequest
 from devops_cli.exceptions import ConfigurationError, GitOperationError
+from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.github.session import GitHubSession, get_github_session
 from devops_cli.project.profile import resolve_profile
 from devops_cli.roadmap.finding_issues import (
@@ -32,7 +33,9 @@ from devops_cli.roadmap.finding_issues import (
     reconcile_finding_issues,
     render_finding_issues_plan,
 )
+from devops_cli.roadmap.implement.implement_size import RUNNER_SIZES
 from devops_cli.roadmap.intake.intake import CandidateOutcome, NewCandidate
+from devops_cli.roadmap.job_launcher import RunnerUnit
 from devops_cli.security.sanitizer import mask_secrets
 
 _JOB_NAME: Final[str] = "docs-audit"
@@ -45,6 +48,7 @@ _DRIFT_CHECK: Final[str] = "drift"
 
 _LINK_RULES: Final[frozenset[str]] = frozenset({"MD051", "MD057"})
 _DEFAULT_DOC_GLOBS: Final[tuple[str, ...]] = ("docs/**/*.md", "*.md")
+DOCS_AUDIT_GLOBS: list[str] = list(_DEFAULT_DOC_GLOBS)
 _DEFAULT_RUMDL_TOML: Final[str] = '[global]\nenable = ["MD038", "MD051", "MD057"]\n'
 _REPO_MARKDOWN_CONFIGS: Final[tuple[str, ...]] = (
     ".rumdl.toml",
@@ -117,18 +121,52 @@ def _normalize_repo_path(clone_dir: Path, raw_path: str) -> str:
 
 def _doc_globs(clone_dir: Path) -> tuple[str, ...]:
     if not (clone_dir / ".devops" / "project.toml").is_file():
-        return _DEFAULT_DOC_GLOBS
+        return tuple(DOCS_AUDIT_GLOBS)
     try:
         resolved = resolve_profile(clone_dir)
     except ConfigurationError, OSError:
-        return _DEFAULT_DOC_GLOBS
+        return tuple(DOCS_AUDIT_GLOBS)
     layout = getattr(resolved.profile, "layout", None)
     if layout is None:
-        return _DEFAULT_DOC_GLOBS
+        return tuple(DOCS_AUDIT_GLOBS)
     docs_globs = tuple(getattr(layout, "docs", ()) or ())
     gen_globs = tuple(getattr(layout, "generated", ()) or ())
     combined = tuple(dict.fromkeys([*docs_globs, *gen_globs]))
-    return combined or _DEFAULT_DOC_GLOBS
+    return combined or tuple(DOCS_AUDIT_GLOBS)
+
+
+def matches_docs_globs(paths: Sequence[str]) -> bool:
+    """Return True when any path in `paths` matches the shared `DOCS_AUDIT_GLOBS` (#5159)."""
+    globs = tuple(DOCS_AUDIT_GLOBS)
+    return any(PurePosixPath(path).full_match(pattern) for path in paths for pattern in globs)
+
+
+def docs_audit_unit(repo: str, *, head: str = "push") -> RunnerUnit:
+    """Return the runner Job unit for a scoped `docs-audit` run of `repo` (#5159)."""
+    ref = RepoRef(repo)
+    return RunnerUnit(
+        row=ServiceRow.DOCS_AUDIT,
+        repo=ref,
+        item=0,
+        args=("roadmap", "step", "docs-audit", "--repo", repo),
+        size=RUNNER_SIZES[0],
+        name=ref.unit_name(ServiceRow.DOCS_AUDIT, head or "push"),
+        deadline=7200,
+    )
+
+
+def launch_docs_audit(repo: str, *, head: str = "push", jobs: Any = None) -> str:
+    """Launch one `devops-cli-runner` Job for `ServiceRow.DOCS_AUDIT`; return its Job name (#5159)."""
+    from devops_cli.exceptions.k8s import ClusterJobExistsError
+    from devops_cli.k8s.cluster_job_api import ClusterJobs
+    from devops_cli.roadmap.job_launcher import launch
+
+    unit = docs_audit_unit(repo, head=head)
+    api = jobs or ClusterJobs()
+    try:
+        return launch(api, unit)
+    except ClusterJobExistsError:
+        return unit.name
 
 
 def _collect_markdown_files(clone_dir: Path) -> tuple[str, ...]:
@@ -638,7 +676,11 @@ def run_docs_audit(
 
 
 __all__ = [
+    "DOCS_AUDIT_GLOBS",
     "DocsAuditResult",
+    "docs_audit_unit",
     "dry_run_docs_audit",
+    "launch_docs_audit",
+    "matches_docs_globs",
     "run_docs_audit",
 ]

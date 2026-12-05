@@ -28,7 +28,7 @@ devops config show [OPTIONS]
 **Print a single configuration value.**
 
 ```bash
-devops config get <key>
+devops config get [OPTIONS] <key>
 ```
 
 **Arguments:**
@@ -36,6 +36,12 @@ devops config get <key>
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `<key>` | `string` | Yes | Dotted config key, e.g. github.default_org. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--json` | `boolean` | - | Print the value as compact JSON. |
 
 ---
 

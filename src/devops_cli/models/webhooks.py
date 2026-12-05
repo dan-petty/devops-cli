@@ -30,6 +30,7 @@ class WebhookRepository(BaseModel):
 
     full_name: str
     private: bool | None = None
+    default_branch: str | None = None
 
 
 class WebhookSender(BaseModel):
@@ -121,6 +122,17 @@ class WebhookRelease(BaseModel):
     published_at: datetime | None = None
 
 
+class WebhookCommit(BaseModel):
+    """Changed file paths inside one commit of a GitHub `push` delivery (#5159)."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    id: str = ""
+    added: tuple[str, ...] = ()
+    modified: tuple[str, ...] = ()
+    removed: tuple[str, ...] = ()
+
+
 class GitHubWebhookPayload(BaseModel):
     """What every GitHub event carries that the Service reads. The rest of a payload differs by
     event and is ignored. An event has no `action` when GitHub gives it none (a `ping`, a `push`),
@@ -129,6 +141,7 @@ class GitHubWebhookPayload(BaseModel):
     model_config = ConfigDict(extra="ignore", frozen=True)
 
     action: str | None = None
+    ref: str | None = None
     repository: WebhookRepository | None = None
     sender: WebhookSender | None = None
     issue: WebhookIssue | None = None
@@ -136,6 +149,19 @@ class GitHubWebhookPayload(BaseModel):
     check_suite: WebhookCheckSuite | None = None
     comment: WebhookComment | None = None
     release: WebhookRelease | None = None
+    commits: tuple[WebhookCommit, ...] = ()
+
+    @property
+    def changed_paths(self) -> tuple[str, ...]:
+        """All file paths added, modified, or removed across commits in this push delivery."""
+        paths: list[str] = []
+        seen: set[str] = set()
+        for commit in self.commits:
+            for rel in (*commit.added, *commit.modified, *commit.removed):
+                if rel not in seen:
+                    seen.add(rel)
+                    paths.append(rel)
+        return tuple(paths)
 
     @property
     def says_issue_left(self) -> bool:
