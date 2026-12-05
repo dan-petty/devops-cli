@@ -1054,11 +1054,11 @@ def _adr(
 def test_the_request_holds_the_titles_status_and_options_of_the_adrs_in_force_newest_first(
     store: InMemoryRoadmapStore, web_key: None
 ) -> None:
-    _adr(store, 6, "Zero decision", "- **Gamma**: chosen.", "amended-by: ['0008']")
+    _adr(store, 6, "Zero decision", "- **Gamma**: chosen.", "amended-by: ['9001']")
     _adr(store, 7, "First decision", "- **Alpha**: chosen.")
     _adr(
         store,
-        8,
+        9001,
         "Second decision",
         "- **Beta**: rejected.",
         "supersedes: ['0007']\namends: ['0006']",
@@ -1071,8 +1071,8 @@ def test_the_request_holds_the_titles_status_and_options_of_the_adrs_in_force_ne
 
     assert _prompt_of(script.seen[0])["decisions"] == "\n\n".join(
         [
-            "ADR 0008: Second decision\n## Considered Options\n\n- **Beta**: rejected.",
-            "ADR 0006: Zero decision\nAmended by ADR 0008.\n"
+            "ADR 9001: Second decision\n## Considered Options\n\n- **Beta**: rejected.",
+            "ADR 0006: Zero decision\nAmended by ADR 9001.\n"
             "## Considered Options\n\n- **Gamma**: chosen.",
         ]
     )
@@ -1086,8 +1086,8 @@ def test_the_decisions_are_cut_by_whole_entries_the_oldest_go_first_and_a_warnin
     store: InMemoryRoadmapStore, web_key: None, caplog: pytest.LogCaptureFixture
 ) -> None:
     _adr(store, 7, "Oldest decision", _long_options("Seven"))
-    _adr(store, 8, "Older decision", _long_options("Eight"))
-    _adr(store, 9, "Newest decision", _long_options("Nine"))
+    _adr(store, 9001, "Older decision", _long_options("Eight"))
+    _adr(store, 9002, "Newest decision", _long_options("Nine"))
     _item(store)
     script = _searching(AlternativesReply(reason=REASON, verdict=Verdict.NONE))
 
@@ -1102,9 +1102,9 @@ def test_the_decisions_are_cut_by_whole_entries_the_oldest_go_first_and_a_warnin
     decisions = _prompt_of(script.seen[0])["decisions"]
     assert (
         count_tokens(decisions) <= CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS,
-        decisions.startswith("ADR 0009: Newest decision\n"),
+        decisions.startswith("ADR 9002: Newest decision\n"),
         decisions.endswith("Nine 499**: rejected, for a reason."),
-        "ADR 0008" in decisions or "ADR 0007" in decisions,
+        "ADR 9001" in decisions or "ADR 0007" in decisions,
         [
             record.getMessage()
             for record in caplog.records
@@ -1118,7 +1118,7 @@ def test_the_decisions_are_cut_by_whole_entries_the_oldest_go_first_and_a_warnin
         [
             f"The ADRs of the repository do not fit the cap of "
             f"{CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS} tokens: the alternatives check leaves "
-            "out ADR 0008, ADR 0007."
+            "out ADR 9001, ADR 0007."
         ],
     )
 
@@ -1290,7 +1290,7 @@ def test_a_failed_read_of_the_adrs_stops_the_run_before_any_model_call(
 # ── The verdicts that the ADRs and the item give ──────────────────────────────
 
 TEMPORAL_URL = "https://github.com/temporalio/temporal"
-REJECTION = "Rejected by ADR 0008. A newer fact can change an ADR."
+REJECTION = "Rejected by ADR 9001. A newer fact can change an ADR."
 
 
 def _facts(full_name: str) -> RepositoryFacts:
@@ -1307,11 +1307,11 @@ def _facts(full_name: str) -> RepositoryFacts:
 
 
 def _seed_temporal(store: InMemoryRoadmapStore) -> None:
-    """The repository `temporalio/temporal`, which GitHub knows, and ADR 0008, which rejects it."""
+    """The repository `temporalio/temporal`, which GitHub knows, and ADR 9001, which rejects it."""
     store.seed_repository(_facts("temporalio/temporal"))
     _adr(
         store,
-        8,
+        9001,
         "Argo Workflows runs the jobs",
         "- **DBOS**: runner-up.\n"
         "- **Temporal and Hatchet**: rejected. Each needs a new Postgres and 3-6 pods.",
@@ -1325,7 +1325,7 @@ def _temporal(**changes: Any) -> AlternativesReply:
         tool_url=TEMPORAL_URL,
         covers=["Runs durable workflows."],
         sources=[TEMPORAL_URL, SEARCH_URL],
-        adr=8,
+        adr=9001,
     )
     return reply.model_copy(update=changes)
 
@@ -1466,7 +1466,7 @@ def test_a_tool_that_an_adr_rejected_gives_the_verdict_rejected_and_no_question(
         _question(store, number),
         otlp.points(ROADMAP_ALTERNATIVES_TOTAL.name),
     ) == (
-        (Verdict.REJECTED, 8, TEMPORAL_URL),
+        (Verdict.REJECTED, 9001, TEMPORAL_URL),
         True,
         True,
         False,
@@ -1492,7 +1492,7 @@ def test_the_display_name_of_a_tool_confirms_an_adr_that_the_repository_name_doe
     store.seed_repository(_facts(dbos))
     _adr(
         store,
-        8,
+        9001,
         "Argo Workflows runs the jobs",
         "- **DBOS Transact in-process** (runner-up): rejected for now.",
     )
@@ -1732,7 +1732,7 @@ def test_a_tool_that_an_adr_rejected_and_the_item_names_is_rejected(
     store: InMemoryRoadmapStore, web_key: None
 ) -> None:
     _seed_temporal(store)
-    _item(store, body="`temporalio/temporal` would fit, but ADR 0008 rejected it.")
+    _item(store, body="`temporalio/temporal` would fit, but ADR 9001 rejected it.")
 
     plan = _plan(store, _search_then_read_temporal(_temporal(in_use=True)))
 
@@ -1747,7 +1747,7 @@ def test_an_adr_number_with_a_verdict_of_no_tool_keeps_the_verdict(
 
     plan = _plan(
         store,
-        _searching(AlternativesReply(reason=REASON, verdict=Verdict.NONE, adr=8, in_use=True)),
+        _searching(AlternativesReply(reason=REASON, verdict=Verdict.NONE, adr=9001, in_use=True)),
     )
 
     assert [(check.verdict, check.adr, check.tool) for check in plan.checks] == [
@@ -1797,8 +1797,8 @@ def test_an_adr_that_the_cut_left_out_is_not_confirmed(
     store: InMemoryRoadmapStore, web_key: None
 ) -> None:
     store.seed_repository(_facts("temporalio/temporal"))
-    _adr(store, 8, "Cut decision", "- **Temporal**: rejected.\n" + _long_options("Eight"))
-    _adr(store, 9, "Newest decision", _long_options("Nine"))
+    _adr(store, 9001, "Cut decision", "- **Temporal**: rejected.\n" + _long_options("Eight"))
+    _adr(store, 9002, "Newest decision", _long_options("Nine"))
     _item(store)
 
     plan = _plan(store, _search_then_read_temporal(_temporal()))
@@ -2124,7 +2124,7 @@ def test_no_content_line_of_the_comment_is_in_the_block_of_the_same_check(
     """The block holds the result of a check and the comment holds the event: the change and the
     evidence of the run. One check builds both, and no line of the comment other than the marker
     is a line of the block (#6195)."""
-    _adr(store, 8, "Argo Workflows runs the jobs", "- **example/scanner**: rejected.")
+    _adr(store, 9001, "Argo Workflows runs the jobs", "- **example/scanner**: rejected.")
     body = (
         "Run example/scanner on each file of the directory."
         if verdict is Verdict.IN_USE
@@ -2144,7 +2144,7 @@ def test_no_content_line_of_the_comment_is_in_the_block_of_the_same_check(
     reply = _covers(
         verdict=tool_verdict,
         tool_url=None if verdict is Verdict.NONE else TOOL_URL,
-        adr=8 if verdict is Verdict.REJECTED else None,
+        adr=9001 if verdict is Verdict.REJECTED else None,
         in_use=verdict is Verdict.IN_USE,
     )
     adrs = read_adrs(store) if verdict is Verdict.REJECTED else ()

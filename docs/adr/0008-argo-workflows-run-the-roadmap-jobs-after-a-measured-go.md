@@ -1,9 +1,10 @@
 ---
-status: accepted
+status: superseded
 date: 2026-10-23
 decision-makers: [owner]
 issue: 1535
 amended-by: ["0021"]
+superseded-by: ["0052"]
 body-hash: 635e45fed94e9831b014e4a35032d1b02a2356c4100820d60c208d08bc02e834
 ---
 
@@ -53,3 +54,4 @@ Amended on 2026-11-11 by [ADR 0021](0021-the-roadmap-service-is-a-webhook-router
 
 - 2026-11-26: Living detail moved to `k8s/argo-workflows/` of dan-petty/homelab (#7290).
 - 2026-11-27: Fact out of date: the controller runs namespaced in `devops`, and the manifests use `schedules` and `mutexes` (#5289).
+- 2026-12-05: Superseded by ADR 0052.
