@@ -30,6 +30,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_INFRA_APPLY_FAILURE_MARKER,
     CONST_ROADMAP_INFRA_APPLY_MARKER,
     CONST_ROADMAP_INFRA_PLAN_MARKER,
+    CONST_ROADMAP_INHERIT_COMMENT_MARKER,
     CONST_ROADMAP_INTAKE_REASON_MARKER,
     CONST_ROADMAP_JOB_KEY_PREFIX,
     CONST_ROADMAP_ONBOARD_ISSUE_MARKER,
@@ -80,6 +81,7 @@ class CommentJob(StrEnum):
     INCIDENT = "incident"
     FINDING_ISSUES = "finding_issues"
     GRADE_CHECK = "grade_check"
+    INHERIT = "inherit"
 
 
 class CommentKind(StrEnum):
@@ -198,6 +200,7 @@ _SPECS: Final[tuple[CommentSpec, ...]] = (
     CommentSpec(CommentJob.INCIDENT, CONST_ROADMAP_INCIDENT_COMMENT_MARKER, "watch"),
     CommentSpec(CommentJob.FINDING_ISSUES, CONST_ROADMAP_FINDING_ISSUES_COMMENT_MARKER, "resolve"),
     CommentSpec(CommentJob.GRADE_CHECK, CONST_ROADMAP_GRADE_CHECK_COMMENT_MARKER, "watch"),
+    CommentSpec(CommentJob.INHERIT, CONST_ROADMAP_INHERIT_COMMENT_MARKER, "stage"),
 )
 
 COMMENT_REGISTRY: Final[Mapping[CommentJob, CommentSpec]] = MappingProxyType(
