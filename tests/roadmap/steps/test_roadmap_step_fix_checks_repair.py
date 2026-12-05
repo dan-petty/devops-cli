@@ -21,8 +21,10 @@ from devops_cli.core.repo import resolve_data_path
 from devops_cli.exceptions import RoadmapImplementError
 from devops_cli.github.client import PullStatus
 from devops_cli.github.session import get_github_session
+from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.phases.agent import AgentReport, AgentRequest
 from devops_cli.roadmap.phases.files import RunFolders
+from devops_cli.roadmap.phases.rebase import ConflictResolution, ResolvedConflictFile
 from devops_cli.roadmap.steps import fix_checks_phases
 from devops_cli.roadmap.steps.fix_checks import Repair, run_fix_checks
 from devops_cli.roadmap.steps.fix_checks_phases import (
@@ -34,6 +36,7 @@ from devops_cli.roadmap.steps.fix_checks_phases import (
 )
 from devops_cli.roadmap.stores.store import FixChecksRecordKey, FixChecksResult, ImplementRecordKey
 from tests.support.fakes.github import GitHubApiFake, github_json
+from tests.support.fakes.model import ModelFake
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.git_calls import git_for_real
@@ -402,3 +405,51 @@ def test_prepare_forwards_trusted_item_comments_to_the_agent_task(draft: Draft) 
     assert result is FixChecksResult.REPAIRED
     assert "# Comments on the item" in seen[0].task
     assert "Earlier attempt stopped on ruff E501 in shout.py" in seen[0].task
+
+
+def test_a_source_conflict_is_settled_by_the_conflict_model_and_pushed(
+    draft: Draft, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A source-file conflict in fix-checks goes through the shared model step and pushes (#6640)."""
+    monkeypatch.delenv("GIT_EDITOR", raising=False)
+    repo, store, _head = draft
+    advance_origin(repo, tmp_path, {SOURCE: "def shout(text):\n    return text.strip()\n"})
+    fake = ModelFake()
+    fake.answer(
+        ConflictResolution(
+            resolved=True,
+            files=(
+                ResolvedConflictFile(
+                    path=SOURCE, content="def shout(text):\n    return text.strip().upper()\n"
+                ),
+            ),
+        )
+    )
+    repair = replace(_repair([]), conflict_model=lambda _item: (fake, 32768))
+
+    report = run_fix_checks(store, STAGE_REPO, PULL, confirm=True, repair=repair)
+
+    assert report.result is FixChecksResult.REPAIRED
+    assert len(fake.sent) == 1
+    assert "def shout(text):" in fake.sent[0].prompt
+    assert (
+        repo.origin_git("show", BRANCH + ":" + SOURCE)
+        == "def shout(text):\n    return text.upper()"
+    )
+
+
+def test_a_source_conflict_left_unsettled_stops_with_class_conflict(
+    draft: Draft, tmp_path: Path
+) -> None:
+    """An unsettled model conflict stops fix-checks with class `conflict` and pushes nothing."""
+    repo, store, head = draft
+    advance_origin(repo, tmp_path, {SOURCE: "def shout(text):\n    return 1\n"})
+    fake = ModelFake()
+    fake.answer(ConflictResolution(resolved=False, reason="cannot merge"))
+    repair = replace(_repair([]), conflict_model=lambda _item: (fake, 32768))
+
+    report = run_fix_checks(store, STAGE_REPO, PULL, confirm=True, repair=repair)
+
+    assert report.result is FixChecksResult.STOPPED
+    assert report.failure is FailureClass.CONFLICT
+    assert repo.origin_git("rev-parse", BRANCH) == head

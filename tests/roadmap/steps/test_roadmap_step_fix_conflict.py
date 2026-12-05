@@ -35,6 +35,7 @@ from devops_cli.exceptions.git import GitOperationError
 from devops_cli.github.client import PullStatus
 from devops_cli.roadmap.phases import checkout as phases_checkout
 from devops_cli.roadmap.phases.files import RunFolders
+from devops_cli.roadmap.phases.rebase import ConflictResolution, ResolvedConflictFile
 from devops_cli.roadmap.steps import fix_conflict, fix_conflict_phases
 from devops_cli.roadmap.steps.fix_conflict import (
     FixConflictReport,
@@ -47,6 +48,7 @@ from devops_cli.roadmap.steps.fix_conflict import (
     run_fix_conflict,
 )
 from devops_cli.roadmap.stores.store import FixConflictRecordKey
+from tests.support.fakes.model import ModelFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.run_folders import read_only_run
 
@@ -1396,3 +1398,62 @@ def test_a_claim_after_a_stop_of_the_agent_keeps_the_stop(
     )
     assert item.job_record.get(FixConflictRecordKey.RESULT) == FixConflictResult.STOPPED.value
     assert pull.pushed() == pull.head
+
+
+def test_model_settles_source_conflict_without_github_token_and_stops_on_unsettled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With a model configured, `fix-conflict` resolves source conflicts without GitHub tokens in
+    the model environment, and stops with class `conflict` when the model leaves them (#6640)."""
+    import os
+
+    source = "src/feature.py"
+    pull = _pull_with_docs_conflict(
+        tmp_path,
+        base={source: "A = 0\n"},
+        branch_files={source: "A = 2\n"},
+        main={source: "A = 1\n"},
+    )
+    _with_pull_request_code(monkeypatch, pull)
+    monkeypatch.setenv("GH_TOKEN", "ghp_parent_env")
+    monkeypatch.setenv("GITHUB_TOKEN", "ghp_parent_github")
+    seen_env: list[dict[str, str]] = []
+
+    def resolve_answer(_prompt: str) -> str:
+        seen_env.append(dict(os.environ))
+        return json.dumps(
+            ConflictResolution(
+                resolved=True,
+                files=(ResolvedConflictFile(path=source, content="A = 1 + 2\n"),),
+            ).model_dump()
+        )
+
+    resolving = ModelFake()
+    resolving.route(lambda _p: True, resolve_answer)
+    resolved = run_fix_conflict(pull.store, REPO, pull.number, confirm=True, model=resolving)
+
+    assert resolved.result is FixConflictResult.RESOLVED
+    assert _git(pull.upstream, "show", f"{pull.branch}:{source}") == "A = 1 + 2"
+    assert seen_env
+    assert "GH_TOKEN" not in seen_env[0]
+    assert "GITHUB_TOKEN" not in seen_env[0]
+
+    unsettled_dir = tmp_path / "unsettled"
+    unsettled_dir.mkdir()
+    pull_unsettled = _pull_with_docs_conflict(
+        unsettled_dir,
+        base={source: "A = 0\n"},
+        branch_files={source: "A = 2\n"},
+        main={source: "A = 1\n"},
+    )
+    _with_pull_request_code(monkeypatch, pull_unsettled)
+    failing = ModelFake()
+    failing.answer(ConflictResolution(resolved=False, reason="ambiguous"))
+
+    stopped = run_fix_conflict(
+        pull_unsettled.store, REPO, pull_unsettled.number, confirm=True, model=failing
+    )
+
+    assert stopped.result is FixConflictResult.STOPPED
+    assert stopped.failure == "conflict"
+    assert pull_unsettled.pushed() == pull_unsettled.head
