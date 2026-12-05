@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.288.0](https://github.com/dan-petty/devops-cli/compare/v0.287.0...v0.288.0) (2026-12-05)
+
+
+### Features
+
+* **adr:** a record that picks a tool says how to replace it ([#8560](https://github.com/dan-petty/devops-cli/issues/8560)) ([3b8d20a](https://github.com/dan-petty/devops-cli/commit/3b8d20abe71bb01e016e3856b1ebd6b36ce41c9b))
+
+
+### Bug Fixes
+
+* **k8s:** pods --watch resumes through the client's Watch loop ([#8562](https://github.com/dan-petty/devops-cli/issues/8562)) ([d3c20a1](https://github.com/dan-petty/devops-cli/commit/d3c20a1c580eefe39fa5f02566fdda45357bef58))
+
 ## [0.287.0](https://github.com/dan-petty/devops-cli/compare/v0.286.0...v0.287.0) (2026-12-05)
 
 
