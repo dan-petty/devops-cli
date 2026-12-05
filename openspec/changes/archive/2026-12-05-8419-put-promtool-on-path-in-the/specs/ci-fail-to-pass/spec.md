@@ -6,7 +6,7 @@ The job `fail-to-pass` of `.github/workflows/fail-to-pass.yml` SHALL copy `promt
 
 #### Scenario: The workflow checks pass
 
-- **WHEN** a developer runs `uv run pre-commit run actionlint --hook-stage manual --all-files` and `uv run pre-commit run zizmor --hook-stage manual --all-files` on the branch
+- **WHEN** a developer runs `uv run devops ci --check --only actionlint,zizmor` on the branch
 - **THEN** the command exits 0 and reports no finding for `.github/workflows/fail-to-pass.yml`
 
 #### Scenario: A fix whose only proof is a promtool rule case
