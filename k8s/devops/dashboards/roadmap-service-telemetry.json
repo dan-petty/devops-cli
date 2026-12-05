@@ -2083,6 +2083,54 @@
           "queryType": "instant"
         }
       ]
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "description": "Count of refine failure lines by failed_1 check name in the last 7 days with infra=false (#8197).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "min": 0,
+          "unit": "short"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 131
+      },
+      "id": 81,
+      "options": {
+        "displayMode": "gradient",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "title": "Refine: failed checks (7 d)",
+      "type": "bargauge",
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "sum by (failed_1) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|publish\"} |= \"roadmap job result:\" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^roadmap job result: \" | regexp `^roadmap job result: job=(?P<roadmap_job>\\S+) repo=\\S+ item=\\S+ result=(?P<result>\\S+) success=(?P<success>\\S+) class=(?P<failure_class>\\S+) infra=(?P<infra>\\S+)` | roadmap_job=\"refine\" | success=\"false\" | infra=\"false\" |= \" failed_1=\" | regexp ` failed_1=(?P<failed_1>\\S+) ` [7d]))",
+          "legendFormat": "{{failed_1}}",
+          "refId": "A",
+          "queryType": "instant"
+        }
+      ]
     }
   ],
   "refresh": "1m",
