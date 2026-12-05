@@ -307,6 +307,9 @@ _GITHUB_TOKEN_LOCK = threading.Lock()
 _PHASE_TOKEN_PERMISSIONS: ContextVar[dict[str, str] | None] = ContextVar(
     "github_phase_token_permissions", default=None
 )
+_ACTIVE_INSTALLATION_ID: ContextVar[int | None] = ContextVar(
+    "github_active_installation_id", default=None
+)
 
 
 def _permissions_key(permissions: Mapping[str, str] | None) -> frozenset[tuple[str, str]] | None:
@@ -420,16 +423,21 @@ def _lookup_github_token() -> tuple[str, str]:
     return "", ERRORS.git.github_token_lookup_failed.format(reason=reason)
 
 
-def _lookup_session_token(app: Any = None) -> tuple[str, str, datetime | None]:
+def _lookup_session_token() -> tuple[str, str, datetime | None]:
     """A new token for the session, the reason when there is none, and when the token expires.
 
     The App mints an installation token; otherwise `gh auth token` prints gh's token, which does
     not expire within the process.
     """
     if acts_as_github_app():
-        from devops_cli.github.app_installation import mint_installation_token
+        from devops_cli.github.app_installation import configured_app, mint_installation_token
 
-        return mint_installation_token(app=app, permissions=active_token_permissions())
+        permissions = active_token_permissions()
+        app = configured_app(
+            permissions=permissions,
+            installation_id=_ACTIVE_INSTALLATION_ID.get(),
+        )
+        return mint_installation_token(app=app, permissions=permissions)
     token, why = _lookup_github_token()
     return token, why, None
 
@@ -496,27 +504,35 @@ def _pinned_unconfigured_token(installation_id: int | None) -> str | None:
 
 def _resolve_session_token_target(
     installation_id: int | None,
-) -> tuple[Any, _TokenCacheKey, str | None]:
-    """Resolve the active App instance, cache key, and rate-limiter key for token lookup."""
+) -> tuple[_TokenCacheKey, str | None]:
+    """Resolve cache key and rate-limiter key using `github_identity()` (unless overridden)."""
     if not acts_as_github_app():
-        return None, None, None
-    from devops_cli.github.app_installation import configured_app
-
+        return None, None
     permissions = active_token_permissions()
-    app = configured_app(permissions=permissions, installation_id=installation_id)
-    return app, (app.ledger_key, _permissions_key(permissions)), app.ledger_key
+    if installation_id is not None:
+        from devops_cli.github.app_installation import configured_app
+
+        identity_key = configured_app(
+            permissions=permissions, installation_id=installation_id
+        ).ledger_key
+    else:
+        identity_key = github_identity().key
+    return (identity_key, _permissions_key(permissions)), identity_key
 
 
 def _fetch_and_store_session_token(
-    app: Any, token_key: _TokenCacheKey
+    token_key: _TokenCacheKey, installation_id: int | None
 ) -> tuple[str, str, GitHubRateLimitError | None]:
     """Look up, mint, or reuse the cached token while `_GITHUB_TOKEN_LOCK` is held."""
     held = _github_tokens.get(token_key)
     if held is not None and not _renewal_due(held[1]):
         return held[0], "", None
     rate_limit_error: GitHubRateLimitError | None = None
+    reset_token = (
+        _ACTIVE_INSTALLATION_ID.set(installation_id) if installation_id is not None else None
+    )
     try:
-        token, why, expires_at = _lookup_session_token(app=app)
+        token, why, expires_at = _lookup_session_token()
     except GitHubUnreadError:
         if not _kept_token(token_key):
             raise
@@ -526,6 +542,9 @@ def _fetch_and_store_session_token(
         if not _kept_token(token_key):
             raise
         token, why, expires_at = "", "", None
+    finally:
+        if reset_token is not None:
+            _ACTIVE_INSTALLATION_ID.reset(reset_token)
     if token:
         _github_tokens[token_key] = (token, expires_at)
         return token, "", rate_limit_error
@@ -548,12 +567,14 @@ def _session_github_token(*, installation_id: int | None = None) -> tuple[str, s
     """
     if pinned := _pinned_unconfigured_token(installation_id):
         return pinned, ""
-    app, token_key, identity_key = _resolve_session_token_target(installation_id)
+    token_key, identity_key = _resolve_session_token_target(installation_id)
     _wait_github_hold(token_key, identity_key)
     rate_limit_error: GitHubRateLimitError | None = None
     try:
         with _GITHUB_TOKEN_LOCK:
-            token, why, rate_limit_error = _fetch_and_store_session_token(app, token_key)
+            token, why, rate_limit_error = _fetch_and_store_session_token(
+                token_key, installation_id
+            )
             return token, why
     except GitHubRateLimitError as err:
         rate_limit_error = err
