@@ -174,11 +174,11 @@ class GradeQuery:
 TREND_WINDOWS: Final = (GradeWindow.H24, GradeWindow.H6)
 _EFFORT_ORDER: Final[tuple[str, ...]] = ("low", "medium", "high", "none")
 _VALID_EFFORTS: Final[frozenset[str]] = frozenset(_EFFORT_ORDER)
-_TOP_CLASSES: Final = 3
-_MIN_VERSION_ATTEMPTS: Final = 10
-_BROKEN_ATTEMPTS: Final = 5
-_INFRA_ATTEMPTS: Final = 10
-_INFRA_SHARE: Final = 0.20
+TOP_CLASSES: Final = 3
+MIN_VERSION_ATTEMPTS: Final = 10
+BROKEN_ATTEMPTS: Final = 5
+INFRA_ATTEMPTS: Final = 10
+INFRA_SHARE: Final = 0.20
 
 # The streams of the result lines (`docs/roadmap/job-success.md`), by the container of each unit
 # that writes them: the Service, a stage Job (#4559, on the containers `prepare` and `publish`
@@ -810,7 +810,7 @@ def _classes(answer: PrometheusQueryResult) -> dict[_Key, list[ClassCount]]:
         key: [
             ClassCount(failure_class=name, attempts=attempts)
             for name, attempts in sorted(classes.items(), key=lambda item: (-item[1], item[0]))[
-                :_TOP_CLASSES
+                :TOP_CLASSES
             ]
         ]
         for key, classes in counted.items()
@@ -884,9 +884,9 @@ def _signals(trend: Mapping[GradeWindow, _Counts]) -> list[GradeSignal]:
     broken = trend[GradeWindow.H6]
     infra = trend[GradeWindow.H24]
     signals = []
-    if broken.attempts >= _BROKEN_ATTEMPTS and broken.successes == 0:
+    if broken.attempts >= BROKEN_ATTEMPTS and broken.successes == 0:
         signals.append(GradeSignal.BROKEN)
-    if infra.all_attempts >= _INFRA_ATTEMPTS and infra.infra / infra.all_attempts > _INFRA_SHARE:
+    if infra.all_attempts >= INFRA_ATTEMPTS and infra.infra / infra.all_attempts > INFRA_SHARE:
         signals.append(GradeSignal.INFRA)
     return signals
 
@@ -1234,7 +1234,7 @@ def _workflow(
                 [e for e in key_entries if e.version == version],
             )
             for version, version_counts in sorted(parsed.versions.get(key, {}).items())
-            if version_counts.all_attempts >= _MIN_VERSION_ATTEMPTS
+            if version_counts.all_attempts >= MIN_VERSION_ATTEMPTS
         ],
         trend=[_window_grade(at, trend[at]) for at in TREND_WINDOWS],
         signals=_signals(trend),
@@ -1424,7 +1424,7 @@ def _build_model_rows(
         top_classes = [
             ClassCount(failure_class=name, attempts=attempts)
             for name, attempts in sorted(raw_classes.items(), key=lambda item: (-item[1], item[0]))[
-                :_TOP_CLASSES
+                :TOP_CLASSES
             ]
         ]
         p50 = p50_map.get(key)
@@ -1909,9 +1909,9 @@ def _details(row: WorkflowGrade) -> list[str]:
     if row.efficiency is not None:
         lines.append(_efficiency_text(row.efficiency))
     signal_texts = {
-        GradeSignal.BROKEN: texts.grades_signal_broken.format(attempts=_BROKEN_ATTEMPTS),
+        GradeSignal.BROKEN: texts.grades_signal_broken.format(attempts=BROKEN_ATTEMPTS),
         GradeSignal.INFRA: texts.grades_signal_infra.format(
-            share=_INFRA_SHARE, attempts=_INFRA_ATTEMPTS
+            share=INFRA_SHARE, attempts=INFRA_ATTEMPTS
         ),
     }
     lines += [signal_texts[signal] for signal in row.signals]
@@ -2105,9 +2105,14 @@ def _verdict_lines(report: GradeReport) -> list[str]:
 
 
 __all__ = [
+    "BROKEN_ATTEMPTS",
+    "INFRA_ATTEMPTS",
+    "INFRA_SHARE",
     "ITEM_FIELDS",
+    "MIN_VERSION_ATTEMPTS",
     "RESULT_LINES",
     "RESULT_LINE_SELECTOR",
+    "TOP_CLASSES",
     "TREND_WINDOWS",
     "ClassCount",
     "Efficiency",
