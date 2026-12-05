@@ -554,6 +554,7 @@ devops roadmap eval grades [OPTIONS]
 | `--prometheus-url` | `string` | - | Prometheus base URL for recorded 28-day baseline limits and efficiency signals. Without it, the prometheus.url setting. |
 | `--by-model` | `boolean` | - | Also report one row for each workflow, served model, and route, with input-token percentiles and tier recommendations. |
 | `--by` | `choice (effort)` | - | Split workflow rows by item attribute (`effort`). |
+| `--since-version` | `string` | - | Compare attempts after the first result line of version V with the 7 days before its merge, and print one aggregate grade from V onward. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Send no request: print the LogQL queries that a run sends. |

@@ -9,6 +9,7 @@ prints the queries and the GitHub search.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Annotated
 
 import typer
@@ -90,6 +91,10 @@ def grades_cmd(
         GradeBy | None,
         typer.Option("--by", help=HELP.roadmap.eval_grades_by, case_sensitive=False),
     ] = None,
+    since_version: Annotated[
+        str | None,
+        typer.Option("--since-version", help=HELP.roadmap.eval_grades_since_version),
+    ] = None,
     output_format: Annotated[
         SerializationFormat,
         typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
@@ -120,6 +125,23 @@ def grades_cmd(
             by_effort=by_effort,
             prometheus_url=prometheus_url,
         )
+        return
+    if since_version is not None:
+        from devops_cli.roadmap.version_compare import (
+            build_since_version_report,
+            read_result_lines,
+            render_since_version_report,
+        )
+
+        now = datetime.now(UTC)
+        attempts = read_result_lines(url, start=now - timedelta(days=28), end=now, repo=ref)
+        version_report = build_since_version_report(
+            attempts, target_version=since_version, repo=ref, now=now
+        )
+        if fmt == CONST_OUTPUT_FORMAT_TABLE:
+            write_stdout(render_since_version_report(version_report))
+            return
+        emit_serialized(version_report.model_dump(mode="json"), fmt)
         return
     report = grade_report(
         window, ref, url, by_model=by_model, by_effort=by_effort, prometheus_url=prometheus_url
