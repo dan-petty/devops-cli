@@ -6,4 +6,4 @@ This directory holds the compacted records of the early development phases.
 
 - [`archive/`](archive/): Compacted historical records and development phases.
 
-An OpenSpec change folder is the record of each item: `openspec/changes/<issue>-<slug>/` while the pull request that delivers the item is open, and `openspec/changes/archive/<date>-<issue>-<slug>/` after it merges ([`openspec/config.yaml`](../../openspec/config.yaml), [ADR 0056](../adr/0056-openspec-changes-plan-each-item.md)).
+An OpenSpec change folder is the record of each item: `openspec/changes/<issue>-<slug>/` while the pull request that delivers the item is open, and `openspec/changes/archive/<date>-<issue>-<slug>/` after it merges ([`openspec/config.yaml`](../../openspec/config.yaml), [ADR 0057](../adr/0057-openspec-changes-plan-each-item.md)).

@@ -3941,7 +3941,7 @@ CONST_ROADMAP_ALTERNATIVES_MAINTAINED_DAYS: Final[int] = 365
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384
 # The ADRs of a repository, as the check reads them (#3505, #5049): the directory that holds them,
 # and the most tokens of their titles and options that reach the model with an item.
-# The 37 ADRs in force of this repository hold 10446 tokens of options; the cap keeps at least a 1000-token margin.
+# The 37 ADRs in force of this repository hold 10047 tokens of options; the cap keeps at least a 1000-token margin.
 CONST_ROADMAP_ADR_DIRECTORY: Final[str] = "docs/adr"
 CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 11500
 # The class of error that the job records for a reply it refused (#2949): a refusal raises no
@@ -5986,7 +5986,7 @@ CONST_KB_REFERENCE_PREFIX: Final[str] = "kb:"
 CONST_KB_DATE_FORMAT: Final[str] = "%Y-%m-%d"
 CONST_KB_SHA_DIGEST_LENGTH: Final[int] = 16
 
-# ── OpenSpec (ADR 0010) ──────────────────────────────────────────────────────
+# ── OpenSpec (ADR 0057) ──────────────────────────────────────────────────────
 # The folder the pinned OpenSpec plans into, from a checkout's root, and the file that carries the
 # planning conventions for every agent.
 CONST_OPENSPEC_DIR: Final[str] = "openspec"
@@ -5999,7 +5999,7 @@ CONST_OPENSPEC_CONFIG_FILENAME: Final[str] = "config.yaml"
 CONST_OPENSPEC_CONFIG_PATH: Final[str] = f"{CONST_OPENSPEC_DIR}/{CONST_OPENSPEC_CONFIG_FILENAME}"
 CONST_OPENSPEC_CHANGES_DIR: Final[str] = "openspec/changes"
 # Where `openspec archive` moves a change, and where it writes the living specs. Only the pull
-# request that closes a change writes either, and only for that change (ADR 0010).
+# request that closes a change writes either, and only for that change (ADR 0057).
 CONST_OPENSPEC_ARCHIVE_DIR: Final[str] = f"{CONST_OPENSPEC_CHANGES_DIR}/archive"
 CONST_OPENSPEC_SPECS_DIR: Final[str] = f"{CONST_OPENSPEC_DIR}/specs"
 # The closed grammar of an active change: the folder is named `<issue>-<slug>`, and a path under it

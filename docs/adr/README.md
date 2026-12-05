@@ -176,7 +176,7 @@ The links to the OpenSpec change, the spec, the settings and the issue.
 | [0007](0007-tests-double-only-process-edges.md) | Tests double only process edges, through seams | superseded | 2026-10-20 | superseded by 0056 |
 | [0008](0008-argo-workflows-run-the-roadmap-jobs-after-a-measured-go.md) | Argo Workflows runs the roadmap Service's queued and scheduled work, after a measured go | superseded | 2026-10-23 | superseded by 0052; amended by 0021 |
 | [0009](0009-one-webhook-router-delivers-each-event-to-the-consumers-subscribed-to-it.md) | One webhook router verifies each sender its own way and delivers each event to the consumers subscribed to it | accepted | 2026-10-23 | amended by 0021, 0049 |
-| [0010](0010-openspec-is-the-spec-and-change-proposal-layer.md) | OpenSpec is the spec and change-proposal layer | accepted | 2026-10-23 | amended by 0012 |
+| [0010](0010-openspec-is-the-spec-and-change-proposal-layer.md) | OpenSpec is the spec and change-proposal layer | superseded | 2026-10-23 | superseded by 0057; amended by 0012 |
 | [0011](0011-releases-come-from-trunk-towncrier-uv-and-semver-tags-instead-of-a-bespoke-cut.md) | Releases come from trunk, and towncrier, uv and semver tags replace the bespoke cut | superseded | 2026-10-23 | superseded by 0012 |
 | [0012](0012-releases-are-derived-by-release-please-from-trunk-and-milestones-are-planning-buckets.md) | Releases are derived by release-please from trunk, and milestones are planning buckets | superseded | 2026-10-23 | supersedes 0011; superseded by 0013; amends 0001, 0004, 0010; amended by 0025 |
 | [0013](0013-releases-use-release-please-as-it-ships-and-agents-stay-out.md) | Releases use release-please as it ships, and agents stay out of them | superseded | 2026-10-23 | supersedes 0012; superseded by 0050; amended by 0040 |
@@ -223,5 +223,6 @@ The links to the OpenSpec change, the spec, the settings and the issue.
 | [0054](0054-zensical-builds-the-docs-site-through-github-pages.md) | Zensical builds the docs site through GitHub Pages | accepted | 2026-12-05 |  |
 | [0055](0055-agent-claims-from-the-service-and-duplicate-closes.md) | Agent claims from the Service and duplicate closes | accepted | 2026-12-05 |  |
 | [0056](0056-tests-double-edges-and-ratchet-programs.md) | Tests double edges and ratchet live programs | accepted | 2026-12-05 | supersedes 0007 |
+| [0057](0057-openspec-changes-plan-each-item.md) | OpenSpec changes plan each item | accepted | 2026-12-05 | supersedes 0010 |
 
 <!-- ADR_INDEX_END -->
