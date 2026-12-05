@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.297.1](https://github.com/dan-petty/devops-cli/compare/v0.297.0...v0.297.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **config:** rotate keyring-only generated Secret keys ([#8314](https://github.com/dan-petty/devops-cli/issues/8314)) ([#8693](https://github.com/dan-petty/devops-cli/issues/8693)) ([5e69ef9](https://github.com/dan-petty/devops-cli/commit/5e69ef99d5937d3e536a41033990aa3cba3e6cb7))
+* **docs:** ignore active change folders in stale-issue check ([#8320](https://github.com/dan-petty/devops-cli/issues/8320)) ([#8696](https://github.com/dan-petty/devops-cli/issues/8696)) ([692aa0a](https://github.com/dan-petty/devops-cli/commit/692aa0adb27c708bc48b762bbefc1130d45b9709))
+
 ## [0.297.0](https://github.com/dan-petty/devops-cli/compare/v0.296.0...v0.297.0) (2026-12-05)
 
 
