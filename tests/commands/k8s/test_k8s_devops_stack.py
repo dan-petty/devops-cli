@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import yaml
 from typer.testing import CliRunner
 
 from devops_cli.commands.k8s import app
 from devops_cli.commands.k8s.networking import VALID_STACKS, _resolve_stacks
 from devops_cli.dry_run import set_dry_run
 from tests.support.fakes.process import ProcessFake
+from tests.support.paths import REPO_ROOT
 
 runner = CliRunner()
 
@@ -69,10 +71,12 @@ def test_deploy_stack_devops_dry_run(
             "devops/workflowtemplate-argo-artifacts-test.yaml" in result.output,
             "devops/workflowtemplate-roadmap-resolve.yaml" in result.output,
             "devops/cronworkflow-roadmap-resolve.yaml" in result.output,
+            "devops/workflowtemplate-roadmap-split.yaml" in result.output,
+            "devops/cronworkflow-roadmap-split.yaml" in result.output,
             "roadmap-service" in result.output,
             "cronjob.yaml" in result.output,
             "networkpolicy-research.yaml" in result.output,
-        ) == (0, True, True, True, True, True, True, True, True, True)
+        ) == (0, True, True, True, True, True, True, True, True, True, True, True)
     finally:
         set_dry_run(False)
 
@@ -117,3 +121,73 @@ def test_apply_single_manifest_renders_domain_template(
             False,
         )
     ]
+
+
+def test_roadmap_split_manifests_and_kustomization_match_schedule_contract() -> None:
+    """`roadmap-split` CronWorkflow, WorkflowTemplate, and kustomization follow #4821."""
+    devops_dir = REPO_ROOT / "k8s" / "devops"
+    kustomize = yaml.safe_load((devops_dir / "kustomization.yaml").read_text(encoding="utf-8"))
+    assert "workflowtemplate-roadmap-split.yaml" in kustomize["resources"]
+    assert "cronworkflow-roadmap-split.yaml" in kustomize["resources"]
+
+    template = yaml.safe_load(
+        (devops_dir / "workflowtemplate-roadmap-split.yaml").read_text(encoding="utf-8")
+    )
+    cron = yaml.safe_load(
+        (devops_dir / "cronworkflow-roadmap-split.yaml").read_text(encoding="utf-8")
+    )
+
+    spec = template["spec"]
+    container = spec["templates"][0]["container"]
+    secret_refs = [
+        (ref["name"], ref["key"])
+        for env in container["env"]
+        if (ref := env.get("valueFrom", {}).get("secretKeyRef")) is not None
+    ]
+    assert (
+        template["kind"],
+        template["metadata"]["name"],
+        spec["activeDeadlineSeconds"],
+        spec["automountServiceAccountToken"],
+        spec["executor"]["serviceAccountName"],
+        spec["serviceAccountName"],
+        spec["podGC"]["strategy"],
+        spec["ttlStrategy"]["secondsAfterCompletion"],
+        spec["synchronization"]["mutexes"],
+        spec["synchronization"]["semaphores"],
+        spec["templates"][0]["retryStrategy"]["expression"],
+        container["args"],
+        set(secret_refs),
+        spec["podMetadata"]["labels"],
+    ) == (
+        "WorkflowTemplate",
+        "roadmap-split",
+        3000,
+        False,
+        "argo-executor",
+        "devops-cli",
+        "OnWorkflowSuccess",
+        3600,
+        [{"name": "split"}],
+        [{"configMapKeyRef": {"name": "roadmap-limits", "key": "steward"}}],
+        "asInt(lastRetry.exitCode) == 75",
+        ["roadmap", "split", "--plan", "--limit", "2"],
+        {
+            ("devops-cli", "DEVOPS_CLI_AI_API_KEY"),
+            ("devops-cli", "DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY"),
+        },
+        {
+            "app.kubernetes.io/name": "devops-cli-job",
+            "app.kubernetes.io/component": "roadmap-split",
+            "app.kubernetes.io/part-of": "devops-cli-stack",
+            "app.kubernetes.io/managed-by": "roadmap-service",
+        },
+    )
+    assert (
+        cron["kind"],
+        cron["metadata"]["name"],
+        cron["spec"]["schedules"],
+        cron["spec"]["timezone"],
+        cron["spec"]["concurrencyPolicy"],
+        cron["spec"]["workflowSpec"]["workflowTemplateRef"]["name"],
+    ) == ("CronWorkflow", "roadmap-split", ["30 */6 * * *"], "UTC", "Forbid", "roadmap-split")
