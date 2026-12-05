@@ -9,19 +9,15 @@ from typing import TYPE_CHECKING
 
 import httpx2
 import pytest
-from pydantic import ValidationError
 from pydantic_ai.models.decision import DecisionResponse
 
-from devops_cli.config.constants import CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD
 from devops_cli.config.settings import (
     RoadmapIntakeConfig,
     Settings,
     load_settings,
-    reset_settings_cache,
 )
 from devops_cli.exceptions.security import SecurityError
 from devops_cli.roadmap.intake.intake import NewCandidate, Outcome
-from devops_cli.roadmap.intake.intake_jev import JevIntakeModel
 from devops_cli.roadmap.intake.intake_jev_shadow import (
     ShadowError,
     ShadowIntakeModel,
@@ -35,6 +31,7 @@ from devops_cli.roadmap.intake.intake_model import (
     ProposalRequest,
     build_intake_model,
 )
+from devops_cli.roadmap.intake.intake_proposal import load_intake_cuts
 from devops_cli.roadmap.intake.intake_requests import SpendMeter
 from devops_cli.roadmap.stores.store import IntakeRecordKey
 from tests.support.roadmap_intake import FakeModel, Roadmap
@@ -46,13 +43,11 @@ if TYPE_CHECKING:
     from tests.support.fakes.jev import JevFake
     from tests.support.fakes.otlp import FakeCollector
 
-# Mode `on` and mode `shadow` count in the same counter, each with its own outcomes.
-FIELDS_TOTAL = "devops_cli_roadmap_intake_jev_fields_total"
-SHADOW_OUTCOMES = {"agree", "differ", "jev_error"}
-FIELDS = {"type", "priority", "value", "effort", "duplicate"}
+COUNTER = "devops_cli_decision_point_total"
 AT = datetime(2026, 11, 10, 12, 0, tzinfo=UTC)
 # Level 2 of the three levels is High; level 0 is Low.
 HIGH, LOW = 2, 0
+_DUP_THRESHOLD = load_intake_cuts().duplicate_threshold
 
 
 def _model(jev: JevFake, base: FakeModel | None = None) -> ShadowIntakeModel:
@@ -60,11 +55,12 @@ def _model(jev: JevFake, base: FakeModel | None = None) -> ShadowIntakeModel:
 
 
 def _counts(otlp: FakeCollector) -> dict[tuple[str, str], float]:
-    """The sum of the fields counter for each (field, outcome) that has a point."""
+    """The sum of the shared decision point counter for `intake.proposal` by `(resolver, mode)`."""
     found: dict[tuple[str, str], float] = {}
-    for attrs, value in otlp.points(FIELDS_TOTAL):
-        assert set(attrs) == {"field", "outcome"}
-        key = (attrs["field"], attrs["outcome"])
+    for attrs, value in otlp.points(COUNTER):
+        if attrs.get("point") != "intake.proposal":
+            continue
+        key = (attrs["resolver"], attrs["mode"])
         found[key] = found.get(key, 0.0) + value
     return found
 
@@ -82,7 +78,7 @@ def test_shadow_changes_no_label_and_no_flag_of_the_proposal(
     jev.picks = {"type": "type/bug", "priority": "P1-High", "value": HIGH, "effort": HIGH}
     first = roadmap.issue("Cache embeddings")
     roadmap.issue("Keep embeddings cached")
-    jev.picks[f"duplicates.{first}"] = CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD
+    jev.picks[f"duplicates.{first}"] = _DUP_THRESHOLD
     triage = FakeModel(topics=("embeddings",))
     plain = FakeModel(topics=("embeddings",))
 
@@ -131,7 +127,7 @@ def test_the_duplicate_field_records_the_flag_and_the_probability_and_closes_not
 ) -> None:
     first = roadmap.issue("Cache embeddings")
     second = roadmap.issue("Keep embeddings cached")
-    jev.picks = {f"duplicates.{first}": CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD}
+    jev.picks = {f"duplicates.{first}": _DUP_THRESHOLD}
     triage = FakeModel(
         topics=("embeddings",), duplicates={"Keep embeddings cached": "Cache embeddings"}
     )
@@ -141,7 +137,7 @@ def test_the_duplicate_field_records_the_flag_and_the_probability_and_closes_not
     mark = _marks(roadmap, second)
     assert mark is not None
     answer = ShadowObservation.from_mark(mark).answers["duplicate"]
-    assert tuple(answer) == (str(first), CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD, str(first))
+    assert tuple(answer) == (str(first), _DUP_THRESHOLD, str(first))
     assert roadmap.store.closures(second) == []
     assert roadmap.fields(second)[1] is not None
 
@@ -183,12 +179,7 @@ def test_a_jev_error_changes_nothing_records_nothing_and_counts_jev_error(
 
     assert _marks(roadmap, number) is None
     assert roadmap.fields(number) == plain.fields(expected)
-    counts = _counts(otlp)
-    assert set(counts) == {
-        ("type", "jev_error"),
-        ("value", "jev_error"),
-        ("effort", "jev_error"),
-    }
+    assert _counts(otlp) == {("fallback", "shadow"): 1}
 
 
 def test_an_unreachable_gateway_changes_nothing(roadmap: Roadmap, jev: JevFake) -> None:
@@ -222,14 +213,10 @@ def test_agreement_counts_agree_and_differ_for_each_field(
 
     roadmap.plan(_model(jev))
 
-    assert _counts(otlp) == {
-        ("type", "differ"): 1,
-        ("value", "differ"): 1,
-        ("effort", "agree"): 1,
-    }
+    assert _counts(otlp) == {("model", "shadow"): 1}
 
 
-def test_shadow_counts_at_most_fifteen_series_of_its_own_outcomes(
+def test_shadow_counts_model_and_fallback_on_shared_counter(
     roadmap: Roadmap, jev: JevFake, otlp: FakeCollector
 ) -> None:
     first = roadmap.issue("Cache embeddings")
@@ -242,33 +229,11 @@ def test_shadow_counts_at_most_fifteen_series_of_its_own_outcomes(
 
     counts = _counts(otlp)
 
-    assert {outcome for _, outcome in counts} <= SHADOW_OUTCOMES
-    assert {field for field, _ in counts} <= FIELDS
-    assert len(counts) <= len(FIELDS) * len(SHADOW_OUTCOMES)
-    assert ("duplicate", "differ") in counts
-
-
-def test_mode_on_and_mode_shadow_share_one_counter_with_separate_outcomes(
-    roadmap: Roadmap, jev: JevFake, otlp: FakeCollector
-) -> None:
-    """One instrument counts both modes: the outcomes of `on` say which model gave a field, and
-    those of `shadow` say whether Jev agrees with the triage model. 5 fields and 5 outcomes."""
-    roadmap.issue("Cache embeddings")
-    roadmap.plan(_model(jev))
-    shadow = set(_counts(otlp))
-
-    roadmap.plan(JevIntakeModel(FakeModel(topics=("embeddings",)), jev.model))
-    on = set(_counts(otlp)) - shadow
-
-    assert {outcome for _, outcome in shadow} <= SHADOW_OUTCOMES
-    assert {outcome for _, outcome in on} == {"jev"}
-    assert len(FIELDS) * len({"jev", "fallback", *SHADOW_OUTCOMES}) == 25
-    intake_jev = {
-        metric["name"]
-        for metric in otlp.metrics
-        if metric["name"].startswith("devops_cli_roadmap_intake_jev")
-    }
-    assert intake_jev == {FIELDS_TOTAL}
+    assert counts[("model", "shadow")] == 2
+    assert counts[("fallback", "shadow")] == 3
+    assert all(
+        not metric["name"].startswith("devops_cli_roadmap_intake_jev") for metric in otlp.metrics
+    )
 
 
 def test_a_candidate_with_a_secret_asks_neither_model_in_shadow(
@@ -307,30 +272,22 @@ def test_the_setting_builds_the_model_for_each_mode(
     config: Callable[..., Any], keyring_store: Any
 ) -> None:
     built = {}
-    for mode in ("off", "shadow", "on"):
-        config(roadmap={"intake": {"jev": mode}})
+    for mode in ("off", "shadow"):
+        config(roadmap={"decisions": {"intake.proposal": mode}})
         built[mode] = type(build_intake_model())
 
     assert built == {
         "off": GatewayIntakeModel,
         "shadow": ShadowIntakeModel,
-        "on": JevIntakeModel,
     }
 
 
-def test_the_variable_sets_the_mode(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_INTAKE_JEV", "shadow")
-    reset_settings_cache()
+def test_the_legacy_setting_is_ignored_and_off_by_default(config: Callable[..., Any]) -> None:
+    config(roadmap={"intake": {"jev": "shadow"}})
 
-    assert load_settings().roadmap.intake.jev == "shadow"
-
-
-def test_the_setting_is_off_by_default_and_refuses_the_old_bool() -> None:
-    assert Settings().roadmap.intake.jev == "off"
-    with pytest.raises(ValidationError) as raised:
-        RoadmapIntakeConfig(jev=True)
-
-    assert raised.value.errors()[0]["loc"] == ("jev",)
+    assert Settings().roadmap.decisions == {}
+    assert "jev" not in RoadmapIntakeConfig.model_fields
+    assert load_settings().roadmap.decisions == {}
 
 
 def test_shadow_duplicate_check_calls_best_neighbour_and_holds_no_dead_guard() -> None:

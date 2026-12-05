@@ -82,7 +82,7 @@ def test_from_shadow_with_no_record_says_how_to_start_one(cli: Callable[..., Any
 
     assert (
         result.exit_code,
-        "roadmap.intake.jev to shadow" in " ".join(result.output.split()),
+        "`intake.proposal` to `shadow`" in " ".join(result.output.split()),
     ) == (
         0,
         True,

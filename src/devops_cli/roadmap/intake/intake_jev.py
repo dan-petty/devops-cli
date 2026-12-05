@@ -12,12 +12,12 @@ The answers become the same `ModelProposal` that the triage model returns, so th
 decide which values stand. A neighbour whose probability reaches the threshold is a possible original,
 and intake only flags it: the candidate is still placed. Jev gives no evidence for a P0 and no related item.
 
-With `roadmap.intake.jev` set to `shadow`, `intake_jev_shadow` uses the answers of this module for an
+With `intake.proposal` set to `shadow`, `intake_jev_shadow` uses the answers of this module for an
 observation, and the triage model decides.
 
 Jev fails open. An error, a timeout, a missing answer (`UnexpectedModelBehavior`) or a confidence below
-the least leaves the whole proposal to the triage model, and a counter records which fields came from
-which model. Mode `shadow` counts in the same counter, with its own outcomes.
+the least leaves the whole proposal to the triage model. Mode `shadow` counts on
+`devops_cli_decision_point_total` (`ADR 0044`).
 """
 
 from __future__ import annotations
@@ -44,11 +44,9 @@ from devops_cli.ai.client.factory import build_agent
 from devops_cli.ai.jev import choice_type, create_jev_model, prompt_for_state
 from devops_cli.config.constants import (
     CONST_ROADMAP_JEV_DATA_NOTE,
-    CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD,
     CONST_ROADMAP_JEV_DUPLICATE_YES,
     CONST_ROADMAP_JEV_EFFORT_LEVELS,
     CONST_ROADMAP_JEV_INSTRUCTIONS,
-    CONST_ROADMAP_JEV_MIN_CONFIDENCE,
     CONST_ROADMAP_JEV_TIMEOUT_SECONDS,
     CONST_ROADMAP_JEV_VALUE_LEVELS,
 )
@@ -62,7 +60,7 @@ from devops_cli.roadmap.intake.intake_model import (
     ProposalRequest,
     UnusableProposalError,
 )
-from devops_cli.telemetry.instruments import ROADMAP_INTAKE_JEV_FIELDS_TOTAL, emit
+from devops_cli.roadmap.intake.intake_proposal import load_intake_cuts
 
 logger = logging.getLogger(__name__)
 
@@ -93,30 +91,13 @@ class EffortLevel(UseEnumMemberDocstrings, IntEnum):
 
 
 class JevField(StrEnum):
-    """A proposal field that intake asks Jev for: a label of the counter."""
+    """A proposal field of an intake Jev request or legacy shadow record."""
 
     TYPE = "type"
     PRIORITY = "priority"
     VALUE = "value"
     EFFORT = "effort"
     DUPLICATE = "duplicate"
-
-
-class JevOutcome(StrEnum):
-    """What happened to a field: a label of the counter. Mode `on` counts which model gave the
-    field (`jev` or `fallback`). Mode `shadow` counts whether Jev agrees with the triage model
-    (`agree` or `differ`), or `jev_error` when Jev gave no answer."""
-
-    JEV = "jev"
-    FALLBACK = "fallback"
-    AGREE = "agree"
-    DIFFER = "differ"
-    JEV_ERROR = "jev_error"
-
-
-def count_field(field: str, outcome: JevOutcome) -> None:
-    """Add one to the counter of the Jev fields of intake for `field` and `outcome`."""
-    emit(ROADMAP_INTAKE_JEV_FIELDS_TOTAL, 1, {"field": field, "outcome": outcome.value})
 
 
 class JevUnusableError(ValueError):
@@ -250,10 +231,15 @@ def best_neighbour(
     return best_near, best
 
 
-def _original(request: ProposalRequest, response: DecisionResponse) -> dict[str, Any]:
+def _original(
+    request: ProposalRequest,
+    response: DecisionResponse,
+    threshold: float | None = None,
+) -> dict[str, Any]:
     """The fields of the nearest item that Jev is sure asks for the same change, or none."""
+    cutoff = load_intake_cuts().duplicate_threshold if threshold is None else threshold
     near, best = best_neighbour(request, response)
-    if near is None or best < CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD:
+    if near is None or best < cutoff:
         return {}
     return {
         "duplicate_of": near.number,
@@ -265,20 +251,24 @@ def _original(request: ProposalRequest, response: DecisionResponse) -> dict[str,
 def proposal_from(
     request: ProposalRequest,
     response: DecisionResponse,
-    least: float = CONST_ROADMAP_JEV_MIN_CONFIDENCE,
+    least: float | None = None,
 ) -> ModelProposal:
     """The `ModelProposal` that the answers of Jev make. Raises `JevUnusableError` when a choice
     or score answer has a confidence below `least`."""
+    cuts = load_intake_cuts()
+    cutoff = cuts.min_confidence if least is None else least
     fields: dict[str, Any] = {}
     if request.needs_type:
-        fields["type"], fields["type_reason"] = _choice(JevField.TYPE, response, least)
+        fields["type"], fields["type_reason"] = _choice(JevField.TYPE, response, cutoff)
     fields["value"], fields["value_reason"] = _level(
-        JevField.VALUE, CONST_ROADMAP_JEV_VALUE_LEVELS, response, least
+        JevField.VALUE, CONST_ROADMAP_JEV_VALUE_LEVELS, response, cutoff
     )
     fields["effort"], fields["effort_reason"] = _level(
-        JevField.EFFORT, CONST_ROADMAP_JEV_EFFORT_LEVELS, response, least
+        JevField.EFFORT, CONST_ROADMAP_JEV_EFFORT_LEVELS, response, cutoff
     )
-    return ModelProposal.model_validate(fields | _original(request, response))
+    return ModelProposal.model_validate(
+        fields | _original(request, response, cuts.duplicate_threshold)
+    )
 
 
 def asked_fields(request: ProposalRequest) -> list[JevField]:
@@ -345,13 +335,15 @@ class JevIntakeModel:
         *,
         settings: Settings | None = None,
         fall_back: bool = True,
-        min_confidence: float = CONST_ROADMAP_JEV_MIN_CONFIDENCE,
+        min_confidence: float | None = None,
     ) -> None:
         self._base = base
         self._given = decider
         self._settings = settings
         self._fall_back = fall_back
-        self._least = min_confidence
+        self._least = (
+            load_intake_cuts().min_confidence if min_confidence is None else min_confidence
+        )
         self.fallbacks: int = 0
 
     def _fresh_decider(self) -> DecisionModel[Any]:
@@ -384,7 +376,7 @@ class JevIntakeModel:
                     prompt_for_state(_state(request)),
                     model_settings={
                         "timeout": CONST_ROADMAP_JEV_TIMEOUT_SECONDS,
-                        "decision_boolean_threshold": CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD,
+                        "decision_boolean_threshold": load_intake_cuts().duplicate_threshold,
                     },
                     timeout=CONST_ROADMAP_JEV_TIMEOUT_SECONDS,
                 )
@@ -395,28 +387,18 @@ class JevIntakeModel:
         model_name = result.response.model_name or getattr(decider, "model_name", "jev")
         return _to_decision_response(request, result.output, details, model_name)
 
-    def _count(self, fields: Sequence[JevField], outcome: JevOutcome) -> None:
-        if not self._fall_back:
-            return
-        for field in fields:
-            count_field(field.value, outcome)
-
     def propose(self, request: ProposalRequest) -> ModelProposal:
         """The proposal that Jev's answers make, or the base model's when Jev fails."""
-        fields = asked_fields(request)
         try:
             response = self.answers(request)
-            proposal = proposal_from(request, response, self._least)
+            return proposal_from(request, response, self._least)
         except (*FAILED, JevUnusableError) as exc:
             reason = str(exc)[:300]
             if not self._fall_back:
                 raise UnusableProposalError(reason) from exc
             logger.warning(MESSAGES.roadmap.intake_jev_fallback.format(error=reason))
-            self._count(fields, JevOutcome.FALLBACK)
             self.fallbacks += 1
             return self._base.propose(request)
-        self._count(fields, JevOutcome.JEV)
-        return proposal
 
 
 __all__ = [
@@ -424,12 +406,10 @@ __all__ = [
     "EffortLevel",
     "JevField",
     "JevIntakeModel",
-    "JevOutcome",
     "JevUnusableError",
     "ValueLevel",
     "asked_fields",
     "best_neighbour",
-    "count_field",
     "level_name",
     "proposal_from",
 ]

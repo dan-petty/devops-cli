@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING
 import httpx2
 import pytest
 
-from devops_cli.config.constants import CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD
 from devops_cli.config.settings import load_settings
 from devops_cli.roadmap.intake.intake import Outcome
 from devops_cli.roadmap.intake.intake_jev import JevIntakeModel
@@ -20,6 +19,7 @@ from devops_cli.roadmap.intake.intake_model import (
     UnusableProposalError,
     build_intake_model,
 )
+from devops_cli.roadmap.intake.intake_proposal import load_intake_cuts
 from tests.support.roadmap_intake import FakeModel, Roadmap
 
 if TYPE_CHECKING:
@@ -27,26 +27,14 @@ if TYPE_CHECKING:
     from typing import Any
 
     from tests.support.fakes.jev import JevFake
-    from tests.support.fakes.otlp import FakeCollector
 
-FIELDS_TOTAL = "devops_cli_roadmap_intake_jev_fields_total"
 # Level 2 of the three levels is High; level 0 is Low.
 HIGH, LOW = 2, 0
+_DUP_THRESHOLD = load_intake_cuts().duplicate_threshold
 
 
 def _model(jev: JevFake, base: FakeModel | None = None) -> JevIntakeModel:
     return JevIntakeModel(base or FakeModel(topics=("embeddings",)), jev.model)
-
-
-def _counts(otlp: FakeCollector) -> dict[tuple[str, str], float]:
-    """The sum of the counter for each (field, outcome) that has a point, after a check that a
-    point holds the labels `field` and `outcome` and no other."""
-    found: dict[tuple[str, str], float] = {}
-    for attrs, value in otlp.points(FIELDS_TOTAL):
-        assert set(attrs) == {"field", "outcome"}
-        key = (attrs["field"], attrs["outcome"])
-        found[key] = found.get(key, 0.0) + value
-    return found
 
 
 def test_jev_gives_the_fields_of_a_proposal_and_the_triage_model_is_not_asked(
@@ -95,7 +83,7 @@ def test_a_neighbour_that_jev_is_sure_of_is_flagged_and_the_candidate_is_still_p
 ) -> None:
     first = roadmap.issue("Cache embeddings")
     second = roadmap.issue("Keep embeddings cached")
-    jev.picks = {f"duplicates.{first}": CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD}
+    jev.picks = {f"duplicates.{first}": _DUP_THRESHOLD}
 
     first_decision, second_decision = roadmap.plan(_model(jev)).decisions
 
@@ -110,7 +98,7 @@ def test_a_neighbour_that_jev_is_sure_of_is_flagged_and_the_candidate_is_still_p
 def test_a_neighbour_below_the_threshold_is_not_flagged(roadmap: Roadmap, jev: JevFake) -> None:
     first = roadmap.issue("Cache embeddings")
     roadmap.issue("Keep embeddings cached")
-    jev.picks = {f"duplicates.{first}": CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD - 0.05}
+    jev.picks = {f"duplicates.{first}": _DUP_THRESHOLD - 0.05}
 
     decisions = roadmap.plan(_model(jev)).decisions
 
@@ -182,43 +170,17 @@ def test_a_request_that_jev_cannot_decide_without_a_fallback_raises_unusable_pro
     assert "503" in str(raised.value)
 
 
-def test_the_counter_holds_one_series_for_each_field_and_outcome(
-    roadmap: Roadmap, jev: JevFake, otlp: FakeCollector
-) -> None:
-    roadmap.issue("Cache embeddings")
-    roadmap.issue("Keep embeddings cached")
-    roadmap.plan(_model(jev))
-    jev.fail(503)
-    roadmap.issue("Another idea")
-    roadmap.plan(_model(jev))
-
-    counts = _counts(otlp)
-
-    assert {outcome for _, outcome in counts} == {"jev", "fallback"}
-    assert {field for field, _ in counts} <= {"type", "value", "effort", "duplicate"}
-    assert counts[("effort", "jev")] > 0
-    assert counts[("effort", "fallback")] > 0
-
-
-def test_a_candidate_with_no_neighbour_asks_no_duplicate_question_and_counts_none(
-    roadmap: Roadmap, jev: JevFake, otlp: FakeCollector
-) -> None:
-    roadmap.issue("Cache embeddings")
-
-    roadmap.plan(_model(jev, FakeModel()))
-
-    assert ("duplicate", "jev") not in _counts(otlp)
-
-
-def test_the_setting_off_builds_the_triage_model_and_on_builds_jev(
+def test_the_setting_off_builds_the_triage_model_and_shadow_builds_shadow_model(
     config: Callable[..., Any], keyring_store: Any
 ) -> None:
+    from devops_cli.roadmap.intake.intake_jev_shadow import ShadowIntakeModel
+
     config()
     off = build_intake_model()
-    config(roadmap={"intake": {"jev": "on"}})
-    on = build_intake_model()
+    config(roadmap={"decisions": {"intake.proposal": "shadow"}})
+    shadow = build_intake_model()
 
-    assert (type(off), type(on)) == (GatewayIntakeModel, JevIntakeModel)
+    assert (type(off), type(shadow)) == (GatewayIntakeModel, ShadowIntakeModel)
 
 
 def test_the_reply_of_jev_has_the_shape_of_the_triage_reply(jev: JevFake) -> None:
@@ -340,7 +302,7 @@ def test_value_and_effort_rubrics_send_situation_text_alone_and_single_dimension
 
 
 def test_partial_reply_of_intake_falls_back_to_triage_not_key_error(
-    roadmap: Roadmap, jev: JevFake, otlp: FakeCollector
+    roadmap: Roadmap, jev: JevFake
 ) -> None:
     """A reply that omits an asked intake field falls back to the triage model instead of raising
     `KeyError` (#5282)."""
@@ -355,7 +317,6 @@ def test_partial_reply_of_intake_falls_back_to_triage_not_key_error(
         ("type/feature", "P3-Low", "Low", "Low"),
         1,
     )
-    assert ("effort", "fallback") in _counts(otlp)
 
 
 def test_intake_exposes_typed_int_enum_rubrics(jev: JevFake) -> None:

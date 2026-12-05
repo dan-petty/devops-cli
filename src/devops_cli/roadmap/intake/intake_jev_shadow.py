@@ -1,28 +1,26 @@
-"""The shadow mode of the Jev intake labels (#4395, ADR 0044 rule 6).
+"""The shadow mode of `intake.proposal` (#4395, #5275, ADR 0044).
 
-With `roadmap.intake.jev` set to `shadow`, the triage model gives every label and every flag, as it
-does with the setting `off`. After intake checks the reply of the triage model, `ShadowIntakeModel`
-asks Jev the same fields in one request (the questions of `intake_jev`) and compares the answers:
+With `intake.proposal` set to `shadow` under `roadmap.decisions`, the triage model gives every
+label and every flag, as it does with `off`. After intake checks the reply of the triage model,
+`ShadowIntakeModel` asks Jev the proposal questions (`type`, `value`, `effort` and `duplicate`) in
+one request and records the answers beside the triage proposal:
 
-- `type`, `priority`, `value` and `effort`: the option that Jev picks and its probability, beside
+- `type`, `value` and `effort`: the option that Jev picks and its probability, beside
   the answer of the triage model;
 - `duplicate`: the nearest item with the highest probability, and that probability, beside the
   possible original that intake took from the triage reply. Jev flags an item only at the
-  threshold of `intake_jev`. The flag is a record and never an action: nothing is closed or
-  dropped.
+  threshold of `intake_proposal_cuts.json`. The flag is a record and never an action: nothing is
+  closed or dropped.
 
-The result is a `ShadowObservation`. Intake writes it as the mark `intake.jev_shadow` in the job
-record of the issue, in the same write as the Priority, so a later analysis finds it with the
-issue number and joins it with the final labels (`devops roadmap eval jev --from-shadow`). The mark
-holds the time, the answers and probabilities, and no text of the issue. A Jev error or timeout
-changes nothing: the fields count `jev_error` and the issue gets no mark. The counts go to the
-counter of mode `on`, `devops_cli_roadmap_intake_jev_fields_total`, with the outcomes of shadow:
-`agree`, `differ` and `jev_error`.
+The result is a `ShadowObservation` (`intake.jev_shadow` in the job record) plus one ADR 0044
+decision record (`devops_cli_decision_point_total` for `intake.proposal`). A Jev error or timeout
+records the fallback decision on the chain and changes nothing for the candidate.
 """
 
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Annotated, Any, NamedTuple, Self, cast
@@ -36,26 +34,30 @@ from pydantic_ai.models.decision import (
 )
 
 from devops_cli.config.constants import (
-    CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD,
+    CONST_AI_JEV_MODEL,
     CONST_ROADMAP_JEV_EFFORT_LEVELS,
     CONST_ROADMAP_JEV_VALUE_LEVELS,
 )
 from devops_cli.config.settings import Settings
 from devops_cli.lang import MESSAGES
+from devops_cli.roadmap.decision_point import Mode, ResolverChain
 from devops_cli.roadmap.intake.intake_jev import (
     FAILED,
     JevField,
     JevIntakeModel,
-    JevOutcome,
-    asked_fields,
     best_neighbour,
-    count_field,
     level_name,
 )
 from devops_cli.roadmap.intake.intake_model import (
     IntakeModel,
     ModelProposal,
     ProposalRequest,
+)
+from devops_cli.roadmap.intake.intake_proposal import (
+    INTAKE_PROPOSAL,
+    QUESTION,
+    IntakeProposalCase,
+    load_intake_cuts,
 )
 
 logger = logging.getLogger(__name__)
@@ -123,7 +125,7 @@ def _duplicate(
     request: ProposalRequest, response: DecisionResponse, original: int | None
 ) -> ShadowAnswer:
     near, probability = best_neighbour(request, response)
-    flagged = near is not None and probability >= CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD
+    flagged = near is not None and probability >= load_intake_cuts().duplicate_threshold
     return ShadowAnswer(
         str(near.number) if flagged and near is not None else "",
         round(probability, _PRECISION),
@@ -155,11 +157,6 @@ def observation_of(
     return ShadowObservation(at=at, answers=answers)
 
 
-def _count_observation(observation: ShadowObservation) -> None:
-    for name, answer in observation.answers.items():
-        count_field(name, JevOutcome.AGREE if answer.agrees else JevOutcome.DIFFER)
-
-
 class ShadowIntakeModel:
     """Intake's model calls with the triage model (`base`) for the proposal and the embeddings,
     and Jev for the observation. `decider` is the Jev decision model; with none, each request
@@ -176,6 +173,19 @@ class ShadowIntakeModel:
         self._base = base
         self._jev = JevIntakeModel(base, decider, settings=settings, fall_back=False)
         self._now = now or (lambda: datetime.now(UTC).replace(microsecond=0))
+        model_name = (
+            getattr(decider, "model_name", "")
+            or (settings.ai.decision_model if settings is not None else "")
+            or CONST_AI_JEV_MODEL
+        )
+        self._model_name = str(model_name)
+        self._chain = ResolverChain(
+            INTAKE_PROPOSAL,
+            Mode.SHADOW,
+            model_name=self._model_name,
+            model=decider,
+            settings=settings,
+        )
 
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
         """The embeddings of the base model."""
@@ -188,8 +198,13 @@ class ShadowIntakeModel:
     def observation(
         self, request: ProposalRequest, triage: ModelProposal, duplicate: int | None
     ) -> ShadowObservation | None:
-        """What Jev answers beside `triage`, or None when Jev fails: the error is logged, and each
-        asked field counts `jev_error`. The counters of the fields count the other outcomes."""
+        """What Jev answers beside `triage`, or None when Jev fails: records one ADR 0044 decision."""
+        started = time.perf_counter()
+        case = IntakeProposalCase(
+            title=request.title,
+            body=request.body,
+            shortlist_count=len(request.shortlist),
+        )
         try:
             response = self._jev.answers(request)
             observation = observation_of(request, response, triage, duplicate, self._now())
@@ -199,10 +214,18 @@ class ShadowIntakeModel:
                     error=f"{type(exc).__name__}: {exc}"[:300]
                 )
             )
-            for field in asked_fields(request):
-                count_field(field.value, JevOutcome.JEV_ERROR)
+            self._chain.record_observation_failure(
+                case, subject=request.title, error=exc, started=started
+            )
             return None
-        _count_observation(observation)
+        _, best_prob = best_neighbour(request, response)
+        self._chain.record_model_observation(
+            case,
+            subject=request.title,
+            probabilities={QUESTION: best_prob},
+            model_name=response.model_name or self._model_name,
+            started=started,
+        )
         return observation
 
     def observe(

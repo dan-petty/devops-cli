@@ -152,7 +152,7 @@ def test_the_text_names_each_field_and_the_caveat(roadmap: Roadmap, jev: JevFake
 def test_the_text_with_no_record_says_how_a_record_starts(roadmap: Roadmap) -> None:
     text = render_report(report_of(roadmap.store.issues()))
 
-    assert "roadmap.intake.jev to shadow" in text
+    assert "intake.proposal` to `shadow`" in text
 
 
 class _CompareFake:

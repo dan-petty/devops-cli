@@ -33,7 +33,7 @@ A new candidate has a source, which is the link that its caller gives. Intake wr
 
 ### Priority criteria
 
-The triage model and Jev choose one of four priority values: `P0-Critical`, `P1-High`, `P2-Medium` and `P3-Low`. The triage model is the model of the task `ai.tasks.intake` (variable `DEVOPS_CLI_AI_TASK_INTAKE_MODEL`), a task of intake alone (#5903). The old task `ai.tasks.triage` does not move it.
+The triage model proposes the priority (`P0-Critical`, `P1-High`, `P2-Medium` and `P3-Low`), and Jev does not. The triage model is the model of the task `ai.tasks.intake` (variable `DEVOPS_CLI_AI_TASK_INTAKE_MODEL`), a task of intake alone (#5903). The old task `ai.tasks.triage` does not move it.
 
 A candidate receives `P0-Critical` when it meets at least one of these criteria:
 
@@ -75,14 +75,13 @@ devops gh issue close <number> -r 'not planned'
 
 ## Jev for the proposal
 
-The setting `roadmap.intake.jev` has three values (ADR 0019). `off` is the default and makes no Jev request. `shadow` keeps the `triage` model for every label and every flag, and records what TypeSafe Jev (`typesafe/jev-1.14`) would answer. `on` asks Jev for the fields of the proposal in place of the `triage` model. Jev must not decide yet: on the 25 closed issues of `devops roadmap eval jev` it ties the `triage` model on type, and it is behind on priority, Value and Effort. Use `shadow` to measure it on real new issues. A config file is read as YAML 1.2 ([configuration reference](../CONFIGURATION.md)), so `jev: off` and `jev: on` with no quotes are the modes `off` and `on`. A bool, such as `jev: true`, is not a mode, and the settings do not load.
+The mode of the decision point `intake.proposal` under `roadmap.decisions` controls Jev in intake (ADR 0044). `off` is the default and makes no Jev request. `shadow` keeps the `triage` model for every label and every flag, and records what TypeSafe Jev (`typesafe/jev-1.14`) would answer alongside an ADR 0044 decision record. `on` asks Jev for the fields of the proposal in place of the `triage` model, once the point passes its fit bar (`intake_proposal_cuts.json`). Jev must not decide yet: use `shadow` to gather labelled outcomes first.
 
 One request holds a question for each field that has a fixed list:
 
 | Field | Question | Answer |
 | :--- | :--- | :--- |
 | Type | Pick one of the `type/*` labels of the package (`roadmap/workflow_labels.py`). Asked only when the title and the issue give no type. | The label |
-| Priority | Pick one of `P0-Critical`, `P1-High`, `P2-Medium` and `P3-Low`. | The priority |
 | Value, Effort | Score a rubric of three levels. | The level, rounded |
 | Duplicate | One yes/no question for each nearest item. | A possible original, when the probability reaches 0.90 |
 
@@ -90,17 +89,15 @@ One request holds a question for each field that has a fixed list:
 
 Jev writes no text, so the reason lines say which option Jev chose and how sure it was. Jev gives no evidence for a P0 and no related item. The proposal goes to the same checks as the proposal of the `triage` model, so the checks decide which values stand, and a flagged duplicate only flags: the candidate is still placed.
 
-Intake uses the `triage` model for the whole proposal when a Jev request fails, times out after 30 seconds, or gives a choice or score with a confidence below 0.60. The counter `devops_cli_roadmap_intake_jev_fields_total` shows, for each field, how often Jev (`jev`) or the fallback (`fallback`) gave it.
+Intake uses the `triage` model for the whole proposal when a Jev request fails, times out after 30 seconds, or gives a choice or score with a confidence below the prior `0.60` cut in `src/devops_cli/roadmap/intake/intake_proposal_cuts.json`.
 
-Do not set `on` before `devops roadmap eval jev` shows that Jev flags no more false duplicates than the `triage` model, and before the shadow report supports it. The command runs both models on the duplicate cases and on 25 closed issues with the labels a person set, and stops before its first call when it needs more calls than `--max-calls`. With `--min-confidence`, it counts a Jev answer below that confidence as no answer, as intake does at 0.60; the default 0 takes every answer to measure what Jev knows.
+Do not set `on` before `devops roadmap eval jev` shows that Jev flags no more false duplicates than the `triage` model, and before the shadow records satisfy the fit bar. The command runs both models on the duplicate cases and on 25 closed issues with the labels a person set, and stops before its first call when it needs more calls than `--max-calls`. With `--min-confidence`, it counts a Jev answer below that confidence as no answer; the default 0 takes every answer to measure what Jev knows.
 
 ### Mode `shadow`
 
-After the `triage` model answers and the checks of intake accept the reply, intake asks Jev the same questions, one request for each candidate (about 0.0001 USD). This Jev call sends the text of the title and the issue to OpenRouter through the Jev pass-through `/v1/systemone`, also when `ai.tasks.intake` runs on a local model in the cluster, and the pass-through cannot set `data_collection`, so the OpenRouter account privacy setting applies. Intake refuses a candidate that holds a secret before it sends any model call. Jev changes nothing: no label, no flag and no comment come from it. A Jev error or timeout changes nothing too. It only counts.
+After the `triage` model answers and the checks of intake accept the reply, intake asks Jev the same questions, one request for each candidate (about 0.0001 USD). This Jev call sends the text of the title and the issue to OpenRouter through the Jev pass-through `/v1/systemone`, also when `ai.tasks.intake` runs on a local model in the cluster, and the pass-through cannot set `data_collection`, so the OpenRouter account privacy setting applies. Intake refuses a candidate that holds a secret before it sends any model call. Jev changes nothing: no label, no flag and no comment come from it. A Jev error or timeout changes nothing too. It writes the fallback decision record and continues.
 
-Intake records the observation in the job record of the issue, as the mark `intake.jev_shadow`, in the same write as the Priority. The mark is compact JSON that holds the time of the proposal and, for each field, three values: the Jev answer, its probability, and the `triage` answer. For the duplicate, the Jev answer is the nearest item that reaches 0.90 (or empty), the probability is the highest one of any nearest item, and the `triage` answer is the possible original that intake took (or empty). The probability is from 0 to 1: the report counts a mark with another value as unreadable and goes on. The mark holds no text of the issue. A candidate that Jev could not answer has no mark.
-
-Shadow counts in the same counter as mode `on`, `devops_cli_roadmap_intake_jev_fields_total`, with its own values of the label `outcome`: `agree`, `differ` and `jev_error`. The label `field` is type, priority, value, effort or duplicate. Mode `shadow` writes at most 15 series for each pod, mode `on` at most 10, and the counter has at most 25.
+Intake records the observation in the job record of the issue, as the mark `intake.jev_shadow`, in the same write as the Priority, and writes one ADR 0044 decision record (`devops_cli_decision_point_total` with `point="intake.proposal"`). The mark holds the time of the proposal and, for each field, three values: the Jev answer, its probability, and the `triage` answer. A candidate that Jev could not answer has no mark.
 
 To read the records, run:
 
