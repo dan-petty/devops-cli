@@ -106,21 +106,24 @@ def test_pr_synonym_and_comment_hints(
 
 
 @pytest.mark.parametrize(
-    ("args", "external_cmd"),
+    ("args", "expected_hint"),
     [
-        (("openspec", "validate"), "openspec validate"),
-        (("openspec", "list"), "openspec list"),
+        (("openspec", "regenerate"), "devops openspec update"),
+        (("openspec", "check"), "devops openspec validate --all --strict"),
     ],
 )
 def test_openspec_other_tool_hints(
-    cli: CliRunnerFn, args: tuple[str, ...], external_cmd: str
+    cli: CliRunnerFn, args: tuple[str, ...], expected_hint: str
 ) -> None:
-    """OpenSpec tool commands name the OpenSpec CLI command."""
+    """Removed OpenSpec command names point to `update` or `validate --all --strict`."""
     result = cli(*args)
 
     assert result.exit_code == 2
     hint = _hint_after_box(result.output)
-    assert external_cmd in hint
+    assert expected_hint in hint
+    hint_keys = {(entry.command_path, entry.typed) for entry in load_usage_hints()}
+    assert ("openspec", "validate") not in hint_keys
+    assert ("openspec", "list") not in hint_keys
 
 
 @pytest.mark.parametrize(

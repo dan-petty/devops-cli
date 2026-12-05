@@ -499,6 +499,10 @@ class OpenSpecMessages:
         "`npm install --package-lock-only --ignore-scripts`."
     )
     regenerated: str = "Regenerated the OpenSpec skills under the isolated custom profile."
+    archive_refuses_no_validate: str = (
+        "Refused --no-validate: devops openspec archive always runs post-archive validation "
+        "(`openspec validate --all --strict`)."
+    )
     archived: str = "Archived {change}. Every spec and change validates."
     archive_failed: str = (
         "{command} failed with exit code {code}. The reason is above. The validation did not run."

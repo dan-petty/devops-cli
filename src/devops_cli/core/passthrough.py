@@ -10,8 +10,10 @@ from typing import Final, Literal
 from devops_cli.config.defaults import (
     DEFAULT_GH_REST_PER_PAGE,
     DEFAULT_GH_SUBPROCESS_TIMEOUT_SECONDS,
+    DEFAULT_OPENSPEC_COMMAND_TIMEOUT_SECONDS,
 )
 from devops_cli.github.rate_limiter import run_gh
+from devops_cli.openspec.tool import OpenSpecTool
 
 ToolMode = Literal["read", "write"]
 PassthroughRunner = Callable[..., subprocess.CompletedProcess[str]]
@@ -426,6 +428,181 @@ REGISTRY: Final[dict[str, PassthroughEntry]] = {
         run_cost=1,
         page_rule=_WRITE_PAGE_RULE,
         timeout=DEFAULT_GH_SUBPROCESS_TIMEOUT_SECONDS,
+    ),
+    "openspec validate": PassthroughEntry(
+        devops_paths=("devops openspec validate",),
+        runner=OpenSpecTool.run,
+        mode="read",
+        owned_options={
+            "--all": OwnedOption(flags=("--all",), description="Validate all changes and specs."),
+            "--changes": OwnedOption(flags=("--changes",), description="Validate all changes."),
+            "--specs": OwnedOption(flags=("--specs",), description="Validate all specs."),
+            "--archived": OwnedOption(
+                flags=("--archived",), description="Validate archived changes have all tasks done."
+            ),
+            "--report": OwnedOption(
+                flags=("--report",), description="Select bulk report content: full or findings."
+            ),
+            "--type": OwnedOption(
+                flags=("--type",), description="Specify item type: change or spec."
+            ),
+            "--strict": OwnedOption(
+                flags=("--strict",), description="Enable strict validation mode."
+            ),
+            "--json": OwnedOption(
+                flags=("--json",), description="Output validation results as JSON."
+            ),
+            "--concurrency": OwnedOption(
+                flags=("--concurrency",), description="Max concurrent validations."
+            ),
+            "--no-interactive": OwnedOption(
+                flags=("--no-interactive",), description="Disable interactive prompts."
+            ),
+            "--store": OwnedOption(
+                flags=("--store",), description="Store id to use as the OpenSpec root."
+            ),
+        },
+        refused_options={},
+        mcp_allowlist={
+            "--all": McpOptionRule(arity=0, max_value=1, description="Validate all items."),
+            "--changes": McpOptionRule(arity=0, max_value=1, description="Validate all changes."),
+            "--specs": McpOptionRule(arity=0, max_value=1, description="Validate all specs."),
+            "--archived": McpOptionRule(
+                arity=0, max_value=1, description="Validate archived changes."
+            ),
+            "--report": McpOptionRule(
+                arity=1, max_length=32, description="Bulk report mode: full or findings."
+            ),
+            "--type": McpOptionRule(
+                arity=1, max_length=32, description="Item type: change or spec."
+            ),
+            "--strict": McpOptionRule(arity=0, max_value=1, description="Strict mode."),
+            "--json": McpOptionRule(arity=0, max_value=1, description="Output JSON."),
+            "--concurrency": McpOptionRule(
+                arity=1, max_value=64, description="Max concurrent validations."
+            ),
+            "--no-interactive": McpOptionRule(
+                arity=0, max_value=1, description="Disable interactive prompts."
+            ),
+        },
+        run_cost=1,
+        page_rule=PageRule(flags=(), default_limit=1, max_limit=1, items_per_unit=1),
+        timeout=float(DEFAULT_OPENSPEC_COMMAND_TIMEOUT_SECONDS),
+    ),
+    "openspec list": PassthroughEntry(
+        devops_paths=("devops openspec list",),
+        runner=OpenSpecTool.run,
+        mode="read",
+        owned_options={
+            "--specs": OwnedOption(
+                flags=("--specs",), description="List specs instead of changes."
+            ),
+            "--changes": OwnedOption(flags=("--changes",), description="List changes explicitly."),
+            "--archived": OwnedOption(
+                flags=("--archived",), description="Show only archived changes."
+            ),
+            "--all": OwnedOption(
+                flags=("--all",), description="Show both active and archived changes."
+            ),
+            "--sort": OwnedOption(flags=("--sort",), description="Sort order: recent or name."),
+            "--json": OwnedOption(flags=("--json",), description="Output as JSON."),
+            "--store": OwnedOption(
+                flags=("--store",), description="Store id to use as the OpenSpec root."
+            ),
+        },
+        refused_options={},
+        mcp_allowlist={
+            "--specs": McpOptionRule(arity=0, max_value=1, description="List specs."),
+            "--changes": McpOptionRule(arity=0, max_value=1, description="List changes."),
+            "--archived": McpOptionRule(arity=0, max_value=1, description="Only archived."),
+            "--all": McpOptionRule(arity=0, max_value=1, description="Active and archived."),
+            "--sort": McpOptionRule(arity=1, max_length=32, description="Sort order."),
+            "--json": McpOptionRule(arity=0, max_value=1, description="Output JSON."),
+        },
+        run_cost=1,
+        page_rule=PageRule(flags=(), default_limit=1, max_limit=1, items_per_unit=1),
+        timeout=float(DEFAULT_OPENSPEC_COMMAND_TIMEOUT_SECONDS),
+    ),
+    "openspec show": PassthroughEntry(
+        devops_paths=("devops openspec show",),
+        runner=OpenSpecTool.run,
+        mode="read",
+        owned_options={
+            "--json": OwnedOption(flags=("--json",), description="Output as JSON."),
+            "--type": OwnedOption(
+                flags=("--type",), description="Specify item type: change or spec."
+            ),
+            "--no-interactive": OwnedOption(
+                flags=("--no-interactive",), description="Disable interactive prompts."
+            ),
+            "--deltas-only": OwnedOption(
+                flags=("--deltas-only",), description="Show only deltas (JSON only)."
+            ),
+            "--requirements-only": OwnedOption(
+                flags=("--requirements-only",), description="Alias for --deltas-only."
+            ),
+            "--diff": OwnedOption(
+                flags=("--diff",), description="Show per-requirement diffs for delta specs."
+            ),
+            "--requirements": OwnedOption(
+                flags=("--requirements",), description="JSON only: show only requirements."
+            ),
+            "--no-scenarios": OwnedOption(
+                flags=("--no-scenarios",), description="JSON only: exclude scenario content."
+            ),
+            "--requirement": OwnedOption(
+                flags=("-r", "--requirement"), description="JSON only: specific requirement ID."
+            ),
+            "--store": OwnedOption(
+                flags=("--store",), description="Store id to use as the OpenSpec root."
+            ),
+        },
+        refused_options={},
+        mcp_allowlist={},
+        run_cost=1,
+        page_rule=PageRule(flags=(), default_limit=1, max_limit=1, items_per_unit=1),
+        timeout=float(DEFAULT_OPENSPEC_COMMAND_TIMEOUT_SECONDS),
+    ),
+    "openspec status": PassthroughEntry(
+        devops_paths=("devops openspec status",),
+        runner=OpenSpecTool.run,
+        mode="read",
+        owned_options={
+            "--change": OwnedOption(
+                flags=("--change",), description="Change name to show status for."
+            ),
+            "--all": OwnedOption(
+                flags=("--all",), description="Show status for all active changes."
+            ),
+            "--schema": OwnedOption(flags=("--schema",), description="Schema override."),
+            "--json": OwnedOption(flags=("--json",), description="Output as JSON."),
+            "--store": OwnedOption(
+                flags=("--store",), description="Store id to use as the OpenSpec root."
+            ),
+        },
+        refused_options={},
+        mcp_allowlist={},
+        run_cost=1,
+        page_rule=PageRule(flags=(), default_limit=1, max_limit=1, items_per_unit=1),
+        timeout=float(DEFAULT_OPENSPEC_COMMAND_TIMEOUT_SECONDS),
+    ),
+    "openspec instructions": PassthroughEntry(
+        devops_paths=("devops openspec instructions",),
+        runner=OpenSpecTool.run,
+        mode="read",
+        owned_options={
+            "--change": OwnedOption(flags=("--change",), description="Change name."),
+            "--schema": OwnedOption(flags=("--schema",), description="Schema override."),
+            "--json": OwnedOption(flags=("--json",), description="Output as JSON."),
+            "--store": OwnedOption(
+                flags=("--store",), description="Store id to use as the OpenSpec root."
+            ),
+        },
+        refused_options={},
+        mcp_allowlist={},
+        run_cost=1,
+        page_rule=PageRule(flags=(), default_limit=1, max_limit=1, items_per_unit=1),
+        timeout=float(DEFAULT_OPENSPEC_COMMAND_TIMEOUT_SECONDS),
     ),
 }
 

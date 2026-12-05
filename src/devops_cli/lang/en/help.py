@@ -2525,12 +2525,49 @@ class ConfigCommandHelp:
 @dataclass(frozen=True)
 class OpenSpecCommandHelp:
     app: str = (
-        "Scaffold an OpenSpec change folder, regenerate the agent skills and archive a change."
+        "Validate, list, inspect, scaffold, update and archive OpenSpec specifications and changes."
     )
-    regenerate: str = (
-        "Rewrite the committed OpenSpec skills with `openspec update --force` under an isolated "
-        "configuration, so no developer's own profile decides what is written."
+    validate: str = "Validate OpenSpec changes and specs under the isolated configuration."
+    validate_item: str = "Optional change or spec name to validate."
+    validate_all: str = "Validate all changes and specs."
+    validate_changes: str = "Validate all active changes."
+    validate_specs: str = "Validate all specifications."
+    validate_archived: str = "Validate that archived changes have all tasks completed."
+    validate_report: str = "Bulk report content mode: full or findings."
+    validate_type: str = "Specify item type when ambiguous: change or spec."
+    validate_strict: str = "Enable strict validation mode."
+    validate_json: str = "Output validation results as JSON."
+    validate_concurrency: str = "Maximum concurrent validations."
+    validate_no_interactive: str = "Disable interactive prompts."
+    validate_store: str = "Store id to use as the OpenSpec root."
+    list_cmd: str = "List OpenSpec changes or specifications under the isolated configuration."
+    list_specs: str = "List specifications instead of changes."
+    list_changes: str = "List active changes explicitly."
+    list_archived: str = "Show archived changes only."
+    list_all: str = "Show both active and archived changes."
+    list_sort: str = "Sort order: recent or name."
+    list_json: str = "Output listing as JSON."
+    show: str = "Show an OpenSpec change or specification under the isolated configuration."
+    show_item: str = "Optional change or spec name to inspect."
+    show_deltas_only: str = "Show only deltas (JSON output, change items)."
+    show_requirements_only: str = "Alias for --deltas-only."
+    show_diff: str = "Show per-requirement diffs for delta specs."
+    show_requirements: str = "Show only requirements in JSON output."
+    show_no_scenarios: str = "Exclude scenario content in JSON output."
+    show_requirement: str = "Show specific requirement ID (1-based) in JSON output."
+    status: str = "Show OpenSpec artifact status under the isolated configuration."
+    status_change: str = "Change name to inspect."
+    status_schema: str = "Schema override."
+    instructions: str = (
+        "Print enriched OpenSpec instructions for an artifact, create, apply or archive step."
     )
+    instructions_artifact: str = "Optional artifact or workflow step name."
+    update: str = (
+        "Run `openspec update --force` under the isolated custom profile after verifying the "
+        "pinned version, forwarding extra options to upstream `openspec update`."
+    )
+    update_path: str = "Optional target path passed to `openspec update`."
+    update_json: str = "Print planned updates as JSON when previewing upstream output."
     archive: str = (
         "Archive a change with `openspec archive <change> --yes`, then run `openspec validate "
         "--all --strict`. Both runs use an isolated configuration with telemetry off. The command "
@@ -2539,6 +2576,9 @@ class OpenSpecCommandHelp:
         "the two commands and runs none."
     )
     archive_change: str = "Name of the change folder under openspec/changes, as <issue>-<slug>."
+    archive_skip_specs: str = "Skip spec merge operations in upstream `openspec archive`."
+    archive_json: str = "Output JSON from upstream `openspec archive`."
+    archive_no_validate: str = "Refused: `devops openspec archive` validates after archiving."
     new: str = "Create an OpenSpec change folder in project form for an issue."
     new_issue: str = "Issue number to scaffold."
     new_title: str = "Issue title: Conventional Commit type and summary."

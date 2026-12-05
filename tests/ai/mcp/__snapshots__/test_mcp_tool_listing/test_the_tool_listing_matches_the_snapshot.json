@@ -4217,6 +4217,154 @@
       "type": "object"
     }
   },
+  "openspec_list": {
+    "description": "List OpenSpec changes or specifications under the isolated configuration.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "all_items": {
+          "default": false,
+          "description": "Show both active and archived changes.",
+          "type": "boolean"
+        },
+        "archived": {
+          "default": false,
+          "description": "Show archived changes only.",
+          "type": "boolean"
+        },
+        "changes": {
+          "default": false,
+          "description": "List active changes explicitly.",
+          "type": "boolean"
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Preview execution plan without mutating external state.",
+          "type": "boolean"
+        },
+        "json_output": {
+          "default": false,
+          "description": "Output listing as JSON.",
+          "type": "boolean"
+        },
+        "sort": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Sort order: recent or name."
+        },
+        "specs": {
+          "default": false,
+          "description": "List specifications instead of changes.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "openspec_validate": {
+    "description": "Validate OpenSpec changes and specs under the isolated configuration.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "all_items": {
+          "default": false,
+          "description": "Validate all changes and specs.",
+          "type": "boolean"
+        },
+        "archived": {
+          "default": false,
+          "description": "Validate that archived changes have all tasks completed.",
+          "type": "boolean"
+        },
+        "changes": {
+          "default": false,
+          "description": "Validate all active changes.",
+          "type": "boolean"
+        },
+        "concurrency": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Maximum concurrent validations."
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Preview execution plan without mutating external state.",
+          "type": "boolean"
+        },
+        "item": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional change or spec name to validate."
+        },
+        "item_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Specify item type when ambiguous: change or spec."
+        },
+        "json_output": {
+          "default": false,
+          "description": "Output validation results as JSON.",
+          "type": "boolean"
+        },
+        "no_interactive": {
+          "default": false,
+          "description": "Disable interactive prompts.",
+          "type": "boolean"
+        },
+        "report": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Bulk report content mode: full or findings."
+        },
+        "specs": {
+          "default": false,
+          "description": "Validate all specifications.",
+          "type": "boolean"
+        },
+        "strict": {
+          "default": false,
+          "description": "Enable strict validation mode.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    }
+  },
   "pr_check_readiness": {
     "description": "Validate PR merge readiness: conflicts, draft state, checks, review threads, grounding\nand draft readiness.\n\nGrounding applies where the base holds openspec/changes/. The PR targets the default branch.\nIt closes exactly one issue, an open issue of its own repository that holds a priority/*\nlabel: a roadmap item. GitHub closes that issue when the PR merges. The PR\nadds openspec/changes/archive/\\<date\\>-\\<issue\\>-\\<slug\\>/, which uv run devops openspec archive\nwrites for that issue's change. Only that archive writes openspec/specs/ and\nopenspec/changes/archive/. An implement pull request must have every task group ticked.",
     "input_schema": {

@@ -646,7 +646,7 @@ def test_unknown_command_under_registry_group_gets_passthrough_candidate(
 ) -> None:
     """Unknown command under a group in passthrough_paths classifies as passthrough_candidate (#6598)."""
     lines = [
-        _entry(f"2026-11-2{day}T10:0{idx}:00Z", "unknown_command", "openspec", "status")
+        _entry(f"2026-11-2{day}T10:0{idx}:00Z", "unknown_command", "openspec", "completion")
         for idx, day in enumerate((1, 1, 2, 2, 3))
     ]
     _write_ledger(tmp_path, monkeypatch, lines)
@@ -768,7 +768,7 @@ def test_passthrough_candidate_below_threshold_sets_is_proposal_false(
 ) -> None:
     """Four errors on three days get passthrough_candidate with is_proposal=False under 5/3 defaults (#6598)."""
     lines = [
-        _entry(f"2026-11-2{day}T10:0{idx}:00Z", "unknown_command", "openspec", "status")
+        _entry(f"2026-11-2{day}T10:0{idx}:00Z", "unknown_command", "openspec", "completion")
         for idx, day in enumerate((1, 1, 2, 3))
     ]
     _write_ledger(tmp_path, monkeypatch, lines)
