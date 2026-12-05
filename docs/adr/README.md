@@ -171,7 +171,7 @@ The links to the OpenSpec change, the spec, the settings and the issue.
 | [0002](0002-roadmap-jobs-act-as-a-machine-account.md) | Roadmap jobs act as a machine account with a classic token | superseded | 2026-10-01 | superseded by 0015; amended by 0016 |
 | [0003](0003-polling-is-how-the-roadmap-sees-changes.md) | Polling is how the roadmap sees changes; webhooks only cut latency | superseded | 2026-10-01 | superseded by 0017, 0021; amended by 0016 |
 | [0004](0004-ci-is-the-authoritative-gate.md) | CI is the authoritative quality gate for merges into release and main | superseded | 2026-10-06 | superseded by 0043; amended by 0012, 0014 |
-| [0005](0005-review-findings-come-from-tools-not-models.md) | Review findings come from tools and checked facts; models explain and plan | accepted | 2026-10-08 |  |
+| [0005](0005-review-findings-come-from-tools-not-models.md) | Review findings come from tools and checked facts; models explain and plan | superseded | 2026-10-08 | superseded by 0053 |
 | [0006](0006-github-session-requests-go-through-gidgethub.md) | The GitHub session sends its requests through gidgethub | accepted | 2026-10-20 |  |
 | [0007](0007-tests-double-only-process-edges.md) | Tests double only process edges, through seams | accepted | 2026-10-20 |  |
 | [0008](0008-argo-workflows-run-the-roadmap-jobs-after-a-measured-go.md) | Argo Workflows runs the roadmap Service's queued and scheduled work, after a measured go | superseded | 2026-10-23 | superseded by 0052; amended by 0021 |
@@ -219,5 +219,6 @@ The links to the OpenSpec change, the spec, the settings and the issue.
 | [0050](0050-release-please-drafts-and-auto-merges-releases.md) | Release-please drafts releases and release-merge arms auto-merge | accepted | 2026-12-04 | supersedes 0013 |
 | [0051](0051-open-tools-own-child-stops-retries-subtasks-deadlines.md) | Open tools own child stops, retries, sub-tasks and deadlines | accepted | 2026-12-04 |  |
 | [0052](0052-argo-workflows-is-the-engine-of-the-roadmap-jobs.md) | Argo Workflows is the engine of the roadmap jobs | accepted | 2026-12-05 | supersedes 0008 |
+| [0053](0053-review-findings-come-from-tools-sandbox-checked-facts.md) | Review findings come from tools, sandbox and checked facts | accepted | 2026-12-05 | supersedes 0005 |
 
 <!-- ADR_INDEX_END -->
