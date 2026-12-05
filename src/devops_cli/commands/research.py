@@ -268,13 +268,13 @@ def sweep(
     found = find_advisories(
         inventory, watch=watch, github=GitHubAdvisoryClient(token=_optional_github_token())
     )
-    max_requests = load_settings().research.max_requests_per_sweep
+    research_settings = load_settings().research
     releases = build_release_report(
         inventory,
         watch=watch,
         report_path=checkout / DEFAULT_RENOVATE_REPORT_PATH,
         missing_report_ok=True,
-        max_requests_per_sweep=max_requests,
+        max_requests_per_sweep=research_settings.max_requests_per_sweep,
     )
     swept = run_sweep(
         found,
@@ -283,6 +283,7 @@ def sweep(
         model=build_intake_model(),
         confirm=confirm,
         releases=releases,
+        max_candidates=research_settings.max_candidates_per_sweep,
     )
     # A lookup with no answer makes the count incomplete: a gauge of zero would hide a finding.
     if not found.failures:

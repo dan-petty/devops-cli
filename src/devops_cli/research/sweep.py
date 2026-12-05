@@ -22,6 +22,7 @@ from devops_cli.config.constants import (
     CONST_SEVERITY_HIGH,
     CONST_SEVERITY_ORDER,
 )
+from devops_cli.config.settings import setting_default
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions.security import SecurityError
 from devops_cli.github.client import GitHubClient
@@ -60,6 +61,9 @@ ACTIONABLE_SEVERITIES: Final[frozenset[str]] = frozenset(
 _MARKER = re.compile(rf"<!-- {re.escape(CONST_RESEARCH_FINDING_MARKER)}: (\S+) -->")
 _OSV_URL: Final[str] = "https://osv.dev/vulnerability/{id}"
 _GITHUB_ADVISORY_URL: Final[str] = "https://github.com/advisories/{id}"
+_SEVERITY_RANK: Final[dict[str, int]] = {
+    severity: index for index, severity in enumerate(CONST_SEVERITY_ORDER)
+}
 
 
 def source_id(finding: AdvisoryFinding) -> str:
@@ -247,6 +251,42 @@ def _outcome_entry(finding: AdvisoryFinding, outcome: CandidateOutcome) -> Sweep
     )
 
 
+def _candidate_sort_key(finding: AdvisoryFinding) -> tuple[int, str, str]:
+    rank = _SEVERITY_RANK.get(finding.severity.upper(), len(CONST_SEVERITY_ORDER))
+    return (rank, finding.advisory_id, source_id(finding))
+
+
+def _deduplicated_findings(findings: Sequence[AdvisoryFinding]) -> list[AdvisoryFinding]:
+    unique: list[AdvisoryFinding] = []
+    seen: set[str] = set()
+    for finding in findings:
+        identity = source_id(finding)
+        if identity in seen:
+            continue
+        seen.add(identity)
+        unique.append(finding)
+    return unique
+
+
+def _validated_candidates(
+    findings: Sequence[AdvisoryFinding],
+    eol_components: frozenset[tuple[Ecosystem | None, str, str]],
+) -> dict[str, NewCandidate]:
+    candidates: dict[str, NewCandidate] = {}
+    for finding in findings:
+        if not is_actionable(finding, eol_components=eol_components):
+            continue
+        identity = source_id(finding)
+        candidate = finding_candidate(finding)
+        try:
+            candidate.refuse_secrets()
+        except SecurityError as exc:
+            message = MESSAGES.research.sweep_secret.format(advisory=finding.advisory_id)
+            raise SecurityError(message) from exc
+        candidates[identity] = candidate
+    return candidates
+
+
 def run_sweep(
     report: AdvisoryReport,
     *,
@@ -256,6 +296,7 @@ def run_sweep(
     confirm: bool,
     client: GitHubClient | None = None,
     releases: ReleaseReport | None = None,
+    max_candidates: int | None = None,
 ) -> SweepReport:
     """Sweep the findings of `report`: file each actionable finding that no issue carries.
 
@@ -263,42 +304,41 @@ def run_sweep(
     files and places each candidate with `confirm`, and only decides it without. Intake's
     duplicate flag stays on: the entry keeps `possible_duplicate`, and nothing is closed. A write
     that fails stops the sweep, and each issue filed before it carries its marker, so the next
-    sweep leaves that finding out.
+    sweep leaves that finding out. At most `max_candidates` new candidates are filed, ordered by
+    severity then advisory id, leaving the rest for the next run (#3908).
     """
+    limit = (
+        int(setting_default("research.max_candidates_per_sweep"))
+        if max_candidates is None
+        else max_candidates
+    )
     eol_components = eol_components_from_report(releases)
-    candidates = {
-        source_id(finding): finding_candidate(finding)
-        for finding in report.findings
-        if is_actionable(finding, eol_components=eol_components)
-    }
-    for finding in report.findings:
-        if is_actionable(finding, eol_components=eol_components):
-            try:
-                candidates[source_id(finding)].refuse_secrets()
-            except SecurityError as exc:
-                message = MESSAGES.research.sweep_secret.format(advisory=finding.advisory_id)
-                raise SecurityError(message) from exc
+    unique = _deduplicated_findings(report.findings)
+    candidates = _validated_candidates(unique, eol_components)
     carriers = _carriers(repo, client) if candidates else {}
     entries: list[SweepEntry] = []
-    seen: set[str] = set()
-    for finding in report.findings:
+    pending: list[AdvisoryFinding] = []
+    for finding in unique:
         identity = source_id(finding)
-        if identity in seen:
-            continue
-        seen.add(identity)
         if identity not in candidates:
             entries.append(_entry(finding, SweepResult.NOT_ACTIONABLE))
         elif identity in carriers:
             entries.append(_entry(finding, SweepResult.FILED_BEFORE, issue=carriers[identity]))
         else:
-            outcome = intake_candidate(
-                store, candidates[identity], repo=repo, model=model, confirm=confirm
-            )
-            entries.append(_outcome_entry(finding, outcome))
+            pending.append(finding)
+    pending.sort(key=_candidate_sort_key)
+    selected = pending[:limit]
+    deferred = max(0, len(pending) - len(selected))
+    for finding in selected:
+        outcome = intake_candidate(
+            store, candidates[source_id(finding)], repo=repo, model=model, confirm=confirm
+        )
+        entries.append(_outcome_entry(finding, outcome))
     return SweepReport(
         entries=entries,
         open_findings=open_findings(report.findings),
         failed=len(report.failures),
+        deferred=deferred,
     )
 
 
@@ -346,4 +386,6 @@ def digest_lines(report: SweepReport) -> list[str]:
             severities=severities,
         )
     )
+    if report.deferred:
+        lines.append(texts.sweep_deferred.format(count=report.deferred))
     return lines

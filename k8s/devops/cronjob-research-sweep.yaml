@@ -1,0 +1,185 @@
+# Scheduled research sweep (#3908). Every 6 hours one pod clones dan-petty/devops-cli into
+# `/work/repos/dan-petty/devops-cli` and runs `devops research sweep --confirm`, filing up to
+# `research.max_candidates_per_sweep` intake candidates and updating `devops_cli_research_open_findings`.
+#
+# The pod takes `DEVOPS_CLI_AI_API_KEY` and `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY` via
+# `secretKeyRef` from Secret `devops-cli`, with no `envFrom` and no
+# `DEVOPS_CLI_SERVICE_GITHUB_APP_DRIFT_CHECK`. Its egress is that of `devops-default-perimeter-egress`
+# (public TCP 443 to OSV, GitHub, endoflife.date and the gateway).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: research-sweep
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: research-sweep
+    app.kubernetes.io/component: research-sweep
+    app.kubernetes.io/part-of: devops-cli-stack
+  annotations:
+    ignore-check.kube-linter.io/job-ttl-seconds-after-finished: >-
+      A Job made with kubectl create job --from=cronjob/research-sweep keeps the TTL that
+      docs/guidelines/kubernetes.md (Bounded) asks for each Job (#6068).
+    ignore-check.kube-linter.io/no-liveness-probe: >-
+      A Job runs to its end, and activeDeadlineSeconds stops a Job that hangs (#6068).
+    ignore-check.kube-linter.io/no-readiness-probe: A Job serves no traffic (#6068).
+spec:
+  schedule: "0 */6 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  jobTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: research-sweep
+        app.kubernetes.io/component: research-sweep
+        app.kubernetes.io/part-of: devops-cli-stack
+    spec:
+      # Intake files issues on GitHub, so failed Jobs do not auto-retry within the same run.
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 86400
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: research-sweep
+            app.kubernetes.io/component: research-sweep
+            app.kubernetes.io/part-of: devops-cli-stack
+        spec:
+          restartPolicy: Never
+          serviceAccountName: devops-cli
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            - name: clone
+              image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
+              imagePullPolicy: IfNotPresent
+              args:
+                - repos
+                - clone
+                - https://github.com/dan-petty/devops-cli.git
+                - --base-dir
+                - /work/repos
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              env:
+                - name: DEVOPS_CLI_CONFIG
+                  value: /config/devops-cli.yaml
+                - name: DEVOPS_CLI_CONFIG_OVERRIDE
+                  value: /config/overrides.yaml
+                - name: DEVOPS_CLI_DATA_DIR
+                  value: /home/devops/.data
+                - name: OTEL_SERVICE_NAME
+                  value: research-sweep
+                - name: OTEL_RESOURCE_ATTRIBUTES
+                  value: service.instance.id=research-sweep
+                - name: K8S_CONTEXT
+                  value: homelab-k3s
+                - name: POD_NAMESPACE
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.namespace
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+                - name: home
+                  mountPath: /home/devops
+                - name: work
+                  mountPath: /work
+                - name: config
+                  mountPath: /config
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                limits:
+                  cpu: "1"
+                  memory: 1Gi
+          containers:
+            - name: research-sweep
+              image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
+              imagePullPolicy: IfNotPresent
+              args:
+                - research
+                - sweep
+                - --root
+                - /work/repos/dan-petty/devops-cli
+                - --confirm
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              env:
+                - name: DEVOPS_CLI_CONFIG
+                  value: /config/devops-cli.yaml
+                - name: DEVOPS_CLI_CONFIG_OVERRIDE
+                  value: /config/overrides.yaml
+                - name: DEVOPS_CLI_DATA_DIR
+                  value: /home/devops/.data
+                - name: DEVOPS_CLI_AI_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: devops-cli
+                      key: DEVOPS_CLI_AI_API_KEY
+                - name: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: devops-cli
+                      key: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+                - name: OTEL_SERVICE_NAME
+                  value: research-sweep
+                - name: OTEL_RESOURCE_ATTRIBUTES
+                  value: service.instance.id=research-sweep
+                - name: K8S_CONTEXT
+                  value: homelab-k3s
+                - name: POD_NAMESPACE
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.namespace
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+                - name: home
+                  mountPath: /home/devops
+                - name: work
+                  mountPath: /work
+                  readOnly: true
+                - name: config
+                  mountPath: /config
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                limits:
+                  cpu: "1"
+                  memory: 1Gi
+          volumes:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 1Gi
+            - name: home
+              emptyDir:
+                sizeLimit: 1Gi
+            - name: work
+              emptyDir:
+                sizeLimit: 1Gi
+            - name: config
+              projected:
+                sources:
+                  - configMap:
+                      name: devops-cli-config
+                  - configMap:
+                      name: devops-cli-config-overrides

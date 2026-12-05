@@ -213,6 +213,7 @@ class SweepReport(BaseModel):
     entries: list[SweepEntry] = []
     open_findings: dict[str, int] = {}
     failed: int = 0
+    deferred: int = 0
     requests: list[str] = []
 
 

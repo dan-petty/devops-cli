@@ -122,6 +122,7 @@ from devops_cli.config.defaults import (
     DEFAULT_REPOS_BASE_DIR,
     DEFAULT_RESEARCH_JUDGE_DAILY_TOKEN_LIMIT,
     DEFAULT_RESEARCH_JUDGE_RECORD_LIMIT,
+    DEFAULT_RESEARCH_MAX_CANDIDATES_PER_SWEEP,
     DEFAULT_RESEARCH_MAX_REQUESTS_PER_SWEEP,
     DEFAULT_REVIEW_TIMEOUT_SECONDS,
     DEFAULT_REVIEWS_DATA_DIR,
@@ -2578,6 +2579,11 @@ class ResearchConfig(BaseModel):
     max_requests_per_sweep: Annotated[int, Variable()] = Field(
         default=DEFAULT_RESEARCH_MAX_REQUESTS_PER_SWEEP,
         description="Maximum HTTP requests to endoflife.date per research sweep",
+        ge=1,
+    )
+    max_candidates_per_sweep: Annotated[int, Variable()] = Field(
+        default=DEFAULT_RESEARCH_MAX_CANDIDATES_PER_SWEEP,
+        description="Maximum actionable findings filed as intake candidates per research sweep",
         ge=1,
     )
 

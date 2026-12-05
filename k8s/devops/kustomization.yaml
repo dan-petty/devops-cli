@@ -14,6 +14,7 @@ resources:
 - cronjob-stage.yaml
 - cronjob-repos-drift.yaml
 - cronjob-openrouter-reconcile.yaml
+- cronjob-research-sweep.yaml
 - service-probe.yaml
 - networkpolicy.yaml
 - networkpolicy-rag-ingest.yaml

@@ -55,6 +55,19 @@ misconfigurations:
       - k8s/devops/roadmap-service/role.yaml
     statement: The Service creates, patches and deletes its Jobs; policies roadmap-service-jobs and roadmap-service-job-deletes limit them (#4409)
     expired_at: 2026-12-03
+  - id: KSV-0020
+    paths: &research-sweep-workload
+      - k8s/devops/cronjob-research-sweep.yaml
+    statement: The project service image owns its files as 1000:1000; the pod runs as 1000 with a read-only root and no capability (#3908)
+    expired_at: 2026-12-07
+  - id: KSV-0021
+    paths: *research-sweep-workload
+    statement: The project service image owns its files as 1000:1000; the pod runs as group 1000 with a read-only root and no capability (#3908)
+    expired_at: 2026-12-07
+  - id: KSV-0125
+    paths: *research-sweep-workload
+    statement: Project service image from ghcr.io/dan-petty built by CI of this repository; the check trusts only cloud registries by default (#3908)
+    expired_at: 2026-12-07
 # The image findings that no released version of the pinned tool fixes yet (SECURITY.md, A Finding
 # with No Fix). Each entry names one finding in one binary: `paths` is the Trivy target of the
 # binary and `purls` is the package that Trivy reports, so the entry hides no other binary.

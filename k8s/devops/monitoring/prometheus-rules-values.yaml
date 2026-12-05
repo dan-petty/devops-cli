@@ -518,6 +518,17 @@ serverFiles:
             annotations:
               summary: 'The last research sweep found {{ printf "%.0f" $value }} critical advisories that affect a pin'
               description: "The last `devops research sweep` found critical advisories that affect a pin of the project. Intake has a candidate for each. Run `devops research advisories` to read them, and update the pins (k8s/README.md, Alerting)."
+          - alert: ResearchSweepNotRunning
+            expr: >-
+              count(last_over_time(devops_cli_research_open_findings{job="research-sweep"}[7d])) > 0
+              unless
+              count(last_over_time(devops_cli_research_open_findings{job="research-sweep"}[1d])) > 0
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: "The scheduled research sweep sent no sample in 1 day"
+              description: "CronJob research-sweep sent a sample of devops_cli_research_open_findings in the last 7 days but none in the last day. Read the status and the log of its last Job with `kubectl -n devops get jobs -l app.kubernetes.io/name=research-sweep` (k8s/README.md, Alerting)."
       # The USD spend of the model calls in devops_cli_ai_spend_usd_total (#4222). The counter
       # prices a hosted call by the model that the client asked for, and a local call adds 0, so
       # the sum over all models is the hosted spend. increase() keeps the spend of a series that

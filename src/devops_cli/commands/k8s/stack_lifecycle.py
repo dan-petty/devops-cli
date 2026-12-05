@@ -344,6 +344,7 @@ PRODUCT_MANIFESTS_BY_STACK: dict[str, list[Path]] = {
         Path("cronjob-stage.yaml"),
         Path("cronjob-repos-drift.yaml"),
         Path("cronjob-openrouter-reconcile.yaml"),
+        Path("cronjob-research-sweep.yaml"),
         Path("mcp-server", "serviceaccount.yaml"),
         Path("mcp-server", "clusterrole.yaml"),
         Path("mcp-server", "deployment.yaml"),
