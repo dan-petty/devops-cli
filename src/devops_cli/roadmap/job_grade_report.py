@@ -127,6 +127,7 @@ class GradeQueryKind(StrEnum):
     WATCH_STOPS = "watch_stops"
     TOOL_CALLS = "tool_calls"
     TOOL_ERRORS = "tool_errors"
+    FAILED_CHECKS = "failed_checks"
 
 
 class ModelQueryKind(StrEnum):
@@ -358,6 +359,7 @@ _COUNT_KINDS: Final = frozenset(
     {
         GradeQueryKind.COUNTS,
         GradeQueryKind.CLASSES,
+        GradeQueryKind.FAILED_CHECKS,
         GradeQueryKind.FIRST_PASSES,
         GradeQueryKind.DRAFTED,
         GradeQueryKind.WATCH_STOPS,
@@ -419,6 +421,15 @@ class ClassCount(BaseModel):
 
     failure_class: str = Field(description="The class of `roadmap/failure.py`, or `none`")
     attempts: int = Field(description="Attempts with no infrastructure cut that it ended")
+
+
+class FailedCheckCount(BaseModel):
+    """Count of `refine` failure lines for one `failed_1` check name (#8197)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    check: str = Field(description="Value of `failed_1`, e.g. `missing_source` or a form part")
+    attempts: int = Field(description="Attempts with `infra=false` recording this `failed_1`")
 
 
 class ToolErrorClassCount(BaseModel):
@@ -549,6 +560,10 @@ class WorkflowGrade(BaseModel):
         description="First passes / attempts; None when the line has no counts for the rule"
     )
     top_classes: list[ClassCount] = Field(description="The largest failure classes")
+    failed_checks: list[FailedCheckCount] = Field(
+        default_factory=list,
+        description="Unbounded `failed_1` counts for `refine` failures with `infra=false` (#8197)",
+    )
     action: str = Field(description="The owner action of the grade")
     efficiency: Efficiency | None = Field(description="None for a job with no tokens on its line")
     versions: list[VersionGrade] = Field(description="Versions with 10 attempts or more")
@@ -769,6 +784,14 @@ def _query_expr(kind: GradeQueryKind, duration: str, repo: RepoRef | None) -> st
             return (
                 f"sum by ({by}) (count_over_time("
                 f'{lines} | success="false" | infra="false" | keep {by}, success, infra [{duration}]))'
+            )
+        case GradeQueryKind.FAILED_CHECKS:
+            by = f"{_KEY}, failed_1"
+            return (
+                f"sum by ({by}) (count_over_time("
+                f'{lines} | roadmap_job="{RoadmapJob.REFINE}" | success="false" | infra="false" '
+                r'|= " failed_1=" | regexp ` failed_1=(?P<failed_1>\S+) ` '
+                f"| keep {by}, success, infra [{duration}]))"
             )
         case GradeQueryKind.DRAFTED:
             return (
@@ -1014,6 +1037,22 @@ def _classes(answer: PrometheusQueryResult) -> dict[_Key, list[ClassCount]]:
     }
 
 
+def _failed_checks(answer: PrometheusQueryResult) -> dict[_Key, list[FailedCheckCount]]:
+    """Count every `failed_1` value per `(job, repo)` without capping (#8197)."""
+    counted: dict[_Key, Counter[str]] = defaultdict(Counter)
+    for series in answer.series:
+        check = series.labels.get("failed_1", "")
+        if check:
+            counted[_key(series.labels)][check] += round(_number(series.value))
+    return {
+        key: [
+            FailedCheckCount(check=name, attempts=attempts)
+            for name, attempts in sorted(checks.items(), key=lambda item: (-item[1], item[0]))
+        ]
+        for key, checks in counted.items()
+    }
+
+
 def _first_pass_limits(job: str) -> tuple[CountLimit, ...] | None:
     """The first-pass rule of `job`; None for a job with no rule or a name that is no job."""
     return FIRST_PASS_LIMITS.get(RoadmapJob(job)) if job in RoadmapJob else None
@@ -1162,6 +1201,7 @@ class _Answers:
     counts: Mapping[GradeWindow, dict[_Key, _Counts]]
     versions: dict[_Key, dict[str, _Counts]]
     classes: dict[_Key, list[ClassCount]]
+    failed_checks: dict[_Key, list[FailedCheckCount]]
     first_passes: Counter[_Key]
     efficiency: Mapping[GradeQueryKind, dict[_Key, float]]
     drafted: list[_Drafted]
@@ -1359,6 +1399,7 @@ def _parse(window: GradeWindow, answers: Mapping[str, PrometheusQueryResult]) ->
         counts={at: _counts(answer(GradeQueryKind.COUNTS, at)) for at in {window, *TREND_WINDOWS}},
         versions=_versions(answer(GradeQueryKind.COUNTS)),
         classes=_classes(answer(GradeQueryKind.CLASSES)),
+        failed_checks=_failed_checks(answer(GradeQueryKind.FAILED_CHECKS)),
         first_passes=_first_passes(answer(GradeQueryKind.FIRST_PASSES)),
         efficiency={kind: _by_key(answer(kind)) for kind in _EFFICIENCY},
         drafted=_drafted(answer(GradeQueryKind.DRAFTED)),
@@ -1479,6 +1520,7 @@ def _workflow(
         infra_share=share(counts.infra, counts.all_attempts),
         first_pass_ratio=share(first_pass, counts.attempts) if first_pass is not None else None,
         top_classes=parsed.classes.get(key, []),
+        failed_checks=parsed.failed_checks.get(key, []) if job == RoadmapJob.REFINE else [],
         action=policy.action,
         efficiency=eff,
         versions=[
@@ -2237,17 +2279,37 @@ def _plan_outcome_line(po: PlanOutcomeSummary) -> str:
     )
 
 
-def _details(row: WorkflowGrade) -> list[str]:
+def _signal_lines(row: WorkflowGrade) -> list[str]:
     texts = MESSAGES.roadmap
-    lines = [
-        texts.grades_row.format(
-            job=row.job,
-            repo=row.repo or texts.grades_none,
-            grade=row.measure.grade,
-            name=grade_policy(row.measure.grade).name,
-            action=row.action,
-        )
-    ]
+    signal_texts = {
+        GradeSignal.BROKEN: texts.grades_signal_broken.format(attempts=_BROKEN_ATTEMPTS),
+        GradeSignal.INFRA: texts.grades_signal_infra.format(
+            share=_INFRA_SHARE, attempts=_INFRA_ATTEMPTS
+        ),
+        GradeSignal.UNDER_NORMAL: texts.grades_signal_under_normal.format(
+            ratio=_ratio_text(row.measure.ratio),
+            limit=_ratio_text(
+                row.history_baseline.pchart_lower_7d if row.history_baseline else None
+            ),
+            baseline=_ratio_text(
+                row.history_baseline.baseline_ratio_28d if row.history_baseline else None
+            ),
+        ),
+        GradeSignal.EFFICIENCY: texts.grades_signal_efficiency.format(
+            metrics=", ".join(row.efficiency_signals) or "resources",
+            detail=(
+                "7 d median exceeds 28 d p90."
+                if row.history_baseline and row.history_baseline.ready
+                else "Current per-success usage is 25% or more above the median baseline."
+            ),
+        ),
+    }
+    return [signal_texts[signal] for signal in row.signals]
+
+
+def _failure_detail_lines(row: WorkflowGrade) -> list[str]:
+    texts = MESSAGES.roadmap
+    lines: list[str] = []
     if row.tool_rates:
         rates = ", ".join(
             f"{item.tool} {_ratio_text(item.rate)} ({item.errors}/{item.tool_calls})"
@@ -2259,6 +2321,24 @@ def _details(row: WorkflowGrade) -> list[str]:
     if row.top_classes:
         classes = ", ".join(f"{item.failure_class} {item.attempts}" for item in row.top_classes)
         lines.append(texts.grades_classes.format(classes=classes))
+    if row.failed_checks:
+        checks = ", ".join(f"{item.check} {item.attempts}" for item in row.failed_checks)
+        lines.append(texts.grades_failed_checks.format(checks=checks))
+    return lines
+
+
+def _details(row: WorkflowGrade) -> list[str]:
+    texts = MESSAGES.roadmap
+    lines = [
+        texts.grades_row.format(
+            job=row.job,
+            repo=row.repo or texts.grades_none,
+            grade=row.measure.grade,
+            name=grade_policy(row.measure.grade).name,
+            action=row.action,
+        ),
+        *_failure_detail_lines(row),
+    ]
     if row.all_attempts:
         lines.append(
             texts.grades_all_attempts.format(
@@ -2285,30 +2365,7 @@ def _details(row: WorkflowGrade) -> list[str]:
         lines.extend(_version_detail_lines(version))
     if row.efficiency is not None:
         lines.append(_efficiency_text(row.efficiency))
-    signal_texts = {
-        GradeSignal.BROKEN: texts.grades_signal_broken.format(attempts=_BROKEN_ATTEMPTS),
-        GradeSignal.INFRA: texts.grades_signal_infra.format(
-            share=_INFRA_SHARE, attempts=_INFRA_ATTEMPTS
-        ),
-        GradeSignal.UNDER_NORMAL: texts.grades_signal_under_normal.format(
-            ratio=_ratio_text(row.measure.ratio),
-            limit=_ratio_text(
-                row.history_baseline.pchart_lower_7d if row.history_baseline else None
-            ),
-            baseline=_ratio_text(
-                row.history_baseline.baseline_ratio_28d if row.history_baseline else None
-            ),
-        ),
-        GradeSignal.EFFICIENCY: texts.grades_signal_efficiency.format(
-            metrics=", ".join(row.efficiency_signals) or "resources",
-            detail=(
-                "7 d median exceeds 28 d p90."
-                if row.history_baseline and row.history_baseline.ready
-                else "Current per-success usage is 25% or more above the median baseline."
-            ),
-        ),
-    }
-    lines += [signal_texts[signal] for signal in row.signals]
+    lines.extend(_signal_lines(row))
     return lines
 
 
@@ -2554,6 +2611,7 @@ __all__ = [
     "EffortQueryKind",
     "EngineGrade",
     "EngineQueryKind",
+    "FailedCheckCount",
     "GradeBy",
     "GradeQuery",
     "GradeQueryKind",

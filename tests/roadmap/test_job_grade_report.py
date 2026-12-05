@@ -24,6 +24,7 @@ from devops_cli.roadmap.job_grade import EfficiencyWork, JobGrade, grade_policy,
 from devops_cli.roadmap.job_grade_report import (
     ClassCount,
     Efficiency,
+    FailedCheckCount,
     GradeReport,
     GradeSignal,
     GradeWindow,
@@ -331,6 +332,7 @@ def test_a_trend_window_that_is_the_report_window_is_queried_once() -> None:
         "watch_stops@24h",
         "tool_calls@24h",
         "tool_errors@24h",
+        "failed_checks@24h",
         "engine_counts@24h",
         "engine_first_passes@24h",
         "engine_tokens_sum@24h",
@@ -770,6 +772,13 @@ def test_each_planned_query_keeps_only_its_used_labels() -> None:
     classes_expr = by_key[f"{GradeQueryKind.CLASSES}@{GradeWindow.D7}"]
     assert '| success="false" | infra="false"' in classes_expr
     assert "| keep roadmap_job, repo, failure_class, success, infra [7d]" in classes_expr
+
+    fc_expr = by_key[f"{GradeQueryKind.FAILED_CHECKS}@{GradeWindow.D7}"]
+    assert '| roadmap_job="refine" | success="false" | infra="false"' in fc_expr
+    assert (
+        "| keep roadmap_job, repo, failed_1, roadmap_job, success, infra [7d]" in fc_expr
+        or "| keep roadmap_job, repo, failed_1, success, infra [7d]" in fc_expr
+    )
 
     drafted_expr = by_key[f"{GradeQueryKind.DRAFTED}@{GradeWindow.D7}"]
     assert '| roadmap_job="implement" | result="drafted" | infra="false"' in drafted_expr
@@ -1362,3 +1371,86 @@ def test_per_engine_rows_report_grade_ratio_builds_first_passes_and_efficiency(
     by_eng_outcomes = plan_outcomes_by_repo_and_engine(stages, impls, pulls)
     assert by_eng_outcomes[(GRADES_REPO, "coder")].plans_that_build == 0
     assert by_eng_outcomes[(GRADES_REPO, "kilo")].plans_that_build == 2
+
+
+def test_the_refine_row_counts_failed_checks_and_keeps_classes_and_fields(
+    web: WebFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """`refine` failure lines with `failed_1` and `infra=false` populate `failed_checks` beside
+    `top_classes` without hiding `none` or changing `_FIELDS` (#8197)."""
+    import json
+    from pathlib import Path
+
+    from devops_cli.roadmap.job_grade_report import RESULT_LINES
+
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        for item in (1, 2):
+            log_job_result(
+                RoadmapJob.REFINE,
+                GRADES_REPO,
+                item,
+                "retry",
+                failure=None,
+                names={"failed_1": "missing_source"},
+            )
+        log_job_result(
+            RoadmapJob.REFINE,
+            GRADES_REPO,
+            3,
+            "failed",
+            failure=None,
+            names={"failed_1": "judge_refused"},
+        )
+        log_job_result(
+            RoadmapJob.REFINE,
+            GRADES_REPO,
+            4,
+            "retry",
+            failure=FailureClass.FORM_CHECK,
+            names={"failed_1": "acceptance_criteria.0.then"},
+        )
+        # Infra failure must be ignored by failed_checks just as by top_classes.
+        log_job_result(
+            RoadmapJob.REFINE,
+            GRADES_REPO,
+            5,
+            "error",
+            failure=FailureClass.PROVIDER,
+            names={"failed_1": "missing_source"},
+        )
+        log_job_result(RoadmapJob.REFINE, GRADES_REPO, 6, "ready")
+
+    loki = LokiFake()
+    for record in caplog.records:
+        if record.getMessage().startswith(LINE_PREFIX):
+            loki.push(SERVICE_STREAM, JsonLogFormatter().format(record))
+    loki.serve(web)
+
+    report = grade_report(GradeWindow.D7, None, LOKI_URL)
+    refine_row = _row(report, "refine", GRADES_REPO)
+
+    assert refine_row.top_classes == [
+        ClassCount(failure_class="none", attempts=3),
+        ClassCount(failure_class="form_check", attempts=1),
+    ]
+    assert refine_row.failed_checks == [
+        FailedCheckCount(check="missing_source", attempts=2),
+        FailedCheckCount(check="acceptance_criteria.0.then", attempts=1),
+        FailedCheckCount(check="judge_refused", attempts=1),
+    ]
+
+    rendered = render_grade_report(report)
+    assert "Failure classes: none 3, form_check 1." in rendered
+    assert (
+        "Failed checks: missing_source 2, acceptance_criteria.0.then 1, judge_refused 1."
+        in rendered
+    )
+
+    telemetry = json.loads(
+        Path("k8s/devops/dashboards/roadmap-service-telemetry.json").read_text(encoding="utf-8")
+    )
+    panel = next(p for p in telemetry["panels"] if p.get("title") == "Refine: failed checks (7 d)")
+    expr = panel["targets"][0]["expr"]
+    assert RESULT_LINES in expr
+    assert "failed_1" in expr
