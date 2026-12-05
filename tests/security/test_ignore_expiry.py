@@ -1,0 +1,179 @@
+"""Tests for scanner ignore expiry detection and reporting (#8318)."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from typer.testing import CliRunner
+
+from devops_cli.commands.scan import app as scan_app
+from tests.support.fakes.scanners import ScannerFake
+from tests.support.fakes.tool_executor import ToolAnswer
+
+TODAY = datetime(2026, 12, 5, 12, 0, tzinfo=UTC).date()
+
+
+def test_lists_entry_ending_in_3_days_and_excludes_4_days(tmp_path: Path) -> None:
+    from devops_cli.security.ignore_expiry import evaluate_ignore_expiry
+
+    in_3_days = (TODAY + timedelta(days=3)).isoformat()
+    in_4_days = (TODAY + timedelta(days=4)).isoformat()
+    (tmp_path / ".trivyignore.yaml").write_text(
+        "misconfigurations:\n"
+        "  - id: KSV-0013\n"
+        f"    expired_at: {in_3_days}\n"
+        "    statement: Untagged image (#7778)\n"
+        "  - id: KSV-0020\n"
+        f"    expired_at: {in_4_days}\n"
+        "    statement: Later expiry (#7779)\n",
+        encoding="utf-8",
+    )
+
+    report = evaluate_ignore_expiry(tmp_path, today=TODAY)
+
+    assert report.exit_code == 0
+    assert len(report.lines) == 1
+    assert "KSV-0013" in report.lines[0]
+    assert in_3_days in report.lines[0]
+    assert "#7778" in report.lines[0]
+    assert "KSV-0020" not in "\n".join(report.lines)
+
+
+def test_exits_1_when_entry_ends_within_1_day_and_has_not_ended(tmp_path: Path) -> None:
+    from devops_cli.security.ignore_expiry import evaluate_ignore_expiry
+
+    tomorrow = (TODAY + timedelta(days=1)).isoformat()
+    (tmp_path / ".trivyignore.yaml").write_text(
+        "misconfigurations:\n"
+        "  - id: KSV-0013\n"
+        f"    expired_at: {tomorrow}\n"
+        "    statement: Expiring tomorrow (#7778)\n",
+        encoding="utf-8",
+    )
+
+    report = evaluate_ignore_expiry(tmp_path, today=TODAY)
+
+    assert report.exit_code == 1
+    assert len(report.lines) == 1
+    assert "KSV-0013" in report.lines[0]
+    assert tomorrow in report.lines[0]
+
+
+def test_lists_ended_entry_with_exit_0(tmp_path: Path) -> None:
+    from devops_cli.security.ignore_expiry import evaluate_ignore_expiry
+
+    yesterday = (TODAY - timedelta(days=1)).isoformat()
+    (tmp_path / ".trivyignore.yaml").write_text(
+        "misconfigurations:\n"
+        "  - id: KSV-0013\n"
+        f"    expired_at: {yesterday}\n"
+        "    statement: Already ended (#7778)\n",
+        encoding="utf-8",
+    )
+
+    report = evaluate_ignore_expiry(tmp_path, today=TODAY)
+
+    assert report.exit_code == 0
+    assert len(report.lines) == 1
+    assert "KSV-0013" in report.lines[0]
+    assert yesterday in report.lines[0]
+
+
+def test_reads_osv_toml_and_custom_ignore_yaml_files(tmp_path: Path) -> None:
+    from devops_cli.security.ignore_expiry import evaluate_ignore_expiry
+
+    in_2_days = (TODAY + timedelta(days=2)).isoformat()
+    (tmp_path / "osv-scanner.toml").write_text(
+        "[[IgnoredVulns]]\n"
+        'id = "GHSA-xxxx"\n'
+        f'effectiveUntil = "{in_2_days}T00:00:00Z"\n'
+        'reason = "no fix (#1234)"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "secrets-ignore.yaml").write_text(
+        f"  - id: SECRET-1\n    expired_at: {in_2_days}\n    statement: tracked (#5678)\n",
+        encoding="utf-8",
+    )
+
+    report = evaluate_ignore_expiry(tmp_path, today=TODAY)
+
+    joined = "\n".join(report.lines)
+    assert report.exit_code == 0
+    assert len(report.lines) == 2
+    assert "GHSA-xxxx" in joined
+    assert "#1234" in joined
+    assert "SECRET-1" in joined
+    assert "#5678" in joined
+    assert in_2_days in joined
+
+
+def test_reads_trivyignore_vulnerabilities_section_and_missing_issue_shows_none(
+    tmp_path: Path,
+) -> None:
+    from devops_cli.security.ignore_expiry import evaluate_ignore_expiry
+
+    in_2_days = (TODAY + timedelta(days=2)).isoformat()
+    (tmp_path / ".trivyignore.yaml").write_text(
+        "vulnerabilities:\n"
+        "  - id: CVE-2026-1\n"
+        f"    expired_at: {in_2_days}\n"
+        "    statement: tracked (#1234)\n"
+        "  - id: CVE-2026-2\n"
+        f"    expired_at: {in_2_days}\n"
+        "    statement: no issue reference\n",
+        encoding="utf-8",
+    )
+
+    report = evaluate_ignore_expiry(tmp_path, today=TODAY)
+
+    assert report.exit_code == 0
+    assert len(report.lines) == 2
+    assert "CVE-2026-1" in report.lines[0]
+    assert "#1234" in report.lines[0]
+    assert "CVE-2026-2" in report.lines[1]
+    assert "none" in report.lines[1]
+
+
+def test_reads_read_only_ignore_files_without_writing(tmp_path: Path) -> None:
+    from devops_cli.security.ignore_expiry import evaluate_ignore_expiry
+
+    in_2_days = (TODAY + timedelta(days=2)).isoformat()
+    trivy_file = tmp_path / ".trivyignore.yaml"
+    osv_file = tmp_path / "osv-scanner.toml"
+    trivy_file.write_text(
+        f"misconfigurations:\n  - id: KSV-0001\n    expired_at: {in_2_days}\n    statement: (#1)\n",
+        encoding="utf-8",
+    )
+    osv_file.write_text(
+        f'[[IgnoredVulns]]\nid = "GHSA-1"\neffectiveUntil = "{in_2_days}T00:00:00Z"\nreason = "(#2)"\n',
+        encoding="utf-8",
+    )
+    trivy_file.chmod(0o444)
+    osv_file.chmod(0o444)
+
+    report = evaluate_ignore_expiry(tmp_path, today=TODAY)
+
+    assert report.exit_code == 0
+    assert len(report.lines) == 2
+
+
+def test_scan_report_renders_expiring_ignores_and_exits_1_for_urgent(
+    tmp_path: Path, scanner_fake: ScannerFake
+) -> None:
+    scanner_fake.script("bandit", ToolAnswer(stdout='{"results": []}'))
+    urgent_date = datetime.now(UTC).date().isoformat()
+    (tmp_path / ".trivyignore.yaml").write_text(
+        "misconfigurations:\n"
+        "  - id: KSV-9999\n"
+        f"    expired_at: {urgent_date}\n"
+        "    statement: Urgent expiry (#9001)\n",
+        encoding="utf-8",
+    )
+
+    result = CliRunner().invoke(scan_app, ["report", "--scanner", "bandit", str(tmp_path)])
+
+    assert result.exit_code == 1
+    assert "Ignore entries ending soon" in result.output
+    assert "KSV-9999" in result.output
+    assert "#9001" in result.output
