@@ -1337,3 +1337,544 @@ devops gh pr threads resolve-all [OPTIONS] <number>
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
+
+## `devops gh repo`
+
+**Inspect and manage GitHub repositories, autolink references, and deploy keys via gh repo.**
+
+```bash
+devops gh repo COMMAND [ARGS]...
+```
+
+### `devops gh repo view`
+
+**Display the description and README of a GitHub repository via gh repo view.**
+
+```bash
+devops gh repo view [OPTIONS] <repository>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<repository>` | `string` | No | Repository in OWNER/REPO or URL format. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--branch`, `-b` | `string` | - | View a specific branch. |
+| `--json` | `string` | - | Output JSON with the specified fields |
+| `--jq`, `-q` | `string` | - | Filter JSON output using a jq expression |
+| `--template`, `-t` | `string` | - | Format JSON output using a Go template |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+### `devops gh repo list`
+
+**List repositories owned by a user or organization via gh repo list.**
+
+```bash
+devops gh repo list [OPTIONS] <owner>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<owner>` | `string` | No | Owner or organization login. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--archived` | `boolean` | - | Show only archived repositories. |
+| `--no-archived` | `boolean` | - | Omit archived repositories. |
+| `--fork` | `boolean` | - | Show only forks. |
+| `--source` | `boolean` | - | Show only non-forks. |
+| `--language`, `-l` | `string` | - | Filter by primary coding language. |
+| `--limit`, `-L` | `integer` | - | Maximum number of repositories. |
+| `--topic` | `string` | - | Filter by topic (repeatable). |
+| `--visibility` | `string` | - | Filter by visibility: public, private, or internal. |
+| `--json` | `string` | - | Output JSON with the specified fields |
+| `--jq`, `-q` | `string` | - | Filter JSON output using a jq expression |
+| `--template`, `-t` | `string` | - | Format JSON output using a Go template |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+### `devops gh repo edit`
+
+**Edit repository settings via gh repo edit.**
+
+```bash
+devops gh repo edit [OPTIONS] <repository>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<repository>` | `string` | No | Repository in OWNER/REPO or URL format. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--description`, `-d` | `string` | - | Description of the repository. |
+| `--homepage` | `string` | - | Repository home page URL. |
+| `--default-branch` | `string` | - | Set the default branch name. |
+| `--visibility` | `string` | - | Change visibility to public, private, or internal. |
+| `--accept-visibility-change-consequences` | `boolean` | - | Accept consequences of changing repository visibility. |
+| `--add-topic` | `string` | - | Add repository topic (repeatable). |
+| `--remove-topic` | `string` | - | Remove repository topic (repeatable). |
+| `--allow-forking` / `--no-allow-forking` | `boolean` | - | Allow forking. |
+| `--allow-update-branch` / `--no-allow-update-branch` | `boolean` | - | Allow branch update. |
+| `--delete-branch-on-merge` / `--no-delete-branch-on-merge` | `boolean` | - | Delete head branches after merge. |
+| `--enable-advanced-security` / `--no-enable-advanced-security` | `boolean` | - | Toggle GitHub Advanced Security. |
+| `--enable-auto-merge` / `--no-enable-auto-merge` | `boolean` | - | Toggle auto-merge. |
+| `--enable-discussions` / `--no-enable-discussions` | `boolean` | - | Toggle discussions. |
+| `--enable-issues` / `--no-enable-issues` | `boolean` | - | Toggle issues. |
+| `--enable-merge-commit` / `--no-enable-merge-commit` | `boolean` | - | Toggle merge commits. |
+| `--enable-projects` / `--no-enable-projects` | `boolean` | - | Toggle projects. |
+| `--enable-rebase-merge` / `--no-enable-rebase-merge` | `boolean` | - | Toggle rebase merges. |
+| `--enable-secret-scanning` / `--no-enable-secret-scanning` | `boolean` | - | Toggle secret scanning. |
+| `--enable-secret-scanning-push-protection` / `--no-enable-secret-scanning-push-protection` | `boolean` | - | Toggle secret scanning push protection. |
+| `--enable-squash-merge` / `--no-enable-squash-merge` | `boolean` | - | Toggle squash merges. |
+| `--enable-wiki` / `--no-enable-wiki` | `boolean` | - | Toggle wiki. |
+| `--squash-merge-commit-message` | `string` | - | Default squash merge commit message. |
+| `--template` / `--no-template` | `boolean` | - | Mark repository as a template repository. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+### `devops gh repo archive`
+
+**Archive a GitHub repository via gh repo archive.**
+
+```bash
+devops gh repo archive [OPTIONS] <repository>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<repository>` | `string` | No | Repository in OWNER/REPO or URL format. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--yes`, `-y` | `boolean` | - | Skip confirmation prompt. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+### `devops gh repo unarchive`
+
+**Unarchive a GitHub repository via gh repo unarchive.**
+
+```bash
+devops gh repo unarchive [OPTIONS] <repository>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<repository>` | `string` | No | Repository in OWNER/REPO or URL format. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--yes`, `-y` | `boolean` | - | Skip confirmation prompt. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+### `devops gh repo rename`
+
+**Rename a GitHub repository via gh repo rename.**
+
+```bash
+devops gh repo rename [OPTIONS] <new_name>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<new_name>` | `string` | No | New repository name. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Target repository |
+| `--yes`, `-y` | `boolean` | - | Skip confirmation prompt. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+### `devops gh repo autolink`
+
+**Manage autolink references for a GitHub repository via gh repo autolink.**
+
+```bash
+devops gh repo autolink COMMAND [ARGS]...
+```
+
+#### `devops gh repo autolink list`
+
+**List autolink references for a repository via gh repo autolink list.**
+
+```bash
+devops gh repo autolink list [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Target repository |
+| `--json` | `string` | - | Output JSON with the specified fields |
+| `--jq`, `-q` | `string` | - | Filter JSON output using a jq expression |
+| `--template`, `-t` | `string` | - | Format JSON output using a Go template |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+#### `devops gh repo autolink view`
+
+**View one autolink reference via gh repo autolink view.**
+
+```bash
+devops gh repo autolink view [OPTIONS] <autolink_id>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<autolink_id>` | `string` | Yes | Autolink ID. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Target repository |
+| `--json` | `string` | - | Output JSON with the specified fields |
+| `--jq`, `-q` | `string` | - | Filter JSON output using a jq expression |
+| `--template`, `-t` | `string` | - | Format JSON output using a Go template |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+#### `devops gh repo autolink create`
+
+**Create a repository autolink reference via gh repo autolink create.**
+
+```bash
+devops gh repo autolink create [OPTIONS] <key_prefix> <url_template>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<key_prefix>` | `string` | Yes | Autolink key prefix. |
+| `<url_template>` | `string` | Yes | Autolink target URL template. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Target repository |
+| `--numeric`, `-n` | `boolean` | - | Mark autolink as numeric. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+#### `devops gh repo autolink delete`
+
+**Delete a repository autolink reference via gh repo autolink delete.**
+
+```bash
+devops gh repo autolink delete [OPTIONS] <autolink_id>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<autolink_id>` | `string` | Yes | Autolink ID. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Target repository |
+| `--yes` | `boolean` | - | Confirm deletion without prompting. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+### `devops gh repo deploy-key`
+
+**Manage deploy keys for a GitHub repository via gh repo deploy-key.**
+
+```bash
+devops gh repo deploy-key COMMAND [ARGS]...
+```
+
+#### `devops gh repo deploy-key list`
+
+**List deploy keys for a repository via gh repo deploy-key list.**
+
+```bash
+devops gh repo deploy-key list [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Target repository |
+| `--json` | `string` | - | Output JSON with the specified fields |
+| `--jq`, `-q` | `string` | - | Filter JSON output using a jq expression |
+| `--template`, `-t` | `string` | - | Format JSON output using a Go template |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+#### `devops gh repo deploy-key add`
+
+**Add a deploy key to a repository via gh repo deploy-key add.**
+
+```bash
+devops gh repo deploy-key add [OPTIONS] <key_file>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<key_file>` | `string` | Yes | Path to public key file. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Target repository |
+| `--allow-write`, `-w` | `boolean` | - | Allow write access for the key. |
+| `--title`, `-t` | `string` | - | Title of the new key. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+#### `devops gh repo deploy-key delete`
+
+**Delete a deploy key from a repository via gh repo deploy-key delete.**
+
+```bash
+devops gh repo deploy-key delete [OPTIONS] <key_id>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<key_id>` | `string` | Yes | Deploy key ID. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Target repository |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+---
+
+## `devops gh ruleset`
+
+**Inspect GitHub repository and organization rulesets via gh ruleset.**
+
+```bash
+devops gh ruleset COMMAND [ARGS]...
+```
+
+### `devops gh ruleset list`
+
+**List rulesets for a repository or organization via gh ruleset list.**
+
+```bash
+devops gh ruleset list [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--limit`, `-L` | `integer` | - | Maximum number of rulesets to list. |
+| `--org`, `-o` | `string` | - | List organization-wide rulesets. |
+| `--parents`, `-p` / `--no-parents` | `boolean` | - | Include higher-level rulesets. |
+| `--repo`, `-R` | `string` | - | Target repository |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+### `devops gh ruleset view`
+
+**View one GitHub ruleset via gh ruleset view.**
+
+```bash
+devops gh ruleset view [OPTIONS] <ruleset_id>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<ruleset_id>` | `string` | No | Ruleset ID. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--org`, `-o` | `string` | - | Organization name for org-level ruleset. |
+| `--parents`, `-p` / `--no-parents` | `boolean` | - | Include higher-level rulesets. |
+| `--repo`, `-R` | `string` | - | Target repository |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+### `devops gh ruleset check`
+
+**Inspect rulesets that apply to a branch via gh ruleset check.**
+
+```bash
+devops gh ruleset check [OPTIONS] <branch>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<branch>` | `string` | No | Branch name to check. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--default` | `boolean` | - | Check rules on default branch. |
+| `--repo`, `-R` | `string` | - | Target repository |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+---
+
+## `devops gh variable`
+
+**Manage GitHub Actions variables via gh variable.**
+
+```bash
+devops gh variable COMMAND [ARGS]...
+```
+
+### `devops gh variable list`
+
+**List repository, environment, or organization variables via gh variable list.**
+
+```bash
+devops gh variable list [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--env`, `-e` | `string` | - | List variables for an environment. |
+| `--org`, `-o` | `string` | - | List variables for an organization. |
+| `--repo`, `-R` | `string` | - | Target repository |
+| `--json` | `string` | - | Output JSON with the specified fields |
+| `--jq`, `-q` | `string` | - | Filter JSON output using a jq expression |
+| `--template`, `-t` | `string` | - | Format JSON output using a Go template |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+### `devops gh variable get`
+
+**Get one variable value via gh variable get.**
+
+```bash
+devops gh variable get [OPTIONS] <name>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<name>` | `string` | Yes | Variable name. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--env`, `-e` | `string` | - | Get a variable for an environment. |
+| `--org`, `-o` | `string` | - | Get a variable for an organization. |
+| `--repo`, `-R` | `string` | - | Target repository |
+| `--json` | `string` | - | Output JSON with the specified fields |
+| `--jq`, `-q` | `string` | - | Filter JSON output using a jq expression |
+| `--template`, `-t` | `string` | - | Format JSON output using a Go template |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+### `devops gh variable set`
+
+**Set a variable value via gh variable set.**
+
+```bash
+devops gh variable set [OPTIONS] <name>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<name>` | `string` | Yes | Variable name. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--body`, `-b` | `string` | - | Variable value. |
+| `--env`, `-e` | `string` | - | Set deployment environment variable. |
+| `--env-file`, `-f` | `string` | - | Load variables from a dotenv file. |
+| `--org`, `-o` | `string` | - | Set organization variable. |
+| `--repos`, `-r` | `string` | - | Repositories with access to an organization variable. |
+| `--visibility`, `-v` | `string` | - | Organization variable visibility: all, private, selected. |
+| `--repo`, `-R` | `string` | - | Target repository |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+### `devops gh variable delete`
+
+**Delete a variable via gh variable delete.**
+
+```bash
+devops gh variable delete [OPTIONS] <name>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<name>` | `string` | Yes | Variable name. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--env`, `-e` | `string` | - | Delete variable from an environment. |
+| `--org`, `-o` | `string` | - | Delete variable from an organization. |
+| `--repo`, `-R` | `string` | - | Target repository |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+---
+
+## `devops gh org`
+
+**Inspect GitHub organizations via gh org.**
+
+```bash
+devops gh org COMMAND [ARGS]...
+```
+
+### `devops gh org list`
+
+**List GitHub organizations for the authenticated account via gh org list.**
+
+```bash
+devops gh org list [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--limit`, `-L` | `integer` | - | Maximum number of organizations. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+---

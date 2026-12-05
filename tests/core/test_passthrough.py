@@ -10,7 +10,9 @@ from devops_cli.core.passthrough import (
     REGISTRY,
     PassthroughEntry,
     get_passthrough_entry,
+    require_passthrough_write_access,
 )
+from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.github.rate_limiter import run_gh
 
 
@@ -169,3 +171,78 @@ def test_gh_issue_close_declares_duplicate_of_and_enforces_20_close_run_limit(
     assert over.exit_code == 1
     assert gh_edge.calls == []
     assert not any(argv[:2] == ["issue", "close"] for argv in gh_argv(gh_edge))
+
+
+_NEW_GROUP_ENTRY_MODES: dict[str, str] = {
+    "gh repo view": "read",
+    "gh repo list": "read",
+    "gh repo edit": "write",
+    "gh repo archive": "write",
+    "gh repo unarchive": "write",
+    "gh repo rename": "write",
+    "gh repo autolink list": "read",
+    "gh repo autolink view": "read",
+    "gh repo autolink create": "write",
+    "gh repo autolink delete": "write",
+    "gh repo deploy-key list": "read",
+    "gh repo deploy-key add": "write",
+    "gh repo deploy-key delete": "write",
+    "gh ruleset list": "read",
+    "gh ruleset view": "read",
+    "gh ruleset check": "read",
+    "gh variable list": "read",
+    "gh variable get": "read",
+    "gh variable set": "write",
+    "gh variable delete": "write",
+    "gh org list": "read",
+}
+
+
+def test_gh_repo_ruleset_variable_org_registry_entries() -> None:
+    """All 21 approved `gh repo`, `gh ruleset`, `gh variable`, and `gh org` entries exist with valid contracts (#5323)."""
+    import pytest
+
+    if set(_NEW_GROUP_ENTRY_MODES) - set(REGISTRY):
+        pytest.fail(
+            f"Missing REGISTRY entries: {sorted(set(_NEW_GROUP_ENTRY_MODES) - set(REGISTRY))}"
+        )
+
+    for key, expected_mode in _NEW_GROUP_ENTRY_MODES.items():
+        entry = get_passthrough_entry(key)
+        assert entry.runner is run_gh
+        assert entry.mode == expected_mode
+        assert f"devops {key}" in entry.devops_paths
+        assert entry.run_cost > 0
+        assert entry.timeout > 0
+        assert entry.owned_options
+        assert entry.refused_options
+        for option, rule in entry.mcp_allowlist.items():
+            assert option in entry.owned_options
+            assert rule.arity >= 0
+            assert rule.cap is not None
+            assert rule.cap > 0
+
+    assert not any(key == "gh repo delete" or key.startswith("gh repo delete ") for key in REGISTRY)
+
+
+def test_require_passthrough_write_access_blocks_agent_writes(
+    agent_caller: None,
+) -> None:
+    """`require_passthrough_write_access` refuses agent callers on write verbs and allows reads (#5323)."""
+    import pytest
+
+    assert require_passthrough_write_access("gh repo view") is None
+    assert require_passthrough_write_access("gh ruleset list") is None
+    for key, mode in _NEW_GROUP_ENTRY_MODES.items():
+        if mode != "write":
+            continue
+        with pytest.raises(DevOpsCLIError) as caught:
+            require_passthrough_write_access(key)
+        assert key in caught.value.message
+
+
+def test_require_passthrough_write_access_allows_person_writes(person_caller: None) -> None:
+    """`require_passthrough_write_access` permits person callers on all write verbs (#5323)."""
+    for key, mode in _NEW_GROUP_ENTRY_MODES.items():
+        if mode == "write":
+            assert require_passthrough_write_access(key) is None

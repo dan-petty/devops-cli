@@ -355,6 +355,10 @@ and draft readiness. |
 |  | `devops gh run COMMAND [ARGS]...` | Inspect GitHub Actions workflow runs and diagnostic failure logs. |
 |  | `devops gh secret COMMAND [ARGS]...` | Seal GitHub Actions secrets into a repository or one of its environments, and list the repository secrets. |
 |  | `devops gh pr COMMAND [ARGS]...` | GitHub Pull Request workflows and reviews. |
+|  | `devops gh repo COMMAND [ARGS]...` | Inspect and manage GitHub repositories, autolink references, and deploy keys via gh repo. |
+|  | `devops gh ruleset COMMAND [ARGS]...` | Inspect GitHub repository and organization rulesets via gh ruleset. |
+|  | `devops gh variable COMMAND [ARGS]...` | Manage GitHub Actions variables via gh variable. |
+|  | `devops gh org COMMAND [ARGS]...` | Inspect GitHub organizations via gh org. |
 | [**tf**](commands/tf.md) | `devops tf init [OPTIONS] <directory>` | Initialize an OpenTofu working directory. |
 |  | `devops tf plan [OPTIONS] <directory>` | Generate and show an OpenTofu execution plan. |
 |  | `devops tf apply [OPTIONS] <directory>` | Create or update OpenTofu infrastructure. |
