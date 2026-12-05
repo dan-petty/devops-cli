@@ -321,6 +321,208 @@
       ],
       "title": "Gateway Spend by Repository",
       "type": "bargauge"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 25
+      },
+      "id": 8,
+      "title": "Steward Rows",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Open roadmap inbox items awaiting person action by kind from devops_cli_roadmap_inbox_items.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "min": 0,
+          "unit": "short"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 26
+      },
+      "id": 9,
+      "options": {
+        "displayMode": "gradient",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (kind) (last_over_time(devops_cli_roadmap_inbox_items{job=~\"$job\",repo=~\"$repo\"}[1h]))",
+          "instant": true,
+          "legendFormat": "{{kind}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Steward Inbox by Kind",
+      "type": "bargauge"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Resolve and split steward row runs over time by row and result from devops_cli_service_jobs_total.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "fillOpacity": 0
+          },
+          "min": 0,
+          "unit": "short"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 26
+      },
+      "id": 10,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (row, result) (increase(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\",row=~\"resolve|split\"}[$__interval]))",
+          "legendFormat": "{{row}} / {{result}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Steward Row Runs by Result",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Approximate AI spend in USD for the resolve and split rows from devops_cli_ai_spend_usd_total.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "min": 0,
+          "unit": "currencyUSD"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 34
+      },
+      "id": 11,
+      "options": {
+        "displayMode": "gradient",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (row) (increase(devops_cli_ai_spend_usd_total{job=~\"$job\",row=~\"resolve|split\"}[$__range]))",
+          "instant": true,
+          "legendFormat": "{{row}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Steward Row Spend",
+      "type": "bargauge"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Share of measured resolve answers followed by item state change or closure within 7 days from devops_cli_roadmap_resolve_useful_total.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "max": 1,
+          "min": 0,
+          "unit": "percentunit"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 34
+      },
+      "id": 12,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(increase(devops_cli_roadmap_resolve_useful_total{job=~\"$job\",useful=\"true\"}[$__range])) or sum(increase(devops_cli_roadmap_resolve_useful_total{job=~\"$job\"}[$__range])) * 0) / clamp_min(sum(increase(devops_cli_roadmap_resolve_useful_total{job=~\"$job\"}[$__range])), 1)",
+          "instant": true,
+          "legendFormat": "useful share",
+          "refId": "A"
+        }
+      ],
+      "title": "Steward Useful Share",
+      "type": "stat"
     }
   ],
   "refresh": "1m",
@@ -349,7 +551,7 @@
           "type": "prometheus",
           "uid": "prometheus"
         },
-        "definition": "label_values({__name__=~\"devops_cli_roadmap_stage_total|devops_cli_service_implement_jobs_total\"}, job)",
+        "definition": "label_values({__name__=~\"devops_cli_roadmap_stage_total|devops_cli_service_implement_jobs_total|devops_cli_service_jobs_total\"}, job)",
         "hide": 0,
         "includeAll": true,
         "label": "Job",
@@ -358,7 +560,7 @@
         "options": [],
         "query": {
           "qryType": 1,
-          "query": "label_values({__name__=~\"devops_cli_roadmap_stage_total|devops_cli_service_implement_jobs_total\"}, job)",
+          "query": "label_values({__name__=~\"devops_cli_roadmap_stage_total|devops_cli_service_implement_jobs_total|devops_cli_service_jobs_total\"}, job)",
           "refId": "PrometheusVariableQueryEditor-VariableQuery"
         },
         "refresh": 2,

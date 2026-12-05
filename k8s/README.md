@@ -249,6 +249,8 @@ The product rules, the groups that select a `devops_cli_*` series, are in `devop
 | `LlmGatewayNoFirstToken` | 3 or more 2xx calls of model group `{{ $labels.model }}` in 30 minutes recorded no time-to-first-token sample (#5999). | — | warning | Check the gateway pod log (`kubectl -n llm logs deployment/llm-gateway`) and upstream provider health for `{{ $labels.model }}`. |
 | `LlmGatewayFirstTokenSlow` | The median time to the first token of model group `{{ $labels.model }}` stayed above 30 s for 15 minutes (#5999). | 15m | warning | Read the latency panels of the LLM stack dashboard and check upstream provider health for `{{ $labels.model }}`. |
 | `RoadmapServiceDecisionFallbackHigh` | More than 20% of decisions for a registered decision point used the fallback resolver over 1 hour (#4868). | 1h | warning | Read the decision records in Loki and inspect `ai.decision_model` and the cuts file of the point. |
+| `RoadmapStewardSpendDailyHigh` | The resolve and split rows together spent more than 1 USD in the last 24 hours (#4822). | — | warning | Open the `Steward Row Spend` panel of `roadmap-pipeline`, find the active job in Loki, and pause or inspect the row if it loops past its run cap. |
+| `RoadmapResolveNoSuccess` | The resolve row ran for `{{ $labels.repo }}` in the last 8 hours (two 4-hour schedule periods) with zero successful runs (#4822). | — | warning | Check the logs of CronWorkflow `roadmap-resolve` and run `devops roadmap resolve --repo <owner>/<name> --dry-run` to inspect why runs failed. |
 
 ## Dashboards
 
