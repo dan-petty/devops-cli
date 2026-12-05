@@ -163,6 +163,13 @@ The policy SHALL refuse a Job unless `app.kubernetes.io/name` on its pod templat
 - **WHEN** stage and implement Jobs set `priorityClassName: batch` and valid labels
 - **THEN** the policy admits each of those Jobs
 
+### Requirement: The policy refuses the Workflow pod label on a Service Job
+The policy SHALL refuse a Job whose pod template carries the label key `workflows.argoproj.io/workflow`.
+
+#### Scenario: A labeled Service Job
+- **WHEN** a Service Job carries the label key `workflows.argoproj.io/workflow` on its pod template
+- **THEN** the `roadmap-service-jobs` validation rule refuses the Job and names `workflows.argoproj.io/workflow`
+
 ### Requirement: The policy bounds the run of a Job of the Service
 The policy SHALL refuse a Job unless it sets `backoffLimit: 0` and an `activeDeadlineSeconds` that is at most 14400, the cap of `CONST_ROADMAP_IMPLEMENT_DEADLINE_CAP_SECONDS`. A Job that the Job builder makes from CronJob `devops-cli-runner` SHALL pass the policy.
 

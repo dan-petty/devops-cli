@@ -289,6 +289,14 @@ spec:
         object.spec.template.metadata.labels["app.kubernetes.io/component"] != "project-review")))
       message: The pod label app.kubernetes.io/name must be devops-cli-job, or devops-cli-planner-run for a planner run Job with no component label, and the pod label app.kubernetes.io/component is roadmap-stage on the pod of a stage Job and on no other pod, and is never project-review.
       reason: Forbidden
+    # `argo-workflow-egress` allows pods with `workflows.argoproj.io/workflow` to reach TCP 6443
+    # and namespace `object-store` (#7364, #7412), so no Service Job pod may carry that key.
+    - expression: >-
+        !has(object.spec.template.metadata) ||
+        !has(object.spec.template.metadata.labels) ||
+        !("workflows.argoproj.io/workflow" in object.spec.template.metadata.labels)
+      message: The pod template must not carry the workflows.argoproj.io/workflow label.
+      reason: Forbidden
     # Every Job of the Service runs at the batch priority class (`preemptionPolicy: Never`) so a
     # pending service pod can preempt it after a node loss (#5013), and no nodeName skips the
     # scheduler.
