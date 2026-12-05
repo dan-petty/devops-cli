@@ -38,6 +38,7 @@ from devops_cli.roadmap.stores.store import (
     CloseReason,
     GitHubState,
     ImplementRecordKey,
+    IssueRecord,
     Item,
     ItemField,
 )
@@ -636,4 +637,57 @@ def test_a_rate_limit_stops_the_clear(store: InMemoryRoadmapStore) -> None:
     with pytest.raises(GitHubRateLimitError, match="No requests are left"):
         clear_closed_issues(store, repo=STAGE_REPO)
 
+    assert _unlabels(store) == []
+
+
+def test_clear_closed_issues_reads_issue_fresh_when_cache_says_open(
+    store: InMemoryRoadmapStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`clear_closed_labels` reads the issue with `fresh=True` so a cached open entry does not
+    delay label removal (#7945)."""
+    number = _closed(store, "status/in-review", "owner/agent", "priority/p2-medium")
+    closed_issue = store.issue(number, fresh=True)
+    assert closed_issue is not None
+    cached_open = closed_issue.model_copy(update={"state": GitHubState.OPEN})
+    fresh_flags: list[bool] = []
+
+    def fake_issue(num: int, *, fresh: bool = False) -> IssueRecord | None:
+        if num == number:
+            fresh_flags.append(fresh)
+            return closed_issue if fresh else cached_open
+        return None
+
+    monkeypatch.setattr(store, "issue", fake_issue)
+
+    clear_closed_issues(store, repo=STAGE_REPO)
+
+    assert fresh_flags == [True]
+    assert (_unlabels(store), _labels_of(store, number)) == (
+        [(number, "status/in-review"), (number, "owner/agent")],
+        {"priority/p2-medium"},
+    )
+
+
+def test_clear_closed_issues_keeps_labels_when_fresh_read_says_open(
+    store: InMemoryRoadmapStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When the cache says closed but the fresh read says open, the issue keeps its labels."""
+    number = _closed(store, "status/in-review", "owner/agent")
+    open_issue = store.issue(number, fresh=True)
+    assert open_issue is not None
+    open_issue = open_issue.model_copy(update={"state": GitHubState.OPEN})
+    cached_closed = open_issue.model_copy(update={"state": GitHubState.CLOSED})
+    fresh_flags: list[bool] = []
+
+    def fake_issue(num: int, *, fresh: bool = False) -> IssueRecord | None:
+        if num == number:
+            fresh_flags.append(fresh)
+            return open_issue if fresh else cached_closed
+        return None
+
+    monkeypatch.setattr(store, "issue", fake_issue)
+
+    clear_closed_issues(store, repo=STAGE_REPO)
+
+    assert fresh_flags == [True]
     assert _unlabels(store) == []
