@@ -158,7 +158,10 @@ def _is_get_of(name: str) -> Callable[[ProcessCall], bool]:
 @pytest.fixture
 def cluster(service: _Service, process_fake: ProcessFake, clock: ClockFake) -> ProcessFake:
     """A cluster that blocks every pod, a running forward, and the ClusterIP of each Service."""
-    process_fake.answer(lambda call: call.detached, ProcessAnswer(process=RunningForward()))
+    process_fake.answer(
+        lambda call: call.argv[:2] == ("kubectl", "port-forward"),
+        ProcessAnswer(process=RunningForward()),
+    )
     process_fake.answer(_is_get_of("service-probe"), ProcessAnswer(stdout=_PROBE_TEMPLATE_JSON))
     process_fake.answer(_is_get_of("searxng"), ProcessAnswer(stdout=_SEARXNG_IP))
     process_fake.answer(_is_get_of("roadmap-service"), ProcessAnswer(stdout=_ROADMAP_IP))
@@ -244,7 +247,7 @@ def test_the_forward_goes_to_service_searxng_and_stops_when_the_command_ends(
 ) -> None:
     _check(cli)
 
-    forward = next(call for call in cluster.calls if call.detached)
+    forward = next(call for call in cluster.calls if call.argv[:2] == ("kubectl", "port-forward"))
     assert (
         forward.argv[:2],
         "svc/searxng" in forward.argv,

@@ -1322,6 +1322,12 @@ DEFAULT_CITED_EXCERPT_MAX_LINES: Final[int] = 40
 DEFAULT_SHELL_STOP_GRACE_SECONDS: Final[float] = 3.0
 DEFAULT_SHELL_STOP_POLL_SECONDS: Final[float] = 0.05
 
+# How long each child that the process seam recorded has to end after the SIGTERM of a stop,
+# before SIGKILL reaches the survivors (#8514). A nested devops child exports its telemetry for
+# up to 5 s first. The stop, the 3 s tree stop of a main-thread child and the result line of a
+# step fit in the 30 s default grace period of a Job pod, where the fix-checks step runs.
+DEFAULT_CHILD_STOP_GRACE_SECONDS: Final[float] = 6.0
+
 # ── Service Mode Defaults ─────────────────────────────────────────────────────
 DEFAULT_SERVICE_POLL_INTERVAL_SECONDS: Final[int] = 151
 # A repository with no open work polls this much less often (#3672).

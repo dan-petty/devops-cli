@@ -133,3 +133,33 @@ def test_help_request_increments_counter_with_command_path_and_caller(
     assert metric_points(otlp.received(OtlpSignal.METRICS), "devops_cli_help_requests_total") == [
         ({"command_path": "pr create", "caller": "agent"}, 1.0)
     ]
+
+
+@pytest.mark.parametrize(
+    ("given", "kept"),
+    [
+        ("1", "1"),
+        ("true", "true"),
+        ("__all__", "__all__"),
+        ("other", "other,logfire-plugin"),
+        ("other,logfire-plugin", "other,logfire-plugin"),
+        (None, "logfire-plugin"),
+    ],
+)
+def test_the_package_initializer_keeps_the_pydantic_plugin_list(
+    given: str | None, kept: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """pydantic reads `__all__`, `1` and `true` as no plugin, so the initializer keeps them. It
+    appends the one plugin that this tree installs only when the value does not name it (#8514)."""
+    import importlib
+
+    import devops_cli
+
+    if given is None:
+        monkeypatch.delenv("PYDANTIC_DISABLE_PLUGINS", raising=False)
+    else:
+        monkeypatch.setenv("PYDANTIC_DISABLE_PLUGINS", given)
+
+    importlib.reload(devops_cli)
+
+    assert os.environ["PYDANTIC_DISABLE_PLUGINS"] == kept

@@ -20,10 +20,12 @@ from types import FrameType
 
 import pytest
 
+from devops_cli.core.process import run_subprocess
 from devops_cli.entry import main
 from devops_cli.telemetry.exporter import OtlpSignal
 from devops_cli.telemetry.instruments import AI_TOKENS_TOTAL, emit
 from tests.support.fakes.otlp import FakeCollector, metric_points
+from tests.support.fakes.process import FakeChild, ProcessAnswer, ProcessFake
 from tests.support.paths import REPO_ROOT
 from tests.support.waits import wait_while_running
 
@@ -178,3 +180,86 @@ def test_a_process_with_the_default_action_exports_then_ends_by_sigterm(tmp_path
         -signal.SIGTERM,
         [OtlpSignal.METRICS.value],
     )
+
+
+class _Recorder:
+    """The calls of `signal.signal` and `signal.raise_signal`, so the default-action branch of the
+    handler runs without ending the pytest worker (#8514)."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, int, object]] = []
+
+    def signal(self, signum: int, handler: object) -> object:
+        self.calls.append(("signal", signum, handler))
+        return handler
+
+    def raise_signal(self, signum: int) -> None:
+        self.calls.append(("raise", signum, None))
+
+    def kinds(self) -> list[str]:
+        return [kind for kind, _signum, _handler in self.calls]
+
+
+@pytest.fixture
+def signal_recorder(monkeypatch: pytest.MonkeyPatch) -> _Recorder:
+    """The recorder of the signal calls that the handler makes, in place of the stdlib ones."""
+    recorder = _Recorder()
+    monkeypatch.setattr(signal, "signal", recorder.signal)
+    monkeypatch.setattr(signal, "raise_signal", recorder.raise_signal)
+    return recorder
+
+
+def _a_live_child(process_fake: ProcessFake) -> FakeChild:
+    """Start one child of the seam through `run_subprocess`, and answer with it."""
+    child = FakeChild(pid=4321)
+    process_fake.answer(["gh", "api", "user"], ProcessAnswer(process=child))
+    run_subprocess(["gh", "api", "user"])
+    return child
+
+
+def test_the_default_action_stops_the_recorded_children_and_still_ends_the_process(
+    process_fake: ProcessFake, otlp: FakeCollector, signal_recorder: _Recorder
+) -> None:
+    """A SIGTERM with the default action stops each recorded child before the signal ends the
+    process, and the export still runs inside the deadline (#8514)."""
+    from devops_cli.telemetry.sigterm_export import SigtermExport
+
+    child = _a_live_child(process_fake)
+    emit(AI_TOKENS_TOTAL, 120.0, _TOKENS)
+
+    SigtermExport(previous=signal.SIG_DFL)(signal.SIGTERM, None)
+
+    assert (
+        process_fake.stop_signals,
+        child.returncode,
+        signal_recorder.calls,
+        metric_points(otlp.received(OtlpSignal.METRICS), AI_TOKENS_TOTAL.name),
+    ) == (
+        [(4321, signal.SIGTERM)],
+        -signal.SIGTERM,
+        [("signal", signal.SIGTERM, signal.SIG_DFL), ("raise", signal.SIGTERM, None)],
+        [(_TOKENS, 120.0)],
+    )
+
+
+def test_an_ignored_or_handled_sigterm_keeps_the_children(
+    process_fake: ProcessFake, signal_recorder: _Recorder
+) -> None:
+    """`SIG_IGN` and a callable leave the process running, so no child stops and a child start
+    after the handler still runs (#8514)."""
+    from devops_cli.telemetry.sigterm_export import SigtermExport
+
+    child = _a_live_child(process_fake)
+    handled: list[int] = []
+
+    SigtermExport(previous=signal.SIG_IGN)(signal.SIGTERM, None)
+    SigtermExport(previous=lambda signum, _frame: handled.append(signum))(signal.SIGTERM, None)
+    later = run_subprocess(["gh", "api", "rate_limit"])
+
+    assert (
+        process_fake.stop_signals,
+        child.signals,
+        handled,
+        signal_recorder.calls,
+        later.returncode,
+    ) == ([], [], [signal.SIGTERM], [], 0)

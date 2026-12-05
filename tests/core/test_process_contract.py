@@ -12,7 +12,10 @@ Tests the promises of the process runner edge:
 
 from __future__ import annotations
 
+import asyncio
+import signal
 import subprocess
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -22,12 +25,31 @@ from devops_cli.core.process import (
     DefaultProcessRunner,
     PlannedProcessResult,
     ProcessRunner,
+    refuse_new_children,
+    reset_child_stop,
+    run_subprocess,
+    terminate_process_group,
 )
 from devops_cli.dry_run import PlannedRequest
+from devops_cli.exceptions.tools import SubprocessError
+from devops_cli.lang import ERRORS
 from tests.support.fakes.clock import ClockFake
-from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
+from tests.support.fakes.process import (
+    FakeChild,
+    FakeSandboxProcess,
+    ProcessAnswer,
+    ProcessCall,
+    ProcessFake,
+)
 from tests.support.github_identity import faked_children
-from tests.support.hung_children import fake_program
+from tests.support.hung_children import (
+    ESCAPED_GRANDCHILD,
+    fake_program,
+    hung_with_grandchild,
+    records_stop_signals,
+    watching,
+)
+from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until
 
 
 @pytest.fixture
@@ -290,3 +312,158 @@ def test_a_git_child_gets_the_same_token_from_the_real_runner_and_through_the_po
         pin_github_session,
         pin_github_session,
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("runner_instance", ["real", "fake"], indirect=True)
+@pytest.mark.live("sleep")
+async def test_a_stop_signals_each_recorded_child_and_no_detached_child(
+    runner_instance: tuple[ProcessRunner, bool],
+) -> None:
+    """A stop signals each child that `run`, `run_async`, `spawn_sandbox` and `spawn_attached`
+    started, and none that `spawn_detached` started (#8514)."""
+    runner, is_fake = runner_instance
+    if not is_fake:
+        await _assert_a_real_stop_ends_the_recorded_children(runner)
+        return
+    assert isinstance(runner, ProcessFake)
+    recorded = [FakeChild(pid=pid) for pid in (101, 102, 104)]
+    sandbox = FakeSandboxProcess(pid=103, pipe_stdout_writer=True)
+    detached = FakeChild(pid=105)
+    for child, words in zip(recorded, (["run"], ["async"], ["attached"]), strict=True):
+        runner.answer(["echo", *words], ProcessAnswer(process=child))
+    runner.answer_sandbox(sandbox)
+    runner.answer(["echo", "detached"], ProcessAnswer(process=detached))
+
+    runner.run(["echo", "run"])
+    await runner.run_async(["echo", "async"])
+    runner.spawn_sandbox(["echo", "sandbox"])
+    runner.spawn_attached(["echo", "attached"])
+    runner.spawn_detached(["echo", "detached"])
+    try:
+        runner.stop_children(signal.SIGTERM)
+
+        assert (runner.stop_signals, detached.signals) == (
+            [
+                (101, signal.SIGTERM),
+                (102, signal.SIGTERM),
+                (103, signal.SIGTERM),
+                (104, signal.SIGTERM),
+            ],
+            [],
+        )
+    finally:
+        sandbox.close()
+
+
+async def _assert_a_real_stop_ends_the_recorded_children(runner: ProcessRunner) -> None:
+    """The real sandbox and attached children end with return code -15, and the detached child
+    still runs."""
+    sandbox = runner.spawn_sandbox(["sleep", "30"])
+    attached = runner.spawn_attached(["sleep", "30"])
+    detached = runner.spawn_detached(["sleep", "30"])
+    try:
+        runner.stop_children(signal.SIGTERM)
+
+        assert (
+            wait_until(lambda: sandbox.poll() is not None),
+            wait_until(lambda: attached.poll() is not None),
+            (sandbox.returncode, attached.returncode),
+            detached.poll(),
+        ) == (True, True, (-signal.SIGTERM, -signal.SIGTERM), None)
+    finally:
+        sandbox.kill()
+        sandbox.wait()
+        sandbox.stdout.close()
+        sandbox.stderr.close()
+        attached.kill()
+        attached.wait()
+        terminate_process_group(detached.pid, signal.SIGKILL)
+        detached.wait()
+
+
+@pytest.mark.live("sleep")
+def test_the_owner_of_a_child_keeps_its_exit_code() -> None:
+    """A worker thread runs a real child, and a stop from this thread signals it through its own
+    object and reads its end without reaping it. The worker reads -15 or -9, never 0 (#8514)."""
+    runner = DefaultProcessRunner()
+    done: list[subprocess.CompletedProcess[str]] = []
+
+    def run_child() -> None:
+        done.append(run_subprocess(["sleep", "30"], timeout=THREAD_HANDOFF_BOUND_SECONDS * 2))
+
+    worker = threading.Thread(target=run_child, daemon=True)
+    worker.start()
+    try:
+        assert wait_until(lambda: _stopped(runner, worker))
+    finally:
+        worker.join(THREAD_HANDOFF_BOUND_SECONDS)
+
+    assert [proc.returncode in (-signal.SIGTERM, -signal.SIGKILL) for proc in done] == [True]
+
+
+def _stopped(runner: ProcessRunner, worker: threading.Thread) -> bool:
+    """Stop the recorded children again, and report whether the worker thread has ended."""
+    runner.stop_children(signal.SIGTERM)
+    return not worker.is_alive()
+
+
+@pytest.mark.process_table
+@pytest.mark.real_sleep
+@pytest.mark.live("sh", "setsid", "sleep")
+def test_a_survivor_and_its_grandchild_in_another_session_get_sigkill_after_the_stop_grace(
+    tmp_path: Path,
+) -> None:
+    """A child that ignores SIGTERM records the signal, and SIGKILL ends it and its grandchild in
+    another session after the stop grace (#8514)."""
+    log = tmp_path / "signals.log"
+    runner = DefaultProcessRunner()
+    with watching(tmp_path / "pids", escapes=True) as watch:
+        child = runner.spawn_sandbox(
+            hung_with_grandchild(watch.pid_file, records_stop_signals(log, ESCAPED_GRANDCHILD))
+        )
+        try:
+            assert wait_until(watch.started)
+            runner.stop_children(signal.SIGTERM)
+
+            assert (
+                wait_until(watch.stopped),
+                child.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS),
+                log.read_text(encoding="utf-8").split(),
+            ) == (True, -signal.SIGKILL, ["term"])
+        finally:
+            child.kill()
+            child.wait()
+            child.stdout.close()
+            child.stderr.close()
+
+
+@pytest.mark.parametrize("runner_instance", ["real", "fake"], indirect=True)
+@pytest.mark.live("echo")
+def test_a_child_start_after_the_stop_begins_is_refused(
+    runner_instance: tuple[ProcessRunner, bool],
+) -> None:
+    """After `refuse_new_children`, the four seam methods raise `SubprocessError` and start no
+    child, and `reset_child_stop` allows a child again (#8514)."""
+    runner, is_fake = runner_instance
+    refuse_new_children()
+    try:
+        refusals = []
+        for start in (
+            lambda: runner.run(["echo", "run"]),
+            lambda: asyncio.run(runner.run_async(["echo", "async"])),
+            lambda: runner.spawn_sandbox(["echo", "sandbox"]),
+            lambda: runner.spawn_attached(["echo", "attached"]),
+        ):
+            with pytest.raises(SubprocessError) as refused:
+                start()
+            refusals.append(refused.value.message)
+    finally:
+        reset_child_stop()
+
+    started = runner.run(["echo", "after"])
+
+    assert (refusals, started.returncode) == ([ERRORS.tools.child_start_refused] * 4, 0)
+    if is_fake:
+        assert isinstance(runner, ProcessFake)
+        assert [call.argv for call in runner.calls] == [("echo", "after")]

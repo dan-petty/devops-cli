@@ -84,6 +84,30 @@ class EndedProcess:
         return self.returncode
 
 
+class FakeChild:
+    """A double for a child that the seam recorded, with no OS pipe: `run`, `run_async` and
+    `spawn_attached` answer with it, so a stop of the seam has a child to signal (#8514)."""
+
+    def __init__(self, *, pid: int = 23456, returncode: int | None = None) -> None:
+        self.pid = pid
+        self.returncode = returncode
+        self.signals: list[int] = []
+
+    def poll(self) -> int | None:
+        return self.returncode
+
+    def send_signal(self, sig: int) -> None:
+        self.signals.append(sig)
+        if self.returncode is None:
+            self.returncode = -sig
+
+    def terminate(self) -> None:
+        self.send_signal(signal.SIGTERM)
+
+    def kill(self) -> None:
+        self.send_signal(signal.SIGKILL)
+
+
 class FakeSandboxProcess:
     """A double for a sandboxed child process with real OS pipes for stdout and stderr (#2149)."""
 
@@ -298,6 +322,10 @@ class ProcessFake:
         self.sandbox_processes: list[FakeSandboxProcess] = []
         self._sandbox_answers: list[FakeSandboxProcess | Callable[..., FakeSandboxProcess]] = []
         self.terminated_pids: list[tuple[int, int]] = []
+        # The children that `run`, `run_async`, `spawn_sandbox` and `spawn_attached` started, and
+        # the signal that `stop_children` recorded for each of them (#8514).
+        self.children: list[Any] = []
+        self.stop_signals: list[tuple[int, int]] = []
 
     def answer_sandbox(
         self,
@@ -311,6 +339,7 @@ class ProcessFake:
         cmd: Sequence[str] | list[str],
     ) -> FakeSandboxProcess:
         """Spawn a fake sandbox process with piped streams and recorded execution."""
+        core_process.require_child_start_allowed()
         call = ProcessCall(argv=tuple(cmd), capture_output=True)
         self.calls.append(call)
         if self._sandbox_answers:
@@ -319,7 +348,46 @@ class ProcessFake:
         else:
             proc = FakeSandboxProcess(returncode=0)
         self.sandbox_processes.append(proc)
+        self.children.append(proc)
         return proc
+
+    def spawn_attached(
+        self,
+        cmd: Sequence[str] | list[str],
+        *,
+        env: dict[str, str] | None = None,
+        isolate_env: bool = True,
+        extra_allowed_env: set[str] | list[str] | frozenset[str] | None = None,
+    ) -> Any:
+        """Record an attached start and answer with the scripted answer's `process`.
+
+        With no `process` scripted, the child has ended at once with the answer's return code.
+        """
+        core_process.require_child_start_allowed()
+        call = self._record_checked_call(
+            tuple(cmd),
+            env=env,
+            capture_output=False,
+            isolate_env=isolate_env,
+            extra_allowed_env=extra_allowed_env,
+        )
+        ans = self._match_answer(call)
+        if isinstance(ans.side_effect, BaseException):
+            raise ans.side_effect
+        if isinstance(ans.side_effect, type) and issubclass(ans.side_effect, BaseException):
+            raise ans.side_effect()
+        if ans.process is None:
+            return EndedProcess(ans.returncode)
+        child = ans.process(call) if callable(ans.process) else ans.process
+        self.children.append(child)
+        return child
+
+    def stop_children(self, sig: int = signal.SIGTERM) -> None:
+        """Record `sig` for each child that the seam started and that still runs, and send it."""
+        for child in self.children:
+            if child.poll() is None:
+                self.stop_signals.append((child.pid, sig))
+                child.send_signal(sig)
 
     def terminate_process_group(self, pid: int, sig: int = signal.SIGTERM) -> bool:
         """Record process group termination and signal matching fake processes."""
@@ -343,6 +411,8 @@ class ProcessFake:
         self.sandbox_processes.clear()
         self._sandbox_answers.clear()
         self.terminated_pids.clear()
+        self.children.clear()
+        self.stop_signals.clear()
 
     @property
     def call_count(self) -> int:
@@ -446,6 +516,7 @@ class ProcessFake:
         `run_subprocess` sends a body as `input`, as the real runner takes it; the call records it
         as `stdin`.
         """
+        core_process.require_child_start_allowed()
         full_cmd = prepare_tool_cmd(cmd)
         call = self._record_checked_call(
             tuple(full_cmd),
@@ -486,6 +557,9 @@ class ProcessFake:
                 raise ans.side_effect()
             if callable(ans.side_effect):
                 return ans.side_effect(call)
+
+        if ans.process is not None:
+            self.children.append(ans.process)
 
         res = subprocess.CompletedProcess[str](
             args=list(call.argv),
@@ -543,6 +617,7 @@ class ProcessFake:
         **kwargs: Any,
     ) -> subprocess.CompletedProcess[str]:
         """Record and execute an asynchronous subprocess command."""
+        core_process.require_child_start_allowed()
         full_cmd = prepare_tool_cmd(cmd)
         call = self._record_checked_call(
             tuple(full_cmd),
@@ -583,6 +658,9 @@ class ProcessFake:
                 raise ans.side_effect()
             if callable(ans.side_effect):
                 return ans.side_effect(call)
+
+        if ans.process is not None:
+            self.children.append(ans.process)
 
         res = subprocess.CompletedProcess[str](
             args=list(call.argv),

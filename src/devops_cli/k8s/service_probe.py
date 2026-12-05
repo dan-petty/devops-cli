@@ -63,7 +63,7 @@ from devops_cli.config.defaults import (
     DEFAULT_SERVICE_FORWARD_WAIT_SECONDS,
 )
 from devops_cli.core import clock
-from devops_cli.core.process import run_subprocess, spawn_detached, terminate_process_group
+from devops_cli.core.process import run_subprocess, spawn_attached, terminate_process_group
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions.k8s import ServiceProbeError
 from devops_cli.exceptions.validation import ValidationError
@@ -744,10 +744,11 @@ def forward_service(
 
     The health request carries no credential. A forward that ends before the route answers, or a
     route that stays silent for `DEFAULT_SERVICE_FORWARD_WAIT_SECONDS`, raises `ServiceProbeError`.
-    The forward stops when the block ends, also after an error.
+    The forward stops when the block ends, also after an error. It runs in the group of the caller,
+    as an attached child of the seam, so a SIGTERM to devops stops it (#8514).
     """
     base_url = f"http://127.0.0.1:{local_port}"
-    process = spawn_detached(forward_argv(service, namespace, remote_port, local_port, context))
+    process = spawn_attached(forward_argv(service, namespace, remote_port, local_port, context))
     try:
         deadline = clock.monotonic() + DEFAULT_SERVICE_FORWARD_WAIT_SECONDS
         while True:

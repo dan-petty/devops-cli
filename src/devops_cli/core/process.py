@@ -39,6 +39,7 @@ from devops_cli.config.constants import (
     CONST_GITHUB_APP_PRIVATE_KEY_ENV,
 )
 from devops_cli.config.defaults import (
+    DEFAULT_CHILD_STOP_GRACE_SECONDS,
     DEFAULT_GH_AUTH_TOKEN_ATTEMPTS,
     DEFAULT_GH_AUTH_TOKEN_TIMEOUT_SECONDS,
     DEFAULT_GITHUB_APP_TOKEN_RENEW_SECONDS,
@@ -46,6 +47,7 @@ from devops_cli.config.defaults import (
     DEFAULT_SHELL_STOP_POLL_SECONDS,
     DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
 )
+from devops_cli.core import clock
 from devops_cli.dry_run import is_dry_run
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions.git import (
@@ -58,6 +60,13 @@ from devops_cli.telemetry.instruments import SUBPROCESS_DURATION, emit
 from devops_cli.telemetry.tracer import SpanHandle, get_tracer, trace_span
 
 logger = logging.getLogger(__name__)
+
+# The children that the seam started and that still run (#8514), by pid. A worker thread adds and
+# removes an entry; a SIGTERM handler copies the dict in one call and takes no lock, so it never
+# waits on a lock that the interrupted thread can hold.
+_LIVE_CHILDREN: dict[int, Any] = {}
+_CHILD_STOP_LOCK = threading.Lock()
+_STOPPING = False
 
 # How long a child of its own session has to end after the SIGINT of a Ctrl+C, before its tree
 # gets SIGTERM: the wait of `subprocess.run` for a child after a Ctrl+C (#6691).
@@ -706,15 +715,19 @@ def _run_child(
     if capture_output:
         kwargs["stdout"] = kwargs["stderr"] = subprocess.PIPE
     with subprocess.Popen(cmd, start_new_session=own_session, **kwargs) as child:
+        _record_child(child)
         try:
-            stdout, stderr = child.communicate(input, timeout=timeout)
-        except BaseException as error:
-            _stop_tree(child, own_session, interrupted=isinstance(error, KeyboardInterrupt))
-            raise
+            try:
+                stdout, stderr = child.communicate(input, timeout=timeout)
+            except BaseException as error:
+                _stop_tree(child, own_session, interrupted=isinstance(error, KeyboardInterrupt))
+                raise
+        finally:
+            _forget_child(child.pid)
     return subprocess.CompletedProcess(cmd, child.returncode, stdout, stderr)
 
 
-def _descendants(child: subprocess.Popen[Any]) -> list[psutil.Process]:
+def _descendants(child: Any) -> list[psutil.Process]:
     """Each descendant of `child`, also one in another session, while `child` is not reaped: its
     pid then names no other process. A descendant whose parent already ended is not found."""
     if child.returncode is not None:
@@ -767,6 +780,142 @@ def _stop_tree(child: subprocess.Popen[Any], own_session: bool, *, interrupted: 
             _signal_process_group(child.pid, signal.SIGKILL)
         child.kill()
         child.wait()
+
+
+def _child_ended(child: Any) -> bool:
+    """Whether a direct child has ended, read without reaping it (#8514).
+
+    `os.waitid` with `WNOWAIT` leaves the exit code to the thread that owns the child, and it does
+    not wait for the `_waitpid_lock` of `Popen`: `Popen.poll()` returns None while another thread
+    holds that lock. A `ChildProcessError` says that the owner reaped the child already.
+    """
+    if not hasattr(os, "waitid"):
+        return child.poll() is not None
+    try:
+        return os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+    except ChildProcessError:
+        return True
+
+
+def _record_child(child: Any) -> None:
+    """Record a child that a seam method started, so the stop of a SIGTERM finds it (#8514)."""
+    with _CHILD_STOP_LOCK:
+        _LIVE_CHILDREN[child.pid] = child
+
+
+def _forget_child(pid: int) -> None:
+    """Drop the record of a child whose call ended."""
+    with _CHILD_STOP_LOCK:
+        _LIVE_CHILDREN.pop(pid, None)
+
+
+def _live_children() -> list[Any]:
+    """A copy of the recorded children that still run, with each entry whose child has ended
+    dropped. The copy is one operation, so a worker thread that records a child corrupts
+    nothing."""
+    with _CHILD_STOP_LOCK:
+        recorded = list(_LIVE_CHILDREN.values())
+    live: list[Any] = []
+    for child in recorded:
+        if _child_ended(child):
+            _forget_child(child.pid)
+        else:
+            live.append(child)
+    return live
+
+
+def _signal_child(child: Any, sig: int) -> None:
+    """Send `sig` to a direct child through its own object, unless it has ended.
+
+    A `Popen` polls without waiting for its `_waitpid_lock`, so a signal can reach a pid that ended
+    in that window, and the error of the pid is suppressed.
+    """
+    if _child_ended(child):
+        return
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        child.send_signal(sig)
+
+
+def _wait_for_children_to_end(children: list[Any], deadline: float) -> None:
+    """Wait up to `deadline` for each direct child to end, read without reaping it."""
+    while clock.monotonic() < deadline:
+        if all(_child_ended(child) for child in children):
+            return
+        clock.sleep(DEFAULT_SHELL_STOP_POLL_SECONDS)
+
+
+def _stop_recorded_children(sig: int) -> None:
+    """Stop each child that the seam recorded and each of its descendants, as a SIGTERM does
+    (#8514).
+
+    The walk of the descendants runs one time, before any signal: a child that ends during a wait
+    leaves its descendants with no parent link. The direct child gets `sig` through its own object
+    and is read with `os.waitid`, so the thread that owns it keeps its exit code. Each survivor
+    gets SIGKILL after `DEFAULT_CHILD_STOP_GRACE_SECONDS`, above the export of a nested devops
+    child. A child that a worker thread records during the wait gets the SIGKILL too.
+
+    Limits: a grandchild whose parent ended before the walk is not found, and a process that
+    starts between the walk and the signals can escape, unless it stays in the group of a child in
+    its own session. A `spawn_detached` child is not recorded, so it runs on.
+    """
+    recorded = _live_children()
+    if not recorded:
+        return
+    trees = {child.pid: _descendants(child) for child in recorded}
+    for child in recorded:
+        _signal_child(child, sig)
+        _signal_each(trees[child.pid], sig)
+    deadline = clock.monotonic() + DEFAULT_CHILD_STOP_GRACE_SECONDS
+    _wait_for_children_to_end(recorded, deadline)
+    psutil.wait_procs(
+        [descendant for tree in trees.values() for descendant in tree],
+        timeout=max(0.0, deadline - clock.monotonic()),
+    )
+    later = [child for child in _live_children() if child.pid not in trees]
+    for child in later:
+        trees[child.pid] = _descendants(child)
+    for child in [*recorded, *later]:
+        _signal_child(child, signal.SIGKILL)
+        _signal_each(trees[child.pid], signal.SIGKILL)
+    for child in _live_children():
+        _forget_child(child.pid)
+
+
+def stop_children(sig: int = signal.SIGTERM) -> None:
+    """Stop each child that the seam recorded and each of its descendants (#8514).
+
+    A SIGTERM handler calls this function through the loaded module, so it reads the runner
+    without `_PROCESS_RUNNER_LOCK`: a handler must not wait on a lock that the interrupted thread
+    can hold.
+    """
+    runner = _PROCESS_RUNNER if _PROCESS_RUNNER is not None else DefaultProcessRunner()
+    runner.stop_children(sig)
+
+
+def refuse_new_children() -> None:
+    """Refuse each child start from now on, so no child starts after a stop began (#8514)."""
+    global _STOPPING
+    with _CHILD_STOP_LOCK:
+        _STOPPING = True
+
+
+def reset_child_stop() -> None:
+    """Forget each recorded child and allow a child start again (#8514)."""
+    global _STOPPING
+    with _CHILD_STOP_LOCK:
+        _LIVE_CHILDREN.clear()
+        _STOPPING = False
+
+
+def require_child_start_allowed() -> None:
+    """Raise `SubprocessError` when a stop began, so no child starts after it (#8514)."""
+    with _CHILD_STOP_LOCK:
+        if not _STOPPING:
+            return
+    from devops_cli.exceptions.tools import SubprocessError
+    from devops_cli.lang import ERRORS
+
+    raise SubprocessError(ERRORS.tools.child_start_refused)
 
 
 def _record_outcome(
@@ -909,6 +1058,19 @@ class ProcessRunner(Protocol):
         cmd: Sequence[str] | list[str],
     ) -> Any: ...
 
+    def spawn_attached(
+        self,
+        cmd: Sequence[str] | list[str],
+        *,
+        isolate_env: bool = True,
+        extra_allowed_env: set[str] | list[str] | frozenset[str] | None = None,
+    ) -> subprocess.Popen[bytes]: ...
+
+    def stop_children(
+        self,
+        sig: int = signal.SIGTERM,
+    ) -> None: ...
+
     def terminate_process_group(
         self,
         pid: int,
@@ -959,14 +1121,55 @@ class DefaultProcessRunner:
         self,
         cmd: Sequence[str] | list[str],
     ) -> subprocess.Popen[bytes]:
-        """Spawn a sandbox process in a new session with piped stdout/stderr (#2149)."""
-        return subprocess.Popen(
+        """Spawn a sandbox process in a new session with piped stdout/stderr (#2149).
+
+        The seam records the child, so a SIGTERM stop signals it (#8514).
+        """
+        require_child_start_allowed()
+        child = subprocess.Popen(
             list(cmd),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             start_new_session=True,
         )
+        _record_child(child)
+        return child
+
+    def spawn_attached(
+        self,
+        cmd: Sequence[str] | list[str],
+        *,
+        isolate_env: bool = True,
+        extra_allowed_env: set[str] | list[str] | frozenset[str] | None = None,
+    ) -> subprocess.Popen[bytes]:
+        """Start `cmd` in the process group of the caller, with no terminal and no pipes.
+
+        The child lasts for the block of its caller, which stops it, and the seam records it, so a
+        SIGTERM stop signals it (#8514). A signal to the group of the caller would reach devops
+        itself, so the stop signals this child alone.
+        """
+        require_child_start_allowed()
+        sub_env = build_subprocess_env(
+            isolate_env=isolate_env, extra_allowed_keys=extra_allowed_env
+        )
+        child = subprocess.Popen(
+            list(cmd),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=sub_env,
+        )
+        _record_child(child)
+        return child
+
+    def stop_children(
+        self,
+        sig: int = signal.SIGTERM,
+    ) -> None:
+        """Signal each child that the seam recorded and each of its descendants, then SIGKILL each
+        survivor after `DEFAULT_CHILD_STOP_GRACE_SECONDS` (#8514)."""
+        _stop_recorded_children(sig)
 
     def terminate_process_group(
         self,
@@ -995,6 +1198,7 @@ class DefaultProcessRunner:
     ) -> subprocess.CompletedProcess[str]:
         full_cmd = list(cmd)
         _validate_subprocess_cwd(cwd)
+        require_child_start_allowed()
         if is_dry_run() and not (local_read or intent in ("read", "local_read")):
             if not quiet and not _QUIET_SUBPROCESS_ARGS.intersection(full_cmd):
                 from devops_cli.output import print_dry_run_command
@@ -1085,6 +1289,7 @@ class DefaultProcessRunner:
     ) -> subprocess.CompletedProcess[str]:
         full_cmd = list(cmd)
         _validate_subprocess_cwd(cwd)
+        require_child_start_allowed()
         if is_dry_run() and not (local_read or intent in ("read", "local_read")):
             if not quiet and not _QUIET_SUBPROCESS_ARGS.intersection(full_cmd):
                 from devops_cli.output import print_dry_run_command
@@ -1129,9 +1334,13 @@ class DefaultProcessRunner:
                     stderr=stderr_pipe,
                     start_new_session=(os.name == "posix"),
                 )
-                stdout_bytes, stderr_bytes = await _communicate_or_stop_group(
-                    proc, full_cmd, timeout
-                )
+                _record_child(proc)
+                try:
+                    stdout_bytes, stderr_bytes = await _communicate_or_stop_group(
+                        proc, full_cmd, timeout
+                    )
+                finally:
+                    _forget_child(proc.pid)
             except FileNotFoundError:
                 dur = time.perf_counter() - start_time
                 span_h.set_attribute("subprocess.executable_found", False)
@@ -1276,6 +1485,22 @@ def spawn_detached(
 ) -> DetachedProcess:
     """Start `cmd` detached, in a session of its own, through the active process runner."""
     return get_process_runner().spawn_detached(
+        cmd, isolate_env=isolate_env, extra_allowed_env=extra_allowed_env
+    )
+
+
+def spawn_attached(
+    cmd: Sequence[str] | list[str],
+    *,
+    isolate_env: bool = True,
+    extra_allowed_env: set[str] | list[str] | frozenset[str] | None = None,
+) -> subprocess.Popen[bytes]:
+    """Start `cmd` in the process group of the caller, through the active process runner.
+
+    The child lasts for the block of its caller, which stops it, and the seam records it, so a
+    SIGTERM stop signals it (#8514).
+    """
+    return get_process_runner().spawn_attached(
         cmd, isolate_env=isolate_env, extra_allowed_env=extra_allowed_env
     )
 
