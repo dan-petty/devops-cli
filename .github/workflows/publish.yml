@@ -141,6 +141,7 @@ jobs:
     outputs:
       digest: ${{ steps.image.outputs.digest }}
       tags: ${{ steps.meta.outputs.tags }}
+      annotations: ${{ steps.meta.outputs.annotations }}
 
     steps:
       - name: Check out repository
@@ -157,8 +158,12 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # GHCR reads the description and metadata of an OCI image index from its index-level
+      # annotations, not from image config labels.
       - name: Extract Metadata for DevContainer Image
         id: meta
+        env:
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: index
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.DEVCONTAINER_IMAGE }}
@@ -172,6 +177,15 @@ jobs:
             org.opencontainers.image.documentation=https://github.com/dan-petty/devops-cli/blob/main/README.md
             org.opencontainers.image.source=https://github.com/dan-petty/devops-cli
             org.opencontainers.image.version=${{ inputs.tag-name }}
+            org.opencontainers.image.revision=${{ inputs.sha }}
+          annotations: |
+            org.opencontainers.image.title=devops-cli-devcontainer
+            org.opencontainers.image.description=DevOps CLI workstation development container environment
+            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.documentation=https://github.com/dan-petty/devops-cli/blob/main/README.md
+            org.opencontainers.image.source=https://github.com/dan-petty/devops-cli
+            org.opencontainers.image.version=${{ inputs.tag-name }}
+            org.opencontainers.image.revision=${{ inputs.sha }}
 
       # A registry cache: the GitHub Actions cache needs the runtime token, which a `run:` step
       # gets only from a helper that exports it to every later step of its job.
@@ -181,6 +195,7 @@ jobs:
         with:
           image: ${{ env.DEVCONTAINER_IMAGE }}
           labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
           cache-from: type=registry,ref=ghcr.io/${{ github.repository }}/devcontainer:buildcache
           cache-to: type=registry,ref=ghcr.io/${{ github.repository }}/devcontainer:buildcache,mode=max
 
@@ -286,6 +301,45 @@ jobs:
               test "$(docker buildx imagetools inspect "$TAG" --format '{{json .Manifest}}' | jq -r .digest)" = "$DIGEST"
             fi
           done <<< "$TAGS"
+
+      # The attestation pushes a second package version under the referrers fallback tag
+      # `sha256-<digest>`, and GHCR shows the newest version, so this copy gives that index the
+      # annotations of the manifest list. The dry run prints the new index and pushes nothing: the
+      # job stops before the push when the copy would drop a field of a descriptor, which would
+      # hide the attestation from `gh attestation verify --bundle-from-oci`, or the description.
+      - name: Annotate the Attestation Referrers Index
+        shell: bash
+        env:
+          DIGEST: ${{ needs.devcontainer-image.outputs.digest }}
+          ANNOTATIONS: ${{ needs.devcontainer-image.outputs.annotations }}
+        run: |
+          set -euo pipefail
+          tag="${DEVCONTAINER_IMAGE}:sha256-${DIGEST#sha256:}"
+          docker buildx imagetools inspect --raw "$tag" > "$RUNNER_TEMP/referrers.json"
+          docker buildx imagetools inspect --raw "${DEVCONTAINER_IMAGE}@${DIGEST}" > "$RUNNER_TEMP/manifest-list.json"
+          mapfile -t annotations < <(sed -e '/^$/d' -e 's/^/--annotation=/' <<< "$ANNOTATIONS")
+          if [ "${#annotations[@]}" -eq 0 ]; then
+            echo "::error::No OCI annotations were provided for $tag"
+            exit 1
+          fi
+          docker buildx imagetools create --dry-run "${annotations[@]}" --tag "$tag" "$tag" \
+            > "$RUNNER_TEMP/referrers-copy.json"
+          jq -S '.manifests' "$RUNNER_TEMP/referrers.json" > "$RUNNER_TEMP/referrers-before.json"
+          jq -S '.manifests' "$RUNNER_TEMP/referrers-copy.json" > "$RUNNER_TEMP/referrers-after.json"
+          if ! cmp -s "$RUNNER_TEMP/referrers-before.json" "$RUNNER_TEMP/referrers-after.json"; then
+            echo "::error::The copy of $tag would change a field of a descriptor, so the attestation would leave the registry"
+            diff -u "$RUNNER_TEMP/referrers-before.json" "$RUNNER_TEMP/referrers-after.json" | head -n 40 || true
+            exit 1
+          fi
+          description=$(jq -r '.annotations["org.opencontainers.image.description"] // ""' \
+            "$RUNNER_TEMP/manifest-list.json")
+          copied=$(jq -r '.annotations["org.opencontainers.image.description"] // ""' \
+            "$RUNNER_TEMP/referrers-copy.json")
+          if [ -z "$description" ] || [ "$copied" != "$description" ]; then
+            echo "::error::The copy of $tag would have the description '${copied}', not '${description}'"
+            exit 1
+          fi
+          docker buildx imagetools create "${annotations[@]}" --tag "$tag" "$tag"
 
       - name: Download Scan SARIF Artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
