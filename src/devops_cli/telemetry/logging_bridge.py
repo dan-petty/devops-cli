@@ -15,6 +15,7 @@ from devops_cli.telemetry.tracer import (
     _normalize_code_filepath,
     get_current_span_context,
 )
+from devops_cli.telemetry.usage_errors import USAGE_ERROR_LOGGER
 
 if TYPE_CHECKING:
     from opentelemetry._logs import LogRecord
@@ -196,9 +197,10 @@ def _resolve_exporter(
 
 _JOB_RESULT_LOGGER: Final[str] = "devops_cli.roadmap.job_result"
 # The loggers whose INFO records are events that the export keeps: the result line of a roadmap
-# job, and the record of a command that reported its own failure (#8408).
+# job, the record of a command that reported its own failure (#8408) and the record of a usage
+# error (#8410).
 _INFO_EVENT_LOGGERS: Final[frozenset[str]] = frozenset(
-    {_JOB_RESULT_LOGGER, CONST_COMMAND_RESULT_LOGGER}
+    {_JOB_RESULT_LOGGER, CONST_COMMAND_RESULT_LOGGER, USAGE_ERROR_LOGGER}
 )
 
 
@@ -245,6 +247,40 @@ class OTelLoggingHandler(logging.Handler):
             _LOG_RECURSION_GUARD.active = False
 
 
+_TELEMETRY_LOGGER: Final[str] = "devops_cli.telemetry"
+
+
+class _TelemetryLastResortHandler(logging.Handler):
+    """Print a record of `devops_cli.telemetry` where `logging.lastResort` would.
+
+    The bridge drops these records, so that a failed export cannot log into itself. A handler of
+    the root logger also stops `logging.lastResort`, so with the bridge alone on the root no reader
+    got a warning of the telemetry code, such as a full export queue (#8410). When another handler
+    of the logger chain, such as the JSON handler of the Service, writes the record, this handler
+    writes nothing.
+    """
+
+    @override
+    def emit(self, record: logging.LogRecord) -> None:
+        if logging.lastResort is None or record.levelno < logging.lastResort.level:
+            return
+        if not self._another_handler_writes(logging.getLogger(record.name)):
+            logging.lastResort.handle(record)
+
+    def _another_handler_writes(self, start: logging.Logger) -> bool:
+        """Whether a handler of the chain from `start` up, other than this one, the bridge and a
+        null handler, gets the record."""
+        current: logging.Logger | None = start
+        while current is not None:
+            for each in current.handlers:
+                if each is not self and not isinstance(
+                    each, OTelLoggingHandler | logging.NullHandler
+                ):
+                    return True
+            current = current.parent if current.propagate else None
+        return False
+
+
 def attach_otel_logging_handler(
     logger: logging.Logger | None = None,
     handler: OTelLoggingHandler | None = None,
@@ -257,6 +293,9 @@ def attach_otel_logging_handler(
             return h
     inst = handler if handler is not None else OTelLoggingHandler()
     target.addHandler(inst)
+    telemetry = logging.getLogger(_TELEMETRY_LOGGER)
+    if not any(isinstance(h, _TelemetryLastResortHandler) for h in telemetry.handlers):
+        telemetry.addHandler(_TelemetryLastResortHandler())
     return inst
 
 

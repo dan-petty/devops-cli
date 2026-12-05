@@ -258,7 +258,7 @@ def test_usage_error_log_records_hinted_boolean(
 
     monkeypatch.setenv("DEVOPS_TELEMETRY_USAGE_LEDGER", "true")
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
-    caplog.set_level(logging.WARNING, logger="devops_cli.telemetry.usage_errors")
+    caplog.set_level(logging.INFO, logger="devops_cli.usage")
 
     cli("pr", "merge", "1")
     cli("gh", "prr", "list")

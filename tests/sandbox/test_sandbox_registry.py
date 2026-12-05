@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
+
+import pytest
 
 from devops_cli.sandbox.models import (
     PortBinding,
@@ -107,3 +110,24 @@ def test_registry_corrupt_file_quarantine(tmp_path: Path) -> None:
     quarantine_files = list(tmp_path.glob("instances.json.corrupt-*"))
     assert len(quarantine_files) == 1
     assert "{ corrupt" in quarantine_files[0].read_text(encoding="utf-8")
+
+
+def test_a_quarantine_that_cannot_rename_the_file_logs_the_error_with_its_traceback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The record of a failed rename holds the OSError, so the cause of the loss is in the log
+    (#8410)."""
+    reg_file = tmp_path / "instances.json"
+    reg_file.write_text("{ corrupt invalid json content", encoding="utf-8")
+
+    def refuse(self: Path, target: Path) -> Path:
+        raise PermissionError("rename refused")
+
+    monkeypatch.setattr(Path, "rename", refuse)
+    with caplog.at_level(logging.ERROR, logger="devops_cli.sandbox.registry"):
+        SandboxRegistry(reg_file)._quarantine_corrupt_file()
+
+    (error,) = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert (error.exc_info is not None and isinstance(error.exc_info[1], PermissionError),) == (
+        True,
+    )

@@ -227,7 +227,8 @@ def keep_state_record(record: Path, kind: StateRecord, payload: object) -> None:
         write_json_file(record, payload, indent=2, atomic=True)
     except OSError as exc:
         logger.error(
-            MESSAGES.serve.state_unkept.format(record=record, kind=type(exc).__name__, error=exc)
+            MESSAGES.serve.state_unkept.format(record=record, kind=type(exc).__name__, error=exc),
+            exc_info=True,
         )
         unkept = 1.0
     else:
@@ -752,7 +753,8 @@ class RepoWorker:
                     is_config_only = isinstance(exc, ConfigurationError) or (
                         isinstance(exc, RoadmapRunError) and exc.is_configuration_only
                     )
-                    logger.error(
+                    # A configuration fault has no traceback: the message names the setting (TRY400).
+                    logger.error(  # noqa: TRY400
                         "Service scoped update failed for %s: %s",
                         self.repo,
                         exc,
@@ -821,7 +823,8 @@ class RepoWorker:
                     is_config_only = isinstance(exc, ConfigurationError) or (
                         isinstance(exc, RoadmapRunError) and exc.is_configuration_only
                     )
-                    logger.error(
+                    # A configuration fault has no traceback: the message names the setting (TRY400).
+                    logger.error(  # noqa: TRY400
                         "Service job execution failed for %s: %s",
                         self.repo,
                         exc,
@@ -1034,7 +1037,8 @@ class ServiceManager:
             logger.error(
                 MESSAGES.serve.rows_start_failed.format(
                     lease=lease.name, kind=type(error).__name__, error=error
-                )
+                ),
+                exc_info=True,
             )
             return
         self._start_rows()

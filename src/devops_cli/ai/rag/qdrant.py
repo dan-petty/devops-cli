@@ -224,7 +224,7 @@ def _record_retry(
     timeout (`ReadTimeout`) would otherwise share one label. A 429, 502, 503 or 504 answer is
     not wrapped, so it counts as `UnexpectedResponse`.
     """
-    logger.warning(
+    logger.info(
         "Transient error in Qdrant %s(%s) (attempt %d/%d): %s. Reconnecting...",
         operation,
         target,
@@ -730,7 +730,6 @@ class QdrantClient:
             self._verified_collections[name] = vector_size
             return True
         except Exception as exc:
-            logger.error("Error creating collection %s in Qdrant: %s", name, _error_text(exc))
             raise QdrantClientError(
                 f"Error creating collection '{name}': {_error_text(exc)}"
             ) from exc
@@ -775,12 +774,6 @@ class QdrantClient:
                     f"{name}:{field_name}",
                 )
             except Exception as exc:
-                logger.error(
-                    "Error creating payload index %s on %s: %s",
-                    field_name,
-                    name,
-                    _error_text(exc),
-                )
                 raise QdrantClientError(
                     f"Error creating payload index '{field_name}' on collection '{name}': "
                     f"{_error_text(exc)}"
@@ -799,7 +792,6 @@ class QdrantClient:
             err_str = str(exc)
             if "not found" in err_str.lower() or "404" in err_str:
                 return True
-            logger.error("Error deleting collection %s in Qdrant: %s", name, _error_text(exc))
             raise QdrantClientError(
                 f"Error deleting collection '{name}': {_error_text(exc)}"
             ) from exc
@@ -813,7 +805,6 @@ class QdrantClient:
                 name,
             )
         except Exception as exc:
-            logger.error("Error during Qdrant batch upsert: %s", _error_text(exc))
             raise QdrantClientError(
                 f"Error upserting points into '{name}': {_error_text(exc)}"
             ) from exc
@@ -1262,9 +1253,6 @@ class QdrantClient:
             res = self._execute_with_retry(_alias_op, "update_alias", alias_name)
             return bool(res)
         except Exception as exc:
-            logger.error(
-                "Error updating alias %s -> %s: %s", alias_name, collection_name, _error_text(exc)
-            )
             raise QdrantClientError(
                 f"Error updating alias '{alias_name}' -> '{collection_name}': {_error_text(exc)}"
             ) from exc

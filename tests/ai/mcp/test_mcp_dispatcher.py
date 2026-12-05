@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import threading
 
@@ -119,7 +120,9 @@ def test_a_tool_argv_names_its_command_and_its_timeout_comes_from_the_exposure_t
     assert (tuple(words[:2]), call.timeout) == (("config", "show"), timeout)
 
 
-def test_in_process_dispatcher_timeout_stops_command_within_budget() -> None:
+def test_in_process_dispatcher_timeout_stops_command_within_budget(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """A command that does not return stops at its timeout and returns exit code 124 with a diagnostic."""
     cmd_name = "_test_hang_1356"
     release_event = threading.Event()
@@ -130,13 +133,15 @@ def test_in_process_dispatcher_timeout_stops_command_within_budget() -> None:
 
     try:
         dispatcher = InProcessDispatcher()
-        code, out = dispatcher.dispatch(["devops", cmd_name], timeout=0.1)
+        with caplog.at_level(logging.WARNING, logger="devops_cli.ai.mcp.dispatcher"):
+            code, out = dispatcher.dispatch(["devops", cmd_name], timeout=0.1)
 
         assert (
             code,
             "timed out after 0.1 seconds" in out,
             cmd_name in out,
-        ) == (124, True, True)
+            [cmd_name in r.getMessage() for r in caplog.records if r.levelno == logging.WARNING],
+        ) == (124, True, True, [True])
     finally:
         release_event.set()
         app.registered_commands = [c for c in app.registered_commands if c.name != cmd_name]

@@ -283,11 +283,11 @@ The job grade report and the panels of the job grades SHALL read the result line
 - **THEN** each query selects the containers `service`, `stage`, `prepare` and `publish` of the namespace `devops`
 
 ### Requirement: The stage Job writes one result line for its attempt after its check-in
-`devops roadmap stage --job-item` SHALL write the result line of its attempt as plain text to stderr. The Job SHALL write the line after its check-in, when the check-in found the check-out of the Job or no check-out named the Job at its start. An attempt that exits 75 SHALL write its line, when the check-out still names the Job or named none at its start. When the check-in of a Job that the check-out named at its start finds no check-out or fails, the Job SHALL write no result line.
+`devops roadmap stage --job-item` SHALL write the result line of its attempt as one JSON line to stderr. The Job SHALL write the line after its check-in, when the check-in found the check-out of the Job or no check-out named the Job at its start. An attempt that exits 75 SHALL write its line, when the check-out still names the Job or named none at its start. When the check-in of a Job that the check-out named at its start finds no check-out or fails, the Job SHALL write no result line.
 
 #### Scenario: A normal end
 - **WHEN** The Job stages its item and the check-out names the Job.
-- **THEN** stderr holds one line `roadmap job result: job=stage` with `result=staged`, written after the check-in.
+- **THEN** stderr holds one JSON line whose `message` is `roadmap job result: job=stage` with `result=staged`, written after the check-in.
 
 #### Scenario: The Service ended the attempt
 - **WHEN** The check-out names another Job at the end of the Job.
@@ -303,7 +303,7 @@ The job grade report and the panels of the job grades SHALL read the result line
 
 #### Scenario: The provider timeout of an attempt
 - **WHEN** The model call of the item fails with an `AIClientError` whose HTTP status is 504, and the check-out names the Job of the pod.
-- **THEN** stderr holds one line with `result=failed`, `class=provider` and `infra=true`, and the Job writes no check-in.
+- **THEN** stderr holds one JSON line whose `message` holds `result=failed`, `class=provider` and `infra=true`, and the Job writes no check-in.
 
 ### Requirement: The stage Job counts its item before its check-in
 The stage Job SHALL count its item in `devops_cli_roadmap_stage_total` before its check-in, as a round does, also when it writes no result line.

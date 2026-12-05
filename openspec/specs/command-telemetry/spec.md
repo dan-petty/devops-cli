@@ -56,7 +56,7 @@ The `telemetry.profile` span of `devops telemetry profile` SHALL hold the comman
 - **AND** the subprocess span under the profile span holds the arguments of the profiled command in `process.command_args`
 
 ### Requirement: Warning and error logs are exported via OTLP with trace correlation
-When telemetry is enabled, log records of level WARNING and above, and the INFO records of the loggers `devops_cli.roadmap.job_result` and `devops_cli.command_result`, SHALL be exported to the collector's `/v1/logs` endpoint carrying the active `trace_id` and `span_id`. The INFO records of each other logger SHALL NOT be exported. No exported log payload SHALL contain prompt or reply text.
+When telemetry is enabled, log records of level WARNING and above, and the INFO records of the loggers `devops_cli.roadmap.job_result`, `devops_cli.command_result` and `devops_cli.usage`, SHALL be exported to the collector's `/v1/logs` endpoint carrying the active `trace_id` and `span_id`. The INFO records of each other logger SHALL NOT be exported. No exported log payload SHALL contain prompt or reply text.
 
 #### Scenario: A warning is logged during command execution
 - **WHEN** a command executes an active trace span and emits a warning log
@@ -73,6 +73,10 @@ When telemetry is enabled, log records of level WARNING and above, and the INFO 
 - **WHEN** a delegated command reports its own failure and exits with a non-zero code
 - **THEN** its record on the logger `devops_cli.command_result` is exported to `/v1/logs` with `severityText` `INFO`
 - **AND** the log record carries the `traceId` of the command span
+
+#### Scenario: A usage error is an INFO event
+- **WHEN** a person runs `devops gh prr list`
+- **THEN** the export holds one `cli_usage_error` record with `severityText` `INFO`
 
 ### Requirement: devops-cli dashboard includes an error stream panel
 The `k8s/devops/dashboards/devops-cli.json` dashboard SHALL include a logs panel that shows the log records of `devops-cli` in Loki at the levels error, critical and fatal, and no warnings.

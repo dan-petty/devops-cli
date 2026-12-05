@@ -301,8 +301,10 @@ class InProcessDispatcher:
                         sys.stdout = saved_sys_stdout
                         sys.stderr = saved_sys_stderr
                         sys.stdin = saved_sys_stdin
-                        logger.warning("In-process dispatch timed out after %.2fs", timeout)
                         target = " ".join(cmd) if cmd else f"devops {' '.join(sub_args)}"
+                        logger.warning(
+                            "In-process dispatch of %s timed out after %.2fs", target, timeout
+                        )
                         return 124, f"Command timed out after {timeout} seconds: {target}"
 
                     child_out = _read_stream(out_f)
