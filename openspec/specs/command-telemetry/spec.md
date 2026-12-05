@@ -56,7 +56,7 @@ The `telemetry.profile` span of `devops telemetry profile` SHALL hold the comman
 - **AND** the subprocess span under the profile span holds the arguments of the profiled command in `process.command_args`
 
 ### Requirement: Warning and error logs are exported via OTLP with trace correlation
-When telemetry is enabled, log records of level WARNING and above, and the INFO records of the loggers `devops_cli.roadmap.job_result`, `devops_cli.command_result` and `devops_cli.usage`, SHALL be exported to the collector's `/v1/logs` endpoint carrying the active `trace_id` and `span_id`. The INFO records of each other logger SHALL NOT be exported. No exported log payload SHALL contain prompt or reply text.
+When telemetry is enabled, log records of level WARNING and above, and the INFO records of the loggers `devops_cli.roadmap.job_result`, `devops_cli.command_result`, `devops_cli.usage` and `devops_cli.k8s.configmap`, SHALL be exported to the collector's `/v1/logs` endpoint carrying the active `trace_id` and `span_id`. The INFO records of each other logger SHALL NOT be exported. No exported log payload SHALL contain prompt or reply text.
 
 #### Scenario: A warning is logged during command execution
 - **WHEN** a command executes an active trace span and emits a warning log

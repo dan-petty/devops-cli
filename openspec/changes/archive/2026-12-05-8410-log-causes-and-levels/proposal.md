@@ -11,12 +11,14 @@ Log records of devops-cli lack the cause of a failure and use the wrong level (#
 - Some records name the failed class and not the failed thing, and a timeout record of the MCP dispatcher does not name the command.
 - The Job lines go to stderr as plain text: Loki gives 22,912 lines of `devops-cli-job` the level `unknown` in 7 days. This change fixes the lines of the commands that `job_lines_to_stderr` wraps. The plain Rich lines of the implement phases, of `fix-checks` and of `fix-conflict`, and the line of the last-resort handler in a Job pod, stay plain (follow-up #8573).
 - `cli_usage_error` is an event, and it logs at WARNING to pass the threshold of the log bridge.
+- `configmap_changed` is an event, and it logs at WARNING for the same reason.
 - The bridge drops each record of `devops_cli.telemetry`, and the handler on the root logger stops `logging.lastResort`, so a warning of the telemetry code, such as a full export queue, reaches no reader.
 - A declined prompt (`typer.Abort`) ends in the ERROR record of an unhandled exception with a traceback (comment on #8410).
 
 ## What Changes
 
 - `CONTRIBUTING.md` holds the level guide and the rules of a record: name the failed thing and its cause, keep the traceback, one record for each failure at the layer that handles it, and no event at WARNING to pass the bridge.
+- `configmap_changed` logs at INFO on `devops_cli.k8s.configmap`, and the log bridge exports the INFO records of that logger. `k8s/README.md` says so. No dashboard, alert rule or query filters this record by level.
 - `core/process.py` warns once for a run of failed renewals of the GitHub token, with the cause and the traceback. A renewal that works, or `reset_github_token`, ends the run.
 - The retry records of `github/session_transport.py`, `github/rate_limiter.py`, `ai/rag/embeddings.py` and `ai/rag/qdrant.py` log at INFO.
 - `ai/rag/qdrant.py` logs no ERROR before the `QdrantClientError` that it raises. `k8s/service_probe.py` logs the pod that stays after a failed probe in one helper, outside the `except` block, because that fault is a second one that no handler of the probe error sees.
@@ -36,7 +38,8 @@ Log records of devops-cli lack the cause of a failure and use the wrong level (#
 
 ### Modified Capabilities
 
-- `command-telemetry`: the log export keeps the INFO records of `devops_cli.usage`.
+- `command-telemetry`: the log export keeps the INFO records of `devops_cli.usage` and `devops_cli.k8s.configmap`.
+- `devops-configmap-change-record`: the `configmap_changed` record is at INFO.
 - `roadmap-stage/job`: the result line of a stage Job goes to stderr as JSON.
 - `roadmap-job-grades`: the report reads the JSON line of a Job pod, and keeps an old plain line readable.
 
@@ -53,7 +56,7 @@ Log records of devops-cli lack the cause of a failure and use the wrong level (#
 - `src/devops_cli/core/process.py` on `origin/main` at release 0.287.0: `_session_github_token` logs the fixed text with no cause. #8401 (merged as #8535) did not change that line.
 - `uv run ruff check --select TRY400 --no-fix src` on the base: 17 hits in 13 files, listed by the command.
 - Dropped from the issue: `github/secrets.py:157` has no log call on the base. `k8s/service_probe.py:533` and `:615` do not log the error that they raise: the logged fault is a pod that stays after the delete fails, which is a second fault, so the change keeps the record and moves it into a helper.
-- Not in this change, because the files that it needs belong to another change in flight: the `configmap_changed` record of `k8s/configmap.py` (it needs `k8s/README.md` and `config/constants.py`), and the end of the log-then-raise in the `github/rate_limiter.py` retry loop that #8511 rewrites.
+- Not in this change, because the file that it needs belongs to another change in flight: the end of the log-then-raise in the `github/rate_limiter.py` retry loop that #8511 rewrites.
 - A record with no `exc_info` has `LogRecord.exc_info` set to `None`, so the formatter writes no traceback. The tests of this change assert `exc_info` of the captured record.
 
 ## Existing Tool Considered

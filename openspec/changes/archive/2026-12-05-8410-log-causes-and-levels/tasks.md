@@ -17,6 +17,8 @@ Kind: behavior.
   - Verification: `$ uv run pytest -n 4 tests/telemetry tests/roadmap/test_job_result.py tests/commands/test_failed_command_record.py`
 - [x] 2.2 Log `cli_usage_error` at INFO and export that logger, add `_TelemetryLastResortHandler`, write the Job lines with `JsonLogFormatter`, and handle `typer.Abort` in `_delegate` as a reported failure.
   - Verification: `$ uv run mypy src/devops_cli/main.py src/devops_cli/telemetry/logging_bridge.py src/devops_cli/roadmap/job_result.py`
+- [x] 2.3 Log `configmap_changed` at INFO on `devops_cli.k8s.configmap`, export that logger in the log bridge, and update `k8s/README.md` and the spec `devops-configmap-change-record`. The test `test_emit_devops_configmap_changed_log_reaches_otel_handler_at_info` failed before the change.
+  - Verification: `$ uv run pytest -n 4 tests/k8s/test_k8s_configmap.py tests/telemetry`
 
 ## 3. Guard and documents
 
@@ -27,5 +29,4 @@ Kind: documents.
 
 ## Workflow follow-up
 
-- The `configmap_changed` record of `k8s/configmap.py` is an event that logs at WARNING. Its change needs `k8s/README.md` and `config/constants.py`, which another change edits. File an issue for it.
 - Pending a person: review the diff in tuicr (tuicr -r origin/main..HEAD).

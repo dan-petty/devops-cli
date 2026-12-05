@@ -473,7 +473,7 @@ When `deploy-stack` changes the `data` of `devops-cli-config`, it records the ch
 
 - **Annotations on `devops-cli-config`:** `roadmap.devops-cli/data-sha256`, `roadmap.devops-cli/changed-settings` (comma-joined dotted paths), `roadmap.devops-cli/changed-at` (UTC ISO-8601 ending in `Z`), `roadmap.devops-cli/config-template-commit` (the last git commit touching `k8s/devops/configmap.yaml`, omitted outside git), and `roadmap.devops-cli/change-reason` (when `--reason` is passed). When the live `data` digest matches the rendered digest, deploy-stack adds none of these annotations, sends no history patch, and emits no change log.
 - **History ConfigMap `devops-cli-config-changes`:** deploy-stack creates ConfigMap `devops-cli-config-changes` in namespace `devops` when absent, then sends a merge patch adding `<epoch>-<sha256[:8]>` holding a single JSON line (`time`, `changed_settings`, `data_sha256`, optional commit and reason) and deletes entries older than 30 days.
-- **Telemetry log record:** after `kubectl apply` and the history patch succeed, deploy-stack logs `configmap_changed` at `WARNING` on logger `devops_cli.k8s.configmap` so `OTelLoggingHandler` exports the change attributes to Loki.
+- **Telemetry log record:** after `kubectl apply` and the history patch succeed, deploy-stack logs `configmap_changed` at `INFO` on logger `devops_cli.k8s.configmap` so `OTelLoggingHandler` exports the change attributes to Loki.
 - **Seven-day query:** run this command to list the changes of the last 7 days with setting names only:
 
 ```bash
