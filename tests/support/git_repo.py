@@ -1,4 +1,4 @@
-"""A shared git repository fixture with a recorded commit and no real git process (ADR 0007)."""
+"""A shared git repository fixture with a recorded commit and no real git process (ADR 0056)."""
 
 from __future__ import annotations
 

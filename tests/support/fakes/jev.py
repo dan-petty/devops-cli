@@ -1,4 +1,4 @@
-"""In-memory fake for the TypeSafe Jev decision edge (#4298, ADR 0007).
+"""In-memory fake for the TypeSafe Jev decision edge (#4298, ADR 0056).
 
 Doubles the `/v1/systemone` endpoint that `SystemOneModel` posts to. The fake is a transport under
 the real model, so the request body is built and the answers are validated by the library for

@@ -101,7 +101,7 @@ flowchart TD
 ```
 
 #### Test Architecture & Standards
-[`docs/TESTING.md`](TESTING.md) holds the test conventions: what a test may double, where a test file goes, how a test is named and what it asserts. [ADR 0007](adr/0007-tests-double-only-process-edges.md) records why tests double only process edges.
+[`docs/TESTING.md`](TESTING.md) holds the test conventions: what a test may double, where a test file goes, how a test is named and what it asserts. [ADR 0056](adr/0056-tests-double-edges-and-ratchet-programs.md) records why tests double only process edges and how live program marks are ratcheted.
 
 ---
 

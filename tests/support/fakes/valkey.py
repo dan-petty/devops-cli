@@ -1,4 +1,4 @@
-"""Valkey faked in memory for tests: a server, and `ValkeyClient`s connected to it (#1113, ADR 0007).
+"""Valkey faked in memory for tests: a server, and `ValkeyClient`s connected to it (#1113, ADR 0056).
 
 The server is fakeredis's in-memory Valkey (`FakeServer`), which answers the commands the
 client sends and records nothing else. A `ValkeyClient` reaches it through the `connection_pool`

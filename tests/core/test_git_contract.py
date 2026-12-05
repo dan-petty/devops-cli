@@ -1,5 +1,5 @@
 """Contract suite of the git edge: the code of `src/` over the process fake and over `GitFake` gives
-what the real git gave, recorded in `tests/fixtures/git/` (#2146, ADR 0007).
+what the real git gave, recorded in `tests/fixtures/git/` (#2146, ADR 0056).
 
 Every transcript is replayed twice, over a `ProcessFake` that answers the recorded commands in
 order and over `GitFake`. Both runs must give the recorded result, and the first must start the

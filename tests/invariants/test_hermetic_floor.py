@@ -207,6 +207,25 @@ def test_the_floor_refuses_bubblewrap_in_a_test_without_the_bwrap_mark(
     assert result.parseoutcomes().get("passed", 0) == 0
 
 
+def test_the_floor_refuses_openspec_without_openspec_contract_or_live_mark(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The process guard allows `openspec` only under `openspec_contract` or `live("openspec")` (#5250)."""
+    result = _run_with_floor(
+        pytester,
+        monkeypatch,
+        """
+        import subprocess
+        import pytest
+
+        def test_unmarked():
+            subprocess.run(["openspec", "--version"])
+        """,
+    )
+    assert "process edge reached without a fake: openspec --version" in result.stdout.str()
+    assert result.parseoutcomes().get("passed", 0) == 0
+
+
 def test_the_floor_refuses_kubectl_and_its_offline_renderers(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:

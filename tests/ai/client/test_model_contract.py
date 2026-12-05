@@ -1,4 +1,4 @@
-"""Contract suite for the model and embedding edge fake and real implementations (#1001, ADR 0007).
+"""Contract suite for the model and embedding edge fake and real implementations (#1001, ADR 0056).
 
 Tests the promises of the model edge: completion, streaming, thinking extraction,
 finish reasons, token usage, error propagation, sequential answering, pattern routing,

@@ -1,4 +1,4 @@
-"""The Engine API's recorded answers, served on a Unix socket the test binds (#1316, ADR 0007).
+"""The Engine API's recorded answers, served on a Unix socket the test binds (#1316, ADR 0056).
 
 `RecordedEngine` serves the exchanges that `tests/support/docker_engine_recording.py` recorded for
 one scenario, in their order, to a real `docker.DockerClient`: the SDK sends its own requests and

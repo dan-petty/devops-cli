@@ -1,5 +1,5 @@
 """The contract of the scanner fake: it answers each scanner adapter as the real scanner did
-(#1666, #1982, ADR 0007).
+(#1666, #1982, ADR 0056).
 
 Each run in `tests/fixtures/scanner_runs/recorded_runs.json` is the real tool's, at the version
 that was installed when it was recorded, started through its adapter as a review starts it (Semgrep's on 2026-10-24,

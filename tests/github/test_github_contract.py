@@ -1,4 +1,4 @@
-"""The contract of the GitHub session's fake: it answers the session as GitHub does (#983, ADR 0007).
+"""The contract of the GitHub session's fake: it answers the session as GitHub does (#983, ADR 0056).
 
 Each case runs twice through the real GitHub session: once over `GitHubApiFake`, routed as a test
 over the fake routes it, and once over GitHub's own answers to the same requests, recorded on

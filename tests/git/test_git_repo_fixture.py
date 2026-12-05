@@ -1,4 +1,4 @@
-"""Tests for the git_repo fixture (ADR 0007, #6474)."""
+"""Tests for the git_repo fixture (ADR 0056, #6474)."""
 
 from __future__ import annotations
 

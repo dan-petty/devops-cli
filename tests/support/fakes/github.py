@@ -1,5 +1,5 @@
 """GitHub's REST API faked at the HTTP edge for the GitHub session, and the `github_api` fixture
-that installs it (#983, ADR 0007).
+that installs it (#983, ADR 0056).
 
 `GitHubApiFake` answers the session's requests through httpx2's own `MockTransport`, reached the
 way `WebFake` reaches canned pages: `transport(level)` is the transport that

@@ -1088,7 +1088,7 @@ def _long_options(label: str) -> str:
 def test_the_decisions_are_cut_by_whole_entries_the_oldest_go_first_and_a_warning_says_so(
     store: InMemoryRoadmapStore, web_key: None, caplog: pytest.LogCaptureFixture
 ) -> None:
-    _adr(store, 7, "Oldest decision", _long_options("Seven"))
+    _adr(store, 9000, "Oldest decision", _long_options("Seven"))
     _adr(store, 9001, "Older decision", _long_options("Eight"))
     _adr(store, 9002, "Newest decision", _long_options("Nine"))
     _item(store)
@@ -1107,7 +1107,7 @@ def test_the_decisions_are_cut_by_whole_entries_the_oldest_go_first_and_a_warnin
         count_tokens(decisions) <= CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS,
         decisions.startswith("ADR 9002: Newest decision\n"),
         decisions.endswith("Nine 499**: rejected, for a reason."),
-        "ADR 9001" in decisions or "ADR 0007" in decisions,
+        "ADR 9001" in decisions or "ADR 9000" in decisions,
         [
             record.getMessage()
             for record in caplog.records
@@ -1121,7 +1121,7 @@ def test_the_decisions_are_cut_by_whole_entries_the_oldest_go_first_and_a_warnin
         [
             f"The ADRs of the repository do not fit the cap of "
             f"{CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS} tokens: the alternatives check leaves "
-            "out ADR 9001, ADR 0007."
+            "out ADR 9001, ADR 9000."
         ],
     )
 

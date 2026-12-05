@@ -1,4 +1,4 @@
-"""Process runner fake and recording types for hermetic subprocess testing (#775, ADR 0007).
+"""Process runner fake and recording types for hermetic subprocess testing (#775, ADR 0056).
 
 Provides `ProcessFake` to replace real child process execution across sync and async
 interfaces, recording calls and returning scripted answers.
@@ -677,7 +677,7 @@ class ProcessFake:
 
 @pytest.fixture
 def process_fake(monkeypatch: pytest.MonkeyPatch) -> Iterator[ProcessFake]:
-    """The process runner edge, faked for every command that starts child processes (ADR 0007, #775).
+    """The process runner edge, faked for every command that starts child processes (ADR 0056, #775).
 
     Installs an in-memory `ProcessFake` into the process runner seam. Any subprocess call
     via `run_subprocess`, `run_subprocess_async`, or `get_process_runner()` routes to this fake.
