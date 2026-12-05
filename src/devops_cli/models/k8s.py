@@ -631,7 +631,7 @@ class SecurityStreamResult(BaseModel):
 class K8sEvent(BaseModel):
     """Normalized Kubernetes cluster event from Watch stream."""
 
-    event_type: str = Field(..., description="Event action type (ADDED, MODIFIED, DELETED, ERROR)")
+    event_type: str = Field(..., description="Event action type (ADDED, MODIFIED, DELETED)")
     resource_kind: str = Field(default="Pod", description="Resource kind")
     name: str = Field(..., description="Target resource name")
     namespace: str = Field(default="default", description="Target resource namespace")
@@ -639,18 +639,6 @@ class K8sEvent(BaseModel):
     message: str = Field(default="", description="Optional event message or diagnostic detail")
     reason: str = Field(default="", description="Reason for event transition")
     timestamp: str | None = Field(default=None, description="Event timestamp ISO 8601")
-
-
-class K8sInformerState(BaseModel):
-    """In-memory cache and synchronization state for Kubernetes resource informers."""
-
-    resource_kind: str = Field(default="Pod", description="Observed resource kind")
-    namespace: str = Field(default="default", description="Observed namespace or empty for all")
-    resource_count: int = Field(default=0, description="Total cached resource instances")
-    synced: bool = Field(default=False, description="Whether informer has synced with API server")
-    last_event_time: str | None = Field(
-        default=None, description="Timestamp of latest processed event"
-    )
 
 
 class NodeInfo(BaseModel):

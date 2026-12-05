@@ -3244,9 +3244,29 @@ def test_watching_pods_prints_the_reason_a_container_gives(cluster: FakeCluster)
     wire_pod = k8s_client.ApiClient().sanitize_for_serialization(crashlooping_pod("exporter-0"))
     cluster.core.watch_events = [{"type": "MODIFIED", "object": wire_pod}]
 
+    # The watch ends only because `pod()` sets no resourceVersion: the SDK stops a stream that
+    # ends with no version to resume from.
     result = runner.invoke(k8s_app, ["pods", "--watch", "-A"])
 
     assert (result.exit_code, "default/exporter-0 (CrashLoopBackOff)" in result.output) == (0, True)
+
+
+def test_watching_pods_sends_no_timeout_and_asks_for_bookmarks(cluster: FakeCluster) -> None:
+    """`devops k8s pods --watch` stopped after 300 s: a `timeout_seconds` key ends the SDK's
+    resume loop (#8505)."""
+    from devops_cli.commands.k8s import app as k8s_app
+
+    cluster.core.watch_events = [{"type": "ADDED", "object": {"metadata": {"name": "web-0"}}}]
+
+    result = runner.invoke(k8s_app, ["pods", "--watch", "-A"])
+
+    [(method, kwargs)] = cluster.core.calls
+    assert (result.exit_code, method, kwargs.get("allow_watch_bookmarks")) == (
+        0,
+        "list_pod_for_all_namespaces",
+        True,
+    )
+    assert "timeout_seconds" not in kwargs
 
 
 def test_deploy_stack_creates_empty_history_configmap_before_patching_when_absent(

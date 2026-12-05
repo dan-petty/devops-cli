@@ -923,7 +923,7 @@ devops k8s pods [OPTIONS]
 | `--namespace`, `-n` | `string` | - | Kubernetes namespace. |
 | `--label`, `-l` | `string` | - | Kubernetes label selector filter (e.g. app=frontend). |
 | `--all-namespaces`, `-A` | `boolean` | - | Query pods across all namespaces. |
-| `--watch`, `-w` | `boolean` | - | Continuously refresh pod list in real-time terminal display. |
+| `--watch`, `-w` | `boolean` | - | Stream pod events (added, modified, deleted) until you press Ctrl+C. |
 | `--interval`, `-i` | `float` | `3.0` | Auto-refresh polling interval in seconds. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 

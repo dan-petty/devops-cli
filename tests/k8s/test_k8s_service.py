@@ -1,4 +1,4 @@
-"""Tests for native KubernetesService and ResourceInformer subsystems.
+"""Tests for the native KubernetesService: its caches, its reads and its pod watch.
 
 The service reaches the Kubernetes API only through its source: the `cluster` fixture's fake,
 or the real client over a kubeconfig and a service account under `tmp_path`, which loads a
@@ -7,23 +7,23 @@ configuration and connects to nothing.
 
 from __future__ import annotations
 
+import itertools
 import threading
 from collections.abc import Iterator
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
 from devops_cli.config.constants import (
     CONST_K8S_EVENT_ADDED,
     CONST_K8S_EVENT_DELETED,
+    CONST_K8S_EVENT_MODIFIED,
 )
 from devops_cli.config.defaults import DEFAULT_LOG_MAX_LINE_CHARS
 from devops_cli.exceptions.k8s import KubernetesContextError
 from devops_cli.k8s.api import KubernetesClientSource
-from devops_cli.k8s.informer import ResourceInformer
 from devops_cli.k8s.service import KubernetesService, PodLogStream
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.kubernetes import (
@@ -375,41 +375,6 @@ def test_cache_honours_per_entry_ttl() -> None:
     assert (svc._get_cached("short"), svc._get_cached("long")) == (None, "positive")
 
 
-def test_resource_informer_event_normalization(cluster: FakeCluster) -> None:
-    """Verify ResourceInformer normalizes Watch event dictionaries."""
-    informer = ResourceInformer(resource_kind="Pod", namespace="default")
-
-    obj = SimpleNamespace(
-        metadata=SimpleNamespace(name="agent-pod", namespace="default"),
-        status=SimpleNamespace(phase="Running"),
-    )
-    event = informer._normalize_event({"type": CONST_K8S_EVENT_ADDED, "object": obj})
-
-    assert (event.event_type, event.name, event.namespace, event.status) == (
-        CONST_K8S_EVENT_ADDED,
-        "agent-pod",
-        "default",
-        "Running",
-    )
-
-
-def test_resource_informer_dict_normalization(cluster: FakeCluster) -> None:
-    """Verify ResourceInformer normalizes raw dictionary event objects."""
-    informer = ResourceInformer(resource_kind="Pod", namespace="default")
-    raw_dict = {
-        "metadata": {"name": "dict-pod", "namespace": "custom-ns"},
-        "status": {"phase": "Running"},
-    }
-    event = informer._normalize_event({"type": CONST_K8S_EVENT_ADDED, "object": raw_dict})
-
-    assert (event.event_type, event.name, event.namespace, event.status) == (
-        CONST_K8S_EVENT_ADDED,
-        "dict-pod",
-        "custom-ns",
-        "Running",
-    )
-
-
 def _raw_pod(name: str, namespace: str = "default", phase: str = "Running") -> dict[str, Any]:
     return {
         "apiVersion": "v1",
@@ -419,192 +384,88 @@ def _raw_pod(name: str, namespace: str = "default", phase: str = "Running") -> d
     }
 
 
-def test_resource_informer_stream_events(cluster: FakeCluster) -> None:
-    """stream_events yields each event of the watch, through the SDK's own Watch."""
+def test_watch_pods_yields_added_modified_and_deleted_events_with_the_pod_status(
+    cluster: FakeCluster,
+) -> None:
+    """Each ADDED, MODIFIED and DELETED event is one `K8sEvent` with the status `kubectl` prints."""
     cluster.core.watch_events = [
         {"type": CONST_K8S_EVENT_ADDED, "object": _raw_pod("streamed-pod")},
+        {"type": CONST_K8S_EVENT_MODIFIED, "object": _raw_pod("streamed-pod", phase="Pending")},
         {"type": CONST_K8S_EVENT_DELETED, "object": _raw_pod("streamed-pod")},
     ]
-    informer = ResourceInformer(resource_kind="Pod", namespace="default")
+    stream = KubernetesService(cluster).watch_pods(namespace="default")
 
-    events = list(informer.stream_events(timeout_seconds=5.0))
+    events = list(itertools.islice(stream, 3))
+    stream.close()
 
-    assert [(e.event_type, e.name) for e in events] == [
-        (CONST_K8S_EVENT_ADDED, "streamed-pod"),
-        (CONST_K8S_EVENT_DELETED, "streamed-pod"),
+    assert [(e.event_type, e.namespace, e.name, e.status) for e in events] == [
+        (CONST_K8S_EVENT_ADDED, "default", "streamed-pod", "Running"),
+        (CONST_K8S_EVENT_MODIFIED, "default", "streamed-pod", "Pending"),
+        (CONST_K8S_EVENT_DELETED, "default", "streamed-pod", "Running"),
     ]
 
 
-def test_resource_informer_stream_events_raises_gone_on_410(cluster: FakeCluster) -> None:
-    """A 410 error in the watch stream raises ApiException."""
-    from kubernetes.client.exceptions import ApiException
+def test_watch_pods_all_namespaces_asks_for_bookmarks_and_sets_no_timeout(
+    cluster: FakeCluster,
+) -> None:
+    """A `timeout_seconds` key stops the SDK's resume loop, so the watch sends none (#8505)."""
+    stream = KubernetesService(cluster).watch_pods(all_namespaces=True, label_selector="app=web")
 
+    assert list(stream) == []
+
+    [(method, kwargs)] = cluster.core.calls
+    assert (method, kwargs.get("allow_watch_bookmarks"), "timeout_seconds" in kwargs) == (
+        "list_pod_for_all_namespaces",
+        True,
+        False,
+    )
+    assert kwargs["label_selector"] == "app=web"
+
+
+def test_watch_pods_resumes_from_the_bookmark_and_yields_no_bookmark(cluster: FakeCluster) -> None:
+    """The SDK reads the resourceVersion of a BOOKMARK and opens the next watch from it."""
+    cluster.core.watch_events = [
+        {"type": CONST_K8S_EVENT_ADDED, "object": _raw_pod("web-0")},
+        {
+            "type": "BOOKMARK",
+            "object": {"apiVersion": "v1", "kind": "Pod", "metadata": {"resourceVersion": "9"}},
+        },
+    ]
+    stream = KubernetesService(cluster).watch_pods(namespace="default")
+
+    events = list(itertools.islice(stream, 2))
+    stream.close()
+
+    versions = [kwargs.get("resource_version") for _, kwargs in cluster.core.calls]
+    assert ([(e.event_type, e.name) for e in events], versions) == (
+        [(CONST_K8S_EVENT_ADDED, "web-0"), (CONST_K8S_EVENT_ADDED, "web-0")],
+        [None, "9"],
+    )
+
+
+def test_watch_pods_ends_with_a_context_error_on_a_second_410_in_a_row(
+    cluster: FakeCluster,
+) -> None:
+    """After a 410 Gone the SDK retries once with the same version, and a second 410 ends it."""
+    cluster.core.watch_events = [{"type": CONST_K8S_EVENT_ADDED, "object": _raw_pod("web-0")}]
+    stream = KubernetesService(cluster).watch_pods(namespace="default")
+    next(stream)
     cluster.core.watch_events = [
         {
             "type": "ERROR",
-            "object": {"code": 410, "reason": "Expired", "message": "resourceVersion too old"},
-        },
+            "object": {
+                "kind": "Status",
+                "code": 410,
+                "reason": "Expired",
+                "message": "too old resource version",
+            },
+        }
     ]
-    informer = ResourceInformer(resource_kind="Pod", namespace="default")
-    with pytest.raises(ApiException) as exc_info:
-        list(informer.stream_events(timeout_seconds=1.0))
-    assert exc_info.value.status == 410
 
+    with pytest.raises(KubernetesContextError, match="too old resource version"):
+        next(stream)
 
-def test_resource_informer_stream_events_all_namespaces(cluster: FakeCluster) -> None:
-    """An all-namespace informer watches every namespace."""
-    informer = ResourceInformer(resource_kind="Pod", namespace="")
-
-    events = list(informer.stream_events(timeout_seconds=2.0))
-
-    assert (events, [call for call, _ in cluster.core.calls]) == (
-        [],
-        ["list_pod_for_all_namespaces"],
-    )
-
-
-def test_watch_streams_yield_typed_v1_pods_from_fake_cluster(cluster: FakeCluster) -> None:
-    """Namespaced and all-namespace watches yield typed V1Pod events from the fake cluster."""
-    cluster.core.answers["list_namespaced_pod"] = [pod(name="worker-0", namespace="prod")]
-    cluster.core.answers["list_pod_for_all_namespaces"] = [pod(name="worker-0", namespace="prod")]
-
-    informer_ns = ResourceInformer(resource_kind="Pod", namespace="prod")
-    events_ns = list(informer_ns.stream_events(timeout_seconds=1.0))
-
-    informer_all = ResourceInformer(resource_kind="Pod", namespace="*")
-    events_all = list(informer_all.stream_events(timeout_seconds=1.0))
-
-    assert (
-        [(e.name, e.namespace, e.status) for e in events_ns],
-        [(e.name, e.namespace, e.status) for e in events_all],
-    ) == (
-        [("worker-0", "prod", "Running")],
-        [("worker-0", "prod", "Running")],
-    )
-
-
-def test_stream_events_publishes_watcher_for_interruption(cluster: FakeCluster) -> None:
-    """The active Watch is published so stop() can interrupt the blocking stream.
-
-    Previously the Watch stayed local to stream_events, leaving `_watcher` as None so
-    stop() could not interrupt the stream and the worker thread ran until the next
-    server-side resync timeout.
-    """
-    from kubernetes import watch
-
-    cluster.core.watch_events = [{"type": CONST_K8S_EVENT_ADDED, "object": _raw_pod("p")}]
-    informer = ResourceInformer(resource_kind="Pod", namespace="default")
-
-    stream = informer.stream_events(timeout_seconds=1.0)
-    next(stream)
-    while_streaming = informer._watcher
-    list(stream)
-
-    assert (type(while_streaming), informer._watcher) == (watch.Watch, None)
-
-
-def test_resource_informer_start_and_stop(cluster: FakeCluster) -> None:
-    """Verify start initiates background thread and stop terminates it."""
-    informer = ResourceInformer(resource_kind="Pod", namespace="default")
-
-    received: list[Any] = []
-    with patch.object(informer, "stream_events", return_value=[]):
-        informer.start(on_event=received.append)
-        is_running_init = informer._running
-        informer.start()  # Idempotent second call
-        informer.stop()
-        assert (is_running_init, informer._running) == (True, False)
-
-
-def test_informer_reconnect_loop_passes_last_resource_version_and_backs_off(
-    cluster: FakeCluster,
-) -> None:
-    """A persistent watch error backs off instead of looping, and reconnect passes last resourceVersion."""
-    informer = ResourceInformer(resource_kind="Pod", namespace="default")
-    informer._resource_version = "42"
-    informer._running = True
-
-    calls: list[str | None] = []
-    waits: list[float] = []
-
-    def fake_stream(
-        *, timeout_seconds: float = 30.0, resource_version: str | None = None
-    ) -> Iterator[Any]:
-        calls.append(resource_version)
-        if len(calls) == 1:
-            raise RuntimeError("transient connection drop")
-        informer._running = False
-        return iter([])
-
-    def fake_sleep(duration: float) -> None:
-        waits.append(duration)
-
-    with (
-        patch.object(informer, "stream_events", side_effect=fake_stream),
-        patch.object(informer, "_sleep_with_stop", side_effect=fake_sleep),
-    ):
-        informer._run_watch_loop(on_event=None)
-
-    assert (calls, len(waits) > 0) == (["42", "42"], True)
-
-
-def test_informer_reconnect_loop_relists_on_410_gone(cluster: FakeCluster) -> None:
-    """Encountering 410 Gone triggers relisting to acquire fresh resourceVersion."""
-    from kubernetes.client.rest import ApiException
-
-    cluster.core.answers["list_namespaced_pod"] = [pod("relisted-pod", "default")]
-    informer = ResourceInformer(resource_kind="Pod", namespace="default")
-    informer._resource_version = "10"
-    informer._running = True
-
-    calls: list[str | None] = []
-
-    def fake_stream(
-        *, timeout_seconds: float = 30.0, resource_version: str | None = None
-    ) -> Iterator[Any]:
-        calls.append(resource_version)
-        if len(calls) == 1:
-            raise ApiException(status=410, reason="Gone")
-        informer._running = False
-        return iter([])
-
-    with (
-        patch.object(informer, "stream_events", side_effect=fake_stream),
-        patch.object(informer, "_sleep_with_stop", return_value=None),
-    ):
-        informer._run_watch_loop(on_event=None)
-
-    assert (calls, informer._resource_version) == (["10", "100"], "100")
-
-
-def test_stop_interrupts_watcher_and_joins_thread(cluster: FakeCluster) -> None:
-    """stop() interrupts the active watch and joins the background worker thread."""
-    informer = ResourceInformer()
-
-    mock_watch = MagicMock()
-    mock_thread = MagicMock()
-    mock_thread.is_alive.return_value = False
-    informer._watcher = mock_watch
-    informer._watch_thread = mock_thread
-
-    informer.stop(timeout=0.5)
-
-    assert (informer._running, informer._watch_thread, mock_watch.stop.call_count) == (
-        False,
-        None,
-        1,
-    )
-
-
-def test_stop_survives_watcher_exception(cluster: FakeCluster) -> None:
-    """A watcher that refuses to stop does not prevent the informer from shutting down."""
-    informer = ResourceInformer()
-    mock_watch = MagicMock()
-    mock_watch.stop.side_effect = RuntimeError("stream already closed")
-    informer._watcher = mock_watch
-
-    informer.stop(timeout=0.1)
-    assert informer._running is False
+    assert [kwargs.get("resource_version") for _, kwargs in cluster.core.calls] == [None, "7", "7"]
 
 
 class _QuietResponse:

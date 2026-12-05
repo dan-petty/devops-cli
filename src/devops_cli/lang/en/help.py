@@ -334,7 +334,7 @@ class K8sCommandHelp:
     pods: str = "List running pods across namespaces with health metrics."
     label_selector: str = "Kubernetes label selector filter (e.g. app=frontend)."
     all_namespaces: str = "Query pods across all namespaces."
-    watch: str = "Continuously refresh pod list in real-time terminal display."
+    watch: str = "Stream pod events (added, modified, deleted) until you press Ctrl+C."
     interval: str = "Auto-refresh polling interval in seconds."
     status: str = "Cluster health and resource utilization summary."
     doctor: str = (

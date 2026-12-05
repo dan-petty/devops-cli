@@ -6,9 +6,15 @@ import codecs
 import contextlib
 import logging
 import time
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
+from datetime import UTC, datetime
 from typing import Any, Literal
 
+from devops_cli.config.constants import (
+    CONST_K8S_EVENT_ADDED,
+    CONST_K8S_EVENT_DELETED,
+    CONST_K8S_EVENT_MODIFIED,
+)
 from devops_cli.config.defaults import (
     DEFAULT_K8S_CACHE_TTL_SECONDS,
     DEFAULT_K8S_CONNECT_TIMEOUT_SECONDS,
@@ -25,9 +31,14 @@ from devops_cli.k8s.api import (
     api_error_type,
 )
 from devops_cli.k8s.context import resolve_context
+from devops_cli.models.k8s import K8sEvent, PodInfo
 from devops_cli.security.sanitizer import mask_secrets
 
 logger = logging.getLogger(__name__)
+
+_POD_WATCH_EVENTS = frozenset(
+    {CONST_K8S_EVENT_ADDED, CONST_K8S_EVENT_MODIFIED, CONST_K8S_EVENT_DELETED}
+)
 
 _VersionProbe = Literal["ok", "refused", "down"]
 
@@ -344,6 +355,55 @@ class KubernetesService:
             return list(pod_list.items)
         except Exception as exc:
             raise KubernetesContextError(f"Failed to query pods: {mask_secrets(str(exc))}") from exc
+
+    def watch_pods(
+        self,
+        namespace: str | None = None,
+        label_selector: str | None = None,
+        all_namespaces: bool = False,
+        context: str | None = None,
+        timeout_seconds: int | None = None,
+    ) -> Generator[K8sEvent]:
+        """Yield the pod events of a watch through the client's own `Watch` loop.
+
+        `Watch` opens the next request from the last resourceVersion when the server ends a
+        stream, and retries one time after a 410 Gone. The `timeout_seconds` key turns that
+        loop off, also with a value of None, so the call sends it only when the caller gives one.
+        """
+        from kubernetes import watch
+
+        core = self.core_api(context)
+        kwargs: dict[str, Any] = {"allow_watch_bookmarks": True}
+        if label_selector:
+            kwargs["label_selector"] = label_selector
+        if timeout_seconds is not None:
+            kwargs["timeout_seconds"] = timeout_seconds
+
+        # The client ships no type hints, so mypy reads `Watch` as untyped.
+        watch_mod: Any = watch
+        watcher = watch_mod.Watch()
+        if all_namespaces:
+            stream = watcher.stream(core.list_pod_for_all_namespaces, **kwargs)
+        else:
+            stream = watcher.stream(
+                core.list_namespaced_pod, namespace=namespace or "default", **kwargs
+            )
+        try:
+            for raw in stream:
+                if raw is None or raw["type"] not in _POD_WATCH_EVENTS:
+                    continue
+                pod = raw["object"]
+                yield K8sEvent(
+                    event_type=raw["type"],
+                    name=pod.metadata.name,
+                    namespace=pod.metadata.namespace or "default",
+                    status=PodInfo.from_pod(pod).status,
+                    timestamp=datetime.now(UTC).isoformat(),
+                )
+        except Exception as exc:
+            raise KubernetesContextError(f"Failed to watch pods: {mask_secrets(str(exc))}") from exc
+        finally:
+            stream.close()
 
     def read_pod_logs(
         self,

@@ -1269,17 +1269,9 @@ DEFAULT_SECURITY_STREAM_TAIL_LINES: int = 100
 DEFAULT_THREAT_INTEL_CACHE_TTL_SECONDS: int = 86400  # 24 hours
 DEFAULT_THREAT_INTEL_BATCH_SIZE: int = 25
 
-# ── Kubernetes Informer & Service Defaults ───────────────────────────────────
+# ── Kubernetes Service Defaults ──────────────────────────────────────────────
 DEFAULT_K8S_CACHE_TTL_SECONDS: float = 5.0
-DEFAULT_K8S_INFORMER_RESYNC_SECONDS: float = 30.0
-# Grace period granted to the informer worker thread to unwind after stop().
-DEFAULT_K8S_INFORMER_STOP_TIMEOUT_SECONDS: float = 5.0
-# Upper bound on cached watch objects, preventing unbounded growth on large clusters.
-DEFAULT_K8S_INFORMER_CACHE_MAX_ENTRIES: int = 10000
-DEFAULT_K8S_INFORMER_BACKOFF_MIN_SECONDS: float = 1.0
-DEFAULT_K8S_INFORMER_BACKOFF_MAX_SECONDS: float = 60.0
 DEFAULT_K8S_CONNECT_TIMEOUT_SECONDS: float = 5.0
-DEFAULT_K8S_STREAM_TIMEOUT_SECONDS: float = 300.0
 
 # ── Kubernetes Doctor Diagnostic Defaults ─────────────────────────────────────
 DEFAULT_K8S_DOCTOR_LOG_TAIL_LINES: int = 20
