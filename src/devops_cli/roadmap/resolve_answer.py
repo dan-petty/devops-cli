@@ -56,6 +56,8 @@ from devops_cli.telemetry.instruments import ROADMAP_RESOLVE_ANSWERS_TOTAL, emit
 if TYPE_CHECKING:
     from pydantic_ai.capabilities import Hooks
 
+    from devops_cli.roadmap.decision_point import DecisionRecord, ResolverChain
+    from devops_cli.roadmap.resolve_question_class import QuestionClassCase
     from devops_cli.roadmap.stores.store import IssueComment, Item, RoadmapStore
 
 # The tools of the investigation that read the pinned commit and write nothing.
@@ -302,6 +304,7 @@ class ItemAnswers:
     entries: tuple[AnswerEntry, ...] = ()
     frame: OwnerQuestion | None = None
     stopped: bool = False
+    question_decisions: tuple[DecisionRecord, ...] = ()
 
     @property
     def answered(self) -> bool:
@@ -403,16 +406,36 @@ def answer_item(
     answerer: Answerer,
     reader: SourceReader,
     max_questions: int = DEFAULT_ROADMAP_RESOLVE_MAX_QUESTIONS,
+    question_chain: ResolverChain[QuestionClassCase] | None = None,
 ) -> ItemAnswers:
     """The answers of the first `max_questions` questions of `item` (`roadmap.resolve.max_questions`).
-    The model runs only for an `ANSWERABLE` or an `OWNER` question. The first question that gets no
-    answer gets the owner frame; a later one waits for a later round, as in refine (#3077)."""
+    The model runs only for an `ANSWERABLE` or an `OWNER` question. When `question_chain` is set,
+    `resolve.question_class` evaluates each `ANSWERABLE` question and records its decision while
+    keeping the answer unchanged in `shadow` mode. The first question that gets no answer gets
+    the owner frame; a later one waits for a later round, as in refine (#3077)."""
+    from devops_cli.roadmap.resolve_question_class import QuestionClassCase
+
     questions = tuple(classified[:max_questions])
+    decisions: list[DecisionRecord] = []
+    if question_chain is not None:
+        for index, question in enumerate(questions):
+            if question.question_class is QuestionClass.ANSWERABLE:
+                decisions.append(
+                    question_chain.decide(
+                        QuestionClassCase(
+                            text=question.text,
+                            source=question.source,
+                            classified_class=question.question_class.value,
+                            owner_class=question.owner_class,
+                        ),
+                        subject=f"{item.number}:{index}",
+                    )
+                )
     proposals: dict[int, ProposedAnswer] = {}
     if any(q.question_class in {QuestionClass.ANSWERABLE, QuestionClass.OWNER} for q in questions):
         reply = answerer.answer(item, questions)
         if reply is None:
-            return ItemAnswers(stopped=True)
+            return ItemAnswers(stopped=True, question_decisions=tuple(decisions))
         for proposal in reply.answers:
             if proposal.question < len(questions):
                 proposals.setdefault(proposal.question, proposal)
@@ -422,7 +445,11 @@ def answer_item(
     )
     dropped = next((e for e in entries if e.result in _DROPPED), None)
     frame = _frame(item, dropped) if dropped is not None else None
-    return ItemAnswers(entries=entries, frame=frame)
+    return ItemAnswers(
+        entries=entries,
+        frame=frame,
+        question_decisions=tuple(decisions),
+    )
 
 
 def _entry_line(entry: AnswerEntry) -> str:

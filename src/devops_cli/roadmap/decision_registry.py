@@ -14,8 +14,11 @@ from typing import Final
 from devops_cli.roadmap.alternatives_reply_fixable import REPLY_FIXABLE
 from devops_cli.roadmap.decision_point import Registry
 from devops_cli.roadmap.references.relevance import REFERENCE_RELEVANCE
+from devops_cli.roadmap.resolve_question_class import QUESTION_CLASS_POINT
 from devops_cli.roadmap.steps.premise import PREMISE_VERDICT
 
-REGISTRY: Final[Registry] = Registry((REPLY_FIXABLE, REFERENCE_RELEVANCE, PREMISE_VERDICT))
+REGISTRY: Final[Registry] = Registry(
+    (REPLY_FIXABLE, REFERENCE_RELEVANCE, PREMISE_VERDICT, QUESTION_CLASS_POINT)
+)
 
 __all__ = ["REGISTRY"]

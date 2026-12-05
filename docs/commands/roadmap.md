@@ -576,6 +576,23 @@ devops roadmap eval funnel [OPTIONS]
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Send no request: print the planned GitHub GraphQL searches and Loki LogQL queries. |
 
+### `devops roadmap eval resolve`
+
+**Run the resolve gold set in plan mode, write gold_score.json in the data directory, and fit threshold cuts for resolve.question_class when requested.**
+
+```bash
+devops roadmap eval resolve [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--source` | `path` | - | Checkout root holding tests/fixtures/roadmap_eval/resolve/gold_answers.json. |
+| `--replay` | `boolean` | - | Replay recorded replies from gold_answers.json with no model call. |
+| `--write-cuts` | `boolean` | - | Fit and write question_class_cuts.json from the gold set. |
+| `--dry-run` | `boolean` | - | Make no request and write no file: report gold-set counts only. |
+
 ---
 
 ## `devops roadmap review`

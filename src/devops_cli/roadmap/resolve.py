@@ -56,7 +56,9 @@ from devops_cli.roadmap.stores.store import (
 from devops_cli.roadmap.trust import is_trusted
 
 if TYPE_CHECKING:
+    from devops_cli.roadmap.decision_point import ResolverChain
     from devops_cli.roadmap.resolve_answer import Answerer, ItemAnswers, SourceReader
+    from devops_cli.roadmap.resolve_question_class import QuestionClassCase
 
 _ADR_0038_RELATIVE: Final[Path] = (
     Path("docs") / "adr" / "0038-owner-decisions-on-what-agents-may-do.md"
@@ -216,7 +218,10 @@ _OWNER_PATTERNS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
     (
         "spend caps",
         re.compile(
-            r"\b(?:spend\s+cap|spend\s+limit|budget\s+cap|cost\s+limit|spending\s+limit)\b",
+            r"\b(?:spend\s+cap|spend\s+limit|budget\s+cap|cost\s+limit|spending\s+limit"
+            r"|(?:approv\w*|accept\w*|allow\w*|set\w*)[^.?!]*\b(?:spend|budget|cost\s+rise"
+            r"|paid\s+(?:comparison\s+)?run)"
+            r"|(?:model|cloud)\s+spend|paid\s+(?:comparison\s+)?run|cost\s+rise)\b",
             re.IGNORECASE,
         ),
     ),
@@ -739,6 +744,7 @@ def run_resolve(
     plan_only: bool = False,
     now: datetime | None = None,
     max_questions: int = DEFAULT_ROADMAP_RESOLVE_MAX_QUESTIONS,
+    question_chain: ResolverChain[QuestionClassCase] | None = None,
 ) -> ResolveResult:
     """Find, classify and answer open questions on eligible items of `repo`, and record them. Each
     item gets answers for at most `max_questions` questions. A run
@@ -776,6 +782,7 @@ def run_resolve(
                 answerer=answerer,
                 reader=reader,
                 max_questions=max_questions,
+                question_chain=question_chain,
             )
         except SpendCapReachedError:
             stopped = "spend_cap"

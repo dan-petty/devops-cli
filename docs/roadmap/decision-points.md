@@ -34,6 +34,16 @@ This catalogue lists every named decision point in the roadmap workflows (`src/d
 - **Mode now.** `rule`.
 - **Bar for `on`.** Deterministic premise-check rules hold in `rule` mode (`#5508`); enabling `on` requires satisfying `FIT_BAR_POINTS` in `decision_table.py` on labeled triage premise cases with zero false blocks.
 
+### `resolve.question_class`
+
+- **Resolver chain.** `model`, `fallback` (`src/devops_cli/roadmap/resolve_question_class.py`).
+- **Questions.** Six `Noul` questions (`K_TOOL`, `K_REC`, `K_DOC`, `K_BP`, `P_STEP`, `OWNER`) fitted on `gold_answers.json`.
+- **Evidence.** Length-capped question text, source slot, rule class, and owner class.
+- **Cuts file.** `src/devops_cli/roadmap/question_class_cuts.json`.
+- **Bands.** `continue` keeps the rule class and its answer; `review` sends the question to an owner frame; `flag` sends the question to an owner frame and logs the case.
+- **Mode now.** `off` (set to `shadow` after merge).
+- **Bar for `on`.** At least 30 questions in `continue` with zero misclassified `OWNER` questions (< 10% loss at 95% confidence).
+
 ## Planned decision points
 
 | Point | Proposed chain | Bar before data / prerequisites |
@@ -41,5 +51,4 @@ This catalogue lists every named decision point in the roadmap workflows (`src/d
 | `intake.proposal` | `rule`, `model`, `fallback` | At least 100 closed shadow items where Jev matches the triage model on the field with zero false duplicate flags. |
 | `stage.explore_stop` | `rule` / `model`, `fallback` | Offline: >= 90% settled checkpoints on held-out half cutting >= 20% calls; Live: >= 40 `on` runs with lower median calls and no rise in plan refusals. |
 | `stage.tier_route` | `rule`, `model`, `fallback` | At least 100 runs with >= 15% per-merged-item cost reduction and no increase in stops (`#4284`). |
-| `resolve.question_class` | `model`, `fallback` | At least 30 questions in `continue` with zero misclassified `OWNER` questions (< 10% loss at 95% confidence). |
 | `defect.route` | Undecided | Deferred until defect inventory establishes an ambiguity that deterministic rules cannot classify. |

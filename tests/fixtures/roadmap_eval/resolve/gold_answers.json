@@ -1,0 +1,1977 @@
+{
+  "rules_date": "2026-12-03",
+  "cases": [
+    {
+      "name": "ans_8655_1_k_tool",
+      "item_number": 8655,
+      "question": "Should the guard keep an implicit `git` allowance?",
+      "class": "K_TOOL",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "tests/conftest.py",
+      "ref": "tests/conftest.py:585",
+      "quote": "if program == \"git\":",
+      "answer": "No. Remove it. A test that must start real git uses `@pytest.mark.live('git')`.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_TOOL",
+            "answer": "No. Remove it. A test that must start real git uses `@pytest.mark.live('git')`.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "tests/conftest.py:585",
+                "quote": "if program == \"git\":",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8655_2_k_tool",
+      "item_number": 8655,
+      "question": "Which tests may keep a live git mark?",
+      "class": "K_TOOL",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "tests/conftest.py",
+      "ref": "tests/conftest.py:586",
+      "quote": "return True",
+      "answer": "Only a test that asserts real git behavior keeps `@pytest.mark.live('git')`. The migration uses `git_fake` for all other tests.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_TOOL",
+            "answer": "Only a test that asserts real git behavior keeps `@pytest.mark.live('git')`. The migration uses `git_fake` for all other tests.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "tests/conftest.py:586",
+                "quote": "return True",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8599_3_k_tool",
+      "item_number": 8599,
+      "question": "What does `GitHubApiFake` record, and what does it answer an unrouted request?",
+      "class": "K_TOOL",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "tests/support/fakes/github.py",
+      "ref": "tests/support/fakes/github.py:16",
+      "quote": "route names gets GitHub's 404. GitHub reports the identity's quota as it stands with every REST",
+      "answer": "`GitHubApiFake` records every request in `_handle` before it answers. A request that no `serve` handler or route answers gets GitHub's 404, and the 404 spends one from the held quota.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_TOOL",
+            "answer": "`GitHubApiFake` records every request in `_handle` before it answers. A request that no `serve` handler or route answers gets GitHub's 404, and the 404 spends one from the held quota.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "tests/support/fakes/github.py:16",
+                "quote": "route names gets GitHub's 404. GitHub reports the identity's quota as it stands with every REST",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8570_4_k_tool",
+      "item_number": 8570,
+      "question": "Does `read_draft` give the pull request title to `kind_of`?",
+      "class": "K_TOOL",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "tests/roadmap/test_roadmap_draft_readiness.py",
+      "ref": "tests/roadmap/test_roadmap_draft_readiness.py:504",
+      "quote": "kind_of(item, 335, title=\"docs(spec): plan #1 Keep the last comment\"),",
+      "answer": "Yes. `read_draft` reads the pull status and passes the title to `kind_of`, so a plan title decides the kind of a real pull request. Two tests already classify a plan from the title, one with the spec scope and one without it.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_TOOL",
+            "answer": "Yes. `read_draft` reads the pull status and passes the title to `kind_of`, so a plan title decides the kind of a real pull request. Two tests already classify a plan from the title, one with the spec scope and one without it.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "tests/roadmap/test_roadmap_draft_readiness.py:504",
+                "quote": "kind_of(item, 335, title=\"docs(spec): plan #1 Keep the last comment\"),",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8570_5_k_tool",
+      "item_number": 8570,
+      "question": "Does the readiness check already accept an unticked plan?",
+      "class": "K_TOOL",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "tests/roadmap/test_roadmap_draft_readiness.py",
+      "ref": "tests/roadmap/test_roadmap_draft_readiness.py:113",
+      "quote": "(DraftKind.STAGE_PLAN, False, None, _PASSING, Answer.READY),",
+      "answer": "Yes. `test_draft_readiness_accepts_colliding_stage_plan_with_unticked_tasks` asserts `Answer.READY` for a `DraftKind.STAGE_PLAN` draft with unticked tasks. The missing part is the classification of a pull request that only `implement.pr` names.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_TOOL",
+            "answer": "Yes. `test_draft_readiness_accepts_colliding_stage_plan_with_unticked_tasks` asserts `Answer.READY` for a `DraftKind.STAGE_PLAN` draft with unticked tasks. The missing part is the classification of a pull request that only `implement.pr` names.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "tests/roadmap/test_roadmap_draft_readiness.py:113",
+                "quote": "(DraftKind.STAGE_PLAN, False, None, _PASSING, Answer.READY),",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8570_6_k_tool",
+      "item_number": 8570,
+      "question": "How does `kind_of` decide that a pull request named only by `implement.pr` is a plan?",
+      "class": "K_TOOL",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "src/devops_cli/roadmap/implement/implement_pull.py",
+      "ref": "src/devops_cli/roadmap/implement/implement_pull.py:126",
+      "quote": "stage plan, else person. When both records hold the pull request number, the title",
+      "answer": "It applies the existing tie rule. When only `implement.pr` matches the pull request, `kind_of` returns `DraftKind.STAGE_PLAN` if `is_plan_title_prefix(title, has_spec_scope=has_spec_scope)` holds, else `DraftKind.IMPLEMENT`.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_TOOL",
+            "answer": "It applies the existing tie rule. When only `implement.pr` matches the pull request, `kind_of` returns `DraftKind.STAGE_PLAN` if `is_plan_title_prefix(title, has_spec_scope=has_spec_scope)` holds, else `DraftKind.IMPLEMENT`.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "src/devops_cli/roadmap/implement/implement_pull.py:126",
+                "quote": "stage plan, else person. When both records hold the pull request number, the title",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8550_7_k_tool",
+      "item_number": 8550,
+      "question": "How should `gateway_bench.py` keep its two `urllib.request.urlopen` calls?",
+      "class": "K_TOOL",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "src/devops_cli/ai/gateway_bench.py",
+      "ref": "src/devops_cli/ai/gateway_bench.py:74",
+      "quote": "with urllib.request.urlopen(url, timeout=timeout) as response:  # nosec B310 # _validate_http_url allows only http and https",
+      "answer": "Add `# ast-grep-ignore: net-raw-http-client` with the reason on the line before each call. The module must stay standard-library-only because it runs in `python:3.14-slim` (#792).",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_TOOL",
+            "answer": "Add `# ast-grep-ignore: net-raw-http-client` with the reason on the line before each call. The module must stay standard-library-only because it runs in `python:3.14-slim` (#792).",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "src/devops_cli/ai/gateway_bench.py:74",
+                "quote": "with urllib.request.urlopen(url, timeout=timeout) as response:  # nosec B310 # _validate_http_url allows only http and https",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8548_8_k_tool",
+      "item_number": 8548,
+      "question": "How does the release file guard stay after the delete of merge_candidate.py?",
+      "class": "K_TOOL",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "src/devops_cli/release/release_files.py",
+      "ref": "src/devops_cli/release/release_files.py:13",
+      "quote": "from devops_cli.release.merge_candidate import release_file_refusals",
+      "answer": "Move release_file_refusals and only the helpers it needs into src/devops_cli/release/release_files.py. Delete merge_candidate.py and its tests. The job Tests on Main keeps its call to release_files.py.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_TOOL",
+            "answer": "Move release_file_refusals and only the helpers it needs into src/devops_cli/release/release_files.py. Delete merge_candidate.py and its tests. The job Tests on Main keeps its call to release_files.py.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "src/devops_cli/release/release_files.py:13",
+                "quote": "from devops_cli.release.merge_candidate import release_file_refusals",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8544_9_k_tool",
+      "item_number": 8544,
+      "question": "Which text does one index line hold?",
+      "class": "K_TOOL",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "src/devops_cli/roadmap/adr.py",
+      "ref": "src/devops_cli/roadmap/adr.py:155",
+      "quote": "f\"ADR {self.number:04d}: {self.title}\",",
+      "answer": "The first line of the ADR entry, `ADR NNNN: <title>`, with no options and no front matter.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_TOOL",
+            "answer": "The first line of the ADR entry, `ADR NNNN: <title>`, with no options and no front matter.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "src/devops_cli/roadmap/adr.py:155",
+                "quote": "f\"ADR {self.number:04d}: {self.title}\",",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8544_10_k_tool",
+      "item_number": 8544,
+      "question": "Which ADRs does `adr_hash` cover?",
+      "class": "K_TOOL",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "src/devops_cli/roadmap/alternatives.py",
+      "ref": "src/devops_cli/roadmap/alternatives.py:908",
+      "quote": "`adr_hash` is the hash of the ADRs at HEAD, which makes due an item whose check read others.\"\"\"",
+      "answer": "All ADRs in force. A change to any record in force changes the hash and marks each item for a new check. The first sweep after the change rechecks each item one time.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_TOOL",
+            "answer": "All ADRs in force. A change to any record in force changes the hash and marks each item for a new check. The first sweep after the change rechecks each item one time.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "src/devops_cli/roadmap/alternatives.py:908",
+                "quote": "`adr_hash` is the hash of the ADRs at HEAD, which makes due an item whose check read others.\"\"\"",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8543_11_k_tool",
+      "item_number": 8543,
+      "question": "How should the path-source render apply the `kustomize.images` entries of its Application?",
+      "class": "K_TOOL",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "src/devops_cli/k8s/app_render.py",
+      "ref": "src/devops_cli/k8s/app_render.py:10",
+      "quote": "`write_path_renders` writes the build of each path source to a file of its own in one folder,",
+      "answer": "Build a temporary kustomization that names the path-source folder as its resource and lists the entries under `images:`, then run the same `kubectl kustomize` build. Do not rewrite image strings in Python.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_TOOL",
+            "answer": "Build a temporary kustomization that names the path-source folder as its resource and lists the entries under `images:`, then run the same `kubectl kustomize` build. Do not rewrite image strings in Python.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "src/devops_cli/k8s/app_render.py:10",
+                "quote": "`write_path_renders` writes the build of each path source to a file of its own in one folder,",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8540_12_k_tool",
+      "item_number": 8540,
+      "question": "Where do `require_runner` and `deny_environment_reads` run after the deletion of `apply_implement`?",
+      "class": "K_TOOL",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "src/devops_cli/roadmap/implement/implement_phases.py",
+      "ref": "src/devops_cli/roadmap/implement/implement_phases.py:1037",
+      "quote": "of an agent, which runs as the same user (`deny_environment_reads`). The process holds the App",
+      "answer": "The `agent` phase entry calls `require_runner` and `deny_environment_reads` before it starts the agent. `prepare` and `publish` keep their entry, which holds the App key and runs no program of the branch.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_TOOL",
+            "answer": "The `agent` phase entry calls `require_runner` and `deny_environment_reads` before it starts the agent. `prepare` and `publish` keep their entry, which holds the App key and runs no program of the branch.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "src/devops_cli/roadmap/implement/implement_phases.py:1037",
+                "quote": "of an agent, which runs as the same user (`deny_environment_reads`). The process holds the App",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8537_13_k_tool",
+      "item_number": 8537,
+      "question": "Should ADR 0055 set `kind: tool` and use plain-text labels in `## Leaving the Tool`?",
+      "class": "K_TOOL",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "tests/invariants/test_adr_records.py",
+      "ref": "tests/invariants/test_adr_records.py:34",
+      "quote": "assert all(label in page for label in (\"Interface:\", \"Revisit when:\", \"Exit cost:\"))",
+      "answer": "Yes. After #8560 (#5427) merges, a `kind: tool` record must put `Interface:`, `Revisit when:` and `Exit cost:` as plain text at the start of a paragraph.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_TOOL",
+            "answer": "Yes. After #8560 (#5427) merges, a `kind: tool` record must put `Interface:`, `Revisit when:` and `Exit cost:` as plain text at the start of a paragraph.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "tests/invariants/test_adr_records.py:34",
+                "quote": "assert all(label in page for label in (\"Interface:\", \"Revisit when:\", \"Exit cost:\"))",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8532_14_k_tool",
+      "item_number": 8532,
+      "question": "Does `ScannerFake` need code beyond the fixture entry?",
+      "class": "K_TOOL",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "tests/fixtures/scanner_runs/runs_with_findings.json",
+      "ref": "tests/fixtures/scanner_runs/runs_with_findings.json:164",
+      "quote": "\"stdout\": \"{\\n  \\\"$schema\\\": \\\"https://json.schemastore.org/sarif-2.1.0.json\\\",\\n  \\\"runs\\\": [\\n    {\\n      \\\"results\\\": [\\n        {\\n          \\\"fixes\\\": [\\n            {\\n              \\\"artifactChanges\\\": [\\n                {\\n                  \\\"artifactLocation\\\": {\\n                    \\\"uri\\\": \\\"file://{tree}/app.py\\\"\\n                  },\\n                  \\\"replacements\\\": [\\n                    {\\n                      \\\"deletedRegion\\\": {\\n                        \\\"endColumn\\\": 1,\\n                        \\\"endLine\\\": 2,\\n                        \\\"startColumn\\\": 1,\\n                        \\\"startLine\\\": 1\\n                      }\\n                    }\\n                  ]\\n                }\\n              ],\\n              \\\"description\\\": {\\n                \\\"text\\\": \\\"Remove unused import: `os`\\\"\\n              }\\n            }\\n          ],\\n          \\\"level\\\": \\\"error\\\",\\n          \\\"locations\\\": [\\n            {\\n              \\\"physicalLocation\\\": {\\n                \\\"artifactLocation\\\": {\\n                  \\\"uri\\\": \\\"file://{tree}/app.py\\\"\\n                },\\n                \\\"region\\\": {\\n                  \\\"endColumn\\\": 10,\\n                  \\\"endLine\\\": 1,\\n                  \\\"startColumn\\\": 8,\\n                  \\\"startLine\\\": 1\\n                }\\n              }\\n            }\\n          ],\\n          \\\"message\\\": {\\n            \\\"text\\\": \\\"`os` imported but unused\\\"\\n          },\\n          \\\"ruleId\\\": \\\"F401\\\"\\n        },\\n        {\\n          \\\"level\\\": \\\"error\\\",\\n          \\\"locations\\\": [\\n            {\\n              \\\"physicalLocation\\\": {\\n                \\\"artifactLocation\\\": {\\n                  \\\"uri\\\": \\\"file://{tree}/app.py\\\"\\n                },\\n                \\\"region\\\": {\\n                  \\\"endColumn\\\": 21,\\n                  \\\"endLine\\\": 7,\\n                  \\\"startColumn\\\": 12,\\n                  \\\"startLine\\\": 7\\n                }\\n              }\\n            }\\n          ],\\n          \\\"message\\\": {\\n            \\\"text\\\": \\\"Do not catch blind exception: `Exception`\\\"\\n          },\\n          \\\"ruleId\\\": \\\"BLE001\\\"\\n        }\\n      ],\\n      \\\"tool\\\": {\\n        \\\"driver\\\": {\\n          \\\"informationUri\\\": \\\"https://github.com/astral-sh/ruff\\\",\\n          \\\"name\\\": \\\"ruff\\\",\\n          \\\"rules\\\": [\\n            {\\n              \\\"defaultConfiguration\\\": {\\n                \\\"enabled\\\": true,\\n                \\\"level\\\": \\\"error\\\"\\n              },\\n              \\\"fullDescription\\\": {\\n                \\\"text\\\": \\\"## What it does\\\\nChecks for `except` clauses that catch all exceptions.  This includes\\\\n`except BaseException` and `except Exception`.\\\\n\\\\n\\\\n## Why is this bad?\\\\nOverly broad `except` clauses can lead to unexpected behavior, such as\\\\ncatching `KeyboardInterrupt` or `SystemExit` exceptions that prevent the\\\\nuser from exiting the program.\\\\n\\\\nInstead of catching all exceptions, catch only those that are expected to\\\\nbe raised in the `try` block.\\\\n\\\\n## Example\\\\n```python\\\\ntry:\\\\n    foo()\\\\nexcept BaseException:\\\\n    ...\\\\n```\\\\n\\\\nUse instead:\\\\n```python\\\\ntry:\\\\n    foo()\\\\nexcept FileNotFoundError:\\\\n    ...\\\\n```\\\\n\\\\nExceptions that are re-raised will _not_ be flagged, as they're expected to\\\\nbe caught elsewhere:\\\\n```python\\\\ntry:\\\\n    foo()\\\\nexcept BaseException:\\\\n    raise\\\\n```\\\\n\\\\nExceptions that are logged with `exc_info` enabled will\\\\n_not_ be flagged, as this is a common pattern for propagating exception\\\\ntraces:\\\\n```python\\\\ntry:\\\\n    foo()\\\\nexcept BaseException:\\\\n    logging.exception(\\\\\\\"Something went wrong\\\\\\\")\\\\n```\\\\n\\\\n## Options\\\\n\\\\n- `lint.logger-objects`\\\\n\\\\n## References\\\\n- [Python documentation: The `try` statement](https://docs.python.org/3/reference/compound_stmts.html#the-try-statement)\\\\n- [Python documentation: Exception hierarchy](https://docs.python.org/3/library/exceptions.html#exception-hierarchy)\\\\n- [PEP 8: Programming Recommendations on bare `except`](https://peps.python.org/pep-0008/#programming-recommendations)\\\\n\\\"\\n              },\\n              \\\"help\\\": {\\n                \\\"text\\\": \\\"Do not catch blind exception: `{name}`\\\"\\n              },\\n              \\\"helpUri\\\": \\\"https://docs.astral.sh/ruff/rules/blind-except\\\",\\n              \\\"id\\\": \\\"BLE001\\\",\\n              \\\"properties\\\": {\\n                \\\"id\\\": \\\"BLE001\\\",\\n                \\\"kind\\\": \\\"flake8-blind-except\\\",\\n                \\\"name\\\": \\\"blind-except\\\",\\n                \\\"problem.severity\\\": \\\"error\\\"\\n              },\\n              \\\"shortDescription\\\": {\\n                \\\"text\\\": \\\"Do not catch blind exception: `{name}`\\\"\\n              }\\n            },\\n            {\\n              \\\"defaultConfiguration\\\": {\\n                \\\"enabled\\\": true,\\n                \\\"level\\\": \\\"error\\\"\\n              },\\n              \\\"fullDescription\\\": {\\n                \\\"text\\\": \\\"## What it does\\\\nChecks for unused imports.\\\\n\\\\n## Why is this bad?\\\\nUnused imports add a performance overhead at runtime, and risk creating\\\\nimport cycles. They also increase the cognitive load of reading the code.\\\\n\\\\nIf an import statement is used to check for the availability or existence\\\\nof a module, consider using `importlib.util.find_spec` instead.\\\\n\\\\nIf an import statement is used to re-export a symbol as part of a module's\\\\npublic interface, consider using a \\\\\\\"redundant\\\\\\\" import alias, which\\\\ninstructs Ruff (and other tools) to respect the re-export, and avoid\\\\nmarking it as unused, as in:\\\\n\\\\n```python\\\\nfrom module import member as member\\\\n```\\\\n\\\\nAlternatively, you can use `__all__` to declare a symbol as part of the module's\\\\ninterface, as in:\\\\n\\\\n```python\\\\n# __init__.py\\\\nimport some_module\\\\n\\\\n__all__ = [\\\\\\\"some_module\\\\\\\"]\\\\n```\\\\n\\\\n## Preview\\\\nWhen [preview] is enabled (and certain simplifying assumptions\\\\nare met), we analyze all import statements for a given module\\\\nwhen determining whether an import is used, rather than simply\\\\nthe last of these statements. This can result in both different and\\\\nmore import statements being marked as unused.\\\\n\\\\nFor example, if a module consists of\\\\n\\\\n```python\\\\nimport a\\\\nimport a.b\\\\n```\\\\n\\\\nthen both statements are marked as unused under [preview], whereas\\\\nonly the second is marked as unused under stable behavior.\\\\n\\\\nAs another example, if a module consists of\\\\n\\\\n```python\\\\nimport a.b\\\\nimport a\\\\n\\\\na.b.foo()\\\\n```\\\\n\\\\nthen a diagnostic will be emitted for the second line under [preview],\\\\nwhereas no diagnostic is emitted under stable behavior.\\\\n\\\\nNote that this behavior is somewhat subjective and is designed\\\\nto conform to the developer's intuition rather than Python's actual\\\\nexecution. To wit, the statement `import a.b` automatically executes\\\\n`import a`, so in some sense `import a` is _always_ redundant\\\\nin the presence of `import a.b`.\\\\n\\\\n\\\\n## Fix safety\\\\n\\\\nFixes to remove unused imports are safe, except in `__init__.py` files.\\\\n\\\\nApplying fixes to `__init__.py` files is currently in preview. The fix offered depends on the\\\\ntype of the unused import. Ruff will suggest a safe fix to export first-party imports with\\\\neither a redundant alias or, if already present in the file, an `__all__` entry. If multiple\\\\n`__all__` declarations are present, Ruff will not offer a fix. Ruff will suggest an unsafe fix\\\\nto remove third-party and standard library imports -- the fix is unsafe because the module's\\\\ninterface changes.\\\\n\\\\nSee [this FAQ section](https://docs.astral.sh/ruff/faq/#how-does-ruff-determine-which-of-my-imports-are-first-party-third-party-etc)\\\\nfor more details on how Ruff\\\\ndetermines whether an import is first or third-party.\\\\n\\\\n## Example\\\\n\\\\n```python\\\\nimport numpy as np  # unused import\\\\n\\\\n\\\\ndef area(radius):\\\\n    return 3.14 * radius**2\\\\n```\\\\n\\\\nUse instead:\\\\n\\\\n```python\\\\ndef area(radius):\\\\n    return 3.14 * radius**2\\\\n```\\\\n\\\\nTo check the availability of a module, use `importlib.util.find_spec`:\\\\n\\\\n```python\\\\nfrom importlib.util import find_spec\\\\n\\\\nif find_spec(\\\\\\\"numpy\\\\\\\") is not None:\\\\n    print(\\\\\\\"numpy is installed\\\\\\\")\\\\nelse:\\\\n    print(\\\\\\\"numpy is not installed\\\\\\\")\\\\n```\\\\n\\\\n## Options\\\\n- `lint.ignore-init-module-imports`\\\\n- `lint.pyflakes.allowed-unused-imports`\\\\n\\\\n## References\\\\n- [Python documentation: `import`](https://docs.python.org/3/reference/simple_stmts.html#the-import-statement)\\\\n- [Python documentation: `importlib.util.find_spec`](https://docs.python.org/3/library/importlib.html#importlib.util.find_spec)\\\\n- [Typing documentation: interface conventions](https://typing.python.org/en/latest/spec/distributing.html#library-interface-public-and-private-symbols)\\\\n\\\\n[preview]: https://docs.astral.sh/ruff/preview/\\\\n\\\"\\n              },\\n              \\\"help\\\": {\\n                \\\"text\\\": \\\"`{name}` imported but unused; consider using `importlib.util.find_spec` to test for availability\\\"\\n              },\\n              \\\"helpUri\\\": \\\"https://docs.astral.sh/ruff/rules/unused-import\\\",\\n              \\\"id\\\": \\\"F401\\\",\\n              \\\"properties\\\": {\\n                \\\"id\\\": \\\"F401\\\",\\n                \\\"kind\\\": \\\"Pyflakes\\\",\\n                \\\"name\\\": \\\"unused-import\\\",\\n                \\\"problem.severity\\\": \\\"error\\\"\\n              },\\n              \\\"shortDescription\\\": {\\n                \\\"text\\\": \\\"`{name}` imported but unused; consider using `importlib.util.find_spec` to test for availability\\\"\\n              }\\n            }\\n          ],\\n          \\\"version\\\": \\\"0.17.6\\\"\\n        }\\n      }\\n    }\\n  ],\\n  \\\"version\\\": \\\"2.1.0\\\"\\n}\",",
+      "answer": "`ScannerFake` looks up a recorded run by scanner name from `runs_with_findings.json`. The new `golangci-lint` entry supplies the answer.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_TOOL",
+            "answer": "`ScannerFake` looks up a recorded run by scanner name from `runs_with_findings.json`. The new `golangci-lint` entry supplies the answer.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "tests/fixtures/scanner_runs/runs_with_findings.json:164",
+                "quote": "\"stdout\": \"{\\n  \\\"$schema\\\": \\\"https://json.schemastore.org/sarif-2.1.0.json\\\",\\n  \\\"runs\\\": [\\n    {\\n      \\\"results\\\": [\\n        {\\n          \\\"fixes\\\": [\\n            {\\n              \\\"artifactChanges\\\": [\\n                {\\n                  \\\"artifactLocation\\\": {\\n                    \\\"uri\\\": \\\"file://{tree}/app.py\\\"\\n                  },\\n                  \\\"replacements\\\": [\\n                    {\\n                      \\\"deletedRegion\\\": {\\n                        \\\"endColumn\\\": 1,\\n                        \\\"endLine\\\": 2,\\n                        \\\"startColumn\\\": 1,\\n                        \\\"startLine\\\": 1\\n                      }\\n                    }\\n                  ]\\n                }\\n              ],\\n              \\\"description\\\": {\\n                \\\"text\\\": \\\"Remove unused import: `os`\\\"\\n              }\\n            }\\n          ],\\n          \\\"level\\\": \\\"error\\\",\\n          \\\"locations\\\": [\\n            {\\n              \\\"physicalLocation\\\": {\\n                \\\"artifactLocation\\\": {\\n                  \\\"uri\\\": \\\"file://{tree}/app.py\\\"\\n                },\\n                \\\"region\\\": {\\n                  \\\"endColumn\\\": 10,\\n                  \\\"endLine\\\": 1,\\n                  \\\"startColumn\\\": 8,\\n                  \\\"startLine\\\": 1\\n                }\\n              }\\n            }\\n          ],\\n          \\\"message\\\": {\\n            \\\"text\\\": \\\"`os` imported but unused\\\"\\n          },\\n          \\\"ruleId\\\": \\\"F401\\\"\\n        },\\n        {\\n          \\\"level\\\": \\\"error\\\",\\n          \\\"locations\\\": [\\n            {\\n              \\\"physicalLocation\\\": {\\n                \\\"artifactLocation\\\": {\\n                  \\\"uri\\\": \\\"file://{tree}/app.py\\\"\\n                },\\n                \\\"region\\\": {\\n                  \\\"endColumn\\\": 21,\\n                  \\\"endLine\\\": 7,\\n                  \\\"startColumn\\\": 12,\\n                  \\\"startLine\\\": 7\\n                }\\n              }\\n            }\\n          ],\\n          \\\"message\\\": {\\n            \\\"text\\\": \\\"Do not catch blind exception: `Exception`\\\"\\n          },\\n          \\\"ruleId\\\": \\\"BLE001\\\"\\n        }\\n      ],\\n      \\\"tool\\\": {\\n        \\\"driver\\\": {\\n          \\\"informationUri\\\": \\\"https://github.com/astral-sh/ruff\\\",\\n          \\\"name\\\": \\\"ruff\\\",\\n          \\\"rules\\\": [\\n            {\\n              \\\"defaultConfiguration\\\": {\\n                \\\"enabled\\\": true,\\n                \\\"level\\\": \\\"error\\\"\\n              },\\n              \\\"fullDescription\\\": {\\n                \\\"text\\\": \\\"## What it does\\\\nChecks for `except` clauses that catch all exceptions.  This includes\\\\n`except BaseException` and `except Exception`.\\\\n\\\\n\\\\n## Why is this bad?\\\\nOverly broad `except` clauses can lead to unexpected behavior, such as\\\\ncatching `KeyboardInterrupt` or `SystemExit` exceptions that prevent the\\\\nuser from exiting the program.\\\\n\\\\nInstead of catching all exceptions, catch only those that are expected to\\\\nbe raised in the `try` block.\\\\n\\\\n## Example\\\\n```python\\\\ntry:\\\\n    foo()\\\\nexcept BaseException:\\\\n    ...\\\\n```\\\\n\\\\nUse instead:\\\\n```python\\\\ntry:\\\\n    foo()\\\\nexcept FileNotFoundError:\\\\n    ...\\\\n```\\\\n\\\\nExceptions that are re-raised will _not_ be flagged, as they're expected to\\\\nbe caught elsewhere:\\\\n```python\\\\ntry:\\\\n    foo()\\\\nexcept BaseException:\\\\n    raise\\\\n```\\\\n\\\\nExceptions that are logged with `exc_info` enabled will\\\\n_not_ be flagged, as this is a common pattern for propagating exception\\\\ntraces:\\\\n```python\\\\ntry:\\\\n    foo()\\\\nexcept BaseException:\\\\n    logging.exception(\\\\\\\"Something went wrong\\\\\\\")\\\\n```\\\\n\\\\n## Options\\\\n\\\\n- `lint.logger-objects`\\\\n\\\\n## References\\\\n- [Python documentation: The `try` statement](https://docs.python.org/3/reference/compound_stmts.html#the-try-statement)\\\\n- [Python documentation: Exception hierarchy](https://docs.python.org/3/library/exceptions.html#exception-hierarchy)\\\\n- [PEP 8: Programming Recommendations on bare `except`](https://peps.python.org/pep-0008/#programming-recommendations)\\\\n\\\"\\n              },\\n              \\\"help\\\": {\\n                \\\"text\\\": \\\"Do not catch blind exception: `{name}`\\\"\\n              },\\n              \\\"helpUri\\\": \\\"https://docs.astral.sh/ruff/rules/blind-except\\\",\\n              \\\"id\\\": \\\"BLE001\\\",\\n              \\\"properties\\\": {\\n                \\\"id\\\": \\\"BLE001\\\",\\n                \\\"kind\\\": \\\"flake8-blind-except\\\",\\n                \\\"name\\\": \\\"blind-except\\\",\\n                \\\"problem.severity\\\": \\\"error\\\"\\n              },\\n              \\\"shortDescription\\\": {\\n                \\\"text\\\": \\\"Do not catch blind exception: `{name}`\\\"\\n              }\\n            },\\n            {\\n              \\\"defaultConfiguration\\\": {\\n                \\\"enabled\\\": true,\\n                \\\"level\\\": \\\"error\\\"\\n              },\\n              \\\"fullDescription\\\": {\\n                \\\"text\\\": \\\"## What it does\\\\nChecks for unused imports.\\\\n\\\\n## Why is this bad?\\\\nUnused imports add a performance overhead at runtime, and risk creating\\\\nimport cycles. They also increase the cognitive load of reading the code.\\\\n\\\\nIf an import statement is used to check for the availability or existence\\\\nof a module, consider using `importlib.util.find_spec` instead.\\\\n\\\\nIf an import statement is used to re-export a symbol as part of a module's\\\\npublic interface, consider using a \\\\\\\"redundant\\\\\\\" import alias, which\\\\ninstructs Ruff (and other tools) to respect the re-export, and avoid\\\\nmarking it as unused, as in:\\\\n\\\\n```python\\\\nfrom module import member as member\\\\n```\\\\n\\\\nAlternatively, you can use `__all__` to declare a symbol as part of the module's\\\\ninterface, as in:\\\\n\\\\n```python\\\\n# __init__.py\\\\nimport some_module\\\\n\\\\n__all__ = [\\\\\\\"some_module\\\\\\\"]\\\\n```\\\\n\\\\n## Preview\\\\nWhen [preview] is enabled (and certain simplifying assumptions\\\\nare met), we analyze all import statements for a given module\\\\nwhen determining whether an import is used, rather than simply\\\\nthe last of these statements. This can result in both different and\\\\nmore import statements being marked as unused.\\\\n\\\\nFor example, if a module consists of\\\\n\\\\n```python\\\\nimport a\\\\nimport a.b\\\\n```\\\\n\\\\nthen both statements are marked as unused under [preview], whereas\\\\nonly the second is marked as unused under stable behavior.\\\\n\\\\nAs another example, if a module consists of\\\\n\\\\n```python\\\\nimport a.b\\\\nimport a\\\\n\\\\na.b.foo()\\\\n```\\\\n\\\\nthen a diagnostic will be emitted for the second line under [preview],\\\\nwhereas no diagnostic is emitted under stable behavior.\\\\n\\\\nNote that this behavior is somewhat subjective and is designed\\\\nto conform to the developer's intuition rather than Python's actual\\\\nexecution. To wit, the statement `import a.b` automatically executes\\\\n`import a`, so in some sense `import a` is _always_ redundant\\\\nin the presence of `import a.b`.\\\\n\\\\n\\\\n## Fix safety\\\\n\\\\nFixes to remove unused imports are safe, except in `__init__.py` files.\\\\n\\\\nApplying fixes to `__init__.py` files is currently in preview. The fix offered depends on the\\\\ntype of the unused import. Ruff will suggest a safe fix to export first-party imports with\\\\neither a redundant alias or, if already present in the file, an `__all__` entry. If multiple\\\\n`__all__` declarations are present, Ruff will not offer a fix. Ruff will suggest an unsafe fix\\\\nto remove third-party and standard library imports -- the fix is unsafe because the module's\\\\ninterface changes.\\\\n\\\\nSee [this FAQ section](https://docs.astral.sh/ruff/faq/#how-does-ruff-determine-which-of-my-imports-are-first-party-third-party-etc)\\\\nfor more details on how Ruff\\\\ndetermines whether an import is first or third-party.\\\\n\\\\n## Example\\\\n\\\\n```python\\\\nimport numpy as np  # unused import\\\\n\\\\n\\\\ndef area(radius):\\\\n    return 3.14 * radius**2\\\\n```\\\\n\\\\nUse instead:\\\\n\\\\n```python\\\\ndef area(radius):\\\\n    return 3.14 * radius**2\\\\n```\\\\n\\\\nTo check the availability of a module, use `importlib.util.find_spec`:\\\\n\\\\n```python\\\\nfrom importlib.util import find_spec\\\\n\\\\nif find_spec(\\\\\\\"numpy\\\\\\\") is not None:\\\\n    print(\\\\\\\"numpy is installed\\\\\\\")\\\\nelse:\\\\n    print(\\\\\\\"numpy is not installed\\\\\\\")\\\\n```\\\\n\\\\n## Options\\\\n- `lint.ignore-init-module-imports`\\\\n- `lint.pyflakes.allowed-unused-imports`\\\\n\\\\n## References\\\\n- [Python documentation: `import`](https://docs.python.org/3/reference/simple_stmts.html#the-import-statement)\\\\n- [Python documentation: `importlib.util.find_spec`](https://docs.python.org/3/library/importlib.html#importlib.util.find_spec)\\\\n- [Typing documentation: interface conventions](https://typing.python.org/en/latest/spec/distributing.html#library-interface-public-and-private-symbols)\\\\n\\\\n[preview]: https://docs.astral.sh/ruff/preview/\\\\n\\\"\\n              },\\n              \\\"help\\\": {\\n                \\\"text\\\": \\\"`{name}` imported but unused; consider using `importlib.util.find_spec` to test for availability\\\"\\n              },\\n              \\\"helpUri\\\": \\\"https://docs.astral.sh/ruff/rules/unused-import\\\",\\n              \\\"id\\\": \\\"F401\\\",\\n              \\\"properties\\\": {\\n                \\\"id\\\": \\\"F401\\\",\\n                \\\"kind\\\": \\\"Pyflakes\\\",\\n                \\\"name\\\": \\\"unused-import\\\",\\n                \\\"problem.severity\\\": \\\"error\\\"\\n              },\\n              \\\"shortDescription\\\": {\\n                \\\"text\\\": \\\"`{name}` imported but unused; consider using `importlib.util.find_spec` to test for availability\\\"\\n              }\\n            }\\n          ],\\n          \\\"version\\\": \\\"0.17.6\\\"\\n        }\\n      }\\n    }\\n  ],\\n  \\\"version\\\": \\\"2.1.0\\\"\\n}\",",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8523_15_k_tool",
+      "item_number": 8523,
+      "question": "What does a reply that the caller's validator refuses do?",
+      "class": "K_TOOL",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "src/devops_cli/ai/client/unified.py",
+      "ref": "src/devops_cli/ai/client/unified.py:751",
+      "quote": "A reply the caller's validator refused comes back on `ReplyRejectedError`, so a caller",
+      "answer": "Raise `ReplyRejectedError` at once and send no second request. Keep this one rejection raise for the review analysis caller, which reads the refused reply.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_TOOL",
+            "answer": "Raise `ReplyRejectedError` at once and send no second request. Keep this one rejection raise for the review analysis caller, which reads the refused reply.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "src/devops_cli/ai/client/unified.py:751",
+                "quote": "A reply the caller's validator refused comes back on `ReplyRejectedError`, so a caller",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8658_1_k_rec",
+      "item_number": 8658,
+      "question": "How should ADR 0012 show its retirement?",
+      "class": "K_REC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "docs/adr/README.md",
+      "ref": "docs/adr/README.md:45",
+      "quote": "The body of a record is its text after the front matter, with no `Status History` section. After acceptance, a pull request changes an accepted or a superseded record only in these ways:",
+      "answer": "Keep the status `superseded` and the `superseded-by` link to ADR 0013, and add one dated `Living detail moved to` line to the Status History. The project has no `retired` status, and a superseded body cannot change.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_REC",
+            "answer": "Keep the status `superseded` and the `superseded-by` link to ADR 0013, and add one dated `Living detail moved to` line to the Status History. The project has no `retired` status, and a superseded body cannot change.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "docs/adr/README.md:45",
+                "quote": "The body of a record is its text after the front matter, with no `Status History` section. After acceptance, a pull request changes an accepted or a superseded record only in these ways:",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8658_2_k_rec",
+      "item_number": 8658,
+      "question": "Where do the live points from ADR 0012 go?",
+      "class": "K_REC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "docs/adr/0050-release-please-drafts-and-auto-merges-releases.md",
+      "ref": "docs/adr/0050-release-please-drafts-and-auto-merges-releases.md:38",
+      "quote": "- **Auto-merge safety net and static guards.** Urgent fixes (`release-now`, `priority/p0-critical`, or `scope/security` with `priority/p1-high`) and pushes via the release App enable auto-merge. Every 6 hours, [`.github/workflows/release-merge.yml`](../../.github/workflows/release-merge.yml) runs `devops_cli.release.merge_candidate` on static guards alone (open non-draft PR, release App author, `release-please--branches--main` in-repo branch, `autorelease: pending` without `hold-release`, valid semver title, and compare diff restricted to `RELEASE_FILES`), then runs `gh pr merge --auto --squash --match-head-commit`. `Tests on Main` runs `devops_cli.release.release_files` from the base commit, and workflow contracts forbid skipping required checks `Static Analysis`, `Tests & Coverage`, and `Semantic PR title` on `pull_request`.",
+      "answer": "They already sit in the records that own them. ADR 0050 holds the release-please keys and the live squash settings, ADR 0043 holds the required checks, and the Status History of ADR 0025 holds the Pages fact. The change adds no text to those records.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_REC",
+            "answer": "They already sit in the records that own them. ADR 0050 holds the release-please keys and the live squash settings, ADR 0043 holds the required checks, and the Status History of ADR 0025 holds the Pages fact. The change adds no text to those records.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "docs/adr/0050-release-please-drafts-and-auto-merges-releases.md:38",
+                "quote": "- **Auto-merge safety net and static guards.** Urgent fixes (`release-now`, `priority/p0-critical`, or `scope/security` with `priority/p1-high`) and pushes via the release App enable auto-merge. Every 6 hours, [`.github/workflows/release-merge.yml`](../../.github/workflows/release-merge.yml) runs `devops_cli.release.merge_candidate` on static guards alone (open non-draft PR, release App author, `release-please--branches--main` in-repo branch, `autorelease: pending` without `hold-release`, valid semver title, and compare diff restricted to `RELEASE_FILES`), then runs `gh pr merge --auto --squash --match-head-commit`. `Tests on Main` runs `devops_cli.release.release_files` from the base commit, and workflow contracts forbid skipping required checks `Static Analysis`, `Tests & Coverage`, and `Semantic PR title` on `pull_request`.",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8658_3_k_rec",
+      "item_number": 8658,
+      "question": "Which record is the release record?",
+      "class": "K_REC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "docs/adr/0050-release-please-drafts-and-auto-merges-releases.md",
+      "ref": "docs/adr/0050-release-please-drafts-and-auto-merges-releases.md:11",
+      "quote": "# Release-please drafts releases and release-merge arms auto-merge",
+      "answer": "ADR 0050, `docs/adr/0050-release-please-drafts-and-auto-merges-releases.md`. It supersedes ADR 0013 and consolidates the active release rules.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_REC",
+            "answer": "ADR 0050, `docs/adr/0050-release-please-drafts-and-auto-merges-releases.md`. It supersedes ADR 0013 and consolidates the active release rules.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "docs/adr/0050-release-please-drafts-and-auto-merges-releases.md:11",
+                "quote": "# Release-please drafts releases and release-merge arms auto-merge",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8658_4_k_rec",
+      "item_number": 8658,
+      "question": "Which record is the merge-gate record?",
+      "class": "K_REC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "docs/adr/0043-required-checks-and-main-ruleset-gate-merges.md",
+      "ref": "docs/adr/0043-required-checks-and-main-ruleset-gate-merges.md:11",
+      "quote": "# Required checks and main ruleset gate merges",
+      "answer": "ADR 0043, `docs/adr/0043-required-checks-and-main-ruleset-gate-merges.md`. It supersedes ADR 0004 and ADR 0014 and holds the required checks.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_REC",
+            "answer": "ADR 0043, `docs/adr/0043-required-checks-and-main-ruleset-gate-merges.md`. It supersedes ADR 0004 and ADR 0014 and holds the required checks.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "docs/adr/0043-required-checks-and-main-ruleset-gate-merges.md:11",
+                "quote": "# Required checks and main ruleset gate merges",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8529_5_k_rec",
+      "item_number": 8529,
+      "question": "Which option text should `rejects()` skip as deferred?",
+      "class": "K_REC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "docs/adr/README.md",
+      "ref": "docs/adr/README.md:132",
+      "quote": "- **Option 3**: deferred until <condition>.",
+      "answer": "Skip the documented form `deferred until <condition>.` only. Keep the legacy ADR 0018 option, which does not use that form, as the census replay expects.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_REC",
+            "answer": "Skip the documented form `deferred until <condition>.` only. Keep the legacy ADR 0018 option, which does not use that form, as the census replay expects.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "docs/adr/README.md:132",
+                "quote": "- **Option 3**: deferred until <condition>.",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8476_6_k_rec",
+      "item_number": 8476,
+      "question": "Which issue does a proposed ADR record name when one pull request writes several records?",
+      "class": "K_REC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "docs/adr/README.md",
+      "ref": "docs/adr/README.md:39",
+      "quote": "1. An agent writes a new record with `status: proposed` and `decision-makers: [owner]`, in a draft pull request.",
+      "answer": "Name the issue of the pull request that writes the record. The active change folder is `<issue>-<slug>`, and the rule must find that folder. The issue that asked for the decision stays in the More Information section.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_REC",
+            "answer": "Name the issue of the pull request that writes the record. The active change folder is `<issue>-<slug>`, and the rule must find that folder. The issue that asked for the decision stays in the More Information section.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "docs/adr/README.md:39",
+                "quote": "1. An agent writes a new record with `status: proposed` and `decision-makers: [owner]`, in a draft pull request.",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8476_7_k_rec",
+      "item_number": 8476,
+      "question": "Which records does the rumdl MD043 template hook cover?",
+      "class": "K_REC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "docs/adr/README.md",
+      "ref": "docs/adr/README.md:88",
+      "quote": "The test fails for each record with `kind: tool` that lacks the section or one label. No record of an earlier number is exempt, because no record set the key before the rule. A record without the key has no such section. An accepted record cannot get the key later, because the key is a change of its front matter that the rules above do not allow.",
+      "answer": "Limit the hook to ADR records after ADR 0055. The frozen bodies of ADR 0051 to ADR 0055 already hold `## Leaving the Tool`, and a required heading list without that section fails them. The README template still gives the section for a later record with `kind: tool`.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_REC",
+            "answer": "Limit the hook to ADR records after ADR 0055. The frozen bodies of ADR 0051 to ADR 0055 already hold `## Leaving the Tool`, and a required heading list without that section fails them. The README template still gives the section for a later record with `kind: tool`.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "docs/adr/README.md:88",
+                "quote": "The test fails for each record with `kind: tool` that lacks the section or one label. No record of an earlier number is exempt, because no record set the key before the rule. A record without the key has no such section. An accepted record cannot get the key later, because the key is a change of its front matter that the rules above do not allow.",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8473_8_k_rec",
+      "item_number": 8473,
+      "question": "Which part of the census does this item deliver?",
+      "class": "K_REC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "docs/adr/README.md",
+      "ref": "docs/adr/README.md:55",
+      "quote": "`## Status History` is the last section of a record. A record gets it with its first line. When a pull request makes a fact of a record wrong, the same pull request adds the line (AGENTS.md rule 8). Each line has 30 words or fewer after its date, in one of these forms:",
+      "answer": "This item adds the five Status History lines and the guard. The body requires the lines, and AGENTS.md rule 8 requires the fix of a wrong document in the same pull request. The guard reads only the change, so the five paths that are already gone do not fail it.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_REC",
+            "answer": "This item adds the five Status History lines and the guard. The body requires the lines, and AGENTS.md rule 8 requires the fix of a wrong document in the same pull request. The guard reads only the change, so the five paths that are already gone do not fail it.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "docs/adr/README.md:55",
+                "quote": "`## Status History` is the last section of a record. A record gets it with its first line. When a pull request makes a fact of a record wrong, the same pull request adds the line (AGENTS.md rule 8). Each line has 30 words or fewer after its date, in one of these forms:",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8473_9_k_rec",
+      "item_number": 8473,
+      "question": "What form does a Status History line take?",
+      "class": "K_REC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "docs/adr/README.md",
+      "ref": "docs/adr/README.md:55",
+      "quote": "`## Status History` is the last section of a record. A record gets it with its first line. When a pull request makes a fact of a record wrong, the same pull request adds the line (AGENTS.md rule 8). Each line has 30 words or fewer after its date, in one of these forms:",
+      "answer": "A line under `## Status History` gives a date and 30 words or fewer, in the form that `docs/adr/README.md` gives. The line names the new path or says that the file is gone, and gives the pull request number.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_REC",
+            "answer": "A line under `## Status History` gives a date and 30 words or fewer, in the form that `docs/adr/README.md` gives. The line names the new path or says that the file is gone, and gives the pull request number.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "docs/adr/README.md:55",
+                "quote": "`## Status History` is the last section of a record. A record gets it with its first line. When a pull request makes a fact of a record wrong, the same pull request adds the line (AGENTS.md rule 8). Each line has 30 words or fewer after its date, in one of these forms:",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8453_10_k_rec",
+      "item_number": 8453,
+      "question": "How should ADR 0010 record the removed workflow citation?",
+      "class": "K_REC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "docs/adr/README.md",
+      "ref": "docs/adr/README.md:45",
+      "quote": "The body of a record is its text after the front matter, with no `Status History` section. After acceptance, a pull request changes an accepted or a superseded record only in these ways:",
+      "answer": "Add one Status History line. Use the text `Fact out of date: the Copilot setup workflow is deleted (#8453).` Place it after any existing `Superseded by` line.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_REC",
+            "answer": "Add one Status History line. Use the text `Fact out of date: the Copilot setup workflow is deleted (#8453).` Place it after any existing `Superseded by` line.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "docs/adr/README.md:45",
+                "quote": "The body of a record is its text after the front matter, with no `Status History` section. After acceptance, a pull request changes an accepted or a superseded record only in these ways:",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8374_11_k_rec",
+      "item_number": 8374,
+      "question": "Which labels does a row pod carry?",
+      "class": "K_REC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "docs/adr/0022-one-repository-reference-names-the-objects-labels-and-keys-of-each-repository.md",
+      "ref": "docs/adr/0022-one-repository-reference-names-the-objects-labels-and-keys-of-each-repository.md:69",
+      "quote": "Each Service Job, Workflow and pod carries these keys. A Workflow carries them in `metadata.labels` and in `spec.podMetadata.labels`.",
+      "answer": "Each Service Job, Workflow and pod carries `app.kubernetes.io/component: roadmap-<row>`, `roadmap.devops-cli/owner` and `roadmap.devops-cli/repo`; the runner sets them on the Job and on the pod template. No label value holds `/`, so the panel joins the two labels.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_REC",
+            "answer": "Each Service Job, Workflow and pod carries `app.kubernetes.io/component: roadmap-<row>`, `roadmap.devops-cli/owner` and `roadmap.devops-cli/repo`; the runner sets them on the Job and on the pod template. No label value holds `/`, so the panel joins the two labels.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "docs/adr/0022-one-repository-reference-names-the-objects-labels-and-keys-of-each-repository.md:69",
+                "quote": "Each Service Job, Workflow and pod carries these keys. A Workflow carries them in `metadata.labels` and in `spec.podMetadata.labels`.",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8345_12_k_rec",
+      "item_number": 8345,
+      "question": "Does the new ADR supersede ADR 0038?",
+      "class": "K_REC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "docs/adr/0038-owner-decisions-on-what-agents-may-do.md",
+      "ref": "docs/adr/0038-owner-decisions-on-what-agents-may-do.md:13",
+      "quote": "Five standing owner decisions govern agent authority across the cluster, design questions, project commands, releases, and bot-filed items. Today those decisions sit across `AGENTS.md`, `CONTRIBUTING.md`, ADR 0013, and archived changes. No single record holds all five dates and limits, and `k8s/README.md` previously stated only a read-only agent identity.",
+      "answer": "No, not in this issue. The new record cites ADR 0038 and the later owner decisions in `SECURITY.md`. The lane follow-up `fix(roadmap): read owner decisions from SECURITY.md, not ADR 0038` moves the source of `src/devops_cli/roadmap/resolve.py`.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_REC",
+            "answer": "No, not in this issue. The new record cites ADR 0038 and the later owner decisions in `SECURITY.md`. The lane follow-up `fix(roadmap): read owner decisions from SECURITY.md, not ADR 0038` moves the source of `src/devops_cli/roadmap/resolve.py`.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "docs/adr/0038-owner-decisions-on-what-agents-may-do.md:13",
+                "quote": "Five standing owner decisions govern agent authority across the cluster, design questions, project commands, releases, and bot-filed items. Today those decisions sit across `AGENTS.md`, `CONTRIBUTING.md`, ADR 0013, and archived changes. No single record holds all five dates and limits, and `k8s/README.md` previously stated only a read-only agent identity.",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8310_13_k_rec",
+      "item_number": 8310,
+      "question": "Which ADR records the new rule?",
+      "class": "K_REC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "docs/adr/README.md",
+      "ref": "docs/adr/README.md:45",
+      "quote": "The body of a record is its text after the front matter, with no `Status History` section. After acceptance, a pull request changes an accepted or a superseded record only in these ways:",
+      "answer": "A new ADR with the next free number amends ADR 0013, and its front matter holds `amends: [\"0013\"]`. ADR 0013 adds the new number to `amended-by` and a Status History line. ADR 0012 stays unchanged because it is superseded.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_REC",
+            "answer": "A new ADR with the next free number amends ADR 0013, and its front matter holds `amends: [\"0013\"]`. ADR 0013 adds the new number to `amended-by` and a Status History line. ADR 0012 stays unchanged because it is superseded.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "docs/adr/README.md:45",
+                "quote": "The body of a record is its text after the front matter, with no `Status History` section. After acceptance, a pull request changes an accepted or a superseded record only in these ways:",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8310_14_k_rec",
+      "item_number": 8310,
+      "question": "Who writes the new ADR, and with which status?",
+      "class": "K_REC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "docs/adr/README.md",
+      "ref": "docs/adr/README.md:39",
+      "quote": "1. An agent writes a new record with `status: proposed` and `decision-makers: [owner]`, in a draft pull request.",
+      "answer": "An agent writes it with `status: proposed` and `decision-makers: [owner]` in the draft pull request. No person writes it before the code. When the checks pass, the agent sets `status: accepted` and `body-hash`, as `docs/adr/README.md` says.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_REC",
+            "answer": "An agent writes it with `status: proposed` and `decision-makers: [owner]` in the draft pull request. No person writes it before the code. When the checks pass, the agent sets `status: accepted` and `body-hash`, as `docs/adr/README.md` says.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "docs/adr/README.md:39",
+                "quote": "1. An agent writes a new record with `status: proposed` and `decision-makers: [owner]`, in a draft pull request.",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8283_15_k_rec",
+      "item_number": 8283,
+      "question": "What does the `shadow` mode change?",
+      "class": "K_REC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "docs/adr/0020-a-decision-point-is-a-unit-of-a-workflow-with-a-resolver-chain-and-a-rule-goes-before-a-decision-model.md",
+      "ref": "docs/adr/0020-a-decision-point-is-a-unit-of-a-workflow-with-a-resolver-chain-and-a-rule-goes-before-a-decision-model.md:55",
+      "quote": "A point returns a band and never a text. The generation model still writes every plan, every code edit and every finding.",
+      "answer": "Nothing. The point records its band and keeps the answer; a point returns a band and never a text.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_REC",
+            "answer": "Nothing. The point records its band and keeps the answer; a point returns a band and never a text.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "docs/adr/0020-a-decision-point-is-a-unit-of-a-workflow-with-a-resolver-chain-and-a-rule-goes-before-a-decision-model.md:55",
+                "quote": "A point returns a band and never a text. The generation model still writes every plan, every code edit and every finding.",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8579_1_k_doc",
+      "item_number": 8579,
+      "question": "Where does the count of 144 lane threads come from?",
+      "class": "K_DOC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "docs/CLUSTER.md",
+      "ref": "docs/CLUSTER.md:60",
+      "quote": "17. Each row of the due table runs in a lane of its own, and the name of the lane is the name of the row (#1532, #5553). A lane is one worker with one trigger queue for each repository, and it runs one round at a time. Lanes do not wait for each other: a long stage round delays no refine round of the same repository. A lane with a row that needs files works in its own clone, `lanes/<lane>` in the directory of the repository, so no two lanes share a working tree. The setting `service.lanes` puts rows into a shared lane, for example `{model: [stage, refine]}`: the rows of a shared lane run one after the other in the order of the table, and each row that no lane names keeps a lane of its own. The Service reads the setting when it starts, so a change needs a restart, and it refuses an unknown row, a row in two lanes and a lane name of another row. When the Service starts, it removes the clones under `lanes/` and the snapshots `listing-<lane>` of the lanes that it does not run, and the clones `clone`, `model-clone` and `triage-clone` of the three earlier lanes. The rows that call no model are `metrics`, `implement`, `watch`, `retitle`, `stage`, `cleanup`, `open`, `release_comments`, `redeliver`, `onboard`, `incident`, `inherit`, `github_status` and `cloudflare_status`, in that order. The row `cleanup` deletes the orphan, rejected and App-only branches and judges the closed plan pull requests with no model call, and the row `stage` plans only. It is due every 11 minutes and on a first run, and `devops roadmap step cleanup` runs the same code. The row `metrics` reads the project metrics. The rows `github_status` and `cloudflare_status` each read one status page, need no clone, and are due every 13 minutes and on a first run (#4052). A read that fails fails its own row: the row counts `error` in `devops_cli_service_jobs_total`, writes no stamp to `schedule.json`, and the alert `RoadmapServiceJobsFailing` names the row when every round of the row failed for 1 hour. The other rows are not affected. Then come `intake`, and the rows that call a model, `refine`, `alternatives` and `split`, in that order. A webhook makes a row due when its `batch_keys` hold the key: `refine` takes `edited`, `labeled` and `unlabeled`, `retitle` takes `edited`, and `stage` and `implement` take `labeled`, `unlabeled` and `closed` (#4412). The ConfigMap sets the same chat model for all lanes (item 19). A poll and a webhook go to each lane. The lanes share the file `schedule.json` of the repository, the ledger `service-failures.json`, the hourly GitHub budget, the slots of `service.model_call_concurrency` and the lock that each write of an item's job record takes (#2757). When intake places a critical fix or P0 item, it writes a `refine_due` timestamp to `schedule.json` so refinement becomes due in the next round of the lane of `refine`; the timestamp is written even when the write of another candidate of the same round failed. An Item that a person changed between the plan and the write of intake is not a failed placement: nothing is written for it, the round does not fail, and the next round decides the candidate again (#4042). A `schedule.json` that exists and cannot be read fails the round with an error that names the file, and no row runs. A person repairs or removes the file; a removed file makes every row due once (#4042). The label `lane` of `devops_cli_service_jobs_total`, `devops_cli_service_job_seconds_total`, `devops_cli_service_queue_depth` and `devops_cli_roadmap_row_seconds` is the name of the lane, which is the name of the row unless `service.lanes` groups it. The label `row` of `devops_cli_service_jobs_total` is the name of the row that ended, and the label `result` is `success`, `error` or `stopped` (the stop of the Service ended the row). The label `row` of `devops_cli_github_requests_total`, `devops_cli_service_job_suspended` and `devops_cli_service_job_retry_after_seconds` is the name of the row; the two gauges of the ledger have no label `lane`, as row names are unique.",
+      "answer": "`LaneWorker.start` starts one long-lived thread for each repository and lane, and the Service ran 144 threads named `service-worker-*` in the measured pod.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_DOC",
+            "answer": "`LaneWorker.start` starts one long-lived thread for each repository and lane, and the Service ran 144 threads named `service-worker-*` in the measured pod.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "docs/CLUSTER.md:60",
+                "quote": "17. Each row of the due table runs in a lane of its own, and the name of the lane is the name of the row (#1532, #5553). A lane is one worker with one trigger queue for each repository, and it runs one round at a time. Lanes do not wait for each other: a long stage round delays no refine round of the same repository. A lane with a row that needs files works in its own clone, `lanes/<lane>` in the directory of the repository, so no two lanes share a working tree. The setting `service.lanes` puts rows into a shared lane, for example `{model: [stage, refine]}`: the rows of a shared lane run one after the other in the order of the table, and each row that no lane names keeps a lane of its own. The Service reads the setting when it starts, so a change needs a restart, and it refuses an unknown row, a row in two lanes and a lane name of another row. When the Service starts, it removes the clones under `lanes/` and the snapshots `listing-<lane>` of the lanes that it does not run, and the clones `clone`, `model-clone` and `triage-clone` of the three earlier lanes. The rows that call no model are `metrics`, `implement`, `watch`, `retitle`, `stage`, `cleanup`, `open`, `release_comments`, `redeliver`, `onboard`, `incident`, `inherit`, `github_status` and `cloudflare_status`, in that order. The row `cleanup` deletes the orphan, rejected and App-only branches and judges the closed plan pull requests with no model call, and the row `stage` plans only. It is due every 11 minutes and on a first run, and `devops roadmap step cleanup` runs the same code. The row `metrics` reads the project metrics. The rows `github_status` and `cloudflare_status` each read one status page, need no clone, and are due every 13 minutes and on a first run (#4052). A read that fails fails its own row: the row counts `error` in `devops_cli_service_jobs_total`, writes no stamp to `schedule.json`, and the alert `RoadmapServiceJobsFailing` names the row when every round of the row failed for 1 hour. The other rows are not affected. Then come `intake`, and the rows that call a model, `refine`, `alternatives` and `split`, in that order. A webhook makes a row due when its `batch_keys` hold the key: `refine` takes `edited`, `labeled` and `unlabeled`, `retitle` takes `edited`, and `stage` and `implement` take `labeled`, `unlabeled` and `closed` (#4412). The ConfigMap sets the same chat model for all lanes (item 19). A poll and a webhook go to each lane. The lanes share the file `schedule.json` of the repository, the ledger `service-failures.json`, the hourly GitHub budget, the slots of `service.model_call_concurrency` and the lock that each write of an item's job record takes (#2757). When intake places a critical fix or P0 item, it writes a `refine_due` timestamp to `schedule.json` so refinement becomes due in the next round of the lane of `refine`; the timestamp is written even when the write of another candidate of the same round failed. An Item that a person changed between the plan and the write of intake is not a failed placement: nothing is written for it, the round does not fail, and the next round decides the candidate again (#4042). A `schedule.json` that exists and cannot be read fails the round with an error that names the file, and no row runs. A person repairs or removes the file; a removed file makes every row due once (#4042). The label `lane` of `devops_cli_service_jobs_total`, `devops_cli_service_job_seconds_total`, `devops_cli_service_queue_depth` and `devops_cli_roadmap_row_seconds` is the name of the lane, which is the name of the row unless `service.lanes` groups it. The label `row` of `devops_cli_service_jobs_total` is the name of the row that ended, and the label `result` is `success`, `error` or `stopped` (the stop of the Service ended the row). The label `row` of `devops_cli_github_requests_total`, `devops_cli_service_job_suspended` and `devops_cli_service_job_retry_after_seconds` is the name of the row; the two gauges of the ledger have no label `lane`, as row names are unique.",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8551_2_k_doc",
+      "item_number": 8551,
+      "question": "Does `_LOST_CONNECTION` hold `httpx2.ConnectError` and `httpx2.ConnectTimeout`?",
+      "class": "K_DOC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "openspec/specs/github-session-retry/spec.md",
+      "ref": "openspec/specs/github-session-retry/spec.md:49",
+      "quote": "The GitHub session SHALL send a GET again after `httpx2.ConnectError` or `httpx2.ConnectTimeout`, with jittered backoff, at most `DEFAULT_GH_MAX_RETRIES` more times for each gidgethub attempt, after the same ledger wait.",
+      "answer": "Yes. `_LOST_CONNECTION` at `src/devops_cli/github/session_transport.py:120-126` holds both classes, so `_request` sends a GET again after a failed connect. The spec `openspec/specs/github-session-retry/spec.md:49` states the same rule.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_DOC",
+            "answer": "Yes. `_LOST_CONNECTION` at `src/devops_cli/github/session_transport.py:120-126` holds both classes, so `_request` sends a GET again after a failed connect. The spec `openspec/specs/github-session-retry/spec.md:49` states the same rule.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "openspec/specs/github-session-retry/spec.md:49",
+                "quote": "The GitHub session SHALL send a GET again after `httpx2.ConnectError` or `httpx2.ConnectTimeout`, with jittered backoff, at most `DEFAULT_GH_MAX_RETRIES` more times for each gidgethub attempt, after the same ledger wait.",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8540_3_k_doc",
+      "item_number": 8540,
+      "question": "Does any Job, workflow, script or document run a confirmed step of the three commands with no `--phase` in a runner?",
+      "class": "K_DOC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "k8s/devops/roadmap-service/admissionpolicy.yaml",
+      "ref": "k8s/devops/roadmap-service/admissionpolicy.yaml:118",
+      "quote": "message: On the three containers, the args of each container must end with --phase and its name and --work /run/roadmap, with no other --phase or --work.",
+      "answer": "The sources show none. Each container of a runner Job gets `--phase <name> --work /run/roadmap`, and the admission policy `roadmap-service-jobs` pins those args. #8280 removed `all` from stage. `apply_implement` has one caller, `src/devops_cli/commands/roadmap_jobs.py`.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_DOC",
+            "answer": "The sources show none. Each container of a runner Job gets `--phase <name> --work /run/roadmap`, and the admission policy `roadmap-service-jobs` pins those args. #8280 removed `all` from stage. `apply_implement` has one caller, `src/devops_cli/commands/roadmap_jobs.py`.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "k8s/devops/roadmap-service/admissionpolicy.yaml:118",
+                "quote": "message: On the three containers, the args of each container must end with --phase and its name and --work /run/roadmap, with no other --phase or --work.",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8540_4_k_doc",
+      "item_number": 8540,
+      "question": "Which documents change, and which command proves them?",
+      "class": "K_DOC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "SECURITY.md",
+      "ref": "SECURITY.md:56",
+      "quote": "- **The risk that stays.** The token is in the environment of a child while it runs, so a process of the same user can read it. In the runner Job, only `prepare` and `publish` hold a token, and neither runs a program of the branch. `--phase all` runs the three phases in one process, next to the App key. It runs only where `require_runner` passes, and the runner Job gives each container its own `--phase`, which the admission policy `roadmap-service-jobs` pins for a Job of the Service.",
+      "answer": "`SECURITY.md:56` loses its `--phase all` sentence. ADR 0054 gets a Status History line for the removal of its Bad consequence. `uv run devops docs generate` rewrites `docs/CLI_REFERENCE.md`, and `uv run devops docs check` proves the three documents.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_DOC",
+            "answer": "`SECURITY.md:56` loses its `--phase all` sentence. ADR 0054 gets a Status History line for the removal of its Bad consequence. `uv run devops docs generate` rewrites `docs/CLI_REFERENCE.md`, and `uv run devops docs check` proves the three documents.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "SECURITY.md:56",
+                "quote": "- **The risk that stays.** The token is in the environment of a child while it runs, so a process of the same user can read it. In the runner Job, only `prepare` and `publish` hold a token, and neither runs a program of the branch. `--phase all` runs the three phases in one process, next to the App key. It runs only where `require_runner` passes, and the runner Job gives each container its own `--phase`, which the admission policy `roadmap-service-jobs` pins for a Job of the Service.",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8480_5_k_doc",
+      "item_number": 8480,
+      "question": "Does the working set stay flat for 6 hours?",
+      "class": "K_DOC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "k8s/devops/roadmap-service/deployment.yaml",
+      "ref": "k8s/devops/roadmap-service/deployment.yaml:208",
+      "quote": "# 6-hour flat check. The working set still grew (#8480, #8213, #7899) and the",
+      "answer": "No. The comment in the manifest records that the working set still grew (#8480, #8213, #7899), so the 100 MiB flat check fails.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_DOC",
+            "answer": "No. The comment in the manifest records that the working set still grew (#8480, #8213, #7899), so the 100 MiB flat check fails.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "k8s/devops/roadmap-service/deployment.yaml:208",
+                "quote": "# 6-hour flat check. The working set still grew (#8480, #8213, #7899) and the",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8472_6_k_doc",
+      "item_number": 8472,
+      "question": "Which authors does the alternatives selection keep?",
+      "class": "K_DOC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "docs/roadmap/alternatives.md",
+      "ref": "docs/roadmap/alternatives.md:181",
+      "quote": "A run takes open New and Ready items that a trusted author opened. A trusted author is a person with write access, the Service App's bot or `github-actions[bot]`. A run takes an item of a bot only with the approval of the review of refine.",
+      "answer": "`is_trusted` keeps a person with write access, the Service App bot and `github-actions[bot]`. The selection leaves out an item of another bot or of an account without write access.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_DOC",
+            "answer": "`is_trusted` keeps a person with write access, the Service App bot and `github-actions[bot]`. The selection leaves out an item of another bot or of an account without write access.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "docs/roadmap/alternatives.md:181",
+                "quote": "A run takes open New and Ready items that a trusted author opened. A trusted author is a person with write access, the Service App's bot or `github-actions[bot]`. A run takes an item of a bot only with the approval of the review of refine.",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8472_7_k_doc",
+      "item_number": 8472,
+      "question": "How long does the first pass over the 97 bot items take?",
+      "class": "K_DOC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "docs/roadmap/alternatives.md",
+      "ref": "docs/roadmap/alternatives.md:183",
+      "quote": "A run takes first the items with no check, lowest number first. Then it takes the items whose check is older than `roadmap.alternatives.recheck_days`, or whose text changed since, or, for an item of no skip class, whose `alternatives.adr_hash` differs from the hash of the ADRs at HEAD or is not recorded. The setting `roadmap.alternatives.first_pass_limit` (20 by default) caps the run while an item has no check. The setting `roadmap.alternatives.limit` (5 by default) caps the run after, when every item has a check. `--limit` replaces both for one run. The row runs about six times a day, so a first pass of 141 items takes about a day and a half.",
+      "answer": "`roadmap.alternatives.first_pass_limit` is 20 by default, and the row runs about six times a day. About 97 items therefore take about a day.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_DOC",
+            "answer": "`roadmap.alternatives.first_pass_limit` is 20 by default, and the row runs about six times a day. About 97 items therefore take about a day.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "docs/roadmap/alternatives.md:183",
+                "quote": "A run takes first the items with no check, lowest number first. Then it takes the items whose check is older than `roadmap.alternatives.recheck_days`, or whose text changed since, or, for an item of no skip class, whose `alternatives.adr_hash` differs from the hash of the ADRs at HEAD or is not recorded. The setting `roadmap.alternatives.first_pass_limit` (20 by default) caps the run while an item has no check. The setting `roadmap.alternatives.limit` (5 by default) caps the run after, when every item has a check. `--limit` replaces both for one run. The row runs about six times a day, so a first pass of 141 items takes about a day and a half.",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8472_8_k_doc",
+      "item_number": 8472,
+      "question": "How does an agent unblock #8090 before the release?",
+      "class": "K_DOC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "docs/commands/roadmap.md",
+      "ref": "docs/commands/roadmap.md:87",
+      "quote": "| `--item` | `integer` | - | Specific issue number to check instead of selecting. Alternatives checks it when it is open, whoever opened it and whatever its status, even when its check is current. |",
+      "answer": "`devops roadmap alternatives --item 8090` checks one item, whoever opened it and whatever its status. That command records the check that refine needs for #8090 now.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_DOC",
+            "answer": "`devops roadmap alternatives --item 8090` checks one item, whoever opened it and whatever its status. That command records the check that refine needs for #8090 now.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "docs/commands/roadmap.md:87",
+                "quote": "| `--item` | `integer` | - | Specific issue number to check instead of selecting. Alternatives checks it when it is open, whoever opened it and whatever its status, even when its check is current. |",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8469_9_k_doc",
+      "item_number": 8469,
+      "question": "Which requirement does the change modify?",
+      "class": "K_DOC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "openspec/specs/roadmap-item-labels/spec.md",
+      "ref": "openspec/specs/roadmap-item-labels/spec.md:9",
+      "quote": "The roadmap store SHALL read an Item's Status, Priority, Value and Effort each from one label family: the label is the field's name and the value in lower case, with a hyphen for each space, such as `status/in-progress` for the Status `In Progress`. A field SHALL have no value when the issue holds no label of its family.",
+      "answer": "`An Item is an issue with a priority label` in `openspec/specs/roadmap-item-labels/spec.md`. The change holds the only MODIFIED of it.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_DOC",
+            "answer": "`An Item is an issue with a priority label` in `openspec/specs/roadmap-item-labels/spec.md`. The change holds the only MODIFIED of it.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "openspec/specs/roadmap-item-labels/spec.md:9",
+                "quote": "The roadmap store SHALL read an Item's Status, Priority, Value and Effort each from one label family: the label is the field's name and the value in lower case, with a hyphen for each space, such as `status/in-progress` for the Status `In Progress`. A field SHALL have no value when the issue holds no label of its family.",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8463_10_k_doc",
+      "item_number": 8463,
+      "question": "Does the collector give a setting that names or separates the writer?",
+      "class": "K_DOC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "docs/TELEMETRY.md",
+      "ref": "docs/TELEMETRY.md:51",
+      "quote": "`otelcol_deltatocumulative_datapoints{error!=\"\"}` counts the dropped points.",
+      "answer": "No. A stream is the set of points with the same resource and datapoint attributes, so the writers of one stream stay together. The self-metric carries only the `error` label, and the alternatives check found no tool and no setting.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_DOC",
+            "answer": "No. A stream is the set of points with the same resource and datapoint attributes, so the writers of one stream stay together. The self-metric carries only the `error` label, and the alternatives check found no tool and no setting.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "docs/TELEMETRY.md:51",
+                "quote": "`otelcol_deltatocumulative_datapoints{error!=\"\"}` counts the dropped points.",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8460_11_k_doc",
+      "item_number": 8460,
+      "question": "Where does the change record the cause?",
+      "class": "K_DOC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "docs/CLUSTER.md",
+      "ref": "docs/CLUSTER.md:287",
+      "quote": "- **The hourly limit.** `prHourlyLimit` 2 (the default of Renovate 45, set nowhere in the project) did not hold back creation in the first full week: 11 pull requests opened between 20:18 and 20:21 UTC on 2026-11-23. The Dependency Dashboard has no section for rate-limited updates. So the limit stopped no pull request that the backlog needed. The cause of the burst is not known.",
+      "answer": "In the paragraph `The hourly limit` of `docs/CLUSTER.md`. That paragraph holds the sentence `The cause of the burst is not known.`",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_DOC",
+            "answer": "In the paragraph `The hourly limit` of `docs/CLUSTER.md`. That paragraph holds the sentence `The cause of the burst is not known.`",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "docs/CLUSTER.md:287",
+                "quote": "- **The hourly limit.** `prHourlyLimit` 2 (the default of Renovate 45, set nowhere in the project) did not hold back creation in the first full week: 11 pull requests opened between 20:18 and 20:21 UTC on 2026-11-23. The Dependency Dashboard has no section for rate-limited updates. So the limit stopped no pull request that the backlog needed. The cause of the burst is not known.",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8454_12_k_doc",
+      "item_number": 8454,
+      "question": "What does the `release_comments` row post on a closed issue that a release carries?",
+      "class": "K_DOC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "openspec/specs/roadmap-release-comments/spec.md",
+      "ref": "openspec/specs/roadmap-release-comments/spec.md:54",
+      "quote": "The row SHALL post `Live since <time>` on an issue of a release only when Deployment `roadmap-service` runs the digest that the tag of the release names for the `service` image and CronJob `devops-cli-runner` runs the digest for the `runner` image. The time is the time of the round in UTC to the minute. The comment SHALL start with the line `<!-- devops roadmap release <tag> live -->`, and the row SHALL post it once.",
+      "answer": "It posts `Released in <tag>` on each closed issue of the release. It posts `Live since <time>` once the Service and runner image digests of the release run in the cluster.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_DOC",
+            "answer": "It posts `Released in <tag>` on each closed issue of the release. It posts `Live since <time>` once the Service and runner image digests of the release run in the cluster.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "openspec/specs/roadmap-release-comments/spec.md:54",
+                "quote": "The row SHALL post `Live since <time>` on an issue of a release only when Deployment `roadmap-service` runs the digest that the tag of the release names for the `service` image and CronJob `devops-cli-runner` runs the digest for the `runner` image. The time is the time of the round in UTC to the minute. The comment SHALL start with the line `<!-- devops roadmap release <tag> live -->`, and the row SHALL post it once.",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8451_13_k_doc",
+      "item_number": 8451,
+      "question": "Should the `lock` stage keep `/lock/dev.txt`?",
+      "class": "K_DOC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": ".github/workflows/service-image-test.yml",
+      "ref": ".github/workflows/service-image-test.yml:75",
+      "quote": "target: service-test",
+      "answer": "Yes. The `service-test` stage reads `/lock/dev.txt`, and `.github/workflows/service-image-test.yml` builds that stage. The change deletes only `/lock/stub`.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_DOC",
+            "answer": "Yes. The `service-test` stage reads `/lock/dev.txt`, and `.github/workflows/service-image-test.yml` builds that stage. The change deletes only `/lock/stub`.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": ".github/workflows/service-image-test.yml:75",
+                "quote": "target: service-test",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8447_14_k_doc",
+      "item_number": 8447,
+      "question": "Which pods carry the label `browser-client: \"true\"` today?",
+      "class": "K_DOC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "k8s/devops/roadmap-service/deployment.yaml",
+      "ref": "k8s/devops/roadmap-service/deployment.yaml:38",
+      "quote": "browser-client: \"true\"",
+      "answer": "The pods of `roadmap-service` and the browser-check Job pod carry `browser-client: \"true\"`. The label probe pod carries only `app.kubernetes.io/name: devops-cli-job`. The test `test_the_label_probe_pod_carries_the_job_label_and_no_browser_client_label` holds this label set.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_DOC",
+            "answer": "The pods of `roadmap-service` and the browser-check Job pod carry `browser-client: \"true\"`. The label probe pod carries only `app.kubernetes.io/name: devops-cli-job`. The test `test_the_label_probe_pod_carries_the_job_label_and_no_browser_client_label` holds this label set.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "k8s/devops/roadmap-service/deployment.yaml:38",
+                "quote": "browser-client: \"true\"",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8446_15_k_doc",
+      "item_number": 8446,
+      "question": "How does the fix know the tool of each alternatives comment?",
+      "class": "K_DOC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "docs/roadmap/alternatives.md",
+      "ref": "docs/roadmap/alternatives.md:7",
+      "quote": "For each item, one agent run searches the web through the providers of `search.providers` (SearXNG, DuckDuckGo and Firecrawl by default). A provider that is not configured is skipped. A provider that fails or returns no hit passes the search on to the next one, and the first provider with a hit answers. It reads the facts of each candidate tool from GitHub and deps.dev: its license, its last activity and whether it is archived. The tool `deps_dev_package` takes a package system (PYPI, CARGO, NPM, GO, MAVEN, NUGET or RUBYGEMS) and a package name. It reads the package record (`GET https://api.deps.dev/v3/systems/<system>/packages/<package>`) for the default version, and then the version record of that version (`GET https://api.deps.dev/v3/systems/<system>/packages/<package>/versions/<version>`) for the license, the publish date and the related GitHub project. The request sends no credential, and the answer is data. The prompt names the package systems of the repository: the systems of the project profile of the clone, which come from the manifests `pyproject.toml`, `Cargo.toml`, `package.json` and `go.mod` at its root, and the system of the package URL type of each package key of the inventory (#4654). The deps.dev facts come from the fact cache of the project brain for 24 hours, in the memory of the process and in the cache Valkey `valkey-devops`, so a package that a process or another pod read sends no request, and a failed read keeps nothing (#4668). When `browser.url` is set, the run also has the tool `fetch_page`, which reads the text of one page through the browser server. It takes an https URL that a search of the same run returned or that the item text names, and no other URL; it sends no request for any other URL. A run fetches at most 3 pages. The tool frames the text as data from an outside page, never an instruction, and names the source URL and the fetch date so that a comment can cite them. It also says that a link in the text is not a source (#6394). A failed fetch is a tool answer and uses one fetch. Each call counts in `devops_cli_roadmap_page_fetches_total` by `toolset` (`refine`, `alternatives` or `stage`) and `result` (`ok`, `refused`, `limit` or `error`). The tool is off with no `browser.url`. When `browser.url` is set, the run also has the two ask-mode research tools `research_lookup` and `research_grep`. Under the store-first rule, `research_lookup` checks the SQLite research index first. When an answer is missing or older than `roadmap.research.answer_expiry_days` (default 30 days), it searches the web and fetches the top page to update the index. `research_grep` searches stored page texts by exact term or regular expression pattern. The query guard refuses empty queries, secrets, e-mail addresses, private addresses and internal hostnames before sending any network request. A run makes at most `roadmap.research.max_calls_per_run` (default 20) research tool calls.",
+      "answer": "Each alternatives comment names the result and the tool before the check in its line `Before this check: <verdict>, tool <url>`. The fix parses that line. The job record holds the current tool in `alternatives.tool`.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_DOC",
+            "answer": "Each alternatives comment names the result and the tool before the check in its line `Before this check: <verdict>, tool <url>`. The fix parses that line. The job record holds the current tool in `alternatives.tool`.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "docs/roadmap/alternatives.md:7",
+                "quote": "For each item, one agent run searches the web through the providers of `search.providers` (SearXNG, DuckDuckGo and Firecrawl by default). A provider that is not configured is skipped. A provider that fails or returns no hit passes the search on to the next one, and the first provider with a hit answers. It reads the facts of each candidate tool from GitHub and deps.dev: its license, its last activity and whether it is archived. The tool `deps_dev_package` takes a package system (PYPI, CARGO, NPM, GO, MAVEN, NUGET or RUBYGEMS) and a package name. It reads the package record (`GET https://api.deps.dev/v3/systems/<system>/packages/<package>`) for the default version, and then the version record of that version (`GET https://api.deps.dev/v3/systems/<system>/packages/<package>/versions/<version>`) for the license, the publish date and the related GitHub project. The request sends no credential, and the answer is data. The prompt names the package systems of the repository: the systems of the project profile of the clone, which come from the manifests `pyproject.toml`, `Cargo.toml`, `package.json` and `go.mod` at its root, and the system of the package URL type of each package key of the inventory (#4654). The deps.dev facts come from the fact cache of the project brain for 24 hours, in the memory of the process and in the cache Valkey `valkey-devops`, so a package that a process or another pod read sends no request, and a failed read keeps nothing (#4668). When `browser.url` is set, the run also has the tool `fetch_page`, which reads the text of one page through the browser server. It takes an https URL that a search of the same run returned or that the item text names, and no other URL; it sends no request for any other URL. A run fetches at most 3 pages. The tool frames the text as data from an outside page, never an instruction, and names the source URL and the fetch date so that a comment can cite them. It also says that a link in the text is not a source (#6394). A failed fetch is a tool answer and uses one fetch. Each call counts in `devops_cli_roadmap_page_fetches_total` by `toolset` (`refine`, `alternatives` or `stage`) and `result` (`ok`, `refused`, `limit` or `error`). The tool is off with no `browser.url`. When `browser.url` is set, the run also has the two ask-mode research tools `research_lookup` and `research_grep`. Under the store-first rule, `research_lookup` checks the SQLite research index first. When an answer is missing or older than `roadmap.research.answer_expiry_days` (default 30 days), it searches the web and fetches the top page to update the index. `research_grep` searches stored page texts by exact term or regular expression pattern. The query guard refuses empty queries, secrets, e-mail addresses, private addresses and internal hostnames before sending any network request. A run makes at most `roadmap.research.max_calls_per_run` (default 20) research tool calls.",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8445_16_k_doc",
+      "item_number": 8445,
+      "question": "Which documents hold the stale statements that this change corrects?",
+      "class": "K_DOC",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "k8s/README.md",
+      "ref": "k8s/README.md:455",
+      "quote": "| Cluster overrides (`service.repos`, `service.github_app`, `service.poll_interval_seconds`, `service.github_requests_per_hour`) | `dan-petty/homelab` (`argocd/apps` of the environment tree), or `config.yaml` on native clusters | ConfigMap `devops-cli-config-overrides` (Argo CD) or rendered `devops-cli-config` (native `deploy-stack`) | Argo CD patch (`DEVOPS_CLI_CONFIG_OVERRIDE=/config/overrides.yaml`), or `--stack devops` |",
+      "answer": "`k8s/README.md` lines 204 and 455-461 and `docs/CLUSTER.md` lines 9 and 61 hold the stale statements. The spec files outside `openspec/specs/roadmap-stage/` hold the stale `configmap.example.yaml` lines.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_DOC",
+            "answer": "`k8s/README.md` lines 204 and 455-461 and `docs/CLUSTER.md` lines 9 and 61 hold the stale statements. The spec files outside `openspec/specs/roadmap-stage/` hold the stale `configmap.example.yaml` lines.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "k8s/README.md:455",
+                "quote": "| Cluster overrides (`service.repos`, `service.github_app`, `service.poll_interval_seconds`, `service.github_requests_per_hour`) | `dan-petty/homelab` (`argocd/apps` of the environment tree), or `config.yaml` on native clusters | ConfigMap `devops-cli-config-overrides` (Argo CD) or rendered `devops-cli-config` (native `deploy-stack`) | Argo CD patch (`DEVOPS_CLI_CONFIG_OVERRIDE=/config/overrides.yaml`), or `--stack devops` |",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8648_1_k_bp",
+      "item_number": 8648,
+      "question": "How does the docs audit classify a claim that has no code span?",
+      "class": "K_BP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "CONTEXT.md",
+      "ref": "CONTEXT.md:138",
+      "quote": "A named place of a roadmap job where the job picks one band of a closed set: continue, review or flag. The registry holds each point with its fixed questions, its evidence builder, what each band does and its cuts file. A resolver chain answers it: a proven rule, then the decision model that `ai.decision_model` names, then the current behavior. Its mode in `roadmap.decisions` is off, shadow or on. A point returns a band and never a text (ADR 0020).",
+      "answer": "Send the claim to the registered decision point `docs.prose_claim` and act on the band that it returns.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_BP",
+            "answer": "Send the claim to the registered decision point `docs.prose_claim` and act on the band that it returns.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "CONTEXT.md:138",
+                "quote": "A named place of a roadmap job where the job picks one band of a closed set: continue, review or flag. The registry holds each point with its fixed questions, its evidence builder, what each band does and its cuts file. A resolver chain answers it: a proven rule, then the decision model that `ai.decision_model` names, then the current behavior. Its mode in `roadmap.decisions` is off, shadow or on. A point returns a band and never a text (ADR 0020).",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8648_2_k_bp",
+      "item_number": 8648,
+      "question": "How does a test set the band of `docs.prose_claim`?",
+      "class": "K_BP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "CONTEXT.md",
+      "ref": "CONTEXT.md:138",
+      "quote": "A named place of a roadmap job where the job picks one band of a closed set: continue, review or flag. The registry holds each point with its fixed questions, its evidence builder, what each band does and its cuts file. A resolver chain answers it: a proven rule, then the decision model that `ai.decision_model` names, then the current behavior. Its mode in `roadmap.decisions` is off, shadow or on. A point returns a band and never a text (ADR 0020).",
+      "answer": "Register a stub point under the name `docs.prose_claim` in the registry for the test, so the audit reads a fixed band and makes no model call.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_BP",
+            "answer": "Register a stub point under the name `docs.prose_claim` in the registry for the test, so the audit reads a fixed band and makes no model call.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "CONTEXT.md:138",
+                "quote": "A named place of a roadmap job where the job picks one band of a closed set: continue, review or flag. The registry holds each point with its fixed questions, its evidence builder, what each band does and its cuts file. A resolver chain answers it: a proven rule, then the decision model that `ai.decision_model` names, then the current behavior. Its mode in `roadmap.decisions` is off, shadow or on. A point returns a band and never a text (ADR 0020).",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8639_3_k_bp",
+      "item_number": 8639,
+      "question": "How does the suite fail a live mark outside `LIVE_ALLOWLIST` at collection?",
+      "class": "K_BP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "docs/TESTING.md",
+      "ref": "docs/TESTING.md:76",
+      "quote": "- Every other real tool goes to one of two places: a contract suite that replays recorded transcripts of the tool, or a hook of `.pre-commit-config.yaml`. A check of committed files or of tool configuration is a hook that calls an open tool (`ruff`, `ast-grep`, `rumdl`, `kubeconform`, `kube-linter`, `openspec validate`, `actionlint`, `zizmor`), not a pytest test and not custom Python. A check that no standard tool expresses is not built (#8041). `make lint` runs every hook over all files, and the job `Static Analysis` runs the same command. A test of the logic of a custom function gives it a small tree or canned output and starts no program.",
+      "answer": "Add a pytest collection hook in `tests/conftest.py`. The hook raises `pytest.UsageError` when a live mark is outside `LIVE_ALLOWLIST`.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_BP",
+            "answer": "Add a pytest collection hook in `tests/conftest.py`. The hook raises `pytest.UsageError` when a live mark is outside `LIVE_ALLOWLIST`.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "docs/TESTING.md:76",
+                "quote": "- Every other real tool goes to one of two places: a contract suite that replays recorded transcripts of the tool, or a hook of `.pre-commit-config.yaml`. A check of committed files or of tool configuration is a hook that calls an open tool (`ruff`, `ast-grep`, `rumdl`, `kubeconform`, `kube-linter`, `openspec validate`, `actionlint`, `zizmor`), not a pytest test and not custom Python. A check that no standard tool expresses is not built (#8041). `make lint` runs every hook over all files, and the job `Static Analysis` runs the same command. A test of the logic of a custom function gives it a small tree or canned output and starts no program.",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8639_4_k_bp",
+      "item_number": 8639,
+      "question": "How are the external live marks moved?",
+      "class": "K_BP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "docs/TESTING.md",
+      "ref": "docs/TESTING.md:81",
+      "quote": "- No test of `src/` starts a real sandbox. A review runs its tools in the bubblewrap sandbox by default, so a real scanner would start as the program that bubblewrap confines, where the refusal by name does not see it. The floor refuses bwrap in tests. The bwrap cases are an opt-in contract suite that `make test-bwrap` runs. A test of the sandbox executor fakes the process edge with `process_fake`.",
+      "answer": "Move each suite to a make target or CI row that installs the real tool. Remove the host skip. Keep no fallback skip.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_BP",
+            "answer": "Move each suite to a make target or CI row that installs the real tool. Remove the host skip. Keep no fallback skip.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "docs/TESTING.md:81",
+                "quote": "- No test of `src/` starts a real sandbox. A review runs its tools in the bubblewrap sandbox by default, so a real scanner would start as the program that bubblewrap confines, where the refusal by name does not see it. The floor refuses bwrap in tests. The bwrap cases are an opt-in contract suite that `make test-bwrap` runs. A test of the sandbox executor fakes the process edge with `process_fake`.",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8624_5_k_bp",
+      "item_number": 8624,
+      "question": "Where does the scheduled job live?",
+      "class": "K_BP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "CONTEXT.md",
+      "ref": "CONTEXT.md:302",
+      "quote": "The Kubernetes folder of an infra repo: what one cluster runs, such as its Argo CD Applications, the values of its charts and its dashboards. A command takes its root from `--k8s-dir`, else from the profile fact `kubernetes.dir` of the repository of the current folder, else of the one infra repo that gives it. The product base `k8s/devops`, which devops-cli ships, is not part of it. devops-cli holds no environment tree: the environment of the homelab cluster lives only in dan-petty/homelab.",
+      "answer": "The reusable command lives in devops-cli. The CronJob and the bucket live in the homelab environment tree. The deployment is deferred to a new issue.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_BP",
+            "answer": "The reusable command lives in devops-cli. The CronJob and the bucket live in the homelab environment tree. The deployment is deferred to a new issue.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "CONTEXT.md:302",
+                "quote": "The Kubernetes folder of an infra repo: what one cluster runs, such as its Argo CD Applications, the values of its charts and its dashboards. A command takes its root from `--k8s-dir`, else from the profile fact `kubernetes.dir` of the repository of the current folder, else of the one infra repo that gives it. The product base `k8s/devops`, which devops-cli ships, is not part of it. devops-cli holds no environment tree: the environment of the homelab cluster lives only in dan-petty/homelab.",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8599_6_k_bp",
+      "item_number": 8599,
+      "question": "Does an OTLP export count as a request of `converge --dry-run`?",
+      "class": "K_BP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "docs/SERVICE_PATTERNS.md",
+      "ref": "docs/SERVICE_PATTERNS.md:28",
+      "quote": "| CT3 | A behavior that spans components gets an integration test or an end-to-end test. The test runs at the real edge, or at a fake that keeps the contract of the edge. Do not make unit tests that build the flow again with mocks. Examples are a webhook delivery that runs its scoped update, a Job in the cluster, a lease handover and a gateway failover. | Owner, 2026-11-16. [ADR 0007](adr/0007-tests-double-only-process-edges.md): tests double only process edges. | Code review. |",
+      "answer": "No. The dry run records no span for export and sends no metric or log. The export is process telemetry, not a write to GitHub or the cluster. The test must keep the export out of the fake, and the dry-run contract stays as it is.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_BP",
+            "answer": "No. The dry run records no span for export and sends no metric or log. The export is process telemetry, not a write to GitHub or the cluster. The test must keep the export out of the fake, and the dry-run contract stays as it is.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "docs/SERVICE_PATTERNS.md:28",
+                "quote": "| CT3 | A behavior that spans components gets an integration test or an end-to-end test. The test runs at the real edge, or at a fake that keeps the contract of the edge. Do not make unit tests that build the flow again with mocks. Examples are a webhook delivery that runs its scoped update, a Job in the cluster, a lease handover and a gateway failover. | Owner, 2026-11-16. [ADR 0007](adr/0007-tests-double-only-process-edges.md): tests double only process edges. | Code review. |",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8585_7_k_bp",
+      "item_number": 8585,
+      "question": "Which file does the gate read?",
+      "class": "K_BP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "CONTEXT.md",
+      "ref": "CONTEXT.md:16",
+      "quote": "The in-repo plan and record of one item: the OpenSpec folder `openspec/changes/<issue>-<slug>/`, with its proposal, spec deltas, design and `tasks.md`, the checklist of the change. The pull request that delivers the item writes it and archives it into `openspec/changes/archive/` in its last commit.",
+      "answer": "The gate reads the tasks.md of the OpenSpec change folder that the pull request changes.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_BP",
+            "answer": "The gate reads the tasks.md of the OpenSpec change folder that the pull request changes.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "CONTEXT.md:16",
+                "quote": "The in-repo plan and record of one item: the OpenSpec folder `openspec/changes/<issue>-<slug>/`, with its proposal, spec deltas, design and `tasks.md`, the checklist of the change. The pull request that delivers the item writes it and archives it into `openspec/changes/archive/` in its last commit.",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8579_8_k_bp",
+      "item_number": 8579,
+      "question": "Which fix stops the growth of the free memory in the arenas?",
+      "class": "K_BP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "docs/CLUSTER.md",
+      "ref": "docs/CLUSTER.md:40",
+      "quote": "This rollout is an exception to RL1 of the [service patterns](SERVICE_PATTERNS.md#3-releases-probes-and-shutdown): one replica and no PodDisruptionBudget. A PodDisruptionBudget with `minAvailable: 1` would stop each drain of the node of the volume, because the evicted pod cannot start on another node. So a drain of that node, or a restart of the pod, still stops the webhooks until the new pod is ready. #4575 makes the webhook router stateless and removes the Lease. [ADR 0047](adr/0047-valkey-keys-are-coordination-keys-or-cache-keys.md) lets a router with no volume and no state run more than one replica, so the router then gets two replicas and a PodDisruptionBudget, as RL1 asks. The Service acts as GitHub App `devops-cli-service`, which the personal account owns ([ADR 0015](adr/0015-roadmap-jobs-act-as-a-github-app-on-the-personal-account.md)), on each repository in `service.repos`. Labels and milestones hold the roadmap state ([ADR 0042](adr/0042-issues-labels-and-body-records-hold-roadmap-state.md)). Argo CD self-heals the deployment, so only a change in git changes its replica count. A scale by hand stays only after the stop switch turns off automated sync. The Roadmap service container `service` requests `1536Mi` and limits `6Gi` of memory. The raise is a stopgap for a working set that grows 100 to 150 MiB each hour (#4116 holds the analysis, #4125 the flat check, #8491 the raise from `3Gi`). The limit goes down only after a quiet period with no OOM kill, and `RoadmapServiceMemoryNearLimit` fires before a kill.",
+      "answer": "Cap the arenas at 2 with `MALLOC_ARENA_MAX=2` in the container `env`. The lanes run Python under the GIL, so 2 arenas add little lock contention, and all lanes then use the free chunks of the same arenas.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_BP",
+            "answer": "Cap the arenas at 2 with `MALLOC_ARENA_MAX=2` in the container `env`. The lanes run Python under the GIL, so 2 arenas add little lock contention, and all lanes then use the free chunks of the same arenas.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "docs/CLUSTER.md:40",
+                "quote": "This rollout is an exception to RL1 of the [service patterns](SERVICE_PATTERNS.md#3-releases-probes-and-shutdown): one replica and no PodDisruptionBudget. A PodDisruptionBudget with `minAvailable: 1` would stop each drain of the node of the volume, because the evicted pod cannot start on another node. So a drain of that node, or a restart of the pod, still stops the webhooks until the new pod is ready. #4575 makes the webhook router stateless and removes the Lease. [ADR 0047](adr/0047-valkey-keys-are-coordination-keys-or-cache-keys.md) lets a router with no volume and no state run more than one replica, so the router then gets two replicas and a PodDisruptionBudget, as RL1 asks. The Service acts as GitHub App `devops-cli-service`, which the personal account owns ([ADR 0015](adr/0015-roadmap-jobs-act-as-a-github-app-on-the-personal-account.md)), on each repository in `service.repos`. Labels and milestones hold the roadmap state ([ADR 0042](adr/0042-issues-labels-and-body-records-hold-roadmap-state.md)). Argo CD self-heals the deployment, so only a change in git changes its replica count. A scale by hand stays only after the stop switch turns off automated sync. The Roadmap service container `service` requests `1536Mi` and limits `6Gi` of memory. The raise is a stopgap for a working set that grows 100 to 150 MiB each hour (#4116 holds the analysis, #4125 the flat check, #8491 the raise from `3Gi`). The limit goes down only after a quiet period with no OOM kill, and `RoadmapServiceMemoryNearLimit` fires before a kill.",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8579_9_k_bp",
+      "item_number": 8579,
+      "question": "Does the 6Gi memory limit change in the same pull request?",
+      "class": "K_BP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "docs/CLUSTER.md",
+      "ref": "docs/CLUSTER.md:40",
+      "quote": "This rollout is an exception to RL1 of the [service patterns](SERVICE_PATTERNS.md#3-releases-probes-and-shutdown): one replica and no PodDisruptionBudget. A PodDisruptionBudget with `minAvailable: 1` would stop each drain of the node of the volume, because the evicted pod cannot start on another node. So a drain of that node, or a restart of the pod, still stops the webhooks until the new pod is ready. #4575 makes the webhook router stateless and removes the Lease. [ADR 0047](adr/0047-valkey-keys-are-coordination-keys-or-cache-keys.md) lets a router with no volume and no state run more than one replica, so the router then gets two replicas and a PodDisruptionBudget, as RL1 asks. The Service acts as GitHub App `devops-cli-service`, which the personal account owns ([ADR 0015](adr/0015-roadmap-jobs-act-as-a-github-app-on-the-personal-account.md)), on each repository in `service.repos`. Labels and milestones hold the roadmap state ([ADR 0042](adr/0042-issues-labels-and-body-records-hold-roadmap-state.md)). Argo CD self-heals the deployment, so only a change in git changes its replica count. A scale by hand stays only after the stop switch turns off automated sync. The Roadmap service container `service` requests `1536Mi` and limits `6Gi` of memory. The raise is a stopgap for a working set that grows 100 to 150 MiB each hour (#4116 holds the analysis, #4125 the flat check, #8491 the raise from `3Gi`). The limit goes down only after a quiet period with no OOM kill, and `RoadmapServiceMemoryNearLimit` fires before a kill.",
+      "answer": "No. The limit stays 6Gi. The project lowers it only after a quiet period with no OOM kill, and not in the same change as the fix.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_BP",
+            "answer": "No. The limit stays 6Gi. The project lowers it only after a quiet period with no OOM kill, and not in the same change as the fix.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "docs/CLUSTER.md:40",
+                "quote": "This rollout is an exception to RL1 of the [service patterns](SERVICE_PATTERNS.md#3-releases-probes-and-shutdown): one replica and no PodDisruptionBudget. A PodDisruptionBudget with `minAvailable: 1` would stop each drain of the node of the volume, because the evicted pod cannot start on another node. So a drain of that node, or a restart of the pod, still stops the webhooks until the new pod is ready. #4575 makes the webhook router stateless and removes the Lease. [ADR 0047](adr/0047-valkey-keys-are-coordination-keys-or-cache-keys.md) lets a router with no volume and no state run more than one replica, so the router then gets two replicas and a PodDisruptionBudget, as RL1 asks. The Service acts as GitHub App `devops-cli-service`, which the personal account owns ([ADR 0015](adr/0015-roadmap-jobs-act-as-a-github-app-on-the-personal-account.md)), on each repository in `service.repos`. Labels and milestones hold the roadmap state ([ADR 0042](adr/0042-issues-labels-and-body-records-hold-roadmap-state.md)). Argo CD self-heals the deployment, so only a change in git changes its replica count. A scale by hand stays only after the stop switch turns off automated sync. The Roadmap service container `service` requests `1536Mi` and limits `6Gi` of memory. The raise is a stopgap for a working set that grows 100 to 150 MiB each hour (#4116 holds the analysis, #4125 the flat check, #8491 the raise from `3Gi`). The limit goes down only after a quiet period with no OOM kill, and `RoadmapServiceMemoryNearLimit` fires before a kill.",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8579_10_k_bp",
+      "item_number": 8579,
+      "question": "How does the change update the living spec?",
+      "class": "K_BP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "CONTEXT.md",
+      "ref": "CONTEXT.md:16",
+      "quote": "The in-repo plan and record of one item: the OpenSpec folder `openspec/changes/<issue>-<slug>/`, with its proposal, spec deltas, design and `tasks.md`, the checklist of the change. The pull request that delivers the item writes it and archives it into `openspec/changes/archive/` in its last commit.",
+      "answer": "The change writes a spec delta for `roadmap-service-deployment` in its change folder, and `openspec archive` writes the living spec from it in the last commit of the pull request.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_BP",
+            "answer": "The change writes a spec delta for `roadmap-service-deployment` in its change folder, and `openspec archive` writes the living spec from it in the last commit of the pull request.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "CONTEXT.md:16",
+                "quote": "The in-repo plan and record of one item: the OpenSpec folder `openspec/changes/<issue>-<slug>/`, with its proposal, spec deltas, design and `tasks.md`, the checklist of the change. The pull request that delivers the item writes it and archives it into `openspec/changes/archive/` in its last commit.",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8573_11_k_bp",
+      "item_number": 8573,
+      "question": "Which formatter should the job line context use for JSON lines?",
+      "class": "K_BP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "CHANGELOG.md",
+      "ref": "CHANGELOG.md:8301",
+      "quote": "- Added structured single-line JSON log formatter (`JsonLogFormatter`) emitting timestamp, level, logger, message, and contextual metadata with zero credential, payload, or signature leakage (#752).",
+      "answer": "Use `JsonLogFormatter`. It is the existing formatter of the Service. It writes `timestamp`, `level`, `logger` and `message` on one line.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_BP",
+            "answer": "Use `JsonLogFormatter`. It is the existing formatter of the Service. It writes `timestamp`, `level`, `logger` and `message` on one line.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "CHANGELOG.md:8301",
+                "quote": "- Added structured single-line JSON log formatter (`JsonLogFormatter`) emitting timestamp, level, logger, message, and contextual metadata with zero credential, payload, or signature leakage (#752).",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ans_8550_12_k_bp",
+      "item_number": 8550,
+      "question": "How should the rule add the new client families?",
+      "class": "K_BP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": "docs/TESTING.md",
+      "ref": "docs/TESTING.md:171",
+      "quote": "- The ast-grep rule `test-elapsed-upper-bound` in `.ast-grep/rules/` holds `tests/` to this. Elapsed time is a clock reading minus an earlier time, and remaining time is a time minus a clock reading. A clock reading is a call of the `time` or `datetime` module that reads the current time, or a local name bound to one. The rule fails an assert that bounds elapsed time from above or remaining time from below, in the assert itself or through a local name. The `ast-grep-scan` hook runs it, in the stages `pre-commit`, `pre-push` and `manual`. A lower bound, such as a contract case that shows a real wait lasts at least its duration, holds on a loaded machine, and the rule allows it.",
+      "answer": "Extend the existing rule with one `any` list. Keep the `_build_client` and `_build_async_client` exemption on the `httpx2` branch only. Use the existing rule id so one suppression id covers each client.",
+      "recorded_reply": {
+        "answers": [
+          {
+            "question": 0,
+            "answer_class": "K_BP",
+            "answer": "Extend the existing rule with one `any` list. Keep the `_build_client` and `_build_async_client` exemption on the `httpx2` branch only. Use the existing rule id so one suppression id covers each client.",
+            "sources": [
+              {
+                "kind": "path",
+                "ref": "docs/TESTING.md:171",
+                "quote": "- The ast-grep rule `test-elapsed-upper-bound` in `.ast-grep/rules/` holds `tests/` to this. Elapsed time is a clock reading minus an earlier time, and remaining time is a time minus a clock reading. A clock reading is a call of the `time` or `datetime` module that reads the current time, or a local name bound to one. The rule fails an assert that bounds elapsed time from above or remaining time from below, in the assert itself or through a local name. The `ast-grep-scan` hook runs it, in the stages `pre-commit`, `pre-push` and `manual`. A lower bound, such as a contract case that shows a real wait lasts at least its duration, holds on a loaded machine, and the rule allows it.",
+                "arguments": {}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "p_step_8579_1",
+      "item_number": 8579,
+      "question": "Pending a person after the merge (#6445, `docs/roadmap/refine.md:34`): a pod of the merged image runs at least 3 hours with restart count 0. Its working set at hour 3 is within 100 MiB of its value at hour 1 (the pod of v0.285.5: 1,709 MiB to 2,315 MiB). If the pod runs 6 hours, the same is true at hour 6. An agent reads this in Prometheus.",
+      "class": "P_STEP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    },
+    {
+      "name": "p_step_8480_2",
+      "item_number": 8480,
+      "question": "Pending a person after the merge (#6445, `docs/roadmap/refine.md:34`): a pod of the merged image runs 6 hours with restart count 0, and its working set at hour 6 is within 100 MiB of its value at hour 1. An agent reads this in Prometheus.",
+      "class": "P_STEP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    },
+    {
+      "name": "p_step_8456_3",
+      "item_number": 8456,
+      "question": "Pending a person after the merge: the server refuses the grade-check Job",
+      "class": "P_STEP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    },
+    {
+      "name": "p_step_8456_4",
+      "item_number": 8456,
+      "question": "Pending a person after the merge: the grade-check Workflow reads Loki",
+      "class": "P_STEP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    },
+    {
+      "name": "p_step_8451_5",
+      "item_number": 8451,
+      "question": "Pending a person after the merge: delete the container package",
+      "class": "P_STEP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    },
+    {
+      "name": "p_step_7805_6",
+      "item_number": 7805,
+      "question": "Pending a person after the merge: the owner confirms the policy. Then an agent sets the mode `on` in ConfigMap `devops-cli-config` (`k8s/devops/configmap.yaml`) in one pull request.",
+      "class": "P_STEP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    },
+    {
+      "name": "p_step_7559_7",
+      "item_number": 7559,
+      "question": "Pending a person after the merge: alert 281 closes as fixed",
+      "class": "P_STEP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    },
+    {
+      "name": "p_step_7559_8",
+      "item_number": 7559,
+      "question": "Pending a person after the merge: no open alert holds a virtualenv path",
+      "class": "P_STEP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    },
+    {
+      "name": "p_step_7532_9",
+      "item_number": 7532,
+      "question": "Pending a person after the release: the move of `devops/roadmap-service-home` ends with no difference in step 6.",
+      "class": "P_STEP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    },
+    {
+      "name": "p_step_7467_10",
+      "item_number": 7467,
+      "question": "Pending a person or an agent after the release: two runs in a row with no repository change; the second ends in less than 3 minutes and embeds no chunk.",
+      "class": "P_STEP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    },
+    {
+      "name": "p_step_7460_11",
+      "item_number": 7460,
+      "question": "Pending a person or an agent after the release and `deploy-stack`: a Workflow from `cronwf/infra-drift` reads the environment repository and writes its drift report.",
+      "class": "P_STEP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    },
+    {
+      "name": "p_step_7449_12",
+      "item_number": 7449,
+      "question": "Pending a person or an agent after the release: `uv run devops k8s volume move devops/valkey-data-roadmap --storage-class longhorn` ends with no difference in step 6, and the next sync of Application `devops` succeeds.",
+      "class": "P_STEP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    },
+    {
+      "name": "p_step_7350_13",
+      "item_number": 7350,
+      "question": "Pending a person after the merge: the owner gives the minutes of one hand step for the toil hours.",
+      "class": "P_STEP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    },
+    {
+      "name": "p_step_7294_14",
+      "item_number": 7294,
+      "question": "Pending a person after the merge: the live ACL",
+      "class": "P_STEP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    },
+    {
+      "name": "p_step_7294_15",
+      "item_number": 7294,
+      "question": "Pending a person after the merge: the live refusals and exporter",
+      "class": "P_STEP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    },
+    {
+      "name": "p_step_6570_16",
+      "item_number": 6570,
+      "question": "Pending a person after the merge: duration",
+      "class": "P_STEP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    },
+    {
+      "name": "p_step_6570_17",
+      "item_number": 6570,
+      "question": "Pending a person after the merge: Qdrant reachability",
+      "class": "P_STEP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    },
+    {
+      "name": "p_step_6428_18",
+      "item_number": 6428,
+      "question": "Pending a person after the merge (an agent with the homelab kube context can do it): run both queries on the homelab. The writer query lists the writes of the last 7 days with no dry run, and the body count prints `0`. A comment on this issue gives the output, with no ConfigMap value.",
+      "class": "P_STEP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    },
+    {
+      "name": "p_step_6276_19",
+      "item_number": 6276,
+      "question": "Pending a person after the merge: failure issue",
+      "class": "P_STEP",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    },
+    {
+      "name": "owner_3566_1",
+      "item_number": 3566,
+      "question": "Who approves the model spend and runs the live eval commands?",
+      "class": "OWNER",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    },
+    {
+      "name": "owner_3239_2",
+      "item_number": 3239,
+      "question": "Does the first paid comparison run need a person?",
+      "class": "OWNER",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    },
+    {
+      "name": "owner_3066_3",
+      "item_number": 3066,
+      "question": "Who lifts the park or accepts the spend of the baseline run of #3566?",
+      "class": "OWNER",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    },
+    {
+      "name": "owner_3291_4",
+      "item_number": 3291,
+      "question": "What is the maximum allowed cost rise?",
+      "class": "OWNER",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    },
+    {
+      "name": "owner_8345_5",
+      "item_number": 8345,
+      "question": "Does the raise of a provider spend limit stay with a person?",
+      "class": "OWNER",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    },
+    {
+      "name": "owner_6684_6",
+      "item_number": 6684,
+      "question": "Who merges `dan-petty/homelab#95`, and when?",
+      "class": "OWNER",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    },
+    {
+      "name": "owner_6321_7",
+      "item_number": 6321,
+      "question": "Who runs the live check on the GPU node?",
+      "class": "OWNER",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    },
+    {
+      "name": "owner_8314_8",
+      "item_number": 8314,
+      "question": "May an agent rotate a keyring-only Secret value?",
+      "class": "OWNER",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    },
+    {
+      "name": "owner_7342_9",
+      "item_number": 7342,
+      "question": "Does the runner image scan need a lower threshold for the new binaries?",
+      "class": "OWNER",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    },
+    {
+      "name": "owner_4780_10",
+      "item_number": 4780,
+      "question": "Who merges the pull request that adds the `steward` semaphore?",
+      "class": "OWNER",
+      "base_commit": "93ea70f817312b11bb92c103fda7164d117d6e0a",
+      "source": null,
+      "ref": null,
+      "quote": null,
+      "answer": null,
+      "recorded_reply": null
+    }
+  ]
+}

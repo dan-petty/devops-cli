@@ -34,6 +34,7 @@ POINT_CUTS: Final[Mapping[str, Path]] = MappingProxyType(
             _ROADMAP_DIR / "references" / "reference_relevance_cuts.json"
         ),
         "premise.verdict": _ROADMAP_DIR / "steps" / "premise_cuts.json",
+        "resolve.question_class": _ROADMAP_DIR / "question_class_cuts.json",
     }
 )
 
