@@ -10,8 +10,7 @@ These rules apply to every contributor. [`AGENTS.md`](AGENTS.md) sends agents he
 
 - **Test-First Implementation (TDD)**: New behavior **must** have a failing test written first. Tests serve as the executable documentation of public interfaces, edge cases, and architectural boundaries. Every other change (a document, a manifest, a workflow, a deletion or a refactor that keeps behavior, an edit of tests only, or data) gets no test. It names a command that proves it. See [`docs/TESTING.md`](docs/TESTING.md), section "Which change gets a test".
 - **Complexity and Nesting Caps**:
-  - Ruff caps cyclomatic complexity at 10 (`C901`) in `pyproject.toml`. The pre-commit `ruff-check` hook, which `make lint` and CI run, runs it with `--config pyproject.toml`, and `tests/commands/test_ruff_complexity_cap.py` checks that the caps stay and that the hook pins that file. Functions over the cap when it was turned on carry `# noqa: C901`. `devops scan complexity` reports the same McCabe count and does not gate.
-  - Ruff caps nesting at 4 nested blocks in a function (`PLR1702`, `max-nested-blocks = 4` in `pyproject.toml`). It counts `if`, `for`, `while`, `with` and `try` blocks, and not `match` blocks. `PLR1702` is a preview rule, so `pyproject.toml` turns on lint preview with `explicit-preview-rules`.
+  - Ruff enforces complexity (`C901`) and block-nesting (`PLR1702`) caps from `[tool.ruff.lint]` in `pyproject.toml`; see [Quality limits](#quality-limits) for the current limits and source keys. The pre-commit `ruff-check` hook, which `make lint` and CI run, runs with `--config pyproject.toml`, and `tests/commands/test_ruff_complexity_cap.py` checks that the caps stay and that the hook pins that file. Functions over the complexity cap when it was turned on carry `# noqa: C901`. `devops scan complexity` reports the same McCabe count and does not gate. `PLR1702` counts `if`, `for`, `while`, `with` and `try` blocks (not `match`) and uses lint preview via `explicit-preview-rules` in `pyproject.toml`.
   - Decompose multi-step procedures into dedicated single-responsibility helpers and pure predicates.
   - For a closed set of cases, use `match` with `assert_never`, or a table. Do not write an `if`/`elif` chain.
 - **Closed Lists and Standard Parsers**:
@@ -33,13 +32,30 @@ These rules apply to every contributor. [`AGENTS.md`](AGENTS.md) sends agents he
   - `DevOpsCLIError` masks secrets and truncates string values in `details` to `CONST_MAX_ERROR_DETAIL_LENGTH` characters once in its constructor, so call sites pass raw detail values without manual slices.
   - A command raises the error and does not report it. The wrapper of `new_typer()` reports each `DevOpsCLIError` that a command or a callback raises, and exits with the error's `exit_code` ([ARCHITECTURE.md](ARCHITECTURE.md), section 7). Catch a `DevOpsCLIError` in a command only to recover from it.
   - Catch only the errors that the code can handle, or raise the error again. Ruff refuses a swallowed error (`BLE001`, `S110`, `S112`) in each file that `[tool.ruff.lint.per-file-ignores]` of `pyproject.toml` does not list. That table lists the files that had a swallowed error when #8409 selected the rules. Do not add a file to it. When you remove the last hit of a rule in a listed file, remove the rule from the entry of the file. A broad catch that has a reason, such as a test that records the error of a thread, carries `# noqa: BLE001` and the reason on its line. In a file whose entry ignores `BLE001`, write only the reason as a comment: the hook's `--fix` removes a `# noqa` of an ignored rule and the text after it (`RUF100`).
-- **Minimum 85% Code Coverage, and 90% of the Changed Lines**: Continuous quality gate. `make test` enforces 85% of the lines and branches of `src/` (`fail_under` in `pyproject.toml`). The aggregate CI job keeps `.data/coverage.xml` as an artifact for 7 days. A pull request must also cover 90% of its changed lines: the `Changed-Line Coverage` step of CI fails below that.
+- **Code Coverage Gates**: Continuous quality gate. `make test` enforces the repository tree coverage floor from `[tool.coverage.report] fail_under` in `pyproject.toml`, and the `Changed-Line Coverage` CI step enforces `[tool.diff_cover] fail_under` on changed lines; see [Quality limits](#quality-limits). The aggregate CI job keeps `.data/coverage.xml` as an artifact for 7 days.
 - **Dependency Versions**: A dependency, an image, a chart or a tool has no minimum release age. Pin the newest release that fixes the known security and bug issues and that the surrounding tools support, such as the chart, the operator and the client libraries. The tests must pass on that release. Take a release with a security fix or a bug fix on the day it is published. If a surrounding tool does not support the newest release, pin the newest release that it supports. Neither the shared preset `renovate/base.json` of dan-petty/infra nor `.github/renovate.json` sets a `minimumReleaseAge`. Renovate opens the pull request for a security fix and for a patch release at once. It groups the other updates of each ecosystem in one pull request on Monday (UTC), and it opens one pull request for each major on Monday. A new Python minor or major, and a major of Node, PostgreSQL or Mattermost, need a migration: the Dependency Dashboard lists them until a person or an agent approves one when the surrounding tools support it. The owner set this rule on 2026-11-11.
 - **Pre-1.0 Alpha Status & Zero Backwards Compatibility**: DevOps CLI is pre-1.0 alpha software. Until at least release `1.0.0`, there is no intention of maintaining backwards compatibility. The codebase must remain clean of legacy references and obsolete shims at all times so that it can reach maturity at a reasonable rate. Any version after `1.0.0` will follow strict semantic versioning conventions, and employ all change management best practices including feature flags, deprecations, and migration functionality.
 - **Zero Zombie Code & Legacy Remnants**: Ruthlessly remove obsolete shims, legacy workarounds, and deprecated aliases. Never introduce compatibility shims during the pre-1.0 development cycle.
 - **Prompts in Markdown**: Keep all LLM prompts, task rubrics, and guardrails in `.md` files under `src/devops_cli/ai/tasks/`, never in Python strings.
 - **Anchor Target Paths**: When inspecting a target repository, resolve paths relative to `target_dir` to prevent host file collisions.
 - **Canonical Reference Locations**: Write review findings, table rows, and terminal references as `filename.ext:n-n` or `filename.ext:line`.
+
+### Quality limits
+
+<!-- QUALITY_LIMITS_START -->
+
+| Limit | Value | Source |
+| :--- | :--- | :--- |
+| Coverage floor of the tree | 85 | `pyproject.toml`, `[tool.coverage.report] fail_under` |
+| Coverage floor of the changed lines | 90 | `pyproject.toml`, `[tool.diff_cover] fail_under` |
+| Complexity cap (Ruff `C901`) | 10 | `pyproject.toml`, `[tool.ruff.lint.mccabe] max-complexity` |
+| Nesting cap (Ruff `PLR1702`) | 4 | `pyproject.toml`, `[tool.ruff.lint.pylint] max-nested-blocks` |
+| Line length | 100 | `pyproject.toml`, `[tool.ruff] line-length` |
+| Size cap of `AGENTS.md` | 4,500 | `src/devops_cli/config/constants.py`, `CONST_AGENTS_MD_MAX_CHARS` |
+
+Name the source, link to [Quality limits](CONTRIBUTING.md#quality-limits), and do not copy a value.
+
+<!-- QUALITY_LIMITS_END -->
 
 ---
 

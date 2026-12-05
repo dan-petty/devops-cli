@@ -261,7 +261,7 @@ repos:
         name: devops docs check (generated documents)
         entry: env UV_MALWARE_CHECK=0 uv run --no-sync devops docs check
         language: unsupported
-        files: ^(docs/|README\.md$|src/devops_cli/)
+        files: ^(docs/|README\.md$|CONTRIBUTING\.md$|pyproject\.toml$|src/devops_cli/)
         pass_filenames: false
         require_serial: true
         stages: [manual]

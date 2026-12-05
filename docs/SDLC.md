@@ -120,10 +120,10 @@ flowchart TD
 ```
 
 #### Invariant Gates & Engineering Rules
-1. **Cyclomatic Complexity $\le 10$ & At Most 4 Nested Blocks**:
-   - Every function and method must keep cyclomatic complexity $\le 10$ and at most 4 nested blocks.
+1. **Complexity (`C901`) and Nesting (`PLR1702`) Caps**:
+   - Every function and method must satisfy the Ruff complexity (`C901`) and nesting (`PLR1702`) caps in `pyproject.toml`; see [Quality limits](../CONTRIBUTING.md#quality-limits) for the current limits and source keys.
    - Decompose multi-step branching into pure predicate helpers, table-driven dispatch dictionaries, or functional pipelines (`functools`, `itertools`, `pathlib`).
-   - Complexity is Ruff `C901` (standard McCabe) at 10, set in `pyproject.toml`. The pre-commit `ruff-check` hook, which `make lint` and CI run, runs it with `--config pyproject.toml`, and `tests/commands/test_ruff_complexity_cap.py` checks that the caps stay and that the hook pins that file. Functions over the cap when it was turned on carry `# noqa: C901`. Nesting is Ruff `PLR1702` at `max-nested-blocks = 4`, a preview rule that `pyproject.toml` turns on with `explicit-preview-rules`; the same `ruff check` runs it. `devops scan complexity` reports Ruff `C901`'s McCabe count and does not gate.
+   - The pre-commit `ruff-check` hook, which `make lint` and CI run, runs with `--config pyproject.toml`, and `tests/commands/test_ruff_complexity_cap.py` checks that the caps stay and that the hook pins that file. Functions over the complexity cap when it was turned on carry `# noqa: C901`. `PLR1702` uses `explicit-preview-rules` in `pyproject.toml`, and `devops scan complexity` reports Ruff `C901`'s McCabe count without gating.
 2. **Standardized Domain Exception Taxonomy**:
    - A Pydantic validator or a library callback raises the exception that its framework expects. Any other domain failure must raise a `DevOpsCLIError` subclass under `src/devops_cli/exceptions/`, and declare its codes as [CONTRIBUTING.md](../CONTRIBUTING.md) says. The CLI boundary maps any unexpected non-domain exception to `UnexpectedError` (`UNEXPECTED_ERROR`) and exit status `CONST_EXIT_FAILURE`, and `ast-grep` rule `no-bare-builtin-raise` rejects bare `ValueError`, `RuntimeError`, and `TypeError` raises outside validators.
    - A class can also inherit a standard exception where a caller or a library catches that standard exception (e.g. `class KubernetesContextError(KubernetesError, ValueError): ...`).
@@ -195,7 +195,7 @@ The `.pre-commit-config.yaml` suite intercepts flawed commits before they enter 
 - `detect-private-key`: Scans staged files for RSA, SSH, and EC private keys (excluding the synthetic keys in `tests/ai/test_review_prompt_guardrails.py` and `tests/security/test_security_gitleaks.py`).
 - `check-merge-conflict`: Blocks accidental commits containing unresolved conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`).
 - `check-yaml`, `check-toml`, `check-json`: Validates configuration syntax across all structured files.
-- `ruff`: Enforces lint rules, among them the complexity cap (`C901`), the nesting cap of 4 blocks (`PLR1702`), the swallowed errors (`BLE001`, `S110`, `S112`) and the log calls (`LOG`, `G004`, `PLE1205`, `PLE1206`), and code formatting.
+- `ruff`: Enforces lint rules, among them the complexity (`C901`) and nesting (`PLR1702`) caps ([Quality limits](../CONTRIBUTING.md#quality-limits)), swallowed errors (`BLE001`, `S110`, `S112`), log calls (`LOG`, `G004`, `PLE1205`, `PLE1206`), and code formatting.
 - `rumdl-check`: Runs `rumdl check` (`MD038`, `MD051`, and `MD057`) over staged Markdown files using `.rumdl.toml` to catch padded or broken code spans, broken relative links, and same-file heading anchors.
 - `ast-grep-scan` and `ast-grep-test`: Run the ast-grep rules over staged Python files under `src/` and `tests/` and staged CSS files under `docs/assets/css/site/`, and run rule tests when `.ast-grep/` or `sgconfig.yml` changes.
 - `openspec-validate`: Runs `openspec validate --all --strict` when a commit changes `openspec/` (under a second, #7928).

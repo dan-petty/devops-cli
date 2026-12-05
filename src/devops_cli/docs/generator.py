@@ -27,6 +27,7 @@ from devops_cli.config.constants import (
     CONST_DOCS_DIR_NAME,
     CONST_MARKDOWN_HEADING_LEVEL,
     CONST_PROJECT_CONFIG_CANDIDATES,
+    CONST_PYPROJECT_FILENAME,
     CONST_PYTHON_FILE_SUFFIX,
     CONST_PYTHON_PACKAGE_INIT_FILE,
     CONST_SETTINGS_SECTION_METADATA,
@@ -43,6 +44,11 @@ from devops_cli.config.env import (
     option_env_vars,
 )
 from devops_cli.core.command_resolver import module_click_command
+from devops_cli.docs.quality_limits import (
+    CONTRIBUTING_PAGE,
+    QUALITY_LIMITS_MARKER,
+    render_quality_limits_block,
+)
 from devops_cli.exceptions.validation import DocsIntrospectionError
 from devops_cli.output import write_text_file
 from devops_cli.telemetry import trace_span
@@ -74,6 +80,9 @@ _SYNCED_GENERATED_FROM: Final[dict[str, str]] = {
     JOB_SUCCESS_PAGE: "src/devops_cli/roadmap/job_grade.py",
     "adr/README.md": "src/devops_cli/docs/adr_records.py",
     INDEX_PAGE: "src/devops_cli/docs/generator.py",
+}
+_SYNCED_NON_INDEX_PAGES: Final[frozenset[str]] = frozenset(_SYNCED_GENERATED_FROM) | {
+    CONTRIBUTING_PAGE
 }
 
 
@@ -152,7 +161,7 @@ def _with_generated_by_line(markdown: str, source_module: str) -> str:
 
 def _render_generated_index_body(pages: Iterable[str]) -> str:
     """Render Markdown link lists for all generated reference pages, `commands/`, and command pages."""
-    page_list = sorted(page for page in pages if page not in _SYNCED_GENERATED_FROM)
+    page_list = sorted(page for page in pages if page not in _SYNCED_NON_INDEX_PAGES)
     reference_pages = [p for p in page_list if not p.startswith(f"{_COMMANDS_DIR}/")]
     command_pages = [p for p in page_list if p.startswith(f"{_COMMANDS_DIR}/")]
     lines = ["### Reference Pages", ""]
@@ -178,7 +187,7 @@ def _missing_index_links(index_text: str, pages: Iterable[str]) -> list[str]:
     block = _marker_block_body(index_text, GENERATED_INDEX_MARKER)
     if block is None:
         return []
-    generated_pages = [p for p in pages if p not in _SYNCED_GENERATED_FROM]
+    generated_pages = [p for p in pages if p not in _SYNCED_NON_INDEX_PAGES]
     required = [f"{_COMMANDS_DIR}/", *sorted(generated_pages)]
     return [target for target in required if f"({target})" not in block]
 
@@ -1620,15 +1629,24 @@ class DocGenerator:
             current, GENERATED_INDEX_MARKER, _render_generated_index_body(pages)
         )
 
+    def _synced_target_path(self, output_dir: Path, rel_path: str) -> Path:
+        """Resolve destination/target path, mapping root synced pages to `self.root_dir`."""
+        if (
+            rel_path == CONTRIBUTING_PAGE
+            and output_dir.resolve() == (self.root_dir / CONST_DOCS_DIR_NAME).resolve()
+        ):
+            return self.root_dir / CONTRIBUTING_PAGE
+        return output_dir / rel_path
+
     def synced_blocks(
         self,
         *,
         output_dir: Path | None = None,
         generated_pages: Iterable[str] | None = None,
     ) -> dict[str, str]:
-        """Each hand-written page under `docs/` with a generated block, by its path under
-        `docs/`, with the block synced: the grade table of the job success page, the index of
-        the decision records (#5225), and the generated index block (#4889). A missing page or
+        """Each hand-written page with a generated block, with the block synced: the grade table
+        of the job success page, the index of the decision records (#5225), the generated index
+        block (#4889), and the quality limits block of `CONTRIBUTING.md` (#4915). A missing page or
         a page with no markers is left out."""
         from devops_cli.docs.adr_records import ADR_INDEX_PAGE, read_record_texts, sync_index
         from devops_cli.roadmap.job_grade import sync_grade_table
@@ -1651,6 +1669,17 @@ class DocGenerator:
         synced_index = self._sync_index_page(self._resolve_docs_dir(output_dir), index_pages)
         if synced_index is not None:
             blocks[INDEX_PAGE] = synced_index
+        contrib_page = self.root_dir / CONTRIBUTING_PAGE
+        if contrib_page.is_file() and (
+            output_dir is None or output_dir.resolve() == docs.resolve()
+        ):
+            current = contrib_page.read_text(encoding="utf-8")
+            if _marker_block_body(current, QUALITY_LIMITS_MARKER) is not None:
+                blocks[CONTRIBUTING_PAGE] = sync_marker_block(
+                    current,
+                    QUALITY_LIMITS_MARKER,
+                    render_quality_limits_block(self.root_dir / CONST_PYPROJECT_FILENAME),
+                )
         return blocks
 
     def generate_all_docs(self, output_dir: Path) -> dict[str, str]:
@@ -1736,7 +1765,7 @@ class DocGenerator:
             self._delete_orphaned_command_pages(output_dir, doc_set)
             written: list[Path] = []
             for rel_path, content in doc_set.items():
-                dest = output_dir / rel_path
+                dest = self._synced_target_path(output_dir, rel_path)
                 write_text_file(dest, content)
                 written.append(dest)
 
@@ -1779,7 +1808,7 @@ class DocGenerator:
             )
 
         for rel_path, expected_content in doc_set.items():
-            target_path = output_dir / rel_path
+            target_path = self._synced_target_path(output_dir, rel_path)
             if not target_path.exists():
                 errors.append(f"Missing documentation file: {target_path}")
                 continue

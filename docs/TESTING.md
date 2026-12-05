@@ -209,7 +209,7 @@ Every new test follows these rules. Some of them name a path, fixture or check t
 
 ### Coverage
 
-- See [CONTRIBUTING.md](../CONTRIBUTING.md#1-development-philosophy--core-invariants) ("Minimum 85% Code Coverage, and 90% of the Changed Lines") for the 85% coverage floor, `.data/coverage.xml` artifact retention, and the 90% changed-line coverage requirement.
+- See [Quality limits](../CONTRIBUTING.md#quality-limits) for the tree and changed-line coverage floors (`fail_under` in `pyproject.toml`) and `.data/coverage.xml` artifact retention.
 - No coverage rule and no Fail-to-Pass rule asks for a test of a manifest or a config value (#6080). The floor measures the lines of `src/`, and diff-cover counts only the changed lines of the Python files that the coverage data holds. A test that fails on base proves a change of source code: a `.py` file under `src/` outside the knowledge base. A prompt, a tool pin or lockfile, a template or other data under `src/` is no code, and a validator or a check command proves it (#6207). So the `Fail-to-Pass Test Replay` workflow runs only for a change of source code, `devops test fail-to-pass` passes with no replay when a fix changes none, and the implement step replays on the base only the tests of a `behavior` group, which changes source code. When the floor fails after a pull request deletes tests, the fix is a test of the source code that no test covers now, and never a test that reads a manifest or a config file.
 - A line that no public behaviour reaches is dead code. It is deleted, not covered by a test that reaches past the public interface.
 
