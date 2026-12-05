@@ -26,10 +26,11 @@ from devops_cli.roadmap.stores.listing_snapshot import (
     FileSnapshotStore,
     IncrementalListing,
     ListingSnapshot,
+    merged,
     reset_held_listings,
     snapshot_of,
 )
-from devops_cli.roadmap.stores.store import IssueRecord
+from devops_cli.roadmap.stores.store import GitHubState, IssueRecord
 from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.roadmap_github_store import REPO, RecordedGh, issue_payload
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS
@@ -304,6 +305,83 @@ def test_a_sub_issue_that_joins_or_leaves_a_parent_moves_the_count_of_the_parent
     }
 
 
+def test_merged_moves_completed_count_when_a_sub_issue_closes() -> None:
+    held = [
+        _record(10, sub_issues=2, sub_issues_completed=0),
+        _record(11, state=GitHubState.OPEN, parent=10),
+    ]
+    changed = [_record(11, state=GitHubState.CLOSED, parent=10)]
+    result = merged(held, changed)
+    assert (result[10].sub_issues, result[10].sub_issues_completed) == (2, 1)
+
+
+def test_merged_moves_completed_count_back_when_a_sub_issue_reopens() -> None:
+    held = [
+        _record(10, sub_issues=2, sub_issues_completed=2),
+        _record(11, state=GitHubState.CLOSED, parent=10),
+    ]
+    changed = [_record(11, state=GitHubState.OPEN, parent=10)]
+    result = merged(held, changed)
+    assert (result[10].sub_issues, result[10].sub_issues_completed) == (2, 1)
+
+
+def test_merged_moves_both_counts_when_a_closed_sub_issue_joins_a_parent() -> None:
+    held = [
+        _record(10, sub_issues=2, sub_issues_completed=1),
+        _record(12, state=GitHubState.CLOSED, parent=None),
+    ]
+    changed = [_record(12, state=GitHubState.CLOSED, parent=10)]
+    result = merged(held, changed)
+    assert (result[10].sub_issues, result[10].sub_issues_completed) == (3, 2)
+
+
+def test_merged_moves_both_counts_when_a_closed_sub_issue_leaves_a_parent() -> None:
+    held = [
+        _record(10, sub_issues=2, sub_issues_completed=1),
+        _record(12, state=GitHubState.CLOSED, parent=10),
+    ]
+    changed = [_record(12, state=GitHubState.CLOSED, parent=None)]
+    result = merged(held, changed)
+    assert (result[10].sub_issues, result[10].sub_issues_completed) == (1, 0)
+
+
+def test_incremental_listing_read_sends_one_request_when_three_issues_change() -> None:
+    parent = _record(10, sub_issues=2, sub_issues_completed=0)
+    sub11 = _record(11, state=GitHubState.OPEN, parent=10)
+    sub12 = _record(12, state=GitHubState.OPEN, parent=10)
+    sub13 = _record(13, state=GitHubState.CLOSED, parent=None)
+    store = CountingStore(
+        snapshot_of(
+            REPO,
+            {i.number: i for i in (parent, sub11, sub12, sub13)},
+            schema_key=LISTING_SCHEMA_KEY,
+            full_at=STARTED,
+            started=STARTED,
+        )
+    )
+    changed = [
+        _record(11, title="One", state=GitHubState.CLOSED, parent=10),
+        _record(12, title="Two", state=GitHubState.OPEN, parent=10),
+        _record(13, title="Three", state=GitHubState.CLOSED, parent=10),
+    ]
+    calls = 0
+
+    def read_issues(query: str) -> list[IssueRecord]:
+        nonlocal calls
+        assert query != FULL_LISTING
+        calls += 1
+        return changed
+
+    result = _listing(store).read(REPO, read_issues)
+    assert (calls, result[11].title, result[12].title, result[13].title) == (
+        1,
+        "One",
+        "Two",
+        "Three",
+    )
+    assert (result[10].sub_issues, result[10].sub_issues_completed) == (3, 2)
+
+
 def test_a_repository_name_that_climbs_out_of_the_directory_is_refused(tmp_path: Path) -> None:
     with pytest.raises(SecurityError, match="Path traversal detected in Repository"):
         FileSnapshotStore(tmp_path).path("../outside")
@@ -336,13 +414,26 @@ class RefreshingStore(CountingStore):
         self.refreshed.append(snapshot)
 
 
-def _record(number: int, *, title: str = "Title", body: str = "Text") -> IssueRecord:
+def _record(
+    number: int,
+    *,
+    title: str = "Title",
+    body: str = "Text",
+    state: GitHubState = GitHubState.OPEN,
+    parent: int | None = None,
+    sub_issues: int = 0,
+    sub_issues_completed: int = 0,
+) -> IssueRecord:
     return IssueRecord(
         number=number,
         title=title,
         url=f"https://github.com/{REPO}/issues/{number}",
+        state=state,
         body=body,
         updated_at=datetime(2026, 1, 1, 9, 0, tzinfo=UTC),
+        parent=parent,
+        sub_issues=sub_issues,
+        sub_issues_completed=sub_issues_completed,
     )
 
 

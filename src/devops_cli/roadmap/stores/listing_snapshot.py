@@ -66,7 +66,7 @@ from devops_cli.config.defaults import (
 from devops_cli.core.paths import validate_no_path_traversal
 from devops_cli.lang import MESSAGES
 from devops_cli.output.file_writer import write_bytes_file
-from devops_cli.roadmap.stores.store import IssueRecord
+from devops_cli.roadmap.stores.store import GitHubState, IssueRecord
 
 logger = logging.getLogger(__name__)
 
@@ -405,28 +405,44 @@ def lane_snapshot_dirs(state_dir: Path) -> dict[str, Path]:
     }
 
 
+def _parent_deltas(
+    listed: Mapping[int, IssueRecord],
+    fresh: Mapping[int, IssueRecord],
+) -> dict[int, tuple[int, int]]:
+    """Return `(total_delta, completed_delta)` for held parents absent from `fresh`."""
+    deltas: dict[int, list[int]] = {}
+    for number, issue in fresh.items():
+        for record, sign in ((listed.get(number), -1), (issue, 1)):
+            if record is None or record.parent is None or record.parent in fresh:
+                continue
+            pair = deltas.setdefault(record.parent, [0, 0])
+            pair[0] += sign
+            pair[1] += sign if record.state == GitHubState.CLOSED else 0
+    return {
+        parent: (total, completed)
+        for parent, (total, completed) in deltas.items()
+        if (total or completed) and parent in listed
+    }
+
+
 def merged(held: Sequence[IssueRecord], changed: Sequence[IssueRecord]) -> dict[int, IssueRecord]:
     """The issues of `held` with each issue of `changed` in place of its record, the highest
     number first, as the full listing gives them.
 
-    GitHub does not move the `updated_at` of a parent when a sub-issue joins or leaves it. So a
-    changed issue whose parent changed moves the sub-issue count of each parent that `changed`
-    does not hold: one up for the parent it joined, one down for the parent it left."""
+    GitHub does not move the `updated_at` of a parent when a sub-issue joins, leaves, closes, or
+    reopens. Each changed sub-issue therefore moves the total and completed counts of each parent
+    that `changed` does not hold, using only the held and changed records."""
     listed = {issue.number: issue for issue in held}
     fresh = {issue.number: issue for issue in changed}
-    moves = [
-        (left, issue.parent)
-        for number, issue in fresh.items()
-        if (left := listed[number].parent if number in listed else None) != issue.parent
-    ]
+    deltas = _parent_deltas(listed, fresh)
     listed |= fresh
-    for left, joined in moves:
-        for parent, step in ((left, -1), (joined, 1)):
-            if parent is not None and parent in listed and parent not in fresh:
-                kept = listed[parent]
-                listed[parent] = kept.model_copy(
-                    update={"sub_issues": max(kept.sub_issues + step, 0)}
-                )
+    for parent, (d_total, d_completed) in deltas.items():
+        kept = listed[parent]
+        total = max(kept.sub_issues + d_total, 0)
+        completed = max(min(kept.sub_issues_completed + d_completed, total), 0)
+        listed[parent] = kept.model_copy(
+            update={"sub_issues": total, "sub_issues_completed": completed}
+        )
     return dict(sorted(listed.items(), reverse=True))
 
 
