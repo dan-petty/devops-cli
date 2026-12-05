@@ -24,6 +24,16 @@ This catalogue lists every named decision point in the roadmap workflows (`src/d
 - **Mode now.** `shadow`.
 - **Bar for `on`.** Must satisfy `FIT_BAR_POINTS` in `decision_table.py` (`CONST_ROADMAP_DECISION_POINT_FIT_MIN_CASES`, per-label minimums, and swapped-halves checks) before enabling `on` (`#4672`, `#4847`).
 
+### `premise.verdict`
+
+- **Resolver chain.** `rule`, `model`, `fallback`.
+- **Questions.** Binary `Yes` / `No` classification with calibration probability for item premise validity (`src/devops_cli/roadmap/steps/premise.py`).
+- **Evidence.** Issue title, normalized body summary, and repository context capped within step token budget.
+- **Cuts file.** `src/devops_cli/roadmap/steps/premise_cuts.json`.
+- **Bands.** `continue` keeps the item eligible; `review` flags borderline premise fit; `flag` marks broken or superseded premises (`source:premise`).
+- **Mode now.** `rule`.
+- **Bar for `on`.** Deterministic premise-check rules hold in `rule` mode (`#5508`); enabling `on` requires satisfying `FIT_BAR_POINTS` in `decision_table.py` on labeled triage premise cases with zero false blocks.
+
 ## Planned decision points
 
 | Point | Proposed chain | Bar before data / prerequisites |
