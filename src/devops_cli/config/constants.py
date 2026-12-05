@@ -3454,6 +3454,8 @@ CONST_AI_GATEWAY_SERVED_BY_HEADER: Final[str] = "x-litellm-model-api-base"
 CONST_AI_GATEWAY_TRACE_HEADER: Final[str] = "x-litellm-trace-id"
 # Request header read by LiteLLM for per-repository spend metric labels (#4578).
 CONST_AI_GATEWAY_SPEND_METADATA_HEADER: Final[str] = "x-litellm-spend-logs-metadata"
+# Comma-separated LiteLLM request tags for gateway daily and per-repository budgets (#3066).
+CONST_AI_GATEWAY_TAGS_HEADER: Final[str] = "x-litellm-tags"
 CONST_CAPABILITY_PROBE_NAMES: Final[tuple[str, ...]] = (
     "json_adherence",
     "tool_choice",

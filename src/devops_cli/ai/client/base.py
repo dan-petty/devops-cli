@@ -164,10 +164,13 @@ class BaseLLMProviderMixin:
 
         response = exc.response if isinstance(exc, httpx2.HTTPStatusError) else None
         status = response.status_code if response is not None else None
+        if response is not None and status is not None:
+            if (spent := spend_limit_error(status, _reply_text(response))) is not None:
+                return spent
         if response is not None and status in KEY_STOP_STATUSES:
             provider_name = getattr(self._config, "provider", "AI")
             has_key = bool(getattr(self, "_api_key", None))
-            return spend_limit_error(status, _reply_text(response)) or credentials_error(
+            return credentials_error(
                 f"The {provider_name} provider", has_key=has_key, status=status
             )
         if status is not None:

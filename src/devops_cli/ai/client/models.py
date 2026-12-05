@@ -194,6 +194,20 @@ def _parsed_body(body: object) -> object:
         return body
 
 
+def gateway_budget_error(status: int = 422) -> AIKeySpendLimitError:
+    """The error of a gateway tag budget that is spent and resets at the end of its period."""
+    return AIKeySpendLimitError(ERRORS.ai.gateway_budget_spend_limit, status=status)
+
+
+def _is_budget_exceeded(body: object) -> bool:
+    """Whether `body` carries LiteLLM's `error.type == 'budget_exceeded'` marker (#3066)."""
+    if not isinstance(body, Mapping):
+        return False
+    if body.get("type") == "budget_exceeded":
+        return True
+    return _is_budget_exceeded(body.get("error"))
+
+
 def spent_key_error(status: int = PAYMENT_REQUIRED) -> AIKeySpendLimitError:
     """The error of a provider key that reached its spend limit, for a reply with HTTP `status`.
     A reply with no status, such as an error event inside a stream, gets the 402 that names the
@@ -204,13 +218,15 @@ def spent_key_error(status: int = PAYMENT_REQUIRED) -> AIKeySpendLimitError:
 
 
 def spend_limit_error(status: int, body: object) -> AIKeySpendLimitError | None:
-    """The error of a reply with HTTP `status` that says the key reached its spend limit, else
-    None: a 402, whatever its `body` says (#7261), or a 401 or 403 whose error text says that the
-    key limit is exceeded (#6821). Each site that maps a status of `KEY_STOP_STATUSES` to a
-    credentials error asks this one rule first."""
+    """The error of a reply with HTTP `status` that says a gateway budget or key limit is spent,
+    else None: `budget_exceeded` at any HTTP status (#3066), a 402 (#7261), or a 401/403 whose error
+    text says the key limit is exceeded (#6821)."""
+    parsed = _parsed_body(body)
+    if _is_budget_exceeded(parsed):
+        return gateway_budget_error(status)
     if status == PAYMENT_REQUIRED:
         return spent_key_error(status)
-    if _SPEND_LIMIT_TEXT.search(provider_error_text(_parsed_body(body))) is None:
+    if _SPEND_LIMIT_TEXT.search(provider_error_text(parsed)) is None:
         return None
     return spent_key_error(status)
 

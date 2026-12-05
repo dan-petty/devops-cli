@@ -812,20 +812,20 @@ tests:
               severity: critical
               repo: example/app
             exp_annotations:
-              summary: "The provider key behind the LLM gateway reached its spend limit, so the model calls of example/app fail"
-              description: "A model call of the roadmap Service or of a stage or implement Job of example/app got HTTP 401 or 403, and the provider said that its key reached its spend limit. Each model call fails until a person raises the spend limit of the key at the provider, or changes the key in the gateway (docs/CLUSTER.md, Roadmap service)."
+              summary: "The provider key or a gateway budget for example/app reached its spend limit, so model calls fail"
+              description: "A model call of the roadmap Service or of a stage or implement Job of example/app hit a provider key spend limit (HTTP 401/402/403) or a spent gateway budget (`budget_exceeded`). A gateway budget resets at the end of its period; otherwise a person raises the key limit or changes the key in the gateway (docs/CLUSTER.md, Roadmap service)."
           - exp_labels:
               severity: critical
               repo: example/impl
             exp_annotations:
-              summary: "The provider key behind the LLM gateway reached its spend limit, so the model calls of example/impl fail"
-              description: "A model call of the roadmap Service or of a stage or implement Job of example/impl got HTTP 401 or 403, and the provider said that its key reached its spend limit. Each model call fails until a person raises the spend limit of the key at the provider, or changes the key in the gateway (docs/CLUSTER.md, Roadmap service)."
+              summary: "The provider key or a gateway budget for example/impl reached its spend limit, so model calls fail"
+              description: "A model call of the roadmap Service or of a stage or implement Job of example/impl hit a provider key spend limit (HTTP 401/402/403) or a spent gateway budget (`budget_exceeded`). A gateway budget resets at the end of its period; otherwise a person raises the key limit or changes the key in the gateway (docs/CLUSTER.md, Roadmap service)."
           - exp_labels:
               severity: critical
               repo: example/row
             exp_annotations:
-              summary: "The provider key behind the LLM gateway reached its spend limit, so the model calls of example/row fail"
-              description: "A model call of the roadmap Service or of a stage or implement Job of example/row got HTTP 401 or 403, and the provider said that its key reached its spend limit. Each model call fails until a person raises the spend limit of the key at the provider, or changes the key in the gateway (docs/CLUSTER.md, Roadmap service)."
+              summary: "The provider key or a gateway budget for example/row reached its spend limit, so model calls fail"
+              description: "A model call of the roadmap Service or of a stage or implement Job of example/row hit a provider key spend limit (HTTP 401/402/403) or a spent gateway budget (`budget_exceeded`). A gateway budget resets at the end of its period; otherwise a person raises the key limit or changes the key in the gateway (docs/CLUSTER.md, Roadmap service)."
       - eval_time: 80m
         alertname: RoadmapProviderKeySpendLimit
         exp_alerts: []

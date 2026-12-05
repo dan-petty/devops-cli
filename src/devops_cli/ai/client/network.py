@@ -23,6 +23,7 @@ from devops_cli.config.constants import (
     CONST_AI_GATEWAY_SERVED_BY_HEADER,
     CONST_AI_GATEWAY_SERVED_MODEL_HEADER,
     CONST_AI_GATEWAY_SPEND_METADATA_HEADER,
+    CONST_AI_GATEWAY_TAGS_HEADER,
     CONST_AI_GATEWAY_TRACE_HEADER,
     CONST_OTEL_SERVICE_NAME,
 )
@@ -80,10 +81,13 @@ def gateway_caller_headers() -> dict[str, str]:
         "User-Agent": user_agent(),
         _GATEWAY_END_USER_HEADER: otel_service_name() or CONST_OTEL_SERVICE_NAME,
     }
+    tags = [CONST_OTEL_SERVICE_NAME]
     if run_id := current_run_id():
         headers[CONST_AI_GATEWAY_TRACE_HEADER] = run_id
     if repo := current_repo():
         headers[CONST_AI_GATEWAY_SPEND_METADATA_HEADER] = json.dumps({"repo": repo.key})
+        tags.append(repo.key)
+    headers[CONST_AI_GATEWAY_TAGS_HEADER] = ",".join(tags)
     return headers
 
 

@@ -139,10 +139,12 @@ class OpenAICompatProviderMixin(BaseLLMProviderMixin):
 
     def _status_error(self, status: int, raw_body: str) -> AIClientError:
         """The error of a provider reply with HTTP `status` and the error body `raw_body`."""
+        if (spent := spend_limit_error(status, raw_body)) is not None:
+            return spent
         if status in KEY_STOP_STATUSES:
             provider_name = getattr(self._config, "provider", "AI")
             has_key = bool(getattr(self, "_api_key", None))
-            return spend_limit_error(status, raw_body) or credentials_error(
+            return credentials_error(
                 f"The {provider_name} provider", has_key=has_key, status=status
             )
         cleaned = _clean_http_error_body(raw_body)

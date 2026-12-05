@@ -285,8 +285,8 @@ serverFiles:
             labels:
               severity: critical
             annotations:
-              summary: "The provider key behind the LLM gateway reached its spend limit, so the model calls of {{ $labels.repo }} fail"
-              description: "A model call of the roadmap Service or of a stage or implement Job of {{ $labels.repo }} got HTTP 401 or 403, and the provider said that its key reached its spend limit. Each model call fails until a person raises the spend limit of the key at the provider, or changes the key in the gateway (docs/CLUSTER.md, Roadmap service)."
+              summary: "The provider key or a gateway budget for {{ $labels.repo }} reached its spend limit, so model calls fail"
+              description: "A model call of the roadmap Service or of a stage or implement Job of {{ $labels.repo }} hit a provider key spend limit (HTTP 401/402/403) or a spent gateway budget (`budget_exceeded`). A gateway budget resets at the end of its period; otherwise a person raises the key limit or changes the key in the gateway (docs/CLUSTER.md, Roadmap service)."
       # The webhook route of the roadmap Service (#2476), in a group apart from roadmap-service.
       # The route counts each delivery that it refuses under outcome="rejected": unsigned, signed
       # with no secret of a managed repository, too large, not JSON, or without its event name or
