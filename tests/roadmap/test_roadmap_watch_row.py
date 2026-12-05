@@ -101,6 +101,7 @@ def _graphql_pr_node(
     labels: tuple[str, ...] = (),
     contexts: list[dict[str, Any]] | None = None,
     head_ref: str | None = None,
+    auto_merge: bool = False,
 ) -> dict[str, Any]:
     if contexts is None:
         contexts = [
@@ -113,6 +114,8 @@ def _graphql_pr_node(
         ]
     return {
         "number": number,
+        "id": f"PR_{number}",
+        "autoMergeRequest": {"mergeMethod": "SQUASH"} if auto_merge else None,
         "title": title,
         "body": body,
         "isDraft": is_draft,
@@ -297,6 +300,7 @@ def test_a_bot_pull_request_with_a_failed_test_check_gets_one_fix_job_and_no_git
     )
     assert [(r.method, r.url.path) for r in github_api.sent] == [
         ("POST", "/graphql"),
+        ("GET", f"/repos/{REPO}/compare/main...{HEAD_FAIL}"),
         ("GET", f"/repos/{REPO}/pulls/{pr_num}"),
     ]
 
@@ -380,7 +384,16 @@ def test_a_claimed_bot_pull_request_with_a_failed_test_check_gets_no_fix_job(
         result.fix_checks.queued,
         len(cluster.custom_objects.objects.get(("batch", "v1", "jobs"), [])),
         [(r.method, r.url.path) for r in github_api.sent],
-    ) == (jobs, (), jobs, [("POST", "/graphql"), *pull_reads])
+    ) == (
+        jobs,
+        (),
+        jobs,
+        [
+            ("POST", "/graphql"),
+            ("GET", f"/repos/{REPO}/compare/main...{HEAD_FAIL}"),
+            *pull_reads,
+        ],
+    )
 
 
 @pytest.mark.parametrize("broken", ["cronjob", "limits"])
@@ -528,13 +541,15 @@ def test_a_green_delivery_draft_gets_the_ready_path_after_a_fix_or_a_drafted_end
         [],
         (),
     )
-    # A Staged item also gets the read of its plan pull request (`_check_closed_stage_plans`).
+    # A Staged item also gets the read of its plan pull request (`_check_closed_stage_plans`), and
+    # the gate over the steps before the merge reads the compare of the head once (#8585).
     plan_read = ("GET", f"/repos/{REPO}/pulls/{pr_num}")
     assert [
         r
         for r in github_api.sent
         if (r.method, r.url.path) != ("POST", "/graphql")
         and not (staged and (r.method, r.url.path) == plan_read)
+        and "/compare/" not in r.url.path
     ] == []
 
 
@@ -2021,3 +2036,371 @@ def test_watch_row_skips_fix_checks_job_when_pull_head_moved_after_verdict(
         result.fix_checks.queued,
         cluster.custom_objects.objects.get(("batch", "v1", "jobs"), []),
     ) == ((), (), [])
+
+
+# ── The steps before the merge of the change (#8585) ────────────────────────────────────────────
+
+_PRE_MERGE_PATH = "openspec/changes/8585-hold-a-merge-until-its-pre/tasks.md"
+_PRE_MERGE_STEP = "Run the live move"
+_PRE_MERGE_TASKS = (
+    "# Tasks\n\n"
+    "## 1. The code\n\n- [x] 1.1 Write the code\n\n"
+    f"## 2. Agent step before the merge\n\n- [ ] {_PRE_MERGE_STEP}\n"
+)
+
+
+def _route_comments(api: GitHubApiFake, pull: int) -> None:
+    """Answer the post of a comment on `pull`."""
+    api.route("POST", f"/repos/{REPO}/issues/{pull}/comments", github_json({"id": 9}, status=201))
+
+
+def _green_delivery(
+    store: InMemoryRoadmapStore, *, head: str = HEAD_PASS, auto_merge: bool = False
+) -> tuple[int, dict[str, Any]]:
+    """An open item, its green delivery pull request, and the GraphQL node of the pull request."""
+    issue = store.seed_issue("Issue 1", fields={ItemField.PRIORITY: "P1-High"})
+    pull = store.seed_pull("feat: delivery PR", head_ref=f"feat/{issue}-deliv")
+    node = _graphql_pr_node(
+        number=pull,
+        head=head,
+        body=f"Closes #{issue}",
+        author="devops-cli-service",
+        check_state="SUCCESS",
+        check_conclusion="SUCCESS",
+        auto_merge=auto_merge,
+    )
+    return pull, node
+
+
+def _comment_bodies(api: GitHubApiFake, pull: int) -> list[str]:
+    """The body of each comment the row posted on `pull`."""
+    return [
+        json.loads(sent.content)["body"]
+        for sent in api.sent
+        if sent.method == "POST" and sent.url.path == f"/repos/{REPO}/issues/{pull}/comments"
+    ]
+
+
+def _auto_merge_disables(api: GitHubApiFake) -> list[dict[str, Any]]:
+    """The variables of each GraphQL call that turns off an armed auto-merge."""
+    return [
+        json.loads(sent.content).get("variables") or {}
+        for sent in api.sent
+        if sent.method == "POST"
+        and sent.url.path == "/graphql"
+        and "disablePullRequestAutoMerge" in str(json.loads(sent.content).get("query") or "")
+    ]
+
+
+def _merge_calls(api: GitHubApiFake) -> list[Any]:
+    """Each call of the row that could merge a pull request, by GraphQL query or REST path."""
+    return [
+        sent
+        for sent in api.sent
+        if "mergePullRequest" in str(sent.content)
+        or (sent.method in ("PUT", "PATCH") and sent.url.path.endswith("/merge"))
+    ]
+
+
+def test_the_row_holds_a_pull_request_whose_change_names_an_unfinished_step(
+    store: InMemoryRoadmapStore, github_api: GitHubApiFake, tmp_path: Path
+) -> None:
+    """The change names a step before the merge that has not run, so the row holds the merge,
+    posts one comment that names the step, and makes no merge call (#8585)."""
+    pull, node = _green_delivery(store)
+    _route_graphql(github_api, [node])
+    _route_comments(github_api, pull)
+    route_compare_files(
+        github_api,
+        REPO,
+        "main",
+        HEAD_PASS,
+        {"filename": _PRE_MERGE_PATH, "status": "added"},
+        merge_base="c" * 40,
+    )
+    route_file(github_api, REPO, _PRE_MERGE_PATH, HEAD_PASS, _PRE_MERGE_TASKS)
+
+    result = watch_round(
+        store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+    )
+
+    comments = _comment_bodies(github_api, pull)
+    assert (result.held_pre_merge, len(comments), _PRE_MERGE_STEP in comments[0]) == (
+        (pull,),
+        1,
+        True,
+    )
+    assert (len(_auto_merge_disables(github_api)), _merge_calls(github_api)) == (0, [])
+
+
+def test_the_row_reads_the_gate_once_for_one_head_with_no_armed_auto_merge(
+    store: InMemoryRoadmapStore, github_api: GitHubApiFake, tmp_path: Path
+) -> None:
+    """The row judges a head once, so it reads the compare once and keeps one comment (#8585)."""
+    pull, node = _green_delivery(store)
+    route_compare_files(
+        github_api,
+        REPO,
+        "main",
+        HEAD_PASS,
+        {"filename": _PRE_MERGE_PATH, "status": "added"},
+        merge_base="c" * 40,
+    )
+    route_file(github_api, REPO, _PRE_MERGE_PATH, HEAD_PASS, _PRE_MERGE_TASKS)
+    ledger = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+    for tick in range(2):
+        _route_graphql(github_api, [node])
+        _route_comments(github_api, pull)
+        watch_round(store, repo=REPO, ledger_path=ledger, now=NOW + timedelta(minutes=tick))
+
+    compares = [sent for sent in github_api.sent if "/compare/" in sent.url.path]
+    assert (len(compares), len(_comment_bodies(github_api, pull))) == (1, 1)
+
+
+def test_the_row_turns_off_an_armed_auto_merge_of_an_unfinished_step(
+    store: InMemoryRoadmapStore, github_api: GitHubApiFake, tmp_path: Path
+) -> None:
+    """An armed auto-merge could merge before the step runs, so the row turns it off and names the
+    step in one comment (#8585)."""
+    pull, node = _green_delivery(store, auto_merge=True)
+    _route_graphql(github_api, [node])
+    _route_comments(github_api, pull)
+    route_compare_files(
+        github_api,
+        REPO,
+        "main",
+        HEAD_PASS,
+        {"filename": _PRE_MERGE_PATH, "status": "added"},
+        merge_base="c" * 40,
+    )
+    route_file(github_api, REPO, _PRE_MERGE_PATH, HEAD_PASS, _PRE_MERGE_TASKS)
+
+    result = watch_round(
+        store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+    )
+
+    comments = _comment_bodies(github_api, pull)
+    assert (result.held_pre_merge, _auto_merge_disables(github_api)) == (
+        (pull,),
+        [{"id": f"PR_{pull}"}],
+    )
+    assert (len(comments), _PRE_MERGE_STEP in comments[0], _merge_calls(github_api)) == (
+        1,
+        True,
+        [],
+    )
+
+
+def test_the_row_arms_nothing_for_a_change_whose_section_before_the_merge_is_complete(
+    store: InMemoryRoadmapStore, github_api: GitHubApiFake, tmp_path: Path
+) -> None:
+    """Each task of the section is ticked, so the row holds nothing and keeps no comment."""
+    pull, node = _green_delivery(store, auto_merge=True)
+    _route_graphql(github_api, [node])
+    _route_comments(github_api, pull)
+    route_compare_files(
+        github_api,
+        REPO,
+        "main",
+        HEAD_PASS,
+        {"filename": _PRE_MERGE_PATH, "status": "added"},
+        merge_base="c" * 40,
+    )
+    route_file(
+        github_api,
+        REPO,
+        _PRE_MERGE_PATH,
+        HEAD_PASS,
+        _PRE_MERGE_TASKS.replace("- [ ]", "- [x]"),
+    )
+
+    result = watch_round(
+        store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+    )
+
+    assert (result.held_pre_merge, _comment_bodies(github_api, pull)) == ((), [])
+    assert _auto_merge_disables(github_api) == []
+
+
+def test_the_row_holds_a_pull_request_whose_compare_cannot_be_read_with_auto_merge_armed(
+    store: InMemoryRoadmapStore, github_api: GitHubApiFake, tmp_path: Path
+) -> None:
+    """A compare read that fails cannot prove the plan clean, so the row turns off the armed
+    auto-merge and names the error in one comment (#8585)."""
+    pull, node = _green_delivery(store, auto_merge=True)
+    _route_graphql(github_api, [node])
+    _route_comments(github_api, pull)
+
+    result = watch_round(
+        store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+    )
+
+    comments = _comment_bodies(github_api, pull)
+    assert (result.held_pre_merge, _auto_merge_disables(github_api)) == (
+        (pull,),
+        [{"id": f"PR_{pull}"}],
+    )
+    assert (len(comments), "404" in comments[0], _merge_calls(github_api)) == (1, True, [])
+
+
+def test_the_row_names_two_unfinished_steps_in_one_comment(
+    store: InMemoryRoadmapStore, github_api: GitHubApiFake, tmp_path: Path
+) -> None:
+    """An unticked task and a `Pending` item of the section both hold the merge, and one comment
+    names each of them (#8585)."""
+    pull, node = _green_delivery(store)
+    _route_graphql(github_api, [node])
+    _route_comments(github_api, pull)
+    route_compare_files(
+        github_api,
+        REPO,
+        "main",
+        HEAD_PASS,
+        {"filename": _PRE_MERGE_PATH, "status": "added"},
+        merge_base="c" * 40,
+    )
+    route_file(
+        github_api,
+        REPO,
+        _PRE_MERGE_PATH,
+        HEAD_PASS,
+        _PRE_MERGE_TASKS + "- Pending a person: move the volume of the database\n",
+    )
+
+    watch_round(
+        store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+    )
+
+    comments = _comment_bodies(github_api, pull)
+    assert len(comments) == 1
+    assert (_PRE_MERGE_STEP in comments[0], "move the volume of the database" in comments[0]) == (
+        True,
+        True,
+    )
+
+
+def test_the_row_holds_nothing_for_a_new_head_that_ticks_the_step(
+    store: InMemoryRoadmapStore, github_api: GitHubApiFake, tmp_path: Path
+) -> None:
+    """The next head ticks the step, so the row posts no comment for it and sends no mutation."""
+    pull, node = _green_delivery(store)
+    route_compare_files(
+        github_api,
+        REPO,
+        "main",
+        HEAD_PASS,
+        {"filename": _PRE_MERGE_PATH, "status": "added"},
+        merge_base="c" * 40,
+    )
+    route_file(github_api, REPO, _PRE_MERGE_PATH, HEAD_PASS, _PRE_MERGE_TASKS)
+    route_file(
+        github_api,
+        REPO,
+        _PRE_MERGE_PATH,
+        HEAD_NEW,
+        _PRE_MERGE_TASKS.replace("- [ ]", "- [x]"),
+    )
+    route_compare_files(
+        github_api,
+        REPO,
+        "main",
+        HEAD_NEW,
+        {"filename": _PRE_MERGE_PATH, "status": "added"},
+        merge_base="c" * 40,
+    )
+    _route_comments(github_api, pull)
+    ledger = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+    _route_graphql(github_api, [node])
+    watch_round(store, repo=REPO, ledger_path=ledger, now=NOW)
+
+    _route_graphql(
+        github_api,
+        [
+            _graphql_pr_node(
+                number=pull,
+                head=HEAD_NEW,
+                body=node["body"],
+                author="a",
+                check_state="SUCCESS",
+                check_conclusion="SUCCESS",
+            )
+        ],
+    )
+    watch_round(store, repo=REPO, ledger_path=ledger, now=NOW + timedelta(minutes=1))
+
+    comments = _comment_bodies(github_api, pull)
+    assert (len(comments), _PRE_MERGE_STEP in comments[0]) == (1, True)
+    assert _auto_merge_disables(github_api) == []
+
+
+def test_the_row_holds_nothing_for_the_plan_pull_request_of_an_item(
+    store: InMemoryRoadmapStore, github_api: GitHubApiFake, tmp_path: Path
+) -> None:
+    """A plan delivers nothing, so the row sends no mutation and posts no comment for it (#8585)."""
+    issue = store.seed_issue("Issue 1", fields={ItemField.PRIORITY: "P1-High"})
+    branch = f"feat/{issue}-plan"
+    pull = store.seed_pull("docs(spec): plan #1 the change", head_ref=branch)
+    held = store.item(issue)
+    assert held is not None
+    store.set_marks(held, {StageRecordKey.PR: str(pull), StageRecordKey.BRANCH: branch})
+    node = _graphql_pr_node(
+        number=pull,
+        head=HEAD_PASS,
+        head_ref=branch,
+        body="Plans #1\n\nWhy and what.",
+        check_state="SUCCESS",
+        check_conclusion="SUCCESS",
+        auto_merge=True,
+    )
+    _route_graphql(github_api, [node])
+    _route_comments(github_api, pull)
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pulls/{pull}",
+        github_json(
+            {
+                "state": "open",
+                "draft": False,
+                "head": {"sha": HEAD_PASS, "ref": branch},
+                "base": {"ref": "main", "repo": {"default_branch": "main"}},
+            }
+        ),
+    )
+    route_compare_files(github_api, REPO, "main", HEAD_PASS, merge_base="c" * 40)
+
+    watch_round(
+        store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+    )
+
+    assert (_comment_bodies(github_api, pull), _auto_merge_disables(github_api)) == ([], [])
+
+
+def test_the_row_holds_a_pull_request_whose_tasks_md_cannot_be_read(
+    store: InMemoryRoadmapStore, github_api: GitHubApiFake, tmp_path: Path
+) -> None:
+    """A `tasks.md` that the row cannot read cannot prove the step done, so the row holds the
+    merge and the comment names the folder and the error (#8585)."""
+    pull, node = _green_delivery(store)
+    _route_graphql(github_api, [node])
+    _route_comments(github_api, pull)
+    route_compare_files(
+        github_api,
+        REPO,
+        "main",
+        HEAD_PASS,
+        {"filename": _PRE_MERGE_PATH, "status": "added"},
+        merge_base="c" * 40,
+    )
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/contents/{_PRE_MERGE_PATH}?ref={HEAD_PASS}",
+        github_json({"message": "Server Error"}, status=500),
+    )
+
+    result = watch_round(
+        store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+    )
+
+    comments = _comment_bodies(github_api, pull)
+    assert (result.held_pre_merge, len(comments)) == ((pull,), 1)
+    assert (_PRE_MERGE_PATH in comments[0], "500" in comments[0]) == (True, True)

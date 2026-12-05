@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from devops_cli.config.constants import (
     CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER,
     CONST_ROADMAP_JOB_COMMENT_MARKERS,
+    CONST_ROADMAP_PRE_MERGE_MARKER,
     CONST_ROADMAP_STATUS_BLOCKED,
 )
 from devops_cli.roadmap.item_comments import held_comments
@@ -15,7 +16,7 @@ from devops_cli.roadmap.repair import _unanswered
 from devops_cli.roadmap.resolve import read_owner_decisions
 from devops_cli.roadmap.retitle import _is_job_comment
 from devops_cli.roadmap.stage.stage_rejected import reason_comment
-from devops_cli.roadmap.stores.comment_registry import CommentJob
+from devops_cli.roadmap.stores.comment_registry import CommentJob, classify_comment_job
 from devops_cli.roadmap.stores.comment_repeat import COMMENT_JOBS, comment_job
 from devops_cli.roadmap.stores.store import (
     CommentKind,
@@ -137,6 +138,16 @@ def test_comment_job_enum_derives_markers_and_comment_jobs() -> None:
     )
     assert comment_job(release_comment.body) is not None
     assert is_person_comment(release_comment, actor="service-bot") is False
+
+
+def test_the_pre_merge_marker_classifies_as_the_pre_merge_job() -> None:
+    """The hold comment of the steps before the merge classifies as its own job, so a later round
+    edits it in place and the pull request keeps one comment (#8585)."""
+    body = f"{CONST_ROADMAP_PRE_MERGE_MARKER}\n`openspec/changes/1-x/tasks.md`: Run the move."
+
+    assert classify_comment_job(body) is not None
+    assert classify_comment_job(body).job is CommentJob.PRE_MERGE
+    assert comment_job(body) == (CONST_ROADMAP_PRE_MERGE_MARKER, "watch")
 
 
 def test_readers_treat_marker_prose_in_person_comment_as_person() -> None:

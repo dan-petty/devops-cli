@@ -36,6 +36,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_ONBOARD_ISSUE_MARKER,
     CONST_ROADMAP_PLAN_DRIFT_MARKER,
     CONST_ROADMAP_PR_CONFLICTS_MARKER,
+    CONST_ROADMAP_PRE_MERGE_MARKER,
     CONST_ROADMAP_REFINE_COMMENT_MARKER,
     CONST_ROADMAP_REFINE_OUTSIDE_MARKER,
     CONST_ROADMAP_RELEASE_MARKER,
@@ -66,6 +67,7 @@ class CommentJob(StrEnum):
     FIX_PLAN = "fix_plan"
     FIX_CHECKS = "fix_checks"
     PR_CONFLICTS = "pr_conflicts"
+    PRE_MERGE = "pre_merge"
     DRAFT_READINESS = "draft_readiness"
     WATCH = "watch"
     RELEASE = "release"
@@ -165,6 +167,7 @@ _SPECS: Final[tuple[CommentSpec, ...]] = (
     CommentSpec(CommentJob.FIX_PLAN, CONST_ROADMAP_FIX_PLAN_COMMENT_MARKER, "fix_plan"),
     CommentSpec(CommentJob.FIX_CHECKS, CONST_ROADMAP_FIX_CHECKS_COMMENT_MARKER, "fix_checks"),
     CommentSpec(CommentJob.PR_CONFLICTS, CONST_ROADMAP_PR_CONFLICTS_MARKER, "watch"),
+    CommentSpec(CommentJob.PRE_MERGE, CONST_ROADMAP_PRE_MERGE_MARKER, "watch"),
     CommentSpec(CommentJob.DRAFT_READINESS, CONST_ROADMAP_DRAFT_READINESS_MARKER, "watch"),
     CommentSpec(CommentJob.WATCH, CONST_ROADMAP_WATCH_MARKER, "watch"),
     CommentSpec(

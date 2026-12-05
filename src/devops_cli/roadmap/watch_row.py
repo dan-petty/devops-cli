@@ -65,7 +65,8 @@ from devops_cli.github.check_verdict import (
     no_checks_reported,
     read_check_runs,
 )
-from devops_cli.github.client import PullStatus
+from devops_cli.github.client import GitHubClient, PullStatus
+from devops_cli.github.merge_readiness import read_changed_files
 from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
@@ -85,6 +86,7 @@ from devops_cli.roadmap.fix_checks_row import (
     run_fix_checks_round,
     run_fix_conflict_round,
 )
+from devops_cli.roadmap.grounding import ChangedFilesRead
 from devops_cli.roadmap.implement.implement_pull import Answer, Readiness
 from devops_cli.roadmap.jev_completeness import (
     CompletenessOutcome,
@@ -92,6 +94,7 @@ from devops_cli.roadmap.jev_completeness import (
     completeness_note,
 )
 from devops_cli.roadmap.job_result import WATCH_STOP, RoadmapJob, item_effort, log_job_result
+from devops_cli.roadmap.pre_merge import read_pre_merge
 from devops_cli.roadmap.release_feed import closing_numbers
 from devops_cli.roadmap.stage.stage_criteria import acceptance_criteria
 from devops_cli.roadmap.status_sync import (
@@ -155,6 +158,10 @@ query OpenRoadmapPulls($owner: String!, $name: String!, $cursor: String) {
         body
         isDraft
         mergeable
+        id
+        autoMergeRequest {
+          mergeMethod
+        }
         headRefOid
         headRefName
         baseRefName
@@ -213,6 +220,7 @@ class WatchLedgerEntry(BaseModel):
     base: str = "main"
     commented_head: str | None = None
     ready_head: str | None = None
+    pre_merge_head: str | None = None
 
 
 class WatchLedger(BaseModel):
@@ -253,6 +261,7 @@ class WatchRoundResult:
     fix_checks: FixChecksRound = field(default_factory=FixChecksRound)
     fix_conflict: FixChecksRound = field(default_factory=FixChecksRound)
     review_due: tuple[int, ...] = ()
+    held_pre_merge: tuple[int, ...] = ()
 
 
 def _latest_contexts(contexts_nodes: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
@@ -411,6 +420,7 @@ class _WatchContext:
     fix_due: list[FixDue] = field(default_factory=list[FixDue])
     conflict_due: list[FixConflictDue] = field(default_factory=list[FixConflictDue])
     review_due: list[int] = field(default_factory=list[int])
+    held_pre_merge: list[int] = field(default_factory=list[int])
     total_conflicted: int = 0
     watched_count: int = 0
 
@@ -469,9 +479,13 @@ def _evaluate_pull(
     checks: CheckVerdictSummary,
     commit_message: str | None = None,
     labels: tuple[str, ...] = (),
+    node_id: str = "",
+    auto_merge: bool = False,
 ) -> None:
     """Evaluate one roadmap pull request and apply lifecycle steps. `labels` are the labels of the
-    pull request: a verdict label other than `verdict/mergeable` holds the ready mark (#6024)."""
+    pull request: a verdict label other than `verdict/mergeable` holds the ready mark (#6024).
+    `node_id` and `auto_merge` are the GraphQL node id and whether auto-merge is armed, which the
+    hold of the steps before the merge reads (#8585)."""
     if _failed_head_in_backoff(ctx, pr_number, head_sha, base_ref):
         return
 
@@ -551,8 +565,18 @@ def _evaluate_pull(
             base=base_ref,
             commented_head=entry.commented_head if entry else None,
             ready_head=entry.ready_head if entry else None,
+            pre_merge_head=entry.pre_merge_head if entry else None,
         )
 
+    _hold_pre_merge(
+        ctx,
+        pr_number=pr_number,
+        is_plan=is_plan,
+        head_sha=head_sha,
+        base_ref=base_ref,
+        node_id=node_id,
+        auto_merge=auto_merge,
+    )
     _apply_due_steps(
         ctx,
         pr_number=pr_number,
@@ -844,6 +868,74 @@ def _apply_due_steps(
         ctx.recorded_pulls.pop(pr_number, None)
 
 
+def _pre_merge_details(
+    client: GitHubClient, repo: str, changed: ChangedFilesRead, head: str
+) -> tuple[str, ...]:
+    """The line of each unfinished step before the merge of the change, and of each change folder
+    whose `tasks.md` the row cannot read. A file list that cannot be read is one line that names
+    the error."""
+    if changed.error:
+        return (changed.error,)
+    details: list[str] = []
+    for folder in read_pre_merge(client, repo, changed.files, head):
+        if folder.error:
+            details.append(f"`{folder.path}`: {folder.error}")
+            continue
+        details.extend(f"`{folder.path}`: {step.text}" for step in folder.steps)
+    return tuple(details)
+
+
+def _hold_pre_merge(
+    ctx: _WatchContext,
+    *,
+    pr_number: int,
+    is_plan: bool,
+    head_sha: str,
+    base_ref: str,
+    node_id: str,
+    auto_merge: bool,
+) -> None:
+    """Hold the merge of a pull request whose change names a step before the merge that has not run
+    (#8585).
+
+    A plan delivers nothing, so it is no part of the rule. The row judges each head once and keeps
+    it in `pre_merge_head`, but it reads the gate again on each round while auto-merge is armed,
+    because an armed auto-merge merges with no readiness command. A `tasks.md` that cannot be read
+    holds the pull request too: it cannot prove the plan clean. A file list that cannot be read
+    names no step, so it holds only an armed auto-merge. The row turns off an armed auto-merge and
+    keeps one comment that names each unfinished step, and it makes no merge request.
+    """
+    if is_plan:
+        return
+    entry = ctx.recorded_pulls.get(pr_number)
+    if entry is not None and entry.pre_merge_head == head_sha and not auto_merge:
+        return
+    owner, name = ctx.repo.split("/", 1)
+    session = get_github_session()
+    changed = read_changed_files(owner, name, base_ref, head_sha, session=session)
+    details = _pre_merge_details(session.client, ctx.repo, changed, head_sha)
+    if entry is not None:
+        entry.pre_merge_head = head_sha
+    if not details or (changed.error and not auto_merge):
+        return
+    if auto_merge:
+        session.client.disable_auto_merge(node_id)
+    post_client_job_comment(
+        ctx.repo,
+        pr_number,
+        JobComment(
+            job=CommentJob.PRE_MERGE,
+            key=CommentJob.PRE_MERGE.value,
+            kind=CommentKind.STATE,
+            body=MESSAGES.roadmap.watch_pre_merge_comment.format(
+                number=pr_number, head=head_sha[:_HEAD_CHARS], details="\n".join(details)
+            ),
+        ),
+        client=session.client,
+    )
+    ctx.held_pre_merge.append(pr_number)
+
+
 def _process_graphql_nodes(
     ctx: _WatchContext, nodes: list[dict[str, Any]], default_branch: str
 ) -> None:
@@ -898,6 +990,8 @@ def _process_graphql_nodes(
                 checks=checks,
                 commit_message=commit_message,
                 labels=labels,
+                node_id=str(node.get("id") or ""),
+                auto_merge=bool(node.get("autoMergeRequest")),
             )
         except GitHubNotAnIssueError as gone:
             gone.require_issue(item.number)
@@ -1034,6 +1128,8 @@ def _process_rest_pulls(
                 author=pull_author,
                 checks=checks,
                 labels=pull_status.labels,
+                node_id=pull_status.node_id,
+                auto_merge=pull_status.auto_merge,
             )
         except GitHubNotAnIssueError as gone:
             gone.require_issue(item.number)
@@ -1159,4 +1255,5 @@ def watch_round(
         fix_checks=fixes,
         fix_conflict=conflicts,
         review_due=tuple(ctx.review_due),
+        held_pre_merge=tuple(ctx.held_pre_merge),
     )
