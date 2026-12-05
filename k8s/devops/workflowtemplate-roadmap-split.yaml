@@ -1,0 +1,122 @@
+# Scheduled stalled-item splitter Workflow (#4821, #4819, ADR 0021, ADR 0022).
+# Runs in plan mode until the live check completes and a later change enables confirm mode.
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: roadmap-split
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: devops-cli-job
+    app.kubernetes.io/component: roadmap-split
+    app.kubernetes.io/part-of: devops-cli-stack
+    app.kubernetes.io/managed-by: roadmap-service
+spec:
+  entrypoint: split
+  synchronization:
+    mutexes:
+      - name: split
+    semaphores:
+      - configMapKeyRef:
+          name: roadmap-limits
+          key: steward
+  serviceAccountName: devops-cli
+  # The pod runs as devops-cli, which mounts no Kubernetes API token. The executor writes task
+  # results through the API server with argo-executor, which the environment repo creates.
+  automountServiceAccountToken: false
+  executor:
+    serviceAccountName: argo-executor
+  activeDeadlineSeconds: 3000
+  ttlStrategy:
+    secondsAfterCompletion: 3600
+  podGC:
+    strategy: OnWorkflowSuccess
+  podMetadata:
+    labels:
+      app.kubernetes.io/name: devops-cli-job
+      app.kubernetes.io/component: roadmap-split
+      app.kubernetes.io/part-of: devops-cli-stack
+      app.kubernetes.io/managed-by: roadmap-service
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  templates:
+    - name: split
+      metadata:
+        labels:
+          app.kubernetes.io/name: devops-cli-job
+          app.kubernetes.io/component: roadmap-split
+          app.kubernetes.io/part-of: devops-cli-stack
+          app.kubernetes.io/managed-by: roadmap-service
+      # Exit 75 means "try again later" in this project, so only that code retries. A defect or
+      # a refusal fails at once (JB4 of docs/SERVICE_PATTERNS.md).
+      retryStrategy:
+        limit: "3"
+        expression: "asInt(lastRetry.exitCode) == 75"
+      container:
+        image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
+        imagePullPolicy: IfNotPresent
+        command: [devops]
+        args: ["roadmap", "split", "--plan", "--limit", "2"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+        env:
+          # Only the model gateway key and the App key enter the main container.
+          - name: DEVOPS_CLI_AI_API_KEY
+            valueFrom:
+              secretKeyRef:
+                name: devops-cli
+                key: DEVOPS_CLI_AI_API_KEY
+          - name: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+            valueFrom:
+              secretKeyRef:
+                name: devops-cli
+                key: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+          - name: DEVOPS_CLI_CONFIG
+            value: /config/devops-cli.yaml
+          - name: DEVOPS_CLI_CONFIG_OVERRIDE
+            value: /config/overrides.yaml
+          - name: DEVOPS_CLI_DATA_DIR
+            value: /home/devops/.data
+          - name: OTEL_SERVICE_NAME
+            value: roadmap-split
+          - name: K8S_CONTEXT
+            value: homelab-k3s
+          - name: POD_NAMESPACE
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.namespace
+        volumeMounts:
+          - name: tmp
+            mountPath: /tmp
+          - name: home
+            mountPath: /home/devops
+          - name: config
+            mountPath: /config
+            readOnly: true
+        resources:
+          requests:
+            cpu: 250m
+            memory: 512Mi
+          limits:
+            cpu: "2"
+            memory: 2Gi
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: home
+          emptyDir: {}
+        - name: config
+          projected:
+            sources:
+              - configMap:
+                  name: devops-cli-config
+              - configMap:
+                  name: devops-cli-config-overrides
