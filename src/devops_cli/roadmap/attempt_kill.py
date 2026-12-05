@@ -25,11 +25,20 @@ spent.
 The exit status of a command that a kill ended is 75 (`EX_TEMPFAIL` of sysexits.h) for `evicted`,
 so a retry policy of a Job can run the unit again, and 143 (128 + SIGTERM) for `deadline` and for a
 kill outside an attempt. The failure classifier reads 143 as `timeout`.
+
+`AttemptKilled` unwinds the `run_subprocess` call of the main thread, which stops the child of that
+call and its tree (#8401). The children that worker threads started, such as the sync tools of
+pydantic-ai, keep running then. So the handler stops each child that the process seam recorded,
+through the loaded seam module, before it raises (#8514). The handler sets the default action
+first, so a second SIGTERM ends the process at once. The attempt path refuses no new child: after a
+kill of class `deadline` the stage prepare phase checks in through `gh`. A worker thread can start a
+child after the stop, and the pod stop ends that child.
 """
 
 from __future__ import annotations
 
 import signal
+import sys
 import threading
 from contextlib import contextmanager
 from enum import StrEnum
@@ -54,6 +63,7 @@ class AttemptKill(StrEnum):
 
 # 128 + SIGTERM: the status of a process that SIGTERM ends. 75 is `EX_TEMPFAIL` of sysexits.h.
 _SIGTERM_EXIT_STATUS: Final[int] = 128 + signal.SIGTERM
+_PROCESS_MODULE: Final[str] = "devops_cli.core.process"
 _KILL_EXIT_STATUS: Final[Mapping[AttemptKill, int]] = MappingProxyType(
     {AttemptKill.EVICTED: 75, AttemptKill.DEADLINE: _SIGTERM_EXIT_STATUS}
 )
@@ -73,8 +83,18 @@ class AttemptKilled(BaseException):
         return _KILL_EXIT_STATUS[self.kill] if self.kill is not None else _SIGTERM_EXIT_STATUS
 
 
+def _stop_seam_children(sig: int) -> None:
+    """Stop each child that the process seam recorded, and each of its descendants, also one that
+    a worker thread started. A process that never loaded the seam started no child, and an import
+    here could wait for the import lock that the interrupted thread holds."""
+    process = sys.modules.get(_PROCESS_MODULE)
+    if process is not None:
+        process.stop_children(sig)
+
+
 def _raise_killed(_signum: int, _frame: FrameType | None) -> None:
     signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    _stop_seam_children(signal.SIGTERM)
     raise AttemptKilled
 
 

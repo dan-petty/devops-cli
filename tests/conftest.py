@@ -108,7 +108,11 @@ _PROCESS_STATE_RESETS: dict[str, tuple[str, ...]] = {
     "devops_cli.core.command_resolver": ("reset_command_resolver_cache",),
     "devops_cli.core.dns_names": ("reset_dns_names_cache",),
     "devops_cli.core.gitignore": ("reset_indexes",),
-    "devops_cli.core.process": ("reset_github_token", "reset_process_runner"),
+    "devops_cli.core.process": (
+        "reset_github_token",
+        "reset_process_runner",
+        "reset_child_stop",
+    ),
     "devops_cli.core.repo": ("reset_repo_caches", "reset_own_source_dir"),
     "devops_cli.core.templating": ("reset_template_environment_cache",),
     "devops_cli.core.untrusted_trees": ("reset_untrusted_trees",),

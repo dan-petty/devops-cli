@@ -3,6 +3,7 @@ its flags and not by the position of its words."""
 
 from __future__ import annotations
 
+import signal
 from collections.abc import Sequence
 
 from tests.support.fakes.process import ProcessFake
@@ -14,8 +15,20 @@ class RunningForward:
 
     pid = -1
 
+    def __init__(self) -> None:
+        self.signals: list[int] = []
+
     def poll(self) -> int | None:
         return None
+
+    def send_signal(self, sig: int) -> None:
+        self.signals.append(sig)
+
+    def terminate(self) -> None:
+        self.send_signal(signal.SIGTERM)
+
+    def kill(self) -> None:
+        self.send_signal(signal.SIGKILL)
 
 
 def without_context(argv: Sequence[str]) -> list[str]:

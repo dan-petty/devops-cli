@@ -343,6 +343,7 @@ class ToolErrorMessages:
     file_not_found: str = "File not found: {path}"
     error_reading_file: str = "Error reading file: {exc}"
     tool_execution_failed: str = "{tool} execution failed: {exc}"
+    child_start_refused: str = "Cannot start a child: devops stops its children for SIGTERM."
 
 
 @dataclass(frozen=True)

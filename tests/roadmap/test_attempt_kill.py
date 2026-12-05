@@ -21,6 +21,7 @@ from devops_cli.roadmap.attempt_kill import (
     sigterm_raises,
 )
 from devops_cli.roadmap.time_budget import TimeBudget
+from tests.support.fakes.process import FakeSandboxProcess, ProcessFake
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS
 
 
@@ -87,3 +88,35 @@ def test_the_budget_gives_the_class_of_a_kill(monkeypatch: pytest.MonkeyPatch) -
 
     assert early == (AttemptKill.EVICTED, AttemptKill.EVICTED)
     assert late == (AttemptKill.DEADLINE, AttemptKill.EVICTED)
+
+
+def test_a_sigterm_stops_the_children_that_worker_threads_started(
+    process_fake: ProcessFake,
+) -> None:
+    """A child that a worker thread started stops before `AttemptKilled` reaches the caller, and a
+    child start after the kill still runs, as the check-in of the stage prepare phase needs
+    (#8514)."""
+    from devops_cli.core.process import get_process_runner, run_subprocess
+
+    child = FakeSandboxProcess(pid=5151, pipe_stdout_writer=True)
+    process_fake.answer_sandbox(child)
+    held: list[object] = []
+
+    worker = threading.Thread(
+        target=lambda: held.append(get_process_runner().spawn_sandbox(["kubectl", "port-forward"]))
+    )
+    worker.start()
+    worker.join(THREAD_HANDOFF_BOUND_SECONDS)
+
+    with pytest.raises(AttemptKilled) as killed, sigterm_raises():
+        signal.raise_signal(signal.SIGTERM)
+
+    later = run_subprocess(["gh", "api", "user"])
+
+    assert (
+        len(held),
+        process_fake.stop_signals,
+        child.returncode,
+        killed.value.kill,
+        later.returncode,
+    ) == (1, [(5151, signal.SIGTERM)], -signal.SIGTERM, None, 0)
