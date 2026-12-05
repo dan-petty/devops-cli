@@ -112,7 +112,7 @@ The reply MAY hold `adr` naming the ADR rejecting a `covers` or `partly` tool. U
 
 #### Scenario: An ADR that adopts the tool
 
-- **WHEN** ADR 0010 names OpenSpec in its chosen option and in two options that say "rejected", and the reply gives `covers` for `https://github.com/Fission-AI/OpenSpec` with `adr` 10
+- **WHEN** an ADR names OpenSpec in its chosen option and in two options that say "rejected", and the reply gives `covers` for `https://github.com/Fission-AI/OpenSpec` with `adr` the number of that ADR
 - **THEN** the check has the verdict `covers` and no ADR
 
 #### Scenario: An unmarked rejected option
