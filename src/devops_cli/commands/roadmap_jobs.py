@@ -894,12 +894,12 @@ def _implement_phase(
     with _exit_on_failure("Could not run the phase"), repo_scope(target):
         if phase is RunPhase.AGENT:
             require_agent_runner()
-            from devops_cli.ai.client.factory import get_task_model
+            from devops_cli.ai.client.factory import task_model_for_item
             from devops_cli.config.settings import load_settings
 
             # Only this container holds no GitHub credential, so only it installs the git hooks.
             tools = phases.AgentTools(
-                get_task_model("implement", item=item),
+                task_model_for_item("implement", item=item),
                 load_settings().ai.for_task("implement").context_window,
                 install_hooks=True,
             )

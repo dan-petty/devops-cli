@@ -46,7 +46,7 @@ from typing import Any, Final
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from devops_cli.ai.client.factory import get_task_model
+from devops_cli.ai.client.factory import task_model_for_item
 from devops_cli.config.constants import (
     CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS,
     CONST_GITHUB_CLONE_URL,
@@ -714,7 +714,7 @@ def job_repair(repo: str) -> Repair:
 
     def agent(request: AgentRequest) -> AgentReport:
         window = load_settings().ai.for_task(_TASK).context_window
-        return run_agent(get_task_model(_TASK, item=request.item), request, window=window)
+        return run_agent(task_model_for_item(_TASK, item=request.item), request, window=window)
 
     def publish(
         target: PublishTarget,

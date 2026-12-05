@@ -676,9 +676,9 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
     folders.make_out()
     clone = folders.work / CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME
     if model is None:
-        from devops_cli.ai.client.factory import get_task_model
+        from devops_cli.ai.client.factory import task_model_for_item
 
-        model = get_task_model("stage", item=inputs.item)
+        model = task_model_for_item("stage", item=inputs.item)
     home = Path(tempfile.mkdtemp(prefix="devops-stage-home-"))
     log = StageRunLog()
     started = clock.monotonic()
