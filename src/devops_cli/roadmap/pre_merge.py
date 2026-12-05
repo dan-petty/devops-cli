@@ -3,8 +3,9 @@
 A plan can name a step that runs before the merge of its pull request, in a section whose heading
 says `before the merge` or `pre-merge`. The step can be a checkbox that a person ticks when it has
 run, or a plain bullet that starts `Pending a person:` (or `Pending an agent:`), which
-`openspec/config.yaml` writes for a check that only a person can run. A merge that runs before such
-a step causes an outage: `dan-petty/homelab#957` merged with the live move of the model gateway
+`openspec/config.yaml` writes for a check that only a person can run. A plain list item with no
+checkbox is a step too: no tick records that it ran, and `dan-petty/homelab#498` wrote its step as
+a numbered list. A merge that runs before such a step causes an outage: `dan-petty/homelab#957` merged with the live move of the model gateway
 database still pending.
 
 The module is pure over the text of a `tasks.md`, so the merge verdict and the row `watch` read one
@@ -104,12 +105,14 @@ def _step_sections(tokens: Sequence[Token], lines: int) -> tuple[tuple[int, int]
     return tuple(found)
 
 
-def _is_unfinished(text: str) -> bool:
-    """Whether a list item names a step that has not run: an unticked checkbox, or a plain item
-    that starts `Pending` and holds a colon."""
+def _is_unfinished(text: str, *, top: bool) -> bool:
+    """Whether a list item names a step that has not run: an unticked checkbox, a plain item that
+    starts `Pending` and holds a colon, or a plain item of the list of the section that holds no
+    checkbox (`top`), because nothing records that such a step ran. A plain item that nests under
+    another item is a note, not a step."""
     if text[:3] in CHECKBOXES:
         return text[:3] == CHECKBOXES[0]
-    return _PENDING_ITEM.match(text) is not None
+    return top or _PENDING_ITEM.match(text) is not None
 
 
 def unfinished_pre_merge_steps(tasks_md: str) -> tuple[PreMergeStep, ...]:
@@ -118,13 +121,18 @@ def unfinished_pre_merge_steps(tasks_md: str) -> tuple[PreMergeStep, ...]:
     tokens = MARKDOWN.parse(tasks_md)
     sections = _step_sections(tokens, len(file_lines(tasks_md)))
     steps: list[PreMergeStep] = []
+    depth = 0
     for index, token in enumerate(tokens):
+        if token.type == "list_item_open":
+            depth += 1
+        elif token.type == "list_item_close":
+            depth -= 1
         if token.type != "inline" or index < 2 or tokens[index - 2].type != "list_item_open":
             continue
         line = token.map[0] if token.map else -1
         if not any(first <= line < end for first, end in sections):
             continue
-        if _is_unfinished(token.content):
+        if _is_unfinished(token.content, top=depth == 1):
             steps.append(PreMergeStep(text=token.content, line=line))
     return tuple(steps)
 

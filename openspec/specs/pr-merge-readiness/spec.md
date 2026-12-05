@@ -451,12 +451,22 @@ The failed-check hint SHALL be defined in `MESSAGES.pr.failed_check_log_hint` an
 
 ### Requirement: What counts as an unfinished step before the merge
 
-An unfinished step SHALL be a list item whose checkbox is unticked, or a plain list item whose text starts with `Pending` and holds a colon. A heading SHALL name a step before the merge when it holds `before the merge` or `pre-merge`, in any case, at any level. The gate SHALL read the archived path of a change folder that the pull request archives.
+An unfinished step SHALL be an unticked checkbox, a plain item that starts `Pending` and holds a colon, or a plain item of the section list with no checkbox. A heading SHALL name a step before the merge when it holds `before the merge` or `pre-merge`, in any case, at any level. The gate SHALL read the archived path of a change folder that the pull request archives.
 
 #### Scenario: A pending item before the merge
 
 - **WHEN** the section `## Agent step before the merge` holds the plain bullet `- Pending a person: move the volume of the database` and every checkbox of the section is ticked
 - **THEN** the verdict holds one `BlockerKind.PRE_MERGE` blocker whose text holds `Pending a person: move the volume of the database`
+
+#### Scenario: A numbered step with no checkbox
+
+- **WHEN** the section `## Agent step before the merge` holds the numbered items `1. Confirm a completed backup.` and `2. Run the runbook.`, and the file has no other task
+- **THEN** the verdict holds one `BlockerKind.PRE_MERGE` blocker whose text holds both items
+
+#### Scenario: A note under a ticked step
+
+- **WHEN** the section holds the ticked step `1. [x] Run the live move` with the nested bullet `- Verification: the pod runs on a worker`
+- **THEN** the verdict holds no `BlockerKind.PRE_MERGE` blocker
 
 #### Scenario: A complete section
 

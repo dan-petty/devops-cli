@@ -63,6 +63,29 @@ def test_a_pending_item_before_the_merge_is_a_step() -> None:
     ]
 
 
+def test_a_numbered_step_with_no_checkbox_is_a_step() -> None:
+    """The plan of `dan-petty/homelab#498` wrote its step before the merge as a numbered list with
+    no checkbox, and the merge ran before the step: no tick records that a step ran, so it stands."""
+    tasks = _tasks(
+        "An agent with cluster access runs the live move before the merge.\n",
+        "1. Confirm a completed backup.",
+        "2. Run the runbook.",
+        "   - Note: the runbook names the pause of Argo CD.",
+    )
+
+    assert [step.text for step in unfinished_pre_merge_steps(tasks)] == [
+        "Confirm a completed backup.",
+        "Run the runbook.",
+    ]
+
+
+def test_a_ticked_step_with_a_note_holds_no_step() -> None:
+    """A note that nests under a ticked step is no step of its own."""
+    tasks = _tasks("1. [x] Run the live move", "   - Verification: the pod runs on a worker")
+
+    assert unfinished_pre_merge_steps(tasks) == ()
+
+
 def test_a_complete_section_holds_no_step() -> None:
     """Every task of the section is ticked, and the section holds no pending item."""
     assert unfinished_pre_merge_steps(_tasks("- [x] 2.1 Run the live move", "- [X] 2.2 Read")) == ()

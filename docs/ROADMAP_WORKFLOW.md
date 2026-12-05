@@ -268,7 +268,7 @@ Only a person passes a gate. No agent and no Service job merges a pull request.
 
 A pull request of the Service waits at G2 for an independent review with evidence: the tests that ran, the fail-to-pass result of a fix, and the scope against the plan. A person merges it only when that review shows that it is safe. The Service continues to run during this time.
 
-A pull request whose change holds a section that names a step before the merge does not merge while a task of that section is unticked or a `Pending` item of it stands (#8585). The step runs first, or the pull request stays ready and unmerged with the step named. The command `devops pr check-readiness` names each unfinished step. The row `watch` turns off an armed auto-merge and keeps one comment that names each step.
+A pull request whose change holds a section that names a step before the merge does not merge while a task of that section is unticked, a `Pending` item of it stands or a step of it has no checkbox to record its run (#8585). The step runs first, or the pull request stays ready and unmerged with the step named. The command `devops pr check-readiness` names each unfinished step. The row `watch` turns off an armed auto-merge and keeps one comment that names each step.
 
 ## The Staged rule
 
