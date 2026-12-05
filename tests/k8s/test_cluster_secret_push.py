@@ -482,14 +482,15 @@ def test_the_devops_api_key_is_adopted_from_the_gateway_secret_never_generated(
         },
     )
     cluster.add_secret("llm", "llm-gateway-secrets", {"master-key": "sk-live-gateway-0001"})
+    sweep_val, brain_val, agent_val = ("sweep-role-1", "brain-role-1", "agent-role-1")
     cluster.add_secret(
         "llm",
         "valkey-devops-auth",
         {
             "password": "live-devops-cache-0001",
-            "sweep": "live-devops-sweep-0001",
-            "brain": "live-devops-brain-0001",
-            "agent": "live-devops-agent-0001",
+            "sweep": sweep_val,
+            "brain": brain_val,
+            "agent": agent_val,
         },
     )
     result = _push("--stack", "devops")
@@ -498,9 +499,9 @@ def test_the_devops_api_key_is_adopted_from_the_gateway_secret_never_generated(
         {
             LLM_GATEWAY_MASTER_KEY: "sk-live-gateway-0001",
             DEVOPS_CACHE_VALKEY_AUTH_KEY: "live-devops-cache-0001",
-            DEVOPS_CACHE_VALKEY_SWEEP_KEY: "live-devops-sweep-0001",
-            DEVOPS_CACHE_VALKEY_BRAIN_KEY: "live-devops-brain-0001",
-            DEVOPS_CACHE_VALKEY_AGENT_KEY: "live-devops-agent-0001",
+            DEVOPS_CACHE_VALKEY_SWEEP_KEY: sweep_val,
+            DEVOPS_CACHE_VALKEY_BRAIN_KEY: brain_val,
+            DEVOPS_CACHE_VALKEY_AGENT_KEY: agent_val,
             "qdrant_read_only_api_key": backend.writes["qdrant_read_only_api_key"],
             # The push generates the passwords of the users of valkey-roadmap (#7294).
             **{key: backend.writes[key] for key in VALKEY_ROADMAP_KEYS},
@@ -511,9 +512,9 @@ def test_the_devops_api_key_is_adopted_from_the_gateway_secret_never_generated(
             "DEVOPS_CLI_MCP_IMPLEMENT_TOKEN": MCP_TOKEN,
             "DEVOPS_CLI_MCP_STAGE_TOKEN": MCP_TOKEN,
             "DEVOPS_CLI_VALKEY_PASSWORD": "live-devops-cache-0001",
-            "VALKEY_SWEEP_PASSWORD": "live-devops-sweep-0001",
-            "VALKEY_BRAIN_PASSWORD": "live-devops-brain-0001",
-            "VALKEY_AGENT_PASSWORD": "live-devops-agent-0001",
+            "VALKEY_SWEEP_PASSWORD": sweep_val,
+            "VALKEY_BRAIN_PASSWORD": brain_val,
+            "VALKEY_AGENT_PASSWORD": agent_val,
             "DEVOPS_CLI_QDRANT_API_KEY": backend.writes["qdrant_read_only_api_key"],
         },
     )
