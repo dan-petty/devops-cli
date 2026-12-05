@@ -4406,7 +4406,7 @@
     }
   },
   "pr_describe": {
-    "description": "Print the title and the body of the pull request that delivers an issue. The first line is the title, then a blank line, then the body.",
+    "description": "Print the title and the body of the pull request that delivers an issue. Line 1 is the title. Line 2 is empty. The body starts on line 3.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -4431,9 +4431,26 @@
           "type": "boolean"
         },
         "issue": {
-          "description": "Number of the issue that the pull request closes.",
-          "minimum": 1,
-          "type": "integer"
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Number of the issue that the pull request closes; read from the active branch (\\<type\\>/\\<issue\\>-\\<slug\\>) when omitted."
+        },
+        "output_format": {
+          "default": "plain",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "plain",
+            "json"
+          ],
+          "type": "string"
         },
         "repo": {
           "anyOf": [
@@ -4465,7 +4482,6 @@
         }
       },
       "required": [
-        "issue",
         "summary"
       ],
       "type": "object"
