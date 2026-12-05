@@ -562,3 +562,186 @@ def test_mode_off_pyproject_config_and_malformed_outputs(
     process_fake.answer("git", ProcessAnswer(returncode=128, stderr="clone fatal"))
     with pytest.raises(GitOperationError, match="clone fatal"):
         docs_audit_module.run_docs_audit(REPO, mode="plan")
+
+
+def test_claims_spec_missing_and_existing_commands(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """Missing `devops` command in a spec gives 1 `feat` group with both fixes; valid gives 0 (#5158)."""
+    assert docs_audit_module is not None
+    spec_dir = tmp_path / "openspec" / "specs" / "demo"
+    spec_dir.mkdir(parents=True)
+    (spec_dir / "spec.md").write_text(
+        "# demo Specification\n\n"
+        "### Requirement: Run missing command\n"
+        "The CLI SHALL support `devops foo bar`.\n\n"
+        "### Requirement: Run existing command\n"
+        "The CLI SHALL support `devops config show`.\n",
+        encoding="utf-8",
+    )
+    _allow_open_search_empty(github_api)
+
+    result = docs_audit_module.run_docs_audit(REPO, clone_dir=tmp_path, mode="plan")
+
+    assert len(result.groups) == 1
+    group = result.groups[0]
+    assert (group.check, group.kind, group.normalized_category()) == (
+        "claims",
+        "feat",
+        FindingCategory.MISSING_FUNCTIONALITY,
+    )
+    assert len(group.findings) == 1
+    finding = group.findings[0]
+    assert "openspec/specs/demo/spec.md:4" in finding.location
+    assert "Run missing command" in finding.text
+    assert "devops foo bar" in finding.text
+    assert "spec" in finding.proposed_fix.lower()
+    assert "implement" in finding.proposed_fix.lower()
+    assert process_fake.calls == []
+
+
+def test_claims_readme_missing_path_gives_one_docs_group(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """Missing path in README gives one `docs` group naming README path and line (#5158)."""
+    assert docs_audit_module is not None
+    (tmp_path / "README.md").write_text(
+        "# Project\n\nRead `src/missing.py` before running.\n",
+        encoding="utf-8",
+    )
+    process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=0, stdout="[]"))
+    _allow_open_search_empty(github_api)
+
+    result = docs_audit_module.run_docs_audit(REPO, clone_dir=tmp_path, mode="plan")
+
+    assert len(result.groups) == 1
+    group = result.groups[0]
+    assert (group.check, group.kind, group.key) == ("claims", "docs", "README.md")
+    assert group.findings[0].location == "README.md:3"
+    assert "src/missing.py" in group.findings[0].text
+
+
+def test_claims_accepted_adr_missing_identifier_and_skips_inactive_adrs(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """Accepted ADR missing identifier gives one `feat` group; superseded/rejected ADRs skip (#5158)."""
+    assert docs_audit_module is not None
+    adr_dir = tmp_path / "docs" / "adr"
+    adr_dir.mkdir(parents=True)
+    (adr_dir / "0001-use-retries.md").write_text(
+        "---\nstatus: accepted\n---\n\n# 1. Use retries\n\nConfigure `MAX_RETRIES` in source.\n",
+        encoding="utf-8",
+    )
+    (adr_dir / "0002-old-rule.md").write_text(
+        "---\nstatus: superseded\n---\n\n# 2. Old rule\n\nLegacy `OLD_MISSING_CONST`.\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "app.py").write_text("MAX_WORKERS = 2\n", encoding="utf-8")
+    process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=0, stdout="[]"))
+    _allow_open_search_empty(github_api)
+
+    result = docs_audit_module.run_docs_audit(REPO, clone_dir=tmp_path, mode="plan")
+
+    assert len(result.groups) == 1
+    group = result.groups[0]
+    assert (group.check, group.kind, group.key) == (
+        "claims",
+        "feat",
+        "docs/adr/0001-use-retries.md",
+    )
+    assert group.findings[0].location == "docs/adr/0001-use-retries.md:7"
+    assert "MAX_RETRIES" in group.findings[0].text
+
+
+def test_claims_identifier_rule_set_resolves_source_symbols_and_skips_prose_only(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """Identifiers present in non-doc sources pass; missing ones report; prose-only gives 0 (#5158)."""
+    assert docs_audit_module is not None
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "app.py").write_text("MAX_WORKERS = 4\n", encoding="utf-8")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "guide.md").write_text(
+        "# Guide\n\n"
+        "File `src/app.py` sets `MAX_WORKERS` and reads `MAX_RETRIES`.\n"
+        "Retries keep systems reliable when networks fail.\n",
+        encoding="utf-8",
+    )
+    spec_dir = tmp_path / "openspec" / "specs" / "prose"
+    spec_dir.mkdir(parents=True)
+    (spec_dir / "spec.md").write_text(
+        "# prose Specification\n\n"
+        "### Requirement: Reliable retries\n"
+        "The system SHALL retry failed network requests cleanly.\n",
+        encoding="utf-8",
+    )
+    process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=0, stdout="[]"))
+    _allow_open_search_empty(github_api)
+
+    result = docs_audit_module.run_docs_audit(REPO, clone_dir=tmp_path, mode="plan")
+
+    assert len(result.groups) == 1
+    group = result.groups[0]
+    assert (group.check, group.kind, group.key) == ("claims", "docs", "docs/guide.md")
+    assert len(group.findings) == 1
+    assert group.findings[0].location == "docs/guide.md:3"
+    assert "MAX_RETRIES" in group.findings[0].text
+    assert "MAX_WORKERS" not in group.findings[0].text
+
+    before_reqs = len(github_api.requested)
+    before_calls = len(process_fake.calls)
+    dry_res = docs_audit_module.run_docs_audit(REPO, clone_dir=tmp_path, dry_run=True)
+    assert dry_res.dry_run is True
+    assert github_api.requested[before_reqs:] == []
+    assert process_fake.calls[before_calls:] == []
+
+
+def test_claims_directory_dotted_ident_and_edge_inputs(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """Directories, dotted identifiers, cache hits, invalid ADRs, and non-text assets behave safely."""
+    assert docs_audit_module is not None
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "app.py").write_text("worker_fn = True\n", encoding="utf-8")
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "assets" / "logo.png").write_bytes(b"\x89PNG\r\n")
+    (tmp_path / "assets" / "huge.txt").write_bytes(b"a" * 300_000)
+
+    adr_dir = tmp_path / "docs" / "adr"
+    adr_dir.mkdir(parents=True)
+    (adr_dir / "0003-plain.md").write_text("# Plain ADR\n\n`MISSING_IN_PLAIN`\n", encoding="utf-8")
+    (adr_dir / "0004-bad-yaml.md").write_text(
+        "---\nstatus: [broken\n---\n`MISSING_BAD`\n", encoding="utf-8"
+    )
+    (adr_dir / "0005-list-fm.md").write_text("---\n- item\n---\n`MISSING_LIST`\n", encoding="utf-8")
+
+    (tmp_path / "docs" / "guide.md").write_text(
+        "# Guide\n\n"
+        "Existing dir `src/` and missing dir `no_such_dir/` and colon `a/b:tag` and `a/b.customext`.\n"
+        "Dotted `mod.worker_fn`, missing `mod.missing_leaf`, cached `mod.missing_leaf`, and `spaces here`.\n",
+        encoding="utf-8",
+    )
+    process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=0, stdout="[]"))
+    _allow_open_search_empty(github_api)
+
+    result = docs_audit_module.run_docs_audit(REPO, clone_dir=tmp_path, mode="plan")
+
+    assert len(result.groups) == 1
+    group = result.groups[0]
+    assert (group.check, group.kind, group.key) == ("claims", "docs", "docs/guide.md")
+    reported = [finding.text for finding in group.findings]
+    assert any("no_such_dir/" in text for text in reported)
+    assert any("mod.missing_leaf" in text for text in reported)
+    assert not any("mod.worker_fn" in text for text in reported)
+    assert not any("a/b:tag" in text for text in reported)

@@ -585,9 +585,12 @@ def check_documented_flags(root_dir: Path | None = None) -> list[str]:
     return sorted(findings)
 
 
+inline_code_spans = _inline_code_spans
+
 __all__ = [
     "check_documented_env_vars",
     "check_documented_flags",
     "check_documented_paths",
     "check_documented_settings",
+    "inline_code_spans",
 ]
