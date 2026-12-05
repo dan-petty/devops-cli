@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.294.0](https://github.com/dan-petty/devops-cli/compare/v0.293.0...v0.294.0) (2026-12-05)
+
+
+### Features
+
+* **ai:** a generated AGENTS.md routes to the shared guidelines ([#8634](https://github.com/dan-petty/devops-cli/issues/8634)) ([79827a4](https://github.com/dan-petty/devops-cli/commit/79827a4494ce07bd2b89e68be75024d67a646e1e))
+* **roadmap:** split job grades by item effort ([#8636](https://github.com/dan-petty/devops-cli/issues/8636)) ([70645aa](https://github.com/dan-petty/devops-cli/commit/70645aa506bbe35629d77bb263c2e443680e4f6c)), closes [#6008](https://github.com/dan-petty/devops-cli/issues/6008)
+
+
+### Code Refactoring
+
+* **roadmap:** centralize job-comment writer and registry ([#8637](https://github.com/dan-petty/devops-cli/issues/8637)) ([20e05e0](https://github.com/dan-petty/devops-cli/commit/20e05e0855b570187b1fe35f5cecd96ef9f8aaf0))
+* **roadmap:** rename due-table lane row group constants ([#8635](https://github.com/dan-petty/devops-cli/issues/8635)) ([fedff31](https://github.com/dan-petty/devops-cli/commit/fedff313ffa7dd866f91001de23e430070b1ebf0)), closes [#5560](https://github.com/dan-petty/devops-cli/issues/5560)
+
 ## [0.293.0](https://github.com/dan-petty/devops-cli/compare/v0.292.0...v0.293.0) (2026-12-05)
 
 
