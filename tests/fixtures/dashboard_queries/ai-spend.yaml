@@ -85,24 +85,24 @@ tests:
       # no bar and no legend entry.
       - panel: 'Spend by provider and model: USD per hour'
         ref_id: A
-        variables: {__interval: 1h}
-        expr: 'sum by (api_provider, model) (increase(litellm_spend_metric_total[$__interval])) > 0'
+        variables: {__interval: 1h, __range: 24h}
+        expr: '(sum by (provider, model) (label_replace(sum by (api_provider, model) (increase(litellm_spend_metric_total[$__interval])), "provider", "$1", "api_provider", "(.*)") or sum by (provider, model) (increase(devops_cli_ai_spend_usd_total{provider!="gateway"}[$__interval]))) > 0) and on (provider, model) topk(1, sum_over_time((sum by (provider, model) (label_replace(sum by (api_provider, model) (increase(litellm_spend_metric_total[$__interval])), "provider", "$1", "api_provider", "(.*)") or sum by (provider, model) (increase(devops_cli_ai_spend_usd_total{provider!="gateway"}[$__interval]))) > 0)[$__range:$__interval] @ end()))'
         bars: 24h
         total: 24
         eval_time: 192h
         exp_samples:
-          - labels: '{api_provider="openrouter", model="deepseek/deepseek-v4.1-flash-1017:floor"}'
+          - labels: '{provider="openrouter", model="deepseek/deepseek-v4.1-flash-1017:floor"}'
             value: 24
       # The bars of the direct calls add up to $6, and devops-cli's gateway calls have no bar.
       - panel: 'Spend by provider and model: USD per hour'
         ref_id: B
-        variables: {__interval: 1h}
-        expr: 'sum by (provider, model) (increase(devops_cli_ai_spend_usd_total{provider!="gateway"}[$__interval])) > 0'
+        variables: {__interval: 1h, __range: 24h}
+        expr: '(sum by (provider, model) (label_replace(sum by (api_provider, model) (increase(litellm_spend_metric_total[$__interval])), "provider", "$1", "api_provider", "(.*)") or sum by (provider, model) (increase(devops_cli_ai_spend_usd_total{provider!="gateway"}[$__interval]))) > 0) and on (provider, model) (topk(2, sum_over_time((sum by (provider, model) (label_replace(sum by (api_provider, model) (increase(litellm_spend_metric_total[$__interval])), "provider", "$1", "api_provider", "(.*)") or sum by (provider, model) (increase(devops_cli_ai_spend_usd_total{provider!="gateway"}[$__interval]))) > 0)[$__range:$__interval] @ end())) unless on (provider, model) topk(1, sum_over_time((sum by (provider, model) (label_replace(sum by (api_provider, model) (increase(litellm_spend_metric_total[$__interval])), "provider", "$1", "api_provider", "(.*)") or sum by (provider, model) (increase(devops_cli_ai_spend_usd_total{provider!="gateway"}[$__interval]))) > 0)[$__range:$__interval] @ end())))'
         bars: 24h
         total: 6
         eval_time: 192h
         exp_samples:
-          - labels: '{model="gpt-4o", provider="openai"}'
+          - labels: '{provider="openai", model="gpt-4o"}'
             value: 6
       # devops-cli counted $18 of the $24 that the gateway counted.
       - panel: devops-cli Coverage of Gateway Spend
@@ -232,18 +232,28 @@ tests:
       # add up to one bar, and each embedding deployment takes its model_id when api_base is empty.
       - panel: 'Local savings by backend server: USD per hour'
         ref_id: A
-        variables: {__interval: 1h}
-        expr: 'sum by (backend) (label_replace(label_replace(label_replace(sum by (api_provider, model_id) (increase(litellm_input_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[$__interval])), "type", "prompt", "", "") or label_replace(sum by (api_provider, model_id) (increase(litellm_output_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[$__interval])), "type", "completion", "", ""), "operation", "chat", "api_provider", "ollama_chat"), "operation", "embeddings", "api_provider", "ollama|hosted_vllm") * on (operation, type) group_left () (${reference_price_usd_per_token:raw}) * on (model_id) group_left (backend) (group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~"ollama_chat|ollama|hosted_vllm", model_id!="", api_base!=""}[$__interval]), "backend", "$1", "api_base", "https?://([^.:/]+).*")) or on (model_id) group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~"ollama_chat|ollama|hosted_vllm", model_id!=""}[$__interval]), "backend", "$1", "model_id", "(.+)")))) > 0'
+        variables: {__interval: 1h, __range: 24h}
+        expr: '(sum by (backend) (label_replace(label_replace(label_replace(sum by (api_provider, model_id) (increase(litellm_input_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[$__interval])), "type", "prompt", "", "") or label_replace(sum by (api_provider, model_id) (increase(litellm_output_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[$__interval])), "type", "completion", "", ""), "operation", "chat", "api_provider", "ollama_chat"), "operation", "embeddings", "api_provider", "ollama|hosted_vllm") * on (operation, type) group_left () (${reference_price_usd_per_token:raw}) * on (model_id) group_left (backend) (group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~"ollama_chat|ollama|hosted_vllm", model_id!="", api_base!=""}[$__interval]), "backend", "$1", "api_base", "https?://([^.:/]+).*")) or on (model_id) group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~"ollama_chat|ollama|hosted_vllm", model_id!=""}[$__interval]), "backend", "$1", "model_id", "(.+)")))) > 0) and on (backend) topk(1, sum_over_time((sum by (backend) (label_replace(label_replace(label_replace(sum by (api_provider, model_id) (increase(litellm_input_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[$__interval])), "type", "prompt", "", "") or label_replace(sum by (api_provider, model_id) (increase(litellm_output_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[$__interval])), "type", "completion", "", ""), "operation", "chat", "api_provider", "ollama_chat"), "operation", "embeddings", "api_provider", "ollama|hosted_vllm") * on (operation, type) group_left () (${reference_price_usd_per_token:raw}) * on (model_id) group_left (backend) (group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~"ollama_chat|ollama|hosted_vllm", model_id!="", api_base!=""}[$__interval]), "backend", "$1", "api_base", "https?://([^.:/]+).*")) or on (model_id) group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~"ollama_chat|ollama|hosted_vllm", model_id!=""}[$__interval]), "backend", "$1", "model_id", "(.+)")))) > 0)[$__range:$__interval] @ end()))'
         eval_time: 192h
         exp_samples:
           - labels: '{backend="ollama-48gib-fast"}'
             value: 1
+      - panel: 'Local savings by backend server: USD per hour'
+        ref_id: B
+        variables: {__interval: 1h, __range: 24h}
+        expr: '(sum by (backend) (label_replace(label_replace(label_replace(sum by (api_provider, model_id) (increase(litellm_input_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[$__interval])), "type", "prompt", "", "") or label_replace(sum by (api_provider, model_id) (increase(litellm_output_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[$__interval])), "type", "completion", "", ""), "operation", "chat", "api_provider", "ollama_chat"), "operation", "embeddings", "api_provider", "ollama|hosted_vllm") * on (operation, type) group_left () (${reference_price_usd_per_token:raw}) * on (model_id) group_left (backend) (group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~"ollama_chat|ollama|hosted_vllm", model_id!="", api_base!=""}[$__interval]), "backend", "$1", "api_base", "https?://([^.:/]+).*")) or on (model_id) group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~"ollama_chat|ollama|hosted_vllm", model_id!=""}[$__interval]), "backend", "$1", "model_id", "(.+)")))) > 0) and on (backend) (topk(2, sum_over_time((sum by (backend) (label_replace(label_replace(label_replace(sum by (api_provider, model_id) (increase(litellm_input_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[$__interval])), "type", "prompt", "", "") or label_replace(sum by (api_provider, model_id) (increase(litellm_output_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[$__interval])), "type", "completion", "", ""), "operation", "chat", "api_provider", "ollama_chat"), "operation", "embeddings", "api_provider", "ollama|hosted_vllm") * on (operation, type) group_left () (${reference_price_usd_per_token:raw}) * on (model_id) group_left (backend) (group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~"ollama_chat|ollama|hosted_vllm", model_id!="", api_base!=""}[$__interval]), "backend", "$1", "api_base", "https?://([^.:/]+).*")) or on (model_id) group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~"ollama_chat|ollama|hosted_vllm", model_id!=""}[$__interval]), "backend", "$1", "model_id", "(.+)")))) > 0)[$__range:$__interval] @ end())) unless on (backend) topk(1, sum_over_time((sum by (backend) (label_replace(label_replace(label_replace(sum by (api_provider, model_id) (increase(litellm_input_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[$__interval])), "type", "prompt", "", "") or label_replace(sum by (api_provider, model_id) (increase(litellm_output_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[$__interval])), "type", "completion", "", ""), "operation", "chat", "api_provider", "ollama_chat"), "operation", "embeddings", "api_provider", "ollama|hosted_vllm") * on (operation, type) group_left () (${reference_price_usd_per_token:raw}) * on (model_id) group_left (backend) (group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~"ollama_chat|ollama|hosted_vllm", model_id!="", api_base!=""}[$__interval]), "backend", "$1", "api_base", "https?://([^.:/]+).*")) or on (model_id) group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~"ollama_chat|ollama|hosted_vllm", model_id!=""}[$__interval]), "backend", "$1", "model_id", "(.+)")))) > 0)[$__range:$__interval] @ end())))'
+        eval_time: 192h
+        exp_samples:
           - labels: '{backend="ollama-64gib-standard"}'
             value: 0.75
-          - labels: '{backend="ollama-24gib-embed-gpu0"}'
-            value: 0.125
-          - labels: '{backend="ollama-24gib-embed-gpu1"}'
-            value: 0.125
+      - panel: 'Local savings by backend server: USD per hour'
+        ref_id: C
+        variables: {__interval: 1h, __range: 24h}
+        expr: 'sum((sum by (backend) (label_replace(label_replace(label_replace(sum by (api_provider, model_id) (increase(litellm_input_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[$__interval])), "type", "prompt", "", "") or label_replace(sum by (api_provider, model_id) (increase(litellm_output_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[$__interval])), "type", "completion", "", ""), "operation", "chat", "api_provider", "ollama_chat"), "operation", "embeddings", "api_provider", "ollama|hosted_vllm") * on (operation, type) group_left () (${reference_price_usd_per_token:raw}) * on (model_id) group_left (backend) (group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~"ollama_chat|ollama|hosted_vllm", model_id!="", api_base!=""}[$__interval]), "backend", "$1", "api_base", "https?://([^.:/]+).*")) or on (model_id) group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~"ollama_chat|ollama|hosted_vllm", model_id!=""}[$__interval]), "backend", "$1", "model_id", "(.+)")))) > 0) unless on (backend) topk(2, sum_over_time((sum by (backend) (label_replace(label_replace(label_replace(sum by (api_provider, model_id) (increase(litellm_input_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[$__interval])), "type", "prompt", "", "") or label_replace(sum by (api_provider, model_id) (increase(litellm_output_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[$__interval])), "type", "completion", "", ""), "operation", "chat", "api_provider", "ollama_chat"), "operation", "embeddings", "api_provider", "ollama|hosted_vllm") * on (operation, type) group_left () (${reference_price_usd_per_token:raw}) * on (model_id) group_left (backend) (group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~"ollama_chat|ollama|hosted_vllm", model_id!="", api_base!=""}[$__interval]), "backend", "$1", "api_base", "https?://([^.:/]+).*")) or on (model_id) group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~"ollama_chat|ollama|hosted_vllm", model_id!=""}[$__interval]), "backend", "$1", "model_id", "(.+)")))) > 0)[$__range:$__interval] @ end())))'
+        eval_time: 192h
+        exp_samples:
+          - labels: '{}'
+            value: 0.25
   - name: gateway requests, tokens and cache share follow the step (#5922)
     shape: sparse_counter
     interval: 5m
@@ -295,26 +305,32 @@ tests:
             value: 0.2
       - panel: 'Gateway Attempts by Status'
         ref_id: A
-        variables: {__interval: 15m}
-        expr: 'sum by (status_code) (increase(litellm_proxy_total_requests_metric_total{route=~"/v1/(chat/completions|embeddings)", status_code=~"[0-9]+"}[$__interval]))'
+        variables: {__interval: 15m, __range: 24h}
+        expr: '(sum by (status_code) (increase(litellm_proxy_total_requests_metric_total{route=~"/v1/(chat/completions|embeddings)", status_code=~"[0-9]+"}[$__interval]))) and on (status_code) topk(1, sum_over_time((sum by (status_code) (increase(litellm_proxy_total_requests_metric_total{route=~"/v1/(chat/completions|embeddings)", status_code=~"[0-9]+"}[$__interval])))[$__range:$__interval] @ end()))'
         eval_time: 48h
         exp_samples:
           - labels: '{status_code="200"}'
             value: 12
+      - panel: 'Gateway Attempts by Status'
+        ref_id: B
+        variables: {__interval: 15m, __range: 24h}
+        expr: '(sum by (status_code) (increase(litellm_proxy_total_requests_metric_total{route=~"/v1/(chat/completions|embeddings)", status_code=~"[0-9]+"}[$__interval]))) and on (status_code) (topk(2, sum_over_time((sum by (status_code) (increase(litellm_proxy_total_requests_metric_total{route=~"/v1/(chat/completions|embeddings)", status_code=~"[0-9]+"}[$__interval])))[$__range:$__interval] @ end())) unless on (status_code) topk(1, sum_over_time((sum by (status_code) (increase(litellm_proxy_total_requests_metric_total{route=~"/v1/(chat/completions|embeddings)", status_code=~"[0-9]+"}[$__interval])))[$__range:$__interval] @ end())))'
+        eval_time: 48h
+        exp_samples:
           - labels: '{status_code="500"}'
             value: 3
-      - panel: 'Gateway Requests and Tokens by Caller'
+      - panel: 'Gateway Requests by Caller'
         ref_id: A
-        variables: {__interval: 15m}
-        expr: 'label_replace(sum by (end_user) (increase(litellm_proxy_total_requests_metric_total{route=~"/v1/(chat/completions|embeddings)", status_code=~"2.."}[$__interval])), "end_user", "unnamed", "end_user", "None")'
+        variables: {__interval: 15m, __range: 24h}
+        expr: '(label_replace(sum by (end_user) (increase(litellm_proxy_total_requests_metric_total{route=~"/v1/(chat/completions|embeddings)", status_code=~"2.."}[$__interval])), "end_user", "unnamed", "end_user", "None")) and on (end_user) topk(1, sum_over_time((label_replace(sum by (end_user) (increase(litellm_proxy_total_requests_metric_total{route=~"/v1/(chat/completions|embeddings)", status_code=~"2.."}[$__interval])), "end_user", "unnamed", "end_user", "None"))[$__range:$__interval] @ end()))'
         eval_time: 48h
         exp_samples:
           - labels: '{end_user="roadmap-service"}'
             value: 12
-      - panel: 'Gateway Requests and Tokens by Caller'
-        ref_id: B
-        variables: {__interval: 15m}
-        expr: 'label_replace(sum by (end_user) (increase(litellm_total_tokens_metric_total[$__interval])), "end_user", "unnamed", "end_user", "None")'
+      - panel: 'Gateway Tokens by Caller'
+        ref_id: A
+        variables: {__interval: 15m, __range: 24h}
+        expr: '(label_replace(sum by (end_user) (increase(litellm_total_tokens_metric_total[$__interval])), "end_user", "unnamed", "end_user", "None")) and on (end_user) topk(1, sum_over_time((label_replace(sum by (end_user) (increase(litellm_total_tokens_metric_total[$__interval])), "end_user", "unnamed", "end_user", "None"))[$__range:$__interval] @ end()))'
         eval_time: 48h
         exp_samples:
           - labels: '{end_user="roadmap-service"}'
@@ -379,8 +395,8 @@ tests:
             value: 24
       - panel: 'Local savings by backend server: USD per hour'
         ref_id: A
-        variables: {__interval: 1h}
-        expr: 'sum by (backend) (label_replace(label_replace(label_replace(sum by (api_provider, model_id) (increase(litellm_input_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[$__interval])), "type", "prompt", "", "") or label_replace(sum by (api_provider, model_id) (increase(litellm_output_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[$__interval])), "type", "completion", "", ""), "operation", "chat", "api_provider", "ollama_chat"), "operation", "embeddings", "api_provider", "ollama|hosted_vllm") * on (operation, type) group_left () (${reference_price_usd_per_token:raw}) * on (model_id) group_left (backend) (group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~"ollama_chat|ollama|hosted_vllm", model_id!="", api_base!=""}[$__interval]), "backend", "$1", "api_base", "https?://([^.:/]+).*")) or on (model_id) group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~"ollama_chat|ollama|hosted_vllm", model_id!=""}[$__interval]), "backend", "$1", "model_id", "(.+)")))) > 0'
+        variables: {__interval: 1h, __range: 24h}
+        expr: '(sum by (backend) (label_replace(label_replace(label_replace(sum by (api_provider, model_id) (increase(litellm_input_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[$__interval])), "type", "prompt", "", "") or label_replace(sum by (api_provider, model_id) (increase(litellm_output_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[$__interval])), "type", "completion", "", ""), "operation", "chat", "api_provider", "ollama_chat"), "operation", "embeddings", "api_provider", "ollama|hosted_vllm") * on (operation, type) group_left () (${reference_price_usd_per_token:raw}) * on (model_id) group_left (backend) (group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~"ollama_chat|ollama|hosted_vllm", model_id!="", api_base!=""}[$__interval]), "backend", "$1", "api_base", "https?://([^.:/]+).*")) or on (model_id) group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~"ollama_chat|ollama|hosted_vllm", model_id!=""}[$__interval]), "backend", "$1", "model_id", "(.+)")))) > 0) and on (backend) topk(1, sum_over_time((sum by (backend) (label_replace(label_replace(label_replace(sum by (api_provider, model_id) (increase(litellm_input_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[$__interval])), "type", "prompt", "", "") or label_replace(sum by (api_provider, model_id) (increase(litellm_output_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[$__interval])), "type", "completion", "", ""), "operation", "chat", "api_provider", "ollama_chat"), "operation", "embeddings", "api_provider", "ollama|hosted_vllm") * on (operation, type) group_left () (${reference_price_usd_per_token:raw}) * on (model_id) group_left (backend) (group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~"ollama_chat|ollama|hosted_vllm", model_id!="", api_base!=""}[$__interval]), "backend", "$1", "api_base", "https?://([^.:/]+).*")) or on (model_id) group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~"ollama_chat|ollama|hosted_vllm", model_id!=""}[$__interval]), "backend", "$1", "model_id", "(.+)")))) > 0)[$__range:$__interval] @ end()))'
         eval_time: 192h
         exp_samples:
           - labels: '{backend="tei-qwen3-embedding-8b"}'

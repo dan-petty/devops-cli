@@ -847,8 +847,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -859,7 +859,93 @@
           },
           "unit": "currencyUSD",
           "min": 0
-        }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 6,
@@ -882,12 +968,30 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (server) (label_replace(increase(litellm_spend_metric_total[$__interval]), \"server\", \"llm-gateway\", \"\", \"\") or increase(devops_cli_ai_spend_usd_total{job=~\"$job\", provider!=\"gateway\"}[$__interval]))",
+          "expr": "(sum by (server) (label_replace(increase(litellm_spend_metric_total[$__interval]), \"server\", \"llm-gateway\", \"\", \"\") or increase(devops_cli_ai_spend_usd_total{job=~\"$job\", provider!=\"gateway\"}[$__interval]))) and on (server) topk(1, sum_over_time((sum by (server) (label_replace(increase(litellm_spend_metric_total[$__interval]), \"server\", \"llm-gateway\", \"\", \"\") or increase(devops_cli_ai_spend_usd_total{job=~\"$job\", provider!=\"gateway\"}[$__interval])))[$__range:$__interval] @ end()))",
           "legendFormat": "{{server}}",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum by (server) (label_replace(increase(litellm_spend_metric_total[$__interval]), \"server\", \"llm-gateway\", \"\", \"\") or increase(devops_cli_ai_spend_usd_total{job=~\"$job\", provider!=\"gateway\"}[$__interval]))) and on (server) (topk(2, sum_over_time((sum by (server) (label_replace(increase(litellm_spend_metric_total[$__interval]), \"server\", \"llm-gateway\", \"\", \"\") or increase(devops_cli_ai_spend_usd_total{job=~\"$job\", provider!=\"gateway\"}[$__interval])))[$__range:$__interval] @ end())) unless on (server) topk(1, sum_over_time((sum by (server) (label_replace(increase(litellm_spend_metric_total[$__interval]), \"server\", \"llm-gateway\", \"\", \"\") or increase(devops_cli_ai_spend_usd_total{job=~\"$job\", provider!=\"gateway\"}[$__interval])))[$__range:$__interval] @ end())))",
+          "legendFormat": "{{server}}",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((sum by (server) (label_replace(increase(litellm_spend_metric_total[$__interval]), \"server\", \"llm-gateway\", \"\", \"\") or increase(devops_cli_ai_spend_usd_total{job=~\"$job\", provider!=\"gateway\"}[$__interval]))) unless on (server) topk(2, sum_over_time((sum by (server) (label_replace(increase(litellm_spend_metric_total[$__interval]), \"server\", \"llm-gateway\", \"\", \"\") or increase(devops_cli_ai_spend_usd_total{job=~\"$job\", provider!=\"gateway\"}[$__interval])))[$__range:$__interval] @ end())))",
+          "legendFormat": "Other",
+          "refId": "C"
         }
       ],
-      "description": "Hourly AI model spend by server in USD, taking gateway calls from litellm_spend_metric_total and direct calls from devops_cli_ai_spend_usd_total{provider!=\"gateway\"}. Bars show increase of spend counters over each hour.",
+      "description": "Hourly AI model spend by server in USD, taking gateway calls from litellm_spend_metric_total and direct calls from devops_cli_ai_spend_usd_total{provider!=\"gateway\"}. Bars show increase of spend counters over each hour. The lines show the 2 servers with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692).",
       "interval": "1h"
     },
     {

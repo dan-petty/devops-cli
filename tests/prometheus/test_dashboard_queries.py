@@ -47,6 +47,7 @@ from devops_cli.prometheus.dashboard_queries import (
     SCRAPE_INTERVALS,
     SHAPES,
     dashboard_constants,
+    dashboard_targets,
     duration_seconds,
     grafana_values,
     interpolate,
@@ -186,6 +187,21 @@ def test_the_bars_of_each_case_add_up_to_its_total_within_one_percent(cases: Pat
     1 %: a bar panel does not count a sample in two bars or leave a gap between bars (#4707)."""
     bars = [case for case in _cases(_case_file(cases)) if "bars" in case]
     assert [line for case in bars for line in _bars_off_their_total(case)] == []
+
+
+@pytest.mark.parametrize("cases", CASE_FILES, ids=CASE_IDS)
+def test_the_expr_of_each_case_is_the_query_of_its_target(cases: Path) -> None:
+    """A case tests the query that the panel runs: a changed panel query fails here until its
+    case changes with it (#8692)."""
+    case_file = _case_file(cases)
+    targets = dashboard_targets(_dashboard_of(cases.stem, case_file))
+    drifted = [
+        (case["panel"], case["ref_id"])
+        for case in _cases(case_file)
+        if [target["expr"] for target in targets.get((case["panel"], case["ref_id"]), [])]
+        != [case["expr"]]
+    ]
+    assert drifted == []
 
 
 def test_the_cases_hold_each_series_shape() -> None:

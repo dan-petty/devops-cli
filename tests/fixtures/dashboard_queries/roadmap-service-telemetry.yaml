@@ -99,18 +99,30 @@ tests:
       - panel: "Rounds: service rounds per hour by lane and result"
         ref_id: A
         variables:
-          { __interval: 15m, job: roadmap-service, repo: dan-petty/devops-cli }
-        expr: 'sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval])) * 3600'
+          { __interval: 15m, job: roadmap-service, repo: dan-petty/devops-cli, __range: 24h }
+        expr: '(sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval])) * 3600) and on (lane, result) topk(1, sum_over_time((sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end()))'
         eval_time: 2h
         exp_samples:
-          - labels: '{lane="intake", result="error"}'
-            value: 28
           - labels: '{lane="intake", result="ok"}'
             value: 372
+      - panel: "Rounds: service rounds per hour by lane and result"
+        ref_id: B
+        variables:
+          { __interval: 15m, job: roadmap-service, repo: dan-petty/devops-cli, __range: 24h }
+        expr: '(sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval])) * 3600) and on (lane, result) (topk(2, sum_over_time((sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())) unless on (lane, result) topk(1, sum_over_time((sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))'
+        eval_time: 2h
+        exp_samples:
           - labels: '{lane="refine", result="ok"}'
             value: 48
-          - labels: '{lane="stage", result="error"}'
-            value: 0
+      - panel: "Rounds: service rounds per hour by lane and result"
+        ref_id: C
+        variables:
+          { __interval: 15m, job: roadmap-service, repo: dan-petty/devops-cli, __range: 24h }
+        expr: 'sum((sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval])) * 3600) unless on (lane, result) topk(2, sum_over_time((sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{}'
+            value: 28
       - panel: "Errors: failed rounds by repository and row in the range"
         ref_id: A
         variables:
@@ -179,8 +191,8 @@ tests:
     promql_expr_test:
       - panel: "Implement: runner jobs per hour by class and result"
         ref_id: A
-        variables: { __interval: 15m, job: roadmap-service, repo: dan-petty/devops-cli }
-        expr: 'sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval])) * 3600'
+        variables: { __interval: 15m, job: roadmap-service, repo: dan-petty/devops-cli, __range: 24h }
+        expr: '(sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval])) * 3600) and on (item_class, result) topk(1, sum_over_time((sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end()))'
         eval_time: 2h
         exp_samples:
           - labels: '{item_class="feat", result="succeeded"}'
@@ -229,8 +241,8 @@ tests:
     promql_expr_test:
       - panel: "Outcomes: plan PRs per day by repository"
         ref_id: A
-        variables: { __interval: 1d, job: roadmap-service, repo: dan-petty/devops-cli }
-        expr: 'sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__interval]))'
+        variables: { __interval: 1d, job: roadmap-service, repo: dan-petty/devops-cli, __range: 24h }
+        expr: '(sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__interval]))) and on (repo) topk(1, sum_over_time((sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__interval])))[$__range:$__interval] @ end()))'
         eval_time: 24h
         exp_samples:
           - labels: '{repo="dan-petty/devops-cli"}'
@@ -245,26 +257,32 @@ tests:
             value: 2000000
       - panel: "Outcomes: tokens per ready implement PR"
         ref_id: A
-        variables: { __interval: 2h, job: roadmap-service, repo: dan-petty/devops-cli }
-        expr: 'sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval])) / sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job=~"$job",repo=~"$repo",result="ready"}[$__interval]))'
+        variables: { __interval: 2h, job: roadmap-service, repo: dan-petty/devops-cli, __range: 24h }
+        expr: '(sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval])) / sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job=~"$job",repo=~"$repo",result="ready"}[$__interval]))) and on (repo) topk(1, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval])))[$__range:$__interval] @ end()))'
         eval_time: 2h
         exp_samples:
           - labels: '{repo="dan-petty/devops-cli"}'
             value: 50000
       - panel: "Decisions: decisions per hour by point, resolver and band"
         ref_id: A
-        variables: { __interval: 15m, job: roadmap-service }
-        expr: 'sum by (point, resolver, band) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])) * 3600'
+        variables: { __interval: 15m, job: roadmap-service, __range: 24h }
+        expr: '(sum by (point, resolver, band) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])) * 3600) and on (point, resolver, band) topk(1, sum_over_time((sum by (point, resolver, band) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end()))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{band="continue", point="alternatives.reply_fixable", resolver="rule"}'
+            value: 12
+      - panel: "Decisions: decisions per hour by point, resolver and band"
+        ref_id: B
+        variables: { __interval: 15m, job: roadmap-service, __range: 24h }
+        expr: '(sum by (point, resolver, band) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])) * 3600) and on (point, resolver, band) (topk(2, sum_over_time((sum by (point, resolver, band) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())) unless on (point, resolver, band) topk(1, sum_over_time((sum by (point, resolver, band) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))'
         eval_time: 2h
         exp_samples:
           - labels: '{band="none", point="alternatives.reply_fixable", resolver="fallback"}'
             value: 4
-          - labels: '{band="continue", point="alternatives.reply_fixable", resolver="rule"}'
-            value: 12
       - panel: "Decisions: fallback share by point"
         ref_id: A
-        variables: { __interval: 15m, job: roadmap-service }
-        expr: '(sum by (point) (rate(devops_cli_decision_point_total{job=~"$job",resolver="fallback"}[$__rate_interval])) or sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])) * 0) / sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval]))'
+        variables: { __interval: 15m, job: roadmap-service, __range: 24h }
+        expr: '((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job",resolver="fallback"}[$__rate_interval])) or sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])) * 0) / sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval]))) and on (point) topk(1, sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~"$job",resolver="fallback"}[$__rate_interval])))[$__range:$__interval] @ end()))'
         eval_time: 2h
         exp_samples:
           - labels: '{point="alternatives.reply_fixable"}'

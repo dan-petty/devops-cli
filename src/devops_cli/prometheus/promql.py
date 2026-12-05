@@ -22,6 +22,7 @@ from __future__ import annotations
 import itertools
 import re
 from dataclasses import dataclass, field
+from typing import Final
 
 from devops_cli.config.constants import (
     CONST_PROMQL_AGGREGATION_MODIFIERS,
@@ -466,6 +467,31 @@ def has_variable(expression: str, name: str) -> bool:
         and (token.text == f"${bare}" or token.text.startswith(f"${{{bare}"))
         for token in _tokens(expression)
     )
+
+
+# The tokens after the `]` of a range that the `@` modifier pins to one end of the query range.
+# The token regex reads no `@`, and a name after a `]` is valid PromQL only after `@`.
+_PINNED_TO_END: Final = (("end", "(", ")"), ("start", "(", ")"))
+
+
+def has_unpinned_variable(expression: str, name: str) -> bool:
+    """Whether the Grafana variable `name` appears outside a range window that `@ end()` or
+    `@ start()` pins to one end of the query range. A pinned window, such as
+    `[$__range:$__interval] @ end()`, is the same at each step of a range query (#8692)."""
+    bare = name.removeprefix("$").strip("{}")
+    tokens = _tokens(expression)
+    in_window = False
+    for index, token in enumerate(tokens):
+        if token.text in "[]" and token.kind == "bracket":
+            in_window = token.text == "["
+        elif token.kind == "variable" and (
+            token.text == f"${bare}" or token.text.startswith(f"${{{bare}")
+        ):
+            close = _index_after(tokens, index, "]")
+            after = tuple(t.text for t in tokens[close : close + 3])
+            if not in_window or after not in _PINNED_TO_END:
+                return True
+    return False
 
 
 def has_identifier(expression: str, identifier: str) -> bool:

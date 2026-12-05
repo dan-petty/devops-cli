@@ -470,7 +470,39 @@
             "fillOpacity": 0
           },
           "unit": "short"
-        }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -815,12 +847,12 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Open and closed roadmap items, the issues with a priority label, in all releases and in none. It shows the latest value of each series in the time range, and no data when none was sent in it.",
+      "description": "Open and closed roadmap items, the issues with a priority label, in all releases and in none. It shows the latest value of each series in the time range, and no data when none was sent in it. The lines show the 2 states with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692).",
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -828,7 +860,93 @@
             "lineInterpolation": "smooth"
           },
           "unit": "short"
-        }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -851,9 +969,27 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (state) (last_over_time(devops_cli_project_items{job=\"$job\",repo=\"$repo\"}[1h]))",
+          "expr": "(sum by (state) (last_over_time(devops_cli_project_items{job=\"$job\",repo=\"$repo\"}[1h]))) and on (state) topk(1, sum_over_time((sum by (state) (last_over_time(devops_cli_project_items{job=\"$job\",repo=\"$repo\"}[1h])))[$__range:$__interval] @ end()))",
           "legendFormat": "{{state}}",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum by (state) (last_over_time(devops_cli_project_items{job=\"$job\",repo=\"$repo\"}[1h]))) and on (state) (topk(2, sum_over_time((sum by (state) (last_over_time(devops_cli_project_items{job=\"$job\",repo=\"$repo\"}[1h])))[$__range:$__interval] @ end())) unless on (state) topk(1, sum_over_time((sum by (state) (last_over_time(devops_cli_project_items{job=\"$job\",repo=\"$repo\"}[1h])))[$__range:$__interval] @ end())))",
+          "legendFormat": "{{state}}",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((sum by (state) (last_over_time(devops_cli_project_items{job=\"$job\",repo=\"$repo\"}[1h]))) unless on (state) topk(2, sum_over_time((sum by (state) (last_over_time(devops_cli_project_items{job=\"$job\",repo=\"$repo\"}[1h])))[$__range:$__interval] @ end())))",
+          "legendFormat": "Other",
+          "refId": "C"
         }
       ]
     },
@@ -862,12 +998,12 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "The age of the oldest open roadmap item in each state, and the age of the oldest claim on an open item. The age is the time since the status or owner label was set. It shows the latest value of each series in the time range, and no data when none was sent in it.",
+      "description": "The age of the oldest open roadmap item in each state, and the age of the oldest claim on an open item. The age is the time since the status or owner label was set. It shows the latest value of each series in the time range, and no data when none was sent in it. The lines show the 2 states with the largest values in the time range, and Other shows the oldest of the rest, as on the Service dashboard (#8692).",
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -875,7 +1011,93 @@
             "lineInterpolation": "smooth"
           },
           "unit": "s"
-        }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -898,10 +1120,30 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (state, plan) (last_over_time(devops_cli_roadmap_item_age_seconds{job=\"$job\",repo=\"$repo\"}[1h]))",
+          "expr": "(max by (state, plan) (last_over_time(devops_cli_roadmap_item_age_seconds{job=\"$job\",repo=\"$repo\"}[1h]))) and on (state, plan) topk(1, sum_over_time((max by (state, plan) (last_over_time(devops_cli_roadmap_item_age_seconds{job=\"$job\",repo=\"$repo\"}[1h])))[$__range:$__interval] @ end()))",
           "instant": false,
           "legendFormat": "{{state}} (waits for owner: {{plan}})",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(max by (state, plan) (last_over_time(devops_cli_roadmap_item_age_seconds{job=\"$job\",repo=\"$repo\"}[1h]))) and on (state, plan) (topk(2, sum_over_time((max by (state, plan) (last_over_time(devops_cli_roadmap_item_age_seconds{job=\"$job\",repo=\"$repo\"}[1h])))[$__range:$__interval] @ end())) unless on (state, plan) topk(1, sum_over_time((max by (state, plan) (last_over_time(devops_cli_roadmap_item_age_seconds{job=\"$job\",repo=\"$repo\"}[1h])))[$__range:$__interval] @ end())))",
+          "instant": false,
+          "legendFormat": "{{state}} (waits for owner: {{plan}})",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max((max by (state, plan) (last_over_time(devops_cli_roadmap_item_age_seconds{job=\"$job\",repo=\"$repo\"}[1h]))) unless on (state, plan) topk(2, sum_over_time((max by (state, plan) (last_over_time(devops_cli_roadmap_item_age_seconds{job=\"$job\",repo=\"$repo\"}[1h])))[$__range:$__interval] @ end())))",
+          "instant": false,
+          "legendFormat": "Other",
+          "refId": "C"
         }
       ]
     },

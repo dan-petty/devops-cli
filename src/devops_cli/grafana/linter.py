@@ -53,6 +53,10 @@ ALLOWED_GRAFANA_COLOR_NAMES: Final[frozenset[str]] = frozenset(
 # The Grafana default palette, and the legend that Grafana writes from the labels of a series.
 _PALETTE_MODE: Final = "palette-classic"
 _AUTO_LEGEND: Final = "__auto"
+# A query of one line for each label value ranks its entities with one of these (#8692).
+_RANKED_QUERY_RE: Final = re.compile(r"\b(?:topk|bottomk|limitk)\s*\(")
+# The matchers of an override that give one query its color.
+_QUERY_MATCHERS: Final = frozenset({"byFrameRefID", "byName"})
 ALLOWED_COLOR_MODES: Final[frozenset[str]] = frozenset(
     {"fixed", "thresholds", "shades", "continuous-cividis"}
 )
@@ -188,7 +192,7 @@ def _target_rule_issues(
         function_matrix_windows,
         grouping_labels,
         has_identifier,
-        has_variable,
+        has_unpinned_variable,
         positive_matched_labels,
         selectors,
     )
@@ -197,7 +201,7 @@ def _target_rule_issues(
     prefix = f"Dashboard {dashboard_uid!r} panel {panel.title!r} target {ref_id!r}"
 
     if panel.type in _GRAPH_PANEL_TYPES:
-        if has_variable(query.expr, "__range") and not query.instant:
+        if has_unpinned_variable(query.expr, "__range") and not query.instant:
             issues.append(
                 _issue(
                     "error",
@@ -447,10 +451,66 @@ def _color_modes(panel: Panel) -> frozenset[str]:
     """The color modes of `panel`. A time series with one series for each value of a label can
     use the default palette, which shades of one color cannot replace (#7996)."""
     per_label = panel.type in _TIME_SERIES_PANEL_TYPES and any(
-        "{{" in target.legend_format or target.legend_format == _AUTO_LEGEND
-        for target in panel.targets
+        _per_label(target) for target in panel.targets
     )
     return ALLOWED_COLOR_MODES | {_PALETTE_MODE} if per_label else ALLOWED_COLOR_MODES
+
+
+def _per_label(target: Target) -> bool:
+    """Whether `target` draws one series for each value of a label: its legend names one."""
+    return "{{" in target.legend_format or target.legend_format == _AUTO_LEGEND
+
+
+def _colored_queries(panel: Panel) -> set[str]:
+    """The refIds and legends that a color override of `panel` names."""
+    names: set[str] = set()
+    for override in panel.field_config.overrides if panel.field_config else []:
+        matcher = override.get("matcher") or {}
+        if matcher.get("id") in _QUERY_MATCHERS and any(
+            isinstance(prop, dict) and prop.get("id") == "color"
+            for prop in override.get("properties", [])
+        ):
+            names.add(str(matcher.get("options")))
+    return names
+
+
+def _check_series_colors(panel: Panel) -> list[DashboardLintIssue]:
+    """A time series in one fixed color that draws 2 or more series gives each query its own
+    color override, and a query of one line for each label value ranks its entities with topk
+    (C7, #8692). Lines in the one color `text` cannot be told apart."""
+    if panel.type not in _TIME_SERIES_PANEL_TYPES or panel.field_config is None:
+        return []
+    if panel.field_config.defaults.color.get("mode") != "fixed":
+        return []
+    ref_ids = grafana_ref_ids([target.ref_id for target in panel.targets])
+    shown = [
+        (ref_id, target)
+        for ref_id, target in zip(ref_ids, panel.targets, strict=True)
+        if not target.hide
+    ]
+    if len(shown) < 2 and not any(_per_label(target) for _, target in shown):
+        return []
+    colored = _colored_queries(panel)
+    issues: list[DashboardLintIssue] = []
+    for ref_id, target in shown:
+        if ref_id not in colored and target.legend_format not in colored:
+            message = f"query {ref_id} has no color override of its own"
+        elif _per_label(target) and not _RANKED_QUERY_RE.search(target.expr):
+            message = (
+                f"query {ref_id} draws a line for each label value and has no topk; show the "
+                "2 largest entities and a query Other"
+            )
+        else:
+            continue
+        issues.append(
+            _issue(
+                "error",
+                f"Panel {panel.title!r} draws its series in one color: {message} "
+                "(docs/DESIGN.md C7)",
+                panel.title,
+            )
+        )
+    return issues
 
 
 def _check_overrides_design(panel: Panel) -> list[DashboardLintIssue]:
@@ -492,6 +552,7 @@ def _check_panel_design(panel: Panel) -> list[DashboardLintIssue]:
     if _draws_lines(panel):
         issues.extend(_check_fill_opacity(defaults.custom.get("fillOpacity"), panel.title))
     issues.extend(_check_overrides_design(panel))
+    issues.extend(_check_series_colors(panel))
     return issues
 
 

@@ -64,8 +64,8 @@ tests:
             value: 36
       - panel: 'Spend: hourly AI spend by server'
         ref_id: A
-        variables: {__interval: 1h, job: roadmap-service}
-        expr: 'sum by (server) (label_replace(increase(litellm_spend_metric_total[$__interval]), "server", "llm-gateway", "", "") or increase(devops_cli_ai_spend_usd_total{job=~"$job", provider!="gateway"}[$__interval]))'
+        variables: {__interval: 1h, job: roadmap-service, __range: 24h}
+        expr: '(sum by (server) (label_replace(increase(litellm_spend_metric_total[$__interval]), "server", "llm-gateway", "", "") or increase(devops_cli_ai_spend_usd_total{job=~"$job", provider!="gateway"}[$__interval]))) and on (server) topk(1, sum_over_time((sum by (server) (label_replace(increase(litellm_spend_metric_total[$__interval]), "server", "llm-gateway", "", "") or increase(devops_cli_ai_spend_usd_total{job=~"$job", provider!="gateway"}[$__interval])))[$__range:$__interval] @ end()))'
         bars: 24h
         total: 36
         eval_time: 48h
@@ -92,8 +92,8 @@ tests:
             value: 48
       - panel: 'Spend: hourly AI spend by server'
         ref_id: A
-        variables: {__interval: 1h, job: roadmap-service}
-        expr: 'sum by (server) (label_replace(increase(litellm_spend_metric_total[$__interval]), "server", "llm-gateway", "", "") or increase(devops_cli_ai_spend_usd_total{job=~"$job", provider!="gateway"}[$__interval]))'
+        variables: {__interval: 1h, job: roadmap-service, __range: 24h}
+        expr: '(sum by (server) (label_replace(increase(litellm_spend_metric_total[$__interval]), "server", "llm-gateway", "", "") or increase(devops_cli_ai_spend_usd_total{job=~"$job", provider!="gateway"}[$__interval]))) and on (server) topk(1, sum_over_time((sum by (server) (label_replace(increase(litellm_spend_metric_total[$__interval]), "server", "llm-gateway", "", "") or increase(devops_cli_ai_spend_usd_total{job=~"$job", provider!="gateway"}[$__interval])))[$__range:$__interval] @ end()))'
         bars: 24h
         total: 48
         eval_time: 48h

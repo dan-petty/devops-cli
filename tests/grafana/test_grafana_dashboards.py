@@ -264,7 +264,7 @@ def test_two_stated_ref_ids_stay_duplicates_next_to_a_target_with_none() -> None
         load_dashboard({"uid": "u", "title": "T", "panels": [_panel_with(targets)]})
     )
 
-    assert [issue.message for issue in report.errors] == [
+    assert [issue.message for issue in report.errors if "in one color" not in issue.message] == [
         "Duplicate target refId 'A'; a series will be dropped"
     ]
 
@@ -663,6 +663,25 @@ def test_graph_panel_with_range_variable_and_non_instant_fails() -> None:
     )
 
 
+def test_a_graph_panel_may_rank_its_entities_over_the_range_pinned_to_its_end() -> None:
+    """`@ end()` gives one window, the whole range, at each step: the rank of the largest
+    entities, so that an entity keeps its line for the whole range (#8692)."""
+    rank = (
+        "topk(1, sum_over_time((sum by (job) (rate(x_total[5m])))[$__range:$__interval] @ end()))"
+    )
+    panel = Panel(
+        id=1,
+        title="Requests",
+        type="timeseries",
+        grid_pos=GridPos(h=8, w=12, x=0, y=0),
+        datasource=Datasource(),
+        targets=[Target(ref_id="A", expr=f"sum by (job) (rate(x_total[5m])) and on (job) {rank}")],
+    )
+    report = lint_dashboard(Dashboard(uid="demo", title="Demo", panels=[panel]))
+
+    assert not [issue for issue in report.errors if "$__range" in issue.message]
+
+
 def test_stat_panel_with_range_variable_passes() -> None:
     """Stat panels may use $__range without an instant=true error."""
     panel = Panel(
@@ -754,7 +773,9 @@ def test_graph_panel_with_unbounded_label_without_filter_fails_and_passes_with_f
         type="timeseries",
         grid_pos=GridPos(h=8, w=12, x=0, y=0),
         datasource=Datasource(),
-        field_config=FieldConfig(defaults=FieldDefaults(unit="reqps")),
+        field_config=FieldConfig(
+            defaults=FieldDefaults(unit="reqps", color={"mode": "palette-classic"})
+        ),
         targets=[
             Target(
                 ref_id="A",
@@ -1079,6 +1100,94 @@ def test_the_default_palette_is_for_a_time_series_with_one_line_for_each_label_v
     palette = [m for m in _design_findings(panel_type, legend=legend) if "palette-classic" in m]
 
     assert bool(palette) is refused, palette
+
+
+def _color_override(matcher: str, name: str, color: str = "#a463f2") -> dict[str, Any]:
+    return {
+        "matcher": {"id": matcher, "options": name},
+        "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": color}}],
+    }
+
+
+def _series_findings(
+    targets: list[dict[str, Any]],
+    overrides: list[dict[str, Any]] | None = None,
+    *,
+    panel_type: str = "timeseries",
+    mode: str = "fixed",
+) -> list[str]:
+    """The series color findings of one panel in the color `text` of `mode`."""
+    panel = {
+        "id": 1,
+        "type": panel_type,
+        "title": "Chart",
+        "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+        "datasource": {"type": "prometheus", "uid": "prometheus"},
+        "fieldConfig": {
+            "defaults": {"unit": "short", "color": {"mode": mode, "fixedColor": "text"}},
+            "overrides": overrides or [],
+        },
+        "targets": targets,
+    }
+    report = lint_dashboard(load_dashboard({"uid": "demo", "title": "Demo", "panels": [panel]}))
+    return [issue.message for issue in report.errors if "in one color" in issue.message]
+
+
+_P50 = {"expr": "a", "refId": "A", "legendFormat": "p50"}
+_P95 = {"expr": "b", "refId": "B", "legendFormat": "p95"}
+_TOP = {"expr": "x and on (job) topk(1, r)", "refId": "A", "legendFormat": "{{job}}"}
+_PER_JOB = {"expr": "sum by (job) (x)", "refId": "A", "legendFormat": "{{job}}"}
+
+
+@pytest.mark.parametrize(
+    ("targets", "overrides", "refused"),
+    [
+        ([_P50, _P95], [], ["A", "B"]),
+        ([_P50, _P95], [_color_override("byFrameRefID", "A")], ["B"]),
+        ([_P50, _P95], [_color_override("byName", "p50"), _color_override("byName", "p95")], []),
+        ([_P50, _P95 | {"hide": True}], [], []),
+        ([_P50], [], []),
+        ([_PER_JOB], [], ["A"]),
+        ([_TOP], [_color_override("byFrameRefID", "A")], []),
+    ],
+    ids=[
+        "two-series-no-override",
+        "one-series-no-override",
+        "an-override-by-name-each",
+        "a-hidden-query-draws-nothing",
+        "one-series",
+        "a-line-each-label-value",
+        "the-largest-entity",
+    ],
+)
+def test_a_fixed_color_time_series_gives_each_query_its_own_color(
+    targets: list[dict[str, Any]], overrides: list[dict[str, Any]], refused: list[str]
+) -> None:
+    """2 or more series in the one color `text` cannot be told apart: each query takes the color
+    of its slot, as the Service template gives it (#8692)."""
+    findings = _series_findings(targets, overrides)
+
+    assert [re.search(r"query (\w+)", m)[1] for m in findings] == refused, findings  # type: ignore[index]
+
+
+def test_a_query_of_a_line_each_label_value_ranks_its_entities() -> None:
+    """One color for each line of a label is still one color: the query shows the largest
+    entities with topk, and the rest in a query "Other" (#8692)."""
+    findings = _series_findings([_PER_JOB], [_color_override("byFrameRefID", "A")])
+
+    assert len(findings) == 1
+    assert "topk" in findings[0]
+
+
+@pytest.mark.parametrize(
+    ("panel_type", "mode"),
+    [("timeseries", "palette-classic"), ("stat", "fixed"), ("bargauge", "fixed")],
+)
+def test_the_series_color_rule_holds_only_a_fixed_color_time_series(
+    panel_type: str, mode: str
+) -> None:
+    """The default palette gives each line a color, and a stat or a bar has no line (#8692)."""
+    assert _series_findings([_P50, _PER_JOB], panel_type=panel_type, mode=mode) == []
 
 
 def test_allowed_hex_colors_pass_three_to_one_on_grafana_backgrounds() -> None:
