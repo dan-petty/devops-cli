@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from collections.abc import Callable
 from typing import Any
 
@@ -198,8 +199,13 @@ def test_service_start_reads_grant_before_minting_token(
         )
     )
 
+    done = threading.Event()
+
     def sentinel_job(_batch: TriggerBatch) -> None:
-        mint_installation_token(app_instance)
+        try:
+            mint_installation_token(app_instance)
+        finally:
+            done.set()
 
     service_app = create_service_app(
         jobs={"intake": sentinel_job},
@@ -209,6 +215,7 @@ def test_service_start_reads_grant_before_minting_token(
     )
     with TestClient(service_app):
         service_app.state.service_manager._poll()
+        assert done.wait(timeout=5.0)
 
     assert github_api.requested == [
         f"GET https://api.github.com{INSTALL_PATH}",
