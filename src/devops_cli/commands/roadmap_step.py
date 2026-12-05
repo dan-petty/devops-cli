@@ -19,6 +19,7 @@ from devops_cli.commands.roadmap_step_open import open_cmd
 from devops_cli.commands.roadmap_step_pages_health import pages_health_cmd
 from devops_cli.commands.roadmap_step_premise import premise_cmd
 from devops_cli.commands.roadmap_step_ready import ready_cmd
+from devops_cli.commands.roadmap_step_recover import recover_cmd
 from devops_cli.commands.roadmap_step_retitle import retitle_step_cmd
 from devops_cli.commands.roadmap_step_review import review_cmd
 from devops_cli.commands.roadmap_step_watch import watch_cmd
@@ -38,6 +39,7 @@ step_app.command("open", help=HELP.roadmap.step_open)(open_cmd)
 step_app.command("pages-health", help=HELP.roadmap.step_pages_health)(pages_health_cmd)
 step_app.command("premise", help=HELP.roadmap.step_premise)(premise_cmd)
 step_app.command("ready", help=HELP.roadmap.step_ready)(ready_cmd)
+step_app.command("recover", help=HELP.roadmap.step_recover)(recover_cmd)
 step_app.command("retitle", help=HELP.roadmap.step_retitle)(retitle_step_cmd)
 step_app.command("review", help=HELP.roadmap.step_review)(review_cmd)
 step_app.command("watch", help=HELP.roadmap.step_watch)(watch_cmd)

@@ -161,7 +161,7 @@ def test_same_verdict_and_tool_makes_one_write_and_no_comment_request() -> None:
 
     AlternativesWriter(store, REPO).settle(_check(store, number, SECOND, Verdict.NONE, NO_TOOL))
 
-    assert store.writes[before:] == ["set_marks"]
+    assert store.writes[before:] == ["set_marks", "set_marks"]
 
 
 def test_same_verdict_and_tool_still_counts_the_check() -> None:
@@ -231,7 +231,7 @@ def test_changed_result_makes_the_write_then_the_comment() -> None:
 
     AlternativesWriter(store, REPO).settle(_check(store, number, SECOND, Verdict.COVERS, TOOL_A))
 
-    assert store.writes[before:] == ["set_marks", "comment"]
+    assert store.writes[before:] == ["set_marks", "set_marks", "comment"]
 
 
 @pytest.mark.parametrize(

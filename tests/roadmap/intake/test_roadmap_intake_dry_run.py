@@ -160,6 +160,8 @@ STORE_OPERATIONS: dict[str, str] = {
     "comments": "comments_on",
     "file": "create_issue",
     "label": "label_issue",
+    "checkout": "set_marks",
+    "checkin_read": "issue",
     "field": "set_field",
     "fields": "set_fields",
     "status_read_back": "issue",

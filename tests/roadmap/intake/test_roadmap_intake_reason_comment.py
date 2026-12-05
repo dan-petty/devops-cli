@@ -20,12 +20,19 @@ def test_an_item_with_no_related_item_and_the_usual_fields_gets_no_reason_commen
     assert (roadmap.comments(number), [(w.operation, w.key) for w in writes]) == (
         [],
         [
+            ("set_mark", "intake.job"),
+            ("set_mark", "intake.job_at"),
+            ("set_mark", "intake.job_deadline"),
             ("label_issue", None),
             ("label_issue", None),
             ("set_fields", "Status"),
             ("set_fields", "Value"),
             ("set_fields", "Effort"),
             ("set_field", "Priority"),
+            ("set_mark", "intake.job_result"),
+            ("set_mark", "intake.job"),
+            ("set_mark", "intake.job_at"),
+            ("set_mark", "intake.job_deadline"),
         ],
     )
 

@@ -199,6 +199,7 @@ from devops_cli.roadmap.stores.store import (
     Item,
     ItemField,
     JobComment,
+    JobRecord,
     RetitleRecordKey,
     RoadmapStore,
     encode_job_record,
@@ -1730,8 +1731,8 @@ def _placement_target(
 
 def _placement_marks(
     decision: IntakeDecision,
-) -> dict[IntakeRecordKey | RetitleRecordKey, str | None]:
-    marks: dict[IntakeRecordKey | RetitleRecordKey, str | None] = {}
+) -> JobRecord:
+    marks: JobRecord = {}
     if decision.shadow:
         marks[IntakeRecordKey.JEV_SHADOW] = decision.shadow
     if decision.flag is not None:
@@ -1742,20 +1743,30 @@ def _placement_marks(
     return marks
 
 
-def _apply_placement(
-    store: RoadmapStore,
-    decision: IntakeDecision,
-    *,
-    on_filed: Callable[[int], None] | None = None,
-) -> int:
-    """Make one placement's writes in order, Priority last, and return the issue's number. A
-    decision that lacks its Priority or its Item is refused before the first write. A new
-    candidate takes no label write and no field write, and an existing one writes its fields in
-    one `set_fields` request (#4452)."""
-    priority = decision.priority
-    if priority is None:
-        raise _lacks(decision, "Priority")
-    number, item = _placement_target(store, decision, on_filed=on_filed)
+def _record_failed_check_in(
+    store: RoadmapStore, number: int, unit: str | None, exc: BaseException
+) -> None:
+    from devops_cli.exceptions import ServiceStoppingError
+
+    if isinstance(
+        exc,
+        (
+            GitHubNotAnIssueError,
+            GitHubRateLimitError,
+            GitHubUnauthenticatedError,
+            ServiceStoppingError,
+        ),
+    ):
+        return
+    from devops_cli.roadmap.checkout import CheckoutJob, check_in
+
+    check_in(store, number, CheckoutJob.INTAKE, unit=unit, result="failed")
+
+
+def _write_placement_updates(
+    store: RoadmapStore, decision: IntakeDecision, number: int, item: Item
+) -> None:
+    """Write parent link, labels, fields, and reason comment for a placement."""
     if decision.parent is not None:
         store.add_sub_issue(decision.parent, number)
     if decision.subject.number is not None:
@@ -1773,10 +1784,45 @@ def _apply_placement(
                 body=decision.comment,
             ),
         )
-    marks = _placement_marks(decision)
-    store.set_field(item, ItemField.PRIORITY, priority, marks=marks or None)
-    if decision.retitle_title is not None and decision.subject.number is not None:
-        store.set_title(number, decision.retitle_title)
+
+
+def _apply_placement(
+    store: RoadmapStore,
+    decision: IntakeDecision,
+    *,
+    repo: str = "",
+    on_filed: Callable[[int], None] | None = None,
+) -> int:
+    """Make one placement's writes in order, Priority last, and return the issue's number. A
+    decision that lacks its Priority or its Item is refused before the first write. A new
+    candidate takes no label write and no field write, and an existing one writes its fields in
+    one `set_fields` request (#4452)."""
+    from devops_cli.roadmap.checkout import (
+        CheckoutJob,
+        check_out,
+        end_write_check_in,
+    )
+
+    priority = decision.priority
+    if priority is None:
+        raise _lacks(decision, "Priority")
+    number, item = _placement_target(store, decision, on_filed=on_filed)
+    unit = (
+        check_out(store, number, CheckoutJob.INTAKE, repo=repo, item=item)
+        if decision.subject.number is not None
+        else None
+    )
+    try:
+        _write_placement_updates(store, decision, number, item)
+        marks = _placement_marks(decision)
+        checkin = end_write_check_in(store, number, CheckoutJob.INTAKE, unit=unit, result="placed")
+        all_marks = {**marks, **checkin}
+        store.set_field(item, ItemField.PRIORITY, priority, marks=all_marks or None)
+        if decision.retitle_title is not None and decision.subject.number is not None:
+            store.set_title(number, decision.retitle_title)
+    except Exception as exc:
+        _record_failed_check_in(store, number, unit, exc)
+        raise
     return number
 
 
@@ -1784,12 +1830,13 @@ def _apply_decision(
     store: RoadmapStore,
     decision: IntakeDecision,
     *,
+    repo: str = "",
     on_filed: Callable[[int], None] | None = None,
 ) -> IntakeApplied:
     """One candidate's writes, and what they wrote."""
     if decision.outcome is not Outcome.PLACE:
         return IntakeApplied()
-    number = _apply_placement(store, decision, on_filed=on_filed)
+    number = _apply_placement(store, decision, repo=repo, on_filed=on_filed)
     return IntakeApplied(
         placed=1,
         placed_critical_or_p0=int(decision.priority in CONST_ROADMAP_P0_PRIORITIES),
@@ -2026,7 +2073,7 @@ def apply_intake(
 
         try:
             with active_timing.phase("write", repo):
-                applied = _apply_decision(store, decision, on_filed=_record_filed)
+                applied = _apply_decision(store, decision, repo=repo, on_filed=_record_filed)
         except GitHubRateLimitError, GitHubUnauthenticatedError:
             raise
         except GitHubNotAnIssueError as gone:

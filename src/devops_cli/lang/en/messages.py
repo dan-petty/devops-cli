@@ -5351,6 +5351,11 @@ class RoadmapMessages:
             "file": "file {subject}, with every label of its source, type, scope and fields",
             "sub_issue": "link {subject} as a sub-issue of {parent}",
             "label": "label {subject} with its type/* label when it has none",
+            "checkout": (
+                "check out {subject} in its job record: read the issue, then write its "
+                "check-out marks in one request"
+            ),
+            "checkin_read": "read {subject} before check-in on its Priority write",
             "field": (
                 "set {field} on {subject}: read the issue, then write its labels and its job "
                 "record in one request"
