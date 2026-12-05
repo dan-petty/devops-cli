@@ -940,6 +940,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "other",
         "fallback 28-day observation window when 14d holds fewer than 30 outcomes (#4871)",
     ),
+    "DEFAULT_ROADMAP_EVALUATE_SAMPLE": (
+        "other",
+        "target 0.1 sample rate for optional post-attempt evaluation (#5525)",
+    ),
 }
 
 
