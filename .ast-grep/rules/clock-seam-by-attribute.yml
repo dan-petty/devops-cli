@@ -1,0 +1,12 @@
+id: clock-seam-by-attribute
+language: python
+severity: error
+files:
+  - "src/**"
+message: A from-import binds a function of the clock seam. Import the module with `from devops_cli.core import clock` and call `clock.sleep` and `clock.monotonic`.
+note: |
+  The `clock` fixture of the tests replaces the attributes `sleep` and `monotonic` of
+  `devops_cli.core.clock`. A name that a from-import binds keeps the real function, so a test
+  waits in real time (docs/TESTING.md, section "Clock").
+rule:
+  pattern: from devops_cli.core.clock import $$$NAMES

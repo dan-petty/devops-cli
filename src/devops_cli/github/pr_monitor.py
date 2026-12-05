@@ -9,6 +9,12 @@ from collections.abc import Callable, Iterable
 from typing import Any, NamedTuple, cast
 
 from pydantic import BaseModel, Field
+from tenacity import (
+    RetryCallState,
+    Retrying,
+    retry_if_exception_type,
+    stop_after_attempt,
+)
 
 from devops_cli.config.constants import (
     CONST_COPILOT_REVIEWER_LOGINS,
@@ -21,6 +27,7 @@ from devops_cli.config.defaults import (
     DEFAULT_PR_MONITOR_TIMEOUT_SECONDS,
 )
 from devops_cli.core import clock
+from devops_cli.core.polling import StopAfterDelay
 from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.github.check_verdict import CheckBucket, PRCheckItem
@@ -668,35 +675,36 @@ def monitor_pr(
     start_time = clock.monotonic()
     settle_deadline = start_time + valid_settle
     max_deadline = start_time + valid_timeout
-    failures = 0
+    now = start_time
+
+    def read_status() -> PRMonitorStatus:
+        nonlocal now
+        now = clock.monotonic()
+        return get_pr_monitoring_status(owner, repo, pr_number, require_reviews=require_reviews)
+
+    def wait_for_next_read(_state: RetryCallState) -> float:
+        return max(0.0, min(float(valid_interval), max_deadline - clock.monotonic()))
+
+    def say_read_failed(state: RetryCallState) -> None:
+        print_warning(
+            MESSAGES.pr.monitor_read_failed.format(
+                failure=state.attempt_number, limit=_MAX_CONSECUTIVE_READ_FAILURES
+            )
+        )
 
     while True:
-        now = clock.monotonic()
+        # One slow read is no verdict: count it, say so, and read again. A run of failures ends
+        # the watch with the last error (#4838). Each poll starts a new count.
+        latest_status = Retrying(
+            stop=stop_after_attempt(_MAX_CONSECUTIVE_READ_FAILURES)
+            | StopAfterDelay(valid_timeout, started=start_time),
+            retry=retry_if_exception_type(GitHubOperationError),
+            wait=wait_for_next_read,
+            before_sleep=say_read_failed,
+            sleep=clock.sleep,
+            reraise=True,
+        )(read_status)
         elapsed = int(now - start_time)
-        try:
-            latest_status = get_pr_monitoring_status(
-                owner,
-                repo,
-                pr_number,
-                require_reviews=require_reviews,
-            )
-        except GitHubOperationError:
-            # One slow read is no verdict: count it, say so, and poll again. A run of failures
-            # ends the watch with the last error (#4838).
-            failures += 1
-            if failures >= _MAX_CONSECUTIVE_READ_FAILURES:
-                raise
-            print_warning(
-                MESSAGES.pr.monitor_read_failed.format(
-                    failure=failures, limit=_MAX_CONSECUTIVE_READ_FAILURES
-                )
-            )
-            time_left = max_deadline - clock.monotonic()
-            if time_left <= 0:
-                raise
-            clock.sleep(min(float(valid_interval), time_left))
-            continue
-        failures = 0
 
         if status_callback:
             status_callback(latest_status, elapsed)

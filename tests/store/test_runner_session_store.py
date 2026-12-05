@@ -20,6 +20,7 @@ from devops_cli.exceptions.store import StoreError
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.review.session import ReviewSessionStore, new_session_name
 from devops_cli.store.kinds import ContentKindSpec
+from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.keyring import FakeKeyring
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.store import InMemoryStoreClient
@@ -318,3 +319,32 @@ def test_review_findings_missing_session_dry_run_and_local_only_verify(
     store_client.seed("cache", f"{prefix}findings.json", _finding_payload("Stored only"))
     verify_res = cli("review", "verify", session_id, "--index", "1", "--status", "VERIFIED")
     assert (verify_res.exit_code, store_client.calls) == (1, [])
+
+
+def test_a_failed_session_upload_is_tried_three_times_with_waits_on_the_clock_seam(
+    tmp_path: Path,
+    config: Callable[..., Path],
+    keyring_store: FakeKeyring,
+    store_client: InMemoryStoreClient,
+    monkeypatch: pytest.MonkeyPatch,
+    clock: ClockFake,
+) -> None:
+    """A store that answers 503 gets three uploads of the file, with a wait of 0.05 s and one of
+    0.1 s between them, and then the publisher raises the error."""
+    from devops_cli.store import sessions as session_store
+
+    _configure(config, keyring_store, monkeypatch, tmp_path)
+    session_dir = tmp_path / "sess"
+    session_dir.mkdir()
+    (session_dir / "findings.json").write_text("{}", encoding="utf-8")
+    store_client.failing_operations["PutObject"] = 503
+
+    with pytest.raises(StoreError, match="503"):
+        session_store.publish_review_session(
+            session_dir,
+            repo=RepoRef("Dan-Petty/Devops-Cli"),
+            session_id="01TESTSESSION0000000000000",
+            settings=load_settings(),
+        )
+
+    assert (len(store_client.calls_for("PutObject")), clock.waits) == (3, [0.05, 0.1])

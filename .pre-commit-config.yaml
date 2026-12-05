@@ -112,7 +112,7 @@ repos:
         pass_filenames: false
 
       - id: ast-grep-scan
-        name: ast-grep scan (network constructs and working-directory reads in src, elapsed-time bounds in tests, color literals in the docs theme CSS)
+        name: ast-grep scan (rules in .ast-grep/rules)
         # The hook installs no package, so uv's malware check is off: a short DNS failure of
         # api.osv.dev must not stop a commit. pre-commit has no hook `env`, so the switch is set
         # through the `env` program in the entry (#4881). Commit and push runs scan changed Python

@@ -83,6 +83,7 @@ class RoadmapMcpToolset(MCPToolset):
         try:
             async for attempt in AsyncRetrying(
                 retry=retry_if_exception(_connection_refused),
+                # ast-grep-ignore: clock-seam-deadline
                 stop=stop_after_delay(budget),
                 wait=wait_exponential(
                     multiplier=1,

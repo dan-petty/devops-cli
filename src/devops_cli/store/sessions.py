@@ -11,6 +11,7 @@ from devops_cli.config.constants import (
     CONST_STORE_SESSION_UPLOAD_ATTEMPTS,
 )
 from devops_cli.config.settings import Settings, load_settings
+from devops_cli.core import clock
 from devops_cli.exceptions import StoreError, ValidationError
 from devops_cli.github.repo_ref import RepoRef, is_name_segment
 from devops_cli.store.client import StoreClient
@@ -69,6 +70,7 @@ def _upload_session_file_with_retry(
         stop=stop_after_attempt(CONST_STORE_SESSION_UPLOAD_ATTEMPTS),
         retry=retry_if_exception_type(StoreError),
         wait=wait_exponential(multiplier=0.05, min=0.05, max=0.2),
+        sleep=clock.sleep,
         reraise=True,
     ):
         with attempt:

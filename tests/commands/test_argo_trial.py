@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -22,6 +23,7 @@ from devops_cli.argo.trial import (
 )
 from devops_cli.exceptions.argo import ArgoResourceNotFoundError
 from devops_cli.main import app as main_app
+from tests.support.fakes.process import ProcessAnswer, ProcessFake
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -105,7 +107,6 @@ class RecordingCRDService:
 
     def __init__(self) -> None:
         self.applied: list[dict[str, Any]] = []
-        self.deleted: list[tuple[str, str]] = []
         self.resources: dict[str, dict[str, Any]] = {}
 
     def apply_application(self, manifest: dict[str, Any], namespace: str = "argocd") -> Any:
@@ -115,11 +116,6 @@ class RecordingCRDService:
         stub = MagicMock()
         stub.name = name
         return stub
-
-    def delete_application(self, name: str, namespace: str = "argocd") -> dict[str, Any]:
-        self.deleted.append((name, namespace))
-        self.resources.pop(name, None)
-        return {"status": "Success"}
 
     def get_resource(self, plural: str, name: str, namespace: str = "argocd") -> dict[str, Any]:
         if name in self.resources:
@@ -388,64 +384,57 @@ def test_trial_start_dry_run_applies_nothing(
     assert recording_crd.applied == []
 
 
-def test_trial_end_success(
-    recording_crd: RecordingCRDService,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Trial end deletes Application, waits for it, and deletes Namespace."""
-    # Seed Application
-    recording_crd.resources["trial-smoke"] = {"metadata": {"name": "trial-smoke"}}
-    deleted_namespaces: list[str] = []
-    monkeypatch.setattr(
-        argo_trial,
-        "delete_trial_namespace",
-        lambda name, context=None: deleted_namespaces.append(name),
-    )
+def _kubectl_calls(process_fake: ProcessFake) -> list[list[str]]:
+    return [list(call.argv) for call in process_fake.calls if call.argv[0] == "kubectl"]
 
-    res = runner.invoke(
-        main_app,
-        ["argo", "cd", "trial", "end", "smoke"],
-    )
-    assert res.exit_code == 0
+
+def test_trial_end_success(cli: Callable[..., Any], process_fake: ProcessFake) -> None:
+    """Trial end has kubectl delete the Application and wait for its removal, then delete the
+    Namespace."""
+    res = cli("argo", "cd", "trial", "end", "smoke", "--context", "home-cluster")
+
+    assert res.exit_code == 0, res.output
     assert "Trial 'trial-smoke' ended and Namespace 'trial-smoke' deleted." in res.output
-    assert recording_crd.deleted == [("trial-smoke", "argocd")]
-    assert deleted_namespaces == ["trial-smoke"]
+    assert _kubectl_calls(process_fake) == [
+        [
+            "kubectl",
+            "--context",
+            "home-cluster",
+            "delete",
+            "applications.argoproj.io/trial-smoke",
+            "-n",
+            "argocd",
+            "--ignore-not-found",
+            "--wait=true",
+            "--timeout=120s",
+        ],
+        [
+            "kubectl",
+            "--context",
+            "home-cluster",
+            "delete",
+            "namespace",
+            "trial-smoke",
+            "--ignore-not-found",
+        ],
+    ]
 
 
-def test_trial_end_invalid_name_refused(
-    recording_crd: RecordingCRDService,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Trial end refuses invalid RFC 1123 names."""
-    res = runner.invoke(
-        main_app,
-        ["argo", "cd", "trial", "end", "Invalid_Name!"],
-    )
-    assert res.exit_code != 0
-    assert recording_crd.deleted == []
+def test_trial_end_invalid_name_refused(cli: Callable[..., Any], process_fake: ProcessFake) -> None:
+    """Trial end refuses invalid RFC 1123 names and runs no kubectl."""
+    res = cli("argo", "cd", "trial", "end", "Invalid_Name!")
+
+    assert (res.exit_code != 0, process_fake.calls) == (True, [])
 
 
 def test_trial_end_dry_run_deletes_nothing(
-    recording_crd: RecordingCRDService,
-    monkeypatch: pytest.MonkeyPatch,
+    cli: Callable[..., Any], process_fake: ProcessFake
 ) -> None:
-    """Trial end with --dry-run prints plan and deletes nothing."""
-    recording_crd.resources["trial-smoke"] = {"metadata": {"name": "trial-smoke"}}
-    deleted_namespaces: list[str] = []
-    monkeypatch.setattr(
-        argo_trial,
-        "delete_trial_namespace",
-        lambda name, context=None: deleted_namespaces.append(name),
-    )
+    """Trial end with --dry-run prints plan and runs no kubectl."""
+    res = cli("argo", "cd", "trial", "end", "smoke", "--dry-run")
 
-    res = runner.invoke(
-        main_app,
-        ["argo", "cd", "trial", "end", "smoke", "--dry-run"],
-    )
-    assert res.exit_code == 0
-    assert "Would delete Application 'trial-smoke'" in res.output
-    assert recording_crd.deleted == []
-    assert deleted_namespaces == []
+    assert (res.exit_code, "Would delete Application 'trial-smoke'" in res.output) == (0, True)
+    assert process_fake.calls == []
 
 
 def test_trial_list(
@@ -598,51 +587,37 @@ def test_check_gitea_branch_and_path_gitea_error(
         )
 
 
-def test_end_trial_crd_not_found(
-    monkeypatch: pytest.MonkeyPatch,
+def test_end_trial_of_an_absent_application_still_deletes_the_namespace(
+    process_fake: ProcessFake,
 ) -> None:
-    """end_trial handles missing application gracefully."""
+    """kubectl exits 0 for an Application that is gone, so end_trial goes on to the Namespace."""
     from devops_cli.argo.trial import end_trial
 
-    class MissingCRDService:
-        def delete_application(self, name: str, namespace: str = "argocd") -> dict[str, Any]:
-            raise ArgoResourceNotFoundError("app not found")
-
-        def get_resource(self, plural: str, name: str, namespace: str = "argocd") -> dict[str, Any]:
-            raise ArgoResourceNotFoundError("app not found")
-
-    monkeypatch.setattr(
-        argo_trial, "get_argo_crd_service", lambda context=None: MissingCRDService()
-    )
-    deleted_ns: list[str] = []
-    monkeypatch.setattr(
-        argo_trial,
-        "delete_trial_namespace",
-        lambda name, context=None: deleted_ns.append(name),
-    )
-    assert end_trial("smoke") == "trial-smoke"
-    assert deleted_ns == ["trial-smoke"]
+    assert end_trial("smoke", context="home-cluster") == "trial-smoke"
+    assert [call[3:5] for call in _kubectl_calls(process_fake)] == [
+        ["delete", "applications.argoproj.io/trial-smoke"],
+        ["delete", "namespace"],
+    ]
 
 
-def test_end_trial_timeout(
-    monkeypatch: pytest.MonkeyPatch,
+def test_end_trial_timeout_gives_kubectl_a_whole_number_of_seconds_and_raises_its_error(
+    process_fake: ProcessFake,
 ) -> None:
-    """end_trial raises ArgoError when application deletion times out."""
+    """The timeout is a whole number of seconds, at least 1, never 0, which kubectl turns into
+    168 h. A kubectl that times out gives the error, and the Namespace stays."""
     from devops_cli.argo.trial import end_trial
     from devops_cli.exceptions.argo import ArgoError
 
-    class ExistingCRDService:
-        def delete_application(self, name: str, namespace: str = "argocd") -> dict[str, Any]:
-            return {}
-
-        def get_resource(self, plural: str, name: str, namespace: str = "argocd") -> dict[str, Any]:
-            return {"metadata": {"name": name}}
-
-    monkeypatch.setattr(
-        argo_trial, "get_argo_crd_service", lambda context=None: ExistingCRDService()
+    process_fake.answer(
+        lambda call: "applications.argoproj.io/trial-smoke" in call.argv,
+        ProcessAnswer(returncode=1, stderr="error: timed out waiting for the condition"),
     )
-    with pytest.raises(ArgoError, match="Timed out waiting for Application"):
-        end_trial("smoke", timeout_seconds=-1)
+
+    with pytest.raises(ArgoError, match="timed out waiting for the condition"):
+        end_trial("smoke", timeout_seconds=0.2)
+
+    calls = _kubectl_calls(process_fake)
+    assert ([call[-1] for call in calls], len(calls)) == (["--timeout=1s"], 1)
 
 
 def test_trial_end_error_handling(monkeypatch: pytest.MonkeyPatch) -> None:

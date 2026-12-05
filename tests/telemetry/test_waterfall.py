@@ -13,7 +13,8 @@ import json
 import httpx2
 import pytest
 
-from devops_cli.telemetry.waterfall import query_tempo_trace
+from devops_cli.telemetry.waterfall import poll_trace_spans, query_tempo_trace
+from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.dns import PUBLIC_ADDRESS, DnsFake
 from tests.support.fakes.http import WebFake
 from tests.support.paths import FIXTURES
@@ -121,3 +122,52 @@ def test_query_tempo_trace_returns_no_spans_on_an_error_status_or_a_network_fail
         web.fail(_QUERY_URL, failure)
 
     assert (query_tempo_trace(_TRACE_ID, tempo_url=_TEMPO_URL), len(web.sent)) == ([], 1)
+
+
+def _trace_of(count: int) -> dict[str, object]:
+    spans = [
+        {"traceId": _TRACE_ID, "spanId": f"{index:016x}", "name": f"span-{index}"}
+        for index in range(count)
+    ]
+    return {"trace": {"resourceSpans": [{"scopeSpans": [{"spans": spans}]}]}}
+
+
+def test_a_trace_that_keeps_growing_ends_at_the_timeout_on_the_clock_seam(
+    web: WebFake, clock: ClockFake
+) -> None:
+    """Tempo gives one more span at each read. The poll waits 10 s in steps of 0.5 s, then gives
+    the last spans it read."""
+    reads = 0
+
+    def serve(request: httpx2.Request) -> httpx2.Response:
+        nonlocal reads
+        reads += 1
+        return httpx2.Response(200, json=_trace_of(reads))
+
+    web.serve(serve)
+
+    spans = poll_trace_spans(_TRACE_ID, _TEMPO_URL, timeout=10.0, interval=0.5)
+
+    assert (len(spans), reads, clock.waits) == (21, 21, [0.5] * 20)
+
+
+def test_a_trace_that_stops_growing_ends_the_poll_after_the_second_equal_read(
+    web: WebFake, clock: ClockFake
+) -> None:
+    """Two reads of the same number of spans end the poll with one wait."""
+    web.respond("GET", _QUERY_URL, 200, _trace_of(3))
+
+    spans = poll_trace_spans(_TRACE_ID, _TEMPO_URL, timeout=10.0, interval=0.5)
+
+    assert (len(spans), clock.waits) == (3, [0.5])
+
+
+def test_a_trace_that_stays_empty_gives_no_spans_at_the_timeout(
+    web: WebFake, clock: ClockFake
+) -> None:
+    """Tempo knows no span of the trace: the poll waits out its timeout and gives an empty list."""
+    web.respond("GET", _QUERY_URL, 404, {})
+
+    spans = poll_trace_spans(_TRACE_ID, _TEMPO_URL, timeout=2.0, interval=0.5)
+
+    assert (spans, clock.waits) == ([], [0.5] * 4)

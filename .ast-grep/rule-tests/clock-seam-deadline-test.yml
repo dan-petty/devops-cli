@@ -1,0 +1,33 @@
+id: clock-seam-deadline
+valid:
+  - |
+    while clock.monotonic() < deadline:
+        if ready():
+            break
+        clock.sleep(0.5)
+  - |
+    while True:
+        item = queue.get()
+        if time.monotonic() > deadline:
+            break
+  - |
+    Retrying(stop=StopAfterDelay(30.0), wait=wait_fixed(1.0), sleep=clock.sleep)
+  - |
+    while not done():
+        await asyncio.sleep(1.0)
+invalid:
+  - |
+    while time.monotonic() < deadline:
+        if ready():
+            break
+        clock.sleep(0.5)
+  - |
+    while True:
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(1.0)
+  - |
+    while time.monotonic() < deadline:
+        sleep(1.0)
+  - 'Retrying(stop=stop_after_delay(30.0))'
+  - 'Retrying(stop=stop_before_delay(30.0))'

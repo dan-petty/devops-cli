@@ -14,7 +14,7 @@ from devops_cli.config.defaults import (
     DEFAULT_TELEMETRY_PROFILE_POLL_INTERVAL_SECONDS,
     DEFAULT_TELEMETRY_PROFILE_POLL_SECONDS,
 )
-from devops_cli.core import clock
+from devops_cli.core.polling import poll
 from devops_cli.exceptions import SSRFBlockedError
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
@@ -225,19 +225,24 @@ def poll_trace_spans(
     query_fn: Any = None,
 ) -> list[dict[str, Any]]:
     """Poll Tempo until the trace stops growing, within a fixed bound."""
-    import time
-
-    deadline = time.monotonic() + timeout
-    spans: list[dict[str, Any]] = []
     fn = query_fn or query_tempo_trace
-    while True:
+    spans: list[dict[str, Any]] = []
+
+    def read() -> tuple[bool, list[dict[str, Any]]]:
+        nonlocal spans
         fetched = fn(trace_id, tempo_url=tempo_url)
-        if fetched and len(fetched) == len(spans):
-            return fetched
+        settled = bool(fetched) and len(fetched) == len(spans)
         spans = fetched or spans
-        if time.monotonic() >= deadline:
-            return spans
-        clock.sleep(interval)
+        return settled, spans
+
+    _, last_spans = poll(
+        read,
+        lambda result: result[0],
+        interval=interval,
+        timeout=timeout,
+        on_timeout=lambda last: last,
+    )
+    return last_spans
 
 
 def run_profiled_command(

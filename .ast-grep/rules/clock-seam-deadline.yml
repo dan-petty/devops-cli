@@ -1,0 +1,27 @@
+id: clock-seam-deadline
+language: python
+severity: error
+files:
+  - "src/**"
+message: A deadline poll or a tenacity delay stop reads `time.monotonic`, which the clock seam does not move. Poll with `poll` of devops_cli.core.polling, and stop a tenacity loop with `StopAfterDelay` or `StopBeforeDelay` of the same module.
+note: |
+  The `clock` fixture of the tests moves `clock.monotonic` and `clock.sleep`, not `time.monotonic`,
+  so a loop that reads `time.monotonic` waits in real time in a test. `stop_after_delay` and
+  `stop_before_delay` of tenacity read `time.monotonic` through `RetryCallState`
+  (docs/TESTING.md, section "Clock"). A loop that cannot use `poll` reads `clock.monotonic` and
+  `clock.sleep`, and the rule then finds nothing in it.
+rule:
+  any:
+    - pattern: stop_after_delay($$$)
+    - pattern: stop_before_delay($$$)
+    - kind: while_statement
+      all:
+        - has:
+            stopBy: end
+            pattern: time.monotonic()
+        - has:
+            stopBy: end
+            any:
+              - pattern: clock.sleep($$$)
+              - pattern: time.sleep($$$)
+              - pattern: sleep($$$)

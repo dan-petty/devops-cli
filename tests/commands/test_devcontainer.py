@@ -424,7 +424,9 @@ class TestDevcontainerCli:
 
         docker_daemon.unreachable = True
         assert _wait_for_docker_daemon() is False
-        assert clock.waits == [2.0] * 23
+        # The deadline is checked after a ping, so the ping at 46 s is the last one. The fake
+        # builds one client for each ping.
+        assert (clock.waits, len(docker_daemon.factory_params)) == ([2.0] * 23, 24)
 
     def test_wait_for_docker_daemon_polls_engine_ping(
         self, docker_daemon: DockerEngineFake
@@ -435,13 +437,16 @@ class TestDevcontainerCli:
         result = _wait_for_docker_daemon(timeout_seconds=5)
         assert result is True
 
-    def test_wait_for_docker_daemon_timeout(self, docker_daemon: DockerEngineFake) -> None:
-        """_wait_for_docker_daemon returns False when ping keeps failing."""
+    def test_wait_for_docker_daemon_timeout(
+        self, docker_daemon: DockerEngineFake, clock: ClockFake
+    ) -> None:
+        """With a timeout of 0, _wait_for_docker_daemon pings once, does not wait and returns
+        False when the ping fails."""
         from devops_cli.commands.devcontainer import _wait_for_docker_daemon
 
         docker_daemon.unreachable = True
         result = _wait_for_docker_daemon(timeout_seconds=0)
-        assert result is False
+        assert (result, len(docker_daemon.factory_params), clock.waits) == (False, 1, [])
 
     @pytest.mark.usefixtures("no_configured_k8s_context")
     def test_post_start_mcp_scaffolding_and_sync(
