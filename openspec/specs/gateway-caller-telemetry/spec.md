@@ -82,8 +82,8 @@ Cloud Spend in Range, the spend target of each projection, Spend: USD per hour a
 - **THEN** the panel gives $30, and devops-cli's gateway spend adds nothing
 
 #### Scenario: The panel queries
-- **WHEN** a test reads the spend targets of the six spend panels
-- **THEN** each reads both counters, each devops-cli spend selector is `devops_cli_ai_spend_usd_total{provider!="gateway"}`, and each stat falls back to 0
+- **WHEN** `uv run devops grafana dashboards lint k8s/devops/dashboards/ai-spend.json` runs
+- **THEN** each spend target in the six spend panels reads both counters with `devops_cli_ai_spend_usd_total{provider!="gateway"}`, stats fall back to 0, and dashboard lint reports zero errors
 
 ### Requirement: A spend projection reads the last 7 days
 The spend target of Projected 30-Day, 90-Day and 1-Year Run Rate SHALL read the spend rate of the last 7 days (`[7d]`), and SHALL NOT read `$__range`.
@@ -100,15 +100,15 @@ Spend: USD per hour and Spend by provider and model: USD per hour SHALL draw bar
 - **THEN** the bars of Spend: USD per hour add up to $30, and the bars by provider and model give $24 for the hosted model, $6 for the direct model and no bar for the local model that spent $0
 
 #### Scenario: The panel settings
-- **WHEN** a test reads the two panels
-- **THEN** each has the Min interval `1h`, the draw style `bars` and the unit `currencyUSD`, and the chart rules find no problem
+- **WHEN** `uv run devops grafana dashboards lint k8s/devops/dashboards/ai-spend.json` runs
+- **THEN** each panel uses Min interval `1h`, draw style `bars`, and unit `currencyUSD`, and dashboard lint reports zero errors
 
 ### Requirement: The spend by provider panel names the provider first
 The panel Spend by provider and model: USD per hour SHALL name the hosted provider first in its title and in each legend: `{{api_provider}}: {{model}}` for a call through the gateway and `{{provider}}: {{model}}` for a direct call.
 
 #### Scenario: The legends
-- **WHEN** a test reads the targets of the panel
-- **THEN** the legends are `{{api_provider}}: {{model}}` and `{{provider}}: {{model}}`
+- **WHEN** `uv run devops grafana dashboards lint k8s/devops/dashboards/ai-spend.json` runs
+- **THEN** the panel uses legends `{{api_provider}}: {{model}}` and `{{provider}}: {{model}}` with zero lint errors
 
 ### Requirement: Hourly request and token panels use gateway counters and follow the step
 `Tokens per hour` and `Requests per hour` in `ai-spend.json` SHALL draw bars of `increase(...[$__interval])` with a Min interval of `1h`, reading gateway traffic from `litellm_total_tokens_metric_total` and `litellm_proxy_total_requests_metric_total` and direct calls with `provider!="gateway"`. Response Cache Hit Share, Gateway Attempts by Status, and Gateway Requests and Tokens by Caller SHALL follow `$__interval`.

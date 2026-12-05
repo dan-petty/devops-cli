@@ -150,9 +150,8 @@ The Traefik Middleware `devops/roadmap-service-rate-limit` SHALL let 60 requests
 - **AND** the Ingress `devops/roadmap-service` of the render names `devops-roadmap-service-rate-limit@kubernetescrd`
 
 #### Scenario: deploy-stack applies the Ingress
-- **WHEN** a test reads the Ingress `devops/roadmap-service` in `k8s/devops/roadmap-service/ingress.yaml`
-- **THEN** it names `devops-roadmap-service-rate-limit@kubernetescrd`
-- **AND** the native `devops` stack applies `middleware.yaml` before `ingress.yaml`
+- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` validates `k8s/devops/roadmap-service/ingress.yaml` and `uv run devops k8s deploy-stack --stack devops --dry-run` runs
+- **THEN** Ingress `devops/roadmap-service` names `devops-roadmap-service-rate-limit@kubernetescrd` and `deploy-stack` orders `middleware.yaml` before `ingress.yaml`
 
 ### Requirement: Single App webhook secret
 The Service SHALL declare `service.github_app.webhook_secret` (`DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET`) as its GitHub webhook HMAC secret and MUST remove `service.webhook_secrets` (`DEVOPS_CLI_SERVICE_WEBHOOK_SECRETS`) with no compatibility shim.

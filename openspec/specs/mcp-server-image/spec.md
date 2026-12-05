@@ -23,8 +23,8 @@ The `mcp-server` image SHALL pass the HIGH and CRITICAL vulnerability scan and S
 The `service` stage SHALL stay the last stage of the `Dockerfile`.
 
 #### Scenario: Service stage is last
-- **WHEN** A test lists the stages of the `Dockerfile`.
-- **THEN** The last stage is `service` and `mcp-server` comes before it.
+- **WHEN** `uv run pre-commit run hadolint --all-files --hook-stage manual` lints `Dockerfile` and `docker build .` builds the default target
+- **THEN** `hadolint` exits 0 and the default last stage is `service` after `mcp-server`
 
 ### Requirement: The release publishes the MCP server image
 The release SHALL build the `mcp-server` target one time and push it by digest, then smoke-test, scan, attest and tag that digest, in that order, only in the run that creates a release. It SHALL tag the image with the release tag and `latest`. The build SHALL set `no-cache-filters: mcp-server`.
@@ -44,8 +44,8 @@ The smoke test of the release job SHALL equal that of job `mcp-server-image` in 
 Each value of the keys `image` and `imageName` under `k8s/` that starts with `ghcr.io/dan-petty/devops-cli/` SHALL name an image that a job of `publish.yml` attests.
 
 #### Scenario: Manifest names an unpublished image
-- **WHEN** A manifest under `k8s/` names `ghcr.io/dan-petty/devops-cli/<name>` and no job of `publish.yml` attests `<name>`.
-- **THEN** The test fails and names the image and the file.
+- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files` and `uv run pre-commit run actionlint --all-files --hook-stage manual` validate `k8s/devops` and `.github/workflows/publish.yml`
+- **THEN** every `ghcr.io/dan-petty/devops-cli/<name>` image reference in `k8s/` has an attesting job in `publish.yml`
 
 ### Requirement: The MCP server image builds on the Service image layers
 The `Dockerfile` SHALL add an `mcp-server` target that builds on `mcp-server-deps`, which builds on `service-deps` and so on `python:3.14-slim-trixie`, as the Service image does. It SHALL NOT build on the `runner` stage, and it SHALL hold no uv and no dev dependency.

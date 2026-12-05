@@ -186,8 +186,8 @@ When the read of the label changes of an Item fails, `collect_project_metrics_re
 The project dashboard SHALL hold the timeseries panel "Oldest Item Age by State" in the row of the items panels, with the unit `s`. Its queries SHALL be `max by (state) (last_over_time(devops_cli_roadmap_item_age_seconds[$__range]))` and `max(last_over_time(devops_cli_roadmap_claim_age_seconds[$__range]))`. The panel "Inbox Items by Kind" SHALL fill the right half of the same row.
 
 #### Scenario: The queries of the panel
-- **WHEN** a test reads the panel "Oldest Item Age by State" of `project-metrics.json`
-- **THEN** its two queries are the ones above, each names a declared instrument, and no panel overlaps it
+- **WHEN** `uv run devops grafana dashboards lint k8s/devops/dashboards/project-metrics.json` runs
+- **THEN** panel "Oldest Item Age by State" uses those two declared queries with zero overlaps and zero lint errors
 
 ### Requirement: Each project series carries the repository of its snapshot
 Each point of a `devops_cli_project_*` instrument SHALL carry the label `repo`, the casefolded `owner/name` of the report that holds the value, so the snapshots of two repositories never share a series. The description of each such instrument SHALL name `repo`.
@@ -226,8 +226,8 @@ The panels "GitHub Published Service Status" and "Cloudflare Published Service S
 The project dashboard SHALL hold the bar gauge panel "Inbox Items by Kind" in the right half of the row of the panel "Oldest Item Age by State", with unit `short` and query `sum by (kind) (last_over_time(devops_cli_roadmap_inbox_items[$__range]))`. The panel SHALL pass the dashboard lint of the repository.
 
 #### Scenario: The panel query
-- **WHEN** A test reads the panel "Inbox Items by Kind" of `project-metrics.json`
-- **THEN** Its type is bargauge, its query is the one above with legend `{{kind}}`, its unit is `short`, and no panel of the dashboard overlaps it
+- **WHEN** `uv run devops grafana dashboards lint k8s/devops/dashboards/project-metrics.json` runs
+- **THEN** panel "Inbox Items by Kind" is a `bargauge` querying with legend `{{kind}}` and unit `short`, with no overlap and zero lint errors
 
 ### Requirement: Store-derived taxonomy
 The metrics collector SHALL derive taxonomy counts from the open Items that the roadmap store holds.

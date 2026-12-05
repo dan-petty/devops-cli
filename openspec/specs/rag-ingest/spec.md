@@ -112,15 +112,15 @@ A search without a project SHALL add a `must_not` condition on `visibility = pri
 The stack SHALL reference the Qdrant credential Secret from the ingest WorkflowTemplate only.
 
 #### Scenario: Secret references of the stack
-- **WHEN** The offline manifest test renders k8s/devops and reads the secret references of every workload.
-- **THEN** The test asserts that only the ingest WorkflowTemplate names the Qdrant Secret.
+- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` validates `k8s/devops`
+- **THEN** only the ingest WorkflowTemplate names the Qdrant Secret and both checks exit 0
 
 ### Requirement: Network policy selects only the ingest pods
 The stack MUST select only the ingest pods for traffic to Qdrant on port 6333, on egress from the ingest pods and on ingress to Qdrant.
 
 #### Scenario: Pod selectors of the Qdrant rules
-- **WHEN** The offline manifest test reads the Qdrant egress and ingress rules and the pod labels of the stack.
-- **THEN** The test asserts that both rules select the ingest pods only and name TCP port 6333.
+- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` validates `k8s/devops` and `kubectl -n devops get networkpolicy -o yaml` inspects Qdrant rules
+- **THEN** both Qdrant egress and ingress rules select only the ingest pods and TCP port 6333
 
 ### Requirement: One ingest run at a time
 The ingest WorkflowTemplate MUST hold the global `rag-ingest` mutex in the list `spec.synchronization.mutexes`, and MUST NOT set `synchronization.mutex` or `synchronization.semaphore`, which the Argo Workflows controller v4 does not read. The CronWorkflow MUST set `concurrencyPolicy: Forbid`.
@@ -148,22 +148,22 @@ The CronWorkflow MUST use the shortest whole-minute cron period that is not shor
 The ingest template MUST set `ai.gateway_concurrency.embedding` to 1.
 
 #### Scenario: Embedding concurrency of the template
-- **WHEN** The offline manifest test reads the environment of the ingest template.
-- **THEN** The test asserts that the template sets the embedding concurrency to 1.
+- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` validates `k8s/devops` and `kubectl -n devops get workflowtemplate rag-ingest -o yaml` runs
+- **THEN** the template configures `ai.gateway_concurrency.embedding` at 1
 
 ### Requirement: Lag alert
 The stack MUST ship a `RagIngestBehind` alert on the ingest freshness metric.
 
 #### Scenario: Alert rule present
-- **WHEN** The offline manifest test reads the alert rules of the stack.
-- **THEN** The test asserts that one rule named `RagIngestBehind` reads the freshness metric and fires after two schedule periods without a success.
+- **WHEN** `promtool check rules` validates `k8s/devops/monitoring/prometheus-rules-values.yaml` and `promtool test rules` runs `tests/fixtures/prometheus_rules/rag_ingest_tests.yaml`
+- **THEN** `RagIngestBehind` validates and fires after two schedule periods without a success
 
 ### Requirement: Stack command renders the resources
 `devops k8s deploy-stack --stack all` MUST render the ingest WorkflowTemplate and the CronWorkflow.
 
 #### Scenario: Rendered stack
-- **WHEN** The offline test renders the stack with `--dry-run`.
-- **THEN** The rendered output holds the WorkflowTemplate and the CronWorkflow in namespace `devops`.
+- **WHEN** `uv run devops k8s deploy-stack --stack all --dry-run` renders the devops stack
+- **THEN** the rendered plan includes the ingest WorkflowTemplate and CronWorkflow in namespace `devops`
 
 ### Requirement: The pass names each project owner/name
 `devops ai rag ingest` SHALL name the project of every point that it writes `owner/name`, from the repository list and never from the name of the directory that the command runs in.

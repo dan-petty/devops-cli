@@ -232,15 +232,15 @@ The roadmap store SHALL read an Item's Owner from the family `owner/service`, `o
 - **THEN** the write raises `RoadmapItemChangedError` and the issue holds `owner/human`
 
 #### Scenario: The labels file declares the labels
-- **WHEN** a test reads `.github/labels.yml` through `declared_label_specs`
-- **THEN** it gets `owner/service`, `owner/agent`, `owner/human` and the label of every value of Status, Priority, Value and Effort, from the package
+- **WHEN** `uv run pre-commit run check-yaml --all-files --hook-stage manual` validates `.github/labels.yml` and `uv run devops gh label sync --dry-run` plans labels from `declared_label_specs`
+- **THEN** the planned labels include `owner/service`, `owner/agent`, `owner/human` and every Status, Priority, Value, and Effort label
 
 ### Requirement: The Status family has six labels
 The Status family SHALL hold `status/new`, `status/ready`, `status/planned`, `status/in-progress`, `status/in-review` and `status/blocked`, in this order. The package SHALL declare each of them.
 
 #### Scenario: The labels file
-- **WHEN** a test reads `.github/labels.yml` through `declared_label_specs`
-- **THEN** it gets all six `status/*` labels, from the package
+- **WHEN** `uv run pre-commit run check-yaml --all-files --hook-stage manual` validates `.github/labels.yml` and `uv run devops gh label sync --dry-run` plans labels from `declared_label_specs`
+- **THEN** the planned labels hold all six `status/*` labels from the package
 
 #### Scenario: A Planned issue
 - **WHEN** an issue holds `status/planned`
@@ -296,8 +296,8 @@ The package SHALL declare each label that the roadmap code reads or writes, with
 - **THEN** the package list holds each of them
 
 #### Scenario: The labels file holds no workflow label
-- **WHEN** a test reads `.github/labels.yml` of devops-cli
-- **THEN** it holds no `type/`, `status/`, `priority/`, `value/`, `effort/`, `owner/`, `review/`, `plan/`, `verdict/` or `source/` label
+- **WHEN** `uv run pre-commit run check-yaml --all-files --hook-stage manual` validates `.github/labels.yml` and `uv run devops gh label sync --dry-run` runs
+- **THEN** `.github/labels.yml` declares only repository labels with no `type/`, `status/`, `priority/`, `value/`, `effort/`, `owner/`, `review/`, `plan/`, `verdict/`, or `source/` workflow label
 
 #### Scenario: A file label that names a workflow label
 - **WHEN** a labels file holds `scope/cli` and `status/new` with the color `FFFFFF`
