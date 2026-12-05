@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -201,3 +202,74 @@ def test_unsettled_model_conflict_aborts_and_returns_conflict(tmp_path: Path) ->
     assert rebased.conflict is True
     assert "src/app.py" in rebased.reason
     assert not rebase_in_progress(repo, operation=OP)
+
+
+def test_rebase_resolution_guards_and_delete_apply(tmp_path: Path) -> None:
+    """Covers archive scope, traversal/marker/release validation, delete resolution, and plan scope (#6640)."""
+    from devops_cli.roadmap.phases.rebase import (
+        _apply_resolution,
+        _safe_checkout_target,
+        _validated_resolution,
+        is_archive_path,
+        read_plan_scope,
+    )
+
+    repo = _init_repo(tmp_path, {"src/remove.py": "old\n"}, issue=9)
+    shutil.rmtree(repo / "openspec" / "changes" / "9-sample")
+    archived = repo / "openspec" / "changes" / "archive" / "2026-12-05-9-archived"
+    archived.mkdir(parents=True)
+    (archived / "proposal.md").write_text("Archived scope.", encoding="utf-8")
+    assert is_archive_path("openspec/changes/archive/2026-12-05-9-archived/proposal.md")
+    assert read_plan_scope(repo, None) == ""
+    assert "Archived scope." in read_plan_scope(repo, 9)
+
+    outside = tmp_path / "outside.txt"
+    outside.write_text("x", encoding="utf-8")
+    link = repo / "src" / "link.py"
+    link.symlink_to(outside)
+    assert _safe_checkout_target(repo, "../outside.txt") is None
+    assert _safe_checkout_target(repo, ".git/config") is None
+    assert _safe_checkout_target(repo, "src/link.py") is None
+
+    assert (
+        _validated_resolution(
+            ["src/a.py"],
+            ConflictResolution(
+                resolved=True,
+                files=(ResolvedConflictFile(path="pyproject.toml", content="bad"),),
+            ),
+        )
+        is None
+    )
+    assert (
+        _validated_resolution(
+            ["src/a.py"],
+            ConflictResolution(
+                resolved=True,
+                files=(ResolvedConflictFile(path="src/a.py", content="<<<<<<< HEAD\nx\n"),),
+            ),
+        )
+        is None
+    )
+    assert (
+        _apply_resolution(
+            repo,
+            ["src/remove.py"],
+            ConflictResolution(
+                resolved=True,
+                files=(ResolvedConflictFile(path="../escape.py", content="x"),),
+            ),
+            operation=OP,
+        )
+        is False
+    )
+    assert _apply_resolution(
+        repo,
+        ["src/remove.py"],
+        ConflictResolution(
+            resolved=True,
+            files=(ResolvedConflictFile(path="src/remove.py", content=None),),
+        ),
+        operation=OP,
+    )
+    assert not (repo / "src/remove.py").exists()
