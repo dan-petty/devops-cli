@@ -116,8 +116,15 @@ def test_a_failed_pass_through_leaves_one_info_record_that_names_its_sub_command
         (["nested", "report"], 3, "devops stub nested report", "TimeoutError"),
         (["leave"], 4, "devops stub leave", "ValueError"),
         (["interrupt"], 130, "devops stub interrupt", "KeyboardInterrupt"),
+        (["decline"], 1, "devops stub decline", "Abort"),
     ],
-    ids=["devops-error", "exit-from-a-handled-error", "sys-exit-from-a-handled-error", "interrupt"],
+    ids=[
+        "devops-error",
+        "exit-from-a-handled-error",
+        "sys-exit-from-a-handled-error",
+        "interrupt",
+        "declined-prompt",
+    ],
 )
 def test_a_reported_failure_leaves_one_info_record_with_the_class_of_its_error(
     cli: Callable[..., Any],
@@ -129,7 +136,7 @@ def test_a_reported_failure_leaves_one_info_record_with_the_class_of_its_error(
 ) -> None:
     """A `DevOpsCLIError` gives its own class. An exit raised from a handled error, or
     `sys.exit` while the command handles an error, gives the class of that error. An interrupt
-    gives `KeyboardInterrupt`."""
+    gives `KeyboardInterrupt`, and a declined prompt gives `Abort`, with no traceback (#8410)."""
     result = cli("stub", *args)
 
     records = _records(otlp)

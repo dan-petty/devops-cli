@@ -319,3 +319,40 @@ def test_an_ollama_node_that_gives_fewer_vectors_than_texts_gets_the_batch_cut(
     vectors = ollama_engine([SERVING_BACKEND]).embed_texts(["first text", "second text"])
 
     assert (vectors, [len(inputs(request)) for request in sent]) == ([[0.5] * 4] * 2, [2, 1, 1])
+
+
+def _retry_levels(caplog: pytest.LogCaptureFixture, logger_name: str) -> list[str]:
+    """The level name of each record of `logger_name` at INFO or above, so a test sees whether a
+    retry warned."""
+    return [r.levelname for r in caplog.records if r.name == logger_name and r.levelno >= 20]
+
+
+@pytest.mark.parametrize(
+    "first",
+    [
+        lambda request: httpx2.Response(503, text="busy"),
+        lambda request: (_ for _ in ()).throw(httpx2.ReadTimeout("slow", request=request)),
+    ],
+    ids=["transient-status", "transient-network-error"],
+)
+def test_a_retry_that_the_next_attempt_can_fix_logs_at_info(
+    web: WebFake,
+    clock: ClockFake,
+    caplog: pytest.LogCaptureFixture,
+    first: Any,
+) -> None:
+    """A retry is an event of the run, not a degraded state: a warning is for the last failure
+    (#8410)."""
+    import logging
+
+    from tests.support.embedding_replies import gateway_reply
+
+    serve(web, first, gateway_reply)
+
+    with caplog.at_level(logging.DEBUG, logger="devops_cli.ai.rag.embeddings"):
+        vectors = gateway_engine().embed_texts(["one"])
+
+    assert (vectors, _retry_levels(caplog, "devops_cli.ai.rag.embeddings")) == (
+        [[0.5] * 4],
+        ["INFO"],
+    )

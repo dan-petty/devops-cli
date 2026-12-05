@@ -192,7 +192,8 @@ exclude = ["repos"]
 # with only `pass` or only `continue`). `[tool.ruff.lint.per-file-ignores]` lists the files that
 # have hits.
 # Log calls: LOG (the rules of the logging module), G004 (an f-string as the message), PLE1205
-# and PLE1206 (more or fewer arguments than the format of the message).
+# and PLE1206 (more or fewer arguments than the format of the message), TRY400 (`logger.error` in
+# an `except` block with no traceback: use `logger.exception` or `exc_info=True`, #8410).
 # SIM family left out: readability preference; SIM115 (unclosed file) kept.
 # C901 is the complexity cap of 10 (standard McCabe, #586).
 # PLR1702 caps a function at 4 nested blocks (#1876). It is a preview rule in Ruff 0.16, so lint
@@ -207,7 +208,7 @@ select = [
     "TID251",
     "PLE2502", "PLE2510", "PLE2512", "PLE2513", "PLE2514", "PLE2515",
     "BLE001", "S110", "S112",
-    "LOG", "G004", "PLE1205", "PLE1206",
+    "LOG", "G004", "PLE1205", "PLE1206", "TRY400",
 ]
 ignore = [
     "E501",      # ruff format owns line length

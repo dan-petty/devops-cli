@@ -3,6 +3,7 @@ Loki query gives the success ratio of the job (#4845)."""
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
@@ -17,6 +18,7 @@ from devops_cli.roadmap.job_result import (
     GradeCheckResult,
     JevResult,
     RoadmapJob,
+    job_lines_to_stderr,
     log_job_result,
 )
 from devops_cli.roadmap.refine.refine import NextStep
@@ -325,3 +327,21 @@ def test_item_effort_reads_effort_or_labels_and_rejects_free_text() -> None:
     assert item_effort(Item(number=2, title="t", url="u", labels=("effort/high",))) == "high"
     assert item_effort(Item(number=3, title="t", url="u", effort="custom prose")) == "none"
     assert item_effort(None) == "none"
+
+
+def test_a_job_writes_its_lines_to_stderr_as_json_with_a_time_and_a_level(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Loki read the plain line of a Job with level `unknown` and no time. The line has the form of
+    a Service line: one JSON object with the time, the level and the line in `message` (#8410)."""
+    with job_lines_to_stderr():
+        log_job_result(RoadmapJob.STAGE, "owner/repo", 12, "staged")
+
+    (line,) = capsys.readouterr().err.splitlines()
+    record = json.loads(line)
+    assert (
+        record["level"],
+        bool(record["time"]),
+        record["logger"],
+        record["message"].startswith("roadmap job result: job=stage repo=owner/repo item=#12"),
+    ) == ("INFO", True, "devops_cli.roadmap.job_result", True)

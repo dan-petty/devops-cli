@@ -735,7 +735,10 @@ def test_a_failed_repository_read_is_answered_as_text_and_logged(
         [r.getMessage() for r in caplog.records if r.name == "devops_cli.roadmap.alternatives"],
     ) == (
         "The read failed: GitHubOperationError.",
-        ["A repository read of the alternatives check failed: GitHubOperationError."],
+        [
+            "The read of the repository example/scanner for the alternatives check failed: "
+            "GitHub answered 502."
+        ],
     )
 
 

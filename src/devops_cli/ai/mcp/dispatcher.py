@@ -16,6 +16,7 @@ from devops_cli.config.constants import CONST_MCP_DISPATCH_THREAD_NAME
 from devops_cli.config.defaults import (
     DEFAULT_MCP_TOOL_SHORT_TIMEOUT_SECONDS,
 )
+from devops_cli.core.command_resolver import resolve_command_path
 from devops_cli.dry_run.state import (
     in_dry_run_invocation,
     is_dry_run_requested,
@@ -301,8 +302,14 @@ class InProcessDispatcher:
                         sys.stdout = saved_sys_stdout
                         sys.stderr = saved_sys_stderr
                         sys.stdin = saved_sys_stdin
-                        logger.warning("In-process dispatch timed out after %.2fs", timeout)
                         target = " ".join(cmd) if cmd else f"devops {' '.join(sub_args)}"
+                        # The record holds the command path only: an argument value, such as a
+                        # comment body, must not reach the log (docs/TELEMETRY.md).
+                        logger.warning(
+                            "In-process dispatch of %s timed out after %.2fs",
+                            resolve_command_path(sub_args)[0],
+                            timeout,
+                        )
                         return 124, f"Command timed out after {timeout} seconds: {target}"
 
                     child_out = _read_stream(out_f)

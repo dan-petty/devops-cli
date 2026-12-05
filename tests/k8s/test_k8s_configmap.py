@@ -570,8 +570,8 @@ def test_build_devops_configmap_history_patch_adds_key_and_prunes_older_than_30_
     )
 
 
-def test_emit_devops_configmap_changed_log_reaches_otel_handler_at_warning() -> None:
-    """`emit_devops_configmap_changed_log` emits `configmap_changed` at WARNING with attributes."""
+def test_emit_devops_configmap_changed_log_reaches_otel_handler_at_info() -> None:
+    """`emit_devops_configmap_changed_log` emits `configmap_changed` at INFO with attributes, and the bridge exports it."""
     rendered = render_devops_configmap_content(
         SAMPLE_TEMPLATE, repos=["owner/repo"], github_app=APP
     )
@@ -608,7 +608,7 @@ def test_emit_devops_configmap_changed_log_reaches_otel_handler_at_warning() -> 
         attrs["time"],
         attrs["data_sha256"],
     ) == (
-        "WARN",
+        "INFO",
         "configmap_changed",
         "devops_cli.k8s.configmap",
         "ai.model",

@@ -399,7 +399,7 @@ class SessionGitHubAPI(GitHubAPI):
         )
         if wait is None:
             return False
-        logger.warning(
+        logger.info(
             "GitHub lost the connection of %s %s on attempt %d (%s); retrying in %.2fs",
             method,
             httpx2.URL(url).path,
@@ -431,7 +431,7 @@ class SessionGitHubAPI(GitHubAPI):
         )
         if wait is None:
             return False
-        logger.warning(
+        logger.info(
             "[RateLimit] GitHub answered %s %s with HTTP %d on attempt %d; retrying in %.2fs",
             method,
             httpx2.URL(url).path,

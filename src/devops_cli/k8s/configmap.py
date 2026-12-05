@@ -39,6 +39,9 @@ from devops_cli.exceptions.k8s import KubernetesContextError
 from devops_cli.security.sanitizer import drop_credential_keys
 
 _CONFIG_KEY = "devops-cli.yaml"
+# The record is an INFO event, and the level of the root logger would drop it.
+_CHANGE_LOG = logging.getLogger(CONST_K8S_CONFIGMAP_CHANGED_LOGGER)
+_CHANGE_LOG.setLevel(logging.INFO)
 
 
 class _BlockDumper(yaml.SafeDumper):
@@ -447,7 +450,7 @@ def build_devops_configmap_history_patch(
 
 
 def emit_devops_configmap_changed_log(record: DevopsConfigMapChangeRecord) -> None:
-    """Emit one `configmap_changed` WARNING record on `devops_cli.k8s.configmap` for OTel/Loki."""
+    """Emit one `configmap_changed` INFO record on `devops_cli.k8s.configmap` for OTel/Loki."""
     extra: dict[str, str] = {
         "changed_settings": ",".join(record.changed_settings),
         "data_sha256": record.data_sha256,
@@ -457,6 +460,4 @@ def emit_devops_configmap_changed_log(record: DevopsConfigMapChangeRecord) -> No
         extra["config_template_commit"] = record.config_template_commit
     if record.change_reason:
         extra["change_reason"] = record.change_reason
-    logging.getLogger(CONST_K8S_CONFIGMAP_CHANGED_LOGGER).warning(
-        CONST_K8S_CONFIGMAP_CHANGED_EVENT, extra=extra
-    )
+    _CHANGE_LOG.info(CONST_K8S_CONFIGMAP_CHANGED_EVENT, extra=extra)

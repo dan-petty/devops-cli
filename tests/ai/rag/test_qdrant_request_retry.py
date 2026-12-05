@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import pytest
 
 from devops_cli.ai.rag.qdrant import QdrantClient, QdrantClientError
@@ -55,3 +57,22 @@ def test_another_error_status_ends_the_operation_at_once(clock: ClockFake, statu
         [],
         [("PUT", f"/collections/{COLLECTION}/points")],
     )
+
+
+def test_a_retry_logs_at_info_and_a_failed_operation_logs_no_second_record(
+    clock: ClockFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A retry is an event, not a warning. The error that the operation raises holds the
+    collection and the cause, so no ERROR record repeats it before the raise (#8410)."""
+    with serving_qdrant() as served:
+        client = QdrantClient(served.url, api_key="test-key", timeout=5.0)
+        client.ensure_collection(COLLECTION, 2)
+        served.error_statuses = [503, 400]
+
+        with caplog.at_level(logging.DEBUG, logger="devops_cli.ai.rag.qdrant"):
+            with pytest.raises(QdrantClientError, match=COLLECTION):
+                client.upsert_points(COLLECTION, [POINT])
+
+    assert [(r.levelname, r.getMessage()[:25]) for r in caplog.records] == [
+        ("INFO", "Transient error in Qdrant")
+    ]

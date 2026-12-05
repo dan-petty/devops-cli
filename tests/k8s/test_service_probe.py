@@ -300,6 +300,27 @@ def test_a_probe_that_raises_still_deletes_the_pod(process_fake: ProcessFake) ->
     assert verb(kubectl_calls(process_fake)[-1]) == "delete"
 
 
+def test_a_pod_that_is_not_deleted_after_a_failed_probe_logs_one_error_and_the_probe_error_stays(
+    process_fake: ProcessFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The probe error raises as it is. The pod that stays is a second fault, so it has its own
+    record: no handler of the probe error sees it (#8410)."""
+    process_fake.answer(
+        lambda call: _is_exec(call) and _CLUSTER_IP.host in " ".join(call.argv),
+        ProcessAnswer(side_effect=RuntimeError("the connection to the cluster was lost")),
+    )
+    process_fake.answer(
+        lambda call: verb(call.argv) == "delete",
+        ProcessAnswer(returncode=1, stderr="the API server refused the delete"),
+    )
+
+    with pytest.raises(RuntimeError, match="the connection to the cluster was lost"):
+        _probe()
+
+    errors = [r for r in caplog.records if r.levelname == "ERROR"]
+    assert (len(errors), "the API server refused the delete" in errors[0].getMessage()) == (1, True)
+
+
 def test_the_forward_poll_sends_one_request_for_a_503(web: WebFake, clock: ClockFake) -> None:
     """The wait loop of `forward_service` polls again, so one poll reports down at once (#5532)."""
     web.answer("http://127.0.0.1:8080/healthz", 503)

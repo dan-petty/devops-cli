@@ -1139,3 +1139,78 @@ def test_a_valid_kept_token_waits_no_hold(
     second = process.github_token()
 
     assert (first, second, clock.waits) == ("ghs_valid", "ghs_valid", [])
+
+
+def _token_renewal_script(
+    monkeypatch: pytest.MonkeyPatch, outcomes: list[Exception | tuple[str, str]]
+) -> None:
+    """Make each lookup of the installation token raise or return the next outcome. A token that
+    comes back expires in 5 minutes, so the next call finds its renewal due."""
+    from datetime import UTC, datetime, timedelta
+
+    from devops_cli.core import process
+
+    process.reset_github_token()
+    identity = process.GitHubIdentity(key="app:904", login="test-app[bot]", renews=True)
+    monkeypatch.setattr(process, "acts_as_github_app", lambda: True)
+    monkeypatch.setattr(process, "github_identity", lambda: identity)
+    monkeypatch.setattr(process, "_wait_github_hold", lambda _key: None)
+    script = iter(outcomes)
+
+    def lookup() -> tuple[str, str, Any]:
+        outcome = next(script)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome[0], outcome[1], datetime.now(UTC) + timedelta(minutes=5)
+
+    monkeypatch.setattr(process, "_lookup_session_token", lookup)
+
+
+def test_a_failed_renewal_logs_its_cause_once_until_a_renewal_works(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The warning names the cause of the refused renewal and its traceback. It comes once for the
+    run of failed renewals and again after a renewal that worked, not on each call (#8410)."""
+    import logging
+
+    from devops_cli.core import process
+    from devops_cli.exceptions.git import GitHubUnreadError
+
+    refused = GitHubUnreadError("GitHub answered the token exchange with HTTP 502")
+    _token_renewal_script(
+        monkeypatch,
+        [("ghs_1", ""), refused, refused, refused, ("ghs_2", ""), refused],
+    )
+
+    with caplog.at_level(logging.WARNING, logger="devops_cli.core.process"):
+        tokens = [process.github_token() for _ in range(6)]
+
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert (
+        tokens,
+        len(warnings),
+        all("HTTP 502" in r.getMessage() for r in warnings),
+        all(r.exc_info and r.exc_info[1] is refused for r in warnings),
+    ) == (["ghs_1", "ghs_1", "ghs_1", "ghs_1", "ghs_2", "ghs_2"], 2, True, True)
+
+
+def test_a_renewal_that_finds_no_token_logs_the_reason_of_the_lookup(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A renewal that returns no token and a reason keeps the old token and logs the reason."""
+    import logging
+
+    from devops_cli.core import process
+
+    _token_renewal_script(monkeypatch, [("ghs_1", ""), ("", "the installation was removed")])
+
+    with caplog.at_level(logging.WARNING, logger="devops_cli.core.process"):
+        tokens = [process.github_token() for _ in range(2)]
+
+    assert (tokens, [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]) == (
+        ["ghs_1", "ghs_1"],
+        [
+            "The renewal of the GitHub token failed (the installation was removed); the kept "
+            "token serves until it expires"
+        ],
+    )
