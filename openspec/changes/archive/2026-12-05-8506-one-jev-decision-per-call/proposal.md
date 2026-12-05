@@ -30,8 +30,8 @@ The time limit already comes from pydantic-ai. `Agent.run_sync(timeout=)` and `A
 ## Feasibility
 
 - Pydantic AI 2.77.0 (pinned in `pyproject.toml`): `Agent.run_sync` and `Agent.run` accept `timeout`. `RunTimedOut` has `TimeoutError` in its MRO (checked with `python -c`).
-- `git grep -w -e decide_all -e adecide_all -e CONST_ROADMAP_DECISION_STEP_CONCURRENCY` on the base finds only the callers in `decision_point.py`, the two files in `decision_step.py` and the tests that this change rewrites, plus `_IntakePlanner.decide_all`, the old spec text and frozen fixtures.
-- One fact differs from the issue text. `decide` keeps `managed_thread_event_loop()`, because without it each call leaves its thread loop open and the test run fails on unraisable warnings (`test_cuts_of_another_model_give_the_fallback_and_count_model_mismatch`). The context manager closes a loop that it opened. Thus three `decide` calls from a thread with no loop use three loops. The one-loop test holds one thread loop open for the three calls, and `decide` then uses that loop and does not close it.
+- `git grep -w -e decide_all -e adecide_all -e CONST_ROADMAP_DECISION_STEP_CONCURRENCY` on the base finds the callers in `decision_point.py`, the two functions in `decision_step.py` and the tests that this change rewrites. It also finds `_IntakePlanner.decide_all`, the old spec text and frozen fixtures.
+- One fact differs from the issue text. `decide` keeps `managed_thread_event_loop()`. Without it, each call leaves its thread loop open, and the test run fails on unraisable warnings (`test_cuts_of_another_model_give_the_fallback_and_count_model_mismatch`). The context manager closes a loop that it opened. Thus three `decide` calls from a thread with no loop use three loops. The one-loop test holds one thread loop open for the three calls, and `decide` then uses that loop and does not close it.
 
 ## Existing Tool Considered
 

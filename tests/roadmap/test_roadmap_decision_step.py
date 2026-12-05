@@ -78,8 +78,8 @@ def test_each_request_is_one_request_and_gets_its_own_answer(jev: JevFake) -> No
 def test_a_shared_model_serves_every_request_on_one_event_loop(jev: JevFake) -> None:
     """The provider of a model binds its lock and its client to the loop that first uses them, and
     a wait on that lock from another loop does not wake (#4513). A caller that holds one thread
-    loop gets three sequential requests on that loop: `decide` opens a loop only when the thread has
-    none, and it closes only the loop that it opened."""
+    loop gets three sequential requests on that loop. `decide` opens a loop only when the thread
+    has none, and it closes only the loop that it opened."""
     asyncio.set_event_loop(asyncio.new_event_loop())
     try:
         for names in (("a",), ("b",), ("a", "b")):
