@@ -43,7 +43,7 @@ SSH key generation, rotation, signing, and GitHub registration settings.
 |---|---|---|---|---|
 | `key_dir` | `Path` | `~/.ssh` | `DEVOPS_CLI_SSH_KEY_DIR` | Directory for SSH key pairs |
 | `key_prefix` | `Union` | - | `DEVOPS_CLI_SSH_KEY_PREFIX` | Prefix for generated SSH keys (defaults to devcontainer name or basename pwd) |
-| `rotation_days` | `int` | `90` | `DEVOPS_CLI_SSH_ROTATION_DAYS` | SSH key rotation interval in days |
+| `rotation_days` | `int` | `90` | `DEVOPS_CLI_SSH_ROTATION_DAYS` | SSH key rotation interval in days (Bounds: > 0) |
 
 ## Repositories Configuration (`repos`)
 
@@ -84,8 +84,8 @@ Argo CD server endpoint, authentication, TLS, and service addressing settings.
 | Option | Type | Default | Environment Variable | Description |
 |---|---|---|---|---|
 | `url` | `Union` | - | `DEVOPS_CLI_ARGOCD_URL` | ArgoCD service URL |
-| `github_app_id` | `Union` | - | `DEVOPS_CLI_ARGOCD_GITHUB_APP_ID` | ID of the GitHub App that Argo CD's GitHub notifier acts as |
-| `github_app_installation_id` | `Union` | - | `DEVOPS_CLI_ARGOCD_GITHUB_APP_INSTALLATION_ID` | ID of the installation of Argo CD's notifier App on the managed repositories |
+| `github_app_id` | `Union` | - | `DEVOPS_CLI_ARGOCD_GITHUB_APP_ID` | ID of the GitHub App that Argo CD's GitHub notifier acts as (Bounds: > 0) |
+| `github_app_installation_id` | `Union` | - | `DEVOPS_CLI_ARGOCD_GITHUB_APP_INSTALLATION_ID` | ID of the installation of Argo CD's notifier App on the managed repositories (Bounds: > 0) |
 | `root_applications` | `list` | `['bootstrap', 'cluster']` | `DEVOPS_CLI_ARGOCD_ROOT_APPLICATIONS` | The Argo CD Applications that sync the other Applications (app of apps), the outer one first. A volume move pauses them before the Applications of the claim, and the last one is the Application that 'devops argo cd gitops watch' and 'sync' sync when no --app-name is given |
 
 ## Renovate Configuration (`renovate`)
@@ -94,8 +94,8 @@ The GitHub App that self-hosted Renovate acts as. `devops gh app-token --app ren
 
 | Option | Type | Default | Environment Variable | Description |
 |---|---|---|---|---|
-| `github_app_id` | `Union` | - | `DEVOPS_CLI_RENOVATE_GITHUB_APP_ID` | App ID or Client ID of the GitHub App that self-hosted Renovate acts as. GitHub takes either one as the issuer of the App's JWT |
-| `github_app_installation_id` | `Union` | - | `DEVOPS_CLI_RENOVATE_GITHUB_APP_INSTALLATION_ID` | ID of the installation of the Renovate App on the Service repositories |
+| `github_app_id` | `Union` | - | `DEVOPS_CLI_RENOVATE_GITHUB_APP_ID` | App ID or Client ID of the GitHub App that self-hosted Renovate acts as. GitHub takes either one as the issuer of the App's JWT (Bounds: > 0) |
+| `github_app_installation_id` | `Union` | - | `DEVOPS_CLI_RENOVATE_GITHUB_APP_INSTALLATION_ID` | ID of the installation of the Renovate App on the Service repositories (Bounds: > 0) |
 
 ## Gitea Configuration (`gitea`)
 
@@ -127,7 +127,7 @@ The vector store that RAG searches query and indexing writes to.
 | `url` | `Union` | - | `DEVOPS_CLI_QDRANT_URL` | Qdrant vector database server URL |
 | `collection_prefix` | `str` | `devops` | `DEVOPS_CLI_QDRANT_COLLECTION_PREFIX` | Prefix for Qdrant collection names |
 | `api_key` | `Union` | - | `DEVOPS_CLI_QDRANT_API_KEY` | - |
-| `timeout` | `float` | `300.0` | `DEVOPS_CLI_QDRANT_TIMEOUT` | Seconds each Qdrant request waits per attempt: RAG searches, and indexing's upserts and deletes, which share the client |
+| `timeout` | `float` | `300.0` | `DEVOPS_CLI_QDRANT_TIMEOUT` | Seconds each Qdrant request waits per attempt: RAG searches, and indexing's upserts and deletes, which share the client (Bounds: > 0) |
 
 ## Valkey Configuration (`valkey`)
 
@@ -138,8 +138,8 @@ Valkey caching endpoint, authentication, TLS, and service addressing settings.
 | `url` | `Union` | - | `DEVOPS_CLI_VALKEY_URL` | The Valkey endpoint, such as `valkeys://example.com:6380/0`: the scheme, the host, the port and the database. The scheme `valkeys` connects over TLS and checks the certificate against the host. The scheme `valkey` connects in plaintext. The URL holds no password: `valkey.password` is in the OS keyring |
 | `password` | `Union` | - | `DEVOPS_CLI_VALKEY_PASSWORD` | - |
 | `username` | `Union` | - | `DEVOPS_CLI_VALKEY_USER` | The ACL user that a Valkey client sends, such as `sweep`, `brain`, `agent` or `metrics`; an empty value sends no user and keeps the default user |
-| `timeout` | `float` | `2.0` | `DEVOPS_CLI_VALKEY_TIMEOUT` | Valkey network socket connection/read timeout in seconds; the shared cache of embeddings, threat intel and library symbols waits at most 0.25 s for a connection (default: 2.0) |
-| `threat_intel_ttl` | `int` | `86400` | - | - |
+| `timeout` | `float` | `2.0` | `DEVOPS_CLI_VALKEY_TIMEOUT` | Valkey network socket connection/read timeout in seconds; the shared cache of embeddings, threat intel and library symbols waits at most 0.25 s for a connection (default: 2.0) (Bounds: > 0) |
+| `threat_intel_ttl` | `int` | `86400` | - | - (Bounds: > 0) |
 
 ## Shared Run Index (`runs`)
 
@@ -184,8 +184,8 @@ OpenTelemetry export and Logfire settings.
 | `capture_command_args` | `bool` | `False` | - | Record the arguments of each program that devops-cli runs in `process.command_args` on its subprocess span, each argument through the secret mask. Off by default: an argument can be a credential that the mask does not find |
 | `capture_llm_content` | `bool` | `False` | `DEVOPS_CLI_TELEMETRY_CAPTURE_LLM_CONTENT` | Record LLM prompt and reply text in OpenTelemetry and Logfire telemetry spans. Off by default to prevent exposure of sensitive data |
 | `usage_ledger` | `bool` | `True` | `DEVOPS_CLI_TELEMETRY_USAGE_LEDGER` | Add each usage error of the CLI, by kind and names and with no argument value, as one line to `usage-errors.jsonl` under the user data root |
-| `usage_errors_min_count` | `int` | `5` | - | Minimum usage errors in a group before `devops telemetry usage-errors` marks the row as a proposal candidate |
-| `usage_errors_min_days` | `int` | `3` | - | Minimum distinct UTC days in a group before `devops telemetry usage-errors` marks the row as a proposal candidate |
+| `usage_errors_min_count` | `int` | `5` | - | Minimum usage errors in a group before `devops telemetry usage-errors` marks the row as a proposal candidate (Bounds: >= 1) |
+| `usage_errors_min_days` | `int` | `3` | - | Minimum distinct UTC days in a group before `devops telemetry usage-errors` marks the row as a proposal candidate (Bounds: >= 1) |
 | `logfire` | `bool` | `False` | - | - |
 
 ## Kubernetes Configuration (`k8s`)
@@ -198,7 +198,7 @@ Kubernetes context, ingress domain, and service addressing settings.
 | `domain` | `Union` | - | `DEVOPS_CLI_K8S_DOMAIN` | Base domain name for homelab ingress routes and tunnel services (e.g. example.com) |
 | `tunnel_host` | `Union` | - | `DEVOPS_CLI_K8S_TUNNEL_HOST` | Hostname of the Kubernetes API route through the Cloudflare tunnel, which 'devops k8s tunnel start' forwards to a local port (e.g. k8s.example.com) |
 | `addressing` | `Union` | - | - | Default addressing mode for cluster services: nodeport, proxy, or fqdn. |
-| `volume_move_copy_timeout_seconds` | `float` | `3600.0` | `DEVOPS_CLI_K8S_VOLUME_MOVE_COPY_TIMEOUT_SECONDS` | Time bound in seconds for the step 5 pv-migrate copy during 'devops k8s volume move'. |
+| `volume_move_copy_timeout_seconds` | `float` | `3600.0` | `DEVOPS_CLI_K8S_VOLUME_MOVE_COPY_TIMEOUT_SECONDS` | Time bound in seconds for the step 5 pv-migrate copy during 'devops k8s volume move'. (Bounds: > 0) |
 
 ## Cloudflare Configuration (`cloudflare`)
 
@@ -211,7 +211,12 @@ Cloudflare API token and zone settings.
 | `account_id` | `Union` | - | `DEVOPS_CLI_CLOUDFLARE_ACCOUNT_ID` | Cloudflare Account ID |
 | `zone_id` | `Union` | - | `DEVOPS_CLI_CLOUDFLARE_ZONE_ID` | Cloudflare Zone ID |
 | `public_ip_bypass` | `Union` | - | `DEVOPS_CLI_CLOUDFLARE_PUBLIC_IP_BYPASS` | Homelab public IP address or CIDR block permitted to bypass Cloudflare Access authentication |
-| `access` | `CloudflareAccessConfig` | `allowed_emails=[] bypass_ips=[] public_ip_bypass=None application_name='Homelab Ingress' allow_policy_name='Allow homelab authorized emails' bypass_policy_name='homelab-public-ip-bypass'` | - | Cloudflare Zero Trust Access application and policy configuration |
+| `access.allowed_emails` | `list` | `[]` | `DEVOPS_CLI_CLOUDFLARE_ACCESS_ALLOWED_EMAILS` | List of email addresses permitted to authenticate through Cloudflare Access |
+| `access.bypass_ips` | `list` | `[]` | `DEVOPS_CLI_CLOUDFLARE_ACCESS_BYPASS_IPS` | List of public IP addresses or CIDR blocks permitted to bypass Cloudflare Access authentication |
+| `access.public_ip_bypass` | `Union` | - | `DEVOPS_CLI_CLOUDFLARE_ACCESS_PUBLIC_IP_BYPASS` | Homelab public IP address or CIDR block permitted to bypass Cloudflare Access authentication |
+| `access.application_name` | `str` | `Homelab Ingress` | `DEVOPS_CLI_CLOUDFLARE_ACCESS_APPLICATION_NAME` | The name that 'devops cloudflare access apps sync' gives a new Access application. The sync finds an existing application by its domain |
+| `access.allow_policy_name` | `str` | `Allow homelab authorized emails` | `DEVOPS_CLI_CLOUDFLARE_ACCESS_ALLOW_POLICY_NAME` | The name of the Access policy that allows the authorized emails. The sync finds the policy by this name |
+| `access.bypass_policy_name` | `str` | `homelab-public-ip-bypass` | `DEVOPS_CLI_CLOUDFLARE_ACCESS_BYPASS_POLICY_NAME` | The name of the Access policy that lets the public IP addresses bypass the login. The sync finds the policy by this name |
 
 ## Sandbox Configuration (`sandbox`)
 
@@ -234,32 +239,310 @@ AI code review, chat agents, RAG semantic search, and embeddings.
 | `reference_model` | `str` | `gpt-4o` | `DEVOPS_CLI_AI_REFERENCE_MODEL` | Hosted chat model whose genai-prices price values the local chat tokens in the AI spend reports |
 | `reference_embedding_model` | `str` | `text-embedding-3-small` | `DEVOPS_CLI_AI_REFERENCE_EMBEDDING_MODEL` | Hosted embedding model whose genai-prices price values the local embedding tokens in the AI spend reports |
 | `reference_provider` | `str` | `openai` | `DEVOPS_CLI_AI_REFERENCE_PROVIDER` | Provider in genai-prices of the two reference models |
-| `price_overrides` | `dict` | `{}` | - | Price of a model that genai-prices does not know, by model name. A price in the file `pricing_overrides.json` of the data directory wins over the price here for the same model |
-| `hardware_cost_usd` | `float` | `0.0` | `DEVOPS_CLI_AI_HARDWARE_COST_USD` | Cost in USD of the local AI hardware, which `devops ai cost` compares with the savings |
+| `price_overrides.prompt_usd_per_million` | `float` | - | - | Price of 1,000,000 prompt tokens (Bounds: >= 0.0) |
+| `price_overrides.completion_usd_per_million` | `float` | - | - | Price of 1,000,000 completion tokens (Bounds: >= 0.0) |
+| `price_overrides.cache_read_usd_per_million` | `Union` | - | - | Price of 1,000,000 prompt tokens that the provider reads from its cache. Unset, they cost the prompt price (Bounds: >= 0.0) |
+| `hardware_cost_usd` | `float` | `0.0` | `DEVOPS_CLI_AI_HARDWARE_COST_USD` | Cost in USD of the local AI hardware, which `devops ai cost` compares with the savings (Bounds: >= 0.0) |
 | `reasoning_effort` | `Union` | - | `DEVOPS_CLI_AI_REASONING_EFFORT` | AI reasoning effort level (low | medium | high) |
 | `supports_reasoning` | `bool` | `False` | - | - |
 | `use_model_sampling` | `bool` | `False` | - | Leave sampling parameters to the model. When true, requests carry neither temperature, top_p nor seed. |
-| `temperature` | `float` | `0.1` | - | - |
-| `top_p` | `float` | `0.95` | - | - |
-| `context_window` | `int` | `32768` | - | - |
-| `num_ctx` | `Union` | - | - | - |
-| `max_tokens` | `Union` | - | - | - |
+| `temperature` | `float` | `0.1` | - | - (Bounds: >= 0.0) |
+| `top_p` | `float` | `0.95` | - | - (Bounds: >= 0.0, <= 1.0) |
+| `context_window` | `int` | `32768` | - | - (Bounds: > 0) |
+| `num_ctx` | `Union` | - | - | - (Bounds: > 0) |
+| `max_tokens` | `Union` | - | - | - (Bounds: > 0) |
 | `ollama_urls` | `list` | `[]` | `DEVOPS_CLI_AI_OLLAMA_URLS` | Ollama service URLs (comma-separated) |
 | `embedding_ollama_urls` | `list` | `['http://ollama-24gib-embed-gpu0.ollama.svc.cluster.local:11434']` | `DEVOPS_CLI_AI_EMBEDDING_OLLAMA_URLS` | Ollama service URLs for direct embeddings (comma-separated) |
-| `ollama_max_parallel` | `int` | `2` | `DEVOPS_CLI_AI_OLLAMA_MAX_PARALLEL` | Maximum parallel requests per Ollama host |
+| `ollama_max_parallel` | `int` | `2` | `DEVOPS_CLI_AI_OLLAMA_MAX_PARALLEL` | Maximum parallel requests per Ollama host (Bounds: > 0) |
 | `gateway_provider` | `str` | `litellm` | - | - |
 | `gateway_url` | `Union` | - | `DEVOPS_CLI_AI_GATEWAY_URL` | AI gateway URL |
 | `gateway_enabled` | `bool` | `False` | - | - |
 | `gateway_concurrency` | `dict` | `{}` | - | - |
 | `api_base_url` | `Union` | - | `DEVOPS_CLI_AI_API_BASE_URL` | AI API base URL |
 | `allow_private_network` | `bool` | `False` | `DEVOPS_CLI_AI_ALLOW_PRIVATE_NETWORK` | Permit private-IP network targets |
-| `max_retries` | `int` | `4` | `DEVOPS_CLI_AI_MAX_RETRIES` | Maximum retry count for AI requests upon response validation failure. A call to the LLM gateway is also sent at most this many times again, and only when it did not reach the gateway, or when its stream failed before its first event: the gateway retries every other failure |
-| `request_timeout_seconds` | `int` | `1200` | `DEVOPS_CLI_AI_REQUEST_TIMEOUT_SECONDS` | The seconds that one pydantic-ai call to a chat group of the LLM gateway may take: every send of the call and the read of its stream. A call past it raises ModelRequestTimeout and is not sent again. Keep it above the router timeout of the gateway, so the gateway can retry a stuck attempt or fall back first. The implement step uses `roadmap.implement.request_timeout_seconds` |
-| `first_token_timeout_seconds` | `int` | `60` | `DEVOPS_CLI_AI_FIRST_TOKEN_TIMEOUT_SECONDS` | Maximum seconds a streamed gateway call waits for its first content event before closing the attempt and retrying (`ai.max_retries`). Must be smaller than `ai.request_timeout_seconds` |
-| `timeout` | `Union` | - | - | Seconds each LLM request waits for the next data of its reply: a streamed reply, such as every OpenAI-compatible chat reply, can take longer in total. `ai.tasks.<task>.timeout` sets one task's. Unset, a request waits 3600 s, and a review's analysis requests 1200 s |
-| `tasks` | `AITasksConfig` | `chat=AITaskOverride(provider=None, model=None, reasoning_effort=None, supports_reasoning=None, use_model_sampling=None, temperature=None, top_p=None, context_window=None, num_ctx=None, max_tokens=None, ollama_urls=None, ollama_max_parallel=None, api_base_url=None, max_retries=None, timeout=None) metadata=AITaskOverride(provider=None, model=None, reasoning_effort=None, supports_reasoning=None, use_model_sampling=None, temperature=None, top_p=None, context_window=None, num_ctx=None, max_tokens=None, ollama_urls=None, ollama_max_parallel=None, api_base_url=None, max_retries=None, timeout=None) analysis=AITaskOverride(provider=None, model=None, reasoning_effort=None, supports_reasoning=None, use_model_sampling=None, temperature=None, top_p=None, context_window=None, num_ctx=None, max_tokens=None, ollama_urls=None, ollama_max_parallel=None, api_base_url=None, max_retries=None, timeout=None) verification=AITaskOverride(provider=None, model=None, reasoning_effort=None, supports_reasoning=None, use_model_sampling=None, temperature=None, top_p=None, context_window=None, num_ctx=None, max_tokens=None, ollama_urls=None, ollama_max_parallel=None, api_base_url=None, max_retries=None, timeout=None) compose=AITaskOverride(provider=None, model=None, reasoning_effort=None, supports_reasoning=None, use_model_sampling=None, temperature=None, top_p=None, context_window=None, num_ctx=None, max_tokens=None, ollama_urls=None, ollama_max_parallel=None, api_base_url=None, max_retries=None, timeout=None) embedding=AIEmbeddingTaskOverride(provider=None, model='qwen3-embedding:0.6b', reasoning_effort=None, supports_reasoning=None, use_model_sampling=None, temperature=None, top_p=None, context_window=None, num_ctx=None, max_tokens=None, ollama_urls=None, ollama_max_parallel=None, api_base_url=None, max_retries=None, timeout=None) implement=AIImplementTaskOverride(provider=None, model='devops-coder', reasoning_effort=None, supports_reasoning=None, use_model_sampling=None, temperature=None, top_p=None, context_window=128000, num_ctx=None, max_tokens=None, ollama_urls=None, ollama_max_parallel=None, api_base_url=None, max_retries=None, timeout=None) triage=AITaskOverride(provider=None, model=None, reasoning_effort=None, supports_reasoning=None, use_model_sampling=None, temperature=None, top_p=None, context_window=None, num_ctx=None, max_tokens=None, ollama_urls=None, ollama_max_parallel=None, api_base_url=None, max_retries=None, timeout=None) intake=AITaskOverride(provider=None, model=None, reasoning_effort=None, supports_reasoning=None, use_model_sampling=None, temperature=None, top_p=None, context_window=None, num_ctx=None, max_tokens=None, ollama_urls=None, ollama_max_parallel=None, api_base_url=None, max_retries=None, timeout=None) retitle=AITaskOverride(provider=None, model=None, reasoning_effort=None, supports_reasoning=None, use_model_sampling=None, temperature=None, top_p=None, context_window=None, num_ctx=None, max_tokens=None, ollama_urls=None, ollama_max_parallel=None, api_base_url=None, max_retries=None, timeout=None) refine=AITaskOverride(provider=None, model=None, reasoning_effort=None, supports_reasoning=None, use_model_sampling=None, temperature=None, top_p=None, context_window=None, num_ctx=None, max_tokens=None, ollama_urls=None, ollama_max_parallel=None, api_base_url=None, max_retries=None, timeout=None) refine_review=AITaskOverride(provider=None, model=None, reasoning_effort=None, supports_reasoning=None, use_model_sampling=None, temperature=None, top_p=None, context_window=None, num_ctx=None, max_tokens=None, ollama_urls=None, ollama_max_parallel=None, api_base_url=None, max_retries=None, timeout=None) alternatives=AITaskOverride(provider=None, model=None, reasoning_effort=None, supports_reasoning=None, use_model_sampling=None, temperature=None, top_p=None, context_window=None, num_ctx=None, max_tokens=None, ollama_urls=None, ollama_max_parallel=None, api_base_url=None, max_retries=None, timeout=None) consolidate=AITaskOverride(provider=None, model=None, reasoning_effort=None, supports_reasoning=None, use_model_sampling=None, temperature=None, top_p=None, context_window=None, num_ctx=None, max_tokens=None, ollama_urls=None, ollama_max_parallel=None, api_base_url=None, max_retries=None, timeout=None) stage=AITaskOverride(provider=None, model=None, reasoning_effort=None, supports_reasoning=None, use_model_sampling=None, temperature=None, top_p=None, context_window=None, num_ctx=None, max_tokens=None, ollama_urls=None, ollama_max_parallel=None, api_base_url=None, max_retries=None, timeout=None) fix_checks=AIFixChecksTaskOverride(provider=None, model=None, reasoning_effort=None, supports_reasoning=None, use_model_sampling=None, temperature=None, top_p=None, context_window=128000, num_ctx=None, max_tokens=None, ollama_urls=None, ollama_max_parallel=None, api_base_url=None, max_retries=None, timeout=None) review=AIReviewTaskOverride(provider=None, model='openrouter/deepseek/deepseek-v4.1-flash-1017', reasoning_effort=None, supports_reasoning=None, use_model_sampling=None, temperature=None, top_p=None, context_window=256000, num_ctx=None, max_tokens=None, ollama_urls=None, ollama_max_parallel=None, api_base_url=None, max_retries=None, timeout=None) project_review=AITaskOverride(provider=None, model=None, reasoning_effort=None, supports_reasoning=None, use_model_sampling=None, temperature=None, top_p=None, context_window=None, num_ctx=None, max_tokens=None, ollama_urls=None, ollama_max_parallel=None, api_base_url=None, max_retries=None, timeout=None)` | - | - |
-| `rag` | `AIRAGConfig` | `enabled=True top_k=5 score_threshold=0.35 chunk_size=2400 chunk_overlap=240` | - | - |
-| `cache` | `AICacheConfig` | `enabled=True ttl_seconds=604800 max_entries=1000 append_cache=False` | - | - |
+| `max_retries` | `int` | `4` | `DEVOPS_CLI_AI_MAX_RETRIES` | Maximum retry count for AI requests upon response validation failure. A call to the LLM gateway is also sent at most this many times again, and only when it did not reach the gateway, or when its stream failed before its first event: the gateway retries every other failure (Bounds: >= 0) |
+| `request_timeout_seconds` | `int` | `1200` | `DEVOPS_CLI_AI_REQUEST_TIMEOUT_SECONDS` | The seconds that one pydantic-ai call to a chat group of the LLM gateway may take: every send of the call and the read of its stream. A call past it raises ModelRequestTimeout and is not sent again. Keep it above the router timeout of the gateway, so the gateway can retry a stuck attempt or fall back first. The implement step uses `roadmap.implement.request_timeout_seconds` (Bounds: >= 1) |
+| `first_token_timeout_seconds` | `int` | `60` | `DEVOPS_CLI_AI_FIRST_TOKEN_TIMEOUT_SECONDS` | Maximum seconds a streamed gateway call waits for its first content event before closing the attempt and retrying (`ai.max_retries`). Must be smaller than `ai.request_timeout_seconds` (Bounds: >= 1) |
+| `timeout` | `Union` | - | - | Seconds each LLM request waits for the next data of its reply: a streamed reply, such as every OpenAI-compatible chat reply, can take longer in total. `ai.tasks.<task>.timeout` sets one task's. Unset, a request waits 3600 s, and a review's analysis requests 1200 s (Bounds: > 0) |
+| `tasks.chat.provider` | `Union` | - | `DEVOPS_CLI_AI_TASK_CHAT_PROVIDER` | AI provider of this task, in place of `ai.provider` |
+| `tasks.chat.model` | `Union` | - | `DEVOPS_CLI_AI_TASK_CHAT_MODEL` | AI model of this task, in place of `ai.model` |
+| `tasks.chat.reasoning_effort` | `Union` | - | `DEVOPS_CLI_AI_TASK_CHAT_REASONING_EFFORT` | Reasoning effort of this task, in place of `ai.reasoning_effort` |
+| `tasks.chat.supports_reasoning` | `Union` | - | - | - |
+| `tasks.chat.use_model_sampling` | `Union` | - | - | Leave sampling parameters to the model. When true, requests carry neither temperature, top_p nor seed. |
+| `tasks.chat.temperature` | `Union` | - | - | - (Bounds: >= 0.0) |
+| `tasks.chat.top_p` | `Union` | - | - | - (Bounds: >= 0.0, <= 1.0) |
+| `tasks.chat.context_window` | `Union` | - | - | Context window of this task in tokens, in place of `ai.context_window` (Bounds: > 0) |
+| `tasks.chat.num_ctx` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.chat.max_tokens` | `Union` | - | - | Limit of the reply of this task in tokens, in place of `ai.max_tokens` (Bounds: > 0) |
+| `tasks.chat.ollama_urls` | `Union` | - | `DEVOPS_CLI_AI_TASK_CHAT_OLLAMA_URLS` | Ollama service URLs of this task, in place of `ai.ollama_urls` |
+| `tasks.chat.ollama_max_parallel` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.chat.api_base_url` | `Union` | - | - | - |
+| `tasks.chat.max_retries` | `Union` | - | - | - (Bounds: >= 0) |
+| `tasks.chat.timeout` | `Union` | - | - | Seconds this task's requests wait for the next data of their reply, in place of `ai.timeout` (Bounds: > 0) |
+| `tasks.metadata.provider` | `Union` | - | `DEVOPS_CLI_AI_TASK_METADATA_PROVIDER` | AI provider of this task, in place of `ai.provider` |
+| `tasks.metadata.model` | `Union` | - | `DEVOPS_CLI_AI_TASK_METADATA_MODEL` | AI model of this task, in place of `ai.model` |
+| `tasks.metadata.reasoning_effort` | `Union` | - | `DEVOPS_CLI_AI_TASK_METADATA_REASONING_EFFORT` | Reasoning effort of this task, in place of `ai.reasoning_effort` |
+| `tasks.metadata.supports_reasoning` | `Union` | - | - | - |
+| `tasks.metadata.use_model_sampling` | `Union` | - | - | Leave sampling parameters to the model. When true, requests carry neither temperature, top_p nor seed. |
+| `tasks.metadata.temperature` | `Union` | - | - | - (Bounds: >= 0.0) |
+| `tasks.metadata.top_p` | `Union` | - | - | - (Bounds: >= 0.0, <= 1.0) |
+| `tasks.metadata.context_window` | `Union` | - | - | Context window of this task in tokens, in place of `ai.context_window` (Bounds: > 0) |
+| `tasks.metadata.num_ctx` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.metadata.max_tokens` | `Union` | - | - | Limit of the reply of this task in tokens, in place of `ai.max_tokens` (Bounds: > 0) |
+| `tasks.metadata.ollama_urls` | `Union` | - | `DEVOPS_CLI_AI_TASK_METADATA_OLLAMA_URLS` | Ollama service URLs of this task, in place of `ai.ollama_urls` |
+| `tasks.metadata.ollama_max_parallel` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.metadata.api_base_url` | `Union` | - | - | - |
+| `tasks.metadata.max_retries` | `Union` | - | - | - (Bounds: >= 0) |
+| `tasks.metadata.timeout` | `Union` | - | - | Seconds this task's requests wait for the next data of their reply, in place of `ai.timeout` (Bounds: > 0) |
+| `tasks.analysis.provider` | `Union` | - | `DEVOPS_CLI_AI_TASK_ANALYSIS_PROVIDER` | AI provider of this task, in place of `ai.provider` |
+| `tasks.analysis.model` | `Union` | - | `DEVOPS_CLI_AI_TASK_ANALYSIS_MODEL` | AI model of this task, in place of `ai.model` |
+| `tasks.analysis.reasoning_effort` | `Union` | - | `DEVOPS_CLI_AI_TASK_ANALYSIS_REASONING_EFFORT` | Reasoning effort of this task, in place of `ai.reasoning_effort` |
+| `tasks.analysis.supports_reasoning` | `Union` | - | - | - |
+| `tasks.analysis.use_model_sampling` | `Union` | - | - | Leave sampling parameters to the model. When true, requests carry neither temperature, top_p nor seed. |
+| `tasks.analysis.temperature` | `Union` | - | - | - (Bounds: >= 0.0) |
+| `tasks.analysis.top_p` | `Union` | - | - | - (Bounds: >= 0.0, <= 1.0) |
+| `tasks.analysis.context_window` | `Union` | - | `DEVOPS_CLI_AI_TASK_ANALYSIS_CONTEXT_WINDOW` | Context window of this task in tokens, in place of `ai.context_window` (Bounds: > 0) |
+| `tasks.analysis.num_ctx` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.analysis.max_tokens` | `Union` | - | `DEVOPS_CLI_AI_TASK_ANALYSIS_MAX_TOKENS` | Limit of the reply of this task in tokens, in place of `ai.max_tokens` (Bounds: > 0) |
+| `tasks.analysis.ollama_urls` | `Union` | - | `DEVOPS_CLI_AI_TASK_ANALYSIS_OLLAMA_URLS` | Ollama service URLs of this task, in place of `ai.ollama_urls` |
+| `tasks.analysis.ollama_max_parallel` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.analysis.api_base_url` | `Union` | - | - | - |
+| `tasks.analysis.max_retries` | `Union` | - | - | - (Bounds: >= 0) |
+| `tasks.analysis.timeout` | `Union` | - | - | Seconds this task's requests wait for the next data of their reply, in place of `ai.timeout` (Bounds: > 0) |
+| `tasks.verification.provider` | `Union` | - | - | AI provider of this task, in place of `ai.provider` |
+| `tasks.verification.model` | `Union` | - | - | AI model of this task, in place of `ai.model` |
+| `tasks.verification.reasoning_effort` | `Union` | - | - | Reasoning effort of this task, in place of `ai.reasoning_effort` |
+| `tasks.verification.supports_reasoning` | `Union` | - | - | - |
+| `tasks.verification.use_model_sampling` | `Union` | - | - | Leave sampling parameters to the model. When true, requests carry neither temperature, top_p nor seed. |
+| `tasks.verification.temperature` | `Union` | - | - | - (Bounds: >= 0.0) |
+| `tasks.verification.top_p` | `Union` | - | - | - (Bounds: >= 0.0, <= 1.0) |
+| `tasks.verification.context_window` | `Union` | - | `DEVOPS_CLI_AI_TASK_VERIFICATION_CONTEXT_WINDOW` | Context window of this task in tokens, in place of `ai.context_window` (Bounds: > 0) |
+| `tasks.verification.num_ctx` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.verification.max_tokens` | `Union` | - | `DEVOPS_CLI_AI_TASK_VERIFICATION_MAX_TOKENS` | Limit of the reply of this task in tokens, in place of `ai.max_tokens` (Bounds: > 0) |
+| `tasks.verification.ollama_urls` | `Union` | - | - | Ollama service URLs of this task, in place of `ai.ollama_urls` |
+| `tasks.verification.ollama_max_parallel` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.verification.api_base_url` | `Union` | - | - | - |
+| `tasks.verification.max_retries` | `Union` | - | - | - (Bounds: >= 0) |
+| `tasks.verification.timeout` | `Union` | - | - | Seconds this task's requests wait for the next data of their reply, in place of `ai.timeout` (Bounds: > 0) |
+| `tasks.compose.provider` | `Union` | - | `DEVOPS_CLI_AI_TASK_COMPOSE_PROVIDER` | AI provider of this task, in place of `ai.provider` |
+| `tasks.compose.model` | `Union` | - | `DEVOPS_CLI_AI_TASK_COMPOSE_MODEL` | AI model of this task, in place of `ai.model` |
+| `tasks.compose.reasoning_effort` | `Union` | - | `DEVOPS_CLI_AI_TASK_COMPOSE_REASONING_EFFORT` | Reasoning effort of this task, in place of `ai.reasoning_effort` |
+| `tasks.compose.supports_reasoning` | `Union` | - | - | - |
+| `tasks.compose.use_model_sampling` | `Union` | - | - | Leave sampling parameters to the model. When true, requests carry neither temperature, top_p nor seed. |
+| `tasks.compose.temperature` | `Union` | - | - | - (Bounds: >= 0.0) |
+| `tasks.compose.top_p` | `Union` | - | - | - (Bounds: >= 0.0, <= 1.0) |
+| `tasks.compose.context_window` | `Union` | - | - | Context window of this task in tokens, in place of `ai.context_window` (Bounds: > 0) |
+| `tasks.compose.num_ctx` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.compose.max_tokens` | `Union` | - | - | Limit of the reply of this task in tokens, in place of `ai.max_tokens` (Bounds: > 0) |
+| `tasks.compose.ollama_urls` | `Union` | - | `DEVOPS_CLI_AI_TASK_COMPOSE_OLLAMA_URLS` | Ollama service URLs of this task, in place of `ai.ollama_urls` |
+| `tasks.compose.ollama_max_parallel` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.compose.api_base_url` | `Union` | - | - | - |
+| `tasks.compose.max_retries` | `Union` | - | - | - (Bounds: >= 0) |
+| `tasks.compose.timeout` | `Union` | - | - | Seconds this task's requests wait for the next data of their reply, in place of `ai.timeout` (Bounds: > 0) |
+| `tasks.embedding.provider` | `Union` | - | `DEVOPS_CLI_AI_TASK_EMBEDDING_PROVIDER` | AI provider of this task, in place of `ai.provider` |
+| `tasks.embedding.model` | `Union` | `qwen3-embedding:0.6b` | `DEVOPS_CLI_AI_TASK_EMBEDDING_MODEL` | AI model of this task, in place of `ai.model` |
+| `tasks.embedding.reasoning_effort` | `Union` | - | `DEVOPS_CLI_AI_TASK_EMBEDDING_REASONING_EFFORT` | Reasoning effort of this task, in place of `ai.reasoning_effort` |
+| `tasks.embedding.supports_reasoning` | `Union` | - | - | - |
+| `tasks.embedding.use_model_sampling` | `Union` | - | - | Leave sampling parameters to the model. When true, requests carry neither temperature, top_p nor seed. |
+| `tasks.embedding.temperature` | `Union` | - | - | - (Bounds: >= 0.0) |
+| `tasks.embedding.top_p` | `Union` | - | - | - (Bounds: >= 0.0, <= 1.0) |
+| `tasks.embedding.context_window` | `Union` | - | - | Context window of this task in tokens, in place of `ai.context_window` (Bounds: > 0) |
+| `tasks.embedding.num_ctx` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.embedding.max_tokens` | `Union` | - | - | Limit of the reply of this task in tokens, in place of `ai.max_tokens` (Bounds: > 0) |
+| `tasks.embedding.ollama_urls` | `Union` | - | `DEVOPS_CLI_AI_TASK_EMBEDDING_OLLAMA_URLS` | Ollama service URLs of this task, in place of `ai.ollama_urls` |
+| `tasks.embedding.ollama_max_parallel` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.embedding.api_base_url` | `Union` | - | - | - |
+| `tasks.embedding.max_retries` | `Union` | - | - | - (Bounds: >= 0) |
+| `tasks.embedding.timeout` | `Union` | - | `DEVOPS_CLI_AI_TASK_EMBEDDING_TIMEOUT` | Seconds this task's requests wait for the next data of their reply, in place of `ai.timeout` (Bounds: > 0) |
+| `tasks.implement.provider` | `Union` | - | - | AI provider of this task, in place of `ai.provider` |
+| `tasks.implement.model` | `Union` | `devops-coder` | - | AI model of this task, in place of `ai.model` |
+| `tasks.implement.reasoning_effort` | `Union` | - | - | Reasoning effort of this task, in place of `ai.reasoning_effort` |
+| `tasks.implement.supports_reasoning` | `Union` | - | - | - |
+| `tasks.implement.use_model_sampling` | `Union` | - | - | Leave sampling parameters to the model. When true, requests carry neither temperature, top_p nor seed. |
+| `tasks.implement.temperature` | `Union` | - | - | - (Bounds: >= 0.0) |
+| `tasks.implement.top_p` | `Union` | - | - | - (Bounds: >= 0.0, <= 1.0) |
+| `tasks.implement.context_window` | `Union` | `128000` | - | Context window of this task in tokens, in place of `ai.context_window` (Bounds: > 0) |
+| `tasks.implement.num_ctx` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.implement.max_tokens` | `Union` | - | - | Limit of the reply of this task in tokens, in place of `ai.max_tokens` (Bounds: > 0) |
+| `tasks.implement.ollama_urls` | `Union` | - | - | Ollama service URLs of this task, in place of `ai.ollama_urls` |
+| `tasks.implement.ollama_max_parallel` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.implement.api_base_url` | `Union` | - | - | - |
+| `tasks.implement.max_retries` | `Union` | - | - | - (Bounds: >= 0) |
+| `tasks.implement.timeout` | `Union` | - | - | Seconds this task's requests wait for the next data of their reply, in place of `ai.timeout` (Bounds: > 0) |
+| `tasks.triage.provider` | `Union` | - | - | AI provider of this task, in place of `ai.provider` |
+| `tasks.triage.model` | `Union` | - | - | AI model of this task, in place of `ai.model` |
+| `tasks.triage.reasoning_effort` | `Union` | - | - | Reasoning effort of this task, in place of `ai.reasoning_effort` |
+| `tasks.triage.supports_reasoning` | `Union` | - | - | - |
+| `tasks.triage.use_model_sampling` | `Union` | - | - | Leave sampling parameters to the model. When true, requests carry neither temperature, top_p nor seed. |
+| `tasks.triage.temperature` | `Union` | - | - | - (Bounds: >= 0.0) |
+| `tasks.triage.top_p` | `Union` | - | - | - (Bounds: >= 0.0, <= 1.0) |
+| `tasks.triage.context_window` | `Union` | - | - | Context window of this task in tokens, in place of `ai.context_window` (Bounds: > 0) |
+| `tasks.triage.num_ctx` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.triage.max_tokens` | `Union` | - | - | Limit of the reply of this task in tokens, in place of `ai.max_tokens` (Bounds: > 0) |
+| `tasks.triage.ollama_urls` | `Union` | - | - | Ollama service URLs of this task, in place of `ai.ollama_urls` |
+| `tasks.triage.ollama_max_parallel` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.triage.api_base_url` | `Union` | - | - | - |
+| `tasks.triage.max_retries` | `Union` | - | - | - (Bounds: >= 0) |
+| `tasks.triage.timeout` | `Union` | - | - | Seconds this task's requests wait for the next data of their reply, in place of `ai.timeout` (Bounds: > 0) |
+| `tasks.intake.provider` | `Union` | - | `DEVOPS_CLI_AI_TASK_INTAKE_PROVIDER` | AI provider of this task, in place of `ai.provider` |
+| `tasks.intake.model` | `Union` | - | `DEVOPS_CLI_AI_TASK_INTAKE_MODEL` | AI model of this task, in place of `ai.model` |
+| `tasks.intake.reasoning_effort` | `Union` | - | `DEVOPS_CLI_AI_TASK_INTAKE_REASONING_EFFORT` | Reasoning effort of this task, in place of `ai.reasoning_effort` |
+| `tasks.intake.supports_reasoning` | `Union` | - | - | - |
+| `tasks.intake.use_model_sampling` | `Union` | - | - | Leave sampling parameters to the model. When true, requests carry neither temperature, top_p nor seed. |
+| `tasks.intake.temperature` | `Union` | - | - | - (Bounds: >= 0.0) |
+| `tasks.intake.top_p` | `Union` | - | - | - (Bounds: >= 0.0, <= 1.0) |
+| `tasks.intake.context_window` | `Union` | - | `DEVOPS_CLI_AI_TASK_INTAKE_CONTEXT_WINDOW` | Context window of this task in tokens, in place of `ai.context_window` (Bounds: > 0) |
+| `tasks.intake.num_ctx` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.intake.max_tokens` | `Union` | - | `DEVOPS_CLI_AI_TASK_INTAKE_MAX_TOKENS` | Limit of the reply of this task in tokens, in place of `ai.max_tokens` (Bounds: > 0) |
+| `tasks.intake.ollama_urls` | `Union` | - | `DEVOPS_CLI_AI_TASK_INTAKE_OLLAMA_URLS` | Ollama service URLs of this task, in place of `ai.ollama_urls` |
+| `tasks.intake.ollama_max_parallel` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.intake.api_base_url` | `Union` | - | - | - |
+| `tasks.intake.max_retries` | `Union` | - | - | - (Bounds: >= 0) |
+| `tasks.intake.timeout` | `Union` | - | - | Seconds this task's requests wait for the next data of their reply, in place of `ai.timeout` (Bounds: > 0) |
+| `tasks.retitle.provider` | `Union` | - | `DEVOPS_CLI_AI_TASK_RETITLE_PROVIDER` | AI provider of this task, in place of `ai.provider` |
+| `tasks.retitle.model` | `Union` | - | `DEVOPS_CLI_AI_TASK_RETITLE_MODEL` | AI model of this task, in place of `ai.model` |
+| `tasks.retitle.reasoning_effort` | `Union` | - | `DEVOPS_CLI_AI_TASK_RETITLE_REASONING_EFFORT` | Reasoning effort of this task, in place of `ai.reasoning_effort` |
+| `tasks.retitle.supports_reasoning` | `Union` | - | - | - |
+| `tasks.retitle.use_model_sampling` | `Union` | - | - | Leave sampling parameters to the model. When true, requests carry neither temperature, top_p nor seed. |
+| `tasks.retitle.temperature` | `Union` | - | - | - (Bounds: >= 0.0) |
+| `tasks.retitle.top_p` | `Union` | - | - | - (Bounds: >= 0.0, <= 1.0) |
+| `tasks.retitle.context_window` | `Union` | - | `DEVOPS_CLI_AI_TASK_RETITLE_CONTEXT_WINDOW` | Context window of this task in tokens, in place of `ai.context_window` (Bounds: > 0) |
+| `tasks.retitle.num_ctx` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.retitle.max_tokens` | `Union` | - | `DEVOPS_CLI_AI_TASK_RETITLE_MAX_TOKENS` | Limit of the reply of this task in tokens, in place of `ai.max_tokens` (Bounds: > 0) |
+| `tasks.retitle.ollama_urls` | `Union` | - | `DEVOPS_CLI_AI_TASK_RETITLE_OLLAMA_URLS` | Ollama service URLs of this task, in place of `ai.ollama_urls` |
+| `tasks.retitle.ollama_max_parallel` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.retitle.api_base_url` | `Union` | - | - | - |
+| `tasks.retitle.max_retries` | `Union` | - | - | - (Bounds: >= 0) |
+| `tasks.retitle.timeout` | `Union` | - | - | Seconds this task's requests wait for the next data of their reply, in place of `ai.timeout` (Bounds: > 0) |
+| `tasks.refine.provider` | `Union` | - | `DEVOPS_CLI_AI_TASK_REFINE_PROVIDER` | AI provider of this task, in place of `ai.provider` |
+| `tasks.refine.model` | `Union` | - | `DEVOPS_CLI_AI_TASK_REFINE_MODEL` | AI model of this task, in place of `ai.model` |
+| `tasks.refine.reasoning_effort` | `Union` | - | `DEVOPS_CLI_AI_TASK_REFINE_REASONING_EFFORT` | Reasoning effort of this task, in place of `ai.reasoning_effort` |
+| `tasks.refine.supports_reasoning` | `Union` | - | - | - |
+| `tasks.refine.use_model_sampling` | `Union` | - | - | Leave sampling parameters to the model. When true, requests carry neither temperature, top_p nor seed. |
+| `tasks.refine.temperature` | `Union` | - | - | - (Bounds: >= 0.0) |
+| `tasks.refine.top_p` | `Union` | - | - | - (Bounds: >= 0.0, <= 1.0) |
+| `tasks.refine.context_window` | `Union` | - | `DEVOPS_CLI_AI_TASK_REFINE_CONTEXT_WINDOW` | Context window of this task in tokens, in place of `ai.context_window` (Bounds: > 0) |
+| `tasks.refine.num_ctx` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.refine.max_tokens` | `Union` | - | `DEVOPS_CLI_AI_TASK_REFINE_MAX_TOKENS` | Limit of the reply of this task in tokens, in place of `ai.max_tokens` (Bounds: > 0) |
+| `tasks.refine.ollama_urls` | `Union` | - | `DEVOPS_CLI_AI_TASK_REFINE_OLLAMA_URLS` | Ollama service URLs of this task, in place of `ai.ollama_urls` |
+| `tasks.refine.ollama_max_parallel` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.refine.api_base_url` | `Union` | - | - | - |
+| `tasks.refine.max_retries` | `Union` | - | - | - (Bounds: >= 0) |
+| `tasks.refine.timeout` | `Union` | - | - | Seconds this task's requests wait for the next data of their reply, in place of `ai.timeout` (Bounds: > 0) |
+| `tasks.refine_review.provider` | `Union` | - | `DEVOPS_CLI_AI_TASK_REFINE_REVIEW_PROVIDER` | AI provider of this task, in place of `ai.provider` |
+| `tasks.refine_review.model` | `Union` | - | `DEVOPS_CLI_AI_TASK_REFINE_REVIEW_MODEL` | AI model of this task, in place of `ai.model` |
+| `tasks.refine_review.reasoning_effort` | `Union` | - | `DEVOPS_CLI_AI_TASK_REFINE_REVIEW_REASONING_EFFORT` | Reasoning effort of this task, in place of `ai.reasoning_effort` |
+| `tasks.refine_review.supports_reasoning` | `Union` | - | - | - |
+| `tasks.refine_review.use_model_sampling` | `Union` | - | - | Leave sampling parameters to the model. When true, requests carry neither temperature, top_p nor seed. |
+| `tasks.refine_review.temperature` | `Union` | - | - | - (Bounds: >= 0.0) |
+| `tasks.refine_review.top_p` | `Union` | - | - | - (Bounds: >= 0.0, <= 1.0) |
+| `tasks.refine_review.context_window` | `Union` | - | `DEVOPS_CLI_AI_TASK_REFINE_REVIEW_CONTEXT_WINDOW` | Context window of this task in tokens, in place of `ai.context_window` (Bounds: > 0) |
+| `tasks.refine_review.num_ctx` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.refine_review.max_tokens` | `Union` | - | `DEVOPS_CLI_AI_TASK_REFINE_REVIEW_MAX_TOKENS` | Limit of the reply of this task in tokens, in place of `ai.max_tokens` (Bounds: > 0) |
+| `tasks.refine_review.ollama_urls` | `Union` | - | `DEVOPS_CLI_AI_TASK_REFINE_REVIEW_OLLAMA_URLS` | Ollama service URLs of this task, in place of `ai.ollama_urls` |
+| `tasks.refine_review.ollama_max_parallel` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.refine_review.api_base_url` | `Union` | - | - | - |
+| `tasks.refine_review.max_retries` | `Union` | - | - | - (Bounds: >= 0) |
+| `tasks.refine_review.timeout` | `Union` | - | - | Seconds this task's requests wait for the next data of their reply, in place of `ai.timeout` (Bounds: > 0) |
+| `tasks.alternatives.provider` | `Union` | - | `DEVOPS_CLI_AI_TASK_ALTERNATIVES_PROVIDER` | AI provider of this task, in place of `ai.provider` |
+| `tasks.alternatives.model` | `Union` | - | `DEVOPS_CLI_AI_TASK_ALTERNATIVES_MODEL` | AI model of this task, in place of `ai.model` |
+| `tasks.alternatives.reasoning_effort` | `Union` | - | `DEVOPS_CLI_AI_TASK_ALTERNATIVES_REASONING_EFFORT` | Reasoning effort of this task, in place of `ai.reasoning_effort` |
+| `tasks.alternatives.supports_reasoning` | `Union` | - | - | - |
+| `tasks.alternatives.use_model_sampling` | `Union` | - | - | Leave sampling parameters to the model. When true, requests carry neither temperature, top_p nor seed. |
+| `tasks.alternatives.temperature` | `Union` | - | - | - (Bounds: >= 0.0) |
+| `tasks.alternatives.top_p` | `Union` | - | - | - (Bounds: >= 0.0, <= 1.0) |
+| `tasks.alternatives.context_window` | `Union` | - | `DEVOPS_CLI_AI_TASK_ALTERNATIVES_CONTEXT_WINDOW` | Context window of this task in tokens, in place of `ai.context_window` (Bounds: > 0) |
+| `tasks.alternatives.num_ctx` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.alternatives.max_tokens` | `Union` | - | `DEVOPS_CLI_AI_TASK_ALTERNATIVES_MAX_TOKENS` | Limit of the reply of this task in tokens, in place of `ai.max_tokens` (Bounds: > 0) |
+| `tasks.alternatives.ollama_urls` | `Union` | - | `DEVOPS_CLI_AI_TASK_ALTERNATIVES_OLLAMA_URLS` | Ollama service URLs of this task, in place of `ai.ollama_urls` |
+| `tasks.alternatives.ollama_max_parallel` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.alternatives.api_base_url` | `Union` | - | - | - |
+| `tasks.alternatives.max_retries` | `Union` | - | - | - (Bounds: >= 0) |
+| `tasks.alternatives.timeout` | `Union` | - | - | Seconds this task's requests wait for the next data of their reply, in place of `ai.timeout` (Bounds: > 0) |
+| `tasks.consolidate.provider` | `Union` | - | `DEVOPS_CLI_AI_TASK_CONSOLIDATE_PROVIDER` | AI provider of this task, in place of `ai.provider` |
+| `tasks.consolidate.model` | `Union` | - | `DEVOPS_CLI_AI_TASK_CONSOLIDATE_MODEL` | AI model of this task, in place of `ai.model` |
+| `tasks.consolidate.reasoning_effort` | `Union` | - | `DEVOPS_CLI_AI_TASK_CONSOLIDATE_REASONING_EFFORT` | Reasoning effort of this task, in place of `ai.reasoning_effort` |
+| `tasks.consolidate.supports_reasoning` | `Union` | - | - | - |
+| `tasks.consolidate.use_model_sampling` | `Union` | - | - | Leave sampling parameters to the model. When true, requests carry neither temperature, top_p nor seed. |
+| `tasks.consolidate.temperature` | `Union` | - | - | - (Bounds: >= 0.0) |
+| `tasks.consolidate.top_p` | `Union` | - | - | - (Bounds: >= 0.0, <= 1.0) |
+| `tasks.consolidate.context_window` | `Union` | - | `DEVOPS_CLI_AI_TASK_CONSOLIDATE_CONTEXT_WINDOW` | Context window of this task in tokens, in place of `ai.context_window` (Bounds: > 0) |
+| `tasks.consolidate.num_ctx` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.consolidate.max_tokens` | `Union` | - | `DEVOPS_CLI_AI_TASK_CONSOLIDATE_MAX_TOKENS` | Limit of the reply of this task in tokens, in place of `ai.max_tokens` (Bounds: > 0) |
+| `tasks.consolidate.ollama_urls` | `Union` | - | `DEVOPS_CLI_AI_TASK_CONSOLIDATE_OLLAMA_URLS` | Ollama service URLs of this task, in place of `ai.ollama_urls` |
+| `tasks.consolidate.ollama_max_parallel` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.consolidate.api_base_url` | `Union` | - | - | - |
+| `tasks.consolidate.max_retries` | `Union` | - | - | - (Bounds: >= 0) |
+| `tasks.consolidate.timeout` | `Union` | - | - | Seconds this task's requests wait for the next data of their reply, in place of `ai.timeout` (Bounds: > 0) |
+| `tasks.stage.provider` | `Union` | - | `DEVOPS_CLI_AI_TASK_STAGE_PROVIDER` | AI provider of this task, in place of `ai.provider` |
+| `tasks.stage.model` | `Union` | - | `DEVOPS_CLI_AI_TASK_STAGE_MODEL` | AI model of this task, in place of `ai.model` |
+| `tasks.stage.reasoning_effort` | `Union` | - | `DEVOPS_CLI_AI_TASK_STAGE_REASONING_EFFORT` | Reasoning effort of this task, in place of `ai.reasoning_effort` |
+| `tasks.stage.supports_reasoning` | `Union` | - | - | - |
+| `tasks.stage.use_model_sampling` | `Union` | - | - | Leave sampling parameters to the model. When true, requests carry neither temperature, top_p nor seed. |
+| `tasks.stage.temperature` | `Union` | - | - | - (Bounds: >= 0.0) |
+| `tasks.stage.top_p` | `Union` | - | - | - (Bounds: >= 0.0, <= 1.0) |
+| `tasks.stage.context_window` | `Union` | - | `DEVOPS_CLI_AI_TASK_STAGE_CONTEXT_WINDOW` | Context window of this task in tokens, in place of `ai.context_window` (Bounds: > 0) |
+| `tasks.stage.num_ctx` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.stage.max_tokens` | `Union` | - | `DEVOPS_CLI_AI_TASK_STAGE_MAX_TOKENS` | Limit of the reply of this task in tokens, in place of `ai.max_tokens` (Bounds: > 0) |
+| `tasks.stage.ollama_urls` | `Union` | - | `DEVOPS_CLI_AI_TASK_STAGE_OLLAMA_URLS` | Ollama service URLs of this task, in place of `ai.ollama_urls` |
+| `tasks.stage.ollama_max_parallel` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.stage.api_base_url` | `Union` | - | - | - |
+| `tasks.stage.max_retries` | `Union` | - | - | - (Bounds: >= 0) |
+| `tasks.stage.timeout` | `Union` | - | - | Seconds this task's requests wait for the next data of their reply, in place of `ai.timeout` (Bounds: > 0) |
+| `tasks.fix_checks.provider` | `Union` | - | `DEVOPS_CLI_AI_TASK_FIX_CHECKS_PROVIDER` | AI provider of this task, in place of `ai.provider` |
+| `tasks.fix_checks.model` | `Union` | - | `DEVOPS_CLI_AI_TASK_FIX_CHECKS_MODEL` | AI model of this task, in place of `ai.model` |
+| `tasks.fix_checks.reasoning_effort` | `Union` | - | `DEVOPS_CLI_AI_TASK_FIX_CHECKS_REASONING_EFFORT` | Reasoning effort of this task, in place of `ai.reasoning_effort` |
+| `tasks.fix_checks.supports_reasoning` | `Union` | - | - | - |
+| `tasks.fix_checks.use_model_sampling` | `Union` | - | - | Leave sampling parameters to the model. When true, requests carry neither temperature, top_p nor seed. |
+| `tasks.fix_checks.temperature` | `Union` | - | - | - (Bounds: >= 0.0) |
+| `tasks.fix_checks.top_p` | `Union` | - | - | - (Bounds: >= 0.0, <= 1.0) |
+| `tasks.fix_checks.context_window` | `Union` | `128000` | `DEVOPS_CLI_AI_TASK_FIX_CHECKS_CONTEXT_WINDOW` | Context window of this task in tokens, in place of `ai.context_window` (Bounds: > 0) |
+| `tasks.fix_checks.num_ctx` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.fix_checks.max_tokens` | `Union` | - | `DEVOPS_CLI_AI_TASK_FIX_CHECKS_MAX_TOKENS` | Limit of the reply of this task in tokens, in place of `ai.max_tokens` (Bounds: > 0) |
+| `tasks.fix_checks.ollama_urls` | `Union` | - | `DEVOPS_CLI_AI_TASK_FIX_CHECKS_OLLAMA_URLS` | Ollama service URLs of this task, in place of `ai.ollama_urls` |
+| `tasks.fix_checks.ollama_max_parallel` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.fix_checks.api_base_url` | `Union` | - | - | - |
+| `tasks.fix_checks.max_retries` | `Union` | - | - | - (Bounds: >= 0) |
+| `tasks.fix_checks.timeout` | `Union` | - | - | Seconds this task's requests wait for the next data of their reply, in place of `ai.timeout` (Bounds: > 0) |
+| `tasks.review.provider` | `Union` | - | `DEVOPS_CLI_AI_TASK_REVIEW_PROVIDER` | AI provider of this task, in place of `ai.provider` |
+| `tasks.review.model` | `Union` | `openrouter/deepseek/deepseek-v4.1-flash-1017` | `DEVOPS_CLI_AI_TASK_REVIEW_MODEL` | AI model of this task, in place of `ai.model` |
+| `tasks.review.reasoning_effort` | `Union` | - | `DEVOPS_CLI_AI_TASK_REVIEW_REASONING_EFFORT` | Reasoning effort of this task, in place of `ai.reasoning_effort` |
+| `tasks.review.supports_reasoning` | `Union` | - | - | - |
+| `tasks.review.use_model_sampling` | `Union` | - | - | Leave sampling parameters to the model. When true, requests carry neither temperature, top_p nor seed. |
+| `tasks.review.temperature` | `Union` | - | - | - (Bounds: >= 0.0) |
+| `tasks.review.top_p` | `Union` | - | - | - (Bounds: >= 0.0, <= 1.0) |
+| `tasks.review.context_window` | `Union` | `256000` | `DEVOPS_CLI_AI_TASK_REVIEW_CONTEXT_WINDOW` | Context window of this task in tokens, in place of `ai.context_window` (Bounds: > 0) |
+| `tasks.review.num_ctx` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.review.max_tokens` | `Union` | - | `DEVOPS_CLI_AI_TASK_REVIEW_MAX_TOKENS` | Limit of the reply of this task in tokens, in place of `ai.max_tokens` (Bounds: > 0) |
+| `tasks.review.ollama_urls` | `Union` | - | `DEVOPS_CLI_AI_TASK_REVIEW_OLLAMA_URLS` | Ollama service URLs of this task, in place of `ai.ollama_urls` |
+| `tasks.review.ollama_max_parallel` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.review.api_base_url` | `Union` | - | - | - |
+| `tasks.review.max_retries` | `Union` | - | - | - (Bounds: >= 0) |
+| `tasks.review.timeout` | `Union` | - | - | Seconds this task's requests wait for the next data of their reply, in place of `ai.timeout` (Bounds: > 0) |
+| `tasks.project_review.provider` | `Union` | - | `DEVOPS_CLI_AI_TASK_PROJECT_REVIEW_PROVIDER` | AI provider of this task, in place of `ai.provider` |
+| `tasks.project_review.model` | `Union` | - | `DEVOPS_CLI_AI_TASK_PROJECT_REVIEW_MODEL` | AI model of this task, in place of `ai.model` |
+| `tasks.project_review.reasoning_effort` | `Union` | - | `DEVOPS_CLI_AI_TASK_PROJECT_REVIEW_REASONING_EFFORT` | Reasoning effort of this task, in place of `ai.reasoning_effort` |
+| `tasks.project_review.supports_reasoning` | `Union` | - | - | - |
+| `tasks.project_review.use_model_sampling` | `Union` | - | - | Leave sampling parameters to the model. When true, requests carry neither temperature, top_p nor seed. |
+| `tasks.project_review.temperature` | `Union` | - | - | - (Bounds: >= 0.0) |
+| `tasks.project_review.top_p` | `Union` | - | - | - (Bounds: >= 0.0, <= 1.0) |
+| `tasks.project_review.context_window` | `Union` | - | `DEVOPS_CLI_AI_TASK_PROJECT_REVIEW_CONTEXT_WINDOW` | Context window of this task in tokens, in place of `ai.context_window` (Bounds: > 0) |
+| `tasks.project_review.num_ctx` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.project_review.max_tokens` | `Union` | - | `DEVOPS_CLI_AI_TASK_PROJECT_REVIEW_MAX_TOKENS` | Limit of the reply of this task in tokens, in place of `ai.max_tokens` (Bounds: > 0) |
+| `tasks.project_review.ollama_urls` | `Union` | - | `DEVOPS_CLI_AI_TASK_PROJECT_REVIEW_OLLAMA_URLS` | Ollama service URLs of this task, in place of `ai.ollama_urls` |
+| `tasks.project_review.ollama_max_parallel` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.project_review.api_base_url` | `Union` | - | - | - |
+| `tasks.project_review.max_retries` | `Union` | - | - | - (Bounds: >= 0) |
+| `tasks.project_review.timeout` | `Union` | - | - | Seconds this task's requests wait for the next data of their reply, in place of `ai.timeout` (Bounds: > 0) |
+| `rag.enabled` | `bool` | `True` | `DEVOPS_CLI_AI_RAG_ENABLED` | Retrieve related code and documents from the Qdrant index for AI tasks |
+| `rag.top_k` | `int` | `5` | `DEVOPS_CLI_AI_RAG_TOP_K` | Number of results that a RAG retrieval returns (Bounds: > 0) |
+| `rag.score_threshold` | `float` | `0.35` | `DEVOPS_CLI_AI_RAG_SCORE_THRESHOLD` | Lowest score, from 0 to 1, of a result that a RAG retrieval keeps (Bounds: >= 0.0, <= 1.0) |
+| `rag.chunk_size` | `int` | `2400` | - | Maximum size in tokens (count_chunk_tokens) of a RAG line-window chunk (Bounds: > 0) |
+| `rag.chunk_overlap` | `int` | `240` | - | Overlap size in tokens (count_chunk_tokens) between consecutive RAG line-window chunks (Bounds: >= 0) |
+| `cache.enabled` | `bool` | `True` | - | - |
+| `cache.ttl_seconds` | `int` | `604800` | - | - (Bounds: > 0) |
+| `cache.max_entries` | `int` | `1000` | - | - (Bounds: > 0) |
+| `cache.append_cache` | `bool` | `False` | - | - |
 | `task_name` | `Union` | - | - | - |
 
 ## Open WebUI Configuration (`open_webui`)
@@ -297,13 +580,17 @@ In-cluster webhook receiver and background job runner settings.
 | Option | Type | Default | Environment Variable | Description |
 |---|---|---|---|---|
 | `repos` | `list` | `[]` | `DEVOPS_CLI_SERVICE_REPOS` | Target repository list for service mode |
-| `github_app` | `GitHubAppConfig` | `app_id=None installation_id=None slug=None token_repository=None drift_check=False` | - | - |
-| `poll_interval_seconds` | `int` | `151` | `DEVOPS_CLI_SERVICE_POLL_INTERVAL_SECONDS` | Periodic polling interval for service mode in seconds |
-| `poll_interval_idle_seconds` | `int` | `600` | `DEVOPS_CLI_SERVICE_POLL_INTERVAL_IDLE_SECONDS` | Polling interval for a repository with no open issues and no open pull requests, in seconds; a webhook starts its update at once |
+| `github_app.app_id` | `Union` | - | `DEVOPS_CLI_SERVICE_GITHUB_APP_APP_ID` | ID of the GitHub App that the roadmap Service and the cluster jobs act as (Bounds: > 0) |
+| `github_app.installation_id` | `Union` | - | `DEVOPS_CLI_SERVICE_GITHUB_APP_INSTALLATION_ID` | ID of the App's installation on the account that owns the managed repositories (Bounds: > 0) |
+| `github_app.slug` | `Union` | - | `DEVOPS_CLI_SERVICE_GITHUB_APP_SLUG` | Slug of the GitHub App; its bot's login is `<slug>[bot]` |
+| `github_app.token_repository` | `Union` | - | `DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY` | owner/name of the one repository that an installation token may name. Set on a runner Job by the Service, so a step cannot push to another repository. With it unset, a token covers every repository of the installation |
+| `github_app.drift_check` | `bool` | `False` | `DEVOPS_CLI_SERVICE_GITHUB_APP_DRIFT_CHECK` | Ask for an installation token with the permissions of the drift check only (CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS): read, and Contents write and Administration write, which GitHub needs to give the merge settings and the bypass actors of a ruleset. Set on the nightly drift Job. The ConfigMap does not carry it |
+| `poll_interval_seconds` | `int` | `151` | `DEVOPS_CLI_SERVICE_POLL_INTERVAL_SECONDS` | Periodic polling interval for service mode in seconds (Bounds: >= 60) |
+| `poll_interval_idle_seconds` | `int` | `600` | `DEVOPS_CLI_SERVICE_POLL_INTERVAL_IDLE_SECONDS` | Polling interval for a repository with no open issues and no open pull requests, in seconds; a webhook starts its update at once (Bounds: >= 60) |
 | `webhook_url` | `str` | `https://hooks.example.com/webhooks/github` | `DEVOPS_CLI_SERVICE_WEBHOOK_URL` | Public URL of the Service's GitHub App webhook route, which onboarding compares with GET /app/hook/config |
-| `github_requests_per_hour` | `int` | `500` | `DEVOPS_CLI_SERVICE_GITHUB_REQUESTS_PER_HOUR` | The most GitHub requests the Service sends in one hour, not counting those that GitHub answers with 304, as GitHub does not count them against its rate limit; a request that the last hour has no room for waits. The alert RoadmapServiceGitHubRequestsHigh follows this limit |
-| `model_call_concurrency` | `int` | `1` | `DEVOPS_CLI_SERVICE_MODEL_CALL_CONCURRENCY` | The most model calls the Service keeps in flight at once; a lane that waits does so in the Service, where no stall timer runs |
-| `max_failed_rounds` | `int` | `6` | `DEVOPS_CLI_SERVICE_MAX_FAILED_ROUNDS` | How many rounds in a row a roadmap job may fail before the Service suspends it until its input changes or its retry time comes; the retry time is the last failed round plus the wait of its failure class |
+| `github_requests_per_hour` | `int` | `500` | `DEVOPS_CLI_SERVICE_GITHUB_REQUESTS_PER_HOUR` | The most GitHub requests the Service sends in one hour, not counting those that GitHub answers with 304, as GitHub does not count them against its rate limit; a request that the last hour has no room for waits. The alert RoadmapServiceGitHubRequestsHigh follows this limit (Bounds: > 0) |
+| `model_call_concurrency` | `int` | `1` | `DEVOPS_CLI_SERVICE_MODEL_CALL_CONCURRENCY` | The most model calls the Service keeps in flight at once; a lane that waits does so in the Service, where no stall timer runs (Bounds: >= 1) |
+| `max_failed_rounds` | `int` | `6` | `DEVOPS_CLI_SERVICE_MAX_FAILED_ROUNDS` | How many rounds in a row a roadmap job may fail before the Service suspends it until its input changes or its retry time comes; the retry time is the last failed round plus the wait of its failure class (Bounds: >= 1) |
 | `lanes` | `dict` | `{}` | - | Lanes that each run more than one roadmap job, as a map of a lane name to the jobs (rows of the due table) that the lane runs, such as {model: [stage, refine]}. Each job that no lane names runs in a lane of its own, named after the job. The jobs of a lane run one after the other in the order of the due table; two lanes never wait for each other. The Service reads this setting when it starts, so a change needs a restart |
 
 ## Roadmap Configuration (`roadmap`)
@@ -312,33 +599,128 @@ roadmap configuration settings.
 
 | Option | Type | Default | Environment Variable | Description |
 |---|---|---|---|---|
-| `alternatives` | `AlternativesConfig` | `interval_minutes=239 backlog_interval_minutes=None backlog_threshold=None limit=5 first_pass_limit=20 recheck_days=30 retry_days=3 inventory_paths=['k8s', 'tf', '.devcontainer', 'src/devops_cli/config/commands.py', 'src/devops_cli/roadmap/runner_tools.py', 'src/devops_cli/infra/ansible_facts.py'] references='plan' references_mcp_url=None` | - | - |
-| `brain` | `RoadmapBrainConfig` | `digest='on'` | - | - |
-| `stage` | `RoadmapStageConfig` | `interval_minutes=37 backlog_interval_minutes=None backlog_threshold=None filter=['status=ready'] limit=3 planned_limit=20 plan_defect_limit=3 step_tokens=64000 jev_completeness=False jobs=1 time_budget_seconds=9000 github_requests_per_hour=1000 job=None job_deadline=None` | - | - |
-| `implement` | `RoadmapImplementConfig` | `filter=['status=ready', 'status=planned'] effort=['low', 'medium'] in_runner=False repair_rounds=3 max_requests=500 max_tool_calls=1500 step_time_limit_seconds=5400 digest_clears_per_class=1 digest_clears_per_item=3 continuations_per_item=2 request_timeout_seconds=1200 command_timeout_seconds=1800 deadline_stall_seconds=4200 deadline_extension_seconds=5400 deadline_ceiling_seconds=14400 max_parallel_jobs=1` | - | - |
-| `inbox` | `RoadmapInboxConfig` | `draft_days=7 wait_days=7` | - | - |
-| `incident` | `RoadmapIncidentConfig` | `interval_minutes=11 backlog_interval_minutes=None backlog_threshold=None mode='plan' alertmanager_url=None env_tree_repo=None triggers=RoadmapIncidentJobTriggersConfig(burn_rate=13.44, burn_rate_hours=1.0, min_events=20, budget_used_percent=50.0, critical_alert_minutes=30.0, red_required_check=True, revert_on_main=True)` | - | - |
-| `intake` | `RoadmapIntakeConfig` | `interval_minutes=29 backlog_interval_minutes=None backlog_threshold=None jev='off'` | - | - |
-| `metrics` | `RoadmapMetricsConfig` | `interval_minutes=13` | - | - |
-| `fix_conflict` | `RoadmapFixConflictConfig` | `interval_minutes=37 backlog_interval_minutes=None backlog_threshold=None mode='plan' tier1_mode='on' soft_cap_rounds=2 hard_cap_rounds=4 token_budget=2000000 max_wait_minutes=360` | - | - |
-| `fix_checks` | `RoadmapFixChecksConfig` | `mode='plan' max_wait_minutes=360` | - | - |
-| `open` | `RoadmapOpenConfig` | `interval_minutes=7 backlog_interval_minutes=None backlog_threshold=None mode='plan'` | - | - |
-| `pages_health` | `RoadmapPagesHealthConfig` | `mode='plan'` | - | - |
-| `docs_audit` | `RoadmapDocsAuditConfig` | `mode='plan'` | - | - |
-| `grade_check` | `RoadmapGradeCheckConfig` | `mode='plan'` | - | - |
-| `review` | `RoadmapReviewConfig` | `toolset='base' mode='plan' rounds=3 token_budget=16000000 infra_wait_hours=6` | - | - |
-| `project_review` | `RoadmapProjectReviewConfig` | `namespaces=['agents', 'argo-workflows', 'argocd', 'cert-manager', 'cloudflared', 'cnpg-system', 'devops', 'gitea', 'llm', 'logging', 'mattermost', 'mattermost-operator', 'monitoring', 'object-store', 'otel'] incident_triggers=RoadmapIncidentTriggersConfig(burn_rate=14.4, burn_rate_hours=1.0, min_events=20, budget_used_percent=50.0, critical_alert_minutes=30.0, revert_on_main=True) narrative_max_cost_usd=0.05 job_deadline_seconds=1800.0` | - | - |
-| `refine` | `RoadmapRefineConfig` | `interval_minutes=7 backlog_interval_minutes=None backlog_threshold=None` | - | - |
-| `research` | `RoadmapResearchConfig` | `max_calls_per_run=20 answer_expiry_days=30` | - | - |
-| `resolve` | `RoadmapResolveConfig` | `mode='plan' repos=[] limit=5 max_questions=6 max_tool_calls=60 max_tokens=400000 run_cap_usd=0.1` | - | - |
-| `model_jobs` | `int` | `2` | `DEVOPS_CLI_ROADMAP_MODEL_JOBS` | The most model Jobs that run at once in the cluster, for every repository together: the implement, stage and fix-checks Jobs (#5027, ADR 0049). A fix-checks Job that finds no free place is created suspended, and the implement and stage rows leave its place free, so a fix Job goes before a new implement or stage Job. `roadmap.stage.jobs` and the one implement Job of each repository still hold inside this limit |
-| `mcp` | `RoadmapMcpConfig` | `url=None timeout_seconds=30.0` | - | - |
+| `alternatives.interval_minutes` | `int` | `239` | `DEVOPS_CLI_ROADMAP_ALTERNATIVES_INTERVAL_MINUTES` | The minutes from the start of a round of this row of the Service to the start of its next round, while its queue holds fewer items than `backlog_threshold`. Each round reads it again, so a change needs no restart (Bounds: >= 1) |
+| `alternatives.backlog_interval_minutes` | `Union` | - | `DEVOPS_CLI_ROADMAP_ALTERNATIVES_BACKLOG_INTERVAL_MINUTES` | The minutes from the start of a round of this row to the start of its next round, while the queue that its last round counted holds `backlog_threshold` or more items. Empty by default, which turns the backlog rule off. It must not be above `interval_minutes` (Bounds: >= 1) |
+| `alternatives.backlog_threshold` | `Union` | - | `DEVOPS_CLI_ROADMAP_ALTERNATIVES_BACKLOG_THRESHOLD` | The count of items in the queue of this row from which the row runs at `backlog_interval_minutes`. The row counts its queue from the listing that its round reads. Empty by default, which turns the backlog rule off (Bounds: >= 1) |
+| `alternatives.limit` | `int` | `5` | - | Most items that one run of the alternatives check, or one Service round of it, checks (Bounds: >= 1) |
+| `alternatives.first_pass_limit` | `int` | `20` | - | Most items that one run of the alternatives check, or one Service round of it, checks while an item has no check (Bounds: >= 1) |
+| `alternatives.recheck_days` | `int` | `30` | - | Days after which an item's check for an open alternative tool is old and the item is checked again (Bounds: >= 1) |
+| `alternatives.retry_days` | `int` | `3` | - | Days after a failed check of an item before the alternatives check takes the item again (Bounds: >= 1) |
+| `alternatives.inventory_paths` | `list` | `['k8s', 'tf', '.devcontainer', 'src/devops_cli/config/commands.py', 'src/devops_cli/roadmap/runner_tools.py', 'src/devops_cli/infra/ansible_facts.py']` | - | Paths of a clone, relative to its root, whose files the alternatives check reads for the tools that the repository deploys; a covers or partly tool is in use when they hold its full owner/name, a package install line that names it, or an exact entry of the tool list of the source modules |
+| `alternatives.references` | `Literal` | `plan` | `DEVOPS_CLI_ROADMAP_ALTERNATIVES_REFERENCES` | What the reference step of the alternatives check does after the verdict of an item (ADR 0048). The step searches public code for reference implementations and official documentation, and verifies each link. `off` runs no step. `plan` writes the verified links to the log and counts them, and changes no issue text and no job record. `on` also writes at most 3 permalinks and at most 3 documentation links in the block and the comment, and records them in `alternatives.refs` |
+| `alternatives.references_mcp_url` | `Union` | - | `DEVOPS_CLI_ROADMAP_ALTERNATIVES_REFERENCES_MCP_URL` | The URL of an MCP server with a code search tool, such as the grep.app server, that the reference step of the alternatives check asks as an optional provider for a public repository. The step sends it the queries of an item and reads the GitHub file links of its answer. A server that is down at the start of a run is left out, and the run continues. With no URL the step has the two GitHub providers only |
+| `brain.digest` | `Literal` | `on` | `DEVOPS_CLI_ROADMAP_BRAIN_DIGEST` | Whether the alternatives check reads the brain digest of an item before its model call (#4682, ADR 0023 section 1). `on` reads the near items of the entry of the item in the brain index of the Valkey of `roadmap.state.url`, with the date of each check, its verdict, its tool and the ADRs in force that reject the tool, at most 2,000 tokens, and adds them to the one request of the model as `brain`. A store that is not configured or does not answer, and an item with no entry, give an empty digest, and the check runs as before. `off` makes no read of the brain index |
+| `stage.interval_minutes` | `int` | `37` | `DEVOPS_CLI_ROADMAP_STAGE_INTERVAL_MINUTES` | The minutes from the start of a round of this row of the Service to the start of its next round, while its queue holds fewer items than `backlog_threshold`. Each round reads it again, so a change needs no restart (Bounds: >= 1) |
+| `stage.backlog_interval_minutes` | `Union` | - | `DEVOPS_CLI_ROADMAP_STAGE_BACKLOG_INTERVAL_MINUTES` | The minutes from the start of a round of this row to the start of its next round, while the queue that its last round counted holds `backlog_threshold` or more items. Empty by default, which turns the backlog rule off. It must not be above `interval_minutes` (Bounds: >= 1) |
+| `stage.backlog_threshold` | `Union` | - | `DEVOPS_CLI_ROADMAP_STAGE_BACKLOG_THRESHOLD` | The count of items in the queue of this row from which the row runs at `backlog_interval_minutes`. The row counts its queue from the listing that its round reads. Empty by default, which turns the backlog rule off (Bounds: >= 1) |
+| `stage.filter` | `list` | `['status=ready']` | `DEVOPS_CLI_ROADMAP_STAGE_FILTER` | The labels of the items that the stage job takes, as entries `family=value` over the families status, priority, type, value and effort: the values of one family are alternatives, and the families all apply; the job also takes Ready items only |
+| `stage.limit` | `int` | `3` | `DEVOPS_CLI_ROADMAP_STAGE_LIMIT` | The most items that one run of `devops roadmap stage` by a person takes. The stage row of the Service takes the free slots of `roadmap.stage.jobs` and plans each item in a stage Job of its own (Bounds: >= 1) |
+| `stage.planned_limit` | `int` | `20` | `DEVOPS_CLI_ROADMAP_STAGE_PLANNED_LIMIT` | The count of open Planned items at which the stage job plans only items with the priority P0-Critical or P1-High. The item that `--item` names also passes the limit. `devops roadmap explain` names the limit for an item that it holds, and `devops roadmap inbox` states when it holds (Bounds: >= 1) |
+| `stage.plan_defect_limit` | `int` | `3` | `DEVOPS_CLI_ROADMAP_STAGE_PLAN_DEFECT_LIMIT` | How many failures of one item on the same body the stage job counts before it asks for a split: the `plan_defect` failures of a plan, and the ends of a stage Job with the class `timeout` or `plan_defect`, and a `ci_infra` end of the agent phase that `publish` of a stage Job on its phases reads. An outage of the provider, of GitHub or of the cluster does not count. The failure that reaches this count returns the item to New with one comment that lists the problems of the last plan, or that asks refine to split the item after the last Job. The settings load refuses a value above 4 times the default (Bounds: >= 1, <= 12) |
+| `stage.step_tokens` | `int` | `64000` | `DEVOPS_CLI_ROADMAP_STAGE_STEP_TOKENS` | No code reads this setting now. The step planner of the stage job is deleted. The setting stays until the ConfigMap `devops-cli-config` in the cluster holds no `step_tokens` key, and then a later change deletes it (Bounds: >= 1000) |
+| `stage.jev_completeness` | `bool` | `False` | `DEVOPS_CLI_ROADMAP_STAGE_JEV_COMPLETENESS` | Whether the watch row asks TypeSafe Jev if a green plan draft delivers each acceptance criterion of its issue, before it marks the draft ready. A criterion in doubt, a weak test score or an error of Jev keeps the draft a draft and posts one note; the check never marks a draft ready, merges or closes |
+| `stage.jobs` | `int` | `1` | `DEVOPS_CLI_ROADMAP_STAGE_JOBS` | The most stage Jobs that run at once in the cluster, for every repository together: each Job holds its own GitHub request budget and its own telemetry `service.instance.id` equal to its Job name. The stage row of the Service lists the stage Jobs by their component label, and creates a Job for each Ready item that the selection takes, up to this count less the Jobs that run. The owner decision of 2026-11-19 keeps the default at 1 while the Jobs do not share the request windows in `valkey-roadmap` (#6364) (Bounds: >= 1) |
+| `stage.time_budget_seconds` | `int` | `9000` | `DEVOPS_CLI_ROADMAP_STAGE_TIME_BUDGET_SECONDS` | The most seconds that a stage Job (`devops roadmap stage --job-item`) may plan its item, counted from its start. The planner compares the time with the budget before each model run, so a run that started before the end goes on. The Job cuts the budget to the deadline of the Job less 1800 seconds, for one more model run and the publish. SIGTERM after the end of the budget is the deadline of the Job: the Job records the class and checks in. The value must be above `roadmap.mcp.timeout_seconds` and at most 9000, the deadline of CronJob roadmap-stage less the margin (Bounds: >= 1, <= 9000) |
+| `stage.github_requests_per_hour` | `int` | `1000` | `DEVOPS_CLI_ROADMAP_STAGE_GITHUB_REQUESTS_PER_HOUR` | The most GitHub requests that one stage Job sends in any one hour. A request that the hour has no room for waits. The Job counts its own requests, apart from the budget of the Service (`service.github_requests_per_hour`) (Bounds: >= 1) |
+| `stage.job` | `Union` | - | `DEVOPS_CLI_ROADMAP_STAGE_JOB` | The name of the stage Job that this process is the pod of. The Service sets it on each stage Job, and no other process sets it. At its end the Job writes its result to the job record of its item, and clears the check-out of the Service, only when the check-out names this Job. A pod that runs again in the same Job removes the branch that its own intent mark names at once |
+| `stage.job_deadline` | `Union` | - | `DEVOPS_CLI_ROADMAP_STAGE_JOB_DEADLINE` | The time at which the deadline of the stage Job of this pod ends, as an ISO 8601 time with its offset. The Service sets it on each stage Job. The Job cuts `time_budget_seconds` to this time less 1800 seconds |
+| `implement.filter` | `list` | `['status=ready', 'status=planned']` | `DEVOPS_CLI_ROADMAP_IMPLEMENT_FILTER` | The labels of the items that the implement job takes, as entries `family=value` over the families status, priority, type, value and effort: the values of one family are alternatives, and the families all apply; the job also takes only Ready and Planned items, and the item in progress of a Job that no round reported. `--filter` replaces the setting for one run |
+| `implement.effort` | `list` | `['low', 'medium']` | `DEVOPS_CLI_ROADMAP_IMPLEMENT_EFFORT` | The effort values of the implement job's passes, in order. The job takes an item of the first effort. It takes an item of the next effort only when no item of the first effort is selectable. Each value is `low`, `medium` or `high`, given once. A high-effort item stays out of the default set |
+| `implement.in_runner` | `bool` | `False` | `DEVOPS_CLI_ROADMAP_IMPLEMENT_IN_RUNNER` | Whether this process is the pod of a runner Job. Only then does `devops roadmap implement --confirm` run the agent. The shell of the agent is no security boundary: the runner is the sandbox, with a narrow token and no other credential. The Service pod and a workstation keep this false |
+| `implement.repair_rounds` | `int` | `3` | `DEVOPS_CLI_ROADMAP_IMPLEMENT_REPAIR_ROUNDS` | The most times that the agent of an implement or fix-checks Job gets the output of a failed hook of the repository back, to fix the cause in the same conversation. When no round is left, the run stops. 0 gives the agent no repair round. It is also the soft cap of the rounds of the step fix-checks (Bounds: >= 0) |
+| `implement.max_requests` | `int` | `500` | `DEVOPS_CLI_ROADMAP_IMPLEMENT_MAX_REQUESTS` | The most model requests of one run of the agent of a Job, its repair rounds included: the loop guard of the run. A run that reaches it stops with the class `limit_reached`. The settings load refuses a value above 4 times the default (Bounds: >= 1, <= 2000) |
+| `implement.max_tool_calls` | `int` | `1500` | `DEVOPS_CLI_ROADMAP_IMPLEMENT_MAX_TOOL_CALLS` | The most tool calls of one run of the agent of a Job, its repair rounds included: the loop guard of the run. A run that passes it stops. The settings load refuses a value above 4 times the default (Bounds: >= 1, <= 6000) |
+| `implement.step_time_limit_seconds` | `int` | `5400` | `DEVOPS_CLI_ROADMAP_IMPLEMENT_STEP_TIME_LIMIT_SECONDS` | The seconds that the agent of a fix-checks Job gets: the deadline of the Job is this limit and a margin. It must be above `command_timeout_seconds` and `request_timeout_seconds` (Bounds: >= 1) |
+| `implement.digest_clears_per_class` | `int` | `1` | `DEVOPS_CLI_ROADMAP_IMPLEMENT_DIGEST_CLEARS_PER_CLASS` | The most stops of one failure class that a new runner image clears for one item. Only a class whose default action is `retry` clears by digest. A stop at the limit stays Blocked until a trusted `implement: retry` comment. 0 turns the clear by digest off (Bounds: >= 0) |
+| `implement.digest_clears_per_item` | `int` | `3` | `DEVOPS_CLI_ROADMAP_IMPLEMENT_DIGEST_CLEARS_PER_ITEM` | The most stops of all classes that a new runner image clears for one item. A stop at the limit stays Blocked until a trusted `implement: retry` comment. 0 turns the clear by digest off (Bounds: >= 0) |
+| `implement.continuations_per_item` | `int` | `2` | `DEVOPS_CLI_ROADMAP_IMPLEMENT_CONTINUATIONS_PER_ITEM` | The most Jobs that the Service starts to continue the run of one item whose runner Job ended with no result. These are a pod that the kernel killed or evicted, a stalled Job that the Service ended, and a Job that no longer exists. Only a stop whose failure class has the default action `retry` is continued. An out-of-memory kill stops the continuation only when the log of the Job shows it. The new Job takes the branch from `origin`. Only `publish` pushes, at the end of a run, so a continuation runs every group of the Job that ended again. At the limit, the item stays Blocked until a trusted `implement: retry` comment or a new runner image that the digest rule accepts. 0 turns the continuation off (Bounds: >= 0) |
+| `implement.request_timeout_seconds` | `int` | `1200` | `DEVOPS_CLI_ROADMAP_IMPLEMENT_REQUEST_TIMEOUT_SECONDS` | The seconds that one model call of the agent of a Job may take: every send of the call and the read of its stream. A call that runs past it ends the run as stopped. Keep it above the router timeout of the LLM gateway (900 s in the stack), so the gateway can retry a stuck attempt or fall back first. It must not be above `step_time_limit_seconds` (Bounds: >= 1) |
+| `implement.command_timeout_seconds` | `int` | `1800` | `DEVOPS_CLI_ROADMAP_IMPLEMENT_COMMAND_TIMEOUT_SECONDS` | The seconds that one command of a Job may run: the install and each run of the hooks of the repository, and `uv lock` in a rebase. A command that runs past it stops the run or fails the check (Bounds: >= 1) |
+| `implement.deadline_stall_seconds` | `int` | `4200` | `DEVOPS_CLI_ROADMAP_IMPLEMENT_DEADLINE_STALL_SECONDS` | How long the log of a runner Job may stay unchanged before the Service ends the Job by its deadline. It must be above the longest wait in which the runner writes no line, such as a command (`command_timeout_seconds`) or a model call (`request_timeout_seconds`), and not above the extension (Bounds: >= 1) |
+| `implement.deadline_extension_seconds` | `int` | `5400` | `DEVOPS_CLI_ROADMAP_IMPLEMENT_DEADLINE_EXTENSION_SECONDS` | How far ahead of the last progress the Service keeps the deadline of a runner Job. A Job starts with this deadline, and each change of its log sets the deadline to the seconds since the start plus this step, up to the ceiling. It must not be below the stall, or the deadline would pass before the Service sees the stall (Bounds: >= 1) |
+| `implement.deadline_ceiling_seconds` | `int` | `14400` | `DEVOPS_CLI_ROADMAP_IMPLEMENT_DEADLINE_CEILING_SECONDS` | The longest deadline of a runner Job, in seconds, however much progress it makes. The admission policy `roadmap-service-jobs` refuses a deadline above 14400, so a value above that is refused here (Bounds: >= 1, <= 14400) |
+| `implement.max_parallel_jobs` | `int` | `1` | `DEVOPS_CLI_ROADMAP_IMPLEMENT_MAX_PARALLEL_JOBS` | The most implement Jobs that the Service creates for one repository at a time, each on a disjoint file set. 1 creates one Job at a time (Bounds: >= 1) |
+| `inbox.draft_days` | `int` | `7` | - | The age in days at which the inbox lists a draft of a job with no failed check. A newer draft with no failed check is not listed. (Bounds: >= 1) |
+| `inbox.wait_days` | `int` | `7` | - | The age in days at which the inbox marks a line as old. (Bounds: >= 1) |
+| `incident.interval_minutes` | `int` | `11` | `DEVOPS_CLI_ROADMAP_INCIDENT_INTERVAL_MINUTES` | The minutes from the start of a round of this row of the Service to the start of its next round, while its queue holds fewer items than `backlog_threshold`. Each round reads it again, so a change needs no restart (Bounds: >= 1) |
+| `incident.backlog_interval_minutes` | `Union` | - | `DEVOPS_CLI_ROADMAP_INCIDENT_BACKLOG_INTERVAL_MINUTES` | The minutes from the start of a round of this row to the start of its next round, while the queue that its last round counted holds `backlog_threshold` or more items. Empty by default, which turns the backlog rule off. It must not be above `interval_minutes` (Bounds: >= 1) |
+| `incident.backlog_threshold` | `Union` | - | `DEVOPS_CLI_ROADMAP_INCIDENT_BACKLOG_THRESHOLD` | The count of items in the queue of this row from which the row runs at `backlog_interval_minutes`. The row counts its queue from the listing that its round reads. Empty by default, which turns the backlog rule off (Bounds: >= 1) |
+| `incident.mode` | `Literal` | `plan` | `DEVOPS_CLI_ROADMAP_INCIDENT_MODE` | Mode of the incident job (`off`, `plan`, or `on`); starts in `plan` |
+| `incident.alertmanager_url` | `Union` | - | `DEVOPS_CLI_ROADMAP_INCIDENT_ALERTMANAGER_URL` | Base URL of Alertmanager API v2 for active alert and silence polling |
+| `incident.env_tree_repo` | `Union` | - | `DEVOPS_CLI_ROADMAP_INCIDENT_ENV_TREE_REPO` | Environment tree repository (`owner/name`) whose `k8s/` commits feed incident timelines |
+| `incident.triggers.burn_rate` | `float` | `13.44` | `DEVOPS_CLI_ROADMAP_INCIDENT_TRIGGERS_BURN_RATE` | 1h SLO burn rate (x) at or above which an incident fires when held for `burn_rate_hours` with >= `min_events` events (Bounds: > 0) |
+| `incident.triggers.burn_rate_hours` | `float` | `1.0` | `DEVOPS_CLI_ROADMAP_INCIDENT_TRIGGERS_BURN_RATE_HOURS` | Minimum hours an SLO burn rate must stay at or above `burn_rate` (Bounds: > 0) |
+| `incident.triggers.min_events` | `int` | `20` | `DEVOPS_CLI_ROADMAP_INCIDENT_TRIGGERS_MIN_EVENTS` | Minimum total events required before SLO burn-rate or budget triggers fire (Bounds: >= 1) |
+| `incident.triggers.budget_used_percent` | `float` | `50.0` | `DEVOPS_CLI_ROADMAP_INCIDENT_TRIGGERS_BUDGET_USED_PERCENT` | Percentage of 28-day SLO error budget used at or above which an incident fires (Bounds: > 0, <= 100) |
+| `incident.triggers.critical_alert_minutes` | `float` | `30.0` | `DEVOPS_CLI_ROADMAP_INCIDENT_TRIGGERS_CRITICAL_ALERT_MINUTES` | Minimum active minutes of an unsilenced critical alert or NodeNotReady alert (Bounds: > 0) |
+| `incident.triggers.red_required_check` | `bool` | `True` | `DEVOPS_CLI_ROADMAP_INCIDENT_TRIGGERS_RED_REQUIRED_CHECK` | Whether a failed required check on `main` opens an incident issue |
+| `incident.triggers.revert_on_main` | `bool` | `True` | `DEVOPS_CLI_ROADMAP_INCIDENT_TRIGGERS_REVERT_ON_MAIN` | Whether a revert commit on `main` opens an incident issue |
+| `intake.interval_minutes` | `int` | `29` | `DEVOPS_CLI_ROADMAP_INTAKE_INTERVAL_MINUTES` | The minutes from the start of a round of this row of the Service to the start of its next round, while its queue holds fewer items than `backlog_threshold`. Each round reads it again, so a change needs no restart (Bounds: >= 1) |
+| `intake.backlog_interval_minutes` | `Union` | - | `DEVOPS_CLI_ROADMAP_INTAKE_BACKLOG_INTERVAL_MINUTES` | The minutes from the start of a round of this row to the start of its next round, while the queue that its last round counted holds `backlog_threshold` or more items. Empty by default, which turns the backlog rule off. It must not be above `interval_minutes` (Bounds: >= 1) |
+| `intake.backlog_threshold` | `Union` | - | `DEVOPS_CLI_ROADMAP_INTAKE_BACKLOG_THRESHOLD` | The count of items in the queue of this row from which the row runs at `backlog_interval_minutes`. The row counts its queue from the listing that its round reads. Empty by default, which turns the backlog rule off (Bounds: >= 1) |
+| `intake.jev` | `Literal` | `off` | `DEVOPS_CLI_ROADMAP_INTAKE_JEV` | What TypeSafe Jev (typesafe/jev-1.14) does in intake (ADR 0044). `off` makes no Jev request. `shadow` keeps the triage model for every label and every flag, asks Jev the same fields (one request for each candidate), and records each Jev answer, its probability and the triage answer in the job record of the issue. `on` lets Jev decide the type, the priority, the Value, the Effort and the duplicate flags, and a Jev error, a timeout or a low confidence leaves the proposal to the triage model. Read the shadow records with `devops roadmap eval jev --from-shadow` before you set `on` |
+| `metrics.interval_minutes` | `int` | `13` | `DEVOPS_CLI_ROADMAP_METRICS_INTERVAL_MINUTES` | The minutes from the start of a round of this row of the Service to the start of its next round. Each round reads it again, so a change needs no restart (Bounds: >= 1) |
+| `fix_conflict.interval_minutes` | `int` | `37` | `DEVOPS_CLI_ROADMAP_FIX_CONFLICT_INTERVAL_MINUTES` | The minutes from the start of a round of this row of the Service to the start of its next round, while its queue holds fewer items than `backlog_threshold`. Each round reads it again, so a change needs no restart (Bounds: >= 1) |
+| `fix_conflict.backlog_interval_minutes` | `Union` | - | `DEVOPS_CLI_ROADMAP_FIX_CONFLICT_BACKLOG_INTERVAL_MINUTES` | The minutes from the start of a round of this row to the start of its next round, while the queue that its last round counted holds `backlog_threshold` or more items. Empty by default, which turns the backlog rule off. It must not be above `interval_minutes` (Bounds: >= 1) |
+| `fix_conflict.backlog_threshold` | `Union` | - | `DEVOPS_CLI_ROADMAP_FIX_CONFLICT_BACKLOG_THRESHOLD` | The count of items in the queue of this row from which the row runs at `backlog_interval_minutes`. The row counts its queue from the listing that its round reads. Empty by default, which turns the backlog rule off (Bounds: >= 1) |
+| `fix_conflict.mode` | `Literal` | `plan` | `DEVOPS_CLI_ROADMAP_FIX_CONFLICT_MODE` | What the watch row does for a bot pull request with a conflict (#5028): 'off', 'plan', or 'on'. |
+| `fix_conflict.tier1_mode` | `Literal` | `on` | `DEVOPS_CLI_ROADMAP_FIX_CONFLICT_TIER1_MODE` | Mode for tier 1 (deterministic, no model call) conflict fixes: 'off', 'plan', or 'on'. |
+| `fix_conflict.soft_cap_rounds` | `int` | `2` | `DEVOPS_CLI_ROADMAP_FIX_CONFLICT_SOFT_CAP_ROUNDS` | Soft cap of fix rounds for each pull request. (Bounds: >= 1) |
+| `fix_conflict.hard_cap_rounds` | `int` | `4` | `DEVOPS_CLI_ROADMAP_FIX_CONFLICT_HARD_CAP_ROUNDS` | Hard cap of fix rounds for each pull request. (Bounds: >= 1) |
+| `fix_conflict.token_budget` | `int` | `2000000` | `DEVOPS_CLI_ROADMAP_FIX_CONFLICT_TOKEN_BUDGET` | Maximum new tokens per fix-conflict Job (#5028). (Bounds: >= 1) |
+| `fix_conflict.max_wait_minutes` | `int` | `360` | `DEVOPS_CLI_ROADMAP_FIX_CONFLICT_MAX_WAIT_MINUTES` | Maximum minutes a waiting fix-conflict Job holds a model slot before deletion (#5028). (Bounds: >= 1) |
+| `fix_checks.mode` | `Literal` | `plan` | `DEVOPS_CLI_ROADMAP_FIX_CHECKS_MODE` | What the watch row of the Service does with a bot pull request whose required check fails, when the name of the check gives the class test, lint or types (#5027, ADR 0048). `off` starts no Job. `plan` starts one fix-checks Job from CronJob devops-cli-runner that runs `devops roadmap step fix-checks` without `--confirm`: the Job logs the action that it would take and writes nothing. `on` starts the Job with `--confirm`, so it repairs the check and pushes. A fix Job counts against `roadmap.model_jobs` and goes before a new implement or stage Job. The mode also rules the ready path of a delivery draft that a fix Job repaired or whose implement Job ended at the draft (#6559): `off` and `plan` leave the draft a draft, and only `on` marks it ready |
+| `fix_checks.max_wait_minutes` | `int` | `360` | `DEVOPS_CLI_ROADMAP_FIX_CHECKS_MAX_WAIT_MINUTES` | The longest time that a fix-checks Job waits suspended for a place of `roadmap.model_jobs` (#6018). The watch row of each repository deletes a waiting fix Job that is older, also the Job of a repository that left `service.repos`, and writes a log line. Such a Job holds no place. Keep it above 240, the cap of the deadline of a running model Job, so that a working watch row resumes each fix Job first (Bounds: >= 1) |
+| `open.interval_minutes` | `int` | `7` | `DEVOPS_CLI_ROADMAP_OPEN_INTERVAL_MINUTES` | The minutes from the start of a round of this row of the Service to the start of its next round, while its queue holds fewer items than `backlog_threshold`. Each round reads it again, so a change needs no restart (Bounds: >= 1) |
+| `open.backlog_interval_minutes` | `Union` | - | `DEVOPS_CLI_ROADMAP_OPEN_BACKLOG_INTERVAL_MINUTES` | The minutes from the start of a round of this row to the start of its next round, while the queue that its last round counted holds `backlog_threshold` or more items. Empty by default, which turns the backlog rule off. It must not be above `interval_minutes` (Bounds: >= 1) |
+| `open.backlog_threshold` | `Union` | - | `DEVOPS_CLI_ROADMAP_OPEN_BACKLOG_THRESHOLD` | The count of items in the queue of this row from which the row runs at `backlog_interval_minutes`. The row counts its queue from the listing that its round reads. Empty by default, which turns the backlog rule off (Bounds: >= 1) |
+| `open.mode` | `Literal` | `plan` | `DEVOPS_CLI_ROADMAP_OPEN_MODE` | What the row open of the Service does with a pushed branch that the job record of an open item names and that has no pull request (#5974). `off` sends no request. `plan` logs each branch that the row would open, and writes nothing. `on` runs the open step for each branch: the step gives a title that ships the diff, sets the labels, and opens the draft pull request. The command `devops roadmap step open` acts in every mode |
+| `pages_health.mode` | `Literal` | `plan` | `DEVOPS_CLI_ROADMAP_PAGES_HEALTH_MODE` | Mode of `devops roadmap step pages-health` (`off`, `plan`, or `on`). `off` sends no request; `plan` inspects Pages health without writing; `on` reconciles finding issues when `--confirm` is passed |
+| `docs_audit.mode` | `Literal` | `plan` | `DEVOPS_CLI_ROADMAP_DOCS_AUDIT_MODE` | Mode of `devops roadmap step docs-audit` (`off`, `plan`, or `on`). `off` sends no request; `plan` inspects repository docs without writing; `on` reconciles finding issues when `--confirm` is passed |
+| `grade_check.mode` | `Literal` | `plan` | `DEVOPS_CLI_ROADMAP_GRADE_CHECK_MODE` | Mode of `devops roadmap step grade-check` (`off`, `plan`, or `on`). `off` sends no request; `plan` evaluates held grades and logs would-be writes; `on` files, edits, and closes workflow grade issues when `--confirm` is passed |
+| `review.toolset` | `Literal` | `base` | `DEVOPS_CLI_ROADMAP_REVIEW_TOOLSET` | The tools of a review step: `base` is the tools that the job holds today |
+| `review.mode` | `Literal` | `plan` | `DEVOPS_CLI_ROADMAP_REVIEW_MODE` | What the step `devops roadmap step review` does (ADR 0048). `off` sends no request. `plan` reads the facts of the pull request, asks the model when the facts leave the verdict open, logs the verdict and the action, and writes nothing, also with `--confirm`. `on` with `--confirm` writes the verdict label and one COMMENT review and takes the next action: mark the draft ready, leave the due fix, or close the pull request and return the item |
+| `review.rounds` | `int` | `3` | `DEVOPS_CLI_ROADMAP_REVIEW_ROUNDS` | The most verdicts that the step review writes on one pull request. A pull request with this many verdicts gets one comment that leaves it for a person, and no model call. The settings load refuses a value above 4 times the default (Bounds: >= 1, <= 12) |
+| `review.token_budget` | `int` | `16000000` | `DEVOPS_CLI_ROADMAP_REVIEW_TOKEN_BUDGET` | The most new tokens that the model of one review may use, summed over the attempts of its structured reply. Before the call the step counts the tokens of the request, and at the cap it stops with the class `limit_reached` and names this setting (Bounds: >= 1) |
+| `review.infra_wait_hours` | `int` | `6` | `DEVOPS_CLI_ROADMAP_REVIEW_INFRA_WAIT_HOURS` | The hours that the step review waits on a head whose only failed checks are of CI infrastructure. Each wait logs one line. With `--confirm` in the mode `on`, the step records the time of the first wait of the head, and after this many hours it comments once that a person must run the check again, and gives no verdict (Bounds: >= 1) |
+| `project_review.namespaces` | `list` | `['agents', 'argo-workflows', 'argocd', 'cert-manager', 'cloudflared', 'cnpg-system', 'devops', 'gitea', 'llm', 'logging', 'mattermost', 'mattermost-operator', 'monitoring', 'object-store', 'otel']` | `DEVOPS_CLI_ROADMAP_PROJECT_REVIEW_NAMESPACES` | The project namespaces whose workloads the project review `devops roadmap review run` can name. Each `rows` fact of the catalog that groups or joins by `namespace` or `pod` reads only these namespaces: the placeholder `{namespaces}` gives the names joined with `|`. A `scalar` fact can count the workloads of all namespaces. A `rows` fact gives `error` when a row holds a namespace label outside these namespaces, or a workload label such as `pod` and no `namespace`. The default is the namespaces of the manifests of devops-cli. The settings load refuses an empty list, because an empty list would read the workloads of all projects, and a name that is not an RFC 1123 label |
+| `project_review.incident_triggers.burn_rate` | `float` | `14.4` | `DEVOPS_CLI_ROADMAP_PROJECT_REVIEW_INCIDENT_TRIGGERS_BURN_RATE` | The 1 h SLO burn rate (x) at or above which an incident starts when held for `burn_rate_hours` with at least `min_events` events in the window (owner value 2026-11-11: 14.4) (Bounds: > 0) |
+| `project_review.incident_triggers.burn_rate_hours` | `float` | `1.0` | `DEVOPS_CLI_ROADMAP_PROJECT_REVIEW_INCIDENT_TRIGGERS_BURN_RATE_HOURS` | The hours an SLO burn rate must stay at or above `burn_rate` to start an incident (owner value 2026-11-11: 1.0) (Bounds: > 0) |
+| `project_review.incident_triggers.min_events` | `int` | `20` | `DEVOPS_CLI_ROADMAP_PROJECT_REVIEW_INCIDENT_TRIGGERS_MIN_EVENTS` | The minimum total events in an SLO window required before burn-rate or budget-used triggers fire; fewer events mark the SLO `low sample` (owner value 2026-11-11: 20) (Bounds: >= 1) |
+| `project_review.incident_triggers.budget_used_percent` | `float` | `50.0` | `DEVOPS_CLI_ROADMAP_PROJECT_REVIEW_INCIDENT_TRIGGERS_BUDGET_USED_PERCENT` | The percentage of an SLO error budget used in the window at or above which an incident starts when the SLO holds at least `min_events` events (owner value 2026-11-11: 50.0) (Bounds: > 0, <= 100) |
+| `project_review.incident_triggers.critical_alert_minutes` | `float` | `30.0` | `DEVOPS_CLI_ROADMAP_PROJECT_REVIEW_INCIDENT_TRIGGERS_CRITICAL_ALERT_MINUTES` | The firing minutes of a critical alert or `NodeNotReady` series in the review window at or above which an incident starts (owner value 2026-11-11: 30.0) (Bounds: > 0) |
+| `project_review.incident_triggers.revert_on_main` | `bool` | `True` | `DEVOPS_CLI_ROADMAP_PROJECT_REVIEW_INCIDENT_TRIGGERS_REVERT_ON_MAIN` | Whether a revert commit on `main` in the review window starts an incident section (owner value 2026-11-11: true) |
+| `project_review.narrative_max_cost_usd` | `float` | `0.05` | `DEVOPS_CLI_ROADMAP_PROJECT_REVIEW_NARRATIVE_MAX_COST_USD` | Maximum allowed estimated USD cost for a single project review narrative run (#4726) (Bounds: > 0) |
+| `project_review.job_deadline_seconds` | `float` | `1800.0` | `DEVOPS_CLI_ROADMAP_PROJECT_REVIEW_JOB_DEADLINE_SECONDS` | Run deadline in seconds for the project review job; model timeout stays strictly shorter (#4726) (Bounds: > 0) |
+| `refine.interval_minutes` | `int` | `7` | `DEVOPS_CLI_ROADMAP_REFINE_INTERVAL_MINUTES` | The minutes from the start of a round of this row of the Service to the start of its next round, while its queue holds fewer items than `backlog_threshold`. Each round reads it again, so a change needs no restart (Bounds: >= 1) |
+| `refine.backlog_interval_minutes` | `Union` | - | `DEVOPS_CLI_ROADMAP_REFINE_BACKLOG_INTERVAL_MINUTES` | The minutes from the start of a round of this row to the start of its next round, while the queue that its last round counted holds `backlog_threshold` or more items. Empty by default, which turns the backlog rule off. It must not be above `interval_minutes` (Bounds: >= 1) |
+| `refine.backlog_threshold` | `Union` | - | `DEVOPS_CLI_ROADMAP_REFINE_BACKLOG_THRESHOLD` | The count of items in the queue of this row from which the row runs at `backlog_interval_minutes`. The row counts its queue from the listing that its round reads. Empty by default, which turns the backlog rule off (Bounds: >= 1) |
+| `research.max_calls_per_run` | `int` | `20` | `DEVOPS_CLI_ROADMAP_RESEARCH_MAX_CALLS_PER_RUN` | The most ask-mode research tool calls one roadmap run may make (Bounds: >= 1) |
+| `research.answer_expiry_days` | `int` | `30` | `DEVOPS_CLI_ROADMAP_RESEARCH_ANSWER_EXPIRY_DAYS` | The days a research answer stays fresh in the index before a refresh (Bounds: >= 1) |
+| `resolve.mode` | `Literal` | `plan` | `DEVOPS_CLI_ROADMAP_RESOLVE_MODE` | Mode of the scheduled `roadmap-resolve` workflow (`off`, `plan`, or `on`); starts in `plan` until the gold-set gate passes |
+| `resolve.repos` | `list` | `[]` | `DEVOPS_CLI_ROADMAP_RESOLVE_REPOS` | Repositories scanned by the scheduled `roadmap-resolve` workflow, matching `service.repos` |
+| `resolve.limit` | `int` | `5` | `DEVOPS_CLI_ROADMAP_RESOLVE_LIMIT` | Maximum number of eligible items processed per scheduled `roadmap-resolve` run (Bounds: >= 1) |
+| `resolve.max_questions` | `int` | `6` | `DEVOPS_CLI_ROADMAP_RESOLVE_MAX_QUESTIONS` | The most open questions of one item that one run of `devops roadmap resolve` answers, in the order of the item. A later question waits for a later run. The settings load refuses a value above 4 times the default (Bounds: >= 1, <= 24) |
+| `resolve.max_tool_calls` | `int` | `60` | `DEVOPS_CLI_ROADMAP_RESOLVE_MAX_TOOL_CALLS` | The most model requests, and the most tool calls, of the answer run of one item. A run that reaches the limit stops, and the item gets no answer in that run. The settings load refuses a value above 4 times the default (Bounds: >= 1, <= 240) |
+| `resolve.max_tokens` | `int` | `400000` | `DEVOPS_CLI_ROADMAP_RESOLVE_MAX_TOKENS` | The most tokens of the answer run of one item. A run that reaches the limit stops, and the item gets no answer in that run. The settings load refuses a value above 4 times the default (Bounds: >= 1, <= 1600000) |
+| `resolve.run_cap_usd` | `float` | `0.1` | `DEVOPS_CLI_ROADMAP_RESOLVE_RUN_CAP_USD` | The most USD that one run of `devops roadmap resolve` spends on model calls. The run stops before a model call that would take its spend above the cap. It is a hard ceiling (ADR 0048): the settings load refuses a value above the default, so a higher cap is a pull request that gives the spend for each success (Bounds: > 0, <= 0.1) |
+| `model_jobs` | `int` | `2` | `DEVOPS_CLI_ROADMAP_MODEL_JOBS` | The most model Jobs that run at once in the cluster, for every repository together: the implement, stage and fix-checks Jobs (#5027, ADR 0049). A fix-checks Job that finds no free place is created suspended, and the implement and stage rows leave its place free, so a fix Job goes before a new implement or stage Job. `roadmap.stage.jobs` and the one implement Job of each repository still hold inside this limit (Bounds: >= 1) |
+| `mcp.url` | `Union` | - | `DEVOPS_CLI_ROADMAP_MCP_URL` | The base URL of the remote role-scoped MCP server |
+| `mcp.timeout_seconds` | `float` | `30.0` | `DEVOPS_CLI_ROADMAP_MCP_TIMEOUT_SECONDS` | The timeout in seconds for a remote MCP tool call (Bounds: > 0) |
 | `skip_authors` | `list` | `['dan-petty-renovate[bot]']` | `DEVOPS_CLI_ROADMAP_SKIP_AUTHORS` | The logins of the bots whose issues no roadmap row takes, such as `dan-petty-renovate[bot]`, the bot of the Renovate App: its Dependency Dashboard is a tracking issue that Renovate writes again each run, no work item (#6038). Such an issue is no Item and no Candidate. A login matches only when it is equal, and an empty list skips no author |
-| `stall` | `RoadmapStallConfig` | `hours=24` | - | - |
-| `state` | `RoadmapStateConfig` | `url=None username=None` | - | - |
-| `verdict_partial_score` | `float` | `0.5` | `DEVOPS_CLI_ROADMAP_VERDICT_PARTIAL_SCORE` | The score of the verdict needs fix in the verdict score of stage and implement that `devops roadmap eval grades` gives. Mergeable scores 1, and a discard of the work of the job scores 0 |
+| `stall.hours` | `int` | `24` | `DEVOPS_CLI_ROADMAP_STALL_HOURS` | The hours an item may stay in a phase before the stall alert fires (Bounds: > 0) |
+| `state.url` | `Union` | - | `DEVOPS_CLI_ROADMAP_STATE_URL` | The Valkey endpoint of the shared state of the roadmap jobs, such as `valkey://valkey-roadmap.devops.svc.cluster.local:6379/0`, in the form of `valkey.url`. With no value, a process has no shared roadmap state, and each read of it is a miss. The URL holds no password: `roadmap.state.password` is in the OS keyring |
+| `state.username` | `Union` | - | `DEVOPS_CLI_ROADMAP_STATE_USER` | The ACL user that a client of the roadmap state Valkey sends, such as `brain` or `agent`. The default user of that Valkey is off, so a client with no user reads nothing |
+| `verdict_partial_score` | `float` | `0.5` | `DEVOPS_CLI_ROADMAP_VERDICT_PARTIAL_SCORE` | The score of the verdict needs fix in the verdict score of stage and implement that `devops roadmap eval grades` gives. Mergeable scores 1, and a discard of the work of the job scores 0 (Bounds: >= 0.0, <= 1.0) |
 | `decisions` | `dict` | `{}` | `DEVOPS_CLI_ROADMAP_DECISIONS` | The mode of each decision point of the roadmap jobs (ADR 0044, #4847), by the name of the point, as a JSON object such as `{"brain.reference_relevance": "shadow"}`. `off` runs nothing. `rule` runs the deterministic rule and guards without a cuts file and records any configured model answers without acting. `shadow` runs the resolver chain (guards, proven rule, then the model of `ai.decision_model`, then the current behavior), records its band and the real result, and changes nothing. `on` lets the band act once fitted cuts pass the fit bar. A point that is not in the mapping is off. A key that names no registered point stops the settings from loading. A point in `shadow` or in `on` needs a cuts file in the repository for its fitted cuts, and the load stops when the file is absent |
-| `model_trials` | `list` | `[]` | `DEVOPS_CLI_ROADMAP_MODEL_TRIALS` | Model-tier trials for roadmap workflows (#5177). Each entry names `task`, `candidate`, `mode` (`shadow` or `share`), `share`, `min_attempts`, `max_days`, and `reason` (`local` or `frontier`). Defaults to empty (no active trial) |
+| `model_trials.task` | `str` | - | - | Task name under `ai.tasks` or `decision_model` |
+| `model_trials.candidate` | `str` | - | - | Candidate gateway model or route |
+| `model_trials.mode` | `TrialMode` | - | - | `shadow` (record beside current) or `share` (route share) |
+| `model_trials.share` | `float` | - | - | Share of items routed to `candidate` when `mode` is `share` (Bounds: >= 0.0, <= 1.0) |
+| `model_trials.min_attempts` | `int` | - | - | Minimum attempts per arm before statistical comparison unless `max_days` elapses (Bounds: >= 1) |
+| `model_trials.max_days` | `int` | - | - | Maximum trial duration in days before statistical evaluation runs (Bounds: >= 1) |
+| `model_trials.reason` | `TrialReason` | - | - | Tier rationale (`local` requires grade 80 and <=25% cost/time increase; `frontier` holds current grade) |
+| `model_trials.name` | `Union` | - | - | Optional explicit trial identifier logged as `trial=<name>` |
 
 ## Research Configuration (`research`)
 
@@ -346,9 +728,10 @@ research configuration settings.
 
 | Option | Type | Default | Environment Variable | Description |
 |---|---|---|---|---|
-| `judge` | `ResearchJudgeConfig` | `record_limit=50 daily_token_limit=500000` | - | - |
-| `max_requests_per_sweep` | `int` | `50` | `DEVOPS_CLI_RESEARCH_MAX_REQUESTS_PER_SWEEP` | Maximum HTTP requests to endoflife.date per research sweep |
-| `max_candidates_per_sweep` | `int` | `10` | `DEVOPS_CLI_RESEARCH_MAX_CANDIDATES_PER_SWEEP` | Maximum actionable findings filed as intake candidates per research sweep |
+| `judge.record_limit` | `int` | `50` | `DEVOPS_CLI_RESEARCH_JUDGE_RECORD_LIMIT` | Maximum number of records to evaluate during a single research sweep (Bounds: >= 1) |
+| `judge.daily_token_limit` | `int` | `500000` | `DEVOPS_CLI_RESEARCH_JUDGE_DAILY_TOKEN_LIMIT` | Daily token limit for research judge evaluations (Bounds: >= 1) |
+| `max_requests_per_sweep` | `int` | `50` | `DEVOPS_CLI_RESEARCH_MAX_REQUESTS_PER_SWEEP` | Maximum HTTP requests to endoflife.date per research sweep (Bounds: >= 1) |
+| `max_candidates_per_sweep` | `int` | `10` | `DEVOPS_CLI_RESEARCH_MAX_CANDIDATES_PER_SWEEP` | Maximum actionable findings filed as intake candidates per research sweep (Bounds: >= 1) |
 
 ## Firecrawl Configuration (`firecrawl`)
 
@@ -382,10 +765,14 @@ The infra repos that `devops infra` manages, each with its agent access level, a
 
 | Option | Type | Default | Environment Variable | Description |
 |---|---|---|---|---|
-| `plan_max_age_hours` | `int` | `24` | `DEVOPS_CLI_INFRA_PLAN_MAX_AGE_HOURS` | The age in hours after which a plan of an infra repo is too old to apply |
-| `drain_timeout_seconds` | `int` | `180` | `DEVOPS_CLI_INFRA_DRAIN_TIMEOUT_SECONDS` | The time in seconds that the drain of one node may take. A pod on the node with a longer grace period makes the bound its grace period and 60 s more |
-| `node_ready_timeout_seconds` | `int` | `900` | `DEVOPS_CLI_INFRA_NODE_READY_TIMEOUT_SECONDS` | The longest time in seconds that `devops infra` waits for a node to be Ready again |
-| `repos` | `list` | `[]` | - | The infra repos, each with operational keys only: `repo` (owner/name), `path`, `kube_context`, `ssh_key_prefix` and `agent_access` (`none`, `plan`, `safe` or `full`; `none` when absent). The facts of a repository are in its project profile, `.devops/project.toml`. `devops infra onboard` writes an entry |
+| `plan_max_age_hours` | `int` | `24` | `DEVOPS_CLI_INFRA_PLAN_MAX_AGE_HOURS` | The age in hours after which a plan of an infra repo is too old to apply (Bounds: > 0) |
+| `drain_timeout_seconds` | `int` | `180` | `DEVOPS_CLI_INFRA_DRAIN_TIMEOUT_SECONDS` | The time in seconds that the drain of one node may take. A pod on the node with a longer grace period makes the bound its grace period and 60 s more (Bounds: > 0) |
+| `node_ready_timeout_seconds` | `int` | `900` | `DEVOPS_CLI_INFRA_NODE_READY_TIMEOUT_SECONDS` | The longest time in seconds that `devops infra` waits for a node to be Ready again (Bounds: > 0) |
+| `repos.repo` | `str` | - | - | The GitHub repository of the infra repo, as owner/name |
+| `repos.path` | `Union` | - | - | The local checkout of the repository. Unset, it is `<repos.base_dir>/<owner>/<name>` |
+| `repos.kube_context` | `Union` | - | - | The context of the local kubeconfig for the cluster whose nodes are hosts of the repository |
+| `repos.ssh_key_prefix` | `str` | - | - | The `devops ssh` prefix of the local private key that Ansible connects with |
+| `repos.agent_access` | `AgentAccess` | - | - | What an agent may do on the hosts of the repository. `none`: read local files and settings, and run a dry run. `plan`: also check host state and plan, which reach the hosts. `safe`: also apply a plan with no disruptive task and no task that check mode skipped, and uncordon a node. `full`: also apply any plan, and drain, restart or reboot one node at a time. A person may do everything. Only a person sets a level above `none` |
 
 ## Content Store (`store`)
 
@@ -403,8 +790,10 @@ tf configuration settings.
 
 | Option | Type | Default | Environment Variable | Description |
 |---|---|---|---|---|
-| `stacks` | `list` | `[]` | - | OpenTofu stacks and their agent access level (`plan` or `apply`) |
-| `github_reader` | `TFGitHubReaderConfig` | `app_id=None installation_id=None` | - | - |
+| `stacks.path` | `str` | - | - | Relative or trailing directory path of the OpenTofu stack, such as `tf/github/dan-petty` |
+| `stacks.agent_access` | `Union` | - | - | What an agent may do on this stack: `plan` or `apply`. Defaults to `plan` for `tf/github` stacks and `None` (no restriction) for other stacks. A person may do everything |
+| `github_reader.app_id` | `Union` | - | `DEVOPS_CLI_TF_GITHUB_READER_APP_ID` | ID of the `devops-settings-reader` GitHub App used for agent `tf plan` runs in `tf/github` (Bounds: > 0) |
+| `github_reader.installation_id` | `Union` | - | `DEVOPS_CLI_TF_GITHUB_READER_INSTALLATION_ID` | Installation ID of `devops-settings-reader` on the target owner for agent `tf plan` runs in `tf/github` (Bounds: > 0) |
 
 ## Output Configuration (`output`)
 

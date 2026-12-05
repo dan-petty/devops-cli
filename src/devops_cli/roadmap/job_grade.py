@@ -249,7 +249,9 @@ def measure_grade(
 
 
 def render_grade_table() -> str:
-    """The grade table as Markdown, for `docs/roadmap/job-success.md`."""
+    """The grade table and trend thresholds as Markdown, for `docs/roadmap/job-success.md`."""
+    from devops_cli.roadmap import job_grade_report as report
+
     lines = [
         "| Grade | Rule | Name | Action | Efficiency work |",
         "| :--- | :--- | :--- | :--- | :--- |",
@@ -259,6 +261,20 @@ def render_grade_table() -> str:
         f"{policy.efficiency} |"
         for policy in GRADE_POLICIES
     ]
+    windows = ", ".join(f"`{window.value}`" for window in report.TREND_WINDOWS)
+    lines.extend(
+        [
+            "",
+            f"- **Grade floor**: `{MIN_ATTEMPTS}` non-infrastructure attempts minimum.",
+            f"- **Trend windows**: {windows}.",
+            f"- **Signals**: `{report.BROKEN_ATTEMPTS}` attempts or more with no success in "
+            f"`{GradeWindow.H6.value}` triggers `broken`; infrastructure share above "
+            f"`{report.INFRA_SHARE:.0%}` across `{report.INFRA_ATTEMPTS}` or more attempts in "
+            f"`{GradeWindow.H24.value}` triggers `infra`.",
+            f"- **Versions & classes**: shows versions with `{report.MIN_VERSION_ATTEMPTS}` or "
+            f"more attempts and the top `{report.TOP_CLASSES}` non-infrastructure failure classes.",
+        ]
+    )
     return "\n".join(lines)
 
 

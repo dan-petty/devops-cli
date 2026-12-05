@@ -59,6 +59,8 @@ _LINE_LOGGERS: Final[tuple[str, ...]] = ("devops_cli.roadmap.round_log", __name_
 
 # A name that a line may hold: an enum value, a class name or a count name of the job.
 _NAME: Final = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+NAME_CHARSET_PATTERN: Final = _NAME.pattern
+JOB_RESULTS_MARKER: Final = "JOB_RESULTS"
 # Served model and gateway route names may contain `:` or `/` up to 128 chars (#5176).
 _MODEL_NAME: Final = re.compile(r"[A-Za-z0-9_.:/-]{1,128}")
 _MODEL_NAME_FIELDS: Final[frozenset[str]] = frozenset({"model", "route"})
@@ -597,12 +599,159 @@ def job_lines_to_stderr() -> Iterator[None]:
             each.setLevel(level)
 
 
+@dataclass(frozen=True)
+class JobResultContract:
+    """Contract row describing how one roadmap job writes result lines (#5534)."""
+
+    job: RoadmapJob
+    source: str
+    results: str
+    counts_and_names: str
+    intended_notes: str = ""
+
+
+JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
+    JobResultContract(
+        job=RoadmapJob.STAGE,
+        source="Each item tried by a stage Job or round; check-in writer or recovered failed end.",
+        results="`staged`, `needs_split`, `failed`, `degenerate`",
+        counts_and_names="`plan_calls`, `tokens`, `seconds`, `plan` (pull number on `staged`)",
+    ),
+    JobResultContract(
+        job=RoadmapJob.IMPLEMENT,
+        source="Each runner Job reported by the implement row (or `watch` stop on stale drafts).",
+        results="`drafted`, `yielded`, `stopped`",
+        counts_and_names="`repair_rounds`, `extensions`, `tokens`, `seconds`, `pull` (`row=watch` on stop)",
+    ),
+    JobResultContract(
+        job=RoadmapJob.REFINE,
+        source="Each item processed by a refine round (first key refusal logs `error` and stops).",
+        results="Next step of the item or `error`",
+        counts_and_names="`tries`; `failed_<n>` for failed form/gate checks on job failure",
+    ),
+    JobResultContract(
+        job=RoadmapJob.REFINE_JUDGE,
+        source="Each model review of a bot-opened Ready proposal.",
+        results="`approved`, `refused`",
+        counts_and_names="`round`, `findings`, `body_hash`",
+        intended_notes="each verdict that holds (before a `status/planned` or `status/new` reset)",
+    ),
+    JobResultContract(
+        job=RoadmapJob.ALTERNATIVES,
+        source="Each written check or failed alternatives check.",
+        results="Verdict, `refused`, or `failed`",
+        counts_and_names="`searches`, `returns`, `reason`",
+    ),
+    JobResultContract(
+        job=RoadmapJob.INTAKE,
+        source="Each candidate written by an intake round.",
+        results="`placed`, `duplicate`, `skipped`, `failed`",
+        counts_and_names="`fallbacks`",
+    ),
+    JobResultContract(
+        job=RoadmapJob.FIX_CHECKS,
+        source="Each finished fix-checks Job reported by the watch row.",
+        results="`repaired`, `rebased`, `ready`, `stopped`, `skipped`, `wait`, `failed`, `none`, `error`, `deadline`",
+        counts_and_names="`attempt`, `seconds`, `end`",
+    ),
+    JobResultContract(
+        job=RoadmapJob.FIX_CONFLICT,
+        source="Each finished fix-conflict Job reported by the watch row.",
+        results="`resolved`, `no_conflict`, `refused`, `stopped`, `failed`, `none`, `error`, `deadline`",
+        counts_and_names="`attempt`, `seconds`, `end`",
+    ),
+    JobResultContract(
+        job=RoadmapJob.RETITLE,
+        source="Each item decided by the retitle job.",
+        results="`retitled`, `kept`, `failed`",
+        counts_and_names="none",
+    ),
+    JobResultContract(
+        job=RoadmapJob.REVIEW,
+        source="Each `review` step call that records a verdict or fails a model call.",
+        results="`judged`, `failed`",
+        counts_and_names="`round`, `model_calls`; `kind`, `mode`, `verdict`, `source`",
+    ),
+    JobResultContract(
+        job=RoadmapJob.JEV,
+        source="Each Jev decision request from a decision point or `ask-jev`.",
+        results="`decided`, `failed_open`",
+        counts_and_names="`retries`; `point`, `answer`",
+    ),
+    JobResultContract(
+        job=RoadmapJob.CODE_REVIEW,
+        source="Each non-dry-run `devops review` session on a PR, branch, or path.",
+        results="`completed`, `partial`, `failed`",
+        counts_and_names="`files`, `findings`, `chunk_retries`, `fallbacks`",
+    ),
+    JobResultContract(
+        job=RoadmapJob.GRADE_CHECK,
+        source="Each repository run of `devops roadmap step grade-check`.",
+        results="`checked`, `failed`",
+        counts_and_names="none",
+    ),
+)
+
+
+def render_job_results_block() -> str:
+    """Render the generated `JOB_RESULTS` contract section for `docs/roadmap/job-success.md`."""
+    jobs_list = ", ".join(f"`{job.value}`" for job in RoadmapJob)
+    infra_list = ", ".join(
+        f"`{cls.value}`" for cls in sorted(INFRA_CLASSES, key=lambda item: item.value)
+    )
+    first_pass_parts = []
+    for job, limits in FIRST_PASS.items():
+        rules = ", ".join(f"`{limit.count}` <= `{limit.most}`" for limit in limits)
+        first_pass_parts.append(f"`{job.value}` ({rules})")
+    first_pass_text = ", ".join(first_pass_parts)
+
+    effort_jobs = ", ".join(
+        f"`{job.value}`" for job in sorted(EFFORT_JOBS, key=lambda item: item.value)
+    )
+    effort_values = "|".join([*sorted(_EFFORT_VALUES), _NONE])
+
+    lines = [
+        "Each roadmap job writes one line for each attempt:",
+        "",
+        "```text",
+        f"{LINE_PREFIX} job=<job> repo=<owner/repo> item=#<n> result=<result> "
+        "success=<true|false> class=<class> infra=<true|false> first_pass=<true|false> "
+        f"[effort=<{effort_values}>] "
+        f"<count>=<n> ... pipeline={PIPELINE_VERSION} unit=<unit|-> version=<version>",
+        "```",
+        "",
+        f"- **`job`**: {jobs_list}.",
+        "- **`success`**: `true` when `result` is in `SUCCESS_RESULTS[job]` (Intended result below).",
+        "- **`class`**: failure class from `roadmap/failure.py`, or `none`.",
+        f"- **`infra`**: `true` when `class` is in `INFRA_CLASSES` ({infra_list}).",
+        f"- **`first_pass`**: `true` when intended result and rule holds ({first_pass_text}).",
+        f"- **`effort`**: `{effort_values}` on {effort_jobs} lines (#6008), read from the `effort/*` label of the item at the attempt.",
+        f"- **`pipeline`**: `PIPELINE_VERSION` (`{PIPELINE_VERSION}`), independent of release version.",
+        f"- **Name charset**: values match `{NAME_CHARSET_PATTERN}` else `{_OTHER}`.",
+        "",
+        "| Job | Where the line comes from | Results | Intended result | Counts and names |",
+        "| :--- | :--- | :--- | :--- | :--- |",
+    ]
+    for entry in JOB_RESULTS:
+        intended = ", ".join(f"`{value}`" for value in sorted(SUCCESS_RESULTS[entry.job]))
+        if entry.intended_notes:
+            intended = f"{intended} ({entry.intended_notes})"
+        lines.append(
+            f"| `{entry.job.value}` | {entry.source} | {entry.results} | "
+            f"{intended} | {entry.counts_and_names} |"
+        )
+    return "\n".join(lines)
+
+
 __all__ = [
     "EFFORT_JOBS",
     "FIRST_PASS",
     "FIRST_PASS_LIMITS",
     "INFRA_CLASSES",
+    "JOB_RESULTS",
+    "JOB_RESULTS_MARKER",
     "LINE_PREFIX",
+    "NAME_CHARSET_PATTERN",
     "PIPELINE_VERSION",
     "SUCCESS_RESULTS",
     "WATCH_STOP",
@@ -611,6 +760,7 @@ __all__ = [
     "CountLimit",
     "GradeCheckResult",
     "JevResult",
+    "JobResultContract",
     "RoadmapJob",
     "attempt_context",
     "is_first_pass",
@@ -621,4 +771,5 @@ __all__ = [
     "record_attempt_gh",
     "record_attempt_tool",
     "record_attempt_trial",
+    "render_job_results_block",
 ]
