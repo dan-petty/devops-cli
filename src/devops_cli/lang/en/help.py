@@ -1756,6 +1756,10 @@ class RoadmapCommandHelp:
         "percentiles and tier recommendations."
     )
     eval_grades_by: str = "Split workflow rows by item attribute (`effort`)."
+    eval_grades_since_version: str = (
+        "Compare attempts after the first result line of version V with the 7 days before its "
+        "merge, and print one aggregate grade from V onward."
+    )
     eval_grades_dry_run: str = "Send no request: print the LogQL queries that a run sends."
     eval_funnel: str = (
         "Report roadmap item conversion by ISO-week cohort and path (G1 or continue) from GitHub "
