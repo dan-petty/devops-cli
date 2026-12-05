@@ -293,12 +293,16 @@ def test_devops_cli_binds_its_config_directory_under_the_home_bootstrap_isolated
 
 
 def test_is_xdist_worker_detection() -> None:
-    """Verify is_xdist_worker accurately distinguishes controller from xdist workers."""
-    controller_cfg = pytest.Config.fromdictargs({}, [])
+    """Verify is_xdist_worker accurately distinguishes controller from xdist workers.
+
+    The controller is a config with no `workerinput`, the one attribute that the function reads.
+    A real `pytest.Config` read `pyproject.toml` and left its `pythonpath`, the checkout's `src`,
+    on `sys.path` for the rest of the worker (#8710)."""
+    controller_cfg = SimpleNamespace()
     worker_cfg = SimpleNamespace(workerinput={"workerid": "gw0"})
 
     assert (
-        is_xdist_worker(controller_cfg),
+        is_xdist_worker(controller_cfg),  # type: ignore[arg-type]
         is_xdist_worker(worker_cfg),  # type: ignore[arg-type]
     ) == (False, True)
 
