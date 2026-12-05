@@ -104,7 +104,7 @@ Sources:
 
 ## 6. Several Questions
 
-- **Batch independent questions over one state**: Send all independent `NoulQuestion` predicates about the same evidence digest together in a single `DecisionRequest` (`decide_all` / `adecide_all`) instead of repeating the state across sequential single-question requests.
+- **Batch independent questions over one state**: Send all independent `NoulQuestion` predicates about the same evidence digest together in a single `DecisionRequest` (`decide` / `adecide`) instead of repeating the state across sequential single-question requests.
 
 Sources:
 - [OpenRouter Jev Tutorial — FAQ](https://openrouter.ai/docs/guides/community/jev-tutorial.md)

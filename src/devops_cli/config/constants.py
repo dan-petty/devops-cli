@@ -4470,8 +4470,6 @@ CONST_ROADMAP_JEV_TIMEOUT_SECONDS: Final[float] = 30.0
 # The most model calls that `devops roadmap eval jev` makes. At about 0.042 USD for 1M input
 # tokens of Jev and a few cents for the triage model, this keeps a run under 1 USD.
 CONST_ROADMAP_JEV_EVAL_MAX_CALLS: Final[int] = 160
-# The Jev requests of one decision step that run at the same time (ADR 0044).
-CONST_ROADMAP_DECISION_STEP_CONCURRENCY: Final[int] = 8
 # The most label sets of `devops_cli_decision_point_total` that the registry of decision points
 # may write: the bound of ADR 0044 section 7 (60 series for the first catalogue, 24 for the three
 # `brain.*` points, and 8 for `resolve.question_class`).

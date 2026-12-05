@@ -676,10 +676,6 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "the wait for one Jev request; a stuck call falls back to the triage model",
     ),
-    "CONST_ROADMAP_DECISION_STEP_CONCURRENCY": (
-        "kept",
-        "the Jev requests of one decision step that run at the same time; protects the gateway",
-    ),
     "CONST_ROADMAP_DECISION_POINT_MAX_SERIES": (
         "kept",
         "the bound on devops_cli_decision_point_total series: 92 from ADR 0044 section 7 "

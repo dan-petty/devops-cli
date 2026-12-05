@@ -17,9 +17,10 @@ A `ResolverChain` resolves a point in this order and stops at the first resolver
    holds its trace. The chain loads the cuts of the point before the request, so no request goes
    to a model that the cuts do not cover.
 
-`ResolverChain.decide` sends the request on the one blocking portal of the process, so a caller
-that runs an event loop may call it. `ResolverChain.adecide` awaits the same request on the loop of
-its caller and uses no portal. Both write the same record and the same count.
+`ResolverChain.decide` calls `Agent.run_sync`, so only a caller with no running event loop may call
+it: `Agent.run_sync` on a running loop raises `RuntimeError`. A caller on a running loop uses
+`ResolverChain.adecide`, which awaits `Agent.run` on that loop. Both write the same record and the
+same count.
 
 The mode of a point (`roadmap.decisions`) says what the band does: with `shadow` the chain runs and
 the workflow acts as with `off`, and with `on` the band acts. `chain_of` gives no chain for the
@@ -63,9 +64,9 @@ from devops_cli.roadmap.decision_step import (
     SecretInDigestError,
     StepDecision,
     Thresholds,
-    adecide_all,
+    adecide,
     band_of,
-    decide_all,
+    decide,
     failure_class,
     log_jev_decision,
     probabilities_of,
@@ -301,9 +302,9 @@ class ResolverChain[T]:
 
     def decide(self, given: T, *, subject: object) -> DecisionRecord:
         """The decision for `given`, the input of the point for `subject` (the item or the run). It
-        sends the request on the blocking portal of the process, so it may run in a thread that
-        runs an event loop. It writes the decision record, the count and the duration, and it never
-        raises an error of the model."""
+        calls `Agent.run_sync`, so it must not run in a thread with a running event loop: a caller
+        on a running loop uses `adecide`. It writes the decision record, the count and the
+        duration, and it never raises an error of the model."""
         started = time.perf_counter()
         state: dict[str, Any] = {}
         answers: dict[str, float] = {}
@@ -320,9 +321,9 @@ class ResolverChain[T]:
         return self._counted(subject, state, resolved, answers, started)
 
     async def adecide(self, given: T, *, subject: object) -> DecisionRecord:
-        """The decision for `given`, awaited on the event loop of the caller, which uses no
-        blocking portal. It writes the decision record, the count and the duration, and it never
-        raises an error of the model."""
+        """The decision for `given`, awaited on the running event loop of the caller. It
+        writes the decision record, the count and the duration, and it never raises an error of
+        the model."""
         started = time.perf_counter()
         state: dict[str, Any] = {}
         answers: dict[str, float] = {}
@@ -429,8 +430,8 @@ class ResolverChain[T]:
             return started
         req = self._prepare_model_call(state)
         try:
-            (response,) = decide_all(
-                [req],
+            response = decide(
+                req,
                 model=self._model,
                 model_name=self._model_name,
                 settings=self._settings,
@@ -452,8 +453,8 @@ class ResolverChain[T]:
             return started
         req = self._prepare_model_call(state)
         try:
-            (response,) = await adecide_all(
-                [req],
+            response = await adecide(
+                req,
                 model=self._model,
                 model_name=self._model_name,
                 settings=self._settings,

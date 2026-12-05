@@ -8,9 +8,10 @@ This module holds:
   in the repository with the model, the date and the numbers that gave them.
 - `band_of`: the band for the probabilities of a case. A probability under `continue_below` for
   every question is *continue*. One at or above `flag_at` is *flag*. Any other case is *review*.
-- `decide_all` / `adecide_all`: run one or more requests via `build_agent` (`Agent.run_sync` for
-  sync callers, `await Agent.run` for callers on an active event loop). `timeout` bounds each
-  request. Any error raises, and the step fails open to the fallback path.
+- `decide` / `adecide`: run one request via `build_agent` (`Agent.run_sync` for a caller with no
+  running event loop, `await Agent.run` for a caller on a running loop). `timeout` bounds the
+  request through the run timeout of pydantic-ai, and `RunTimedOut` is a `TimeoutError`. Any error
+  raises, and the step fails open to the fallback path.
 
 The module sends no text of an answer anywhere. A Jev answer is evidence and never the only
 control of a path.
@@ -18,9 +19,8 @@ control of a path.
 
 from __future__ import annotations
 
-import asyncio
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -29,7 +29,6 @@ from typing import TYPE_CHECKING, Any, Final, Self
 from pydantic import BaseModel, ConfigDict, Field, create_model, model_validator
 from pydantic_ai.exceptions import (
     ModelAPIError,
-    RunTimedOut,
     UnexpectedModelBehavior,
     UserError,
 )
@@ -42,7 +41,6 @@ from pydantic_ai.models.decision import (
 from devops_cli.ai.pydantic_ai_bridge import managed_thread_event_loop
 from devops_cli.config.constants import (
     CONST_AI_JEV_MODEL,
-    CONST_ROADMAP_DECISION_STEP_CONCURRENCY,
     CONST_ROADMAP_JEV_TIMEOUT_SECONDS,
 )
 from devops_cli.exceptions.base import DevOpsCLIError
@@ -238,94 +236,43 @@ def _step_decision(result: Any, fallback_model_name: str) -> StepDecision:
     return StepDecision(probabilities=probs, model_name=answered, usage=result.usage)
 
 
-def _run_sync_one(
+def decide(
     request: DecisionRequest,
-    decider: DecisionModel[Any],
-    model_name: str,
-    settings: Settings | None,
-    timeout: float,
-    output_type: type[BaseModel] | None,
-) -> StepDecision:
-    agent, prompt = _agent_for(request, decider, settings, output_type)
-    try:
-        result = agent.run_sync(
-            prompt,
-            model_settings={"timeout": timeout},
-            timeout=timeout,
-        )
-    except RunTimedOut as exc:
-        raise TimeoutError(str(exc)) from exc
-    return _step_decision(result, getattr(decider, "model_name", model_name))
-
-
-async def _run_async_one(
-    request: DecisionRequest,
-    decider: DecisionModel[Any],
-    model_name: str,
-    settings: Settings | None,
-    timeout: float,
-    slots: asyncio.Semaphore,
-    output_type: type[BaseModel] | None,
-) -> StepDecision:
-    async with slots:
-        agent, prompt = _agent_for(request, decider, settings, output_type)
-        try:
-            result = await agent.run(
-                prompt,
-                model_settings={"timeout": timeout},
-                timeout=timeout,
-            )
-        except RunTimedOut as exc:
-            raise TimeoutError(str(exc)) from exc
-        return _step_decision(result, getattr(decider, "model_name", model_name))
-
-
-def decide_all(
-    requests: Sequence[DecisionRequest],
     *,
     model: DecisionModel[Any] | None = None,
     model_name: str = CONST_AI_JEV_MODEL,
     settings: Settings | None = None,
     timeout: float = CONST_ROADMAP_JEV_TIMEOUT_SECONDS,
     output_type: type[BaseModel] | None = None,
-) -> list[StepDecision]:
-    """Run decision requests synchronously via `build_agent(...).run_sync(...)`."""
-    if not requests:
-        return []
+) -> StepDecision:
+    """Run one decision request via `build_agent(...).run_sync(...)`. It raises `RunTimedOut`, a
+    `TimeoutError`, past `timeout`. A caller on a running event loop uses `adecide`."""
     from devops_cli.ai.jev import create_jev_model
 
     decider = model or create_jev_model(model_name, settings=settings, timeout=timeout)
     with managed_thread_event_loop():
-        return [
-            _run_sync_one(request, decider, model_name, settings, timeout, output_type)
-            for request in requests
-        ]
+        agent, prompt = _agent_for(request, decider, settings, output_type)
+        result = agent.run_sync(prompt, model_settings={"timeout": timeout}, timeout=timeout)
+    return _step_decision(result, getattr(decider, "model_name", model_name))
 
 
-async def adecide_all(
-    requests: Sequence[DecisionRequest],
+async def adecide(
+    request: DecisionRequest,
     *,
     model: DecisionModel[Any] | None = None,
     model_name: str = CONST_AI_JEV_MODEL,
     settings: Settings | None = None,
     timeout: float = CONST_ROADMAP_JEV_TIMEOUT_SECONDS,
     output_type: type[BaseModel] | None = None,
-) -> list[StepDecision]:
-    """Await decision requests concurrently on the caller's running event loop via `build_agent`."""
-    if not requests:
-        return []
+) -> StepDecision:
+    """Await one decision request on the running event loop of the caller via `build_agent`. It
+    raises `RunTimedOut`, a `TimeoutError`, past `timeout`."""
     from devops_cli.ai.jev import create_jev_model
 
     decider = model or create_jev_model(model_name, settings=settings, timeout=timeout)
-    slots = asyncio.Semaphore(CONST_ROADMAP_DECISION_STEP_CONCURRENCY)
-    return list(
-        await asyncio.gather(
-            *(
-                _run_async_one(request, decider, model_name, settings, timeout, slots, output_type)
-                for request in requests
-            )
-        )
-    )
+    agent, prompt = _agent_for(request, decider, settings, output_type)
+    result = await agent.run(prompt, model_settings={"timeout": timeout}, timeout=timeout)
+    return _step_decision(result, getattr(decider, "model_name", model_name))
 
 
 def _subject_item_number(subject: object) -> int | None:
@@ -394,9 +341,9 @@ __all__ = [
     "SecretInDigestError",
     "StepDecision",
     "Thresholds",
-    "adecide_all",
+    "adecide",
     "band_of",
-    "decide_all",
+    "decide",
     "failure_class",
     "jev_result_failure_class",
     "log_jev_decision",
