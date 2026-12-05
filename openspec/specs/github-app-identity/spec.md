@@ -217,13 +217,6 @@ The `publish` phase MUST request `workflows: write` when the merged plan names a
 - **WHEN** the test builds the token request of `publish` for a merged plan that names `.github/workflows/ci.yml`
 - **THEN** the requested permissions hold `workflows: write`
 
-### Requirement: ADR 0030 has no deferred token sentence
-ADR 0030 SHALL hold no `Until #3700` sentence about the token.
-
-#### Scenario: ADR 0030 text
-- **WHEN** `rg -n 'Until #3700.*token|token keeps.*workflows: write' docs/adr/0030-roadmap-steps-run-their-agent-apart-from-the-app-key.md` runs
-- **THEN** it prints no match
-
 ### Requirement: The drift check asks for its own permissions
 When `service.github_app.drift_check` is true, each token request of the App SHALL ask for `CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS` only: `administration` and `contents` with the level `write`, and each other permission of the set with `read`. The setting SHALL have the variable `DEVOPS_CLI_SERVICE_GITHUB_APP_DRIFT_CHECK`, and ConfigMap `devops-cli-config` SHALL NOT carry it. A plan with this token SHALL send GET requests only.
 

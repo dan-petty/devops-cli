@@ -117,19 +117,19 @@ The reply MAY hold `adr` naming the ADR rejecting a `covers` or `partly` tool. U
 
 #### Scenario: An unmarked rejected option
 
-- **WHEN** ADR 0018 has an option that names `google/gvisor` and no chosen or adopted option names it
-- **THEN** the check has the verdict `rejected` and names ADR 0018
+- **WHEN** ADR 0057 has an option that names `google/gvisor` and no chosen or adopted option names it
+- **THEN** the check has the verdict `rejected` and names ADR 0057
 
 #### Scenario: The census replay
 
-- **WHEN** the test reads ADR 0018 for gVisor, bubblewrap, and agent-sandbox controller, ADR 0024 for IBM Carbon and GitHub Primer, ADR 0052 for APScheduler 4, and ADR 0049 for Argo Events
+- **WHEN** the test reads ADR 0057 for gVisor, bubblewrap, and agent-sandbox controller, ADR 0024 for IBM Carbon and GitHub Primer, ADR 0052 for APScheduler 4, and ADR 0049 for Argo Events
 - **THEN** each ADR rejects its tool
 - **AND** ADR 0005 gives `False` for `github/codeql`
 
 #### Scenario: A deferred option
 
-- **WHEN** ADR 0018 names `kubernetes-sigs/agent-sandbox` only in an option that it does not measure
-- **THEN** ADR 0018 rejects `kubernetes-sigs/agent-sandbox`
+- **WHEN** ADR 0057 names `kubernetes-sigs/agent-sandbox` only in an option that it does not measure
+- **THEN** ADR 0057 rejects `kubernetes-sigs/agent-sandbox`
 
 ### Requirement: The job drops a rejection that it cannot confirm
 If the job cannot confirm the ADR of a reply, it SHALL drop the number, keep the verdict of the reply and write the check. It SHALL NOT refuse the reply for that reason. A reply with a verdict that names no tool SHALL keep its verdict.

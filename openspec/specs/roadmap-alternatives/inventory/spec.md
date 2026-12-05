@@ -54,17 +54,6 @@ If the read of deps.dev for the tool of a reply fails, the job SHALL skip the it
 - **WHEN** the SBOM holds a package, the tool of the reply is in no source, and deps.dev answers 502
 - **THEN** the run writes no check for the item and records `alternatives.failed_error` `HTTPStatusError`
 
-### Requirement: Genuine path rejection precedes inventory while own repository gives in-use
-The verdict check SHALL return `in-use` for the item's own repository first, SHALL confirm precise ADR rejections before testing the inventory, and SHALL then test the inventory.
-
-#### Scenario: Own repository is in-use even when an ADR is cited
-- **WHEN** `validate_reply` checks an item in `<owner>/devops-cli` with ADR 0014 cited for `https://github.com/<owner>/devops-cli`
-- **THEN** the verdict is `in-use`
-
-#### Scenario: Genuine ADR 0018 rejection stays ahead of inventory
-- **WHEN** `validate_reply` checks an item with ADR 0018 cited for `bubblewrap` and an inventory containing `bubblewrap`
-- **THEN** the verdict is `rejected`
-
 ### Requirement: Standard library of a used language counts as in-use
 
 `Inventory.uses` MUST return `True` when a tool's upstream project is the standard library of a language signaled either by a package PURL type in the repository SBOM or by a deployed file suffix under `config.inventory_paths`, without calling `deps.dev`. Third-party packages in that ecosystem MUST NOT match through this rule, and a repository with no matching package PURL or deployed suffix MUST NOT mark the standard library as in use.
@@ -116,3 +105,14 @@ The inventory SHALL mark a tool in use from the deployed files only when they ho
 #### Scenario: An exact tool-list entry names a tool
 - **WHEN** `Inventory.uses` reads the tool list of the deployed source modules, which holds `BIN_OPA: str = "opa"`
 - **THEN** it gives `True` for `https://github.com/open-policy-agent/opa`
+
+### Requirement: A genuine ADR rejection precedes inventory while own repository gives in-use
+The verdict check SHALL return `in-use` for the item's own repository first, SHALL confirm precise ADR rejections before testing the inventory, and SHALL then test the inventory.
+
+#### Scenario: Own repository is in-use even when an ADR is cited
+- **WHEN** `validate_reply` checks an item in `<owner>/devops-cli` with ADR 0014 cited for `https://github.com/<owner>/devops-cli`
+- **THEN** the verdict is `in-use`
+
+#### Scenario: Genuine ADR 0057 rejection stays ahead of inventory
+- **WHEN** `validate_reply` checks an item with ADR 0057 cited for `bubblewrap` and an inventory containing `bubblewrap`
+- **THEN** the verdict is `rejected`
