@@ -5200,6 +5200,8 @@ class RoadmapMessages:
     grades_column_issue_changed: str = "Issue changed"
     grades_column_score: str = "Score"
     grades_models_title: str = "Per-model grades in the {window} window:"
+    grades_efforts_title: str = "Per-effort grades in the {window} window:"
+    grades_column_effort: str = "Effort"
     grades_column_model: str = "Model"
     grades_column_route: str = "Route"
     grades_column_tier: str = "Tier"

@@ -121,7 +121,7 @@ from devops_cli.roadmap.digest_clears import has_digest_clear
 from devops_cli.roadmap.failure import FailureClass, StepName, failure_class_of, retry_after
 from devops_cli.roadmap.implement.record_clear import run_clear_marks
 from devops_cli.roadmap.intake.intake_flag import flag_holds
-from devops_cli.roadmap.job_result import RoadmapJob, log_job_result
+from devops_cli.roadmap.job_result import RoadmapJob, item_effort, log_job_result
 from devops_cli.roadmap.plan_read import (
     tree_files,
 )
@@ -807,6 +807,7 @@ class StageAttempt:
     plan_calls: int | None = 0
     tokens: int = 0
     seconds: int = 0
+    effort: str | None = None
 
     def counts(self) -> dict[str, int]:
         """The counts of the result line, in its order, with no `plan_calls` when it is None."""
@@ -2240,13 +2241,15 @@ def _log_attempts(
     classes = {failure.number: failure.failure_class for failure in (*plan.failed, *applied.failed)}
     attempts = {attempt.number: attempt for attempt in plan.attempts}
     pulls = dict(applied.pulls)
+    efforts = _plan_efforts(plan, applied)
     for number, result in sorted(results.items()):
         if result is StageResult.SKIPPED:
             continue
         failure = classes.get(number)
         if failure is None and result is StageResult.FAILED:
             failure = FailureClass.PLAN_DEFECT
-        counts = dict(attempts.get(number, StageAttempt(number)).counts())
+        attempt = attempts.get(number, StageAttempt(number))
+        counts = dict(attempt.counts())
         if result is StageResult.STAGED and number in pulls:
             counts["plan"] = pulls[number]
         log_job_result(
@@ -2256,7 +2259,27 @@ def _log_attempts(
             result.value,
             failure=failure,
             counts=counts,
+            effort=attempt.effort if attempt.effort is not None else efforts.get(number),
         )
+
+
+def _plan_efforts(plan: StagePlan, applied: StageApplied) -> dict[int, str]:
+    """Best-effort item effort lookup from items held inside `plan` and `applied` (#6008)."""
+    efforts: dict[int, str] = {}
+    for target in (
+        *(blocked.target for blocked in plan.blocked),
+        *(premise.target for premise in plan.premise),
+        *(change.target for change in plan.ready),
+    ):
+        efforts[target.item.number] = item_effort(target.item)
+    for rejection in plan.rejections:
+        efforts[rejection.number] = item_effort(rejection.item)
+    for removal in plan.removals:
+        efforts[removal.number] = item_effort(removal.item)
+    for failure in (*plan.failed, *applied.failed):
+        if failure.item is not None:
+            efforts[failure.number] = item_effort(failure.item)
+    return efforts
 
 
 # ── The report ────────────────────────────────────────────────────────────────

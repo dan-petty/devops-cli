@@ -38,10 +38,14 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from statistics import median
 from types import MappingProxyType
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from devops_cli import __version__
+from devops_cli.config.constants import CONST_ROADMAP_SIZE_OPTIONS
 from devops_cli.roadmap.failure import FailureClass
+
+if TYPE_CHECKING:
+    from devops_cli.roadmap.stores.store import Item
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
@@ -225,10 +229,36 @@ INFRA_CLASSES: Final[frozenset[FailureClass]] = frozenset(
 # a delivery draft (#8183). The Job of the draft wrote `drafted` before, so the job grade report
 # reads the name and counts the two lines as one delivery (`roadmap/job_grade_report.py`).
 WATCH_STOP: Final[Mapping[str, str]] = MappingProxyType({"row": "watch"})
+# Jobs whose result lines record `effort=` right after `first_pass=` (#6008).
+EFFORT_JOBS: Final[frozenset[RoadmapJob]] = frozenset({RoadmapJob.STAGE, RoadmapJob.IMPLEMENT})
+_EFFORT_VALUES: Final[frozenset[str]] = frozenset(
+    option.casefold() for option in CONST_ROADMAP_SIZE_OPTIONS
+)
+_EFFORT_LABEL_PREFIX: Final = "effort/"
 
 
 def _name(value: str) -> str:
     return value if _NAME.fullmatch(value) else _OTHER
+
+
+def _effort(value: str | None) -> str:
+    if not value:
+        return _NONE
+    clean = value.strip().casefold()
+    return clean if clean in _EFFORT_VALUES else _NONE
+
+
+def item_effort(item: Item | None) -> str:
+    """Normalized effort (`low`, `medium`, `high`, or `none`) from `item` at attempt time (#6008)."""
+    if item is None:
+        return _NONE
+    if (direct := _effort(item.effort)) != _NONE:
+        return direct
+    for label in item.labels:
+        if label.casefold().startswith(_EFFORT_LABEL_PREFIX):
+            if (from_label := _effort(label[len(_EFFORT_LABEL_PREFIX) :])) != _NONE:
+                return from_label
+    return _NONE
 
 
 def _model_name(value: str) -> str:
@@ -452,6 +482,7 @@ def log_job_result(
     names: Mapping[str, str] | None = None,
     tool_counts_by_run: Mapping[int, Mapping[str, int]] | None = None,
     unit: str | None = None,
+    effort: str | None = None,
 ) -> None:
     """Log the one result line of an attempt of `job` on `item`. `result` is a value of the
     result enum of the job, `failure` the class of its failure, `counts` the numbers of the
@@ -482,6 +513,8 @@ def log_job_result(
         f"infra={str(failure in INFRA_CLASSES).lower()}",
         f"first_pass={str(first_pass).lower()}",
     ]
+    if job in EFFORT_JOBS:
+        fields.append(f"effort={_effort(effort)}")
     fields += [f"{_name(key)}={max(int(value), 0)}" for key, value in all_counts.items()]
     fields += [
         f"{_name(key)}={(_model_name if key in _MODEL_NAME_FIELDS else _name)(value)}"
@@ -518,6 +551,7 @@ def job_lines_to_stderr() -> Iterator[None]:
 
 
 __all__ = [
+    "EFFORT_JOBS",
     "FIRST_PASS",
     "FIRST_PASS_LIMITS",
     "INFRA_CLASSES",
@@ -533,6 +567,7 @@ __all__ = [
     "RoadmapJob",
     "attempt_context",
     "is_first_pass",
+    "item_effort",
     "job_lines_to_stderr",
     "log_job_result",
     "record_attempt_ai",

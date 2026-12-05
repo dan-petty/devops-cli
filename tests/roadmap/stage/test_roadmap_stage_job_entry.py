@@ -471,3 +471,71 @@ def test_the_three_phases_run_in_turn_on_one_run_folder(
     item = roadmap_store.item(number)
     assert item is not None
     assert (codes, calls, item.job_record.get(StageRecordKey.PR)) == ([0, 0, 0], ["hard"] * 3, "5")
+
+
+def test_stage_job_result_line_carries_effort_after_first_pass(
+    cli: Cli,
+    roadmap_store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    config: Callable[..., Path],
+    tmp_path: Path,
+) -> None:
+    """A stage job attempt writes `effort=<low|none>` right after `first_pass=` (#6008)."""
+    from devops_cli.core import process_hardening
+    from devops_cli.roadmap.stores.store import ItemField
+
+    monkeypatch.setattr(process_hardening, "deny_environment_reads", lambda: None)
+    config(
+        roadmap={
+            "stage": {
+                "job": JOB,
+                "job_deadline": (datetime.now(UTC) - timedelta(minutes=5)).isoformat(),
+            }
+        }
+    )
+    low_item = seed_stageable(roadmap_store)
+    low_held = roadmap_store.item(low_item)
+    assert low_held is not None
+    roadmap_store.set_field(low_held, ItemField.EFFORT, "Low")
+    _check_out(roadmap_store, low_item, JOB)
+
+    none_item = seed_stageable(roadmap_store, "fix(roadmap): the job drops another comment")
+    _check_out(roadmap_store, none_item, JOB)
+
+    with caplog.at_level(logging.INFO, logger=RESULT_LOGGER):
+        first = _stage(
+            cli,
+            stage_repo,
+            "--job-item",
+            str(low_item),
+            "--confirm",
+            "--phase",
+            "prepare",
+            "--work",
+            str(tmp_path / "run-low"),
+        )
+        second = _stage(
+            cli,
+            stage_repo,
+            "--job-item",
+            str(none_item),
+            "--confirm",
+            "--phase",
+            "prepare",
+            "--work",
+            str(tmp_path / "run-none"),
+        )
+
+    assert (first.exit_code, second.exit_code) == (143, 143)
+    stage_lines = [
+        record.getMessage()
+        for record in caplog.records
+        if record.getMessage().startswith(f"{LINE_PREFIX} job=stage ")
+    ]
+    assert len(stage_lines) == 2
+    assert f" item=#{low_item} " in stage_lines[0]
+    assert " first_pass=false effort=low " in stage_lines[0]
+    assert f" item=#{none_item} " in stage_lines[1]
+    assert " first_pass=false effort=none " in stage_lines[1]

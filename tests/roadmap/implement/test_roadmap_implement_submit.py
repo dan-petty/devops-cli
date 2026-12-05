@@ -2979,3 +2979,38 @@ def test_a_job_that_left_out_a_claimed_item_keeps_the_claim_and_the_status(
         record["implement.job_state"],
         record.get("implement.stopped"),
     ) == ("In Progress", ("Human", ["owner/human"]), "succeeded", None)
+
+
+@pytest.mark.parametrize(
+    ("effort_value", "expected"),
+    [("Low", "effort=low"), (None, "effort=none")],
+)
+def test_implement_result_line_carries_effort_after_first_pass(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    caplog: pytest.LogCaptureFixture,
+    effort_value: str | None,
+    expected: str,
+) -> None:
+    """An ended implement Job logs `effort=<low|none>` right after `first_pass=` (#6008)."""
+    from devops_cli.roadmap.job_result import LINE_PREFIX
+
+    number = _ready_item(store)
+    _round(store, staged_repo)
+    store.set_field(_held(store, number), ItemField.EFFORT, effort_value)
+    store.set_field(_held(store, number), ItemField.STATUS, "In Review")
+    store.set_marks(_held(store, number), {ImplementRecordKey.RESULT: ImplementResult.DRAFTED})
+    _end(kube, "Complete")
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        _round(store, staged_repo)
+
+    lines = [
+        record.getMessage()
+        for record in caplog.records
+        if record.getMessage().startswith(f"{LINE_PREFIX} job=implement ")
+    ]
+    assert len(lines) == 1
+    assert f" first_pass=true {expected} " in lines[0]

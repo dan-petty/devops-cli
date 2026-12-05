@@ -9,7 +9,7 @@ The counters of the roadmap jobs give no common ratio. Each job counts other res
 Each roadmap job writes one line for each attempt:
 
 ```text
-roadmap job result: job=<job> repo=<owner/repo> item=#<n> result=<result> success=<true|false> class=<class> infra=<true|false> first_pass=<true|false> <count>=<n> ... pipeline=<n> unit=<unit|-> version=<version>
+roadmap job result: job=<job> repo=<owner/repo> item=#<n> result=<result> success=<true|false> class=<class> infra=<true|false> first_pass=<true|false> [effort=<low|medium|high|none>] <count>=<n> ... pipeline=<n> unit=<unit|-> version=<version>
 ```
 
 - `job` is `stage`, `implement`, `refine`, `refine_judge`, `alternatives`, `intake`, `fix_checks`, `fix_conflict`, `retitle`, `review`, `jev`, `code_review`, or `grade_check`.
@@ -17,6 +17,7 @@ roadmap job result: job=<job> repo=<owner/repo> item=#<n> result=<result> succes
 - `class` is the failure class of `roadmap/failure.py`, or `none`.
 - `infra` is `true` for a class that a cut of the infrastructure gives: `provider`, `ci_infra`, `oom`, `limit_reached` and `spend_limit`. The ratio of the dashboard counts these attempts as failures and shows their share apart. The job grade leaves them out of `p`.
 - `first_pass` is `true` when the attempt succeeded with no fix round (table below, #5168).
+- `effort` is `low`, `medium`, `high`, or `none` on `stage` and `implement` lines (#6008), read from the `effort/*` label of the item at the attempt.
 - `pipeline` holds `PIPELINE_VERSION` (`src/devops_cli/roadmap/job_result.py`), bumped when a job or predicate changes, independent of the package release version (#5500).
 - `unit` holds the unit name when a pod ran the attempt, or `-` when omitted (#5500).
 - The counts and the names of the job follow, and the devops-cli version ends the line, so a query can compare two images. Every attempt logs `model_calls`, `tokens`, `seconds`, `cost_usd_micros` and `gh_requests` when recorded in its attempt context (#5168), plus `tool_calls`, `tool_errors`, `tool_error_top` and `tool_error_class` (#5179).
@@ -100,6 +101,7 @@ Each roadmap workflow gets a job grade from its result lines: `100`, `90`, `80`,
 - **Failure classes.** The report shows the 3 largest failure classes of the attempts with `infra=false`.
 - **Efficiency.** The report shows the efficiency only for a line with `tokens` and `seconds`. The efficiency work of each grade is in the last column of the table.
 - **Per-model grades (`--by-model`).** Each result line records `model`, `route`, `models`, `input_tokens_p50`, and `input_tokens_max` (#5176), preserving `:` and `/` in model and route names. `devops roadmap eval grades --by-model` groups rows by workflow, model, and route, reports median and p90 of `input_tokens_max` alongside seconds and cost per success, and names `local candidate` (grade `90` or `100`, `n >= 30`, hosted route, `input_tokens_p90 <= 0.5 * context_window`) or `frontier candidate` (grade `< 80`, `n >= 30`, >= 50% capability failures). Candidates naming `claude-sonnet-5-5` show `frontier candidate, held by the owner` under the 2026-11-11 hold.
+- **Per-effort grades (`--by effort`).** `devops roadmap eval grades --by effort` adds a count query grouped by `effort`, counts lines with no `effort=` field as `none`, prints a per-effort table with attempts, successes, `p`, and the Wilson 95% interval, and adds an `efforts` list to each workflow row in `--format json` without changing the workflow grade (#6008).
 
 ### The held-grade rule
 

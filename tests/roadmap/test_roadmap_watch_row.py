@@ -754,6 +754,7 @@ def test_a_stop_of_the_watch_row_logs_one_result_line_of_implement(
             "class": klass,
             "infra": infra,
             "first_pass": "false",
+            "effort": "none",
             "pull": str(pr_num),
             "row": "watch",
             "pipeline": "1",

@@ -138,6 +138,18 @@ class ModelQueryKind(StrEnum):
     COST_SUM = "model_cost_sum"
 
 
+class EffortQueryKind(StrEnum):
+    """Per-effort metric instant queries enabled by `--by effort` (#6008)."""
+
+    COUNTS = "effort_counts"
+
+
+class GradeBy(StrEnum):
+    """Grouping dimension for `devops roadmap eval grades --by` (#6008)."""
+
+    EFFORT = "effort"
+
+
 class GradeSignal(StrEnum):
     """A signal beside the grade: a broken workflow, or an infrastructure share."""
 
@@ -149,7 +161,7 @@ class GradeSignal(StrEnum):
 class GradeQuery:
     """One LogQL instant query of the report and the window that it counts."""
 
-    kind: GradeQueryKind | ModelQueryKind
+    kind: GradeQueryKind | ModelQueryKind | EffortQueryKind
     window: GradeWindow
     expr: str
 
@@ -160,6 +172,8 @@ class GradeQuery:
 
 
 TREND_WINDOWS: Final = (GradeWindow.H24, GradeWindow.H6)
+_EFFORT_ORDER: Final[tuple[str, ...]] = ("low", "medium", "high", "none")
+_VALID_EFFORTS: Final[frozenset[str]] = frozenset(_EFFORT_ORDER)
 _TOP_CLASSES: Final = 3
 _MIN_VERSION_ATTEMPTS: Final = 10
 _BROKEN_ATTEMPTS: Final = 5
@@ -354,6 +368,18 @@ class VersionGrade(BaseModel):
     )
 
 
+class EffortGrade(BaseModel):
+    """The measure of one item effort of a workflow and repository (#6008)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    effort: str = Field(description="The item effort (`low`, `medium`, `high`, or `none`)")
+    measure: GradeMeasure = Field(description="Ratio, interval and grades of the effort")
+    all_attempts: int = Field(description="All attempts, infrastructure cuts included")
+    infra_attempts: int = Field(description="Attempts that an infrastructure cut ended")
+    infra_share: float | None = Field(description="Infrastructure cuts / all attempts")
+
+
 class WindowGrade(BaseModel):
     """The measure of a workflow in a trend window."""
 
@@ -416,6 +442,10 @@ class WorkflowGrade(BaseModel):
     plan_outcome: PlanOutcomeSummary | None = Field(
         default=None,
         description="Plan outcome funnel and failed implement tokens for `stage`, or None",
+    )
+    efforts: list[EffortGrade] = Field(
+        default_factory=list,
+        description="Per-effort rows for this workflow and repository when `--by effort` is set",
     )
 
 
@@ -681,15 +711,34 @@ def _model_query_expr(kind: ModelQueryKind, duration: str, repo: RepoRef | None)
             return f"sum by ({_MODEL_KEY}) (sum_over_time({unwrapped} [{duration}]))"
 
 
+def _effort_query_expr(duration: str, repo: RepoRef | None) -> str:
+    """Build LogQL count query grouped by optional `effort=` field (#6008)."""
+    lines = f"{_lines(repo)} | regexp ` effort=(?P<effort>\\S+) `"
+    keep = f"{_KEY}, effort, success, infra"
+    return f"sum by ({keep}) (count_over_time({lines} | keep {keep} [{duration}]))"
+
+
+def _query_expr_for(
+    kind: GradeQueryKind | EffortQueryKind, duration: str, repo: RepoRef | None
+) -> str:
+    if isinstance(kind, EffortQueryKind):
+        return _effort_query_expr(duration, repo)
+    return _query_expr(kind, duration, repo)
+
+
 def _query(kind: GradeQueryKind, window: GradeWindow, repo: RepoRef | None) -> GradeQuery:
     return GradeQuery(kind, window, _query_expr(kind, window.value, repo))
 
 
 def plan_grade_queries(
-    window: GradeWindow, repo: RepoRef | None = None, *, by_model: bool = False
+    window: GradeWindow,
+    repo: RepoRef | None = None,
+    *,
+    by_model: bool = False,
+    by_effort: bool = False,
 ) -> tuple[GradeQuery, ...]:
     """The queries of the report of `window`: each measure in `window`, the trend counts, and
-    per-model queries when `by_model` is True (#5165, #5176)."""
+    per-model or per-effort queries when enabled (#5165, #5176, #6008)."""
     queries = [_query(kind, window, repo) for kind in GradeQueryKind]
     queries += [
         _query(GradeQueryKind.COUNTS, trend, repo) for trend in TREND_WINDOWS if trend != window
@@ -699,6 +748,10 @@ def plan_grade_queries(
             GradeQuery(kind, window, _model_query_expr(kind, window.value, repo))
             for kind in ModelQueryKind
         ]
+    if by_effort:
+        queries.append(
+            GradeQuery(EffortQueryKind.COUNTS, window, _effort_query_expr(window.value, repo))
+        )
     return tuple(queries)
 
 
@@ -1134,6 +1187,7 @@ def _workflow(
     verdicts: VerdictRead | None,
     judge_outcomes: JudgeOutcomeRead | None = None,
     plan_outcomes: Mapping[str, PlanOutcomeSummary] | None = None,
+    efforts: Sequence[EffortGrade] = (),
 ) -> WorkflowGrade:
     job, repo = key
     counts = parsed.counts[parsed.window].get(key, _Counts())
@@ -1197,6 +1251,7 @@ def _workflow(
             if job == RoadmapJob.STAGE and plan_outcomes is not None
             else None
         ),
+        efforts=list(efforts),
     )
 
 
@@ -1413,6 +1468,43 @@ def _build_model_rows(
     return rows
 
 
+def _effort_order(effort: str) -> tuple[int, str]:
+    return (
+        (_EFFORT_ORDER.index(effort), effort)
+        if effort in _EFFORT_ORDER
+        else (len(_EFFORT_ORDER), effort)
+    )
+
+
+def _effort_counts(answer: PrometheusQueryResult) -> dict[_Key, dict[str, _Counts]]:
+    grouped: dict[_Key, dict[str, _Counts]] = defaultdict(lambda: defaultdict(_Counts))
+    for series in answer.series:
+        raw = (series.labels.get("effort") or "").strip().casefold()
+        effort = raw if raw in _VALID_EFFORTS else "none"
+        grouped[_key(series.labels)][effort].add(series.labels, round(_number(series.value)))
+    return grouped
+
+
+def _build_effort_grades(counts_by_effort: Mapping[str, _Counts]) -> list[EffortGrade]:
+    rows: list[EffortGrade] = []
+    for effort in sorted(counts_by_effort, key=_effort_order):
+        counts = counts_by_effort[effort]
+        if counts.all_attempts == 0:
+            continue
+        rows.append(
+            EffortGrade(
+                effort=effort,
+                measure=measure_grade(
+                    attempts=counts.attempts, successes=counts.successes, first_pass=None
+                ),
+                all_attempts=counts.all_attempts,
+                infra_attempts=counts.infra,
+                infra_share=share(counts.infra, counts.all_attempts),
+            )
+        )
+    return rows
+
+
 def build_grade_report(
     window: GradeWindow,
     repo: RepoRef | None,
@@ -1424,6 +1516,7 @@ def build_grade_report(
     judge_outcomes: JudgeOutcomeRead | None = None,
     plan_outcomes: Mapping[str, PlanOutcomeSummary] | None = None,
     by_model: bool = False,
+    by_effort: bool = False,
 ) -> GradeReport:
     """The report from the answer of each planned query, by the key of the query, and the
     verdicts of the bot pull requests when the report read them."""
@@ -1434,12 +1527,28 @@ def build_grade_report(
     )
     settings = load_settings() if by_model else None
     model_rows = _build_model_rows(window, answers, settings) if settings is not None else []
+    efforts_by_key = (
+        _effort_counts(
+            answers.get(f"{EffortQueryKind.COUNTS}@{window}")
+            or PrometheusQueryResult(status="success", series=[])
+        )
+        if by_effort
+        else {}
+    )
     return GradeReport(
         window=window,
         repo=repo.display if repo is not None else None,
         loki_url=loki_url,
         workflows=[
-            _workflow(key, parsed, verdicts, judge_outcomes, folded_plan_outcomes) for key in keys
+            _workflow(
+                key,
+                parsed,
+                verdicts,
+                judge_outcomes,
+                folded_plan_outcomes,
+                efforts=_build_effort_grades(efforts_by_key.get(key, {})),
+            )
+            for key in keys
         ],
         models=model_rows,
         verdict_bot=verdicts.bot if verdicts is not None else None,
@@ -1514,7 +1623,7 @@ def _sum_query_results(
 
 
 def _query_count_split(
-    kind: GradeQueryKind,
+    kind: GradeQueryKind | EffortQueryKind,
     span_seconds: int,
     repo: RepoRef | None,
     loki_url: str,
@@ -1524,7 +1633,7 @@ def _query_count_split(
     eval_at: str | None = None,
 ) -> PrometheusQueryResult:
     """Run a count query, recursively halving its window down to `1h` on series-limit 400s."""
-    expr = _query_expr(kind, duration_text or _format_duration(span_seconds), repo)
+    expr = _query_expr_for(kind, duration_text or _format_duration(span_seconds), repo)
     try:
         return query_loki_metrics([expr], loki_url, at=eval_at)[0]
     except ServiceRequestError as exc:
@@ -1552,7 +1661,9 @@ def _query_all(
     """Execute planned grade queries, splitting rejected count queries by half-window."""
     answers: dict[str, PrometheusQueryResult] = {}
     for query in queries:
-        if isinstance(query.kind, GradeQueryKind) and query.kind in _COUNT_KINDS:
+        if isinstance(query.kind, EffortQueryKind) or (
+            isinstance(query.kind, GradeQueryKind) and query.kind in _COUNT_KINDS
+        ):
             span_seconds = int(query.window.span.total_seconds())
             answers[query.key] = _query_count_split(
                 query.kind,
@@ -1591,11 +1702,12 @@ def grade_report(
     now: datetime | None = None,
     reads: GraphQLReads | None = None,
     by_model: bool = False,
+    by_effort: bool = False,
 ) -> GradeReport:
     """Send the planned queries to Loki, read the verdicts of the bot pull requests from GitHub
     when a bot is set, and build the report."""
     at = now or datetime.now(UTC)
-    queries = plan_grade_queries(window, repo, by_model=by_model)
+    queries = plan_grade_queries(window, repo, by_model=by_model, by_effort=by_effort)
     answers = _query_all(queries, repo, loki_url, end=at)
     search = plan_verdict_search(window, repo, at)
     verdicts: VerdictRead | None = None
@@ -1634,6 +1746,7 @@ def grade_report(
         judge_outcomes=judge_outcomes,
         plan_outcomes=plan_outcomes,
         by_model=by_model,
+        by_effort=by_effort,
     )
 
 
@@ -1874,6 +1987,36 @@ def _model_section(report: GradeReport) -> list[str]:
     return out
 
 
+def _effort_section(report: GradeReport) -> list[str]:
+    effort_rows = [(row.job, row.repo, entry) for row in report.workflows for entry in row.efforts]
+    if not effort_rows:
+        return []
+    texts = MESSAGES.roadmap
+    header = [
+        texts.grades_column_job,
+        texts.grades_column_repo,
+        texts.grades_column_effort,
+        texts.grades_column_attempts,
+        texts.grades_column_successes,
+        texts.grades_column_ratio,
+        texts.grades_column_interval,
+    ]
+    table_rows = [
+        [
+            job,
+            repo or texts.grades_none,
+            entry.effort,
+            str(entry.measure.attempts),
+            str(entry.measure.successes),
+            _ratio_text(entry.measure.ratio),
+            _interval_text(entry.measure),
+        ]
+        for job, repo, entry in effort_rows
+    ]
+    title = texts.grades_efforts_title.format(window=report.window)
+    return ["", title, "", *_table([header, *table_rows])]
+
+
 def render_grade_report(report: GradeReport) -> str:
     """The report as text: one table line for each workflow and repository, then the details of
     each row that has attempts."""
@@ -1909,6 +2052,7 @@ def render_grade_report(report: GradeReport) -> str:
             or row.plan_outcome is not None
         ):
             lines += ["", *_details(row)]
+    lines += _effort_section(report)
     lines += _model_section(report)
     lines += _verdict_lines(report)
     return "\n".join(lines) + "\n"
@@ -1967,6 +2111,9 @@ __all__ = [
     "TREND_WINDOWS",
     "ClassCount",
     "Efficiency",
+    "EffortGrade",
+    "EffortQueryKind",
+    "GradeBy",
     "GradeQuery",
     "GradeQueryKind",
     "GradeReport",
