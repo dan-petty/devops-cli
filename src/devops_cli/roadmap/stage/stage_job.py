@@ -305,6 +305,7 @@ def check_in(
             failure=failure,
             effort=item_effort(item),
         )
+        _maybe_evaluate_stage_failure(repo=repo, item=number)
     return CheckedIn(result, failure)
 
 
@@ -376,6 +377,7 @@ def deadline_end(
             failure=FailureClass.TIMEOUT,
             effort=item_effort(store.item(number)),
         )
+        _maybe_evaluate_stage_failure(repo=repo, item=number)
     return StageJobRun(StageJobExit.DEADLINE, DEADLINE_RESULT, budget, kill=kill)
 
 
@@ -425,9 +427,31 @@ def stage_error_end(
             failure=failure,
             effort=item_effort(store.item(item)),
         )
+        _maybe_evaluate_stage_failure(repo=repo, item=item)
     if _retries(failure):
         return StageJobRun(StageJobExit.EVICTED, StageResult.FAILED.value, budget)
     raise
+
+
+def _maybe_evaluate_stage_failure(*, repo: str, item: int) -> None:
+    """Run optional post-attempt evaluation when a stage job logs a direct failure (#5525)."""
+    from devops_cli.config.defaults import EvaluateMode
+    from devops_cli.config.settings import load_settings
+    from devops_cli.roadmap.attempt_evaluation import build_run_facts, evaluate_attempt
+
+    stage_cfg = load_settings().roadmap.stage
+    if stage_cfg.evaluate is EvaluateMode.OFF:
+        return
+    evaluate_attempt(
+        job=RoadmapJob.STAGE,
+        repo=repo,
+        item=item,
+        attempt=1,
+        success=False,
+        mode=stage_cfg.evaluate,
+        sample_share=stage_cfg.evaluate_sample,
+        facts=build_run_facts(),
+    )
 
 
 def finish_stage_job(

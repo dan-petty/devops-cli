@@ -17,7 +17,7 @@ from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, ClassVar, Literal, Self
 
 import httpx2
 from pydantic import (
@@ -138,6 +138,8 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_ALTERNATIVES_RETRY_DAYS,
     DEFAULT_ROADMAP_BRAIN_DIGEST,
     DEFAULT_ROADMAP_DOCS_AUDIT_MODE,
+    DEFAULT_ROADMAP_EVALUATE,
+    DEFAULT_ROADMAP_EVALUATE_SAMPLE,
     DEFAULT_ROADMAP_FIX_CHECKS_MAX_WAIT_MINUTES,
     DEFAULT_ROADMAP_FIX_CHECKS_MODE,
     DEFAULT_ROADMAP_FIX_CONFLICT_HARD_CAP,
@@ -235,8 +237,10 @@ from devops_cli.config.defaults import (
     DEFAULT_VALKEY_CACHE_CONNECT_TIMEOUT_SECONDS,
     DEFAULT_VALKEY_TIMEOUT_SECONDS,
     DEFAULT_WORKSPACE_FILE,
+    VALID_EVALUATE_MODES,
     BrainDigestMode,
     DecisionMode,
+    EvaluateMode,
     JevMode,
     JobToolset,
     RowMode,
@@ -1457,7 +1461,44 @@ def _check_filter_entries(entries: list[str]) -> list[str]:
     return entries
 
 
-class RoadmapStageConfig(RowCadenceConfig):
+class _EvaluateSettingsMixin(BaseModel):
+    """Per-job opt-in controls for the post-attempt evaluation step (#5525)."""
+
+    _EVALUATE_SETTING: ClassVar[str] = "roadmap.evaluate"
+
+    evaluate: Annotated[EvaluateMode, Variable()] = Field(
+        description=(
+            "Whether this job runs the optional post-attempt evaluation step after each attempt: "
+            "`off` runs nothing, `failures` runs on failed attempts, `sample` runs on a "
+            "deterministic share set by `evaluate_sample`, and `all` runs on every attempt"
+        ),
+        default=DEFAULT_ROADMAP_EVALUATE,
+    )
+    evaluate_sample: Annotated[float, Variable()] = Field(
+        description=(
+            "Target fraction of attempts evaluated when `evaluate` is `sample`, between 0 and 1"
+        ),
+        default=DEFAULT_ROADMAP_EVALUATE_SAMPLE,
+        gt=0.0,
+        le=1.0,
+    )
+
+    @field_validator("evaluate", mode="before")
+    @classmethod
+    def _check_evaluate(cls, value: Any) -> EvaluateMode:
+        if isinstance(value, EvaluateMode):
+            return value
+        if isinstance(value, str):
+            try:
+                return EvaluateMode(value)
+            except ValueError:
+                pass
+        accepted = ", ".join(VALID_EVALUATE_MODES)
+        raise ValueError(f"{cls._EVALUATE_SETTING} must be one of {accepted}; got {value!r}")
+
+
+class RoadmapStageConfig(RowCadenceConfig, _EvaluateSettingsMixin):
+    _EVALUATE_SETTING: ClassVar[str] = "roadmap.stage.evaluate"
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
     interval_minutes: Annotated[int, Variable()] = _interval_minutes(
@@ -1522,7 +1563,8 @@ class RoadmapStageConfig(RowCadenceConfig):
     _check_filter = field_validator("filter")(_check_filter_entries)
 
 
-class RoadmapImplementConfig(BaseModel):
+class RoadmapImplementConfig(_EvaluateSettingsMixin):
+    _EVALUATE_SETTING: ClassVar[str] = "roadmap.implement.evaluate"
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
     filter: Annotated[list[str], Variable()] = Field(
@@ -1778,9 +1820,11 @@ class ServiceConfig(BaseModel):
         return values
 
 
-class AlternativesConfig(RowCadenceConfig):
+class AlternativesConfig(RowCadenceConfig, _EvaluateSettingsMixin):
     """`devops roadmap alternatives` (#2650) and the Service's row of it (#2652), with the cadence
     of that row (#5470)."""
+
+    _EVALUATE_SETTING: ClassVar[str] = "roadmap.alternatives.evaluate"
 
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
@@ -1867,9 +1911,11 @@ class RoadmapMetricsConfig(RowIntervalConfig):
     )
 
 
-class RoadmapIntakeConfig(RowCadenceConfig):
+class RoadmapIntakeConfig(RowCadenceConfig, _EvaluateSettingsMixin):
     """What `devops roadmap intake` asks of its models (#4298), and the cadence of the intake row
     of the Service (#5470)."""
+
+    _EVALUATE_SETTING: ClassVar[str] = "roadmap.intake.evaluate"
 
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
@@ -1898,8 +1944,10 @@ class RoadmapOpenConfig(RowCadenceConfig):
     )
 
 
-class RoadmapFixConflictConfig(RowCadenceConfig):
+class RoadmapFixConflictConfig(RowCadenceConfig, _EvaluateSettingsMixin):
     """The cadence, modes, and limits of the fix_conflict step and row (#5019, #5028)."""
+
+    _EVALUATE_SETTING: ClassVar[str] = "roadmap.fix_conflict.evaluate"
 
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
@@ -1936,9 +1984,11 @@ class RoadmapFixConflictConfig(RowCadenceConfig):
     )
 
 
-class RoadmapFixChecksConfig(BaseModel):
+class RoadmapFixChecksConfig(_EvaluateSettingsMixin):
     """What one run of the step `fix-checks` may spend (#5971), and what the watch row does with a
     bot pull request that fails a check (#5027)."""
+
+    _EVALUATE_SETTING: ClassVar[str] = "roadmap.fix_checks.evaluate"
 
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
@@ -1954,8 +2004,10 @@ class RoadmapFixChecksConfig(BaseModel):
     )
 
 
-class RoadmapReviewConfig(BaseModel):
+class RoadmapReviewConfig(_EvaluateSettingsMixin):
     """What the step `review` does and may spend (#5969)."""
+
+    _EVALUATE_SETTING: ClassVar[str] = "roadmap.review.evaluate"
 
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
@@ -2115,8 +2167,10 @@ class RoadmapProjectReviewConfig(BaseModel):
     )
 
 
-class RoadmapRefineConfig(RowCadenceConfig):
+class RoadmapRefineConfig(RowCadenceConfig, _EvaluateSettingsMixin):
     """The cadence of the refine row of the Service (#5470)."""
+
+    _EVALUATE_SETTING: ClassVar[str] = "roadmap.refine.evaluate"
 
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
@@ -2154,8 +2208,10 @@ class RoadmapResearchConfig(BaseModel):
     )
 
 
-class RoadmapResolveConfig(BaseModel):
+class RoadmapResolveConfig(_EvaluateSettingsMixin):
     """The schedule, mode, and limits of `devops roadmap resolve` (#4808, #4809, ADR 0048)."""
+
+    _EVALUATE_SETTING: ClassVar[str] = "roadmap.resolve.evaluate"
 
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 

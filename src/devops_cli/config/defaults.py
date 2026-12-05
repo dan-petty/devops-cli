@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+from enum import StrEnum
 from ipaddress import IPv4Address, IPv6Address
 from pathlib import Path
 from typing import Final, Literal
@@ -1208,6 +1209,20 @@ DEFAULT_ROADMAP_REVIEW_TOKEN_BUDGET: int = 16_000_000
 DEFAULT_ROADMAP_REVIEW_INFRA_WAIT_HOURS: int = 6
 # The mode of a decision point in `roadmap.decisions` (ADR 0044, #4847).
 DecisionMode = Literal["off", "shadow", "rule", "on"]
+
+
+class EvaluateMode(StrEnum):
+    """Mode for the optional post-attempt evaluation step (#5525)."""
+
+    OFF = "off"
+    FAILURES = "failures"
+    SAMPLE = "sample"
+    ALL = "all"
+
+
+VALID_EVALUATE_MODES: Final[tuple[str, ...]] = tuple(m.value for m in EvaluateMode)
+DEFAULT_ROADMAP_EVALUATE: EvaluateMode = EvaluateMode.OFF
+DEFAULT_ROADMAP_EVALUATE_SAMPLE: float = 0.1
 DEFAULT_GH_MUTATION_MIN_INTERVAL_SECONDS: float = 1.0
 DEFAULT_GH_SECONDARY_RATE_WAIT: float = 60.0
 DEFAULT_GH_SECONDARY_MAX_CAP: float = 300.0
