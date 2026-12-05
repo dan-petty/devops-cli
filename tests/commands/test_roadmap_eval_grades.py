@@ -97,7 +97,12 @@ def test_the_options_choose_the_window_the_repository_and_the_loki(cli: Cli, web
     )
 
     report = json.loads(result.output)
-    assert (report["window"], report["repo"], len(web.sent)) == ("6h", "example/app", 16)
+    expected_queries = len(plan_grade_queries(GradeWindow.H6))
+    assert (report["window"], report["repo"], len(web.sent)) == (
+        "6h",
+        "example/app",
+        expected_queries,
+    )
 
 
 def test_a_repository_that_is_no_owner_and_name_is_refused(cli: Cli, web: WebFake) -> None:
@@ -339,7 +344,8 @@ def test_eval_grades_by_model_cli_prints_models_json(
 
     dry = cli("roadmap", "eval", "grades", "--by-model", "--dry-run")
     assert dry.exit_code == 0, dry.output
-    assert "24 LogQL instant queries" in dry.output
+    expected_by_model = len(plan_grade_queries(GradeWindow.D7, by_model=True))
+    assert f"{expected_by_model} LogQL instant queries" in dry.output
     assert "roadmap_job, model, route" in dry.output
 
 

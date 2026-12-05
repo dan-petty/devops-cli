@@ -312,3 +312,15 @@ def test_gitleaks_is_needed_by_hook_and_static_gate() -> None:
     """`gitleaks` in `RUNNER_TOOLS` backs both the `gitleaks` commit hook and `gate:static` (#7221)."""
     gitleaks_tool = next(tool for tool in RUNNER_TOOLS if tool.name == "gitleaks")
     assert {"job", "gate:static", "hook:gitleaks"} <= set(gitleaks_tool.needed_by)
+
+
+def test_kilo_is_registered_for_stage_job_and_absent_from_not_in_runner() -> None:
+    """`RUNNER_TOOLS` holds `kilo` from devtools for `job:stage`, and `NOT_IN_RUNNER` excludes it (#7269)."""
+    kilo_tool = next((tool for tool in RUNNER_TOOLS if tool.name == "kilo"), None)
+    assert kilo_tool is not None
+    assert (kilo_tool.source, kilo_tool.check, kilo_tool.needed_by) == (
+        ToolSource.DEVTOOLS,
+        ("kilo", "--version"),
+        ("job:stage",),
+    )
+    assert "kilo" not in NOT_IN_RUNNER

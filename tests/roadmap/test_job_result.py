@@ -56,6 +56,26 @@ def test_a_line_holds_the_job_the_item_the_result_its_class_and_counts_in_order(
     ]
 
 
+def test_a_stage_line_with_engine_appends_engine_after_version(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Passing `engine=` appends `engine=<name>` after `version=` (#7269)."""
+    with caplog.at_level(logging.INFO):
+        log_job_result(
+            RoadmapJob.STAGE,
+            "owner/repo",
+            12,
+            "staged",
+            counts={"plan_calls": 1, "tokens": 500, "seconds": 30},
+            engine="kilo",
+        )
+
+    assert result_lines(caplog) == [
+        "roadmap job result: job=stage repo=owner/repo item=#12 result=staged success=true "
+        f"class=none infra=false first_pass=true effort=none plan_calls=1 tokens=500 seconds=30 pipeline=1 unit=- version={__version__} engine=kilo"
+    ]
+
+
 def test_a_spent_provider_key_is_an_infrastructure_cut_and_stays_out_of_the_grade(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

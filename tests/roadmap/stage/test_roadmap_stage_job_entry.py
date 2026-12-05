@@ -539,3 +539,66 @@ def test_stage_job_result_line_carries_effort_after_first_pass(
     assert " first_pass=false effort=low " in stage_lines[0]
     assert f" item=#{none_item} " in stage_lines[1]
     assert " first_pass=false effort=none " in stage_lines[1]
+
+
+def test_stage_job_result_line_defaults_to_coder_and_logs_kilo_at_end(
+    cli: Cli,
+    roadmap_store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    config: Callable[..., Path],
+    tmp_path: Path,
+) -> None:
+    """Default `roadmap.stage.engine` logs `engine=coder` and `kilo` logs `engine=kilo` after `version=` (#7269)."""
+    from devops_cli import __version__
+    from devops_cli.core import process_hardening
+
+    monkeypatch.setattr(process_hardening, "deny_environment_reads", lambda: None)
+    config(
+        roadmap={
+            "stage": {
+                "job": JOB,
+                "job_deadline": (datetime.now(UTC) - timedelta(minutes=5)).isoformat(),
+            }
+        }
+    )
+    first_item = seed_stageable(roadmap_store)
+    _check_out(roadmap_store, first_item, JOB)
+    second_item = seed_stageable(roadmap_store, "fix(roadmap): the job runs kilo engine")
+    _check_out(roadmap_store, second_item, JOB)
+
+    with caplog.at_level(logging.INFO, logger=RESULT_LOGGER):
+        first = _stage(
+            cli,
+            stage_repo,
+            "--job-item",
+            str(first_item),
+            "--confirm",
+            "--phase",
+            "prepare",
+            "--work",
+            str(tmp_path / "run-coder"),
+        )
+        monkeypatch.setenv("DEVOPS_CLI_ROADMAP_STAGE_ENGINE", "kilo")
+        second = _stage(
+            cli,
+            stage_repo,
+            "--job-item",
+            str(second_item),
+            "--confirm",
+            "--phase",
+            "prepare",
+            "--work",
+            str(tmp_path / "run-kilo"),
+        )
+
+    assert (first.exit_code, second.exit_code) == (143, 143)
+    stage_lines = [
+        record.getMessage()
+        for record in caplog.records
+        if record.getMessage().startswith(f"{LINE_PREFIX} job=stage ")
+    ]
+    assert len(stage_lines) == 2
+    assert stage_lines[0].endswith(f"version={__version__} engine=coder")
+    assert stage_lines[1].endswith(f"version={__version__} engine=kilo")

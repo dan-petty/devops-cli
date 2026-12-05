@@ -344,6 +344,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "setting",
         "open Planned items at which the stage job plans only P0 and P1 items; already a setting",
     ),
+    "DEFAULT_ROADMAP_STAGE_ENGINE_SHARE": (
+        "setting",
+        "percentage of stage attempts routed to the Kilo engine (#7269); already a setting",
+    ),
     # ── Alternatives ──────────────────────────────────────────────────────────────────────
     "CONST_ROADMAP_ALTERNATIVES_MAX_SEARCHES": ("raised", "was 3; web searches of one item"),
     "CONST_ROADMAP_ALTERNATIVES_MAX_FACT_READS": (

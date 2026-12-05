@@ -85,6 +85,7 @@ class StagePlanAttempt(BaseModel):
     item: int = Field(description="Roadmap issue number")
     plan: int = Field(description="Plan pull request number")
     at: datetime = Field(description="Timestamp of the stage result line")
+    engine: str | None = Field(default=None, description="Stage harness engine (`coder` or `kilo`)")
 
 
 class ImplementAttemptLine(BaseModel):
@@ -292,6 +293,35 @@ def plan_outcomes_by_repo(
     }
 
 
+def plan_outcomes_by_repo_and_engine(
+    stage_attempts: Sequence[StagePlanAttempt],
+    implement_lines: Sequence[ImplementAttemptLine],
+    pulls: Sequence[BotPull],
+) -> dict[tuple[str, str], PlanOutcomeSummary]:
+    """Compute `PlanOutcomeSummary` per `(repo.casefold(), engine)` pair (#7269)."""
+    attempts_by_key: dict[tuple[str, str], list[StagePlanAttempt]] = defaultdict(list)
+    engine_by_plan: dict[tuple[str, int], str] = {}
+    for attempt in sorted(stage_attempts, key=lambda entry: entry.at):
+        if attempt.engine is None:
+            continue
+        repo_key = attempt.repo.casefold()
+        engine_key = attempt.engine.casefold()
+        attempts_by_key[(repo_key, engine_key)].append(attempt)
+        engine_by_plan[(repo_key, attempt.plan)] = engine_key
+
+    outcomes_by_key: dict[tuple[str, str], list[PlanOutcome]] = defaultdict(list)
+    for item in plan_outcome(stage_attempts, implement_lines, pulls):
+        repo_key = item.repo.casefold()
+        matched_engine = engine_by_plan.get((repo_key, item.plan))
+        if matched_engine is not None:
+            outcomes_by_key[(repo_key, matched_engine)].append(item)
+
+    return {
+        key: plan_funnel(group_attempts, outcomes_by_key.get(key, ()))
+        for key, group_attempts in attempts_by_key.items()
+    }
+
+
 def _parse_loki_timestamp(raw: str) -> datetime:
     ns = int(raw)
     seconds = ns / 1_000_000_000 if ns >= _EPOCH_ZERO_CUTOFF else float(ns)
@@ -329,7 +359,15 @@ def _parse_result_entry(
     if job == RoadmapJob.STAGE.value and fields.get("result") == "staged":
         plan_num = _parse_int(fields.get("plan"))
         if plan_num is not None:
-            stages.append(StagePlanAttempt(repo=repo, item=item, plan=plan_num, at=at))
+            stages.append(
+                StagePlanAttempt(
+                    repo=repo,
+                    item=item,
+                    plan=plan_num,
+                    at=at,
+                    engine=fields.get("engine"),
+                )
+            )
     elif job == RoadmapJob.IMPLEMENT.value:
         impls.append(
             ImplementAttemptLine(
@@ -381,6 +419,7 @@ __all__ = [
     "plan_funnel",
     "plan_outcome",
     "plan_outcomes_by_repo",
+    "plan_outcomes_by_repo_and_engine",
     "read_plan_attempt_lines",
     "stage_plan_query",
 ]

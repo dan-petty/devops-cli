@@ -27,7 +27,7 @@ import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
-from enum import StrEnum
+from enum import StrEnum  # noqa: F401
 from pathlib import Path
 from typing import Any, Final
 
@@ -53,6 +53,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_PHASE_OUTCOME_FILE,
     CONST_ROADMAP_PHASE_PATCH_MAX_BYTES,
     CONST_ROADMAP_PHASE_STATE_FILE,
+    CONST_ROADMAP_PHASE_SUMMARY_FILE,
     CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME,
     CONST_ROADMAP_STAGE_GITHUB_DIR,
     CONST_ROADMAP_STAGE_PLAN_PATCH_FILE,
@@ -85,7 +86,13 @@ from devops_cli.roadmap.phases.agent import (
     repository_warnings,
     trusted_config,
 )
-from devops_cli.roadmap.phases.files import RunFolders, read_output, read_run_file, write_json
+from devops_cli.roadmap.phases.files import (
+    AgentSummary,
+    RunFolders,
+    read_output,
+    read_run_file,
+    write_json,
+)
 from devops_cli.roadmap.phases.patch import write_patch
 from devops_cli.roadmap.phases.publish import NewTree, git_call, publish_patch
 from devops_cli.roadmap.planned import PlannedChanges, open_plan_creates
@@ -113,6 +120,9 @@ from devops_cli.roadmap.stage.stage import (
 )
 from devops_cli.roadmap.stage.stage_agent import StageRunLog, build_stage_agent
 from devops_cli.roadmap.stage.stage_candidate import plan_texts
+from devops_cli.roadmap.stage.stage_end import StageEnd
+from devops_cli.roadmap.stage.stage_engine import StageEngine, select_stage_engine
+from devops_cli.roadmap.stage.stage_engine_kilo import run_kilo_stage_agent
 from devops_cli.roadmap.stage.stage_github_snapshot import write_github_snapshot
 from devops_cli.roadmap.stage.stage_job import (
     BUDGET_SETTING,
@@ -177,6 +187,7 @@ class StageState(_Model):
     deadline: AwareDatetime | None = None
     requests: int = 0
     begun: StageApplied = Field(default_factory=StageApplied)
+    engine: StageEngine = StageEngine.CODER
 
 
 class AgentComment(_Model):
@@ -211,20 +222,25 @@ class StageAgentInput(_Model):
     change: str
     rejected: str | None = None
     deadline: AwareDatetime
+    engine: StageEngine = StageEngine.CODER
 
 
 def _write_state(folders: RunFolders, state: StageState) -> None:
     write_json(folders.state / CONST_ROADMAP_PHASE_STATE_FILE, state)
 
 
-def _with_result(plan: StagePlan, result: PlanResult, seconds: float) -> StagePlan:
+def _with_result(
+    plan: StagePlan, result: PlanResult, seconds: float, *, engine: str | None = None
+) -> StagePlan:
     """`plan`, the plan of the reads, with the `result` of its item and the attempt."""
     if isinstance(result, StageFailure):
         number, target_item = result.number, result.item
     else:
         target_item = result.target.item
         number = target_item.number
-    attempt = StageAttempt(number, seconds=round(seconds), effort=item_effort(target_item))
+    attempt = StageAttempt(
+        number, seconds=round(seconds), effort=item_effort(target_item), engine=engine
+    )
     plan = replace(plan, attempts=(attempt,))
     if isinstance(result, StageFailure):
         return replace(plan, failed=(*plan.failed, result))
@@ -327,6 +343,12 @@ class _Prepare:
         self.known = known
         self.deadline = deadline
         self.now = now
+        self.engine = select_stage_engine(
+            item,
+            settings.job,
+            engine=settings.engine,
+            engine_share=settings.engine_share,
+        )
 
     def finish(self, plan: StagePlan, applied: StageApplied) -> StageJobRun:
         return finish_stage_job(
@@ -367,7 +389,9 @@ class _Prepare:
             return self.finish(plan, writer.applied())
         if not isinstance(decided, _Reads):
             writer.settle(target, decided)
-            plan = _with_result(plan, decided, clock.monotonic() - started)
+            plan = _with_result(
+                plan, decided, clock.monotonic() - started, engine=self.engine.value
+            )
             return self.finish(plan, writer.applied())
         self.hand_on(clone, plan, read.planned, target, decided, writer.applied())
         return None
@@ -423,6 +447,7 @@ class _Prepare:
                 change=target.change,
                 rejected=_rejected_reason(self.store, plan, target),
                 deadline=self.deadline,
+                engine=self.engine,
             ),
         )
         _write_state(
@@ -442,6 +467,7 @@ class _Prepare:
                 deadline=self.deadline,
                 requests=self.budget.spent(),
                 begun=begun,
+                engine=self.engine,
             ),
         )
 
@@ -520,22 +546,6 @@ def prepare_stage_job(
         except DevOpsCLIError as exc:
             return ended(stage_error_end(exc, store, repo, item, settings.job, budget, known=known))
         return None if run is None else ended(run)
-
-
-class StageEnd(StrEnum):
-    """How the agent phase ended (#6705): it `ended` the run, the run `unverified` its checks
-    (`CompletionUnverifiedEvent`), the time budget ended (`timeout`), a model call failed
-    (`provider`), the provider key reached its spend limit (`spend_limit`), or another error of
-    the phase stopped it (`ci_infra`), or a fault of the checkout or of its tools stopped it before
-    the first model request (`setup`). `publish` trusts none of them as it is."""
-
-    ENDED = "ended"
-    UNVERIFIED = "unverified"
-    TIMEOUT = "timeout"
-    PROVIDER = "provider"
-    SPEND_LIMIT = "spend_limit"
-    CI_INFRA = "ci_infra"
-    SETUP = "setup"
 
 
 class StageOutcome(_Model):
@@ -700,7 +710,7 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
     inputs = StageAgentInput.model_validate_json(source.read_text(encoding="utf-8"))
     folders.make_out()
     clone = folders.work / CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME
-    if model is None:
+    if model is None and inputs.engine is StageEngine.CODER:
         from devops_cli.ai.client.factory import task_model_for_item
 
         model = task_model_for_item("stage", item=inputs.item)
@@ -711,6 +721,7 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
     time_budget = TimeBudget.start(seconds, BUDGET_SETTING)
     end = StageEnd.ENDED
     ready = False
+    kilo_counts: dict[str, int] | None = None
     try:
         with (
             sigterm_raises(),
@@ -720,20 +731,38 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
             try:
                 env, warnings = _ready_workspace(clone, inputs, home)
                 ready = True
-                agent = build_stage_agent(
-                    model,
-                    clone,
-                    env=env,
-                    instructions=load_task_prompt(_CODER_PROMPT),
-                    window=task_window("stage"),
-                    deadline=inputs.deadline,
-                    log=log,
-                )
                 github = folders.work / CONST_ROADMAP_STAGE_GITHUB_DIR
-                agent.run_sync(
-                    stage_task(inputs, github, warnings),
-                    usage_limits=UsageLimits(request_limit=None),
-                )
+                instructions = load_task_prompt(_CODER_PROMPT)
+                task = stage_task(inputs, github, warnings)
+                if inputs.engine is StageEngine.KILO:
+                    kilo_result = run_kilo_stage_agent(
+                        clone,
+                        env=env,
+                        prompt=f"{instructions}\n\n{task}",
+                        deadline=inputs.deadline,
+                        settings=load_settings(),
+                    )
+                    end = kilo_result.end
+                    kilo_counts = {
+                        "requests": kilo_result.requests,
+                        "tool_calls": kilo_result.tool_calls,
+                        "input_tokens": kilo_result.input_tokens,
+                        "output_tokens": kilo_result.output_tokens,
+                    }
+                else:
+                    agent = build_stage_agent(
+                        model,
+                        clone,
+                        env=env,
+                        instructions=instructions,
+                        window=task_window("stage"),
+                        deadline=inputs.deadline,
+                        log=log,
+                    )
+                    agent.run_sync(
+                        task,
+                        usage_limits=UsageLimits(request_limit=None),
+                    )
             except AttemptKilled as killed:
                 raise AttemptKilled(kill_of(time_budget, killed)) from None
             except (AgentRunError, DevOpsCLIError) as error:
@@ -744,7 +773,14 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
     if end is StageEnd.ENDED and log.unverified is not None:
         end = StageEnd.UNVERIFIED
     _hand_over(folders, clone, inputs)
-    outcome = StageOutcome(end=end, seconds=round(clock.monotonic() - started), **_counts(messages))
+    counts = kilo_counts if kilo_counts is not None else _counts(messages)
+    elapsed_seconds = round(clock.monotonic() - started)
+    if inputs.engine is StageEngine.KILO:
+        write_json(
+            folders.out / CONST_ROADMAP_PHASE_SUMMARY_FILE,
+            AgentSummary(counts={**counts, "seconds": elapsed_seconds}),
+        )
+    outcome = StageOutcome(end=end, seconds=elapsed_seconds, **counts)
     write_json(folders.out / CONST_ROADMAP_PHASE_OUTCOME_FILE, outcome)
     return outcome
 
@@ -865,7 +901,9 @@ class _Publish:
             state.base,
             rejections=(state.rejection,) if state.rejection is not None else (),
         )
-        self.attempt = StageAttempt(state.item, effort=item_effort(target.item))
+        self.attempt = StageAttempt(
+            state.item, effort=item_effort(target.item), engine=state.engine.value
+        )
         self.patch = b""
 
     @property
@@ -875,7 +913,7 @@ class _Publish:
     def finish(self, result: PlanResult | None, writer: StageWriter) -> StageJobRun:
         plan = self.plan
         if result is not None:
-            plan = _with_result(plan, result, self.attempt.seconds)
+            plan = _with_result(plan, result, self.attempt.seconds, engine=self.state.engine.value)
         return finish_stage_job(
             self.store,
             repo=self.state.repo,
@@ -935,6 +973,7 @@ class _Publish:
             tokens=outcome.input_tokens + outcome.output_tokens,
             seconds=outcome.seconds,
             effort=item_effort(self.target.item),
+            engine=self.state.engine.value,
         )
         at = self.now or datetime.now(UTC)
         end = outcome.end
@@ -975,6 +1014,7 @@ class _Publish:
             marks=None
             if at_limit or not counts
             else {StageRecordKey.PLAN_DEFECTS: str(count), StageRecordKey.PLAN_DEFECTS_BODY: body},
+            engine=self.state.engine.value,
         )
         return StageJobRun(StageJobExit.FAILURE, StageEnd.CI_INFRA.value, self.budget)
 

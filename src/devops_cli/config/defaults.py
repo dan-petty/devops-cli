@@ -1062,6 +1062,10 @@ DEFAULT_ROADMAP_STAGE_PLAN_DEFECT_LIMIT: int = 3
 # Service delivers about two items a day, so 20 items wait about ten days: a plan that waits longer
 # meets a changed default branch, and `messages.py` and `stage_change.py` appear in most plans.
 DEFAULT_ROADMAP_STAGE_PLANNED_LIMIT: int = 20
+# The stage agent harness engine and share percentage for the Kilo CLI trial (#7269).
+StageEngineMode = Literal["coder", "kilo"]
+DEFAULT_ROADMAP_STAGE_ENGINE: StageEngineMode = "coder"
+DEFAULT_ROADMAP_STAGE_ENGINE_SHARE: int = 0
 # The most extra turns of an implement step (#3043): each fixes a failed check or asks for ticks.
 DEFAULT_ROADMAP_IMPLEMENT_REPAIR_ROUNDS: int = 3
 # The model requests and the tool calls of the run of one implement step (#2664). They are the loop
