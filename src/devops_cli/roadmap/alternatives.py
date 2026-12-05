@@ -1390,7 +1390,7 @@ def _verdict_of(
     """The verdict of the check, the ADR that rejected its tool (#3505), and whether the
     repository uses the tool (#4661, #6441). The item's own repository gives `in-use` first.
     Then a confirmed rejected-subject ADR gives `rejected` (even when in the inventory, such as
-    ADR 0057 bubblewrap). Then the inventory gives `in-use`, then `in_use` from the item text."""
+    ADR 0058 bubblewrap). Then the inventory gives `in-use`, then `in_use` from the item text."""
     if tool is None:
         return reply.verdict, None, False
     if _same_repository(item, tool, reply, repo):

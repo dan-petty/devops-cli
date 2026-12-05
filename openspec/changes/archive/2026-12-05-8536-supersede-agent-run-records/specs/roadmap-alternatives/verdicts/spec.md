@@ -32,16 +32,16 @@ The reply MAY hold `adr` naming the ADR rejecting a `covers` or `partly` tool. U
 
 #### Scenario: An unmarked rejected option
 
-- **WHEN** ADR 0057 has an option that names `google/gvisor` and no chosen or adopted option names it
-- **THEN** the check has the verdict `rejected` and names ADR 0057
+- **WHEN** ADR 0058 has an option that names `google/gvisor` and no chosen or adopted option names it
+- **THEN** the check has the verdict `rejected` and names ADR 0058
 
 #### Scenario: The census replay
 
-- **WHEN** the test reads ADR 0057 for gVisor, bubblewrap, and agent-sandbox controller, ADR 0024 for IBM Carbon and GitHub Primer, ADR 0052 for APScheduler 4, and ADR 0049 for Argo Events
+- **WHEN** the test reads ADR 0058 for gVisor, bubblewrap, and agent-sandbox controller, ADR 0024 for IBM Carbon and GitHub Primer, ADR 0052 for APScheduler 4, and ADR 0049 for Argo Events
 - **THEN** each ADR rejects its tool
 - **AND** ADR 0005 gives `False` for `github/codeql`
 
 #### Scenario: A deferred option
 
-- **WHEN** ADR 0057 names `kubernetes-sigs/agent-sandbox` only in an option that it does not measure
-- **THEN** ADR 0057 rejects `kubernetes-sigs/agent-sandbox`
+- **WHEN** ADR 0058 names `kubernetes-sigs/agent-sandbox` only in an option that it does not measure
+- **THEN** ADR 0058 rejects `kubernetes-sigs/agent-sandbox`

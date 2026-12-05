@@ -1,4 +1,4 @@
-# The planner's run Job reaches no network (ADR 0057, #4003). The pod carries its own label, and
+# The planner's run Job reaches no network (ADR 0058, #4003). The pod carries its own label, and
 # `devops-default-perimeter-ingress` and `devops-default-perimeter-egress` leave that label out,
 # so this policy alone selects it (#6065): NetworkPolicies add their rules, so a second policy
 # that selects the pod would add its egress.

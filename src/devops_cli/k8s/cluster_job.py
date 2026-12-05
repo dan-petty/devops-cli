@@ -79,7 +79,7 @@ RUNNER_TEMPLATE = JobTemplate(cronjob="devops-cli-runner", container="runner")
 STAGE_TEMPLATE = JobTemplate(cronjob="roadmap-stage", container="stage")
 PLANNER_TEMPLATE = JobTemplate(cronjob="devops-cli-planner-run", container="runner")
 # The pod label of a planner run Job: the deny-all NetworkPolicy and the admission policy select
-# it, and no egress allow policy does (ADR 0057, #4003).
+# it, and no egress allow policy does (ADR 0058, #4003).
 PLANNER_NAME_LABEL_VALUE = "devops-cli-planner-run"
 # The component of the runner and stage Jobs and of their pods: `roadmap-<row>` (ADR 0022).
 RUNNER_COMPONENT = f"roadmap-{ServiceRow.IMPLEMENT}"

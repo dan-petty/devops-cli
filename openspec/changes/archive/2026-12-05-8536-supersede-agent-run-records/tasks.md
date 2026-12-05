@@ -1,9 +1,9 @@
 # Tasks
 
 ## 1. Records
-- [x] 1.1 Add ADR 0057, supersede ADR 0018, ADR 0030 and ADR 0036, and add the row of `SECURITY.md`
+- [x] 1.1 Add ADR 0058, supersede ADR 0018, ADR 0030 and ADR 0036, and add the row of `SECURITY.md`
   - Verification: `$ uv run pytest -n 4 tests/invariants/test_adr_records.py tests/docs/test_docs_adr_records.py`
-- [x] 1.2 Move the citations to ADR 0057 and write the count and the tokens in the comment of the constant
+- [x] 1.2 Move the citations to ADR 0058 and write the count and the tokens in the comment of the constant
   - Verification: `$ uv run pytest -n 4 tests/invariants/test_adr_superseded_citations.py tests/roadmap/test_roadmap_adr.py`
 
 ## 2. Code and specs

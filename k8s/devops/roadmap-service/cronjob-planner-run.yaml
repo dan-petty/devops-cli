@@ -1,6 +1,6 @@
-# The template of the planner's sandboxed run Job (ADR 0057, #4003). It never runs on a schedule:
+# The template of the planner's sandboxed run Job (ADR 0058, #4003). It never runs on a schedule:
 # the Service creates a Job from it for one read-only command, with only the container's args, the
-# name and some labels changed. The pod is the boundary that ADR 0057 records: a read-only root, no
+# name and some labels changed. The pod is the boundary that ADR 0058 records: a read-only root, no
 # Linux capability, no Kubernetes token, two small writable volumes, a credential-free ConfigMap and
 # the read-only clone of the staged commit. NetworkPolicy devops-cli-planner-run denies all egress,
 # DNS included, because a run reads no network.

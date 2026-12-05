@@ -5,7 +5,7 @@ decision-makers: [owner]
 issue: 6705
 amends: ["0030"]
 body-hash: 890764b40939107ab7eb3f11428e11b3de865ab53a48e8404eb38c743b23b4b7
-superseded-by: ["0057"]
+superseded-by: ["0058"]
 ---
 
 # The stage agent runs stock Coder, and publish checks
@@ -55,4 +55,4 @@ Chosen option: "Stock `Coder` in an agent phase of its own, and `publish` as the
 
 ## Status History
 
-2026-12-05: Superseded by ADR 0057.
+2026-12-05: Superseded by ADR 0058.
