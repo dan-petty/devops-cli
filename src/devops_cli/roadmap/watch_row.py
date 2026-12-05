@@ -16,7 +16,8 @@ repair owner stops its item, once, through the stop flow of the implement Job: S
 `implement.stopped`, the class, `implement.result` stopped, and one stop comment that names the
 check or the conflict (#6559). A unit owns a failed check only in mode `on`, for a class in
 FIX_CHECK_CLASSES, while the unit of the head and the check has not ended with no repair. The row
-judges the latest run of each check name (#5383). A green plan draft is marked ready only
+judges the latest run of each check name (#5383), keeping a passed run of a check when a newer run
+of that check is skipped (#8159). A green plan draft is marked ready only
 when `draft_readiness` answers ready for the draft that `read_ready_draft` reads. The record can
 hold one pull request as the plan and as the delivery of its item, and `read_draft` then judges it
 as the delivery, so a task that is not ticked keeps it a draft; the row judges a refused head once
@@ -42,6 +43,7 @@ from pydantic import BaseModel, Field
 from pydantic import ValidationError as MalformedRecordError
 
 from devops_cli.config.constants import (
+    CONST_FAIL_TO_PASS_CHECK_NAME,
     CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER,
 )
 from devops_cli.config.defaults import (
@@ -294,23 +296,43 @@ class WatchRoundResult:
         )
 
 
+def _resolve_context_bucket(node: Mapping[str, Any]) -> tuple[CheckBucket, str]:
+    """Classify one GraphQL CheckRun or StatusContext node into `(bucket, state_str)`."""
+    status = str(node.get("status") or "").lower()
+    conclusion = str(node.get("conclusion") or "").lower()
+    state = str(node.get("state") or "").lower()
+    return _resolve_bucket(state, conclusion, status)
+
+
 def _latest_contexts(contexts_nodes: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
-    """The nodes of the rollup with only the latest run of each check name. Each event of a pull
-    request starts its checks in a new suite, so the rollup can hold an old cancelled run beside
-    the newer run that replaced it; the REST read keeps the latest run alone, by the same rule
-    (`latest_run_of_each_check`, #5383). A StatusContext node stays: the rollup holds the latest
-    status of each context."""
+    """The nodes of the rollup with only the latest run of each check name, keeping a passed run
+    over a newer skipped run (#5383, #8159). Each event of a pull request starts its checks in a
+    new suite, so the rollup can hold an old cancelled run beside the newer run that replaced it;
+    the REST read keeps the latest run alone, with `keep_passed` by the same rule
+    (`latest_run_of_each_check`). A StatusContext node stays: the rollup holds the latest status of
+    each context."""
+    check_runs = [
+        (index, node)
+        for index, node in enumerate(contexts_nodes)
+        if node.get("__typename") == "CheckRun"
+    ]
     runs = [
         {
             "name": node.get("name"),
+            "status": node.get("status"),
+            "conclusion": node.get("conclusion"),
             "started_at": node.get("startedAt"),
             "completed_at": node.get("completedAt"),
             "index": index,
         }
-        for index, node in enumerate(contexts_nodes)
-        if node.get("__typename") == "CheckRun"
+        for index, node in check_runs
     ]
-    kept = {run["index"] for run in latest_run_of_each_check(runs)}
+    keep_passed = {
+        str(node.get("name") or "")
+        for _, node in check_runs
+        if _resolve_context_bucket(node)[0] is CheckBucket.PASS
+    }
+    kept = {run["index"] for run in latest_run_of_each_check(runs, keep_passed=keep_passed)}
     return [
         node
         for index, node in enumerate(contexts_nodes)
@@ -324,10 +346,7 @@ def _parse_contexts(contexts_nodes: Sequence[Mapping[str, Any]]) -> list[PRCheck
     items: list[PRCheckItem] = []
     for node in _latest_contexts(contexts_nodes):
         name = node.get("name") or node.get("context") or ""
-        status = str(node.get("status") or "").lower()
-        conclusion = str(node.get("conclusion") or "").lower()
-        state = str(node.get("state") or "").lower()
-        bucket, state_str = _resolve_bucket(state, conclusion, status)
+        bucket, state_str = _resolve_context_bucket(node)
         items.append(PRCheckItem(name=name, state=state_str, bucket=bucket))
     return items
 
@@ -1162,7 +1181,12 @@ def _process_rest_pulls(
         if _failed_head_in_backoff(ctx, pr_number, pull_status.head_sha, pull_status.base_ref):
             continue
 
-        checks = read_check_runs(owner, name, pull_status.head_sha)
+        checks = read_check_runs(
+            owner,
+            name,
+            pull_status.head_sha,
+            keep_passed=(CONST_FAIL_TO_PASS_CHECK_NAME,),
+        )
         pull_author = getattr(pull_status, "author", "") or ""
 
         try:
