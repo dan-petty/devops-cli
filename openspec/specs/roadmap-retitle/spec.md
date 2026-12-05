@@ -231,7 +231,7 @@ Intake SHALL include `retitle_fault` on triage requests when title rules are mar
 - **WHEN** `plan_intake` and `apply_intake` process a candidate and a placed item with title-rule `retitle.fault` marks alongside a body-only fault item and a clean item
 - **THEN** only the two title-faulted items receive rewritten titles and cleared `retitle.fault` marks, and the fixes counter increments by 2
 
-### Requirement: Status-lane row and zero-request dry run
+### Requirement: Non-model row and zero-request dry run
 `NO_MODEL_ROWS` SHALL include `retitle`, `MODEL_ROWS` SHALL omit `retitle`, `devops roadmap retitle` SHALL be removed with no shim, `ai.tasks.retitle` SHALL be rejected by configuration loading, and `devops roadmap step retitle --dry-run` SHALL send 0 requests and emit one JSON result line.
 
 #### Scenario: Dry run and command removal

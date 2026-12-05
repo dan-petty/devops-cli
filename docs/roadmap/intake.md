@@ -156,7 +156,7 @@ The issue events report no opened issue, so the poll reads the newest issue from
 - For an item that breaks one or more rules, it records `retitle.fault` in the item's job record, increments `devops_cli_roadmap_retitle_faults_total`, and logs the result line `fault`. When an item breaks no rule, it clears `retitle.fault` and logs `clear`. All three outcomes (`fault`, `clear`, `skipped`) are successes; unexpected errors increment `devops_cli_roadmap_retitle_errors_total`.
 - With `--dry-run`, the step sends 0 requests, creates no Job, and exits 0 with one JSON result line.
 - Intake reads `retitle.fault` before its triage call and rewrites titles that carry `title_length` or `unlisted_type` faults: it replaces a correctable unlisted type (`security(ssh): x` to `fix(security): x`) using `corrected_title`, asks its triage call for a `title_summary` when the summary exceeds 60 characters, clears `retitle.fault`, and records `devops_cli_roadmap_retitle_fixes_total` and `devops_cli_roadmap_retitle_fix_lag_seconds`. It leaves body-only faults alone.
-- The Service runs `retitle` as a row in the status lane, with no clone and no model. The old model-lane row and its command leave with no shim.
+- The Service runs `retitle` as a non-model sweep row, with no clone and no model. The old model row and its command leave with no shim.
 
 ## Where the rules are
 

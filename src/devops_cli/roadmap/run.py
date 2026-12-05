@@ -30,7 +30,7 @@ The rows intake, stage, refine and alternatives read their interval at each roun
 that their last round counted holds `roadmap.<row>.backlog_threshold` or more items (#5470). Each
 runner counts its queue from the listing that its round reads, and the round keeps it in
 `queues.json` beside `schedule.json`.
-Retitle runs in the status lane with no model and no pod: it checks open items against title
+Retitle runs as a non-model sweep row with no model and no pod: it checks open items against title
 length, type, and required issue-form rules and records `retitle.fault` (#5507).
 The alternatives row is due every 239 minutes by default and on a first run, and checks at most
 `roadmap.alternatives.first_pass_limit` items while an item has no check, else
