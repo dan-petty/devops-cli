@@ -928,3 +928,16 @@ def test_job_success_page_states_held_grade_rule_instead_of_80_rule() -> None:
     assert "held-grade rule" in lowered
     assert "80% rule" not in lowered
     assert "#the-80-rule" not in text
+
+
+def test_intake_doc_shadow_mode_names_jev_passthrough() -> None:
+    """`docs/roadmap/intake.md` names OpenRouter, `/v1/systemone`, local `ai.tasks.intake`, and
+    the `data_collection` constraint in Mode `shadow` (#6362)."""
+    text = (REPO_ROOT / "docs" / "roadmap" / "intake.md").read_text(encoding="utf-8")
+    shadow_section = text.split("### Mode `shadow`", 1)[1].split("\n## ", 1)[0]
+    assert "OpenRouter" in shadow_section
+    assert "/v1/systemone" in shadow_section
+    assert "ai.tasks.intake" in shadow_section
+    assert "data_collection" in shadow_section
+    assert "local" in shadow_section.casefold()
+    assert "as in any model call of intake" not in shadow_section
