@@ -2,6 +2,31 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.297.0](https://github.com/dan-petty/devops-cli/compare/v0.296.0...v0.297.0) (2026-12-05)
+
+
+### Features
+
+* **ai:** fail gateway render on a diff with --check ([#7457](https://github.com/dan-petty/devops-cli/issues/7457)) ([#8679](https://github.com/dan-petty/devops-cli/issues/8679)) ([fd59e97](https://github.com/dan-petty/devops-cli/commit/fd59e978ddb7bb18f3ba0506e26ce846cc760bca))
+* **roadmap:** add Kilo CLI engine adapter to stage job ([#7269](https://github.com/dan-petty/devops-cli/issues/7269)) ([#8677](https://github.com/dan-petty/devops-cli/issues/8677)) ([1208298](https://github.com/dan-petty/devops-cli/commit/12082989fdff8c240b0122ae22b43a123fd49a76))
+* **terraform:** allow repository and ruleset types in converge ([#8227](https://github.com/dan-petty/devops-cli/issues/8227)) ([#8686](https://github.com/dan-petty/devops-cli/issues/8686)) ([cfcf7ed](https://github.com/dan-petty/devops-cli/commit/cfcf7ed6123d3d799d6e8435cf1f4c7251452617))
+
+
+### Bug Fixes
+
+* **cli:** stop the child trees when devops gets SIGTERM ([4b64d83](https://github.com/dan-petty/devops-cli/commit/4b64d833c58042e0b8317f5b83f925560e7bef8d))
+* **cli:** stop the child trees when devops gets SIGTERM ([#8673](https://github.com/dan-petty/devops-cli/issues/8673)) ([4b64d83](https://github.com/dan-petty/devops-cli/commit/4b64d833c58042e0b8317f5b83f925560e7bef8d))
+* **repos:** preserve onboard person text and live record marks ([#8221](https://github.com/dan-petty/devops-cli/issues/8221)) ([#8684](https://github.com/dan-petty/devops-cli/issues/8684)) ([0d1519d](https://github.com/dan-petty/devops-cli/commit/0d1519dd547594b5391d0257c833244ab7ef7439))
+* **roadmap:** keep passed check runs in the watch row ([#8159](https://github.com/dan-petty/devops-cli/issues/8159)) ([#8682](https://github.com/dan-petty/devops-cli/issues/8682)) ([374079c](https://github.com/dan-petty/devops-cli/commit/374079cc9bff054cc5cb049082cb7edc38a1e7e2))
+* **roadmap:** move sub_issues_completed in merged ([#8236](https://github.com/dan-petty/devops-cli/issues/8236)) ([#8687](https://github.com/dan-petty/devops-cli/issues/8687)) ([93ea70f](https://github.com/dan-petty/devops-cli/commit/93ea70f817312b11bb92c103fda7164d117d6e0a))
+* **roadmap:** pick funnel delivery PR by closing link ([#8204](https://github.com/dan-petty/devops-cli/issues/8204)) ([#8683](https://github.com/dan-petty/devops-cli/issues/8683)) ([9231c53](https://github.com/dan-petty/devops-cli/commit/9231c533bd85397ecdaeca6595bac63bc8340eb3))
+
+
+### Code Refactoring
+
+* **k8s:** delete the unused write_path_renders ([#7907](https://github.com/dan-petty/devops-cli/issues/7907)) ([#8680](https://github.com/dan-petty/devops-cli/issues/8680)) ([04d3c07](https://github.com/dan-petty/devops-cli/commit/04d3c076f2a49837d729395a6d6a7a0c61ee07f4))
+* **roadmap:** add shared model conflict step to phases ([#8674](https://github.com/dan-petty/devops-cli/issues/8674)) ([7a9b738](https://github.com/dan-petty/devops-cli/commit/7a9b738abbbabca8e2e4ac54f45da5ca8fa93a41))
+
 ## [0.296.0](https://github.com/dan-petty/devops-cli/compare/v0.295.0...v0.296.0) (2026-12-05)
 
 
