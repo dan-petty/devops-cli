@@ -49,7 +49,6 @@ import threading
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from email.parser import HeaderParser
 from http import HTTPStatus
 from itertools import islice
 from pathlib import PurePosixPath
@@ -93,7 +92,7 @@ from devops_cli.github.issue_answer import (
     page_repository,
     says_no_issue,
 )
-from devops_cli.github.rate_limiter import run_gh
+from devops_cli.github.rate_limiter import parse_gh_include_output, run_gh
 from devops_cli.github.repo_ref import RepoRef, is_repository_name
 from devops_cli.github.request_scope import request_labels
 from devops_cli.github.session import get_github_session
@@ -991,13 +990,10 @@ def _parse_revalidate_response(
     """Extract the HTTP status, ETag, and body from `proc`."""
     if proc.returncode != 0:
         return gh_http_status(proc.stderr or proc.stdout or ""), fallback_etag, ""
-    answer = (proc.stdout or "").replace("\r\n", "\n")
-    head, _, body = answer.partition("\n\n")
-    status_line = head.partition("\n")[0]
+    status_line, headers, body = parse_gh_include_output(proc.stdout or "")
     tokens = status_line.split()
     status = int(tokens[1]) if len(tokens) >= 2 and tokens[1].isdigit() else None
-    fields = HeaderParser().parsestr(head.partition("\n")[2])
-    etag = fields.get("etag") or fallback_etag
+    etag = headers.get("etag") or fallback_etag
     return status, etag, body
 
 

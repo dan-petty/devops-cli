@@ -66,13 +66,18 @@ def test_a_refused_and_retried_gh_command_counts_two_requests_and_one_wait(
     """Each attempt is a request, and the wait before the retry is one throttle observation."""
     replies = [
         subprocess.CompletedProcess(
-            [], 1, stdout="", stderr="API rate limit exceeded for user ID 1. Retry-After: 7"
+            [],
+            1,
+            stdout="HTTP/2.0 403 Forbidden\nRetry-After: 7\n\n{}",
+            stderr="API rate limit exceeded for user ID 1.",
         ),
         subprocess.CompletedProcess([], 0, stdout='{"id": 1}', stderr=""),
     ]
-    process_fake.answer(["gh", *_REPO_READ], ProcessAnswer(side_effect=lambda _: replies.pop(0)))
+    process_fake.answer(
+        ["gh", *_REPO_READ, "--include"], ProcessAnswer(side_effect=lambda _: replies.pop(0))
+    )
 
-    result = run_gh(_REPO_READ, max_retries=2)
+    result = run_gh([*_REPO_READ, "--include"], max_retries=2)
 
     assert (
         result.returncode,
@@ -334,6 +339,7 @@ def test_run_gh_headers_emit_rate_limit_gauges(
 
     header_block = "\n".join(
         [
+            "HTTP/2.0 200 OK",
             "x-ratelimit-limit: 5000",
             "x-ratelimit-remaining: 4958",
             "x-ratelimit-used: 42",
@@ -343,9 +349,9 @@ def test_run_gh_headers_emit_rate_limit_gauges(
             '{"id": 1}',
         ]
     )
-    process_fake.answer(["gh", *_REPO_READ], ProcessAnswer(stdout=header_block))
+    process_fake.answer(["gh", *_REPO_READ, "--include"], ProcessAnswer(stdout=header_block))
 
-    run_gh(_REPO_READ)
+    run_gh([*_REPO_READ, "--include"])
 
     assert _latest_resource_gauges(otlp, "core") == {
         GITHUB_RATE_LIMIT_LIMIT.name: 5000.0,
@@ -404,10 +410,12 @@ def test_partial_rate_limit_headers_update_only_present_gauges(
     }
 
     process_fake.answer(
-        ["gh", *_REPO_READ],
-        ProcessAnswer(stdout='x-ratelimit-remaining: 4850\nx-ratelimit-limit: 5000\n\n{"id": 1}'),
+        ["gh", *_REPO_READ, "--include"],
+        ProcessAnswer(
+            stdout='HTTP/2.0 200 OK\nx-ratelimit-remaining: 4850\nx-ratelimit-limit: 5000\n\n{"id": 1}'
+        ),
     )
-    run_gh(_REPO_READ)
+    run_gh([*_REPO_READ, "--include"])
 
     assert _latest_resource_gauges(otlp, "core") == {
         GITHUB_RATE_LIMIT_LIMIT.name: 5000.0,

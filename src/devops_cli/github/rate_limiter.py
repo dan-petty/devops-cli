@@ -23,7 +23,6 @@ import hashlib
 import json
 import logging
 import os
-import re
 import subprocess
 import threading
 import time
@@ -31,11 +30,12 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
+from email.parser import HeaderParser
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 
-from tenacity import RetryCallState, Retrying, wait_random_exponential
+from tenacity import RetryCallState, Retrying, retry_if_result, wait_random_exponential
 
 from devops_cli.config.constants import (
     CONST_GH_API_DEFAULT_METHOD,
@@ -407,30 +407,6 @@ def merge_single_quota(disk_state: QuotaState, mem_state: QuotaState) -> QuotaSt
     return disk_state if disk_state.reset_epoch > mem_state.reset_epoch else mem_state
 
 
-def extract_json_payload(raw_stdout: str) -> Any:
-    """Extract first valid JSON object or array from output, ignoring preambles."""
-    if not isinstance(raw_stdout, str) or not raw_stdout:
-        return None
-    trimmed = raw_stdout.strip()
-    try:
-        return json.loads(trimmed)
-    except json.JSONDecodeError:
-        pass
-
-    first_obj = trimmed.find("{")
-    first_arr = trimmed.find("[")
-    starts = [idx for idx in (first_obj, first_arr) if idx != -1]
-    if not starts:
-        return None
-    start_pos = min(starts)
-    candidate = trimmed[start_pos:]
-    try:
-        return json.loads(candidate)
-    except json.JSONDecodeError as err:
-        logger.debug("Failed to extract JSON payload from candidate substring: %s", err)
-        return None
-
-
 def calculate_request_delay(
     time_until_reset: float,
     remaining: int,
@@ -546,7 +522,10 @@ def parse_reset_epoch(reset_at: str | None) -> float | None:
 def _extract_graphql_ratelimit_json(output: str, limiter: GitHubRateLimiter) -> None:
     """Charge the points a GraphQL response's `rateLimit` reports it cost, and track the points
     left; a response without one is charged only `acquire`'s estimate."""
-    payload = extract_json_payload(output)
+    try:
+        payload = json.loads(output)
+    except json.JSONDecodeError:
+        return
     if not isinstance(payload, dict):
         return
     data = payload.get("data", {})
@@ -588,14 +567,6 @@ def _parse_float_safe(value: str, default: float | None = None) -> float | None:
         return default
 
 
-def _parse_header_line(line: str) -> tuple[str, str] | None:
-    """Split and normalize header name and value if present."""
-    if ":" not in line:
-        return None
-    name, val = line.split(":", 1)
-    return name.strip().lower(), val.strip()
-
-
 def _parse_str_nonempty(value: str) -> str | None:
     """Return stripped non-empty header value or None."""
     stripped = value.strip()
@@ -624,40 +595,31 @@ def parse_rate_limit_headers(headers: Mapping[str, str]) -> dict[str, Any]:
     return metrics
 
 
-def _process_header_metrics(output: str) -> dict[str, Any]:
-    """Parse header lines into raw rate limit metric dictionary using table-driven dispatch."""
-    metrics: dict[str, Any] = {}
-    for line in output.splitlines():
-        parsed = _parse_header_line(line)
-        if not parsed:
-            continue
-        hdr, val = parsed
-        spec = _HEADER_PARSERS.get(hdr)
-        if spec is None:
-            continue
-        field, parser_fn = spec
-        metrics[field] = parser_fn(val)
-    return metrics
+def parse_gh_include_output(stdout: str) -> tuple[str, dict[str, str], str]:
+    """Split the output of `gh api --include` into its status line, its headers and its body.
+
+    The headers have lower-case names. A line of the body is never a header.
+    """
+    answer = stdout.replace("\r\n", "\n")
+    head, _, body = answer.partition("\n\n")
+    status_line, _, header_block = head.partition("\n")
+    fields = HeaderParser().parsestr(header_block)
+    return status_line, {name.lower(): str(value) for name, value in fields.items()}, body
 
 
-def extract_retry_after(message: str) -> float | None:
-    """Extract Retry-After duration in seconds from headers or error message."""
-    if not message:
+def extract_retry_after(headers: Mapping[str, str] | None) -> float | None:
+    """The Retry-After header of an answer as seconds, or None when it has none."""
+    if not headers:
         return None
-    metrics = _process_header_metrics(message)
-    if metrics.get("retry_after") is not None:
-        return float(metrics["retry_after"])
-    match = re.search(r"retry[- ]after[:\s]+(\d+(?:\.\d+)?)", message, re.IGNORECASE)
-    if match:
-        val = _parse_float_safe(match.group(1))
-        if val is not None and val >= 0.0:
-            return val
-    return None
+    retry_after = parse_rate_limit_headers(headers).get("retry_after")
+    return None if retry_after is None else float(retry_after)
 
 
-def _extract_header_ratelimit(output: str, resource: str, limiter: GitHubRateLimiter) -> None:
-    """Parse HTTP headers from output for x-ratelimit metrics."""
-    metrics = _process_header_metrics(output)
+def _extract_header_ratelimit(
+    headers: Mapping[str, str], resource: str, limiter: GitHubRateLimiter
+) -> None:
+    """Store the x-ratelimit values of the headers of an answer."""
+    metrics = parse_rate_limit_headers(headers)
     remaining = metrics.get("remaining")
     reset_epoch = metrics.get("reset_epoch")
     limit = metrics.get("limit")
@@ -670,15 +632,6 @@ def _extract_header_ratelimit(output: str, resource: str, limiter: GitHubRateLim
             limit=limit,
             used=used,
         )
-
-
-def _parse_rate_limit_from_output(output: str, resource: str, limiter: GitHubRateLimiter) -> None:
-    """Inspect output for rate limit headers or GraphQL payloads."""
-    if not output:
-        return
-    if resource == "graphql":
-        _extract_graphql_ratelimit_json(output, limiter)
-    _extract_header_ratelimit(output, resource, limiter)
 
 
 def _handle_retry_after_wait(
@@ -1390,13 +1343,18 @@ class GitHubRateLimiter:
         return names_rate_limit(message)
 
     def calculate_backoff_delay(
-        self, message: str, attempt: int = 1, subcommand: str = "core"
+        self,
+        stderr: str,
+        headers: Mapping[str, str] | None = None,
+        attempt: int = 1,
+        subcommand: str = "core",
     ) -> float:
-        """Calculate backoff delay for primary, secondary, or Retry-After rate limits."""
-        if not self.is_rate_limit_error(message):
+        """Calculate backoff delay for primary, secondary, or Retry-After rate limits. `stderr`
+        tells whether gh was rate-limited; `headers` are those of a `gh api --include` answer."""
+        if not self.is_rate_limit_error(stderr):
             return 0.0
         return self.retry_delay(
-            extract_retry_after(message), attempt=attempt, subcommand=subcommand
+            extract_retry_after(headers), attempt=attempt, subcommand=subcommand
         )
 
     def retry_delay(
@@ -1574,13 +1532,22 @@ def _update_single_resource_quota(
 
 
 def _extract_rate_limit_endpoint_response(
-    output: str, limiter: GitHubRateLimiter
+    output: str, limiter: GitHubRateLimiter, *, include: bool = False
 ) -> dict[str, float]:
-    """Update quotas directly from /rate_limit endpoint response.
+    """Update quotas directly from /rate_limit endpoint response; `include` tells that `output`
+    is the output of `gh api --include`, with a status line and headers before the body.
 
     Returns the reset reported for each resource the answer gave both `remaining` and `reset`.
     """
-    payload = extract_json_payload(output)
+    if include:
+        output = parse_gh_include_output(output)[2]
+    try:
+        payload = json.loads(output)
+    except json.JSONDecodeError as err:
+        raise GitHubRateLimitError(
+            "Invalid rate_limit payload format from GitHub API",
+            operation="refresh_quota",
+        ) from err
     if not isinstance(payload, dict):
         raise GitHubRateLimitError(
             "Invalid rate_limit payload format from GitHub API",
@@ -1606,8 +1573,12 @@ def _post_process_run(
     reads_quota: bool = False,
     is_exempt: bool = False,
     cost: int = 1,
+    include: bool = False,
 ) -> None:
     """Extract rate limit metrics from response headers or payload, or record quota utilization.
+
+    Only the headers of `gh api --include` output (`include`) set the quota: a line of any other
+    output, or of stderr, is text.
 
     With `reads_quota`, the /rate_limit answer is read only when gh succeeded: a failed
     `gh api rate_limit` has GitHub's error body on stdout, and its caller reads the failure, as
@@ -1615,14 +1586,18 @@ def _post_process_run(
     """
     if reads_quota:
         if proc.returncode == 0 and proc.stdout:
-            _extract_rate_limit_endpoint_response(proc.stdout, limiter)
+            _extract_rate_limit_endpoint_response(proc.stdout, limiter, include=include)
         return
-    if is_exempt:
+    if is_exempt or not proc.stdout:
         return
 
-    _parse_rate_limit_from_output(proc.stdout, resource, limiter)
-    if proc.stderr:
-        _parse_rate_limit_from_output(proc.stderr, resource, limiter)
+    body = proc.stdout
+    headers: dict[str, str] = {}
+    if include:
+        _, headers, body = parse_gh_include_output(proc.stdout)
+    if resource == "graphql":
+        _extract_graphql_ratelimit_json(body, limiter)
+    _extract_header_ratelimit(headers, resource, limiter)
 
 
 def gh_request_method(clean_args: Sequence[str], *, is_mutation: bool) -> str:
@@ -1670,6 +1645,7 @@ def _execute_gh_single_attempt(
     is_mutation: bool,
     cost: int,
     method: str,
+    include: bool,
 ) -> subprocess.CompletedProcess[str]:
     """Execute a single attempt of GitHub CLI command under rate limiting."""
     if not is_exempt:
@@ -1699,47 +1675,85 @@ def _execute_gh_single_attempt(
         reads_quota=reads_quota,
         is_exempt=is_exempt,
         cost=cost,
+        include=include,
     )
     return proc
 
 
-def _handle_attempt_backoff(
-    limiter: GitHubRateLimiter,
-    proc: subprocess.CompletedProcess[str],
-    attempt: int,
-    max_retries: int,
-    target_resource: str,
-) -> bool:
-    """Evaluate and sleep backoff if rate limited, returning True if backoff performed. The
-    backoff holds every request of the identity, from any thread, until it ends. The last attempt
-    sleeps no backoff, but its backoff still holds the requests: GitHub asked for that wait with
-    no request (#2474, #2523).
+def _gh_include_flag(clean_args: Sequence[str]) -> bool:
+    """Whether the command is `gh api` with `--include`, so that stdout holds the status line and
+    headers of GitHub's answer before its body."""
+    if not clean_args or clean_args[0] != CONST_GH_API_SUBCOMMAND:
+        return False
+    api_args = parse_gh_api_args(clean_args[1:])
+    return api_args is not None and api_args.include
+
+
+def _gh_retrying(
+    limiter: GitHubRateLimiter, target_resource: str, include: bool, max_retries: int
+) -> Retrying:
+    """The retries of one `run_gh` call: while gh exits non-zero with a rate-limit failure on
+    stderr, up to `max_retries` times.
+
+    The wait holds every request of the identity, from any thread, until it ends. It runs before
+    the stop check, so the last attempt holds the requests too, though it sleeps no backoff:
+    GitHub asked for that wait with no request (#2474, #2523). A wait of 0 stops the retries.
 
     Whether gh was rate-limited is read from its stderr alone, where gh writes a failure; its
-    stdout holds GitHub's answer, which may carry item titles. The wait also reads stdout, for
-    the Retry-After header `gh api -i` prints there.
+    stdout holds GitHub's answer, which may carry item titles. The wait reads the Retry-After
+    header of stdout only for `gh api --include`.
     """
-    combined_err = (proc.stderr or "") + " " + (proc.stdout or "")
-    if not limiter.is_rate_limit_error(proc.stderr or ""):
-        return False
 
-    backoff = limiter.calculate_backoff_delay(
-        combined_err, attempt=attempt + 1, subcommand=target_resource
+    def rate_limited(proc: subprocess.CompletedProcess[str]) -> bool:
+        return proc.returncode != 0 and limiter.is_rate_limit_error(proc.stderr or "")
+
+    def wait(state: RetryCallState) -> float:
+        assert state.outcome is not None
+        proc = state.outcome.result()
+        headers = parse_gh_include_output(proc.stdout or "")[1] if include else None
+        backoff = limiter.calculate_backoff_delay(
+            proc.stderr or "",
+            headers,
+            attempt=state.attempt_number,
+            subcommand=target_resource,
+        )
+        if backoff > 0.0:
+            limiter.hold_requests(backoff)
+        return backoff
+
+    def stop(state: RetryCallState) -> bool:
+        return state.attempt_number > max_retries or state.upcoming_sleep <= 0.0
+
+    def before_sleep(state: RetryCallState) -> None:
+        logger.info(
+            "[RateLimit] Rate limit encountered on attempt %d for '%s'. Pausing %.2fs",
+            state.attempt_number,
+            target_resource,
+            state.upcoming_sleep,
+        )
+        limiter.record_throttle(state.upcoming_sleep, resource=target_resource)
+
+    def last_failure(state: RetryCallState) -> subprocess.CompletedProcess[str]:
+        assert state.outcome is not None
+        proc: subprocess.CompletedProcess[str] = state.outcome.result()
+        logger.warning(
+            "[RateLimit] Rate limit still refused '%s' after %d attempt(s); exit status %d",
+            target_resource,
+            state.attempt_number,
+            proc.returncode,
+        )
+        return proc
+
+    # Built on each call: `stop` reads this call's `max_retries`, `wait` its resource, and
+    # `clock.sleep` is read now, not at import.
+    return Retrying(
+        stop=stop,
+        retry=retry_if_result(rate_limited),
+        wait=wait,
+        sleep=clock.sleep,
+        before_sleep=before_sleep,
+        retry_error_callback=last_failure,
     )
-    if backoff <= 0.0:
-        return False
-    limiter.hold_requests(backoff)
-    if attempt >= max_retries:
-        return False
-    logger.info(
-        "[RateLimit] Rate limit encountered on attempt %d for '%s'. Pausing %.2fs",
-        attempt + 1,
-        target_resource,
-        backoff,
-    )
-    limiter.record_throttle(backoff, resource=target_resource)
-    clock.sleep(backoff)
-    return True
 
 
 def _calculate_effective_cost(clean_args: list[str], target_resource: str, cost: int) -> int:
@@ -1749,49 +1763,6 @@ def _calculate_effective_cost(clean_args: list[str], target_resource: str, cost:
     is_graphql = target_resource == "graphql"
     is_project = bool(clean_args and clean_args[0] == "project")
     return 2 if (is_graphql or is_project) else cost
-
-
-def _run_gh_retry_loop(
-    full_cmd: list[str],
-    clean_args: list[str],
-    input: str | None,
-    valid_cwd: Path | None,
-    quiet: bool,
-    timeout: float,
-    capture_output: bool,
-    target_resource: str,
-    limiter: GitHubRateLimiter,
-    reads_quota: bool,
-    is_exempt: bool,
-    is_mutation: bool,
-    effective_cost: int,
-    max_retries: int,
-) -> subprocess.CompletedProcess[str]:
-    """Execute command with retries and backoff."""
-    method = gh_request_method(clean_args, is_mutation=is_mutation)
-    last_res = subprocess.CompletedProcess(args=full_cmd, returncode=1, stdout="", stderr="")
-    for attempt in range(max_retries + 1):
-        proc = _execute_gh_single_attempt(
-            full_cmd,
-            input,
-            valid_cwd,
-            quiet,
-            timeout,
-            capture_output,
-            target_resource,
-            limiter,
-            reads_quota,
-            is_exempt,
-            is_mutation,
-            effective_cost,
-            method,
-        )
-        last_res = proc
-        if proc.returncode == 0:
-            return proc
-        if not _handle_attempt_backoff(limiter, proc, attempt, max_retries, target_resource):
-            break
-    return last_res
 
 
 def _raise_for_status(
@@ -1849,21 +1820,29 @@ def run_gh(
 
     effective_cost = _calculate_effective_cost(clean_args, target_resource, cost)
 
-    proc = _run_gh_retry_loop(
-        full_cmd,
-        clean_args,
-        input,
-        valid_cwd,
-        quiet,
-        timeout,
-        capture_output,
-        target_resource,
-        limiter,
-        reads_quota,
-        is_exempt,
-        is_mutation,
-        effective_cost,
-        max_retries,
-    )
+    if max_retries < 0:
+        proc = subprocess.CompletedProcess(args=full_cmd, returncode=1, stdout="", stderr="")
+    else:
+        include = _gh_include_flag(clean_args)
+        retrying = _gh_retrying(limiter, target_resource, include, max_retries)
+        proc = retrying(
+            functools.partial(
+                _execute_gh_single_attempt,
+                full_cmd,
+                input,
+                valid_cwd,
+                quiet,
+                timeout,
+                capture_output,
+                target_resource,
+                limiter,
+                reads_quota,
+                is_exempt,
+                is_mutation,
+                effective_cost,
+                gh_request_method(clean_args, is_mutation=is_mutation),
+                include,
+            )
+        )
     _raise_for_status(proc, full_cmd, check)
     return proc

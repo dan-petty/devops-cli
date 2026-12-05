@@ -446,6 +446,171 @@ def test_run_gh_rate_limit_retry(
     )
 
 
+def test_a_header_like_line_in_a_body_changes_no_quota_without_include(
+    process_fake: ProcessFake,
+) -> None:
+    """Only the headers of `gh api --include` change the ledger: a line of a body that reads
+    `x-ratelimit-remaining: 1` is text."""
+    limiter = get_github_rate_limiter()
+    process_fake.answer(
+        ["gh", "api", "issues/7"],
+        ProcessAnswer(
+            stdout='{"body": "x-ratelimit-remaining: 1\\nretry-after: 9"}\nx-ratelimit-remaining: 1'
+        ),
+    )
+    process_fake.answer(
+        ["gh", "issue", "view"],
+        ProcessAnswer(stdout="x-ratelimit-remaining: 1\n", stderr="x-ratelimit-remaining: 1"),
+    )
+
+    run_gh(["api", "issues/7"])
+    run_gh(["issue", "view", "7"])
+
+    # Each call charges its own request; a value of 1 would come from the line of text.
+    assert (limiter.get_quota("core").remaining or 0) >= 4990
+
+
+def test_a_rate_limited_gh_makes_every_attempt_and_waits_between_them(
+    monkeypatch: pytest.MonkeyPatch,
+    clock: ClockFake,
+    process_fake: ProcessFake,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """With `max_retries=2` and a rate limit on each attempt, `run_gh` makes 3 attempts and 2
+    backoff waits, holds the identity after the third, and logs the last failure once."""
+    limiter = get_github_rate_limiter()
+    monkeypatch.setattr(limiter, "min_interval", 0.01)
+    process_fake.answer(
+        ["gh", "api", "issues"],
+        ProcessAnswer(returncode=1, stderr="API rate limit already exceeded for user ID 7."),
+    )
+
+    with caplog.at_level(logging.DEBUG, logger="devops_cli.github.rate_limiter"):
+        res = run_gh(["api", "issues"], max_retries=2)
+
+    backoffs = [wait for wait in clock.waits if wait >= limiter.secondary_rate_wait]
+    held = limiter.wait_hold()
+    levels = [
+        record.levelname
+        for record in caplog.records
+        if record.name == "devops_cli.github.rate_limiter" and record.levelno >= logging.INFO
+    ]
+    assert (res.returncode, len(process_fake.calls), len(backoffs), held >= 1.0, levels) == (
+        1,
+        3,
+        2,
+        True,
+        ["INFO", "INFO", "WARNING"],
+    )
+
+
+def test_a_retry_after_header_past_the_maximum_wait_raises_after_one_attempt(
+    monkeypatch: pytest.MonkeyPatch, clock: ClockFake, process_fake: ProcessFake
+) -> None:
+    """The Retry-After header of a `gh api --include` answer is read: a wait past
+    `max_rate_limit_wait` raises after one attempt and before any backoff wait."""
+    limiter = get_github_rate_limiter()
+    monkeypatch.setattr(limiter, "min_interval", 0.01)
+    monkeypatch.setattr(limiter, "max_rate_limit_wait", 60.0)
+    process_fake.answer(
+        ["gh", "api", "issues", "--include"],
+        ProcessAnswer(
+            returncode=1,
+            stdout="HTTP/2.0 429 Too Many Requests\nRetry-After: 99999\n\n{}",
+            stderr="API rate limit exceeded for user ID 7.",
+        ),
+    )
+
+    with pytest.raises(GitHubRateLimitError, match="exceeds max_rate_limit_wait"):
+        run_gh(["api", "issues", "--include"], max_retries=2)
+
+    assert (len(process_fake.calls), [w for w in clock.waits if w >= 60.0]) == (1, [])
+
+
+def test_a_retry_after_line_in_stderr_or_stdout_text_is_not_a_header(
+    monkeypatch: pytest.MonkeyPatch, clock: ClockFake, process_fake: ProcessFake
+) -> None:
+    """Text that reads `Retry-After: 99999` outside the headers of an include answer does not
+    set the wait: the secondary wait applies."""
+    limiter = get_github_rate_limiter()
+    monkeypatch.setattr(limiter, "min_interval", 0.01)
+    monkeypatch.setattr(limiter, "max_rate_limit_wait", 600.0)
+    answers = iter(
+        [
+            ProcessAnswer(
+                returncode=1,
+                stdout="Retry-After: 99999",
+                stderr="API rate limit exceeded for user ID 7. Retry-After: 99999",
+            ),
+            ProcessAnswer(stdout="[]"),
+        ]
+    )
+    process_fake.answer(
+        ["gh", "api", "issues"], ProcessAnswer(side_effect=lambda call: next(answers))
+    )
+
+    res = run_gh(["api", "issues"], max_retries=2)
+
+    assert (res.returncode, len(process_fake.calls)) == (0, 2)
+
+
+def test_parse_gh_include_output_splits_status_headers_and_body() -> None:
+    """The header block gives the headers, lower-cased; a header-like line of the body stays in
+    the body."""
+    from devops_cli.github.rate_limiter import parse_gh_include_output
+
+    answer = (
+        'HTTP/2.0 200 OK\r\nETag: W/"abc"\r\nX-RateLimit-Remaining: 4800\r\n\r\n'
+        '{"note": 1}\nx-ratelimit-remaining: 1\n'
+    )
+    status, headers, body = parse_gh_include_output(answer)
+    assert (status, headers, body) == (
+        "HTTP/2.0 200 OK",
+        {"etag": 'W/"abc"', "x-ratelimit-remaining": "4800"},
+        '{"note": 1}\nx-ratelimit-remaining: 1\n',
+    )
+
+
+@pytest.mark.parametrize(
+    ("argv", "include"),
+    [
+        (["--include", "repos/acme/widgets/issues/7"], True),
+        (["-i", "repos/acme/widgets/issues/7"], True),
+        (["repos/acme/widgets/issues/7"], False),
+    ],
+)
+def test_gh_api_args_carry_the_include_flag(argv: list[str], include: bool) -> None:
+    """`parse_gh_api_args` sets `include` from `-i` or `--include`."""
+    from devops_cli.github.request_classifier import parse_gh_api_args
+
+    args = parse_gh_api_args(argv)
+    assert args is not None
+    assert args.include is include
+
+
+def test_the_retry_after_header_gives_the_wait_and_text_gives_none() -> None:
+    """`extract_retry_after` reads the header value, in seconds or as an HTTP date's delay."""
+    from devops_cli.github.rate_limiter import extract_retry_after
+
+    assert (
+        extract_retry_after({"retry-after": "450"}),
+        extract_retry_after({"Retry-After": "7.5"}),
+        extract_retry_after({}),
+        extract_retry_after(None),
+    ) == (450.0, 7.5, None, None)
+
+
+def test_a_rate_limit_include_answer_with_a_body_that_is_not_json_is_refused() -> None:
+    """`gh api rate_limit -i` with a body that is not JSON raises the refresh error."""
+    from devops_cli.github.rate_limiter import _extract_rate_limit_endpoint_response
+
+    with pytest.raises(GitHubRateLimitError, match="Invalid rate_limit payload") as raised:
+        _extract_rate_limit_endpoint_response(
+            "HTTP/2.0 200 OK\n\nnot json", GitHubRateLimiter(), include=True
+        )
+    assert raised.value.details["operation"] == "refresh_quota"
+
+
 def test_a_gh_retry_after_a_rate_limit_logs_at_info(
     monkeypatch: pytest.MonkeyPatch,
     clock: ClockFake,
@@ -629,16 +794,6 @@ def test_disk_quota_corrupt_or_unwritable(tmp_path: Path) -> None:
     # Unwritable path handling
     unwritable = Path("/forbidden_sys_dir_test/quota.json")
     save_disk_quota({"core": QuotaState(remaining=10)}, unwritable)
-
-
-def test_extract_json_payload_edge_cases() -> None:
-    """Verify extract_json_payload handles empty, non-JSON, and malformed strings."""
-    from devops_cli.github.rate_limiter import extract_json_payload
-
-    assert extract_json_payload("") is None
-    assert extract_json_payload("Plain text with no brackets") is None
-    assert extract_json_payload("Prefix { not valid json: 123") is None
-    assert extract_json_payload('Preamble banner\n{"valid": 1}') == {"valid": 1}
 
 
 def test_detect_resource_and_reset_epoch() -> None:
@@ -979,11 +1134,9 @@ def test_extract_rate_limit_endpoint_response_malformed_metric_raises() -> None:
 def test_server_retry_after_returned_unchanged() -> None:
     """Verify server Retry-After delay is returned unchanged without local cap clamping."""
     limiter = GitHubRateLimiter(secondary_max_cap=300.0)
-    msg_header = "HTTP 429: Too Many Requests\nRetry-After: 450\n"
-    msg_text = "HTTP 403: You have exceeded a secondary rate limit. Please retry after 120 seconds."
-    delay_header = limiter.calculate_backoff_delay(msg_header, attempt=1)
-    delay_text = limiter.calculate_backoff_delay(msg_text, attempt=1)
-    assert (delay_header, delay_text) == (450.0, 120.0)
+    err = "HTTP 429: Too Many Requests"
+    delay_header = limiter.calculate_backoff_delay(err, {"retry-after": "450"}, attempt=1)
+    assert delay_header == 450.0
 
 
 def test_local_cap_bounds_client_growth_on_secondary_rate_limit() -> None:
@@ -1013,13 +1166,13 @@ def test_max_rate_limit_wait_raises_github_rate_limit_error() -> None:
     """Verify max_rate_limit_wait raises GitHubRateLimitError when required wait exceeds cap."""
     limiter = GitHubRateLimiter(max_rate_limit_wait=50.0)
     err_sec = "HTTP 403: You have exceeded a secondary rate limit."
-    err_retry = "HTTP 429: Too Many Requests\nRetry-After: 90\n"
+    err_retry = "HTTP 429: Too Many Requests"
 
     with pytest.raises(GitHubRateLimitError, match="exceeds max_rate_limit_wait") as exc_sec:
         limiter.calculate_backoff_delay(err_sec, attempt=1)
 
     with pytest.raises(GitHubRateLimitError, match="exceeds max_rate_limit_wait") as exc_retry:
-        limiter.calculate_backoff_delay(err_retry, attempt=1)
+        limiter.calculate_backoff_delay(err_retry, {"retry-after": "90"}, attempt=1)
 
     now = time.time()
     limiter.update_quota("core", remaining=0, limit=5000, reset_epoch=now + 180.0)

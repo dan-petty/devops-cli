@@ -17,11 +17,12 @@ a rate limit's wait holds every request of the identity, from any thread, until 
 when the request is not sent again (#2474, #2523).
 A write that got a 5xx may have been applied, so it is not sent again. `_request` sends a GET
 again when its connection is lost before its answer is read. The lost connections are
-`httpx2.RemoteProtocolError`, `httpx2.ReadError` and `httpx2.WriteError`. The session waits the
+`httpx2.RemoteProtocolError`, `httpx2.ReadError`, `httpx2.WriteError`, `httpx2.ConnectError` and
+`httpx2.ConnectTimeout`. The session waits the
 ledger's delay from the read floor, then sends the GET again, up to `DEFAULT_GH_MAX_RETRIES`
 times. A lost write is not sent again, because GitHub may have applied it. Each gidgethub attempt
 has its own budget of these resends, so one GET sends at most nine requests (#3506). The session
-does not retry a refused connect, a connect or read timeout, or a refused origin. Every use of the
+does not retry a read timeout or a refused origin. Every use of the
 ledger runs in a worker thread, since its
 lock may be held through another thread's quota refresh. What still fails is raised as the error
 `github.error_classifier` names for it.

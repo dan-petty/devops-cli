@@ -24,7 +24,7 @@ The rate limiter SHALL add 1 to `devops_cli_github_requests_total`, with the lab
 Each time devops-cli waits before it sends a refused GitHub request again, it SHALL add one observation of the wait in seconds to `devops_cli_github_throttle_wait_seconds`, with the label `resource`.
 
 #### Scenario: A gh command with a Retry-After
-- **WHEN** GitHub refuses the first attempt of `gh api repos/<owner>/<repo>` with a rate limit and `Retry-After: 7`
+- **WHEN** GitHub refuses the first attempt of `gh api --include repos/<owner>/<repo>` with a rate limit and the header `Retry-After: 7`
 - **THEN** `devops_cli_github_throttle_wait_seconds` has one observation of 7 with the `resource` `core`
 
 #### Scenario: A request of the GitHub session with a Retry-After
@@ -155,7 +155,7 @@ Every request that a round of a Service lane sends SHALL name a row other than `
 The rate limiter SHALL emit the rate-limit gauges for each non-absent header or resource field from GitHub session responses, `gh` command outputs, and `GET /rate_limit` refreshes, and SHALL change no gauge when a response carries no rate-limit header.
 
 #### Scenario: Full, partial, headerless, and refresh answers
-- **WHEN** A session or `gh` answer carries all five `x-ratelimit-*` headers, a second carries only `remaining` and `limit`, a third carries none, and `GET /rate_limit` returns `graphql` quotas
+- **WHEN** A session answer or the output of `gh api --include` carries all five `x-ratelimit-*` headers, a second carries only `remaining` and `limit`, a third carries none, and `GET /rate_limit` returns `graphql` quotas
 - **THEN** The gauges update only for the fields present in each answer and remain unchanged for absent fields or headerless answers.
 
 ### Requirement: The GitHub quota panels show the 2 largest jobs
