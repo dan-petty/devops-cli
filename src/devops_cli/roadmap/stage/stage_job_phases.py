@@ -77,6 +77,7 @@ from devops_cli.roadmap.attempt_kill import AttemptKill, AttemptKilled, kill_of,
 from devops_cli.roadmap.clone_git import git
 from devops_cli.roadmap.failure import FailureClass, StepName
 from devops_cli.roadmap.item_comments import HeldComment, held_comments
+from devops_cli.roadmap.job_result import item_effort
 from devops_cli.roadmap.phases.agent import (
     environment,
     pre_commit,
@@ -217,8 +218,12 @@ def _write_state(folders: RunFolders, state: StageState) -> None:
 
 def _with_result(plan: StagePlan, result: PlanResult, seconds: float) -> StagePlan:
     """`plan`, the plan of the reads, with the `result` of its item and the attempt."""
-    number = result.number if isinstance(result, StageFailure) else result.target.item.number
-    attempt = StageAttempt(number, seconds=round(seconds))
+    if isinstance(result, StageFailure):
+        number, target_item = result.number, result.item
+    else:
+        target_item = result.target.item
+        number = target_item.number
+    attempt = StageAttempt(number, seconds=round(seconds), effort=item_effort(target_item))
     plan = replace(plan, attempts=(attempt,))
     if isinstance(result, StageFailure):
         return replace(plan, failed=(*plan.failed, result))
@@ -840,7 +845,7 @@ class _Publish:
             state.base,
             rejections=(state.rejection,) if state.rejection is not None else (),
         )
-        self.attempt = StageAttempt(state.item)
+        self.attempt = StageAttempt(state.item, effort=item_effort(target.item))
         self.patch = b""
 
     @property
@@ -909,6 +914,7 @@ class _Publish:
             plan_calls=1,
             tokens=outcome.input_tokens + outcome.output_tokens,
             seconds=outcome.seconds,
+            effort=item_effort(self.target.item),
         )
         at = self.now or datetime.now(UTC)
         end = outcome.end

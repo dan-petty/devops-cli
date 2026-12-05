@@ -91,7 +91,7 @@ from devops_cli.roadmap.failure import (
     StepName,
     failure_class_of,
 )
-from devops_cli.roadmap.job_result import RoadmapJob, log_job_result
+from devops_cli.roadmap.job_result import RoadmapJob, item_effort, log_job_result
 from devops_cli.roadmap.return_item import apply_return, plan_return
 from devops_cli.roadmap.round_log import log_failed_item
 from devops_cli.roadmap.stage.stage import (
@@ -297,7 +297,14 @@ def check_in(
             }
         service_release(store, number, written)
     if log_line:
-        log_job_result(RoadmapJob.STAGE, repo, number, StageResult.FAILED.value, failure=failure)
+        log_job_result(
+            RoadmapJob.STAGE,
+            repo,
+            number,
+            StageResult.FAILED.value,
+            failure=failure,
+            effort=item_effort(item),
+        )
     return CheckedIn(result, failure)
 
 
@@ -362,7 +369,12 @@ def deadline_end(
     )
     if written is None and not known:
         log_job_result(
-            RoadmapJob.STAGE, repo, number, StageResult.FAILED.value, failure=FailureClass.TIMEOUT
+            RoadmapJob.STAGE,
+            repo,
+            number,
+            StageResult.FAILED.value,
+            failure=FailureClass.TIMEOUT,
+            effort=item_effort(store.item(number)),
         )
     return StageJobRun(StageJobExit.DEADLINE, DEADLINE_RESULT, budget, kill=kill)
 
@@ -405,7 +417,14 @@ def stage_error_end(
     the class is retryable, else re-raise."""
     failure = failure_class_of(exc)
     if not known or known_job(store, item, job):
-        log_job_result(RoadmapJob.STAGE, repo, item, StageResult.FAILED.value, failure=failure)
+        log_job_result(
+            RoadmapJob.STAGE,
+            repo,
+            item,
+            StageResult.FAILED.value,
+            failure=failure,
+            effort=item_effort(store.item(item)),
+        )
     if _retries(failure):
         return StageJobRun(StageJobExit.EVICTED, StageResult.FAILED.value, budget)
     raise

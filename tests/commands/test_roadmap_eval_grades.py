@@ -341,3 +341,57 @@ def test_eval_grades_by_model_cli_prints_models_json(
     assert dry.exit_code == 0, dry.output
     assert "24 LogQL instant queries" in dry.output
     assert "roadmap_job, model, route" in dry.output
+
+
+def test_eval_grades_by_effort_cli_and_dry_run(
+    cli: Cli, config: Callable[..., Path], web: WebFake
+) -> None:
+    """`--by effort` adds one effort query, outputs `efforts` in JSON, and prints the effort table (#6008)."""
+    from tests.support.fakes.loki import LokiFake
+    from tests.support.roadmap_job_grades import SERVICE_STREAM
+
+    config(loki={"url": LOKI_URL})
+    dry_default = cli("roadmap", "eval", "grades", "--dry-run")
+    dry_effort = cli("roadmap", "eval", "grades", "--by", "effort", "--dry-run")
+    assert dry_default.exit_code == 0, dry_default.output
+    assert dry_effort.exit_code == 0, dry_effort.output
+    assert "effort=(?P<effort>" not in dry_default.output
+    assert "effort=(?P<effort>" in dry_effort.output
+    assert f"{len(plan_grade_queries(GradeWindow.D7))} LogQL instant queries" in dry_default.output
+    assert (
+        f"{len(plan_grade_queries(GradeWindow.D7)) + 1} LogQL instant queries" in dry_effort.output
+    )
+
+    loki = LokiFake()
+    loki.push(
+        SERVICE_STREAM,
+        "roadmap job result: job=stage repo=example/app item=#1 result=staged "
+        "success=true class=none infra=false first_pass=true effort=high plan_calls=1 "
+        "pipeline=1 unit=- version=0.279.8",
+    )
+    loki.push(
+        SERVICE_STREAM,
+        "roadmap job result: job=stage repo=example/app item=#2 result=failed "
+        "success=false class=plan_defect infra=false first_pass=false plan_calls=1 "
+        "pipeline=1 unit=- version=0.279.8",
+    )
+    loki.serve(web)
+
+    plain = cli("roadmap", "eval", "grades")
+    assert plain.exit_code == 0, plain.output
+    assert "Per-effort grades" not in plain.output
+
+    with_effort = cli("roadmap", "eval", "grades", "--by", "effort")
+    assert with_effort.exit_code == 0, with_effort.output
+    assert "Per-effort grades" in with_effort.output
+
+    json_res = cli("roadmap", "eval", "grades", "--by", "effort", "--format", "json")
+    assert json_res.exit_code == 0, json_res.output
+    payload = json.loads(json_res.output)
+    stage_row = next(
+        row for row in payload["workflows"] if (row["job"], row["repo"]) == ("stage", "example/app")
+    )
+    assert [(entry["effort"], entry["measure"]["attempts"]) for entry in stage_row["efforts"]] == [
+        ("high", 1),
+        ("none", 1),
+    ]

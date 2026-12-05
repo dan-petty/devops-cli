@@ -92,7 +92,7 @@ from devops_cli.roadmap.jev_completeness import (
     check_completeness,
     completeness_note,
 )
-from devops_cli.roadmap.job_result import WATCH_STOP, RoadmapJob, log_job_result
+from devops_cli.roadmap.job_result import WATCH_STOP, RoadmapJob, item_effort, log_job_result
 from devops_cli.roadmap.release_feed import closing_numbers
 from devops_cli.roadmap.stage.stage_criteria import acceptance_criteria
 from devops_cli.roadmap.status_sync import (
@@ -649,6 +649,7 @@ def _stop_unowned_draft(
         failure=klass,
         counts={"pull": state.pull},
         names=WATCH_STOP,
+        effort=item_effort(held),
     )
 
 

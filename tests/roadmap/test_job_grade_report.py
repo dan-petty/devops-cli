@@ -1185,3 +1185,74 @@ def test_by_model_report_joins_models_tokens_cost_and_recommendations(
 
     fix_flash = by_key[("fix_checks", "qwen3.8-flash", "openrouter/qwen/qwen3.8-flash")]
     assert fix_flash.recommendation is None
+
+
+def test_by_effort_splits_attempts_including_lines_without_effort_and_keeps_workflow_grade(
+    web: WebFake,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """`--by effort` groups attempts by `effort=` (`none` when absent) without changing workflow grades (#6008)."""
+    loki = LokiFake()
+    with caplog.at_level(logging.INFO):
+        for idx in range(5):
+            log_job_result(
+                RoadmapJob.STAGE,
+                "example/app",
+                100 + idx,
+                "staged" if idx < 4 else "failed",
+                failure=None if idx < 4 else FailureClass.PLAN_DEFECT,
+                counts={"plan_calls": 1},
+                effort="Low",
+            )
+        for idx in range(2):
+            log_job_result(
+                RoadmapJob.STAGE,
+                "example/app",
+                200 + idx,
+                "staged" if idx < 1 else "failed",
+                failure=None if idx < 1 else FailureClass.PLAN_DEFECT,
+                counts={"plan_calls": 1},
+                effort="High",
+            )
+        for idx in range(22):
+            log_job_result(
+                RoadmapJob.STAGE,
+                "example/app",
+                300 + idx,
+                "staged" if idx < 18 else "failed",
+                failure=None if idx < 18 else FailureClass.PLAN_DEFECT,
+                counts={"plan_calls": 1},
+                effort="Medium",
+            )
+    for record in caplog.records:
+        if record.getMessage().startswith(LINE_PREFIX):
+            loki.push(SERVICE_STREAM, JsonLogFormatter().format(record))
+    # Pre-change result line without an `effort=` token counts under `none`.
+    loki.push(
+        SERVICE_STREAM,
+        "roadmap job result: job=stage repo=example/app item=#401 result=staged "
+        "success=true class=none infra=false first_pass=true plan_calls=1 "
+        "pipeline=1 unit=- version=0.279.8",
+    )
+    loki.serve(web)
+
+    report = grade_report(GradeWindow.D7, None, LOKI_URL, by_effort=True)
+    stage_row = _row(report, "stage", "example/app")
+
+    assert stage_row.measure.grade == "80"
+    assert stage_row.measure.attempts == 30
+    assert stage_row.measure.successes == 24
+    assert stage_row.measure.ratio == 0.8
+
+    by_effort = {entry.effort: entry for entry in stage_row.efforts}
+    assert list(by_effort) == ["low", "medium", "high", "none"]
+    assert (by_effort["low"].measure.attempts, by_effort["low"].measure.successes) == (5, 4)
+    assert by_effort["low"].measure.ratio == 0.8
+    assert by_effort["low"].measure.lower is not None
+    assert by_effort["low"].measure.upper is not None
+    assert by_effort["low"].measure.lower <= 0.8 <= by_effort["low"].measure.upper
+    assert (by_effort["high"].measure.attempts, by_effort["high"].measure.successes) == (2, 1)
+    assert (by_effort["none"].measure.attempts, by_effort["none"].measure.successes) == (1, 1)
+    rendered = render_grade_report(report)
+    assert "effort" in rendered.casefold()
+    assert "low" in rendered

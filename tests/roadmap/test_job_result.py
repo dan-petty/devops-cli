@@ -52,7 +52,7 @@ def test_a_line_holds_the_job_the_item_the_result_its_class_and_counts_in_order(
 
     assert result_lines(caplog) == [
         "roadmap job result: job=stage repo=owner/repo item=#12 result=failed success=false "
-        f"class=provider infra=true first_pass=false plan_calls=2 returns=1 tokens=900 pipeline=1 unit=- version={__version__}"
+        f"class=provider infra=true first_pass=false effort=none plan_calls=2 returns=1 tokens=900 pipeline=1 unit=- version={__version__}"
     ]
 
 
@@ -297,3 +297,31 @@ def test_attempt_context_counts_models_and_input_token_percentiles(
         "3000",
         "8000",
     )
+
+
+def test_stage_and_implement_write_effort_after_first_pass_and_other_jobs_omit_it(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Only `stage` and `implement` log `effort=` right after `first_pass=` (#6008)."""
+    with caplog.at_level(logging.INFO):
+        log_job_result(
+            RoadmapJob.STAGE, "owner/repo", 1, "staged", counts={"plan_calls": 1}, effort="Low"
+        )
+        log_job_result(RoadmapJob.IMPLEMENT, "owner/repo", 2, "drafted", effort=None)
+        log_job_result(RoadmapJob.REFINE, "owner/repo", 3, "ready", effort="High")
+
+    lines = result_lines(caplog)
+    assert " first_pass=true effort=low plan_calls=1 " in lines[0]
+    assert " first_pass=true effort=none " in lines[1]
+    assert " effort=" not in lines[2]
+
+
+def test_item_effort_reads_effort_or_labels_and_rejects_free_text() -> None:
+    """`item_effort` reads `Item.effort` or `effort/*` labels in lowercase and defaults to `none` (#6008)."""
+    from devops_cli.roadmap.job_result import item_effort
+    from devops_cli.roadmap.stores.store import Item
+
+    assert item_effort(Item(number=1, title="t", url="u", effort="Low")) == "low"
+    assert item_effort(Item(number=2, title="t", url="u", labels=("effort/high",))) == "high"
+    assert item_effort(Item(number=3, title="t", url="u", effort="custom prose")) == "none"
+    assert item_effort(None) == "none"

@@ -19,18 +19,24 @@ from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import write_stdout
 from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
 from devops_cli.roadmap.job_grade import GradeWindow
+from devops_cli.roadmap.job_grade_report import GradeBy
 
 if TYPE_CHECKING:
     from devops_cli.github.repo_ref import RepoRef
 
 
 def _print_plan(
-    window: GradeWindow, repo: RepoRef | None, url: str, *, by_model: bool = False
+    window: GradeWindow,
+    repo: RepoRef | None,
+    url: str,
+    *,
+    by_model: bool = False,
+    by_effort: bool = False,
 ) -> None:
     from devops_cli.roadmap.job_grade_report import plan_grade_queries, plan_verdict_search
     from devops_cli.roadmap.pr_verdict import plan_verdict_request
 
-    queries = plan_grade_queries(window, repo, by_model=by_model)
+    queries = plan_grade_queries(window, repo, by_model=by_model, by_effort=by_effort)
     endpoint = f"{url.strip().rstrip('/')}/loki/api/v1/query"
     render_request_plan(
         MESSAGES.roadmap.grades_dry_run.format(count=len(queries), url=url),
@@ -58,6 +64,10 @@ def grades_cmd(
     by_model: Annotated[
         bool, typer.Option("--by-model", help=HELP.roadmap.eval_grades_by_model)
     ] = False,
+    by: Annotated[
+        GradeBy | None,
+        typer.Option("--by", help=HELP.roadmap.eval_grades_by, case_sensitive=False),
+    ] = None,
     output_format: Annotated[
         SerializationFormat,
         typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
@@ -78,10 +88,11 @@ def grades_cmd(
     fmt = resolve_format(output_format, json_output=json_output)
     ref = RepoRef(repo) if repo is not None else None
     url = resolve_loki_url(loki_url)
+    by_effort = by is GradeBy.EFFORT
     if dry_run or is_dry_run():
-        _print_plan(window, ref, url, by_model=by_model)
+        _print_plan(window, ref, url, by_model=by_model, by_effort=by_effort)
         return
-    report = grade_report(window, ref, url, by_model=by_model)
+    report = grade_report(window, ref, url, by_model=by_model, by_effort=by_effort)
     if fmt == CONST_OUTPUT_FORMAT_TABLE:
         write_stdout(render_grade_report(report))
         return
