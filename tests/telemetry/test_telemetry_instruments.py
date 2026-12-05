@@ -220,7 +220,7 @@ def test_each_project_instrument_names_the_repo_label() -> None:
         label for label in PROJECT_ITEM_LABELS if label not in PROJECT_ITEMS.description
     ]
 
-    assert (len(project), unnamed, items_labels) == (14, [], [])
+    assert (len(project), unnamed, items_labels) == (10, [], [])
 
 
 ROADMAP_AGE_GAUGE_NAMES = (

@@ -64,7 +64,6 @@ from devops_cli.roadmap.stores.store import (
 )
 from devops_cli.telemetry.instruments import (
     INSTRUMENTS,
-    PROJECT_FORKS,
     PROJECT_ITEM_LABELS,
     PROJECT_ITEMS,
     PROJECT_STARS,
@@ -633,18 +632,14 @@ def test_emit_project_metrics_telemetry(otlp: FakeCollector) -> None:
     instrument_names = {m["name"] for m in otlp.metrics}
 
     expected_instruments = {
-        "devops_cli_project_releases",
         "devops_cli_project_commits",
         "devops_cli_project_prs",
-        "devops_cli_project_release_interval_days",
-        "devops_cli_project_ci_runs",
         "devops_cli_project_items",
         "devops_cli_project_traffic_views",
         "devops_cli_project_traffic_views_uniques",
         "devops_cli_project_traffic_clones",
         "devops_cli_project_traffic_clones_uniques",
         "devops_cli_project_stars",
-        "devops_cli_project_forks",
         "devops_cli_project_traffic_referrers",
         "devops_cli_project_traffic_paths",
     }
@@ -770,7 +765,7 @@ def test_each_project_gauge_holds_one_series_for_each_repository(otlp: FakeColle
     stars = {(attrs.get("repo"), value) for attrs, value in otlp.points(PROJECT_STARS.name)}
 
     assert (len(repos), repos, stars) == (
-        14,
+        10,
         {name: {"example/one", "example/two"} for name in PROJECT_INSTRUMENT_NAMES},
         {("example/one", 2.0), ("example/two", 7.0)},
     )
@@ -1150,10 +1145,10 @@ def test_a_report_without_traffic_sends_no_traffic_series(
 
     assert (
         {s.name: otlp.points(s.name) for s in TRAFFIC_SERIES},
-        [otlp.points(s.name) for s in (PROJECT_STARS, PROJECT_FORKS)],
+        otlp.points(PROJECT_STARS.name),
     ) == (
         {s.name: [] for s in TRAFFIC_SERIES},
-        [[({"repo": "example/repo"}, 0.0)], [({"repo": "example/repo"}, 0.0)]],
+        [({"repo": "example/repo"}, 0.0)],
     )
 
 
@@ -1957,3 +1952,41 @@ def test_no_claim_label_holds_an_issue_number_or_is_named_owner(otlp: FakeCollec
     for attrs, _ in otlp.points("devops_cli_roadmap_claims"):
         assert set(attrs) == {"repo", "claimant"}
         assert all(not value.isdigit() for value in attrs.values())
+
+
+def test_collect_project_metrics_report_skips_workflow_runs_and_milestones_when_false(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, git_fake: GitFake
+) -> None:
+    """`collect_project_metrics_report` skips `/actions/runs` and `/milestones` when their flags
+    are False and reads both by default (#4747)."""
+    root = tmp_path / "repo"
+    root.mkdir(parents=True, exist_ok=True)
+    git_fake.answer(["git", "tag"], ProcessAnswer(stdout=""))
+    github = GitHubFake("example/test-repo")
+    github.answer_children(monkeypatch)
+    session = RunnerSession(github)
+
+    skipped = collect_project_metrics_report(
+        root=root,
+        repo="example/test-repo",
+        store=_roadmap_store(github),
+        session=session,
+        workflow_runs=False,
+        milestones=False,
+    )
+    skipped_calls = [arg for args in github.calls for arg in args]
+
+    github.calls.clear()
+    default = collect_project_metrics_report(
+        root=root,
+        repo="example/test-repo",
+        store=_roadmap_store(github),
+        session=session,
+    )
+    default_calls = [arg for args in github.calls for arg in args]
+
+    assert (skipped.workflow_runs, skipped.milestones) == ([], [])
+    assert not any("actions/runs" in c or "milestones" in c for c in skipped_calls)
+    assert any("actions/runs" in c for c in default_calls)
+    assert any("milestones" in c for c in default_calls)
+    assert default.repo == "example/test-repo"

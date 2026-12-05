@@ -34,10 +34,10 @@ from tests.support.fakes.git import GitFake
 from tests.support.fakes.github_repository import GitHubFake
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.otlp import FakeCollector
+from tests.support.fakes.process import ProcessAnswer
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_run import (
     NOW,
-    PLANNED,
     POLL_KEY,
     REPO,
     SimulatedGit,
@@ -299,10 +299,12 @@ def test_the_metrics_row_reads_no_status_page_and_raises_when_its_collection_fai
     clone = tmp_path / "clone"
     clone.mkdir()
     (clone / ".git").mkdir()
-    milestone = {"number": 26, "title": PLANNED, "state": "open", "open_issues": None}
-    github = GitHubFake(REPO, milestones=[milestone])
+    github = GitHubFake(REPO)
     github.install(git_fake)
     github.serve_session(web)
+    git_fake.answer(
+        ["gh", "api", f"repos/{REPO}"], ProcessAnswer(stdout='{"stargazers_count": null}')
+    )
 
     with pytest.raises(TypeError, match="NoneType"):
         run_metrics_adapter(store=seeded_store, repo=REPO, clone_path=clone)

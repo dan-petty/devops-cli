@@ -32,8 +32,8 @@ from devops_cli.roadmap.stores.store import (
     ItemField,
 )
 from devops_cli.telemetry.instruments import (
+    PROJECT_COMMITS,
     PROJECT_ITEMS,
-    PROJECT_RELEASES,
     PROJECT_STARS,
     PROJECT_TRAFFIC_VIEWS,
     ROADMAP_INBOX_ITEMS,
@@ -124,14 +124,14 @@ def test_the_metrics_job_walks_the_version_tags_of_its_own_clone(
         (row.needs_clone, row.first_run_due, interval),
         ran,
         (clone / ".git").is_dir(),
-        otlp.points(PROJECT_RELEASES.name),
+        otlp.points(PROJECT_COMMITS.name),
         otlp.points(PROJECT_ITEMS.name),
         [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING],
     ) == (
         (True, True, DEFAULT_ROADMAP_METRICS_INTERVAL_MINUTES),
         ("metrics",),
         True,
-        [({"repo": REPO}, 2.0)],
+        [({"repo": REPO, "release": "v0.2.0"}, 0.0), ({"repo": REPO, "release": "v0.1.0"}, 0.0)],
         [
             (
                 {
@@ -457,3 +457,26 @@ def test_the_metrics_job_of_the_app_reads_the_traffic_of_the_repository(
         [({"repo": REPO}, 0.0)],
         warnings,
     )
+
+
+def test_run_metrics_adapter_skips_workflow_runs_and_milestones(
+    process_fake: ProcessFake,
+    seeded_store: InMemoryRoadmapStore,
+    tmp_path: Path,
+    web: WebFake,
+    otlp: FakeCollector,
+) -> None:
+    """The Service metrics row skips `/actions/runs` and `/milestones` (#4747)."""
+    clone = tmp_path / "clone"
+    clone.mkdir()
+    (clone / ".git").mkdir()
+    github = GitHubFake(REPO)
+    github.install(process_fake)
+    github.serve_session(web)
+    seeded_store.seed_file(CONST_ROADMAP_LABELS_PATH, LABELS)
+
+    run_metrics_adapter(store=seeded_store, repo=REPO, clone_path=clone)
+
+    requested = [req.url for req in web.requested]
+    called = [arg for args in github.calls for arg in args]
+    assert not any("actions/runs" in item or "milestones" in item for item in (*requested, *called))

@@ -1093,3 +1093,99 @@ def test_allowed_hex_colors_pass_three_to_one_on_grafana_backgrounds() -> None:
         for bg_name, bg_hex in GRAFANA_BACKGROUNDS.items():
             ratio = Color(hex_color).contrast(bg_hex, method="wcag21")
             assert ratio >= 3.0, f"{hex_color} on {bg_name} ({bg_hex}) contrast={ratio:.2f}"
+
+
+def _github_panel(
+    *,
+    query_type: str | None,
+    time_from: str | None = None,
+    title: str = "GitHub Panel",
+) -> dict[str, Any]:
+    """Build a minimal `grafana-github-datasource` panel payload for linter checks."""
+    target: dict[str, Any] = {
+        "datasource": {"type": "grafana-github-datasource", "uid": "grafana-github-datasource"},
+        "owner": "$owner",
+        "repository": "$repository",
+        "refId": "A",
+    }
+    if query_type is not None:
+        target["queryType"] = query_type
+    panel: dict[str, Any] = {
+        "id": 1,
+        "type": "stat",
+        "title": title,
+        "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+        "datasource": {"type": "grafana-github-datasource", "uid": "grafana-github-datasource"},
+        "fieldConfig": {
+            "defaults": {"unit": "short", "color": {"mode": "fixed", "fixedColor": "text"}}
+        },
+        "targets": [target],
+    }
+    if time_from is not None:
+        panel["timeFrom"] = time_from
+    return panel
+
+
+def test_github_datasource_target_accepts_query_type_and_rejects_missing() -> None:
+    """A `grafana-github-datasource` target passes without `expr` when `queryType` is set,
+    and reports an error naming the panel and missing query type when empty (#4747)."""
+    ok_report = lint_dashboard(
+        load_dashboard(
+            {"uid": "gh", "title": "GH", "panels": [_github_panel(query_type="Releases")]}
+        )
+    )
+    missing_report = lint_dashboard(
+        load_dashboard(
+            {
+                "uid": "gh",
+                "title": "GH",
+                "panels": [_github_panel(query_type="", title="Total Releases Tracked")],
+            }
+        )
+    )
+
+    assert (ok_report.issues, [issue.panel for issue in missing_report.errors]) == (
+        [],
+        ["Total Releases Tracked"],
+    )
+    assert "queryType" in missing_report.errors[0].message
+
+
+@pytest.mark.parametrize(
+    ("time_from", "expected_error"),
+    [
+        (None, True),
+        ("", True),
+        ("30d", True),
+        ("400d", True),
+        ("bad", True),
+        ("7d", False),
+        ("1w", False),
+        ("24h", False),
+    ],
+)
+def test_github_datasource_workflow_runs_requires_bounded_time_from(
+    time_from: str | None, expected_error: bool
+) -> None:
+    """`Workflow_Runs` targets must carry a panel `timeFrom` of 7d or less (#4747)."""
+    report = lint_dashboard(
+        load_dashboard(
+            {
+                "uid": "gh",
+                "title": "GH",
+                "panels": [
+                    _github_panel(
+                        query_type="Workflow_Runs",
+                        time_from=time_from,
+                        title="CI pass rate",
+                    )
+                ],
+            }
+        )
+    )
+    if expected_error:
+        assert len(report.errors) == 1
+        assert report.errors[0].panel == "CI pass rate"
+        assert "7d" in report.errors[0].message
+    else:
+        assert report.errors == []
