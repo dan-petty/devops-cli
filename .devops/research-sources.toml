@@ -1,0 +1,38 @@
+# Curated security notice feeds and best-practice documentation pages (#3913).
+# Hosts listed here form the strict allow-list checked before ingestion fetches.
+
+[[sources]]
+id = "notice:kubernetes-cve-feed"
+kind = "json_feed"
+url = "https://k8s.io/docs/reference/issues-security/official-cve-feed/index.json"
+licence = "CC-BY-4.0"
+
+[[sources]]
+id = "notice:python-security-announce"
+kind = "rss_feed"
+url = "https://mail.python.org/archives/list/security-announce@python.org/feed/"
+licence = "not stated"
+
+[[sources]]
+id = "notice:nvidia-product-security"
+kind = "csaf_git"
+url = "https://github.com/NVIDIA/product-security.git"
+licence = "not stated"
+
+[[sources]]
+id = "doc:owasp-llm-top-10"
+kind = "curated_page"
+url = "https://genai.owasp.org/llm-top-10/"
+licence = "CC-BY-SA-4.0"
+
+[[sources]]
+id = "doc:slsa-specification"
+kind = "curated_page"
+url = "https://slsa.dev/spec/v1.0/"
+licence = "Apache-2.0"
+
+[[sources]]
+id = "doc:python-packaging-guide"
+kind = "curated_page"
+url = "https://packaging.python.org/en/latest/"
+licence = "CC0-1.0"

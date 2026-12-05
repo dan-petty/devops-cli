@@ -406,3 +406,89 @@ def releases(
         _print_releases(built)
     if built.failures:
         raise typer.Exit(code=1)
+
+
+def _print_ingest(report: object) -> None:
+    from devops_cli.research.ingest import IngestReport
+
+    typed = report if isinstance(report, IngestReport) else IngestReport()
+    messages = MESSAGES.research
+    print_table(
+        messages.ingest_title,
+        [
+            (messages.ingest_source_column, "bold cyan"),
+            messages.kind_column,
+            messages.ingest_points_column,
+            messages.releases_status_column,
+        ],
+        [
+            [row.source_id, row.kind.value, str(row.points_upserted), row.status]
+            for row in typed.results
+        ],
+    )
+    print_info(
+        messages.ingest_summary.format(
+            total_points=typed.total_points,
+            sources=len(typed.results),
+            failures=typed.failures,
+        )
+    )
+    for row in typed.results:
+        if row.status == "failed" and row.reason:
+            print_error(f"{row.source_id}: {row.reason}", prefix=False)
+
+
+@app.command("ingest", help=HELP.research.ingest)
+@dry_run_class("request-plan")
+@trace_span("research.ingest")
+def ingest(
+    root: Annotated[
+        Path | None,
+        typer.Option("--root", help=HELP.research.inventory_root),
+    ] = None,
+    output_format: Annotated[
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", "-j", help=HELP.options.json_output),
+    ] = False,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help=HELP.options.dry_run),
+    ] = False,
+) -> None:
+    """Ingest curated security notices and best-practice docs into `ResearchStore`."""
+    from devops_cli.ai.research.store import build_research_store
+    from devops_cli.exceptions.research import ResearchSourceError
+    from devops_cli.exceptions.security import SSRFBlockedError
+    from devops_cli.research.ingest import ingest_dry_run, ingest_sources
+    from devops_cli.research.sources import read_source_list
+
+    repo_root = find_repo_root(root)
+    resolved = resolve_format(output_format, json_output=json_output)
+    try:
+        source_list = read_source_list(repo_root)
+    except (ResearchSourceError, SSRFBlockedError) as exc:
+        print_error(str(exc), prefix=False)
+        raise typer.Exit(1) from exc
+
+    if dry_run or is_dry_run():
+        planned = ingest_dry_run(source_list)
+        if resolved != CONST_OUTPUT_FORMAT_TABLE:
+            emit_serialized(
+                {"dry_run": True, "requests": [req.__dict__ for req in planned]},
+                resolved,
+            )
+        else:
+            render_request_plan(MESSAGES.research.ingest_plan, planned)
+        return
+
+    report = ingest_sources(source_list, build_research_store())
+    if resolved != CONST_OUTPUT_FORMAT_TABLE:
+        emit_serialized(report.model_dump(mode="json"), resolved)
+    else:
+        _print_ingest(report)
+    if report.failures:
+        raise typer.Exit(code=1)

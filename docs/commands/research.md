@@ -84,3 +84,22 @@ devops research releases [OPTIONS]
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
+
+## `devops research ingest`
+
+**Ingest curated security notice feeds and documentation pages from .devops/research-sources.toml into the Qdrant research store.**
+
+```bash
+devops research ingest [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--root` | `path` | - | Root of the repository to read. Default: the repository of the current directory. |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+---
