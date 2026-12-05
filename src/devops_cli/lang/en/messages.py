@@ -5142,6 +5142,7 @@ class RoadmapMessages:
     grades_column_trend: str = "OK/n {window}"
     grades_row: str = "{job} {repo}: grade {grade} ({name}). {action}"
     grades_classes: str = "  Failure classes: {classes}."
+    grades_causes: str = "  Evaluation causes: {causes}."
     grades_tool_rates: str = "  Tool error rate: {rates}."
     grades_failing_tools: str = "  Top failing tools: {tools}."
     grades_all_attempts: str = (

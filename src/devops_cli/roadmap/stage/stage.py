@@ -808,6 +808,8 @@ class StageAttempt:
     tokens: int = 0
     seconds: int = 0
     effort: str | None = None
+    open_findings: int = field(default=0, compare=False, repr=False)
+    phase_seconds: Mapping[str, float] = field(default_factory=dict, compare=False, repr=False)
 
     def counts(self) -> dict[str, int]:
         """The counts of the result line, in its order, with no `plan_calls` when it is None."""
@@ -2261,6 +2263,50 @@ def _log_attempts(
             counts=counts,
             effort=attempt.effort if attempt.effort is not None else efforts.get(number),
         )
+        _maybe_evaluate_stage_attempt(
+            repo=repo,
+            number=number,
+            success=result is StageResult.STAGED,
+            attempt_data=attempt,
+            context_tokens=counts.get("context_before", 0),
+        )
+
+
+def _maybe_evaluate_stage_attempt(
+    *,
+    repo: str,
+    number: int,
+    success: bool,
+    attempt_data: StageAttempt,
+    context_tokens: int,
+) -> None:
+    """Run optional post-attempt evaluation for a stage attempt when configured (#5525)."""
+    from devops_cli.config.defaults import EvaluateMode
+    from devops_cli.config.settings import load_settings
+    from devops_cli.roadmap.attempt_evaluation import PhaseFact, build_run_facts, evaluate_attempt
+
+    stage_cfg = load_settings().roadmap.stage
+    if stage_cfg.evaluate is EvaluateMode.OFF:
+        return
+    phases = [
+        PhaseFact(name=name, seconds=float(seconds))
+        for name, seconds in attempt_data.phase_seconds.items()
+    ]
+    facts = build_run_facts(
+        phases=phases,
+        context_tokens=context_tokens or attempt_data.tokens,
+        open_findings=attempt_data.open_findings,
+    )
+    evaluate_attempt(
+        job=RoadmapJob.STAGE,
+        repo=repo,
+        item=number,
+        attempt=1,
+        success=success,
+        mode=stage_cfg.evaluate,
+        sample_share=stage_cfg.evaluate_sample,
+        facts=facts,
+    )
 
 
 def _plan_efforts(plan: StagePlan, applied: StageApplied) -> dict[int, str]:
