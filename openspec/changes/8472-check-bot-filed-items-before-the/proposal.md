@@ -5,7 +5,7 @@
 The alternatives row never checks an item that a bot opened, unless refine's review approved that item before (#8472).
 Refine approves a bot item only when the item is Ready, and an item is Ready only with a recorded alternatives check.
 So no bot-filed item reaches Ready: each one stays New with the step `alternatives`.
-The triage data of 2026-12-04 holds 97 such items with no judge verdict, and #8090, the item that blocks a P0 item, is one of them.
+The triage data of 2026-12-04 held 97 such items with no judge verdict. A live count of 2026-12-05 gives 74 items of bots (73 of the Service App, 1 of `github-actions`) and 3 of a person. #8090, the item that blocks a P0 item, is one of them.
 
 ## What Changes
 
@@ -43,7 +43,7 @@ None.
 - `tests/roadmap/test_roadmap_trust.py`: the test at line 341 goes and a new test states the rule, and the test at line 355 changes. `tests/support/roadmap_trust.py` holds the approval helper and does not change.
 - `docs/roadmap/alternatives.md`, `docs/roadmap/refine.md`, `docs/ROADMAP_WORKFLOW.md` and the Purpose of `openspec/specs/roadmap-author-trust/spec.md`.
 - No setting, record key, manifest, dependency or model prompt changes.
-- The first pass after the release checks about 97 items. `roadmap.alternatives.first_pass_limit` is 20 by default and the row runs about six times a day, so the pass takes about a day (`docs/roadmap/alternatives.md:183`).
+- The first pass after the release checks about 75 items (the live count of 2026-12-05). `roadmap.alternatives.first_pass_limit` is 20 by default and the row runs about six times a day, so the pass takes about a day (`docs/roadmap/alternatives.md:183`).
 - Until the release reaches the cluster, `devops roadmap alternatives --item 8090 --confirm` checks #8090 and unblocks the P0 item that it holds (`docs/commands/roadmap.md:87`).
 
 ## Feasibility
@@ -56,8 +56,8 @@ None.
 - `git grep -n "select_items" -- tests/roadmap/test_roadmap_trust.py` prints 3 lines: the import at line 25 and the calls at lines 348 and 364, in the test functions that start at lines 341 and 355. The issue names the same two tests.
 - `git grep -l "select_items" -- tests/` lists 8 files. `git grep -n "\[bot\]"` of the other 7 finds only an item of `dependabot[bot]` and of `another-tool[bot]`, which the trust rule leaves out either way, so `tests/roadmap/test_roadmap_trust.py` is the only test file whose `select_items` test seeds an item of a trusted bot.
 - `git grep -n` of the three sentences gives `docs/ROADMAP_WORKFLOW.md:153`, `docs/roadmap/alternatives.md:181` and `docs/roadmap/refine.md:64`, and no other document holds them.
-- The count of 97 bot items is unverified in this plan run. The read-only snapshot `/run/roadmap/work/github/issue-index.jsonl` holds 381 issues with each body cut at 500 characters, and a cut body holds no job record, so the snapshot cannot count the items at `refine.next_step` `alternatives`. The census is the first task.
-- Not confirmed: the live state of #8090 and of the other 96 items, the release that carries the change, and the effect of the first pass on the cluster.
+- The count of 97 bot items is stale: the live count of 2026-12-05 is 74 (task 1.1 repeats it). The read-only snapshot `/run/roadmap/work/github/issue-index.jsonl` holds 381 issues with each body cut at 500 characters, and a cut body holds no job record, so the snapshot cannot count the items at `refine.next_step` `alternatives`. The census is the first task.
+- Not confirmed: the live state of #8090 and of the other bot items, the release that carries the change, and the effect of the first pass on the cluster.
 
 ## Existing Tool Considered
 

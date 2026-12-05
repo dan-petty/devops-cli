@@ -35,7 +35,7 @@ The alternatives check writes a verdict, the body block, the record keys and a c
 
 ## Rejected alternatives
 
-- **Run the refine judge before the alternatives check.** It adds one model call for each bot item that is not yet whole, which is the 97 items of the triage data of 2026-12-04. The judge would also review a proposal that the verdict can still change: the judge reads `current_body` at `src/devops_cli/roadmap/refine/refine.py:4765` and `proposal` at line 4766, and the check writes its block into that body at `src/devops_cli/roadmap/alternatives.py:2072`.
+- **Run the refine judge before the alternatives check.** It adds one model call for each bot item that is not yet whole, which is the 74 items of the live count of 2026-12-05 (97 in the triage data of 2026-12-04). The judge would also review a proposal that the verdict can still change: the judge reads `current_body` at `src/devops_cli/roadmap/refine/refine.py:4765` and `proposal` at line 4766, and the check writes its block into that body at `src/devops_cli/roadmap/alternatives.py:2072`.
 - **Check a bot item only through `devops roadmap alternatives --item <n>`.** That path exists (`docs/commands/roadmap.md:87`) and needs no code, but it needs one command for each item, and it leaves the row's cycle in place for each new item that a bot opens.
 - **Leave out an item whose `refine.judge` is `refused`.** `is_approved` is false for a refused item (`src/devops_cli/roadmap/trust.py:81-88`), so the row leaves it out today and its alternatives gate cannot become current again. Such an item would keep the cycle that this change removes.
 
@@ -43,7 +43,7 @@ The alternatives check writes a verdict, the body block, the record keys and a c
 
 - The alternatives model reads the text of a bot item before refine's review. Refine already sends that text to its model in the investigation of its round (`src/devops_cli/roadmap/refine/refine.py:4988` `_investigate`), and the login stays the control (`src/devops_cli/roadmap/trust.py:1-12`), so the change adds no new reader of the text.
 - A bot item whose review refused it costs one check each `roadmap.alternatives.recheck_days` (30 by default).
-- The first pass checks about 97 items at `roadmap.alternatives.first_pass_limit` 20 per round and about six rounds a day: about one day (`docs/roadmap/alternatives.md:183`). The round takes the lowest numbers first, so an unchecked item of a person waits behind the lowest numbers as it does today.
+- The first pass checks about 75 items at `roadmap.alternatives.first_pass_limit` 20 per round and about six rounds a day: under one day (`docs/roadmap/alternatives.md:183`). The round takes the lowest numbers first, so an unchecked item of a person waits behind the lowest numbers as it does today.
 
 ## Migration Plan
 
