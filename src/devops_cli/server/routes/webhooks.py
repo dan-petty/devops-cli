@@ -640,11 +640,48 @@ def invalid_payload_detail(failure: ValidationError) -> str:
     return f"invalid payload: {details}"[:CONST_MAX_ERROR_DETAIL_LENGTH]
 
 
+def _installation_refusal(
+    payload: GitHubWebhookPayload, service_manager: ServiceManager
+) -> _Reply | None:
+    """Refuse an App webhook whose `installation.id` does not match the configured
+    `service.github_app.installation_ids` mapping (#5327)."""
+    if payload.installation is None:
+        return None
+    owner_map: Mapping[str, int] = getattr(service_manager, "owner_installation_ids", {})
+    allowed_ids: Collection[int] = getattr(
+        service_manager, "configured_installation_ids", frozenset()
+    )
+    if not allowed_ids and not owner_map:
+        return None
+    inst_id = payload.installation.id
+    repo_name = payload.repository.full_name if payload.repository is not None else ""
+    if inst_id not in allowed_ids:
+        logger.warning(
+            "Refused webhook delivery with unconfigured GitHub App installation id %s (repo=%s)",
+            inst_id,
+            repo_name or "none",
+        )
+        return _rejected(403, "unmanaged installation")
+    if repo_name and "/" in repo_name and owner_map:
+        expected = owner_map.get(repo_name.partition("/")[0].casefold())
+        if expected is not None and inst_id != expected:
+            logger.warning(
+                "Refused webhook delivery: installation id %s does not match owner installation %s "
+                "for %s",
+                inst_id,
+                expected,
+                repo_name,
+            )
+            return _rejected(403, "unmanaged installation")
+    return None
+
+
 def _authenticated_payload(
     request: Request, provider: WebhookProvider, service_manager: ServiceManager, body: bytes
 ) -> GitHubWebhookPayload | _Reply:
-    """The body's typed payload once its signature matches the App webhook secret and its
-    repository (when present) is managed, or 401/400/403."""
+    """The body's typed payload once its signature matches the App webhook secret, its
+    installation (when present) is configured, and its repository (when present) is managed,
+    or 401/400/403."""
     verifier = provider.verifier
     payload_model = cast(type[GitHubWebhookPayload], provider.payload_model)
     signature = request.headers.get(verifier.header)
@@ -654,6 +691,8 @@ def _authenticated_payload(
         payload = payload_model.model_validate_json(body)
     except ValidationError as failure:
         return _rejected(400, invalid_payload_detail(failure))
+    if install_reply := _installation_refusal(payload, service_manager):
+        return install_reply
     if (
         payload.repository is not None
         and payload.repository.full_name not in service_manager.managed_repos

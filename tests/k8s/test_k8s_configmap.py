@@ -66,11 +66,22 @@ data:
         - owner/repo
       github_app:
         app_id: 1
-        installation_id: 1
+        installation_ids:
+          owner: 1
         slug: devops-roadmap
 """
 
-APP = GitHubAppConfig(app_id=1001, installation_id=42, slug="devops-roadmap")
+APP = GitHubAppConfig(
+    app_id=1001,
+    installation_ids={
+        "example-org": 42,
+        "example": 42,
+        "owner": 42,
+        "active": 42,
+        "private-org": 42,
+    },
+    slug="devops-roadmap",
+)
 
 
 def test_render_devops_configmap_substitutes_repos_and_the_github_app() -> None:
@@ -112,7 +123,7 @@ def test_a_bare_off_in_the_template_renders_a_config_whose_yaml_1_2_read_is_off(
 
 @pytest.mark.parametrize(
     ("repos", "github_app"),
-    [([], APP), (["owner/repo"], GitHubAppConfig(app_id=1001, installation_id=42))],
+    [([], APP), (["owner/repo"], GitHubAppConfig(app_id=1001, installation_ids={"owner": 42}))],
 )
 def test_the_config_map_needs_a_repository_and_the_github_app(
     repos: list[str], github_app: GitHubAppConfig
@@ -185,7 +196,7 @@ def test_render_active_devops_configmap_produces_valid_yaml(tmp_path: Path) -> N
     assert (inner["service"], template_path.read_text(encoding="utf-8") == SAMPLE_TEMPLATE) == (
         {
             "repos": ["active/repo"],
-            "github_app": {"app_id": 1001, "installation_id": 42, "slug": "devops-roadmap"},
+            "github_app": APP.model_dump(mode="json", exclude={"token_repository", "drift_check"}),
             "poll_interval_seconds": 150,
         },
         True,
@@ -259,11 +270,9 @@ def test_a_token_repository_of_the_active_config_is_not_rendered_into_the_servic
     rendered = render_active_devops_configmap(devops_dir, settings=settings)
     inner = yaml.safe_load(yaml.safe_load(rendered)["data"]["devops-cli.yaml"])
 
-    assert inner["service"]["github_app"] == {
-        "app_id": 1001,
-        "installation_id": 42,
-        "slug": "devops-roadmap",
-    }
+    assert inner["service"]["github_app"] == APP.model_dump(
+        mode="json", exclude={"token_repository", "drift_check"}
+    )
 
 
 def test_render_active_devops_configmap_missing_template_raises(tmp_path: Path) -> None:
@@ -302,7 +311,7 @@ def test_the_active_config_map_without_the_github_app_is_refused_naming_each_set
         )
     assert raised.value.message == (
         "The roadmap service acts as a GitHub App, so set 'service.github_app.app_id', "
-        "'service.github_app.installation_id' in config.yaml."
+        "'service.github_app.installation_ids' in config.yaml."
     )
 
 
@@ -408,7 +417,7 @@ def test_the_configmap_leaves_out_the_drift_setting() -> None:
     )
 
     inner = yaml.safe_load(yaml.safe_load(rendered)["data"]["devops-cli.yaml"])
-    assert sorted(inner["service"]["github_app"]) == ["app_id", "installation_id", "slug"]
+    assert sorted(inner["service"]["github_app"]) == ["app_id", "installation_ids", "slug"]
 
 
 def _data_from_rendered(rendered: str) -> dict[str, str]:

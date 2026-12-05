@@ -47,7 +47,9 @@ def _settings() -> Settings:
     return Settings(
         service=ServiceConfig(
             repos=[REPO],
-            github_app=GitHubAppConfig(app_id=1001, installation_id=42, slug="bot-account"),
+            github_app=GitHubAppConfig(
+                app_id=1001, installation_ids={"example-org": 42}, slug="bot-account"
+            ),
         )
     )
 

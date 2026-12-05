@@ -81,13 +81,13 @@ def _next_endpoint(next_url: str | None, repo: RepoRef) -> str | None:
     return url.raw_path.decode().lstrip("/")
 
 
-def _service_app() -> GitHubApp:
+def _service_app(owner: str | None = None) -> GitHubApp:
     """Configured Service App with private key from environment or keyring."""
     from dataclasses import replace
 
     from devops_cli.config.settings import get_service_github_app_private_key, load_settings
 
-    app = configured_app()
+    app = configured_app(owner=owner)
     if app.private_key:
         return app
     return replace(app, private_key=get_service_github_app_private_key(load_settings()) or "")
@@ -122,7 +122,7 @@ def _delivery_belongs_to(app: GitHubApp, delivery_id: int, repo: RepoRef) -> boo
 
 def read_delivery_failures(repo: RepoRef, since: datetime) -> Counter[str]:
     """Failed App deliveries belonging to `repo` at `since` or later, keyed by HTTP status."""
-    app = _service_app()
+    app = _service_app(repo.display.partition("/")[0])
     failed: Counter[str] = Counter()
     for page in _pages(app, repo):
         for delivery in page:

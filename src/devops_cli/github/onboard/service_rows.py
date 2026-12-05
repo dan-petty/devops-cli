@@ -64,31 +64,36 @@ def _write_state(writer: RouteWriter) -> RowState:
     return RowState.APPLIED if writer.confirm else RowState.PENDING
 
 
-def configured_service_app(settings: Settings) -> GitHubApp | None:
+def configured_service_app(settings: Settings, *, owner: str | None = None) -> GitHubApp | None:
     """The configured Service GitHub App, or None when ID, installation, slug, or key is unset."""
     from devops_cli.config.settings import get_service_github_app_private_key
     from devops_cli.github.app_installation import GitHubApp
 
     service = settings.service.github_app
     service_key = get_service_github_app_private_key(settings)
-    if service.app_id and service.installation_id and service.slug and service_key:
+    installation_id = (
+        service.installation_id_for(owner)
+        if owner is not None
+        else next(iter(service.installation_ids.values()), None)
+    )
+    if service.app_id and installation_id and service.slug and service_key:
         return GitHubApp(
             app_id=service.app_id,
-            installation_id=service.installation_id,
+            installation_id=installation_id,
             slug=service.slug,
             private_key=service_key,
         )
     return None
 
 
-def configured_apps(settings: Settings) -> list[GitHubApp]:
+def configured_apps(settings: Settings, *, owner: str | None = None) -> list[GitHubApp]:
     """The Apps whose ID, installation and key the configuration holds: the Service App and the
     Renovate App."""
     from devops_cli.config.settings import get_renovate_github_app_private_key
     from devops_cli.github.app_installation import GitHubApp
 
     apps: list[GitHubApp] = []
-    service_app = configured_service_app(settings)
+    service_app = configured_service_app(settings, owner=owner)
     if service_app is not None:
         apps.append(service_app)
     renovate = settings.renovate
@@ -110,7 +115,7 @@ def app_row(ctx: RowContext, settings: Settings) -> Row:
     of the account is installed on all of its repositories, so no step installs one."""
     from devops_cli.github.app_installation import repository_installed
 
-    apps = configured_apps(settings)
+    apps = configured_apps(settings, owner=ctx.repo.partition("/")[0])
     if not apps:
         return Row(
             7,

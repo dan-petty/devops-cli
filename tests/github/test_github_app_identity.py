@@ -43,7 +43,7 @@ from tests.support.fakes.github import API, GitHubApiFake, github_json, quota_he
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.github_identity import faked_children, token_seen
 
-APP_SETTINGS = {"app_id": 1001, "installation_id": 42, "slug": "devops-roadmap"}
+APP_SETTINGS = {"app_id": 1001, "installation_ids": {"example-org": 42}, "slug": "devops-roadmap"}
 BOT_LOGIN = "devops-roadmap[bot]"
 APP_LOGGER = "devops_cli.github.app_installation"
 MINT = "/app/installations/42/access_tokens"
@@ -376,7 +376,7 @@ def test_the_key_without_the_apps_settings_fails_naming_them(
         "error_code": "CONFIGURATION_ERROR",
         "message": "The environment holds DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY, so this "
         "process acts as a GitHub App, but these settings are not set: service.github_app.app_id, "
-        "service.github_app.installation_id. Set them with 'devops config set'.",
+        "service.github_app.installation_ids. Set them with 'devops config set'.",
         "exit_code": 1,
         "details": {"key": "service.github_app.app_id"},
     }

@@ -347,7 +347,7 @@ def _set_github_app(
     """The Service's GitHub App settings, and its private key in the environment unless `key` is
     False, as Secret devops/devops-cli gives it to the pod (ADR 0015)."""
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_APP_ID", "1001")
-    monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_INSTALLATION_ID", "42")
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_INSTALLATION_IDS", '{"example-org": 42}')
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_SLUG", "devops-roadmap")
     if key:
         monkeypatch.setenv(CONST_GITHUB_APP_PRIVATE_KEY_ENV, _TEST_APP_PEM)
@@ -386,7 +386,7 @@ def test_serve_service_mode_config_validation(
         res_repos.exit_code,
         "service.repos" in res_repos.output,
         res_app.exit_code,
-        "service.github_app.app_id, service.github_app.installation_id, "
+        "service.github_app.app_id, service.github_app.installation_ids, "
         "service.github_app.slug" in " ".join(res_app.output.split()),
         res_key.exit_code,
         CONST_GITHUB_APP_PRIVATE_KEY_ENV in " ".join(res_key.output.split()),

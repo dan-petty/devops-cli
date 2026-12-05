@@ -413,7 +413,7 @@ def _act_as_the_app(
         service={
             "github_app": {
                 "app_id": 1001,
-                "installation_id": 42,
+                "installation_ids": {STAGE_REPO.partition("/")[0]: 42},
                 "slug": STAGE_NAME.removesuffix("[bot]"),
                 "token_repository": STAGE_REPO,
             }

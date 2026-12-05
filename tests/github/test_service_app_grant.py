@@ -195,7 +195,9 @@ def test_service_start_reads_grant_before_minting_token(
     settings = Settings(
         service=ServiceConfig(
             repos=["example-org/repo1"],
-            github_app=GitHubAppConfig(app_id=1001, installation_id=42, slug="devops-roadmap"),
+            github_app=GitHubAppConfig(
+                app_id=1001, installation_ids={"example-org": 42}, slug="devops-roadmap"
+            ),
         )
     )
 
@@ -234,7 +236,7 @@ def test_serve_service_runs_grant_check_and_aborts_when_missing(
     """`devops serve --service` checks the installation grant at start and stops on missing grant."""
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", '["example-org/repo1"]')
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_APP_ID", "1001")
-    monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_INSTALLATION_ID", "42")
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_INSTALLATION_IDS", '{"example-org": 42}')
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_SLUG", "devops-roadmap")
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY", app_pem)
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET", "secret-1")

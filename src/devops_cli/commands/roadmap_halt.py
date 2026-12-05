@@ -19,17 +19,23 @@ from devops_cli.output import print_info, print_success, write_stdout
 
 
 def _installation(option: int | None) -> str:
-    """The installation of `--installation`, else of `service.github_app.installation_id`."""
+    """The installation of `--installation`, else the sole entry of `service.github_app.installation_ids`."""
     if option is not None:
         return str(option)
     from devops_cli.config.settings import load_settings
 
-    configured = load_settings().service.github_app.installation_id
-    if configured is None:
+    configured = load_settings().service.github_app.installation_ids
+    if not configured:
         raise typer.BadParameter(
             MESSAGES.roadmap.halt_no_installation, param_hint="'--installation'"
         )
-    return str(configured)
+    if len(configured) > 1:
+        owners = ", ".join(f"{owner}={inst}" for owner, inst in sorted(configured.items()))
+        raise typer.BadParameter(
+            MESSAGES.roadmap.halt_multiple_installations.format(owners=owners),
+            param_hint="'--installation'",
+        )
+    return str(next(iter(configured.values())))
 
 
 @dry_run_class("request-plan")

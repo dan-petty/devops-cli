@@ -6,15 +6,19 @@ How a devops-cli process acts as the roadmap's GitHub App: when it acts as the A
 ## Requirements
 
 ### Requirement: The private key in the environment makes the process act as the App
-A process whose environment holds `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY` SHALL act as the GitHub App that `service.github_app.app_id`, `service.github_app.installation_id` and `service.github_app.slug` name. A process without the key in its environment SHALL act as gh's login, from `gh auth token`, also when the App's settings are set. A process with the key and an App setting that is not set SHALL raise `ConfigurationError` naming each setting that is not set.
+A process holding `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY` SHALL act as the App in `service.github_app`, selecting the installation ID from `installation_ids` by case-insensitive repository owner login (or sole configured entry when unscoped), and SHALL raise `ConfigurationError` without HTTP requests when settings, owner, or scope are missing. Without that key, the process SHALL use gh's login.
 
 #### Scenario: A workstation holds the App's settings but not its key in the environment
-- **WHEN** `service.github_app` names App 1001, installation 42 and slug `devops-roadmap`, the environment holds no `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY`, and the session's login is read
+- **WHEN** `service.github_app` names App 1001, `installation_ids` maps `example-org` to 42 and slug `devops-roadmap`, the environment holds no `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY`, and the session's login is read
 - **THEN** the session sends `GET /user` and sends no request to `/app/installations/42/access_tokens`
 
 #### Scenario: The key is in the environment and an App setting is not set
 - **WHEN** the environment holds the key, `service.github_app` sets only the slug, and the process asks for its token
-- **THEN** it raises `ConfigurationError` whose message names `service.github_app.app_id` and `service.github_app.installation_id`
+- **THEN** it raises `ConfigurationError` whose message names `service.github_app.app_id` and `service.github_app.installation_ids`
+
+#### Scenario: An owner missing from installation_ids is refused before any HTTP request
+- **WHEN** the process is scoped to `stranger/repo` and `service.github_app.installation_ids` maps only `org-one` to 42
+- **THEN** token lookup raises `ConfigurationError` naming `stranger` and `service.github_app.installation_ids` and sends zero GitHub HTTP requests
 
 ### Requirement: The App mints an installation token and renews it before it expires
 A process that acts as the App SHALL sign a JWT whose issuer is the App ID with the private key, and SHALL exchange it at `POST /app/installations/<installation_id>/access_tokens` for an installation token. It SHALL keep the token until less than `DEFAULT_GITHUB_APP_TOKEN_RENEW_SECONDS` are left before GitHub's `expires_at`, and SHALL then mint a new one on the next call. Each gh child and each git child SHALL get the current token.
@@ -68,18 +72,22 @@ The roadmap's webhook consumer SHALL refuse a delivery whose sender's login is t
 - **THEN** the answer is HTTP 202
 
 ### Requirement: The Service starts only as the App
-`devops serve --service` SHALL exit with status 1 and name each App setting that is not set, and SHALL exit with status 1 and name `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY` and the bot login when the environment does not hold the key.
+`devops serve --service` SHALL exit with status 1 and name each App setting that is not set (including any `service.repos` owner absent from `service.github_app.installation_ids`), SHALL verify installation permissions for every owner in `service.github_app.installation_ids` at startup, and SHALL exit with status 1 and name `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY` and the bot login when the environment does not hold the key.
 
 #### Scenario: The App's settings are not set
 - **WHEN** `devops serve --service` runs with `service.repos` set and no App setting
-- **THEN** it exits with status 1, and the output names `service.github_app.app_id`, `service.github_app.installation_id` and `service.github_app.slug`
+- **THEN** it exits with status 1, and the output names `service.github_app.app_id`, `service.github_app.installation_ids` and `service.github_app.slug`
 
 #### Scenario: The key is not in the environment
 - **WHEN** `devops serve --service` runs with the App's settings and no key in the environment
 - **THEN** it exits with status 1, and the output names `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY` and `devops-roadmap[bot]`
 
+#### Scenario: A startup grant check verifies every configured owner installation
+- **WHEN** `service.github_app.installation_ids` maps `org-one` to 42 and `org-two` to 99 and installation 99 lacks a required permission
+- **THEN** `check_installation_grant()` reads `/app/installations/42` and `/app/installations/99` and raises `ConfigurationError` naming `/app/installations/99`
+
 ### Requirement: The cluster Secret and the ConfigMap carry the App
-Secret `devops/devops-cli` SHALL hold `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY` from keyring `service_github_app_private_key` and SHALL hold no `GH_TOKEN`. `devops k8s push-secrets` SHALL run no gh command. ConfigMap `devops-cli-config` SHALL hold `service.github_app` with the App ID, the installation ID and the slug, and a deploy SHALL refuse to render it when one of them is not set, naming each.
+Secret `devops/devops-cli` SHALL hold `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY` from keyring `service_github_app_private_key` and SHALL hold no `GH_TOKEN`. `devops k8s push-secrets` SHALL run no gh command. ConfigMap `devops-cli-config` SHALL hold `service.github_app` with the App ID, the `installation_ids` owner map (covering every owner in `service.repos`) and the slug, and a deploy SHALL refuse to render it when one of them is not set, naming each.
 
 #### Scenario: The dry run of the devops Secret
 - **WHEN** `devops k8s push-secrets --only devops/devops-cli --dry-run` lists its requests
@@ -91,7 +99,7 @@ Secret `devops/devops-cli` SHALL hold `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
 
 #### Scenario: The ConfigMap without the App's IDs
 - **WHEN** the active config sets `service.repos` and only `service.github_app.slug`, and the ConfigMap is rendered
-- **THEN** the render raises `KubernetesContextError` naming `service.github_app.app_id` and `service.github_app.installation_id`
+- **THEN** the render raises `KubernetesContextError` naming `service.github_app.app_id` and `service.github_app.installation_ids`
 
 ### Requirement: Each installation token asks only for the roadmap jobs' permissions
 Unless `drift_check` or a phase scope overrides it, `POST /app/installations/<installation_id>/access_tokens` SHALL request `CONST_GITHUB_APP_TOKEN_PERMISSIONS` (`issues`, `pull_requests`, `contents`, `workflows` write; `checks`, `actions`, `metadata` read), plus `CONST_GITHUB_APP_METRICS_TOKEN_PERMISSIONS` when `token_repository` is empty.
@@ -322,3 +330,10 @@ The token getter MUST record the hold of a rate-limited mint after it releases t
 
 - **WHEN** A test makes the limiter refresh its quota with a fake `gh` child that reads the token, and then requests a token after a recorded hold.
 - **THEN** The token getter and the fake child finish, and the next exchange starts after the hold ends.
+
+### Requirement: The webhook router refuses unconfigured installation IDs
+The webhook router SHALL refuse any signed App webhook payload whose `installation.id` is not present in `service.github_app.installation_ids` (or mismatches the payload repository owner's configured installation ID), returning HTTP 403, logging the refused installation ID, and enqueueing no Service job.
+
+#### Scenario: Webhook carries an unknown installation ID
+- **WHEN** a signed `issues` webhook arrives with `"installation": {"id": 999}` and `service.github_app.installation_ids` maps only `org-one` to 42
+- **THEN** the router returns HTTP 403, logs `999`, and starts no Service job

@@ -16,7 +16,7 @@ runner = CliRunner()
 
 
 # The GitHub App the Service acts as, in config.yaml (ADR 0015).
-_GITHUB_APP = "  github_app:\n    app_id: 1001\n    installation_id: 42\n    slug: devops-roadmap\n"
+_GITHUB_APP = "  github_app:\n    app_id: 1001\n    installation_ids:\n      owner: 42\n    slug: devops-roadmap\n"
 
 
 def test_devops_stack_registration_and_resolution() -> None:

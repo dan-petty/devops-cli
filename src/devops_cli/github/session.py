@@ -210,34 +210,41 @@ class GitHubSession:
             return self._rest
 
 
-_SESSION: GitHubSession | None = None
+_SESSIONS: dict[GitHubIdentity, GitHubSession] = {}
 _SESSION_LOCK = threading.Lock()
 
 
 def get_github_session() -> GitHubSession:
     """The session of the process's GitHub identity, raising the unauthenticated error without one.
 
-    A session the identity's change replaces is closed. A new installation token of the same App
-    keeps the session, so a listing in progress keeps its transport.
+    A change of non-renewing token replaces and closes the old session, while renewing App
+    installations each keep their own session so concurrent owner workers keep their transports and
+    conditional caches (#5327).
     """
-    global _SESSION
     identity = github_identity()
-    replaced = None
+    replaced: list[GitHubSession] = []
     with _SESSION_LOCK:
-        if _SESSION is None or _SESSION.identity != identity:
-            replaced, _SESSION = _SESSION, GitHubSession(identity)
-        current = _SESSION
-    if replaced is not None:
-        replaced.close()
+        if not identity.renews:
+            stale = [key for key in _SESSIONS if key != identity]
+        else:
+            stale = [key for key in _SESSIONS if not key.renews]
+        for key in stale:
+            replaced.append(_SESSIONS.pop(key))
+        current = _SESSIONS.get(identity)
+        if current is None:
+            current = GitHubSession(identity)
+            _SESSIONS[identity] = current
+    for session in replaced:
+        session.close()
     return current
 
 
 def reset_github_session() -> None:
-    """Close and forget the session and its token, so the next GitHub call resolves the identity
-    again."""
-    global _SESSION
+    """Close and forget each cached session and its token, so the next GitHub call resolves the
+    identity again."""
     with _SESSION_LOCK:
-        session, _SESSION = _SESSION, None
-    if session is not None:
+        sessions = list(_SESSIONS.values())
+        _SESSIONS.clear()
+    for session in sessions:
         session.close()
     reset_github_token()

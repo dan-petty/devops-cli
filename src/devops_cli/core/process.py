@@ -298,7 +298,10 @@ def _validate_subprocess_cwd(cwd: Path | str | None) -> None:
 # scope (#7785). A lookup that finds none is not kept, so the next gh call looks again (#6671). A
 # git child of a person keeps that failed lookup (`_git_lookup_failed`), so a process with no login
 # starts no `gh auth token` before each git call (#6691).
-_github_tokens: dict[frozenset[tuple[str, str]] | None, tuple[str, datetime | None]] = {}
+type _TokenCacheKey = (
+    tuple[str, frozenset[tuple[str, str]] | None] | frozenset[tuple[str, str]] | None
+)
+_github_tokens: dict[_TokenCacheKey, tuple[str, datetime | None]] = {}
 _git_lookup_failed = False
 _GITHUB_TOKEN_LOCK = threading.Lock()
 _PHASE_TOKEN_PERMISSIONS: ContextVar[dict[str, str] | None] = ContextVar(
@@ -341,11 +344,16 @@ class GitHubIdentity:
     key: str = field(repr=False)
     login: str | None = None
     renews: bool = False
+    installation_id: int | None = None
 
     def token(self) -> str:
         """The token to send as this identity: the App's current installation token, minted again
         before it expires, or gh's token, which is the identity's own key."""
-        return github_token() if self.renews else self.key
+        if not self.renews:
+            return self.key
+        if self.installation_id is not None:
+            return github_token(installation_id=self.installation_id)
+        return github_token()
 
 
 def acts_as_github_app() -> bool:
@@ -365,7 +373,12 @@ def github_identity() -> GitHubIdentity:
         from devops_cli.github.app_installation import configured_app
 
         app = configured_app(permissions=active_token_permissions())
-        return GitHubIdentity(key=app.ledger_key, login=app.bot_login, renews=True)
+        return GitHubIdentity(
+            key=app.ledger_key,
+            login=app.bot_login,
+            renews=True,
+            installation_id=app.installation_id,
+        )
     return GitHubIdentity(key=github_token())
 
 
@@ -407,7 +420,7 @@ def _lookup_github_token() -> tuple[str, str]:
     return "", ERRORS.git.github_token_lookup_failed.format(reason=reason)
 
 
-def _lookup_session_token() -> tuple[str, str, datetime | None]:
+def _lookup_session_token(app: Any = None) -> tuple[str, str, datetime | None]:
     """A new token for the session, the reason when there is none, and when the token expires.
 
     The App mints an installation token; otherwise `gh auth token` prints gh's token, which does
@@ -416,7 +429,7 @@ def _lookup_session_token() -> tuple[str, str, datetime | None]:
     if acts_as_github_app():
         from devops_cli.github.app_installation import mint_installation_token
 
-        return mint_installation_token(permissions=active_token_permissions())
+        return mint_installation_token(app=app, permissions=active_token_permissions())
     token, why = _lookup_github_token()
     return token, why, None
 
@@ -429,89 +442,131 @@ def _renewal_due(expires_at: datetime | None) -> bool:
     return left <= timedelta(seconds=DEFAULT_GITHUB_APP_TOKEN_RENEW_SECONDS)
 
 
-def _kept_token(permissions_key: frozenset[tuple[str, str]] | None) -> str:
-    """The kept installation token of `permissions_key` while it has not expired, else "". The
+def _kept_token(token_key: _TokenCacheKey) -> str:
+    """The kept installation token of `token_key` while it has not expired, else "". The
     caller holds `_GITHUB_TOKEN_LOCK`."""
-    kept = _github_tokens.get(permissions_key)
+    kept = _github_tokens.get(token_key)
     if kept is not None and kept[1] is not None and kept[1] > datetime.now(UTC):
         return kept[0]
     return ""
 
 
-def _wait_github_hold(permissions_key: frozenset[tuple[str, str]] | None) -> None:
+def _wait_github_hold(token_key: _TokenCacheKey, identity_key: str | None) -> None:
     """Wait any hold on the installation ledger outside `_GITHUB_TOKEN_LOCK` when a mint is due."""
-    if not acts_as_github_app():
+    if not acts_as_github_app() or identity_key is None:
         return
     with _GITHUB_TOKEN_LOCK:
-        held = _github_tokens.get(permissions_key)
+        held = _github_tokens.get(token_key)
         mint_due = held is None or _renewal_due(held[1])
     if not mint_due:
         return
     from devops_cli.github.rate_limiter import identity_rate_limiter
 
-    identity_rate_limiter(github_identity().key).wait_hold()
+    identity_rate_limiter(identity_key).wait_hold()
 
 
-def _hold_after_rate_limited_mint(error: GitHubRateLimitError) -> None:
+def _hold_after_rate_limited_mint(error: GitHubRateLimitError, identity_key: str | None) -> None:
     """Record a hold on the installation ledger after a rate-limited mint, outside the lock."""
-    if not acts_as_github_app():
+    if not acts_as_github_app() or identity_key is None:
         return
     from devops_cli.github.rate_limiter import identity_rate_limiter
 
     retry_after = error.details.get("retry_after")
     wait = float(retry_after) if isinstance(retry_after, int | float) else None
-    identity_rate_limiter(github_identity().key).hold_for_rate_limit(wait, resource="core")
+    identity_rate_limiter(identity_key).hold_for_rate_limit(wait, resource="core")
 
 
-def _session_github_token() -> tuple[str, str]:
+def _pinned_unconfigured_token(installation_id: int | None) -> str | None:
+    """Return a test-pinned token when no GitHub App settings are configured."""
+    if not acts_as_github_app() or installation_id is not None:
+        return None
+    if active_token_permissions() is not None:
+        return None
+    from devops_cli.config.settings import load_settings
+
+    cfg = load_settings().service.github_app
+    if cfg.app_id is not None or cfg.installation_ids or cfg.slug is not None:
+        return None
+    with _GITHUB_TOKEN_LOCK:
+        pinned = _github_tokens.get(None)
+    if pinned is not None and not _renewal_due(pinned[1]):
+        return pinned[0]
+    return None
+
+
+def _resolve_session_token_target(
+    installation_id: int | None,
+) -> tuple[Any, _TokenCacheKey, str | None]:
+    """Resolve the active App instance, cache key, and rate-limiter key for token lookup."""
+    if not acts_as_github_app():
+        return None, None, None
+    from devops_cli.github.app_installation import configured_app
+
+    permissions = active_token_permissions()
+    app = configured_app(permissions=permissions, installation_id=installation_id)
+    return app, (app.ledger_key, _permissions_key(permissions)), app.ledger_key
+
+
+def _fetch_and_store_session_token(
+    app: Any, token_key: _TokenCacheKey
+) -> tuple[str, str, GitHubRateLimitError | None]:
+    """Look up, mint, or reuse the cached token while `_GITHUB_TOKEN_LOCK` is held."""
+    held = _github_tokens.get(token_key)
+    if held is not None and not _renewal_due(held[1]):
+        return held[0], "", None
+    rate_limit_error: GitHubRateLimitError | None = None
+    try:
+        token, why, expires_at = _lookup_session_token(app=app)
+    except GitHubUnreadError:
+        if not _kept_token(token_key):
+            raise
+        token, why, expires_at = "", "", None
+    except GitHubRateLimitError as err:
+        rate_limit_error = err
+        if not _kept_token(token_key):
+            raise
+        token, why, expires_at = "", "", None
+    if token:
+        _github_tokens[token_key] = (token, expires_at)
+        return token, "", rate_limit_error
+    if kept := _kept_token(token_key):
+        logger.warning(
+            "The renewal of the GitHub token failed; the kept token serves until it expires"
+        )
+        return kept, "", rate_limit_error
+    return "", why, rate_limit_error
+
+
+def _session_github_token(*, installation_id: int | None = None) -> tuple[str, str]:
     """The session's token, looked up on first use; or "" and why there is none.
 
-    gh's token is kept for the life of the process, and an App's installation token of each phase
-    permission scope until its renewal is due. A lookup that finds none is not kept, so the next
-    call looks again. When the renewal fails, the kept token serves until it expires, and the next
-    call mints again, after any rate-limit hold on the installation's ledger ends (#6671, #7934).
+    gh's token is kept for the life of the process, and an App's installation token of each
+    installation and phase permission scope until its renewal is due. A lookup that finds none is
+    not kept, so the next call looks again. When the renewal fails, the kept token serves until it
+    expires, and the next call mints again, after any rate-limit hold on the installation's ledger
+    ends (#6671, #7934, #5327).
     """
-    permissions = active_token_permissions() if acts_as_github_app() else None
-    permissions_key = _permissions_key(permissions)
-    _wait_github_hold(permissions_key)
+    if pinned := _pinned_unconfigured_token(installation_id):
+        return pinned, ""
+    app, token_key, identity_key = _resolve_session_token_target(installation_id)
+    _wait_github_hold(token_key, identity_key)
     rate_limit_error: GitHubRateLimitError | None = None
     try:
         with _GITHUB_TOKEN_LOCK:
-            held = _github_tokens.get(permissions_key)
-            if held is not None and not _renewal_due(held[1]):
-                return held[0], ""
-            try:
-                token, why, expires_at = _lookup_session_token()
-            except GitHubUnreadError:
-                if not _kept_token(permissions_key):
-                    raise
-                token, why, expires_at = "", "", None
-            except GitHubRateLimitError as err:
-                rate_limit_error = err
-                if not _kept_token(permissions_key):
-                    raise
-                token, why, expires_at = "", "", None
-            if token:
-                _github_tokens[permissions_key] = (token, expires_at)
-                return token, ""
-            if kept := _kept_token(permissions_key):
-                logger.warning(
-                    "The renewal of the GitHub token failed; the kept token serves until it expires"
-                )
-                return kept, ""
-            return "", why
+            token, why, rate_limit_error = _fetch_and_store_session_token(app, token_key)
+            return token, why
     except GitHubRateLimitError as err:
         rate_limit_error = err
         raise
     finally:
         if rate_limit_error is not None:
-            _hold_after_rate_limited_mint(rate_limit_error)
+            _hold_after_rate_limited_mint(rate_limit_error, identity_key)
 
 
-def github_token() -> str:
+def github_token(*, installation_id: int | None = None) -> str:
     """The session's current GitHub token, raising the unauthenticated error when there is none:
     gh's token, or the App's installation token, minted again before it expires."""
-    token, why = _session_github_token()
+    token, why = _session_github_token(installation_id=installation_id)
     if not token:
         raise GitHubUnauthenticatedError(why)
     return token

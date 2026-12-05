@@ -924,7 +924,13 @@ def test_a_git_child_of_the_app_fails_at_once_when_the_mint_fails(
     gets the token, as it is of a gh call, and the child never starts. A key that cannot sign is
     a refusal of the App, so the error names the mint as the cause (#6671, #6691)."""
     config(
-        service={"github_app": {"app_id": 1001, "installation_id": 42, "slug": "devops-roadmap"}}
+        service={
+            "github_app": {
+                "app_id": 1001,
+                "installation_ids": {"example-org": 42},
+                "slug": "devops-roadmap",
+            }
+        }
     )
     monkeypatch.setenv(CONST_GITHUB_APP_PRIVATE_KEY_ENV, "not-a-pem-key")
     with faked_children(return_value=_gh_answers()) as run:

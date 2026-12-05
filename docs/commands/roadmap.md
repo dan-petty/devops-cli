@@ -417,7 +417,7 @@ devops roadmap halt [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--installation` | `integer` | - | The ID of the GitHub App installation (default: service.github_app.installation_id). |
+| `--installation` | `integer` | - | The ID of the GitHub App installation (default: service.github_app.installation_ids). |
 | `--clear` | `boolean` | - | Delete the halt key. Without --confirm, print the plan only. |
 | `--confirm` | `boolean` | - | Make the delete in Valkey: rounds of the installation start again. |
 | `--dry-run` | `boolean` | - | Print the Valkey command of the run without contacting Valkey. |

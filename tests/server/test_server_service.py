@@ -110,9 +110,11 @@ def _make_settings(
 ) -> Settings:
     """Helper creating Settings with configured ServiceConfig; the App's bot is `<slug>[bot]`.
     `lanes` is the setting `service.lanes`."""
+    target_repos = repos or ["example-org/repo1", "example-org/repo2"]
+    owners = {repo.partition("/")[0].casefold(): 42 for repo in target_repos}
     service_conf = ServiceConfig(
-        repos=repos or ["example-org/repo1", "example-org/repo2"],
-        github_app=GitHubAppConfig(app_id=1001, installation_id=42, slug=app_slug),
+        repos=target_repos,
+        github_app=GitHubAppConfig(app_id=1001, installation_ids=owners, slug=app_slug),
         poll_interval_seconds=poll_interval,
         poll_interval_idle_seconds=idle_interval,
         lanes=lanes or {},

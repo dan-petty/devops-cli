@@ -2513,7 +2513,7 @@ def _configure_service(config_path: Path) -> None:
     with config_path.open("a", encoding="utf-8") as config:
         config.write(
             "service:\n  repos:\n    - owner/repo\n"
-            "  github_app:\n    app_id: 1001\n    installation_id: 42\n    slug: devops-roadmap\n"
+            "  github_app:\n    app_id: 1001\n    installation_ids:\n      owner: 42\n    slug: devops-roadmap\n"
         )
     reset_settings_cache()
 

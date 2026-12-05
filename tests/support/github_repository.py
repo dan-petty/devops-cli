@@ -962,7 +962,11 @@ def _agent_files(repo: str) -> dict[str, str]:
 
 REPO = "example-org/app"
 RELEASE_KEY = "TEST-RELEASE-KEY-VALUE-6773"
-APP_SETTINGS = {"app_id": 1001, "installation_id": 42, "slug": "example-service"}
+APP_SETTINGS = {
+    "app_id": 1001,
+    "installation_ids": {"example-org": 42},
+    "slug": "example-service",
+}
 CANONICAL_REMOTE = "https://github.com/dan-petty/devops-cli.git"
 CHECKOUT_HEAD = "0123456789abcdef0123456789abcdef01234567"
 
