@@ -78,7 +78,7 @@ from devops_cli.k8s.environment import (
 )
 from devops_cli.k8s.gpu_placement import ollama_tiers, placement_warnings
 from devops_cli.k8s.secret_push import namespace_exists
-from devops_cli.k8s.template import build_manifest_path
+from devops_cli.k8s.template import build_manifest_path, is_kustomization
 from devops_cli.lang import ERRORS, HELP, MESSAGES
 from devops_cli.output import (
     print_error,
@@ -327,49 +327,16 @@ MANIFESTS_BY_STACK: dict[str, list[Path]] = {
     ],
 }
 
-# Paths under --product-dir, the product base `k8s/devops` that devops-cli ships (#5131), applied
-# and deleted as the paths above, before the paths of the environment tree of the same stack.
-PRODUCT_MANIFESTS_BY_STACK: dict[str, list[Path]] = {
-    "devops": [
-        Path("networkpolicy.yaml"),
-        Path("networkpolicy-rag-ingest.yaml"),
-        Path("networkpolicy-infra.yaml"),
-        Path("networkpolicy-openrouter-reconcile.yaml"),
-        Path("networkpolicy-research.yaml"),
-        Path("serviceaccount.yaml"),
-        Path("configmap.yaml"),
-        Path("configmap-sandbox.yaml"),
-        Path("configmap-overrides.yaml"),
-        Path("configmap-roadmap-limits.yaml"),
-        Path("cronjob.yaml"),
-        Path("cronjob-runner.yaml"),
-        Path("cronjob-stage.yaml"),
-        Path("cronjob-repos-drift.yaml"),
-        Path("cronjob-openrouter-reconcile.yaml"),
-        Path("cronjob-research-sweep.yaml"),
-        Path("admissionpolicy-workflowtemplate.yaml"),
-        Path("mcp-server", "serviceaccount.yaml"),
-        Path("mcp-server", "clusterrole.yaml"),
-        Path("mcp-server", "deployment.yaml"),
-        Path("mcp-server", "networkpolicy-client.yaml"),
-        Path("mcp-server", "networkpolicy.yaml"),
-        Path("mcp-server", "service.yaml"),
-        # A kustomization: the shared Valkey base of dan-petty/infra at a release tag (#7294).
-        Path("valkey-roadmap"),
-        Path("roadmap-service", "serviceaccount.yaml"),
-        Path("roadmap-service", "role.yaml"),
-        Path("roadmap-service", "admissionpolicy.yaml"),
-        Path("roadmap-service", "cronjob-planner-run.yaml"),
-        Path("roadmap-service", "pvc.yaml"),
-        Path("roadmap-service", "service.yaml"),
-        Path("roadmap-service", "deployment.yaml"),
-        Path("roadmap-service", "middleware.yaml"),
-        Path("roadmap-service", "ingress.yaml"),
-        Path("roadmap-service", "networkpolicy.yaml"),
-        Path("roadmap-service", "networkpolicy-egress.yaml"),
-        Path("roadmap-service", "networkpolicy-planner-run.yaml"),
-    ],
-}
+# The stacks whose product base, the folder `k8s/devops` that devops-cli ships (#5131), is a
+# Kustomize kustomization. `deploy-stack` builds that folder and applies each object of the build,
+# as Argo CD builds it, and `teardown-stack` deletes those objects in reverse (#8452). The
+# kustomization is the one copy of the set of files of the base, so a new file needs no line here.
+PRODUCT_BASE_STACKS: tuple[str, ...] = ("devops",)
+
+# The kinds that the CRDs of a chart of a stack provide. `deploy-stack` applies each object of the
+# product base of one of these kinds after the Helm releases of the selection, because its chart
+# installs the CRD (#8452).
+PRODUCT_BASE_POST_HELM_KINDS: frozenset[str] = frozenset({"WorkflowTemplate", "CronWorkflow"})
 
 # Kustomizations under --k8s-dir that a native deploy applies with `kubectl apply -k` right after
 # the root one, before any Secret or chart. The root leaves `monitoring` out so that Argo CD's
@@ -386,27 +353,6 @@ POST_HELM_BY_STACK: dict[str, tuple[Path, ...]] = {
     "infra": (Path("object-store"),),
     "llm": (Path("llm", "gateway-db.yaml"), Path("llm", "gateway", "servicemonitor.yaml")),
     "chat": (Path("mattermost"),),
-}
-
-# Paths under --product-dir applied and deleted as the post-Helm paths above.
-PRODUCT_POST_HELM_BY_STACK: dict[str, tuple[Path, ...]] = {
-    "devops": (
-        Path("workflowtemplate-rag-ingest.yaml"),
-        Path("cronworkflow-rag-ingest.yaml"),
-        Path("workflowtemplate-infra-drift.yaml"),
-        Path("cronworkflow-infra-drift.yaml"),
-        Path("workflowtemplate-roadmap-resolve.yaml"),
-        Path("cronworkflow-roadmap-resolve.yaml"),
-        Path("workflowtemplate-roadmap-split.yaml"),
-        Path("cronworkflow-roadmap-split.yaml"),
-        Path("workflowtemplate-roadmap-docs.yaml"),
-        Path("cronworkflow-roadmap-pages-health.yaml"),
-        Path("cronworkflow-roadmap-docs-audit.yaml"),
-        Path("workflowtemplate-grade-check.yaml"),
-        Path("cronworkflow-grade-check.yaml"),
-        Path("artifact-repositories.yaml"),
-        Path("workflowtemplate-argo-artifacts-test.yaml"),
-    ),
 }
 
 
@@ -1367,6 +1313,176 @@ def _delete_post_helm_paths(paths: Sequence[Path], kubectl_ctx: list[str]) -> No
         runtime._run_cmd(["kubectl", "delete", flag, str(path), "--ignore-not-found"] + kubectl_ctx)
 
 
+def _documents(text: str) -> list[dict[str, Any]]:
+    """The documents of the YAML stream `text`, in their order, read with the safe loader of the
+    project."""
+    import yaml
+
+    from devops_cli.core.serialization import YAML_SAFE_LOADER
+
+    return [doc for doc in yaml.load_all(text, Loader=YAML_SAFE_LOADER) if isinstance(doc, dict)]
+
+
+def _object_labels(documents: Sequence[Mapping[str, Any]]) -> list[str]:
+    """Each of `documents`, in its order, as `<kind> <namespace>/<name>`, or as `<kind> <name>` for
+    an object with no namespace: an object of the cluster scope, or an object that kubectl applies
+    in the namespace of the context. Strings keep the list inside the nesting depth of the details
+    of a dry run."""
+    labels = []
+    for document in documents:
+        metadata = document.get("metadata") or {}
+        scope = f"{metadata['namespace']}/" if metadata.get("namespace") else ""
+        labels.append(f"{document.get('kind')} {scope}{metadata.get('name')}")
+    return labels
+
+
+def _yaml_stream(documents: Sequence[Mapping[str, Any]]) -> str:
+    """`documents` as one YAML stream, in their order and with no key sorted."""
+    import yaml
+
+    return yaml.safe_dump_all(list(documents), sort_keys=False)
+
+
+@dataclass(frozen=True)
+class _ProductBaseBuild:
+    """The build of the product base of a stack, split by kind (#8452): the documents that
+    `deploy-stack` applies before the Helm step, the documents of a kind that a chart of the stack
+    provides, and the error of a failed build of a dry run as one line. A dry run builds the folder
+    with no route to a host that is not a loopback address, so a build of a remote base fails and
+    lists no object."""
+
+    before_helm: tuple[dict[str, Any], ...] = ()
+    after_helm: tuple[dict[str, Any], ...] = ()
+    failure: str | None = None
+
+    def details(self) -> dict[str, list[str] | None]:
+        """The objects of each part in the order of the build, or None for each part when the
+        build failed."""
+        if self.failure is not None:
+            return {"before_helm": None, "after_helm": None}
+        return {
+            "before_helm": _object_labels(self.before_helm),
+            "after_helm": _object_labels(self.after_helm),
+        }
+
+    def deletes(self) -> list[str] | None:
+        """Each object in the order of the deletes of `teardown-stack`: the part that waits for
+        the Helm step first, then the other part, each in the reverse of its own order."""
+        if self.failure is not None:
+            return None
+        return [
+            *_object_labels(self.after_helm)[::-1],
+            *_object_labels(self.before_helm)[::-1],
+        ]
+
+
+def _product_base_build(product: Path, *, dry_run: bool) -> _ProductBaseBuild:
+    """The build of the product base `product` with `kubectl kustomize`, as Argo CD builds it,
+    split by kind (#8452).
+
+    A dry run builds the folder as a local read with no route to a host that is not a loopback
+    address, so a build of a remote base sends no request, fails, and gives its error as one line
+    while the dry run goes on. The real run builds with the normal environment and stops on it.
+    """
+    try:
+        text = build_manifest_path(product, local_read=True, offline=dry_run)
+    except KubernetesContextError as exc:
+        if not dry_run:
+            raise
+        return _ProductBaseBuild(failure=_error_line(str(exc)))
+    documents = _documents(text)
+    return _ProductBaseBuild(
+        before_helm=tuple(
+            document
+            for document in documents
+            if document.get("kind") not in PRODUCT_BASE_POST_HELM_KINDS
+        ),
+        after_helm=tuple(
+            document
+            for document in documents
+            if document.get("kind") in PRODUCT_BASE_POST_HELM_KINDS
+        ),
+    )
+
+
+def _product_base_of(
+    selected_stacks: Sequence[str], product: Path, *, dry_run: bool
+) -> _ProductBaseBuild:
+    """The build of the product base of a selection that holds a stack with one, or no build."""
+    if not any(stack in PRODUCT_BASE_STACKS for stack in selected_stacks):
+        return _ProductBaseBuild()
+    return _product_base_build(product, dry_run=dry_run)
+
+
+def _apply_product_base(
+    documents: Sequence[Mapping[str, Any]], kubectl_ctx: list[str], domain: str | None
+) -> None:
+    """Apply the objects of the build of the product base with `kubectl apply -f -`, with the
+    template domain replaced as in a manifest file, or exit with kubectl's reason. A part with no
+    object is not applied (#8452)."""
+    if not documents:
+        return
+    print_info(
+        f"[bold]Applying the product base ({len(documents)} objects)...[/bold]", prefix=False
+    )
+    text = _yaml_stream(documents)
+    if domain:
+        from devops_cli.k8s.template import render_manifest_template
+
+        text = render_manifest_template(text, domain=domain)
+    res = runtime._run_cmd(
+        ["kubectl", "apply", "-f", "-"] + kubectl_ctx, input=text, check=False, capture=True
+    )
+    if res.returncode != 0:
+        print_error(
+            f"Could not apply the product base: {(res.stderr or res.stdout).strip()}", prefix=False
+        )
+        raise typer.Exit(1)
+
+
+def _apply_product_base_after_helm(
+    documents: Sequence[Mapping[str, Any]], kubectl_ctx: list[str], domain: str | None
+) -> None:
+    """Apply the objects of the build of the product base that wait for the Helm step, with the
+    warning and the skip of `_apply_post_helm_paths` for each kind that the cluster does not serve,
+    so a cluster without the chart still gets the rest (#8452)."""
+    served: list[Mapping[str, Any]] = []
+    checked: dict[tuple[str, str], bool] = {}
+    for document in documents:
+        pair = (str(document.get("apiVersion") or ""), str(document.get("kind") or ""))
+        if pair not in checked:
+            checked[pair] = _cluster_serves_kind(*pair, kubectl_ctx)
+        if checked[pair]:
+            served.append(document)
+    for (api_version, kind), is_served in checked.items():
+        if not is_served:
+            print_warning(
+                MESSAGES.k8s.post_helm_apply_failed.format(
+                    path="the product base", kind=kind, api_version=api_version
+                )
+            )
+    _apply_product_base(served, kubectl_ctx, domain)
+
+
+def _delete_product_base(documents: Sequence[Mapping[str, Any]], kubectl_ctx: list[str]) -> None:
+    """Delete the objects of the build of the product base in the reverse of their order with
+    `kubectl delete -f -`, or warn with kubectl's reason, so the teardown goes on to the other
+    objects (#8452)."""
+    if not documents:
+        return
+    print_info(
+        f"[bold]Deleting the product base ({len(documents)} objects)...[/bold]", prefix=False
+    )
+    res = runtime._run_cmd(
+        ["kubectl", "delete", "-f", "-", "--ignore-not-found"] + kubectl_ctx,
+        input=_yaml_stream(list(documents)[::-1]),
+        check=False,
+        capture=True,
+    )
+    if res.returncode != 0:
+        print_warning(f"Could not delete the product base: {(res.stderr or res.stdout).strip()}")
+
+
 @dataclass(frozen=True)
 class _PathBuild:
     """The build of one path source of an Argo CD Application, which deploy-stack applies before
@@ -1387,17 +1503,7 @@ class _PathBuild:
         build. Strings keep the list inside the nesting depth of the details of a dry run."""
         if self.text is None:
             return None
-        import yaml
-
-        from devops_cli.core.serialization import YAML_SAFE_LOADER
-
-        found = []
-        for doc in yaml.load_all(self.text, Loader=YAML_SAFE_LOADER):
-            if isinstance(doc, dict):
-                metadata = doc.get("metadata") or {}
-                scope = f"{metadata['namespace']}/" if metadata.get("namespace") else ""
-                found.append(f"{doc.get('kind')} {scope}{metadata.get('name')}")
-        return found
+        return _object_labels(_documents(self.text))
 
     @property
     def label(self) -> str:
@@ -1482,11 +1588,11 @@ def _tree_paths(env: EnvironmentTree, paths: Sequence[Path]) -> list[Path]:
 
 
 def _collect_deploy_targets(
-    selected_stacks: Sequence[str], env: EnvironmentTree, product: Path, trees: SourceTrees
+    selected_stacks: Sequence[str], env: EnvironmentTree, trees: SourceTrees
 ) -> tuple[list[StackRelease], list[str], list[Path], list[Path]]:
     """Collect Helm releases, pre-Helm manifests, kustomizations, and post-Helm paths for stacks:
-    the environment paths under `env`, the product paths under `product`, and the values files
-    that the Applications of `env` name, in the sources of `trees`.
+    the environment paths under `env`, and the values files that the Applications of `env` name,
+    in the sources of `trees`.
 
     Raises:
         ConfigurationError: `env` lacks a path of a stack.
@@ -1501,11 +1607,9 @@ def _collect_deploy_targets(
             _release_at(release, env, sources, trees)
             for release in HELM_RELEASES_BY_STACK.get(s_name, [])
         )
-        all_manifests.extend(str(product / p) for p in PRODUCT_MANIFESTS_BY_STACK.get(s_name, []))
         all_manifests.extend(str(p) for p in _tree_paths(env, MANIFESTS_BY_STACK.get(s_name, [])))
         all_kustomizations.extend(_tree_paths(env, KUSTOMIZATIONS_BY_STACK.get(s_name, ())))
         all_post_helm.extend(_tree_paths(env, POST_HELM_BY_STACK.get(s_name, ())))
-        all_post_helm.extend(product / p for p in PRODUCT_POST_HELM_BY_STACK.get(s_name, ()))
     return all_releases, all_manifests, all_kustomizations, all_post_helm
 
 
@@ -1545,7 +1649,7 @@ def _source_trees(env: EnvironmentTree, workdir: Path, *, dry_run: bool) -> Sour
 
 
 def _collect_teardown_targets(
-    selected_stacks: Sequence[str], env: EnvironmentTree, product: Path
+    selected_stacks: Sequence[str], env: EnvironmentTree
 ) -> tuple[list[StackRelease], list[Path], list[str]]:
     """Collect Helm uninstalls, post-Helm deletes, and manifest deletes in reverse stack order.
 
@@ -1561,15 +1665,9 @@ def _collect_teardown_targets(
             for release in reversed(HELM_RELEASES_BY_STACK.get(s_name, []))
             if release["name"] not in CONST_HELM_TEARDOWN_RETAINED_RELEASES
         )
-        all_post_helm_deletes.extend(
-            product / p for p in reversed(PRODUCT_POST_HELM_BY_STACK.get(s_name, ()))
-        )
         all_post_helm_deletes.extend(_tree_paths(env, POST_HELM_BY_STACK.get(s_name, ()))[::-1])
         all_manifest_deletes.extend(
             str(p) for p in _tree_paths(env, MANIFESTS_BY_STACK.get(s_name, []))[::-1]
-        )
-        all_manifest_deletes.extend(
-            str(product / p) for p in reversed(PRODUCT_MANIFESTS_BY_STACK.get(s_name, []))
         )
     return all_uninstalls, all_post_helm_deletes, all_manifest_deletes
 
@@ -1578,19 +1676,26 @@ def _stack_roots(
     k8s_dir: Path | None, product_dir: Path | None, selected_stacks: Sequence[str]
 ) -> tuple[EnvironmentTree, Path]:
     """The environment tree and the product base that the stacks read, or exit naming the option
-    when a stack with product paths selects a product base that is not a folder."""
+    when a stack with a product base selects a folder that is not there or that holds no
+    kustomization."""
     env = resolve_environment(k8s_dir)
     env.require_applications()
     # deploy-stack applies the root kustomization, and the teardown of stack `all` deletes it.
     env.require(env.root_kustomization)
     product = resolve_product_root(product_dir)
-    wanted = any(
-        PRODUCT_MANIFESTS_BY_STACK.get(s) or PRODUCT_POST_HELM_BY_STACK.get(s)
-        for s in selected_stacks
-    )
-    if wanted and not product.is_dir():
+    if not any(stack in PRODUCT_BASE_STACKS for stack in selected_stacks):
+        return env, product
+    if not product.is_dir():
         print_error(
             ERRORS.k8s.product_root_not_found.format(path=product, option=PRODUCT_OPTION),
+            prefix=False,
+        )
+        raise typer.Exit(1)
+    # `build_manifest_path` falls back to a plain concatenation of the YAML files of a folder with
+    # no kustomization, which would apply the top-level files and skip each folder (#8452).
+    if not is_kustomization(product):
+        print_error(
+            ERRORS.k8s.product_base_not_kustomization.format(path=product, option=PRODUCT_OPTION),
             prefix=False,
         )
         raise typer.Exit(1)
@@ -1605,11 +1710,13 @@ def _deploy_native_manifests(
     kubectl_ctx: list[str],
     domain: str | None,
     *,
+    product_base: Sequence[Mapping[str, Any]] = (),
     product: Path | None = None,
     reason: str | None = None,
 ) -> None:
-    """Apply the native manifests and builds, then overlay active devops ConfigMaps on non-Argo
-    clusters so workstation overrides are preserved."""
+    """Apply the product base, then the native manifests and builds, then overlay active devops
+    ConfigMaps on non-Argo clusters so workstation overrides are preserved."""
+    _apply_product_base(product_base, kubectl_ctx, domain)
     _apply_manifest_files(all_manifests, kubectl_ctx, domain=domain, builds=all_builds)
     _apply_devops_configmap(config_map, sandbox_config_map, product, kubectl_ctx, reason=reason)
 
@@ -1708,6 +1815,7 @@ def _render_deploy_stack_dry_run(
     all_builds: Sequence[_PathBuild],
     all_kustomizations: Sequence[Path],
     all_post_helm: Sequence[Path],
+    product_base: _ProductBaseBuild,
     config_map: str | None,
     sandbox_config_map: str | None,
     helm_ctx: list[str],
@@ -1746,6 +1854,8 @@ def _render_deploy_stack_dry_run(
             "helm_commands": helm_commands,
             "source_fetches": [list(command) for command in source_fetches],
             "manifests": all_manifests,
+            "product_base": product_base.details(),
+            "product_base_failure": product_base.failure,
             "path_sources": {build.label: build.objects() for build in all_builds},
             "kustomize_fetches": {
                 build.label: build.failure for build in all_builds if build.failure is not None
@@ -1833,9 +1943,10 @@ def deploy_stack(
         trees = _source_trees(env, Path(workdir), dry_run=dry_run or is_dry_run())
         env.require_value_files(trees)
         all_releases, all_manifests, all_kustomizations, all_post_helm = _collect_deploy_targets(
-            selected_stacks, env, product, trees
+            selected_stacks, env, trees
         )
         all_builds = _path_builds(selected_stacks, env, trees)
+        product_base = _product_base_of(selected_stacks, product, dry_run=trees.dry_run)
 
         # 1. Render what git does not hold before anything else: a missing setting stops a dry run
         # and a deploy alike, before either touches the cluster
@@ -1863,6 +1974,7 @@ def deploy_stack(
                 all_builds=all_builds,
                 all_kustomizations=all_kustomizations,
                 all_post_helm=all_post_helm,
+                product_base=product_base,
                 config_map=config_map,
                 sandbox_config_map=sandbox_config_map,
                 helm_ctx=helm_ctx,
@@ -1933,6 +2045,7 @@ def deploy_stack(
             sandbox_config_map,
             kubectl_ctx,
             domain,
+            product_base=product_base.before_helm,
             product=product,
             reason=reason,
         )
@@ -1958,6 +2071,7 @@ def deploy_stack(
 
         # 9b. Apply post-Helm custom resources and kustomizations whose CRDs the charts installed
         _apply_post_helm_paths(all_post_helm, kubectl_ctx, domain=domain)
+        _apply_product_base_after_helm(product_base.after_helm, kubectl_ctx, domain)
 
         # 10. Post-deployment networking & credentials
         write_stdout("\n")
@@ -2075,9 +2189,10 @@ def teardown_stack(
         trees = _source_trees(env, Path(workdir), dry_run=dry_run or is_dry_run())
         env.require_value_files(trees)
         all_uninstalls, all_post_helm_deletes, all_manifest_deletes = _collect_teardown_targets(
-            selected_stacks, env, product
+            selected_stacks, env
         )
         all_build_deletes = _path_builds(selected_stacks, env, trees)[::-1]
+        product_base = _product_base_of(selected_stacks, product, dry_run=trees.dry_run)
         source_fetches = trees.planned
 
     if dry_run or is_dry_run():
@@ -2092,6 +2207,8 @@ def teardown_stack(
                 "stacks": selected_stacks,
                 "context": effective_context,
                 "helm_uninstalls": [r["name"] for r in all_uninstalls],
+                "product_base_deletes": product_base.deletes(),
+                "product_base_failure": product_base.failure,
                 "post_helm_deletes": [str(p) for p in all_post_helm_deletes],
                 "path_source_deletes": {
                     build.label: build.objects() for build in all_build_deletes
@@ -2141,6 +2258,7 @@ def teardown_stack(
 
     # 1. Delete post-Helm custom resources and kustomizations while their operators still run,
     # then the builds of the path sources, then native manifests
+    _delete_product_base(product_base.after_helm, kubectl_ctx)
     _delete_post_helm_paths(all_post_helm_deletes, kubectl_ctx)
     for build in all_build_deletes:
         _delete_build(build, kubectl_ctx)
@@ -2154,6 +2272,7 @@ def teardown_stack(
             ["kubectl", "delete", flag, manifest_path, "--ignore-not-found"] + kubectl_ctx,
             check=False,
         )
+    _delete_product_base(product_base.before_helm, kubectl_ctx)
 
     # 2. Delete any legacy history/sandbox ConfigMaps not covered by manifests
     if "devops" in selected_stacks:
