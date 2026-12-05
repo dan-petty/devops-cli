@@ -123,7 +123,10 @@ def tools_cmd() -> None:
     tools = lister_fn()
     table = render_table(
         title=MESSAGES.mcp.table_title_tools,
-        columns=[(MESSAGES.mcp.col_tool_name, "cyan"), (MESSAGES.mcp.col_description, "white")],
+        columns=[
+            (MESSAGES.mcp.col_tool_name, "accent"),
+            (MESSAGES.mcp.col_description, "status.info"),
+        ],
         rows=[[t["name"], t["description"]] for t in tools],
     )
     print_table(table)

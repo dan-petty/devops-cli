@@ -103,7 +103,7 @@ def list_images(
 
     print_table(
         title=MESSAGES.docker.table_title_images,
-        columns=[("Repository", "cyan"), "Tag", "ID", "Size"],
+        columns=[("Repository", "accent"), "Tag", "ID", "Size"],
         rows=rows,
     )
 
@@ -360,7 +360,7 @@ def build_cache(
     print_table(
         title=MESSAGES.docker.table_title_build_cache,
         columns=[
-            ("ID", "cyan"),
+            ("ID", "accent"),
             "Type",
             ("Size", "right"),
             ("Uses", "right"),

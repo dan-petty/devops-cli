@@ -317,12 +317,12 @@ def render_explanation(topic: str, console_instance: Any = None) -> None:
     if not data:
         data = EXPLANATIONS["benchmark"]
 
-    panel_title = f"[bold white]{data['title']}[/bold white]"
+    panel_title = f"[heading]{data['title']}[/heading]"
     write_stdout("\n")
     panel = PanelPayload(
-        content=f"[dim]{data['description']}[/dim]",
+        content=f"[muted]{data['description']}[/muted]",
         title=panel_title,
-        border_style="cyan",
+        border_style="accent",
     )
     print(panel, console=console_instance)
     write_stdout("\n")
@@ -332,12 +332,12 @@ def render_explanation(topic: str, console_instance: Any = None) -> None:
         table_payload = TablePayload(
             title=section["name"],
             columns=[
-                TableColumn(header="Term / Metric", style="bold white"),
-                TableColumn(header="Definition & Operational Purpose", style="dim white"),
-                TableColumn(header="Formula / Guideline", style="yellow"),
+                TableColumn(header="Term / Metric", style="heading"),
+                TableColumn(header="Definition & Operational Purpose", style="muted"),
+                TableColumn(header="Formula / Guideline", style="status.warn"),
             ],
             rows=rows,
-            border_style="dim",
+            border_style="border",
         )
         print(table_payload, console=console_instance)
         write_stdout("\n")

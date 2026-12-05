@@ -1,0 +1,29 @@
+id: rich-raw-color-markup
+valid:
+  - |
+    console.print("[status.ok]ok[/status.ok]")
+  - |
+    console.print("[bold]text[/bold]")
+  - |
+    table.add_column("Name", style="muted")
+  - |
+    Panel(body, border_style="accent")
+  - |
+    console.print("[italic]note[/italic] [underline]u[/underline] [reverse]r[/reverse]")
+  - |
+    Table(title="T", header_style="table.header", title_style="heading", border_style="border")
+  - |
+    console.print("[code]cmd[/code] [link]https://example.com[/link] [sev.critical]CRIT[/sev.critical]")
+invalid:
+  - |
+    console.print("[green]ok[/green]")
+  - |
+    console.print("[dim]note[/dim]")
+  - |
+    table.add_column("Name", style="cyan")
+  - |
+    Panel(body, border_style="bold red")
+  - |
+    Table(title="T", header_style="bold cyan", title_style="bold yellow")
+  - |
+    console.print("[bold red]fail[/bold red]")

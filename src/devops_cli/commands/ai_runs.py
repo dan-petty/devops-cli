@@ -205,12 +205,12 @@ def _render_runs_table(records: list[RunRecord]) -> None:
     print_table(
         title="Benchmark & Evaluation Runs",
         columns=[
-            ("Run ID", "cyan"),
-            ("Mechanism", "magenta"),
-            ("Created", "green"),
-            ("Commit", "yellow"),
-            ("Fingerprint", "dim"),
-            ("Subject", "white"),
+            ("Run ID", "accent"),
+            ("Mechanism", "accent"),
+            ("Created", "status.ok"),
+            ("Commit", "status.warn"),
+            ("Fingerprint", "muted"),
+            ("Subject", "status.info"),
         ],
         rows=rows,
     )
@@ -218,7 +218,7 @@ def _render_runs_table(records: list[RunRecord]) -> None:
 
 def _render_run_details(record: RunRecord) -> None:
     """Format and print full metadata and results for a run record."""
-    print_section(f" Run: {record.run_id} ", style="bold cyan")
+    print_section(f" Run: {record.run_id} ", style="accent")
     meta_rows = [
         ["Run ID", record.run_id],
         ["Mechanism", record.mechanism.value],
@@ -229,21 +229,25 @@ def _render_run_details(record: RunRecord) -> None:
         ["Subject Key", record.subject_key],
     ]
     print_table(
-        title="Run Metadata", columns=[("Field", "cyan"), ("Value", "white")], rows=meta_rows
+        title="Run Metadata",
+        columns=[("Field", "accent"), ("Value", "status.info")],
+        rows=meta_rows,
     )
 
     if record.setup:
         setup_rows = [[k, json.dumps(v, default=str)] for k, v in sorted(record.setup.items())]
         print_table(
             title="Setup Parameters",
-            columns=[("Parameter", "cyan"), ("Value", "yellow")],
+            columns=[("Parameter", "accent"), ("Value", "status.warn")],
             rows=setup_rows,
         )
 
     if record.subject:
         subj_rows = [[k, json.dumps(v, default=str)] for k, v in sorted(record.subject.items())]
         print_table(
-            title="Subject Details", columns=[("Key", "cyan"), ("Value", "white")], rows=subj_rows
+            title="Subject Details",
+            columns=[("Key", "accent"), ("Value", "status.info")],
+            rows=subj_rows,
         )
 
     if record.results:
@@ -255,7 +259,7 @@ def _render_run_details(record: RunRecord) -> None:
         if res_rows:
             print_table(
                 title="Run Summary Results",
-                columns=[("Metric", "cyan"), ("Value", "green")],
+                columns=[("Metric", "accent"), ("Value", "status.ok")],
                 rows=res_rows,
             )
 
@@ -271,7 +275,11 @@ def _render_setup_diff(diff: dict[str, tuple[Any, Any]]) -> None:
     ]
     print_table(
         title="Setup Differences",
-        columns=[("Setting", "cyan"), ("Base Run", "white"), ("Current Run", "yellow")],
+        columns=[
+            ("Setting", "accent"),
+            ("Base Run", "status.info"),
+            ("Current Run", "status.warn"),
+        ],
         rows=rows,
     )
 
@@ -305,7 +313,7 @@ def _render_comparison_metrics(metrics: dict[str, MetricDiff]) -> None:
     print_table(
         title="Metrics Comparison",
         columns=[
-            ("Metric", "cyan"),
+            ("Metric", "accent"),
             ("Base", "right"),
             ("Current", "right"),
             ("Change", "right"),
@@ -325,7 +333,7 @@ def _render_backend_shares(shares: dict[str, MetricDiff]) -> None:
     print_table(
         title="Backend Busy Share Comparison",
         columns=[
-            ("Backend", "cyan"),
+            ("Backend", "accent"),
             ("Base Share", "right"),
             ("Current Share", "right"),
             ("Change", "right"),
@@ -338,11 +346,11 @@ def _render_comparison(comparison: RunComparison) -> None:
     """Render comprehensive comparison between two runs."""
     print_section(
         f" Comparison: {comparison.base_run.run_id} → {comparison.current_run.run_id} ",
-        style="bold cyan",
+        style="accent",
     )
     if comparison.same_fingerprint:
         print_info(
-            f"✓ Matching setup fingerprint: [dim]{comparison.base_run.fingerprint[:8]}[/dim]"
+            f"✓ Matching setup fingerprint: [muted]{comparison.base_run.fingerprint[:8]}[/muted]"
         )
     else:
         print_warning(
@@ -370,10 +378,10 @@ def _render_baselines_table(baselines: list[BaselineRecord]) -> None:
     print_table(
         title="Designated Subject Baselines",
         columns=[
-            ("Mechanism", "magenta"),
-            ("Subject Key", "cyan"),
-            ("Baseline Run ID", "green"),
-            ("Designated At", "white"),
+            ("Mechanism", "accent"),
+            ("Subject Key", "accent"),
+            ("Baseline Run ID", "status.ok"),
+            ("Designated At", "status.info"),
         ],
         rows=rows,
     )
@@ -384,7 +392,9 @@ def _render_regression_report(report: RegressionReport) -> None:
     rows = []
     for v in report.verdicts:
         change_str = f"{v.change_pct:+.1f}%" if v.change_pct is not None else "—"
-        verdict_str = "[green]✓ Pass[/green]" if v.passed else "[red]✗ Fail[/red]"
+        verdict_str = (
+            "[status.ok]✓ Pass[/status.ok]" if v.passed else "[status.error]✗ Fail[/status.error]"
+        )
         rows.append(
             [
                 v.metric,
@@ -398,7 +408,7 @@ def _render_regression_report(report: RegressionReport) -> None:
     print_table(
         title="Regression Check Results",
         columns=[
-            ("Metric", "cyan"),
+            ("Metric", "accent"),
             ("Base", "right"),
             ("Current", "right"),
             ("Change", "right"),

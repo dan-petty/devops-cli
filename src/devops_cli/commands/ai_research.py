@@ -90,13 +90,13 @@ def _render_forage_trail_table(trail: ForageTrail) -> Table:
     table = Table(
         title=f"Information Foraging Trail: {trail.anchor} (query: '{trail.query}')",
         show_header=True,
-        header_style="bold cyan",
+        header_style="heading",
     )
-    table.add_column("Hop", justify="right", style="dim")
-    table.add_column("Node Path", style="bold green")
-    table.add_column("Scent Score", justify="right", style="magenta")
-    table.add_column("Edge Type", style="yellow")
-    table.add_column("Edge Detail", style="dim")
+    table.add_column("Hop", justify="right", style="muted")
+    table.add_column("Node Path", style="status.ok")
+    table.add_column("Scent Score", justify="right", style="accent")
+    table.add_column("Edge Type", style="status.warn")
+    table.add_column("Edge Detail", style="muted")
 
     for i, node in enumerate(trail.visited_nodes, start=1):
         table.add_row(
@@ -113,13 +113,13 @@ def _render_backtrack_table(trail: ForageTrail) -> Table:
     table = Table(
         title="Backtracking Decisions (Trail Grew Cold)",
         show_header=True,
-        header_style="bold red",
+        header_style="status.error",
     )
-    table.add_column("#", justify="right", style="dim")
-    table.add_column("From Node", style="yellow")
-    table.add_column("Backtracked To", style="cyan")
-    table.add_column("Branch Score", justify="right", style="magenta")
-    table.add_column("Min Threshold", justify="right", style="dim")
+    table.add_column("#", justify="right", style="muted")
+    table.add_column("From Node", style="status.warn")
+    table.add_column("Backtracked To", style="accent")
+    table.add_column("Branch Score", justify="right", style="accent")
+    table.add_column("Min Threshold", justify="right", style="muted")
 
     for i, b in enumerate(trail.backtrack_events, start=1):
         table.add_row(
@@ -136,13 +136,13 @@ def _render_marginalia_table(records: list[MarginaliaRecord], title: str) -> Tab
     table = Table(
         title=title,
         show_header=True,
-        header_style="bold magenta",
+        header_style="accent",
     )
-    table.add_column("#", justify="right", style="dim")
-    table.add_column("Type", style="bold yellow")
-    table.add_column("Anchor", style="cyan")
-    table.add_column("Created", style="dim")
-    table.add_column("Content", style="green")
+    table.add_column("#", justify="right", style="muted")
+    table.add_column("Type", style="status.warn")
+    table.add_column("Anchor", style="accent")
+    table.add_column("Created", style="muted")
+    table.add_column("Content", style="status.ok")
 
     for i, rec in enumerate(records, start=1):
         table.add_row(
@@ -165,7 +165,7 @@ def _display_forage_summary(trail: ForageTrail) -> None:
             f"[bold]Edges Traversed:[/bold] {len(trail.edges)}  |  "
             f"[bold]Cycles Avoided:[/bold] {len(trail.cycles_detected)}  |  "
             f"[bold]Backtracks:[/bold] {len(trail.backtrack_events)}",
-            title="[bold green]Information Foraging Summary[/bold green]",
+            title="[bold][status.ok]Information Foraging Summary[/status.ok][/bold]",
             expand=False,
         )
     )
@@ -268,7 +268,7 @@ def _emit_marginalia_records(records: list[MarginaliaRecord], fmt: str, path: st
 
     console = get_console()
     if not records:
-        console.print(f"[dim]No marginalia found for {path}.[/dim]")
+        console.print(f"[muted]No marginalia found for {path}.[/muted]")
     else:
         console.print(_render_marginalia_table(records, f"Marginalia Annotations: {path}"))
 
@@ -351,11 +351,11 @@ def _render_socratic_gaps_table(result: SocraticInquiryResult) -> Table:
     table = Table(
         title="Identified Knowledge Gaps & Underspecified Contracts",
         show_header=True,
-        header_style="bold red",
+        header_style="status.error",
     )
-    table.add_column("Type", style="bold yellow")
-    table.add_column("Description", style="white")
-    table.add_column("Rationale", style="dim")
+    table.add_column("Type", style="status.warn")
+    table.add_column("Description", style="status.info")
+    table.add_column("Rationale", style="muted")
     for gap in result.gaps:
         table.add_row(gap.type, gap.description, gap.rationale)
     return table
@@ -365,12 +365,12 @@ def _render_socratic_questions_table(result: SocraticInquiryResult) -> Table:
     table = Table(
         title="Targeted Clarifying Questions (Minimal Diagnostic Probes)",
         show_header=True,
-        header_style="bold cyan",
+        header_style="heading",
     )
-    table.add_column("#", justify="right", style="dim")
-    table.add_column("Question", style="bold green")
-    table.add_column("Target Gap", style="yellow")
-    table.add_column("Rationale", style="dim")
+    table.add_column("#", justify="right", style="muted")
+    table.add_column("Question", style="status.ok")
+    table.add_column("Target Gap", style="status.warn")
+    table.add_column("Rationale", style="muted")
     for i, q in enumerate(result.questions, start=1):
         table.add_row(str(i), q.question, q.target_gap, q.rationale)
     return table
@@ -380,13 +380,13 @@ def _render_socratic_lookups_table(result: SocraticInquiryResult) -> Table:
     table = Table(
         title="Targeted Code Lookup Instructions",
         show_header=True,
-        header_style="bold magenta",
+        header_style="accent",
     )
-    table.add_column("#", justify="right", style="dim")
-    table.add_column("Type", style="cyan")
-    table.add_column("Target", style="bold white")
-    table.add_column("Target Gap", style="yellow")
-    table.add_column("Rationale", style="dim")
+    table.add_column("#", justify="right", style="muted")
+    table.add_column("Type", style="accent")
+    table.add_column("Target", style="heading")
+    table.add_column("Target Gap", style="status.warn")
+    table.add_column("Rationale", style="muted")
     for i, lk in enumerate(result.lookups, start=1):
         table.add_row(str(i), lk.lookup_type, lk.target, lk.target_gap, lk.rationale)
     return table
@@ -406,7 +406,7 @@ def _display_socratic_summary(result: SocraticInquiryResult) -> None:
     console.print(
         Panel(
             summary_text,
-            title="[bold green]Socratic Metacognitive Analysis[/bold green]",
+            title="[bold][status.ok]Socratic Metacognitive Analysis[/status.ok][/bold]",
             expand=False,
         )
     )
@@ -518,12 +518,12 @@ def _render_state_transitions_table(model: MentalModel) -> Table:
     table = Table(
         title=f"State Machine Transitions: {model.topic}",
         show_header=True,
-        header_style="bold cyan",
+        header_style="heading",
     )
-    table.add_column("From State", style="bold yellow")
-    table.add_column("Trigger", style="white")
-    table.add_column("To State", style="bold green")
-    table.add_column("Condition", style="dim")
+    table.add_column("From State", style="status.warn")
+    table.add_column("Trigger", style="status.info")
+    table.add_column("To State", style="status.ok")
+    table.add_column("Condition", style="muted")
     for st in model.state_transitions:
         table.add_row(st.from_state, st.trigger, st.to_state, st.condition or "-")
     return table
@@ -533,11 +533,11 @@ def _render_causal_nodes_table(model: MentalModel) -> Table:
     table = Table(
         title="Causal Graph Nodes",
         show_header=True,
-        header_style="bold magenta",
+        header_style="accent",
     )
-    table.add_column("Node ID", style="bold cyan")
-    table.add_column("Role", style="yellow")
-    table.add_column("Description", style="white")
+    table.add_column("Node ID", style="accent")
+    table.add_column("Role", style="status.warn")
+    table.add_column("Description", style="status.info")
     for node in model.causal_graph.nodes:
         table.add_row(node.id, node.node_type, node.label)
     return table
@@ -547,12 +547,12 @@ def _render_causal_edges_table(model: MentalModel) -> Table:
     table = Table(
         title="Causal Graph Relationships (DAG)",
         show_header=True,
-        header_style="bold magenta",
+        header_style="accent",
     )
-    table.add_column("Source", style="cyan")
-    table.add_column("Relationship", style="bold yellow")
-    table.add_column("Target", style="green")
-    table.add_column("Confidence", justify="right", style="dim")
+    table.add_column("Source", style="accent")
+    table.add_column("Relationship", style="status.warn")
+    table.add_column("Target", style="status.ok")
+    table.add_column("Confidence", justify="right", style="muted")
     for edge in model.causal_graph.edges:
         table.add_row(
             edge.source,
@@ -567,11 +567,11 @@ def _render_invariants_table(model: MentalModel) -> Table:
     table = Table(
         title="System Invariant Rules",
         show_header=True,
-        header_style="bold red",
+        header_style="status.error",
     )
-    table.add_column("ID", style="bold yellow")
-    table.add_column("Description", style="white")
-    table.add_column("Verifiable Predicate", style="bold green")
+    table.add_column("ID", style="status.warn")
+    table.add_column("Description", style="status.info")
+    table.add_column("Verifiable Predicate", style="status.ok")
     for inv in model.invariants:
         table.add_row(inv.id, inv.description, inv.predicate)
     return table
@@ -593,7 +593,7 @@ def _display_mental_model_summary(model: MentalModel) -> None:
     console.print(
         Panel(
             summary_text,
-            title="[bold green]Living Mental Model Summary[/bold green]",
+            title="[bold][status.ok]Living Mental Model Summary[/status.ok][/bold]",
             expand=False,
         )
     )
@@ -721,7 +721,7 @@ def model_cmd(
         raise typer.Exit(code=1) from exc
 
     saved_path = save_mental_model(updated_model, repo_root=repo_root)
-    get_console().print(f"[dim]Mental model saved to: {saved_path}[/dim]")
+    get_console().print(f"[muted]Mental model saved to: {saved_path}[/muted]")
     _emit_mental_model(updated_model, format.lower())
 
 
@@ -746,7 +746,9 @@ def _emit_analogies_result(analogies: list[CrossDomainAnalogy], fmt: str) -> Non
         write_stdout(render_analogies_markdown(analogies) + "\n")
         return
     if not analogies:
-        get_console().print("[yellow]No cross-domain analogies found matching criteria.[/yellow]")
+        get_console().print(
+            "[status.warn]No cross-domain analogies found matching criteria.[/status.warn]"
+        )
         return
     get_console().print(render_analogies_table(analogies))
 

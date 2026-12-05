@@ -461,9 +461,7 @@ class MCPErrorMessages:
 class TLSErrorMessages:
     cert_not_found: str = "Error: Certificate file not found: {path}"
     ca_not_found: str = "Error: CA certificate file not found: {path}"
-    verification_failed: str = (
-        "Verification Failed: [cyan]{cert}[/cyan] is invalid or not signed by [cyan]{ca}[/cyan]"
-    )
+    verification_failed: str = "Verification Failed: [accent]{cert}[/accent] is invalid or not signed by [accent]{ca}[/accent]"
 
 
 @dataclass(frozen=True)

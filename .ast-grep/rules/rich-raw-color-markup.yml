@@ -1,0 +1,28 @@
+id: rich-raw-color-markup
+language: python
+severity: error
+files:
+  - "src/devops_cli/**"
+ignores:
+  - "src/devops_cli/output/console.py"
+message: Rich markup and style arguments must use theme roles from src/devops_cli/design/roles.ini instead of raw colors or dim.
+note: |
+  The shared Rich console loads semantic roles (`status.ok`, `status.warn`, `status.error`,
+  `status.info`, `sev.*`, `muted`, `heading`, `table.header`, `border`, `accent`, `link`,
+  `code`) from `src/devops_cli/design/roles.ini` (#4748, #4760). Using raw colors or `dim`
+  directly causes inconsistent styling across modules and bypasses the theme.
+rule:
+  any:
+    - kind: string_content
+      regex: '(?:^|[^\\])\[/?\s*(?:(?:bold|italic|underline|reverse|strike|blink|not\s+\S+)\s+)*(?:black|red|green|yellow|blue|magenta|cyan|white|dim|bright_(?:black|red|green|yellow|blue|magenta|cyan|white)|dark_orange|grey\d*|gray\d*|#[0-9a-fA-F]{6}|rgb\([^\]]*\)|color\([^\]]*\)|on\s+\S+)(?:\s+(?:bold|italic|underline|reverse|strike|blink|not\s+\S+|on\s+\S+))*\s*\]'
+    - kind: keyword_argument
+      all:
+        - has:
+            field: name
+            regex: '^(style|border_style|header_style|title_style)$'
+        - has:
+            field: value
+            kind: string
+            has:
+              kind: string_content
+              regex: '(?:^|\s)(?:black|red|green|yellow|blue|magenta|cyan|white|dim|bright_(?:black|red|green|yellow|blue|magenta|cyan|white)|dark_orange|grey\d*|gray\d*|#[0-9a-fA-F]{6}|rgb\([^)]*\)|color\([^)]*\)|on\s+\S+)(?:\s|$)'

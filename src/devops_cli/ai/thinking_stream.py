@@ -298,21 +298,21 @@ class ThinkingStreamProcessor:
             self._on_think_start()
         elif self.show_thinking:
             c = self.console or get_console()
-            c.print("[dim cyan]💭 Thinking...[/dim cyan]")
+            c.print("[muted][accent]💭 Thinking...[/accent][/muted]")
 
     def _handle_think_chunk(self, chunk: str) -> None:
         if self._on_think_chunk:
             self._on_think_chunk(chunk)
         elif self.show_thinking:
             c = self.console or get_console()
-            c.print(f"[dim italic]{escape_text(chunk)}[/dim italic]", end="")
+            c.print(f"[italic][muted]{escape_text(chunk)}[/muted][/italic]", end="")
 
     def _handle_think_end(self) -> None:
         if self._on_think_end:
             self._on_think_end()
         elif self.show_thinking:
             c = self.console or get_console()
-            c.print("\n[dim cyan]✓ Thought complete[/dim cyan]\n")
+            c.print("\n[muted][accent]✓ Thought complete[/accent][/muted]\n")
 
     def _handle_content_chunk(self, chunk: str) -> None:
         if self._on_content_chunk:

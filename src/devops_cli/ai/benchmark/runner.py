@@ -312,9 +312,9 @@ class BenchmarkRunner:
         """Generate response for a single task and return TaskResponse."""
         with self._print_lock:
             print_info(
-                f"  ⏳ task=[cyan]{task.id}[/cyan] | "
+                f"  ⏳ task=[accent]{task.id}[/accent] | "
                 f"model=[bold]{model_name}[/bold] | "
-                f"backend=[dim]{backend}[/dim] [dim](generating...)[/dim]",
+                f"backend=[muted]{backend}[/muted] [muted](generating...)[/muted]",
                 prefix=False,
             )
         start_time = time.monotonic()
@@ -341,10 +341,10 @@ class BenchmarkRunner:
             duration = time.monotonic() - start_time
             with self._print_lock:
                 print_info(
-                    f"  ✓ task=[cyan]{task.id}[/cyan] | "
+                    f"  ✓ task=[accent]{task.id}[/accent] | "
                     f"model=[bold]{model_name}[/bold] | "
-                    f"backend=[dim]{backend}[/dim] | "
-                    f"[yellow]{format_duration(duration)}[/yellow]",
+                    f"backend=[muted]{backend}[/muted] | "
+                    f"[status.warn]{format_duration(duration)}[/status.warn]",
                     prefix=False,
                 )
             return TaskResponse(
@@ -360,10 +360,10 @@ class BenchmarkRunner:
             logger.warning("Model %s failed on task %s: %s", model_name, task.id, exc)
             with self._print_lock:
                 print_info(
-                    f"  ✗ task=[cyan]{task.id}[/cyan] | "
+                    f"  ✗ task=[accent]{task.id}[/accent] | "
                     f"model=[bold]{model_name}[/bold] | "
-                    f"backend=[dim]{backend}[/dim] | "
-                    f"[yellow]{format_duration(duration)}[/yellow] (failed)",
+                    f"backend=[muted]{backend}[/muted] | "
+                    f"[status.warn]{format_duration(duration)}[/status.warn] (failed)",
                     prefix=False,
                 )
             return TaskResponse(
@@ -388,7 +388,7 @@ class BenchmarkRunner:
 
         with self._print_lock:
             print_info(
-                f"[bold]Evaluating model:[/bold] [cyan]{model_name}[/cyan] [dim]({backend})[/dim]",
+                f"[bold]Evaluating model:[/bold] [accent]{model_name}[/accent] [muted]({backend})[/muted]",
                 prefix=False,
             )
 
@@ -397,9 +397,9 @@ class BenchmarkRunner:
                 resp = self._simulate_response(task, model_name, server_url=server_url)
                 results.append(resp)
                 msg = (
-                    f"  ✓ task=[cyan]{task.id}[/cyan] | "
+                    f"  ✓ task=[accent]{task.id}[/accent] | "
                     f"model=[bold]{model_name}[/bold] | "
-                    f"backend=[dim]{backend}[/dim] | [yellow]0.8s[/yellow]"
+                    f"backend=[muted]{backend}[/muted] | [status.warn]0.8s[/status.warn]"
                 )
                 with self._print_lock:
                     print_info(msg, prefix=False)
@@ -449,21 +449,21 @@ class BenchmarkRunner:
             )
             with self._print_lock:
                 print_info(
-                    f"  ✓ task=[cyan]{task.id}[/cyan] | "
+                    f"  ✓ task=[accent]{task.id}[/accent] | "
                     f"judge=[bold]{evaluator_model}[/bold] | "
-                    f"candidate=[dim]{candidate_model}[/dim] | "
-                    f"backend=[dim]{backend}[/dim] | "
-                    f"[yellow]0.4s[/yellow] → [bold]{grade.percentage:.1f}%[/bold]",
+                    f"candidate=[muted]{candidate_model}[/muted] | "
+                    f"backend=[muted]{backend}[/muted] | "
+                    f"[status.warn]0.4s[/status.warn] → [bold]{grade.percentage:.1f}%[/bold]",
                     prefix=False,
                 )
             return grade
 
         with self._print_lock:
             print_info(
-                f"  ⏳ task=[cyan]{task.id}[/cyan] | "
+                f"  ⏳ task=[accent]{task.id}[/accent] | "
                 f"judge=[bold]{evaluator_model}[/bold] | "
-                f"candidate=[dim]{candidate_model}[/dim] | "
-                f"backend=[dim]{backend}[/dim] [dim](grading...)[/dim]",
+                f"candidate=[muted]{candidate_model}[/muted] | "
+                f"backend=[muted]{backend}[/muted] [muted](grading...)[/muted]",
                 prefix=False,
             )
         start_time = time.monotonic()
@@ -472,11 +472,11 @@ class BenchmarkRunner:
         grade_dur = time.monotonic() - start_time
         with self._print_lock:
             print_info(
-                f"  ✓ task=[cyan]{task.id}[/cyan] | "
+                f"  ✓ task=[accent]{task.id}[/accent] | "
                 f"judge=[bold]{evaluator_model}[/bold] | "
-                f"candidate=[dim]{candidate_model}[/dim] | "
-                f"backend=[dim]{backend}[/dim] | "
-                f"[yellow]{format_duration(grade_dur)}[/yellow] → [bold]{grade.percentage:.1f}%[/bold]",
+                f"candidate=[muted]{candidate_model}[/muted] | "
+                f"backend=[muted]{backend}[/muted] | "
+                f"[status.warn]{format_duration(grade_dur)}[/status.warn] → [bold]{grade.percentage:.1f}%[/bold]",
                 prefix=False,
             )
         return grade
@@ -497,8 +497,8 @@ class BenchmarkRunner:
 
         with self._print_lock:
             print_info(
-                f"[bold]Evaluator judge:[/bold] [cyan]{evaluator_model}[/cyan] "
-                f"[dim]({backend})[/dim]",
+                f"[bold]Evaluator judge:[/bold] [accent]{evaluator_model}[/accent] "
+                f"[muted]({backend})[/muted]",
                 prefix=False,
             )
 
@@ -550,21 +550,21 @@ class BenchmarkRunner:
 
         num_workers = max(1, len(self.servers))
         print_info(
-            f"\n[bold blue]=== Starting AI Model Benchmark "
-            f"(Session {self.session_id}) ===[/bold blue]",
+            f"\n[bold][accent]=== Starting AI Model Benchmark "
+            f"(Session {self.session_id}) ===[/accent][/bold]",
             prefix=False,
         )
         server_labels = ", ".join(map(server_label, self.servers)) if self.servers else "default"
         print_info(
-            f"[dim]Models: {len(self.models)} | Tasks: {len(self.tasks)} | "
-            f"Workers: {num_workers} ({server_labels})[/dim]\n",
+            f"[muted]Models: {len(self.models)} | Tasks: {len(self.tasks)} | "
+            f"Workers: {num_workers} ({server_labels})[/muted]\n",
             prefix=False,
         )
 
         # ── Step 1: Generate Model Responses across all workers ───────────────
         print_info(
-            f"[dim]Step 1/2: Generating candidate responses on all workers "
-            f"(simultaneous across {num_workers} servers)...[/dim]",
+            f"[muted]Step 1/2: Generating candidate responses on all workers "
+            f"(simultaneous across {num_workers} servers)...[/muted]",
             prefix=False,
         )
         if num_workers > 1:
@@ -580,8 +580,8 @@ class BenchmarkRunner:
 
         # ── Step 2: Peer Grading Matrix across all workers ────────────────────
         print_info(
-            f"\n[dim]Step 2/2: Cross-model blind peer grading on all workers "
-            f"(simultaneous across {num_workers} servers)...[/dim]",
+            f"\n[muted]Step 2/2: Cross-model blind peer grading on all workers "
+            f"(simultaneous across {num_workers} servers)...[/muted]",
             prefix=False,
         )
         resp_map = {(r.task_id, r.model): r for r in responses}
@@ -1034,7 +1034,7 @@ class BenchmarkRunner:
             write_stdout("\n")
             print(server_table)
 
-        print(f"Detailed benchmark report saved → [cyan]{report_path}[/cyan]", level="success")
+        print(f"Detailed benchmark report saved → [accent]{report_path}[/accent]", level="success")
 
     def to_markdown(self, report: BenchmarkReport) -> str:
         """Generate a clean GitHub-flavored Markdown benchmark report."""

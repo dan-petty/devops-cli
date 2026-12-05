@@ -23,10 +23,10 @@ from devops_cli.exceptions.sandbox import (
 )
 from devops_cli.lang import HELP
 from devops_cli.output import (
-    Console,
     Panel,
     Table,
     escape_text,
+    get_console,
     print_error,
     print_info,
     print_success,
@@ -91,12 +91,12 @@ def _format_ports(inst: SandboxInstance) -> str:
 def _render_instances_table(instances: list[SandboxInstance]) -> None:
     """Display sandbox instances in a Rich table."""
     columns = [
-        ("Instance ID", "cyan"),
+        ("Instance ID", "accent"),
         ("Name", "bold"),
-        ("Image", "white"),
-        ("Status", "green"),
-        ("Ports", "yellow"),
-        ("Created", "dim"),
+        ("Image", "status.info"),
+        ("Status", "status.ok"),
+        ("Ports", "status.warn"),
+        ("Created", "muted"),
     ]
     rows = [
         [
@@ -367,23 +367,23 @@ def _parse_expected_statuses(statuses_raw: str | None) -> list[int] | None:
 def _format_status_badge(status: ProbeStatus) -> str:
     """Return colored Rich markup for probe status."""
     if status == ProbeStatus.PASS:
-        return "[green]PASS[/green]"
+        return "[status.ok]PASS[/status.ok]"
     if status == ProbeStatus.FAIL:
-        return "[red]FAIL[/red]"
+        return "[status.error]FAIL[/status.error]"
     if status == ProbeStatus.TIMEOUT:
-        return "[yellow]TIMEOUT[/yellow]"
-    return "[dim]SKIPPED[/dim]"
+        return "[status.warn]TIMEOUT[/status.warn]"
+    return "[muted]SKIPPED[/muted]"
 
 
 def _render_probe_report(report: SandboxProbeReport) -> None:
     """Render structured probe results in a Rich table."""
     columns = [
-        ("Protocol", "cyan"),
-        ("Target", "white"),
+        ("Protocol", "accent"),
+        ("Target", "status.info"),
         ("Status", "bold"),
-        ("Latency (ms)", "yellow"),
-        ("HTTP Code", "blue"),
-        ("Message", "dim"),
+        ("Latency (ms)", "status.warn"),
+        ("HTTP Code", "accent"),
+        ("Message", "muted"),
     ]
     rows = [
         [
@@ -408,7 +408,7 @@ def _render_probe_report(report: SandboxProbeReport) -> None:
         print_error(summary)
     if report.trace_id:
         print_info(
-            f"[dim]Trace ID: {report.trace_id} (Visualize with: devops sandbox traces --trace-id {report.trace_id})[/dim]",
+            f"[muted]Trace ID: {report.trace_id} (Visualize with: devops sandbox traces --trace-id {report.trace_id})[/muted]",
             prefix=False,
         )
 
@@ -516,15 +516,19 @@ def probe(
 def _render_cgroup_table(target: str, cgroup: CgroupV2Metrics) -> None:
     """Render Cgroup v2 resource telemetry table."""
     columns = [
-        ("Resource / Metric", "cyan"),
-        ("Value", "white"),
-        ("Limit / Baseline", "yellow"),
+        ("Resource / Metric", "accent"),
+        ("Value", "status.info"),
+        ("Limit / Baseline", "status.warn"),
         ("Status", "bold"),
     ]
     cpu_badge = (
-        "[red]HIGH[/red]"
+        "[status.error]HIGH[/status.error]"
         if (cgroup.cpu_percent or 0.0) > 85.0
-        else ("[green]HEALTHY[/green]" if cgroup.cpu_percent is not None else "[dim]UNKNOWN[/dim]")
+        else (
+            "[status.ok]HEALTHY[/status.ok]"
+            if cgroup.cpu_percent is not None
+            else "[muted]UNKNOWN[/muted]"
+        )
     )
     cpu_str = f"{cgroup.cpu_percent:.1f}%" if cgroup.cpu_percent is not None else "-"
     mem_lim_str = f"{cgroup.memory_limit_mb:.1f} MB" if cgroup.memory_limit_mb else "unbounded"
@@ -532,33 +536,35 @@ def _render_cgroup_table(target: str, cgroup: CgroupV2Metrics) -> None:
         f"{cgroup.memory_usage_percent:.1f}%" if cgroup.memory_usage_percent is not None else "-"
     )
     mem_badge = (
-        "[red]HIGH[/red]"
+        "[status.error]HIGH[/status.error]"
         if (cgroup.memory_usage_percent or 0.0) > 80.0
-        else "[green]HEALTHY[/green]"
+        else "[status.ok]HEALTHY[/status.ok]"
     )
 
     rows = [
         ["CPU Utilization", cpu_str, "< 85.0%", cpu_badge],
         ["Memory (RSS)", f"{cgroup.memory_current_mb:.1f} MB", mem_lim_str, mem_badge],
         ["Memory Usage %", mem_pct, "< 80.0%", mem_badge],
-        ["Active Tasks (PIDs)", str(cgroup.pids_current), "-", "[dim]ACTIVE[/dim]"],
-        ["Page Faults Total", str(cgroup.page_faults_total), "-", "[dim]NORMAL[/dim]"],
+        ["Active Tasks (PIDs)", str(cgroup.pids_current), "-", "[muted]ACTIVE[/muted]"],
+        ["Page Faults Total", str(cgroup.page_faults_total), "-", "[muted]NORMAL[/muted]"],
     ]
     if cgroup.open_fds_count is not None:
-        rows.append(["Open File Descriptors", str(cgroup.open_fds_count), "-", "[dim]ACTIVE[/dim]"])
+        rows.append(
+            ["Open File Descriptors", str(cgroup.open_fds_count), "-", "[muted]ACTIVE[/muted]"]
+        )
     rows.extend(
         [
             [
                 "Block I/O (R/W)",
                 f"{cgroup.io_read_bytes / (1024 * 1024):.1f} MB / {cgroup.io_write_bytes / (1024 * 1024):.1f} MB",
                 "-",
-                "[dim]I/O[/dim]",
+                "[muted]I/O[/muted]",
             ],
             [
                 "Network I/O (Rx/Tx)",
                 f"{cgroup.network_rx_bytes / (1024 * 1024):.1f} MB / {cgroup.network_tx_bytes / (1024 * 1024):.1f} MB",
                 "-",
-                "[dim]NET[/dim]",
+                "[muted]NET[/muted]",
             ],
         ]
     )
@@ -568,10 +574,10 @@ def _render_cgroup_table(target: str, cgroup: CgroupV2Metrics) -> None:
 def _render_prom_table(target: str, metrics: list[PrometheusMetric]) -> None:
     """Render Prometheus application metrics table, the scraped text escaped."""
     columns = [
-        ("Metric Name", "cyan"),
-        ("Type", "magenta"),
-        ("Labels", "dim"),
-        ("Value", "green"),
+        ("Metric Name", "accent"),
+        ("Type", "accent"),
+        ("Labels", "muted"),
+        ("Value", "status.ok"),
     ]
     rows = []
     for m in metrics[:15]:
@@ -733,10 +739,10 @@ def _render_sandbox_trace_waterfall(
 
     flattened = flatten_waterfall_tree(tree)
     columns = [
-        ("Span / Operation", "cyan"),
-        ("Duration", "yellow"),
-        ("Offset", "dim"),
-        ("Execution Waterfall", "white"),
+        ("Span / Operation", "accent"),
+        ("Duration", "status.warn"),
+        ("Offset", "muted"),
+        ("Execution Waterfall", "status.info"),
         ("Status", "bold"),
     ]
     rows: list[list[str]] = []
@@ -747,7 +753,9 @@ def _render_sandbox_trace_waterfall(
         bar_display = render_waterfall_bar(
             node.relative_offset_pct, node.relative_duration_pct, is_error=is_err
         )
-        status_badge = "[red]ERROR[/red]" if is_err else "[green]OK[/green]"
+        status_badge = (
+            "[status.error]ERROR[/status.error]" if is_err else "[status.ok]OK[/status.ok]"
+        )
         rows.append(
             [
                 name_display,
@@ -765,7 +773,7 @@ def _render_sandbox_trace_waterfall(
     max_end = max((int(s.get("endTimeUnixNano", 0)) for s in spans), default=0)
     total_dur_ms = max(0.0, (max_end - min_start) / 1e6)
     tempo_suffix = (
-        f" | [dim]Tempo: {tempo_url.rstrip('/')}/api/v2/traces/{trace_id}[/dim]"
+        f" | [muted]Tempo: {tempo_url.rstrip('/')}/api/v2/traces/{trace_id}[/muted]"
         if tempo_url
         else ""
     )
@@ -903,8 +911,8 @@ def _resolve_sandbox_identifier(
 def _render_incident_alert_panel(incident: PanicIncident) -> None:
     """Display rich alert panel when a runtime panic is detected."""
     table = Table.grid(padding=(0, 2))
-    table.add_column("Key", style="bold red")
-    table.add_column("Value", style="yellow")
+    table.add_column("Key", style="status.error")
+    table.add_column("Value", style="status.warn")
 
     table.add_row("Panic Type:", incident.panic_type.value)
     table.add_row("Instance:", escape_text(mask_secrets(incident.instance_id)))
@@ -915,12 +923,12 @@ def _render_incident_alert_panel(incident: PanicIncident) -> None:
     if incident.archive_error:
         table.add_row("Archive Error:", escape_text(mask_secrets(incident.archive_error)))
 
-    console = Console()
+    console = get_console()
     console.print(
         Panel(
             table,
-            title="[bold red]🚨 CRITICAL PANIC DETECTED[/bold red]",
-            border_style="red",
+            title="[status.error]🚨 CRITICAL PANIC DETECTED[/status.error]",
+            border_style="status.error",
             expand=False,
         )
     )
@@ -928,13 +936,13 @@ def _render_incident_alert_panel(incident: PanicIncident) -> None:
 
 def _render_single_log_line(line: SandboxLogLine, incident: PanicIncident | None) -> None:
     """Print formatted log line and alert panel if panic triggered."""
-    console = Console()
-    prefix = f"[dim cyan]{line.timestamp}[/dim cyan] " if line.timestamp else ""
+    console = get_console()
+    prefix = f"[muted][accent]{line.timestamp}[/accent][/muted] " if line.timestamp else ""
     safe_content = escape_text(mask_secrets(line.content))
     if line.is_panic:
-        console.print(f"{prefix}[bold red]{safe_content}[/bold red]")
+        console.print(f"{prefix}[status.error]{safe_content}[/status.error]")
     elif line.stream == "stderr":
-        console.print(f"{prefix}[yellow]{safe_content}[/yellow]")
+        console.print(f"{prefix}[status.warn]{safe_content}[/status.warn]")
     else:
         console.print(f"{prefix}{safe_content}")
 

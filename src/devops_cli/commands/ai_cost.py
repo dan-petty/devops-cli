@@ -118,7 +118,7 @@ def _render_report_summary_table(report: LifetimeSpendReport) -> None:
 
     print_table(
         title="Lifetime AI Spend & Token Overview",
-        columns=[("Metric", "cyan"), ("Value", "bold green")],
+        columns=[("Metric", "accent"), ("Value", "status.ok")],
         rows=rows,
     )
 
@@ -162,7 +162,7 @@ def _render_hardware_payoff_table(payoff: HardwarePayoffSummary) -> None:
     ]
     print_table(
         title="Local Hardware Investment & Cloud Savings Pay-Off",
-        columns=[("Metric", "cyan"), ("Value", "bold green")],
+        columns=[("Metric", "accent"), ("Value", "status.ok")],
         rows=rows,
     )
 
@@ -174,15 +174,15 @@ def _render_servers_table(report: LifetimeSpendReport) -> None:
         return
 
     cols = [
-        ("Backend Server Endpoint", "cyan"),
-        ("Provider", "yellow"),
-        ("Requests", "blue"),
-        ("In Tokens", "magenta"),
-        ("Out Tokens", "magenta"),
-        ("Reasoning Share", "magenta"),
-        ("Total Tokens", "magenta"),
-        ("Approx Spend (USD)", "bold green"),
-        ("Hosted Equiv (USD)", "green"),
+        ("Backend Server Endpoint", "accent"),
+        ("Provider", "status.warn"),
+        ("Requests", "accent"),
+        ("In Tokens", "accent"),
+        ("Out Tokens", "accent"),
+        ("Reasoning Share", "accent"),
+        ("Total Tokens", "accent"),
+        ("Approx Spend (USD)", "status.ok"),
+        ("Hosted Equiv (USD)", "status.ok"),
     ]
     rows: list[list[str]] = [
         [
@@ -210,13 +210,13 @@ def _render_models_table(report: LifetimeSpendReport) -> None:
         return
 
     cols = [
-        ("Model", "cyan"),
-        ("Provider", "yellow"),
-        ("Requests", "blue"),
-        ("Total Tokens", "magenta"),
-        ("Reasoning Share", "magenta"),
-        ("Approx Spend (USD)", "bold green"),
-        ("Hosted Equiv (USD)", "green"),
+        ("Model", "accent"),
+        ("Provider", "status.warn"),
+        ("Requests", "accent"),
+        ("Total Tokens", "accent"),
+        ("Reasoning Share", "accent"),
+        ("Approx Spend (USD)", "status.ok"),
+        ("Hosted Equiv (USD)", "status.ok"),
     ]
     rows: list[list[str]] = [
         [
@@ -242,11 +242,11 @@ def _render_providers_table(report: LifetimeSpendReport) -> None:
         return
 
     cols = [
-        ("Provider", "cyan"),
-        ("Servers", "yellow"),
-        ("Requests", "blue"),
-        ("Total Tokens", "magenta"),
-        ("Approx Spend (USD)", "bold green"),
+        ("Provider", "accent"),
+        ("Servers", "status.warn"),
+        ("Requests", "accent"),
+        ("Total Tokens", "accent"),
+        ("Approx Spend (USD)", "status.ok"),
     ]
     rows: list[list[str]] = [
         [
@@ -277,14 +277,14 @@ def _render_backends_table(report: LifetimeSpendReport) -> None:
         return
 
     cols = [
-        ("Serving Backend", "cyan"),
-        ("Models", "yellow"),
-        ("Requests", "blue"),
-        ("In Tokens", "magenta"),
-        ("Out Tokens", "magenta"),
-        ("Out Tokens / Request", "magenta"),
-        ("Reasoning Share", "magenta"),
-        ("Mean Seconds", "bold green"),
+        ("Serving Backend", "accent"),
+        ("Models", "status.warn"),
+        ("Requests", "accent"),
+        ("In Tokens", "accent"),
+        ("Out Tokens", "accent"),
+        ("Out Tokens / Request", "accent"),
+        ("Reasoning Share", "accent"),
+        ("Mean Seconds", "status.ok"),
     ]
     rows: list[list[str]] = [
         [
@@ -311,11 +311,11 @@ def _render_stages_table(report: LifetimeSpendReport) -> None:
         return
 
     cols = [
-        ("Stage", "cyan"),
-        ("Calls", "blue"),
-        ("Tokens", "magenta"),
-        ("Cost (USD)", "bold green"),
-        ("Hosted Equiv (USD)", "green"),
+        ("Stage", "accent"),
+        ("Calls", "accent"),
+        ("Tokens", "accent"),
+        ("Cost (USD)", "status.ok"),
+        ("Hosted Equiv (USD)", "status.ok"),
     ]
     rows: list[list[str]] = [
         [
@@ -368,12 +368,12 @@ def _render_period_table(periods: list[PeriodSpendSummary], by: str) -> None:
         return
 
     cols = [
-        ("Period", "cyan"),
-        ("Requests", "blue"),
-        ("Local Tokens", "magenta"),
-        ("Actual Spend (USD)", "bold green"),
-        ("Hosted Equiv (USD)", "green"),
-        ("Cloud Spend Avoided (USD)", "bold green"),
+        ("Period", "accent"),
+        ("Requests", "accent"),
+        ("Local Tokens", "accent"),
+        ("Actual Spend (USD)", "status.ok"),
+        ("Hosted Equiv (USD)", "status.ok"),
+        ("Cloud Spend Avoided (USD)", "status.ok"),
     ]
     rows = [
         [
@@ -970,10 +970,10 @@ def cost_list_pricing(
         return
 
     cols = [
-        ("Model / Target Endpoint", "cyan"),
-        ("Base Prompt USD / 1M", "magenta"),
-        ("Base Completion USD / 1M", "magenta"),
-        ("Pricing Source", "yellow"),
+        ("Model / Target Endpoint", "accent"),
+        ("Base Prompt USD / 1M", "accent"),
+        ("Base Completion USD / 1M", "accent"),
+        ("Pricing Source", "status.warn"),
     ]
     rows: list[list[str]] = [
         [

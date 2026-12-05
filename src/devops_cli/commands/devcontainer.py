@@ -410,7 +410,7 @@ def list_devcontainers(
 
     print_table(
         title=MESSAGES.devcontainer.status_table_title,
-        columns=[(MESSAGES.devcontainer.col_repository, "cyan"), CONST_DEVCONTAINER_JSON_NAME],
+        columns=[(MESSAGES.devcontainer.col_repository, "accent"), CONST_DEVCONTAINER_JSON_NAME],
         rows=rows,
     )
 
@@ -1442,7 +1442,7 @@ def post_create(
     print_info(MESSAGES.devcontainer.post_create_start.format(workspace=ws), prefix=False)
     actions = _run_post_create_lifecycle(ws, dry_run=False)
     for action in actions:
-        print_info(f"  [green]✓[/green] {action}", prefix=False)
+        print_info(f"  [status.ok]✓[/status.ok] {action}", prefix=False)
     print_success(MESSAGES.devcontainer.post_create_ready, prefix=False)
 
 
@@ -1480,7 +1480,7 @@ def post_start(
     print_info(MESSAGES.devcontainer.post_start_start.format(workspace=ws), prefix=False)
     actions = _run_post_start_lifecycle(ws, dry_run=False)
     for action in actions:
-        print_info(f"  [green]✓[/green] {action}", prefix=False)
+        print_info(f"  [status.ok]✓[/status.ok] {action}", prefix=False)
 
     # No keyring prompt here: the VS Code lifecycle terminal sends each key twice, so the
     # password is always wrong (#4240). The first interactive terminal asks (post-create hook).
@@ -1578,7 +1578,7 @@ def bootstrap_k8s_cmd(
             if act.startswith("Warning:"):
                 print_warning(act, prefix=False)
             else:
-                print_info(f"  [green]✓[/green] {act}", prefix=False)
+                print_info(f"  [status.ok]✓[/status.ok] {act}", prefix=False)
         print_success(MESSAGES.devcontainer.bootstrap_k8s_ready, prefix=False)
         if stack and not any(act.startswith("Warning:") for act in actions):
             print_info(

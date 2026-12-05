@@ -614,7 +614,9 @@ def tune_cmd(
 
     def announce(dep: dict[str, Any]) -> None:
         if as_table:
-            print_info(f"[dim]Measuring {dep['model']} at {dep['api_base']}...[/dim]", prefix=False)
+            print_info(
+                f"[muted]Measuring {dep['model']} at {dep['api_base']}...[/muted]", prefix=False
+            )
 
     try:
         report = tune_pool(
@@ -676,12 +678,12 @@ def tune_cmd(
 
 def _render_pool_load(load: PoolLoad) -> None:
     """Show each backend's and GPU's load, busiest first."""
-    print_section(f" LLM Pool Load, Last {load.window} ", style="bold cyan")
+    print_section(f" LLM Pool Load, Last {load.window} ", style="accent")
     backends = sorted(load.backends, key=lambda b: -b.mean_in_flight)
     print_table(
         title="Backends",
         columns=[
-            ("Backend", "cyan"),
+            ("Backend", "accent"),
             ("Requests", "right"),
             ("Failures", "right"),
             ("Mean in Flight", "right"),
@@ -700,9 +702,9 @@ def _render_pool_load(load: PoolLoad) -> None:
         print_table(
             title="GPUs",
             columns=[
-                ("Host", "cyan"),
+                ("Host", "accent"),
                 ("GPU", "right"),
-                ("Model", "magenta"),
+                ("Model", "accent"),
                 ("Mean Utilisation", "right"),
                 ("Peak Memory (MiB)", "right"),
             ],

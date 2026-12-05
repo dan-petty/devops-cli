@@ -304,10 +304,10 @@ def render_security_alerts(result: SecurityStreamResult) -> None:
                 f"{escape_text(str(k))}={escape_text(str(v))}"
                 for k, v in alert.output_fields.items()
             )
-            body_lines.append(f"[dim]{fields_str}[/dim]")
+            body_lines.append(f"[muted]{fields_str}[/muted]")
         if alert.tags:
             tags_str = " ".join(f"#{escape_text(str(t))}" for t in alert.tags)
-            body_lines.append(f"[cyan]{tags_str}[/cyan]")
+            body_lines.append(f"[accent]{tags_str}[/accent]")
 
         print_panel("\n".join(body_lines), title=header)
 

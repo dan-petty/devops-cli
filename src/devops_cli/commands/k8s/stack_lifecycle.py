@@ -934,29 +934,31 @@ def _post_deploy_credentials(
         infra_stack = "infra"
         _report_credential_sync(sync_k8s_credentials(context=effective_context, stack=infra_stack))
         print_info(
-            "[dim]Tempo HTTP API: http://localhost:3200 (namespace: otel)[/dim]",
+            "[muted]Tempo HTTP API: http://localhost:3200 (namespace: otel)[/muted]",
             prefix=False,
         )
         print_info(
-            "[dim]Tempo OTLP Traces: localhost:4317 (gRPC) / localhost:4318 (HTTP)[/dim]",
+            "[muted]Tempo OTLP Traces: localhost:4317 (gRPC) / localhost:4318 (HTTP)[/muted]",
             prefix=False,
         )
         print_info(
-            "[dim]Pyroscope UI: http://localhost:4040 (namespace: monitoring)[/dim]",
+            "[muted]Pyroscope UI: http://localhost:4040 (namespace: monitoring)[/muted]",
             prefix=False,
         )
     if "llm" in selected_stacks:
         _bootstrap_openwebui_account(context=effective_context)
-        print_info("[dim]Ollama: http://localhost:11434 (namespace: ollama)[/dim]", prefix=False)
         print_info(
-            "[dim]Open-WebUI: http://localhost:3000 (Admin: admin@localhost | Sign-ups: enabled)[/dim]",
+            "[muted]Ollama: http://localhost:11434 (namespace: ollama)[/muted]", prefix=False
+        )
+        print_info(
+            "[muted]Open-WebUI: http://localhost:3000 (Admin: admin@localhost | Sign-ups: enabled)[/muted]",
             prefix=False,
         )
         print_info(
-            "[dim]Qdrant Vector DB: http://localhost:6333 (HTTP) / :6334 (gRPC)[/dim]",
+            "[muted]Qdrant Vector DB: http://localhost:6333 (HTTP) / :6334 (gRPC)[/muted]",
             prefix=False,
         )
-        print_info("[dim]Valkey Cache: localhost:6379 (namespace: llm)[/dim]", prefix=False)
+        print_info("[muted]Valkey Cache: localhost:6379 (namespace: llm)[/muted]", prefix=False)
     if "devops" in selected_stacks:
         k_ctx = ["--context", effective_context] if effective_context else []
         runtime._run_cmd(
@@ -964,7 +966,7 @@ def _post_deploy_credentials(
             check=False,
         )
         print_info(
-            "[dim]Roadmap Service: http://localhost:8000 (namespace: devops)[/dim]",
+            "[muted]Roadmap Service: http://localhost:8000 (namespace: devops)[/muted]",
             prefix=False,
         )
 
