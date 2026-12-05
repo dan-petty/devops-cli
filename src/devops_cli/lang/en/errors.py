@@ -575,11 +575,11 @@ class TfErrorMessages:
     converge_step_failed: str = "The step {step} stopped with exit code {code}: {detail}"
     converge_counts_refused: str = (
         "The plan holds {add} to add, {change} to change and {destroy} to destroy. The command "
-        "allows 0 to add, 0 to destroy, and a change only of: {allowed}, and only the removal of "
-        "its empty rule. Not allowed: {refused}. It stopped before the apply and changed nothing "
-        "in the state. The move of the rules to quality ran before the plan and stays done: each "
-        "rule is still in force, and the old main is in the backup folder. Fix the entry in the "
-        "root, not GitHub, then run the command again."
+        "allows 0 to destroy, 0 replaces, and create/update changes only on resource types: "
+        "{allowed}. Not allowed: {refused}. It stopped before the apply and changed nothing in the "
+        "state. The move of the rules to quality ran before the plan and stays done: each rule is "
+        "still in force, and the old main is in the backup folder. Fix the entry in the root, not "
+        "GitHub, then run the command again."
     )
     converge_drift_remains: str = (
         "The apply is done, but the drift check still reports a difference: {detail}"

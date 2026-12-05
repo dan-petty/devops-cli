@@ -212,7 +212,7 @@ The links to the OpenSpec change, the spec, the settings and the issue.
 | [0043](0043-required-checks-and-main-ruleset-gate-merges.md) | Required checks and main ruleset gate merges | accepted | 2026-11-29 | supersedes 0004, 0014 |
 | [0044](0044-the-decision-model-holds-rules-and-a-resolver-chain.md) | The decision model holds rules and a resolver chain | accepted | 2026-11-29 | supersedes 0019, 0020 |
 | [0045](0045-page-text-comes-from-a-playwright-browser-server.md) | Page text comes from a Playwright browser server | accepted | 2026-12-01 | amends 0028 |
-| [0046](0046-an-agent-applies-the-github-settings-root-after-the-merge.md) | An agent applies the GitHub settings root after the merge | proposed | 2026-12-03 | amends 0041 |
+| [0046](0046-an-agent-applies-the-github-settings-root-after-the-merge.md) | An agent applies the GitHub settings root after the merge | accepted | 2026-12-03 | amends 0041 |
 | [0047](0047-valkey-keys-are-coordination-keys-or-cache-keys.md) | Valkey keys are coordination keys or cache keys | accepted | 2026-12-03 | supersedes 0021; amends 0023 |
 | [0048](0048-job-limits-are-settings-with-soft-caps-and-hard-ceilings.md) | Job limits are settings with soft caps and hard ceilings | accepted | 2026-12-03 | supersedes 0021; amends 0023, 0025 |
 | [0049](0049-roadmap-jobs-run-in-pods-and-due-jobs-names-due-work.md) | Roadmap jobs run in pods, and due_jobs names due work | accepted | 2026-12-03 | supersedes 0021; amends 0009 |

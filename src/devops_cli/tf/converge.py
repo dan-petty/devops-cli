@@ -14,8 +14,8 @@ to run twice:
    before the move would drop them. The old `main` is saved first, outside the checkout. The move
    stays done when a later step stops, and each rule stays in force at every moment.
 3. `tofu init`, `tofu plan -out` of a plan file that this run makes, and a check of the counts of
-   the plan: 0 to add, 0 to destroy, and a change only of `CONST_TF_CONVERGE_ALLOWED_CHANGES`, and
-   only the removal of its empty rule.
+   the plan: 0 to destroy, 0 replaces, and `create`/`update` changes only for resource types in
+   `CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES`.
 4. `tofu apply` of that saved plan, only after the check passed, and a drift check that must find
    no difference.
 
@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING, Any, Final
 import yaml
 
 from devops_cli.config.constants import (
-    CONST_TF_CONVERGE_ALLOWED_CHANGES,
+    CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES,
     CONST_TF_CONVERGE_BACKUP_DIR,
     CONST_TF_CONVERGE_BRANCH,
     CONST_TF_CONVERGE_HOST,
@@ -89,6 +89,8 @@ class PlanCounts:
     destroyed: tuple[str, ...] = ()
     # The before and after of each change, by address, for the check of what changes.
     details: Mapping[str, PlannedChange] = field(default_factory=dict, compare=False)
+    # The Terraform resource type of each resource change, by address.
+    types: Mapping[str, str] = field(default_factory=dict, compare=False)
 
 
 @dataclass(frozen=True)
@@ -179,6 +181,7 @@ def parse_plan_counts(payload: str | Mapping[str, Any]) -> PlanCounts:
         )
     imports = 0
     details: dict[str, PlannedChange] = {}
+    types: dict[str, str] = {}
     added: list[str] = []
     changed: list[str] = []
     destroyed: list[str] = []
@@ -192,6 +195,7 @@ def parse_plan_counts(payload: str | Mapping[str, Any]) -> PlanCounts:
             after=change.get("after"),
             after_unknown=change.get("after_unknown"),
         )
+        types[address] = _resource_type(address, item.get("type"))
         if "create" in actions:
             added.append(address)
         if "update" in actions:
@@ -207,90 +211,43 @@ def parse_plan_counts(payload: str | Mapping[str, Any]) -> PlanCounts:
         changed=tuple(changed),
         destroyed=tuple(destroyed),
         details=details,
+        types=types,
     )
 
 
-def _known(value: Any, unknown: Any) -> Any:
-    """`value` without the parts that the plan marks as unknown after the apply (`after_unknown`),
-    such as an etag or a node id that the provider fills in."""
-    if unknown is True:
-        return None
-    if isinstance(value, dict) and isinstance(unknown, dict):
-        return {
-            k: _known(v, unknown.get(k)) for k, v in value.items() if unknown.get(k) is not True
-        }
-    if isinstance(value, list) and isinstance(unknown, list):
-        return [_known(v, unknown[i] if i < len(unknown) else None) for i, v in enumerate(value)]
-    return value
+def _resource_type(address: str, raw_type: Any = None) -> str:
+    """Return the Terraform resource type from `raw_type` or fallback to parsing `address`."""
+    if isinstance(raw_type, str) and raw_type:
+        return raw_type
+    tail = address.rsplit("]", 1)[-1].lstrip(".")
+    parts = tail.split(".")
+    return parts[-2] if len(parts) >= 2 else address
 
 
-def _compact(value: Any) -> Any:
-    """`value` with no null, no empty list and no empty object, so a field that is absent, null
-    or empty counts the same on both sides of a comparison."""
-    if isinstance(value, dict):
-        kept = {k: _compact(v) for k, v in value.items()}
-        return {k: v for k, v in kept.items() if v not in (None, [], {})}
-    if isinstance(value, list):
-        return [_compact(v) for v in value]
-    return value
+def refused_resources(counts: PlanCounts, allowed: Iterable[str] | None = None) -> list[str]:
+    """The resources of a plan that the rule does not allow: every delete, every replace, and each
+    create or update whose resource type is not in `allowed`. An import with no change stays allowed."""
+    permitted = set(CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES if allowed is None else allowed)
+    destroyed = set(counts.destroyed)
 
+    def _is_allowed(address: str) -> bool:
+        return counts.types.get(address) in permitted or _resource_type(address) in permitted
 
-def _without_empty_checks(value: Any) -> Any:
-    """`value` with each entry of `required_status_checks` that names no check removed. This is
-    the empty rule of dan-petty/infra#382."""
-    if isinstance(value, dict):
-        return {
-            k: (
-                [c for c in v if not _empty_check(c)]
-                if k == "required_status_checks" and isinstance(v, list)
-                else _without_empty_checks(v)
-            )
-            for k, v in value.items()
-        }
-    if isinstance(value, list):
-        return [_without_empty_checks(v) for v in value]
-    return value
-
-
-def _empty_check(entry: Any) -> bool:
-    return isinstance(entry, dict) and not entry.get("required_check")
-
-
-def removes_only_the_empty_rule(change: PlannedChange) -> bool:
-    """True when `change` removes the rule of required status checks that names no check, and
-    changes no other field of the ruleset: `enforcement`, `conditions`, `bypass_actors` and every
-    other rule stay as they are. A change of any of them, or a change that removes no empty rule,
-    is False."""
-    before = _known(change.before, change.after_unknown)
-    after = _known(change.after, change.after_unknown)
-    stripped = _without_empty_checks(before)
-    return bool(stripped != before and _compact(stripped) == _compact(after))
-
-
-def refused_resources(
-    counts: PlanCounts, allowed: Iterable[str] = CONST_TF_CONVERGE_ALLOWED_CHANGES
-) -> list[str]:
-    """The resources of a plan that the rule does not allow: each add, each destroy, each change
-    whose address is not in `allowed`, and each change at an allowed address that is not the
-    removal of the empty rule. An import is no setting change, so it is allowed."""
-    permitted = set(allowed)
     return [
-        *(f"add {address}" for address in counts.added),
-        *(f"destroy {address}" for address in counts.destroyed),
         *(
-            f"change {address}"
-            for address in counts.changed
-            if address not in permitted
-            or not removes_only_the_empty_rule(counts.details.get(address, PlannedChange()))
+            f"add {address}"
+            for address in counts.added
+            if not _is_allowed(address) or address in destroyed
         ),
+        *(f"destroy {address}" for address in counts.destroyed),
+        *(f"change {address}" for address in counts.changed if not _is_allowed(address)),
     ]
 
 
-def require_allowed_counts(
-    counts: PlanCounts, allowed: Iterable[str] = CONST_TF_CONVERGE_ALLOWED_CHANGES
-) -> None:
+def require_allowed_counts(counts: PlanCounts, allowed: Iterable[str] | None = None) -> None:
     """Stop with a clear message on any count that the rule does not allow."""
-    refused = refused_resources(counts, allowed)
+    permitted = CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES if allowed is None else allowed
+    refused = refused_resources(counts, permitted)
     if not refused:
         return
     raise TFConvergeError(
@@ -298,7 +255,7 @@ def require_allowed_counts(
             add=counts.add,
             change=counts.change,
             destroy=counts.destroy,
-            allowed=", ".join(sorted(allowed)) or "none",
+            allowed=", ".join(sorted(permitted)) or "none",
             refused=", ".join(refused),
         ),
         step="counts",
