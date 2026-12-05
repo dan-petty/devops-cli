@@ -44,11 +44,20 @@ This catalogue lists every named decision point in the roadmap workflows (`src/d
 - **Mode now.** `off` (set to `shadow` after merge).
 - **Bar for `on`.** At least 30 questions in `continue` with zero misclassified `OWNER` questions (< 10% loss at 95% confidence).
 
+### `intake.proposal`
+
+- **Resolver chain.** `rule`, `model`, `fallback` (`src/devops_cli/roadmap/intake/intake_proposal.py`). The rule reads the Conventional Commit title type when only type resolution applies; Jev answers proposal questions in the model step; the triage model is the fallback.
+- **Questions.** Confidence and duplicate threshold checks aligned with `intake_jev` (`confidence`).
+- **Evidence.** Capped candidate title, body excerpt, title type, and shortlist count.
+- **Cuts file.** `src/devops_cli/roadmap/intake/intake_proposal_cuts.json` (holds prior cuts `0.60` and `0.90` with `cases: 0`).
+- **Bands.** `continue` accepts the proposal with no duplicate flag; `review` reviews or falls back on low confidence; `flag` marks a duplicate candidate at threshold.
+- **Mode now.** `off`.
+- **Bar for `on`.** Must satisfy `FIT_BAR_POINTS` in `decision_table.py` after at least 100 closed shadow items match the triage model with zero false duplicate flags.
+
 ## Planned decision points
 
 | Point | Proposed chain | Bar before data / prerequisites |
 | :--- | :--- | :--- |
-| `intake.proposal` | `rule`, `model`, `fallback` | At least 100 closed shadow items where Jev matches the triage model on the field with zero false duplicate flags. |
 | `stage.explore_stop` | `rule` / `model`, `fallback` | Offline: >= 90% settled checkpoints on held-out half cutting >= 20% calls; Live: >= 40 `on` runs with lower median calls and no rise in plan refusals. |
 | `stage.tier_route` | `rule`, `model`, `fallback` | At least 100 runs with >= 15% per-merged-item cost reduction and no increase in stops (`#4284`). |
 | `defect.route` | Undecided | Deferred until defect inventory establishes an ambiguity that deterministic rules cannot classify. |

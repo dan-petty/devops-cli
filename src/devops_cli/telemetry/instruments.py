@@ -449,8 +449,8 @@ DECISION_POINT_TOTAL = Instrument(
     "rule mode adds 4 series (18 total). The registry refuses a catalogue of more "
     "than 92 series, from ADR 0044 section 7 (60 for the first catalogue, 24 for the three "
     "brain.* points and 8 for resolve.question_class). The registry holds "
-    "alternatives.reply_fixable (8 series) and brain.reference_relevance (8 "
-    "series). The "
+    "The registry holds alternatives.reply_fixable (8 series), brain.reference_relevance (8 "
+    "series) and intake.proposal (14 series). The "
     "decision record and the outcome record of each decision are log lines that share an "
     "identifier, and their join gives the false-clear rate of a point",
 )
@@ -716,22 +716,6 @@ ROADMAP_JEV_COMPLETENESS_TOTAL = Instrument(
     "too large). A check adds 1 to its outcome and 0 to the other three, so the four series "
     "exist from the first check. The check runs only when the setting "
     "roadmap.stage.jev_completeness is true. Series: 4 for each scraped pod",
-)
-ROADMAP_INTAKE_JEV_FIELDS_TOTAL = Instrument(
-    "devops_cli_roadmap_intake_jev_fields_total",
-    InstrumentKind.COUNTER,
-    "1",
-    "Proposal fields that intake asked Jev for (#4298, #4395), one count for each field of each "
-    "candidate, by field and outcome. The field is type, priority, value, effort or duplicate. "
-    "Each mode of roadmap.intake.jev has its own outcomes. With on: jev when the field comes "
-    "from the answer of Jev, or fallback when a Jev error, a timeout or a low confidence left the "
-    "proposal to the triage model; a proposal falls back as a whole, so its fields all count "
-    "fallback. With shadow, the triage model gives every label and Jev decides nothing: agree "
-    "when the Jev answer equals the triage answer, differ when it does not, or jev_error when a "
-    "Jev error or a timeout left the field with no answer. The type counts only for a candidate "
-    "whose title gives no type, and the duplicate counts only for a candidate with a nearest "
-    "item. Nothing counts while the setting is off. The metric adds at most 25 series: 5 fields "
-    "and 5 outcomes. One mode writes 10 (on) or 15 (shadow) of them",
 )
 EMBEDDING_CACHE_LOOKUPS_TOTAL = Instrument(
     "devops_cli_embedding_cache_lookups_total",
@@ -1120,7 +1104,6 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     ROADMAP_STEP_SECONDS,
     ROADMAP_INTAKE_CANDIDATES_TOTAL,
     ROADMAP_JEV_COMPLETENESS_TOTAL,
-    ROADMAP_INTAKE_JEV_FIELDS_TOTAL,
     EMBEDDING_CACHE_LOOKUPS_TOTAL,
     BRAIN_CACHE_TOTAL,
     BRAIN_READS_TOTAL,

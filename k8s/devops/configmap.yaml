@@ -228,12 +228,6 @@ data:
         # The limit that ends a stage attempt (#5440) is twice the code default, by the owner
         # decision of 2026-11-13 for the jobs under 80%, and again on 2026-11-16 (#5583).
         plan_defect_limit: 6
-      # What TypeSafe Jev does in intake (#4395, ADR 0019): `off` makes no request, `shadow` keeps
-      # the triage model for every label and records the Jev answers in the job record of each
-      # issue (`devops roadmap eval jev --from-shadow` reads them), `on` lets Jev decide. Jev
-      # must not decide yet.
-      intake:
-        jev: "off"
       # The row open opens the pull request of a pushed delivery branch that the job record of an
       # open item names and that has no pull request (#5974). `off` sends no request, `plan` logs
       # each branch and writes nothing, and `on` runs the open step, which checks the title, the

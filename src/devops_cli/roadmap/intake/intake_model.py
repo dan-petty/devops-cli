@@ -268,22 +268,23 @@ class GatewayIntakeModel:
 
 def build_intake_model() -> IntakeModel:
     """Intake's model calls with this checkout's AI settings and API key. With
-    `roadmap.intake.jev` `on`, Jev decides the proposal and the triage model is the fallback. With
-    `shadow`, the triage model decides and Jev only answers beside it."""
+    `intake.proposal` `on`, Jev decides the proposal and the triage model is the fallback. With
+    `shadow`, the triage model decides and Jev records an observation beside it."""
     from devops_cli.config.settings import get_ai_api_key, load_settings
+    from devops_cli.roadmap.decision_point import Mode
 
     settings = load_settings()
     gateway = GatewayIntakeModel(settings.ai, api_key=get_ai_api_key(settings))
-    mode = settings.roadmap.intake.jev
-    if mode == "off":
-        return gateway
-    if mode == "shadow":
+    mode = Mode(settings.roadmap.decisions.get("intake.proposal", Mode.OFF))
+    if mode is Mode.SHADOW:
         from devops_cli.roadmap.intake.intake_jev_shadow import ShadowIntakeModel
 
         return ShadowIntakeModel(gateway, settings=settings)
-    from devops_cli.roadmap.intake.intake_jev import JevIntakeModel
+    if mode is Mode.ON:
+        from devops_cli.roadmap.intake.intake_jev import JevIntakeModel
 
-    return JevIntakeModel(gateway, settings=settings)
+        return JevIntakeModel(gateway, settings=settings)
+    return gateway
 
 
 __all__ = [

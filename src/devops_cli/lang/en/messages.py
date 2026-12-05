@@ -5029,8 +5029,9 @@ class RoadmapMessages:
     )
     intake_jev_shadow_no_answer: str = "The Jev reply has no usable answer for the question {name}."
     jev_shadow_none: str = (
-        "No issue holds a Jev shadow record ({unreadable} unreadable). Set roadmap.intake.jev to "
-        "shadow: intake then records the Jev answers of each new candidate in its job record."
+        "No issue holds a Jev shadow record ({unreadable} unreadable). Set "
+        "`roadmap.decisions` for `intake.proposal` to `shadow`: intake then records the Jev "
+        "answers of each new candidate in its job record."
     )
     jev_shadow_no_repo: str = "Cannot resolve the repository; pass --repo owner/name."
     jev_shadow_dry_run: str = (
@@ -5084,16 +5085,16 @@ class RoadmapMessages:
     )
     jev_compare_verdict_ok: str = (
         "Jev flags {jev} false duplicate(s) and the triage model flags {triage}: Jev flags no "
-        "more. This is one condition to set roadmap.intake.jev to on. The other is the report of "
-        "the shadow records (--from-shadow)."
+        "more. This is one condition to set `intake.proposal` to `on`. The other is the report "
+        "of the shadow records (--from-shadow)."
     )
     jev_compare_verdict_worse: str = (
         "Jev flags {jev} false duplicate(s) and the triage model flags {triage}: Jev flags "
-        "more. Keep roadmap.intake.jev at off or shadow."
+        "more. Keep `intake.proposal` at `off` or `shadow`."
     )
     jev_compare_verdict_incomplete: str = (
         "Jev left {left} duplicate case(s) to the fallback: a request failed, or a confidence was "
-        "below the least. The comparison is incomplete. Keep roadmap.intake.jev at off or shadow."
+        "below the least. The comparison is incomplete. Keep `intake.proposal` at `off` or `shadow`."
     )
     jev_compare_dry_run: str = (
         "Dry run: no request was made. A run sends {calls} call(s) to {gateway}, one at a time: "

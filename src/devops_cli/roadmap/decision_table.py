@@ -25,7 +25,9 @@ _ROADMAP_DIR: Final[Path] = Path(__file__).parent
 _SHOWN_FROM: Final[Path] = Path(__file__).resolve().parents[2]
 # The modes that need a fitted cuts file: `off` and `rule` run a point with no cuts file (#4847, #5272).
 _FITTED_MODES: Final[frozenset[str]] = frozenset({"shadow", "on"})
-FIT_BAR_POINTS: Final[frozenset[str]] = frozenset({"brain.reference_relevance", "premise.verdict"})
+FIT_BAR_POINTS: Final[frozenset[str]] = frozenset(
+    {"brain.reference_relevance", "premise.verdict", "intake.proposal"}
+)
 
 POINT_CUTS: Final[Mapping[str, Path]] = MappingProxyType(
     {
@@ -35,6 +37,7 @@ POINT_CUTS: Final[Mapping[str, Path]] = MappingProxyType(
         ),
         "premise.verdict": _ROADMAP_DIR / "steps" / "premise_cuts.json",
         "resolve.question_class": _ROADMAP_DIR / "question_class_cuts.json",
+        "intake.proposal": _ROADMAP_DIR / "intake" / "intake_proposal_cuts.json",
     }
 )
 

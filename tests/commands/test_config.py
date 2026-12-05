@@ -245,7 +245,7 @@ def test_config_set_of_an_unknown_key_exits_1_before_any_prompt_and_names_the_si
 @pytest.mark.parametrize(
     ("key", "value"),
     [
-        pytest.param("roadmap.intake.jev", "off", id="mode-off"),
+        pytest.param("roadmap.open.mode", "off", id="mode-off"),
         pytest.param("search.language", "no", id="bool-word"),
         pytest.param("k8s.context", "12:30", id="sexagesimal"),
     ],

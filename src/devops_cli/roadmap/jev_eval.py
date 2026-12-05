@@ -4,7 +4,7 @@ Two sets of cases, the same for both models:
 
 - the duplicate set of `duplicate_eval` (a candidate, the item it was compared with, and whether
   a person judged it a duplicate). False duplicates come first in the report: a false duplicate
-  is worse than a missed one, and the setting `roadmap.intake.jev` stays off until Jev flags no
+  is worse than a missed one, and `intake.proposal` stays out of `on` until Jev flags no
   more of them than the triage model.
 - the label set (`intake_label_cases.json`): closed issues, each with the type, priority, Value
   and Effort that a person set. A model sees the title without its Conventional Commit prefix
