@@ -125,10 +125,23 @@ def strip_closing_keyword(text: str, issue: int) -> str:
 # ── The files ─────────────────────────────────────────────────────────────────
 
 
-def stage_plan_title(issue: int, summary: str, *, has_spec_scope: bool = True) -> str:
-    """Build the plan PR title for `issue` and `summary` using `plan_title_prefix(has_spec_scope)`."""
-    lead = MESSAGES.roadmap.stage_title_lead.format(number=issue)
-    shown = safe_title(summary)
+def _title_lead(number: int) -> str:
+    """The lead of the plan title of item `number`: `plan #<number> `."""
+    return MESSAGES.roadmap.stage_title_lead.format(number=number)
+
+
+def title_room(number: int) -> int:
+    """The most characters of a summary that the plan title of item `number` holds after the
+    colon, as `summary_length` counts them: `SUMMARY_MAX_CHARS` less the lead of the number
+    (#8489)."""
+    return SUMMARY_MAX_CHARS - summary_length(_title_lead(number))
+
+
+def plan_title(issue: int, shown: str, *, has_spec_scope: bool = True) -> str:
+    """The plan pull request title of `issue` for `shown`, the summary as `safe_title` writes it,
+    with the prefix of `plan_title_prefix(has_spec_scope)`. A caller fits `shown` to
+    `title_room(issue)`; a title over `SUMMARY_MAX_CHARS` characters raises `RoadmapStageError`."""
+    lead = _title_lead(issue)
     length = summary_length(lead + shown)
     if length > SUMMARY_MAX_CHARS:
         raise RoadmapStageError(
@@ -146,7 +159,7 @@ def staging_title(number: int, summary: str, *, has_spec_scope: bool = True) -> 
     <summary>` (or `docs: plan` when `has_spec_scope` is False). It is on one line, with a handle or a link in a code span, so it pings no one. The
     part after the colon has at most `SUMMARY_MAX_CHARS` characters (#2714). The title is never cut, because a cut text ends with `...` and the form check
     refuses it (#3249): a summary that does not fit stops the item with `RoadmapStageError`."""
-    return stage_plan_title(number, summary, has_spec_scope=has_spec_scope)
+    return plan_title(number, safe_title(summary), has_spec_scope=has_spec_scope)
 
 
 def plan_summary(subject: str, number: int) -> str | None:
