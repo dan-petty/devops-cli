@@ -2122,7 +2122,7 @@ class RoadmapCommandHelp:
         "sets, and clear it with --clear --confirm (#4563)."
     )
     halt_installation: str = (
-        "The ID of the GitHub App installation (default: service.github_app.installation_id)."
+        "The ID of the GitHub App installation (default: service.github_app.installation_ids)."
     )
     halt_clear: str = "Delete the halt key. Without --confirm, print the plan only."
     halt_confirm: str = "Make the delete in Valkey: rounds of the installation start again."

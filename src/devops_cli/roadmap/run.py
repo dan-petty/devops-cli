@@ -1134,7 +1134,7 @@ def _run_metrics_adapter(
     from devops_cli.github.onboard.service_rows import configured_service_app
 
     emit_project_metrics_telemetry(report)
-    if configured_service_app(load_settings()) is not None:
+    if configured_service_app(load_settings(), owner=report.repo.partition("/")[0]) is not None:
         report_delivery_failures(report.repo, at)
     _emit_inbox_gauges(store, report.repo, at)
     return JobOutcome()

@@ -2795,7 +2795,10 @@ class RoadmapMessages:
     halt_clear_plan: str = "Plan only: pass --confirm to delete {key}."
     halt_cleared: str = "Deleted {key}: rounds of installation {installation} can start again."
     halt_no_installation: str = (
-        "No installation to read: pass --installation, or set service.github_app.installation_id."
+        "No installation to read: pass --installation, or set service.github_app.installation_ids."
+    )
+    halt_multiple_installations: str = (
+        "Multiple installations configured ({owners}): pass --installation to select one."
     )
     claim_done: str = "Item #{number} is claimed by {owner}."
     claim_released: str = "Item #{number} has no owner."

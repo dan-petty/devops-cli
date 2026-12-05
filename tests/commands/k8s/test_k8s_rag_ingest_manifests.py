@@ -27,7 +27,8 @@ def test_deploy_stack_all_renders_ingest_workflow_template_and_cronworkflow(
             "    - owner/repo\n"
             "  github_app:\n"
             "    app_id: 1001\n"
-            "    installation_id: 42\n"
+            "    installation_ids:\n"
+            "      owner: 42\n"
             "    slug: devops-roadmap\n"
         )
     reset_settings_cache()

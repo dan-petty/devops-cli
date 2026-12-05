@@ -120,7 +120,9 @@ def _manager(
     manager = ServiceManager(
         config=ServiceConfig(
             repos=[REPO_A, REPO_B],
-            github_app=GitHubAppConfig(app_id=1001, installation_id=42, slug="bot-account"),
+            github_app=GitHubAppConfig(
+                app_id=1001, installation_ids={"example-org": 42}, slug="bot-account"
+            ),
             poll_interval_seconds=poll_interval,
             github_requests_per_hour=per_hour,
             model_call_concurrency=model_call_concurrency,

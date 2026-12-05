@@ -66,6 +66,14 @@ class GitErrorMessages:
         "The environment holds {key_env}, so this process acts as a GitHub App, but these "
         "settings are not set: {settings}. Set them with 'devops config set'."
     )
+    github_app_owner_missing: str = (
+        "GitHub App {login} has no installation ID configured for repository owner {owner} in "
+        "service.github_app.installation_ids. Set it with 'devops config set'."
+    )
+    github_app_owner_ambiguous: str = (
+        "GitHub App {login} has multiple owners configured in service.github_app.installation_ids "
+        "({owners}), and no repository or owner is in scope."
+    )
     github_app_token_settings_missing: str = (
         "GitHub App {login} has no installation token, because these settings are not set: "
         "{settings}. Set each with 'devops config set <key>', or set its variable: {variables}."

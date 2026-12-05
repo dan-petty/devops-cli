@@ -47,6 +47,7 @@ from devops_cli.config.constants import (
     CONST_GITHUB_APP_PRIVATE_KEY_ENV,
     CONST_GITHUB_APP_PUBLISH_TOKEN_PERMISSIONS,
     CONST_GITHUB_APP_TOKEN_PERMISSIONS,
+    CONST_GITHUB_REQUEST_SCOPE_OTHER,
     CONST_GITHUB_USER_AGENT,
     CONST_MAX_ERROR_DETAIL_LENGTH,
     CONST_URL_GITHUB_API_BASE,
@@ -175,36 +176,98 @@ class GitHubApp:
         return CONST_GITHUB_APP_LEDGER_KEY.format(installation_id=self.installation_id)
 
 
-def configured_app(permissions: Mapping[str, str] | None = None) -> GitHubApp:
+def _scoped_owner(
+    *,
+    owner: str | None = None,
+    repository: str | None = None,
+    token_repository: str | None = None,
+) -> str | None:
+    """Resolve the target GitHub owner from explicit arguments, `token_repository`, or active
+    repository/request scopes."""
+    if owner is not None and owner.strip():
+        return owner.strip()
+    if repository is not None and "/" in repository:
+        return repository.partition("/")[0].strip()
+    if token_repository is not None and "/" in token_repository:
+        return token_repository.partition("/")[0].strip()
+
+    from devops_cli.github.request_scope import request_labels
+    from devops_cli.telemetry.repo_context import current_repo
+
+    scoped_ref = current_repo()
+    if scoped_ref is not None:
+        return scoped_ref.display.partition("/")[0]
+    scoped_repo = request_labels().get("repo", "")
+    if scoped_repo and scoped_repo != CONST_GITHUB_REQUEST_SCOPE_OTHER and "/" in scoped_repo:
+        return scoped_repo.partition("/")[0].strip()
+    return None
+
+
+def configured_app(
+    permissions: Mapping[str, str] | None = None,
+    *,
+    owner: str | None = None,
+    repository: str | None = None,
+    installation_id: int | None = None,
+) -> GitHubApp:
     """The App the process acts as: `service.github_app` and the private key of the environment.
 
     When `service.github_app.drift_check` is true, `CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS`
     overrides any explicit `permissions` map, so the drift check always asks for its own set.
+    Selects the installation ID for `owner`/`repository`/scoped repo from
+    `service.github_app.installation_ids`.
 
-    Raises ConfigurationError naming each setting that is not set.
+    Raises ConfigurationError naming each missing setting or unconfigured owner.
     """
     from devops_cli.config.settings import load_settings
 
     config = load_settings().service.github_app
     wanted = (
         ("service.github_app.app_id", config.app_id),
-        ("service.github_app.installation_id", config.installation_id),
+        ("service.github_app.installation_ids", config.installation_ids),
         ("service.github_app.slug", config.slug),
     )
     missing = [option for option, value in wanted if not value]
-    if config.app_id is None or config.installation_id is None or config.slug is None:
+    if config.app_id is None or not config.installation_ids or config.slug is None:
         raise ConfigurationError(
             ERRORS.git.github_app_settings_missing.format(
                 key_env=CONST_GITHUB_APP_PRIVATE_KEY_ENV, settings=", ".join(missing)
             ),
             key=missing[0],
         )
+
+    bot_login = f"{config.slug}[bot]"
+    resolved_id = installation_id
+    if resolved_id is None:
+        target_owner = _scoped_owner(
+            owner=owner,
+            repository=repository,
+            token_repository=config.token_repository,
+        )
+        if target_owner is not None:
+            resolved_id = config.installation_id_for(target_owner)
+            if resolved_id is None:
+                raise ConfigurationError(
+                    ERRORS.git.github_app_owner_missing.format(login=bot_login, owner=target_owner),
+                    key="service.github_app.installation_ids",
+                )
+        elif len(config.installation_ids) == 1:
+            resolved_id = next(iter(config.installation_ids.values()))
+        else:
+            raise ConfigurationError(
+                ERRORS.git.github_app_owner_ambiguous.format(
+                    login=bot_login,
+                    owners=", ".join(sorted(config.installation_ids)),
+                ),
+                key="service.github_app.installation_ids",
+            )
+
     effective_permissions = (
         CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS if config.drift_check else permissions
     )
     return GitHubApp(
         app_id=config.app_id,
-        installation_id=config.installation_id,
+        installation_id=resolved_id,
         slug=config.slug,
         private_key=os.environ.get(CONST_GITHUB_APP_PRIVATE_KEY_ENV, ""),
         token_repository=config.token_repository,
@@ -282,7 +345,7 @@ def mint_row_installation_token(
 ) -> tuple[str, str, datetime | None]:
     """Mint a GitHub App installation token scoped to the permissions and repository of `row` (#5498)."""
     perms = row_token_permissions(row)
-    base = app or configured_app(permissions=perms)
+    base = app or configured_app(permissions=perms, repository=repository)
     scoped = replace(
         base,
         permissions=perms,
@@ -463,18 +526,12 @@ def _scrub_private_key(text: str, private_key: str) -> str:
     return cleaned[:CONST_MAX_ERROR_DETAIL_LENGTH]
 
 
-def check_installation_grant(
-    app: GitHubApp | None = None,
+def _check_one_installation_grant(
+    target: GitHubApp,
     *,
     named_sets: tuple[tuple[str, Mapping[Any, Any]], ...] = SERVICE_PERMISSION_SETS,
 ) -> dict[str, str]:
-    """Verify the App installation grants every permission asked by `named_sets`.
-
-    Reads `GET /app/installations/{installation_id}` with the App JWT before starting Service
-    workers. Raises `ConfigurationError` on read failure, missing permission, or lower grant level,
-    and logs one sorted warning for granted permissions outside the union.
-    """
-    target = app or configured_app()
+    """Verify a single `GitHubApp` installation grants every permission in `named_sets`."""
     path = f"/app/installations/{target.installation_id}"
     try:
         data, _ = app_get_page(target, path)
@@ -519,6 +576,40 @@ def check_installation_grant(
             )
         )
     return granted
+
+
+def check_installation_grant(
+    app: GitHubApp | None = None,
+    *,
+    named_sets: tuple[tuple[str, Mapping[Any, Any]], ...] = SERVICE_PERMISSION_SETS,
+) -> dict[str, str]:
+    """Verify the App installation(s) grant every permission asked by `named_sets`.
+
+    When `app` is None, checks every configured owner installation in
+    `service.github_app.installation_ids` via `GET /app/installations/{installation_id}` before
+    starting Service workers. Raises `ConfigurationError` on read failure, missing permission, or
+    lower grant level, and logs one sorted warning for granted permissions outside the union.
+    """
+    if app is not None:
+        return _check_one_installation_grant(app, named_sets=named_sets)
+
+    from devops_cli.config.settings import load_settings
+
+    # Ensure required App settings exist first, without requiring a repo scope when multiple
+    # owners are configured.
+    config = load_settings().service.github_app
+    first_owner = next(iter(sorted(config.installation_ids)), None)
+    configured_app(owner=first_owner)
+
+    seen_ids: set[int] = set()
+    last_granted: dict[str, str] = {}
+    for owner in sorted(config.installation_ids):
+        target = configured_app(owner=owner)
+        if target.installation_id in seen_ids:
+            continue
+        seen_ids.add(target.installation_id)
+        last_granted = _check_one_installation_grant(target, named_sets=named_sets)
+    return last_granted
 
 
 def _token_path(app: GitHubApp) -> str:

@@ -107,6 +107,14 @@ class WebhookCheckSuite(BaseModel):
     pull_requests: tuple[WebhookPullRequest, ...] = ()
 
 
+class WebhookInstallation(BaseModel):
+    """The GitHub App installation named on an App webhook payload (#5327)."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    id: int
+
+
 class WebhookRelease(BaseModel):
     """The release a release event is about: its tag, the page a person reads, the notes that link
     the closed issues and the flags that a refusal reads. A draft carries no publication time."""
@@ -129,6 +137,7 @@ class GitHubWebhookPayload(BaseModel):
     model_config = ConfigDict(extra="ignore", frozen=True)
 
     action: str | None = None
+    installation: WebhookInstallation | None = None
     repository: WebhookRepository | None = None
     sender: WebhookSender | None = None
     issue: WebhookIssue | None = None

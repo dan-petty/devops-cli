@@ -107,7 +107,13 @@ def redeliver_api(
     reset_github_session()
     GLOBAL_METRICS.clear_metric(CONST_SERVICE_METRIC_WEBHOOK_UNRESOLVED_DELIVERIES)
     config(
-        service={"github_app": {"app_id": 1001, "installation_id": 42, "slug": "devops-roadmap"}}
+        service={
+            "github_app": {
+                "app_id": 1001,
+                "installation_ids": {"example-org": 42},
+                "slug": "devops-roadmap",
+            }
+        }
     )
     monkeypatch.setenv(CONST_GITHUB_APP_PRIVATE_KEY_ENV, onboard_app_key)
     identity_rate_limiter(configured_app().ledger_key).update_quota(

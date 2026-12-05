@@ -1319,11 +1319,11 @@ class GitHubAppConfig(BaseModel):
         gt=0,
         description="ID of the GitHub App that the roadmap Service and the cluster jobs act as",
     )
-    installation_id: Annotated[int | None, Variable()] = Field(
-        default=None,
-        gt=0,
+    installation_ids: Annotated[dict[str, int], Variable()] = Field(
+        default_factory=dict,
         description=(
-            "ID of the App's installation on the account that owns the managed repositories"
+            "Map from GitHub owner login (case-insensitive) to the App's installation ID on that "
+            "account"
         ),
     )
     slug: Annotated[str | None, Variable()] = Field(
@@ -1350,6 +1350,60 @@ class GitHubAppConfig(BaseModel):
             "actors of a ruleset. Set on the nightly drift Job. The ConfigMap does not carry it"
         ),
     )
+
+    @field_validator("installation_ids", mode="before")
+    @classmethod
+    def _parse_installation_ids(cls, value: Any) -> Any:
+        """Read the owner-to-installation map from a JSON object when set through an env variable."""
+        if isinstance(value, str):
+            try:
+                parsed = json.loads(value)
+            except json.JSONDecodeError as exc:
+                raise ValueError(
+                    "service.github_app.installation_ids must be a JSON object of owner to "
+                    f"installation ID: {exc.msg}"
+                ) from exc
+            if not isinstance(parsed, dict):
+                raise ValueError(
+                    "service.github_app.installation_ids must be a JSON object of owner to "
+                    "installation ID"
+                )
+            value = parsed
+        if isinstance(value, dict):
+            for owner, inst_id in value.items():
+                if isinstance(inst_id, bool):
+                    raise ValueError(
+                        f"Installation ID for owner {owner!r} must be a positive integer"
+                    )
+        return value
+
+    @field_validator("installation_ids")
+    @classmethod
+    def _validate_installation_ids(cls, value: dict[str, int]) -> dict[str, int]:
+        """Validate owner logins and positive integer installation IDs, keyed casefolded."""
+        from devops_cli.github.repo_ref import is_name_segment
+
+        normalized: dict[str, int] = {}
+        for raw_owner, inst_id in value.items():
+            owner = str(raw_owner).strip()
+            if not is_name_segment(owner) or "." in owner:
+                raise ValueError(
+                    f"Invalid GitHub owner {raw_owner!r} in service.github_app.installation_ids"
+                )
+            if isinstance(inst_id, bool) or inst_id <= 0:
+                raise ValueError(f"Installation ID for owner {owner!r} must be a positive integer")
+            key = owner.casefold()
+            if key in normalized:
+                raise ValueError(
+                    f"Duplicate GitHub owner {owner!r} in service.github_app.installation_ids"
+                )
+            normalized[key] = inst_id
+        return normalized
+
+    def installation_id_for(self, owner: str) -> int | None:
+        """Return the installation ID configured for `owner` (case-insensitive), or None."""
+        key = owner.strip().casefold()
+        return self.installation_ids.get(key) if key else None
 
     @field_validator("token_repository")
     @classmethod

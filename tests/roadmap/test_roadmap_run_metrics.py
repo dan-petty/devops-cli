@@ -371,7 +371,13 @@ def test_the_metrics_row_counts_the_failed_deliveries_of_the_hooks_of_its_reposi
             {"id": item["id"], "request": {"payload": {"repository": {"full_name": REPO}}}},
         )
     config(
-        service={"github_app": {"app_id": 1001, "installation_id": 42, "slug": "devops-roadmap"}}
+        service={
+            "github_app": {
+                "app_id": 1001,
+                "installation_ids": {"example": 42},
+                "slug": "devops-roadmap",
+            }
+        }
     )
     monkeypatch.setenv(CONST_GITHUB_APP_PRIVATE_KEY_ENV, app_key)
     reset_github_session()
@@ -437,7 +443,13 @@ def test_the_metrics_job_of_the_app_reads_the_traffic_of_the_repository(
     )
     seeded_store.seed_file(CONST_ROADMAP_LABELS_PATH, LABELS)
     config(
-        service={"github_app": {"app_id": 1001, "installation_id": 42, "slug": "devops-roadmap"}}
+        service={
+            "github_app": {
+                "app_id": 1001,
+                "installation_ids": {"example": 42},
+                "slug": "devops-roadmap",
+            }
+        }
     )
     monkeypatch.setenv(CONST_GITHUB_APP_PRIVATE_KEY_ENV, app_key)
     reset_github_session()

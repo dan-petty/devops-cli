@@ -65,7 +65,20 @@ def _service_block(
     if not clean_repos or _missing_app_settings(github_app):
         raise KubernetesContextError(
             "The devops ConfigMap needs at least one repository and the GitHub App's ID, "
-            "installation ID and slug."
+            "installation IDs and slug."
+        )
+    missing_owners = sorted(
+        {
+            owner
+            for repo in clean_repos
+            if (owner := repo.partition("/")[0].strip().casefold())
+            and github_app.installation_id_for(owner) is None
+        }
+    )
+    if missing_owners:
+        raise KubernetesContextError(
+            "The devops ConfigMap needs an entry in 'service.github_app.installation_ids' for "
+            f"each repository owner: missing {', '.join(missing_owners)}."
         )
     service: dict[str, Any] = {
         "repos": clean_repos,
@@ -169,7 +182,7 @@ def _missing_app_settings(github_app: GitHubAppConfig) -> list[str]:
     """The App settings that are not set."""
     wanted = (
         ("service.github_app.app_id", github_app.app_id),
-        ("service.github_app.installation_id", github_app.installation_id),
+        ("service.github_app.installation_ids", github_app.installation_ids),
         ("service.github_app.slug", github_app.slug),
     )
     return [option for option, value in wanted if not value]

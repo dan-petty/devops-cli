@@ -39,7 +39,13 @@ def _clean_state(
     GLOBAL_METRICS.clear_metric(CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES)
     reset_set_codes()
     config(
-        service={"github_app": {"app_id": 1001, "installation_id": 42, "slug": "devops-roadmap"}}
+        service={
+            "github_app": {
+                "app_id": 1001,
+                "installation_ids": {"example": 42},
+                "slug": "devops-roadmap",
+            }
+        }
     )
     monkeypatch.setenv(CONST_GITHUB_APP_PRIVATE_KEY_ENV, onboard_app_key)
 

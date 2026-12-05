@@ -18,7 +18,10 @@ from tests.support.k8s_commands import write_chart_applications
 from tests.support.k8s_tree import write_gateway_render_inputs
 
 # The GitHub App the Service acts as, in config.yaml (ADR 0015).
-_SERVICE = {"repos": ["owner/repo"], "github_app": {"app_id": 1, "installation_id": 2, "slug": "a"}}
+_SERVICE = {
+    "repos": ["owner/repo"],
+    "github_app": {"app_id": 1, "installation_ids": {"owner": 2}, "slug": "a"},
+}
 
 
 @pytest.fixture(autouse=True)

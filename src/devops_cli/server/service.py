@@ -956,6 +956,10 @@ class ServiceManager:
         }
         self.state_dir: Path | None = state_dir
         self.bot_login: str | None = config.github_app.bot_login
+        self.owner_installation_ids: dict[str, int] = dict(config.github_app.installation_ids)
+        self.configured_installation_ids: frozenset[int] = frozenset(
+            self.owner_installation_ids.values()
+        )
         self.delivery_cache = DeliveryLRUCache()
         self.budget = RequestBudget(self.clock, config.github_requests_per_hour)
         self.pause = RoundPause(
@@ -1471,13 +1475,27 @@ def validate_service_mode(
         option
         for option, value in (
             ("service.github_app.app_id", app_config.app_id),
-            ("service.github_app.installation_id", app_config.installation_id),
+            ("service.github_app.installation_ids", app_config.installation_ids),
             ("service.github_app.slug", app_config.slug),
         )
         if not value
     ]
     if missing:
         raise ValidationError(MESSAGES.serve.github_app_unset.format(settings=", ".join(missing)))
+
+    missing_owners = sorted(
+        {
+            owner
+            for repo in settings.service.repos
+            if (owner := repo.partition("/")[0].strip().casefold())
+            and app_config.installation_id_for(owner) is None
+        }
+    )
+    if missing_owners:
+        raise ValidationError(
+            "Configuration error: service.github_app.installation_ids lacks installation IDs "
+            f"for repository owner(s): {', '.join(missing_owners)}."
+        )
 
     from devops_cli.config.constants import CONST_GITHUB_APP_PRIVATE_KEY_ENV
     from devops_cli.core.process import acts_as_github_app

@@ -23,7 +23,7 @@ def test_service_starts_with_old_mattermost_command_token_env(
     )
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", '["org/repo1"]')
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_APP_ID", "123")
-    monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_INSTALLATION_ID", "456")
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_INSTALLATION_IDS", '{"org": 456}')
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_SLUG", "devops-cli-service")
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_BOT_LOGIN", "devops-cli-service[bot]")
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY", "test-app-private-key")

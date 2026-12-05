@@ -76,7 +76,7 @@ def test_the_dry_run_names_the_key_and_sends_no_command(
 
 
 def test_no_installation_is_a_usage_error(cli: Any, config: Any) -> None:
-    config(service={"github_app": {"installation_id": None}})
+    config(service={"github_app": {"installation_ids": {}}})
 
     result = cli("roadmap", "halt")
 

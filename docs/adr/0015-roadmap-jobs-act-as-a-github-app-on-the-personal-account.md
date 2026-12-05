@@ -60,3 +60,5 @@ Amended on 2026-11-12 ([#5058](https://github.com/dan-petty/devops-cli/issues/50
 2026-11-25: Fact out of date: `prepare` asks read permissions plus `issues: write`, and `publish` adds `workflows: write` only for workflow plans (#6780).
 
 2026-12-03: Fact out of date: the Service onboard round asks for `CONST_GITHUB_APP_ONBOARD_TOKEN_PERMISSIONS` in a phase scope, with administration write, and each permission set keeps its own token (#7785).
+
+2026-12-05: Fact out of date: `service.github_app.installation_ids` maps each repository owner login to its GitHub App installation ID (#5327).
