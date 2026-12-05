@@ -757,52 +757,6 @@ devops gh run view [OPTIONS] <run_id>
 
 ---
 
-## `devops gh branch-protection`
-
-**Manage classic branch protection policies; does not cover rulesets.**
-
-```bash
-devops gh branch-protection COMMAND [ARGS]...
-```
-
-### `devops gh branch-protection audit`
-
-**Audit repository classic branch protection against declarative policy specification.**
-
-```bash
-devops gh branch-protection audit [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--repo`, `-R` | `string` | - | Target repository |
-| `--branch`, `-b` | `string` | - | Target specific branch for protection audit or synchronization. |
-| `--policy-file`, `-f` | `path` | `.github/branch-protection.yml` | Path to declarative branch protection policy YAML file. |
-| `--format` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
-| `--json` | `boolean` | - | Output findings or metrics as JSON. |
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-
-### `devops gh branch-protection sync`
-
-**Synchronize repository classic branch protection against declarative policy specification.**
-
-```bash
-devops gh branch-protection sync [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--repo`, `-R` | `string` | - | Target repository |
-| `--branch`, `-b` | `string` | - | Target specific branch for protection audit or synchronization. |
-| `--policy-file`, `-f` | `path` | `.github/branch-protection.yml` | Path to declarative branch protection policy YAML file. |
-| `--dry-run` | `boolean` | - | Preview branch protection synchronization without applying mutations |
-
----
-
 ## `devops gh secret`
 
 **Seal GitHub Actions secrets into a repository or one of its environments, and list the repository secrets.**
