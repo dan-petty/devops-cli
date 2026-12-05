@@ -180,14 +180,14 @@ def test_a_digest_over_2000_tokens_leaves_out_each_whole_entry_that_does_not_fit
 def test_the_digest_names_the_adr_in_force_that_rejects_the_tool_of_a_near_item(
     index: BrainIndex,
 ) -> None:
-    """ADR 0008 rejects Temporal under a rejected option and chooses Argo Workflows. The near item
-    of Temporal holds ADR 0008, and the near item of Argo Workflows holds no ADR."""
+    """ADR 9001 rejects Temporal under a rejected option and chooses Argo Workflows. The near item
+    of Temporal holds ADR 9001, and the near item of Argo Workflows holds no ADR."""
     temporal = _entry(2, tool_id="github.com/temporalio/temporal", tool_name="Temporal")
     argo = _entry(3, tool_id="github.com/argoproj/argo-workflows", tool_name="Argo Workflows")
     _brain(index, 1, [temporal, argo])
     adrs = (
         _adr(
-            8,
+            9001,
             "Durable runs",
             "- **Temporal**: rejected. It needs a server of its own.\n"
             "- **Argo Workflows**: chosen.",
@@ -196,7 +196,7 @@ def test_the_digest_names_the_adr_in_force_that_rejects_the_tool_of_a_near_item(
 
     digest = read_digest(index, 1, adrs)
 
-    assert digest.value() == [_value(temporal, rejected_by=["ADR 0008"]), _value(argo)]
+    assert digest.value() == [_value(temporal, rejected_by=["ADR 9001"]), _value(argo)]
 
 
 def test_the_near_items_leave_out_the_item_itself_and_a_repeated_number(

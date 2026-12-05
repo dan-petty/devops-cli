@@ -174,7 +174,7 @@ The links to the OpenSpec change, the spec, the settings and the issue.
 | [0005](0005-review-findings-come-from-tools-not-models.md) | Review findings come from tools and checked facts; models explain and plan | accepted | 2026-10-08 |  |
 | [0006](0006-github-session-requests-go-through-gidgethub.md) | The GitHub session sends its requests through gidgethub | accepted | 2026-10-20 |  |
 | [0007](0007-tests-double-only-process-edges.md) | Tests double only process edges, through seams | accepted | 2026-10-20 |  |
-| [0008](0008-argo-workflows-run-the-roadmap-jobs-after-a-measured-go.md) | Argo Workflows runs the roadmap Service's queued and scheduled work, after a measured go | accepted | 2026-10-23 | amended by 0021 |
+| [0008](0008-argo-workflows-run-the-roadmap-jobs-after-a-measured-go.md) | Argo Workflows runs the roadmap Service's queued and scheduled work, after a measured go | superseded | 2026-10-23 | superseded by 0052; amended by 0021 |
 | [0009](0009-one-webhook-router-delivers-each-event-to-the-consumers-subscribed-to-it.md) | One webhook router verifies each sender its own way and delivers each event to the consumers subscribed to it | accepted | 2026-10-23 | amended by 0021, 0049 |
 | [0010](0010-openspec-is-the-spec-and-change-proposal-layer.md) | OpenSpec is the spec and change-proposal layer | accepted | 2026-10-23 | amended by 0012 |
 | [0011](0011-releases-come-from-trunk-towncrier-uv-and-semver-tags-instead-of-a-bespoke-cut.md) | Releases come from trunk, and towncrier, uv and semver tags replace the bespoke cut | superseded | 2026-10-23 | superseded by 0012 |
@@ -218,5 +218,6 @@ The links to the OpenSpec change, the spec, the settings and the issue.
 | [0049](0049-roadmap-jobs-run-in-pods-and-due-jobs-names-due-work.md) | Roadmap jobs run in pods, and due_jobs names due work | accepted | 2026-12-03 | supersedes 0021; amends 0009 |
 | [0050](0050-release-please-drafts-and-auto-merges-releases.md) | Release-please drafts releases and release-merge arms auto-merge | accepted | 2026-12-04 | supersedes 0013 |
 | [0051](0051-open-tools-own-child-stops-retries-subtasks-deadlines.md) | Open tools own child stops, retries, sub-tasks and deadlines | accepted | 2026-12-04 |  |
+| [0052](0052-argo-workflows-is-the-engine-of-the-roadmap-jobs.md) | Argo Workflows is the engine of the roadmap jobs | accepted | 2026-12-05 | supersedes 0008 |
 
 <!-- ADR_INDEX_END -->
