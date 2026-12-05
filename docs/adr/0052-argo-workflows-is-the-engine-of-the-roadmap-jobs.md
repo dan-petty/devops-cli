@@ -6,7 +6,7 @@ issue: 8534
 tracker: 5233
 supersedes: ["0008"]
 kind: tool
-body-hash: 0e93b56f14216d24e1ba3159d4d73bf236435939d9ea693ac052b577befd0b6b
+body-hash: 8947b0e61c2c4e2a7ee6dacadbe36babfee66bf42bca81c3ad57e56bce0e32bf
 ---
 
 # Argo Workflows is the engine of the roadmap jobs
@@ -45,6 +45,8 @@ Chosen option: "Argo Workflows with namespaced permissions", because it gives mu
 - The controller manages only the namespace that the environment names (`--namespaced` and `--managed-namespace`). It gets a Role there, and no ClusterRole.
 - The controller runs only a Workflow that references a WorkflowTemplate (`templateReferencing: Strict`).
 - Each WorkflowTemplate sets `activeDeadlineSeconds`, `podGC` and `ttlStrategy`.
+- Each WorkflowTemplate names the command of its container (`command: [devops]`), because the controller does not reach a registry to read the entrypoint of the image. This rule stays from ADR 0008.
+- The controller runs in its own namespace under Pod Security `restricted`, behind the default network perimeter that the environment repository gives each namespace. This rule stays from ADR 0008.
 - Locks are Argo mutexes. Caps are semaphores in a ConfigMap. Schedules are CronWorkflows.
 - The chart installs only its minimal CRDs, and keeps them after an uninstall.
 - When the environment turns on argo-server, the server gets read verbs only.
@@ -65,7 +67,7 @@ Chosen option: "Argo Workflows with namespaced permissions", because it gives mu
 
 ## Leaving the Tool
 
-Interface: the Kubernetes API and an OCI image. A job is one command, `devops roadmap step <name>`, with the exit codes of ADR 0049. One launcher seam starts each job (`src/devops_cli/roadmap/job_launcher.py`), and the Argo objects are manifests in `k8s/devops`.
+Interface: the Kubernetes API and an OCI image. A job is one `devops` command, and a roadmap step is `devops roadmap step <name>` with the exit codes of ADR 0049. One launcher seam starts the Job of each Service row (`src/devops_cli/roadmap/job_launcher.py`), the CronWorkflows start the scheduled jobs, and the Argo objects are manifests in `k8s/devops`.
 
 Revisit when: the warm p95 of `devops-cli-noop` is more than 30 seconds, a burst of Workflows gets a 429 or 5xx answer from the API server, or Argo Workflows has no release for 365 days.
 

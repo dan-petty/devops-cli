@@ -89,7 +89,7 @@ A text SHALL name a tool when it holds the full `owner/name` of the repository. 
 
 The reply MAY hold `adr` naming the ADR rejecting a `covers` or `partly` tool. Unless the tool is the item's own repository, the job SHALL give `rejected` before testing the inventory when an ADR in `decisions` has a non-chosen `Considered Options` title naming the tool as its subject, ignoring link targets, prepositions, methods, and qualifiers. The block SHALL name the ADR and keep the tool URL.
 
-#### Scenario: Temporal and ADR 0008
+#### Scenario: Temporal and a fixture ADR
 
 - **WHEN** ADR 9001 holds the options line "Temporal and Hatchet: rejected." in strong emphasis, and the reply gives `covers` for `https://github.com/temporalio/temporal` with `adr` 9001
 - **THEN** the check has the verdict `rejected`, and its block holds the tool URL and names `ADR 9001`

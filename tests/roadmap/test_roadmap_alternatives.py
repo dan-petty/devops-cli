@@ -2124,7 +2124,7 @@ def test_no_content_line_of_the_comment_is_in_the_block_of_the_same_check(
     """The block holds the result of a check and the comment holds the event: the change and the
     evidence of the run. One check builds both, and no line of the comment other than the marker
     is a line of the block (#6195)."""
-    _adr(store, 8, "Argo Workflows runs the jobs", "- **example/scanner**: rejected.")
+    _adr(store, 9001, "Argo Workflows runs the jobs", "- **example/scanner**: rejected.")
     body = (
         "Run example/scanner on each file of the directory."
         if verdict is Verdict.IN_USE
@@ -2144,7 +2144,7 @@ def test_no_content_line_of_the_comment_is_in_the_block_of_the_same_check(
     reply = _covers(
         verdict=tool_verdict,
         tool_url=None if verdict is Verdict.NONE else TOOL_URL,
-        adr=8 if verdict is Verdict.REJECTED else None,
+        adr=9001 if verdict is Verdict.REJECTED else None,
         in_use=verdict is Verdict.IN_USE,
     )
     adrs = read_adrs(store) if verdict is Verdict.REJECTED else ()
