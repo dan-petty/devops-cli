@@ -318,7 +318,7 @@ roadmap configuration settings.
 | `implement` | `RoadmapImplementConfig` | `filter=['status=ready', 'status=planned'] effort=['low', 'medium'] in_runner=False repair_rounds=3 max_requests=500 max_tool_calls=1500 step_time_limit_seconds=5400 digest_clears_per_class=1 digest_clears_per_item=3 continuations_per_item=2 request_timeout_seconds=1200 command_timeout_seconds=1800 deadline_stall_seconds=4200 deadline_extension_seconds=5400 deadline_ceiling_seconds=14400 max_parallel_jobs=1` | - | - |
 | `inbox` | `RoadmapInboxConfig` | `draft_days=7 wait_days=7` | - | - |
 | `incident` | `RoadmapIncidentConfig` | `interval_minutes=11 backlog_interval_minutes=None backlog_threshold=None mode='plan' alertmanager_url=None env_tree_repo=None triggers=RoadmapIncidentJobTriggersConfig(burn_rate=13.44, burn_rate_hours=1.0, min_events=20, budget_used_percent=50.0, critical_alert_minutes=30.0, red_required_check=True, revert_on_main=True)` | - | - |
-| `intake` | `RoadmapIntakeConfig` | `interval_minutes=29 backlog_interval_minutes=None backlog_threshold=None jev='off'` | - | - |
+| `intake` | `RoadmapIntakeConfig` | `interval_minutes=29 backlog_interval_minutes=None backlog_threshold=None` | - | - |
 | `metrics` | `RoadmapMetricsConfig` | `interval_minutes=13` | - | - |
 | `fix_conflict` | `RoadmapFixConflictConfig` | `interval_minutes=37 backlog_interval_minutes=None backlog_threshold=None mode='plan' tier1_mode='on' soft_cap_rounds=2 hard_cap_rounds=4 token_budget=2000000 max_wait_minutes=360` | - | - |
 | `fix_checks` | `RoadmapFixChecksConfig` | `mode='plan' max_wait_minutes=360` | - | - |

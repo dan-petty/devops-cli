@@ -1,0 +1,19 @@
+{
+  "step": "intake.proposal",
+  "model": "typesafe/jev-1.14",
+  "fitted": "2026-11-12",
+  "cases": 0,
+  "cuts": {
+    "confidence": {
+      "continue_below": 0.6,
+      "flag_at": 0.9
+    }
+  },
+  "report": {
+    "note": "Start cuts of the intake shadow run migrated from prior module values with no labelled case. The fit bar refuses mode on until labelled shadow cases pass.",
+    "prior": {
+      "min_confidence": 0.6,
+      "duplicate_threshold": 0.9
+    }
+  }
+}

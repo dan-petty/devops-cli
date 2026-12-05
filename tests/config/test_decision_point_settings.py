@@ -167,6 +167,7 @@ def test_the_registry_holds_each_point_with_its_fitted_cuts() -> None:
         "brain.reference_relevance",
         "premise.verdict",
         "resolve.question_class",
+        "intake.proposal",
     }
     for name in REGISTRY.names:
         point = REGISTRY.point(name)
@@ -178,10 +179,11 @@ def test_the_registry_holds_each_point_with_its_fitted_cuts() -> None:
     assert REGISTRY.names == (
         "alternatives.reply_fixable",
         "brain.reference_relevance",
+        "intake.proposal",
         "premise.verdict",
         "resolve.question_class",
     )
-    assert REGISTRY.series_count == 38
+    assert REGISTRY.series_count == 52
 
 
 def test_the_reference_relevance_runs_in_shadow_and_its_start_cuts_refuse_the_mode_on(

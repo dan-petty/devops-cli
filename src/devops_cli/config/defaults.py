@@ -1158,7 +1158,6 @@ DEFAULT_ROADMAP_JOB_TOOLSET: JobToolset = "base"
 # What a Jev decision step does (ADR 0044): `off` makes no request, `shadow` asks Jev and records the
 # answer beside the real result, and `on` lets the answer decide.
 JevMode = Literal["off", "shadow", "on"]
-DEFAULT_ROADMAP_INTAKE_JEV: JevMode = "off"
 # The mode of a row of ADR 0048: `off` is the stop switch, `plan` writes the plan to the
 # log and nothing to GitHub, and `on` acts. Each new row starts in `plan` (rule 5).
 RowMode = Literal["off", "plan", "on"]

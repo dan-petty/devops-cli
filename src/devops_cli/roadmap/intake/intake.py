@@ -75,10 +75,11 @@ A run that stops part-way leaves an open issue with no Priority, a candidate, an
 decides it again: it writes only the fields the issue holds no label for, and no second reason
 comment. Intake writes to no issue but the candidate and its parent sub-issue link, and closes none.
 
-**Jev in shadow** (#4395). With `roadmap.intake.jev` set to `shadow`, the model also asks Jev the
-same fields after it checks the triage reply, and `IntakeDecision.shadow` holds the observation as
-a mark. The placement writes the mark `intake.jev_shadow` in the same write as the Priority. The
-proposal, the labels and the flags stay those of the triage model.
+**Jev in shadow** (#4395, #5275). With `intake.proposal` set to `shadow` under
+`roadmap.decisions`, the model also asks Jev the same fields after it checks the triage reply,
+and `IntakeDecision.shadow` holds the observation as a mark. The placement writes the mark
+`intake.jev_shadow` in the same write as the Priority. The proposal, the labels and the flags
+stay those of the triage model.
 
 **Dry run, plan, confirm** (the dry-run rule of #412). `dry_run_intake` makes no request, to
 GitHub or a model: it returns an `IntakePlan` marked `dry_run`, with no decision, that holds

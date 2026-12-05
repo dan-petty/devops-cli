@@ -175,7 +175,6 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_INCIDENT_RED_REQUIRED_CHECK,
     DEFAULT_ROADMAP_INCIDENT_REVERT_ON_MAIN,
     DEFAULT_ROADMAP_INTAKE_INTERVAL_MINUTES,
-    DEFAULT_ROADMAP_INTAKE_JEV,
     DEFAULT_ROADMAP_JOB_TOOLSET,
     DEFAULT_ROADMAP_MCP_TIMEOUT_SECONDS,
     DEFAULT_ROADMAP_METRICS_INTERVAL_MINUTES,
@@ -240,7 +239,6 @@ from devops_cli.config.defaults import (
     DEFAULT_WORKSPACE_FILE,
     BrainDigestMode,
     DecisionMode,
-    JevMode,
     JobToolset,
     RowMode,
     SearchProviderName,
@@ -1940,11 +1938,6 @@ class RoadmapIntakeConfig(RowCadenceConfig):
 
     interval_minutes: Annotated[int, Variable()] = _interval_minutes(
         DEFAULT_ROADMAP_INTAKE_INTERVAL_MINUTES
-    )
-
-    jev: Annotated[JevMode, Variable()] = Field(
-        description="What TypeSafe Jev (typesafe/jev-1.14) does in intake (ADR 0044). `off` makes no Jev request. `shadow` keeps the triage model for every label and every flag, asks Jev the same fields (one request for each candidate), and records each Jev answer, its probability and the triage answer in the job record of the issue. `on` lets Jev decide the type, the priority, the Value, the Effort and the duplicate flags, and a Jev error, a timeout or a low confidence leaves the proposal to the triage model. Read the shadow records with `devops roadmap eval jev --from-shadow` before you set `on`",
-        default=DEFAULT_ROADMAP_INTAKE_JEV,
     )
 
 

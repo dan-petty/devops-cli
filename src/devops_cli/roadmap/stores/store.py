@@ -486,7 +486,7 @@ class IntakeRecordKey(StrEnum):
     observation of Jev for the proposal of the Item (`ShadowObservation`), as compact JSON. It
     holds the time of the proposal and, for each field, the answer of Jev, its probability and the
     answer of the triage model. It holds no text of the issue. Intake writes it in the same write
-    as the Priority, only while `roadmap.intake.jev` is `shadow`. `intake.duplicate_of` holds the
+    as the Priority, only while `intake.proposal` is `shadow`. `intake.duplicate_of` holds the
     issue or the pull request that fixed the Item before (#5509), with the time of the flag, as
     compact JSON (`DuplicateFlag` of `intake_flag.py`). Intake writes it in the same write as the
     Priority."""
