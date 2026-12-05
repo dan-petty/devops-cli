@@ -390,7 +390,7 @@ def sync_labels(
     except GitHubOperationError as exc:
         print_error(f"Label sync failed for {target_repo}: {exc}", safe=True)
         raise typer.Exit(1) from exc
-    mode_text = "[yellow][DRY RUN][/yellow] " if result.dry_run else ""
+    mode_text = "[status.warn][DRY RUN][/status.warn] " if result.dry_run else ""
     print_success(
         f"{mode_text}Label sync complete for {target_repo}: "
         f"{result.created_count} to create, {result.updated_count} to update, "
@@ -740,8 +740,10 @@ def list_project_workflows(
         [
             str(w["number"]),
             w["name"],
-            "[green]✓ Enabled[/green]" if w["enabled"] else "[yellow]○ Disabled[/yellow]",
-            CONST_PROJECT_WORKFLOW_EXPECTATIONS.get(w["name"], "[dim]not required[/dim]"),
+            "[status.ok]✓ Enabled[/status.ok]"
+            if w["enabled"]
+            else "[status.warn]○ Disabled[/status.warn]",
+            CONST_PROJECT_WORKFLOW_EXPECTATIONS.get(w["name"], "[muted]not required[/muted]"),
         ]
         for w in workflows
     ]
@@ -828,9 +830,9 @@ def audit_project(
         return
     proj_num = res.get("project_number")
     status_str = (
-        "[green]COMPLIANT[/green]"
+        "[status.ok]COMPLIANT[/status.ok]"
         if res.get("views_compliant")
-        else "[yellow]DRIFT DETECTED[/yellow]"
+        else "[status.warn]DRIFT DETECTED[/status.warn]"
     )
     print_panel(
         f"Project #{proj_num} Status: {status_str}\n"
@@ -998,7 +1000,9 @@ def audit_views(
         [
             v.name,
             "YES",
-            "[green]FOUND[/green]" if v.name in matching else "[red]MISSING[/red]",
+            "[status.ok]FOUND[/status.ok]"
+            if v.name in matching
+            else "[status.error]MISSING[/status.error]",
         ]
         for v in template.views
     ]
@@ -1031,7 +1035,11 @@ def pages_status_cmd(
             f"Repository '{target_repo}' does not have GitHub Pages enabled or published."
         )
         return
-    https_badge = "[green]ENFORCED[/green]" if info.https_enforced else "[yellow]DISABLED[/yellow]"
+    https_badge = (
+        "[status.ok]ENFORCED[/status.ok]"
+        if info.https_enforced
+        else "[status.warn]DISABLED[/status.warn]"
+    )
     # GitHub keeps `source` for a workflow build but does not use it, so only a legacy build
     # names its source branch (#5212).
     source = {
@@ -1039,7 +1047,7 @@ def pages_status_cmd(
         "workflow": "Source: a GitHub Actions workflow deploys the site\n",
     }.get(info.build_type or "", "")
     print_panel(
-        f"Deployment Status: [bold cyan]{info.status.upper()}[/bold cyan]\n"
+        f"Deployment Status: [bold][accent]{info.status.upper()}[/accent][/bold]\n"
         f"Site URL: [link={info.html_url}]{info.html_url}[/link]\n"
         f"{source}"
         f"Build Type: {info.build_type or '—'}\n"
@@ -1924,12 +1932,12 @@ def _format_run_status(status: str, conclusion: str) -> str:
     """Format workflow run status badge."""
     upper_conclusion = conclusion.upper()
     if upper_conclusion == "SUCCESS":
-        return "[green]✓ Success[/green]"
+        return "[status.ok]✓ Success[/status.ok]"
     if upper_conclusion in {"FAILURE", "TIMED_OUT", "STARTUP_FAILURE"}:
-        return f"[bold red]✗ {conclusion}[/bold red]"
+        return f"[status.error]✗ {conclusion}[/status.error]"
     if status.upper() == "COMPLETED":
-        return f"[dim]{conclusion or status}[/dim]"
-    return f"[yellow]● {status}[/yellow]"
+        return f"[muted]{conclusion or status}[/muted]"
+    return f"[status.warn]● {status}[/status.warn]"
 
 
 def _format_runs_table_rows(runs: list[dict[str, Any]]) -> list[list[str]]:
@@ -2203,7 +2211,7 @@ def sync_secrets_cmd(
 
     columns = ["Secret Name", "Source", "Status", "Details"]
     rows = [[it.name, it.source, it.status.upper(), it.message] for it in result.items]
-    mode_text = "[yellow][DRY RUN][/yellow] " if result.dry_run else ""
+    mode_text = "[status.warn][DRY RUN][/status.warn] " if result.dry_run else ""
     title = _secret_sync_title(target_repo, environment, plan=False)
     print_table(f"{mode_text}{title}", columns, rows)
 
@@ -2450,7 +2458,7 @@ def project_metrics_cmd(
 
     summary_text = (
         f"Repository: [bold]{report.repo}[/bold]\n"
-        f"Generated: [cyan]{report.generated_at}[/cyan]\n"
+        f"Generated: [accent]{report.generated_at}[/accent]\n"
         f"Total Releases Tracked: [bold]{report.total_releases}[/bold]\n"
         f"Average Release Cadence: [bold]{report.average_cadence_days} days[/bold]\n"
         f"GitHub Stars: [bold]{report.traffic.stars}[/bold] | Forks: [bold]{report.traffic.forks}[/bold] | Open Issues: [bold]{report.traffic.open_issues}[/bold]\n"

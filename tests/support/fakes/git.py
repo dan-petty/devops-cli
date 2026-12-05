@@ -1,5 +1,5 @@
 """The git program, faked at the process runner, and the `git_fake` fixture that installs the
-fake (#2146, ADR 0007).
+fake (#2146, ADR 0056).
 
 Every start of git in `src/` goes through the process runner (`run_subprocess`), so `GitFake` is a
 `ProcessFake` that answers a `git` command from a transcript and starts nothing. A transcript is
@@ -122,7 +122,7 @@ class GitFake(ProcessFake):
 
 @pytest.fixture
 def git_fake(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[GitFake]:
-    """The git edge, faked for every git command that the code under test starts (ADR 0007, #2146).
+    """The git edge, faked for every git command that the code under test starts (ADR 0056, #2146).
 
     Installs a `GitFake` into the process runner seam, with `tmp_path` as `{root}`, and refuses a
     real git for the rest of the test.

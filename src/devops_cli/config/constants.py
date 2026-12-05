@@ -1239,9 +1239,9 @@ CONST_K8S_ANNOTATION_CHANGED_AT: Final[str] = "roadmap.devops-cli/changed-at"
 CONST_K8S_ANNOTATION_CHANGE_REASON: Final[str] = "roadmap.devops-cli/change-reason"
 """Optional annotation recording the caller-supplied reason (for example `#5221`) for the apply."""
 CONST_K8S_CONFIGMAP_CHANGED_EVENT: Final[str] = "configmap_changed"
-"""WARNING log message emitted when `devops k8s deploy-stack` applies changed `devops-cli-config` data."""
+"""INFO log message emitted when `devops k8s deploy-stack` applies changed `devops-cli-config` data."""
 CONST_K8S_CONFIGMAP_CHANGED_LOGGER: Final[str] = "devops_cli.k8s.configmap"
-"""Logger name used for `configmap_changed` WARNING records exported by `OTelLoggingHandler`."""
+"""Logger name used for `configmap_changed` INFO records exported by `OTelLoggingHandler`."""
 CONST_K8S_PLACEHOLDER_HOST_APPLICATIONS: Final[tuple[str, ...]] = (
     "devops",
     "ingress",
@@ -2985,6 +2985,11 @@ CONST_ROADMAP_BRAIN_ITEM_MAX_USES: Final[int] = 10
 # The most tokens of the brain digest that the alternatives check adds to the request of its model
 # (#4682, ADR 0023 section 1). The cut takes whole entries.
 CONST_ROADMAP_BRAIN_DIGEST_MAX_TOKENS: Final[int] = 2000
+# Hidden marker placed on the per-repository project brain tracker issue (#4687).
+CONST_ROADMAP_BRAIN_TRACKER_MARKER: Final[str] = "<!-- devops-roadmap-brain-tracker -->"
+CONST_ROADMAP_BRAIN_DECLINED_RETENTION_DAYS: Final[int] = 30
+CONST_ROADMAP_BRAIN_EVALUATE_DECISION_TIMEOUT_SECONDS: Final[float] = 10.0
+CONST_ROADMAP_BRAIN_MERGE_DECISION_TIMEOUT_SECONDS: Final[float] = 10.0
 
 
 class BrainStore(StrEnum):
@@ -3936,7 +3941,7 @@ CONST_ROADMAP_ALTERNATIVES_MAINTAINED_DAYS: Final[int] = 365
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384
 # The ADRs of a repository, as the check reads them (#3505, #5049): the directory that holds them,
 # and the most tokens of their titles and options that reach the model with an item.
-# The 37 ADRs in force of this repository hold 10454 tokens of options; the cap keeps at least a 1000-token margin.
+# The 37 ADRs in force of this repository hold 10446 tokens of options; the cap keeps at least a 1000-token margin.
 CONST_ROADMAP_ADR_DIRECTORY: Final[str] = "docs/adr"
 CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 11500
 # The class of error that the job records for a reply it refused (#2949): a refusal raises no

@@ -80,7 +80,7 @@ def inventory(
     print_table(
         messages.inventory_title,
         [
-            (messages.kind_column, "bold cyan"),
+            (messages.kind_column, "accent"),
             messages.ecosystem_column,
             messages.name_column,
             messages.version_column,
@@ -158,7 +158,7 @@ def _print_advisories(report: AdvisoryReport) -> None:
         print_table(
             messages.advisories_title,
             [
-                (messages.name_column, "bold cyan"),
+                (messages.name_column, "accent"),
                 messages.version_column,
                 messages.advisory_column,
                 messages.severity_column,
@@ -306,7 +306,7 @@ def _print_releases(report: ReleaseReport) -> None:
         print_table(
             messages.releases_title,
             [
-                (messages.name_column, "bold cyan"),
+                (messages.name_column, "accent"),
                 messages.version_column,
                 messages.releases_new_version_column,
                 messages.releases_notes_column,
@@ -320,7 +320,7 @@ def _print_releases(report: ReleaseReport) -> None:
         print_table(
             messages.releases_eol_title,
             [
-                (messages.name_column, "bold cyan"),
+                (messages.name_column, "accent"),
                 messages.version_column,
                 messages.releases_product_column,
                 messages.releases_eol_from_column,
@@ -416,7 +416,7 @@ def _print_ingest(report: object) -> None:
     print_table(
         messages.ingest_title,
         [
-            (messages.ingest_source_column, "bold cyan"),
+            (messages.ingest_source_column, "accent"),
             messages.kind_column,
             messages.ingest_points_column,
             messages.releases_status_column,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+from enum import StrEnum
 from ipaddress import IPv4Address, IPv6Address
 from pathlib import Path
 from typing import Final, Literal
@@ -436,17 +437,17 @@ DEFAULT_FILE_ENCODING: str = "utf-8"
 DEFAULT_JSON_INDENT: int = 2
 DEFAULT_SYNTAX_LANGUAGE: str = "text"
 DEFAULT_SYNTAX_THEME: str = "ansi_dark"
-DEFAULT_PANEL_BORDER_STYLE: str = "cyan"
-DEFAULT_TABLE_BORDER_STYLE: str = "dim"
-DEFAULT_KEY_STYLE: str = "bold cyan"
-DEFAULT_VALUE_STYLE: str = "green"
+DEFAULT_PANEL_BORDER_STYLE: str = "accent"
+DEFAULT_TABLE_BORDER_STYLE: str = "border"
+DEFAULT_KEY_STYLE: str = "accent"
+DEFAULT_VALUE_STYLE: str = "status.ok"
 DEFAULT_PROGRESS_DESC_WORKING: str = "Working..."
 DEFAULT_PROGRESS_DESC_PROCESSING: str = "Processing..."
 DEFAULT_PROGRESS_TOTAL: float = 100.0
-DEFAULT_BADGE_OK_COLOR: str = "green"
-DEFAULT_BADGE_FAIL_COLOR: str = "red"
-DEFAULT_BADGE_WARN_COLOR: str = "yellow"
-DEFAULT_CODE_SPAN_COLOR: str = "cyan"
+DEFAULT_BADGE_OK_COLOR: str = "status.ok"
+DEFAULT_BADGE_FAIL_COLOR: str = "status.error"
+DEFAULT_BADGE_WARN_COLOR: str = "status.warn"
+DEFAULT_CODE_SPAN_COLOR: str = "code"
 DEFAULT_STREAM_NAME: Final = "stdout"
 
 # ── AI, RAG & Agent Defaults ──────────────────────────────────────────────────
@@ -1130,6 +1131,8 @@ DEFAULT_ROADMAP_RESOLVE_MAX_QUESTIONS: int = 6
 DEFAULT_ROADMAP_RESOLVE_MAX_TOOL_CALLS: int = 60
 DEFAULT_ROADMAP_RESOLVE_MAX_TOKENS: int = 400_000
 DEFAULT_ROADMAP_RESOLVE_RUN_CAP_USD: float = 0.10
+# How often the recover row frees stale item check-outs (#5524).
+DEFAULT_ROADMAP_RECOVER_INTERVAL_MINUTES: int = 3
 # How often the watch row is due on its own, besides its first run (ADR 0049; #5024).
 DEFAULT_ROADMAP_WATCH_INTERVAL_MINUTES: int = 3
 # How often the release_comments row is due on its own, besides its first run (#2917). Image
@@ -1165,6 +1168,18 @@ DEFAULT_ROADMAP_ALTERNATIVES_REFERENCES: RowMode = "plan"
 # starts `on` (ADR 0023 section 1).
 BrainDigestMode = Literal["off", "on"]
 DEFAULT_ROADMAP_BRAIN_DIGEST: BrainDigestMode = "on"
+# Brain daily upkeep settings and hard ceilings (#4687, ADR 0023, ADR 0048).
+DEFAULT_ROADMAP_BRAIN_MODE: RowMode = "plan"
+DEFAULT_ROADMAP_BRAIN_DAILY_CAP_USD: float = 0.10
+DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_CAP_USD: float = 0.05
+DEFAULT_ROADMAP_BRAIN_EVALUATE_CAP_USD: float = 0.05
+DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_DELETE: int = 1_000
+DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_LINKS: int = 100
+DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_ITEM_WRITES: int = 10
+DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_MAX_CHANGES: int = 200
+DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_MAX_JEV: int = 20
+DEFAULT_ROADMAP_BRAIN_EVALUATE_MAX_ENTRIES: int = 300
+DEFAULT_ROADMAP_BRAIN_EVALUATE_MAX_JEV: int = 50
 # The cadence and mode of the row open, which opens the pull request of a pushed bot branch that
 # has none (#5974). A round reads the heads of `origin` with git and sends no GitHub request while
 # no branch waits, so it runs often. It starts in `plan`, as each new row does.
@@ -1206,6 +1221,20 @@ DEFAULT_ROADMAP_REVIEW_TOKEN_BUDGET: int = 16_000_000
 DEFAULT_ROADMAP_REVIEW_INFRA_WAIT_HOURS: int = 6
 # The mode of a decision point in `roadmap.decisions` (ADR 0044, #4847).
 DecisionMode = Literal["off", "shadow", "rule", "on"]
+
+
+class EvaluateMode(StrEnum):
+    """Mode for the optional post-attempt evaluation step (#5525)."""
+
+    OFF = "off"
+    FAILURES = "failures"
+    SAMPLE = "sample"
+    ALL = "all"
+
+
+VALID_EVALUATE_MODES: Final[tuple[str, ...]] = tuple(m.value for m in EvaluateMode)
+DEFAULT_ROADMAP_EVALUATE: EvaluateMode = EvaluateMode.OFF
+DEFAULT_ROADMAP_EVALUATE_SAMPLE: float = 0.1
 DEFAULT_GH_MUTATION_MIN_INTERVAL_SECONDS: float = 1.0
 DEFAULT_GH_SECONDARY_RATE_WAIT: float = 60.0
 DEFAULT_GH_SECONDARY_MAX_CAP: float = 300.0

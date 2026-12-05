@@ -131,7 +131,8 @@ def generate(
         return
 
     print_info(
-        MESSAGES.docs.generating_docs.format(output_dir=f"[cyan]{target_dir}[/cyan]"), prefix=False
+        MESSAGES.docs.generating_docs.format(output_dir=f"[accent]{target_dir}[/accent]"),
+        prefix=False,
     )
     written = generator.write_all_docs(target_dir)
     for path in written:

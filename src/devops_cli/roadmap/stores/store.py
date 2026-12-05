@@ -53,6 +53,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from pydantic import ValidationError as MalformedRecordError
 
 from devops_cli.config.constants import (
+    CONST_ROADMAP_BRAIN_TRACKER_MARKER,
     CONST_ROADMAP_EPIC_LABEL,
     CONST_ROADMAP_OWNER_VALUES,
     CONST_ROADMAP_PRIORITY_VALUES,
@@ -206,6 +207,10 @@ class RefineRecordKey(StrEnum):
     CANNOT_BUILD = "refine.cannot_build"
     # The hash of resolve's answers that refine's last round read (#4806).
     RESOLVE_ANSWERS_HASH = "refine.resolve_answers_hash"
+    JOB = "refine.job"
+    JOB_AT = "refine.job_at"
+    JOB_DEADLINE = "refine.job_deadline"
+    JOB_RESULT = "refine.job_result"
 
 
 class JudgeVerdict(StrEnum):
@@ -255,6 +260,10 @@ class AlternativesRecordKey(StrEnum):
     FAILED_REASON = "alternatives.failed_reason"
     REFS = "alternatives.refs"
     BRAIN_USED = "alternatives.brain_used"
+    JOB = "alternatives.job"
+    JOB_AT = "alternatives.job_at"
+    JOB_DEADLINE = "alternatives.job_deadline"
+    JOB_RESULT = "alternatives.job_result"
 
 
 class StageRecordKey(StrEnum):
@@ -460,6 +469,9 @@ class ImplementRecordKey(StrEnum):
     SPEND = "implement.spend"
     SPEND_COUNTED = "implement.spend_counted"
     JOB = "implement.job"
+    JOB_AT = "implement.job_at"
+    JOB_DEADLINE = "implement.job_deadline"
+    JOB_RESULT = "implement.job_result"
     JOB_STATE = "implement.job_state"
     JOB_DIGEST = "implement.job_digest"
     CONTINUATIONS = "implement.continuations"
@@ -491,6 +503,10 @@ class IntakeRecordKey(StrEnum):
 
     JEV_SHADOW = "intake.jev_shadow"
     DUPLICATE_OF = "intake.duplicate_of"
+    JOB = "intake.job"
+    JOB_AT = "intake.job_at"
+    JOB_DEADLINE = "intake.job_deadline"
+    JOB_RESULT = "intake.job_result"
 
 
 class ConsolidateRecordKey(StrEnum):
@@ -1444,13 +1460,23 @@ def select_items(issues: Iterable[IssueRecord]) -> list[Item]:
     return sorted((item for item in items if item.priority is not None), key=lambda i: i.number)
 
 
+def is_brain_tracker_issue(issue: IssueRecord | Item) -> bool:
+    """Whether `issue` is the per-repository project brain tracker (`type/epic` + marker) (#4687)."""
+    return (
+        CONST_ROADMAP_EPIC_LABEL in issue.labels
+        and CONST_ROADMAP_BRAIN_TRACKER_MARKER in issue.body
+    )
+
+
 def select_candidates(issues: Iterable[IssueRecord]) -> list[Candidate]:
     """The Candidates among `issues`: the open issues of `roadmap_issues` with no Priority."""
     return sorted(
         (
             Candidate.model_validate(issue.model_dump(include=set(Candidate.model_fields)))
             for issue in roadmap_issues(issues)
-            if issue.state is GitHubState.OPEN and item_of(issue).priority is None
+            if issue.state is GitHubState.OPEN
+            and item_of(issue).priority is None
+            and not is_brain_tracker_issue(issue)
         ),
         key=lambda candidate: candidate.number,
     )
@@ -1779,7 +1805,7 @@ def install_roadmap_store(factory: StoreFactory) -> None:
 
     `get_roadmap_store(repo, runner=runner, listing=listing)` then returns
     `factory(repo, runner=runner, listing=listing)`. A test installs the in-memory store this way
-    (ADR 0007).
+    (ADR 0056).
     """
     global _INSTALLED_STORE_FACTORY
     _INSTALLED_STORE_FACTORY = factory
@@ -1875,6 +1901,7 @@ __all__ = [
     "get_roadmap_store",
     "has_installed_roadmap_store",
     "install_roadmap_store",
+    "is_brain_tracker_issue",
     "item_of",
     "milestone_edits",
     "milestone_order",

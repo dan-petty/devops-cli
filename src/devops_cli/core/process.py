@@ -312,6 +312,9 @@ type _TokenCacheKey = (
 )
 _github_tokens: dict[_TokenCacheKey, tuple[str, datetime | None]] = {}
 _git_lookup_failed = False
+# The permission keys whose failed renewal is already logged. A run of failed renewals logs once;
+# a renewal that works ends the run, so the next failure logs again (#8410).
+_renewal_failure_logged: set[_TokenCacheKey] = set()
 _GITHUB_TOKEN_LOCK = threading.Lock()
 _PHASE_TOKEN_PERMISSIONS: ContextVar[dict[str, str] | None] = ContextVar(
     "github_phase_token_permissions", default=None
@@ -529,6 +532,26 @@ def _resolve_session_token_target(
     return (identity_key, _permissions_key(permissions)), identity_key
 
 
+def _log_failed_renewal(
+    token_key: _TokenCacheKey,
+    failure: GitHubUnreadError | GitHubRateLimitError | None,
+    why: str,
+) -> None:
+    """Warn once for a run of failed renewals, with the error or the reason of the lookup. The
+    kept token serves, so the state of the session changes only when the run starts. The caller
+    holds `_GITHUB_TOKEN_LOCK`."""
+    if token_key in _renewal_failure_logged:
+        return
+    _renewal_failure_logged.add(token_key)
+    cause = str(failure) if failure is not None else why
+    detail = f" ({cause})" if cause else ""
+    logger.warning(
+        "The renewal of the GitHub token failed%s; the kept token serves until it expires",
+        detail,
+        exc_info=failure,
+    )
+
+
 def _fetch_and_store_session_token(
     token_key: _TokenCacheKey, installation_id: int | None
 ) -> tuple[str, str, GitHubRateLimitError | None]:
@@ -537,30 +560,32 @@ def _fetch_and_store_session_token(
     if held is not None and not _renewal_due(held[1]):
         return held[0], "", None
     rate_limit_error: GitHubRateLimitError | None = None
+    failure: GitHubUnreadError | GitHubRateLimitError | None = None
     reset_token = (
         _ACTIVE_INSTALLATION_ID.set(installation_id) if installation_id is not None else None
     )
     try:
         token, why, expires_at = _lookup_session_token()
-    except GitHubUnreadError:
+    except GitHubUnreadError as err:
         if not _kept_token(token_key):
             raise
+        failure = err
         token, why, expires_at = "", "", None
     except GitHubRateLimitError as err:
         rate_limit_error = err
         if not _kept_token(token_key):
             raise
+        failure = err
         token, why, expires_at = "", "", None
     finally:
         if reset_token is not None:
             _ACTIVE_INSTALLATION_ID.reset(reset_token)
     if token:
         _github_tokens[token_key] = (token, expires_at)
+        _renewal_failure_logged.discard(token_key)
         return token, "", rate_limit_error
     if kept := _kept_token(token_key):
-        logger.warning(
-            "The renewal of the GitHub token failed; the kept token serves until it expires"
-        )
+        _log_failed_renewal(token_key, failure, why)
         return kept, "", rate_limit_error
     return "", why, rate_limit_error
 
@@ -633,6 +658,7 @@ def reset_github_token() -> None:
     global _git_lookup_failed
     with _GITHUB_TOKEN_LOCK:
         _github_tokens.clear()
+        _renewal_failure_logged.clear()
         _git_lookup_failed = False
 
 

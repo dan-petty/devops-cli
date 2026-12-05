@@ -2,6 +2,45 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.301.0](https://github.com/dan-petty/devops-cli/compare/v0.300.0...v0.301.0) (2026-12-05)
+
+
+### Features
+
+* **roadmap:** recover stale item check-outs in poll ([#8630](https://github.com/dan-petty/devops-cli/issues/8630)) ([e04d345](https://github.com/dan-petty/devops-cli/commit/e04d345747ab7be15b7e706d863b175ea29e57ab))
+
+
+### Bug Fixes
+
+* **tests:** enforce the program allowlist and supersede ADR 0007 ([#5250](https://github.com/dan-petty/devops-cli/issues/5250)) ([#8678](https://github.com/dan-petty/devops-cli/issues/8678)) ([8e0f317](https://github.com/dan-petty/devops-cli/commit/8e0f3175b3c313713b7901741b588fab46cce611))
+
+## [0.300.0](https://github.com/dan-petty/devops-cli/compare/v0.299.1...v0.300.0) (2026-12-05)
+
+
+### Features
+
+* **docs:** generate the job result contract and the setting bounds ([#8633](https://github.com/dan-petty/devops-cli/issues/8633)) ([bcd173a](https://github.com/dan-petty/devops-cli/commit/bcd173a942f22224995efa5b40bc398ee8fedc3e))
+* **roadmap:** add daily project brain upkeep ([#4687](https://github.com/dan-petty/devops-cli/issues/4687)) ([#8604](https://github.com/dan-petty/devops-cli/issues/8604)) ([30fceec](https://github.com/dan-petty/devops-cli/commit/30fceec221cee742dfd949d5cebabcf61468020f))
+* **roadmap:** add optional post-attempt evaluation step ([#8632](https://github.com/dan-petty/devops-cli/issues/8632)) ([cb31d02](https://github.com/dan-petty/devops-cli/commit/cb31d02e55942a596fc4e35862b75629caf32e1a))
+
+
+### Bug Fixes
+
+* **ci:** add OCI index annotations to published containers ([#8728](https://github.com/dan-petty/devops-cli/issues/8728)) ([59b9146](https://github.com/dan-petty/devops-cli/commit/59b9146d529ea09b0ea076dba19a1e94acbfdb7d))
+* **telemetry:** log the cause of a failure at the right level ([#8603](https://github.com/dan-petty/devops-cli/issues/8603)) ([e0af994](https://github.com/dan-petty/devops-cli/commit/e0af994e24eec7bc5736fd48f54c16425a15f912))
+
+
+### Code Refactoring
+
+* **output:** move inline Rich markup to theme roles ([#4760](https://github.com/dan-petty/devops-cli/issues/4760)) ([#8582](https://github.com/dan-petty/devops-cli/issues/8582)) ([7845acc](https://github.com/dan-petty/devops-cli/commit/7845acc2fb27d5264263d198bcd45c1410ddf45a))
+
+## [0.299.1](https://github.com/dan-petty/devops-cli/compare/v0.299.0...v0.299.1) (2026-12-05)
+
+
+### Code Refactoring
+
+* **roadmap:** remove the digest clear of an implement stop ([#8180](https://github.com/dan-petty/devops-cli/issues/8180)) ([#8713](https://github.com/dan-petty/devops-cli/issues/8713)) ([34f15da](https://github.com/dan-petty/devops-cli/commit/34f15da3128f2d0874d04fd6543a2671d33ca2ba))
+
 ## [0.299.0](https://github.com/dan-petty/devops-cli/compare/v0.298.0...v0.299.0) (2026-12-05)
 
 

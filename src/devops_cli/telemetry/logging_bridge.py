@@ -9,12 +9,16 @@ import traceback
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Final, override
 
-from devops_cli.config.constants import CONST_COMMAND_RESULT_LOGGER
+from devops_cli.config.constants import (
+    CONST_COMMAND_RESULT_LOGGER,
+    CONST_K8S_CONFIGMAP_CHANGED_LOGGER,
+)
 from devops_cli.security.sanitizer import mask_secrets
 from devops_cli.telemetry.tracer import (
     _normalize_code_filepath,
     get_current_span_context,
 )
+from devops_cli.telemetry.usage_errors import USAGE_ERROR_LOGGER
 
 if TYPE_CHECKING:
     from opentelemetry._logs import LogRecord
@@ -196,9 +200,15 @@ def _resolve_exporter(
 
 _JOB_RESULT_LOGGER: Final[str] = "devops_cli.roadmap.job_result"
 # The loggers whose INFO records are events that the export keeps: the result line of a roadmap
-# job, and the record of a command that reported its own failure (#8408).
+# job, the record of a command that reported its own failure (#8408) and the record of a usage
+# error (#8410) and the record of a changed `devops-cli-config` (#8410).
 _INFO_EVENT_LOGGERS: Final[frozenset[str]] = frozenset(
-    {_JOB_RESULT_LOGGER, CONST_COMMAND_RESULT_LOGGER}
+    {
+        _JOB_RESULT_LOGGER,
+        CONST_COMMAND_RESULT_LOGGER,
+        USAGE_ERROR_LOGGER,
+        CONST_K8S_CONFIGMAP_CHANGED_LOGGER,
+    }
 )
 
 
@@ -245,6 +255,42 @@ class OTelLoggingHandler(logging.Handler):
             _LOG_RECURSION_GUARD.active = False
 
 
+_TELEMETRY_LOGGER: Final[str] = "devops_cli.telemetry"
+
+
+class _TelemetryLastResortHandler(logging.Handler):
+    """Print a record of `devops_cli.telemetry` where `logging.lastResort` would.
+
+    The bridge drops these records, so that a failed export cannot log into itself. A handler of
+    the root logger also stops `logging.lastResort`, so with the bridge alone on the root no reader
+    got a warning of the telemetry code, such as a full export queue (#8410). When another handler
+    of the logger chain, such as the JSON handler of the Service, writes the record, this handler
+    writes nothing.
+    """
+
+    @override
+    def emit(self, record: logging.LogRecord) -> None:
+        if logging.lastResort is None or record.levelno < logging.lastResort.level:
+            return
+        if not self._another_handler_writes(record):
+            logging.lastResort.handle(record)
+
+    def _another_handler_writes(self, record: logging.LogRecord) -> bool:
+        """Whether a handler of the chain from the logger of `record` up, other than this one, the
+        bridge and a null handler, takes the record at its level."""
+        current: logging.Logger | None = logging.getLogger(record.name)
+        while current is not None:
+            for each in current.handlers:
+                if (
+                    each is not self
+                    and not isinstance(each, OTelLoggingHandler | logging.NullHandler)
+                    and record.levelno >= each.level
+                ):
+                    return True
+            current = current.parent if current.propagate else None
+        return False
+
+
 def attach_otel_logging_handler(
     logger: logging.Logger | None = None,
     handler: OTelLoggingHandler | None = None,
@@ -252,6 +298,9 @@ def attach_otel_logging_handler(
     """Attach OTelLoggingHandler and TraceCorrelationFilter to the specified logger."""
     target = logger or logging.getLogger()
     attach_trace_correlation_filter(target)
+    telemetry = logging.getLogger(_TELEMETRY_LOGGER)
+    if not any(isinstance(h, _TelemetryLastResortHandler) for h in telemetry.handlers):
+        telemetry.addHandler(_TelemetryLastResortHandler())
     for h in target.handlers:
         if isinstance(h, OTelLoggingHandler):
             return h

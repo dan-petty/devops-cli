@@ -24,6 +24,7 @@ nothing.
 
 from __future__ import annotations
 
+from devops_cli.commands.roadmap_brain import brain_app
 from devops_cli.commands.roadmap_eval import eval_app
 from devops_cli.commands.roadmap_halt import halt_cmd
 from devops_cli.commands.roadmap_items import (
@@ -58,6 +59,7 @@ from devops_cli.core.cli import new_typer
 from devops_cli.lang import HELP
 
 app = new_typer(help=HELP.roadmap.app, no_args_is_help=True)
+app.add_typer(brain_app, name="brain", help=HELP.roadmap.brain_app)
 app.add_typer(eval_app, name="eval", help=HELP.roadmap.eval_app)
 app.add_typer(review_app, name="review", help=HELP.roadmap.review_app)
 app.add_typer(step_app, name="step", help=HELP.roadmap.step_app)

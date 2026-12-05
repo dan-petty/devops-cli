@@ -1,5 +1,5 @@
 """The review tools a review starts, faked at the tool executor's seam, and the
-`tool_executor_fake` fixture that installs the fake (#772, ADR 0007).
+`tool_executor_fake` fixture that installs the fake (#772, ADR 0056).
 
 The seam is `ToolExecutor` in `devops_cli.security.tool_executor`: code that runs a review tool
 takes an executor and calls `run(request)`. The real executor starts the tool in a bubblewrap

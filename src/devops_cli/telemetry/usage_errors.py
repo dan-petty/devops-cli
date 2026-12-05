@@ -56,10 +56,13 @@ _CLI_NAME: Final = re.compile(r"-[A-Za-z0-9]|(?:--?)?[a-z][a-z0-9]{0,19}(?:[-_][
 _TAG_ATTRIBUTE: Final = "devops_cli_usage_tag"
 _PATH_ATTRIBUTE: Final = "devops_cli_usage_command_path"
 _CI_MARKERS: Final = ("CI", "GITHUB_ACTIONS")
-_LOGGER: Final = logging.getLogger("devops_cli.usage")
+USAGE_ERROR_LOGGER: Final = "devops_cli.usage"
+_LOGGER: Final = logging.getLogger(USAGE_ERROR_LOGGER)
+# The record is an INFO event, and the level of the root logger would drop it.
+_LOGGER.setLevel(logging.INFO)
 _USAGE_ERROR_COUNT: int = 0
 # The record goes on to the handlers of the root logger, such as the OTLP log bridge. With no
-# handler of its own, a warning would go to `logging.lastResort`, which prints it on stderr.
+# handler of its own, a record would go to `logging.lastResort`, which prints it on stderr.
 _LOGGER.addHandler(logging.NullHandler())
 
 
@@ -184,7 +187,7 @@ def emit_usage_record(record: UsageErrorRecord, *, flush: bool = True) -> None:
         },
     )
     fields = record.model_dump(mode="json", exclude={"at"})
-    _LOGGER.warning(LOG_BODY, extra={f"usage.{key}": value for key, value in fields.items()})
+    _LOGGER.info(LOG_BODY, extra={f"usage.{key}": value for key, value in fields.items()})
     if flush:
         flush_tracer()
 

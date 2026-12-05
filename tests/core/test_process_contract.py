@@ -1,4 +1,4 @@
-"""Contract suite for the process runner edge: real DefaultProcessRunner and ProcessFake (#775, ADR 0007).
+"""Contract suite for the process runner edge: real DefaultProcessRunner and ProcessFake (#775, ADR 0056).
 
 Tests the promises of the process runner edge:
 - Sync and async subprocess execution return CompletedProcess with matching fields.

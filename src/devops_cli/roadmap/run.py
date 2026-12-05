@@ -107,6 +107,7 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_INHERIT_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_INTAKE_LIMIT,
     DEFAULT_ROADMAP_ONBOARD_INTERVAL_MINUTES,
+    DEFAULT_ROADMAP_RECOVER_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_REDELIVER_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_RELEASE_COMMENTS_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_STATUS_PAGE_INTERVAL_MINUTES,
@@ -910,6 +911,20 @@ def _run_split_adapter(
     return JobOutcome()
 
 
+def _run_recover_adapter(
+    store: RoadmapStore,
+    repo: str = "",
+    now: datetime | None = None,
+    **_: Any,
+) -> JobOutcome:
+    """Free stale or ended item check-outs against Kubernetes unit status (#5524)."""
+    from devops_cli.roadmap.checkout import recover_checkouts
+
+    if repo:
+        recover_checkouts(store, repo=repo, now=now)
+    return JobOutcome()
+
+
 def _run_stage_adapter(
     store: RoadmapStore,
     repo: str = "",
@@ -1267,6 +1282,12 @@ def _run_onboard_adapter(
 
 NO_MODEL_ROWS: tuple[JobRow, ...] = (
     JobRow(
+        name="recover",
+        interval=timedelta(minutes=DEFAULT_ROADMAP_RECOVER_INTERVAL_MINUTES),
+        runner=_run_recover_adapter,
+        first_run_due=True,
+    ),
+    JobRow(
         name="metrics",
         cadence=attrgetter("metrics"),
         runner=_run_metrics_adapter,
@@ -1405,7 +1426,7 @@ MODEL_ROWS: tuple[JobRow, ...] = (
         name="split",
         interval=timedelta(hours=6),
         runner=_run_split_adapter,
-        needs_clone=False,
+        needs_clone=True,
         first_run_due=True,
     ),
 )
@@ -1684,6 +1705,7 @@ def build_stub_table(
         include_alternatives if include_alternatives is not None else ("alternatives" in r)
     )
     kept = {
+        "recover": "recover" in r,
         "metrics": add_metrics,
         "refine": add_refine,
         "retitle": "retitle" in r,

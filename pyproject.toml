@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "devops-cli"
-version = "0.299.0"
+version = "0.301.0"
 
 description = "DevOps CLI for managing repos, SSH keys, Kubernetes, and more"
 requires-python = ">=3.14"
@@ -193,7 +193,8 @@ exclude = ["repos"]
 # with only `pass` or only `continue`). `[tool.ruff.lint.per-file-ignores]` lists the files that
 # have hits.
 # Log calls: LOG (the rules of the logging module), G004 (an f-string as the message), PLE1205
-# and PLE1206 (more or fewer arguments than the format of the message).
+# and PLE1206 (more or fewer arguments than the format of the message), TRY400 (`logger.error` in
+# an `except` block with no traceback: use `logger.exception` or `exc_info=True`, #8410).
 # SIM family left out: readability preference; SIM115 (unclosed file) kept.
 # C901 is the complexity cap of 10 (standard McCabe, #586).
 # PLR1702 caps a function at 4 nested blocks (#1876). It is a preview rule in Ruff 0.16, so lint
@@ -208,7 +209,7 @@ select = [
     "TID251",
     "PLE2502", "PLE2510", "PLE2512", "PLE2513", "PLE2514", "PLE2515",
     "BLE001", "S110", "S112",
-    "LOG", "G004", "PLE1205", "PLE1206",
+    "LOG", "G004", "PLE1205", "PLE1206", "TRY400",
 ]
 ignore = [
     "E501",      # ruff format owns line length
@@ -428,9 +429,10 @@ timeout_method = "signal"
 tmp_path_retention_policy = "failed"
 markers = [
     "bwrap: live sandbox tests requiring bubblewrap; a default run deselects them, -m bwrap (`make test-bwrap`) selects them, and they skip where bwrap is not installed",
+    "openspec_contract: live OpenSpec contract tests requiring the pinned openspec CLI; a default run deselects them, and -m openspec_contract (`make test-openspec`) selects them",
     "k8s: live cluster tests; a default run deselects them, and -m k8s selects them on a host with a reachable cluster",
     "record: live fixture recording tests; a default run deselects them, and -m record selects them",
-    "live: live tests requiring the named local tool binaries; skipped where a binary is not installed",
+    "live: live tests requiring the named local tool binaries; skipped where a binary is not installed; a live mark outside the allowlist fails collection",
     "real_sleep: marks tests allowed to perform real time.sleep (refuse-real-sleeps floor)",
     "process_table: process runner tests whose stop walks a real child tree with psutil, which then reads /proc/stat and /proc/<pid>/stat of the host",
     "unreachable: tests that exercise a refused endpoint before its fake lands",

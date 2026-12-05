@@ -102,8 +102,8 @@ def test_a_failed_placement_is_decided_again_after_the_fresh_candidates_and_its_
     held = tuple(model.asked[asked:])
     asked = len(model.asked)
     poll_round(store, tmp_path, now=NOW + timedelta(minutes=65), table=table)
-    assert (store.writes[:1], placed, held, tuple(model.asked[asked:])) == (
-        ["label_issue"],
+    assert (store.writes[:2], placed, held, tuple(model.asked[asked:])) == (
+        ["set_marks", "label_issue"],
         (False, True, True, True, True),
         tuple(titles[5:]),
         (titles[0],),

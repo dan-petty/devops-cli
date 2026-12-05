@@ -57,6 +57,7 @@ from devops_cli.k8s.logql import query_loki_metrics
 from devops_cli.lang import MESSAGES
 from devops_cli.models.prometheus import PrometheusQueryResult, PrometheusSeries
 from devops_cli.prometheus.client import PrometheusClient
+from devops_cli.roadmap.attempt_evaluation import EVALUATION_LINE_PREFIX
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.job_grade import (
     MIN_ATTEMPTS,
@@ -128,6 +129,7 @@ class GradeQueryKind(StrEnum):
     TOOL_CALLS = "tool_calls"
     TOOL_ERRORS = "tool_errors"
     FAILED_CHECKS = "failed_checks"
+    EVALUATION_CAUSES = "causes"
 
 
 class ModelQueryKind(StrEnum):
@@ -295,11 +297,12 @@ class GradeQuery:
 TREND_WINDOWS: Final = (GradeWindow.H24, GradeWindow.H6)
 _EFFORT_ORDER: Final[tuple[str, ...]] = ("low", "medium", "high", "none")
 _VALID_EFFORTS: Final[frozenset[str]] = frozenset(_EFFORT_ORDER)
-_TOP_CLASSES: Final = 3
-_MIN_VERSION_ATTEMPTS: Final = 10
-_BROKEN_ATTEMPTS: Final = 5
-_INFRA_ATTEMPTS: Final = 10
-_INFRA_SHARE: Final = 0.20
+TOP_CLASSES: Final = 3
+MIN_VERSION_ATTEMPTS: Final = 10
+BROKEN_ATTEMPTS: Final = 5
+_MIN_EVALUATION_ATTEMPTS: Final = 5
+INFRA_ATTEMPTS: Final = 10
+INFRA_SHARE: Final = 0.20
 
 # The streams of the result lines (`docs/roadmap/job-success.md`), by the container of each unit
 # that writes them: the Service, a stage Job (#4559, on the containers `prepare` and `publish`
@@ -309,10 +312,11 @@ _INFRA_SHARE: Final = 0.20
 # that OpenTelemetry exports has no label `namespace`, so no line counts twice (#5556).
 RESULT_LINE_SELECTOR: Final = '{namespace="devops", container=~"service|stage|prepare|publish"}'
 # The base of each query that reads the result lines, also on the dashboard: the Service logs a
-# line as JSON with the line in `message`, and a Job pod logs the plain line. `json` gives the
-# message, or an error label for a plain line, which `drop` removes so that Loki does not refuse
-# the query. `line_format` then gives the message, or the full line, and the filter keeps only a
-# line that starts with the prefix: a line that the field parse does not match still counts.
+# line as JSON with the line in `message`, and a Job pod does the same. `json` gives the
+# message. The fallback keeps an old plain line readable: it gets an error label, which `drop`
+# removes so that Loki does not refuse the query. `line_format` then gives the message, or the
+# full line, and the filter keeps only a line that starts with the prefix: a line that the field
+# parse does not match still counts.
 RESULT_LINES: Final = (
     f'{RESULT_LINE_SELECTOR} |= "{LINE_PREFIX}" | json message '
     "| drop __error__, __error_details__ "
@@ -328,6 +332,10 @@ _FIELDS: Final = (
 # The fields of a line with its item, for the `drafted` lines of implement (#6559) and the
 # item cohort funnel (#5494).
 ITEM_FIELDS: Final = _FIELDS.replace(r"item=\S+ ", r"item=#?(?P<item>[0-9]+) ")
+_EVALUATION_FIELDS: Final = (
+    rf"^{EVALUATION_LINE_PREFIX} job=(?P<roadmap_job>\S+) repo=(?P<repo>\S+) "
+    r".* outcome=ok .* cause=(?P<cause>\S+)"
+)
 _ITEM_FIELDS: Final = ITEM_FIELDS
 _KEY: Final = "roadmap_job, repo"
 # The counts of each efficiency query: the count of the line and the LogQL of the range.
@@ -365,6 +373,7 @@ _COUNT_KINDS: Final = frozenset(
         GradeQueryKind.WATCH_STOPS,
         GradeQueryKind.TOOL_CALLS,
         GradeQueryKind.TOOL_ERRORS,
+        GradeQueryKind.EVALUATION_CAUSES,
     }
 )
 _TOP_FAILING_TOOLS: Final = 3
@@ -544,6 +553,16 @@ class WindowGrade(BaseModel):
     infra_share: float | None = Field(description="Infrastructure cuts / all attempts")
 
 
+class CauseShare(BaseModel):
+    """Share of evaluated attempts assigned to one cause (#5525)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    cause: str = Field(description="Sanitized cause answer from the evaluation step")
+    count: int = Field(description="Evaluated attempts assigned this cause")
+    share: float = Field(description="Share of evaluated attempts for this job")
+
+
 class WorkflowGrade(BaseModel):
     """The report of one workflow and repository."""
 
@@ -618,6 +637,10 @@ class WorkflowGrade(BaseModel):
         default_factory=list,
         description="Per-engine rows when result lines record `engine=` (#7269)",
     )
+    cause_shares: list[CauseShare] = Field(
+        default_factory=list,
+        description="Cause shares when at least 5 attempts were evaluated (#5525)",
+    )
 
 
 class ModelRecommendation(BaseModel):
@@ -688,6 +711,10 @@ class GradeReport(BaseModel):
         description="Reason the GitHub verdict read failed, or None when verdicts were read or "
         "no bot is set",
     )
+    evaluation_causes: dict[str, list[CauseShare]] = Field(
+        default_factory=dict,
+        description="Evaluation cause shares for jobs with 5 or more evaluated attempts (#5525)",
+    )
 
 
 @dataclass(frozen=True)
@@ -753,6 +780,21 @@ class VerdictRead:
             and pull.repo.casefold() == repo.casefold()
         ]
         return max(found, key=lambda pull: pull.number) if found else None
+
+
+def _evaluation_lines(repo: RepoRef | None) -> str:
+    """Log pipeline selecting successful `roadmap job evaluation:` lines with causes (#5525)."""
+    pipeline = (
+        f'{RESULT_LINE_SELECTOR} |= "{EVALUATION_LINE_PREFIX}" | json message '
+        "| drop __error__, __error_details__ "
+        '| line_format "{{ or .message __line__ }}" '
+        f'|~ "^{EVALUATION_LINE_PREFIX} " '
+        '|~ " outcome=ok " |~ " cause=\\\\S+" '
+        f"| regexp `{_EVALUATION_FIELDS}`"
+    )
+    if repo is not None:
+        pipeline += f" | repo=~`(?i){re.escape(repo.display)}`"
+    return pipeline
 
 
 def _lines(repo: RepoRef | None, fields: str = _FIELDS) -> str:
@@ -831,6 +873,10 @@ def _query_expr(kind: GradeQueryKind, duration: str, repo: RepoRef | None) -> st
                 r"| regexp ` tool_error_class=(?P<tool_error_class>\S+)` "
                 f"| keep {keep}, tool_errors | unwrap tool_errors [{duration}]))"
             )
+        case GradeQueryKind.EVALUATION_CAUSES:
+            elines = _evaluation_lines(repo)
+            by = f"{_KEY}, cause"
+            return f"sum by ({by}) (count_over_time({elines} | keep {by} [{duration}]))"
         case _:
             count, template = _EFFICIENCY[kind]
             unwrapped = (
@@ -1030,7 +1076,7 @@ def _classes(answer: PrometheusQueryResult) -> dict[_Key, list[ClassCount]]:
         key: [
             ClassCount(failure_class=name, attempts=attempts)
             for name, attempts in sorted(classes.items(), key=lambda item: (-item[1], item[0]))[
-                :_TOP_CLASSES
+                :TOP_CLASSES
             ]
         ]
         for key, classes in counted.items()
@@ -1125,9 +1171,9 @@ def _signals(
     broken = trend[GradeWindow.H6]
     infra = trend[GradeWindow.H24]
     signals = []
-    if broken.attempts >= _BROKEN_ATTEMPTS and broken.successes == 0:
+    if broken.attempts >= BROKEN_ATTEMPTS and broken.successes == 0:
         signals.append(GradeSignal.BROKEN)
-    if infra.all_attempts >= _INFRA_ATTEMPTS and infra.infra / infra.all_attempts > _INFRA_SHARE:
+    if infra.all_attempts >= INFRA_ATTEMPTS and infra.infra / infra.all_attempts > INFRA_SHARE:
         signals.append(GradeSignal.INFRA)
     if under_normal:
         signals.append(GradeSignal.UNDER_NORMAL)
@@ -1208,6 +1254,27 @@ class _Answers:
     watch_stops: Counter[_Delivery]
     tool_calls: dict[_Key, dict[str, int]]
     tool_errors: dict[_Key, list[_ToolErrorEntry]]
+    evaluation_causes: dict[_Key, list[CauseShare]]
+
+
+def _evaluation_causes(answer: PrometheusQueryResult) -> dict[_Key, list[CauseShare]]:
+    """Aggregate evaluation causes per job+repo when >= 5 evaluated attempts exist (#5525)."""
+    counted: dict[_Key, Counter[str]] = defaultdict(Counter)
+    for series in answer.series:
+        cause = series.labels.get("cause", "")
+        count = round(_number(series.value))
+        if cause and count > 0:
+            counted[_key(series.labels)][cause] += count
+    out: dict[_Key, list[CauseShare]] = {}
+    for key, causes in counted.items():
+        total = sum(causes.values())
+        if total < _MIN_EVALUATION_ATTEMPTS:
+            continue
+        out[key] = [
+            CauseShare(cause=name, count=cnt, share=round(cnt / total, 4))
+            for name, cnt in sorted(causes.items(), key=lambda item: (-item[1], item[0]))
+        ]
+    return out
 
 
 def _drafted(answer: PrometheusQueryResult) -> list[_Drafted]:
@@ -1406,6 +1473,7 @@ def _parse(window: GradeWindow, answers: Mapping[str, PrometheusQueryResult]) ->
         watch_stops=_watch_stops(answer(GradeQueryKind.WATCH_STOPS)),
         tool_calls=_tool_call_totals(answer(GradeQueryKind.TOOL_CALLS)),
         tool_errors=_tool_error_rows(answer(GradeQueryKind.TOOL_ERRORS)),
+        evaluation_causes=_evaluation_causes(answer(GradeQueryKind.EVALUATION_CAUSES)),
     )
 
 
@@ -1531,7 +1599,7 @@ def _workflow(
                 [e for e in key_entries if e.version == version],
             )
             for version, version_counts in sorted(parsed.versions.get(key, {}).items())
-            if version_counts.all_attempts >= _MIN_VERSION_ATTEMPTS
+            if version_counts.all_attempts >= MIN_VERSION_ATTEMPTS
         ],
         trend=[_window_grade(at, trend[at]) for at in TREND_WINDOWS],
         signals=_signals(trend, under_normal=under_normal, efficiency_breaches=eff_breaches),
@@ -1552,6 +1620,7 @@ def _workflow(
         ),
         efforts=list(efforts),
         engines=list(engines),
+        cause_shares=parsed.evaluation_causes.get(key, []),
     )
 
 
@@ -1724,7 +1793,7 @@ def _build_model_rows(
         top_classes = [
             ClassCount(failure_class=name, attempts=attempts)
             for name, attempts in sorted(raw_classes.items(), key=lambda item: (-item[1], item[0]))[
-                :_TOP_CLASSES
+                :TOP_CLASSES
             ]
         ]
         p50 = p50_map.get(key)
@@ -1929,38 +1998,44 @@ def build_grade_report(
         answers.get(f"{EngineQueryKind.SECONDS_SUM}@{window}")
         or PrometheusQueryResult(status="success", series=[])
     )
+    workflow_rows = [
+        _workflow(
+            key,
+            parsed,
+            verdicts,
+            judge_outcomes,
+            folded_plan_outcomes,
+            efforts=_build_effort_grades(efforts_by_key.get(key, {})),
+            engines=_build_engine_grades(
+                engines_by_key.get(key, {}),
+                engine_fp.get(key, {}),
+                engine_tokens.get(key, {}),
+                engine_seconds.get(key, {}),
+                key[1],
+                folded_engine_outcomes,
+            ),
+            baseline=(
+                baselines.get((key[0], (key[1] or "").casefold()))
+                if baselines is not None
+                else None
+            ),
+        )
+        for key in keys
+    ]
     return GradeReport(
         window=window,
         repo=repo.display if repo is not None else None,
         loki_url=loki_url,
-        workflows=[
-            _workflow(
-                key,
-                parsed,
-                verdicts,
-                judge_outcomes,
-                folded_plan_outcomes,
-                efforts=_build_effort_grades(efforts_by_key.get(key, {})),
-                engines=_build_engine_grades(
-                    engines_by_key.get(key, {}),
-                    engine_fp.get(key, {}),
-                    engine_tokens.get(key, {}),
-                    engine_seconds.get(key, {}),
-                    key[1],
-                    folded_engine_outcomes,
-                ),
-                baseline=(
-                    baselines.get((key[0], (key[1] or "").casefold()))
-                    if baselines is not None
-                    else None
-                ),
-            )
-            for key in keys
-        ],
+        workflows=workflow_rows,
         models=model_rows,
         verdict_bot=verdicts.bot if verdicts is not None else None,
         verdict_partial_score=verdicts.partial_score if verdicts is not None else None,
         verdict_error=verdict_error,
+        evaluation_causes={
+            row.job if row.repo is None else f"{row.job} {row.repo}": row.cause_shares
+            for row in workflow_rows
+            if row.cause_shares
+        },
     )
 
 
@@ -2279,12 +2354,19 @@ def _plan_outcome_line(po: PlanOutcomeSummary) -> str:
     )
 
 
+def _cause_shares_lines(cause_shares: Sequence[CauseShare]) -> list[str]:
+    if not cause_shares:
+        return []
+    causes = ", ".join(f"{item.cause} {item.share:.2f} ({item.count})" for item in cause_shares)
+    return [MESSAGES.roadmap.grades_causes.format(causes=causes)]
+
+
 def _signal_lines(row: WorkflowGrade) -> list[str]:
     texts = MESSAGES.roadmap
     signal_texts = {
-        GradeSignal.BROKEN: texts.grades_signal_broken.format(attempts=_BROKEN_ATTEMPTS),
+        GradeSignal.BROKEN: texts.grades_signal_broken.format(attempts=BROKEN_ATTEMPTS),
         GradeSignal.INFRA: texts.grades_signal_infra.format(
-            share=_INFRA_SHARE, attempts=_INFRA_ATTEMPTS
+            share=INFRA_SHARE, attempts=INFRA_ATTEMPTS
         ),
         GradeSignal.UNDER_NORMAL: texts.grades_signal_under_normal.format(
             ratio=_ratio_text(row.measure.ratio),
@@ -2324,6 +2406,7 @@ def _failure_detail_lines(row: WorkflowGrade) -> list[str]:
     if row.failed_checks:
         checks = ", ".join(f"{item.check} {item.attempts}" for item in row.failed_checks)
         lines.append(texts.grades_failed_checks.format(checks=checks))
+    lines.extend(_cause_shares_lines(row.cause_shares))
     return lines
 
 
@@ -2601,10 +2684,16 @@ def _verdict_lines(report: GradeReport) -> list[str]:
 
 
 __all__ = [
+    "BROKEN_ATTEMPTS",
+    "INFRA_ATTEMPTS",
+    "INFRA_SHARE",
     "ITEM_FIELDS",
+    "MIN_VERSION_ATTEMPTS",
     "RESULT_LINES",
     "RESULT_LINE_SELECTOR",
+    "TOP_CLASSES",
     "TREND_WINDOWS",
+    "CauseShare",
     "ClassCount",
     "Efficiency",
     "EffortGrade",

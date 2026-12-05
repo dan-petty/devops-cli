@@ -315,14 +315,14 @@ def format_finding_status_badge(
         return _FINDING_STATUS_MARKUP_MAP["MITIGATED"]
     if verified and norm != "MITIGATED":
         return _FINDING_STATUS_MARKUP_MAP["VERIFIED"]
-    return _FINDING_STATUS_MARKUP_MAP.get(norm, f"[dim]{MESSAGES.badges.unverified}[/dim]")
+    return _FINDING_STATUS_MARKUP_MAP.get(norm, f"[muted]{MESSAGES.badges.unverified}[/muted]")
 
 
 def format_review_recommendation(recommendation: str) -> str:
     """Format persona review recommendation verdict badge."""
     rec_upper = recommendation.strip().upper()
-    color = RECOMMENDATION_COLOR_MAP.get(rec_upper, "white")
-    return f"[{color} bold]{rec_upper}[/{color} bold]"
+    color = RECOMMENDATION_COLOR_MAP.get(rec_upper, "muted")
+    return f"[bold][{color}]{rec_upper}[/{color}][/bold]"
 
 
 def format_code_span(text: str, color: str = DEFAULT_CODE_SPAN_COLOR) -> str:

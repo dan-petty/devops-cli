@@ -497,6 +497,17 @@ def _delete_pod(name: str, namespace: str, context: str | None) -> str | None:
     return None if code == 0 else (stderr.strip() or f"exit code {code}")
 
 
+def _delete_pod_after_error(name: str, namespace: str, context: str | None) -> None:
+    """Delete the pod of a probe that stopped with an error. The error goes on to the caller, so
+    a pod that stays is a second fault that has its own error record: no handler of the probe
+    error reads it."""
+    failure = _delete_pod(name, namespace, context)
+    if failure:
+        logger.error(
+            ERRORS.k8s.probe_pod_not_deleted.format(pod=name, namespace=namespace, detail=failure)
+        )
+
+
 def probe_from_pod(
     *,
     namespace: str,
@@ -529,13 +540,7 @@ def probe_from_pod(
             for target in targets
         ]
     except BaseException:
-        failure = _delete_pod(name, namespace, context)
-        if failure:
-            logger.error(
-                ERRORS.k8s.probe_pod_not_deleted.format(
-                    pod=name, namespace=namespace, detail=failure
-                )
-            )
+        _delete_pod_after_error(name, namespace, context)
         raise
     failure = _delete_pod(name, namespace, context)
     if failure:
@@ -611,13 +616,7 @@ def probe_http_from_pod(
             name, namespace, url, method, headers or (), wait, timeout, context
         )
     except BaseException:
-        failure = _delete_pod(name, namespace, context)
-        if failure:
-            logger.error(
-                ERRORS.k8s.probe_pod_not_deleted.format(
-                    pod=name, namespace=namespace, detail=failure
-                )
-            )
+        _delete_pod_after_error(name, namespace, context)
         raise
     failure = _delete_pod(name, namespace, context)
     if failure:

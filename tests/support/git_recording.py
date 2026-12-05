@@ -1,4 +1,4 @@
-"""The real git's answers, recorded over the scenarios, which `GitFake` replays (#2146, ADR 0007).
+"""The real git's answers, recorded over the scenarios, which `GitFake` replays (#2146, ADR 0056).
 
 `record_scenario` runs a scenario of `tests/support/git_scenarios.py` in a scratch directory with
 the real git: `ws.git` builds the repository, and every git command that the code of `src/`

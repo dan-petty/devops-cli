@@ -114,11 +114,11 @@ class ReviewMessages:
         "Cannot write the session's files, so the verdict was not recorded: {error}"
     )
     suppressions_cover_changes: str = (
-        "[bold yellow]{count} review.toml suppression(s) cover files this change touches; "
-        "check that each reason still holds:[/bold yellow]"
+        "[bold][status.warn]{count} review.toml suppression(s) cover files this change touches; "
+        "check that each reason still holds:[/status.warn][/bold]"
     )
     suppression_covers_change: str = (
-        "  • [cyan]{rule}[/cyan] on [cyan]{path}[/cyan] (expires {expiry}): {reason}"
+        "  • [accent]{rule}[/accent] on [accent]{path}[/accent] (expires {expiry}): {reason}"
     )
     suppression_never_expires: str = "never"
     sessions_counted: str = (
@@ -139,9 +139,11 @@ class ReviewMessages:
     exported_findings: str = "Appended {count} {status} finding(s) → [bold]{path}[/bold]"
     index_out_of_bounds: str = "Index out of bounds (1-{max_index})"
     table_title_findings: str = "Code Review Findings"
-    table_title_dependencies: str = "[bold yellow]External Dependencies Audit[/bold yellow]"
+    table_title_dependencies: str = (
+        "[bold][status.warn]External Dependencies Audit[/status.warn][/bold]"
+    )
     table_title_network_references: str = (
-        "[bold yellow]Network & Egress References Audit[/bold yellow]"
+        "[bold][status.warn]Network & Egress References Audit[/status.warn][/bold]"
     )
     summary: str = "[bold]Summary[/bold]"
     rules_test_passed: str = (
@@ -282,7 +284,7 @@ class AIMessages:
     test_success: str = "✓ {reply}"
     test_failed: str = "✗ Failed: {exc}"
     testing_ollama_servers: str = (
-        "Testing Ollama servers ({count}) | model: [cyan]{model}[/cyan]..."
+        "Testing Ollama servers ({count}) | model: [accent]{model}[/accent]..."
     )
     ollama_endpoint_pass: str = (
         "  [accent]{url}[/accent]: [status.ok]✓ {ans}[/status.ok] [muted]({wall})[/muted]"
@@ -316,7 +318,7 @@ class AIMessages:
     resume_dry_run: str = "[DRY RUN] Flag not cleared: {badge}"
     constellation_title: str = "Agent Constellation Fleet"
     constellation_flag_only: str = (
-        "[dim]This flag records intent only: no running task reads it.[/dim]"
+        "[muted]This flag records intent only: no running task reads it.[/muted]"
     )
     hosted_model_unpriced: str = (
         "genai-prices and the price overrides hold no price for model {model} under provider "
@@ -572,6 +574,7 @@ class GeneralMessages:
         "(DEVOPS_CLI_AI_ALLOW_PRIVATE_NETWORK=true); other URLs must be public."
     )
     elapsed_time: str = "Elapsed: {elapsed}"
+    command_declined: str = "Aborted!"
 
 
 @dataclass(frozen=True)
@@ -607,13 +610,13 @@ class RepoMessages:
     no_org_configured: str = (
         "No GitHub organisation configured. Set github.default_org or pass an org name."
     )
-    cloning_org_repos: str = "Cloning [bold]{count}[/bold] repos into [dim]{dest}[/dim]"
+    cloning_org_repos: str = "Cloning [bold]{count}[/bold] repos into [muted]{dest}[/muted]"
     already_cloned: str = "Already cloned at {dest}"
     invalid_dest_path: str = "Invalid repository destination path."
     invalid_url_hyphen: str = "Invalid repository URL: must not start with a hyphen."
     no_repos_found: str = "No repositories found."
     done: str = "Done."
-    cloning_repo: str = "Cloning [dim]{url}[/dim] → [dim]{dest}[/dim]"
+    cloning_repo: str = "Cloning [muted]{url}[/muted] → [muted]{dest}[/muted]"
     already_exists: str = "Repository already exists at {dest}"
     repos_dir_not_found: str = "Repos directory not found: {root}"
     skip_path_traversal: str = "skip {name} (path traversal detected)"
@@ -754,8 +757,10 @@ class K8sMessages:
         "'devops config set grafana.password', or adopt it from the cluster with "
         "'devops k8s push-secrets'."
     )
-    current_context: str = "Current Kubernetes context: [bold cyan]{context}[/bold cyan]"
-    switched_context: str = "✓ Switched to Kubernetes context: [bold green]{context}[/bold green]"
+    current_context: str = "Current Kubernetes context: [bold][accent]{context}[/accent][/bold]"
+    switched_context: str = (
+        "✓ Switched to Kubernetes context: [bold][status.ok]{context}[/status.ok][/bold]"
+    )
     no_contexts_found: str = "No Kubernetes contexts found in Kubeconfig."
     cluster_not_reachable: str = "Kubernetes cluster is not reachable."
     tunnel_started: str = (
@@ -785,8 +790,8 @@ class K8sMessages:
     proxy_service_check_failed: str = (
         "Did not write {key}: the check of {address} through the API server failed: {error}"
     )
-    start_minikube_tip: str = "Start it with: [cyan]minikube start --driver=docker --cni=calico --addons=storage-provisioner-rancher[/cyan]"
-    starting_minikube: str = "[bold cyan]Starting minikube cluster...[/bold cyan]"
+    start_minikube_tip: str = "Start it with: [accent]minikube start --driver=docker --cni=calico --addons=storage-provisioner-rancher[/accent]"
+    starting_minikube: str = "[bold][accent]Starting minikube cluster...[/accent][/bold]"
     failed_start_minikube: str = "Failed to start minikube cluster."
     minikube_not_running: str = (
         "minikube is not running. Start with: "
@@ -799,8 +804,8 @@ class K8sMessages:
     kube_linter_passed: str = "Kube-linter audit passed: no security warnings."
     kube_linter_not_run: str = "Kube-linter audit {status}: {reason}. The manifest was not audited, so the check did not pass."
     kube_linter_tree: str = (
-        "[dim]Executing Kube-linter on the builds of {count} sources of the Argo CD "
-        "Applications of '{root}'...[/dim]"
+        "[muted]Executing Kube-linter on the builds of {count} sources of the Argo CD "
+        "Applications of '{root}'...[/muted]"
     )
     kube_linter_charts_left_out: str = (
         "Not linted (--no-charts): {count} Helm chart sources: {names}."
@@ -814,7 +819,7 @@ class K8sMessages:
         "SLO."
     )
     kubeconform_not_run: str = "Kubeconform validation {status}: {reason}. kubeconform validated no manifest, so the check did not pass."
-    polaris_executing: str = "[dim]Executing Polaris K8s cluster audit...[/dim]"
+    polaris_executing: str = "[muted]Executing Polaris K8s cluster audit...[/muted]"
     polaris_config: str = "Polaris reads the config '{path}' merged with its default checks."
     polaris_passed: str = "Polaris cluster audit passed: no failed checks."
     polaris_not_run: str = (
@@ -914,7 +919,7 @@ class K8sMessages:
     rbac_cluster_scope: str = "(cluster)"
     generating_homelab_tls: str = "[bold]Generating Homelab TLS certificate bundle...[/bold]"
     applying_tls_secret: str = (
-        "[bold]Applying TLS secret '[cyan]{secret}[/cyan]' across cluster namespaces...[/bold]"
+        "[bold]Applying TLS secret '[accent]{secret}[/accent]' across cluster namespaces...[/bold]"
     )
     validating_manifests: str = (
         "Validating Kubernetes manifests at '{path}' (k8s: {k8s_version})..."
@@ -1334,7 +1339,7 @@ class AnalyzeMessages:
         "one comparison: the analysis holds these files and can miss other files of the pull "
         "request."
     )
-    saved_metadata: str = "✓ Analysis metadata saved to [cyan]{path}[/cyan]"
+    saved_metadata: str = "✓ Analysis metadata saved to [accent]{path}[/accent]"
     would_save_metadata: str = "[status.warn][dry-run][/status.warn] Would write analysis metadata to: [accent]{path}[/accent]"
     analysis_complete: str = "\n[status.ok]Analysis Complete:[/status.ok] [accent]{title}[/accent]"
     lbl_target: str = "[heading]Target:[/heading]"
@@ -1726,7 +1731,7 @@ class InfraMessages:
 
 @dataclass(frozen=True)
 class TfMessages:
-    init_header: str = "Initializing OpenTofu in [cyan]{path}[/cyan]..."
+    init_header: str = "Initializing OpenTofu in [accent]{path}[/accent]..."
     table_title_graph: str = "IaC Resource Dependency Graph: {directory}"
     table_title_blast_radius: str = "Blast Radius: {address}"
     table_title_drift: str = "Configuration Drift: {directory}"
@@ -1741,16 +1746,16 @@ class TfMessages:
     drift_failed_checks: str = "Failed checks ({count}): {checks}"
     drift_unknown_checks: str = "Unknown checks ({count}): {checks}"
     init_success: str = "✓ OpenTofu initialization successful."
-    plan_header: str = "Running OpenTofu plan for [cyan]{path}[/cyan]..."
+    plan_header: str = "Running OpenTofu plan for [accent]{path}[/accent]..."
     plan_success: str = "✓ OpenTofu plan completed."
-    apply_header: str = "Applying OpenTofu configuration in [cyan]{path}[/cyan]..."
+    apply_header: str = "Applying OpenTofu configuration in [accent]{path}[/accent]..."
     apply_success: str = "✓ OpenTofu apply completed successfully."
-    destroy_header: str = "Destroying OpenTofu resources in [cyan]{path}[/cyan]..."
+    destroy_header: str = "Destroying OpenTofu resources in [accent]{path}[/accent]..."
     destroy_success: str = "✓ OpenTofu destroy completed."
-    output_header: str = "Retrieving OpenTofu outputs from [cyan]{path}[/cyan]..."
-    validate_header: str = "Validating OpenTofu configuration in [cyan]{path}[/cyan]..."
+    output_header: str = "Retrieving OpenTofu outputs from [accent]{path}[/accent]..."
+    validate_header: str = "Validating OpenTofu configuration in [accent]{path}[/accent]..."
     validate_success: str = "✓ OpenTofu configuration is valid."
-    fmt_header: str = "Formatting OpenTofu files in [cyan]{path}[/cyan]..."
+    fmt_header: str = "Formatting OpenTofu files in [accent]{path}[/accent]..."
     fmt_success: str = "✓ OpenTofu files formatted."
     binary_not_found: str = (
         "Neither 'tofu' nor 'terraform' was found in PATH. "
@@ -1758,7 +1763,7 @@ class TfMessages:
     )
     dir_not_found: str = "OpenTofu directory '{path}' does not exist."
     deploy_cloud_header: str = (
-        "Deploying {provider} cloud infrastructure from [cyan]{path}[/cyan]..."
+        "Deploying {provider} cloud infrastructure from [accent]{path}[/accent]..."
     )
     deploy_cloud_success: str = "✓ {provider} cloud infrastructure deployed successfully."
     deploy_cloud_dir_not_found: str = (
@@ -1776,7 +1781,7 @@ class TfMessages:
         "to confirm it."
     )
     deploy_cloud_confirm_empty_state: str = "Deploy from empty state anyway?"
-    converge_header: str = "Converging [cyan]{root}[/cyan]..."
+    converge_header: str = "Converging [accent]{root}[/accent]..."
     converge_move_skip: str = "{repo}: {reason}: skip"
     converge_move_found: str = "{repo}: the ruleset {ruleset} holds: {rules}"
     converge_move_done: str = "{repo}: removed the rules from main. Backup: {backup}"
@@ -2130,14 +2135,12 @@ class DryRunMessages:
 class TelemetryMessages:
     status_title: str = "OpenTelemetry Observability Status"
     port_forward_tip: str = (
-        "[dim]Port-forward if running in cluster: devops k8s port-forward otel[/dim]"
+        "[muted]Port-forward if running in cluster: devops k8s port-forward otel[/muted]"
     )
-    view_traces_tempo: str = "\n[dim]To query traces via Tempo HTTP API: {url}[/dim]"
-    emitting_span: str = (
-        "[bold]Emitting test trace span '[cyan]{name}[/cyan]' to [cyan]{endpoint}[/cyan]...[/bold]"
-    )
-    span_emitted_success: str = "Test span emitted successfully! (Span ID: [cyan]{span_id}[/cyan], Duration: {elapsed_ms:.1f}ms)"
-    view_tempo_service: str = "[dim]Query in Tempo: {url} (Service: {service})[/dim]"
+    view_traces_tempo: str = "\n[muted]To query traces via Tempo HTTP API: {url}[/muted]"
+    emitting_span: str = "[bold]Emitting test trace span '[accent]{name}[/accent]' to [accent]{endpoint}[/accent]...[/bold]"
+    span_emitted_success: str = "Test span emitted successfully! (Span ID: [accent]{span_id}[/accent], Duration: {elapsed_ms:.1f}ms)"
+    view_tempo_service: str = "[muted]Query in Tempo: {url} (Service: {service})[/muted]"
     tempo_api_link: str = "[bold]Tempo HTTP API:[/bold] [link={url}]{url}[/link]"
     profile_devops_only: str = (
         "telemetry profile runs only a devops-cli command, whose first word is 'devops' "
@@ -2197,7 +2200,7 @@ class ScanMessages:
 
 @dataclass(frozen=True)
 class RAGMessages:
-    operation_cancelled: str = "[dim]Operation cancelled.[/dim]"
+    operation_cancelled: str = "[muted]Operation cancelled.[/muted]"
     reset_cache_success: str = "Reset local indexing cache"
     cannot_connect_qdrant: str = (
         "Cannot connect to Qdrant at [bold]{url}[/bold]\n"
@@ -2205,13 +2208,13 @@ class RAGMessages:
     )
     searching_qdrant: str = "Searching Qdrant ({coll}) for query: '{query}' (limit: {limit})..."
     indexing_complete: str = (
-        "Indexing complete! Indexed [cyan]{indexed}[/cyan] file(s), "
-        "upserted [cyan]{chunks}[/cyan] chunk(s)"
+        "Indexing complete! Indexed [accent]{indexed}[/accent] file(s), "
+        "upserted [accent]{chunks}[/accent] chunk(s)"
         "{removed} (skipped {skipped} unchanged files)."
     )
     kb_indexing_complete: str = (
-        "Knowledge Base indexing complete! Indexed [cyan]{files}[/cyan] KB file(s), "
-        "upserted [cyan]{chunks}[/cyan] chunk(s) into [magenta]{coll}[/magenta]."
+        "Knowledge Base indexing complete! Indexed [accent]{files}[/accent] KB file(s), "
+        "upserted [accent]{chunks}[/accent] chunk(s) into [accent]{coll}[/accent]."
     )
     cleared_collection: str = "Cleared collection: {coll}"
     ingest_complete: str = "RAG ingestion complete. {succeeded} of {total} repositories indexed."
@@ -2240,9 +2243,11 @@ class TLSMessages:
     cert_generated: str = "Generated leaf certificate: {cert}"
     generating_bundle: str = "[bold]Generating homelab TLS bundle...[/bold]"
     deploying_secret: str = (
-        "[bold]Deploying TLS secret '[cyan]{secret}[/cyan]' to Kubernetes namespaces...[/bold]"
+        "[bold]Deploying TLS secret '[accent]{secret}[/accent]' to Kubernetes namespaces...[/bold]"
     )
-    verified_valid: str = "Verified: [cyan]{cert}[/cyan] is valid and signed by [cyan]{ca}[/cyan]"
+    verified_valid: str = (
+        "Verified: [accent]{cert}[/accent] is valid and signed by [accent]{ca}[/accent]"
+    )
 
 
 @dataclass(frozen=True)
@@ -2272,11 +2277,11 @@ class SSHMessages:
         "Cleaned up un-registered key files. Fix auth and re-run rotation."
     )
     configured_signing: str = (
-        "Configured [dim]gpg.format=ssh[/dim] and [dim]commit.gpgsign=true[/dim]"
+        "Configured [muted]gpg.format=ssh[/muted] and [muted]commit.gpgsign=true[/muted]"
     )
     register_tip: str = "\nRun [bold]devops ssh register[/bold] to add it to GitHub."
     registered_on_github: str = "Registered [bold]{title}[/bold] on GitHub (auth + signing)."
-    key_age_status: str = "Active key:  [bold cyan]{name}[/bold cyan]"
+    key_age_status: str = "Active key:  [bold][accent]{name}[/accent][/bold]"
     key_age_days: str = "Age:         [bold]{age}[/bold] days"
     rotation_needed: str = "Key is {age} days old — rotating..."
     rotation_not_needed: str = (
@@ -2312,7 +2317,7 @@ class PrometheusMessages:
     no_results: str = "No results."
     expr_header: str = "[bold]{expr}[/bold]"
     series_points_count: str = "{series_count} series, {points_count} total data points"
-    series_item: str = "  [cyan]{label}[/cyan]: {points_count} points"
+    series_item: str = "  [accent]{label}[/accent]: {points_count} points"
 
 
 @dataclass(frozen=True)
@@ -2428,9 +2433,9 @@ class DockerMessages:
     table_title_images: str = "Docker Images"
     table_title_containers: str = "Docker Containers"
     table_title_stats: str = "Docker Container Stats"
-    building_from: str = "Building from [dim]{context}[/dim]..."
+    building_from: str = "Building from [muted]{context}[/muted]..."
     built_image: str = "Built: {short_id}{suffix}"
-    pushing_image: str = "Pushing [dim]{image}[/dim]..."
+    pushing_image: str = "Pushing [muted]{image}[/muted]..."
     pushed_success: str = "Pushed."
     pruned_success: str = "Pruned. Space reclaimed: {mb} MB"
     table_title_build_cache: str = "BuildKit Layer Cache"
@@ -2499,12 +2504,12 @@ class ServeMessages:
         "an error in them. The dry run reads neither."
     )
     starting_service: str = "Starting DevOps CLI REST & OpenAPI Service v{version}"
-    listening_on: str = "  [cyan]•[/cyan] Listening on: [bold]http://{host}:{port}[/bold]"
-    swagger_ui: str = "  [cyan]•[/cyan] Swagger UI:  [link=http://{host}:{port}/docs]http://{host}:{port}/docs[/link]"
-    redoc: str = "  [cyan]•[/cyan] ReDoc:       [link=http://{host}:{port}/redoc]http://{host}:{port}/redoc[/link]"
-    openapi_json: str = "  [cyan]•[/cyan] OpenAPI JSON:[link=http://{host}:{port}/openapi.json]http://{host}:{port}/openapi.json[/link]"
-    health_endpoint: str = "  [cyan]•[/cyan] Health:      [link=http://{host}:{port}/health]http://{host}:{port}/health[/link]"
-    metrics_endpoint: str = "  [cyan]•[/cyan] Metrics:     [link=http://{host}:{port}/metrics]http://{host}:{port}/metrics[/link]\n"
+    listening_on: str = "  [accent]•[/accent] Listening on: [bold]http://{host}:{port}[/bold]"
+    swagger_ui: str = "  [accent]•[/accent] Swagger UI:  [link=http://{host}:{port}/docs]http://{host}:{port}/docs[/link]"
+    redoc: str = "  [accent]•[/accent] ReDoc:       [link=http://{host}:{port}/redoc]http://{host}:{port}/redoc[/link]"
+    openapi_json: str = "  [accent]•[/accent] OpenAPI JSON:[link=http://{host}:{port}/openapi.json]http://{host}:{port}/openapi.json[/link]"
+    health_endpoint: str = "  [accent]•[/accent] Health:      [link=http://{host}:{port}/health]http://{host}:{port}/health[/link]"
+    metrics_endpoint: str = "  [accent]•[/accent] Metrics:     [link=http://{host}:{port}/metrics]http://{host}:{port}/metrics[/link]\n"
     # The Service acts as the GitHub App (ADR 0015), so it does not start without the App.
     github_app_unset: str = (
         "Configuration error: the Service acts as a GitHub App, so {settings} must be configured."
@@ -5172,6 +5177,7 @@ class RoadmapMessages:
     grades_row: str = "{job} {repo}: grade {grade} ({name}). {action}"
     grades_classes: str = "  Failure classes: {classes}."
     grades_failed_checks: str = "  Failed checks: {checks}."
+    grades_causes: str = "  Evaluation causes: {causes}."
     grades_tool_rates: str = "  Tool error rate: {rates}."
     grades_failing_tools: str = "  Top failing tools: {tools}."
     grades_all_attempts: str = (
@@ -5360,6 +5366,11 @@ class RoadmapMessages:
             "file": "file {subject}, with every label of its source, type, scope and fields",
             "sub_issue": "link {subject} as a sub-issue of {parent}",
             "label": "label {subject} with its type/* label when it has none",
+            "checkout": (
+                "check out {subject} in its job record: read the issue, then write its "
+                "check-out marks in one request"
+            ),
+            "checkin_read": "read {subject} before check-in on its Priority write",
             "field": (
                 "set {field} on {subject}: read the issue, then write its labels and its job "
                 "record in one request"

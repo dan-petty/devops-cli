@@ -110,7 +110,7 @@ def valkey_info(
         return
     client = _resolve_client(url)
     info_data = client.info(section)
-    columns = [("Property", "bold cyan"), "Value"]
+    columns = [("Property", "accent"), "Value"]
     rows = [[k, str(v)] for k, v in sorted(info_data.items())]
     sec_title = f" [{section.upper()}]" if section else ""
     print_table(f"Valkey Node Information{sec_title}", columns=columns, rows=rows)
@@ -135,7 +135,7 @@ def valkey_stats(
     dbsize = client.dbsize()
     uptime_sec = float(info.get("uptime_in_seconds", 0))
 
-    columns = [("Metric", "bold cyan"), "Value"]
+    columns = [("Metric", "accent"), "Value"]
     rows = [
         [
             "Valkey Version",
@@ -173,7 +173,7 @@ def valkey_keys(
     if not matched_keys:
         print_info(f"No keys matching '{pattern}' in database {client.db}.")
         return
-    columns = [("Index", "dim"), ("Key", "bold")]
+    columns = [("Index", "muted"), ("Key", "bold")]
     rows = [[str(idx + 1), k] for idx, k in enumerate(sorted(matched_keys))]
     print_table(f"Valkey Keys ({len(matched_keys)} found)", columns=columns, rows=rows)
 

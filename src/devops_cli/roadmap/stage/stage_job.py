@@ -43,7 +43,7 @@ an attempt that the Service does not know. When the check-in finds no check-out 
 Service knows, the Service ended the attempt and wrote the line of a failed end. When the check-in
 fails, the check-out stays, and the Service checks in for the `failed` end and writes its line; an
 item that holds its draft then ends `succeeded`, and no actor writes a line. The line goes to
-stderr as plain text (`devops roadmap stage --job-item`). `devops_cli_roadmap_stage_total` counts
+stderr as a JSON line (`devops roadmap stage --job-item`). `devops_cli_roadmap_stage_total` counts
 the item before the check-in, as a round does.
 
 **A published item.** An item whose record holds its draft (`stage.pr`) at the check-in was
@@ -268,7 +268,8 @@ def check_in(
     if item is None or item.job_record.get(StageRecordKey.JOB) != job:
         return None
     if item.job_record.get(StageRecordKey.PR) and (
-        failure is not None or result == StageJobEnd.EVICTED
+        failure is not None
+        or result in {StageJobEnd.EVICTED.value, "gone", "evicted", "oom", "failed", "deadline"}
     ):
         result, failure, marks = StageJobEnd.SUCCEEDED.value, None, None
     written: dict[StageRecordKey, str | None] = {
@@ -318,6 +319,7 @@ def check_in(
             effort=item_effort(item),
             engine=resolved_engine,
         )
+        _maybe_evaluate_stage_failure(repo=repo, item=number)
     return CheckedIn(result, failure)
 
 
@@ -396,6 +398,7 @@ def deadline_end(
                 engine_share=stage_cfg.engine_share,
             ).value,
         )
+        _maybe_evaluate_stage_failure(repo=repo, item=number)
     return StageJobRun(StageJobExit.DEADLINE, DEADLINE_RESULT, budget, kill=kill)
 
 
@@ -452,9 +455,31 @@ def stage_error_end(
                 engine_share=stage_cfg.engine_share,
             ).value,
         )
+        _maybe_evaluate_stage_failure(repo=repo, item=item)
     if _retries(failure):
         return StageJobRun(StageJobExit.EVICTED, StageResult.FAILED.value, budget)
     raise
+
+
+def _maybe_evaluate_stage_failure(*, repo: str, item: int) -> None:
+    """Run optional post-attempt evaluation when a stage job logs a direct failure (#5525)."""
+    from devops_cli.config.defaults import EvaluateMode
+    from devops_cli.config.settings import load_settings
+    from devops_cli.roadmap.attempt_evaluation import build_run_facts, evaluate_attempt
+
+    stage_cfg = load_settings().roadmap.stage
+    if stage_cfg.evaluate is EvaluateMode.OFF:
+        return
+    evaluate_attempt(
+        job=RoadmapJob.STAGE,
+        repo=repo,
+        item=item,
+        attempt=1,
+        success=False,
+        mode=stage_cfg.evaluate,
+        sample_share=stage_cfg.evaluate_sample,
+        facts=build_run_facts(),
+    )
 
 
 def finish_stage_job(

@@ -1,5 +1,5 @@
 """The scenarios of the git transcripts: each builds a repository, starts the code of `src/` over
-it, and returns what that code gave (#2146, ADR 0007).
+it, and returns what that code gave (#2146, ADR 0056).
 
 A scenario is one function of a `Workspace`. `ws.git(...)` builds the repository: when the scenario
 is recorded (`tests/support/git_recording.py`) it runs the real git, and when it is replayed it

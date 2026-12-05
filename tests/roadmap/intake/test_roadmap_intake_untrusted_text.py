@@ -65,7 +65,7 @@ def test_an_injected_candidate_writes_only_its_own_fields_label_and_comment(
     before = len(roadmap.store.job_writes())
     apply_intake(roadmap.store, plan, repo=REPO)
     writes = roadmap.store.job_writes()[before:]
-    allowed = {"label_issue", "set_field", "set_fields", "comment"}
+    allowed = {"label_issue", "set_field", "set_fields", "set_mark", "comment"}
     (comment,) = roadmap.comments(number)
     assert (
         {w.number for w in writes},

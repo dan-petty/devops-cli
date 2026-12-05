@@ -628,7 +628,7 @@ def tf_graph(
             return
         print_table(
             title=MESSAGES.tf.table_title_blast_radius.format(address=resource),
-            columns=[("Impacted Address", "cyan"), "Relationship"],
+            columns=[("Impacted Address", "accent"), "Relationship"],
             rows=[[address, "direct"] for address in radius.direct_dependents]
             + [
                 [address, "transitive"]
@@ -656,7 +656,7 @@ def tf_graph(
 
     print_table(
         title=MESSAGES.tf.table_title_graph.format(directory=target.name),
-        columns=[("Address", "cyan"), "Depends On"],
+        columns=[("Address", "accent"), "Depends On"],
         rows=_graph_rows(graph),
     )
     print_info(
@@ -737,7 +737,7 @@ def _emit_table_drift_report(target: Path, report: Any, plan_result: Any, exit_c
     if report.drift_detected:
         print_table(
             title=MESSAGES.tf.table_title_drift.format(directory=target.name),
-            columns=[("Address", "cyan"), "Divergence"],
+            columns=[("Address", "accent"), "Divergence"],
             rows=_drift_rows(report),
         )
         print_info(

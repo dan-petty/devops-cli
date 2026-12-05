@@ -222,6 +222,7 @@ from devops_cli.roadmap.stores.store import (
     JobComment,
     RoadmapStore,
     Verdict,
+    is_brain_tracker_issue,
 )
 from devops_cli.roadmap.trust import is_approved, is_trusted, trusted_replies
 from devops_cli.telemetry.instruments import (
@@ -572,7 +573,10 @@ class AlternativesTools(ResearchToolset):
             raise
         except GitHubOperationError as exc:
             logger.warning(
-                "A repository read of the alternatives check failed: %s.", type(exc).__name__
+                "The read of the repository %s for the alternatives check failed: %s",
+                name,
+                exc,
+                exc_info=True,
             )
             return texts.alternatives_read_failed.format(error=type(exc).__name__)
         if repository is None:
@@ -871,6 +875,8 @@ def _is_eligible(item: Item) -> bool:
         and item.status in {CONST_ROADMAP_STATUS_NEW, CONST_ROADMAP_STATUS_READY}
         and is_trusted(item)
         and is_approved(item)
+        and not item.is_tracker
+        and not is_brain_tracker_issue(item)
     )
 
 
@@ -2035,20 +2041,33 @@ class AlternativesWriter:
         none, and adds 1 to `devops_cli_brain_references_total` with the result `linked` for each
         link. Any other check leaves the key as it is (#4672). The same write records the brain
         entries that the digest of the check used (`_brain_used_mark`, #4682)."""
+        from devops_cli.roadmap.checkout import CheckoutJob, check_out, write_check_in_end
+
+        number = outcome.item.number
         if isinstance(outcome, CheckFailure):
-            self._store.set_marks(
+            unit = check_out(
+                self._store, number, CheckoutJob.ALTERNATIVES, repo=self._repo, item=outcome.item
+            )
+            failure_marks: dict[str, str | None] = {
+                AlternativesRecordKey.FAILED_AT: outcome.failed_at.isoformat(),
+                AlternativesRecordKey.FAILED_ERROR: outcome.error_class,
+                AlternativesRecordKey.FAILED_REASON: outcome.reason_code,
+            }
+            write_check_in_end(
+                self._store,
                 outcome.item,
-                {
-                    AlternativesRecordKey.FAILED_AT: outcome.failed_at.isoformat(),
-                    AlternativesRecordKey.FAILED_ERROR: outcome.error_class,
-                    AlternativesRecordKey.FAILED_REASON: outcome.reason_code,
-                },
+                CheckoutJob.ALTERNATIVES,
+                unit=unit,
+                result="failed",
+                marks=failure_marks,
             )
             self._log(outcome)
             return
         if not _unchanged_since_read(self._store, outcome):
             return
-        number = outcome.item.number
+        unit = check_out(
+            self._store, number, CheckoutJob.ALTERNATIVES, repo=self._repo, item=outcome.item
+        )
         posts = _posts_comment(outcome)
         marks: dict[str, str | None] = {
             AlternativesRecordKey.CHECKED_AT: outcome.checked_at.isoformat(),
@@ -2069,7 +2088,15 @@ class AlternativesWriter:
         if outcome.writes_references and (links or recorded):
             marks[AlternativesRecordKey.REFS] = " ".join(link.url for link in links) or None
         marks |= _brain_used_mark(outcome)
-        self._store.set_marks(outcome.item, marks, body=outcome.new_body)
+        write_check_in_end(
+            self._store,
+            outcome.item,
+            CheckoutJob.ALTERNATIVES,
+            unit=unit,
+            result=outcome.verdict.value,
+            marks=marks,
+            body=outcome.new_body,
+        )
         if posts:
             self._store.job_comment(
                 CommentTarget.issue(number),

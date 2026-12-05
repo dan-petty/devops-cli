@@ -133,12 +133,12 @@ def format_status_badge(status_str: str) -> str:
     """Format an operational indicator or component status with appropriate color tag."""
     s = status_str.lower()
     if s in ("operational", "none", "resolved"):
-        return f"[bold green]{status_str}[/bold green]"
+        return f"[bold][status.ok]{status_str}[/status.ok][/bold]"
     if s in ("minor", "degraded_performance", "monitoring"):
-        return f"[bold yellow]{status_str}[/bold yellow]"
+        return f"[bold][status.warn]{status_str}[/status.warn][/bold]"
     if s in ("major", "partial_outage", "identified"):
-        return f"[bold red]{status_str}[/bold red]"
-    return f"[bold red reverse]{status_str}[/bold red reverse]"
+        return f"[status.error]{status_str}[/status.error]"
+    return f"[reverse][status.error]{status_str}[/status.error][/reverse]"
 
 
 def render_statuspage_summary(summary: StatuspageSummary, service_name: str) -> None:
@@ -154,13 +154,13 @@ def render_statuspage_summary(summary: StatuspageSummary, service_name: str) -> 
         f"Platform: [bold]{service_name}[/bold]\n"
         f"Indicator: {badge} ({desc})\n"
         f"Status Page: [link={url}]{url}[/link]\n"
-        f"Updated: [cyan]{updated}[/cyan]"
+        f"Updated: [accent]{updated}[/accent]"
     )
     print_panel(panel_text, title=f"{service_name} Operational Status")
 
     key_comps = filter_key_components(summary, service_name.lower())
     if key_comps:
-        comp_columns = [("Component", "bold cyan"), "Status", "Description"]
+        comp_columns = [("Component", "accent"), "Status", "Description"]
         comp_rows = [
             [c.name, format_status_badge(c.status), c.description or "-"] for c in key_comps
         ]
@@ -168,7 +168,7 @@ def render_statuspage_summary(summary: StatuspageSummary, service_name: str) -> 
 
     active_inc = summary.active_incidents
     if active_inc:
-        inc_columns = [("Incident", "bold cyan"), "Impact", "Status", "Updated"]
+        inc_columns = [("Incident", "accent"), "Impact", "Status", "Updated"]
         inc_rows = [
             [inc.name, format_status_badge(inc.impact), inc.status, inc.updated_at or "-"]
             for inc in active_inc

@@ -344,3 +344,15 @@ def test_cli_model_synthesis_failure_exits_1(
     result = cli(["ai", "research", "model", "fail_topic", "-o", "bad"])
     assert result.exit_code == 1
     assert "Mental model synthesis failed: Inference timeout" in result.output
+
+
+def test_display_mental_model_summary_renders_all_tables(capsys: Any) -> None:
+    """`_display_mental_model_summary` renders transition, causal, and invariant tables with theme roles."""
+    from devops_cli.commands.ai_research import _display_mental_model_summary
+
+    _display_mental_model_summary(_canned_model())
+    out = capsys.readouterr().out
+    assert "State Machine Transitions" in out
+    assert "Causal Graph Nodes" in out
+    assert "Causal Graph Relationships (DAG)" in out
+    assert "System Invariant Rules" in out

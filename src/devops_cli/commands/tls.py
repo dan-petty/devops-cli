@@ -134,7 +134,7 @@ def cmd_ca(
 
     print_table(
         title="Generated Root Certificate Authority (CA)",
-        columns=[("Property", "cyan"), ("Value", "white")],
+        columns=[("Property", "accent"), ("Value", "status.info")],
         rows=rows,
     )
 
@@ -248,7 +248,7 @@ def generate_cert_cmd(
 
     print_table(
         title="Generated TLS Certificate",
-        columns=[("Property", "cyan"), ("Value", "white")],
+        columns=[("Property", "accent"), ("Value", "status.info")],
         rows=rows,
     )
 
@@ -306,13 +306,13 @@ def generate_homelab_cmd(
 
     print_table(
         title="Homelab TLS Certificate Bundle Generated",
-        columns=[("Asset", "cyan"), ("Path / Details", "white")],
+        columns=[("Asset", "accent"), ("Path / Details", "status.info")],
         rows=rows,
     )
     print_info(
-        "\n[dim]To install CA trust on Linux: sudo cp "
+        "\n[muted]To install CA trust on Linux: sudo cp "
         + summary.ca_cert_path
-        + " /usr/local/share/ca-certificates/ && sudo update-ca-certificates[/dim]",
+        + " /usr/local/share/ca-certificates/ && sudo update-ca-certificates[/muted]",
         prefix=False,
     )
 
@@ -342,15 +342,15 @@ def inspect_cmd(
     not_before_str = info.not_before.strftime("%Y-%m-%d %H:%M:%S") if info.not_before else "N/A"
     not_after_str = info.not_after.strftime("%Y-%m-%d %H:%M:%S") if info.not_after else "N/A"
     status_str = (
-        "[red]EXPIRED[/red]"
+        "[status.error]EXPIRED[/status.error]"
         if info.is_expired
-        else f"[green]VALID[/green] ({info.days_remaining} days remaining)"
+        else f"[status.ok]VALID[/status.ok] ({info.days_remaining} days remaining)"
     )
 
     rows = [
         ["Subject", subject_str],
         ["Issuer", issuer_str],
-        ["Is Root CA", "[green]Yes[/green]" if info.is_ca else "No"],
+        ["Is Root CA", "[status.ok]Yes[/status.ok]" if info.is_ca else "No"],
         ["Serial Number", info.serial_number],
         ["Not Before (UTC)", not_before_str],
         ["Not After (UTC)", not_after_str],
@@ -366,7 +366,7 @@ def inspect_cmd(
 
     print_table(
         title=f"Certificate Inspection: {cert_path.name}",
-        columns=[("Field", "cyan"), ("Value", "white")],
+        columns=[("Field", "accent"), ("Value", "status.info")],
         rows=rows,
     )
 
@@ -399,13 +399,13 @@ def verify_cmd(
     valid = verify_certificate(cert_path, ca_cert)
     if valid:
         print_success(
-            f"Verified: [cyan]{cert_path.name}[/cyan] is valid and signed by "
-            f"[cyan]{ca_cert.name}[/cyan]"
+            f"Verified: [accent]{cert_path.name}[/accent] is valid and signed by "
+            f"[accent]{ca_cert.name}[/accent]"
         )
     else:
         print_error(
-            f"Verification Failed: [cyan]{cert_path.name}[/cyan] is invalid or not signed by "
-            f"[cyan]{ca_cert.name}[/cyan]"
+            f"Verification Failed: [accent]{cert_path.name}[/accent] is invalid or not signed by "
+            f"[accent]{ca_cert.name}[/accent]"
         )
         raise typer.Exit(1)
 
@@ -470,7 +470,7 @@ def enable_k8s_cmd(
         generate_homelab_tls_bundle(output_dir=tls_dir, overwrite=overwrite)
 
     print_info(
-        f"[bold]Deploying TLS secret '[cyan]{secret_name}[/cyan]' "
+        f"[bold]Deploying TLS secret '[accent]{secret_name}[/accent]' "
         "to Kubernetes namespaces...[/bold]",
         prefix=False,
     )
@@ -517,12 +517,14 @@ def enable_k8s_cmd(
     rows: list[list[str]] = []
     for r in results:
         status_display = (
-            "[green]✓ Created[/green]" if r.created else f"[red]✗ Failed: {r.error}[/red]"
+            "[status.ok]✓ Created[/status.ok]"
+            if r.created
+            else f"[status.error]✗ Failed: {r.error}[/status.error]"
         )
         rows.append([r.namespace, r.secret_name, status_display])
 
     print_table(
         title="Kubernetes TLS Secret Deployment",
-        columns=[("Namespace", "cyan"), ("Secret Name", "white"), ("Status", "bold")],
+        columns=[("Namespace", "accent"), ("Secret Name", "status.info"), ("Status", "bold")],
         rows=rows,
     )

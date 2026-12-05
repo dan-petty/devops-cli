@@ -2218,7 +2218,7 @@ def test_a_template_repository_that_cannot_be_read_gets_no_write(
 
 
 def _fake_kustomize_overrides(harness: OnboardHarness) -> None:
-    """Double `kubectl kustomize` at the process edge without starting a real kubectl (ADR 0007)."""
+    """Double `kubectl kustomize` at the process edge without starting a real kubectl (ADR 0056)."""
 
     def _run_kustomize(call: Any) -> Any:
         import subprocess as stdlib_subprocess

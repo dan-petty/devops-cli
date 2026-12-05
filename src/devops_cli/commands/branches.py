@@ -155,12 +155,12 @@ def list_all(
         label = repo_label(repo_dir)
         result = list_branches(repo_dir, all_branches=all_branches)
         for branch in result.branches:
-            indicator = "[green]●[/green]" if branch == result.current else ""
+            indicator = "[status.ok]●[/status.ok]" if branch == result.current else ""
             rows.append([label, branch, indicator])
 
     print_table(
         title="Branches across repositories",
-        columns=[("Repo", "cyan"), "Branch", ("", "center")],
+        columns=[("Repo", "accent"), "Branch", ("", "center")],
         rows=rows,
     )
 
@@ -189,7 +189,11 @@ def clean(
         deleted = delete_merged_branches(repo_dir, dry_run=dry_run)
         for branch in deleted:
             any_deleted = True
-            verb = "[yellow]would delete[/yellow]" if dry_run else "[red]deleted[/red]"
+            verb = (
+                "[status.warn]would delete[/status.warn]"
+                if dry_run
+                else "[status.error]deleted[/status.error]"
+            )
             print_info(f"{verb} {label}: [bold]{branch}[/bold]", prefix=False)
 
     if not any_deleted:

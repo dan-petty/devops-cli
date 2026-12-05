@@ -62,10 +62,10 @@ def _render_docker_panel() -> Panel:
     fetch_docker_status = getattr(sys.modules[__name__], "fetch_docker_status")
     summary = fetch_docker_status()
     table = Table(box=box.SIMPLE, show_header=True)
-    table.add_column("ID", style="cyan")
-    table.add_column("Name", style="white")
-    table.add_column("Image", style="dim")
-    table.add_column("Status", style="green")
+    table.add_column("ID", style="accent")
+    table.add_column("Name", style="status.info")
+    table.add_column("Image", style="muted")
+    table.add_column("Status", style="status.ok")
     for c in summary.containers[:10]:
         table.add_row(c["id"][:12], c["name"], c["image"], c["status"])
     if not summary.containers:
@@ -75,21 +75,25 @@ def _render_docker_panel() -> Panel:
             "—",
             "—",
         )
-    status_badge = "[green]Active[/green]" if summary.connected else "[yellow]Inactive[/yellow]"
+    status_badge = (
+        "[status.ok]Active[/status.ok]"
+        if summary.connected
+        else "[status.warn]Inactive[/status.warn]"
+    )
     content = Group(
         Text.from_markup(f"Status: {status_badge} ({len(summary.containers)} containers)"),
         table,
     )
-    return Panel(content, title="Docker Containers", border_style="green")
+    return Panel(content, title="Docker Containers", border_style="status.ok")
 
 
 def _render_telemetry_panel() -> Panel:
     fetch_telemetry_status = getattr(sys.modules[__name__], "fetch_telemetry_status")
     summary = fetch_telemetry_status()
     table = Table(box=box.SIMPLE, show_header=True)
-    table.add_column("Metric", style="cyan")
-    table.add_column("Type", style="dim")
-    table.add_column("Value / Count", style="green")
+    table.add_column("Metric", style="accent")
+    table.add_column("Type", style="muted")
+    table.add_column("Value / Count", style="status.ok")
     for name, val in list(summary.counters.items())[:5]:
         table.add_row(name, "Counter", f"{val:.1f}")
     for name, val in list(summary.gauges.items())[:5]:
@@ -102,7 +106,7 @@ def _render_telemetry_panel() -> Panel:
         ),
         table,
     )
-    return Panel(content, title="Telemetry Metrics", border_style="magenta")
+    return Panel(content, title="Telemetry Metrics", border_style="accent")
 
 
 def _render_ai_panel() -> Panel:
@@ -110,8 +114,8 @@ def _render_ai_panel() -> Panel:
     summary = fetch_review_status()
     table = Table(box=box.SIMPLE, show_header=True)
     table.add_column("Severity", style="bold")
-    table.add_column("Title", style="white")
-    table.add_column("Location", style="dim")
+    table.add_column("Title", style="status.info")
+    table.add_column("Location", style="muted")
     table.add_column("Status")
     for f in summary.findings[:5]:
         table.add_row(
@@ -133,15 +137,15 @@ def _render_ai_panel() -> Panel:
         Text.from_markup(header_txt),
         table,
     )
-    return Panel(content, title="AI Review Findings", border_style="yellow")
+    return Panel(content, title="AI Review Findings", border_style="status.warn")
 
 
 def _render_valkey_panel() -> Panel:
     fetch_valkey_status = getattr(sys.modules[__name__], "fetch_valkey_status")
     summary = fetch_valkey_status()
     table = Table(box=box.SIMPLE, show_header=True)
-    table.add_column("Property", style="cyan")
-    table.add_column("Value", style="green")
+    table.add_column("Property", style="accent")
+    table.add_column("Value", style="status.ok")
     table.add_row("Status", "Connected" if summary.connected else "Offline")
     table.add_row("Version", summary.version)
     table.add_row("Used Memory", summary.used_memory)
@@ -153,7 +157,7 @@ def _render_valkey_panel() -> Panel:
         ),
         table,
     )
-    return Panel(content, title="Valkey Caching", border_style="red")
+    return Panel(content, title="Valkey Caching", border_style="status.error")
 
 
 def _render_summary() -> None:
@@ -163,7 +167,7 @@ def _render_summary() -> None:
             "[bold]Workstation Dashboard Summary[/bold]\n"
             "Real-time overview of Docker, Telemetry, AI Reviews, and Valkey caching.",
             title="Workstation Dashboard Summary",
-            border_style="cyan",
+            border_style="accent",
         )
     )
     console.print(_render_docker_panel())

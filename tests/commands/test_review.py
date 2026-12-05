@@ -104,3 +104,32 @@ def test_verify_has_no_agent_perimeter_or_regression_test_options(
         2,
         [("UNVERIFIED", None, None)],
     )
+
+
+def test_review_finding_badge_and_panel_lines_render_invalidation_and_references() -> None:
+    """Finding status badges and panel lines format invalidation reasons and references via roles."""
+    from devops_cli.commands.review import _build_finding_panel_lines, _render_finding_badge
+
+    assert {
+        status: _render_finding_badge(status)
+        for status in ("VERIFIED", "INVALIDATED", "MITIGATED", "OTHER")
+    } == {
+        "VERIFIED": "[status.ok]✓ VERIFIED[/status.ok]",
+        "INVALIDATED": "[status.error]✗ INVALIDATED[/status.error]",
+        "MITIGATED": "[accent]~ MITIGATED[/accent]",
+        "OTHER": "[status.warn]? OTHER[/status.warn]",
+    }
+
+    finding = make_finding(
+        saved=True,
+        title="Sample",
+        location="src/app.py:1",
+        description="desc",
+        fix="fix",
+        status="INVALIDATED",
+        invalidation_reason="Not reachable",
+        references=["https://example.com/1"],
+    )
+    lines = "\n".join(_build_finding_panel_lines(finding))
+    assert "[bold][status.warn]Invalidation Reason:[/status.warn][/bold] Not reachable" in lines
+    assert "[muted]References: https://example.com/1[/muted]" in lines

@@ -1,5 +1,5 @@
 """The recorded OpenSpec that the fake replays is the record of the commands the gate and
-`devops openspec archive` run and no others (#1844, ADR 0007). No test compares the version of the
+`devops openspec archive` run and no others (#1844, ADR 0056). No test compares the version of the
 record with the pin of `package-lock.json`, so a bump of the pin edits no test (#6409). The listing of the
 capabilities that the fake makes from a tree is the listing of the real tool (#4622)."""
 
@@ -53,7 +53,7 @@ def _listed(text: str) -> list[str]:
     return [spec["id"] for spec in json.loads(text)["specs"]]
 
 
-@pytest.mark.live("openspec")
+@pytest.mark.openspec_contract
 def test_the_fake_lists_the_capabilities_that_the_real_tool_lists(tmp_path: Path) -> None:
     for path, text in _TREE.items():
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)

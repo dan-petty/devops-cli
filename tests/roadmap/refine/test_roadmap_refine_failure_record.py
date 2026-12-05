@@ -171,7 +171,11 @@ def test_an_item_whose_refined_body_is_too_big_is_selected_once_and_its_body_nev
     sent = scripted_gateway({first: _TOO_BIG_PROPOSAL})
 
     first_round = refine_round(store, git_repo)
-    after_first = (len(sent), store.read_issue_body(first), _writes_to(store, first))
+    after_first = (
+        len(sent),
+        store.read_issue_body(first),
+        [w for w in _writes_to(store, first) if not w.key.startswith("refine.job")],
+    )
     store.as_actor("alice").comment(first, "Please try again.")
     second_round = plan_refine(store, repo=REPO, source=git_repo)
     after_second = (
@@ -326,7 +330,7 @@ def test_a_round_whose_only_item_is_too_big_or_fails_still_records_it_through_th
     written = [
         (write.key, write.value)
         for write in _writes_to(store, first)
-        if write.key != "refine.failed_at"
+        if write.key != "refine.failed_at" and not write.key.startswith("refine.job")
     ]
     assert (result.exit_code, sorted(written, key=str)) == (exit_code, sorted(marks, key=str))
 
@@ -343,7 +347,7 @@ def test_the_runs_refine_job_records_an_item_too_big_to_refine(
 
     run_refine_adapter(store, repo=REPO, clone_path=git_repo)
 
-    assert _writes_to(store, first) == [
+    assert [w for w in _writes_to(store, first) if not w.key.startswith("refine.job")] == [
         JobWrite("set_mark", first, RefineRecordKey.BODY_HASH.value, _FIRST_BODY_HASH),
         JobWrite("set_mark", first, RefineRecordKey.SECTION_HASH.value, None),
         JobWrite("set_mark", first, RefineRecordKey.NEXT_STEP.value, "edit"),
@@ -426,7 +430,10 @@ def test_only_a_failure_the_items_own_text_caused_marks_the_item_as_at_fault(
         RefineRecordKey.FAILED_CLASS.value,
     }
     body_key = {RefineRecordKey.FAILED_BODY_HASH.value}
-    assert (plan.has_writes, {write.key for write in _writes_to(store, number)}) == (
+    written_keys = {
+        write.key for write in _writes_to(store, number) if not write.key.startswith("refine.job")
+    }
+    assert (plan.has_writes, written_keys) == (
         True,
         class_keys | body_key if caused else class_keys,
     )

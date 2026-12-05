@@ -1,5 +1,5 @@
 """The OpenSpec the gate starts, faked at the process edge, and the `openspec_fake` fixture that
-installs the fake (#1844, ADR 0007).
+installs the fake (#1844, ADR 0056).
 
 The fake doubles the stdlib objects themselves, the fallback of a stdlib edge: `shutil.which`
 finds `openspec` under `bin_dir` while the fake is installed, and `subprocess.Popen`, through which

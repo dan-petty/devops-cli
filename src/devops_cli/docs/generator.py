@@ -910,6 +910,8 @@ class DocGenerator:
         def_val: Any,
         opt_key: str,
         option_to_env: dict[str, str],
+        *,
+        bounds: str = "",
     ) -> str:
         """Render a single configuration field row for CONFIGURATION.md."""
         env_var = option_to_env.get(opt_key, "-")
@@ -921,8 +923,85 @@ class DocGenerator:
         def_str = f"`{def_val}`" if def_val is not None else "-"
         if isinstance(def_val, Path):
             def_str = f"`{_format_param_default_str(def_val, self.root_dir)}`"
-        desc = field_info.description or "-"
+        desc = " ".join((field_info.description or "-").split())
+        if bounds:
+            desc = f"{desc} (Bounds: {bounds})"
         return f"| `{field_name}` | `{type_str}` | {def_str} | {env_str} | {desc} |"
+
+    @staticmethod
+    def _unwrap_settings_submodel(annotation: Any) -> type[BaseModel] | None:
+        if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+            return annotation
+        origin = get_origin(annotation)
+        if origin is None:
+            return None
+        for arg in get_args(annotation):
+            if isinstance(arg, type) and issubclass(arg, BaseModel):
+                return arg
+        return None
+
+    @staticmethod
+    def _extract_schema_bounds(prop: Mapping[str, Any]) -> str:
+        parts: list[str] = []
+        candidates = [
+            prop,
+            *[branch for branch in prop.get("anyOf", ()) if isinstance(branch, dict)],
+        ]
+        bound_labels = (
+            ("minimum", ">="),
+            ("exclusiveMinimum", ">"),
+            ("maximum", "<="),
+            ("exclusiveMaximum", "<"),
+        )
+        for schema in candidates:
+            for key, op in bound_labels:
+                if key in schema and schema[key] is not None:
+                    text = f"{op} {schema[key]}"
+                    if text not in parts:
+                        parts.append(text)
+        return ", ".join(parts)
+
+    def _expand_settings_rows(
+        self,
+        model_cls: type[BaseModel],
+        section_val: Any,
+        opt_prefix: str,
+        display_prefix: str,
+        option_to_env: dict[str, str],
+        field_names: Sequence[str] | None = None,
+    ) -> list[str]:
+        rows: list[str] = []
+        props = model_cls.model_json_schema(by_alias=False).get("properties", {})
+        names = list(field_names) if field_names is not None else list(model_cls.model_fields)
+        for field_name in names:
+            field_info = model_cls.model_fields[field_name]
+            val = getattr(section_val, field_name, None) if section_val is not None else None
+            sub_model = self._unwrap_settings_submodel(field_info.annotation)
+            if sub_model is not None:
+                sub_val = val if isinstance(val, BaseModel) else None
+                rows.extend(
+                    self._expand_settings_rows(
+                        sub_model,
+                        sub_val,
+                        f"{opt_prefix}.{field_name}",
+                        f"{display_prefix}{field_name}.",
+                        option_to_env,
+                    )
+                )
+            else:
+                prop = props.get(field_name, {})
+                bounds = self._extract_schema_bounds(prop) if isinstance(prop, Mapping) else ""
+                rows.append(
+                    self._format_settings_field_row(
+                        f"{display_prefix}{field_name}",
+                        field_info,
+                        val,
+                        f"{opt_prefix}.{field_name}",
+                        option_to_env,
+                        bounds=bounds,
+                    )
+                )
+        return rows
 
     def generate_configuration_docs(self) -> str:
         """Programmatically generate Markdown configuration reference from Settings schema."""
@@ -1038,7 +1117,7 @@ class DocGenerator:
                     sections[section_key] = (sec_model, [])
                 sections[section_key][1].append((field_name, field_info))
 
-        for section_key, (_sec_model, fields) in sections.items():
+        for section_key, (sec_model, fields) in sections.items():
             top_info = Settings.model_fields[section_key]
             section_val = getattr(settings, section_key, None)
             title, description = CONST_SETTINGS_SECTION_METADATA.get(
@@ -1048,6 +1127,14 @@ class DocGenerator:
                     top_info.description or f"{section_key} configuration settings.",
                 ),
             )
+            expanded = self._expand_settings_rows(
+                sec_model,
+                section_val,
+                section_key,
+                "",
+                variables,
+                field_names=[field_name for field_name, _ in fields],
+            )
             lines.extend(
                 [
                     f"## {title}",
@@ -1056,16 +1143,7 @@ class DocGenerator:
                     "",
                     "| Option | Type | Default | Environment Variable | Description |",
                     "|---|---|---|---|---|",
-                    *(
-                        self._format_settings_field_row(
-                            field_name,
-                            field_info,
-                            getattr(section_val, field_name, None),
-                            f"{section_key}.{field_name}",
-                            variables,
-                        )
-                        for field_name, field_info in fields
-                    ),
+                    *expanded,
                     "",
                 ]
             )
@@ -1435,8 +1513,9 @@ class DocGenerator:
             "whether a usage hint matched (`hinted` / `usage.hinted`), "
             "the agent tool and the version. A word that is not in the form of a CLI name, such as "
             "a token, a number or a path, is recorded as `<value>`. No record holds the message, "
-            "an argument value or the command line. The ledger keeps 1 MiB in each of 4 files, "
-            "and `telemetry.usage_ledger` set to `false` stops it.",
+            "an argument value or the command line. The record is an INFO event, and the log "
+            "export keeps the INFO records of its logger `devops_cli.usage`. The ledger keeps "
+            "1 MiB in each of 4 files, and `telemetry.usage_ledger` set to `false` stops it.",
             "- **Help Requests**: `devops_cli_help_requests_total` counts each help request "
             "(`-h`, `--help`, or missing command) by `command_path` below `devops` and `caller` "
             "(`person`, `agent`, `ci`, or `mcp`). When `TYPER_USE_RICH` is unset, agent callers "
@@ -1455,7 +1534,9 @@ class DocGenerator:
             "(Ctrl-C) gives the exit code 130 and the `error.type` `KeyboardInterrupt`. When no "
             "class is known, `error.type` is `_OTHER`. A command that reports its own failure "
             "gives an "
-            "INFO record, because its caller has the error and the exit code. The log export "
+            "INFO record, because its caller has the error and the exit code. A person who "
+            "declines a prompt (`typer.Abort`) ends the command with exit code 1 and gives an "
+            "INFO record with the `error.type` `Abort`, and no traceback. The log export "
             "keeps the INFO records of this logger, as it keeps the result line of a roadmap "
             "job. An exception that no command handles gives an ERROR record with its traceback. "
             "A usage error gives no record on this logger, because the usage-error record is its "
@@ -1650,14 +1731,22 @@ class DocGenerator:
         a page with no markers is left out."""
         from devops_cli.docs.adr_records import ADR_INDEX_PAGE, read_record_texts, sync_index
         from devops_cli.roadmap.job_grade import sync_grade_table
+        from devops_cli.roadmap.job_result import JOB_RESULTS_MARKER, render_job_results_block
 
         docs = self.root_dir / CONST_DOCS_DIR_NAME
         blocks: dict[str, str] = {}
         job_page = docs / JOB_SUCCESS_PAGE
         if job_page.exists():
-            synced = sync_grade_table(job_page.read_text(encoding="utf-8"))
-            if synced is not None:
-                blocks[JOB_SUCCESS_PAGE] = synced
+            current_job = job_page.read_text(encoding="utf-8")
+            grade_synced = sync_grade_table(current_job)
+            synced_job = grade_synced if grade_synced is not None else current_job
+            has_results = _marker_block_body(synced_job, JOB_RESULTS_MARKER) is not None
+            if has_results:
+                synced_job = sync_marker_block(
+                    synced_job, JOB_RESULTS_MARKER, render_job_results_block()
+                )
+            if grade_synced is not None or has_results:
+                blocks[JOB_SUCCESS_PAGE] = synced_job
         index_page = docs / ADR_INDEX_PAGE
         if index_page.exists():
             synced = sync_index(

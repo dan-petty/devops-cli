@@ -109,6 +109,10 @@ jobs:
         timeout-minutes: 3
         run: make test-bwrap
 
+      - name: OpenSpec contract tests
+        timeout-minutes: 3
+        run: make test-openspec
+
       # The scan skips Trivy's filesystem scan, `trivy`, which took 194 s over this tree. The hooks
       # `uv-audit` and `osv-scanner` of `make lint` check the dependencies. It skips kube-linter and
       # kubeconform: the hooks `kube-linter` (#6068) and `kubeconform` (#5084) check the build of the

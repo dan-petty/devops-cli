@@ -84,6 +84,7 @@ def keep_item_label_times(path: Path, record: ItemLabelTimesRecord) -> None:
             "and the next round writes the file again.",
             path,
             _reason(exc),
+            exc_info=True,
         )
 
 

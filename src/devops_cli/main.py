@@ -8,7 +8,7 @@ import logging
 import sys
 import time
 from importlib import import_module
-from typing import Final
+from typing import Final, NamedTuple
 
 import typer
 from opentelemetry.semconv.attributes.error_attributes import ErrorTypeValues
@@ -17,6 +17,7 @@ from devops_cli import __version__
 from devops_cli.config.constants import (
     CONST_CLI_ROOT_LEVEL_COMMANDS,
     CONST_COMMAND_RESULT_LOGGER,
+    CONST_EXIT_FAILURE,
     CONST_REVIEW_COMMAND_WORDS,
 )
 from devops_cli.core.cli import (
@@ -123,6 +124,37 @@ def _runs_a_review(command_name: str, args: list[str]) -> bool:
     option names its subcommand."""
     subcommand = next((arg for arg in args if not arg.startswith("-")), "")
     return not CONST_REVIEW_COMMAND_WORDS.isdisjoint({(command_name,), (command_name, subcommand)})
+
+
+class _Failure(NamedTuple):
+    """What the exit seam reports for an exception that escaped a command."""
+
+    exit_code: int
+    message: str
+    unhandled: BaseException | None
+    """The exception to log with its traceback, or None when the failure is no fault of devops-cli."""
+
+
+def _failure_of(exc: Exception) -> _Failure:
+    """The exit code, the message and the log verdict of an exception that escaped a command.
+
+    A person who declines a prompt (`typer.confirm(..., abort=True)`, or the end of the input)
+    raises `typer.Abort`, a `RuntimeError`. The person ends the command, so it is a reported
+    failure with exit code 1 and no traceback, as a command that exits with its own code is
+    (#8410). A `DevOpsCLIError` gives its own code and message; any other exception is an
+    `UnexpectedError`.
+    """
+    from devops_cli.exceptions.base import DevOpsCLIError, UnexpectedError
+    from devops_cli.lang import MESSAGES
+
+    if isinstance(exc, typer.Abort):
+        return _Failure(CONST_EXIT_FAILURE, MESSAGES.messages.command_declined, None)
+    err = (
+        exc
+        if isinstance(exc, DevOpsCLIError)
+        else UnexpectedError(f"{UnexpectedError.error_code}: {exc}")
+    )
+    return _Failure(err.exit_code, err.message, exc)
 
 
 def _log_failed_command(
@@ -291,16 +323,11 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
         except Exception as exc:
             if isinstance(exc, typer.Exit):
                 raise
-            from devops_cli.exceptions.base import DevOpsCLIError, UnexpectedError
             from devops_cli.output import print_error
 
-            err = (
-                exc
-                if isinstance(exc, DevOpsCLIError)
-                else UnexpectedError(f"{UnexpectedError.error_code}: {exc}")
-            )
+            failure = _failure_of(exc)
             dur = time.perf_counter() - start_time
-            span_h.set_attribute("cli.exit_code", err.exit_code)
+            span_h.set_attribute("cli.exit_code", failure.exit_code)
             span_h.set_attribute("cli.duration_seconds", dur)
             span_h.set_attribute("cli.status", "error")
             span_h.add_event(
@@ -308,14 +335,16 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
                 {
                     "command": command_name,
                     "error.type": exc.__class__.__name__,
-                    "exit_code": err.exit_code,
+                    "exit_code": failure.exit_code,
                 },
             )
             emit(COMMAND_TOTAL, 1.0, {"command": command_name, "status": "error"})
             emit(COMMAND_DURATION, dur, {"command": command_name})
-            _log_failed_command(command_name, err.exit_code, error_type(exc), unhandled=exc)
-            print_error(err.message, safe=True)
-            raise typer.Exit(err.exit_code) from exc
+            _log_failed_command(
+                command_name, failure.exit_code, error_type(exc), unhandled=failure.unhandled
+            )
+            print_error(failure.message, safe=True)
+            raise typer.Exit(failure.exit_code) from exc
         else:
             # The command already reported its failure and the span and metrics above hold its
             # exit code. Raised inside the `try`, this exit fell into `except Exception`, which
@@ -338,7 +367,7 @@ def _version_callback(value: bool) -> None:
     if value:
         from devops_cli.output import get_console
 
-        get_console().print(f"devops-cli [bold green]{__version__}[/bold green]")
+        get_console().print(f"devops-cli [bold][status.ok]{__version__}[/status.ok][/bold]")
         raise typer.Exit()
 
 

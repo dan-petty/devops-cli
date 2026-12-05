@@ -4,8 +4,11 @@ branch and refused when the repository name escapes (#981).
 
 from __future__ import annotations
 
+import ast
+import inspect
 import logging
 import shutil
+import textwrap
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -21,7 +24,9 @@ from devops_cli.exceptions import (
 )
 from devops_cli.exceptions.git import GitHubUnauthenticatedError
 from devops_cli.roadmap.run import (
+    DEFAULT_DUE_TABLE,
     JobOutcome,
+    _run_split_adapter,
     build_stub_table,
     ensure_checkout,
     run_due_jobs,
@@ -334,12 +339,17 @@ def test_ensure_checkout_rejects_path_escape_and_malformed_repo_slugs(tmp_path: 
 
 
 @pytest.mark.parametrize(
-    ("job", "runner"), [("metrics", run_metrics_adapter), ("refine", run_refine_adapter)]
+    ("job", "runner"),
+    [
+        ("metrics", run_metrics_adapter),
+        ("refine", run_refine_adapter),
+        ("split", _run_split_adapter),
+    ],
 )
 def test_a_job_that_reads_the_clone_fails_without_one_rather_than_reading_the_cwd(
     seeded_store: InMemoryRoadmapStore, job: str, runner: Callable[..., JobOutcome]
 ) -> None:
-    """A row that runs metrics or refine without `needs_clone` is a table error, not a run
+    """A row that runs metrics, refine or split without `needs_clone` is a table error, not a run
     over the working directory, which in the Service is no git repository (#1358)."""
     with pytest.raises(GitOperationError) as raised:
         runner(store=seeded_store, repo=REPO, clone_path=None)
@@ -347,6 +357,30 @@ def test_a_job_that_reads_the_clone_fails_without_one_rather_than_reading_the_cw
         True,
         True,
     )
+
+
+def _runner_reads_the_job_clone(runner: Callable[..., Any]) -> bool:
+    """Whether the body of `runner` holds a call to `_job_clone`, read from its source."""
+    tree = ast.parse(textwrap.dedent(inspect.getsource(runner)))
+    return any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "_job_clone"
+        for node in ast.walk(tree)
+    )
+
+
+def test_each_row_that_reads_the_job_clone_declares_it() -> None:
+    """A row whose runner calls `_job_clone` must set `needs_clone`, or the round gives its run no
+    clone and the run fails with the table error (#8676). The guard reads the source of each
+    runner, so it sees a direct call only: a runner that reached `_job_clone` through a helper
+    passes it."""
+    undeclared = [
+        row.name
+        for row in DEFAULT_DUE_TABLE
+        if _runner_reads_the_job_clone(row.runner) and not row.needs_clone
+    ]
+    assert not undeclared, f"rows that read the job clone and set no needs_clone: {undeclared}"
 
 
 def test_a_blobless_checkout_clones_with_no_blobs_and_the_default_clone_takes_them_all(

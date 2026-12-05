@@ -1177,21 +1177,23 @@ def _static_analyzer_summary(states: dict[str, str], findings: int) -> list[str]
     failed = [name for name, state in states.items() if state == ANALYZER_FAILED]
     gapped = [name for name, state in states.items() if state == "coverage_gap"]
     lines = (
-        [f"    [dim]✓ Static analyzers found {findings} finding(s): {', '.join(ran)} ran[/dim]"]
+        [f"    [muted]✓ Static analyzers found {findings} finding(s): {', '.join(ran)} ran[/muted]"]
         if ran
-        else ["    [yellow]! No static analyzer ran[/yellow]"]
+        else ["    [status.warn]! No static analyzer ran[/status.warn]"]
     )
     if missing:
-        lines.append(f"    [yellow]! Not installed, so not run: {', '.join(missing)}[/yellow]")
+        lines.append(
+            f"    [status.warn]! Not installed, so not run: {', '.join(missing)}[/status.warn]"
+        )
     if failed:
         lines.append(
-            f"    [yellow]! Failed during execution: {', '.join(failed)} "
-            "(the report's Static Analyzers table says why)[/yellow]"
+            f"    [status.warn]! Failed during execution: {', '.join(failed)} "
+            "(the report's Static Analyzers table says why)[/status.warn]"
         )
     if gapped:
         lines.append(
-            f"    [yellow]! Coverage gap: {', '.join(gapped)} "
-            "(the report's Static Analyzers table says why)[/yellow]"
+            f"    [status.warn]! Coverage gap: {', '.join(gapped)} "
+            "(the report's Static Analyzers table says why)[/status.warn]"
         )
     return lines
 
@@ -2310,7 +2312,7 @@ class ReviewPipelineOrchestrator:
 
         if stage_flags is not None and not stage_flags.pre_analysis:
             print_info(
-                "[dim]Pre-analysis metadata scan skipped (disabled via flag)[/dim]",
+                "[muted]Pre-analysis metadata scan skipped (disabled via flag)[/muted]",
                 prefix=False,
             )
             return {}
@@ -2324,7 +2326,7 @@ class ReviewPipelineOrchestrator:
                 target_ref if target_ref and target_ref != "." else str(self.target_dir.resolve())
             )
             print_info(
-                f"[dim]Scanning pre-analysis metadata for '{display_ref}'...[/dim]",
+                f"[muted]Scanning pre-analysis metadata for '{display_ref}'...[/muted]",
                 prefix=False,
             )
 
@@ -2355,7 +2357,7 @@ class ReviewPipelineOrchestrator:
             summary = MESSAGES.review.pre_analysis_summary.format(
                 count=len(metadata_by_path), analyzed=len(file_metas) - reused, reused=reused
             )
-            print_info(f"[dim]  {summary}[/dim]", prefix=False)
+            print_info(f"[muted]  {summary}[/muted]", prefix=False)
             return metadata_by_path
 
     def _find_matching_metadata(
@@ -2921,11 +2923,11 @@ class ReviewPipelineOrchestrator:
                 net_cache,
             )
         except Exception as exc:
-            logger.error("Error creating review payload for %s: %s", fpath, exc)
+            logger.error("Error creating review payload for %s: %s", fpath, exc, exc_info=True)
             err_desc = _format_error_detail("Initialization", exc)
             _record_coverage_gap(self.errored_files, fpath, err_desc)
             self.errored_causes.setdefault(fpath, exc)
-            warn_msg = f"  [yellow]• [bold red]Skipped errored file during init:[/bold red] [bold]{fpath}[/bold] [dim]({err_desc})[/dim][/yellow]"
+            warn_msg = f"  [status.warn]• [status.error]Skipped errored file during init:[/status.error] [bold]{fpath}[/bold] [muted]({err_desc})[/muted][/status.warn]"
             print_info(warn_msg, prefix=False)
             return None
 
@@ -2991,7 +2993,7 @@ class ReviewPipelineOrchestrator:
         n_paths = len(file_paths)
         with trace_span("review.init_payloads", attributes={"file_count": n_paths}):
             print_info(
-                f"[dim]Initializing payload tracking for {n_paths} file(s)...[/dim]",
+                f"[muted]Initializing payload tracking for {n_paths} file(s)...[/muted]",
                 prefix=False,
             )
 
@@ -3000,8 +3002,8 @@ class ReviewPipelineOrchestrator:
             static_findings_by_file: dict[str, list[SavedFinding]]
             if stage_flags is not None and not stage_flags.static_scan:
                 print_info(
-                    "[dim]  • Static analyzers and Ruff, mypy and complexity evidence skipped "
-                    "(disabled via flag)[/dim]",
+                    "[muted]  • Static analyzers and Ruff, mypy and complexity evidence skipped "
+                    "(disabled via flag)[/muted]",
                     prefix=False,
                 )
                 static_findings_by_file = {f: [] for f in file_paths}
@@ -3035,7 +3037,7 @@ class ReviewPipelineOrchestrator:
             )
 
             print_info(
-                f"[dim]  ✓ Initialized {len(payloads)} file review payload tracking file(s)[/dim]",
+                f"[muted]  ✓ Initialized {len(payloads)} file review payload tracking file(s)[/muted]",
                 prefix=False,
             )
             return payloads
@@ -3260,7 +3262,7 @@ class ReviewPipelineOrchestrator:
         """Generate consolidated findings.json and client-facing Markdown report."""
         if stage_flags is not None and not stage_flags.reporting:
             print_info(
-                "[dim]Consolidated reporting skipped (disabled via flag)[/dim]",
+                "[muted]Consolidated reporting skipped (disabled via flag)[/muted]",
                 prefix=False,
             )
             return {}, ""
@@ -3270,7 +3272,7 @@ class ReviewPipelineOrchestrator:
             attributes={"session_id": self.session_id, "review.total_files": len(file_payloads)},
         ) as report_span:
             print_info(
-                f"[dim]Generating report for session '{self.session_id}'...[/dim]",
+                f"[muted]Generating report for session '{self.session_id}'...[/muted]",
                 prefix=False,
             )
             all_findings = self._collect_and_deduplicate_findings(file_payloads)
@@ -3338,7 +3340,7 @@ class ReviewPipelineOrchestrator:
         report_path = escape_text(str(self.session.report_path))
         print_success(
             f"Consolidated review completed for session {escape_text(self.session_id)} "
-            f"([bold]{len(all_findings)}[/bold] finding(s) saved to [dim]{session_path}[/dim]; "
-            f"full report: [dim]{report_path}[/dim])"
+            f"([bold]{len(all_findings)}[/bold] finding(s) saved to [muted]{session_path}[/muted]; "
+            f"full report: [muted]{report_path}[/muted])"
         )
         return payload_out.model_dump(), report_md

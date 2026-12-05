@@ -148,7 +148,7 @@ def dashboards_list(
         rows.append([dash.uid, dash.title, dash.folder_title])
     print_table(
         title=MESSAGES.grafana.table_title_dashboards,
-        columns=[("UID", "dim"), ("Title", "cyan"), "Folder"],
+        columns=[("UID", "muted"), ("Title", "accent"), "Folder"],
         rows=rows,
     )
 
@@ -397,7 +397,7 @@ def _print_lint_results(reports: list[DashboardLintReport]) -> None:
     if error_count or warning_count:
         print_table(
             title=MESSAGES.grafana.table_title_lint,
-            columns=[("Dashboard", "cyan"), "Severity", "Panel", "Issue"],
+            columns=[("Dashboard", "accent"), "Severity", "Panel", "Issue"],
             rows=_lint_rows(reports),
         )
 
@@ -501,7 +501,7 @@ def search(
         title=MESSAGES.grafana.table_title_search.format(query=query)
         if query
         else "Grafana Search",
-        columns=[("UID", "dim"), ("Title", "cyan"), "Type", "Folder"],
+        columns=[("UID", "muted"), ("Title", "accent"), "Type", "Folder"],
         rows=rows,
     )
 
@@ -540,12 +540,12 @@ def datasources_list(
                 ds.name,
                 ds.type,
                 ds.url,
-                "[green]●[/green]" if ds.is_default else "",
+                "[status.ok]●[/status.ok]" if ds.is_default else "",
             ]
         )
     print_table(
         title=MESSAGES.grafana.table_title_datasources,
-        columns=[("Name", "cyan"), "Type", "URL", ("Default", "center")],
+        columns=[("Name", "accent"), "Type", "URL", ("Default", "center")],
         rows=rows,
     )
 
@@ -582,6 +582,6 @@ def alert_rules_list(
         rows.append([rule.uid, rule.title, rule.folder_uid, rule.condition])
     print_table(
         title=MESSAGES.grafana.table_title_alerts,
-        columns=[("UID", "dim"), ("Title", "cyan"), "Folder", "Condition"],
+        columns=[("UID", "muted"), ("Title", "accent"), "Folder", "Condition"],
         rows=rows,
     )

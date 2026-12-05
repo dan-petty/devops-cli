@@ -1,5 +1,5 @@
 """The contract of the review-tool executor: the real sandbox executor and the fake answer a
-request the same way (#772, ADR 0007).
+request the same way (#772, ADR 0056).
 
 A review tool starts through a `ToolExecutor`. The real executor builds a bubblewrap command and
 starts it through `run_subprocess`. `ToolExecutorFake` starts nothing. Each shared case runs over

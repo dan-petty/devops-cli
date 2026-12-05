@@ -61,7 +61,7 @@ class SandboxRegistry:
             self.registry_file.rename(quarantine_path)
             logger.warning("Quarantined corrupt sandbox registry to %s", quarantine_path)
         except OSError as err:
-            logger.error("Failed to rename corrupt sandbox registry: %s", err)
+            logger.error("Failed to rename corrupt sandbox registry: %s", err, exc_info=True)
         return quarantine_path
 
     def _read_instances_safe(self) -> list[SandboxInstance]:

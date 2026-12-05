@@ -1,4 +1,4 @@
-"""A search provider of the reference step, faked at the provider seam (#4672, ADR 0007).
+"""A search provider of the reference step, faked at the provider seam (#4672, ADR 0056).
 
 `FakeReferenceProvider` answers a query with the hits that a test gave for it, and records each
 query that it received and the thread that sent it. It can fail each search with an error, hold a search open until the test

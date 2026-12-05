@@ -83,6 +83,14 @@ class PodEnd:
     message: str = ""
 
 
+@dataclass(frozen=True)
+class JobPodSnapshot:
+    """Status snapshot of one pod belonging to a Job (#5524)."""
+
+    phase: str = ""
+    end: PodEnd = field(default_factory=PodEnd)
+
+
 def _started(job: Mapping[str, Any]) -> datetime | None:
     """The `status.startTime` of a Job as a time, or None when the controller has not set it."""
     text = (job.get("status") or {}).get("startTime")
@@ -106,6 +114,28 @@ def _failed(job: Mapping[str, Any]) -> Mapping[str, Any]:
             found: Mapping[str, Any] = condition
             return found
     return {}
+
+
+def _pod_snapshot(pod_obj: Any) -> JobPodSnapshot:
+    """Extract phase and termination details from one Kubernetes pod object."""
+    status = getattr(pod_obj, "status", None)
+    phase = str(getattr(status, "phase", None) or "")
+    reason = str(getattr(status, "reason", None) or "")
+    message = str(getattr(status, "message", None) or "")
+    ended = _ended_by(status)
+    if ended is None:
+        return JobPodSnapshot(phase=phase, end=PodEnd(reason=reason, message=message))
+    _, code, ended_reason = ended
+    return JobPodSnapshot(phase=phase, end=PodEnd(code, ended_reason, reason, message))
+
+
+def _matches_job_pod(pod_obj: Any, name: str) -> bool:
+    """Return True unless the pod's job-name label explicitly names a different Job."""
+    metadata = getattr(pod_obj, "metadata", None)
+    labels = getattr(metadata, "labels", None) or {}
+    if JOB_POD_SELECTOR_LABEL in labels:
+        return bool(labels[JOB_POD_SELECTOR_LABEL] == name)
+    return True
 
 
 def _listed(job: Mapping[str, Any]) -> ClusterJob:
@@ -369,6 +399,17 @@ class ClusterJobs:
         except api_error_type() as error:
             raise self._refused("read the log of a Job", error) from error
 
+    def job_pods(self, name: str) -> tuple[JobPodSnapshot, ...]:
+        """Return phase and termination snapshots for every pod belonging to Job `name`."""
+        core = self._service.core_api()
+        try:
+            pods = core.list_namespaced_pod(
+                JOB_NAMESPACE, label_selector=f"{JOB_POD_SELECTOR_LABEL}={name}"
+            )
+        except api_error_type() as error:
+            raise self._refused("read the status of a Job pod", error) from error
+        return tuple(_pod_snapshot(p) for p in pods.items if _matches_job_pod(p, name))
+
     def pod_end(self, name: str) -> PodEnd:
         """The end of Job `name`'s pod: the terminated container, read from `state` and then from
         `lastState` (#3727), and the reason and the message of the pod (#5960). A Job with no pod,
@@ -387,14 +428,7 @@ class ClusterJobs:
             raise self._refused("read the status of a Job pod", error) from error
         if not pods.items:
             return PodEnd()
-        status = getattr(pods.items[0], "status", None)
-        reason = str(getattr(status, "reason", None) or "")
-        message = str(getattr(status, "message", None) or "")
-        ended = _ended_by(status)
-        if ended is None:
-            return PodEnd(reason=reason, message=message)
-        _, code, ended_reason = ended
-        return PodEnd(code, ended_reason, reason, message)
+        return _pod_snapshot(pods.items[0]).end
 
     def cronjob(self, template: JobTemplate) -> dict[str, Any]:
         """The CronJob of `template`, as the API returns it.

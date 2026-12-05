@@ -67,7 +67,7 @@ def ingest_library(
     ]
     print_table(
         title=f"Library Contract: {contract.package_name}",
-        columns=[("Field", "cyan"), ("Value", "bold green")],
+        columns=[("Field", "accent"), ("Value", "status.ok")],
         rows=rows,
     )
 
@@ -139,7 +139,7 @@ def ingest_docs(
     ]
     print_table(
         title=f"Documentation Ingest: {source}",
-        columns=[("Property", "cyan"), ("Value", "bold green")],
+        columns=[("Property", "accent"), ("Value", "status.ok")],
         rows=rows,
     )
 
@@ -163,12 +163,12 @@ def _render_index_libraries_table(contracts: list[Any], dry_run: bool) -> None:
     print_table(
         title=f"Library Contracts Indexing{mode_tag}",
         columns=[
-            ("Package", "cyan"),
-            ("Version", "green"),
-            ("Modules", "yellow"),
-            ("Functions", "magenta"),
-            ("Classes", "blue"),
-            ("Status", "bold white"),
+            ("Package", "accent"),
+            ("Version", "status.ok"),
+            ("Modules", "status.warn"),
+            ("Functions", "accent"),
+            ("Classes", "accent"),
+            ("Status", "heading"),
         ],
         rows=rows,
     )
@@ -200,7 +200,7 @@ def _render_query_exact_table(sig: Any) -> None:
 
     print_table(
         title=f"Symbol Signature: {getattr(sig, 'name', 'Result')}",
-        columns=[("Property", "cyan"), ("Value", "bold green")],
+        columns=[("Property", "accent"), ("Value", "status.ok")],
         rows=rows,
     )
 
@@ -222,11 +222,11 @@ def _render_search_results_table(results: list[Any]) -> None:
     print_table(
         title="Library Search Results",
         columns=[
-            ("Score", "cyan"),
-            ("Symbol / Title", "bold green"),
-            ("Package", "yellow"),
-            ("Kind", "magenta"),
-            ("Signature / Summary", "white"),
+            ("Score", "accent"),
+            ("Symbol / Title", "status.ok"),
+            ("Package", "status.warn"),
+            ("Kind", "accent"),
+            ("Signature / Summary", "status.info"),
         ],
         rows=rows,
     )

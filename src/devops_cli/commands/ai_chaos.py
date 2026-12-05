@@ -31,10 +31,10 @@ from devops_cli.output.serialization import SerializationFormat, emit_serialized
 def _build_status_cell(status: ChaosStatus) -> str:
     """Format outcome status badge for table rendering."""
     status_map = {
-        ChaosStatus.RECOVERED: "[green]✓ RECOVERED[/green]",
-        ChaosStatus.FAILED: "[red]✗ FAILED[/red]",
-        ChaosStatus.INJECTED: "[yellow]INJECTED[/yellow]",
-        ChaosStatus.SKIPPED: "[dim]SKIPPED[/dim]",
+        ChaosStatus.RECOVERED: "[status.ok]✓ RECOVERED[/status.ok]",
+        ChaosStatus.FAILED: "[status.error]✗ FAILED[/status.error]",
+        ChaosStatus.INJECTED: "[status.warn]INJECTED[/status.warn]",
+        ChaosStatus.SKIPPED: "[muted]SKIPPED[/muted]",
     }
     return status_map.get(status, status.value)
 
@@ -156,11 +156,11 @@ def run_chaos_model_cmd(
         print_table(
             title="AI Model Dependency Chaos Engineering Suite",
             columns=[
-                ("Fault Mode", "cyan"),
+                ("Fault Mode", "accent"),
                 ("Status", "bold"),
-                ("Fault Simulation", "white"),
-                ("Fallback Route", "yellow"),
-                ("Latency", "dim"),
+                ("Fault Simulation", "status.info"),
+                ("Fallback Route", "status.warn"),
+                ("Latency", "muted"),
             ],
             rows=rows,
             box_style=None,
@@ -178,11 +178,11 @@ def run_chaos_model_cmd(
     print_table(
         title="AI Model Dependency Chaos Engineering Suite",
         columns=[
-            ("Fault Mode", "cyan"),
+            ("Fault Mode", "accent"),
             ("Status", "bold"),
-            ("Fault Simulation", "white"),
-            ("Fallback Route", "yellow"),
-            ("Latency", "dim"),
+            ("Fault Simulation", "status.info"),
+            ("Fallback Route", "status.warn"),
+            ("Latency", "muted"),
         ],
         rows=rows,
         box_style=None,

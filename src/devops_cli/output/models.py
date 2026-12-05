@@ -50,7 +50,7 @@ class TablePayload(BaseModel):
     title: str = ""
     columns: list[TableColumn | str | tuple[str, str | int]] = Field(default_factory=list)
     rows: list[list[Any]] = Field(default_factory=list)
-    border_style: str | None = "dim"
+    border_style: str | None = "border"
     box_style: Any = None
     caption: str | None = None
     show_header: bool = True
@@ -95,7 +95,7 @@ class TablePayload(BaseModel):
             title=self.title,
             border_style=self.border_style,
             box=self.box_style,
-            title_style="bold cyan",
+            title_style="heading",
             header_style=self.header_style or "bold",
             show_header=self.show_header,
             caption=self.caption,
@@ -149,8 +149,8 @@ class KeyValuePayload(BaseModel):
 
     title: str = ""
     items: dict[str, Any] = Field(default_factory=dict)
-    key_style: str = "bold cyan"
-    value_style: str = "white"
+    key_style: str = "accent"
+    value_style: str = "status.info"
 
     def to_table_payload(self) -> TablePayload:
         """Convert key-value pairs to a TablePayload instance."""
@@ -176,9 +176,9 @@ class StatusBadge(BaseModel):
 
     status: str | bool
     label: str | None = None
-    ok_color: str = "green"
-    fail_color: str = "red"
-    warn_color: str = "yellow"
+    ok_color: str = "status.ok"
+    fail_color: str = "status.error"
+    warn_color: str = "status.warn"
 
     def render(self) -> str:
         """Render Rich markup status string."""
@@ -204,7 +204,7 @@ class PanelPayload(BaseModel):
     content: Any = ""
     title: str | None = None
     subtitle: str | None = None
-    border_style: str = "cyan"
+    border_style: str = "accent"
     expand: bool = True
 
     def render(self) -> Panel:
@@ -274,7 +274,7 @@ class RulePayload(BaseModel):
 
     title: str = ""
     characters: str = "─"
-    style: str = "bold cyan"
+    style: str = "accent"
     align: Literal["left", "center", "right"] = "center"
 
     def render(self) -> Rule:

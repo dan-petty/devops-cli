@@ -1,4 +1,4 @@
-"""In-memory fake for the model and embedding edge (#1001, ADR 0007).
+"""In-memory fake for the model and embedding edge (#1001, ADR 0056).
 
 Doubles what devops-cli reaches beyond its process for AI model inference and embeddings:
 completion, streaming, token usage, finish reasons, thinking blocks, and embeddings.
@@ -164,7 +164,7 @@ class _FakeConfig:
 
 
 class ModelFake(Model):
-    """In-memory fake for model and embedding providers (#1001, ADR 0007).
+    """In-memory fake for model and embedding providers (#1001, ADR 0056).
 
     Implements pydantic-ai's `Model` interface as well as `LLMClient` verbs
     (`chat`, `chat_messages`, `chat_stream`, `list_models`, `embed`), recording
@@ -650,7 +650,7 @@ class ModelFakeReplies(StructuredOutputMixin):
 
 @pytest.fixture
 def model_fake(monkeypatch: pytest.MonkeyPatch) -> Iterator[ModelFake]:
-    """The model and embedding edge, faked for every AI client the test opens (ADR 0007, #1001).
+    """The model and embedding edge, faked for every AI client the test opens (ADR 0056, #1001).
 
     Installs an in-memory `ModelFake` into the client factory seam. Any client built by
     `get_llm_client` or `build_llm_client` routes to this fake, answering queued responses,

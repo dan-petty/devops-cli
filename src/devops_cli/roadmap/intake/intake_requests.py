@@ -170,6 +170,7 @@ class _Steps:
             []
             if filed
             else [
+                ("checkout", store.set_marks(subject), {}),
                 ("label", store.label_issue(subject), {}),
                 (
                     "fields",
@@ -180,6 +181,7 @@ class _Steps:
         )
         steps += [
             ("comment", store.job_comment(subject), {}),
+            *([] if filed else [("checkin_read", store.issue(subject), {})]),
             ("priority", store.set_field(subject, "Priority"), {}),
         ]
         return [

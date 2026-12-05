@@ -160,7 +160,7 @@ def query(
     rows = [[series.label_str or "(no labels)", series.value] for series in result.series]
     print_table(
         title=expr[:80],
-        columns=[("Labels", "dim"), ("Value", "cyan")],
+        columns=[("Labels", "muted"), ("Value", "accent")],
         rows=rows,
     )
 
@@ -218,7 +218,7 @@ def query_range(
     )
     for series in result.series:
         print_info(
-            f"  [cyan]{series.label_str or '(no labels)'}[/cyan]: {len(series.values)} points",
+            f"  [accent]{series.label_str or '(no labels)'}[/accent]: {len(series.values)} points",
             prefix=False,
         )
 
@@ -300,14 +300,19 @@ def analyze(
 
     print_table(
         title=MESSAGES.prometheus.table_title_analysis.format(expr=expr[:60]),
-        columns=[("Metric", "cyan"), "Value"],
+        columns=[("Metric", "accent"), "Value"],
         rows=_analysis_rows(analysis),
     )
 
     if analysis.has_anomalies:
         print_table(
             title=MESSAGES.prometheus.table_title_anomalies,
-            columns=[("Timestamp", "cyan"), ("Value", "right"), ("Z-score", "right"), "Direction"],
+            columns=[
+                ("Timestamp", "accent"),
+                ("Value", "right"),
+                ("Z-score", "right"),
+                "Direction",
+            ],
             rows=[
                 [
                     time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(a.timestamp)),
@@ -353,7 +358,11 @@ def rules_list(
         for rule in group.get("rules", []):
             name = rule.get("name") or rule.get("alert", "")
             health = rule.get("health", "")
-            health_str = "[green]ok[/green]" if health == "ok" else f"[red]{health}[/red]"
+            health_str = (
+                "[status.ok]ok[/status.ok]"
+                if health == "ok"
+                else f"[status.error]{health}[/status.error]"
+            )
             rows.append(
                 [
                     group.get("name", ""),
@@ -365,7 +374,7 @@ def rules_list(
 
     print_table(
         title="Prometheus Rules",
-        columns=[("Group", "cyan"), "Name", "Type", "Health"],
+        columns=[("Group", "accent"), "Name", "Type", "Health"],
         rows=rows,
     )
 
@@ -405,13 +414,13 @@ def targets_list(
             [
                 labels.get("job", ""),
                 labels.get("instance", ""),
-                "[green]up[/green]" if up else "[red]down[/red]",
+                "[status.ok]up[/status.ok]" if up else "[status.error]down[/status.error]",
                 target.get("lastScrape", "")[:19],
             ]
         )
 
     print_table(
         title="Prometheus Scrape Targets",
-        columns=[("Job", "cyan"), "Instance", "State", "Last Scrape"],
+        columns=[("Job", "accent"), "Instance", "State", "Last Scrape"],
         rows=rows,
     )
