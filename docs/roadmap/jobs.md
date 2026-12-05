@@ -22,7 +22,7 @@
 | `fix-checks` | One head and one failed check of a bot pull request | `due_steps` of `watch`: the verdict FAILED, with the class test, lint, types or plan defect | `openspec/specs/roadmap-fix-checks/spec.md` |
 | `fix-conflict` | One base and one head of a bot pull request | `due_steps` of `watch`: the verdict CONFLICT | `openspec/specs/roadmap-fix-conflict/spec.md` |
 
-Until the sweep step (#4574), the poll of the Service does the work of the sweep, and the watch row of the Service starts the fix Jobs (#5027, #5028). Until #5504 builds `due_jobs`, `due_steps` in `src/devops_cli/roadmap/steps/watch.py` is its part for a pull request. A CronWorkflow is not a unit, so only the router and the sweep create units.
+Until the sweep step (#4574), the poll of the Service does the work of the sweep, and the watch row of the Service starts the fix Jobs (#5027, #5028). The function `due_jobs` in `src/devops_cli/roadmap/due.py` incorporates `due_steps` in `src/devops_cli/roadmap/steps/watch.py` for a pull request (#5504). A CronWorkflow is not a unit, so only the router and the sweep create units.
 
 ## The parts of a unit
 
