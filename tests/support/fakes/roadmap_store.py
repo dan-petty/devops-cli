@@ -226,6 +226,7 @@ class _Roadmap:
     repositories: dict[str, RepositoryFacts] = field(default_factory=dict)
     # The head branch and draft state of each pull request `seed_pull` made, by number.
     pulls: dict[int, tuple[str, bool]] = field(default_factory=dict)
+    branches: set[str] = field(default_factory=set)
     heads: dict[int, str] = field(default_factory=dict)
     pull_paths: dict[int, tuple[str, ...]] = field(default_factory=dict)
     failing: set[str] = field(default_factory=set)
@@ -487,6 +488,10 @@ class InMemoryRoadmapStore(RoadmapStore):
     def seed_pull_files(self, number: int, *paths: str) -> None:
         """Record the paths that pull request `number` changed, as GitHub lists them."""
         self._roadmap.pull_paths[number] = paths
+
+    def seed_branch(self, name: str) -> None:
+        """Record a repository branch named `name` (#8345)."""
+        self._roadmap.branches.add(name)
 
     def seed_label(self, name: str, color: str, description: str = "") -> None:
         """Add a label to the repository, as a person does on GitHub."""
@@ -1070,6 +1075,10 @@ class InMemoryRoadmapStore(RoadmapStore):
             for issue, head_ref, draft in pulls
             if issue.state is GitHubState.OPEN
         ]
+
+    def branch_names(self) -> set[str]:
+        """The branch names that `seed_branch` recorded (#8345)."""
+        return set(self._roadmap.branches)
 
     def labelled_pulls(self, label: str) -> list[int]:
         """The open pull requests that `seed_issue` made with `label`, lowest number first."""

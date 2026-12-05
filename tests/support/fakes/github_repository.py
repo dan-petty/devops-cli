@@ -98,6 +98,7 @@ class GitHubFake:
         # The name that GitHub gives the repository now (`rename_repository`).
         self.full_name = repo
         self.pulls: dict[int, dict[str, Any]] = {}
+        self.branches: set[str] = set()
         self.label_catalog: list[dict[str, Any]] = []
         self.comments: dict[int, list[str]] = {}
         self.blockers: dict[int, list[int]] = {}
@@ -567,7 +568,7 @@ class GitHubFake:
             return self.milestones if page == 1 else []
         if parts[0] == "hooks":
             return self._hooks_route(parts, query)
-        if parts[0] in ("pulls", "labels", "releases"):
+        if parts[0] in ("pulls", "labels", "releases", "branches"):
             return self._catalog(parts[0], query, page)
         if parts == ["issues"]:
             labels = [arg.split("=", 1)[1] for arg in args if arg.startswith("labels[]=")]
@@ -629,7 +630,9 @@ class GitHubFake:
     def _catalog(self, kind: str, query: dict[str, str], page: int) -> list[dict[str, Any]]:
         """A page of the pull request listing, the open ones by default, of the labels, or of the
         releases, newest first."""
-        if kind == "releases":
+        if kind == "branches":
+            listed = [{"name": name} for name in sorted(self.branches)]
+        elif kind == "releases":
             listed = sorted(
                 self.releases,
                 key=lambda r: (r["published_at"] is None, r["published_at"] or ""),

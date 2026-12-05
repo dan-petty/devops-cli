@@ -2797,7 +2797,10 @@ class RoadmapMessages:
     claim_not_item: str = "#{number} is not an item of the roadmap."
     claim_held: str = (
         "#{number} is claimed by {owner}. An item has one owner at a time: release it first. "
-        "Only a person can take an item from the Service."
+        "An agent or a person can take an item from the Service."
+    )
+    claim_service_work: str = (
+        "#{number} is claimed by service and already has {reason}: an agent cannot claim it."
     )
     claim_closed: str = "#{number} is closed. A closed issue takes no claim."
     claim_no_owner: str = "none"
@@ -4822,8 +4825,9 @@ class RoadmapMessages:
     intake_possible_duplicate_field: str = "Possible duplicate"
     intake_possible_duplicate_value: str = "#{number}, which may ask for the same change"
     intake_possible_duplicate_reason: str = (
-        "{reason} If that is so, an agent closes one of the two as not planned with a comment "
-        "that names the other, and a second agent checks it in one comment."
+        "{reason} If that is so, a later agent or person step closes one of the two with "
+        "`devops gh issue close --reason duplicate --duplicate-of`, and a second agent checks "
+        "it in one comment."
     )
     intake_duplicate_reason: str = (
         "The model names {change} as the change that both ask for. {reason}"

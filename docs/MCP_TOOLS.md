@@ -52,7 +52,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`docker_sandbox`](#docker_sandbox) | `false` | Execute workload inside an isolated, disposable Docker container sandbox. |
 | [`docker_sign`](#docker_sign) | `false` | Sign a container image using Sigstore Cosign (keyless or keyed). |
 | [`docker_verify`](#docker_verify) | `true` | Verify container image signature or attestation using Sigstore Cosign. |
-| [`gh_issue_close`](#gh_issue_close) | `false` | Close an issue via gh issue close with reason 'completed' or 'not planned' and optional -c comment. Refuses duplicate closing forms (#5226). |
+| [`gh_issue_close`](#gh_issue_close) | `false` | Close an issue via gh issue close with reason 'completed', 'not planned', or 'duplicate' (with --duplicate-of and --confirm) and optional -c comment (#5226, #8345). |
 | [`gh_issue_comment`](#gh_issue_comment) | `false` | Post a comment on a GitHub issue. |
 | [`gh_issue_create`](#gh_issue_create) | `false` | Create a new issue with title, body or body file, assignees, milestone, labels, and projects. |
 | [`gh_issue_edit`](#gh_issue_edit) | `false` | Edit an existing issue title, body or body file, milestone, labels, and assignees via gh. |
@@ -866,7 +866,7 @@ Verify container image signature or attestation using Sigstore Cosign.
 
 ### `gh_issue_close`
 
-Close an issue via gh issue close with reason 'completed' or 'not planned' and optional -c comment. Refuses duplicate closing forms (#5226).
+Close an issue via gh issue close with reason 'completed', 'not planned', or 'duplicate' (with --duplicate-of and --confirm) and optional -c comment (#5226, #8345).
 
 **Annotations:** `readOnlyHint: false`
 
@@ -875,8 +875,10 @@ Close an issue via gh issue close with reason 'completed' or 'not planned' and o
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `number` | `integer` | Yes | - | Number of the issue to close. |
-| `reason` | `string (completed, not planned)` | No | `completed` | Why the issue closes: 'completed' (default) or 'not planned'. |
+| `reason` | `string (completed, not planned, duplicate)` | No | `completed` | Why the issue closes: 'completed' (default), 'not planned', or 'duplicate'. |
+| `duplicate_of` | `string` | No | - | Issue number of the original in the same repository when --reason duplicate is used. |
 | `comment` | `string` | No | - | Optional closing comment text passed to gh issue close -c. |
+| `confirm` | `boolean` | No | `False` | Confirm a duplicate close write to GitHub. |
 | `repo` | `string` | No | - | Target repository |
 | `dry_run` | `boolean` | No | `False` | Make no request: print the planned gh invocation. |
 

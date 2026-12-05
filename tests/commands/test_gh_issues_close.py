@@ -55,7 +55,7 @@ def test_close_defaults_to_completed(cli: Callable[..., Any], gh_edge: ProcessFa
         ("--reason", "wontfix"),
     ],
 )
-def test_close_refuses_duplicate_comment_file_and_unknown_reason_before_gh(
+def test_close_refuses_incomplete_duplicate_comment_file_and_unknown_reason_before_gh(
     cli: Callable[..., Any], gh_edge: ProcessFake, bad_args: tuple[str, ...]
 ) -> None:
     result = cli("gh", "issue", "close", "7", *bad_args, "-R", REPO)
@@ -119,3 +119,272 @@ def test_store_already_closed_names_reopen() -> None:
     err = already_closed(7, {})
     assert "devops gh issue reopen 7" in str(err)
     assert "--state open" not in str(err)
+
+
+def test_close_help_names_duplicate_of_and_duplicate(cli: Callable[..., Any]) -> None:
+    result = cli("gh", "issue", "close", "--help")
+    assert result.exit_code == 0
+    assert "--duplicate-of" in result.stdout
+    assert "duplicate" in result.stdout
+    assert "--confirm" in result.stdout
+
+
+def test_close_duplicate_passes_limits_and_forwards_reason_and_target(
+    cli: Callable[..., Any], gh_edge: ProcessFake
+) -> None:
+    import json
+
+    gh_edge.answer(
+        ["gh", "api", f"repos/{REPO}/issues/42"],
+        ProcessAnswer(
+            stdout=json.dumps(
+                {"number": 42, "state": "open", "sub_issues_summary": {"total": 0, "completed": 0}}
+            )
+        ),
+    )
+    gh_edge.answer(
+        ["gh", "api", f"repos/{REPO}/pulls?state=open&per_page=100"],
+        ProcessAnswer(stdout="[]"),
+    )
+    gh_edge.answer(
+        ["gh", "api", f"repos/{REPO}/issues/41"],
+        ProcessAnswer(stdout=json.dumps({"number": 41, "state": "open"})),
+    )
+    gh_edge.answer(["gh", "issue", "close"], ProcessAnswer(stdout="Closed #42\n"))
+
+    result = cli(
+        "gh",
+        "issue",
+        "close",
+        "42",
+        "--reason",
+        "duplicate",
+        "--duplicate-of",
+        "41",
+        "--confirm",
+        "-R",
+        REPO,
+    )
+    assert result.exit_code == 0, result.output
+    close_calls = [argv for argv in gh_argv(gh_edge) if argv[:2] == ["issue", "close"]]
+    assert len(close_calls) == 1
+    assert " ".join(close_calls[0]).startswith("issue close 42 --reason duplicate")
+    assert "#41" in " ".join(close_calls[0])
+
+
+def test_close_duplicate_refuses_same_issue_other_repo_open_child_and_open_pull(
+    cli: Callable[..., Any], gh_edge: ProcessFake
+) -> None:
+    import json
+
+    same = cli(
+        "gh",
+        "issue",
+        "close",
+        "42",
+        "--reason",
+        "duplicate",
+        "--duplicate-of",
+        "42",
+        "--confirm",
+        "-R",
+        REPO,
+    )
+    assert same.exit_code == 1
+    assert gh_edge.calls == []
+
+    other_repo = cli(
+        "gh",
+        "issue",
+        "close",
+        "42",
+        "--reason",
+        "duplicate",
+        "--duplicate-of",
+        "other/repo#41",
+        "--confirm",
+        "-R",
+        REPO,
+    )
+    assert other_repo.exit_code == 1
+    assert gh_edge.calls == []
+
+    gh_edge.answer(
+        ["gh", "api", f"repos/{REPO}/issues/42"],
+        ProcessAnswer(
+            stdout=json.dumps(
+                {"number": 42, "state": "open", "sub_issues_summary": {"total": 1, "completed": 0}}
+            )
+        ),
+    )
+    with_child = cli(
+        "gh",
+        "issue",
+        "close",
+        "42",
+        "--reason",
+        "duplicate",
+        "--duplicate-of",
+        "41",
+        "--confirm",
+        "-R",
+        REPO,
+    )
+    assert with_child.exit_code == 1
+    assert not any(argv[:2] == ["issue", "close"] for argv in gh_argv(gh_edge))
+
+    gh_edge.calls.clear()
+    gh_edge.answer(
+        ["gh", "api", f"repos/{REPO}/issues/42"],
+        ProcessAnswer(
+            stdout=json.dumps(
+                {"number": 42, "state": "open", "sub_issues_summary": {"total": 0, "completed": 0}}
+            )
+        ),
+    )
+    gh_edge.answer(
+        ["gh", "api", f"repos/{REPO}/pulls?state=open&per_page=100"],
+        ProcessAnswer(stdout=json.dumps([{"number": 99, "head": {"ref": "feat/42-work"}}])),
+    )
+    with_pull = cli(
+        "gh",
+        "issue",
+        "close",
+        "42",
+        "--reason",
+        "duplicate",
+        "--duplicate-of",
+        "41",
+        "--confirm",
+        "-R",
+        REPO,
+    )
+    assert with_pull.exit_code == 1
+    assert not any(argv[:2] == ["issue", "close"] for argv in gh_argv(gh_edge))
+
+
+def test_close_duplicate_checks_confirm_target_reason_comment_and_intake_run(
+    cli: Callable[..., Any], gh_edge: ProcessFake
+) -> None:
+    import json
+
+    from devops_cli.core.passthrough import record_intake_flagged_issue
+
+    unconfirmed = cli(
+        "gh", "issue", "close", "42", "--reason", "duplicate", "--duplicate-of", "41", "-R", REPO
+    )
+    assert unconfirmed.exit_code == 0
+    assert "Plan only" in unconfirmed.output
+    assert gh_edge.calls == []
+
+    missing_ref = cli(
+        "gh",
+        "issue",
+        "close",
+        "42",
+        "--reason",
+        "duplicate",
+        "--duplicate-of",
+        "41",
+        "-c",
+        "Closing without link.",
+        "--confirm",
+        "-R",
+        REPO,
+    )
+    assert missing_ref.exit_code == 1
+    assert gh_edge.calls == []
+
+    gh_edge.answer(
+        ["gh", "api", f"repos/{REPO}/issues/42"],
+        ProcessAnswer(
+            stdout=json.dumps(
+                {"number": 42, "state": "open", "sub_issues_summary": {"total": 0, "completed": 0}}
+            )
+        ),
+    )
+    gh_edge.answer(
+        ["gh", "api", f"repos/{REPO}/pulls?state=open&per_page=100"],
+        ProcessAnswer(stdout="[]"),
+    )
+    gh_edge.answer(
+        ["gh", "api", f"repos/{REPO}/issues/41"],
+        ProcessAnswer(
+            stdout=json.dumps({"number": 41, "state": "closed", "state_reason": "not planned"})
+        ),
+    )
+    bad_target = cli(
+        "gh",
+        "issue",
+        "close",
+        "42",
+        "--reason",
+        "duplicate",
+        "--duplicate-of",
+        "41",
+        "--confirm",
+        "-R",
+        REPO,
+    )
+    assert bad_target.exit_code == 1
+    assert not any(argv[:2] == ["issue", "close"] for argv in gh_argv(gh_edge))
+
+    gh_edge.calls.clear()
+    record_intake_flagged_issue(42)
+    same_intake_run = cli(
+        "gh",
+        "issue",
+        "close",
+        "42",
+        "--reason",
+        "duplicate",
+        "--duplicate-of",
+        "41",
+        "--confirm",
+        "-R",
+        REPO,
+    )
+    assert same_intake_run.exit_code == 1
+    assert gh_edge.calls == []
+
+    from devops_cli.core.passthrough import intake_run_context, require_duplicate_close_slot
+    from devops_cli.exceptions.validation import ValidationError
+
+    with intake_run_context():
+        with pytest.raises(ValidationError, match="intake run"):
+            require_duplicate_close_slot(99)
+
+    bad_format = cli(
+        "gh",
+        "issue",
+        "close",
+        "42",
+        "--reason",
+        "duplicate",
+        "--duplicate-of",
+        "not-an-issue",
+        "--confirm",
+        "-R",
+        REPO,
+    )
+    assert bad_format.exit_code == 1
+
+    gh_edge.calls.clear()
+    gh_edge.answer(
+        ["gh", "api", f"repos/{REPO}/issues/42"],
+        ProcessAnswer(returncode=1, stderr="API error"),
+    )
+    api_err = cli(
+        "gh",
+        "issue",
+        "close",
+        "42",
+        "--reason",
+        "duplicate",
+        "--duplicate-of",
+        f"{REPO}#41",
+        "--confirm",
+        "-R",
+        REPO,
+    )
+    assert api_err.exit_code == 1

@@ -40,6 +40,8 @@ from devops_cli.roadmap.status_sync import StatusFacts, job_holds, write_status
 from devops_cli.roadmap.stores import store as roadmap_store
 from devops_cli.roadmap.stores.store import (
     GitHubState,
+    ImplementRecordKey,
+    ImplementResult,
     Item,
     ItemField,
     RoadmapStore,
@@ -104,15 +106,40 @@ def _item(store: RoadmapStore, number: int) -> Item:
 
 
 def _allowed(item: Item, target: str | None) -> bool:
-    """Whether `target` may own `item`: a release, a free Item, the owner that holds it, or a
-    person taking the Item from the Service."""
+    """Whether `target` may own `item`: a release, a free Item, the owner that holds it, or an
+    agent or a person taking an Item from the Service."""
     current = item.owner
     if target is None or current is None or current == target:
         return True
-    return current == CONST_ROADMAP_OWNER_SERVICE and target == CONST_ROADMAP_OWNER_HUMAN
+    return current == CONST_ROADMAP_OWNER_SERVICE and target in {
+        CONST_ROADMAP_OWNER_HUMAN,
+        CONST_ROADMAP_OWNER_AGENT,
+    }
 
 
-def _require_allowed(item: Item, target: str | None) -> None:
+def _service_work_block(store: RoadmapStore, item: Item) -> str | None:
+    """Return why Service work already exists for `item`, or None when free (#8345)."""
+    if any(issue_of_branch(pull.head_ref) == item.number for pull in store.open_pulls()):
+        return "an open pull request"
+    if any(issue_of_branch(branch) == item.number for branch in store.branch_names()):
+        return "a branch"
+    if (
+        bool(item.job_record.get(ImplementRecordKey.PUBLISHED_SHA))
+        or item.job_record.get(ImplementRecordKey.RESULT) == ImplementResult.DRAFTED.value
+    ):
+        return "a passed publish job"
+    return None
+
+
+def _require_allowed(store: RoadmapStore, item: Item, target: str | None) -> None:
+    if item.owner == CONST_ROADMAP_OWNER_SERVICE and target == CONST_ROADMAP_OWNER_AGENT:
+        reason = _service_work_block(store, item)
+        if reason is not None:
+            raise RoadmapClaimError(
+                MESSAGES.roadmap.claim_service_work.format(number=item.number, reason=reason),
+                owner=CONST_ROADMAP_OWNER_SERVICE.lower(),
+                details={"item": item.number, "reason": reason},
+            )
     if _allowed(item, target):
         return
     owner = (item.owner or "").lower()
@@ -131,7 +158,7 @@ def plan_claim(store: RoadmapStore, number: int, claimant: Claimant | None, repo
     target = None if claimant is None else _OWNER[claimant]
     if target is not None and item.state is GitHubState.CLOSED:
         raise RoadmapClaimError(MESSAGES.roadmap.claim_closed.format(number=number))
-    _require_allowed(item, target)
+    _require_allowed(store, item, target)
     return ClaimPlan(number, item.title, repo, item.owner, target)
 
 
@@ -158,7 +185,7 @@ def apply_claim(store: RoadmapStore, plan: ClaimPlan) -> bool:
     refused and never reverted. True when a label was written, False when the Item had the owner
     already."""
     item = _item(store, plan.number)
-    _require_allowed(item, plan.target)
+    _require_allowed(store, item, plan.target)
     if item.owner == plan.target:
         return False
     was_agent = item.owner == CONST_ROADMAP_OWNER_AGENT

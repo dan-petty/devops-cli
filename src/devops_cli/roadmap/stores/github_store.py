@@ -609,9 +609,14 @@ class _SbomPayload(BaseModel):
     packages: list[_SbomPackagePayload] = Field(validation_alias=AliasPath("sbom", "packages"))
 
 
+class _BranchPayload(BaseModel):
+    name: str
+
+
 _MILESTONE = TypeAdapter(_MilestonePayload)
 _ISSUE = TypeAdapter(_IssuePayload)
 _PULL = TypeAdapter(_PullPayload)
+_BRANCH = TypeAdapter(_BranchPayload)
 _LABEL = TypeAdapter(_LabelPayload)
 _EVENT = TypeAdapter(_EventPayload)
 _ISSUE_EVENT = TypeAdapter(_IssueEventPayload)
@@ -1185,6 +1190,11 @@ class GitHubRoadmapStore(RoadmapStore):
         """The open pull requests, one page for each 100."""
         listing = self._listing(pulls_endpoint(self._repo), _PULL, "pull requests")
         return [pull.pull() for pull in listing]
+
+    def branch_names(self) -> set[str]:
+        """The branch names of the repository, one page for each 100 (#8345)."""
+        listing = self._listing(f"repos/{self._repo}/branches", _BRANCH, "branches")
+        return {branch.name for branch in listing}
 
     def labelled_pulls(self, label: str) -> list[int]:
         """The numbers of the open pull requests that hold `label`, lowest first, from the listing

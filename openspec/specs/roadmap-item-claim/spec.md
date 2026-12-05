@@ -6,18 +6,22 @@ How an agent, a person and the Service claim a roadmap Item with one `owner/*` l
 ## Requirements
 
 ### Requirement: A claim sets the owner label of one owner
-`devops roadmap claim <issue> --as agent|human` SHALL set the label `owner/agent` or `owner/human` on the Item and SHALL remove every other `owner/*` label. A claim by the owner that already holds the Item SHALL change nothing. A claim of an Item that the Service holds SHALL succeed when the claim is `human` and SHALL be refused when it is `agent`. A claim of an Item that another owner holds SHALL be refused with `RoadmapClaimError` that names the owner, and SHALL change nothing.
+`devops roadmap claim <issue> --as agent|human` SHALL set `owner/agent` or `owner/human`, remove other `owner/*` labels, leave matching owners unchanged, allow `human` or work-free `agent` claims on `owner/service`, and raise `RoadmapClaimError` naming any blocking owner.
 
 #### Scenario: A free Item
 - **WHEN** an agent claims an Item that holds no `owner/*` label
 - **THEN** the Item holds `owner/agent` and no other `owner/*` label
+
+#### Scenario: Agent claims a free service item
+- **WHEN** An agent runs `devops roadmap claim 42 --as agent --confirm` on an item with `owner/service`, no open pull request, no branch of the Service, and no passed `publish` Job
+- **THEN** the Item holds `owner/agent` and not `owner/service`
 
 #### Scenario: A person takes an Item from the Service
 - **WHEN** a person claims an Item that holds `owner/service`
 - **THEN** the Item holds `owner/human` and not `owner/service`
 
 #### Scenario: A second owner
-- **WHEN** an agent claims an Item that holds `owner/human`, or a person claims an Item that holds `owner/agent`, or an agent claims an Item that holds `owner/service`
+- **WHEN** an agent claims an Item that holds `owner/human`, or a person claims an Item that holds `owner/agent`
 - **THEN** the command exits 1, the message names the owner that holds the Item, and the labels do not change
 
 #### Scenario: The same owner twice
@@ -144,3 +148,24 @@ The implement job SHALL read the Item in `prepare` before it clones, at the star
 #### Scenario: The Service holds the Item
 - **WHEN** the Item holds `owner/service` for the whole run
 - **THEN** the job runs every group and ends as before
+
+### Requirement: Agent claim stops on Service work
+The claim command MUST refuse an agent claim when the Item has an open pull request or a branch whose head name holds the issue number.
+
+#### Scenario: Service branch exists
+- **WHEN** The item holds `owner/service` and has a branch `feat/42-slug` and an agent runs `devops roadmap claim 42 --as agent --confirm`
+- **THEN** the command exits 1 and sends no label write
+
+### Requirement: Agent claim stops on a passed publish Job
+The claim command MUST refuse an agent claim when the Item holds a Job record that passed `publish`.
+
+#### Scenario: A Job passed publish
+- **WHEN** The item holds a passed `publish` Job record and an agent runs `devops roadmap claim 42 --as agent --confirm`
+- **THEN** the command exits 1 and sends no label write
+
+### Requirement: Claim refusal text names the agent path
+The message `claim_held` and the help of `devops roadmap claim` SHALL name the agent and the person as the actors that may take an item from the Service.
+
+#### Scenario: A person holds the item and an agent claims it
+- **WHEN** The item holds `owner/human` and an agent runs `devops roadmap claim 42 --as agent --confirm`
+- **THEN** the refusal message does not contain `Only a person can take an item from the Service.`

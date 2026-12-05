@@ -1554,6 +1554,9 @@ class RoadmapStore(Protocol):
     def open_pulls(self) -> list[OpenPull]:
         """The open pull requests, with their branches and draft state (#2915)."""
 
+    def branch_names(self) -> set[str]:
+        """The branch names of the repository (#8345)."""
+
     def labelled_pulls(self, label: str) -> list[int]:
         """The numbers of the open pull requests that hold `label`, lowest first, from the listing
         of every issue that `items` reads: after that read it sends no request (#5470)."""
