@@ -28,16 +28,15 @@ def _write_sources(repo: Path, url: str) -> None:
 def test_ingest_dry_run_reports_planned_sources_without_fetching(
     cli: Callable[..., Any], web: WebFake, tmp_path: Path
 ) -> None:
-    _write_sources(
-        tmp_path, "https://k8s.io/docs/reference/issues-security/official-cve-feed/index.json"
-    )
+    feed_url = "https://k8s.io/docs/reference/issues-security/official-cve-feed/index.json"
+    _write_sources(tmp_path, feed_url)
 
     result = cli("research", "ingest", "--root", tmp_path, "--dry-run", "--json")
 
     assert result.exit_code == 0
     payload = json.loads(result.output)
     assert payload["dry_run"] is True
-    assert "k8s.io" in result.output
+    assert [req["target"] for req in payload["requests"]] == [feed_url]
     assert web.requested == []
 
 
@@ -102,11 +101,15 @@ def test_ingest_cli_table_dry_run_and_missing_sources_exit_1(
     missing = cli("research", "ingest", "--root", tmp_path, "--dry-run")
     assert missing.exit_code == 1
 
-    _write_sources(
-        tmp_path, "https://k8s.io/docs/reference/issues-security/official-cve-feed/index.json"
-    )
+    feed_url = "https://k8s.io/docs/reference/issues-security/official-cve-feed/index.json"
+    _write_sources(tmp_path, feed_url)
     dry = cli("research", "ingest", "--root", tmp_path, "--dry-run")
-    assert (dry.exit_code, "k8s.io" in dry.output, web.requested) == (0, True, [])
+    assert (
+        dry.exit_code,
+        "Plan for research ingest" in dry.output,
+        "official-cve-feed/index.json" in dry.output,
+        web.requested,
+    ) == (0, True, True, [])
 
 
 def test_ingest_cli_table_mode_succeeds(
