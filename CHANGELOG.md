@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.290.1](https://github.com/dan-petty/devops-cli/compare/v0.290.0...v0.290.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **ci:** put promtool on PATH in the Fail-to-Pass job ([#8574](https://github.com/dan-petty/devops-cli/issues/8574)) ([44438ab](https://github.com/dan-petty/devops-cli/commit/44438ab5ebde132dd9e3ec051a2fe908839ea3fc))
+
 ## [0.290.0](https://github.com/dan-petty/devops-cli/compare/v0.289.1...v0.290.0) (2026-12-05)
 
 
