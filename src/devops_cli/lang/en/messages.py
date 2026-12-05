@@ -2075,6 +2075,14 @@ class PRMessages:
         " {limit} files of one comparison, and the compare answer holds {limit} files. No"
         " review.toml suppression is named for these files."
     )
+    pre_merge_steps: str = (
+        "The change `{folder}` holds {count} unfinished step(s) before the merge: {steps}. Run"
+        " each step before the merge, or mark it done in that file."
+    )
+    pre_merge_unread: str = (
+        "The plan `{path}` could not be read, so the steps of the change before the merge are"
+        " unknown ({error})."
+    )
     hardening_report_title: str = "Defect Pull Request Hardening Audit"
     hardening_report_no_defects: str = "No merged defect pull requests found matching criteria."
     hardening_report_pr_not_defect: str = "PR #{number} is not classified as a defect PR."
@@ -4202,6 +4210,13 @@ class RoadmapMessages:
         "The watch row leaves pull request #{number} a draft (`{answer}`): {reason}\n\n"
         "Next step: resolve the blocker above, or inspect the draft with "
         "`devops pr check-readiness {number} --repo {repo}`."
+    )
+    watch_pre_merge_comment: str = (
+        "The watch row holds the merge of pull request #{number} at commit `{head}`. Its change "
+        "names these steps before the merge, which have not run, or which the row cannot read:"
+        "\n\n{details}\n\n"
+        "Run each step before the merge, or mark it done in the `tasks.md` of the change, then "
+        "arm auto-merge again. The row turns auto-merge off while a step is unfinished."
     )
     pr_conflicts_ledger_unreadable: str = (
         "The conflict ledger {path} can't be read ({reason}), so the pr_conflicts row does not "
