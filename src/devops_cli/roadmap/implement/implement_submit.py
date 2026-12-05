@@ -81,7 +81,6 @@ import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from functools import partial
 from pathlib import Path
 from typing import Final
 
@@ -886,9 +885,7 @@ def run_implement_round(
     manage_deadlines(api, held.values())
     swept = sync_statuses(store, repo=repo, planned=planned).failed
     closed = clear_closed_issues(store, repo=repo).failed
-    stops = clear_stops(
-        store, planned=planned, digest=partial(api.template_digest, RUNNER_TEMPLATE)
-    )
+    stops = clear_stops(store, planned=planned)
     failed = (*swept, *closed, *stops.failed)
     active_jobs = [job for job in held.values() if job.state is JobState.RUNNING]
     if any(job.started is None for job in active_jobs):

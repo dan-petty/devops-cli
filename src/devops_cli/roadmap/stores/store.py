@@ -462,8 +462,6 @@ class ImplementRecordKey(StrEnum):
     JOB = "implement.job"
     JOB_STATE = "implement.job_state"
     JOB_DIGEST = "implement.job_digest"
-    DIGEST_CLEARS = "implement.digest_clears"
-    DIGEST_CLEAR_COMMENTED_AT = "implement.digest_clear_commented_at"
     CONTINUATIONS = "implement.continuations"
     REPAIR_ROUNDS = "implement.repair_rounds"
     SKIPS = "implement.skips"

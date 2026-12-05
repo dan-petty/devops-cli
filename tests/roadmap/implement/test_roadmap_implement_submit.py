@@ -1460,7 +1460,7 @@ def test_a_stop_is_blocked_with_the_digest_of_the_failed_job_and_the_same_digest
 
 
 @pytest.mark.usefixtures("no_continuation")
-def test_a_new_digest_clears_the_stop_once_and_the_item_gets_a_new_job_on_that_digest(
+def test_a_new_digest_clears_no_stop_and_only_retry_clears(
     store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
 ) -> None:
     number = seed_staged(store)
@@ -1471,51 +1471,9 @@ def test_a_new_digest_clears_the_stop_once_and_the_item_gets_a_new_job_on_that_d
 
     _round(store, staged_repo)
 
-    record = _record(store, number)
-    comment = _comments(store, number)[-1]
-    assert (
-        len(_creates(kube)),
-        record["implement.job_digest"],
-        record["implement.job_state"],
-        record.get("implement.stopped"),
-        "rule `digest`" in comment,
-        _held(store, number).status,
-    ) == (2, DIGEST_B, None, None, True, "In Progress")
+    assert (_held(store, number).status, len(_creates(kube))) == ("Blocked", 1)
 
-
-@pytest.mark.usefixtures("no_continuation")
-def test_a_second_stop_on_the_new_digest_makes_no_job_in_any_number_of_rounds(
-    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
-) -> None:
-    """One automatic clear for each digest: the loop of Job, stop, clear, Job does not run."""
-    number = seed_staged(store)
-    _roll(kube, DIGEST_A)
-    _round(store, staged_repo)
-    _stop_with_a_failed_job(store, staged_repo, kube)
-    _roll(kube, DIGEST_B)
-    _round(store, staged_repo)
-    _stop_with_a_failed_job(store, staged_repo, kube, index=1)
-
-    for _ in range(10):
-        _round(store, staged_repo)
-
-    assert (
-        _held(store, number).status,
-        _record(store, number)["implement.job_digest"],
-        len(_creates(kube)),
-    ) == ("Blocked", DIGEST_B, 2)
-
-
-@pytest.mark.usefixtures("no_continuation")
-def test_a_retry_of_the_owner_clears_the_stop_on_the_same_digest_and_names_the_rule(
-    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
-) -> None:
-    number = seed_staged(store)
-    _roll(kube, DIGEST_A)
-    _round(store, staged_repo)
-    _stop_with_a_failed_job(store, staged_repo, kube)
     store.as_actor("owner").comment(number, "implement: retry")
-
     _round(store, staged_repo)
 
     comments = [c for c in _comments(store, number) if "rule `" in c]
@@ -1537,13 +1495,13 @@ def test_a_job_that_ended_without_a_result_is_continued_twice_and_then_the_item_
     number = seed_staged(store)
     _roll(kube, DIGEST_A)
     _round(store, staged_repo)
-    seen: list[tuple[int, str | None, str | None]] = []
+    seen: list[tuple[int, str | None]] = []
 
     _stop_with_a_failed_job(store, staged_repo, kube)
-    seen.append((len(_creates(kube)), _record(store, number)["implement.continuations"], None))
+    seen.append((len(_creates(kube)), _record(store, number)["implement.continuations"]))
     first = _continuation_comments(store, number)
     _stop_with_a_failed_job(store, staged_repo, kube, index=1)
-    seen.append((len(_creates(kube)), _record(store, number)["implement.continuations"], None))
+    seen.append((len(_creates(kube)), _record(store, number)["implement.continuations"]))
     second = _continuation_comments(store, number)
     _stop_with_a_failed_job(store, staged_repo, kube, index=2)
     for _ in range(10):
@@ -1561,11 +1519,10 @@ def test_a_job_that_ended_without_a_result_is_continued_twice_and_then_the_item_
         _held(store, number).status,
         record["implement.stopped"],
         record["implement.continuations"],
-        record.get("implement.digest_clears"),
         len(_creates(kube)),
         len(_continuation_comments(store, number)),
     ) == (
-        [(2, "1", None), (3, "2", None)],
+        [(2, "1"), (3, "2")],
         1,
         True,
         False,
@@ -1575,13 +1532,12 @@ def test_a_job_that_ended_without_a_result_is_continued_twice_and_then_the_item_
         "Blocked",
         "job",
         "2",
-        None,
         3,
         2,
     )
 
 
-def test_a_continuation_runs_the_same_item_on_the_same_branch_and_keeps_the_digest_budget(
+def test_a_continuation_runs_the_same_item_on_the_same_branch(
     store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
 ) -> None:
     number = seed_staged(store)
@@ -1598,9 +1554,8 @@ def test_a_continuation_runs_the_same_item_on_the_same_branch_and_keeps_the_dige
     assert (
         first == second,
         record["implement.job_digest"],
-        record.get("implement.digest_clears"),
         len(_continuation_comments(store, number)),
-    ) == (True, DIGEST_B, None, 1)
+    ) == (True, DIGEST_B, 1)
 
 
 def test_a_job_whose_log_reads_out_of_memory_is_not_continued(
@@ -1714,7 +1669,7 @@ def test_a_stop_of_the_runner_with_a_new_digest_waits_for_the_report_of_its_job(
     assert (_held(store, number).status, len(_creates(kube))) == ("Blocked", 1)
 
 
-def test_a_stop_that_the_runner_wrote_is_cleared_after_the_report_when_the_digest_changed(
+def test_a_stop_that_the_runner_wrote_is_not_cleared_after_the_report_when_the_digest_changed(
     store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
 ) -> None:
     number = seed_staged(store)
@@ -1731,7 +1686,7 @@ def test_a_stop_that_the_runner_wrote_is_cleared_after_the_report_when_the_diges
 
     _round(store, staged_repo)
 
-    assert (len(_creates(kube)), _record(store, number)["implement.job_digest"]) == (2, DIGEST_B)
+    assert (len(_creates(kube)), _held(store, number).status) == (1, "Blocked")
 
 
 def test_the_args_of_a_job_hold_only_the_repository_and_the_number_of_the_item_never_its_text(

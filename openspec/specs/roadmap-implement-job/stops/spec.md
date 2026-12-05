@@ -23,78 +23,8 @@ The job SHALL cut the reason of a stop to `CONST_ROADMAP_IMPLEMENT_REASON_CHARS`
 - **WHEN** a step stops with a reason longer than `CONST_ROADMAP_IMPLEMENT_REASON_CHARS` characters
 - **THEN** the comment holds the first `CONST_ROADMAP_IMPLEMENT_REASON_CHARS` characters of the reason
 
-### Requirement: A new runner image clears a stop of a retry class
-A round SHALL clear the stop of an item that the Service set Blocked, and that no Job and no agent or person holds. The digest in the template of CronJob `devops-cli-runner` must differ from `implement.job_digest`. The class in `implement.failure` must have the action `retry` in `ACTION_BY_CLASS`. A clear SHALL remove `implement.stopped`, set the Status to Ready or Planned, and comment the rule and both digests.
-
-#### Scenario: The digest changed
-- **WHEN** an item is Blocked with class `provider` and `implement.job_digest` A and the template names digest B
-- **THEN** the round removes `implement.stopped` and sets the Status to Ready
-- **AND** the round records the class `provider` and the digest B in `implement.digest_clears` and comments the digest rule with A and B
-- **AND** the round creates a Job that records B
-
-#### Scenario: The digest is the same
-- **WHEN** an item is Blocked with `implement.job_digest` A and the template names A, no continuation applies, and ten rounds run
-- **THEN** the item stays Blocked and the API receives no Job create
-
-#### Scenario: A second stop on the new digest
-- **WHEN** the Job that the digest rule started stops the item, no continuation applies, and the template still names B
-- **THEN** the item stays Blocked and later rounds create no Job
-
-#### Scenario: A stop with no digest on record
-- **WHEN** an item is Blocked with `implement.stopped` and no `implement.job_digest`
-- **THEN** the digest rule does not clear it
-
-### Requirement: A clear by digest keeps its record and stays within limits
-A clear by digest SHALL append the class, the new digest and the time to `implement.digest_clears`. A stop with no class on record, or with a class of another action, SHALL stay Blocked. The round SHALL NOT clear by digest when the entries for the class reach `roadmap.implement.digest_clears_per_class` (default 1) or the entries of the item reach `roadmap.implement.digest_clears_per_item` (default 3), and SHALL read no content of the runner image.
-
-#### Scenario: A class that a new image cannot fix
-- **WHEN** an item is Blocked with class `plan_defect`, `refused_tool`, `premise_false` or `test`, and the template names a new digest
-- **THEN** the item stays Blocked, the round reads no template for it, and `implement: retry` still clears it
-
-#### Scenario: A stop with no class
-- **WHEN** an item is Blocked with a digest on record and no `implement.failure`, and the template names a new digest
-- **THEN** the digest rule does not clear it
-
-#### Scenario: The class limit
-- **WHEN** an item is Blocked with class `ci_infra`, `implement.digest_clears` holds one entry of class `ci_infra`, and the template names a new digest
-- **THEN** the item stays Blocked until a trusted `implement: retry`
-
-#### Scenario: A second retry class
-- **WHEN** an item is Blocked with class `timeout`, `implement.digest_clears` holds one entry of class `provider`, and the template names a new digest
-- **THEN** the round clears the stop and the list holds two entries
-
-#### Scenario: The item limit
-- **WHEN** an item is Blocked with class `provider`, `implement.digest_clears` holds three entries of other classes, and the template names a new digest
-- **THEN** the item stays Blocked until a trusted `implement: retry`
-
-#### Scenario: A record that does not parse
-- **WHEN** `implement.digest_clears` is not a valid list
-- **THEN** the digest rule does not clear the stop and `implement: retry` still does
-
-### Requirement: A clear by digest writes one comment in a day
-The round SHALL write no comment for a clear by digest on an item when `implement.digest_clear_commented_at` is less than 24 hours old, and SHALL still record the clear.
-
-#### Scenario: One clear comment in a day
-- **WHEN** a digest clear of an item runs less than 24 hours after `implement.digest_clear_commented_at`
-- **THEN** the round clears the stop, records the entry, and writes no comment
-
-#### Scenario: A clear comment after a day
-- **WHEN** a digest clear of an item runs 24 hours or more after `implement.digest_clear_commented_at`
-- **THEN** the round writes the comment and sets the time to now
-
-### Requirement: A retry from a person clears a stop at once
-A comment `implement: retry` of the owner, a member or a collaborator, made after the last comment of the job, SHALL clear the stop of a Blocked item in the next round, whatever the digest. The comment of the Service SHALL name the retry rule.
-
-#### Scenario: A retry on the same digest
-- **WHEN** an item is Blocked and its digest is unchanged, and the owner comments `implement: retry`
-- **THEN** the round clears the stop, comments the retry rule, and creates a Job
-
-#### Scenario: A retry from a stranger
-- **WHEN** a user who is not the owner, a member or a collaborator comments `implement: retry`
-- **THEN** the item stays Blocked
-
 ### Requirement: A stop that no rule clears lists its comments only after a change
-The round SHALL list the comments of a Blocked stop only when the `updated_at` of the issue is not the one of the last listing that the process holds for it, and SHALL read the issue again only when a rule holds. It SHALL read the template at most one time, also when the read fails.
+The round SHALL list the comments of a Blocked stop only when the `updated_at` of the issue is not the one of the last listing that the process holds for it, and SHALL read the issue again only when a rule holds.
 
 #### Scenario: Three stops that nothing clears
 - **WHEN** three items are Blocked and no rule clears them, in the first round of a process
@@ -352,3 +282,56 @@ When a round reports a Job that has the condition Failed and left no `implement.
 #### Scenario: A failed Job of a closed item
 - **WHEN** a round of `example/app` reports a Job that failed with no result, its item is closed, and its log holds "Cannot allocate memory"
 - **THEN** the counter for `oom` and `example/app` grows by 1, the record of the item holds no `implement.stopped`, the item gets no comment, and a second round adds nothing
+
+### Requirement: A retry from a person clears a stop immediately
+A comment `implement: retry` of the owner, a member or a collaborator, made after the last comment of the job, SHALL clear the stop of a Blocked item in the next round. The comment of the Service SHALL name the retry rule.
+
+#### Scenario: A retry when the runner image is unchanged
+- **WHEN** an item is Blocked and the owner comments `implement: retry`
+- **THEN** the round clears the stop, comments the retry rule, and creates a Job
+
+#### Scenario: A retry from a stranger
+- **WHEN** a user who is not the owner, a member or a collaborator comments `implement: retry`
+- **THEN** the item stays Blocked
+
+### Requirement: The clear rules hold no rule digest
+`ClearRule` in `src/devops_cli/roadmap/stop_clear.py` SHALL hold the members `retry` and `continue` only, and `clear_stops` SHALL hold no `digest` parameter.
+
+#### Scenario: The member list and the signature of the stop pass
+- **WHEN** a test reads `ClearRule` and the signature of `clear_stops` in `src/devops_cli/roadmap/stop_clear.py`
+- **THEN** the member list is `["retry", "continue"]`, the signature holds no `digest` parameter, and the module holds no `_digest_decision`, no `_new_digest`, and no `_TemplateDigest`
+
+### Requirement: The stop clear module text names two rules
+The module text of `src/devops_cli/roadmap/stop_clear.py` MUST name the clear rules `retry` and `continue` and no rule `digest`.
+
+#### Scenario: The search of the rule digest in the module text
+- **WHEN** a test reads the source of `src/devops_cli/roadmap/stop_clear.py`
+- **THEN** the source holds `retry` and `continue`, and holds no word `digest`
+
+### Requirement: A new runner image clears no stop
+The stop pass MUST clear no stop of class `provider` when the item records a Job digest.
+
+#### Scenario: A stop of class provider with a recorded Job digest
+- **WHEN** a test calls `clear_stops` for an item with a stop of class `provider` and a recorded `implement.job_digest`, with no digest argument
+- **THEN** the pass clears no item and writes no comment
+
+### Requirement: The digest clear module is gone
+The module `src/devops_cli/roadmap/digest_clears.py` MUST NOT exist and `src/devops_cli/roadmap/stage/stage.py` MUST read no `has_digest_clear`.
+
+#### Scenario: The import of the digest clear module and the call in priority_order
+- **WHEN** a test imports `devops_cli.roadmap.digest_clears` and reads the source of `src/devops_cli/roadmap/stage/stage.py`
+- **THEN** the import raises `ModuleNotFoundError` and the source holds no `has_digest_clear`
+
+### Requirement: The clear limits and the settings hold no digest clear field
+`ClearLimits` in `src/devops_cli/roadmap/stop_clear.py` SHALL hold the field `continuations` only, and the settings model MUST hold no `digest_clears_per_class` and no `digest_clears_per_item`.
+
+#### Scenario: The field list of ClearLimits and the settings model
+- **WHEN** a test reads `ClearLimits` in `src/devops_cli/roadmap/stop_clear.py` and the model of `roadmap.implement` in `src/devops_cli/config/settings.py`
+- **THEN** the field list is `("continuations",)` and the model holds no field `digest_clears_per_class` and no field `digest_clears_per_item`
+
+### Requirement: No digest clear name stays in the tree
+The source, the tests, the manifests, the documents and the spec SHALL hold no name `digest_clear`, no `has_digest_clear`, no `stop_clear_digest` and no `CONST_ROADMAP_STOP_CLEAR_COMMENT_WINDOW_HOURS`.
+
+#### Scenario: The search of the names
+- **WHEN** a check runs `git grep -niE "digest_clear|has_digest_clear|stop_clear_digest|CONST_ROADMAP_STOP_CLEAR_COMMENT_WINDOW_HOURS" -- src tests k8s docs openspec/specs CONTEXT.md`
+- **THEN** the command prints no line

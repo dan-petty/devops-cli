@@ -1020,7 +1020,6 @@
   "tests/roadmap/test_roadmap_decision_step.py": 0.7,
   "tests/roadmap/test_roadmap_decision_table.py": 0.9,
   "tests/roadmap/test_roadmap_dependencies.py": 0.4,
-  "tests/roadmap/test_roadmap_digest_clears.py": 0.3,
   "tests/roadmap/test_roadmap_draft_readiness.py": 0.7,
   "tests/roadmap/test_roadmap_dry_runs.py": 5.6,
   "tests/roadmap/test_roadmap_duplicate_eval.py": 3.2,

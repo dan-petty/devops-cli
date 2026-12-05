@@ -295,8 +295,6 @@ data:
         step_time_limit_seconds: 10800
         deadline_stall_seconds: 8400
         deadline_extension_seconds: 10800
-        digest_clears_per_class: 2
-        digest_clears_per_item: 6
         continuations_per_item: 4
         max_requests: 1000
         max_tool_calls: 3000

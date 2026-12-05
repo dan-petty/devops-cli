@@ -32,21 +32,6 @@ A Staged item SHALL have a recorded branch on `origin` and an open draft pull re
 - **WHEN** a P1 bug of low effort has the Status Planned and its change folder is on `origin/main`
 - **THEN** the plan selects it as a Planned item
 
-### Requirement: The job takes the highest priority first
-A run SHALL take the items that the filter names with the highest priority first. Among equal priorities it SHALL take an item with no entry in `implement.digest_clears` before an item with one, and then the lowest issue number first. An item with no priority SHALL go last.
-
-#### Scenario: Priority order
-- **WHEN** the roadmap holds a Staged Ready P3 item and a Staged Ready P0 item, both of low effort
-- **THEN** the plan selects the P0 item first
-
-#### Scenario: A new item before a retried item
-- **WHEN** two items of one priority are eligible, the lower number has an entry in `implement.digest_clears`, and the higher number has none
-- **THEN** the plan selects the higher number first
-
-#### Scenario: Priority before attempt state
-- **WHEN** an item of priority P1 has an entry in `implement.digest_clears` and an item of priority P2 has none
-- **THEN** the plan selects the P1 item first
-
 ### Requirement: The job leaves out an item and says why
 
 The job SHALL leave out, with a reason in the plan, an item that the filter names and that is neither Ready nor Planned, is neither Staged nor Planned, holds `implement.stopped`, fails the check of `roadmap-author-trust`, has a commit past the default branch by anyone but the App other than a clean merge, is held by a worktree, or whose pull request is not an open draft. A clean merge is a merge commit whose tree is the one that `git merge-tree --write-tree` gives for its two parents.
@@ -347,3 +332,14 @@ The example ConfigMap SHALL hold `roadmap.implement.effort` with its default val
 #### Scenario: Example ConfigMap validates default implement effort
 - **WHEN** `uv run devops k8s deploy-stack --stack devops --dry-run` renders `k8s/devops/configmap.example.yaml`
 - **THEN** the validated `roadmap.implement.effort` setting is `low` and then `medium`
+
+### Requirement: The job takes the highest priority and lowest number first
+A run SHALL take the items that the filter names with the highest priority first. Among equal priorities it SHALL take the lowest issue number first. An item with no priority SHALL go last.
+
+#### Scenario: Priority order
+- **WHEN** the roadmap holds a Staged Ready P3 item and a Staged Ready P0 item, both of low effort
+- **THEN** the plan selects the P0 item first
+
+#### Scenario: Same priority goes by lowest number
+- **WHEN** two items of one priority are eligible
+- **THEN** the plan selects the lower issue number first

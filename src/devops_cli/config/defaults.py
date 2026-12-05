@@ -1076,9 +1076,6 @@ DEFAULT_ROADMAP_IMPLEMENT_MAX_TOOL_CALLS: int = 1500
 # The time of the agent of a fix-checks Job: its deadline is this limit and a margin. One command
 # of the agent may take 30 minutes (`DEFAULT_ROADMAP_IMPLEMENT_COMMAND_TIMEOUT_SECONDS`).
 DEFAULT_ROADMAP_IMPLEMENT_STEP_TIME_LIMIT_SECONDS: int = 5400
-# The most stops of one failure class, and of one item, that a new runner image clears (#3481).
-DEFAULT_ROADMAP_IMPLEMENT_DIGEST_CLEARS_PER_CLASS: int = 1
-DEFAULT_ROADMAP_IMPLEMENT_DIGEST_CLEARS_PER_ITEM: int = 3
 # The most Jobs that the Service starts to continue the run of one item whose Job ended without a
 # result (#3721): two Jobs after the first, so a kill, an eviction or a stall costs at most two
 # more runs.

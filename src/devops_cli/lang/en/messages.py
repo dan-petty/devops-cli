@@ -3643,10 +3643,7 @@ class RoadmapMessages:
         "{marker}\nStopped at {step}.\n\n{check}{failure}\n\nReason:\n\n{reason}\n\n"
         "Last message of the agent (a claim that no check verified): "
         "{last}\n\nThe item is Blocked, and the job will not run it. Fix the cause. "
-        "Then comment `implement: retry`. The Service clears the stop on its own when a new runner "
-        "image rolls out, but only if a retry can fix the class of the stop and the limits of "
-        "`roadmap.implement.digest_clears_per_class` and `roadmap.implement.digest_clears_per_item` "
-        "allow it."
+        "Then comment `implement: retry`."
     )
     implement_comment_check: str = "Failed check: `{name}`.\n\n"
     watch_stop_comment: str = (
@@ -3695,10 +3692,7 @@ class RoadmapMessages:
         "\n\n{failure}\n\nThe Job left this item without a result. The item is Blocked. When a "
         "retry can fix the class of the stop, the Service starts a new Job in the next round. The "
         "limit is `roadmap.implement.continuations_per_item`, and the comment of that round says "
-        "so. If no continuation is left, fix the cause. Then comment `implement: retry`. A new "
-        "runner image also clears the stop. This holds only if a retry can fix the class of the "
-        "stop. The limits of `roadmap.implement.digest_clears_per_class` and "
-        "`roadmap.implement.digest_clears_per_item` must also allow it."
+        "so. If no continuation is left, fix the cause. Then comment `implement: retry`."
     )
     implement_job_report_stalled: str = (
         "\n\nThe Job made no progress for {seconds} seconds, so the Service ended it by its "
@@ -3726,16 +3720,7 @@ class RoadmapMessages:
         "keeps the work that the run pushed there."
     )
     stop_clear_continue_last: str = (
-        " No continuation is left. A comment `implement: retry` clears the next stop of this kind. "
-        "A new runner image can also clear it, within its limits."
-    )
-    stop_clear_digest: str = (
-        "{marker}\nCleared the stop at {stopped} by the rule `{rule}`: the runner image changed "
-        "since the stop, from {old} to {new}, and the class `{failure_class}` of the stop is one "
-        "that a new attempt can fix. The item is {status} again, and the Service takes it in the "
-        "next round. The Service clears at most {per_class} for each class and {per_item} for "
-        "each item by digest. A stop of another class, a new stop on this image, and a stop "
-        "over a limit wait for a comment `implement: retry`."
+        " No continuation is left. A comment `implement: retry` clears the next stop of this kind."
     )
     implement_comment_finished: str = (
         "{marker}\nThe draft pull request #{pull} holds the final title and body. In mode "

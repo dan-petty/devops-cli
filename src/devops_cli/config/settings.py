@@ -153,8 +153,6 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_IMPLEMENT_DEADLINE_CEILING_SECONDS,
     DEFAULT_ROADMAP_IMPLEMENT_DEADLINE_EXTENSION_SECONDS,
     DEFAULT_ROADMAP_IMPLEMENT_DEADLINE_STALL_SECONDS,
-    DEFAULT_ROADMAP_IMPLEMENT_DIGEST_CLEARS_PER_CLASS,
-    DEFAULT_ROADMAP_IMPLEMENT_DIGEST_CLEARS_PER_ITEM,
     DEFAULT_ROADMAP_IMPLEMENT_EFFORT,
     DEFAULT_ROADMAP_IMPLEMENT_FILTER,
     DEFAULT_ROADMAP_IMPLEMENT_MAX_PARALLEL_JOBS,
@@ -1624,18 +1622,8 @@ class RoadmapImplementConfig(BaseModel):
         default=DEFAULT_ROADMAP_IMPLEMENT_STEP_TIME_LIMIT_SECONDS,
         ge=1,
     )
-    digest_clears_per_class: Annotated[int, Variable()] = Field(
-        description="The most stops of one failure class that a new runner image clears for one item. Only a class whose default action is `retry` clears by digest. A stop at the limit stays Blocked until a trusted `implement: retry` comment. 0 turns the clear by digest off",
-        default=DEFAULT_ROADMAP_IMPLEMENT_DIGEST_CLEARS_PER_CLASS,
-        ge=0,
-    )
-    digest_clears_per_item: Annotated[int, Variable()] = Field(
-        description="The most stops of all classes that a new runner image clears for one item. A stop at the limit stays Blocked until a trusted `implement: retry` comment. 0 turns the clear by digest off",
-        default=DEFAULT_ROADMAP_IMPLEMENT_DIGEST_CLEARS_PER_ITEM,
-        ge=0,
-    )
     continuations_per_item: Annotated[int, Variable()] = Field(
-        description="The most Jobs that the Service starts to continue the run of one item whose runner Job ended with no result. These are a pod that the kernel killed or evicted, a stalled Job that the Service ended, and a Job that no longer exists. Only a stop whose failure class has the default action `retry` is continued. An out-of-memory kill stops the continuation only when the log of the Job shows it. The new Job takes the branch from `origin`. Only `publish` pushes, at the end of a run, so a continuation runs every group of the Job that ended again. At the limit, the item stays Blocked until a trusted `implement: retry` comment or a new runner image that the digest rule accepts. 0 turns the continuation off",
+        description="The most Jobs that the Service starts to continue the run of one item whose runner Job ended with no result. These are a pod that the kernel killed or evicted, a stalled Job that the Service ended, and a Job that no longer exists. Only a stop whose failure class has the default action `retry` is continued. An out-of-memory kill stops the continuation only when the log of the Job shows it. The new Job takes the branch from `origin`. Only `publish` pushes, at the end of a run, so a continuation runs every group of the Job that ended again. At the limit, the item stays Blocked until a trusted `implement: retry` comment. 0 turns the continuation off",
         default=DEFAULT_ROADMAP_IMPLEMENT_CONTINUATIONS_PER_ITEM,
         ge=0,
     )
