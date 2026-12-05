@@ -933,6 +933,59 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "at most five triage items judged per premise pass (#5508)",
     ),
+    # ── Daily project brain upkeep (#4687) ───────────────────────────────────────────────
+    "CONST_ROADMAP_BRAIN_DECLINED_RETENTION_DAYS": (
+        "other",
+        "retention window before repair deletes declined brain proposals/insights (#4687)",
+    ),
+    "CONST_ROADMAP_BRAIN_EVALUATE_DECISION_TIMEOUT_SECONDS": (
+        "kept",
+        "Jev per-question decision request timeout for brain.entry_quality (#4687)",
+    ),
+    "CONST_ROADMAP_BRAIN_MERGE_DECISION_TIMEOUT_SECONDS": (
+        "kept",
+        "Jev per-question decision request timeout for brain.merge_same_need (#4687)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_CAP_USD": (
+        "kept",
+        "daily USD spend ceiling for consolidate task calls (#4687)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_MAX_CHANGES": (
+        "kept",
+        "per-run cap on consolidate brain entry mutations (#4687)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_MAX_JEV": (
+        "kept",
+        "per-run cap on consolidate judge/Jev calls (#4687)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_DAILY_CAP_USD": (
+        "setting",
+        "daily spend ceiling for brain upkeep tasks (#4687)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_EVALUATE_CAP_USD": (
+        "kept",
+        "daily USD spend ceiling for evaluate task Jev calls (#4687)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_EVALUATE_MAX_ENTRIES": (
+        "kept",
+        "per-run cap on entries scored by evaluate (#4687)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_EVALUATE_MAX_JEV": (
+        "kept",
+        "per-run cap on evaluate shadow Jev calls (#4687)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_DELETE": (
+        "kept",
+        "per-run cap on orphan/expired key deletions in repair (#4687)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_ITEM_WRITES": (
+        "kept",
+        "per-run cap on issue block reconciliations in repair (#4687)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_LINKS": (
+        "kept",
+        "per-run cap on reference link checks in repair (#4687)",
+    ),
 }
 
 

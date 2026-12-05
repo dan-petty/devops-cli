@@ -54,6 +54,26 @@ This catalogue lists every named decision point in the roadmap workflows (`src/d
 - **Mode now.** `off`.
 - **Bar for `on`.** Must satisfy `FIT_BAR_POINTS` in `decision_table.py` after at least 100 closed shadow items match the triage model with zero false duplicate flags.
 
+### `brain.merge_same_need`
+
+- **Resolver chain.** `model`, `fallback` (`shadow` mode until fitted).
+- **Questions.** Single `Noul` question `same_need` (`src/devops_cli/roadmap/brain_merge.py`).
+- **Evidence.** Length-capped pair titles, need lines, canonical `tool_id`, and member overlap ratio.
+- **Cuts file.** `src/devops_cli/roadmap/brain_merge_same_need_cuts.json`.
+- **Bands.** `continue` keeps entries apart; `review` forwards to consolidate judge; `flag` forwards and logs.
+- **Mode now.** `shadow`.
+- **Bar for `on`.** Must satisfy `FIT_BAR_POINTS` in `decision_table.py` (`CONST_ROADMAP_DECISION_POINT_FIT_MIN_CASES`, per-label minimums, and swapped-halves checks) before enabling `on` (`#4687`, `#4847`).
+
+### `brain.entry_quality`
+
+- **Resolver chain.** `model`, `fallback` (`shadow` mode until fitted).
+- **Questions.** Single `Score` question `quality_risk` (`src/devops_cli/roadmap/brain_quality.py`).
+- **Evidence.** Entry id, age in days, source open flag, usage count, support count, and ADR status.
+- **Cuts file.** `src/devops_cli/roadmap/brain_entry_quality_cuts.json`.
+- **Bands.** `continue` keeps deterministic score outcome; `review` flags for weekly improve; `flag` flags and logs.
+- **Mode now.** `shadow`.
+- **Bar for `on`.** Must satisfy `FIT_BAR_POINTS` in `decision_table.py` (`CONST_ROADMAP_DECISION_POINT_FIT_MIN_CASES`, per-label minimums, and swapped-halves checks) before enabling `on` (`#4687`, `#4847`).
+
 ## Planned decision points
 
 | Point | Proposed chain | Bar before data / prerequisites |

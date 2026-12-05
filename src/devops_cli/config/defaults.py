@@ -1165,6 +1165,18 @@ DEFAULT_ROADMAP_ALTERNATIVES_REFERENCES: RowMode = "plan"
 # starts `on` (ADR 0023 section 1).
 BrainDigestMode = Literal["off", "on"]
 DEFAULT_ROADMAP_BRAIN_DIGEST: BrainDigestMode = "on"
+# Brain daily upkeep settings and hard ceilings (#4687, ADR 0023, ADR 0048).
+DEFAULT_ROADMAP_BRAIN_MODE: RowMode = "plan"
+DEFAULT_ROADMAP_BRAIN_DAILY_CAP_USD: float = 0.10
+DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_CAP_USD: float = 0.05
+DEFAULT_ROADMAP_BRAIN_EVALUATE_CAP_USD: float = 0.05
+DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_DELETE: int = 1_000
+DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_LINKS: int = 100
+DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_ITEM_WRITES: int = 10
+DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_MAX_CHANGES: int = 200
+DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_MAX_JEV: int = 20
+DEFAULT_ROADMAP_BRAIN_EVALUATE_MAX_ENTRIES: int = 300
+DEFAULT_ROADMAP_BRAIN_EVALUATE_MAX_JEV: int = 50
 # The cadence and mode of the row open, which opens the pull request of a pushed bot branch that
 # has none (#5974). A round reads the heads of `origin` with git and sends no GitHub request while
 # no branch waits, so it runs often. It starts in `plan`, as each new row does.
