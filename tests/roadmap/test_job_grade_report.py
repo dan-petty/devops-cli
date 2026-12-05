@@ -331,6 +331,10 @@ def test_a_trend_window_that_is_the_report_window_is_queried_once() -> None:
         "watch_stops@24h",
         "tool_calls@24h",
         "tool_errors@24h",
+        "engine_counts@24h",
+        "engine_first_passes@24h",
+        "engine_tokens_sum@24h",
+        "engine_seconds_sum@24h",
         "counts@6h",
     ]
 
@@ -1256,3 +1260,105 @@ def test_by_effort_splits_attempts_including_lines_without_effort_and_keeps_work
     rendered = render_grade_report(report)
     assert "effort" in rendered.casefold()
     assert "low" in rendered
+
+
+def test_per_engine_rows_report_grade_ratio_builds_first_passes_and_efficiency(
+    web: WebFake,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """`LokiFake` serving both `coder` and `kilo` stage lines renders one row per engine (#7269)."""
+    loki = LokiFake()
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        for idx in range(30):
+            log_job_result(
+                RoadmapJob.STAGE,
+                GRADES_REPO,
+                100 + idx,
+                "staged" if idx < 24 else "failed",
+                failure=None if idx < 24 else FailureClass.PLAN_DEFECT,
+                counts={
+                    "plan_calls": 1,
+                    "tokens": 2000 if idx < 24 else 1000,
+                    "seconds": 60 if idx < 24 else 30,
+                },
+                engine="coder",
+            )
+        for idx in range(30):
+            log_job_result(
+                RoadmapJob.STAGE,
+                GRADES_REPO,
+                200 + idx,
+                "staged" if idx < 27 else "failed",
+                failure=None if idx < 27 else FailureClass.PLAN_DEFECT,
+                counts={
+                    "plan_calls": 1,
+                    "tokens": 1000,
+                    "seconds": 40 if idx < 27 else 20,
+                },
+                engine="kilo",
+            )
+    for record in caplog.records:
+        if record.getMessage().startswith(LINE_PREFIX):
+            loki.push(SERVICE_STREAM, JsonLogFormatter().format(record))
+    loki.serve(web)
+
+    report = grade_report(GradeWindow.D7, None, LOKI_URL)
+    stage_row = _row(report, "stage", GRADES_REPO)
+
+    by_engine = {entry.engine: entry for entry in stage_row.engines}
+    assert sorted(by_engine) == ["coder", "kilo"]
+    coder = by_engine["coder"]
+    kilo = by_engine["kilo"]
+    assert coder.measure.grade == "80"
+    assert coder.measure.ratio == pytest.approx(0.8)
+    assert coder.first_pass_ratio == pytest.approx(0.8)
+    assert coder.tokens_per_success == pytest.approx((24 * 2000 + 6 * 1000) / 24)
+    assert coder.seconds_per_success == pytest.approx((24 * 60 + 6 * 30) / 24)
+    assert kilo.measure.grade == "90"
+    assert kilo.measure.ratio == pytest.approx(0.9)
+    assert kilo.first_pass_ratio == pytest.approx(0.9)
+    assert kilo.tokens_per_success == pytest.approx(round((27 * 1000 + 3 * 1000) / 27, 1))
+    assert kilo.seconds_per_success == pytest.approx(round((27 * 40 + 3 * 20) / 27, 1))
+
+    rendered = render_grade_report(report)
+    assert "coder" in rendered
+    assert "kilo" in rendered
+    assert "Plans build" in rendered
+
+    from devops_cli.roadmap.plan_outcome import (
+        ImplementAttemptLine,
+        StagePlanAttempt,
+        plan_outcomes_by_repo_and_engine,
+    )
+
+    now = datetime(2026, 11, 9, 12, 0, tzinfo=UTC)
+    stages = [
+        StagePlanAttempt(repo=GRADES_REPO, item=100, plan=501, at=now, engine="coder"),
+        StagePlanAttempt(repo=GRADES_REPO, item=200, plan=502, at=now, engine="kilo"),
+        StagePlanAttempt(repo=GRADES_REPO, item=201, plan=503, at=now, engine="kilo"),
+    ]
+    impls = [
+        ImplementAttemptLine(repo=GRADES_REPO, item=200, result="drafted", at=now, pull=602),
+        ImplementAttemptLine(repo=GRADES_REPO, item=201, result="drafted", at=now, pull=603),
+    ]
+    pulls = [
+        BotPull(
+            repo=GRADES_REPO,
+            number=602,
+            kind=PullKind.DELIVERY,
+            item=200,
+            verdict=Verdict.MERGEABLE,
+            state=PullState.MERGED,
+        ),
+        BotPull(
+            repo=GRADES_REPO,
+            number=603,
+            kind=PullKind.DELIVERY,
+            item=201,
+            verdict=Verdict.MERGEABLE,
+            state=PullState.MERGED,
+        ),
+    ]
+    by_eng_outcomes = plan_outcomes_by_repo_and_engine(stages, impls, pulls)
+    assert by_eng_outcomes[(GRADES_REPO, "coder")].plans_that_build == 0
+    assert by_eng_outcomes[(GRADES_REPO, "kilo")].plans_that_build == 2

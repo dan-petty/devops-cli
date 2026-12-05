@@ -103,6 +103,7 @@ from devops_cli.roadmap.stage.stage import (
     plan_defects,
     stage_results,
 )
+from devops_cli.roadmap.stage.stage_engine import select_stage_engine
 from devops_cli.roadmap.stores.store import Item, RoadmapStore, StageRecordKey
 from devops_cli.server.service import RequestBudget
 
@@ -251,6 +252,7 @@ def check_in(
     failure: FailureClass | None = None,
     marks: dict[StageRecordKey, str | None] | None = None,
     log_line: bool = True,
+    engine: str | None = None,
 ) -> CheckedIn | None:
     """Write the check-in of the Job `job` on item `number`: its result and `marks`, with the
     check-out cleared and the claim of the Service released, in one write, and return what it
@@ -286,7 +288,17 @@ def check_in(
         StageRecordKey.FAILED_CLASS: failure.value,
     }
     count, body = plan_defects(item)
-    limit = load_settings().roadmap.stage.plan_defect_limit
+    stage_cfg = load_settings().roadmap.stage
+    limit = stage_cfg.plan_defect_limit
+    resolved_engine = (
+        engine
+        or select_stage_engine(
+            number,
+            job,
+            engine=stage_cfg.engine,
+            engine_share=stage_cfg.engine_share,
+        ).value
+    )
     if failure in SPLIT_CLASSES and count >= limit:
         _return_for_split(store, repo, item, result, count, limit, written)
     else:
@@ -304,6 +316,7 @@ def check_in(
             StageResult.FAILED.value,
             failure=failure,
             effort=item_effort(item),
+            engine=resolved_engine,
         )
     return CheckedIn(result, failure)
 
@@ -368,6 +381,7 @@ def deadline_end(
         failure=FailureClass.TIMEOUT,
     )
     if written is None and not known:
+        stage_cfg = load_settings().roadmap.stage
         log_job_result(
             RoadmapJob.STAGE,
             repo,
@@ -375,6 +389,12 @@ def deadline_end(
             StageResult.FAILED.value,
             failure=FailureClass.TIMEOUT,
             effort=item_effort(store.item(number)),
+            engine=select_stage_engine(
+                number,
+                job,
+                engine=stage_cfg.engine,
+                engine_share=stage_cfg.engine_share,
+            ).value,
         )
     return StageJobRun(StageJobExit.DEADLINE, DEADLINE_RESULT, budget, kill=kill)
 
@@ -417,6 +437,7 @@ def stage_error_end(
     the class is retryable, else re-raise."""
     failure = failure_class_of(exc)
     if not known or known_job(store, item, job):
+        stage_cfg = load_settings().roadmap.stage
         log_job_result(
             RoadmapJob.STAGE,
             repo,
@@ -424,6 +445,12 @@ def stage_error_end(
             StageResult.FAILED.value,
             failure=failure,
             effort=item_effort(store.item(item)),
+            engine=select_stage_engine(
+                item,
+                job,
+                engine=stage_cfg.engine,
+                engine_share=stage_cfg.engine_share,
+            ).value,
         )
     if _retries(failure):
         return StageJobRun(StageJobExit.EVICTED, StageResult.FAILED.value, budget)

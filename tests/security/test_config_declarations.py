@@ -159,6 +159,8 @@ _VARIABLES_OF_LATER_SETTINGS = frozenset(
         "DEVOPS_CLI_ROADMAP_STAGE_JOB",  # #5483
         "DEVOPS_CLI_ROADMAP_STAGE_JOB_DEADLINE",  # #5483
         "DEVOPS_CLI_ROADMAP_STAGE_JOBS",  # #4559
+        "DEVOPS_CLI_ROADMAP_STAGE_ENGINE",  # #7269
+        "DEVOPS_CLI_ROADMAP_STAGE_ENGINE_SHARE",  # #7269
         "DEVOPS_CLI_ROADMAP_IMPLEMENT_MAX_PARALLEL_JOBS",  # #3064
         "DEVOPS_CLI_ROADMAP_INTAKE_JEV",  # #4395
         "DEVOPS_CLI_ROADMAP_STAGE_PLAN_DEFECT_LIMIT",  # #5440
@@ -628,3 +630,25 @@ def test_the_app_private_key_constant_is_the_variable_of_its_credential() -> Non
         env.credential("service.github_app.private_key").env_vars[0]
         == CONST_GITHUB_APP_PRIVATE_KEY_ENV
     )
+
+
+def test_stage_engine_settings_and_env_vars_are_declared(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`roadmap.stage.engine` and `roadmap.stage.engine_share` declare variables (#7269)."""
+    from devops_cli.config.settings import load_settings
+
+    default = Settings().roadmap.stage
+    assert (default.engine, default.engine_share) == ("coder", 0)
+    variables = env.option_env_vars()
+    assert (
+        variables.get("roadmap.stage.engine"),
+        variables.get("roadmap.stage.engine_share"),
+    ) == (
+        "DEVOPS_CLI_ROADMAP_STAGE_ENGINE",
+        "DEVOPS_CLI_ROADMAP_STAGE_ENGINE_SHARE",
+    )
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_STAGE_ENGINE", "kilo")
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_STAGE_ENGINE_SHARE", "25")
+    loaded = load_settings().roadmap.stage
+    assert (loaded.engine, loaded.engine_share) == ("kilo", 25)

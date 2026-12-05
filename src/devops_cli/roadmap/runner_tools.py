@@ -128,6 +128,7 @@ RUNNER_TOOLS: tuple[RunnerTool, ...] = (
     _checkout("zizmor", "hook:zizmor"),
     _checkout("rumdl", "hook:rumdl-check"),
     _devtools("pre-commit", "make:lint", "job"),
+    _devtools("kilo", "job:stage"),
     _devtools("curl", "test:live"),
     _devtools("jq", "test:live"),
     _devtools("promtool", "gate:test"),

@@ -476,3 +476,10 @@ The repository SHALL define `PriorityClass` manifests `platform`, `service`, and
 #### Scenario: Kustomize build passes schemas and priority invariants
 - **WHEN** `kubectl kustomize k8s/devops` is validated with `kubeconform`, `devops k8s lint k8s/devops`, and `tests/k8s/test_k8s_priority_classes.py`
 - **THEN** all checks exit `0`
+
+### Requirement: Runner tool registry holds Kilo
+`RUNNER_TOOLS` SHALL include `_devtools("kilo", "job:stage")` with source `ToolSource.DEVTOOLS`, check `("kilo", "--version")`, and reason `job:stage`, and `NOT_IN_RUNNER` SHALL NOT contain `kilo`.
+
+#### Scenario: Registry holds the Kilo entry
+- **WHEN** tests inspect `RUNNER_TOOLS` and `NOT_IN_RUNNER`
+- **THEN** `kilo` is present in `RUNNER_TOOLS` with `ToolSource.DEVTOOLS`, check `("kilo", "--version")`, and reason `job:stage`, and absent from `NOT_IN_RUNNER`

@@ -808,6 +808,7 @@ class StageAttempt:
     tokens: int = 0
     seconds: int = 0
     effort: str | None = None
+    engine: str | None = None
 
     def counts(self) -> dict[str, int]:
         """The counts of the result line, in its order, with no `plan_calls` when it is None."""
@@ -2260,6 +2261,7 @@ def _log_attempts(
             failure=failure,
             counts=counts,
             effort=attempt.effort if attempt.effort is not None else efforts.get(number),
+            engine=attempt.engine,
         )
 
 

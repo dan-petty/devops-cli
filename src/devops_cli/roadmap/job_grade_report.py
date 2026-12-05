@@ -88,6 +88,7 @@ from devops_cli.roadmap.plan_outcome import (
     plan_funnel,
     plan_outcome,
     plan_outcomes_by_repo,
+    plan_outcomes_by_repo_and_engine,
     read_plan_attempt_lines,
     stage_plan_query,
 )
@@ -144,6 +145,15 @@ class EffortQueryKind(StrEnum):
     """Per-effort metric instant queries enabled by `--by effort` (#6008)."""
 
     COUNTS = "effort_counts"
+
+
+class EngineQueryKind(StrEnum):
+    """Per-engine metric instant queries for comparing stage harnesses (#7269)."""
+
+    COUNTS = "engine_counts"
+    FIRST_PASSES = "engine_first_passes"
+    TOKENS_SUM = "engine_tokens_sum"
+    SECONDS_SUM = "engine_seconds_sum"
 
 
 class GradeBy(StrEnum):
@@ -271,7 +281,7 @@ class HistoryBaseline(BaseModel):
 class GradeQuery:
     """One LogQL instant query of the report and the window that it counts."""
 
-    kind: GradeQueryKind | ModelQueryKind | EffortQueryKind
+    kind: GradeQueryKind | ModelQueryKind | EffortQueryKind | EngineQueryKind
     window: GradeWindow
     expr: str
 
@@ -308,11 +318,11 @@ RESULT_LINES: Final = (
     '| line_format "{{ or .message __line__ }}" '
     f'|~ "^{LINE_PREFIX} "'
 )
-# The fixed fields of a result line, and its version at the end.
+# The fixed fields of a result line, and its version (and optional engine) at the end.
 _FIELDS: Final = (
     rf"^{LINE_PREFIX} job=(?P<roadmap_job>\S+) repo=(?P<repo>\S+) item=\S+ "
     r"result=(?P<result>\S+) success=(?P<success>\S+) class=(?P<failure_class>\S+) "
-    r"infra=(?P<infra>\S+) .*version=(?P<version>\S+)$"
+    r"infra=(?P<infra>\S+) .*version=(?P<version>\S+)(?:\s+engine=(?P<engine>\S+))?$"
 )
 # The fields of a line with its item, for the `drafted` lines of implement (#6559) and the
 # item cohort funnel (#5494).
@@ -490,6 +500,28 @@ class EffortGrade(BaseModel):
     infra_share: float | None = Field(description="Infrastructure cuts / all attempts")
 
 
+class EngineGrade(BaseModel):
+    """Per-engine grade and efficiency measures for stage harness comparisons (#7269)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    engine: str = Field(description="Stage harness engine name (`coder` or `kilo`)")
+    measure: GradeMeasure = Field(description="Ratio, interval, and grades of the engine")
+    all_attempts: int = Field(description="All attempts, infrastructure cuts included")
+    infra_attempts: int = Field(description="Attempts ended by infrastructure cuts")
+    infra_share: float | None = Field(description="Infrastructure cuts / all attempts")
+    first_pass_ratio: float | None = Field(description="First passes / attempts")
+    plans_that_build: int | None = Field(
+        default=None, description="Plans whose delivery succeeded, when verdicts are read"
+    )
+    tokens_per_success: float | None = Field(
+        default=None, description="Tokens of all attempts / successes; None with no success"
+    )
+    seconds_per_success: float | None = Field(
+        default=None, description="Seconds of all attempts / successes; None with no success"
+    )
+
+
 class WindowGrade(BaseModel):
     """The measure of a workflow in a trend window."""
 
@@ -566,6 +598,10 @@ class WorkflowGrade(BaseModel):
     efforts: list[EffortGrade] = Field(
         default_factory=list,
         description="Per-effort rows for this workflow and repository when `--by effort` is set",
+    )
+    engines: list[EngineGrade] = Field(
+        default_factory=list,
+        description="Per-engine rows when result lines record `engine=` (#7269)",
     )
 
 
@@ -838,11 +874,48 @@ def _effort_query_expr(duration: str, repo: RepoRef | None) -> str:
     return f"sum by ({keep}) (count_over_time({lines} | keep {keep} [{duration}]))"
 
 
+def _engine_lines(repo: RepoRef | None) -> str:
+    """LogQL pipeline selecting lines with a recorded `engine=` field (#7269)."""
+    return f'{_lines(repo)} |~ " engine=\\\\S+" | regexp ` engine=(?P<engine>\\S+)`'
+
+
+def _engine_query_expr(kind: EngineQueryKind, duration: str, repo: RepoRef | None) -> str:
+    """Build LogQL expression for per-engine `EngineQueryKind` over `duration` (#7269)."""
+    elines = _engine_lines(repo)
+    engine_key = f"{_KEY}, engine"
+    match kind:
+        case EngineQueryKind.COUNTS:
+            keep = f"{engine_key}, success, infra"
+            return f"sum by ({keep}) (count_over_time({elines} | keep {keep} [{duration}]))"
+        case EngineQueryKind.FIRST_PASSES:
+            counts = " ".join(_count_label(count) for count in _FIRST_PASS_COUNTS)
+            keep = f"{engine_key}, {', '.join(_FIRST_PASS_COUNTS)}"
+            return (
+                f"sum by ({keep}) (count_over_time("
+                f'{elines} | success="true" | infra="false" {counts} '
+                f"| keep {keep} [{duration}]))"
+            )
+        case EngineQueryKind.TOKENS_SUM:
+            unwrapped = (
+                f'{elines} |~ " tokens=[0-9]+ " {_count_label("tokens")} '
+                f"| keep {engine_key}, tokens | unwrap tokens"
+            )
+            return f"sum by ({engine_key}) (sum_over_time({unwrapped} [{duration}]))"
+        case EngineQueryKind.SECONDS_SUM:
+            unwrapped = (
+                f'{elines} |~ " seconds=[0-9]+ " {_count_label("seconds")} '
+                f"| keep {engine_key}, seconds | unwrap seconds"
+            )
+            return f"sum by ({engine_key}) (sum_over_time({unwrapped} [{duration}]))"
+
+
 def _query_expr_for(
-    kind: GradeQueryKind | EffortQueryKind, duration: str, repo: RepoRef | None
+    kind: GradeQueryKind | EffortQueryKind | EngineQueryKind, duration: str, repo: RepoRef | None
 ) -> str:
     if isinstance(kind, EffortQueryKind):
         return _effort_query_expr(duration, repo)
+    if isinstance(kind, EngineQueryKind):
+        return _engine_query_expr(kind, duration, repo)
     return _query_expr(kind, duration, repo)
 
 
@@ -858,8 +931,12 @@ def plan_grade_queries(
     by_effort: bool = False,
 ) -> tuple[GradeQuery, ...]:
     """The queries of the report of `window`: each measure in `window`, the trend counts, and
-    per-model or per-effort queries when enabled (#5165, #5176, #6008)."""
-    queries = [_query(kind, window, repo) for kind in GradeQueryKind]
+    per-model or per-effort queries when enabled (#5165, #5176, #6008, #7269)."""
+    queries: list[GradeQuery] = [_query(kind, window, repo) for kind in GradeQueryKind]
+    queries += [
+        GradeQuery(kind, window, _engine_query_expr(kind, window.value, repo))
+        for kind in EngineQueryKind
+    ]
     queries += [
         _query(GradeQueryKind.COUNTS, trend, repo) for trend in TREND_WINDOWS if trend != window
     ]
@@ -1352,6 +1429,7 @@ def _workflow(
     judge_outcomes: JudgeOutcomeRead | None = None,
     plan_outcomes: Mapping[str, PlanOutcomeSummary] | None = None,
     efforts: Sequence[EffortGrade] = (),
+    engines: Sequence[EngineGrade] = (),
     baseline: HistoryBaseline | None = None,
 ) -> WorkflowGrade:
     job, repo = key
@@ -1431,6 +1509,7 @@ def _workflow(
             else None
         ),
         efforts=list(efforts),
+        engines=list(engines),
     )
 
 
@@ -1684,6 +1763,77 @@ def _build_effort_grades(counts_by_effort: Mapping[str, _Counts]) -> list[Effort
     return rows
 
 
+def _engine_counts(answer: PrometheusQueryResult) -> dict[_Key, dict[str, _Counts]]:
+    grouped: dict[_Key, dict[str, _Counts]] = defaultdict(lambda: defaultdict(_Counts))
+    for series in answer.series:
+        engine = (series.labels.get("engine") or "").strip().casefold()
+        if engine:
+            grouped[_key(series.labels)][engine].add(series.labels, round(_number(series.value)))
+    return grouped
+
+
+def _engine_first_passes(answer: PrometheusQueryResult) -> dict[_Key, Counter[str]]:
+    passes: dict[_Key, Counter[str]] = defaultdict(Counter)
+    for series in answer.series:
+        engine = (series.labels.get("engine") or "").strip().casefold()
+        limits = _first_pass_limits(series.labels.get("roadmap_job", ""))
+        if engine and limits and _is_first_pass(series.labels, limits):
+            passes[_key(series.labels)][engine] += round(_number(series.value))
+    return passes
+
+
+def _engine_metric_totals(answer: PrometheusQueryResult) -> dict[_Key, dict[str, float]]:
+    totals: dict[_Key, dict[str, float]] = defaultdict(dict)
+    for series in answer.series:
+        engine = (series.labels.get("engine") or "").strip().casefold()
+        if engine:
+            key = _key(series.labels)
+            totals[key][engine] = totals[key].get(engine, 0.0) + _number(series.value)
+    return totals
+
+
+def _build_engine_grades(
+    counts_by_engine: Mapping[str, _Counts],
+    first_passes: Mapping[str, int],
+    tokens_by_engine: Mapping[str, float],
+    seconds_by_engine: Mapping[str, float],
+    repo: str | None,
+    plan_outcomes_by_engine: Mapping[tuple[str, str], PlanOutcomeSummary] | None,
+) -> list[EngineGrade]:
+    rows: list[EngineGrade] = []
+    repo_key = (repo or "").casefold()
+    for engine in sorted(counts_by_engine):
+        counts = counts_by_engine[engine]
+        if counts.all_attempts == 0:
+            continue
+        fp = first_passes.get(engine, 0)
+        summary = (
+            plan_outcomes_by_engine.get((repo_key, engine))
+            if plan_outcomes_by_engine is not None
+            else None
+        )
+        rows.append(
+            EngineGrade(
+                engine=engine,
+                measure=measure_grade(
+                    attempts=counts.attempts,
+                    successes=counts.successes,
+                    first_pass=fp,
+                ),
+                all_attempts=counts.all_attempts,
+                infra_attempts=counts.infra,
+                infra_share=share(counts.infra, counts.all_attempts),
+                first_pass_ratio=share(fp, counts.attempts),
+                plans_that_build=summary.plans_that_build if summary is not None else None,
+                tokens_per_success=_per_success(tokens_by_engine.get(engine), counts.all_successes),
+                seconds_per_success=_per_success(
+                    seconds_by_engine.get(engine), counts.all_successes
+                ),
+            )
+        )
+    return rows
+
+
 def build_grade_report(
     window: GradeWindow,
     repo: RepoRef | None,
@@ -1694,6 +1844,7 @@ def build_grade_report(
     verdict_error: str | None = None,
     judge_outcomes: JudgeOutcomeRead | None = None,
     plan_outcomes: Mapping[str, PlanOutcomeSummary] | None = None,
+    plan_outcomes_by_engine: Mapping[tuple[str, str], PlanOutcomeSummary] | None = None,
     by_model: bool = False,
     by_effort: bool = False,
     baselines: Mapping[tuple[str, str], HistoryBaseline] | None = None,
@@ -1705,6 +1856,11 @@ def build_grade_report(
     folded_plan_outcomes = (
         {k.casefold(): v for k, v in plan_outcomes.items()} if plan_outcomes is not None else None
     )
+    folded_engine_outcomes = (
+        {(r.casefold(), e.casefold()): v for (r, e), v in plan_outcomes_by_engine.items()}
+        if plan_outcomes_by_engine is not None
+        else None
+    )
     settings = load_settings() if by_model else None
     model_rows = _build_model_rows(window, answers, settings) if settings is not None else []
     efforts_by_key = (
@@ -1714,6 +1870,22 @@ def build_grade_report(
         )
         if by_effort
         else {}
+    )
+    engines_by_key = _engine_counts(
+        answers.get(f"{EngineQueryKind.COUNTS}@{window}")
+        or PrometheusQueryResult(status="success", series=[])
+    )
+    engine_fp = _engine_first_passes(
+        answers.get(f"{EngineQueryKind.FIRST_PASSES}@{window}")
+        or PrometheusQueryResult(status="success", series=[])
+    )
+    engine_tokens = _engine_metric_totals(
+        answers.get(f"{EngineQueryKind.TOKENS_SUM}@{window}")
+        or PrometheusQueryResult(status="success", series=[])
+    )
+    engine_seconds = _engine_metric_totals(
+        answers.get(f"{EngineQueryKind.SECONDS_SUM}@{window}")
+        or PrometheusQueryResult(status="success", series=[])
     )
     return GradeReport(
         window=window,
@@ -1727,6 +1899,14 @@ def build_grade_report(
                 judge_outcomes,
                 folded_plan_outcomes,
                 efforts=_build_effort_grades(efforts_by_key.get(key, {})),
+                engines=_build_engine_grades(
+                    engines_by_key.get(key, {}),
+                    engine_fp.get(key, {}),
+                    engine_tokens.get(key, {}),
+                    engine_seconds.get(key, {}),
+                    key[1],
+                    folded_engine_outcomes,
+                ),
                 baseline=(
                     baselines.get((key[0], (key[1] or "").casefold()))
                     if baselines is not None
@@ -1808,7 +1988,7 @@ def _sum_query_results(
 
 
 def _query_count_split(
-    kind: GradeQueryKind | EffortQueryKind,
+    kind: GradeQueryKind | EffortQueryKind | EngineQueryKind,
     span_seconds: int,
     repo: RepoRef | None,
     loki_url: str,
@@ -1846,8 +2026,13 @@ def _query_all(
     """Execute planned grade queries, splitting rejected count queries by half-window."""
     answers: dict[str, PrometheusQueryResult] = {}
     for query in queries:
-        if isinstance(query.kind, EffortQueryKind) or (
-            isinstance(query.kind, GradeQueryKind) and query.kind in _COUNT_KINDS
+        if (
+            isinstance(query.kind, EffortQueryKind)
+            or (
+                isinstance(query.kind, EngineQueryKind)
+                and query.kind in (EngineQueryKind.COUNTS, EngineQueryKind.FIRST_PASSES)
+            )
+            or (isinstance(query.kind, GradeQueryKind) and query.kind in _COUNT_KINDS)
         ):
             span_seconds = int(query.window.span.total_seconds())
             answers[query.key] = _query_count_split(
@@ -1919,9 +2104,11 @@ def grade_report(
             if verdict_error is None:
                 verdict_error = str(exc)
     plan_outcomes: dict[str, PlanOutcomeSummary] | None = None
+    engine_plan_outcomes: dict[tuple[str, str], PlanOutcomeSummary] | None = None
     if verdicts is not None and _has_stage_attempts(window, answers):
         stages, impls = read_plan_attempt_lines(window, repo, loki_url, end=at)
         plan_outcomes = plan_outcomes_by_repo(stages, impls, verdicts.pulls)
+        engine_plan_outcomes = plan_outcomes_by_repo_and_engine(stages, impls, verdicts.pulls)
     resolved_prom = prometheus_url or load_settings().prometheus.url
     baselines = read_prometheus_baselines(resolved_prom, repo=repo) if resolved_prom else None
     return build_grade_report(
@@ -1933,6 +2120,7 @@ def grade_report(
         verdict_error=verdict_error,
         judge_outcomes=judge_outcomes,
         plan_outcomes=plan_outcomes,
+        plan_outcomes_by_engine=engine_plan_outcomes,
         by_model=by_model,
         by_effort=by_effort,
         baselines=baselines,
@@ -2223,6 +2411,50 @@ def _effort_section(report: GradeReport) -> list[str]:
     return ["", title, "", *_table([header, *table_rows])]
 
 
+def _engine_section(report: GradeReport) -> list[str]:
+    engine_rows = [(row.job, row.repo, entry) for row in report.workflows for entry in row.engines]
+    if not engine_rows:
+        return []
+    texts = MESSAGES.roadmap
+    header = [
+        texts.grades_column_job,
+        texts.grades_column_repo,
+        texts.grades_column_engine,
+        texts.grades_column_grade,
+        texts.grades_column_attempts,
+        texts.grades_column_successes,
+        texts.grades_column_ratio,
+        texts.grades_column_interval,
+        texts.grades_column_first_pass,
+        texts.grades_column_plans_build,
+        texts.grades_column_tokens_success,
+        texts.grades_column_sec_success,
+    ]
+    table_rows = [
+        [
+            job,
+            repo or texts.grades_none,
+            entry.engine,
+            str(entry.measure.grade),
+            str(entry.measure.attempts),
+            str(entry.measure.successes),
+            _ratio_text(entry.measure.ratio),
+            _interval_text(entry.measure),
+            _ratio_text(entry.first_pass_ratio),
+            (
+                str(entry.plans_that_build)
+                if entry.plans_that_build is not None
+                else texts.grades_none
+            ),
+            _number_text(entry.tokens_per_success),
+            _number_text(entry.seconds_per_success),
+        ]
+        for job, repo, entry in engine_rows
+    ]
+    title = texts.grades_engines_title.format(window=report.window)
+    return ["", title, "", *_table([header, *table_rows])]
+
+
 def render_grade_report(report: GradeReport) -> str:
     """The report as text: one table line for each workflow and repository, then the details of
     each row that has attempts."""
@@ -2259,6 +2491,7 @@ def render_grade_report(report: GradeReport) -> str:
         ):
             lines += ["", *_details(row)]
     lines += _effort_section(report)
+    lines += _engine_section(report)
     lines += _model_section(report)
     lines += _verdict_lines(report)
     return "\n".join(lines) + "\n"
@@ -2319,6 +2552,8 @@ __all__ = [
     "Efficiency",
     "EffortGrade",
     "EffortQueryKind",
+    "EngineGrade",
+    "EngineQueryKind",
     "GradeBy",
     "GradeQuery",
     "GradeQueryKind",

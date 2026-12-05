@@ -529,6 +529,7 @@ def log_job_result(
     tool_counts_by_run: Mapping[int, Mapping[str, int]] | None = None,
     unit: str | None = None,
     effort: str | None = None,
+    engine: str | None = None,
 ) -> None:
     """Log the one result line of an attempt of `job` on `item`. `result` is a value of the
     result enum of the job, `failure` the class of its failure, `counts` the numbers of the
@@ -573,6 +574,8 @@ def log_job_result(
     fields.append(f"pipeline={PIPELINE_VERSION}")
     fields.append(f"unit={_name(unit) if unit else _TEXT_NONE}")
     fields.append(f"version={__version__}")
+    if engine is not None:
+        fields.append(f"engine={_name(engine)}")
     extra = {"tool_calls": cleaned_tools} if cleaned_tools else None
     logger.info("%s %s", LINE_PREFIX, " ".join(fields), extra=extra)
 

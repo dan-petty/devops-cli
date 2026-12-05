@@ -205,6 +205,8 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_REVIEW_ROUNDS,
     DEFAULT_ROADMAP_REVIEW_TOKEN_BUDGET,
     DEFAULT_ROADMAP_SKIP_AUTHORS,
+    DEFAULT_ROADMAP_STAGE_ENGINE,
+    DEFAULT_ROADMAP_STAGE_ENGINE_SHARE,
     DEFAULT_ROADMAP_STAGE_FILTER,
     DEFAULT_ROADMAP_STAGE_GITHUB_REQUESTS_PER_HOUR,
     DEFAULT_ROADMAP_STAGE_INTERVAL_MINUTES,
@@ -242,6 +244,7 @@ from devops_cli.config.defaults import (
     JobToolset,
     RowMode,
     SearchProviderName,
+    StageEngineMode,
 )
 from devops_cli.config.env import (
     ENV_OTEL_EXPORTER_OTLP_ENDPOINT,
@@ -1569,6 +1572,16 @@ class RoadmapStageConfig(RowCadenceConfig):
     job_deadline: Annotated[AwareDatetime | None, Variable()] = Field(
         description="The time at which the deadline of the stage Job of this pod ends, as an ISO 8601 time with its offset. The Service sets it on each stage Job. The Job cuts `time_budget_seconds` to this time less 1800 seconds",
         default=None,
+    )
+    engine: Annotated[StageEngineMode, Variable()] = Field(
+        description="The harness engine of the stage agent phase: `coder` (default stock Coder) or `kilo` (headless Kilo CLI trial) (#7269)",
+        default=DEFAULT_ROADMAP_STAGE_ENGINE,
+    )
+    engine_share: Annotated[int, Variable()] = Field(
+        description="Percentage (0 to 100) of stage attempts routed deterministically to Kilo by `(item, job)` when `roadmap.stage.engine` is `coder` (#7269)",
+        default=DEFAULT_ROADMAP_STAGE_ENGINE_SHARE,
+        ge=0,
+        le=100,
     )
 
     _check_filter = field_validator("filter")(_check_filter_entries)

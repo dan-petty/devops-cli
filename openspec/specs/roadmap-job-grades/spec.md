@@ -464,3 +464,10 @@ While the recorded baseline is absent or not ready (under 28 days of lines or un
 #### Scenario: Grade-check reads recorded limit and efficiency
 - **WHEN** `grade-check` runs with a configured Prometheus URL returning recorded lower limit and efficiency series
 - **THEN** the step reports the `under its own normal` and efficiency signals from Prometheus and sends no 4-week Loki baseline queries
+
+### Requirement: Per-engine eval grades
+`devops roadmap eval grades` SHALL compute and render per-engine grade rows holding the grade, success ratio, plans that build, first passes, tokens per success, and seconds per success for each engine with stage result lines.
+
+#### Scenario: Two engine rows
+- **WHEN** `LokiFake` serves stage result lines for both `coder` and `kilo` engines and the grade report runs
+- **THEN** the report contains one `EngineGrade` row per engine and renders their grades, success ratios, plans that build, first passes, tokens per success, and seconds per success
