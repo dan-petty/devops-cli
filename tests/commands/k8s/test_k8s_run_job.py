@@ -12,9 +12,10 @@ import typer
 from click.testing import CliRunner
 from urllib3.exceptions import ProtocolError, ReadTimeoutError
 
-from devops_cli.commands.k8s.cluster_jobs import run_job
+from devops_cli.commands.k8s.cluster_jobs import _stream_logs, run_job
 from devops_cli.exceptions.k8s import ClusterJobError
 from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE, build_job, job_name
+from devops_cli.k8s.cluster_job_api import ClusterJobs
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.cluster_jobs import (
     CRONJOB,
@@ -331,6 +332,76 @@ def test_the_follow_and_the_exit_code_read_the_newest_pod_of_the_job(
         0,
         ["job-pod-new"],
     )
+
+
+def test_the_exit_code_is_the_one_of_the_pod_that_was_streamed(
+    cluster_jobs: JobCluster, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Job controller may make a replacement pod after the stream ended (a disruption, with
+    no backoff). The code of the container is the code of the pod that run-job streamed."""
+    old = job_pod("job-pod-old", containers={"devops-cli": 75}, created=NOW)
+    new = job_pod(
+        "job-pod-new", containers={"devops-cli": None}, created=NOW + timedelta(minutes=5)
+    )
+    cluster_jobs.pods(old)
+    read = cluster_jobs.cluster.core.read_namespaced_pod_log
+
+    def read_then_replace(*args: Any, **kwargs: Any) -> Any:
+        response = read(*args, **kwargs)
+        cluster_jobs.pods(old, new)
+        return response
+
+    monkeypatch.setattr(cluster_jobs.cluster.core, "read_namespaced_pod_log", read_then_replace)
+
+    result = _run("--", "--version")
+
+    assert (result.exit_code, [read["name"] for read in cluster_jobs.log_reads()]) == (
+        75,
+        ["job-pod-old"],
+    )
+
+
+def test_a_refusal_of_the_api_server_during_the_follow_names_the_job(
+    cluster_jobs: JobCluster,
+) -> None:
+    cluster_jobs.cluster.core.fail("list_namespaced_pod", api_exception(500, "Server Error"))
+
+    result = _run("--", "--version")
+
+    name = cluster_jobs.created[0]["metadata"]["name"]
+    output = " ".join(result.output.split())
+    assert (
+        result.exit_code,
+        f"Following Job {name} stopped" in output,
+        f"kubectl -n devops describe job/{name}" in output,
+        "HTTP 500" in output,
+    ) == (1, True, True, True)
+
+
+def test_a_write_error_while_the_log_streams_closes_the_response(
+    cluster_jobs: JobCluster, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A closed pipe raises from the write of a line. The response closes at once, while the
+    error still holds the frame of the loop, and not when the garbage collector finds it."""
+    cluster_jobs.logs([b"one\n", b"two\n"])
+    closed: list[str] = []
+    read = cluster_jobs.cluster.core.read_namespaced_pod_log
+
+    def read_and_watch(*args: Any, **kwargs: Any) -> Any:
+        response = read(*args, **kwargs)
+        response.close = lambda: closed.append("closed")
+        return response
+
+    def broken_pipe(text: str) -> None:
+        raise BrokenPipeError(text)
+
+    monkeypatch.setattr(cluster_jobs.cluster.core, "read_namespaced_pod_log", read_and_watch)
+    monkeypatch.setattr("devops_cli.commands.k8s.cluster_jobs.write_stdout", broken_pipe)
+
+    with pytest.raises(BrokenPipeError) as raised:
+        _stream_logs(ClusterJobs(), "job-pod", "devops-cli", 60.0)
+
+    assert (raised.value.__traceback__ is not None, closed) == (True, ["closed"])
 
 
 def test_a_stream_that_breaks_ends_run_job_with_exit_1_and_names_the_job(

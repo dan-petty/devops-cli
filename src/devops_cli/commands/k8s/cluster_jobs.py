@@ -20,6 +20,7 @@ deadline of the CronJob and a margin, so a Job that runs to its deadline is not 
 
 from __future__ import annotations
 
+import contextlib
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -44,7 +45,6 @@ from devops_cli.core.polling import poll
 from devops_cli.dry_run import PlannedRequest, dry_run_class, is_dry_run, render_request_plan
 from devops_cli.exceptions.k8s import ClusterJobError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
-from devops_cli.k8s.api import call_errors, described_call_error
 from devops_cli.k8s.cluster_job import (
     COMPONENT_LABEL,
     DEFAULT_TEMPLATE,
@@ -186,15 +186,20 @@ def _stream_logs(jobs: ClusterJobs, pod: str, container: str, deadline: float) -
     """Write the log of `container` to the terminal line by line, masked, until it ends. The read
     bound is the deadline of the CronJob and a margin: the API server ends the stream when the
     container ends, and the Job controller stops a container at the deadline."""
-    for line in jobs.follow_log(pod, container, timeout=deadline + _LOG_DRAIN_SECONDS):
-        write_stdout(f"{line}\n")
+    with contextlib.closing(
+        jobs.follow_log(pod, container, timeout=deadline + _LOG_DRAIN_SECONDS)
+    ) as lines:
+        for line in lines:
+            write_stdout(f"{line}\n")
 
 
-def _exit_code(jobs: ClusterJobs, name: str, container: str) -> int | None:
-    """The exit code of `container` in the newest pod, waiting briefly for the status to land."""
+def _exit_code(jobs: ClusterJobs, name: str, pod_name: str, container: str) -> int | None:
+    """The exit code of `container` in pod `pod_name`, the pod that run-job streamed, waiting briefly
+    for the status to land. The Job controller may make a newer pod after the stream ended, and
+    that pod has no code yet."""
 
     def read() -> int | None:
-        pod = jobs.newest_pod(name)
+        pod = jobs.named_pod(name, pod_name)
         return container_exit_code(pod, container) if pod is not None else None
 
     return poll(
@@ -239,8 +244,9 @@ def _follow(
                 safe=True,
             )
             return 1
-        _stream_logs(jobs, pod.metadata.name, container, deadline)
-        code = _exit_code(jobs, name, container)
+        streamed = pod.metadata.name
+        _stream_logs(jobs, streamed, container, deadline)
+        code = _exit_code(jobs, name, streamed, container)
         if code is None:
             print_error(MESSAGES.k8s.job_no_exit_code.format(name=name), prefix=False, safe=True)
             return 1
@@ -451,38 +457,33 @@ def execute_job(
     call of the Kubernetes API fails, or the stream of the log breaks.
     """
     jobs = ClusterJobs(context=context)
-    try:
-        cronjob = jobs.cronjob(template)
-        repo_labels = _repo_labels(repo, template, item)
-        if repo_labels and (running := _running_jobs(jobs, repo_labels)):
-            raise ClusterJobError(
-                MESSAGES.k8s.job_runner_running.format(repo=repo, names=", ".join(running))
-            )
-        name = _new_name(template, repo, item)
-        env = {**(env or {}), **_stage_env(template, repo, name, cronjob)}
-        jobs.create(
-            list(args),
-            template=template,
-            env=env,
-            labels={**repo_labels, **(labels or {})},
-            name=name,
-            cronjob=cronjob,
-            repo=repo,
-            item=item,
-        )
-    except call_errors() as error:
+    cronjob = jobs.cronjob(template)
+    repo_labels = _repo_labels(repo, template, item)
+    if repo_labels and (running := _running_jobs(jobs, repo_labels)):
         raise ClusterJobError(
-            MESSAGES.k8s.job_call_failed.format(error=described_call_error(error))
-        ) from error
+            MESSAGES.k8s.job_runner_running.format(repo=repo, names=", ".join(running))
+        )
+    name = _new_name(template, repo, item)
+    env = {**(env or {}), **_stage_env(template, repo, name, cronjob)}
+    jobs.create(
+        list(args),
+        template=template,
+        env=env,
+        labels={**repo_labels, **(labels or {})},
+        name=name,
+        cronjob=cronjob,
+        repo=repo,
+        item=item,
+    )
     if not wait:
         return JobRun(name)
     try:
         exit_code = _follow(
             jobs, name, start_timeout, _followed(cronjob, template), _deadline(cronjob)
         )
-    except call_errors() as error:
+    except (ClusterJobError, OSError) as error:
         raise ClusterJobError(
-            MESSAGES.k8s.job_follow_failed.format(name=name, error=described_call_error(error))
+            MESSAGES.k8s.job_follow_failed.format(name=name, error=error)
         ) from error
     return JobRun(name, exit_code=exit_code)
 
