@@ -24,7 +24,7 @@ Log records of devops-cli lack the cause of a failure and use the wrong level (#
 - `ai/rag/qdrant.py` logs no ERROR before the `QdrantClientError` that it raises. `k8s/service_probe.py` logs the pod that stays after a failed probe in one helper, outside the `except` block, because that fault is a second one that no handler of the probe error sees.
 - Each `logger.error` in an `except` block passes `exc_info=True`, except three records of a configuration fault, which keep their `# noqa: TRY400` with the reason. Ruff selects `TRY400`, so the rule holds for new code.
 - `roadmap/alternatives.py` and `ai/mcp/dispatcher.py` name the repository and the command in their records.
-- `job_lines_to_stderr` writes the round lines and the result line as JSON with `JsonLogFormatter` of the Service: the lines of the commands that it wraps have a level and a time. It wraps the stage phases and the steps `open`, `cleanup`, `grade-check` and `pages-health`.
+- `job_lines_to_stderr` writes the round lines and the result line as JSON with `JsonLogFormatter` of the Service: the lines of the commands that it wraps have a level and a time. It wraps the stage phases and the steps `open`, `cleanup`, `premise`, `inherit`, `retitle`, `grade-check`, `docs-audit` and `pages-health`.
 - `cli_usage_error` logs at INFO on `devops_cli.usage`, and the log bridge exports the INFO records of that logger.
 - A handler on `devops_cli.telemetry` prints a warning of the telemetry code on stderr, as `logging.lastResort` does, when no other handler of the logger chain writes it.
 - `_delegate` handles `typer.Abort` as a reported failure: exit code 1, an INFO record with the `error.type` `Abort`, and no traceback.

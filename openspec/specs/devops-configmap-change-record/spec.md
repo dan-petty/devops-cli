@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Record every live change applied by `devops k8s deploy-stack` to ConfigMap `devops-cli-config` using `roadmap.devops-cli/` annotations, a 30-day merge-patched history ConfigMap `devops-cli-config-changes` queryable with `jq`, and a `configmap_changed` WARNING telemetry log record on `devops_cli.k8s.configmap` without exposing configuration values.
+Record every live change applied by `devops k8s deploy-stack` to ConfigMap `devops-cli-config` using `roadmap.devops-cli/` annotations, a 30-day merge-patched history ConfigMap `devops-cli-config-changes` queryable with `jq`, and a `configmap_changed` INFO telemetry log record on `devops_cli.k8s.configmap` without exposing configuration values.
 
 ## Requirements
 
