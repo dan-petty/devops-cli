@@ -2,6 +2,34 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.296.0](https://github.com/dan-petty/devops-cli/compare/v0.295.0...v0.296.0) (2026-12-05)
+
+
+### Features
+
+* **ai:** ai gateway and rag commands take the API route names ([#8650](https://github.com/dan-petty/devops-cli/issues/8650)) ([374d59c](https://github.com/dan-petty/devops-cli/commit/374d59c984c03f8ce4745069b3b36ec61f60c22e))
+* **k8s:** run the split row on a schedule ([#8647](https://github.com/dan-petty/devops-cli/issues/8647)) ([1b0c245](https://github.com/dan-petty/devops-cli/commit/1b0c24598a097630307e5569374d6fbc4037611a))
+* **k8s:** turn off valkey-devops default user ([#8672](https://github.com/dan-petty/devops-cli/issues/8672)) ([2b0ea22](https://github.com/dan-petty/devops-cli/commit/2b0ea22073b5c35b57095d8b329b321e1cac16c6))
+* **monitoring:** read project facts with the GitHub data source ([#8642](https://github.com/dan-petty/devops-cli/issues/8642)) ([7d3e213](https://github.com/dan-petty/devops-cli/commit/7d3e2139790b9408d4d752677cf4ad0281928430))
+* **roadmap:** add draft route and Staged rule for watch ([#8659](https://github.com/dan-petty/devops-cli/issues/8659)) ([7c24b45](https://github.com/dan-petty/devops-cli/commit/7c24b45d7b4c43e4e91900a00014ba0cc44152fc))
+* **roadmap:** add triage premise step before refinement ([#8668](https://github.com/dan-petty/devops-cli/issues/8668)) ([44efb19](https://github.com/dan-petty/devops-cli/commit/44efb195bd2f442f56709d11364ca3622acda5d5))
+* **roadmap:** move retitle rules to sweep step and intake ([#8660](https://github.com/dan-petty/devops-cli/issues/8660)) ([1e8a508](https://github.com/dan-petty/devops-cli/commit/1e8a508d0e2f53db46ec10f2d682bab6259bad64)), closes [#5507](https://github.com/dan-petty/devops-cli/issues/5507)
+* **roadmap:** the docs audit finds documented features the code lacks ([#8651](https://github.com/dan-petty/devops-cli/issues/8651)) ([7919205](https://github.com/dan-petty/devops-cli/commit/79192053a4b64357b224f8921005a9f630408686))
+* **service:** map each repository owner to its own App installation ([#8654](https://github.com/dan-petty/devops-cli/issues/8654)) ([58493d6](https://github.com/dan-petty/devops-cli/commit/58493d603891a0d748e75bdb0c51a39bbd3363c5))
+* **spec:** openspec validate, list and show run openspec ([#8653](https://github.com/dan-petty/devops-cli/issues/8653)) ([fd824ad](https://github.com/dan-petty/devops-cli/commit/fd824add0b1900daf57bf0acf446ece2a581864d)), closes [#5227](https://github.com/dan-petty/devops-cli/issues/5227)
+
+
+### Bug Fixes
+
+* **ai:** trim the rules of the devops ai agents template ([#8656](https://github.com/dan-petty/devops-cli/issues/8656)) ([53af39a](https://github.com/dan-petty/devops-cli/commit/53af39a15f0747a6bfc3d2d583264246b30e24e3))
+* **deps:** update dan-petty/devtools Docker tag to v1.10.11 ([#8621](https://github.com/dan-petty/devops-cli/issues/8621)) ([6383593](https://github.com/dan-petty/devops-cli/commit/6383593fcacc471c6cf41d012c2950022cfe485e))
+
+
+### Code Refactoring
+
+* **adr:** record Zensical docs site builder in ADR 0054 ([#8665](https://github.com/dan-petty/devops-cli/issues/8665)) ([d50ce1a](https://github.com/dan-petty/devops-cli/commit/d50ce1a72232a9e97a959693ba0c24eec2a5912e))
+* **cli:** remove second pr wait command path ([#8667](https://github.com/dan-petty/devops-cli/issues/8667)) ([12c938d](https://github.com/dan-petty/devops-cli/commit/12c938dfae3f3ca1dbc3fe7f917de3facb4ca942))
+
 ## [0.295.0](https://github.com/dan-petty/devops-cli/compare/v0.294.0...v0.295.0) (2026-12-05)
 
 
