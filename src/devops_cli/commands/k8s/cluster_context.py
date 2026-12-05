@@ -277,8 +277,12 @@ def render(
     write_stdout(rendered_yaml if rendered_yaml.endswith("\n") else f"{rendered_yaml}\n")
 
 
-def _is_logql_request(pod: str, query: str | None, query_arg: str | None = None) -> bool:
+def _is_logql_request(
+    pod: str, query: str | None, query_arg: str | None = None, *, metrics: bool = False
+) -> bool:
     """Check whether invocation targets LogQL query/stream engine."""
+    if metrics and bool(query or query_arg or pod):
+        return True
     if query or pod.startswith("{"):
         return True
     if pod in ("query", "tail", "stream") and query_arg:
@@ -330,6 +334,41 @@ def _render_logql_results(result: Any, output_format: str) -> None:
             ns_pod = f"[dim][{entry.stream_labels.get('pod')}][/dim] "
         escaped_line = escape_text(entry.line)
         print(f"{ns_pod}{escaped_line}{trace_badge}")
+
+
+def _render_logql_metric_results(result: Any, expr: str, output_format: str) -> None:
+    """Render instant LogQL metric vector series as table or JSON (#5486)."""
+    from devops_cli.output import print, print_error, print_table, print_warning
+
+    if output_format == "json":
+        print(
+            json.dumps(
+                {
+                    "query": expr,
+                    "status": result.status,
+                    "series": [
+                        {"labels": series.labels, "value": series.value} for series in result.series
+                    ],
+                },
+                indent=2,
+            )
+        )
+        return
+
+    if result.status != "success":
+        print_error(f"Query failed: {result.error or 'unknown'}", prefix=False)
+        raise typer.Exit(1)
+
+    if not result.series:
+        print_warning(MESSAGES.prometheus.no_results, prefix=False)
+        return
+
+    rows = [[series.label_str or "(no labels)", series.value] for series in result.series]
+    print_table(
+        title=expr[:80],
+        columns=[("Labels", "dim"), ("Value", "cyan")],
+        rows=rows,
+    )
 
 
 def _stream_native_pod_logs(
@@ -421,6 +460,13 @@ def logs(
             help="Loki service endpoint; overrides the `loki.url` setting.",
         ),
     ] = None,
+    metrics: Annotated[
+        bool,
+        typer.Option(
+            "--metrics",
+            help="Run an instant LogQL metric query via Loki instead of fetching log streams.",
+        ),
+    ] = False,
     format: Annotated[
         LogsFormat,
         typer.Option("--format", help="Output format (text, json)", case_sensitive=False),
@@ -434,7 +480,7 @@ def logs(
 
         resolved_query = (
             _resolve_logql_query(pod, query, query_arg)
-            if _is_logql_request(pod, query, query_arg)
+            if _is_logql_request(pod, query, query_arg, metrics=metrics)
             else None
         )
         requests = plan_k8s_logs(
@@ -445,10 +491,11 @@ def logs(
             follow=follow,
             query=resolved_query,
             loki_url=loki_url,
+            metrics=metrics,
         )
         render_request_plan("devops k8s logs", requests)
         return
-    if _is_logql_request(pod, query, query_arg):
+    if _is_logql_request(pod, query, query_arg, metrics=metrics):
         if follow:
             from devops_cli.output import print_error
 
@@ -458,7 +505,8 @@ def logs(
             )
             raise typer.Exit(1)
 
-        from devops_cli.k8s.logql import execute_logql_query
+        from devops_cli.exceptions.k8s import KubernetesLoggingError
+        from devops_cli.k8s.logql import execute_logql_metrics_query, execute_logql_query
 
         resolved_query = _resolve_logql_query(pod, query, query_arg)
         if not resolved_query or not resolved_query.strip():
@@ -466,6 +514,16 @@ def logs(
 
             print_error("A LogQL query expression is required.", prefix=False)
             raise typer.Exit(1)
+        if metrics:
+            try:
+                metric_result = execute_logql_metrics_query(resolved_query, loki_url=loki_url)
+            except KubernetesLoggingError as exc:
+                from devops_cli.output import print_error
+
+                print_error(exc.message, prefix=False)
+                raise typer.Exit(1) from exc
+            _render_logql_metric_results(metric_result, resolved_query, format)
+            return
         result = execute_logql_query(
             query=resolved_query,
             namespace=namespace,

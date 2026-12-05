@@ -109,15 +109,18 @@ def plan_k8s_logs(
     follow: bool = False,
     query: str | None = None,
     loki_url: str | None = None,
+    *,
+    metrics: bool = False,
 ) -> list[PlannedRequest]:
     """Plan pod log retrieval either via Loki HTTP query or kubectl logs."""
     if query:
         try:
             url = resolve_loki_url(loki_url)
+            endpoint = "query" if metrics else "query_range"
             return [
                 PlannedRequest(
                     method="GET",
-                    target=f"{url.rstrip('/')}/loki/api/v1/query_range?query={query}",
+                    target=f"{url.rstrip('/')}/loki/api/v1/{endpoint}?query={query}",
                 )
             ]
         except KubernetesLoggingError:
