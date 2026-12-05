@@ -142,7 +142,7 @@ def test_an_alternatives_round_leaves_out_an_item_that_left_and_checks_the_other
         [8, 12],
         [],
     )
-    assert (len(written), len(github.writes())) == (1, 1)
+    assert (len(written), len(github.writes())) == (2, 2)
     assert _lines_about(caplog, 7) == [
         f"#7 is no issue of {REPO} now: GitHub answers with {OTHER}#12. The store leaves it out."
     ]
