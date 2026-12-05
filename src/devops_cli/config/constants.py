@@ -6028,3 +6028,10 @@ CONST_STORE_MULTIPART_BYTES: Final[int] = 64 * 1024 * 1024  # 64 MiB
 CONST_STORE_MAX_PRESIGN_SECONDS: Final[int] = 7 * 24 * 60 * 60  # 7 days (SigV4 maximum)
 CONST_STORE_PENDING_RELPATH: Final[str] = "store/pending.jsonl"
 CONST_STORE_SESSION_UPLOAD_ATTEMPTS: Final[int] = 3
+
+# ── Phase B Weekly Outcome Fit (#4871) ───────────────────────────────────────
+CONST_ROADMAP_FIT_SOFT_VALUE_MIN_RUNS: Final[int] = 59
+CONST_ROADMAP_FIT_SOFT_VALUE_QUANTILE: Final[float] = 0.95
+CONST_ROADMAP_FIT_CLAMP_RATIO: Final[float] = 0.25
+CONST_ROADMAP_FIT_WINDOW_DAYS: Final[int] = 14
+CONST_ROADMAP_FIT_WIDENED_WINDOW_DAYS: Final[int] = 28

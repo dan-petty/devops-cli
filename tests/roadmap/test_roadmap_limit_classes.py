@@ -911,6 +911,27 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "setting",
         "the items with open questions that one scheduled resolve run answers (#4809)",
     ),
+    # ── Phase B weekly outcome fit (#4871) ───────────────────────────────────────────────
+    "CONST_ROADMAP_FIT_SOFT_VALUE_MIN_RUNS": (
+        "other",
+        "minimum sample floor of 59 runs before fitting a 0.95 soft-cap quantile (#4871)",
+    ),
+    "CONST_ROADMAP_FIT_SOFT_VALUE_QUANTILE": (
+        "other",
+        "target 0.95 survival quantile for Phase B soft-cap fits (#4871)",
+    ),
+    "CONST_ROADMAP_FIT_CLAMP_RATIO": (
+        "other",
+        "maximum 25% per-run movement clamp on fitted values (#4871)",
+    ),
+    "CONST_ROADMAP_FIT_WINDOW_DAYS": (
+        "other",
+        "primary 14-day observation window for joining decisions and outcomes (#4871)",
+    ),
+    "CONST_ROADMAP_FIT_WIDENED_WINDOW_DAYS": (
+        "other",
+        "fallback 28-day observation window when 14d holds fewer than 30 outcomes (#4871)",
+    ),
 }
 
 

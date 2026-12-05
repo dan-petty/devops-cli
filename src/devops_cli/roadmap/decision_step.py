@@ -131,6 +131,7 @@ class Cut(BaseModel):
 
     continue_below: float
     flag_at: float
+    pinned: bool = False
 
     @model_validator(mode="after")
     def _ordered(self) -> Self:
@@ -151,6 +152,7 @@ class Thresholds(BaseModel):
     cases: int
     cuts: Mapping[str, Cut]
     report: Mapping[str, Any]
+    pinned: bool = False
 
     @classmethod
     def load(cls, path: Path) -> Self:

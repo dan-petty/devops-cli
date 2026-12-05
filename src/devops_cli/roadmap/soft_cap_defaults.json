@@ -1,0 +1,31 @@
+{
+  "signals": {
+    "fix_conflict.soft_cap_rounds": {
+      "ceiling": 4.0,
+      "default": 2.0,
+      "job": "fix_conflict",
+      "pinned": false,
+      "signal": "fix_conflict.soft_cap_rounds",
+      "source": "default",
+      "value": 2.0
+    },
+    "implement.repair_rounds": {
+      "ceiling": 12.0,
+      "default": 3.0,
+      "job": "implement",
+      "pinned": false,
+      "signal": "implement.repair_rounds",
+      "source": "default",
+      "value": 3.0
+    },
+    "stage.ask_seconds": {
+      "ceiling": 1800.0,
+      "default": 728.0,
+      "job": "stage",
+      "pinned": false,
+      "signal": "stage.ask_seconds",
+      "source": "default",
+      "value": 728.0
+    }
+  }
+}
