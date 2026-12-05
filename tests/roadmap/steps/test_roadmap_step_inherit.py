@@ -252,3 +252,54 @@ def test_sweep_and_scoped_priority_change_include_inherit() -> None:
 
     assert "inherit" in [row.name for row in DEFAULT_DUE_TABLE]
     assert "inherit" in routed_lanes(("webhook", "issues", "labeled"), lanes=("inherit", "refine"))
+
+
+def test_inherit_cli_edge_paths_and_run_adapter(
+    cli: Cli,
+    roadmap_store: InMemoryRoadmapStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """CLI error/dry-run branches and `_run_inherit_adapter` execute cleanly (#5510)."""
+    from devops_cli.exceptions import DevOpsCLIError, RoadmapRunError
+    from devops_cli.roadmap.run import _run_inherit_adapter
+
+    bad_repo = cli("roadmap", "step", "inherit", "--repo", "invalid-repo")
+    conflict = cli(
+        "roadmap", "step", "inherit", "--repo", "example/roadmap", "--dry-run", "--confirm"
+    )
+    uninstalled_dry = cli("roadmap", "step", "inherit", "--repo", "example/roadmap", "--dry-run")
+
+    def _fail_store(*_args: Any, **_kwargs: Any) -> Any:
+        raise DevOpsCLIError("store unavailable")
+
+    install_roadmap_store(_fail_store)
+    try:
+        store_err = cli("roadmap", "step", "inherit", "--repo", "example/roadmap", "--confirm")
+    finally:
+        reset_roadmap_store()
+
+    # Run adapter dry-run, normal pass, and stopped cycle exception
+    assert (
+        _run_inherit_adapter(roadmap_store, repo="example/roadmap", dry_run=True).set_ready is False
+    )
+    assert _run_inherit_adapter(roadmap_store, repo="example/roadmap").set_ready is False
+
+    a = _seed(roadmap_store, "A", priority=CONST_ROADMAP_P2_PRIORITY)
+    b = _seed(roadmap_store, "B", priority=CONST_ROADMAP_P2_PRIORITY)
+    roadmap_store.add_blocked_by(a, b)
+    roadmap_store.add_blocked_by(b, a)
+    with pytest.raises(RoadmapRunError, match="Cycle"):
+        _run_inherit_adapter(roadmap_store, repo="example/roadmap")
+
+    assert (
+        bad_repo.exit_code,
+        conflict.exit_code,
+        uninstalled_dry.exit_code,
+        store_err.exit_code,
+    ) == (
+        1,
+        1,
+        0,
+        1,
+    )
+    assert json.loads(uninstalled_dry.output.strip().splitlines()[-1])["dry_run"] is True
