@@ -238,44 +238,16 @@ Both CronJob templates SHALL set OTEL_RESOURCE_ATTRIBUTES to service.instance.id
 A command group that runs its own body with no sub-command SHALL send one point to `devops_cli_subcommand_duration_seconds`, with the group in `command` and in `sub_command` and `ok` or `error` in `status`. A run with a sub-command SHALL send one point from that sub-command, and the group body SHALL send none.
 
 #### Scenario: A group with no sub-command
-- **WHEN** `devops ci` runs its body
-- **THEN** the histogram has one point with `command` `ci`, `sub_command` `ci` and `status` `ok`
+- **WHEN** `devops gh` runs its body
+- **THEN** the histogram has one point with `command` `gh`, `sub_command` `gh` and `status` `ok`
 
 #### Scenario: A group with a sub-command
-- **WHEN** `devops ci test path` runs
-- **THEN** the histogram has one point with `command` `ci` and `sub_command` `ci test path`
+- **WHEN** `devops gh api user` runs
+- **THEN** the histogram has one point with `command` `gh` and `sub_command` `gh api`
 
 #### Scenario: A group body that fails
 - **WHEN** the body of `devops gh` exits 1
 - **THEN** its point holds `status` `error`
-
-### Requirement: Usage errors print one hint line for known wrong commands and flags
-When a CLI command fails with a Click usage error that matches an entry in `usage_hints.yaml`, asks to list CI rows (`devops ci list` or `devops ci --list`), or matches another command path by exact word or hyphen/underscore split across the command tree, the CLI SHALL print one hint line after Click's error box, run no command, and still exit with code 2.
-
-#### Scenario: By-design command removal shows policy hint
-- **WHEN** a user runs `devops pr merge 1` or `devops gh pr merge 1`
-- **THEN** the CLI exits with code 2, prints Click's error box, and prints one hint line stating that only a person merges a pull request
-
-#### Scenario: Known command synonyms suggest the real command
-- **WHEN** a user runs `devops roadmap show 1` or `devops pr show 1`
-- **THEN** the CLI exits with code 2 and prints a hint naming `devops roadmap explain <n>` or `devops pr view <n>` respectively
-
-#### Scenario: External tool commands point to both tools
-- **WHEN** a user runs `devops openspec validate` or `devops openspec list`
-- **THEN** the CLI exits with code 2 and prints a hint naming both the OpenSpec CLI command and `devops openspec check`
-
-#### Scenario: Listing CI gate rows prints CHECK_ROW_NAMES
-- **WHEN** a user runs `devops ci list` or `devops ci --list`
-- **THEN** the CLI exits with code 2 and prints every row name from `CHECK_ROW_NAMES` on one line
-
-#### Scenario: Interim gh flags point to devops gh api endpoints
-- **WHEN** a user runs `devops gh issue view 1 --json number` or `devops pr comment 1`
-- **THEN** the CLI exits with code 2 and prints the corresponding `devops gh api` command hint
-
-#### Scenario: Cross-group lookup resolves split words without prefix matching
-- **WHEN** a user runs `devops ai cost-report`
-- **THEN** the CLI prints `Did you mean: devops ai cost report` and exits with code 2
-- **AND** a partial prefix such as `devops ai repo` does not emit a cross-group hint
 
 ### Requirement: Option errors omit help options, list small option sets, and show missing-option help
 An unknown-option error SHALL exclude `--help` and `-h` from `Possible options`. When no close match remains after exclusion and the command defines at most 6 non-help options, Click's error line SHALL list every non-help option of that command. A `Missing option` error SHALL include the option's help string on the error line.
@@ -416,3 +388,27 @@ The record of a failed command SHALL have the level INFO when the command report
 #### Scenario: An exception that no command handles
 - **WHEN** a command raises a `ValueError` that no code handles
 - **THEN** one ERROR record holds the `cli.exit_code` `1`, the `error.type` `ValueError` and the traceback of the error
+
+### Requirement: A usage error prints one hint line for a known wrong command or flag
+When a CLI command fails with a Click usage error that matches an entry in `usage_hints.yaml`, or matches another command path by exact word or hyphen/underscore split across the command tree, the CLI SHALL print one hint line after Click's error box, run no command, and still exit with code 2.
+
+#### Scenario: By-design command removal shows policy hint
+- **WHEN** a user runs `devops pr merge 1` or `devops gh pr merge 1`
+- **THEN** the CLI exits with code 2, prints Click's error box, and prints one hint line stating that only a person merges a pull request
+
+#### Scenario: Known command synonyms suggest the real command
+- **WHEN** a user runs `devops roadmap show 1` or `devops pr show 1`
+- **THEN** the CLI exits with code 2 and prints a hint naming `devops roadmap explain <n>` or `devops pr view <n>` respectively
+
+#### Scenario: External tool commands point to both tools
+- **WHEN** a user runs `devops openspec validate` or `devops openspec list`
+- **THEN** the CLI exits with code 2 and prints a hint naming the OpenSpec CLI command
+
+#### Scenario: Interim gh flags point to devops gh api endpoints
+- **WHEN** a user runs `devops gh issue view 1 --json number` or `devops pr comment 1`
+- **THEN** the CLI exits with code 2 and prints the corresponding `devops gh api` command hint
+
+#### Scenario: Cross-group lookup resolves split words without prefix matching
+- **WHEN** a user runs `devops ai cost-report`
+- **THEN** the CLI prints `Did you mean: devops ai cost report` and exits with code 2
+- **AND** a partial prefix such as `devops ai repo` does not emit a cross-group hint

@@ -4,7 +4,7 @@ name: Test Durations
 # tests/module_durations.json (#5247). Each new or changed test module moves test time, so a
 # record that nothing writes again goes stale, and the slowest shard sets the time of the required
 # check `Tests & Coverage` (#7531). Each week this workflow writes the record again with
-# `devops ci durations`, from the JUnit reports of the shards of the last 20 push runs of main, and
+# `devops test durations`, from the JUnit reports of the shards of the last 20 push runs of main, and
 # opens one pull request with it, or updates the open one. A person merges that pull request.
 # The release App opens it, because a pull request that GITHUB_TOKEN opens starts no workflow, and
 # the required checks must run on it. To stop the schedule, disable this workflow in the Actions
@@ -55,7 +55,7 @@ jobs:
         timeout-minutes: 12
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: uv run devops ci durations --repo "$GITHUB_REPOSITORY"
+        run: uv run devops test durations --repo "$GITHUB_REPOSITORY"
 
       - name: Upload the Record
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -113,6 +113,6 @@ jobs:
             type/infra
             scope/ci
           body: |
-            `devops ci durations` wrote `tests/module_durations.json` again from the JUnit reports of the test shards of the last 20 push runs of `main`. The split of the test shards weighs each test module by these seconds, so each shard gets about the same test time.
+            `devops test durations` wrote `tests/module_durations.json` again from the JUnit reports of the test shards of the last 20 push runs of `main`. The split of the test shards weighs each test module by these seconds, so each shard gets about the same test time.
 
             The weekly workflow `test-durations.yml` opened this pull request. A person merges it.

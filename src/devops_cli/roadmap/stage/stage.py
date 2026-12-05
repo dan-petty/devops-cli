@@ -163,7 +163,11 @@ from devops_cli.roadmap.stage.stage_size import (
     item_class_of,
     plan_size,
 )
-from devops_cli.roadmap.stage.stage_time import job_time_failure, job_time_premise
+from devops_cli.roadmap.stage.stage_time import (
+    check_job_time,
+    job_time_failure,
+    job_time_premise,
+)
 from devops_cli.roadmap.step_metrics import observe_step
 from devops_cli.roadmap.stores.store import (
     STAGE_PLAN_KEYS,
@@ -943,7 +947,6 @@ def _time_premise_of(repo: str | None) -> Callable[[StageTarget], FalsePremise |
     if repo is None:
         return None
 
-    from devops_cli.ci.job_time import check_job_time
     from devops_cli.github.session import get_github_session
 
     def premise_of(target: StageTarget) -> FalsePremise | None:

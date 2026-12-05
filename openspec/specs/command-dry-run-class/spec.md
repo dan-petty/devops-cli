@@ -631,13 +631,6 @@ The five commands `workspace add`, `workspace clean`, `workspace generate`, `wor
 - **WHEN** user executes `devops workspace add . --dry-run`
 - **THEN** a preview line is printed and the workspace file is not modified
 
-### Requirement: openspec-no-external-request
-The three commands `openspec archive`, `openspec check`, and `openspec regenerate` SHALL carry the `no-external-request` dry-run class, running locally without external requests.
-
-#### Scenario: Dry run on openspec check
-- **WHEN** user executes `devops --dry-run openspec check`
-- **THEN** the local OpenSpec gate runs and reports findings
-
 ### Requirement: docs-no-external-request
 The commands `docs check` and `docs generate` SHALL carry the `no-external-request` dry-run class, running locally without external requests.
 
@@ -902,17 +895,6 @@ The commands `mcp serve` and `serve` SHALL carry the `request-plan` dry-run clas
 - **WHEN** a user runs `devops --dry-run serve --host 127.0.0.1 --port 9000 --workers 2` with `uvicorn.run` patched to fail
 - **THEN** the plan prints a bind request for `127.0.0.1:9000` and a start request that names 2 workers
 
-### Requirement: ci-fail-to-pass-request-plans
-The command `ci fail-to-pass`, and the paths `format fail-to-pass` and `lint fail-to-pass` that share its callback, SHALL carry the `request-plan` dry-run class. Under `--dry-run` the command SHALL start no process, git call included. It SHALL print the ordered requests of the replay, built by the argument builders that the replay uses, with the placeholders `<merge-base>`, `<temp-dir>` and `<changed test files>`.
-
-#### Scenario: Dry run on ci fail-to-pass
-- **WHEN** a user runs `devops ci fail-to-pass --base main --dry-run` with the process fake patched to fail on any call
-- **THEN** the plan prints the merge base, the two revision checks, the diff, the untracked-file listing (`git ls-files --others`), the worktree add, the archive, the pytest replay, the worktree remove and the worktree prune requests in that order, and no process starts
-
-#### Scenario: The plan matches the replay
-- **WHEN** a test runs the replay against a process fake that records each call
-- **THEN** each recorded argument list equals the matching request of the plan after the placeholders are replaced
-
 ### Requirement: A command that makes no external request does not say that it posts
 
 The help of each command with the dry-run class `no-external-request`, and the help of each of its parameters, SHALL hold no form of the verb "post". A test SHALL check every command that `devops` reaches, and SHALL name the command and the text for each one that says "post".
@@ -991,3 +973,21 @@ The `vault audit-log` command SHALL carry the `no-external-request` dry-run clas
 #### Scenario: Dry run on vault audit-log
 - **WHEN** user executes `devops --dry-run vault audit-log`
 - **THEN** the command prints in-process token audit entries normally without external requests
+
+### Requirement: openspec-archive-regenerate-no-external-request
+The two commands `openspec archive` and `openspec regenerate` SHALL carry the `no-external-request` dry-run class, running locally without external requests.
+
+#### Scenario: Dry run on openspec archive
+- **WHEN** user executes `devops --dry-run openspec archive 1234-example`
+- **THEN** the command lists the two OpenSpec commands that it would run and runs none
+
+### Requirement: test-fail-to-pass-request-plans
+The command `test fail-to-pass` SHALL carry the `request-plan` dry-run class. Under `--dry-run` the command SHALL start no process, git call included. It SHALL print the ordered requests of the replay, built by the argument builders that the replay uses, with the placeholders `<merge-base>`, `<temp-dir>` and `<changed test files>`.
+
+#### Scenario: Dry run on test fail-to-pass
+- **WHEN** a user runs `devops test fail-to-pass --base main --dry-run` with the process fake patched to fail on any call
+- **THEN** the plan prints the merge base, the two revision checks, the diff, the untracked-file listing (`git ls-files --others`), the worktree add, the archive, the pytest replay, the worktree remove and the worktree prune requests in that order, and no process starts
+
+#### Scenario: The plan matches the replay
+- **WHEN** a test runs the replay against a process fake that records each call
+- **THEN** each recorded argument list equals the matching request of the plan after the placeholders are replaced

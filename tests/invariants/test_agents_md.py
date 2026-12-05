@@ -174,8 +174,8 @@ def test_a_generated_agents_md_routes_only_to_documents_that_exist(tmp_path: Pat
 
     assert (
         len(routing_rows(full)),
-        [task for task, _read in routing_rows(bare)],
-    ) == (len(CONST_AGENTS_MD_ROUTES) + 1, ["learn a `devops` command"])
+        "Where to look" in bare.read_text(encoding="utf-8"),
+    ) == (len(CONST_AGENTS_MD_ROUTES), False)
 
 
 def test_a_generated_agents_md_routes_no_task_to_a_review_guards_file(tmp_path: Path) -> None:
@@ -503,6 +503,6 @@ def test_each_command_step_goes_to_an_agent_with_a_limit_and_a_review(tmp_path: 
 
     assert [command for command in commands if command not in agent_steps] == []
     assert "second agent" in agent_steps
-    assert [command for command in commands[:2] if command not in generated_line] == []
+    assert "devops " not in generated_line
     assert "second agent" in generated_line
     assert "settings and homelab nodes" in person_line

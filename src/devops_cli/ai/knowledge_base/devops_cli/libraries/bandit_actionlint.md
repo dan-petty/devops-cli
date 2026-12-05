@@ -20,7 +20,7 @@ tags:
 | **Official Documentation** | [bandit.readthedocs.io](https://bandit.readthedocs.io/) • [github.com/rhysd/actionlint](https://github.com/rhysd/actionlint) |
 | **Public Git Repository** | [github.com/PyCQA/bandit](https://github.com/PyCQA/bandit) • [github.com/rhysd/actionlint](https://github.com/rhysd/actionlint) |
 | **Packages** | `bandit` (PyPI; `pyproject.toml` and `uv.lock` own the version) • `actionlint` (docker.io/kjanat/actionlint, digest-pinned in `.github/workflows/ci.yml`) |
-| **DevOps CLI Integration** | [`src/devops_cli/commands/ci.py`](../../../../../../src/devops_cli/commands/ci.py) • [`src/devops_cli/security/`](../../../../../../src/devops_cli/security/) |
+| **DevOps CLI Integration** | [`.pre-commit-config.yaml`](../../../../../../.pre-commit-config.yaml) • [`src/devops_cli/security/`](../../../../../../src/devops_cli/security/) |
 
 ---
 
@@ -49,7 +49,7 @@ In `devops-cli`:
 
 1. **AST Node Inspection**: Bandit builds Python AST trees and evaluates nodes against security test plugins (e.g. `B602` for `shell=True`, `B506` for unsafe YAML load).
 2. **Actionlint Expression Verification**: Verifies that GitHub Actions expressions (`${{ ... }}`) reference valid context properties and are properly enclosed in quotes.
-3. **Automated CI Integration**: Executed automatically during `devops ci` as checks 8 and 9.
+3. **Automated CI Integration**: Executed automatically by the hooks `bandit-src`, `bandit-tests` and `actionlint`.
 
 ---
 
@@ -57,7 +57,7 @@ In `devops-cli`:
 
 ### Running Security Audits via CLI
 ```bash
-# Execute Bandit as devops ci security does: src/ at low severity, tests/ at medium
+# Execute Bandit as the hooks bandit-src and bandit-tests do: src/ at low severity, tests/ at medium
 uv run bandit -r src --ini .bandit --severity-level low
 uv run bandit -r tests --ini .bandit --severity-level medium
 

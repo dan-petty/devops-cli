@@ -12,7 +12,7 @@ import pytest
 
 from devops_cli.github import rate_limiter
 from devops_cli.github.rate_limiter import get_github_rate_limiter
-from tests.support.fakes.github import PacedClock
+from tests.support.fakes.github import PacedClock, github_json
 
 
 @pytest.fixture(autouse=True)
@@ -21,6 +21,7 @@ def _pace_github_without_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 if TYPE_CHECKING:
+    from tests.support.fakes.github import GitHubApiFake
     from tests.support.fakes.http import WebFake
 
 
@@ -614,3 +615,59 @@ def test_run_incident_adapter_skips_empty_repo_and_delegates(
     assert len(called) == 1
     assert called[0][0] == _REPO
     assert called[0][2] == stamp
+
+
+def test_raise_incident_alarm_files_one_issue_and_comments_on_a_repeat(
+    github_api: GitHubApiFake,
+) -> None:
+    """The second alarm of one class makes no second issue: it comments on the open one (#5477)."""
+    from devops_cli.github.client import GitHubClient
+    from devops_cli.github.session import get_github_session
+    from devops_cli.roadmap.incident import raise_incident_alarm
+
+    get_github_rate_limiter().update_quota(
+        "search", remaining=5000, limit=5000, reset_epoch=time.time() + 600.0
+    )
+    client = GitHubClient(get_github_session())
+    stored: dict[int, dict[str, Any]] = {}
+    comments: list[str] = []
+
+    def _serve(req: httpx2.Request) -> httpx2.Response | None:
+        path = req.url.path
+        if req.method == "POST" and path == f"/repos/{_REPO}/issues":
+            payload = json.loads(req.content.decode("utf-8") or "{}")
+            num = len(stored) + 10
+            labels = [{"name": item} for item in payload.pop("labels", [])]
+            stored[num] = {"number": num, "state": "open", "labels": labels, **payload}
+            return github_json({"number": num}, status=201)
+        if req.method == "GET" and path == "/search/issues":
+            query = str(req.url.params.get("q") or "")
+            phrase = query.split('"', 2)[1] if '"' in query else ""
+            matched = [item for item in stored.values() if not phrase or phrase in item["body"]]
+            return github_json(
+                {"total_count": len(matched), "incomplete_results": False, "items": matched}
+            )
+        if req.method == "POST" and path.endswith("/comments"):
+            comments.append(json.loads(req.content.decode("utf-8") or "{}")["body"])
+            return github_json({"id": len(comments)}, status=201)
+        return None
+
+    github_api.serve(_serve)
+    alarm = {
+        "search_marker": "devops-incident-class",
+        "marker": "<!-- devops-incident-class: slo-3 -->",
+        "title": "fix(monitoring): incident on SLO slo-3",
+        "repeat_comment": "Repeated breach at T+15m",
+        "labels": ("type/bug", "scope/monitoring"),
+    }
+
+    first = raise_incident_alarm(
+        client,
+        _REPO,
+        body="First breach\n<!-- devops-incident-class -->\n<!-- devops-incident-class: slo-3 -->\n",
+        **alarm,
+    )
+    second = raise_incident_alarm(client, _REPO, body="Ignored second body", **alarm)
+
+    assert (first.filed, first.number, second.filed, second.number) == (True, 10, False, 10)
+    assert comments == ["Repeated breach at T+15m"]

@@ -16,7 +16,7 @@ The release SHALL build each of the service, runner, mcp-server and uv-seed imag
 `.github/workflows/publish.yml` SHALL call `release-image.yml` from one job whose matrix names `service`, `runner`, `mcp-server` and `uv-seed`, with `fail-fast: false`. A failed job of one image MUST NOT cancel or skip a job of another image.
 
 #### Scenario: The workflows are validated
-- **WHEN** a developer runs `uv run devops ci --check --only actionlint,zizmor`
+- **WHEN** a developer runs `uv run pre-commit run actionlint --hook-stage manual --all-files && uv run pre-commit run zizmor --hook-stage manual --all-files`
 - **THEN** the command exits 0, and actionlint checks each input of the call against the inputs of `release-image.yml`
 
 #### Scenario: One image fails Verify
@@ -27,7 +27,7 @@ The release SHALL build each of the service, runner, mcp-server and uv-seed imag
 The `Verify` job SHALL pull the pushed digest, run the smoke test of the image that `ci.yml` runs, and scan the digest with `.github/actions/image-scan`. It SHALL hold only `contents: read`, `packages: read` and `security-events: write`, and MUST NOT get an OIDC token.
 
 #### Scenario: zizmor reports no excess permission
-- **WHEN** a developer runs `uv run devops ci --check --only zizmor`
+- **WHEN** a developer runs `uv run pre-commit run zizmor --hook-stage manual --all-files`
 - **THEN** the command exits 0 and reports no finding in `.github/workflows/release-image.yml`
 
 ### Requirement: Attest then tag the verified digest

@@ -58,8 +58,8 @@ The ValidatingAdmissionPolicy `roadmap-service-jobs` SHALL admit the Job that `P
 The kustomization of the roadmap Service and `deploy-stack` SHALL list the CronJob and the NetworkPolicy.
 
 #### Scenario: A read of the kustomization
-- **WHEN** `uv run devops ci --check --only k8s` renders `k8s/devops`
-- **THEN** the render holds CronJob `devops-cli-planner-run` and its NetworkPolicy, and the row passes only when `deploy-stack` or an owned exemption applies every NetworkPolicy under `k8s/`
+- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` renders `k8s/devops`
+- **THEN** the render holds CronJob `devops-cli-planner-run` and its NetworkPolicy, and the check passes only when `deploy-stack` or an owned exemption applies every NetworkPolicy under `k8s/`
 
 ### Requirement: deploy-stack renders the credential-free sandbox ConfigMap
 On a native cluster without Argo CD, `devops k8s deploy-stack --stack devops` SHALL render and apply ConfigMap `devops-cli-config-sandbox` from the active config after applying `k8s/devops/` manifests and `devops-cli-config`; on an Argo CD cluster, it SHALL skip imperative ConfigMap writes so Argo CD manages checked-in ConfigMaps via GitOps.

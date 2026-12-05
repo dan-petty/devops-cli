@@ -434,7 +434,7 @@ def test_no_key_of_the_ambient_allowlist_is_refused_from_a_caller(key: str) -> N
 def test_an_isolated_child_keeps_the_worker_bound_of_the_test_runner(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`devops ci` starts `pytest` through an isolated child. `pytest-xdist` counts the CPUs of the
+    """A test run starts `pytest` through an isolated child. `pytest-xdist` counts the CPUs of the
     node, so the child must keep the bound that the runner pod sets, or the full gate starts one
     worker for each CPU of the node (#2806)."""
     monkeypatch.setenv("PYTEST_XDIST_AUTO_NUM_WORKERS", "2")

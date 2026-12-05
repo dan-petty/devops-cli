@@ -235,17 +235,6 @@ def build_uv_audit_cmd() -> list[str]:
     return [BIN_UV, "audit", "--frozen", "--quiet", "--output-format", "json"]
 
 
-def build_osv_audit_cmd(lockfile: Path | str) -> list[str]:
-    """Build the osv-scanner command that audits `lockfile` for known vulnerabilities (#6419)."""
-    return [
-        BIN_OSV_SCANNER,
-        "scan",
-        "source",
-        "--lockfile",
-        str(lockfile),
-    ]
-
-
 def build_openspec_cmd(*args: str) -> list[str]:
     """Build an `openspec` command: the pinned OpenSpec's program, then its arguments."""
     return [BIN_OPENSPEC, *args]

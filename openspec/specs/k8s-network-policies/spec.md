@@ -16,8 +16,8 @@ The devops perimeter SHALL admit egress from the pods of namespace `devops` to n
 The stack SHALL hold a NetworkPolicy that selects the pod label `app.kubernetes.io/name: devops-cli-planner-run`, sets `policyTypes: [Egress]` and holds no egress rule. The default perimeter NetworkPolicies `devops-default-perimeter-ingress` and `devops-default-perimeter-egress` SHALL exclude `devops-cli-planner-run` from their pod selectors so that the planner run pod reaches no network.
 
 #### Scenario: The egress rules of the planner run Job pod
-- **WHEN** `uv run devops ci --check --only k8s` renders `k8s/devops`
-- **THEN** the row passes only when the planner policy is the one NetworkPolicy that selects the pod of CronJob `devops-cli-planner-run`, and that policy holds `Egress` and no egress rule
+- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` renders `k8s/devops`
+- **THEN** the check passes only when the planner policy is the one NetworkPolicy that selects the pod of CronJob `devops-cli-planner-run`, and that policy holds `Egress` and no egress rule
 
 #### Scenario: A pod with the planner label reaches no address
 - **WHEN** a throwaway pod with the label `app.kubernetes.io/name: devops-cli-planner-run` in namespace `devops` runs `nc -w 3 <CoreDNS Service address> 53`, started with `kubectl run --rm -i --restart=Never`
@@ -27,23 +27,23 @@ The stack SHALL hold a NetworkPolicy that selects the pod label `app.kubernetes.
 The stack SHALL hold NetworkPolicy `argo-workflow-egress`. It SHALL select each pod with the label key `workflows.argoproj.io/workflow` (operator `Exists`), set `policyTypes: [Egress]`, and hold one egress rule: TCP 6443 to `0.0.0.0/0` with `169.254.169.254/32` excluded.
 
 #### Scenario: The rendered Workflow policy
-- **WHEN** `uv run devops ci --check --only k8s` renders `k8s/devops`
-- **THEN** the row passes only when `argo-workflow-egress` has the selector, the type and the one rule of this requirement
+- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` renders `k8s/devops`
+- **THEN** the check passes only when `argo-workflow-egress` has the selector, the type and the one rule of this requirement
 
 ### Requirement: Only the Service pod and the Workflow pods reach the API server
 Only `roadmap-service-egress` and `argo-workflow-egress` SHALL hold an egress rule on TCP 6443. The pod templates of the CronJobs `devops-cli`, `devops-cli-runner` and `roadmap-stage` SHALL carry no label `workflows.argoproj.io/workflow`, so no Job pod reaches the API server.
 
 #### Scenario: A third policy with TCP 6443
-- **WHEN** `uv run devops ci --check --only k8s` runs on a tree where a NetworkPolicy other than the two holds an egress rule on TCP 6443
+- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` runs on a tree where a NetworkPolicy other than the two holds an egress rule on TCP 6443
 - **THEN** it exits non-zero
 
 #### Scenario: A Job pod template with the Workflow label
-- **WHEN** `uv run devops ci --check --only k8s` runs on a tree whose CronJob `devops-cli-runner` gives its pod the label `workflows.argoproj.io/workflow`
+- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` runs on a tree whose CronJob `devops-cli-runner` gives its pod the label `workflows.argoproj.io/workflow`
 - **THEN** it exits non-zero
 
 ### Requirement: Egress to the browser on TCP 3000
 The policy `browser-check-client` in `k8s/devops/networkpolicy-research.yaml` SHALL admit TCP 3000 to namespace `research` from the pods of namespace `devops` with the label `app.kubernetes.io/name: devops-cli-job`, and the ingress policy of the browser server SHALL stay the control of that port.
 
 #### Scenario: The kube-linter row accepts the policy
-- **WHEN** `uv run devops ci --check --only kube-linter` runs on the policy file
+- **WHEN** `uv run pre-commit run kube-linter --hook-stage manual --all-files` runs on the policy file
 - **THEN** the check exits 0

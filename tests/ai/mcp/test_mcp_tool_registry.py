@@ -128,8 +128,6 @@ def test_fastmcp_tools_registration() -> None:
         "docker_sandbox",
         "docker_sign",
         "docker_verify",
-        # CI & Quality
-        "ci",
         # Terraform / OpenTofu
         "tf_plan",
         "tf_apply",

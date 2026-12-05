@@ -15,7 +15,7 @@ tags:
 
 ## 1. Overview & Purpose
 
-`actionlint` is a static checker for GitHub Actions workflow files (`.github/workflows/*.yml`). Written in Go, it parses workflow YAML files, verifies GitHub Actions syntax schemas, validates shellcheck expressions, checks action inputs/outputs against official action repositories, and flags untrusted code execution risks. In `devops-cli`, `actionlint` is an enforced gate in `devops ci`.
+`actionlint` is a static checker for GitHub Actions workflow files (`.github/workflows/*.yml`). Written in Go, it parses workflow YAML files, verifies GitHub Actions syntax schemas, validates shellcheck expressions, checks action inputs/outputs against official action repositories, and flags untrusted code execution risks. In `devops-cli`, `actionlint` is a hook of `.pre-commit-config.yaml`.
 
 ---
 
@@ -23,7 +23,7 @@ tags:
 
 - **Static Workflow Analysis**: Catches syntax errors, invalid context expressions (`${{ github.event... }}`), and missing matrix variables before pushing commits to remote branches.
 - **Embedded ShellCheck**: Analyzes inline `run:` shell scripts for syntax mistakes, unquoted variables, and potential shell injection vulnerabilities.
-- **CI Quality Gate**: `devops ci` executes `actionlint` across all files in `.github/workflows/`.
+- **CI Quality Gate**: the hook `actionlint` runs `actionlint` across all files in `.github/workflows/`.
 - **Pre-commit Integration**: Configured in `.pre-commit-config.yaml` to run automatically on git commit.
 
 ---
@@ -32,8 +32,8 @@ tags:
 
 ### DevOps CLI Actionlint Invocations
 ```bash
-# Run full CI quality gate including actionlint workflow validation
-devops ci
+# Run the hook that validates the workflows
+uv run pre-commit run actionlint --hook-stage manual --all-files
 
 # Run actionlint directly within the devcontainer
 actionlint
@@ -83,4 +83,4 @@ actionlint -format '{{json .}}'
 
 - **Project Homepage & Repo**: [github.com/rhysd/actionlint](https://github.com/rhysd/actionlint)
 - **Official Releases**: [github.com/rhysd/actionlint/releases](https://github.com/rhysd/actionlint/releases)
-- **DevOps CLI CI Gate**: [src/devops_cli/commands/ci.py](../../../../commands/ci.py)
+- **Static checks of the repository**: [.pre-commit-config.yaml](../../../../../../.pre-commit-config.yaml)

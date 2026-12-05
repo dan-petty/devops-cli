@@ -42,6 +42,15 @@ endif
 test-bwrap:
 	uv run --no-sync pytest -m bwrap -n 0 --timeout=60 tests/sandbox/test_host_sandbox.py tests/ai/test_tool_executor_contract.py
 
+# `mutate` runs mutmut over the functions that match `MUTANTS`, a glob over the names that mutmut
+# gives a function: `make mutate MUTANTS='devops_cli.ai.personas.*'` (#853, #8042). mutmut copies the
+# source and the tests into `mutants/`, and its trampolines need a git repository there.
+MUTANTS ?= devops_cli.*
+.PHONY: mutate
+mutate:
+	git init -q mutants
+	uv run mutmut run $(MUTANTS)
+
 # `build` makes the sdist and the wheel.
 .PHONY: build
 build:

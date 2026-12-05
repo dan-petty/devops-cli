@@ -57,3 +57,4 @@ Chosen option: "One Renovate group after the cutover pins all four items to one 
 ## Status History
 
 - 2026-11-26: Fact out of date: the `k8s` row reads no Image Updater values; the file is in dan-petty/homelab (#7290).
+- 2026-12-05: Fact out of date: the `k8s` row of `devops ci` is gone; the hooks `kubeconform` and `kube-linter` check the manifests (#8042).

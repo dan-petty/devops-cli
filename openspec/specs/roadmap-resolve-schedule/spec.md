@@ -10,8 +10,8 @@ Scheduled Argo Workflows CronWorkflow, WorkflowTemplate, steward semaphore Confi
 The kustomize render of `k8s/devops` SHALL hold a WorkflowTemplate and a CronWorkflow named `roadmap-resolve`.
 
 #### Scenario: Render holds the resolve objects
-- **WHEN** `uv run devops ci --check --only kube-linter` runs
-- **THEN** the kube-linter row exits 0 and reports no finding for the rendered `roadmap-resolve` objects
+- **WHEN** `uv run pre-commit run kube-linter --hook-stage manual --all-files` runs
+- **THEN** the kube-linter hook exits 0 and reports no finding for the rendered `roadmap-resolve` objects
 
 ### Requirement: CronWorkflow schedules and references resolve
 The `roadmap-resolve` CronWorkflow SHALL set `spec.workflowSpec.workflowTemplateRef.name` to `roadmap-resolve`, `schedules` to `['15 */4 * * *']`, `timezone` to `UTC`, `concurrencyPolicy` to `Forbid`, and `startingDeadlineSeconds` to `3600`.

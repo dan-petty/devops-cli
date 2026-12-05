@@ -1,8 +1,8 @@
 name: Rule Pack Tests
 
 # Runs `semgrep --test` with the Semgrep of the devtools image and checks `rules.lock` when a pull
-# request changes a file of the review rule pack or this workflow, kept outside `devops ci` and the
-# pre-push hook (#1145). The native `paths` filter stops the run before a runner starts, so a pull
+# request changes a file of the review rule pack or this workflow, kept outside the
+# pre-commit hooks (#1145). The native `paths` filter stops the run before a runner starts, so a pull
 # request that changes no rule file starts no job and shows no check (#4653). The check is not
 # required.
 on:

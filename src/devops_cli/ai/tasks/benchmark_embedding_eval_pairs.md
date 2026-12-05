@@ -73,7 +73,7 @@
 ## ci-actionlint-gate
 - **Category:** ci_cd
 - **Query:** Lint GitHub Actions workflows for syntax errors and unpinned actions in pre-commit
-- **Target Passage:** The devops ci quality gate invokes actionlint on all .github/workflows/*.yml manifests, verifying shellcheck compliance inside run scripts and flagging untagged third-party action SHA references.
+- **Target Passage:** The actionlint pre-commit hook checks all .github/workflows/*.yml manifests, verifying shellcheck compliance inside run scripts and flagging untagged third-party action SHA references.
 
 ## ci-uv-cache-matrix
 - **Category:** ci_cd

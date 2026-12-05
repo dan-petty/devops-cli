@@ -296,7 +296,7 @@ def find_gate_root(start_path: Path | str | None = None) -> Path:
     checkout = nearest_checkout(current)
     if checkout is not None and CONST_GIT_DIR_NAME not in current.relative_to(checkout).parts:
         return checkout.resolve()
-    raise GitOperationError(MESSAGES.ci.not_in_work_tree.format(path=current))
+    raise GitOperationError(MESSAGES.repos.not_in_work_tree.format(path=current))
 
 
 def main_worktree_root(start_path: Path | str | None = None) -> Path:

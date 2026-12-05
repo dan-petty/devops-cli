@@ -11,10 +11,10 @@ def test_paths_and_numbers_are_replaced() -> None:
     audit counts them as one problem (#2346)."""
     from devops_cli.ai.agent_audit.signature import command_signature
 
-    first = command_signature("uv run devops ci test tests/ai/test_a.py -n 3")
-    second = command_signature("uv run devops ci test tests/commands/test_b.py -n 7")
+    first = command_signature("uv run pytest tests/ai/test_a.py -n 3")
+    second = command_signature("uv run pytest tests/commands/test_b.py -n 7")
 
-    assert first == "uv run devops ci test <path> -n <n>"
+    assert first == "uv run pytest <path> -n <n>"
     assert second == first
 
 
@@ -103,12 +103,12 @@ def test_a_failed_call_holds_its_command_and_its_failure() -> None:
         file=Path("session-a.jsonl"),
         line=2,
         timestamp="2026-01-01T00:00:00.000Z",
-        command="uv run devops ci test tests/ai/test_a.py",
+        command="uv run pytest tests/ai/test_a.py",
         output="Exit code 1\nFAILED tests/ai/test_a.py::test_x",
         is_error=True,
     )
 
-    assert call_signature(failed) == "uv run devops ci test <path> | exit 1: failed <path>"
+    assert call_signature(failed) == "uv run pytest <path> | exit 1: failed <path>"
     assert call_signature(replace(failed, output="Exit code 0", is_error=False)) == (
-        "uv run devops ci test <path>"
+        "uv run pytest <path>"
     )

@@ -8,12 +8,12 @@ from typing import cast
 
 import pytest
 
-from devops_cli.ci.job_time import JobTimeReport
 from devops_cli.exceptions import GitHubOperationError
 from devops_cli.github.client import JobRunTime
 from devops_cli.roadmap.stage.stage import FalsePremise, _time_premise_of
 from devops_cli.roadmap.stage.stage_time import (
     JobTimePremise,
+    JobTimeReport,
     job_time_failure,
     job_time_premise,
 )
@@ -65,7 +65,7 @@ def test_the_rule_is_absent_without_a_repository() -> None:
 def test_a_body_with_no_limit_makes_no_read(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[int] = []
     monkeypatch.setattr(
-        "devops_cli.ci.job_time.check_job_time", lambda *args, **kwargs: calls.append(1)
+        "devops_cli.roadmap.stage.stage.check_job_time", lambda *args, **kwargs: calls.append(1)
     )
 
     premise_of = _time_premise_of(REPO)
@@ -80,7 +80,7 @@ def test_a_mean_over_the_limit_returns_the_item(monkeypatch: pytest.MonkeyPatch)
 
     monkeypatch.setattr("devops_cli.github.session.get_github_session", lambda: _Session())
     monkeypatch.setattr(
-        "devops_cli.ci.job_time.check_job_time", lambda *args, **kwargs: _report(328, 328)
+        "devops_cli.roadmap.stage.stage.check_job_time", lambda *args, **kwargs: _report(328, 328)
     )
 
     premise_of = _time_premise_of(REPO)
@@ -104,7 +104,7 @@ def test_a_failed_read_is_retried_once(monkeypatch: pytest.MonkeyPatch) -> None:
         return _report(300, 300)
 
     monkeypatch.setattr("devops_cli.github.session.get_github_session", lambda: _Session())
-    monkeypatch.setattr("devops_cli.ci.job_time.check_job_time", flaky)
+    monkeypatch.setattr("devops_cli.roadmap.stage.stage.check_job_time", flaky)
 
     premise_of = _time_premise_of(REPO)
     assert premise_of is not None
@@ -120,8 +120,43 @@ def test_a_read_that_fails_twice_raises(monkeypatch: pytest.MonkeyPatch) -> None
         raise GitHubOperationError("the read failed")
 
     monkeypatch.setattr("devops_cli.github.session.get_github_session", lambda: _Session())
-    monkeypatch.setattr("devops_cli.ci.job_time.check_job_time", failing)
+    monkeypatch.setattr("devops_cli.roadmap.stage.stage.check_job_time", failing)
 
     premise_of = cast("Callable[[object], FalsePremise | None]", _time_premise_of(REPO))
     with pytest.raises(GitHubOperationError, match="the read failed"):
         premise_of(_body_target(_BODY))
+
+
+@pytest.mark.parametrize(
+    ("seconds", "mean", "passes"),
+    [
+        pytest.param([300.0] * 10, 300.0, True, id="on-the-limit"),
+        pytest.param([290.0, 310.0] * 5 + [], 300.0, True, id="mean-on-the-limit"),
+        pytest.param([300.0] * 9 + [310.0], 301.0, False, id="over-the-limit"),
+        pytest.param([250.0] * 9 + [400.0], 265.0, True, id="one-slow-run-among-fast-ones"),
+    ],
+)
+def test_the_report_passes_when_the_mean_is_not_over_the_limit(
+    seconds: list[float], mean: float, passes: bool
+) -> None:
+    """The mean is of the runs read, and the limit itself is inside."""
+    report = JobTimeReport(
+        job="Tests & Coverage",
+        wanted=10,
+        limit_seconds=300.0,
+        runs=tuple(JobRunTime(run_id=i, seconds=s) for i, s in enumerate(seconds)),
+    )
+
+    assert (report.mean_seconds, report.passes) == (mean, passes)
+
+
+def test_the_report_fails_when_fewer_runs_than_wanted_could_be_read() -> None:
+    """A mean of three fast runs says nothing of ten, so a short read never passes."""
+    report = JobTimeReport(
+        job="Tests & Coverage",
+        wanted=10,
+        limit_seconds=300.0,
+        runs=tuple(JobRunTime(run_id=i, seconds=100.0) for i in range(3)),
+    )
+
+    assert (report.mean_seconds, report.complete, report.passes) == (100.0, False, False)

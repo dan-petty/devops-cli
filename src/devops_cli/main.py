@@ -75,7 +75,6 @@ _COMMAND_SPECS: Final[dict[str, tuple[str, str]]] = {
     "prometheus": ("devops_cli.commands.prometheus", HELP.prometheus.app),
     "argo": ("devops_cli.commands.argo", HELP.argo.app),
     "config": ("devops_cli.commands.config", HELP.config.app),
-    "ci": ("devops_cli.commands.ci", HELP.ci.app),
     "uv": ("devops_cli.commands.uv", HELP.uv.app),
     "scan": ("devops_cli.commands.scan", HELP.scan.app),
     "ai": ("devops_cli.commands.ai", HELP.ai.app),
@@ -106,8 +105,6 @@ _COMMAND_SPECS: Final[dict[str, tuple[str, str]]] = {
     "research": ("devops_cli.commands.research", HELP.research.app),
     "store": ("devops_cli.commands.store", HELP.store.group_help),
     "brain": ("devops_cli.commands.brain", HELP.brain.app),
-    "format": ("devops_cli.commands.ci", HELP.ci.format_cmd),
-    "lint": ("devops_cli.commands.ci", HELP.ci.lint),
 }
 
 

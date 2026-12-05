@@ -26,7 +26,7 @@ _WARNING_LINE = (
     "/repo/.venv"
 )
 # A failure that no issue names.
-_FAILURE_SIGNATURE = "uv run devops ci test <path> | exit 1: failed <path>"
+_FAILURE_SIGNATURE = "uv run pytest <path> | exit 1: failed <path>"
 
 
 def _warning_finding() -> Finding:

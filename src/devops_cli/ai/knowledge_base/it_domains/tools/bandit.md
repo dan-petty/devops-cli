@@ -15,7 +15,7 @@ tags:
 
 ## 1. Overview & Purpose
 
-Bandit is an open-source static code analysis tool designed to find common security issues in Python code. It processes Python source files, builds Abstract Syntax Trees (AST), and evaluates plugins against AST nodes to identify vulnerabilities such as hardcoded passwords, SQL injections, insecure cryptographic algorithms, unsafe shell executions, and unsafe deserialization. In `devops-cli`, Bandit is an enforced gate in `devops ci`.
+Bandit is an open-source static code analysis tool designed to find common security issues in Python code. It processes Python source files, builds Abstract Syntax Trees (AST), and evaluates plugins against AST nodes to identify vulnerabilities such as hardcoded passwords, SQL injections, insecure cryptographic algorithms, unsafe shell executions, and unsafe deserialization. In `devops-cli`, Bandit runs in the hooks `bandit-src` and `bandit-tests`.
 
 ---
 
@@ -23,7 +23,7 @@ Bandit is an open-source static code analysis tool designed to find common secur
 
 - **AST Analysis Engine**: Parses Python code directly without executing it, avoiding arbitrary code execution risks during scanning.
 - **CWE Mapping**: Categorizes findings by Common Weakness Enumeration (CWE) and severity (Low, Medium, High) / confidence (Low, Medium, High).
-- **CI Quality Gate**: `devops ci` runs Bandit across all source files in `src/`, failing the quality gate if any high-confidence medium or high-severity vulnerabilities are found.
+- **CI Quality Gate**: the hook `bandit-src` runs Bandit across all source files in `src/`, failing the quality gate if any high-confidence medium or high-severity vulnerabilities are found.
 - **Implementation**: Programmatically integrated in `src/devops_cli/security/bandit.py`.
 
 ---
@@ -32,8 +32,9 @@ Bandit is an open-source static code analysis tool designed to find common secur
 
 ### DevOps CLI Bandit Commands
 ```bash
-# Run full CI quality gate including Bandit security scan
-devops ci
+# Run the Bandit hooks
+uv run pre-commit run bandit-src --hook-stage manual --all-files
+uv run pre-commit run bandit-tests --hook-stage manual --all-files
 
 # Run scanner report against target directory
 devops scan report src/

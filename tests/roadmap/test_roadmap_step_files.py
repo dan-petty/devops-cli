@@ -20,7 +20,7 @@ from devops_cli.roadmap.step_files import (
     section_text,
 )
 
-TEST_COMMAND = "uv run devops ci test tests/roadmap/test_roadmap_step_files.py"
+TEST_COMMAND = "uv run pytest tests/roadmap/test_roadmap_step_files.py"
 
 
 def _group(verification: str) -> TaskGroup:
@@ -38,9 +38,9 @@ def test_a_prose_code_span_beside_a_marked_command_is_no_command() -> None:
 
 
 def test_the_mark_is_removed_before_the_step_reads_the_program() -> None:
-    [command] = _group("`$ uv run devops ci docs` passes").verification_commands
+    [command] = _group("`$ uv run devops docs check` passes").verification_commands
 
-    assert command == "uv run devops ci docs"
+    assert command == "uv run devops docs check"
 
 
 def test_a_line_with_no_marked_code_span_gives_the_group_no_command() -> None:
@@ -50,9 +50,12 @@ def test_a_line_with_no_marked_code_span_gives_the_group_no_command() -> None:
 
 
 def test_each_marked_command_of_a_line_is_read() -> None:
-    group = _group("`$ uv run devops ci docs` and `$ uv run devops openspec check` pass")
+    group = _group("`$ uv run devops docs check` and `$ uv run devops openspec check` pass")
 
-    assert group.verification_commands == ("uv run devops ci docs", "uv run devops openspec check")
+    assert group.verification_commands == (
+        "uv run devops docs check",
+        "uv run devops openspec check",
+    )
 
 
 def test_a_section_stops_at_the_marker_of_a_job_block() -> None:

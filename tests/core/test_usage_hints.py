@@ -11,7 +11,6 @@ from typing import Any
 
 import pytest
 
-from devops_cli.commands.ci import CHECK_ROW_NAMES
 from devops_cli.core.command_resolver import (
     ArgvPlaceholder,
     ArgvToken,
@@ -116,27 +115,12 @@ def test_pr_synonym_and_comment_hints(
 def test_openspec_other_tool_hints(
     cli: CliRunnerFn, args: tuple[str, ...], external_cmd: str
 ) -> None:
-    """OpenSpec tool commands name both the OpenSpec CLI command and `devops openspec check`."""
+    """OpenSpec tool commands name the OpenSpec CLI command."""
     result = cli(*args)
 
     assert result.exit_code == 2
     hint = _hint_after_box(result.output)
     assert external_cmd in hint
-    assert "devops openspec check" in hint
-
-
-@pytest.mark.parametrize("args", [("ci", "list"), ("ci", "--list")])
-def test_ci_list_and_dash_dash_list_print_all_row_names(
-    cli: CliRunnerFn, args: tuple[str, ...]
-) -> None:
-    """`ci list` and `ci --list` print every gate row name in one line and exit 2."""
-    result = cli(*args)
-
-    assert result.exit_code == 2
-    hint = _hint_after_box(result.output)
-    assert "\n" not in hint
-    for row_name in CHECK_ROW_NAMES:
-        assert row_name in hint
 
 
 @pytest.mark.parametrize(
@@ -167,7 +151,7 @@ def test_interim_gh_flag_hints(cli: CliRunnerFn, args: tuple[str, ...], expected
         (("ai", "cost-report"), "Did you mean: devops ai cost report"),
         (("ai", "cost_report"), "Did you mean: devops ai cost report"),
         (("explain",), "Did you mean: devops roadmap explain"),
-        (("zizmor",), "Did you mean: devops ci zizmor"),
+        (("fail-to-pass",), "Did you mean: devops test fail-to-pass"),
     ],
 )
 def test_cross_group_lookup_matches_whole_words_and_splits(

@@ -237,8 +237,8 @@ The hand-written docs theme CSS SHALL set each theme value from a design token v
 - **THEN** Each custom property takes a var() of a variable that the base, the light or the docs dark token CSS declares, and each color variable of the theme sits under the selectors [data-md-color-scheme="default"] and [data-md-color-scheme="slate"]
 
 #### Scenario: The color literal rule reports no finding
-- **WHEN** A developer runs `uv run devops ci --check --only constructs`, which scans the docs theme tree with the rule css-color-literal
-- **THEN** The row reports 0 findings
+- **WHEN** A developer runs `uv run pre-commit run ast-grep-scan --all-files`, which scans the docs theme tree with the rule css-color-literal
+- **THEN** The check reports 0 findings
 
 ### Requirement: The contrast of each text pair of the docs theme
 Each text pair of the docs theme MUST have a contrast of 4.5:1 or more in the light and in the dark scheme.

@@ -208,3 +208,4 @@ Two decisions the sequence depends on, confirmed by merging this ADR and reversi
 - 2026-11-17: Fact out of date: when a committed skill differs, a regeneration gets the skills of the release from github.com with Git (#5078).
 - 2026-11-20: Amended by the owner decision in #6409, section Considered Options.
 - 2026-11-20: Fact out of date: the root package.json and package-lock.json pin OpenSpec, and tools.lock holds no OpenSpec entry (#6409).
+- 2026-12-05: Fact out of date: `devops ci` and its `audit` and `openspec` rows are gone; pre-commit hooks and make targets run the checks (#8042).

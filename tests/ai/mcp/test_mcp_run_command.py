@@ -6,7 +6,7 @@ import pytest
 from fastmcp.exceptions import ToolError
 
 from devops_cli.ai.mcp.server import (
-    ci,
+    config_show,
     review_branch,
     review_findings,
     review_path,
@@ -71,7 +71,7 @@ def test_mcp_command_failure_contract_raises_tool_error(mcp_dispatcher: Dispatch
     mcp_dispatcher.answer("Unknown option: --nonexistent", exit_code=2)
 
     with pytest.raises(ToolError) as exc_info:
-        ci(check=True)
+        config_show()
 
     err_msg = str(exc_info.value)
     assert (

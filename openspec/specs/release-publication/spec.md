@@ -40,7 +40,7 @@ The job `Publish / Upload Release Assets` SHALL start only after each job of the
 - **THEN** the job `Publish / Upload Release Assets` runs, and the live check `devops gh api repos/dan-petty/devops-cli/releases/tags/<tag> --jq .draft` gives `false`
 
 #### Scenario: The job graph
-- **WHEN** a maintainer runs `uv run devops ci --check --only actionlint,zizmor` on `.github/workflows/publish.yml`
+- **WHEN** a maintainer runs `uv run pre-commit run actionlint --hook-stage manual --all-files && uv run pre-commit run zizmor --hook-stage manual --all-files` on `.github/workflows/publish.yml`
 - **THEN** both checks pass, and the `needs` of the job `assets` hold each job of `publish.yml` with the permission `packages: write`
 
 ### Requirement: Release pull request review guard reads GitHub REST pull request fields
@@ -58,7 +58,7 @@ The step `Request review on the release pull request` of the job `Release / Rele
 - **THEN** the live check `devops gh api repos/:owner/:repo/actions/runs/<run>/jobs --jq '[.jobs[] | [.name, .conclusion]]'` gives `Release / Release Please` as `success` and one job `Publish` as `skipped`
 
 #### Scenario: The call and its permissions
-- **WHEN** a maintainer runs `uv run devops ci --check --only actionlint,zizmor`
+- **WHEN** a maintainer runs `uv run pre-commit run actionlint --hook-stage manual --all-files && uv run pre-commit run zizmor --hook-stage manual --all-files`
 - **THEN** both checks pass, so the call grants each permission of the jobs that it calls and gives each required input of `publish.yml`
 
 #### Scenario: GitHub accepts the permissions
@@ -69,7 +69,7 @@ The step `Request review on the release pull request` of the job `Release / Rele
 Each job of `publish.yml` and of `release-image.yml` that needs another job SHALL run only when each job that it needs passed and the run is not cancelled. The result of the job `Release / Release Please` SHALL NOT decide it.
 
 #### Scenario: The workflows pass their checks
-- **WHEN** a maintainer runs `uv run devops ci --check --only actionlint,zizmor`
+- **WHEN** a maintainer runs `uv run pre-commit run actionlint --hook-stage manual --all-files && uv run pre-commit run zizmor --hook-stage manual --all-files`
 - **THEN** both checks pass for `publish.yml` and `release-image.yml`
 
 #### Scenario: The release job fails after it reports a release

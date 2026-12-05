@@ -10,11 +10,11 @@ tags:
   - "ci"
 ---
 
-# Knowledge Base Task: Local CI Quality Gate & Validation
+# Knowledge Base Task: Local Quality Gate & Validation
 
 ## 1. Overview & Purpose
 
-The Local CI Quality Gate (`devops ci`) provides a local quality gate that runs every check `devops ci` reports (Python version, tests, coverage, ruff lint, ruff format, mypy --strict, uv audit and npm audit, bandit, actionlint, docs, devcontainer, openspec, uv check, uv lock --check, outdated deps). The pre-push hook runs only the fast static checks (ruff lint, ruff format, actionlint and zizmor), so a push goes only when they pass. The required checks of CI (`Static Analysis`, `Tests & Coverage` and `Semantic PR title`) must pass on a pull request before it merges, and the release pull request runs the same checks on each new `main`. The full `devops ci` is a manual run (#1752).
+The quality gate of the repository is the hooks of `.pre-commit-config.yaml` and the targets of the Makefile. `make lint` runs every hook over all files: ruff check, ruff format, mypy, deptry, bandit, uv audit and osv-scanner, actionlint, zizmor, kube-linter, kubeconform, hadolint, docs check, devcontainer validate, uv lock and uv check, and openspec validate. `make test` runs the tests with the coverage floor, `make test-bwrap` runs the sandbox contract tests, and `make build` builds the wheel and the sdist. The pre-push hooks run only the fast static checks, so a push goes only when they pass. The required checks of CI (`Static Analysis`, `Tests & Coverage` and `Semantic PR title`) must pass on a pull request before it merges, and the release pull request runs the same checks on each new `main`. A repository with no Makefile or no target gets a warning, never a failure.
 
 ---
 
@@ -22,38 +22,32 @@ The Local CI Quality Gate (`devops ci`) provides a local quality gate that runs 
 
 ```mermaid
 flowchart TD
-    A[devops ci / uv run devops ci] --> B[Version Check]
-    A --> C[Unit Tests pytest -n auto]
-    A --> D[Coverage floor]
-    A --> E[Fast Linting ruff check]
-    A --> F[Formatting ruff format --check]
-    A --> G[Static Type Check mypy --strict]
-    A --> H[Dependency Audit uv audit and npm audit]
-    A --> I[Security AST Scan bandit]
-    A --> J[Workflow Linter actionlint]
-    A --> K[Docs Sync docs generate --check]
-    A --> L[OpenSpec Gate openspec check]
+    A[make lint / pre-commit run --all-files] --> E[ruff check]
+    A --> F[ruff format]
+    A --> G[mypy]
+    A --> H[uv-audit and osv-scanner]
+    A --> I[bandit-src and bandit-tests]
+    A --> J[actionlint and zizmor]
+    A --> K[docs-check]
+    A --> L[openspec-validate]
+    M[make test] --> C[pytest with the coverage floor]
 ```
 
 ---
 
 ## 3. Useful Usage Information & Common Commands
 
-### CI Commands
+### Gate Commands
 ```bash
-# Execute full local quality gate
-devops ci
+# Run every hook over all files
+make lint
 
-# Execute with automatic fixes for linting and formatting
-devops ci --fix
+# Run the tests with the coverage floor
+make test
 
-# Run targeted checks
-devops ci test -v
-devops ci lint
-devops ci format
-devops ci typecheck
-devops ci security
-devops ci docs
+# Run one hook
+uv run pre-commit run ruff-check --all-files
+uv run pre-commit run docs-check --hook-stage manual --all-files
 ```
 
 ### Progressive Verification Strategy
@@ -66,10 +60,10 @@ uv run ruff check path/to/file.py
 uv run mypy path/to/file.py
 
 # 3. Fast Targeted Unit Test
-uv run devops ci test tests/test_feature.py
+uv run pytest -n 4 tests/test_feature.py
 
-# 4. The full gate, by hand (the required checks of CI run it before a merge)
-devops ci
+# 4. Every hook, by hand (the required checks of CI run them before a merge)
+make lint
 ```
 
 ---
@@ -77,16 +71,16 @@ devops ci
 ## 4. Best Practice Guidance
 
 1. **Fix Errors Progressively**: Resolve linting and formatting first, then type checking, then unit tests, and finally documentation sync.
-2. **Synchronize Docs**: If the docs gate reports discrepancies, run `devops docs generate` to regenerate markdown reference files.
-3. **Parallel Test Execution**: `devops ci test` runs the full suite on every logical CPU via `pytest-xdist`. A run narrowed to the tests that it selects (`devops ci test <paths>`) counts the tests with a short collection first: up to 50 collected tests run serially, and more tests run on 4 workers at most, never more than `PYTEST_XDIST_AUTO_NUM_WORKERS`. A run with a bound of 1 CPU runs serially and makes no collection. A selection of more than 50 test modules with no `-k` filter also makes no collection: it runs on the workers. pytest-timeout fails a test that hangs, so no run stalls on one.
-4. **Pre-Commit Enforcement**: Pre-commit hooks run essential subsets of `devops ci` on `git commit`. The pre-push hooks run `uv run devops ci --check --only lint,format,constructs,swallowed-failures,deps,uv-check,domain`, and `uv run devops ci --check --only actionlint,zizmor` when the push changes a workflow. Push only when they pass, and never use `--no-verify`.
+2. **Synchronize Docs**: If the hook `docs-check` reports discrepancies, run `devops docs generate` to regenerate markdown reference files.
+3. **Parallel Test Execution**: `make test` runs the full suite on every logical CPU via `pytest-xdist`. Run `uv run pytest -n 4 <paths>` for a change of a few modules. pytest-timeout fails a test that hangs, so no run stalls on one.
+4. **Pre-Commit Enforcement**: Pre-commit hooks run the fast static checks on `git commit`, and the pre-push hooks run the checks that a push needs. Push only when they pass, and never use `--no-verify`.
 
 ---
 
 ## 5. Security Recommendations & Zero-Trust Policies
 
-- **Lockfile Enforcement**: CI validation verifies that `uv.lock` is clean, synchronized, and free of known vulnerability advisories.
-- **Reporting & Exit Policy**: Every check runs and is reported; the gate exits non-zero when any check failed (`_handle_ci_results` at `src/devops_cli/commands/ci.py:914-937`). There is no fail-fast abort.
+- **Lockfile Enforcement**: The hooks `uv-lock-check`, `uv-audit` and `osv-scanner` verify that `uv.lock` and `package-lock.json` are clean, synchronized, and free of known vulnerability advisories.
+- **Reporting & Exit Policy**: `pre-commit` runs each hook and exits non-zero when any hook failed. `make lint` shows the diff of a hook that changed a file.
 
 ---
 
@@ -100,5 +94,6 @@ devops ci
 ## 7. Official References & Published Artifacts
 
 - **DevOps CLI Repository**: [github.com/dan-petty/devops-cli](https://github.com/dan-petty/devops-cli)
-- **CI Quality Gate Command**: [src/devops_cli/commands/ci.py](../../../../commands/ci.py)
+- **Pre-Commit Configuration**: [.pre-commit-config.yaml](../../../../../../.pre-commit-config.yaml)
+- **Makefile**: [Makefile](../../../../../../Makefile)
 - **GitHub Actions CI Workflow**: [.github/workflows/ci.yml](../../../../../../.github/workflows/ci.yml)

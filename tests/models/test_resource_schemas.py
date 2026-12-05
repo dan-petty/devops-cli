@@ -29,11 +29,6 @@ from devops_cli.models.ai import (
     VerifyFindingRequest,
     VerifyFindingResult,
 )
-from devops_cli.models.ci import (
-    CICheckResult,
-    CIRunRequest,
-    CIRunResult,
-)
 from devops_cli.models.config import (
     ConfigOptionSpec,
     ConfigOutputRequest,
@@ -390,27 +385,6 @@ def test_config_and_workspace_resource_models_roundtrip() -> None:
         purged_directories=[".data/reviews/old-session"],
     )
     assert clean_res.files_removed == 12
-
-
-def test_ci_resource_models_roundtrip() -> None:
-    """Verify CI request and result resource models."""
-    ci_chk = CICheckResult(
-        name="test",
-        passed=True,
-        duration_seconds=12.4,
-        details="All 1035 tests passed",
-    )
-    ci_req = CIRunRequest(checks=["test"], fail_fast=True)
-    assert ci_req.fail_fast is True
-    ci_res = CIRunResult(
-        passed=True,
-        total_checks=1,
-        passed_checks=1,
-        failed_checks=0,
-        total_duration_seconds=12.4,
-        checks=[ci_chk],
-    )
-    assert ci_res.passed is True
 
 
 def test_git_resource_models_roundtrip() -> None:

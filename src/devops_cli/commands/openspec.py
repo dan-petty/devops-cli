@@ -1,4 +1,4 @@
-"""Check the OpenSpec change folders, regenerate the agent skills and archive a change (ADR 0010)."""
+"""Scaffold an OpenSpec change folder, regenerate the agent skills and archive a change (ADR 0010)."""
 
 from __future__ import annotations
 
@@ -32,30 +32,6 @@ def _checkout_root() -> Path:
     except DevOpsCLIError as exc:
         print_error(str(exc), prefix=False)
         raise typer.Exit(1) from exc
-
-
-@app.command("check", help=HELP.openspec.check)
-@dry_run_class("no-external-request")
-@trace_span("openspec.check")
-def check() -> None:
-    """Run the OpenSpec gate over the checkout; exit 1 when it finds a problem. A dry run lists
-    the commands of the gate and runs none of them."""
-    from devops_cli.openspec.gate import check_openspec, plan_check
-
-    if is_dry_run():
-        render_request_plan(
-            MESSAGES.openspec.check_dry_run_heading,
-            plan_check(),
-            [MESSAGES.openspec.check_dry_run_output],
-        )
-        return
-    findings = check_openspec(_checkout_root())
-    for finding in findings:
-        print_error(finding.line(), prefix=False)
-    if findings:
-        print_error(MESSAGES.openspec.check_failed.format(count=len(findings)), prefix=False)
-        raise typer.Exit(1)
-    print_success(MESSAGES.openspec.check_passed)
 
 
 @app.command("regenerate", help=HELP.openspec.regenerate)

@@ -252,7 +252,6 @@ def generate_agents_md(meta: ProjectMetadata) -> str:
         name=meta.name,
         description=meta.description,
         toolchains=meta.toolchains,
-        python=CONST_PYPROJECT_FILENAME in meta.manifests,
         plan_system=meta.plan_system,
         entry_point=meta.entry_point,
         check_commands=meta.check_commands,

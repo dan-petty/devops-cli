@@ -6,7 +6,7 @@ starts runs through `RecordingRunner`, which keeps its arguments, directory, sta
 environment that the caller sets, exit code, standard output and standard error. The scratch directory differs on every recording, so the
 record holds `{root}` in its place. The scenario's return value is kept as its result.
 
-The `devops ci` row `git` runs `main(["--check"])` on the stock runner. It records every
+The test `tests/core/test_git_recording.py` runs `main(["--check"])` on the stock runner. It records every
 scenario again and fails when a committed transcript differs, or when a transcript has no scenario.
 Record again after a change to a scenario, or to a command that the code starts, with:
 

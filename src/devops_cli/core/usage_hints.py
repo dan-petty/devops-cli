@@ -158,30 +158,12 @@ def _cross_group_hint(command_path: str, typed: str) -> str | None:
     return f"Did you mean: {suggestions}"
 
 
-def _ci_rows_hint(
-    error: UsageError, command_path: str, kind: object, typed: str | None
-) -> str | None:
-    from devops_cli.config.constants import CONST_CI_CHECK_ROW_NAMES
-    from devops_cli.telemetry.usage_errors import UsageErrorKind
-
-    if command_path != "ci":
-        return None
-    is_list_cmd = kind == UsageErrorKind.UNKNOWN_COMMAND and typed == "list"
-    is_list_opt = isinstance(error, NoSuchOption) and error.option_name == "--list"
-    if not (is_list_cmd or is_list_opt):
-        return None
-    return f"Gate rows: {', '.join(CONST_CI_CHECK_ROW_NAMES)}"
-
-
 def resolve_usage_hint(error: UsageError) -> str | None:
     """Resolve one hint line for `error`, or `None` when no hint applies."""
     from devops_cli.telemetry.usage_errors import UsageErrorKind, classify_usage_error
 
     command_path = _relative_command_path(error)
     kind, typed, _ = classify_usage_error(error)
-    if (ci_hint := _ci_rows_hint(error, command_path, kind, typed)) is not None:
-        return ci_hint
-
     if isinstance(error, NoSuchOption):
         return _hint_index().get((command_path, error.option_name))
 

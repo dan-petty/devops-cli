@@ -1,7 +1,7 @@
 """Map changed source files to the test modules that exercise them.
 
-`devops ci test <paths>` narrows a run to the tests that cover the given files, so a person
-or an agent checks a change quickly before the full gate runs.
+`devops test run --changed` narrows a run to the tests that cover the changed files, so a person
+or an agent checks a change quickly before the full suite runs.
 
 Selection deliberately errs toward running too much: an extra test module costs seconds,
 whereas missing the one test that covers a change gives a false green.
@@ -288,11 +288,6 @@ class SuiteImports:
     def __init__(self, repo_root: Path) -> None:
         self._root = repo_root
 
-    def is_removed_helper(self, relative: Path) -> bool:
-        """Whether `relative`, from the repository root, names a helper module whose file is
-        gone, deleted or renamed away."""
-        return _helper_module(relative) is not None and not (self._root / relative).exists()
-
     @cached_property
     def _suite(self) -> _ParsedSuite:
         return _parse_suite(self._root)
@@ -320,7 +315,7 @@ class SuiteImports:
 
 def is_test_module(path: Path | str) -> bool:
     """Whether a path names a test module, a `test_*.py` file; the one test the selector, the
-    coverage index and `devops ci test` share."""
+    coverage index and `devops test run` share."""
     named = Path(path)
     return (
         named.name.startswith(CONST_TEST_FILE_PREFIX) and named.suffix == CONST_PYTHON_FILE_SUFFIX
@@ -344,7 +339,7 @@ def directory_modules(directory: str, root: Path) -> list[str]:
 
 def recorded_durations(root: Path) -> dict[str, float]:
     """The recorded seconds of each test module, as paths from the repository root, from the file
-    `CONST_CI_TEST_DURATIONS_PATH` under `root` that `devops ci durations` writes (#5247); none
+    `CONST_CI_TEST_DURATIONS_PATH` under `root` that `devops test durations` writes (#5247); none
     when the tree holds no such file. A file that is no map of paths to seconds raises
     `pydantic.ValidationError`."""
     path = root / CONST_CI_TEST_DURATIONS_PATH
@@ -492,7 +487,7 @@ def select_tests_for_sources(
     """Select the test modules covering a set of changed files.
 
     A change that reaches every test selects the whole suite at once: one that forces a full
-    `devops ci test` run by its name, found before any test module is listed or read, where a
+    test run by its name, found before any test module is listed or read, where a
     conftest below the tests root counts only when it binds a `pytest_*` hook, then a helper
     module under the tests root that reaches every test through the suite's imports
     (`SuiteImports`). Paths already inside the tests tree pass straight through, except that a

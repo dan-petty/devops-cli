@@ -33,28 +33,28 @@ The Python engineering quality suite in `devops-cli` comprises three modern, ind
   - `strict = true`, `disallow_untyped_defs = true`, `disallow_incomplete_defs = true`, `warn_unused_ignores = true`.
 - **Pytest Parallel Execution**:
   - `addopts = "-n auto --dist loadscope --cov=src/devops_cli --cov-report=term-missing"`.
-- **CI Quality Gate**: Unified under `devops ci` (`devops ci lint`, `devops ci format`, `devops ci typecheck`, `devops ci test`).
+- **CI Quality Gate**: Unified under `make lint` (the hooks `ruff-check`, `ruff-format` and `mypy`) and `make test`.
 
 ---
 
 ## 3. Common & Advanced Commands
 
-### DevOps CLI Quality Subcommands
+### Quality Commands
 ```bash
-# Execute full CI gate across all checks
-devops ci
+# Execute every hook over all files
+make lint
 
 # Execute unit tests with optional verbosity and filtering
-devops ci test -v -k "test_server"
+uv run pytest -n 4 -v -k "test_server"
 
 # Run Ruff linter with automatic fix
-devops ci lint --fix
+uv run ruff check --fix .
 
 # Run Ruff formatter in fix mode
-devops ci format --fix
+uv run ruff format .
 
 # Run strict Mypy type check
-devops ci typecheck
+uv run mypy
 ```
 
 ### Direct Tool Invocations via `uv`
@@ -113,4 +113,4 @@ uv run pytest --cov=src/devops_cli --cov-report=html:coverage_html
   - [pypi.org/project/ruff](https://pypi.org/project/ruff/)
   - [pypi.org/project/mypy](https://pypi.org/project/mypy/)
   - [pypi.org/project/pytest](https://pypi.org/project/pytest/)
-- **DevOps CLI CI Quality Command**: [src/devops_cli/commands/ci.py](../../../../commands/ci.py)
+- **Static checks of the repository**: [.pre-commit-config.yaml](../../../../../../.pre-commit-config.yaml)

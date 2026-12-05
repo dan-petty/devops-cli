@@ -325,16 +325,6 @@ def test_the_roadmap_tool_instruments_are_declared_with_their_kinds_and_units() 
     } == expected
 
 
-def test_the_gate_slot_histogram_description_names_no_command() -> None:
-    """The gate-slot histogram description names no command (#5451)."""
-    from devops_cli.telemetry.instruments import CI_GATE_SLOT_WAIT
-
-    assert (
-        CI_GATE_SLOT_WAIT.description
-        == "Time a gate run waited for a free gate slot before its checks started"
-    )
-
-
 def test_the_telemetry_document_lists_each_roadmap_tool_instrument_with_its_kind_and_unit() -> None:
     document = (REPO_ROOT / "docs" / "TELEMETRY.md").read_text(encoding="utf-8")
 
@@ -964,16 +954,16 @@ def test_github_rate_limit_gauges_are_declared_and_documented() -> None:
 
 def test_prime_counter_emits_zero_before_first_increment(otlp: FakeCollector) -> None:
     """`prime_counter` exports a zero sample with matching attributes before the first increment (#5210)."""
-    from devops_cli.telemetry.instruments import CI_CHECKS_TOTAL, prime_counter
+    from devops_cli.telemetry.instruments import COMMAND_TOTAL, prime_counter
 
-    first = {"step": "lint", "outcome": "pass"}
-    second = {"step": "format", "outcome": "pass"}
+    first = {"command": "lint", "outcome": "pass"}
+    second = {"command": "format", "outcome": "pass"}
 
-    prime_counter(CI_CHECKS_TOTAL, [first, second])
-    emit(CI_CHECKS_TOTAL, 1.0, first)
-    emit(CI_CHECKS_TOTAL, 1.0, second)
+    prime_counter(COMMAND_TOTAL, [first, second])
+    emit(COMMAND_TOTAL, 1.0, first)
+    emit(COMMAND_TOTAL, 1.0, second)
 
-    points = otlp.points(CI_CHECKS_TOTAL.name)
+    points = otlp.points(COMMAND_TOTAL.name)
     for labels in (first, second):
         matching = [(idx, attrs, val) for idx, (attrs, val) in enumerate(points) if attrs == labels]
         assert len(matching) == 2
@@ -985,11 +975,11 @@ def test_prime_counter_emits_zero_before_first_increment(otlp: FakeCollector) ->
 
 def test_prime_counter_with_no_label_sets_emits_nothing(otlp: FakeCollector) -> None:
     """`prime_counter` with no known label sets emits no zero sample (#5210)."""
-    from devops_cli.telemetry.instruments import CI_CHECKS_TOTAL, prime_counter
+    from devops_cli.telemetry.instruments import COMMAND_TOTAL, prime_counter
 
-    prime_counter(CI_CHECKS_TOTAL, [])
+    prime_counter(COMMAND_TOTAL, [])
 
-    assert otlp.points(CI_CHECKS_TOTAL.name) == []
+    assert otlp.points(COMMAND_TOTAL.name) == []
 
 
 def test_prime_counter_rejects_non_counter_instrument() -> None:

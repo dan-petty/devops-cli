@@ -37,7 +37,7 @@ The alternatives check reads only the records in force: a record with `status: a
 ## Approval
 
 1. An agent writes a new record with `status: proposed` and `decision-makers: [owner]`, in a draft pull request.
-2. When the checks pass, the agent sets `status: accepted` and `body-hash`, and marks the pull request ready. `uv run devops ci test tests/invariants/test_adr_records.py` gives the hash of the body when the front matter has none.
+2. When the checks pass, the agent sets `status: accepted` and `body-hash`, and marks the pull request ready. `uv run pytest -n 0 tests/invariants/test_adr_records.py` gives the hash of the body when the front matter has none.
 3. The merge by the owner accepts the record. Only a person merges, so each accepted record on `main` has the approval of the owner. When the owner refuses the record, the pull request closes with no merge.
 
 ## An accepted record does not change
@@ -97,7 +97,7 @@ A record has one `Considered Options` section. Each option is a bullet that ends
 
 The alternatives check reads this section. It reads an option that says `rejected` as a tool that the project refused. An option that says `deferred` refuses no tool, so the check stops a refusal when the premise changes.
 
-A record has a `Confirmation` section. It names the test, the CI row or the metric that shows that the code keeps the decision.
+A record has a `Confirmation` section. It names the test, the hook or the metric that shows that the code keeps the decision.
 
 ## Merge record changes one at a time
 
@@ -142,7 +142,7 @@ Chosen option: "Option 1", because <reason>.
 
 ### Confirmation
 
-The test, the CI row or the metric that shows that the code keeps the decision.
+The test, the hook or the metric that shows that the code keeps the decision.
 
 ## Leaving the Tool
 

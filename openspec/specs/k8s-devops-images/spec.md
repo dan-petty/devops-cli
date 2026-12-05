@@ -10,7 +10,7 @@ Defines how container images for `devops-cli` workloads are tagged in the shippe
 The product base `k8s/devops` SHALL name the tag `set-by-environment` on each runner, service, and MCP server image, with no digest and no `ignore-check.kube-linter.io/latest-tag` suppression.
 
 #### Scenario: Lint and k8s gate on the base with no overlay
-- **WHEN** `uv run devops ci --check --only kube-linter --only k8s` runs on `k8s/devops`
+- **WHEN** `uv run pre-commit run kube-linter --hook-stage manual --all-files && uv run pre-commit run kubeconform --hook-stage manual --all-files` runs on `k8s/devops`
 - **THEN** both rows pass with no `latest-tag` finding and every `devops-cli` image carries `:set-by-environment` and no digest
 
 #### Scenario: Digest from the environment

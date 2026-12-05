@@ -1192,35 +1192,6 @@ def test_dashboard_controller_and_sandbox_data_is_shared_from_an_outside_worktre
     )
 
 
-@pytest.mark.parametrize("start", ["main", "linked"])
-def test_the_ci_cache_is_kept_in_the_shared_cache_directory_per_worktree(
-    repo_with_worktree: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, start: str
-) -> None:
-    """Verify the CI gate's cache lands in the shared data directory's `cache/`, which cleanup
-    prunes, from a subdirectory of any worktree rather than a `.data` under the working
-    directory, and that each worktree keeps its own entry there: a gate never trusts a result
-    recorded for another worktree's files."""
-    from devops_cli.ci.cache import CICachedCheck, get_ci_cache, save_ci_cache
-
-    main, linked = repo_with_worktree
-    root = main if start == "main" else linked
-    other = linked if start == "main" else main
-    (root / "sub").mkdir()
-    monkeypatch.delenv("DEVOPS_CLI_DATA_DIR", raising=False)
-    monkeypatch.chdir(root / "sub")
-    check = CICachedCheck(name="t", display_title="T", passed=True, duration_seconds=1.0)
-
-    save_ci_cache("fp", "sha", [check], {}, root=root)
-    cached = sorted((main / ".data" / "cache").glob("ci_cache*.json"))
-
-    assert (
-        len(cached),
-        get_ci_cache("fp", root=root) is not None,
-        get_ci_cache("fp", root=other) is None,
-        (root / "sub" / ".data").exists(),
-    ) == (1, True, True, False)
-
-
 def test_a_relative_data_path_resolves_under_the_user_level_root_while_a_review_runs(
     repo_with_worktree: tuple[Path, Path],
     isolate_user_data_root: Path,

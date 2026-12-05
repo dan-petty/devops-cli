@@ -273,7 +273,7 @@ Check:
 
 - `git grep -n CONST_K8S_ARGOCD_HOMELAB_APPLICATIONS -- src tests` finds nothing.
 - The result of `uv run devops k8s deploy-stack --stack all --dry-run` has no `argocd_overrides` entry. The stacks `infra`, `devops`, `gitea` and `chat` wrote the overrides, so the check reads all stacks.
-- `uv run devops ci` passes.
+- `uv run pre-commit run --all-files` passes.
 
 Revert: `git revert` of the devops-cli pull request.
 
@@ -305,7 +305,7 @@ Check:
 
 - Shared check 7 prints only `k8s/devops` of Application `devops` and `k8s/devops/monitoring/prometheus-rules-values.yaml` of Application `prometheus`, so no live source names a deleted path.
 - `git grep` finds no file of the path list.
-- `uv run devops ci` passes.
+- `uv run pre-commit run --all-files` passes.
 - Each Application of the copy stays Synced.
 
 Revert: `git revert` of the devops-cli pull request. After this step, the revert of the switch is not possible.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -11,19 +12,24 @@ import typer
 
 from devops_cli.config.commands import BIN_K6, build_k6_cmd
 from devops_cli.config.constants import (
+    CONST_CI_TEST_DURATIONS_PATH,
+    CONST_CI_TEST_JOB_NAME,
+    CONST_CI_WORKFLOW_FILE,
     CONST_CURRENT_DIR,
     CONST_GIT_MAIN_BRANCH,
     CONST_OUTPUT_FORMAT_TABLE,
     CONST_TESTS_ROOT_DIR,
 )
 from devops_cli.config.defaults import (
+    DEFAULT_CI_JOB_TIME_MAX_RUNS,
+    DEFAULT_CI_JOB_TIME_RUNS,
     DEFAULT_SANDBOX_NETWORK,
     DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
 )
 from devops_cli.core.cli import new_typer
 from devops_cli.core.process import prepare_tool_cmd, run_subprocess
 from devops_cli.core.repo import find_worktree_root
-from devops_cli.core.test_selection import select_tests_for_sources
+from devops_cli.core.test_selection import directory_modules, select_tests_for_sources
 from devops_cli.dry_run import is_dry_run
 from devops_cli.dry_run.decorator import dry_run_class
 from devops_cli.dry_run.requests import PlannedRequest, render_request_plan
@@ -580,3 +586,149 @@ def test_profile_memory(
 
         if report.socket_leak_count > 0 and fail_on_leak:
             raise typer.Exit(1)
+
+
+def _checkout_root() -> Path:
+    """The checkout that the command reads: the nearest enclosing git work tree, else stop."""
+    from devops_cli.core.repo import find_gate_root
+    from devops_cli.exceptions.git import GitOperationError
+
+    try:
+        return find_gate_root()
+    except GitOperationError as exc:
+        if is_dry_run():
+            return Path.cwd().resolve()
+        print_error(exc.message, prefix=False, safe=True)
+        raise typer.Exit(1) from exc
+
+
+def _append_step_summary(text: str) -> None:
+    """Append `text` to `$GITHUB_STEP_SUMMARY` when running in GitHub Actions."""
+    if (summary_env := os.environ.get("GITHUB_STEP_SUMMARY")) and (
+        summary_path := Path(summary_env)
+    ).parent.is_dir():
+        with summary_path.open("a", encoding="utf-8") as handle:
+            handle.write(f"{text}\n")
+
+
+@app.command("durations", help=HELP.test.durations)
+@dry_run_class("request-plan")
+def durations(
+    repo: Annotated[str | None, typer.Option("--repo", "-R", help=HELP.test.durations_repo)] = None,
+    workflow: Annotated[
+        str, typer.Option("--workflow", help=HELP.test.durations_workflow)
+    ] = CONST_CI_WORKFLOW_FILE,
+    branch: Annotated[
+        str, typer.Option("--branch", "-b", help=HELP.test.durations_branch)
+    ] = CONST_GIT_MAIN_BRANCH,
+    runs: Annotated[
+        int,
+        typer.Option(
+            "--runs", min=1, max=DEFAULT_CI_JOB_TIME_MAX_RUNS, help=HELP.test.durations_runs
+        ),
+    ] = DEFAULT_CI_JOB_TIME_RUNS,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """Write the recorded seconds of each test module from the shard reports of CI (#5247)."""
+    from devops_cli.core.repo import find_repo_root, get_repo_origin_name
+
+    root = _checkout_root()
+    target = repo or get_repo_origin_name(find_repo_root(Path.cwd()))
+    if target is None:
+        print_error(MESSAGES.test.durations_no_repo)
+        raise typer.Exit(1)
+    if dry_run or is_dry_run():
+        _render_durations_plan(target, workflow=workflow, branch=branch, runs=runs)
+        return
+    from devops_cli.core.test_durations import record_durations, write_durations
+    from devops_cli.github.session import get_github_session
+
+    record = record_durations(
+        get_github_session().client,
+        target,
+        workflow=workflow,
+        branch=branch,
+        job=CONST_CI_TEST_JOB_NAME,
+        runs=runs,
+        modules=frozenset(directory_modules(CONST_TESTS_ROOT_DIR, root)),
+    )
+    if not record.runs:
+        print_error(MESSAGES.test.durations_none.format(workflow=workflow, branch=branch))
+        raise typer.Exit(1)
+    write_durations(root, record.durations)
+    print_success(
+        MESSAGES.test.durations_written.format(
+            modules=len(record.durations),
+            runs=len(record.runs),
+            path=CONST_CI_TEST_DURATIONS_PATH,
+        )
+    )
+
+
+def _render_durations_plan(repo: str, *, workflow: str, branch: str, runs: int) -> None:
+    """List the requests of `durations` without making them (#412)."""
+    from devops_cli.core.test_durations import SHARD_ARTIFACT_PREFIX
+
+    base = f"/repos/{repo}/actions"
+    each = f"for each of the last {runs} runs that hold an ended {CONST_CI_TEST_JOB_NAME}"
+    render_request_plan(
+        MESSAGES.test.durations_dry_run_heading.format(
+            workflow=workflow, branch=branch, path=CONST_CI_TEST_DURATIONS_PATH
+        ),
+        [
+            PlannedRequest(method="GET", target=f"{base}/workflows/{workflow}/runs"),
+            PlannedRequest(method="GET", target=f"{base}/runs/<run_id>/jobs", repeat=each),
+            PlannedRequest(method="GET", target=f"{base}/runs/<run_id>/artifacts", repeat=each),
+            PlannedRequest(
+                method="RUN",
+                target="gh run download",
+                argv=(
+                    "gh",
+                    "run",
+                    "download",
+                    "<run_id>",
+                    "--repo",
+                    repo,
+                    "--dir",
+                    "<temporary folder>",
+                    "--pattern",
+                    f"{SHARD_ARTIFACT_PREFIX}*",
+                ),
+                condition="the run still holds a shard artifact",
+                repeat=each,
+            ),
+        ],
+    )
+
+
+@app.command("fail-to-pass", help=HELP.test.fail_to_pass)
+@dry_run_class("request-plan")
+def fail_to_pass(
+    base: Annotated[
+        str, typer.Option("--base", "-b", help=HELP.options.base_branch)
+    ] = CONST_GIT_MAIN_BRANCH,
+    head: Annotated[str, typer.Option("--head", help=HELP.test.fail_to_pass_head)] = "HEAD",
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """Replay changed tests against the merge-base tree to prove a fix's tests fail on base (#844)."""
+    from devops_cli.core.fail_to_pass import (
+        format_fail_to_pass_report,
+        plan_fail_to_pass,
+        run_fail_to_pass,
+    )
+
+    if dry_run or is_dry_run():
+        render_request_plan(
+            MESSAGES.test.fail_to_pass_dry_run_heading,
+            plan_fail_to_pass(base, head),
+            [MESSAGES.dry_run.placeholders_note],
+        )
+        return
+    report = run_fail_to_pass(_checkout_root(), base=base, head=head)
+    output = format_fail_to_pass_report(report)
+    _append_step_summary(output)
+    if not report.satisfied:
+        # Written raw: pytest's output in the report is neither markup nor emoji codes (#1669).
+        write_stderr(f"{output}\n")
+        raise typer.Exit(1)
+    print_info(output, prefix=False, safe=True)

@@ -38,5 +38,5 @@ Plan size counting SHALL count only top-level level-2 Markdown headings matching
 `docs/TELEMETRY.md` SHALL document `size_bucket` and `item_class` for all three counters, and `docs/ROADMAP_WORKFLOW.md` SHALL document `stage.size` in the stage record key table.
 
 #### Scenario: Docs generation stays in sync
-- **WHEN** `uv run devops docs generate --check` and `uv run devops ci docs` run
+- **WHEN** `uv run devops docs generate --check` and `uv run devops docs check` run
 - **THEN** both pass without drift

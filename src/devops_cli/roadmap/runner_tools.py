@@ -22,7 +22,7 @@ interpreter of the image fits.
 The smoke test of the runner image in `ci.yml` and `release-image.yml` runs
 `python -m devops_cli.roadmap.runner_tools` on the built image, which checks the tools of the
 image. A test in `tests/roadmap/test_roadmap_runner_tools.py` fails when a program that a
-`devops ci` row, a hook of `.pre-commit-config.yaml`, a live-marked test or a required job of
+`make` target, a hook of `.pre-commit-config.yaml`, a live-marked test or a required job of
 `ci.yml` needs is in neither table.
 
 The module holds no tool version (#5585). The runner image builds FROM the devtools image, which
@@ -60,7 +60,7 @@ class ToolSource(StrEnum):
 @dataclass(frozen=True)
 class RunnerTool:
     """One program of a Job. `check` is the command that proves it runs; with no `check` the
-    program only has to be on PATH. `needed_by` says why the Job needs it: `ci:<row>`, `hook:<id>`,
+    program only has to be on PATH. `needed_by` says why the Job needs it: `hook:<id>`, `make:<target>`,
     `gate:<job>`, `test:<marker>` or `job`."""
 
     name: str
@@ -84,9 +84,7 @@ def _base(name: str, *needed_by: str) -> RunnerTool:
 RUNNER_TOOLS: tuple[RunnerTool, ...] = (
     _devtools(
         "uv",
-        "ci:lockfile",
-        "ci:build",
-        "ci:uv-check",
+        "make:build",
         "hook:ast-grep-scan",
         "hook:ast-grep-test",
         "hook:ruff-check",
@@ -109,39 +107,37 @@ RUNNER_TOOLS: tuple[RunnerTool, ...] = (
         "devops",
         ToolSource.PROJECT,
         (
-            "ci:docs",
-            "ci:openspec",
             "hook:docs-check",
             "hook:devcontainer-validate",
             "hook:kube-linter",
         ),
         ("devops", "--version"),
     ),
-    _devtools("git", "ci:lint", "ci:constructs", "job"),
+    _devtools("git", "job"),
     _devtools("gh", "job"),
     _devtools("ansible-runner", "job:infra-apply", "job:infra-drift", "job:infra-plan"),
-    _devtools("node", "ci:openspec"),
-    _devtools("openspec", "ci:openspec"),
+    _devtools("node", "hook:openspec-validate", "hook:openspec-archived"),
+    _devtools("openspec", "hook:openspec-validate", "hook:openspec-archived"),
     _devtools("tofu", "gate:static"),
-    _checkout("pytest", "ci:test", "ci:bwrap"),
-    _checkout("ruff", "ci:lint", "ci:format", "hook:ruff-check", "hook:ruff-format"),
-    _checkout("mypy", "ci:typecheck", "hook:mypy"),
-    _checkout("bandit", "ci:security", "hook:bandit-src", "hook:bandit-tests"),
-    _checkout("deptry", "ci:deps", "hook:deptry"),
-    _checkout("ast-grep", "ci:constructs", "hook:ast-grep-scan"),
-    _checkout("zizmor", "ci:zizmor", "hook:zizmor"),
-    _checkout("rumdl", "ci:docs"),
-    _devtools("pre-commit", "ci:hadolint", "ci:hooks", "job"),
+    _checkout("pytest", "make:test", "make:test-bwrap"),
+    _checkout("ruff", "hook:ruff-check", "hook:ruff-format"),
+    _checkout("mypy", "hook:mypy"),
+    _checkout("bandit", "hook:bandit-src", "hook:bandit-tests"),
+    _checkout("deptry", "hook:deptry"),
+    _checkout("ast-grep", "hook:ast-grep-scan"),
+    _checkout("zizmor", "hook:zizmor"),
+    _checkout("rumdl", "hook:rumdl-check"),
+    _devtools("pre-commit", "make:lint", "job"),
     _devtools("curl", "test:live"),
     _devtools("jq", "test:live"),
     _devtools("promtool", "gate:test"),
-    _devtools("actionlint", "ci:actionlint", "gate:static", "hook:actionlint"),
-    _devtools("shellcheck", "ci:actionlint"),
+    _devtools("actionlint", "gate:static", "hook:actionlint"),
+    _devtools("shellcheck", "hook:actionlint"),
     _devtools("trivy", "gate:static"),
     _devtools("kubectl", "test:live", "hook:kubeconform", check=("kubectl", "version", "--client")),
     _devtools("kube-linter", "gate:static", "hook:kube-linter", check=("kube-linter", "version")),
     _devtools("kubeconform", "gate:static", "hook:kubeconform", check=("kubeconform", "-v")),
-    _devtools("osv-scanner", "ci:audit", "gate:static", "hook:osv-scanner"),
+    _devtools("osv-scanner", "gate:static", "hook:osv-scanner"),
     _devtools("npm", "job", "hook:openspec-validate", "hook:openspec-archived"),
     _devtools("zsh", "test:live"),
     _devtools("ps", "test:live"),
@@ -151,7 +147,7 @@ RUNNER_TOOLS: tuple[RunnerTool, ...] = (
     _devtools("pluto", "job", check=("pluto", "version")),
     _devtools("golangci-lint", "job"),
     _devtools("semgrep", "job"),
-    _base("nice", "ci:security", "hook:bandit-src", "hook:bandit-tests"),
+    _base("nice", "hook:bandit-src", "hook:bandit-tests"),
     _base(
         "env",
         "hook:ast-grep-scan",

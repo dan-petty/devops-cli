@@ -78,7 +78,7 @@ def test_unknown_record_type_does_not_stop_the_reader(tmp_path: Path) -> None:
                         "type": "tool_use",
                         "id": "toolu_01",
                         "name": "Bash",
-                        "input": {"command": "uv run devops ci test tests/ai/test_x.py"},
+                        "input": {"command": "uv run pytest tests/ai/test_x.py"},
                     }
                 ],
             },
@@ -105,7 +105,7 @@ def test_unknown_record_type_does_not_stop_the_reader(tmp_path: Path) -> None:
     scan = read_transcripts([path])
 
     assert scan.unknown_records == 1
-    assert [call.command for call in scan.calls] == ["uv run devops ci test tests/ai/test_x.py"]
+    assert [call.command for call in scan.calls] == ["uv run pytest tests/ai/test_x.py"]
     assert scan.calls[0].output.startswith("Exit code 1")
     assert scan.calls[0].is_error is True
     assert scan.calls[0].session == "session-a"

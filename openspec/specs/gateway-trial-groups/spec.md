@@ -30,5 +30,5 @@ Defines hosted model constants, spend pricing behavior, and cluster documentatio
 
 #### Scenario: Docs checks pass
 
-- **WHEN** `devops ci --only docs` runs on the change
+- **WHEN** `uv run pre-commit run docs-check --hook-stage manual --all-files` runs on the change
 - **THEN** the docs gate exits 0

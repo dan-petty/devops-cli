@@ -49,11 +49,11 @@ hints:
   - command_path: openspec
     typed: validate
     reason: other_tool
-    hint: "Use the OpenSpec CLI (`openspec validate`) or run `devops openspec check`."
+    hint: "Use the OpenSpec CLI (`openspec validate`)."
   - command_path: openspec
     typed: list
     reason: other_tool
-    hint: "Use the OpenSpec CLI (`openspec list`) or run `devops openspec check`."
+    hint: "Use the OpenSpec CLI (`openspec list`)."
 
   - command_path: gh issue view
     typed: --search

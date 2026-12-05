@@ -28,8 +28,8 @@ Keep live documentation, knowledge base pages, and `ai.tasks.compose` environmen
 - **THEN** the archived sections reside under `docs/agent/archive/` and the source docs link to them
 
 ### Requirement: Documentation gates pass after remediation
-`uv run devops docs check` and `uv run devops ci --check --only docs` SHALL pass after all edits and doc regeneration.
+`uv run devops docs check` and `uv run pre-commit run docs-check --hook-stage manual --all-files` SHALL pass after all edits and doc regeneration.
 
 #### Scenario: Running documentation validation gates
-- **WHEN** `uv run devops docs check && uv run devops ci --check --only docs` runs
+- **WHEN** `uv run devops docs check && uv run pre-commit run docs-check --hook-stage manual --all-files` runs
 - **THEN** both commands exit 0

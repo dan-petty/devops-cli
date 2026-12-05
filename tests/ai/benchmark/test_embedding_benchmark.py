@@ -211,7 +211,7 @@ _DOMAIN_DOCS_TERMS: dict[str, str] = {
         "architecture design python ast solid pydantic mypy typing refactoring coupling "
         "cohesion principles static engine"
     ),
-    "docs/commands/ci.md": (
+    "docs/commands/test.md": (
         "ci pipeline github actions workflow actionlint pre-commit pull request branch checks"
     ),
     "docs/commands/tf.md": (

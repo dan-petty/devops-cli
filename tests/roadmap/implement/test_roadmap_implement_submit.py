@@ -271,7 +271,7 @@ def _plan_of(pages: int) -> str:
             f"\n## {i}. Extra group {i}\n\n"
             f"Reads: `CONTEXT.md`. Changes: {changes}.\n\n"
             f"- [ ] {i}.1 Add documentation files for part {i}\n"
-            f"  - Verification: `$ uv run devops ci test tests/test_shout.py`\n"
+            f"  - Verification: `$ uv run pytest tests/test_shout.py`\n"
         )
     return TASKS + "".join(groups)
 
@@ -2220,7 +2220,7 @@ _PARALLEL_TASKS_ONE = """\
 Reads: `CONTEXT.md`. Changes: `src/devops_cli/foo.py` (new), `tests/test_foo.py` (new).
 
 - [ ] 1.1 Add `src/devops_cli/foo.py`
-  - Verification: `$ uv run devops ci test tests/test_foo.py`
+  - Verification: `$ uv run pytest tests/test_foo.py`
 
 ## Criteria
 
@@ -2235,7 +2235,7 @@ _PARALLEL_TASKS_TWO = """\
 Reads: `CONTEXT.md`. Changes: `src/devops_cli/bar.py` (new), `tests/test_bar.py` (new).
 
 - [ ] 1.1 Add `src/devops_cli/bar.py`
-  - Verification: `$ uv run devops ci test tests/test_bar.py`
+  - Verification: `$ uv run pytest tests/test_bar.py`
 
 ## Criteria
 
@@ -2250,7 +2250,7 @@ _PARALLEL_TASKS_SHARED_PATH = """\
 Reads: `CONTEXT.md`. Changes: `src/devops_cli/foo.py` (new), `tests/test_foo.py` (new).
 
 - [ ] 1.1 Add `src/devops_cli/foo.py`
-  - Verification: `$ uv run devops ci test tests/test_foo.py`
+  - Verification: `$ uv run pytest tests/test_foo.py`
 
 ## Criteria
 
@@ -2265,7 +2265,7 @@ _PARALLEL_TASKS_CAP_ONE = """\
 Reads: `CONTEXT.md`. Changes: `src/devops_cli/foo.py` (new), `tests/test_foo.py` (new), `specs/shared-cap/spec.md` (new).
 
 - [ ] 1.1 Add `src/devops_cli/foo.py`
-  - Verification: `$ uv run devops ci test tests/test_foo.py`
+  - Verification: `$ uv run pytest tests/test_foo.py`
 
 ## Criteria
 
@@ -2280,7 +2280,7 @@ _PARALLEL_TASKS_CAP_TWO = """\
 Reads: `CONTEXT.md`. Changes: `src/devops_cli/bar.py` (new), `tests/test_bar.py` (new), `specs/shared-cap/spec.md` (new).
 
 - [ ] 1.1 Add `src/devops_cli/bar.py`
-  - Verification: `$ uv run devops ci test tests/test_bar.py`
+  - Verification: `$ uv run pytest tests/test_bar.py`
 
 ## Criteria
 

@@ -6,7 +6,7 @@ How the coverage gate measures branches as well as lines, so a conditional whose
 ## Requirements
 
 ### Requirement: The coverage gate measures branches
-The `[tool.coverage.run]` table of `pyproject.toml` SHALL set `branch = true`, so coverage.py measures both sides of each conditional in the gate, in the shards and in `devops ci coverage`.
+The `[tool.coverage.run]` table of `pyproject.toml` SHALL set `branch = true`, so coverage.py measures both sides of each conditional in `make test` and in the shards.
 
 #### Scenario: The coverage configuration enables branch measurement
 - **WHEN** a test loads `pyproject.toml` and reads the `[tool.coverage.run]` table

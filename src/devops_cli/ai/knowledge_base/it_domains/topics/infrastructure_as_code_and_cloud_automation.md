@@ -74,7 +74,7 @@ devops tf status tf/examples/aws
 
 1. **Always Use Dedicated Plan Files**: In automated CI/CD and production environments, never run `apply` without passing an explicit `.tfplan` file.
 2. **Lock Provider Semvers**: Pin all provider versions in `versions.tf` (`required_providers`) to prevent unexpected upstream breaking changes.
-3. **Format All HCL Manifests**: Enforce `tofu fmt -recursive` across all configuration directories (enforced automatically in `devops ci`).
+3. **Format All HCL Manifests**: Enforce `tofu fmt -recursive` across all configuration directories (no hook enforces it).
 4. **Environment Isolation**: Separate production and non-production states using separate backend prefixes or distinct workspace directories.
 
 ---

@@ -86,21 +86,6 @@ A tool that the exposure table marks read-only SHALL publish no option whose des
 - **WHEN** A test reads the published schema of every tool that the server registers
 - **THEN** No read-only tool has an option that the rule reports.
 
-### Requirement: A tool that keeps a writing option is not read-only
-The tools `pr_check_readiness`, `roadmap_refine`, `roadmap_run` and `ci` SHALL be marked not read-only. They SHALL publish the options `auto_resolve`, `confirm`, `confirm` and `fix` respectively. The command `devops pr check-readiness` SHALL keep the option `--auto-resolve`.
-
-#### Scenario: The readiness tool
-- **WHEN** A test reads the published tool `pr_check_readiness`
-- **THEN** Its read-only flag is false, and its schema holds `auto_resolve`.
-
-#### Scenario: The refine, run and ci tools
-- **WHEN** A test reads the published tools `roadmap_refine`, `roadmap_run` and `ci`
-- **THEN** All three read-only flags are false, and the schemas hold `confirm`, `confirm` and `fix`.
-
-#### Scenario: The readiness command
-- **WHEN** A test reads the options of `devops pr check-readiness`
-- **THEN** The options include `--auto-resolve`.
-
 ### Requirement: A read-only tool publishes no option for a file that its command writes
 The tools `scan_injection` and `tf_plan` SHALL be marked read-only. They SHALL publish no `sarif` option and no `out` option. The commands `devops scan injection` and `devops tf plan` SHALL keep the options `--sarif` and `--out`.
 
@@ -129,3 +114,18 @@ The stdio MCP server SHALL list `brain_search`, `brain_show`, `brain_add` and `b
 #### Scenario: Hydrate the brain domain and build a role server
 - **WHEN** A test hydrates `brain` on the stdio server, asks `tools_for_role` for the `ops` role, and builds the implementation role server.
 - **THEN** The stdio server and the `ops` role hold the four brain tools, and the implementation server holds `brain_search` and `brain_show` only.
+
+### Requirement: The tools that keep a writing option are not read-only
+The tools `pr_check_readiness`, `roadmap_refine` and `roadmap_run` SHALL be marked not read-only. They SHALL publish the options `auto_resolve`, `confirm` and `confirm` respectively. The command `devops pr check-readiness` SHALL keep the option `--auto-resolve`.
+
+#### Scenario: The readiness tool
+- **WHEN** A test reads the published tool `pr_check_readiness`
+- **THEN** Its read-only flag is false, and its schema holds `auto_resolve`.
+
+#### Scenario: The refine and run tools
+- **WHEN** A test reads the published tools `roadmap_refine` and `roadmap_run`
+- **THEN** Both read-only flags are false, and the schemas hold `confirm` and `confirm`.
+
+#### Scenario: The readiness command
+- **WHEN** A test reads the options of `devops pr check-readiness`
+- **THEN** The options include `--auto-resolve`.

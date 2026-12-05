@@ -38,8 +38,8 @@ The `update` command SHALL keep `--python` and SHALL set the manifest image from
 The generated command reference SHALL show `devcontainer init` with no `--published` and no `--python`.
 
 #### Scenario: Docs row of static analysis
-- **WHEN** `uv run devops ci --check --only docs` runs on the change.
-- **THEN** The docs row reports a pass and no stale generated document.
+- **WHEN** `uv run pre-commit run docs-check --hook-stage manual --all-files` runs on the change.
+- **THEN** The hook `docs-check` reports a pass and no stale generated document.
 
 ### Requirement: Usage guide shows no removed option
 `docs/DEVCONTAINER_USAGE.md` SHALL NOT show `init --published`.

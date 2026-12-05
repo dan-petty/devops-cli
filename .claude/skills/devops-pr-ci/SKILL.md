@@ -5,13 +5,13 @@ description: Run local quality gates and manage a pull request from draft to rea
 
 # Verify Changes and Manage a Pull Request
 
-Do not run bare `gh` commands. The `devops ci` and `devops pr` commands enforce project gates and pace GitHub requests. The canonical pull request life cycle lives in [CONTRIBUTING.md](../../../CONTRIBUTING.md#pull-request-life-cycle).
+Do not run bare `gh` commands. The `pre-commit` hooks and the `devops pr` command enforce project gates and pace GitHub requests. The canonical pull request life cycle lives in [CONTRIBUTING.md](../../../CONTRIBUTING.md#pull-request-life-cycle).
 
 ## Run Local Quality Gates
 
-1. Run `uv run devops ci test <paths>` to run tests that cover your changed files.
-2. Run `uv run devops ci fail-to-pass --base origin/main` to prove that a defect test fails before your fix.
-3. Run `uv run devops ci` to run the full local quality suite before you push.
+1. Run `uv run pytest -n 4 <paths>` to run tests that cover your changed files.
+2. Run `uv run devops test fail-to-pass --base origin/main` to prove that a defect test fails before your fix.
+3. Run `make lint` to run every hook before you push.
 
 ## Start, Rebase and Push
 

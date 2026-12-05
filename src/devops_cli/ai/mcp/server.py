@@ -530,7 +530,7 @@ def hydrate_tool_domain(domain: str, ctx: Context | None = None) -> dict[str, An
     """Advertise the tools for one domain, which are withheld from the listing by default.
 
     Call this before browsing a domain's tools. Available lazy domains include `argo`,
-    `benchmark`, `brain`, `branches`, `ci`, `docker`, `docs`, `gh`, `grafana`, `k8s`, `pr`,
+    `benchmark`, `brain`, `branches`, `docker`, `docs`, `gh`, `grafana`, `k8s`, `pr`,
     `prometheus`, `rag`, `repos`, `research`, `roadmap`, `sandbox`, `scan`, `security`, `ssh`,
     `telemetry`, `tf`, `tls`, `valkey`, `vault` and `verify`.
     Pass the domain name alone, for example `k8s`.

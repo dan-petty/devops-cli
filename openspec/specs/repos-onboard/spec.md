@@ -273,7 +273,7 @@ The output SHALL end with each person step that stays for the repository, each w
 `docs/repos/onboard.md` SHALL give the command, its modes, its rows and the person steps, and the README SHALL link it.
 
 #### Scenario: The documents
-- **WHEN** `uv run devops ci docs` runs
+- **WHEN** `uv run devops docs check` runs
 - **THEN** it passes, and `docs/CLI_REFERENCE.md` lists `devops repos onboard` and not `devops roadmap onboard`
 
 ### Requirement: The drift check reports the state of each repository
@@ -420,11 +420,11 @@ After the template pull request merges, the pinned `openspec validate --specs --
 - **THEN** The run exits 0 and the default branch holds the OpenSpec config file and the specs placeholder
 
 ### Requirement: The onboard document describes the OpenSpec row
-`docs/repos/onboard.md` SHALL describe the `openspec` row, its states and the OpenSpec files of the repository template, and `uv run devops ci docs` SHALL exit 0 on the document.
+`docs/repos/onboard.md` SHALL describe the `openspec` row, its states and the OpenSpec files of the repository template, and `uv run devops docs check` SHALL exit 0 on the document.
 
 #### Scenario: The onboard document
 - **WHEN** A reader opens `docs/repos/onboard.md` after the merge
-- **THEN** The document names `present`, `missing`, `invalid` and `waiting`, the marked `Product:` context line and `openspec/specs/.gitkeep`, and `uv run devops ci docs` exits 0
+- **THEN** The document names `present`, `missing`, `invalid` and `waiting`, the marked `Product:` context line and `openspec/specs/.gitkeep`, and `uv run devops docs check` exits 0
 
 ### Requirement: Row 10 refuses a repository file that does not load
 A `github/repository.yaml` of the default branch that does not load, or that the schema of the template at the ref of the baseline refuses, SHALL make row 10 `not readable` with a reason that names the file, and row 10 SHALL send no write.

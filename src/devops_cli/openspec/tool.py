@@ -41,9 +41,6 @@ from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions import ToolExecutionError
 from devops_cli.lang import MESSAGES
 
-# The arguments of the run that lists the active changes.
-LIST_ARGS: tuple[str, ...] = ("list", "--json")
-
 
 def isolated_environment(config_home: str) -> dict[str, str]:
     """The variables of a run under the configuration directory `config_home`: the opt-outs, and
@@ -153,12 +150,6 @@ class OpenSpecTool:
                 ),
                 tool_name=BIN_OPENSPEC,
             ) from exc
-
-
-def active_changes(tool: OpenSpecTool, directory: Path) -> list[str]:
-    """The name of each active change under `directory`, in the order OpenSpec lists them."""
-    listing = tool.read_json(LIST_ARGS, directory)
-    return [change["name"] for change in listing["changes"]]
 
 
 @contextmanager

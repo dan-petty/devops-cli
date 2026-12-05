@@ -26,21 +26,6 @@ rules:
       Cite the issue as #<issue> in Why.
 """
 
-# What the gate finds in a configuration OpenSpec reads but ignores, with exit 0: a rule that
-# YAML read as a mapping, a rule under an artifact that does not exist, and a context over 50 KB.
-CONFIG_WITH_WARNINGS = """schema: spec-driven
-
-context: |
-  {context}
-
-rules:
-  proposal:
-    - Cite the issue: in Why.
-  nonsense:
-    - >-
-      A rule for an artifact that does not exist.
-""".format(context="x" * 52_000)
-
 _PURPOSE = (
     "## Purpose\n\nExport every widget to a file in a stable format that other tools can read.\n\n"
 )
@@ -70,14 +55,6 @@ def delta(operation: str, requirement: str, text: str, *, purpose: bool = False)
         f"### Requirement: {requirement}\n{text}\n\n"
         f"#### Scenario: {requirement} works\n- **WHEN** the user exports\n"
         "- **THEN** a file is written\n"
-    )
-
-
-def rename_delta(old: str, new: str) -> str:
-    """A spec delta renaming requirement `old` to `new`."""
-    return (
-        f"## RENAMED Requirements\n\n- FROM: `### Requirement: {old}`\n"
-        f"- TO: `### Requirement: {new}`\n"
     )
 
 
@@ -115,63 +92,9 @@ def _scenario(
 
 _WIDGET = "The system SHALL export every widget to a file."
 _JSON = "The system SHALL export every widget to a file in JSON."
-_YAML = "The system SHALL export every widget to a file in YAML."
 
 SCENARIOS: dict[str, OpenSpecScenario] = {
     "empty": _scenario(),
-    "pair": _scenario(
-        change(
-            "1901-export-widgets",
-            "widget-export",
-            delta("ADDED", "Export widgets", _WIDGET, purpose=True),
-            ticked=True,
-        ),
-        change("1902-export-json", "widget-export", delta("MODIFIED", "Export widgets", _JSON)),
-    ),
-    "requirement-modified-twice": _scenario(
-        change(
-            "1914-export-widgets",
-            "widget-export",
-            delta("ADDED", "Export widgets", _WIDGET, purpose=True),
-        ),
-        change("1915-export-json", "widget-export", delta("MODIFIED", "Export widgets", _JSON)),
-        change("1916-export-yaml", "widget-export", delta("MODIFIED", "Export widgets", _YAML)),
-    ),
-    "skip-specs-change": _scenario(change("1918-reword-docs", ticked=True)),
-    "requirement-renamed-and-modified": _scenario(
-        change(
-            "1921-export-widgets",
-            "widget-export",
-            delta("ADDED", "Export widgets", _WIDGET, purpose=True),
-        ),
-        change("1922-export-json", "widget-export", delta("MODIFIED", "Export widgets", _JSON)),
-        change(
-            "1923-dump-widgets", "widget-export", rename_delta("Export widgets", "Dump widgets")
-        ),
-    ),
-    "unknown-metadata-key": _scenario(
-        {
-            **change(
-                "1917-export-widgets",
-                "widget-export",
-                delta("ADDED", "Export widgets", _WIDGET, purpose=True),
-            ),
-            "openspec/changes/1917-export-widgets/.openspec.yaml": (
-                "schema: spec-driven\ncreated: 2026-10-22\nmilestone: 2026-11\n"
-            ),
-        },
-    ),
-    "archived-change-with-unticked-task": _scenario(
-        {
-            f"openspec/changes/archive/2026-10-01-1900-old-export/{path}": text
-            for path, text in {
-                ".openspec.yaml": "schema: spec-driven\ncreated: 2026-10-01\n",
-                "proposal.md": _WHY.format(issue="1900") + _PROPOSAL_REST,
-                "tasks.md": _UNTICKED,
-            }.items()
-        },
-    ),
-    "configuration-openspec-ignores": _scenario(config=CONFIG_WITH_WARNINGS),
     # The three ways `devops openspec archive` ends: the archive and the validation pass, the
     # archive is refused (`MODIFIED` of a spec that does not exist), and the archive passes but
     # leaves the placeholder Purpose that the validation then fails.

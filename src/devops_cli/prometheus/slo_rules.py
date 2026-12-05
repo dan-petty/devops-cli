@@ -10,8 +10,7 @@ Table 2 of the guideline, each guarded by the events that the low-sample rule ne
 folder is the text between the two marker comments of
 `k8s/devops/monitoring/prometheus-rules-values.yaml`, which the Prometheus chart loads. Run this
 module with the folder, that file and `--write` to render it again; without `--write` it prints the
-groups. The `k8s` row of `devops ci` fails when the file and a fresh render differ, so a spec that
-nobody rendered fails the pull request.
+groups. Render it again after each change of a spec.
 """
 
 from __future__ import annotations

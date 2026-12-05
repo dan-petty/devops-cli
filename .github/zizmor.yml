@@ -3,7 +3,7 @@
 # scanning by `devops scan report`.
 rules:
   # zizmor asks for GitHub's `$/<path>` syntax for this repository's own actions, but actionlint
-  # 1.7.12, the `devops ci` actionlint check, rejects it ("ref is missing"). Re-enable this audit
+  # 1.7.12, the `actionlint` hook, rejects it ("ref is missing"). Re-enable this audit
   # once the pinned actionlint accepts `$/`.
   self-repository:
     disable: true

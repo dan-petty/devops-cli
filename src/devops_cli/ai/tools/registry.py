@@ -118,7 +118,6 @@ def _build_persona_tool_map(mcp_module: Any) -> dict[Persona, list[Any]]:
             rag_search,
             scan_semgrep,
             k8s_validate_manifests,
-            mcp_module.ci,
             mcp_module.review_stats,
             mcp_module.review_findings,
         ],

@@ -91,3 +91,4 @@ Each item names this record, `docs/adr/0029-the-roadmap-service-serves-a-read-on
 ## Status History
 
 2026-11-17: Accepted by the owner, item #4581.
+2026-12-05: Fact out of date: Confirmation, `uv run devops docs generate` writes the index, and the hook `docs-check` checks it; `devops ci` is gone (#8042).

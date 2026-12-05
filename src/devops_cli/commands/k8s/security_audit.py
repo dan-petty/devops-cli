@@ -131,7 +131,7 @@ def k8s_lint(
     one that was not linted. With TARGET, lint it with the
     .kube-linter.yaml of the repository that holds it. Exits 1 on a finding, when a chart source
     renders no object, when kube-linter did not run, and when it found no Kubernetes object. The
-    kube-linter row of devops ci lints k8s/devops."""
+    kube-linter hook of pre-commit lints k8s/devops."""
     from devops_cli.dry_run.state import set_dry_run
     from devops_cli.exceptions.k8s import KubernetesError
     from devops_cli.k8s.environment import find_repository, resolve_environment

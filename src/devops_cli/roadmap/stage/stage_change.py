@@ -3,10 +3,8 @@
 `write_change_files` writes the files of a change folder, and `spec_file_path` and `staging_title`
 build the path of a spec delta and the title of a plan pull request. `delivery_title`,
 `plan_summary` and `closing_keyword_in` read the titles and the texts of a plan and a delivery.
-`issue_dependencies` reads the issues that the proposal of a plan names as a dependency.
-`requirement_length_problem` gives the length error of a requirement text (#4524). The shape of a
-plan is judged by `openspec validate --strict` (`stage_validate`) and by the security controls of
-the publish phase, and by no other rule here.
+`issue_dependencies` reads the issues that the proposal of a plan names as a dependency. The shape of a plan is judged by `openspec validate --strict` (`stage_validate`)
+and by the security controls of the publish phase, and by no other rule here.
 """
 
 from __future__ import annotations
@@ -50,10 +48,6 @@ LEGACY_STAGING_TYPE: Final[str] = "docs(openspec)"
 _STAGING_TYPES: Final[tuple[str, ...]] = (STAGING_TYPE, LEGACY_STAGING_TYPE, "docs")
 # The end that GitHub adds to the subject of a squash commit: ` (#<pull>)` (CONTRIBUTING.md).
 _SQUASH_SUFFIX: Final[re.Pattern[str]] = re.compile(r" \(#[0-9]+\)$")
-# The most characters of the text of a requirement: `MAX_REQUIREMENT_TEXT_LENGTH` of OpenSpec
-# (`core/validation/constants.js`). `openspec validate --strict` refuses a longer text in a spec,
-# and `openspec archive` merges each ADDED and MODIFIED requirement into the spec (#4524).
-REQUIREMENT_MAX_CHARS: Final[int] = 500
 _WORD_PUNCTUATION: Final[str] = ".,;:()"
 # An issue reference that GitHub links: `#12`, `owner/repo#12`, or the URL of the issue.
 _ISSUE_REFERENCE: Final[re.Pattern[str]] = re.compile(
@@ -85,23 +79,6 @@ def capability_name(name: str) -> str:
     if not all(is_valid_slug(part) for part in name.split("/")):
         raise ValidationError(MESSAGES.roadmap.stage_bad_capability.format(capability=name))
     return name
-
-
-def _js_length(text: str) -> int:
-    """The length of `text` as OpenSpec measures it: a JavaScript string counts UTF-16 code units,
-    so a character outside the Basic Multilingual Plane counts two."""
-    return len(text.encode("utf-16-le")) // 2
-
-
-def requirement_length_problem(name: str, text: str) -> str | None:
-    """Return the length error when `text` exceeds `REQUIREMENT_MAX_CHARS` UTF-16 code units, else
-    None. Both stage proposal checks and `devops openspec check` use this (#4524, #5378)."""
-    length = _js_length(text.strip())
-    if length <= REQUIREMENT_MAX_CHARS:
-        return None
-    return MESSAGES.roadmap.stage_problem_requirement_long.format(
-        requirement=name.strip(), length=length, limit=REQUIREMENT_MAX_CHARS
-    )
 
 
 def issue_dependencies(dependencies: Sequence[str]) -> list[int]:

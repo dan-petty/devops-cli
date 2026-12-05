@@ -234,12 +234,11 @@ def test_the_collector_reads_every_module_and_both_prefixes(
 
     179 lists were in src when the collector widened past the MCP server (#868). With #997
     generating MCP tools dynamically from Typer metadata, the hand-written argv lists in
-    server.py dropped to the hand-written resources and tools. The floor of 25 catches a
+    server.py dropped to the hand-written resources and tools. The floor of 20 catches a
     collector that loses a module or a prefix.
     """
     collected = {(reference.path, reference.tokens) for reference in src_references}
     expected = {
-        ("src/devops_cli/commands/ci.py", ("docs", "check")),
         (
             "src/devops_cli/commands/devcontainer.py",
             (
@@ -254,7 +253,7 @@ def test_the_collector_reads_every_module_and_both_prefixes(
         ("src/devops_cli/core/cli.py", (_single("cmd_name"), _spread("*args"))),
         ("src/devops_cli/ai/mcp/server.py", ("config", "show")),
     }
-    assert (len(src_references) >= 25, expected <= collected) == (True, True)
+    assert (len(src_references) >= 20, expected <= collected) == (True, True)
 
 
 def test_every_devops_argv_in_src_resolves(

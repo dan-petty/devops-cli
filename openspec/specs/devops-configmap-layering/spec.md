@@ -17,5 +17,5 @@ The settings loader SHALL read an optional YAML file named by `DEVOPS_CLI_CONFIG
 `k8s/devops/` SHALL track `configmap.yaml`, credential-free `configmap-sandbox.yaml`, and empty `configmap-overrides.yaml`, and every `k8s/devops/` workload SHALL set `DEVOPS_CLI_CONFIG_OVERRIDE=/config/overrides.yaml` over a two-source projected `/config` volume validated by `ValidatingAdmissionPolicy roadmap-service-jobs`.
 
 #### Scenario: Checked-in ConfigMaps and workload mounts pass k8s gate checks
-- **WHEN** `uv run devops ci --check --only k8s,kube-linter` renders `k8s/devops`
+- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` renders `k8s/devops`
 - **THEN** all ConfigMaps validate against `Settings`, `devops-cli-config-sandbox` drops credential keys, and admission policy checks enforce both projected sources and `DEVOPS_CLI_CONFIG_OVERRIDE`

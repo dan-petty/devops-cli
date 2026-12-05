@@ -9,17 +9,11 @@ on:
     # Project automation and card state transitions are handled natively via GitHub Projects v2 built-in workflows.
     types: [opened, synchronize, reopened]
     branches: [main]
-  schedule:
-    # The daily run at 05:00 UTC: the job-time check, kept off the pull request critical path
-    # so it never delays merge feedback.
-    - cron: "0 5 * * *"
   workflow_dispatch:
 
 permissions: {}
 
-# The event is part of the group: a push to main and the schedule run of main have the same ref, and
-# a merge must not cancel the schedule run, which holds the job-time check (#4634). The group of a
-# push to main is its commit, so the next merge cancels no push run: each merge gets one test run
+# The group of a push to main is its commit, so the next merge cancels no push run: each merge gets one test run
 # that ends, and the release pull request reads the result of that run (ADR 0043, #4639). A new
 # push to a pull request cancels the run of the push before it.
 concurrency:
@@ -48,7 +42,6 @@ jobs:
   # errors surface in roughly a minute instead of queuing behind the full suite.
   static:
     name: Static Analysis
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-26.04
     timeout-minutes: 6
     permissions:
@@ -140,8 +133,7 @@ jobs:
   workflows:
     name: Workflows
     if: >-
-      github.event_name != 'schedule'
-      && !(startsWith(github.head_ref, 'release-please--')
+      !(startsWith(github.head_ref, 'release-please--')
       && github.event.pull_request.head.repo.full_name == github.repository)
     permissions:
       contents: read
@@ -171,8 +163,7 @@ jobs:
   test-shard:
     name: Tests & Coverage (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
     if: >-
-      github.event_name != 'schedule'
-      && !(startsWith(github.head_ref, 'release-please--')
+      !(startsWith(github.head_ref, 'release-please--')
       && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-26.04
     timeout-minutes: 20
@@ -246,7 +237,7 @@ jobs:
         run: uv run pytest tests/invariants
 
       # The combined data file of the shard, which the gate keeps (#1743), and the JUnit XML report
-      # with the time of each test of the shard, which `devops ci durations` reads (#4673). The
+      # with the time of each test of the shard, which `devops test durations` reads (#4673). The
       # coverage path starts with a dot, so the action needs `include-hidden-files`.
       - name: Upload Coverage Data and Test Report
         if: steps.changes.outputs.outside_plan != 'false'
@@ -269,7 +260,7 @@ jobs:
   test:
     name: Tests & Coverage
     needs: [test-shard, main-tests]
-    if: ${{ !cancelled() && github.event_name != 'schedule' }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
@@ -448,51 +439,6 @@ jobs:
             echo "::error::Tests & Coverage of main at $BASE_SHA ended with the result $result. Fix main first."
             exit 1
           fi
-
-  # AGENTS.md rule 5: a check that averages more than 5 minutes is a P0 bug, with 1 minute of
-  # tolerance for the variation of the runners. The run of one pull request is one sample, so this
-  # job reads the last twenty completed pushes to main from the Actions API, and the last ten
-  # release runs of the jobs Build, Verify and Attest & Tag of the MCP Server and Runner images in
-  # release.yml, such as `Publish / Runner Image / Build`. It also reads the last ten pull request
-  # runs of the job `DevContainer Image` of devcontainer-image.yml, which no push starts (#7970).
-  # It fails when the mean of any check is over 360 s (#2699, #5247, #6522, #6734). One read of
-  # release.yml serves its six checks, and each read stops after a fixed count of runs, so the job
-  # ends inside its timeout. Then it writes its report into the body of the open P0 issue of the
-  # check, or files one when none is open, so one breach has one issue. The time of a run is the
-  # run time of the slowest shard job plus that of the job
-  # `Tests & Coverage`, which joins the shards (#3050). The time the jobs waited for a runner is
-  # shown on its own line and is not counted (#4634). The job runs only on the daily schedule and on
-  # a manual run: a merge does not change the window of twenty runs much, and a red alarm on each
-  # push to main hid the result of the tests of that push (#4634). No pull request waits for it. It
-  # reads the conclusion of the test job, not of the run, so a failed run still gives its test time
-  # to the window. It needs `actions: read`, and `issues: write` for the P0 issue.
-  job-time:
-    name: Test Job Duration
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read
-      issues: write
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Set up uv toolchain
-        uses: ./.github/actions/setup-toolchain
-        with:
-          cache-suffix: job-time
-          save-uv-cache: "false"
-          compile-bytecode: "false"
-
-      - name: Check the duration of the test and image jobs
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: uv run devops ci job-time --repo "$GITHUB_REPOSITORY" --file-issue
 
   # Builds, smoke-tests and scans the Service image of every pull request but the release pull
   # request, without pushing it; publish.yml publishes it when a release is created (#1486).
@@ -768,9 +714,8 @@ jobs:
   # Advisory: reruns the pull request's added or modified test files three times, each in a
   # shuffled order with its own seed, to catch tests that depend on the order they run in.
   # Shuffling the whole suite waits for thread-leak isolation. Each run has a runner of its own,
-  # and each run uses the workers that a narrowed `devops ci test` of the same files gets: one
-  # process for up to 50 tests, else one worker for each of the 4 CPUs of the runner, with all
-  # tests of one file on one worker. Above 50 tests, a leak from one changed file into another
+  # and each run uses one process for up to 50 tests, else one worker for each of the 4 CPUs of
+  # the runner, with all tests of one file on one worker. Above 50 tests, a leak from one changed file into another
   # changed file on another worker is not caught (owner decision of 2026-11-21). One serial
   # job ran 454 s for each run of 1,473 changed tests, and GitHub cancelled it in the second run
   # (#6564). The job `Changed-Test Independence` below gives the result of the three runs.
