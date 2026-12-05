@@ -264,17 +264,19 @@ class _TelemetryLastResortHandler(logging.Handler):
     def emit(self, record: logging.LogRecord) -> None:
         if logging.lastResort is None or record.levelno < logging.lastResort.level:
             return
-        if not self._another_handler_writes(logging.getLogger(record.name)):
+        if not self._another_handler_writes(record):
             logging.lastResort.handle(record)
 
-    def _another_handler_writes(self, start: logging.Logger) -> bool:
-        """Whether a handler of the chain from `start` up, other than this one, the bridge and a
-        null handler, gets the record."""
-        current: logging.Logger | None = start
+    def _another_handler_writes(self, record: logging.LogRecord) -> bool:
+        """Whether a handler of the chain from the logger of `record` up, other than this one, the
+        bridge and a null handler, takes the record at its level."""
+        current: logging.Logger | None = logging.getLogger(record.name)
         while current is not None:
             for each in current.handlers:
-                if each is not self and not isinstance(
-                    each, OTelLoggingHandler | logging.NullHandler
+                if (
+                    each is not self
+                    and not isinstance(each, OTelLoggingHandler | logging.NullHandler)
+                    and record.levelno >= each.level
                 ):
                     return True
             current = current.parent if current.propagate else None
@@ -288,14 +290,14 @@ def attach_otel_logging_handler(
     """Attach OTelLoggingHandler and TraceCorrelationFilter to the specified logger."""
     target = logger or logging.getLogger()
     attach_trace_correlation_filter(target)
+    telemetry = logging.getLogger(_TELEMETRY_LOGGER)
+    if not any(isinstance(h, _TelemetryLastResortHandler) for h in telemetry.handlers):
+        telemetry.addHandler(_TelemetryLastResortHandler())
     for h in target.handlers:
         if isinstance(h, OTelLoggingHandler):
             return h
     inst = handler if handler is not None else OTelLoggingHandler()
     target.addHandler(inst)
-    telemetry = logging.getLogger(_TELEMETRY_LOGGER)
-    if not any(isinstance(h, _TelemetryLastResortHandler) for h in telemetry.handlers):
-        telemetry.addHandler(_TelemetryLastResortHandler())
     return inst
 
 

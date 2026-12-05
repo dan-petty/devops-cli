@@ -309,10 +309,11 @@ _INFRA_SHARE: Final = 0.20
 # that OpenTelemetry exports has no label `namespace`, so no line counts twice (#5556).
 RESULT_LINE_SELECTOR: Final = '{namespace="devops", container=~"service|stage|prepare|publish"}'
 # The base of each query that reads the result lines, also on the dashboard: the Service logs a
-# line as JSON with the line in `message`, and a Job pod logs the plain line. `json` gives the
-# message, or an error label for a plain line, which `drop` removes so that Loki does not refuse
-# the query. `line_format` then gives the message, or the full line, and the filter keeps only a
-# line that starts with the prefix: a line that the field parse does not match still counts.
+# line as JSON with the line in `message`, and a Job pod does the same. `json` gives the
+# message. The fallback keeps an old plain line readable: it gets an error label, which `drop`
+# removes so that Loki does not refuse the query. `line_format` then gives the message, or the
+# full line, and the filter keeps only a line that starts with the prefix: a line that the field
+# parse does not match still counts.
 RESULT_LINES: Final = (
     f'{RESULT_LINE_SELECTOR} |= "{LINE_PREFIX}" | json message '
     "| drop __error__, __error_details__ "

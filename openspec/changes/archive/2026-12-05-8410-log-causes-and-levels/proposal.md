@@ -9,7 +9,7 @@ Log records of devops-cli lack the cause of a failure and use the wrong level (#
 - Five blocks of `ai/rag/qdrant.py` log an ERROR and then raise an error that holds the same text. `ai/rag/ingest.py` logs the failure again with its traceback.
 - 17 calls of `logger.error` in an `except` block drop the traceback (Ruff `TRY400`).
 - Some records name the failed class and not the failed thing, and a timeout record of the MCP dispatcher does not name the command.
-- The Job lines go to stderr as plain text: Loki gives 22,912 lines of `devops-cli-job` the level `unknown` in 7 days.
+- The Job lines go to stderr as plain text: Loki gives 22,912 lines of `devops-cli-job` the level `unknown` in 7 days. This change fixes the lines of the commands that `job_lines_to_stderr` wraps. The plain Rich lines of the implement phases, of `fix-checks` and of `fix-conflict`, and the line of the last-resort handler in a Job pod, stay plain (follow-up #8573).
 - `cli_usage_error` is an event, and it logs at WARNING to pass the threshold of the log bridge.
 - The bridge drops each record of `devops_cli.telemetry`, and the handler on the root logger stops `logging.lastResort`, so a warning of the telemetry code, such as a full export queue, reaches no reader.
 - A declined prompt (`typer.Abort`) ends in the ERROR record of an unhandled exception with a traceback (comment on #8410).
@@ -22,11 +22,11 @@ Log records of devops-cli lack the cause of a failure and use the wrong level (#
 - `ai/rag/qdrant.py` logs no ERROR before the `QdrantClientError` that it raises. `k8s/service_probe.py` logs the pod that stays after a failed probe in one helper, outside the `except` block, because that fault is a second one that no handler of the probe error sees.
 - Each `logger.error` in an `except` block passes `exc_info=True`, except three records of a configuration fault, which keep their `# noqa: TRY400` with the reason. Ruff selects `TRY400`, so the rule holds for new code.
 - `roadmap/alternatives.py` and `ai/mcp/dispatcher.py` name the repository and the command in their records.
-- `job_lines_to_stderr` writes the round lines and the result line as JSON with `JsonLogFormatter` of the Service: each line has its time and its level.
+- `job_lines_to_stderr` writes the round lines and the result line as JSON with `JsonLogFormatter` of the Service: the lines of the commands that it wraps have a level and a time. It wraps the stage phases and the steps `open`, `cleanup`, `grade-check` and `pages-health`.
 - `cli_usage_error` logs at INFO on `devops_cli.usage`, and the log bridge exports the INFO records of that logger.
 - A handler on `devops_cli.telemetry` prints a warning of the telemetry code on stderr, as `logging.lastResort` does, when no other handler of the logger chain writes it.
 - `_delegate` handles `typer.Abort` as a reported failure: exit code 1, an INFO record with the `error.type` `Abort`, and no traceback.
-- The records and the Job lines are observable, so the change has a spec delta: the new capability `log-records`, one modified requirement of `command-telemetry` and one of `roadmap-stage/job`. The change fits one pull request.
+- The records and the Job lines are observable, so the change has a spec delta: the new capability `log-records`, one modified requirement of `command-telemetry`, one of `roadmap-stage/job` and one of `roadmap-job-grades`. The change fits one pull request.
 
 ## Capabilities
 
@@ -38,12 +38,13 @@ Log records of devops-cli lack the cause of a failure and use the wrong level (#
 
 - `command-telemetry`: the log export keeps the INFO records of `devops_cli.usage`.
 - `roadmap-stage/job`: the result line of a stage Job goes to stderr as JSON.
+- `roadmap-job-grades`: the report reads the JSON line of a Job pod, and keeps an old plain line readable.
 
 ## Impact
 
 - `src/devops_cli/core/process.py`, `github/session_transport.py`, `github/rate_limiter.py`, `github/branch_protection.py`, `github/item_label_times.py`, `ai/rag/{embeddings,qdrant,ingest}.py`, `ai/review/pipeline.py`, `ai/mcp/dispatcher.py`, `k8s/service_probe.py`, `roadmap/{alternatives,job_result}.py`, `roadmap/implement/consecutive_failures.py`, `roadmap/stage/stage_job.py`, `sandbox/registry.py`, `server/service.py`, `telemetry/{logging_bridge,usage_errors}.py`, `main.py` and `lang/en/messages.py`.
 - `pyproject.toml` selects Ruff rule `TRY400`.
-- `CONTRIBUTING.md`, `docs/TELEMETRY.md` and `docs/roadmap/stage.md`.
+- `CONTRIBUTING.md`, `docs/TELEMETRY.md`, `docs/roadmap/stage.md` and `docs/roadmap/job-success.md`.
 - A Loki query that reads the plain Job line needs the JSON form. The queries of the dashboards and of `docs/roadmap/job-success.md` already read `message` of a JSON line first (`| json message | line_format "{{ or .message __line__ }}"`).
 - Retry records at INFO leave the export of the bridge, so a Loki query for those warnings finds none.
 
@@ -58,3 +59,5 @@ Log records of devops-cli lack the cause of a failure and use the wrong level (#
 ## Existing Tool Considered
 
 The standard `logging` API (`logger.exception`, `exc_info=True`, levels) and Ruff (`TRY400`, `LOG`) cover the records and the guard. The issue names structlog (Apache-2.0 OR MIT, https://github.com/hynek/structlog) for key-value context, exception rendering and a JSON renderer. The change does not adopt it: the Service already has `JsonLogFormatter` and `TraceCorrelationFilter`, and the Job lines reuse them, so a second renderer would add a second format and a migration of each `logger` call for no record that the first form lacks. The cost to build the same on structlog is about 150,000 tokens and two days for the migration of 555 log calls, and the standard API gives the same result at no cost. The change deletes the plain-text handler of `job_lines_to_stderr`.
+
+A direct `logging.lastResort.handle` call in `OTelLoggingHandler.emit` is the stdlib route. The change rejects it, because the Service JSON handler on `devops_cli` would then write the record twice.

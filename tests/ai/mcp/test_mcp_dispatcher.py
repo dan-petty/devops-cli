@@ -128,20 +128,28 @@ def test_in_process_dispatcher_timeout_stops_command_within_budget(
     release_event = threading.Event()
 
     @app.command(name=cmd_name, hidden=True)
-    def _test_hang() -> None:
+    def _test_hang(body: str = "") -> None:
         release_event.wait(10)
 
     try:
         dispatcher = InProcessDispatcher()
         with caplog.at_level(logging.WARNING, logger="devops_cli.ai.mcp.dispatcher"):
-            code, out = dispatcher.dispatch(["devops", cmd_name], timeout=0.1)
+            code, out = dispatcher.dispatch(
+                ["devops", cmd_name, "--body", "private-comment-text"], timeout=0.1
+            )
 
         assert (
             code,
             "timed out after 0.1 seconds" in out,
             cmd_name in out,
-            [cmd_name in r.getMessage() for r in caplog.records if r.levelno == logging.WARNING],
-        ) == (124, True, True, [True])
+            [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING],
+        ) == (
+            124,
+            True,
+            True,
+            ["In-process dispatch of devops timed out after 0.10s"],
+        )
+        assert "private-comment-text" not in caplog.text
     finally:
         release_event.set()
         app.registered_commands = [c for c in app.registered_commands if c.name != cmd_name]
