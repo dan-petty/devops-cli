@@ -249,7 +249,8 @@ def _apply_resolution(
     to_rm: list[str] = []
     for rel, content in by_path.items():
         target = targets[rel]
-        assert target is not None
+        if target is None:
+            return False
         if content is None:
             to_rm.append(rel)
             continue
