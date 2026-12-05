@@ -75,6 +75,7 @@ from devops_cli.config.constants import (
     CONST_GITHUB_CLONE_URL,
     CONST_GITHUB_REQUEST_ROW_IDLE_CHECK,
     CONST_ROADMAP_CLEANUP_BATCH_KEYS,
+    CONST_ROADMAP_INHERIT_BATCH_KEYS,
     CONST_ROADMAP_INTAKE_BATCH_KEYS,
     CONST_ROADMAP_INTAKE_RECORD_FILENAME,
     CONST_ROADMAP_REDELIVER_LEDGER_FILENAME,
@@ -104,6 +105,7 @@ from devops_cli.config.defaults import (
     DEFAULT_GH_REST_PER_PAGE,
     DEFAULT_ROADMAP_CLEANUP_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_IMPLEMENT_INTERVAL_MINUTES,
+    DEFAULT_ROADMAP_INHERIT_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_INTAKE_LIMIT,
     DEFAULT_ROADMAP_ONBOARD_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_REDELIVER_INTERVAL_MINUTES,
@@ -176,6 +178,7 @@ from devops_cli.roadmap.split.split import run_split
 from devops_cli.roadmap.stage.stage import raise_for_failed
 from devops_cli.roadmap.stage.stage_submit import run_stage_round
 from devops_cli.roadmap.steps.cleanup import run_cleanup
+from devops_cli.roadmap.steps.inherit import run_inherit
 from devops_cli.roadmap.stores.listing_snapshot import (
     IncrementalListing,
     intake_listing,
@@ -1230,6 +1233,22 @@ def _run_incident_adapter(
     return JobOutcome()
 
 
+def _run_inherit_adapter(
+    store: RoadmapStore,
+    repo: str = "",
+    now: datetime | None = None,
+    dry_run: bool = False,
+    **_: Any,
+) -> JobOutcome:
+    """Propagate inherited priority labels to open blockers (`steps/inherit.py`, #5510)."""
+    if dry_run:
+        return JobOutcome()
+    result = run_inherit(store, repo=repo, now=now)
+    if result.status == "stopped":
+        raise RoadmapRunError(result.error or "Cycle detected in open blocked-by links")
+    return JobOutcome()
+
+
 def _run_onboard_adapter(
     store: RoadmapStore,
     repo: str = "",
@@ -1314,6 +1333,13 @@ STATUS_LANE_ROWS: tuple[JobRow, ...] = (
         name="incident",
         cadence=attrgetter("incident"),
         runner=_run_incident_adapter,
+        first_run_due=True,
+    ),
+    JobRow(
+        name="inherit",
+        interval=timedelta(minutes=DEFAULT_ROADMAP_INHERIT_INTERVAL_MINUTES),
+        batch_keys=CONST_ROADMAP_INHERIT_BATCH_KEYS,
+        runner=_run_inherit_adapter,
         first_run_due=True,
     ),
     JobRow(
@@ -1671,6 +1697,7 @@ def build_stub_table(
         "release_comments": add_release_comments,
         "onboard": "onboard" in r,
         "incident": "incident" in r,
+        "inherit": "inherit" in r,
         "github_status": "github_status" in r,
         "cloudflare_status": "cloudflare_status" in r,
         "open": "open" in r,
