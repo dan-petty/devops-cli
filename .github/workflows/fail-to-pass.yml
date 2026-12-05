@@ -57,6 +57,22 @@ jobs:
         with:
           cache-suffix: fail-to-pass
 
+      # The replay runs the changed tests on base and on the head, so a test that a live mark
+      # skips gives no proof. The promtool of the devtools image runs the rule checks and rule
+      # unit tests, which skip where promtool is not installed (#2472, #8419). The job stays on
+      # the runner host, as the shards of `Tests & Coverage` do (#6416), and the next step puts
+      # the directory of promtool first on PATH for the steps after it.
+      - name: Copy promtool from the devtools image
+        id: devtools
+        uses: ./.github/actions/devtools-commands
+        with:
+          commands: promtool
+
+      - name: Put promtool on PATH
+        env:
+          BIN_DIR: ${{ steps.devtools.outputs.path }}
+        run: echo "$BIN_DIR" >> "$GITHUB_PATH"
+
       - name: Replay changed tests against base
         env:
           BASE_REF: ${{ github.base_ref }}
