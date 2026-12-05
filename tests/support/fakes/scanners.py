@@ -1,5 +1,5 @@
 """The security scanners a review starts, faked at the tool executor's seam, and the
-`scanner_fake` fixture that installs the fake (#1666, #1982, ADR 0007).
+`scanner_fake` fixture that installs the fake (#1666, #1982, ADR 0056).
 
 A scanner starts its tool through a `ToolExecutor` (`devops_cli.security.tool_executor`). A
 scanner that nobody gives an executor gets a `DirectToolExecutor`, except Polaris, which gets a

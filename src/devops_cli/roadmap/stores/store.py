@@ -1790,7 +1790,7 @@ def install_roadmap_store(factory: StoreFactory) -> None:
 
     `get_roadmap_store(repo, runner=runner, listing=listing)` then returns
     `factory(repo, runner=runner, listing=listing)`. A test installs the in-memory store this way
-    (ADR 0007).
+    (ADR 0056).
     """
     global _INSTALLED_STORE_FACTORY
     _INSTALLED_STORE_FACTORY = factory

@@ -22,7 +22,7 @@ _TRIAL_ITEM: ContextVar[int | None] = ContextVar("roadmap_trial_item", default=N
 
 
 def set_llm_client_override(override: Any | None) -> None:
-    """Set or clear a model client override for tests (#1001, ADR 0007)."""
+    """Set or clear a model client override for tests (#1001, ADR 0056)."""
     global _client_override
     _client_override = override
 
@@ -149,7 +149,7 @@ def get_task_model(
     trial: ModelTrialConfig | None = None,
 ) -> Any:
     """The pydantic-ai model that serves `task` (#2398, #5177): the client override when it is a
-    pydantic-ai `Model` (#1001, ADR 0007), else the task's model resolved with the task's own
+    pydantic-ai `Model` (#1001, ADR 0056), else the task's model resolved with the task's own
     configuration (and active share trial routing when `item` is given) without mutating settings."""
     from pydantic_ai.models import Model
 

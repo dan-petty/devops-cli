@@ -243,6 +243,8 @@ _ALLOWED_LIVE_BINARIES: set[str] = set()
 _UNREACHABLE_TARGETS: set[str] = set()
 # Whether the running test carries the `bwrap` mark, so it may start bubblewrap (#2096).
 _BWRAP_TEST: list[bool] = [False]
+# Whether the running test carries the `openspec_contract` mark, so it may start openspec (#5250).
+_OPENSPEC_CONTRACT_TEST: list[bool] = [False]
 # Whether the running test carries the `process_table` mark, so psutil may read the process table
 # of the host for the stop of a child tree (#8401).
 _PROCESS_TABLE_TEST: list[bool] = [False]
@@ -579,7 +581,7 @@ def _is_allowed_process(words: list[str]) -> bool:
     program that bubblewrap confines, where a refusal by its name does not see it. Bubblewrap
     therefore starts only in a test with the `bwrap` mark, which runs the real sandbox. kubectl
     has no allowance, also not for its offline renderers `kubectl kustomize` and `kubectl patch
-    --local`: a test doubles the process edge and starts no real tool (ADR 0007), and a runner Job
+    --local`: a test doubles the process edge and starts no real tool (ADR 0056), and a runner Job
     has no cluster token (#5132). The `kubeconform` hook renders the committed manifests.
     """
     if not words:
@@ -590,6 +592,8 @@ def _is_allowed_process(words: list[str]) -> bool:
         return True
     if program == "bwrap":
         return _BWRAP_TEST[0]
+    if program == "openspec" and _OPENSPEC_CONTRACT_TEST[0]:
+        return True
     return program in _ALLOWED_LIVE_BINARIES or raw_program in _ALLOWED_LIVE_BINARIES
 
 
@@ -757,6 +761,7 @@ def configure_edge_markers(request: pytest.FixtureRequest) -> Iterator[None]:
     _ALLOWED_LIVE_BINARIES.clear()
     _UNREACHABLE_TARGETS.clear()
     _BWRAP_TEST[0] = request.node.get_closest_marker("bwrap") is not None
+    _OPENSPEC_CONTRACT_TEST[0] = request.node.get_closest_marker("openspec_contract") is not None
     for marker in request.node.iter_markers("live"):
         for binary in marker.args:
             _register_live_binary(binary)
@@ -767,6 +772,7 @@ def configure_edge_markers(request: pytest.FixtureRequest) -> Iterator[None]:
     _ALLOWED_LIVE_BINARIES.clear()
     _UNREACHABLE_TARGETS.clear()
     _BWRAP_TEST[0] = False
+    _OPENSPEC_CONTRACT_TEST[0] = False
 
 
 @pytest.fixture(autouse=True)
@@ -1403,8 +1409,12 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             if not bwrap_available and "bwrap" in item.keywords:
                 item.add_marker(skip_bwrap)
 
+    from tests.support.live_marks import check_live_marks
+
+    check_live_marks(items)
     _deselect_by_marker(config, items, "k8s")
     _deselect_by_marker(config, items, "record")
+    _deselect_by_marker(config, items, "openspec_contract")
 
     for item in items:
         missing = _missing_live_binary(item)

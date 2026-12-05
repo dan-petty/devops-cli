@@ -1,4 +1,4 @@
-"""The Docker engine faked in memory, as the docker SDK client sees it (#1316, ADR 0007).
+"""The Docker engine faked in memory, as the docker SDK client sees it (#1316, ADR 0056).
 
 `DockerEngineFake` stands in for `docker.DockerClient` behind `DockerEngineService`, which builds
 its client through the `ClientFactory` that `DockerEngineService.install` gives it. The service's

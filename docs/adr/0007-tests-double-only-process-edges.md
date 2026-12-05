@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: superseded
 date: 2026-10-20
+superseded-by: ["0056"]
 decision-makers: [owner]
 body-hash: 82c1e009ed450f313e0dbd10122d67ae9fcc438afd9269cece16a3a3c43c57bc
 ---
@@ -42,3 +43,4 @@ Real child processes stay only in the contract suite of the process runner (`tes
 2026-11-12: Amended by #5110 in place, section Amendment: the `bwrap` row of `devops ci` runs the bwrap suite (#4715).
 2026-12-04: Fact out of date: the contract suite of the process runner is tests/core/test_process_contract.py, and its process-group tests are in tests/core/test_process.py (#8401).
 2026-12-04: Fact out of date: pre-commit hooks and `make test-bwrap` replace the `devops ci` rows, and a reviewer holds the patch rule (#8127).
+2026-12-05: Superseded by ADR 0056.

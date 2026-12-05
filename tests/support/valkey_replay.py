@@ -1,4 +1,4 @@
-"""The recorded replies of a real Valkey server, served on a loopback port the test binds (#4557, ADR 0007).
+"""The recorded replies of a real Valkey server, served on a loopback port the test binds (#4557, ADR 0056).
 
 `RecordedValkey` serves the exchanges that `tests/support/valkey_recording.py` recorded for one
 scenario, in their order, to a real valkey-py client: the client sends its own commands and reads

@@ -578,7 +578,7 @@ def test_deploy_stack_stops_on_a_release_that_no_application_pins(
 
 
 # The NetworkPolicy of the folder `logging` of a tree, and the NetworkPolicy of the Kustomize
-# component that the folder takes. A test starts no kustomize (ADR 0007): the process fake gives
+# component that the folder takes. A test starts no kustomize (ADR 0056): the process fake gives
 # their build.
 _LOKI_PERIMETER = (
     "apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\n"
