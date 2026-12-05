@@ -1304,13 +1304,33 @@ import sys
 
 import pytest
 
+LAST_ENTRY = sys.path[-1]
+
 
 def test_leaves_an_entry():
     sys.path.insert(0, "/example/leaked")
 
 
 def test_takes_an_entry_off():
-    sys.path.remove(sys.path[-1])
+    sys.path.remove(LAST_ENTRY)
+
+
+def test_adds_an_entry_again():
+    sys.path.insert(0, LAST_ENTRY)
+
+
+def test_moves_an_entry():
+    sys.path.insert(0, sys.path.pop())
+
+
+@pytest.fixture
+def broken_teardown():
+    yield
+    raise RuntimeError("the teardown broke")
+
+
+def test_leaks_and_breaks_its_teardown(broken_teardown):
+    sys.path.insert(0, "/example/silent")
 
 
 def test_restores_its_entry(monkeypatch):
@@ -1327,16 +1347,18 @@ class TestAnAutouseFixture:
 
 
 def test_sees_the_path_of_the_run():
-    assert ("/example/leaked" in sys.path, "/example/autouse" in sys.path) == (False, False)
+    leaked = [entry for entry in sys.path if entry.startswith("/example/")]
+    assert (leaked, sys.path.count(LAST_ENTRY), sys.path[-1]) == ([], 1, LAST_ENTRY)
 """
 
 
 def test_a_test_that_leaves_sys_path_changed_fails_at_teardown_naming_the_entries(
     pytester: pytest.Pytester,
 ) -> None:
-    """The sys.path guard fails a test at teardown when it adds an entry or takes one off, and
-    the next test gets the path of the run back. A test whose `monkeypatch` restores the path
-    passes, also when an autouse fixture made the change (#8717)."""
+    """The sys.path guard fails a test at teardown when the test adds an entry, adds an entry
+    again, takes an entry off or moves an entry. The guard also restores the path when a fixture
+    teardown fails. The next test gets the path of the run back. A test whose `monkeypatch`
+    restores the path passes, also when an autouse fixture made the change (#8717)."""
     pytester.makeconftest('pytest_plugins = ("tests.support.sys_path_guard",)\n')
     pytester.makepyfile(test_inner=_SYS_PATH_GUARD_INNER_TESTS)
 
@@ -1353,12 +1375,17 @@ def test_a_test_that_leaves_sys_path_changed_fails_at_teardown_naming_the_entrie
         "asyncio_default_fixture_loop_scope=function",
     )
 
-    result.assert_outcomes(passed=5, errors=2)
+    result.assert_outcomes(passed=8, errors=5)
     stdout = result.stdout.str()
     assert (
         "test_leaves_an_entry left sys.path changed: added ['/example/leaked'], removed []"
         in stdout,
         "test_takes_an_entry_off left sys.path changed: added [], removed ['" in stdout,
+        "test_adds_an_entry_again left sys.path changed: added ['" in stdout,
+        "test_moves_an_entry left sys.path changed: the order of the entries changed" in stdout,
+        "RuntimeError: the teardown broke" in stdout,
+        "test_leaks_and_breaks_its_teardown left sys.path changed: added ['/example/silent']"
+        in stdout,
         "test_restores_its_entry left" in stdout,
         "test_sees_the_entry_of_the_fixture left" in stdout,
-    ) == (True, True, False, False)
+    ) == (True, True, True, True, True, True, False, False)
