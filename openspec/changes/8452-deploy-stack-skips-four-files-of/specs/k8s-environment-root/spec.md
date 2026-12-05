@@ -5,7 +5,7 @@
 
 #### Scenario: The product base stays in the checkout
 - **WHEN** `devops k8s deploy-stack --stack all --k8s-dir <copy> --dry-run` runs in a checkout of devops-cli
-- **THEN** the dry run names `k8s/devops` of the checkout as `product_dir`, and lists the objects of its build under `details.product_base`
+- **THEN** the dry run names `k8s/devops` of the checkout as `product_dir`, and holds the key `product_base` with its two parts
 
 #### Scenario: A product base with no kustomization
 - **WHEN** `devops k8s deploy-stack --stack devops --dry-run --product-dir <folder>` runs on a folder that holds the files of a product base and no kustomization
@@ -20,12 +20,12 @@
 - **WHEN** a dry run of `devops k8s deploy-stack --stack devops --dry-run --product-dir <fixture>` runs on a fixture product base whose `kustomization.yaml` names one ConfigMap file that no constant of the module names
 - **THEN** the plan lists the ConfigMap under `details.product_base.before_helm`
 
-#### Scenario: The dry run builds the folder with the normal environment
-- **WHEN** `devops k8s deploy-stack --stack devops --dry-run` runs in a checkout with access to github.com
-- **THEN** it exits 0 and lists the objects of the build of the product base under `details.product_base`
+#### Scenario: The dry run builds the folder with no route to a host
+- **WHEN** a dry run of `devops k8s deploy-stack --stack devops --dry-run --product-dir <fixture>` runs on a fixture product base with only local files, and then a real run on the same fixture
+- **THEN** the dry run starts `kubectl kustomize` with the environment with no route to a host of the requirement "The stack dry runs build each folder with no route to a host that is not a loopback address" of `k8s-helm-deploy`, and the real run starts it with the normal environment
 
 #### Scenario: A build that fails in a dry run
-- **WHEN** the build of the fixture product base fails, such as one whose remote base does not answer
+- **WHEN** the fixture product base names a remote base at `192.0.2.1`, so that its build fails with no route to a host
 - **THEN** the dry run exits 0, lists no object under `details.product_base`, and gives the error of kubectl as one line under `details.product_base_failure`
 
 ### Requirement: The deploy keeps the order of the Kustomize build
