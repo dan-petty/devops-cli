@@ -1146,8 +1146,21 @@ def test_views_sync_prints_gh_s_scope_list_as_gh_wrote_it(gh_edge: ProcessFake) 
     assert (result.exit_code, "[read:project]" in _flat(result.output)) == (0, True)
 
 
-# The command names of gh 2.x that a `devops gh` command mirrors (#4835).
-GH_NOUNS = ("issue", "pr", "run", "label", "secret", "project", "api", "status")
+# The command names of gh 2.x that a `devops gh` command mirrors (#4835, #5323).
+GH_NOUNS = (
+    "issue",
+    "pr",
+    "run",
+    "label",
+    "secret",
+    "project",
+    "api",
+    "status",
+    "repo",
+    "ruleset",
+    "variable",
+    "org",
+)
 
 
 @pytest.mark.parametrize("noun", GH_NOUNS)
@@ -1205,3 +1218,169 @@ def test_help_has_no_board_sync_or_reconcile() -> None:
     assert "devops gh project reconcile" not in help_text
     assert not hasattr(HELP.gh, "project_sync")
     assert not hasattr(HELP.gh, "project_reconcile")
+
+
+@pytest.mark.parametrize(
+    ("group", "attr"),
+    [
+        ("label", "label_app"),
+        ("milestones", "milestones_app"),
+        ("project", "project_app"),
+        ("views", "views_app"),
+        ("pages", "pages_app"),
+        ("issue", "issue_app"),
+        ("run", "run_app"),
+        ("secret", "secret_app"),
+        ("pr", "pr"),
+        ("repo", "repo_app"),
+        ("ruleset", "ruleset_app"),
+        ("variable", "variable_app"),
+        ("org", "org_app"),
+    ],
+)
+def test_every_gh_subgroup_shows_own_help_text(group: str, attr: str) -> None:
+    """Every `devops gh` sub-group displays its own summary in `gh --help` and `<group> --help` (#5323)."""
+    from devops_cli.docs.generator import DocGenerator
+    from devops_cli.lang.en.help import HELP
+
+    expected = HELP.pr.app if attr == "pr" else getattr(HELP.gh, attr)
+    group_help = _flat(runner.invoke(app, [group, "--help"]).output)
+    assert expected in group_help
+    assert HELP.gh.app not in group_help
+
+    gh_doc_rows = {
+        sub.name.split()[-1]: sub.summary
+        for g in DocGenerator().introspect_all_groups()
+        if g.name == "gh"
+        for sub in g.commands
+        if sub.is_group
+    }
+    assert gh_doc_rows.get(group) == expected
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected_fragment"),
+    [
+        (
+            ["repo", "view", "octo/app", "--branch", "main", "--dry-run"],
+            "gh repo view octo/app --branch main",
+        ),
+        (
+            ["ruleset", "list", "--repo", "octo/app", "--limit", "10", "--dry-run"],
+            "gh ruleset list --limit 10 --repo octo/app",
+        ),
+        (
+            ["variable", "list", "--repo", "octo/app", "--dry-run"],
+            "gh variable list --repo octo/app",
+        ),
+        (["org", "list", "--limit", "5", "--dry-run"], "gh org list --limit 5"),
+        (
+            ["repo", "edit", "octo/app", "--description", "Demo", "--dry-run"],
+            "gh repo edit octo/app --description Demo",
+        ),
+    ],
+)
+def test_new_gh_passthrough_dry_run_prints_planned_argv(
+    gh_edge: ProcessFake,
+    person_caller: None,
+    argv: list[str],
+    expected_fragment: str,
+) -> None:
+    """New `gh` pass-through commands print planned `gh` argv in `--dry-run` with zero gh calls (#5323)."""
+    result = runner.invoke(app, argv)
+    assert (result.exit_code, expected_fragment in _flat(result.output), gh_edge.calls) == (
+        0,
+        True,
+        [],
+    )
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected_cmd"),
+    [
+        (
+            ["repo", "edit", "octo/app", "--description", "Demo"],
+            ["repo", "edit", "octo/app", "--description", "Demo"],
+        ),
+        (["repo", "archive", "octo/app", "--yes"], ["repo", "archive", "octo/app", "--yes"]),
+        (["repo", "unarchive", "octo/app", "--yes"], ["repo", "unarchive", "octo/app", "--yes"]),
+        (["repo", "rename", "new-name", "--yes"], ["repo", "rename", "new-name", "--yes"]),
+        (
+            ["repo", "autolink", "create", "TICKET-", "https://example.com/{num}"],
+            ["repo", "autolink", "create", "TICKET-", "https://example.com/{num}"],
+        ),
+        (
+            ["repo", "autolink", "delete", "7", "--yes"],
+            ["repo", "autolink", "delete", "7", "--yes"],
+        ),
+        (
+            ["repo", "deploy-key", "add", "id.pub", "--title", "ci"],
+            ["repo", "deploy-key", "add", "id.pub", "--title", "ci"],
+        ),
+        (["repo", "deploy-key", "delete", "9"], ["repo", "deploy-key", "delete", "9"]),
+        (
+            ["variable", "set", "ENV_NAME", "--body", "prod"],
+            ["variable", "set", "ENV_NAME", "--body", "prod"],
+        ),
+        (["variable", "delete", "ENV_NAME"], ["variable", "delete", "ENV_NAME"]),
+    ],
+)
+def test_new_gh_write_verbs_refuse_agent_and_allow_person(
+    gh_edge: ProcessFake,
+    monkeypatch: pytest.MonkeyPatch,
+    argv: list[str],
+    expected_cmd: list[str],
+) -> None:
+    """Every new `gh` write verb refuses an agent caller before running `gh`, while a person reaches `gh` (#5323)."""
+    from tests.support.agent_markers import agent_marker_names
+
+    for name in agent_marker_names():
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("AI_AGENT", "codex")
+    agent_result = runner.invoke(app, [*argv, "--dry-run"])
+    assert (agent_result.exit_code, gh_edge.calls) == (1, [])
+    assert (
+        "agent" in _flat(agent_result.output).lower()
+        or "person" in _flat(agent_result.output).lower()
+    )
+
+    for name in agent_marker_names():
+        monkeypatch.delenv(name, raising=False)
+    gh_edge.answer(["gh", *expected_cmd], ProcessAnswer(stdout="ok\n"))
+    person_result = runner.invoke(app, argv)
+    assert (person_result.exit_code, gh_argv(gh_edge)) == (0, [expected_cmd])
+
+
+def test_new_gh_read_passthrough_forwards_flags(gh_edge: ProcessFake) -> None:
+    """`repo list`, `autolink view`, `deploy-key list`, `ruleset check`, `variable get`, and `org list` pass flags through (#5323)."""
+    gh_edge.answer(
+        ["gh", "repo", "list", "dan-petty", "--limit", "10", "--json", "name"],
+        ProcessAnswer(stdout="[]\n"),
+    )
+    gh_edge.answer(
+        ["gh", "repo", "autolink", "view", "3", "--repo", "o/r"],
+        ProcessAnswer(stdout='{"id":3}\n'),
+    )
+    gh_edge.answer(
+        ["gh", "repo", "deploy-key", "list", "--repo", "o/r"],
+        ProcessAnswer(stdout="[]\n"),
+    )
+    gh_edge.answer(
+        ["gh", "ruleset", "check", "main", "--repo", "o/r"],
+        ProcessAnswer(stdout="ok\n"),
+    )
+    gh_edge.answer(
+        ["gh", "variable", "get", "FOO", "--env", "prod", "--repo", "o/r"],
+        ProcessAnswer(stdout="bar\n"),
+    )
+    gh_edge.answer(["gh", "org", "list", "--limit", "5"], ProcessAnswer(stdout="dan-petty\n"))
+
+    r1 = runner.invoke(app, ["repo", "list", "dan-petty", "-L", "10", "--json", "name"])
+    r2 = runner.invoke(app, ["repo", "autolink", "view", "3", "-R", "o/r"])
+    r3 = runner.invoke(app, ["repo", "deploy-key", "list", "-R", "o/r"])
+    r4 = runner.invoke(app, ["ruleset", "check", "main", "-R", "o/r"])
+    r5 = runner.invoke(app, ["variable", "get", "FOO", "--env", "prod", "-R", "o/r"])
+    r6 = runner.invoke(app, ["org", "list", "--limit", "5"])
+
+    assert [r.exit_code for r in (r1, r2, r3, r4, r5, r6)] == [0, 0, 0, 0, 0, 0]
+    assert len(gh_edge.calls) == 6

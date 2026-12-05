@@ -110,6 +110,11 @@ class GitErrorMessages:
         "Only the owner can write this route: run the command in a person session outside an "
         "agent tool, or ask the owner to apply the change."
     )
+    gh_passthrough_agent_refused: str = (
+        "An agent cannot run {tool_path}. Only the owner can run this write command: "
+        "run '{devops_path}' in a person session outside an agent tool, or ask the owner "
+        "to apply the change."
+    )
 
 
 @dataclass(frozen=True)

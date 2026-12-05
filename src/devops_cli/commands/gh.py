@@ -7,7 +7,7 @@ import json
 import logging
 import re
 import urllib.parse
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from enum import StrEnum
 from pathlib import Path
@@ -31,7 +31,12 @@ from devops_cli.config.defaults import (
     DEFAULT_PROJECT_METRICS_RELEASE_LIMIT,
 )
 from devops_cli.core.cli import new_typer
-from devops_cli.core.passthrough import record_duplicate_close, require_duplicate_close_slot
+from devops_cli.core.passthrough import (
+    get_passthrough_entry,
+    record_duplicate_close,
+    require_duplicate_close_slot,
+    require_passthrough_write_access,
+)
 from devops_cli.core.repo import find_repo_root, get_repo_origin_name
 from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.dry_run.requests import PlannedRequest, render_request_plan
@@ -41,6 +46,29 @@ from devops_cli.exceptions.validation import ValidationError
 from devops_cli.git.branch_form import issue_of_branch
 from devops_cli.github.app_token import TokenApp
 from devops_cli.github.client import GhCliClient
+from devops_cli.github.gh_passthrough import (
+    org_list_args,
+    plan_gh_command,
+    repo_archive_args,
+    repo_autolink_create_args,
+    repo_autolink_delete_args,
+    repo_autolink_list_args,
+    repo_autolink_view_args,
+    repo_deploy_key_add_args,
+    repo_deploy_key_delete_args,
+    repo_deploy_key_list_args,
+    repo_edit_args,
+    repo_list_args,
+    repo_rename_args,
+    repo_view_args,
+    ruleset_check_args,
+    ruleset_list_args,
+    ruleset_view_args,
+    variable_delete_args,
+    variable_get_args,
+    variable_list_args,
+    variable_set_args,
+)
 from devops_cli.github.issues import (
     audit_issues_triage,
     get_issues_summary,
@@ -146,16 +174,28 @@ pages_app = new_typer(help=HELP.gh.pages_app, no_args_is_help=True)
 issue_app = new_typer(help=HELP.gh.issue_app, no_args_is_help=True)
 run_app = new_typer(help=HELP.gh.run_app, no_args_is_help=True)
 secret_app = new_typer(help=HELP.gh.secret_app, no_args_is_help=True)
+repo_app = new_typer(help=HELP.gh.repo_app, no_args_is_help=True)
+repo_autolink_app = new_typer(help=HELP.gh.repo_autolink_app, no_args_is_help=True)
+repo_deploy_key_app = new_typer(help=HELP.gh.repo_deploy_key_app, no_args_is_help=True)
+ruleset_app = new_typer(help=HELP.gh.ruleset_app, no_args_is_help=True)
+variable_app = new_typer(help=HELP.gh.variable_app, no_args_is_help=True)
+org_app = new_typer(help=HELP.gh.org_app, no_args_is_help=True)
 
-app.add_typer(label_app, name="label")
-app.add_typer(milestones_app, name="milestones")
-app.add_typer(project_app, name="project")
-app.add_typer(views_app, name="views")
-app.add_typer(pages_app, name="pages")
-app.add_typer(issue_app, name="issue")
-app.add_typer(run_app, name="run")
+app.add_typer(label_app, name="label", help=HELP.gh.label_app)
+app.add_typer(milestones_app, name="milestones", help=HELP.gh.milestones_app)
+app.add_typer(project_app, name="project", help=HELP.gh.project_app)
+app.add_typer(views_app, name="views", help=HELP.gh.views_app)
+app.add_typer(pages_app, name="pages", help=HELP.gh.pages_app)
+app.add_typer(issue_app, name="issue", help=HELP.gh.issue_app)
+app.add_typer(run_app, name="run", help=HELP.gh.run_app)
 app.add_typer(secret_app, name="secret", help=HELP.gh.secret_app)
-app.add_typer(pr_app, name="pr")
+app.add_typer(pr_app, name="pr", help=HELP.pr.app)
+app.add_typer(repo_app, name="repo", help=HELP.gh.repo_app)
+repo_app.add_typer(repo_autolink_app, name="autolink", help=HELP.gh.repo_autolink_app)
+repo_app.add_typer(repo_deploy_key_app, name="deploy-key", help=HELP.gh.repo_deploy_key_app)
+app.add_typer(ruleset_app, name="ruleset", help=HELP.gh.ruleset_app)
+app.add_typer(variable_app, name="variable", help=HELP.gh.variable_app)
+app.add_typer(org_app, name="org", help=HELP.gh.org_app)
 
 
 def _resolve_repo(repo: str | None = None) -> str:
@@ -1045,6 +1085,24 @@ def _run_gh_passthrough(cmd: list[str], *, max_retries: int = 2) -> None:
         write_stream(mask_secrets(res.stderr), stream="stderr")
     if res.returncode != 0:
         raise typer.Exit(res.returncode)
+
+
+def _dispatch_gh_passthrough(
+    tool_path: str,
+    *,
+    title: str,
+    target: str,
+    dry_run: bool,
+    build_argv: Callable[[], list[str]],
+) -> None:
+    """Enforce agent write guard before building requests or dry-run plans, then preview or run `gh`."""
+    require_passthrough_write_access(tool_path)
+    argv = build_argv()
+    if dry_run or is_dry_run():
+        render_request_plan(title, plan_gh_command(argv, target))
+        return
+    entry = get_passthrough_entry(tool_path)
+    _run_gh_passthrough(argv, max_retries=0 if entry.mode == "write" else 2)
 
 
 @issue_app.command("list", help=HELP.gh.issue_list)
@@ -2413,3 +2471,735 @@ def project_metrics_cmd(
 
     if emit_telemetry:
         print_success("Emitted project velocity metrics over OpenTelemetry to Prometheus.")
+
+
+# =============================================================================
+# Repo, Ruleset, Variable, and Org Pass-Through Subcommands (#5323)
+# =============================================================================
+
+
+@repo_app.command("view", help=HELP.gh.repo_view)
+@dry_run_class("request-plan")
+def repo_view_cmd(
+    repository: Annotated[
+        str | None, typer.Argument(help="Repository in OWNER/REPO or URL format.")
+    ] = None,
+    branch: Annotated[
+        str | None, typer.Option("--branch", "-b", help="View a specific branch.")
+    ] = None,
+    json_fields: Annotated[
+        str | None, typer.Option("--json", help="Output JSON with the specified fields")
+    ] = None,
+    jq_expr: Annotated[
+        str | None, typer.Option("--jq", "-q", help="Filter JSON output using a jq expression")
+    ] = None,
+    template: Annotated[
+        str | None, typer.Option("--template", "-t", help="Format JSON output using a Go template")
+    ] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """View repository details and README via gh repo view."""
+    _dispatch_gh_passthrough(
+        "gh repo view",
+        title="Plan for gh repo view",
+        target=f"repos/{repository or ':owner/:repo'}",
+        dry_run=dry_run,
+        build_argv=lambda: repo_view_args(
+            repository,
+            branch=branch,
+            json_fields=json_fields,
+            jq_expr=jq_expr,
+            template=template,
+        ),
+    )
+
+
+@repo_app.command("list", help=HELP.gh.repo_list)
+@dry_run_class("request-plan")
+def repo_list_cmd(
+    owner: Annotated[str | None, typer.Argument(help="Owner or organization login.")] = None,
+    archived: Annotated[
+        bool, typer.Option("--archived", help="Show only archived repositories.")
+    ] = False,
+    no_archived: Annotated[
+        bool, typer.Option("--no-archived", help="Omit archived repositories.")
+    ] = False,
+    fork: Annotated[bool, typer.Option("--fork", help="Show only forks.")] = False,
+    source: Annotated[bool, typer.Option("--source", help="Show only non-forks.")] = False,
+    language: Annotated[
+        str | None, typer.Option("--language", "-l", help="Filter by primary coding language.")
+    ] = None,
+    limit: Annotated[
+        int | None, typer.Option("--limit", "-L", min=1, help="Maximum number of repositories.")
+    ] = None,
+    topic: Annotated[
+        list[str] | None, typer.Option("--topic", help="Filter by topic (repeatable).")
+    ] = None,
+    visibility: Annotated[
+        str | None,
+        typer.Option("--visibility", help="Filter by visibility: public, private, or internal."),
+    ] = None,
+    json_fields: Annotated[
+        str | None, typer.Option("--json", help="Output JSON with the specified fields")
+    ] = None,
+    jq_expr: Annotated[
+        str | None, typer.Option("--jq", "-q", help="Filter JSON output using a jq expression")
+    ] = None,
+    template: Annotated[
+        str | None, typer.Option("--template", "-t", help="Format JSON output using a Go template")
+    ] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """List repositories for an owner or organization via gh repo list."""
+    _dispatch_gh_passthrough(
+        "gh repo list",
+        title="Plan for gh repo list",
+        target=f"users/{owner}/repos" if owner else "user/repos",
+        dry_run=dry_run,
+        build_argv=lambda: repo_list_args(
+            owner,
+            archived=archived,
+            no_archived=no_archived,
+            fork=fork,
+            source=source,
+            language=language,
+            limit=limit,
+            topic=topic,
+            visibility=visibility,
+            json_fields=json_fields,
+            jq_expr=jq_expr,
+            template=template,
+        ),
+    )
+
+
+@repo_app.command("edit", help=HELP.gh.repo_edit)
+@dry_run_class("request-plan")
+def repo_edit_cmd(
+    repository: Annotated[
+        str | None, typer.Argument(help="Repository in OWNER/REPO or URL format.")
+    ] = None,
+    description: Annotated[
+        str | None, typer.Option("--description", "-d", help="Description of the repository.")
+    ] = None,
+    homepage: Annotated[
+        str | None, typer.Option("--homepage", help="Repository home page URL.")
+    ] = None,
+    default_branch: Annotated[
+        str | None, typer.Option("--default-branch", help="Set the default branch name.")
+    ] = None,
+    visibility: Annotated[
+        str | None,
+        typer.Option("--visibility", help="Change visibility to public, private, or internal."),
+    ] = None,
+    accept_visibility_change_consequences: Annotated[
+        bool,
+        typer.Option(
+            "--accept-visibility-change-consequences",
+            help="Accept consequences of changing repository visibility.",
+        ),
+    ] = False,
+    add_topic: Annotated[
+        list[str] | None, typer.Option("--add-topic", help="Add repository topic (repeatable).")
+    ] = None,
+    remove_topic: Annotated[
+        list[str] | None,
+        typer.Option("--remove-topic", help="Remove repository topic (repeatable)."),
+    ] = None,
+    allow_forking: Annotated[
+        bool | None, typer.Option("--allow-forking/--no-allow-forking", help="Allow forking.")
+    ] = None,
+    allow_update_branch: Annotated[
+        bool | None,
+        typer.Option("--allow-update-branch/--no-allow-update-branch", help="Allow branch update."),
+    ] = None,
+    delete_branch_on_merge: Annotated[
+        bool | None,
+        typer.Option(
+            "--delete-branch-on-merge/--no-delete-branch-on-merge",
+            help="Delete head branches after merge.",
+        ),
+    ] = None,
+    enable_advanced_security: Annotated[
+        bool | None,
+        typer.Option(
+            "--enable-advanced-security/--no-enable-advanced-security",
+            help="Toggle GitHub Advanced Security.",
+        ),
+    ] = None,
+    enable_auto_merge: Annotated[
+        bool | None,
+        typer.Option("--enable-auto-merge/--no-enable-auto-merge", help="Toggle auto-merge."),
+    ] = None,
+    enable_discussions: Annotated[
+        bool | None,
+        typer.Option("--enable-discussions/--no-enable-discussions", help="Toggle discussions."),
+    ] = None,
+    enable_issues: Annotated[
+        bool | None, typer.Option("--enable-issues/--no-enable-issues", help="Toggle issues.")
+    ] = None,
+    enable_merge_commit: Annotated[
+        bool | None,
+        typer.Option(
+            "--enable-merge-commit/--no-enable-merge-commit", help="Toggle merge commits."
+        ),
+    ] = None,
+    enable_projects: Annotated[
+        bool | None,
+        typer.Option("--enable-projects/--no-enable-projects", help="Toggle projects."),
+    ] = None,
+    enable_rebase_merge: Annotated[
+        bool | None,
+        typer.Option(
+            "--enable-rebase-merge/--no-enable-rebase-merge", help="Toggle rebase merges."
+        ),
+    ] = None,
+    enable_secret_scanning: Annotated[
+        bool | None,
+        typer.Option(
+            "--enable-secret-scanning/--no-enable-secret-scanning",
+            help="Toggle secret scanning.",
+        ),
+    ] = None,
+    enable_secret_scanning_push_protection: Annotated[
+        bool | None,
+        typer.Option(
+            "--enable-secret-scanning-push-protection/--no-enable-secret-scanning-push-protection",
+            help="Toggle secret scanning push protection.",
+        ),
+    ] = None,
+    enable_squash_merge: Annotated[
+        bool | None,
+        typer.Option(
+            "--enable-squash-merge/--no-enable-squash-merge", help="Toggle squash merges."
+        ),
+    ] = None,
+    enable_wiki: Annotated[
+        bool | None, typer.Option("--enable-wiki/--no-enable-wiki", help="Toggle wiki.")
+    ] = None,
+    squash_merge_commit_message: Annotated[
+        str | None,
+        typer.Option("--squash-merge-commit-message", help="Default squash merge commit message."),
+    ] = None,
+    template: Annotated[
+        bool | None,
+        typer.Option("--template/--no-template", help="Mark repository as a template repository."),
+    ] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """Edit repository settings via gh repo edit."""
+    _dispatch_gh_passthrough(
+        "gh repo edit",
+        title="Plan for gh repo edit",
+        target=f"repos/{repository or ':owner/:repo'}",
+        dry_run=dry_run,
+        build_argv=lambda: repo_edit_args(
+            repository,
+            description=description,
+            homepage=homepage,
+            default_branch=default_branch,
+            visibility=visibility,
+            accept_visibility_change_consequences=accept_visibility_change_consequences,
+            add_topic=add_topic,
+            remove_topic=remove_topic,
+            allow_forking=allow_forking,
+            allow_update_branch=allow_update_branch,
+            delete_branch_on_merge=delete_branch_on_merge,
+            enable_advanced_security=enable_advanced_security,
+            enable_auto_merge=enable_auto_merge,
+            enable_discussions=enable_discussions,
+            enable_issues=enable_issues,
+            enable_merge_commit=enable_merge_commit,
+            enable_projects=enable_projects,
+            enable_rebase_merge=enable_rebase_merge,
+            enable_secret_scanning=enable_secret_scanning,
+            enable_secret_scanning_push_protection=enable_secret_scanning_push_protection,
+            enable_squash_merge=enable_squash_merge,
+            enable_wiki=enable_wiki,
+            squash_merge_commit_message=squash_merge_commit_message,
+            template=template,
+        ),
+    )
+
+
+@repo_app.command("archive", help=HELP.gh.repo_archive)
+@dry_run_class("request-plan")
+def repo_archive_cmd(
+    repository: Annotated[
+        str | None, typer.Argument(help="Repository in OWNER/REPO or URL format.")
+    ] = None,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip confirmation prompt.")] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """Archive a GitHub repository via gh repo archive."""
+    _dispatch_gh_passthrough(
+        "gh repo archive",
+        title="Plan for gh repo archive",
+        target=f"repos/{repository or ':owner/:repo'}",
+        dry_run=dry_run,
+        build_argv=lambda: repo_archive_args(repository, yes=yes, unarchive=False),
+    )
+
+
+@repo_app.command("unarchive", help=HELP.gh.repo_unarchive)
+@dry_run_class("request-plan")
+def repo_unarchive_cmd(
+    repository: Annotated[
+        str | None, typer.Argument(help="Repository in OWNER/REPO or URL format.")
+    ] = None,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip confirmation prompt.")] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """Unarchive a GitHub repository via gh repo unarchive."""
+    _dispatch_gh_passthrough(
+        "gh repo unarchive",
+        title="Plan for gh repo unarchive",
+        target=f"repos/{repository or ':owner/:repo'}",
+        dry_run=dry_run,
+        build_argv=lambda: repo_archive_args(repository, yes=yes, unarchive=True),
+    )
+
+
+@repo_app.command("rename", help=HELP.gh.repo_rename)
+@dry_run_class("request-plan")
+def repo_rename_cmd(
+    new_name: Annotated[str | None, typer.Argument(help="New repository name.")] = None,
+    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip confirmation prompt.")] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """Rename a GitHub repository via gh repo rename."""
+    _dispatch_gh_passthrough(
+        "gh repo rename",
+        title="Plan for gh repo rename",
+        target=f"repos/{repo or ':owner/:repo'}",
+        dry_run=dry_run,
+        build_argv=lambda: repo_rename_args(new_name, repo=repo, yes=yes),
+    )
+
+
+@repo_autolink_app.command("list", help=HELP.gh.repo_autolink_list)
+@dry_run_class("request-plan")
+def repo_autolink_list_cmd(
+    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    json_fields: Annotated[
+        str | None, typer.Option("--json", help="Output JSON with the specified fields")
+    ] = None,
+    jq_expr: Annotated[
+        str | None, typer.Option("--jq", "-q", help="Filter JSON output using a jq expression")
+    ] = None,
+    template: Annotated[
+        str | None, typer.Option("--template", "-t", help="Format JSON output using a Go template")
+    ] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """List autolink references for a repository via gh repo autolink list."""
+    _dispatch_gh_passthrough(
+        "gh repo autolink list",
+        title="Plan for gh repo autolink list",
+        target=f"repos/{repo or ':owner/:repo'}/autolinks",
+        dry_run=dry_run,
+        build_argv=lambda: repo_autolink_list_args(
+            repo=repo, json_fields=json_fields, jq_expr=jq_expr, template=template
+        ),
+    )
+
+
+@repo_autolink_app.command("view", help=HELP.gh.repo_autolink_view)
+@dry_run_class("request-plan")
+def repo_autolink_view_cmd(
+    autolink_id: Annotated[str, typer.Argument(help="Autolink ID.")],
+    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    json_fields: Annotated[
+        str | None, typer.Option("--json", help="Output JSON with the specified fields")
+    ] = None,
+    jq_expr: Annotated[
+        str | None, typer.Option("--jq", "-q", help="Filter JSON output using a jq expression")
+    ] = None,
+    template: Annotated[
+        str | None, typer.Option("--template", "-t", help="Format JSON output using a Go template")
+    ] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """View an autolink reference via gh repo autolink view."""
+    _dispatch_gh_passthrough(
+        "gh repo autolink view",
+        title="Plan for gh repo autolink view",
+        target=f"repos/{repo or ':owner/:repo'}/autolinks/{autolink_id}",
+        dry_run=dry_run,
+        build_argv=lambda: repo_autolink_view_args(
+            autolink_id, repo=repo, json_fields=json_fields, jq_expr=jq_expr, template=template
+        ),
+    )
+
+
+@repo_autolink_app.command("create", help=HELP.gh.repo_autolink_create)
+@dry_run_class("request-plan")
+def repo_autolink_create_cmd(
+    key_prefix: Annotated[str, typer.Argument(help="Autolink key prefix.")],
+    url_template: Annotated[str, typer.Argument(help="Autolink target URL template.")],
+    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    numeric: Annotated[
+        bool, typer.Option("--numeric", "-n", help="Mark autolink as numeric.")
+    ] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """Create a repository autolink reference via gh repo autolink create."""
+    _dispatch_gh_passthrough(
+        "gh repo autolink create",
+        title="Plan for gh repo autolink create",
+        target=f"repos/{repo or ':owner/:repo'}/autolinks",
+        dry_run=dry_run,
+        build_argv=lambda: repo_autolink_create_args(
+            key_prefix, url_template, repo=repo, numeric=numeric
+        ),
+    )
+
+
+@repo_autolink_app.command("delete", help=HELP.gh.repo_autolink_delete)
+@dry_run_class("request-plan")
+def repo_autolink_delete_cmd(
+    autolink_id: Annotated[str, typer.Argument(help="Autolink ID.")],
+    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    yes: Annotated[bool, typer.Option("--yes", help="Confirm deletion without prompting.")] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """Delete a repository autolink reference via gh repo autolink delete."""
+    _dispatch_gh_passthrough(
+        "gh repo autolink delete",
+        title="Plan for gh repo autolink delete",
+        target=f"repos/{repo or ':owner/:repo'}/autolinks/{autolink_id}",
+        dry_run=dry_run,
+        build_argv=lambda: repo_autolink_delete_args(autolink_id, repo=repo, yes=yes),
+    )
+
+
+@repo_deploy_key_app.command("list", help=HELP.gh.repo_deploy_key_list)
+@dry_run_class("request-plan")
+def repo_deploy_key_list_cmd(
+    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    json_fields: Annotated[
+        str | None, typer.Option("--json", help="Output JSON with the specified fields")
+    ] = None,
+    jq_expr: Annotated[
+        str | None, typer.Option("--jq", "-q", help="Filter JSON output using a jq expression")
+    ] = None,
+    template: Annotated[
+        str | None, typer.Option("--template", "-t", help="Format JSON output using a Go template")
+    ] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """List deploy keys in a repository via gh repo deploy-key list."""
+    _dispatch_gh_passthrough(
+        "gh repo deploy-key list",
+        title="Plan for gh repo deploy-key list",
+        target=f"repos/{repo or ':owner/:repo'}/keys",
+        dry_run=dry_run,
+        build_argv=lambda: repo_deploy_key_list_args(
+            repo=repo, json_fields=json_fields, jq_expr=jq_expr, template=template
+        ),
+    )
+
+
+@repo_deploy_key_app.command("add", help=HELP.gh.repo_deploy_key_add)
+@dry_run_class("request-plan")
+def repo_deploy_key_add_cmd(
+    key_file: Annotated[str, typer.Argument(help="Path to public key file.")],
+    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    allow_write: Annotated[
+        bool, typer.Option("--allow-write", "-w", help="Allow write access for the key.")
+    ] = False,
+    title: Annotated[
+        str | None, typer.Option("--title", "-t", help="Title of the new key.")
+    ] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """Add a deploy key to a repository via gh repo deploy-key add."""
+    _dispatch_gh_passthrough(
+        "gh repo deploy-key add",
+        title="Plan for gh repo deploy-key add",
+        target=f"repos/{repo or ':owner/:repo'}/keys",
+        dry_run=dry_run,
+        build_argv=lambda: repo_deploy_key_add_args(
+            key_file, repo=repo, allow_write=allow_write, title=title
+        ),
+    )
+
+
+@repo_deploy_key_app.command("delete", help=HELP.gh.repo_deploy_key_delete)
+@dry_run_class("request-plan")
+def repo_deploy_key_delete_cmd(
+    key_id: Annotated[str, typer.Argument(help="Deploy key ID.")],
+    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """Delete a deploy key from a repository via gh repo deploy-key delete."""
+    _dispatch_gh_passthrough(
+        "gh repo deploy-key delete",
+        title="Plan for gh repo deploy-key delete",
+        target=f"repos/{repo or ':owner/:repo'}/keys/{key_id}",
+        dry_run=dry_run,
+        build_argv=lambda: repo_deploy_key_delete_args(key_id, repo=repo),
+    )
+
+
+@ruleset_app.command("list", help=HELP.gh.ruleset_list)
+@dry_run_class("request-plan")
+def ruleset_list_cmd(
+    limit: Annotated[
+        int | None, typer.Option("--limit", "-L", min=1, help="Maximum number of rulesets to list.")
+    ] = None,
+    org: Annotated[
+        str | None, typer.Option("--org", "-o", help="List organization-wide rulesets.")
+    ] = None,
+    parents: Annotated[
+        bool | None,
+        typer.Option("--parents/--no-parents", "-p", help="Include higher-level rulesets."),
+    ] = None,
+    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """List repository or organization rulesets via gh ruleset list."""
+    target = f"orgs/{org}/rulesets" if org else f"repos/{repo or ':owner/:repo'}/rulesets"
+    _dispatch_gh_passthrough(
+        "gh ruleset list",
+        title="Plan for gh ruleset list",
+        target=target,
+        dry_run=dry_run,
+        build_argv=lambda: ruleset_list_args(limit=limit, org=org, parents=parents, repo=repo),
+    )
+
+
+@ruleset_app.command("view", help=HELP.gh.ruleset_view)
+@dry_run_class("request-plan")
+def ruleset_view_cmd(
+    ruleset_id: Annotated[str | None, typer.Argument(help="Ruleset ID.")] = None,
+    org: Annotated[
+        str | None, typer.Option("--org", "-o", help="Organization name for org-level ruleset.")
+    ] = None,
+    parents: Annotated[
+        bool | None,
+        typer.Option("--parents/--no-parents", "-p", help="Include higher-level rulesets."),
+    ] = None,
+    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """View details of a ruleset via gh ruleset view."""
+    suffix = f"/{ruleset_id}" if ruleset_id else ""
+    target = (
+        f"orgs/{org}/rulesets{suffix}"
+        if org
+        else f"repos/{repo or ':owner/:repo'}/rulesets{suffix}"
+    )
+    _dispatch_gh_passthrough(
+        "gh ruleset view",
+        title="Plan for gh ruleset view",
+        target=target,
+        dry_run=dry_run,
+        build_argv=lambda: ruleset_view_args(ruleset_id, org=org, parents=parents, repo=repo),
+    )
+
+
+@ruleset_app.command("check", help=HELP.gh.ruleset_check)
+@dry_run_class("request-plan")
+def ruleset_check_cmd(
+    branch: Annotated[str | None, typer.Argument(help="Branch name to check.")] = None,
+    default: Annotated[
+        bool, typer.Option("--default", help="Check rules on default branch.")
+    ] = False,
+    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """View rulesets that apply to a branch via gh ruleset check."""
+    _dispatch_gh_passthrough(
+        "gh ruleset check",
+        title="Plan for gh ruleset check",
+        target=f"repos/{repo or ':owner/:repo'}/rules/branches/{branch or 'HEAD'}",
+        dry_run=dry_run,
+        build_argv=lambda: ruleset_check_args(branch, default=default, repo=repo),
+    )
+
+
+@variable_app.command("list", help=HELP.gh.variable_list)
+@dry_run_class("request-plan")
+def variable_list_cmd(
+    env: Annotated[
+        str | None, typer.Option("--env", "-e", help="List variables for an environment.")
+    ] = None,
+    org: Annotated[
+        str | None, typer.Option("--org", "-o", help="List variables for an organization.")
+    ] = None,
+    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    json_fields: Annotated[
+        str | None, typer.Option("--json", help="Output JSON with the specified fields")
+    ] = None,
+    jq_expr: Annotated[
+        str | None, typer.Option("--jq", "-q", help="Filter JSON output using a jq expression")
+    ] = None,
+    template: Annotated[
+        str | None, typer.Option("--template", "-t", help="Format JSON output using a Go template")
+    ] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """List repository, environment, or organization variables via gh variable list."""
+    target = (
+        f"orgs/{org}/actions/variables"
+        if org
+        else f"repos/{repo or ':owner/:repo'}/actions/variables"
+    )
+    _dispatch_gh_passthrough(
+        "gh variable list",
+        title="Plan for gh variable list",
+        target=target,
+        dry_run=dry_run,
+        build_argv=lambda: variable_list_args(
+            env=env,
+            org=org,
+            repo=repo,
+            json_fields=json_fields,
+            jq_expr=jq_expr,
+            template=template,
+        ),
+    )
+
+
+@variable_app.command("get", help=HELP.gh.variable_get)
+@dry_run_class("request-plan")
+def variable_get_cmd(
+    name: Annotated[str, typer.Argument(help="Variable name.")],
+    env: Annotated[
+        str | None, typer.Option("--env", "-e", help="Get a variable for an environment.")
+    ] = None,
+    org: Annotated[
+        str | None, typer.Option("--org", "-o", help="Get a variable for an organization.")
+    ] = None,
+    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    json_fields: Annotated[
+        str | None, typer.Option("--json", help="Output JSON with the specified fields")
+    ] = None,
+    jq_expr: Annotated[
+        str | None, typer.Option("--jq", "-q", help="Filter JSON output using a jq expression")
+    ] = None,
+    template: Annotated[
+        str | None, typer.Option("--template", "-t", help="Format JSON output using a Go template")
+    ] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """Get a repository, environment, or organization variable via gh variable get."""
+    target = (
+        f"orgs/{org}/actions/variables/{name}"
+        if org
+        else f"repos/{repo or ':owner/:repo'}/actions/variables/{name}"
+    )
+    _dispatch_gh_passthrough(
+        "gh variable get",
+        title="Plan for gh variable get",
+        target=target,
+        dry_run=dry_run,
+        build_argv=lambda: variable_get_args(
+            name,
+            env=env,
+            org=org,
+            repo=repo,
+            json_fields=json_fields,
+            jq_expr=jq_expr,
+            template=template,
+        ),
+    )
+
+
+@variable_app.command("set", help=HELP.gh.variable_set)
+@dry_run_class("request-plan")
+def variable_set_cmd(
+    name: Annotated[str, typer.Argument(help="Variable name.")],
+    body: Annotated[str | None, typer.Option("--body", "-b", help="Variable value.")] = None,
+    env: Annotated[
+        str | None, typer.Option("--env", "-e", help="Set deployment environment variable.")
+    ] = None,
+    env_file: Annotated[
+        str | None, typer.Option("--env-file", "-f", help="Load variables from a dotenv file.")
+    ] = None,
+    org: Annotated[
+        str | None, typer.Option("--org", "-o", help="Set organization variable.")
+    ] = None,
+    repos: Annotated[
+        list[str] | None,
+        typer.Option("--repos", "-r", help="Repositories with access to an organization variable."),
+    ] = None,
+    visibility: Annotated[
+        str | None,
+        typer.Option(
+            "--visibility", "-v", help="Organization variable visibility: all, private, selected."
+        ),
+    ] = None,
+    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """Set a repository, environment, or organization variable via gh variable set."""
+    target = (
+        f"orgs/{org}/actions/variables/{name}"
+        if org
+        else f"repos/{repo or ':owner/:repo'}/actions/variables/{name}"
+    )
+    _dispatch_gh_passthrough(
+        "gh variable set",
+        title="Plan for gh variable set",
+        target=target,
+        dry_run=dry_run,
+        build_argv=lambda: variable_set_args(
+            name,
+            body=body,
+            env=env,
+            env_file=env_file,
+            org=org,
+            repos=repos,
+            visibility=visibility,
+            repo=repo,
+        ),
+    )
+
+
+@variable_app.command("delete", help=HELP.gh.variable_delete)
+@dry_run_class("request-plan")
+def variable_delete_cmd(
+    name: Annotated[str, typer.Argument(help="Variable name.")],
+    env: Annotated[
+        str | None, typer.Option("--env", "-e", help="Delete variable from an environment.")
+    ] = None,
+    org: Annotated[
+        str | None, typer.Option("--org", "-o", help="Delete variable from an organization.")
+    ] = None,
+    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """Delete a repository, environment, or organization variable via gh variable delete."""
+    target = (
+        f"orgs/{org}/actions/variables/{name}"
+        if org
+        else f"repos/{repo or ':owner/:repo'}/actions/variables/{name}"
+    )
+    _dispatch_gh_passthrough(
+        "gh variable delete",
+        title="Plan for gh variable delete",
+        target=target,
+        dry_run=dry_run,
+        build_argv=lambda: variable_delete_args(name, env=env, org=org, repo=repo),
+    )
+
+
+@org_app.command("list", help=HELP.gh.org_list)
+@dry_run_class("request-plan")
+def org_list_cmd(
+    limit: Annotated[
+        int | None, typer.Option("--limit", "-L", min=1, help="Maximum number of organizations.")
+    ] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """List organizations for the authenticated user via gh org list."""
+    _dispatch_gh_passthrough(
+        "gh org list",
+        title="Plan for gh org list",
+        target="user/orgs",
+        dry_run=dry_run,
+        build_argv=lambda: org_list_args(limit=limit),
+    )

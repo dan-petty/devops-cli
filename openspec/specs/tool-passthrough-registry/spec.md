@@ -65,3 +65,17 @@ Wrapper commands SHALL remove conflicting short flags (`-t` on `devops scan triv
 #### Scenario: Registry contains valid read contracts for status, label list, and secret list
 - **WHEN** `tests/core/test_passthrough.py` inspects `REGISTRY['gh status']`, `REGISTRY['gh label list']`, and `REGISTRY['gh secret list']`
 - **THEN** every entry has `mode == 'read'`, `runner is run_gh`, valid `mcp_allowlist` keys inside `owned_options`, and resolves cleanly via `resolve_devops_argv`
+
+### Requirement: Pass-through registry holds gh repo, gh ruleset, gh variable, and gh org entries
+`devops_cli.core.passthrough.REGISTRY` SHALL register the approved `gh repo` (excluding `delete`), `gh ruleset`, `gh variable`, and `gh org list` leaf commands with `runner` equal to `run_gh`, positive `run_cost` and `timeout`, valid `mcp_allowlist` keys inside `owned_options`, explicit `'read'` or `'write'` mode, and resolving `devops_paths`.
+
+#### Scenario: Approved repo, ruleset, variable, and org entries exist
+- **WHEN** `tests/core/test_passthrough.py` inspects the approved keys (`gh repo` view, list, edit, archive, unarchive, rename, autolink list/view/create/delete, deploy-key list/add/delete; `gh ruleset` list/view/check; `gh variable` list/get/set/delete; `gh org list`)
+- **THEN** each key has the required read/write mode, positive cost and timeout, valid `mcp_allowlist`, resolving `devops_paths`, and `'gh repo delete'` stays absent
+
+### Requirement: Pass-through write guard refuses agent callers on write entries
+`devops_cli.core.passthrough.require_passthrough_write_access` SHALL refuse an agent caller when the registered entry's `mode` is `'write'` before constructing a request or dry-run plan, while permitting person callers and `'read'` entries.
+
+#### Scenario: Agent write is refused at registry guard
+- **WHEN** `require_passthrough_write_access` runs under an agent caller for any approved write verb (`gh repo edit`, `gh repo archive`, `gh repo unarchive`, `gh repo rename`, `gh repo autolink create`, `gh repo autolink delete`, `gh repo deploy-key add`, `gh repo deploy-key delete`, `gh variable set`, `gh variable delete`)
+- **THEN** it raises a `DevOpsCLIError` refusal and records zero `gh` calls
