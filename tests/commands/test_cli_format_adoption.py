@@ -90,7 +90,6 @@ CONST_CLI_VALUE_COMMANDS: Final[frozenset[str]] = frozenset(
         "config output",
         "docker cache",
         "docs generate",
-        "gh branch-protection audit",
         "gh metrics",
         "gh pr hardening-report",
         "gh pr monitor",
@@ -195,6 +194,6 @@ def test_negative_control_detects_missing_format_option() -> None:
 
 
 def test_value_commands_registry_is_non_empty_and_sorted() -> None:
-    """Verify CONST_CLI_VALUE_COMMANDS invariant: 133 registered value commands."""
+    """Verify CONST_CLI_VALUE_COMMANDS invariant: 132 registered value commands."""
     assert isinstance(CONST_CLI_VALUE_COMMANDS, frozenset)
-    assert len(CONST_CLI_VALUE_COMMANDS) == 133
+    assert len(CONST_CLI_VALUE_COMMANDS) == 132

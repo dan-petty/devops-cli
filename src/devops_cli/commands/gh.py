@@ -37,11 +37,6 @@ from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.github.app_token import TokenApp
-from devops_cli.github.branch_protection import (
-    audit_branch_protection,
-    load_branch_protection_policies,
-    sync_branch_protection,
-)
 from devops_cli.github.client import GhCliClient
 from devops_cli.github.issues import (
     audit_issues_triage,
@@ -147,7 +142,6 @@ views_app = new_typer(help=HELP.gh.views_app, no_args_is_help=True)
 pages_app = new_typer(help=HELP.gh.pages_app, no_args_is_help=True)
 issue_app = new_typer(help=HELP.gh.issue_app, no_args_is_help=True)
 run_app = new_typer(help=HELP.gh.run_app, no_args_is_help=True)
-branch_protection_app = new_typer(help=HELP.gh.branch_protection_app, no_args_is_help=True)
 secret_app = new_typer(help=HELP.gh.secret_app, no_args_is_help=True)
 
 app.add_typer(label_app, name="label")
@@ -157,7 +151,6 @@ app.add_typer(views_app, name="views")
 app.add_typer(pages_app, name="pages")
 app.add_typer(issue_app, name="issue")
 app.add_typer(run_app, name="run")
-app.add_typer(branch_protection_app, name="branch-protection", help=HELP.gh.branch_protection_app)
 app.add_typer(secret_app, name="secret", help=HELP.gh.secret_app)
 app.add_typer(pr_app, name="pr")
 
@@ -1868,138 +1861,6 @@ def runs_view_cmd(
         from devops_cli.output import write_stream
 
         write_stream(res.stdout.rstrip() + "\n")
-
-
-# =============================================================================
-# Branch Protection Subcommands
-# =============================================================================
-
-
-@branch_protection_app.command("audit", help=HELP.gh.branch_protection_audit)
-@dry_run_class("request-plan")
-def audit_branch_protection_cmd(
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
-    branch: Annotated[
-        str | None,
-        typer.Option("--branch", "-b", help=HELP.gh.branch_protection_branch),
-    ] = None,
-    policy_file: Annotated[
-        Path,
-        typer.Option("--policy-file", "-f", help=HELP.gh.branch_protection_policy_file),
-    ] = Path(".github/branch-protection.yml"),
-    output_format: Annotated[
-        SerializationFormat,
-        typer.Option("--format", help=HELP.options.format_type, case_sensitive=False),
-    ] = SerializationFormat.TABLE,
-    json_output: Annotated[bool, typer.Option("--json", help=HELP.options.json_output)] = False,
-    dry_run: Annotated[
-        bool,
-        typer.Option("--dry-run", help=HELP.options.dry_run),
-    ] = False,
-) -> None:
-    """Audit branch protection against declarative policy specifications."""
-    target_repo = _resolve_repo(repo)
-    try:
-        policies = load_branch_protection_policies(policy_file)
-    except Exception as exc:
-        print_error(f"Failed to load branch protection policies: {exc}")
-        raise typer.Exit(1) from exc
-
-    if dry_run or is_dry_run():
-        from devops_cli.github.branch_protection import audit_branch_protection_requests
-
-        planned = audit_branch_protection_requests(target_repo, policies, branch=branch)
-        resolved = resolve_format(output_format, json_output=json_output)
-        if resolved != CONST_OUTPUT_FORMAT_TABLE:
-            emit_serialized({"dry_run": True, "requests": [r.__dict__ for r in planned]}, resolved)
-            return
-        render_request_plan(f"Plan for auditing branch protection ({target_repo})", planned)
-        return
-
-    results = audit_branch_protection(target_repo, policies, branch=branch)
-
-    resolved = resolve_format(output_format, json_output=json_output)
-    if resolved != CONST_OUTPUT_FORMAT_TABLE:
-        payload = [r.model_dump() for r in results]
-        emit_serialized(payload, resolved)
-        return
-
-    columns = ["Branch", "Status", "Drift / Findings"]
-    rows: list[list[str]] = []
-    has_drift = False
-
-    for r in results:
-        if r.is_compliant:
-            status_text = "[green]COMPLIANT[/green]"
-            findings_text = "[green]All protection rules match desired policy[/green]"
-        else:
-            has_drift = True
-            status_text = "[bold red]NON-COMPLIANT[/bold red]"
-            findings_text = "\n".join(f"• {msg}" for msg in r.drift_summary)
-        rows.append([r.branch, status_text, findings_text])
-
-    print_table(f"Branch Protection Audit ({target_repo})", columns, rows)
-    if has_drift:
-        print_warning(
-            "Branch protection drift detected. Run 'devops gh branch-protection sync' to remediate."
-        )
-    else:
-        print_success("All evaluated branches comply with declarative protection policies!")
-
-
-@branch_protection_app.command("sync", help=HELP.gh.branch_protection_sync)
-@dry_run_class("request-plan")
-def sync_branch_protection_cmd(
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
-    branch: Annotated[
-        str | None,
-        typer.Option("--branch", "-b", help=HELP.gh.branch_protection_branch),
-    ] = None,
-    policy_file: Annotated[
-        Path,
-        typer.Option("--policy-file", "-f", help=HELP.gh.branch_protection_policy_file),
-    ] = Path(".github/branch-protection.yml"),
-    dry_run: Annotated[
-        bool,
-        typer.Option(
-            "--dry-run",
-            help="Preview branch protection synchronization without applying mutations",
-        ),
-    ] = False,
-) -> None:
-    """Synchronize repository branch protection rules against declarative policy specifications."""
-    target_repo = _resolve_repo(repo)
-    try:
-        policies = load_branch_protection_policies(policy_file)
-    except Exception as exc:
-        print_error(f"Failed to load branch protection policies: {exc}")
-        raise typer.Exit(1) from exc
-
-    if dry_run or is_dry_run():
-        from devops_cli.github.branch_protection import sync_branch_protection_requests
-
-        planned = sync_branch_protection_requests(target_repo, policies, branch=branch)
-        render_request_plan(f"Plan for synchronizing branch protection ({target_repo})", planned)
-        return
-
-    res = sync_branch_protection(target_repo, policies, branch=branch, dry_run=False)
-    mode_text = "[yellow][DRY RUN][/yellow] " if res.dry_run else ""
-    summary_parts = [
-        f"{len(res.synced_branches)} synced ({', '.join(res.synced_branches) or 'none'})",
-        f"{len(res.skipped_branches)} skipped ({', '.join(res.skipped_branches) or 'none'})",
-    ]
-    if res.failed_branches:
-        summary_parts.append(
-            f"[bold red]{len(res.failed_branches)} failed[/bold red] ({', '.join(res.failed_branches)})"
-        )
-
-    msg = (
-        f"{mode_text}Branch protection sync complete for {target_repo}: {'; '.join(summary_parts)}."
-    )
-    if res.failed_branches:
-        print_warning(msg)
-        raise typer.Exit(1)
-    print_success(msg)
 
 
 # =============================================================================

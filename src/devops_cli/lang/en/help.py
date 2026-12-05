@@ -1438,19 +1438,6 @@ class GHCommandHelp:
     issue_close_reason: str = "Why the issue closes: 'completed' (default) or 'not planned'."
     issue_close_comment: str = "Optional closing comment text passed to gh issue close -c."
     issue_close_dry_run: str = "Make no request: print the planned gh invocation."
-    branch_protection_app: str = (
-        "Manage classic branch protection policies; does not cover rulesets."
-    )
-    branch_protection_audit: str = (
-        "Audit repository classic branch protection against declarative policy specification."
-    )
-    branch_protection_sync: str = (
-        "Synchronize repository classic branch protection against declarative policy specification."
-    )
-    branch_protection_branch: str = (
-        "Target specific branch for protection audit or synchronization."
-    )
-    branch_protection_policy_file: str = "Path to declarative branch protection policy YAML file."
     app_token: str = (
         "Write an installation token of a GitHub App to a file with mode 0600, and print where "
         "and when GitHub ends it, never the token. GitHub ends the token after 1 hour, so run "

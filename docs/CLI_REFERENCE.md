@@ -351,7 +351,6 @@ and draft readiness. |
 |  | `devops gh pages COMMAND [ARGS]...` | Inspect the GitHub Pages site status and check the local Zensical settings. |
 |  | `devops gh issue COMMAND [ARGS]...` | Manage GitHub Issues, track milestones, and enforce taxonomy standards. |
 |  | `devops gh run COMMAND [ARGS]...` | Inspect GitHub Actions workflow runs and diagnostic failure logs. |
-|  | `devops gh branch-protection COMMAND [ARGS]...` | Manage classic branch protection policies; does not cover rulesets. |
 |  | `devops gh secret COMMAND [ARGS]...` | Seal GitHub Actions secrets into a repository or one of its environments, and list the repository secrets. |
 |  | `devops gh pr COMMAND [ARGS]...` | GitHub Pull Request workflows and reviews. |
 | [**tf**](commands/tf.md) | `devops tf init [OPTIONS] <directory>` | Initialize an OpenTofu working directory. |

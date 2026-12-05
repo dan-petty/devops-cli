@@ -986,9 +986,8 @@ CONST_GITHUB_REPO_SUFFIX = ".git"
 # lower-cased against gh's stderr and read only by `devops_cli.github.error_classifier`, is the
 # one place gh's failures are classified by its text. stdout holds GitHub's answer, which for a
 # failed GraphQL read may carry partial data such as item titles, and is never matched.
-# `_is_branch_unprotected_error` (github/branch_protection.py), `create_repository_issue`
-# (github/issues.py), `_report_create_failure` (commands/pr.py) and `extract_retry_after`
-# (github/rate_limiter.py) still match gh's text of their own. An HTTP answer the session
+# `create_repository_issue` (github/issues.py), `_report_create_failure` (commands/pr.py)
+# and `extract_retry_after` (github/rate_limiter.py) still match gh's text of their own. An HTTP answer the session
 # receives is classified by its status and headers instead; only the two rate-limit rows are
 # also matched against the message of its 403 (#7911).
 #
