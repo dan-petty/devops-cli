@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.298.0](https://github.com/dan-petty/devops-cli/compare/v0.297.1...v0.298.0) (2026-12-05)
+
+
+### Features
+
+* **agents:** allow bounded Service claims and duplicate closes ([#8345](https://github.com/dan-petty/devops-cli/issues/8345)) ([#8702](https://github.com/dan-petty/devops-cli/issues/8702)) ([14fc489](https://github.com/dan-petty/devops-cli/commit/14fc489e323263405948ccbff9aa1c0862c9a9a2))
+* **k8s:** refuse Workflow pod label on Service Jobs ([#7412](https://github.com/dan-petty/devops-cli/issues/7412)) ([#8705](https://github.com/dan-petty/devops-cli/issues/8705)) ([391de7c](https://github.com/dan-petty/devops-cli/commit/391de7ce431d3a00e78b6b56591b347911ab4a6f))
+* **repos:** close empty template PR in row 9 ([#7888](https://github.com/dan-petty/devops-cli/issues/7888)) ([#8706](https://github.com/dan-petty/devops-cli/issues/8706)) ([78ea412](https://github.com/dan-petty/devops-cli/commit/78ea4124398c511cdfcb26c90b8b239dc76e7421))
+* **roadmap:** build resolve gold set and question_class point ([#8283](https://github.com/dan-petty/devops-cli/issues/8283)) ([#8690](https://github.com/dan-petty/devops-cli/issues/8690)) ([93dac97](https://github.com/dan-petty/devops-cli/commit/93dac97b8c963def7f4b0990ca1537c09e50845a))
+* **roadmap:** report failed refine checks in job grades ([#8197](https://github.com/dan-petty/devops-cli/issues/8197)) ([#8708](https://github.com/dan-petty/devops-cli/issues/8708)) ([e467a15](https://github.com/dan-petty/devops-cli/commit/e467a15ea418d878bb11786d7d5a3d15f495a920))
+
+
+### Bug Fixes
+
+* **cli:** stop openspec archive on unticked tasks ([#8323](https://github.com/dan-petty/devops-cli/issues/8323)) ([#8698](https://github.com/dan-petty/devops-cli/issues/8698)) ([6ed8ba2](https://github.com/dan-petty/devops-cli/commit/6ed8ba2cb71ba85f3f9f71ab191a46cbd836fed9))
+* **repos:** explain holder reason and stale cleanup in add ([#8351](https://github.com/dan-petty/devops-cli/issues/8351)) ([#8703](https://github.com/dan-petty/devops-cli/issues/8703)) ([c98f346](https://github.com/dan-petty/devops-cli/commit/c98f346832e77732e20b8941611102133492e400))
+* **roadmap:** read closed issues fresh in clear ([#7945](https://github.com/dan-petty/devops-cli/issues/7945)) ([#8707](https://github.com/dan-petty/devops-cli/issues/8707)) ([f91728a](https://github.com/dan-petty/devops-cli/commit/f91728a73c8148820692f766d08a9819965b2c0d))
+* **tests:** skip snapshot updates in workspace tripwire ([#8352](https://github.com/dan-petty/devops-cli/issues/8352)) ([#8704](https://github.com/dan-petty/devops-cli/issues/8704)) ([4f4f68d](https://github.com/dan-petty/devops-cli/commit/4f4f68d11fe9cb313505412ff2d9e619bf9c877b))
+
 ## [0.297.1](https://github.com/dan-petty/devops-cli/compare/v0.297.0...v0.297.1) (2026-12-05)
 
 
