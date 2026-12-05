@@ -107,3 +107,5 @@ The merge of the pull request that adds this record is the approval of this reco
 2026-12-03: Amended by ADR 0048, section 3: the drift lane files one issue for each fingerprint, under hard caps that are settings, and starts in RowMode plan.
 
 2026-12-04: Fact out of date: `Static Analysis` runs the pre-commit hook `docs-check` through `make lint`, not the `docs` row of `devops ci` (#8127).
+
+2026-12-05: Fact out of date: [ADR 0054](0054-zensical-builds-the-docs-site-through-github-pages.md) holds the Zensical docs site builder decision through `pages.yml` (#5254).
