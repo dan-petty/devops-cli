@@ -25,16 +25,31 @@ from devops_cli.openspec.tool import OpenSpecTool, output_of
 from devops_cli.output import print_error
 
 
-def archive_commands(change: str) -> list[list[str]]:
+def archive_commands(
+    change: str,
+    *,
+    skip_specs: bool = False,
+    json_output: bool = False,
+) -> list[list[str]]:
     """The arguments of the two `openspec` commands that archive `change`, in the order they run."""
-    return [["archive", change, "--yes"], ["validate", "--all", "--strict"]]
+    archive_argv = ["archive", change, "--yes"]
+    if skip_specs:
+        archive_argv.append("--skip-specs")
+    if json_output:
+        archive_argv.append("--json")
+    return [archive_argv, ["validate", "--all", "--strict"]]
 
 
-def plan_archive(change: str) -> list[PlannedRequest]:
+def plan_archive(
+    change: str,
+    *,
+    skip_specs: bool = False,
+    json_output: bool = False,
+) -> list[PlannedRequest]:
     """The two `openspec` commands that archive `change`, as a dry run lists them."""
     return [
         PlannedRequest(method="openspec", target=change, argv=tuple(build_openspec_cmd(*arguments)))
-        for arguments in archive_commands(change)
+        for arguments in archive_commands(change, skip_specs=skip_specs, json_output=json_output)
     ]
 
 
@@ -49,7 +64,14 @@ def _archived_folders(root: Path, change: str) -> set[str]:
     }
 
 
-def archive_change(tool: OpenSpecTool, root: Path, change: str) -> None:
+def archive_change(
+    tool: OpenSpecTool,
+    root: Path,
+    change: str,
+    *,
+    skip_specs: bool = False,
+    json_output: bool = False,
+) -> str:
     """Archive `change` in the checkout at `root`, then validate every spec and change.
 
     When a command fails, this function prints its whole output and raises `ToolExecutionError`
@@ -62,7 +84,12 @@ def archive_change(tool: OpenSpecTool, root: Path, change: str) -> None:
     source = f"{CONST_OPENSPEC_CHANGES_DIR}/{change}"
     archived_before = _archived_folders(root, change)
     failures = (MESSAGES.openspec.archive_failed, MESSAGES.openspec.archive_left_invalid)
-    for arguments, failure in zip(archive_commands(change), failures, strict=True):
+    archive_stdout = ""
+    for arguments, failure in zip(
+        archive_commands(change, skip_specs=skip_specs, json_output=json_output),
+        failures,
+        strict=True,
+    ):
         run = tool.run(arguments, root)
         if run.returncode != 0:
             print_error(output_of(run), prefix=False, safe=True)
@@ -73,9 +100,11 @@ def archive_change(tool: OpenSpecTool, root: Path, change: str) -> None:
                 tool_name=BIN_OPENSPEC,
             )
         if arguments[0] == "archive":
+            archive_stdout = run.stdout
             _check_moved(
                 root, change, source, archived_before, " ".join(build_openspec_cmd(*arguments))
             )
+    return archive_stdout
 
 
 def _check_moved(

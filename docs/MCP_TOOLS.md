@@ -96,6 +96,8 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`k8s_teardown_stack`](#k8s_teardown_stack) | `false` | Uninstall the k8s infrastructure / LLM stack and delete namespaces. |
 | [`k8s_tempo_info`](#k8s_tempo_info) | `true` | Retrieve Tempo distributed tracing HTTP API URL and OTLP trace endpoints. |
 | [`k8s_validate`](#k8s_validate) | `true` | Validate Kubernetes YAML manifests against OpenAPI schemas using Kubeconform. |
+| [`openspec_list`](#openspec_list) | `true` | List OpenSpec changes or specifications under the isolated configuration. |
+| [`openspec_validate`](#openspec_validate) | `true` | Validate OpenSpec changes and specs under the isolated configuration. |
 | [`pr_check_readiness`](#pr_check_readiness) | `false` | Validate PR merge readiness: conflicts, draft state, checks, review threads, grounding and draft readiness.  Grounding applies where the base holds openspec/changes/. The PR targets the default branch. It closes exactly one issue, an open issue of its own repository that holds a priority/* label: a roadmap item. GitHub closes that issue when the PR merges. The PR adds openspec/changes/archive/\<date\>-\<issue\>-\<slug\>/, which uv run devops openspec archive writes for that issue's change. Only that archive writes openspec/specs/ and openspec/changes/archive/. An implement pull request must have every task group ticked. |
 | [`pr_checks`](#pr_checks) | `true` | Check remote CI quality gate status on a pull request. |
 | [`pr_close`](#pr_close) | `false` | Close a pull request. |
@@ -1569,6 +1571,47 @@ Validate Kubernetes YAML manifests against OpenAPI schemas using Kubeconform.
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 | `output_format` | `string (json, table, yaml, yml)` | No | `table` | Output format type (json, table, yaml, yml). |
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
+
+### `openspec_list`
+
+List OpenSpec changes or specifications under the isolated configuration.
+
+**Annotations:** `readOnlyHint: true`
+
+**Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `specs` | `boolean` | No | `False` | List specifications instead of changes. |
+| `changes` | `boolean` | No | `False` | List active changes explicitly. |
+| `archived` | `boolean` | No | `False` | Show archived changes only. |
+| `all_items` | `boolean` | No | `False` | Show both active and archived changes. |
+| `sort` | `string` | No | - | Sort order: recent or name. |
+| `json_output` | `boolean` | No | `False` | Output listing as JSON. |
+| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
+
+### `openspec_validate`
+
+Validate OpenSpec changes and specs under the isolated configuration.
+
+**Annotations:** `readOnlyHint: true`
+
+**Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `item` | `string` | No | - | Optional change or spec name to validate. |
+| `all_items` | `boolean` | No | `False` | Validate all changes and specs. |
+| `changes` | `boolean` | No | `False` | Validate all active changes. |
+| `specs` | `boolean` | No | `False` | Validate all specifications. |
+| `archived` | `boolean` | No | `False` | Validate that archived changes have all tasks completed. |
+| `report` | `string` | No | - | Bulk report content mode: full or findings. |
+| `item_type` | `string` | No | - | Specify item type when ambiguous: change or spec. |
+| `strict` | `boolean` | No | `False` | Enable strict validation mode. |
+| `json_output` | `boolean` | No | `False` | Output validation results as JSON. |
+| `concurrency` | `integer` | No | - | Maximum concurrent validations. |
+| `no_interactive` | `boolean` | No | `False` | Disable interactive prompts. |
+| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `pr_check_readiness`
 

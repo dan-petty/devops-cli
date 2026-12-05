@@ -49,7 +49,7 @@ def test_regenerate_runs_update_under_the_isolated_profile_and_never_a_bare_upda
     tree = openspec_fake.tree("empty")
     monkeypatch.chdir(tree)
 
-    result = cli("openspec", "regenerate")
+    result = cli("openspec", "update")
 
     assert (result.exit_code, [(call.argv, call.cwd) for call in openspec_fake.calls]) == (
         0,
@@ -75,7 +75,7 @@ def test_regenerate_stops_before_it_writes_when_the_binary_is_older(
     monkeypatch.chdir(tree)
     openspec_fake.version = "1.14.3"
 
-    result = cli("openspec", "regenerate")
+    result = cli("openspec", "update")
 
     assert (
         result.exit_code,
@@ -93,7 +93,7 @@ def test_regenerate_compares_with_the_lockfile_of_the_checkout(
     printed = _locked_version(tree)
     _move_the_pin(tree, "9.9.9")
 
-    result = cli("openspec", "regenerate")
+    result = cli("openspec", "update")
 
     assert (
         result.exit_code,
@@ -112,7 +112,7 @@ def test_regenerate_stops_when_the_lockfile_pins_no_openspec(
     (tree / "package-lock.json").unlink()
     monkeypatch.chdir(tree)
 
-    result = cli("openspec", "regenerate")
+    result = cli("openspec", "update")
 
     assert (
         result.exit_code,
@@ -133,7 +133,7 @@ def test_regenerate_stops_when_the_binary_prints_no_version(
     printed = stdout.replace("locked", _locked_version(tree))
     openspec_fake.script(VERSION_ARGS, 1, printed, "")
 
-    result = cli("openspec", "regenerate")
+    result = cli("openspec", "update")
 
     assert (
         result.exit_code,
@@ -152,7 +152,7 @@ def test_regenerate_names_the_path_the_versions_and_the_hint(
     openspec_fake.version = "1.14.3"
     locked = _locked_version(tree)
 
-    result = cli("openspec", "regenerate")
+    result = cli("openspec", "update")
 
     assert (
         str(openspec_fake.bin_dir / "openspec") in result.output,
@@ -174,7 +174,7 @@ def test_regenerate_names_the_openspec_that_npm_installed(
     monkeypatch.chdir(tree)
     openspec_fake.version = "1.14.3"
 
-    result = cli("openspec", "regenerate")
+    result = cli("openspec", "update")
 
     printed = "".join(result.output.split())
     assert (
@@ -192,7 +192,7 @@ def test_regenerate_uses_the_tool_environment_and_timeout_for_the_version_run(
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "developer-config"))
     monkeypatch.chdir(openspec_fake.tree("empty"))
 
-    cli("openspec", "regenerate")
+    cli("openspec", "update")
 
     [version_call] = [call for call in openspec_fake.calls if call.argv == VERSION_ARGS]
     assert {
@@ -215,7 +215,7 @@ def test_regenerate_in_a_dry_run_writes_and_runs_nothing(
     tree = openspec_fake.tree("empty")
     monkeypatch.chdir(tree)
 
-    result = cli("--dry-run", "openspec", "regenerate")
+    result = cli("--dry-run", "openspec", "update")
 
     assert (result.exit_code, openspec_fake.calls) == (0, [])
 
@@ -332,10 +332,167 @@ def test_a_failed_validation_names_the_failing_spec_after_a_dozen_passing_ones(
 
 
 def test_the_commands_are_registered_under_openspec(cli: Cli) -> None:
-    """`devops openspec --help` lists all three commands, each as the first word of a row."""
+    """`devops openspec --help` lists all registered OpenSpec commands."""
     result = cli("openspec", "--help")
 
     assert (result.exit_code, sorted(re.findall(r"^│ (\w+) ", result.output, re.MULTILINE))) == (
         0,
-        ["archive", "new", "regenerate"],
+        ["archive", "instructions", "list", "new", "show", "status", "update", "validate"],
     )
+
+
+def test_validate_passes_flags_and_change_name_through_openspec_tool(
+    cli: Cli, openspec_fake: OpenSpecFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`devops openspec validate` forwards flags, positional item, exit code, and isolated env."""
+    tree = openspec_fake.tree("empty")
+    monkeypatch.chdir(tree)
+    openspec_fake.script(("validate", "--all", "--strict"), 3, stderr="invalid spec\n")
+    openspec_fake.script(("validate", "my-change"), 0, stdout="ok\n")
+
+    res_all = cli("openspec", "validate", "--all", "--strict")
+    assert res_all.exit_code == 3
+    assert ("validate", "--all", "--strict") in [c.argv for c in openspec_fake.calls]
+
+    res_one = cli("openspec", "validate", "my-change")
+    assert res_one.exit_code == 0
+    assert ("validate", "my-change") in [c.argv for c in openspec_fake.calls]
+
+
+def test_list_show_status_and_instructions_pass_through_unchanged(
+    cli: Cli, openspec_fake: OpenSpecFake, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """`list`, `show`, `status`, and `instructions` forward args, isolate config, and preserve output."""
+    tree = openspec_fake.tree("empty")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "developer-config"))
+    monkeypatch.chdir(tree)
+
+    payload = '{"changes":[{"name":"demo"}]}\n'
+    openspec_fake.script(("list", "--json"), 0, stdout=payload)
+    openspec_fake.script(("show", "my-change"), 0, stdout="change details\n")
+    openspec_fake.script(("status", "--change", "my-change"), 2, stderr="status err\n")
+    openspec_fake.script(("instructions", "apply", "--change", "my-change"), 0, stdout="apply\n")
+
+    res_list = cli("openspec", "list", "--json")
+    assert (res_list.exit_code, res_list.stdout) == (0, payload)
+
+    res_show = cli("openspec", "show", "my-change")
+    assert (res_show.exit_code, res_show.stdout) == (0, "change details\n")
+
+    res_status = cli("openspec", "status", "--change", "my-change")
+    assert res_status.exit_code == 2
+
+    res_instr = cli("openspec", "instructions", "apply", "--change", "my-change")
+    assert (res_instr.exit_code, res_instr.stdout) == (0, "apply\n")
+
+    for call in openspec_fake.calls:
+        assert call.env["XDG_CONFIG_HOME"] != str(tmp_path / "developer-config")
+        assert call.env["DO_NOT_TRACK"] == "1"
+        assert call.env["OPENSPEC_TELEMETRY"] == "0"
+        assert call.env["OPENSPEC_NO_UPDATE_CHECK"] == "1"
+        assert call.env["OPEN_SPEC_INTERACTIVE"] == "0"
+
+
+def test_validate_opens_no_socket(
+    cli: Cli, openspec_fake: OpenSpecFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Read pass-through entries open no network socket (#5227)."""
+    import socket
+
+    tree = openspec_fake.tree("empty")
+    monkeypatch.chdir(tree)
+    openspec_fake.script(("validate",), 0, stdout="valid\n")
+
+    def _deny_connect(*_args: Any, **_kwargs: Any) -> None:
+        raise AssertionError("network socket must not be used")
+
+    monkeypatch.setattr(socket.socket, "connect", _deny_connect)
+    res = cli("openspec", "validate")
+    assert res.exit_code == 0
+
+
+def test_update_forwards_json_and_regenerate_exits_2_with_hint(
+    cli: Cli, openspec_fake: OpenSpecFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`update --json` forwards `--force --json`; `regenerate` exits 2 pointing to `update`."""
+    tree = openspec_fake.tree("empty")
+    monkeypatch.chdir(tree)
+    openspec_fake.script(("update", "--force", "--json"), 4, stdout='{"planned":[]}\n')
+
+    res_update = cli("openspec", "update", "--json")
+    assert res_update.exit_code == 4
+    assert '{"planned":[]}' in res_update.stdout
+    assert _runs_after_the_settings(openspec_fake) == [
+        (VERSION_ARGS, tree),
+        (("update", "--force", "--json"), tree),
+    ]
+
+    before = len(openspec_fake.calls)
+    res_regen = cli("openspec", "regenerate")
+    assert res_regen.exit_code == 2
+    assert "devops openspec update" in res_regen.output
+    assert len(openspec_fake.calls) == before
+
+
+def test_archive_flags_dry_run_and_refused_no_validate(
+    cli: Cli, openspec_fake: OpenSpecFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`archive` forwards `--skip-specs` and `--json`, keeps `--yes`, and refuses `--no-validate`."""
+    import shutil
+
+    tree = openspec_fake.tree("archive-adds-a-spec")
+    monkeypatch.chdir(tree)
+
+    res_refused = cli("openspec", "archive", "1930-export-widgets", "--no-validate")
+    assert res_refused.exit_code == 2
+    assert "openspec validate --all --strict" in res_refused.output
+    assert openspec_fake.calls == []
+
+    res_dry = cli("openspec", "archive", "1930-export-widgets", "--skip-specs", "--dry-run")
+    assert res_dry.exit_code == 0
+    assert "openspec archive 1930-export-widgets --yes --skip-specs" in res_dry.output
+    assert "openspec validate --all --strict" in res_dry.output
+    assert openspec_fake.calls == []
+
+    def _move(cwd: Path) -> None:
+        src = cwd / "openspec/changes/1930-export-widgets"
+        dst = cwd / "openspec/changes/archive/2026-12-05-1930-export-widgets"
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(src, dst)
+
+    openspec_fake.script(
+        ("archive", "1930-export-widgets", "--yes", "--skip-specs", "--json"),
+        0,
+        stdout='{"archived":true}\n',
+        effect=_move,
+    )
+    res_archive = cli("openspec", "archive", "1930-export-widgets", "--skip-specs", "--json")
+    assert (res_archive.exit_code, res_archive.stdout) == (0, '{"archived":true}\n')
+    assert _runs_after_the_settings(openspec_fake) == [
+        (("archive", "1930-export-widgets", "--yes", "--skip-specs", "--json"), tree),
+        (VALIDATE_COMMAND, tree),
+    ]
+
+
+def test_new_stays_project_scaffold_and_mcp_exposes_read_only_rows(
+    cli: Cli, openspec_fake: OpenSpecFake
+) -> None:
+    """`new` keeps project form; MCP exposes read-only `openspec validate` and `openspec list`."""
+    import asyncio
+
+    from devops_cli.ai.mcp.server import mcp
+    from devops_cli.core.passthrough import REGISTRY
+    from devops_cli.openspec.tool import OpenSpecTool
+
+    res_new = cli("openspec", "new", "1234", "--title", "feat(core): demo", "--dry-run")
+    assert res_new.exit_code == 0
+    assert openspec_fake.calls == []
+
+    for verb in ("validate", "list", "show", "status", "instructions"):
+        entry = REGISTRY[f"openspec {verb}"]
+        assert entry.mode == "read"
+        assert entry.runner is OpenSpecTool.run
+
+    tools = {t.name: t for t in asyncio.run(mcp._list_tools())}
+    assert tools["openspec_validate"].annotations.read_only_hint is True
+    assert tools["openspec_list"].annotations.read_only_hint is True

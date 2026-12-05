@@ -952,11 +952,15 @@ The `vault audit-log` command SHALL carry the `no-external-request` dry-run clas
 - **THEN** the command prints in-process token audit entries normally without external requests
 
 ### Requirement: openspec-archive-regenerate-no-external-request
-The two commands `openspec archive` and `openspec regenerate` SHALL carry the `no-external-request` dry-run class, running locally without external requests.
+`openspec archive`, `openspec update`, and the read pass-through commands (`validate`, `list`, `show`, `status`, `instructions`) SHALL carry the `no-external-request` dry-run class, running locally without external requests.
 
 #### Scenario: Dry run on openspec archive
 - **WHEN** user executes `devops --dry-run openspec archive 1234-example`
 - **THEN** the command lists the two OpenSpec commands that it would run and runs none
+
+#### Scenario: Dry run on openspec update
+- **WHEN** user executes `devops --dry-run openspec update`
+- **THEN** the command lists the planned OpenSpec update command and runs none
 
 ### Requirement: test-fail-to-pass-request-plans
 The command `test fail-to-pass` SHALL carry the `request-plan` dry-run class. Under `--dry-run` the command SHALL start no process, git call included. It SHALL print the ordered requests of the replay, built by the argument builders that the replay uses, with the placeholders `<merge-base>`, `<temp-dir>` and `<changed test files>`.

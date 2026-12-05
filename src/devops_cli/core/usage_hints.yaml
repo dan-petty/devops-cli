@@ -47,13 +47,13 @@ hints:
     hint: "Did you mean: devops pr view <n>"
 
   - command_path: openspec
-    typed: validate
-    reason: other_tool
-    hint: "Use the OpenSpec CLI (`openspec validate`)."
+    typed: regenerate
+    reason: other_name
+    hint: "Did you mean: `devops openspec update`"
   - command_path: openspec
-    typed: list
-    reason: other_tool
-    hint: "Use the OpenSpec CLI (`openspec list`)."
+    typed: check
+    reason: other_name
+    hint: "Check all specs and changes with `devops openspec validate --all --strict`."
 
   - command_path: gh issue view
     typed: --search

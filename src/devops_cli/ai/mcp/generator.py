@@ -226,6 +226,40 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
         "allowed": frozenset({"reviews_dir", "status", "dry_run"}),
         "required": frozenset(),
     },
+    # No `store`: read-only OpenSpec commands operate on the local workspace (#5227).
+    ("openspec", "validate"): {
+        "allowed": frozenset(
+            {
+                "item",
+                "all_items",
+                "changes",
+                "specs",
+                "archived",
+                "report",
+                "item_type",
+                "strict",
+                "json_output",
+                "concurrency",
+                "no_interactive",
+                "dry_run",
+            }
+        ),
+        "required": frozenset(),
+    },
+    ("openspec", "list"): {
+        "allowed": frozenset(
+            {
+                "specs",
+                "changes",
+                "archived",
+                "all_items",
+                "sort",
+                "json_output",
+                "dry_run",
+            }
+        ),
+        "required": frozenset(),
+    },
     # No `out`: a path that the model gives would make the command write a file (#3235).
     ("tf", "plan"): {
         "allowed": frozenset({"directory", "var_file", "destroy", "dry_run"}),

@@ -33,7 +33,22 @@ from devops_cli.commands.openspec import (
     archive as openspec_archive_cmd,
 )
 from devops_cli.commands.openspec import (
-    regenerate as openspec_regenerate_cmd,
+    instructions as openspec_instructions_cmd,
+)
+from devops_cli.commands.openspec import (
+    list_items as openspec_list_cmd,
+)
+from devops_cli.commands.openspec import (
+    show as openspec_show_cmd,
+)
+from devops_cli.commands.openspec import (
+    status as openspec_status_cmd,
+)
+from devops_cli.commands.openspec import (
+    update as openspec_update_cmd,
+)
+from devops_cli.commands.openspec import (
+    validate as openspec_validate_cmd,
 )
 from devops_cli.commands.workspace import (
     add as workspace_add_cmd,
@@ -69,9 +84,14 @@ COMMANDS_TO_CLASSIFY = [
     # Docs (2)
     (docs_check_cmd, "no-external-request"),
     (docs_generate_cmd, "no-external-request"),
-    # OpenSpec (3)
+    # OpenSpec (7)
     (openspec_archive_cmd, "no-external-request"),
-    (openspec_regenerate_cmd, "no-external-request"),
+    (openspec_instructions_cmd, "no-external-request"),
+    (openspec_list_cmd, "no-external-request"),
+    (openspec_show_cmd, "no-external-request"),
+    (openspec_status_cmd, "no-external-request"),
+    (openspec_update_cmd, "no-external-request"),
+    (openspec_validate_cmd, "no-external-request"),
     # Workspace (5)
     (workspace_add_cmd, "no-external-request"),
     (workspace_clean_cmd, "no-external-request"),
