@@ -141,7 +141,7 @@ The policy SHALL refuse a Job with `envFrom`, on a `CREATE` and on an `UPDATE`. 
 - **THEN** the policy refuses the `CREATE` and the `UPDATE` of each, with the message of the `envFrom` rule alone
 
 ### Requirement: The policy keeps a Job of the Service from reaching beyond its pod
-The policy SHALL refuse a Job unless `app.kubernetes.io/name` on its pod template is `devops-cli-job`, a non-stage pod sets `app.kubernetes.io/component` neither to `roadmap-stage` nor to `project-review`, the pod sets `priorityClassName: batch`, the pod sets no `nodeName` or `imagePullSecrets`, the container sets no `command`, the Job sets no `manualSelector`, and `completions` and `parallelism` are 1 or unset.
+The policy SHALL refuse a Job unless `app.kubernetes.io/name` on its pod template is `devops-cli-job`, a non-stage pod sets `app.kubernetes.io/component` neither to `roadmap-stage`, `project-review` nor `grade-check`, the pod sets `priorityClassName: batch`, the pod sets no `nodeName` or `imagePullSecrets`, the container sets no `command`, the Job sets no `manualSelector`, and `completions` and `parallelism` are 1 or unset.
 
 #### Scenario: A pod with the label of the Service
 - **WHEN** the Job from the template changes the label `app.kubernetes.io/name` of its pod to `roadmap-service`, to the name of another pod, or removes the labels
@@ -156,8 +156,12 @@ The policy SHALL refuse a Job unless `app.kubernetes.io/name` on its pod templat
 - **THEN** the policy admits the Job
 
 #### Scenario: A non-stage Job with component project-review
-- **WHEN** `tests/k8s/test_k8s_priority_classes.py` checks a non-stage Job rule where pod label `app.kubernetes.io/component` is `project-review`
-- **THEN** the policy expression refuses the Job with the pod label rule
+- **WHEN** the Job from the template sets the pod label `app.kubernetes.io/component: project-review` and is not a stage Job
+- **THEN** the policy refuses the Job with the pod label rule
+
+#### Scenario: A non-stage Job with component grade-check
+- **WHEN** after the release and the sync of Application `devops`, an agent runs `kubectl create --dry-run=server --as=system:serviceaccount:devops:roadmap-service -n devops -f <job>` for a Job whose pod template sets `app.kubernetes.io/name: devops-cli-job` and `app.kubernetes.io/component: grade-check`
+- **THEN** the API server refuses the Job, and the message of the pod label rule names `grade-check`
 
 #### Scenario: Stage and implement Jobs stay admitted
 - **WHEN** stage and implement Jobs set `priorityClassName: batch` and valid labels
