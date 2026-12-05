@@ -93,10 +93,11 @@ def model_call_error(
     status = exc.status_code if isinstance(exc, ModelHTTPError) else None
     if isinstance(exc, ModelQuotaExceededError):
         return spent_key_error(status or PAYMENT_REQUIRED)
-    if isinstance(exc, ModelHTTPError) and exc.status_code in KEY_STOP_STATUSES:
-        return spend_limit_error(exc.status_code, exc.body) or AICredentialsError(
-            f"The model refused the key (HTTP {exc.status_code})."
-        )
+    if isinstance(exc, ModelHTTPError):
+        if (spent := spend_limit_error(exc.status_code, exc.body)) is not None:
+            return spent
+        if exc.status_code in KEY_STOP_STATUSES:
+            return AICredentialsError(f"The model refused the key (HTTP {exc.status_code}).")
     call = f", call {call_index}" if call_index is not None else ""
     return AIClientError(
         f"{subject} model call failed ({type(exc).__name__}{_transport_cause(exc)}{call}).",

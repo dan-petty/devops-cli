@@ -45,6 +45,7 @@ Notes on the table:
 - When refine needs a decision from the owner, it posts one owner-question frame for the first open question. The record keys `owner_question.hash` and `owner_question.text` store the question hash and text. An item with the same question hash links to the existing frame. A trusted reply records `owner_question.answer` and resumes the item.
 - Each Service job logs one result line for each attempt. [The job success page](roadmap/job-success.md) gives the success ratio of each job, the job grades with the action of each grade, and the 80% rule that a job meets before its caps go down for cost. `devops roadmap eval grades` prints the grade of each job.
 - The decision model routes roadmap choices through rules and a resolver chain ([the decision points page](roadmap/decision-points.md), [ADR 0044](adr/0044-the-decision-model-holds-rules-and-a-resolver-chain.md)).
+- Daily gateway tag budgets bound spend by tool and repository ([the model budget page](roadmap/model-budget.md)).
 
 ## The transitions
 

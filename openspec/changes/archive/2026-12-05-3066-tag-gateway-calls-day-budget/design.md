@@ -1,0 +1,6 @@
+# Design: Gateway Request Tags & Budget Wait (#3066)
+
+- **Header format verified live**: Probed `ghcr.io/berriai/litellm:1.112.2` on the gateway with an ephemeral tag budget (`max_budget: 1e-7`, `budget_duration: 1d`): comma-separated `x-litellm-tags: devops-cli,<repo>` enforces the tag budget immediately and returns HTTP `422` with `{"error": {"type": "budget_exceeded", ...}}`.
+- **Call-site classification**: `spend_limit_error(status, body)` checks for `budget_exceeded` first (before status gating on `KEY_STOP_STATUSES`) so HTTP `422` and any other status classify identically in `base.py`, `openai.py`, `claude.py`, `gateway.py`, `agent_run.py`, and `stage_job_phases.py`.
+- **Error message & log rule**: `ERRORS.ai.gateway_budget_spend_limit` contains no digit and no key, states that the gateway budget is spent and resets at the end of its period, and is matched by `_SPEND_LIMIT` in `src/devops_cli/roadmap/failure.py`.
+- **No false stop on items**: `refine` already aborts the round on `AICredentialsError` (`AIKeySpendLimitError`) without touching `refine.tries` or item status; `agent_implement` exits without calling `report.stop`, and `implement_submit._report` avoids setting `implement.stopped` / `status/blocked` when a Job ended from `gateway_budget_spend_limit`.

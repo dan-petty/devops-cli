@@ -372,6 +372,8 @@ def fetch_model_info(
             "The LLM gateway", has_key=bool(api_key), status=resp.status_code
         )
     if resp.status_code >= 400:
+        if (spent := spend_limit_error(resp.status_code, resp.text)) is not None:
+            raise spent
         return None
     try:
         data = resp.json().get("data", [])

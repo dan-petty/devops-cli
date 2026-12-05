@@ -242,3 +242,39 @@ def test_the_finding_names_the_issue_and_the_cue(tmp_path: Path) -> None:
     )
 
     assert check_stale_issue_cues(tmp_path, [_ACTIVE]) == ['docs/TESTING.md:1: #2162 with "until"']
+
+
+def test_adr_with_status_history_entry_for_issue_allows_frozen_body_cue(tmp_path: Path) -> None:
+    """An accepted ADR whose immutable body names a delivered issue passes once Status History
+    records that the fact is out of date (#3066)."""
+    from devops_cli.docs.stale_issue import check_stale_issue_cues
+
+    _write(
+        tmp_path,
+        "docs/adr/0028-sample.md",
+        "---\nstatus: accepted\n---\n\n# Sample ADR\n\n"
+        "- #2162 parks a change until baseline passes.\n\n"
+        "## Status History\n\n"
+        "2026-12-05: Fact out of date: #2162 landed (#2162).\n",
+    )
+
+    assert check_stale_issue_cues(tmp_path, [_ACTIVE]) == []
+
+
+def test_adr_with_unrelated_status_history_still_fails_body_cue(tmp_path: Path) -> None:
+    """A Status History section that does not record the delivered issue still flags the body
+    cue (#3066)."""
+    from devops_cli.docs.stale_issue import check_stale_issue_cues
+
+    _write(
+        tmp_path,
+        "docs/adr/0028-sample.md",
+        "---\nstatus: accepted\n---\n\n# Sample ADR\n\n"
+        "- #2162 parks a change until baseline passes.\n\n"
+        "## Status History\n\n"
+        "2026-12-01: Fact out of date: #9999 changed something else (#9999).\n",
+    )
+
+    assert check_stale_issue_cues(tmp_path, [_ACTIVE]) == [
+        'docs/adr/0028-sample.md:7: #2162 with "until"'
+    ]

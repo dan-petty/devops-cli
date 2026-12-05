@@ -32,6 +32,7 @@ from devops_cli.git.worktree_inventory import git_message
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.adr import adr_of
 from devops_cli.roadmap.planned import folders_by_issue
+from devops_cli.roadmap.step_files import section_text
 from devops_cli.security.sanitizer import mask_secrets
 
 # The cues that say an issue is still open. A cue with `{issue}` counts only next to that number.
@@ -107,6 +108,16 @@ def _scanned_documents(root_dir: Path) -> list[Path]:
     )
 
 
+def _adr_history_recorded_issues(text: str, delivered: set[int]) -> set[int]:
+    """Delivered issues recorded in an ADR's `Status History` section without a pending cue."""
+    history = section_text(text, frozenset({"status history"}))
+    if not history:
+        return set()
+    cited = {int(match.group(1)) for match in _ISSUE_REFERENCE.finditer(history)}
+    cued_in_history = {issue for _, issue, _ in _stale_lines(history, delivered)}
+    return (cited & delivered) - cued_in_history
+
+
 def check_stale_issue_cues(root_dir: Path, added_paths: Iterable[str]) -> list[str]:
     """One `<path>:<line>: #<issue> with "<cue>"` finding per stale sentence of a scanned document.
 
@@ -115,15 +126,22 @@ def check_stale_issue_cues(root_dir: Path, added_paths: Iterable[str]) -> list[s
     delivered = _delivered_issues(added_paths)
     if not delivered:
         return []
+    adr_in_force = set(_adr_paths_in_force(root_dir))
     findings: list[str] = []
     for path in _scanned_documents(root_dir):
         if not path.is_file():
             continue
         relative = path.relative_to(root_dir).as_posix()
         text = path.read_text(encoding="utf-8")
+        # Accepted ADRs freeze their body by hash; Status History records delivered facts.
+        target_issues = (
+            delivered - _adr_history_recorded_issues(text, delivered)
+            if path in adr_in_force
+            else delivered
+        )
         findings.extend(
             f'{relative}:{line}: #{issue} with "{cue}"'
-            for line, issue, cue in _stale_lines(text, delivered)
+            for line, issue, cue in _stale_lines(text, target_issues)
         )
     return findings
 

@@ -278,7 +278,10 @@ def _text_around(template: str, *fields: str) -> str:
 # The error of a provider key that reached its spend limit (#6821), from its message, so the rule
 # cannot drift from it. The raw text of the provider is no rule: the log of an implement Job can
 # hold it in a test or a plan.
-_SPEND_LIMIT: Final[str] = _text_around(ERRORS.ai.provider_key_spend_limit, "status")
+_SPEND_LIMIT: Final[str] = (
+    rf"{_text_around(ERRORS.ai.provider_key_spend_limit, 'status')}"
+    rf"|{re.escape(ERRORS.ai.gateway_budget_spend_limit)}"
+)
 
 
 # A thread or process start that the host refused for a local command (#8036). Git and Python word

@@ -16,6 +16,9 @@ class AIErrorMessages:
         "The provider key reached its spend limit (HTTP {status}). A person raises the spend "
         "limit of the key at the provider, or changes the key."
     )
+    gateway_budget_spend_limit: str = (
+        "The gateway budget is spent and resets at the end of its period."
+    )
     unsupported_provider: str = "Unsupported AI provider '{provider}'."
     unknown_benchmark_type: str = "Unknown benchmark type '{value}': use one of {choices}."
     benchmark_corpus_conflict: str = (

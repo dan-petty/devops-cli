@@ -118,7 +118,7 @@ from devops_cli.k8s.cluster_job import (
     runner_job_name,
 )
 from devops_cli.k8s.cluster_job_api import ClusterJob, ClusterJobs, JobState, PodEnd
-from devops_cli.lang import MESSAGES
+from devops_cli.lang import ERRORS, MESSAGES
 from devops_cli.roadmap.claim import claimed_by, service_claim, service_release
 from devops_cli.roadmap.failure import (
     FailureClass,
@@ -453,7 +453,9 @@ def _report(
     service_release(store, item.number, marks)
     if stops and failure is not None:
         item = _fresh(store, item.number, repo=repo)
-        if _settles_as_stop(item):
+        if failure is FailureClass.SPEND_LIMIT and ERRORS.ai.gateway_budget_spend_limit in log:
+            write_status(store, item, StatusFacts(plan_merged=plan_merged(item, planned)))
+        elif _settles_as_stop(item):
             write_status(
                 store,
                 item,
