@@ -11,8 +11,8 @@ tests:
     promql_expr_test:
       - panel: "Plans per Day"
         ref_id: A
-        variables: { __interval: 1d, job: roadmap-service, repo: dan-petty/devops-cli }
-        expr: 'sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__interval]))'
+        variables: { __interval: 1d, job: roadmap-service, repo: dan-petty/devops-cli, __range: 24h }
+        expr: '(sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__interval]))) and on (repo) topk(1, sum_over_time((sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__interval])))[$__range:$__interval] @ end()))'
         eval_time: 48h
         exp_samples:
           - labels: '{repo="dan-petty/devops-cli"}'
@@ -111,8 +111,8 @@ tests:
             value: 3
       - panel: "Steward Row Runs by Result"
         ref_id: A
-        variables: { __interval: 2h, job: roadmap-service, repo: dan-petty/devops-cli }
-        expr: 'sum by (row, result) (increase(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo",row=~"resolve|split"}[$__interval]))'
+        variables: { __interval: 2h, job: roadmap-service, repo: dan-petty/devops-cli, __range: 24h }
+        expr: '(sum by (row, result) (increase(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo",row=~"resolve|split"}[$__interval]))) and on (row, result) topk(1, sum_over_time((sum by (row, result) (increase(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo",row=~"resolve|split"}[$__interval])))[$__range:$__interval] @ end()))'
         eval_time: 2h
         exp_samples:
           - labels: '{row="resolve", result="success"}'

@@ -86,8 +86,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -100,7 +100,92 @@
           },
           "unit": "s"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          }
+        ]
       },
       "id": 62,
       "options": {
@@ -286,8 +371,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -304,31 +389,55 @@
         "overrides": [
           {
             "matcher": {
-              "id": "byName",
-              "options": "limit (100 %)"
+              "id": "byFrameRefID",
+              "options": "A"
             },
             "properties": [
               {
-                "id": "custom.drawStyle",
-                "value": "line"
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "red",
+                  "mode": "fixed"
+                }
               },
               {
                 "id": "custom.lineStyle",
                 "value": {
                   "dash": [
-                    2,
-                    2
+                    0,
+                    10
                   ],
-                  "fill": "dash"
+                  "fill": "dot"
                 }
               },
               {
                 "id": "custom.lineWidth",
-                "value": 1
-              },
-              {
-                "id": "custom.fillOpacity",
-                "value": 0
+                "value": 1.0
               }
             ]
           }
@@ -955,12 +1064,12 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "The GitHub core requests in each hour that cost quota, by job, beside the answers 304 that cost no quota (free (304)) and the hourly budget of the Service (Service budget limit, dashed). Only the requests of roadmap-service count in this budget. A stage Job (job roadmap-stage) counts its requests in a budget of its own, roadmap.stage.github_requests_per_hour (#4559). The Service and the cluster Jobs act as one GitHub App and share the rate limit of its installation, and a workstation (job devops-cli) uses the token of its person. Each attempt counts, and each retry counts again. Each bar is the hour before its time (Min interval 1h). Metric: devops_cli_github_requests_total, resource core. Approximate: increase() needs two samples of a series inside its window, and delta points from one process can arrive out of order (#792), so a count can come out low.",
+      "description": "The GitHub core requests in each hour that cost quota, by job, beside the hourly budget of the Service (Service budget limit, dotted). Only the requests of roadmap-service count in this budget. A stage Job (job roadmap-stage) counts its requests in a budget of its own, roadmap.stage.github_requests_per_hour (#4559). The Service and the cluster Jobs act as one GitHub App and share the rate limit of its installation, and a workstation (job devops-cli) uses the token of its person. Each attempt counts, and each retry counts again. Each bar is the hour before its time (Min interval 1h). Metric: devops_cli_github_requests_total, resource core. Approximate: increase() needs two samples of a series inside its window, and delta points from one process can arrive out of order (#792), so a count can come out low. The lines show the 2 jobs with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692).",
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -978,27 +1087,118 @@
         "overrides": [
           {
             "matcher": {
-              "id": "byName",
-              "options": "Service budget limit"
+              "id": "byFrameRefID",
+              "options": "A"
             },
             "properties": [
               {
-                "id": "custom.drawStyle",
-                "value": "line"
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
               },
               {
                 "id": "custom.lineStyle",
                 "value": {
                   "dash": [
-                    2,
-                    2
+                    10,
+                    10
                   ],
                   "fill": "dash"
                 }
               },
               {
                 "id": "custom.lineWidth",
-                "value": 1
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "D"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "red",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    0,
+                    10
+                  ],
+                  "fill": "dot"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.0
+              },
+              {
+                "id": "custom.drawStyle",
+                "value": "line"
               },
               {
                 "id": "custom.fillOpacity",
@@ -1027,7 +1227,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "round(sum by (job) (increase(devops_cli_github_requests_total{job=~\"$job\",resource=\"core\",status!=\"304\"}[$__interval])))",
+          "expr": "(round(sum by (job) (increase(devops_cli_github_requests_total{job=~\"$job\",resource=\"core\",status!=\"304\"}[$__interval])))) and on (job) topk(1, sum_over_time((round(sum by (job) (increase(devops_cli_github_requests_total{job=~\"$job\",resource=\"core\",status!=\"304\"}[$__interval]))))[$__range:$__interval] @ end()))",
           "refId": "A",
           "legendFormat": "{{job}}"
         },
@@ -1036,9 +1236,18 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "round(sum(increase(devops_cli_github_requests_total{job=~\"$job\",resource=\"core\",status=\"304\"}[$__interval])))",
+          "expr": "(round(sum by (job) (increase(devops_cli_github_requests_total{job=~\"$job\",resource=\"core\",status!=\"304\"}[$__interval])))) and on (job) (topk(2, sum_over_time((round(sum by (job) (increase(devops_cli_github_requests_total{job=~\"$job\",resource=\"core\",status!=\"304\"}[$__interval]))))[$__range:$__interval] @ end())) unless on (job) topk(1, sum_over_time((round(sum by (job) (increase(devops_cli_github_requests_total{job=~\"$job\",resource=\"core\",status!=\"304\"}[$__interval]))))[$__range:$__interval] @ end())))",
           "refId": "B",
-          "legendFormat": "free (304)"
+          "legendFormat": "{{job}}"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((round(sum by (job) (increase(devops_cli_github_requests_total{job=~\"$job\",resource=\"core\",status!=\"304\"}[$__interval])))) unless on (job) topk(2, sum_over_time((round(sum by (job) (increase(devops_cli_github_requests_total{job=~\"$job\",resource=\"core\",status!=\"304\"}[$__interval]))))[$__range:$__interval] @ end())))",
+          "refId": "C",
+          "legendFormat": "Other"
         },
         {
           "datasource": {
@@ -1046,7 +1255,7 @@
             "uid": "prometheus"
           },
           "expr": "max(last_over_time(devops_cli_service_budget_limit_requests{job=~\"$job\"}[$__interval]))",
-          "refId": "C",
+          "refId": "D",
           "legendFormat": "Service budget limit"
         }
       ],
@@ -1069,8 +1278,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -1085,7 +1294,92 @@
           "unit": "short",
           "min": 0
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          }
+        ]
       },
       "id": 66,
       "options": {
@@ -1106,9 +1400,18 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "round(sum by (resource) (increase(devops_cli_github_requests_total{job=~\"$job\",resource=~\"graphql|search\",status!=\"304\"}[$__interval])))",
+          "expr": "round(sum(increase(devops_cli_github_requests_total{job=~\"$job\",resource=\"graphql\",status!=\"304\"}[$__interval])))",
           "refId": "A",
-          "legendFormat": "{{resource}}"
+          "legendFormat": "graphql"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "round(sum(increase(devops_cli_github_requests_total{job=~\"$job\",resource=\"search\",status!=\"304\"}[$__interval])))",
+          "refId": "B",
+          "legendFormat": "search"
         },
         {
           "datasource": {
@@ -1116,7 +1419,7 @@
             "uid": "prometheus"
           },
           "expr": "round(sum(increase(devops_cli_github_requests_total{job=~\"$job\",resource!~\"core|graphql|search\",status!=\"304\"}[$__interval])))",
-          "refId": "B",
+          "refId": "C",
           "legendFormat": "Other"
         }
       ],
@@ -1178,8 +1481,61 @@
       "type": "stat",
       "gridPos": {
         "h": 8,
-        "w": 6,
+        "w": 3,
         "x": 0,
+        "y": 58
+      }
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "The GitHub core answers 304 (Not Modified) in the time range: a conditional request that got the cached answer and cost no quota. Metric: devops_cli_github_requests_total.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "id": 68,
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "round(sum(increase(devops_cli_github_requests_total{job=~\"$job\",resource=\"core\",status=\"304\"}[$__range])))",
+          "refId": "A",
+          "legendFormat": "free (304)",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "title": "Free answers: 304 count in the range",
+      "type": "stat",
+      "gridPos": {
+        "h": 8,
+        "w": 3,
+        "x": 3,
         "y": 58
       }
     },
@@ -1296,12 +1652,12 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "The GraphQL points in each hour that GitHub reported in the rateLimit field of each answer, by job, beside the hourly limit of a token, 5,000 points (dashed). A GitHub App installation can have a higher limit. One query can cost many points, so the count of graphql requests does not show this cost. Each bar is the hour before its time (Min interval 1h). Metric: devops_cli_github_graphql_points_total. Approximate: increase() needs two samples of a series inside its window, and delta points from one process can arrive out of order (#792), so a count can come out low.",
+      "description": "The GraphQL points in each hour that GitHub reported in the rateLimit field of each answer, by job, beside the hourly limit of a token, 5,000 points (dotted). A GitHub App installation can have a higher limit. One query can cost many points, so the count of graphql requests does not show this cost. Each bar is the hour before its time (Min interval 1h). Metric: devops_cli_github_graphql_points_total. Approximate: increase() needs two samples of a series inside its window, and delta points from one process can arrive out of order (#792), so a count can come out low. The lines show the 2 jobs with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692).",
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -1319,27 +1675,118 @@
         "overrides": [
           {
             "matcher": {
-              "id": "byName",
-              "options": "limit per token (5,000)"
+              "id": "byFrameRefID",
+              "options": "A"
             },
             "properties": [
               {
-                "id": "custom.drawStyle",
-                "value": "line"
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
               },
               {
                 "id": "custom.lineStyle",
                 "value": {
                   "dash": [
-                    2,
-                    2
+                    10,
+                    10
                   ],
                   "fill": "dash"
                 }
               },
               {
                 "id": "custom.lineWidth",
-                "value": 1
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "D"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "red",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    0,
+                    10
+                  ],
+                  "fill": "dot"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.0
+              },
+              {
+                "id": "custom.drawStyle",
+                "value": "line"
               },
               {
                 "id": "custom.fillOpacity",
@@ -1368,7 +1815,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "round(sum by (job) (increase(devops_cli_github_graphql_points_total{job=~\"$job\"}[$__interval])))",
+          "expr": "(round(sum by (job) (increase(devops_cli_github_graphql_points_total{job=~\"$job\"}[$__interval])))) and on (job) topk(1, sum_over_time((round(sum by (job) (increase(devops_cli_github_graphql_points_total{job=~\"$job\"}[$__interval]))))[$__range:$__interval] @ end()))",
           "refId": "A",
           "legendFormat": "{{job}}"
         },
@@ -1377,8 +1824,26 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "vector(5000)",
+          "expr": "(round(sum by (job) (increase(devops_cli_github_graphql_points_total{job=~\"$job\"}[$__interval])))) and on (job) (topk(2, sum_over_time((round(sum by (job) (increase(devops_cli_github_graphql_points_total{job=~\"$job\"}[$__interval]))))[$__range:$__interval] @ end())) unless on (job) topk(1, sum_over_time((round(sum by (job) (increase(devops_cli_github_graphql_points_total{job=~\"$job\"}[$__interval]))))[$__range:$__interval] @ end())))",
           "refId": "B",
+          "legendFormat": "{{job}}"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((round(sum by (job) (increase(devops_cli_github_graphql_points_total{job=~\"$job\"}[$__interval])))) unless on (job) topk(2, sum_over_time((round(sum by (job) (increase(devops_cli_github_graphql_points_total{job=~\"$job\"}[$__interval]))))[$__range:$__interval] @ end())))",
+          "refId": "C",
+          "legendFormat": "Other"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "vector(5000)",
+          "refId": "D",
           "legendFormat": "limit per token (5,000)"
         }
       ],
@@ -1397,12 +1862,12 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Count of outdated dependencies reported by Renovate, grouped by repository and package manager. Metric: devops_cli_dependencies_outdated.",
+      "description": "Count of outdated dependencies reported by Renovate, grouped by repository and package manager. Metric: devops_cli_dependencies_outdated. The lines show the 2 repository and manager pairs with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692).",
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -1416,7 +1881,92 @@
           "unit": "short",
           "min": 0
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -1443,9 +1993,27 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (repository, manager) (last_over_time(devops_cli_dependencies_outdated{job=~\"$job\"}[$__rate_interval]))",
+          "expr": "(max by (repository, manager) (last_over_time(devops_cli_dependencies_outdated{job=~\"$job\"}[$__rate_interval]))) and on (repository, manager) topk(1, sum_over_time((max by (repository, manager) (last_over_time(devops_cli_dependencies_outdated{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end()))",
           "legendFormat": "{{repository}} ({{manager}})",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(max by (repository, manager) (last_over_time(devops_cli_dependencies_outdated{job=~\"$job\"}[$__rate_interval]))) and on (repository, manager) (topk(2, sum_over_time((max by (repository, manager) (last_over_time(devops_cli_dependencies_outdated{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end())) unless on (repository, manager) topk(1, sum_over_time((max by (repository, manager) (last_over_time(devops_cli_dependencies_outdated{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end())))",
+          "legendFormat": "{{repository}} ({{manager}})",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((max by (repository, manager) (last_over_time(devops_cli_dependencies_outdated{job=~\"$job\"}[$__rate_interval]))) unless on (repository, manager) topk(2, sum_over_time((max by (repository, manager) (last_over_time(devops_cli_dependencies_outdated{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end())))",
+          "legendFormat": "Other",
+          "refId": "C"
         }
       ],
       "title": "Outdated dependencies by repository and manager",
@@ -1456,41 +2024,136 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "GitHub API rate-limit ceiling and spend in the active window, by resource, from the response headers and /rate_limit refresh answers. Reads gauges via last_over_time over $__rate_interval. Metrics: devops_cli_github_rate_limit_used and devops_cli_github_rate_limit_limit.",
+      "description": "The share of the GitHub API rate limit used in the active window, by resource, from the response headers and /rate_limit refresh answers. Reads gauges via last_over_time over $__rate_interval, and divides the use of each job by the limit of the same job, then shows the highest share of a job. Metrics: devops_cli_github_rate_limit_used divided by devops_cli_github_rate_limit_limit. The lines show the 2 resources with the largest values in the time range, and Other shows the highest share of the rest, as on the Service dashboard (#8692).",
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
-            "axisLabel": "Requests or points",
+            "axisLabel": "Share of the limit (%)",
             "drawStyle": "line",
             "fillOpacity": 0,
             "lineInterpolation": "linear",
             "lineWidth": 1,
             "showPoints": "never"
           },
-          "unit": "short",
+          "unit": "percentunit",
           "min": 0
         },
         "overrides": [
           {
             "matcher": {
-              "id": "byRegexp",
-              "options": ".* limit$"
+              "id": "byFrameRefID",
+              "options": "A"
             },
             "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              },
               {
                 "id": "custom.lineStyle",
                 "value": {
                   "dash": [
-                    2,
-                    2
+                    10,
+                    10
                   ],
                   "fill": "dash"
                 }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "D"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "red",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    0,
+                    10
+                  ],
+                  "fill": "dot"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.0
               }
             ]
           }
@@ -1517,21 +2180,39 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~\"$job\"}[$__rate_interval]))",
+          "expr": "(max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~\"$job\"}[$__rate_interval]) / last_over_time(devops_cli_github_rate_limit_limit{job=~\"$job\"}[$__rate_interval]))) and on (resource) topk(1, sum_over_time((max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~\"$job\"}[$__rate_interval]) / last_over_time(devops_cli_github_rate_limit_limit{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end()))",
           "refId": "A",
-          "legendFormat": "{{resource}} used"
+          "legendFormat": "{{resource}}"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (resource) (last_over_time(devops_cli_github_rate_limit_limit{job=~\"$job\"}[$__rate_interval]))",
+          "expr": "(max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~\"$job\"}[$__rate_interval]) / last_over_time(devops_cli_github_rate_limit_limit{job=~\"$job\"}[$__rate_interval]))) and on (resource) (topk(2, sum_over_time((max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~\"$job\"}[$__rate_interval]) / last_over_time(devops_cli_github_rate_limit_limit{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end())) unless on (resource) topk(1, sum_over_time((max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~\"$job\"}[$__rate_interval]) / last_over_time(devops_cli_github_rate_limit_limit{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end())))",
           "refId": "B",
-          "legendFormat": "{{resource}} limit"
+          "legendFormat": "{{resource}}"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max((max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~\"$job\"}[$__rate_interval]) / last_over_time(devops_cli_github_rate_limit_limit{job=~\"$job\"}[$__rate_interval]))) unless on (resource) topk(2, sum_over_time((max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~\"$job\"}[$__rate_interval]) / last_over_time(devops_cli_github_rate_limit_limit{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end())))",
+          "refId": "C",
+          "legendFormat": "Other"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "vector(1)",
+          "refId": "D",
+          "legendFormat": "limit (100 %)"
         }
       ],
-      "title": "GitHub rate limit: used and limit by resource",
+      "title": "GitHub rate limit: share used by resource",
       "type": "timeseries",
       "gridPos": {
         "h": 8,

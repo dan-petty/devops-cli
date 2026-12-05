@@ -550,12 +550,12 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "The LLM spend in each hour, by hosted provider and model, such as openrouter, anthropic and gemini. Each bar is the hour before its time (Min interval 1h), and the bars of one hour stack to the bar of Spend: USD per hour. A call through the gateway comes from the gateway's spend counter `litellm_spend_metric_total`, by its `api_provider` and deployment model. A call that did not go through the gateway comes from devops-cli's `devops_cli_ai_spend_usd_total{provider!=\"gateway\"}`, by provider and model (#4724, #5914). A model with no spend in an hour has no bar, so a local model shows no bar. The direct part is approximate: increase() needs two samples of a series inside its window, and delta points from one process can arrive out of order (#792), so a count can come out low.",
+      "description": "The LLM spend in each hour, by hosted provider and model, such as openrouter, anthropic and gemini. Each bar is the hour before its time (Min interval 1h), and the bars of one hour stack to the bar of Spend: USD per hour. A call through the gateway comes from the gateway's spend counter `litellm_spend_metric_total`, by its `api_provider` and deployment model. A call that did not go through the gateway comes from devops-cli's `devops_cli_ai_spend_usd_total{provider!=\"gateway\"}`, by provider and model (#4724, #5914). A model with no spend in an hour has no bar, so a local model shows no bar. The direct part is approximate: increase() needs two samples of a series inside its window, and delta points from one process can arrive out of order (#792), so a count can come out low. The lines show the 2 provider and model pairs with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692).",
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -574,7 +574,92 @@
           "min": 0,
           "unit": "currencyUSD"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -597,8 +682,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (api_provider, model) (increase(litellm_spend_metric_total[$__interval])) > 0",
-          "legendFormat": "{{api_provider}}: {{model}}",
+          "expr": "(sum by (provider, model) (label_replace(sum by (api_provider, model) (increase(litellm_spend_metric_total[$__interval])), \"provider\", \"$1\", \"api_provider\", \"(.*)\") or sum by (provider, model) (increase(devops_cli_ai_spend_usd_total{provider!=\"gateway\"}[$__interval]))) > 0) and on (provider, model) topk(1, sum_over_time((sum by (provider, model) (label_replace(sum by (api_provider, model) (increase(litellm_spend_metric_total[$__interval])), \"provider\", \"$1\", \"api_provider\", \"(.*)\") or sum by (provider, model) (increase(devops_cli_ai_spend_usd_total{provider!=\"gateway\"}[$__interval]))) > 0)[$__range:$__interval] @ end()))",
+          "legendFormat": "{{provider}}: {{model}}",
           "refId": "A"
         },
         {
@@ -606,9 +691,18 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (provider, model) (increase(devops_cli_ai_spend_usd_total{provider!=\"gateway\"}[$__interval])) > 0",
+          "expr": "(sum by (provider, model) (label_replace(sum by (api_provider, model) (increase(litellm_spend_metric_total[$__interval])), \"provider\", \"$1\", \"api_provider\", \"(.*)\") or sum by (provider, model) (increase(devops_cli_ai_spend_usd_total{provider!=\"gateway\"}[$__interval]))) > 0) and on (provider, model) (topk(2, sum_over_time((sum by (provider, model) (label_replace(sum by (api_provider, model) (increase(litellm_spend_metric_total[$__interval])), \"provider\", \"$1\", \"api_provider\", \"(.*)\") or sum by (provider, model) (increase(devops_cli_ai_spend_usd_total{provider!=\"gateway\"}[$__interval]))) > 0)[$__range:$__interval] @ end())) unless on (provider, model) topk(1, sum_over_time((sum by (provider, model) (label_replace(sum by (api_provider, model) (increase(litellm_spend_metric_total[$__interval])), \"provider\", \"$1\", \"api_provider\", \"(.*)\") or sum by (provider, model) (increase(devops_cli_ai_spend_usd_total{provider!=\"gateway\"}[$__interval]))) > 0)[$__range:$__interval] @ end())))",
           "legendFormat": "{{provider}}: {{model}}",
           "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((sum by (provider, model) (label_replace(sum by (api_provider, model) (increase(litellm_spend_metric_total[$__interval])), \"provider\", \"$1\", \"api_provider\", \"(.*)\") or sum by (provider, model) (increase(devops_cli_ai_spend_usd_total{provider!=\"gateway\"}[$__interval]))) > 0) unless on (provider, model) topk(2, sum_over_time((sum by (provider, model) (label_replace(sum by (api_provider, model) (increase(litellm_spend_metric_total[$__interval])), \"provider\", \"$1\", \"api_provider\", \"(.*)\") or sum by (provider, model) (increase(devops_cli_ai_spend_usd_total{provider!=\"gateway\"}[$__interval]))) > 0)[$__range:$__interval] @ end())))",
+          "legendFormat": "Other",
+          "refId": "C"
         }
       ],
       "interval": "1h"
@@ -685,12 +779,12 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "The local savings in each hour, by backend server: one bar for each Kubernetes service of an in-cluster Ollama or TEI backend, such as ollama-48gib-fast and ollama-64gib-standard. Each bar is the hour before its time (Min interval 1h), and the bars of one hour stack to the bar of Local savings: USD per hour. The query joins the tokens of each deployment (`model_id`) to the service name in the `api_base` of `litellm_deployment_total_requests_total`. LiteLLM gives an embedding deployment no `api_base`, so its model (`litellm_model_name`) names its bar (`qwen3-embedding:0.6b`), and that bar holds all embedding backends. A backend with no savings in an hour has no bar. The tokens come from the gateway's own counters `litellm_input_tokens_metric_total` (prompt) and `litellm_output_tokens_metric_total` (completion) of the deployments that an in-cluster Ollama or TEI server serves: `api_provider` `ollama_chat` for chat and `ollama` or `hosted_vllm` for embeddings. A hosted call does not count, whatever label a client gives its own token series (#5867, #5914). Each token has the reference price that the dashboard constant reference_price_usd_per_token holds for its operation and type: the hosted price of `qwen3.8:27b` and of `qwen/qwen3-embedding-8b`, which the spend reports of the Service also use (#4241).",
+      "description": "The local savings in each hour, by backend server: one bar for each Kubernetes service of an in-cluster Ollama or TEI backend, such as ollama-48gib-fast and ollama-64gib-standard. Each bar is the hour before its time (Min interval 1h), and the bars of one hour stack to the bar of Local savings: USD per hour. The query joins the tokens of each deployment (`model_id`) to the service name in the `api_base` of `litellm_deployment_total_requests_total`. LiteLLM gives an embedding deployment no `api_base`, so its model (`litellm_model_name`) names its bar (`qwen3-embedding:0.6b`), and that bar holds all embedding backends. A backend with no savings in an hour has no bar. The tokens come from the gateway's own counters `litellm_input_tokens_metric_total` (prompt) and `litellm_output_tokens_metric_total` (completion) of the deployments that an in-cluster Ollama or TEI server serves: `api_provider` `ollama_chat` for chat and `ollama` or `hosted_vllm` for embeddings. A hosted call does not count, whatever label a client gives its own token series (#5867, #5914). Each token has the reference price that the dashboard constant reference_price_usd_per_token holds for its operation and type: the hosted price of `qwen3.8:27b` and of `qwen/qwen3-embedding-8b`, which the spend reports of the Service also use (#4241). The lines show the 2 backend servers with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692).",
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -709,7 +803,92 @@
           "min": 0,
           "unit": "currencyUSD"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -732,9 +911,27 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (backend) (label_replace(label_replace(label_replace(sum by (api_provider, model_id) (increase(litellm_input_tokens_metric_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\"}[$__interval])), \"type\", \"prompt\", \"\", \"\") or label_replace(sum by (api_provider, model_id) (increase(litellm_output_tokens_metric_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\"}[$__interval])), \"type\", \"completion\", \"\", \"\"), \"operation\", \"chat\", \"api_provider\", \"ollama_chat\"), \"operation\", \"embeddings\", \"api_provider\", \"ollama|hosted_vllm\") * on (operation, type) group_left () (${reference_price_usd_per_token:raw}) * on (model_id) group_left (backend) (group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\", model_id!=\"\", api_base!=\"\"}[$__interval]), \"backend\", \"$1\", \"api_base\", \"https?://([^.:/]+).*\")) or on (model_id) group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\", model_id!=\"\"}[$__interval]), \"backend\", \"$1\", \"model_id\", \"(.+)\")))) > 0",
+          "expr": "(sum by (backend) (label_replace(label_replace(label_replace(sum by (api_provider, model_id) (increase(litellm_input_tokens_metric_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\"}[$__interval])), \"type\", \"prompt\", \"\", \"\") or label_replace(sum by (api_provider, model_id) (increase(litellm_output_tokens_metric_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\"}[$__interval])), \"type\", \"completion\", \"\", \"\"), \"operation\", \"chat\", \"api_provider\", \"ollama_chat\"), \"operation\", \"embeddings\", \"api_provider\", \"ollama|hosted_vllm\") * on (operation, type) group_left () (${reference_price_usd_per_token:raw}) * on (model_id) group_left (backend) (group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\", model_id!=\"\", api_base!=\"\"}[$__interval]), \"backend\", \"$1\", \"api_base\", \"https?://([^.:/]+).*\")) or on (model_id) group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\", model_id!=\"\"}[$__interval]), \"backend\", \"$1\", \"model_id\", \"(.+)\")))) > 0) and on (backend) topk(1, sum_over_time((sum by (backend) (label_replace(label_replace(label_replace(sum by (api_provider, model_id) (increase(litellm_input_tokens_metric_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\"}[$__interval])), \"type\", \"prompt\", \"\", \"\") or label_replace(sum by (api_provider, model_id) (increase(litellm_output_tokens_metric_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\"}[$__interval])), \"type\", \"completion\", \"\", \"\"), \"operation\", \"chat\", \"api_provider\", \"ollama_chat\"), \"operation\", \"embeddings\", \"api_provider\", \"ollama|hosted_vllm\") * on (operation, type) group_left () (${reference_price_usd_per_token:raw}) * on (model_id) group_left (backend) (group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\", model_id!=\"\", api_base!=\"\"}[$__interval]), \"backend\", \"$1\", \"api_base\", \"https?://([^.:/]+).*\")) or on (model_id) group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\", model_id!=\"\"}[$__interval]), \"backend\", \"$1\", \"model_id\", \"(.+)\")))) > 0)[$__range:$__interval] @ end()))",
           "legendFormat": "{{backend}}",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum by (backend) (label_replace(label_replace(label_replace(sum by (api_provider, model_id) (increase(litellm_input_tokens_metric_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\"}[$__interval])), \"type\", \"prompt\", \"\", \"\") or label_replace(sum by (api_provider, model_id) (increase(litellm_output_tokens_metric_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\"}[$__interval])), \"type\", \"completion\", \"\", \"\"), \"operation\", \"chat\", \"api_provider\", \"ollama_chat\"), \"operation\", \"embeddings\", \"api_provider\", \"ollama|hosted_vllm\") * on (operation, type) group_left () (${reference_price_usd_per_token:raw}) * on (model_id) group_left (backend) (group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\", model_id!=\"\", api_base!=\"\"}[$__interval]), \"backend\", \"$1\", \"api_base\", \"https?://([^.:/]+).*\")) or on (model_id) group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\", model_id!=\"\"}[$__interval]), \"backend\", \"$1\", \"model_id\", \"(.+)\")))) > 0) and on (backend) (topk(2, sum_over_time((sum by (backend) (label_replace(label_replace(label_replace(sum by (api_provider, model_id) (increase(litellm_input_tokens_metric_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\"}[$__interval])), \"type\", \"prompt\", \"\", \"\") or label_replace(sum by (api_provider, model_id) (increase(litellm_output_tokens_metric_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\"}[$__interval])), \"type\", \"completion\", \"\", \"\"), \"operation\", \"chat\", \"api_provider\", \"ollama_chat\"), \"operation\", \"embeddings\", \"api_provider\", \"ollama|hosted_vllm\") * on (operation, type) group_left () (${reference_price_usd_per_token:raw}) * on (model_id) group_left (backend) (group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\", model_id!=\"\", api_base!=\"\"}[$__interval]), \"backend\", \"$1\", \"api_base\", \"https?://([^.:/]+).*\")) or on (model_id) group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\", model_id!=\"\"}[$__interval]), \"backend\", \"$1\", \"model_id\", \"(.+)\")))) > 0)[$__range:$__interval] @ end())) unless on (backend) topk(1, sum_over_time((sum by (backend) (label_replace(label_replace(label_replace(sum by (api_provider, model_id) (increase(litellm_input_tokens_metric_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\"}[$__interval])), \"type\", \"prompt\", \"\", \"\") or label_replace(sum by (api_provider, model_id) (increase(litellm_output_tokens_metric_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\"}[$__interval])), \"type\", \"completion\", \"\", \"\"), \"operation\", \"chat\", \"api_provider\", \"ollama_chat\"), \"operation\", \"embeddings\", \"api_provider\", \"ollama|hosted_vllm\") * on (operation, type) group_left () (${reference_price_usd_per_token:raw}) * on (model_id) group_left (backend) (group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\", model_id!=\"\", api_base!=\"\"}[$__interval]), \"backend\", \"$1\", \"api_base\", \"https?://([^.:/]+).*\")) or on (model_id) group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\", model_id!=\"\"}[$__interval]), \"backend\", \"$1\", \"model_id\", \"(.+)\")))) > 0)[$__range:$__interval] @ end())))",
+          "legendFormat": "{{backend}}",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((sum by (backend) (label_replace(label_replace(label_replace(sum by (api_provider, model_id) (increase(litellm_input_tokens_metric_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\"}[$__interval])), \"type\", \"prompt\", \"\", \"\") or label_replace(sum by (api_provider, model_id) (increase(litellm_output_tokens_metric_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\"}[$__interval])), \"type\", \"completion\", \"\", \"\"), \"operation\", \"chat\", \"api_provider\", \"ollama_chat\"), \"operation\", \"embeddings\", \"api_provider\", \"ollama|hosted_vllm\") * on (operation, type) group_left () (${reference_price_usd_per_token:raw}) * on (model_id) group_left (backend) (group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\", model_id!=\"\", api_base!=\"\"}[$__interval]), \"backend\", \"$1\", \"api_base\", \"https?://([^.:/]+).*\")) or on (model_id) group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\", model_id!=\"\"}[$__interval]), \"backend\", \"$1\", \"model_id\", \"(.+)\")))) > 0) unless on (backend) topk(2, sum_over_time((sum by (backend) (label_replace(label_replace(label_replace(sum by (api_provider, model_id) (increase(litellm_input_tokens_metric_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\"}[$__interval])), \"type\", \"prompt\", \"\", \"\") or label_replace(sum by (api_provider, model_id) (increase(litellm_output_tokens_metric_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\"}[$__interval])), \"type\", \"completion\", \"\", \"\"), \"operation\", \"chat\", \"api_provider\", \"ollama_chat\"), \"operation\", \"embeddings\", \"api_provider\", \"ollama|hosted_vllm\") * on (operation, type) group_left () (${reference_price_usd_per_token:raw}) * on (model_id) group_left (backend) (group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\", model_id!=\"\", api_base!=\"\"}[$__interval]), \"backend\", \"$1\", \"api_base\", \"https?://([^.:/]+).*\")) or on (model_id) group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~\"ollama_chat|ollama|hosted_vllm\", model_id!=\"\"}[$__interval]), \"backend\", \"$1\", \"model_id\", \"(.+)\")))) > 0)[$__range:$__interval] @ end())))",
+          "legendFormat": "Other",
+          "refId": "C"
         }
       ],
       "interval": "1h"
@@ -926,12 +1123,12 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "The gateway's chat and embedding requests per hour, by HTTP status, from every caller. A status other than 2xx is a failed attempt: 408 a timeout, 499 a caller that closed the request, 5xx a failure of the gateway or its backend. devops-cli's own series count only the calls that got a reply (#1668).",
+      "description": "The gateway's chat and embedding requests per hour, by HTTP status, from every caller. A status other than 2xx is a failed attempt: 408 a timeout, 499 a caller that closed the request, 5xx a failure of the gateway or its backend. devops-cli's own series count only the calls that got a reply (#1668). The lines show the 2 statuses with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692).",
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -940,11 +1137,97 @@
           },
           "min": 0,
           "unit": "short"
-        }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
-        "w": 9,
+        "w": 6,
         "x": 0,
         "y": 45
       },
@@ -963,9 +1246,27 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (status_code) (increase(litellm_proxy_total_requests_metric_total{route=~\"/v1/(chat/completions|embeddings)\", status_code=~\"[0-9]+\"}[$__interval]))",
+          "expr": "(sum by (status_code) (increase(litellm_proxy_total_requests_metric_total{route=~\"/v1/(chat/completions|embeddings)\", status_code=~\"[0-9]+\"}[$__interval]))) and on (status_code) topk(1, sum_over_time((sum by (status_code) (increase(litellm_proxy_total_requests_metric_total{route=~\"/v1/(chat/completions|embeddings)\", status_code=~\"[0-9]+\"}[$__interval])))[$__range:$__interval] @ end()))",
           "legendFormat": "{{status_code}}",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum by (status_code) (increase(litellm_proxy_total_requests_metric_total{route=~\"/v1/(chat/completions|embeddings)\", status_code=~\"[0-9]+\"}[$__interval]))) and on (status_code) (topk(2, sum_over_time((sum by (status_code) (increase(litellm_proxy_total_requests_metric_total{route=~\"/v1/(chat/completions|embeddings)\", status_code=~\"[0-9]+\"}[$__interval])))[$__range:$__interval] @ end())) unless on (status_code) topk(1, sum_over_time((sum by (status_code) (increase(litellm_proxy_total_requests_metric_total{route=~\"/v1/(chat/completions|embeddings)\", status_code=~\"[0-9]+\"}[$__interval])))[$__range:$__interval] @ end())))",
+          "legendFormat": "{{status_code}}",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((sum by (status_code) (increase(litellm_proxy_total_requests_metric_total{route=~\"/v1/(chat/completions|embeddings)\", status_code=~\"[0-9]+\"}[$__interval]))) unless on (status_code) topk(2, sum_over_time((sum by (status_code) (increase(litellm_proxy_total_requests_metric_total{route=~\"/v1/(chat/completions|embeddings)\", status_code=~\"[0-9]+\"}[$__interval])))[$__range:$__interval] @ end())))",
+          "legendFormat": "Other",
+          "refId": "C"
         }
       ]
     },
@@ -974,17 +1275,18 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "The gateway's requests per hour that got a reply, and their tokens on the right axis, by the end user that each request names. devops-cli names its OTel service: devops-cli, devops-cli-job, roadmap-implement, roadmap-service or roadmap-stage. A caller that names no end user, such as Open WebUI or an editor extension, shows as unnamed (#1668).",
+      "description": "The gateway's requests per hour that got a reply, by the end user that each request names. devops-cli names its OTel service: devops-cli, devops-cli-job, roadmap-implement, roadmap-service or roadmap-stage. A caller that names no end user, such as Open WebUI or an editor extension, shows as unnamed (#1668). The lines show the 2 callers with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692).",
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
             "drawStyle": "line",
-            "lineInterpolation": "smooth"
+            "lineInterpolation": "smooth",
+            "axisLabel": "Requests per hour"
           },
           "min": 0,
           "unit": "short"
@@ -992,17 +1294,85 @@
         "overrides": [
           {
             "matcher": {
-              "id": "byRegexp",
-              "options": "^tokens "
+              "id": "byFrameRefID",
+              "options": "A"
             },
             "properties": [
               {
-                "id": "custom.axisPlacement",
-                "value": "right"
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
               },
               {
-                "id": "custom.axisLabel",
-                "value": "tokens"
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
               }
             ]
           }
@@ -1010,8 +1380,8 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 9,
-        "x": 9,
+        "w": 6,
+        "x": 6,
         "y": 45
       },
       "id": 23,
@@ -1021,7 +1391,7 @@
           "placement": "bottom"
         }
       },
-      "title": "Gateway Requests and Tokens by Caller",
+      "title": "Gateway Requests by Caller",
       "type": "timeseries",
       "targets": [
         {
@@ -1029,8 +1399,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "label_replace(sum by (end_user) (increase(litellm_proxy_total_requests_metric_total{route=~\"/v1/(chat/completions|embeddings)\", status_code=~\"2..\"}[$__interval])), \"end_user\", \"unnamed\", \"end_user\", \"None\")",
-          "legendFormat": "requests {{end_user}}",
+          "expr": "(label_replace(sum by (end_user) (increase(litellm_proxy_total_requests_metric_total{route=~\"/v1/(chat/completions|embeddings)\", status_code=~\"2..\"}[$__interval])), \"end_user\", \"unnamed\", \"end_user\", \"None\")) and on (end_user) topk(1, sum_over_time((label_replace(sum by (end_user) (increase(litellm_proxy_total_requests_metric_total{route=~\"/v1/(chat/completions|embeddings)\", status_code=~\"2..\"}[$__interval])), \"end_user\", \"unnamed\", \"end_user\", \"None\"))[$__range:$__interval] @ end()))",
+          "legendFormat": "{{end_user}}",
           "refId": "A"
         },
         {
@@ -1038,9 +1408,18 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "label_replace(sum by (end_user) (increase(litellm_total_tokens_metric_total[$__interval])), \"end_user\", \"unnamed\", \"end_user\", \"None\")",
-          "legendFormat": "tokens {{end_user}}",
+          "expr": "(label_replace(sum by (end_user) (increase(litellm_proxy_total_requests_metric_total{route=~\"/v1/(chat/completions|embeddings)\", status_code=~\"2..\"}[$__interval])), \"end_user\", \"unnamed\", \"end_user\", \"None\")) and on (end_user) (topk(2, sum_over_time((label_replace(sum by (end_user) (increase(litellm_proxy_total_requests_metric_total{route=~\"/v1/(chat/completions|embeddings)\", status_code=~\"2..\"}[$__interval])), \"end_user\", \"unnamed\", \"end_user\", \"None\"))[$__range:$__interval] @ end())) unless on (end_user) topk(1, sum_over_time((label_replace(sum by (end_user) (increase(litellm_proxy_total_requests_metric_total{route=~\"/v1/(chat/completions|embeddings)\", status_code=~\"2..\"}[$__interval])), \"end_user\", \"unnamed\", \"end_user\", \"None\"))[$__range:$__interval] @ end())))",
+          "legendFormat": "{{end_user}}",
           "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((label_replace(sum by (end_user) (increase(litellm_proxy_total_requests_metric_total{route=~\"/v1/(chat/completions|embeddings)\", status_code=~\"2..\"}[$__interval])), \"end_user\", \"unnamed\", \"end_user\", \"None\")) unless on (end_user) topk(2, sum_over_time((label_replace(sum by (end_user) (increase(litellm_proxy_total_requests_metric_total{route=~\"/v1/(chat/completions|embeddings)\", status_code=~\"2..\"}[$__interval])), \"end_user\", \"unnamed\", \"end_user\", \"None\"))[$__range:$__interval] @ end())))",
+          "legendFormat": "Other",
+          "refId": "C"
         }
       ]
     },
@@ -1049,7 +1428,160 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "devops-cli's own spend of its gateway calls (`devops_cli_ai_spend_usd_total{provider=\"gateway\"}`), as a share of the spend that the gateway counts (`litellm_spend_metric_total`) over the dashboard's time range (#4724). A value under 95 % or over 105 % shows red. The rest is gateway spend whose devops-cli telemetry did not arrive, or spend of other callers; Gateway Requests and Tokens by Caller tells the callers apart. Approximate: increase() needs two samples of a series inside its window, so a series' first sample, and any series seen only once in the window, add nothing, and delta points from one process can arrive out of order (#792). The spend lost can fall on either side of the ratio, so a share can come out high or low.",
+      "description": "The gateway's tokens per hour, by the end user that each request names. A caller that names no end user shows as unnamed (#1668). The lines show the 2 callers with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "text",
+            "mode": "fixed"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "axisLabel": "Tokens per hour"
+          },
+          "min": 0,
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 12,
+        "y": 45
+      },
+      "id": 25,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "title": "Gateway Tokens by Caller",
+      "type": "timeseries",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(label_replace(sum by (end_user) (increase(litellm_total_tokens_metric_total[$__interval])), \"end_user\", \"unnamed\", \"end_user\", \"None\")) and on (end_user) topk(1, sum_over_time((label_replace(sum by (end_user) (increase(litellm_total_tokens_metric_total[$__interval])), \"end_user\", \"unnamed\", \"end_user\", \"None\"))[$__range:$__interval] @ end()))",
+          "legendFormat": "{{end_user}}",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(label_replace(sum by (end_user) (increase(litellm_total_tokens_metric_total[$__interval])), \"end_user\", \"unnamed\", \"end_user\", \"None\")) and on (end_user) (topk(2, sum_over_time((label_replace(sum by (end_user) (increase(litellm_total_tokens_metric_total[$__interval])), \"end_user\", \"unnamed\", \"end_user\", \"None\"))[$__range:$__interval] @ end())) unless on (end_user) topk(1, sum_over_time((label_replace(sum by (end_user) (increase(litellm_total_tokens_metric_total[$__interval])), \"end_user\", \"unnamed\", \"end_user\", \"None\"))[$__range:$__interval] @ end())))",
+          "legendFormat": "{{end_user}}",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((label_replace(sum by (end_user) (increase(litellm_total_tokens_metric_total[$__interval])), \"end_user\", \"unnamed\", \"end_user\", \"None\")) unless on (end_user) topk(2, sum_over_time((label_replace(sum by (end_user) (increase(litellm_total_tokens_metric_total[$__interval])), \"end_user\", \"unnamed\", \"end_user\", \"None\"))[$__range:$__interval] @ end())))",
+          "legendFormat": "Other",
+          "refId": "C"
+        }
+      ]
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "devops-cli's own spend of its gateway calls (`devops_cli_ai_spend_usd_total{provider=\"gateway\"}`), as a share of the spend that the gateway counts (`litellm_spend_metric_total`) over the dashboard's time range (#4724). A value under 95 % or over 105 % shows red. The rest is gateway spend whose devops-cli telemetry did not arrive, or spend of other callers; Gateway Requests by Caller tells the callers apart. Approximate: increase() needs two samples of a series inside its window, so a series' first sample, and any series seen only once in the window, add nothing, and delta points from one process can arrive out of order (#792). The spend lost can fall on either side of the ratio, so a share can come out high or low.",
       "fieldConfig": {
         "defaults": {
           "color": {

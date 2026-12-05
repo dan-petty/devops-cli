@@ -234,13 +234,25 @@ tests:
         variables:
           job: roadmap-service
           repo: dan-petty/devops-cli
-        expr: 'sum by (state) (last_over_time(devops_cli_project_items{job="$job",repo="$repo"}[1h]))'
+          __range: 24h
+          __interval: 15m
+        expr: '(sum by (state) (last_over_time(devops_cli_project_items{job="$job",repo="$repo"}[1h]))) and on (state) topk(1, sum_over_time((sum by (state) (last_over_time(devops_cli_project_items{job="$job",repo="$repo"}[1h])))[$__range:$__interval] @ end()))'
+        eval_time: 24h
+        exp_samples:
+          - labels: '{state="open"}'
+            value: 9
+      - panel: Items by state
+        ref_id: B
+        variables:
+          job: roadmap-service
+          repo: dan-petty/devops-cli
+          __range: 24h
+          __interval: 15m
+        expr: '(sum by (state) (last_over_time(devops_cli_project_items{job="$job",repo="$repo"}[1h]))) and on (state) (topk(2, sum_over_time((sum by (state) (last_over_time(devops_cli_project_items{job="$job",repo="$repo"}[1h])))[$__range:$__interval] @ end())) unless on (state) topk(1, sum_over_time((sum by (state) (last_over_time(devops_cli_project_items{job="$job",repo="$repo"}[1h])))[$__range:$__interval] @ end())))'
         eval_time: 24h
         exp_samples:
           - labels: '{state="closed"}'
             value: 5
-          - labels: '{state="open"}'
-            value: 9
 
       # The longest wait for a state and plan is reported.
       - panel: Oldest Item Age by Phase
@@ -248,7 +260,9 @@ tests:
         variables:
           job: roadmap-service
           repo: dan-petty/devops-cli
-        expr: 'max by (state, plan) (last_over_time(devops_cli_roadmap_item_age_seconds{job="$job",repo="$repo"}[1h]))'
+          __range: 24h
+          __interval: 15m
+        expr: '(max by (state, plan) (last_over_time(devops_cli_roadmap_item_age_seconds{job="$job",repo="$repo"}[1h]))) and on (state, plan) topk(1, sum_over_time((max by (state, plan) (last_over_time(devops_cli_roadmap_item_age_seconds{job="$job",repo="$repo"}[1h])))[$__range:$__interval] @ end()))'
         eval_time: 24h
         exp_samples:
           - labels: '{state="blocked", plan="owner-alice"}'
@@ -366,7 +380,9 @@ tests:
         variables:
           job: roadmap-service
           repo: dan-petty/devops-cli
-        expr: 'sum by (state) (last_over_time(devops_cli_project_items{job="$job",repo="$repo"}[1h]))'
+          __range: 24h
+          __interval: 15m
+        expr: '(sum by (state) (last_over_time(devops_cli_project_items{job="$job",repo="$repo"}[1h]))) and on (state) topk(1, sum_over_time((sum by (state) (last_over_time(devops_cli_project_items{job="$job",repo="$repo"}[1h])))[$__range:$__interval] @ end()))'
         eval_time: 24h
         exp_samples: []
 

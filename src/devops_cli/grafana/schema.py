@@ -81,6 +81,7 @@ class Target(BaseModel):
         "then gives it the next free id when it loads the panel (linter.grafana_ref_ids)",
     )
     datasource: Datasource = Field(default_factory=Datasource)
+    hide: bool = Field(default=False, description="Grafana runs the query and draws no series")
     instant: bool = False
     label_selector: str | None = Field(default=None, alias="labelSelector")
     profile_type_id: str | None = Field(default=None, alias="profileTypeId")

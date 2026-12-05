@@ -59,16 +59,102 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Staged plans per day by repository from devops_cli_roadmap_stage_total.",
+      "description": "Staged plans per day by repository from devops_cli_roadmap_stage_total. The lines show the 2 repositories with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692).",
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "min": 0,
           "unit": "short"
-        }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -89,9 +175,27 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval]))",
+          "expr": "(sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval]))) and on (repo) topk(1, sum_over_time((sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval])))[$__range:$__interval] @ end()))",
           "legendFormat": "{{repo}}",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval]))) and on (repo) (topk(2, sum_over_time((sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval])))[$__range:$__interval] @ end())) unless on (repo) topk(1, sum_over_time((sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval])))[$__range:$__interval] @ end())))",
+          "legendFormat": "{{repo}}",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval]))) unless on (repo) topk(2, sum_over_time((sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval])))[$__range:$__interval] @ end())))",
+          "legendFormat": "Other",
+          "refId": "C"
         }
       ],
       "title": "Plans per Day",
@@ -403,18 +507,105 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Resolve and split steward row runs over time by row and result from devops_cli_service_jobs_total.",
+      "description": "Resolve and split steward row runs over time by row and result from devops_cli_service_jobs_total. The lines show the 2 row and result pairs with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692).",
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "fillOpacity": 0
           },
           "min": 0,
           "unit": "short"
-        }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -435,9 +626,27 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (row, result) (increase(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\",row=~\"resolve|split\"}[$__interval]))",
+          "expr": "(sum by (row, result) (increase(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\",row=~\"resolve|split\"}[$__interval]))) and on (row, result) topk(1, sum_over_time((sum by (row, result) (increase(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\",row=~\"resolve|split\"}[$__interval])))[$__range:$__interval] @ end()))",
           "legendFormat": "{{row}} / {{result}}",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum by (row, result) (increase(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\",row=~\"resolve|split\"}[$__interval]))) and on (row, result) (topk(2, sum_over_time((sum by (row, result) (increase(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\",row=~\"resolve|split\"}[$__interval])))[$__range:$__interval] @ end())) unless on (row, result) topk(1, sum_over_time((sum by (row, result) (increase(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\",row=~\"resolve|split\"}[$__interval])))[$__range:$__interval] @ end())))",
+          "legendFormat": "{{row}} / {{result}}",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((sum by (row, result) (increase(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\",row=~\"resolve|split\"}[$__interval]))) unless on (row, result) topk(2, sum_over_time((sum by (row, result) (increase(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\",row=~\"resolve|split\"}[$__interval])))[$__range:$__interval] @ end())))",
+          "legendFormat": "Other",
+          "refId": "C"
         }
       ],
       "title": "Steward Row Runs by Result",

@@ -15,6 +15,7 @@ from devops_cli.prometheus.analysis import (
 from devops_cli.prometheus.promql import (
     falls_back_to_constant,
     grouping_labels,
+    has_unpinned_variable,
     selectors,
     validate_promql,
 )
@@ -383,3 +384,25 @@ def test_function_names_keywords_labels_and_durations_are_never_metrics() -> Non
         "d",
         "e",
     }
+
+
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        ("sum(increase(x_total[$__range]))", True),
+        ("sum_over_time((sum by (job) (x))[$__range:$__interval] @ end())", False),
+        ("increase(x_total[$__range] @ start())", False),
+        ("x and on (job) topk(1, increase(x_total[${__range}] @ end()))", False),
+        ("increase(x_total[$__range] @ end()) / increase(x_total[$__range])", True),
+        ("increase(x_total[$__range] offset 1h)", True),
+        ('x{path="[$__range] @ end()"}', False),
+        ("vector($__range_s)", False),
+        ("up", False),
+    ],
+)
+def test_a_range_window_pinned_to_one_end_of_the_query_is_the_same_at_each_step(
+    expression: str, expected: bool
+) -> None:
+    """`[$__range] @ end()` is the whole time range at each step of a range query; a bare
+    `[$__range]` is a window that ends at each step (#8692)."""
+    assert has_unpinned_variable(expression, "__range") is expected

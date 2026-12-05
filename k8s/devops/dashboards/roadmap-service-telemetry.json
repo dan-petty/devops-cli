@@ -55,8 +55,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -69,7 +69,62 @@
           "min": 0,
           "unit": "percentunit"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -112,12 +167,12 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Rate of Service rounds per hour grouped by lane and outcome result.",
+      "description": "Rate of Service rounds per hour grouped by lane and outcome result. The lines show the 2 lane and result pairs with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692).",
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -125,7 +180,93 @@
           },
           "unit": "/h",
           "min": 0
-        }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -148,9 +289,27 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600",
+          "expr": "(sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600) and on (lane, result) topk(1, sum_over_time((sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end()))",
           "legendFormat": "{{lane}} {{result}}",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600) and on (lane, result) (topk(2, sum_over_time((sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())) unless on (lane, result) topk(1, sum_over_time((sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))",
+          "legendFormat": "{{lane}} {{result}}",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600) unless on (lane, result) topk(2, sum_over_time((sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))",
+          "legendFormat": "Other",
+          "refId": "C"
         }
       ]
     },
@@ -259,15 +418,71 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
             "drawStyle": "line"
           },
           "unit": "short"
-        }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "red",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    0,
+                    10
+                  ],
+                  "fill": "dot"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.0
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -405,19 +620,105 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Number of items queued waiting for Service processing in each lane.",
+      "description": "Number of items queued waiting for Service processing in each lane. The lines show the 2 lanes with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692).",
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
             "drawStyle": "line"
           },
           "unit": "short"
-        }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -440,9 +741,27 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (lane) (last_over_time(devops_cli_service_queue_depth{job=~\"$job\",repo=~\"$repo\"}[5m]))",
+          "expr": "(sum by (lane) (last_over_time(devops_cli_service_queue_depth{job=~\"$job\",repo=~\"$repo\"}[5m]))) and on (lane) topk(1, sum_over_time((sum by (lane) (last_over_time(devops_cli_service_queue_depth{job=~\"$job\",repo=~\"$repo\"}[5m])))[$__range:$__interval] @ end()))",
           "legendFormat": "{{lane}}",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum by (lane) (last_over_time(devops_cli_service_queue_depth{job=~\"$job\",repo=~\"$repo\"}[5m]))) and on (lane) (topk(2, sum_over_time((sum by (lane) (last_over_time(devops_cli_service_queue_depth{job=~\"$job\",repo=~\"$repo\"}[5m])))[$__range:$__interval] @ end())) unless on (lane) topk(1, sum_over_time((sum by (lane) (last_over_time(devops_cli_service_queue_depth{job=~\"$job\",repo=~\"$repo\"}[5m])))[$__range:$__interval] @ end())))",
+          "legendFormat": "{{lane}}",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((sum by (lane) (last_over_time(devops_cli_service_queue_depth{job=~\"$job\",repo=~\"$repo\"}[5m]))) unless on (lane) topk(2, sum_over_time((sum by (lane) (last_over_time(devops_cli_service_queue_depth{job=~\"$job\",repo=~\"$repo\"}[5m])))[$__range:$__interval] @ end())))",
+          "legendFormat": "Other",
+          "refId": "C"
         }
       ]
     },
@@ -561,12 +880,12 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Rate of Service execution triggers per hour broken down by trigger source.",
+      "description": "Rate of Service execution triggers per hour broken down by trigger source. The lines show the 2 sources with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692).",
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -574,7 +893,93 @@
           },
           "unit": "/h",
           "min": 0
-        }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -597,9 +1002,27 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (source) (rate(devops_cli_service_triggers_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600",
+          "expr": "(sum by (source) (rate(devops_cli_service_triggers_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600) and on (source) topk(1, sum_over_time((sum by (source) (rate(devops_cli_service_triggers_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end()))",
           "legendFormat": "{{source}}",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum by (source) (rate(devops_cli_service_triggers_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600) and on (source) (topk(2, sum_over_time((sum by (source) (rate(devops_cli_service_triggers_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())) unless on (source) topk(1, sum_over_time((sum by (source) (rate(devops_cli_service_triggers_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))",
+          "legendFormat": "{{source}}",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((sum by (source) (rate(devops_cli_service_triggers_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600) unless on (source) topk(2, sum_over_time((sum by (source) (rate(devops_cli_service_triggers_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))",
+          "legendFormat": "Other",
+          "refId": "C"
         }
       ]
     },
@@ -608,12 +1031,12 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Rate of incoming webhook deliveries per hour broken down by delivery outcome.",
+      "description": "Rate of incoming webhook deliveries per hour broken down by delivery outcome. The lines show the 2 outcomes with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692).",
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -621,7 +1044,93 @@
           },
           "unit": "/h",
           "min": 0
-        }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -644,9 +1153,27 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600",
+          "expr": "(sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600) and on (outcome) topk(1, sum_over_time((sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end()))",
           "legendFormat": "{{outcome}}",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600) and on (outcome) (topk(2, sum_over_time((sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())) unless on (outcome) topk(1, sum_over_time((sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))",
+          "legendFormat": "{{outcome}}",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600) unless on (outcome) topk(2, sum_over_time((sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))",
+          "legendFormat": "Other",
+          "refId": "C"
         }
       ]
     },
@@ -655,12 +1182,12 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Rate of closed roadmap items per hour broken down by closure reason.",
+      "description": "Rate of closed roadmap items per hour broken down by closure reason. The lines show the 2 repository and reason pairs with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692).",
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -668,7 +1195,93 @@
           },
           "unit": "/h",
           "min": 0
-        }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -691,9 +1304,27 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (repo, reason) (rate(devops_cli_service_roadmap_items_closed_total{job=~\"$job\"}[$__rate_interval])) * 3600",
+          "expr": "(sum by (repo, reason) (rate(devops_cli_service_roadmap_items_closed_total{job=~\"$job\"}[$__rate_interval])) * 3600) and on (repo, reason) topk(1, sum_over_time((sum by (repo, reason) (rate(devops_cli_service_roadmap_items_closed_total{job=~\"$job\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end()))",
           "legendFormat": "{{repo}} {{reason}}",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum by (repo, reason) (rate(devops_cli_service_roadmap_items_closed_total{job=~\"$job\"}[$__rate_interval])) * 3600) and on (repo, reason) (topk(2, sum_over_time((sum by (repo, reason) (rate(devops_cli_service_roadmap_items_closed_total{job=~\"$job\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())) unless on (repo, reason) topk(1, sum_over_time((sum by (repo, reason) (rate(devops_cli_service_roadmap_items_closed_total{job=~\"$job\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))",
+          "legendFormat": "{{repo}} {{reason}}",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((sum by (repo, reason) (rate(devops_cli_service_roadmap_items_closed_total{job=~\"$job\"}[$__rate_interval])) * 3600) unless on (repo, reason) topk(2, sum_over_time((sum by (repo, reason) (rate(devops_cli_service_roadmap_items_closed_total{job=~\"$job\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))",
+          "legendFormat": "Other",
+          "refId": "C"
         }
       ]
     },
@@ -848,19 +1479,105 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Count of failed webhook deliveries grouped by HTTP error code.",
+      "description": "Count of failed webhook deliveries grouped by HTTP error code. The lines show the 2 repository and code pairs with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692).",
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
             "drawStyle": "line"
           },
           "unit": "short"
-        }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -883,9 +1600,27 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"}[5m]))",
+          "expr": "(max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"}[5m]))) and on (repo, code) topk(1, sum_over_time((max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"}[5m])))[$__range:$__interval] @ end()))",
           "legendFormat": "{{repo}} {{code}}",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"}[5m]))) and on (repo, code) (topk(2, sum_over_time((max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"}[5m])))[$__range:$__interval] @ end())) unless on (repo, code) topk(1, sum_over_time((max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"}[5m])))[$__range:$__interval] @ end())))",
+          "legendFormat": "{{repo}} {{code}}",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"}[5m]))) unless on (repo, code) topk(2, sum_over_time((max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"}[5m])))[$__range:$__interval] @ end())))",
+          "legendFormat": "Other",
+          "refId": "C"
         }
       ]
     },
@@ -894,12 +1629,12 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Rate of stage jobs per hour grouped by outcome result.",
+      "description": "Rate of stage jobs per hour grouped by outcome result. The lines show the 2 results with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692).",
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -907,7 +1642,93 @@
           },
           "unit": "/h",
           "min": 0
-        }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -930,9 +1751,27 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600",
+          "expr": "(sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600) and on (result) topk(1, sum_over_time((sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end()))",
           "legendFormat": "{{result}}",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600) and on (result) (topk(2, sum_over_time((sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())) unless on (result) topk(1, sum_over_time((sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))",
+          "legendFormat": "{{result}}",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600) unless on (result) topk(2, sum_over_time((sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))",
+          "legendFormat": "Other",
+          "refId": "C"
         }
       ]
     },
@@ -945,8 +1784,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -954,7 +1793,93 @@
           },
           "unit": "/h",
           "min": 0
-        }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -995,18 +1920,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(devops_cli_service_fix_checks_jobs_total{job=~\"$job\",repo=~\"$repo\",result=~\"none|error|deadline\"}[$__rate_interval])) * 3600",
-          "legendFormat": "none, error or deadline",
+          "expr": "sum(rate(devops_cli_service_fix_checks_jobs_total{job=~\"$job\",repo=~\"$repo\",result!~\"created|resumed|repaired|ready\"}[$__rate_interval])) * 3600",
+          "legendFormat": "none, error, deadline or other",
           "refId": "C"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "sum(rate(devops_cli_service_fix_checks_jobs_total{job=~\"$job\",repo=~\"$repo\",result!~\"created|resumed|repaired|ready|none|error|deadline\"}[$__rate_interval])) * 3600",
-          "legendFormat": "other",
-          "refId": "D"
         }
       ]
     },
@@ -1015,12 +1931,12 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Rate of reported implement runner jobs per hour by item_class and result.",
+      "description": "Rate of reported implement runner jobs per hour by item_class and result. The lines show the 2 class and result pairs with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692).",
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -1028,7 +1944,93 @@
           },
           "min": 0,
           "unit": "/h"
-        }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -1051,9 +2053,27 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600",
+          "expr": "(sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600) and on (item_class, result) topk(1, sum_over_time((sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end()))",
           "legendFormat": "{{item_class}} {{result}}",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600) and on (item_class, result) (topk(2, sum_over_time((sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())) unless on (item_class, result) topk(1, sum_over_time((sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))",
+          "legendFormat": "{{item_class}} {{result}}",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600) unless on (item_class, result) topk(2, sum_over_time((sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))",
+          "legendFormat": "Other",
+          "refId": "C"
         }
       ]
     },
@@ -1728,8 +2748,7 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "mode": "palette-classic"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -1790,12 +2809,12 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Stage plan pull requests created per day by repository in the last 24 hours.",
+      "description": "Stage plan pull requests created per day by repository in the last 24 hours. The lines show the 2 repositories with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692).",
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -1803,7 +2822,93 @@
           },
           "min": 0,
           "unit": "short"
-        }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -1826,9 +2931,27 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval]))",
+          "expr": "(sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval]))) and on (repo) topk(1, sum_over_time((sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval])))[$__range:$__interval] @ end()))",
           "legendFormat": "{{repo}}",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval]))) and on (repo) (topk(2, sum_over_time((sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval])))[$__range:$__interval] @ end())) unless on (repo) topk(1, sum_over_time((sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval])))[$__range:$__interval] @ end())))",
+          "legendFormat": "{{repo}}",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval]))) unless on (repo) topk(2, sum_over_time((sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval])))[$__range:$__interval] @ end())))",
+          "legendFormat": "Other",
+          "refId": "C"
         }
       ]
     },
@@ -1884,12 +3007,12 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Implement runner tokens spent per ready implement pull request by repository in the range.",
+      "description": "Implement runner tokens spent per ready implement pull request by repository in the range. The lines show the 2 repositories that spent the most tokens in the time range, and Other shows the tokens per ready pull request of the rest, as on the Service dashboard (#8692).",
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -1897,7 +3020,93 @@
           },
           "min": 0,
           "unit": "short"
-        }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -1920,9 +3129,27 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__interval])) / sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job=~\"$job\",repo=~\"$repo\",result=\"ready\"}[$__interval]))",
+          "expr": "(sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__interval])) / sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job=~\"$job\",repo=~\"$repo\",result=\"ready\"}[$__interval]))) and on (repo) topk(1, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__interval])))[$__range:$__interval] @ end()))",
           "legendFormat": "{{repo}}",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__interval])) / sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job=~\"$job\",repo=~\"$repo\",result=\"ready\"}[$__interval]))) and on (repo) (topk(2, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__interval])))[$__range:$__interval] @ end())) unless on (repo) topk(1, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__interval])))[$__range:$__interval] @ end())))",
+          "legendFormat": "{{repo}}",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__interval]))) unless on (repo) topk(2, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__interval])))[$__range:$__interval] @ end()))) / sum((sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job=~\"$job\",repo=~\"$repo\",result=\"ready\"}[$__interval]))) unless on (repo) topk(2, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__interval])))[$__range:$__interval] @ end())))",
+          "legendFormat": "Other",
+          "refId": "C"
         }
       ]
     },
@@ -1931,12 +3158,12 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Decisions of registered decision points per hour grouped by point, resolver and band.",
+      "description": "Decisions of registered decision points per hour grouped by point, resolver and band. The lines show the 2 point, resolver and band groups with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692).",
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -1944,7 +3171,93 @@
           },
           "min": 0,
           "unit": "/h"
-        }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -1967,9 +3280,27 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (point, resolver, band) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])) * 3600",
+          "expr": "(sum by (point, resolver, band) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])) * 3600) and on (point, resolver, band) topk(1, sum_over_time((sum by (point, resolver, band) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end()))",
           "legendFormat": "{{point}} {{resolver}} {{band}}",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum by (point, resolver, band) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])) * 3600) and on (point, resolver, band) (topk(2, sum_over_time((sum by (point, resolver, band) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())) unless on (point, resolver, band) topk(1, sum_over_time((sum by (point, resolver, band) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))",
+          "legendFormat": "{{point}} {{resolver}} {{band}}",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((sum by (point, resolver, band) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])) * 3600) unless on (point, resolver, band) topk(2, sum_over_time((sum by (point, resolver, band) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))",
+          "legendFormat": "Other",
+          "refId": "C"
         }
       ]
     },
@@ -1978,17 +3309,18 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Share of decision point calls using the fallback resolver by point. Alert RoadmapServiceDecisionFallbackHigh fires above 0.20 for 1h.",
+      "description": "Share of decision point calls using the fallback resolver by point. Alert RoadmapServiceDecisionFallbackHigh fires above 0.20 for 1h. The lines show the 2 points with the largest values in the time range, and Other shows the fallback share of the rest, as on the Service dashboard (#8692).",
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "thresholds"
+            "fixedColor": "text",
+            "mode": "fixed"
           },
           "custom": {
             "axisCenteredZero": false,
             "drawStyle": "line",
             "thresholdsStyle": {
-              "mode": "line"
+              "mode": "off"
             }
           },
           "max": 1,
@@ -2007,7 +3339,122 @@
             ]
           },
           "unit": "percentunit"
-        }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#a463f2",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "solid"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e7298a",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    10,
+                    10
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    30,
+                    3,
+                    3
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.5
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "D"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "red",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    0,
+                    10
+                  ],
+                  "fill": "dot"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1.0
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -2030,9 +3477,36 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\",resolver=\"fallback\"}[$__rate_interval])) or sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])) * 0) / sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval]))",
+          "expr": "((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\",resolver=\"fallback\"}[$__rate_interval])) or sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])) * 0) / sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval]))) and on (point) topk(1, (sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\",resolver=\"fallback\"}[$__rate_interval])))[$__range:$__interval] @ end()) or sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end()) * 0) / sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end()))",
           "legendFormat": "{{point}}",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\",resolver=\"fallback\"}[$__rate_interval])) or sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])) * 0) / sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval]))) and on (point) (topk(2, (sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\",resolver=\"fallback\"}[$__rate_interval])))[$__range:$__interval] @ end()) or sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end()) * 0) / sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end())) unless on (point) topk(1, (sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\",resolver=\"fallback\"}[$__rate_interval])))[$__range:$__interval] @ end()) or sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end()) * 0) / sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end())))",
+          "legendFormat": "{{point}}",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\",resolver=\"fallback\"}[$__rate_interval]))) unless on (point) topk(2, (sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\",resolver=\"fallback\"}[$__rate_interval])))[$__range:$__interval] @ end()) or sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end()) * 0) / sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end()))) or sum((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval]))) unless on (point) topk(2, (sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\",resolver=\"fallback\"}[$__rate_interval])))[$__range:$__interval] @ end()) or sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end()) * 0) / sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end()))) * 0) / sum((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval]))) unless on (point) topk(2, (sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\",resolver=\"fallback\"}[$__rate_interval])))[$__range:$__interval] @ end()) or sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end()) * 0) / sum_over_time((sum by (point) (rate(devops_cli_decision_point_total{job=~\"$job\"}[$__rate_interval])))[$__range:$__interval] @ end())))",
+          "legendFormat": "Other",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "vector(0.2)",
+          "legendFormat": "alert above 20 %",
+          "refId": "D"
         }
       ]
     },
