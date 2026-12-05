@@ -31,13 +31,14 @@ fix-checks do:
 from __future__ import annotations
 
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from devops_cli.ai.client.factory import task_model_for_item
 from devops_cli.config.constants import (
     CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS,
     CONST_GITHUB_CLONE_URL,
@@ -57,6 +58,7 @@ from devops_cli.exceptions.roadmap import PhaseOutputError, PublishRefusedError
 from devops_cli.github.client import PullStatus
 from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.clone_git import git
+from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.phases.checkout import clone_branch
 from devops_cli.roadmap.phases.files import (
     AgentOutcome,
@@ -75,7 +77,14 @@ from devops_cli.roadmap.phases.publish import (
     merged_workflows,
     publish_patch,
 )
-from devops_cli.roadmap.phases.rebase import rebase_in_progress, rebase_onto
+from devops_cli.roadmap.phases.rebase import (
+    ConflictResolution,
+    ConflictResolver,
+    ConflictSide,
+    rebase_in_progress,
+    rebase_onto,
+    resolve_stop_with_model,
+)
 from devops_cli.roadmap.steps import fix_conflict
 from devops_cli.roadmap.steps.fix_conflict import (
     ConflictRound,
@@ -260,33 +269,93 @@ def _program(path: Path, argv: Sequence[str]) -> None:
         raise fix_conflict.tier1_failure(argv, done)
 
 
-def _rebase(path: Path, inputs: ConflictInput) -> AgentOutcome | None:
-    """The rebase onto `onto`: with tier 1, each stop settled by the shared rules; without it, any
-    stop ends the round. None when the branch sits on `onto`, else the outcome of the stop."""
+ConflictModelLoader = Callable[[int], tuple[Any, int]]
+
+
+def job_conflict_model(item: int) -> tuple[Any, int]:
+    """Build the model and context window for resolving a merge conflict in a runner Job (#6640)."""
+    task = "fix_checks"
+    window = load_settings().ai.for_task(task).context_window
+    return task_model_for_item(task, item=item), window
+
+
+def _conflict_resolver(
+    item: int,
+    *,
+    model: Any = None,
+    model_loader: ConflictModelLoader | None = None,
+    window: int | None = None,
+) -> ConflictResolver | None:
+    if model is None and model_loader is None:
+        return None
+
+    def resolve(conflicts: Sequence[ConflictSide], scope: str) -> ConflictResolution | None:
+        active_model, active_window = (
+            (model, window) if model is not None else model_loader(item)  # type: ignore[misc]
+        )
+        return resolve_stop_with_model(
+            active_model, conflicts, scope, row="fix_conflict", window=active_window
+        )
+
+    return resolve
+
+
+def _rebase(
+    path: Path,
+    inputs: ConflictInput,
+    *,
+    model: Any = None,
+    model_loader: ConflictModelLoader | None = None,
+    window: int | None = None,
+) -> AgentOutcome | None:
+    """The rebase onto `onto`: with tier 1, each stop settled by the shared rules then model;
+    without it, any stop ends the round. None when the branch sits on `onto`, else the conflict stop."""
     if not inputs.tier1:
         try:
             git(path, "rebase", "--quiet", inputs.onto, operation=_OPERATION)
         except GitOperationError:
-            return _stopped(fix_conflict.NOT_SETTLED)
+            return _stopped(fix_conflict.NOT_SETTLED, failure=FailureClass.CONFLICT.value)
         return None
 
     def generate(argv: Sequence[str]) -> None:
         _program(path, argv)
 
-    ended = rebase_onto(path, inputs.onto, generate, operation=_OPERATION)
+    resolver = _conflict_resolver(
+        inputs.item, model=model, model_loader=model_loader, window=window
+    )
+    ended = rebase_onto(
+        path,
+        inputs.onto,
+        generate,
+        operation=_OPERATION,
+        issue=inputs.item,
+        resolver=resolver,
+        row="fix_conflict",
+    )
     if not ended.started:
         return _stopped(mask_secrets(str(ended.error)))
     if ended.error is not None:
-        return _stopped(mask_secrets(str(ended.error)) if ended.stuck else fix_conflict.NOT_SETTLED)
+        return _stopped(
+            mask_secrets(str(ended.error)) if ended.stuck else fix_conflict.NOT_SETTLED,
+            failure=FailureClass.CONFLICT.value,
+        )
     return None
 
 
-def _settle(path: Path, inputs: ConflictInput) -> AgentOutcome:
-    """Tier 1 on the clone: the release rule, the rebase (`_rebase`), the strict validation and
-    the check that a commit is past main."""
+def _settle(
+    path: Path,
+    inputs: ConflictInput,
+    *,
+    model: Any = None,
+    model_loader: ConflictModelLoader | None = None,
+    window: int | None = None,
+) -> AgentOutcome:
+    """Tier 1 and shared model conflict step on the clone."""
     if inputs.release:
         return _stopped(_RELEASE)
-    if (stopped := _rebase(path, inputs)) is not None:
+    if (
+        stopped := _rebase(path, inputs, model=model, model_loader=model_loader, window=window)
+    ) is not None:
         return stopped
     if not fix_conflict.validate_strict_specs(path):
         return _failed("openspec validate --specs --strict failed")
@@ -296,23 +365,34 @@ def _settle(path: Path, inputs: ConflictInput) -> AgentOutcome:
     return AgentOutcome(kind=OutcomeKind.DONE, result=FixConflictResult.RESOLVED)
 
 
-def _stopped(reason: str) -> AgentOutcome:
-    return AgentOutcome(kind=OutcomeKind.STOPPED, result=FixConflictResult.STOPPED, reason=reason)
+def _stopped(reason: str, *, failure: str = "") -> AgentOutcome:
+    return AgentOutcome(
+        kind=OutcomeKind.STOPPED, result=FixConflictResult.STOPPED, reason=reason, failure=failure
+    )
 
 
 def _failed(reason: str) -> AgentOutcome:
     return AgentOutcome(kind=OutcomeKind.STOPPED, result=FixConflictResult.FAILED, reason=reason)
 
 
-def _round(path: Path, inputs: ConflictInput) -> AgentOutcome:
-    """One round of tier 1 with one cleanup path (#6620): a round that does not end settled, also
-    on an error, aborts the rebase and gives the branch back the judged head. A failed git call or
-    a failed program of tier 1 is a stop; any other error goes on after the cleanup."""
+def _round(
+    path: Path,
+    inputs: ConflictInput,
+    *,
+    model: Any = None,
+    model_loader: ConflictModelLoader | None = None,
+    window: int | None = None,
+) -> AgentOutcome:
+    """One round of conflict resolution with one cleanup path (#6620, #6640): a round that does not
+    end settled aborts the rebase and resets the clone to the judged head."""
     outcome = _failed("The round ended with an error")
     try:
-        outcome = _settle(path, inputs)
+        outcome = _settle(path, inputs, model=model, model_loader=model_loader, window=window)
     except DevOpsCLIError as exc:
-        outcome = _stopped(mask_secrets(str(exc)))
+        outcome = _stopped(
+            mask_secrets(str(exc)),
+            failure=FailureClass.CONFLICT.value if "rebase" in str(exc).lower() else "",
+        )
     finally:
         if outcome.kind is not OutcomeKind.DONE:
             if rebase_in_progress(path, operation=_OPERATION):
@@ -321,15 +401,21 @@ def _round(path: Path, inputs: ConflictInput) -> AgentOutcome:
     return outcome
 
 
-def agent_phase(folders: RunFolders) -> None:
-    """`--phase agent`: the round of tier 1 in the clone, then the patch and the outcome. A run
-    folder whose `prepare` ended the round holds no inputs, and the phase writes nothing."""
+def agent_phase(
+    folders: RunFolders,
+    *,
+    model: Any = None,
+    model_loader: ConflictModelLoader | None = None,
+    window: int | None = None,
+) -> None:
+    """`--phase agent`: the rebase and conflict settlement in the clone, then the patch and the
+    outcome. A run folder whose `prepare` ended the round holds no inputs, and writes nothing."""
     inputs_file = folders.work / CONST_ROADMAP_PHASE_INPUT_FILE
     if not inputs_file.is_file():
         return
     inputs = ConflictInput.model_validate_json(inputs_file.read_text(encoding="utf-8"))
     path = Path(inputs.checkout)
-    outcome = _round(path, inputs)
+    outcome = _round(path, inputs, model=model, model_loader=model_loader, window=window)
     out = folders.make_out()
     patch = out / CONST_ROADMAP_PHASE_PATCH_FILE
     if outcome.kind is OutcomeKind.DONE:
@@ -398,7 +484,13 @@ def publish_round(
 
         if result is not FixConflictResult.RESOLVED:
             record(result)
-            return judged.report(result, _text(outcome.reason), rounds=rounds, files=prepared.files)
+            return judged.report(
+                result,
+                _text(outcome.reason),
+                rounds=rounds,
+                files=prepared.files,
+                failure=outcome.failure,
+            )
 
         def before_push(_tree: NewTree) -> None:
             live: PullStatus = client.get_pull_status(judged.repo, judged.pull)
@@ -513,7 +605,14 @@ def publish_phase(
 
 
 def repair_round(
-    store: RoadmapStore, client: Any, judged: ConflictRound, *, confirm: bool
+    store: RoadmapStore,
+    client: Any,
+    judged: ConflictRound,
+    *,
+    confirm: bool,
+    model: Any = None,
+    model_loader: ConflictModelLoader | None = None,
+    window: int | None = None,
 ) -> FixConflictReport:
     """The three phases in one process, on a new run folder (`--phase all`). Without `confirm` the
     round ends in `prepare` with its plan: no code of the pull request runs."""
@@ -522,15 +621,20 @@ def repair_round(
         prepared = prepare_round(store, judged, folders, confirm=confirm)
         if isinstance(prepared, FixConflictReport):
             return prepared
-        agent_phase(folders)
+        if model is None and model_loader is None and window is None:
+            agent_phase(folders)
+        else:
+            agent_phase(folders, model=model, model_loader=model_loader, window=window)
         return publish_round(store, client, prepared, folders)
 
 
 __all__ = [
     "ConflictInput",
+    "ConflictModelLoader",
     "ConflictState",
     "PreparedRound",
     "agent_phase",
+    "job_conflict_model",
     "prepare_phase",
     "prepare_round",
     "publish_phase",
