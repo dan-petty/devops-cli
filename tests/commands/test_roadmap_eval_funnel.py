@@ -34,7 +34,13 @@ def _serve_items(github_api: GitHubApiFake, issues: list[dict[str, Any]]) -> Non
     serve_search(github_api, issues)
 
 
-def _item(number: int, events: list[dict[str, Any]], *, updated_at: datetime) -> dict[str, Any]:
+def _item(
+    number: int,
+    events: list[dict[str, Any]],
+    *,
+    updated_at: datetime,
+    closing_pulls: tuple[int, ...] = (),
+) -> dict[str, Any]:
     """One closed item of `_REPO` that became Ready in ISO week 2026-W47."""
     return issue_node(
         number,
@@ -42,6 +48,7 @@ def _item(number: int, events: list[dict[str, Any]], *, updated_at: datetime) ->
         updated_at=updated_at,
         state="CLOSED",
         events=events,
+        closing_pulls=closing_pulls,
     )
 
 
@@ -171,6 +178,7 @@ def test_cli_json_reports_cohorts_paths_loki_and_missing_lines(
                     ),
                 ],
                 updated_at=_ts(2026, 11, 18, 12),
+                closing_pulls=(201,),
             ),
             _item(
                 11,
@@ -200,6 +208,7 @@ def test_cli_json_reports_cohorts_paths_loki_and_missing_lines(
                     ),
                 ],
                 updated_at=_ts(2026, 11, 18, 16),
+                closing_pulls=(203,),
             ),
         ],
     )
