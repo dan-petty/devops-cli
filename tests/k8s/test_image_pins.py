@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import subprocess
+import threading
 from collections.abc import Callable, Iterator
 from importlib.resources import files
 from pathlib import Path
@@ -648,13 +649,12 @@ def test_the_render_pools_of_the_image_pins_follow_the_render_worker_count(
 ) -> None:
     """The renders of the collect and of the write run in pools that `render_worker_count()` sizes.
     The resolve waits on the registries, so its pool keeps 8 workers on any CPU count (#8002)."""
-    from concurrent.futures import ThreadPoolExecutor
-
     from devops_cli.k8s import image_pins as image_pins_module
+    from devops_cli.telemetry import ContextPropagatingThreadPoolExecutor
 
     sizes: list[int] = []
 
-    class RecordingPool(ThreadPoolExecutor):
+    class RecordingPool(ContextPropagatingThreadPoolExecutor):
         """A real pool that records the size it was asked for."""
 
         def __init__(self, max_workers: int | None = None) -> None:
@@ -674,6 +674,60 @@ def test_the_render_pools_of_the_image_pins_follow_the_render_worker_count(
         )
 
     assert sizes == [2, 2, 8]
+
+
+@pytest.mark.parametrize("entry", ["collect_image_pins", "write_application_renders"])
+def test_a_failed_render_stops_the_queued_renders(
+    tmp_path: Path, process_fake: ProcessFake, monkeypatch: pytest.MonkeyPatch, entry: str
+) -> None:
+    """The first render that fails ends the run while an earlier render still runs: the queued
+    renders do not start. `Executor.map` cancels them only when its iterator reaches the failed
+    result in input order, so they would go on while render 0 runs (#8504)."""
+    from devops_cli.exceptions.k8s import KubernetesContextError
+    from devops_cli.k8s import image_pins as image_pins_module
+
+    names = [f"app{index:02d}" for index in range(10)]
+    apps = tmp_path / "k8s" / "argocd" / "apps"
+    apps.mkdir(parents=True)
+    for name in names:
+        (apps / f"{name}.yaml").write_text(
+            _PATH_APPLICATION.replace("name: web", f"name: {name}").replace(
+                "k8s/web", f"k8s/{name}"
+            ),
+            encoding="utf-8",
+        )
+        (tmp_path / "k8s" / name).mkdir()
+        (tmp_path / "k8s" / name / "kustomization.yaml").write_text(
+            "resources: []\n", encoding="utf-8"
+        )
+    rendered: list[str] = []
+    last_rendered = threading.Event()
+
+    def kustomize(call: ProcessCall) -> ProcessAnswer:
+        name = Path(call.argv[2]).name
+        if name == names[0]:
+            # The first render holds one worker until the last render starts, or 0.5 s pass.
+            last_rendered.wait(0.5)
+        elif name == names[1]:
+            return ProcessAnswer(returncode=1, stderr="accumulating resources failed")
+        else:
+            rendered.append(name)
+            threading.Event().wait(0.02)
+            if name == names[-1]:
+                last_rendered.set()
+        return ProcessAnswer(stdout="")
+
+    process_fake.answer(("kubectl", "kustomize"), kustomize)
+    monkeypatch.setattr(image_pins_module, "render_worker_count", lambda: 2)
+    env = _env(tmp_path)
+
+    with pytest.raises(KubernetesContextError, match="accumulating resources failed"):
+        if entry == "collect_image_pins":
+            collect_image_pins(env)
+        else:
+            image_pins_module.write_application_renders(env, tmp_path / "work")
+
+    assert names[-1] not in rendered
 
 
 def test_an_image_with_a_registry_host_a_date_tag_and_a_digest_resolves_by_its_digest(

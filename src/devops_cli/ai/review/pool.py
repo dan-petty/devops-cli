@@ -166,7 +166,8 @@ class ReviewWorkerPool:
 
         coro = self.submit_all(fn, items, return_exceptions=return_exceptions)
         if loop is not None and loop.is_running():
-            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool_exec:
+            # A plain pool runs asyncio.run in a worker. #8513 deletes this pool.
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool_exec:  # noqa: TID251
                 return pool_exec.submit(asyncio.run, coro).result()
         return asyncio.run(coro)
 

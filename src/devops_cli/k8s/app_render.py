@@ -19,7 +19,9 @@ their objects.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from concurrent.futures import ThreadPoolExecutor
+
+# #7907 deletes write_path_renders, the only user of this pool.
+from concurrent.futures import ThreadPoolExecutor  # noqa: TID251
 from pathlib import Path
 from typing import Any, Final
 

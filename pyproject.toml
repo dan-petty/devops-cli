@@ -378,6 +378,8 @@ raises-require-match-for = [
 "time.sleep".msg = "Use devops_cli.core.clock.sleep instead of time.sleep."
 "psutil".msg = "Only src/devops_cli/core/process.py uses psutil, to stop the tree of a child (#8401), and the test floor sets where it reads. Start and stop a program through run_subprocess."
 "pydantic_ai.RetryPromptPart".msg = "pydantic-ai builds no RetryPromptPart since 2.60: find a retry with pydantic_ai.messages.is_retry."
+"concurrent.futures.ThreadPoolExecutor".msg = "A plain pool starts each task with an empty context, so its spans become trace roots. Use devops_cli.telemetry.ContextPropagatingThreadPoolExecutor (#8504)."
+"concurrent.futures.thread.ThreadPoolExecutor".msg = "A plain pool starts each task with an empty context, so its spans become trace roots. Use devops_cli.telemetry.ContextPropagatingThreadPoolExecutor (#8504)."
 "pydantic_ai.messages.RetryPromptPart".msg = "pydantic-ai builds no RetryPromptPart since 2.60: find a retry with pydantic_ai.messages.is_retry."
 "pydantic_ai_harness.filesystem".msg = "Import FileSystem from pydantic_ai_harness.file_system, its module since 0.69."
 

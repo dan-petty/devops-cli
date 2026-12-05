@@ -594,7 +594,9 @@ def run_ollama_server_tests(
     urls: list[str], test_sys_prompt: str, prompt: str, settings: Any
 ) -> None:
     """Execute parallel tests against multiple Ollama endpoints."""
-    from concurrent.futures import ThreadPoolExecutor, as_completed
+    from concurrent.futures import as_completed
+
+    from devops_cli.telemetry import ContextPropagatingThreadPoolExecutor as ThreadPoolExecutor
 
     all_passed = True
     with ThreadPoolExecutor(max_workers=len(urls)) as executor:

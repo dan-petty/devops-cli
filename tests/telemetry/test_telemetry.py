@@ -179,7 +179,8 @@ def test_concurrent_threads_context_isolation() -> None:
             with client.span(f"child_span_{i}"):
                 pass
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+    # The pool models independent callers: a worker must not inherit the context of the test.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:  # noqa: TID251
         list(pool.map(task, range(10)))
 
     by_name = {span.name: span for span in otlp.spans}

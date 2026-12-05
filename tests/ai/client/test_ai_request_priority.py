@@ -68,7 +68,8 @@ def test_acquire_ollama_slot_priority_preemption() -> None:
         ):
             acquisition_order.append(tag)
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
+    # The pool models independent callers: a worker must not inherit the context of the test.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:  # noqa: TID251
         f_holder = executor.submit(_slot_holder)
         assert holder_acquired.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS) is True
 
@@ -99,7 +100,8 @@ def test_as_available_non_blocking_when_full(monkeypatch: pytest.MonkeyPatch) ->
             slot_held.set()
             return release_gate.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+    # The pool models independent callers: a worker must not inherit the context of the test.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:  # noqa: TID251
         f = executor.submit(_occupy)
         assert slot_held.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS) is True
 
@@ -142,7 +144,8 @@ def test_as_available_yields_when_higher_priority_waiting() -> None:
         ):
             pass
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
+    # The pool models independent callers: a worker must not inherit the context of the test.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:  # noqa: TID251
         f_hold = executor.submit(_occupy)
         assert slot_held.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS) is True
 

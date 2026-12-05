@@ -32,6 +32,7 @@ from tests.support.fakes.http import WebFake
 from tests.support.fakes.keyring import FakeKeyring
 from tests.support.fakes.kubernetes import FakeCluster, api_exception
 from tests.support.fakes.mcp_dispatcher import DispatcherFake
+from tests.support.fakes.otlp import FakeCollector
 
 ARGOCD_URL = "https://example.com"
 SYNC_URL = f"{ARGOCD_URL}/api/v1/applications/my-app-prod-cluster/sync?appNamespace=argocd"
@@ -226,6 +227,27 @@ def test_a_fleet_sync_reports_each_cluster_and_counts_the_failures(
         result.total_failed,
         result.success,
     ) == ([("dev", "Synced"), ("prod", "Failed")], 1, 1, False)
+
+
+def test_a_fleet_target_span_is_a_child_of_the_fleet_span(
+    web: WebFake, config: Callable[..., Path], keyring_store: FakeKeyring, otlp: FakeCollector
+) -> None:
+    """A target that a pool worker syncs is traced inside the fleet span, not as a new root
+    (#8504)."""
+    from devops_cli.argo.fleet import sync_fleet
+
+    _argocd(config, keyring_store, "test-token")
+    web.serve(lambda request: httpx2.Response(200, json={}))
+
+    sync_fleet("app", clusters=["dev", "prod"], fleet_name="core")
+
+    spans = {span.name: [] for span in otlp.spans}
+    for span in otlp.spans:
+        spans[span.name].append(span)
+    (fleet,) = spans["argo.fleet.sync"]
+    assert [(t.parent_span_id, t.trace_id) for t in spans["argo.fleet.sync_target"]] == [
+        (fleet.span_id, fleet.trace_id)
+    ] * 2
 
 
 def test_a_fleet_sync_counts_itself_and_times_each_target(

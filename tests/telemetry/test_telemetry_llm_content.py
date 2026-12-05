@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import re
 from collections.abc import Generator
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+
+# The test restores the submit that logfire.configure patches.
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor  # noqa: TID251
 from typing import Any
 from unittest.mock import patch
 

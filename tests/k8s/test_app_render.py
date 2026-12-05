@@ -90,7 +90,8 @@ def test_the_pool_of_the_builds_follows_the_render_worker_count(
     tmp_path: Path, process_fake: ProcessFake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The builds run in a pool that `render_worker_count()` sizes (#8002)."""
-    from concurrent.futures import ThreadPoolExecutor
+    # The spy stands in for the app_render pool, which stays plain.
+    from concurrent.futures import ThreadPoolExecutor  # noqa: TID251
 
     from devops_cli.k8s import app_render
 

@@ -983,7 +983,9 @@ def test_a_refresh_that_reads_the_token_finishes_while_the_hold_is_waited(
     """A limiter refresh spawning a fake gh child finishes while another caller waits a hold (#7934)."""
     import json
     import time
-    from concurrent.futures import ThreadPoolExecutor
+
+    # The pool models an independent caller that has no context to carry.
+    from concurrent.futures import ThreadPoolExecutor  # noqa: TID251
     from datetime import UTC, datetime, timedelta
 
     from devops_cli.core import process

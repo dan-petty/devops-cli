@@ -14,7 +14,9 @@ import subprocess
 import threading
 import time
 from collections.abc import Generator, Iterator
-from concurrent.futures import ThreadPoolExecutor
+
+# The pool models independent callers: a worker must not inherit the context of the test.
+from concurrent.futures import ThreadPoolExecutor  # noqa: TID251
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, cast

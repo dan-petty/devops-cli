@@ -6,7 +6,9 @@ import base64
 import json
 import socket
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+
+# The pool models independent callers: a worker must not inherit the context of the test.
+from concurrent.futures import ThreadPoolExecutor  # noqa: TID251
 from pathlib import Path
 from typing import Any
 

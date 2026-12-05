@@ -5,7 +5,9 @@ from __future__ import annotations
 import logging
 import sys
 import threading
-from concurrent.futures import ThreadPoolExecutor
+
+# The pool models independent callers: a worker must not inherit the context of the test.
+from concurrent.futures import ThreadPoolExecutor  # noqa: TID251
 from typing import Any
 
 import pytest

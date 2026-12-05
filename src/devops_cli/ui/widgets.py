@@ -12,6 +12,7 @@ app composes a panel per domain and holds no per-domain rendering code at all.
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import queue
 import threading
 import time
@@ -573,8 +574,13 @@ class LogPane(Vertical, can_focus=True):
         self._source = source
         self._stop = threading.Event()
         self._lines = queue.Queue(maxsize=CONST_LOG_STREAM_QUEUE_SIZE)
+        # The reader serves the operation that opened the stream, so its spans nest under the
+        # span that calls `start_stream`. The stop flag, not the context, ends the thread.
         self._producer = threading.Thread(
-            target=self._produce, args=(source, self._stop, self._lines), daemon=True
+            target=self._produce,
+            args=(source, self._stop, self._lines),
+            daemon=True,
+            context=contextvars.copy_context(),
         )
         self._producer.start()
         self._consume(self._stop, self._lines)

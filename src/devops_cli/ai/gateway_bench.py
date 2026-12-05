@@ -28,7 +28,9 @@ import urllib.parse
 import urllib.request
 import uuid
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+
+# The module runs in a container that has only the standard library, so it imports no devops_cli code (gateway_tune.py).
+from concurrent.futures import ThreadPoolExecutor  # noqa: TID251
 from typing import Any
 
 Post = Callable[[str, dict[str, Any], float], dict[str, Any]]

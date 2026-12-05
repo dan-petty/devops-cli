@@ -15,6 +15,7 @@ from devops_cli.models.ai import ChatMessage
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.dns import DnsFake
 from tests.support.fakes.http import WebFake
+from tests.support.fakes.otlp import FakeCollector
 from tests.support.llm_stream_fakes import OPENAI_DONE, openai_chunk, reply, serve_llm
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS
 
@@ -274,6 +275,35 @@ def test_preload_models_non_blocking(web: WebFake) -> None:
     assert callback_results == {"http://localhost:11434": True}
 
 
+def test_the_prewarm_thread_keeps_the_trace_of_its_caller(
+    web: WebFake, otlp: FakeCollector
+) -> None:
+    """A span that the non-blocking prewarm opens on its thread is a child of the span that
+    started the prewarm, not a new trace root (#8504)."""
+    import threading
+
+    from devops_cli.telemetry import trace_span
+
+    client = LLMClient(
+        AIConfig(provider="ollama", model="gemma4:26b", ollama_urls=["http://localhost:11434"])
+    )
+    completed = threading.Event()
+    web.respond("POST", "http://localhost:11434/api/generate", 200, {"status": "success"})
+
+    def on_done(_results: dict[str, bool]) -> None:
+        with trace_span("prewarm.done"):
+            pass
+        completed.set()
+
+    with trace_span("prewarm.caller"):
+        client.preload_models(blocking=False, on_complete=on_done)
+        assert completed.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)
+
+    spans = {span.name: span for span in otlp.spans}
+    caller, done = spans["prewarm.caller"], spans["prewarm.done"]
+    assert (done.parent_span_id, done.trace_id) == (caller.span_id, caller.trace_id)
+
+
 def test_llm_response_processing_time(web: WebFake) -> None:
     cfg = AIConfig(provider="ollama", ollama_urls=["http://localhost:11434"])
     client = LLMClient(cfg)
@@ -298,7 +328,9 @@ def test_llm_response_processing_time(web: WebFake) -> None:
 
 def test_ollama_max_parallel_concurrency_slots(clock: ClockFake, web: WebFake) -> None:
     import threading
-    from concurrent.futures import ThreadPoolExecutor
+
+    # The pool models independent callers: a worker must not inherit the context of the test.
+    from concurrent.futures import ThreadPoolExecutor  # noqa: TID251
 
     cfg = AIConfig(
         provider="ollama",

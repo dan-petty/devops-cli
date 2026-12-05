@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -734,13 +735,12 @@ def test_catalog_pool_follows_the_render_worker_count(
     tmp_path: Path, process_fake: ProcessFake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The catalog build sizes its thread pool with `render_worker_count()` (#8002)."""
-    from concurrent.futures import ThreadPoolExecutor
-
     from devops_cli.k8s import catalog as catalog_module
+    from devops_cli.telemetry import ContextPropagatingThreadPoolExecutor
 
     sizes: list[int] = []
 
-    class RecordingPool(ThreadPoolExecutor):
+    class RecordingPool(ContextPropagatingThreadPoolExecutor):
         """A real pool that records the size it was asked for."""
 
         def __init__(self, max_workers: int | None = None) -> None:
@@ -754,6 +754,51 @@ def test_catalog_pool_follows_the_render_worker_count(
     build_catalog(EnvironmentTree(root=k8s_dir, repo=tmp_path), origin_url=_ORIGIN)
 
     assert sizes == [2]
+
+
+def test_a_failed_render_stops_the_queued_renders(
+    tmp_path: Path, process_fake: ProcessFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first render that fails ends the build while an earlier render still runs: the queued
+    renders do not start. `Executor.map` cancels them only when its iterator reaches the failed
+    result in input order, so they would go on while render 0 runs (#8504)."""
+    from devops_cli.exceptions.k8s import KubernetesContextError
+    from devops_cli.k8s import catalog as catalog_module
+
+    names = [f"app{index:02d}" for index in range(10)]
+    apps = tmp_path / "k8s" / "argocd" / "apps"
+    apps.mkdir(parents=True)
+    (tmp_path / "k8s" / "catalog.toml").write_text(
+        '[[service]]\nname = "x"\napplications = ["app00"]\ntier = 1\ndata_class = "none"\n',
+        encoding="utf-8",
+    )
+    for name in names:
+        _write_app(apps, name, "devops", path=f"k8s/{name}")
+        _write_kustomization(tmp_path / "k8s" / name, {"config.yaml": "kind: ConfigMap\n"})
+    rendered: list[str] = []
+    last_rendered = threading.Event()
+
+    def kustomize(call: ProcessCall) -> ProcessAnswer:
+        name = Path(call.argv[2]).name
+        if name == names[0]:
+            # The first render holds one worker until the last render starts, or 0.5 s pass.
+            last_rendered.wait(0.5)
+        elif name == names[1]:
+            return ProcessAnswer(returncode=1, stderr="accumulating resources failed")
+        else:
+            rendered.append(name)
+            threading.Event().wait(0.02)
+            if name == names[-1]:
+                last_rendered.set()
+        return _kustomize(call)
+
+    process_fake.answer(("kubectl", "kustomize"), kustomize)
+    monkeypatch.setattr(catalog_module, "render_worker_count", lambda: 2)
+
+    with pytest.raises(KubernetesContextError, match="accumulating resources failed"):
+        build_catalog(EnvironmentTree(root=tmp_path / "k8s", repo=tmp_path), origin_url=_ORIGIN)
+
+    assert names[-1] not in rendered
 
 
 def test_catalog_dry_run_prints_exact_render_command_for_http_and_oci_charts(

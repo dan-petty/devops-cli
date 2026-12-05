@@ -9,8 +9,10 @@ from typing import Any
 from devops_cli.config.constants import (
     CONST_LOG_STREAM_QUEUE_SIZE,
 )
+from devops_cli.telemetry import trace_span
 from devops_cli.ui.dashboard import DashboardApp
 from devops_cli.ui.widgets import LogPane
+from tests.support.fakes.otlp import FakeCollector
 from tests.support.ui import (
     _settle,
     _stream_into,
@@ -109,6 +111,32 @@ async def test_the_stream_reader_runs_on_a_daemon_thread(
             assert pane._producer.daemon is True
     finally:
         release.set()
+
+
+async def test_the_stream_reader_keeps_the_trace_of_the_span_that_started_the_stream(
+    patched_fetchers: Callable[..., None], otlp: FakeCollector
+) -> None:
+    """A span that the source opens on the reader thread is a child of the span that started the
+    stream: the stream serves the operation that opened it (#8504)."""
+    read = threading.Event()
+
+    def source() -> Any:
+        with trace_span("stream.read"):
+            read.set()
+        yield "one"
+
+    patched_fetchers()
+    app = DashboardApp(refresh_interval=0)
+    async with app.run_test() as pilot:
+        pane = app.query_one("#logql-log-pane", LogPane)
+        with trace_span("stream.start"):
+            pane.start_stream(source)
+        assert read.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)
+        await _settle(pilot, lambda: pane.buffer.total_appended >= 1)
+
+    spans = {span.name: span for span in otlp.spans}
+    start, reader = spans["stream.start"], spans["stream.read"]
+    assert (reader.parent_span_id, reader.trace_id) == (start.span_id, start.trace_id)
 
 
 async def test_a_producer_faster_than_the_terminal_does_not_grow_without_bound(

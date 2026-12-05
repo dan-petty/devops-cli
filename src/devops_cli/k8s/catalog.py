@@ -5,7 +5,6 @@ from __future__ import annotations
 import tempfile
 import tomllib
 from collections.abc import Iterable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -28,8 +27,9 @@ from devops_cli.k8s.app_sources import (
 from devops_cli.k8s.argocd_gate import discover_argocd_applications
 from devops_cli.k8s.environment import EnvironmentTree
 from devops_cli.k8s.image_pins import application_chart_commands, application_renders
-from devops_cli.k8s.workers import render_worker_count
+from devops_cli.k8s.workers import map_stopping_at_failure, render_worker_count
 from devops_cli.prometheus.slo_rules import SLO_WINDOW_DAYS, SloSpec, load_slo_specs
+from devops_cli.telemetry import ContextPropagatingThreadPoolExecutor as ThreadPoolExecutor
 
 CATALOG_TOML_NAME: Final[str] = "catalog.toml"
 CATALOG_MD_NAME: Final[str] = "CATALOG.md"
@@ -1024,11 +1024,10 @@ def build_catalog(
     with tempfile.TemporaryDirectory(prefix="k8s-catalog-") as tmp:
         trees = SourceTrees(env.repo, origin, Path(tmp) / "sources")
         with ThreadPoolExecutor(max_workers=render_worker_count()) as pool:
-            app_objects = list(
-                pool.map(
-                    lambda item: _render_app_objects(trees, item[0], item[1], Path(tmp)),
-                    documents,
-                )
+            app_objects = map_stopping_at_failure(
+                pool,
+                lambda item: _render_app_objects(trees, item[0], item[1], Path(tmp)),
+                documents,
             )
 
     rendered_apps = frozenset(obj.application for obj in app_objects)

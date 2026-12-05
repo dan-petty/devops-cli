@@ -60,7 +60,6 @@ if TYPE_CHECKING:
         fetch_github_status,
     )
     from devops_cli.telemetry.tracer import (
-        ContextPropagatingThread,
         ContextPropagatingThreadPoolExecutor,
         OTelTelemetryClient,
         SpanWaterfallNode,
@@ -145,7 +144,6 @@ _ATTR_MAP: dict[str, tuple[str, str]] = {
     ),
     "fetch_cloudflare_status": ("devops_cli.telemetry.service_status", "fetch_cloudflare_status"),
     "fetch_github_status": ("devops_cli.telemetry.service_status", "fetch_github_status"),
-    "ContextPropagatingThread": ("devops_cli.telemetry.tracer", "ContextPropagatingThread"),
     "ContextPropagatingThreadPoolExecutor": (
         "devops_cli.telemetry.tracer",
         "ContextPropagatingThreadPoolExecutor",
@@ -184,7 +182,6 @@ def __getattr__(name: str) -> Any:
 
 __all__ = [
     "GLOBAL_METRICS",
-    "ContextPropagatingThread",
     "ContextPropagatingThreadPoolExecutor",
     "InMemoryMetricsRegistry",
     "LogfireBridge",

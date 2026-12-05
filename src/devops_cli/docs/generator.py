@@ -655,7 +655,8 @@ class DocGenerator:
                 loop = None
 
             if loop and loop.is_running():
-                pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+                # A plain pool runs asyncio.run in a worker. #8512 deletes this bridge.
+                pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)  # noqa: TID251
                 try:
                     fut = pool.submit(asyncio.run, _get_tools())
                     return fut.result(timeout=15.0)
