@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -177,3 +178,66 @@ def test_scan_report_renders_expiring_ignores_and_exits_1_for_urgent(
     assert "Ignore entries ending soon" in result.output
     assert "KSV-9999" in result.output
     assert "#9001" in result.output
+
+
+def test_scan_report_json_includes_expiring_ignores(
+    tmp_path: Path, scanner_fake: ScannerFake
+) -> None:
+    scanner_fake.script("bandit", ToolAnswer(stdout='{"results": []}'))
+    in_2_days = (datetime.now(UTC).date() + timedelta(days=2)).isoformat()
+    (tmp_path / ".trivyignore.yaml").write_text(
+        f'misconfigurations:\n  - id: KSV-8888\n    expired_at: "{in_2_days}"\n    statement: 42\n',
+        encoding="utf-8",
+    )
+
+    result = CliRunner().invoke(
+        scan_app, ["report", "--scanner", "bandit", "--format", "json", str(tmp_path)]
+    )
+
+    assert result.exit_code == 0
+    payload = json.loads(result.output)
+    assert payload["expiring_ignores"] == [
+        {
+            "finding_id": "KSV-8888",
+            "expires_on": in_2_days,
+            "issue": "none",
+            "source": ".trivyignore.yaml",
+            "days_left": 2,
+            "urgent": False,
+        }
+    ]
+
+
+def test_handles_missing_target_and_malformed_or_distant_entries(tmp_path: Path) -> None:
+    from devops_cli.security.ignore_expiry import evaluate_ignore_expiry
+
+    assert evaluate_ignore_expiry(tmp_path / "does-not-exist", today=TODAY).entries == ()
+
+    (tmp_path / "str-ignore.yaml").write_text('"not-a-list-or-dict"\n', encoding="utf-8")
+    (tmp_path / ".trivyignore.yaml").write_text(
+        "misconfigurations:\n"
+        "  - id: BAD-EMPTY\n"
+        '    expired_at: ""\n'
+        "  - id: BAD-NUM\n"
+        "    expired_at: 123\n"
+        "  - id: BAD-TEXT\n"
+        '    expired_at: "not-a-date"\n'
+        "  - id: TIMESTAMP-1\n"
+        f"    expired_at: {TODAY.isoformat()}T01:00:00+00:00\n"
+        "    statement: (#77)\n",
+        encoding="utf-8",
+    )
+    in_5_days = (TODAY + timedelta(days=5)).isoformat()
+    (tmp_path / "osv-scanner.toml").write_text(
+        'IgnoredVulns = ["bad-entry"]\n',
+        encoding="utf-8",
+    )
+    assert len(evaluate_ignore_expiry(tmp_path, today=TODAY).entries) == 1
+
+    (tmp_path / "osv-scanner.toml").write_text(
+        f'[[IgnoredVulns]]\nid = "GHSA-FAR"\neffectiveUntil = "{in_5_days}"\nreason = "(#99)"\n',
+        encoding="utf-8",
+    )
+    report = evaluate_ignore_expiry(tmp_path, today=TODAY)
+    assert [e.finding_id for e in report.entries] == ["TIMESTAMP-1"]
+    assert report.exit_code == 1

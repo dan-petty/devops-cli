@@ -107,28 +107,46 @@ def _iter_yaml_items(loaded: object) -> list[dict[str, Any]]:
     return items
 
 
+def _parse_entry(
+    raw_id: object,
+    raw_expiry: object,
+    raw_reason: object,
+    *,
+    source: str,
+    today: date,
+) -> IgnoreExpiryEntry | None:
+    """Build one expiring ignore entry when within 3 UTC days or already ended."""
+    expires_on = _parse_utc_date(raw_expiry)
+    if expires_on is None:
+        return None
+    days_left = (expires_on - today).days
+    if days_left > _WARNING_DAYS:
+        return None
+    finding_id = str(raw_id or "").strip() or "unknown"
+    return IgnoreExpiryEntry(
+        finding_id=finding_id,
+        expires_on=expires_on,
+        issue=_extract_issue(raw_reason),
+        source=source,
+        days_left=days_left,
+    )
+
+
 def _read_yaml_ignores(path: Path, today: date) -> list[IgnoreExpiryEntry]:
     """Read expiring entries from one YAML ignore file without writing."""
     with path.open(encoding="utf-8") as handle:
         loaded = yaml.safe_load(handle)
     entries: list[IgnoreExpiryEntry] = []
     for item in _iter_yaml_items(loaded):
-        expires_on = _parse_utc_date(item.get("expired_at"))
-        if expires_on is None:
-            continue
-        days_left = (expires_on - today).days
-        if days_left > _WARNING_DAYS:
-            continue
-        finding_id = str(item.get("id") or "").strip() or "unknown"
-        entries.append(
-            IgnoreExpiryEntry(
-                finding_id=finding_id,
-                expires_on=expires_on,
-                issue=_extract_issue(item.get("statement")),
-                source=path.name,
-                days_left=days_left,
-            )
+        entry = _parse_entry(
+            item.get("id"),
+            item.get("expired_at"),
+            item.get("statement"),
+            source=path.name,
+            today=today,
         )
+        if entry is not None:
+            entries.append(entry)
     return entries
 
 
@@ -143,22 +161,15 @@ def _read_osv_ignores(path: Path, today: date) -> list[IgnoreExpiryEntry]:
     for item in ignored:
         if not isinstance(item, dict):
             continue
-        expires_on = _parse_utc_date(item.get("effectiveUntil"))
-        if expires_on is None:
-            continue
-        days_left = (expires_on - today).days
-        if days_left > _WARNING_DAYS:
-            continue
-        finding_id = str(item.get("id") or "").strip() or "unknown"
-        entries.append(
-            IgnoreExpiryEntry(
-                finding_id=finding_id,
-                expires_on=expires_on,
-                issue=_extract_issue(item.get("reason")),
-                source=path.name,
-                days_left=days_left,
-            )
+        entry = _parse_entry(
+            item.get("id"),
+            item.get("effectiveUntil"),
+            item.get("reason"),
+            source=path.name,
+            today=today,
         )
+        if entry is not None:
+            entries.append(entry)
     return entries
 
 
