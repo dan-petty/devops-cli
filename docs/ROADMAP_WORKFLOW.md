@@ -22,7 +22,7 @@ The state of an Item is in labels on its issue ([ADR 0042](adr/0042-issues-label
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | 1. Capture | `status/new` | Row `intake` places each candidate ([intake page](roadmap/intake.md), [intake timing](roadmap/intake-timing.md)) | `devops roadmap intake --title "<title>" --body-file <file> --confirm` | The same command, or a new issue on GitHub | None |
 | 2. Refine | `status/ready` | Rows `refine` and `alternatives` ([refine page](roadmap/refine.md), [alternatives page](roadmap/alternatives.md)) | `devops roadmap refine --item <number> --confirm` | The same command, and an answer to each open question in the issue | None while the proposal is not ready. Refine sets `status/ready` only on a recorded `alternatives.verdict`, or when the alternatives row is off for the repository; a person's Ready label stays |
-| 3. Plan | `status/ready` while the plan pull request is open, then `status/planned` | Row `stage` opens a draft plan pull request ([stage page](roadmap/stage.md)). Row `watch` marks it ready when its checks pass and `draft_readiness` answers ready | Write the change folder `openspec/changes/<issue>-<slug>/` as the first commit of the implementation branch | The same | G1 |
+| 3. Plan | `status/ready` while the plan pull request is open, then `status/planned` | Row `stage` opens a draft plan pull request ([stage page](roadmap/stage.md)). Outside the effort pass `roadmap.implement.effort`, row `watch` marks it ready when its checks pass and `draft_readiness` answers ready | Write the change folder `openspec/changes/<issue>-<slug>/` as the first commit of the implementation branch | The same | G1 (outside the effort pass) |
 | 4. Claim | One `owner/*` label | Row `implement` sets `owner/service` when it makes a Job | `devops repos worktrees add <issue> --type <type> --slug <slug>` sets `owner/agent`, then `status/in-progress` when the Status moves forward | `devops roadmap claim <number> --as human --confirm` | None |
 | 5. Implement | `status/in-progress` | The runner Job runs one agent on the change of the Item ([implement page](roadmap/implement.md)) | Tests first, then code, in a draft pull request made with `devops pr create` | The same | None |
 | 6. Verify | `status/in-review` | The runner Job ends when the draft holds the final title and body (#6559). In mode `on` of `roadmap.fix_checks.mode`, the watch row runs the ready path of the step `fix-checks`, which asks the readiness function before it marks the draft ready, and starts a fix-checks Job for an unclaimed bot pull request with a failed check whose name gives `test`, `lint` or `types`. For an unclaimed bot pull request with a conflict, the watch row starts a `fix-conflict` Job in `roadmap.fix_conflict.mode` `plan` or `on` (#5028). In each other case it stops the item: another failed check, a cancelled check, an unhandled conflict, a fix Job that ended with no repair, or another mode | `devops pr monitor <pr_number>`, then `devops pr ready <pr_number>`, which asks the same function | The same | None |
@@ -31,7 +31,7 @@ The state of an Item is in labels on its issue ([ADR 0042](adr/0042-issues-label
 
 Notes on the table:
 
-- A plan that an agent or a person writes is part of the one pull request that closes the issue. It has no separate gate G1. G1 exists for a plan that the Service stages.
+- A plan that an agent or a person writes is part of the one pull request that closes the issue. It has no separate gate G1. G1 exists only for a plan that the Service stages outside the effort pass `roadmap.implement.effort`. An item inside `roadmap.implement.effort` stays a draft for `implement` (`due_jobs`) and skips G1.
 - A person can do every step of an agent or of the Service. A person's claim beats the Service's claim.
 - The command `devops roadmap explain <number>` says why the refine job, the stage job and the implement job take an Item or leave it out. It names the first rule that fails for each job, among them the limit `roadmap.stage.planned_limit` on Planned items (the stage job plans only items with the priority `P0-Critical` or `P1-High` while the count is at the limit). For refine it names the wait of the Item. It calls no model and writes nothing. The option `--why` on `devops roadmap stage` and `devops roadmap implement` lists the open Items that the filter does not name.
 - The command `devops roadmap follow <number>` shows the run of an Item: the runner Job of its last implement run, then the masked tail of the log of the pod of that Job while the Job runs. It reads the issue once, which is one GitHub request, and sends no other. It reads the log through the Kubernetes API with the kubeconfig of the caller, which needs `get` and `list` on pods and `get` on `pods/log`. An Item with no recorded run is named as never run. It calls no model and writes nothing.
@@ -61,7 +61,7 @@ Each active row of [the roadmap jobs page](roadmap/jobs.md) appears below with i
 | `implement` | `Phase.PLANNED`, or `Phase.STAGED` when effort passes (`due_jobs`) | `implement` | `drafted` | `implement` | `roadmap.implement.in_runner`, `roadmap.implement.max_parallel_jobs` | Built |
 | `fix-checks` | `watch` returns `DueStep.FIX_CHECKS` on a bot PR (`due_jobs`) | `fix_checks` | `repaired` | `fix_checks` | `roadmap.fix_checks.mode` | #5024 |
 | `fix-conflict` | `watch` returns `DueStep.FIX_CONFLICT` on a bot PR (`due_jobs`) | `fix_conflict` | `rebased` | `fix_conflict` | `roadmap.fix_conflict.mode` | #5028 |
-| `watch`, `ready`, `release_comments`, `retitle` | Sweep schedule and `due_steps` / `_needs_retitle` (`due_jobs`) | `review`, `retitle` | `ready`, `retitled` | `watch`, `sweep` | `roadmap.fix_checks.mode`, `roadmap.open.mode`, `roadmap.review.mode` | Built |
+| `watch`, `ready`, `release_comments`, `retitle` | Sweep schedule and `due_steps` / `_needs_retitle` (`due_jobs`) | `review`, `retitle` | `ready`, `draft`, `retitled` | `watch`, `sweep` | `roadmap.fix_checks.mode`, `roadmap.open.mode`, `roadmap.review.mode` | Built |
 | `metrics` and status pages | Schedule every 15 minutes | `grade_check` | `checked` | `metrics` | `roadmap.metrics.interval_minutes`, `roadmap.grade_check.mode` | Built |
 | `brain-daily` | Schedule at 02:30 UTC daily | `brain` | `ok` | `brain` | `roadmap.brain.digest` | Built |
 | `brain-weekly` | Schedule at 01:00 UTC Monday | `brain` | `ok` | `brain` | `roadmap.brain.digest` | Built |
@@ -193,6 +193,7 @@ These are all the keys of the job record, by the job that writes them:
 | Implement | `implement.job`, `implement.job_state`, `implement.job_digest` | The runner Job that the Service made, its state after a round reported it, and the digest of the runner image that the Job ran |
 | Implement | `implement.continuations` | The count of the Jobs that the Service made to continue a run that ended with no result. It holds a count and no other data, and it stays after a clear |
 | Implement | `implement.digest_clears`, `implement.digest_clear_commented_at` | The clears of a stop by a new runner image (the class, the digest and the time of each), which stay after a clear, and the time of the last comment of such a clear |
+| Watch | `watch.cycles` | Count of draft conversions by the `watch` row per pull request number as JSON. At 3 cycles, the fourth failing or conflicting ready check stops the item with the action `wait` for a person (#5505) |
 
 ## The issue of a record
 
@@ -265,11 +266,27 @@ Only a person passes a gate. No agent and no Service job merges a pull request.
 
 | Gate | Decision | What happens after it |
 | :--- | :--- | :--- |
-| G1 | A person merges the plan pull request | The change folder is on the default branch. The Service sets `status/planned` |
+| G1 | A person merges a plan pull request outside the effort pass | The change folder is on the default branch. The Service sets `status/planned` |
 | G2 | A person merges the implementation pull request | The squash commit closes the issue. The row `implement` of the Service removes the labels |
 | G3 | The workflow `release-merge.yml` merges the release pull request every 6 hours, or a person merges it | release-please makes the release. The images roll ([RELEASE_CYCLE.md](../RELEASE_CYCLE.md)) |
 
 A pull request of the Service waits at G2 for an independent review with evidence: the tests that ran, the fail-to-pass result of a fix, and the scope against the plan. A person merges it only when that review shows that it is safe. The Service continues to run during this time.
+
+## The Staged rule
+
+An open Staged item takes one path per item head, never both (#5504, #5505):
+
+- `watch` calls `due_jobs` (`src/devops_cli/roadmap/due.py`) with `roadmap.implement.effort` to check whether `implement` owns the item head.
+- When `due_jobs` names `implement`, `watch` sends no ready request and keeps the plan pull request in draft so `implement` continues on the plan branch.
+- Outside the effort pass `roadmap.implement.effort`, `due_jobs` names no `implement` step, and `watch` marks the green plan pull request ready for G1.
+
+## The draft route
+
+When a ready pull request authored by the App bot (`service.github_app.bot_login`) gets a deterministic failure — a failed required check or a merge conflict — `watch` converts it back to draft (`gh pr ready --undo` / `convertPullRequestToDraft`) (#5505):
+
+- A pull request of a person stays ready and receives 0 draft requests and 0 increments of `watch.cycles`.
+- Each draft conversion increments `watch.cycles` for that pull request up to 3 cycles. On the fourth cycle (`watch.cycles` at 3), `watch` sends 0 draft requests and writes a stop with action `wait` for a person (`status/blocked`, cleared only by `implement: retry`).
+- `watch` keeps the `[skip ci]` guard (giving no verdict when the tip commit message contains `[skip ci]`) and exits with code 75 (`EX_TEMPFAIL`) without further writes when a ready or draft write hits a retryable hold.
 
 ## Inbox
 

@@ -133,7 +133,7 @@ def test_conflict_on_unclaimed_bot_pr_starts_one_fix_conflict_job(
     config(roadmap={"fix_conflict": {"mode": "on"}})
     issue = store.seed_issue("Conflicting work", fields={ItemField.PRIORITY: "P1-High"})
     pr = store.seed_pull("feat: bot change", head_ref=f"feat/{issue}-conflict")
-    _route_open(github_api, [_pr_node(pr, issue)])
+    _route_open(github_api, [_pr_node(pr, issue, is_draft=True)])
 
     res = watch_round(
         store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
@@ -231,7 +231,7 @@ def test_plan_mode_sends_zero_github_writes_and_off_starts_no_job(
     config(roadmap={"fix_conflict": {"mode": "plan"}})
     issue = store.seed_issue("Plan conflict", fields={ItemField.PRIORITY: "P1-High"})
     pr = store.seed_pull("feat: plan conflict", head_ref=f"feat/{issue}-conflict")
-    _route_open(github_api, [_pr_node(pr, issue)])
+    _route_open(github_api, [_pr_node(pr, issue, is_draft=True)])
 
     res = watch_round(
         store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW

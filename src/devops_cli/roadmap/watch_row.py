@@ -30,6 +30,7 @@ first, and write for the item only when the head branch is the recorded branch.
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -49,6 +50,7 @@ from devops_cli.config.defaults import (
 from devops_cli.config.settings import load_settings
 from devops_cli.exceptions import (
     ConfigurationError,
+    DevOpsCLIError,
     GitHubNotAnIssueError,
     GitHubNotFoundError,
     GitHubOperationError,
@@ -69,6 +71,7 @@ from devops_cli.github.client import PullStatus
 from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
+from devops_cli.roadmap.due import DueSubject, Job, due_jobs
 from devops_cli.roadmap.failure import (
     FailureClass,
     FailureEvidence,
@@ -107,7 +110,12 @@ from devops_cli.roadmap.steps.fix_checks import (
     takes_ready_path,
     unit_ended,
 )
-from devops_cli.roadmap.steps.ready import draft_readiness, mark_ready, read_ready_draft
+from devops_cli.roadmap.steps.ready import (
+    draft_readiness,
+    mark_draft,
+    mark_ready,
+    read_ready_draft,
+)
 from devops_cli.roadmap.steps.watch import (
     DueStep,
     PRVerdict,
@@ -115,9 +123,12 @@ from devops_cli.roadmap.steps.watch import (
     WatchVerdict,
     due_steps,
     fix_checks_check,
+    increment_watch_cycles,
+    is_app_bot_author,
     review_due,
     unrepaired_check,
     verdict,
+    watch_cycles,
 )
 from devops_cli.roadmap.stores.comment_registry import (
     CommentJob,
@@ -137,9 +148,14 @@ from devops_cli.roadmap.stores.store import (
     ReviewRecordKey,
     RoadmapStore,
     StageRecordKey,
+    WatchRecordKey,
     recorded_plan,
 )
-from devops_cli.telemetry.instruments import ROADMAP_CONFLICTED_PULLS, emit
+from devops_cli.telemetry.instruments import (
+    ROADMAP_CONFLICTED_PULLS,
+    ROADMAP_PERSON_CAUSE_INFLOW_TOTAL,
+    emit,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -247,12 +263,35 @@ class WatchRoundResult:
 
     watched: int = 0
     marked_ready: tuple[int, ...] = ()
+    marked_draft: tuple[int, ...] = ()
+    planned_draft: tuple[int, ...] = ()
     commented_conflicts: tuple[int, ...] = ()
     failed_heads: tuple[int, ...] = ()
     requests_sent: int = 0
     fix_checks: FixChecksRound = field(default_factory=FixChecksRound)
     fix_conflict: FixChecksRound = field(default_factory=FixChecksRound)
     review_due: tuple[int, ...] = ()
+
+    def to_json(self) -> str:
+        """One structured JSON result line for the watch round."""
+        actions: list[dict[str, Any]] = [
+            *({"action": "ready", "pull": pull} for pull in self.marked_ready),
+            *(
+                {"action": "draft", "pull": pull}
+                for pull in (self.marked_draft or self.planned_draft)
+            ),
+        ]
+        return json.dumps(
+            {
+                "job": "watch",
+                "watched": self.watched,
+                "marked_ready": list(self.marked_ready),
+                "marked_draft": list(self.marked_draft),
+                "planned_draft": list(self.planned_draft),
+                "actions": actions,
+            },
+            sort_keys=True,
+        )
 
 
 def _latest_contexts(contexts_nodes: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
@@ -408,6 +447,7 @@ class _WatchContext:
     marked_ready: list[int]
     commented_conflicts: list[int]
     failed_heads: list[int]
+    marked_draft: list[int] = field(default_factory=list[int])
     fix_due: list[FixDue] = field(default_factory=list[FixDue])
     conflict_due: list[FixConflictDue] = field(default_factory=list[FixConflictDue])
     review_due: list[int] = field(default_factory=list[int])
@@ -454,6 +494,34 @@ def _has_live_unit(item: Item) -> bool:
     return job_holds(item) or bool(item.job_record.get(StageRecordKey.JOB))
 
 
+def _record_verdict_entry(
+    ctx: _WatchContext,
+    pr_number: int,
+    head_sha: str,
+    base_ref: str,
+    entry: WatchLedgerEntry | None,
+    found: WatchVerdict | None,
+) -> WatchLedgerEntry | None:
+    """Update the watch ledger entry for `pr_number` and return any prior entry."""
+    previous = ctx.recorded_pulls.get(pr_number)
+    if found is None:
+        return previous
+    if found.verdict is PRVerdict.FAILED:
+        ctx.failed_heads.append(pr_number)
+        next_read_iso = (ctx.current_time + timedelta(minutes=30)).isoformat()
+    else:
+        next_read_iso = None
+    ctx.recorded_pulls[pr_number] = WatchLedgerEntry(
+        head=head_sha,
+        verdict=found.verdict.value,
+        next_read_at=next_read_iso,
+        base=base_ref,
+        commented_head=entry.commented_head if entry else None,
+        ready_head=entry.ready_head if entry else None,
+    )
+    return previous
+
+
 def _evaluate_pull(
     ctx: _WatchContext,
     *,
@@ -482,7 +550,7 @@ def _evaluate_pull(
     if mergeable is False and not is_draft and not is_plan:
         ctx.total_conflicted += 1
 
-    is_bot = is_plan or (author.endswith("[bot]") if author else False)
+    is_bot = is_plan or is_app_bot_author(author)
     delivery = is_draft and _delivery_draft(item, pr_number, labels)
     stopped = _stopped_delivery(item, pr_number)
     claimed = has_owner_label(labels) or has_owner_label(item.labels)
@@ -522,6 +590,7 @@ def _evaluate_pull(
         conflict_ended=conflict_ended,
         review_head=_review_head(item, pr_number),
         fix_checks_result=(item.job_record.get(FixChecksRecordKey.RESULT) or "") if item else "",
+        draft_cycles=watch_cycles(item.job_record, pr_number),
     )
 
     v = verdict(state)
@@ -537,35 +606,29 @@ def _evaluate_pull(
     if DueStep.STOP in steps and v is not None:
         _stop_unowned_draft(ctx, item, state, v)
 
-    if v is not None:
-        if v.verdict is PRVerdict.FAILED:
-            ctx.failed_heads.append(pr_number)
-            next_read_iso = (ctx.current_time + timedelta(minutes=30)).isoformat()
-        else:
-            next_read_iso = None
+    previous_entry = _record_verdict_entry(ctx, pr_number, head_sha, base_ref, entry, v)
 
-        ctx.recorded_pulls[pr_number] = WatchLedgerEntry(
-            head=head_sha,
-            verdict=v.verdict.value,
-            next_read_at=next_read_iso,
-            base=base_ref,
-            commented_head=entry.commented_head if entry else None,
-            ready_head=entry.ready_head if entry else None,
+    try:
+        _apply_due_steps(
+            ctx,
+            pr_number=pr_number,
+            item=item,
+            is_plan=is_plan,
+            is_draft=is_draft,
+            head_sha=head_sha,
+            base_ref=base_ref,
+            steps=steps,
+            entry=entry,
+            checks=checks,
+            labels=labels,
+            state=state,
         )
-
-    _apply_due_steps(
-        ctx,
-        pr_number=pr_number,
-        item=item,
-        is_plan=is_plan,
-        is_draft=is_draft,
-        head_sha=head_sha,
-        base_ref=base_ref,
-        steps=steps,
-        entry=entry,
-        checks=checks,
-        labels=labels,
-    )
+    except DevOpsCLIError:
+        if previous_entry is None:
+            ctx.recorded_pulls.pop(pr_number, None)
+        else:
+            ctx.recorded_pulls[pr_number] = previous_entry
+        raise
 
 
 def _delivery_draft(item: Item, pull: int, labels: Sequence[str]) -> bool:
@@ -584,13 +647,12 @@ def _delivery_draft(item: Item, pull: int, labels: Sequence[str]) -> bool:
 
 
 def _stopped_delivery(item: Item, pull: int) -> bool:
-    """Whether `pull` is the `implement.pr` of an item that holds a stop (#6559). A person owns
-    such a draft until `implement: retry` clears the stop: it gets no fix-checks unit and no ready
-    mark, as `takes_ready_path` reads the stop."""
+    """Whether `pull` is the delivery or plan PR of an item that holds a stop (#6559, #5505). A
+    person owns such a pull request until `implement: retry` clears the stop."""
     record = item.job_record
-    return record.get(ImplementRecordKey.PR) == str(pull) and bool(
-        record.get(ImplementRecordKey.STOPPED)
-    )
+    return (
+        record.get(ImplementRecordKey.PR) == str(pull) or record.get(StageRecordKey.PR) == str(pull)
+    ) and bool(record.get(ImplementRecordKey.STOPPED))
 
 
 def _ended_checks(
@@ -626,6 +688,9 @@ def _stop_unowned_draft(
         check = unrepaired_check(state)
         klass = _stop_class(state, check)
         reason = texts.watch_stop_check.format(pull=state.pull, check=check)
+    draft_cap_stop = not state.draft
+    if draft_cap_stop:
+        klass = FailureClass.NO_CHANGE_IN_FIX
     left = left_action(klass, None)
     step = texts.implement_step_names["pull_request"]
     job_key = item.job_record.get(ImplementRecordKey.JOB) or str(item.number)
@@ -662,6 +727,8 @@ def _stop_unowned_draft(
             ImplementRecordKey.RESULT: ImplementResult.STOPPED.value,
         },
     )
+    if draft_cap_stop:
+        emit(ROADMAP_PERSON_CAUSE_INFLOW_TOTAL, 1, {"repo": ctx.repo, "cause": "watch_cycles"})
     log_job_result(
         RoadmapJob.IMPLEMENT,
         ctx.repo,
@@ -795,6 +862,73 @@ def _ready_after_fix(ctx: _WatchContext, item: Item, pull: int, head: str) -> bo
     return report.result is FixChecksResult.READY
 
 
+def _item_effort_passes(item: Item) -> bool:
+    """Whether `item`'s effort label matches `roadmap.implement.effort` (#5505)."""
+    efforts = {value.casefold() for value in load_settings().roadmap.implement.effort}
+    if item.effort and item.effort.casefold() in efforts:
+        return True
+    return any(
+        lbl.startswith("effort/") and lbl.removeprefix("effort/").casefold() in efforts
+        for lbl in item.labels
+    )
+
+
+def _plan_owned_by_implement(item: Item, state: WatchState) -> bool:
+    """Whether `due_jobs` routes the Staged `item` head to `implement`, not `ready` (#5505)."""
+    pull_status = PullStatus(
+        state=state.state,
+        draft=state.draft,
+        merged=state.merged,
+        head_sha=state.head_sha,
+        base_ref=state.base_ref,
+        mergeable=state.mergeable,
+        mergeable_state=state.mergeable_state,
+        author=state.author,
+        labels=state.labels,
+    )
+    jobs = due_jobs(
+        DueSubject(
+            item=item,
+            pulls={state.pull: pull_status},
+            watch_states=(state,),
+            effort_passes=_item_effort_passes(item),
+        )
+    )
+    return Job.IMPLEMENT in jobs
+
+
+def _draft_bot_pull(ctx: _WatchContext, item: Item, pull: int, head: str) -> bool:
+    """Convert a ready bot PR to draft and increment `watch.cycles` (#5505)."""
+    mark_draft(ctx.repo, pull, expected_head=head)
+    next_cycles = increment_watch_cycles(item.job_record, pull)
+    ctx.store.set_marks(item, {WatchRecordKey.CYCLES: next_cycles})
+    ctx.marked_draft.append(pull)
+    return True
+
+
+def _apply_ready_step(
+    ctx: _WatchContext,
+    *,
+    pr_number: int,
+    item: Item,
+    is_plan: bool,
+    is_draft: bool,
+    head_sha: str,
+    base_ref: str,
+    checks: CheckVerdictSummary,
+    labels: Sequence[str],
+    state: WatchState | None,
+) -> None:
+    """Apply `DueStep.READY` respecting `due_jobs` ownership for Staged plan items (#5505)."""
+    if is_plan:
+        if state is not None and _plan_owned_by_implement(item, state):
+            return
+        if _ready_plan(ctx, item, pr_number, head_sha, base_ref, checks, labels):
+            ctx.marked_ready.append(pr_number)
+    elif is_draft and _ready_after_fix(ctx, item, pr_number, head_sha):
+        ctx.marked_ready.append(pr_number)
+
+
 def _apply_due_steps(
     ctx: _WatchContext,
     *,
@@ -808,36 +942,47 @@ def _apply_due_steps(
     entry: WatchLedgerEntry | None,
     checks: CheckVerdictSummary,
     labels: Sequence[str] = (),
+    state: WatchState | None = None,
 ) -> None:
     """Execute side-effects for active DueSteps. `labels` are the labels of the pull request."""
     client = get_github_session().client
 
-    if DueStep.READY in steps:
-        if is_plan:
-            if _ready_plan(ctx, item, pr_number, head_sha, base_ref, checks, labels):
-                ctx.marked_ready.append(pr_number)
-        elif is_draft and _ready_after_fix(ctx, item, pr_number, head_sha):
-            ctx.marked_ready.append(pr_number)
+    if DueStep.DRAFT in steps and not is_draft:
+        _draft_bot_pull(ctx, item, pr_number, head_sha)
+        return
 
-    if DueStep.COMMENT_CONFLICT in steps:
-        if entry is None or entry.commented_head != head_sha:
-            note = MESSAGES.roadmap.pr_conflicts_comment.format(
-                number=pr_number, base=base_ref, head=head_sha[:_HEAD_CHARS]
-            )
-            post_client_job_comment(
-                ctx.repo,
-                pr_number,
-                JobComment(
-                    job=CommentJob.PR_CONFLICTS,
-                    key=CommentJob.PR_CONFLICTS.value,
-                    kind=CommentKind.STATE,
-                    body=note,
-                ),
-                client=client,
-            )
-            if pr_number in ctx.recorded_pulls:
-                ctx.recorded_pulls[pr_number].commented_head = head_sha
-            ctx.commented_conflicts.append(pr_number)
+    if DueStep.READY in steps:
+        _apply_ready_step(
+            ctx,
+            pr_number=pr_number,
+            item=item,
+            is_plan=is_plan,
+            is_draft=is_draft,
+            head_sha=head_sha,
+            base_ref=base_ref,
+            checks=checks,
+            labels=labels,
+            state=state,
+        )
+
+    if DueStep.COMMENT_CONFLICT in steps and (entry is None or entry.commented_head != head_sha):
+        note = MESSAGES.roadmap.pr_conflicts_comment.format(
+            number=pr_number, base=base_ref, head=head_sha[:_HEAD_CHARS]
+        )
+        post_client_job_comment(
+            ctx.repo,
+            pr_number,
+            JobComment(
+                job=CommentJob.PR_CONFLICTS,
+                key=CommentJob.PR_CONFLICTS.value,
+                kind=CommentKind.STATE,
+                body=note,
+            ),
+            client=client,
+        )
+        if pr_number in ctx.recorded_pulls:
+            ctx.recorded_pulls[pr_number].commented_head = head_sha
+        ctx.commented_conflicts.append(pr_number)
 
     if DueStep.STATUS_SYNC in steps:
         sync_status(ctx.store, item, facts_of(item, plan_merged=is_plan))
@@ -1105,8 +1250,9 @@ def watch_round(
     now: datetime | None = None,
     dry_run: bool = False,
     pull_numbers: tuple[int, ...] = (),
+    dry_run_states: Sequence[WatchState] = (),
 ) -> WatchRoundResult:
-    """Run one tick of the watch row (ADR 0049; #5024).
+    """Run one tick of the watch row (ADR 0049; #5024, #5505).
 
     Reads open roadmap pull requests using GraphQL (or REST with ETag during hold),
     tracks state in watch.json with 30-minute failed head backoff, and routes
@@ -1114,7 +1260,11 @@ def watch_round(
     requests only, over REST, and sends no request for another pull request (#4413).
     """
     if dry_run:
-        return WatchRoundResult()
+        planned = tuple(state.pull for state in dry_run_states if DueStep.DRAFT in due_steps(state))
+        dry_res = WatchRoundResult(watched=len(dry_run_states), planned_draft=planned)
+        if dry_run_states:
+            logger.info("watch dry-run plan: %s", dry_res.to_json())
+        return dry_res
 
     current_time = now or datetime.now(UTC)
     owner, name = repo.split("/", 1)
@@ -1154,6 +1304,7 @@ def watch_round(
     return WatchRoundResult(
         watched=ctx.watched_count,
         marked_ready=tuple(ctx.marked_ready),
+        marked_draft=tuple(ctx.marked_draft),
         commented_conflicts=tuple(ctx.commented_conflicts),
         failed_heads=tuple(ctx.failed_heads),
         fix_checks=fixes,

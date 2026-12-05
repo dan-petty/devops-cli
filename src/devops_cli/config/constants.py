@@ -4151,6 +4151,8 @@ CONST_ROADMAP_RELEASE_LEDGER_FILENAME: Final[str] = "release_comments.json"
 CONST_ROADMAP_PR_CONFLICTS_LEDGER_FILENAME: Final[str] = "pr_conflicts.json"
 # The watch row's ledger beside schedule.json: the state and backoff of each watched pull request (#5024).
 CONST_ROADMAP_WATCH_LEDGER_FILENAME: Final[str] = "watch.json"
+# Maximum draft conversions per pull request before watch stops with a person action (#5505).
+CONST_ROADMAP_WATCH_MAX_DRAFT_CYCLES: int = 3
 # The redeliver row's ledger beside schedule.json: the App hook cursor and pending failed guids (#4560).
 CONST_ROADMAP_REDELIVER_LEDGER_FILENAME: Final[str] = "redeliver.json"
 # Marker on comments posted by the watch row (ADR 0049; #5024).

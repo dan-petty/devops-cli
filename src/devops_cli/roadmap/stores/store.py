@@ -566,6 +566,12 @@ class InheritRecordKey(StrEnum):
     AT = "inherit.at"
 
 
+class WatchRecordKey(StrEnum):
+    """Job record keys written by the `watch` row (#5505)."""
+
+    CYCLES = "watch.cycles"
+
+
 JobRecord = dict[
     ItemField
     | RefineRecordKey
@@ -582,7 +588,8 @@ JobRecord = dict[
     | ClaimRecordKey
     | ResolveRecordKey
     | SplitRecordKey
-    | InheritRecordKey,
+    | InheritRecordKey
+    | WatchRecordKey,
     str | None,
 ]
 
@@ -1036,6 +1043,7 @@ _JOB_RECORD_KEYS = frozenset(
         *ResolveRecordKey,
         *SplitRecordKey,
         *InheritRecordKey,
+        *WatchRecordKey,
     )
 )
 
@@ -1837,6 +1845,7 @@ __all__ = [
     "SplitRecordKey",
     "StageRecordKey",
     "Verdict",
+    "WatchRecordKey",
     "as_utc",
     "closed_body",
     "decode_job_record",
