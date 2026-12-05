@@ -2985,6 +2985,11 @@ CONST_ROADMAP_BRAIN_ITEM_MAX_USES: Final[int] = 10
 # The most tokens of the brain digest that the alternatives check adds to the request of its model
 # (#4682, ADR 0023 section 1). The cut takes whole entries.
 CONST_ROADMAP_BRAIN_DIGEST_MAX_TOKENS: Final[int] = 2000
+# Hidden marker placed on the per-repository project brain tracker issue (#4687).
+CONST_ROADMAP_BRAIN_TRACKER_MARKER: Final[str] = "<!-- devops-roadmap-brain-tracker -->"
+CONST_ROADMAP_BRAIN_DECLINED_RETENTION_DAYS: Final[int] = 30
+CONST_ROADMAP_BRAIN_EVALUATE_DECISION_TIMEOUT_SECONDS: Final[float] = 10.0
+CONST_ROADMAP_BRAIN_MERGE_DECISION_TIMEOUT_SECONDS: Final[float] = 10.0
 
 
 class BrainStore(StrEnum):

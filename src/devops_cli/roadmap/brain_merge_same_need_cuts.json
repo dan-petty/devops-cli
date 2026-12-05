@@ -1,0 +1,15 @@
+{
+  "step": "brain.merge_same_need",
+  "model": "typesafe/jev-1.14",
+  "fitted": "2026-12-05",
+  "cases": 0,
+  "cuts": {
+    "same_need": {
+      "continue_below": 0.5,
+      "flag_at": 0.9
+    }
+  },
+  "report": {
+    "note": "Start cuts for shadow runs without labelled cases; the fit bar rejects on until fitted."
+  }
+}

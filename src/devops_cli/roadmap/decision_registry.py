@@ -12,6 +12,8 @@ from __future__ import annotations
 from typing import Final
 
 from devops_cli.roadmap.alternatives_reply_fixable import REPLY_FIXABLE
+from devops_cli.roadmap.brain_merge import MERGE_SAME_NEED
+from devops_cli.roadmap.brain_quality import ENTRY_QUALITY
 from devops_cli.roadmap.decision_point import Registry
 from devops_cli.roadmap.intake.intake_proposal import INTAKE_PROPOSAL
 from devops_cli.roadmap.references.relevance import REFERENCE_RELEVANCE
@@ -19,7 +21,15 @@ from devops_cli.roadmap.resolve_question_class import QUESTION_CLASS_POINT
 from devops_cli.roadmap.steps.premise import PREMISE_VERDICT
 
 REGISTRY: Final[Registry] = Registry(
-    (REPLY_FIXABLE, REFERENCE_RELEVANCE, PREMISE_VERDICT, QUESTION_CLASS_POINT, INTAKE_PROPOSAL)
+    (
+        REPLY_FIXABLE,
+        ENTRY_QUALITY,
+        MERGE_SAME_NEED,
+        REFERENCE_RELEVANCE,
+        PREMISE_VERDICT,
+        QUESTION_CLASS_POINT,
+        INTAKE_PROPOSAL,
+    )
 )
 
 __all__ = ["REGISTRY"]

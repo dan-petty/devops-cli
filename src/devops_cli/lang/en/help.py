@@ -1989,6 +1989,17 @@ class RoadmapCommandHelp:
     split_limit: str = "Maximum number of eligible items to process in this run (at most 2)."
     split_plan: str = "Read GitHub, plan split parts, and print the plan without filing issues or writing comments."
     split_dry_run: str = "Make no request: print the requests a run makes, with placeholders."
+    brain_app: str = (
+        "Keep the project brain healthy with repair, consolidate, evaluate, and daily runs."
+    )
+    brain_daily: str = "Run repair, signals, consolidate, and evaluate in order for the repository."
+    brain_repair: str = "Rebuild brain index keys, prune expired keys, verify reference links, and reconcile item blocks."
+    brain_consolidate: str = "Apply deterministic merges, run bounded shortlist judgements, and log brain.merge_same_need decisions."
+    brain_evaluate: str = "Score brain entries deterministically and log brain.entry_quality decisions in shadow mode."
+    brain_confirm: str = "Apply store and GitHub writes when RowMode allows them."
+    brain_plan: str = "Plan without writing store keys or mutating GitHub issues."
+    brain_dry_run: str = "Make no request: print the requests a run would send."
+    brain_format: str = "Output format (table or json)."
     implement: str = (
         "Implement a Staged or Planned item: the job takes items, runs one agent on the change of "
         "each item, and opens or updates its draft pull request. Details: "

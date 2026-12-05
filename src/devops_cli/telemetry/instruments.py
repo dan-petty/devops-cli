@@ -819,6 +819,36 @@ BRAIN_FIRST_READS_TOTAL = Instrument(
     "Alternatives checks whose item the brain index held no entry for, so the check ran with "
     "no entry of its item and wrote the first one (#4676), by row",
 )
+BRAIN_TASK_RUNS_TOTAL = Instrument(
+    "devops_cli_brain_task_runs_total",
+    InstrumentKind.COUNTER,
+    "1",
+    "Completed runs of project brain upkeep tasks (#4687), by task and result",
+)
+BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS = Instrument(
+    "devops_cli_brain_task_last_success_timestamp_seconds",
+    InstrumentKind.GAUGE,
+    "s",
+    "Unix timestamp of the last successful run of each project brain upkeep task (#4687), by task",
+)
+BRAIN_ENTRIES_CHANGED_TOTAL = Instrument(
+    "devops_cli_brain_entries_changed_total",
+    InstrumentKind.COUNTER,
+    "1",
+    "Brain entries changed by upkeep tasks (#4687), by task and kind",
+)
+BRAIN_KEYS_REMOVED_TOTAL = Instrument(
+    "devops_cli_brain_keys_removed_total",
+    InstrumentKind.COUNTER,
+    "1",
+    "Stale or orphan brain keys removed by repair (#4687), by reason",
+)
+BRAIN_UNDURABLE_ENTRIES = Instrument(
+    "devops_cli_brain_undurable_entries",
+    InstrumentKind.GAUGE,
+    "1",
+    "Missing insights observed in tracker comments but absent from Valkey (#4687), by repo",
+)
 EMBEDDING_CACHE_SIZE = Instrument(
     "devops_cli_embedding_cache_size",
     InstrumentKind.GAUGE,
@@ -1121,6 +1151,11 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     BRAIN_ENTRIES,
     BRAIN_SYNC_LAG,
     BRAIN_FIRST_READS_TOTAL,
+    BRAIN_TASK_RUNS_TOTAL,
+    BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS,
+    BRAIN_ENTRIES_CHANGED_TOTAL,
+    BRAIN_KEYS_REMOVED_TOTAL,
+    BRAIN_UNDURABLE_ENTRIES,
     EMBEDDING_CACHE_SIZE,
     RAG_EMBEDDING_BATCH_SIZE,
     RAG_EMBEDDING_BATCH_RESIZES_TOTAL,
@@ -1249,11 +1284,16 @@ __all__ = [
     "AI_TOKENS_TOTAL",
     "BRAIN_CACHE_TOTAL",
     "BRAIN_ENTRIES",
+    "BRAIN_ENTRIES_CHANGED_TOTAL",
     "BRAIN_FIRST_READS_TOTAL",
     "BRAIN_GITHUB_REQUESTS_SAVED_TOTAL",
+    "BRAIN_KEYS_REMOVED_TOTAL",
     "BRAIN_READS_TOTAL",
     "BRAIN_REFERENCES_TOTAL",
     "BRAIN_SYNC_LAG",
+    "BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS",
+    "BRAIN_TASK_RUNS_TOTAL",
+    "BRAIN_UNDURABLE_ENTRIES",
     "BRAIN_WRITES_TOTAL",
     "COMMAND_DURATION",
     "COMMAND_TOTAL",

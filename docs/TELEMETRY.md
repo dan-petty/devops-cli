@@ -207,6 +207,11 @@ writes by name.
 | `devops_cli_brain_entries` | Gauge | `1` | Item entries that the brain index of a repository held when the last brain-sync of the alternatives row ended (#4676), by store (brain_index) and repo. |
 | `devops_cli_brain_sync_lag_seconds` | Gauge | `s` | Time from the end of a brain-sync of a repository to the next one, which copies the alternatives results into the brain index (#4676), by store (brain_index) and repo. The bound is the interval of the alternatives row and the time of one round; a sync that does not complete records no value. |
 | `devops_cli_brain_first_reads_total` | Counter | `1` | Alternatives checks whose item the brain index held no entry for, so the check ran with no entry of its item and wrote the first one (#4676), by row. |
+| `devops_cli_brain_task_runs_total` | Counter | `1` | Completed runs of project brain upkeep tasks (#4687), by task and result. |
+| `devops_cli_brain_task_last_success_timestamp_seconds` | Gauge | `s` | Unix timestamp of the last successful run of each project brain upkeep task (#4687), by task. |
+| `devops_cli_brain_entries_changed_total` | Counter | `1` | Brain entries changed by upkeep tasks (#4687), by task and kind. |
+| `devops_cli_brain_keys_removed_total` | Counter | `1` | Stale or orphan brain keys removed by repair (#4687), by reason. |
+| `devops_cli_brain_undurable_entries` | Gauge | `1` | Missing insights observed in tracker comments but absent from Valkey (#4687), by repo. |
 | `devops_cli_embedding_cache_size` | Gauge | `1` | Embeddings that the memory cache of the process held after its last embedding request. |
 | `devops_cli_rag_embedding_batch_size` | Gauge | `1` | Texts in each embedding request after the last change of the adaptive batch size. |
 | `devops_cli_rag_embedding_batch_resizes_total` | Counter | `1` | Changes of the adaptive embedding batch size, by action: additive_increase after enough fast batches, or multiplicative_decrease after a slow or failed batch. |
