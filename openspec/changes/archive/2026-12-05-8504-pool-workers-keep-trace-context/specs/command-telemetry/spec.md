@@ -17,7 +17,7 @@ A span that a pool worker or a helper thread of `src/devops_cli` opens SHALL be 
 
 #### Scenario: The log stream reader
 - **WHEN** the source of `LogPane.start_stream` opens a span on the reader thread
-- **THEN** the span is a child of the span that called `start_stream`
+- **THEN** the span has no parent, even when a span called `start_stream`, so each poll is its own trace
 
 #### Scenario: A thread with no context argument
 - **WHEN** a thread that has no `context=` argument opens a span on this build
