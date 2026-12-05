@@ -9,7 +9,6 @@ cuts for `resolve.question_class` using `decision_fit.fit_cuts`.
 from __future__ import annotations
 
 import json
-import subprocess
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,6 +25,7 @@ from devops_cli.core.repo import find_repo_root
 from devops_cli.exceptions import ConfigurationError
 from devops_cli.roadmap.decision_fit import FitCase, evaluate_cuts, fit_cuts, halves
 from devops_cli.roadmap.decision_step import Cut, Thresholds
+from devops_cli.roadmap.refine.refine import git_result
 from devops_cli.roadmap.resolve import QuestionClass, classify_question
 from devops_cli.roadmap.resolve_answer import (
     AnswerClass,
@@ -102,14 +102,8 @@ class _BaseCommitReader:
     def file(self, path: str) -> str | None:
         key = (self._active_commit, path)
         if key not in self._cache:
-            res = subprocess.run(
-                ["git", "show", f"{self._active_commit}:{path}"],
-                cwd=self._repo_root,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self._cache[key] = res.stdout if res.returncode == 0 else None
+            code, content = git_result(self._repo_root, "show", f"{self._active_commit}:{path}")
+            self._cache[key] = content if code == 0 else None
         return self._cache[key]
 
     def comment(self, url: str) -> str | None:

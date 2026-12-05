@@ -1,4 +1,4 @@
-"""The decision point `resolve.question_class` for `devops roadmap resolve` (ADR 0020, #8283).
+"""The decision point `resolve.question_class` for `devops roadmap resolve` (ADR 0044, #8283).
 
 Each question that the deterministic rule chain leaves open (`ANSWERABLE`) goes to the
 decision point with a short capped digest of the question text, source slot, rule class,
