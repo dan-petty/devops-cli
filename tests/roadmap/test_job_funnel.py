@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -128,7 +129,12 @@ def _ready_item(number: int, asked: str = _REPO) -> FunnelItem:
     )
 
 
-def _serve_ready_item(api: GitHubApiFake, number: int, *references: dict[str, Any]) -> None:
+def _serve_ready_item(
+    api: GitHubApiFake,
+    number: int,
+    *references: dict[str, Any],
+    closing_pulls: Sequence[int] = (),
+) -> None:
     """Give the search one item that became Ready on 2026-11-17, with `references` in its
     timeline."""
     serve_search(
@@ -143,6 +149,7 @@ def _serve_ready_item(api: GitHubApiFake, number: int, *references: dict[str, An
                     label_event(_ts(2026, 11, 17, 11), "status/ready"),
                     *references,
                 ],
+                closing_pulls=closing_pulls,
             )
         ],
     )
@@ -513,6 +520,7 @@ def test_reference_from_the_repository_of_the_item_gives_its_plan_and_delivery(
                 events=[ready_event(_ts(2026, 11, 17, 15))],
             ),
         ),
+        closing_pulls=(301,),
     )
 
     items = read_repo_funnel_items(RepoRef(_REPO), since=_SINCE, until=_UNTIL)
@@ -773,3 +781,170 @@ def test_a_timeline_past_one_page_continues_by_node_id(github_api: GitHubApiFake
 
     assert items == [_ready_item(7)]
     assert github_api.requested == [_GRAPHQL_REQUEST, _GRAPHQL_REQUEST]
+
+
+def test_parse_issue_timeline_picks_closing_delivery_over_unrelated_and_later_release() -> None:
+    """Among an unrelated merged PR, the closing PR, and a later release PR, only the closing
+    PR is chosen as `delivery_pr` (#8204)."""
+    events = [
+        _labeled(_ts(2026, 11, 17, 10), "status/new"),
+        _labeled(_ts(2026, 11, 17, 11), "status/ready"),
+        _cross_ref_pr(
+            101,
+            "fix(ci): unrelated change",
+            created_at=_ts(2026, 11, 17, 12),
+            head_ref="fix/unrelated",
+            merged_at=_ts(2026, 11, 17, 13),
+        ),
+        _cross_ref_pr(
+            102,
+            "fix(app): deliver item",
+            created_at=_ts(2026, 11, 17, 14),
+            head_ref="fix/item",
+            merged_at=_ts(2026, 11, 17, 15),
+        ),
+        _cross_ref_pr(
+            103,
+            "chore(main): release 1.0.0",
+            created_at=_ts(2026, 11, 17, 16),
+            head_ref="release-please--branches--main",
+            merged_at=_ts(2026, 11, 17, 17),
+        ),
+    ]
+
+    item = parse_issue_timeline(
+        _REPO,
+        701,
+        created_at=_ts(2026, 11, 17, 9),
+        state="closed",
+        events=events,
+        closing_pulls=(102,),
+    )
+
+    assert item is not None
+    assert item.delivery_pr is not None
+    assert item.delivery_pr.number == 102
+
+
+def test_parse_issue_timeline_gives_no_delivery_when_no_pr_closes_items() -> None:
+    """A merged pull request that references two items without closing either is not the delivery
+    pull request of either item (#8204)."""
+    shared_ref = _cross_ref_pr(
+        200,
+        "ci(ci): workflow bump",
+        created_at=_ts(2026, 11, 17, 12),
+        head_ref="ci/workflow-bump",
+        merged_at=_ts(2026, 11, 17, 13),
+    )
+    events = [
+        _labeled(_ts(2026, 11, 17, 10), "status/new"),
+        _labeled(_ts(2026, 11, 17, 11), "status/ready"),
+        shared_ref,
+    ]
+
+    first = parse_issue_timeline(
+        _REPO,
+        702,
+        created_at=_ts(2026, 11, 17, 9),
+        state="open",
+        events=events,
+        closing_pulls=(),
+    )
+    second = parse_issue_timeline(
+        _REPO,
+        703,
+        created_at=_ts(2026, 11, 17, 9),
+        state="open",
+        events=events,
+        closing_pulls=(),
+    )
+
+    assert first is not None
+    assert first.delivery_pr is None
+    assert second is not None
+    assert second.delivery_pr is None
+
+
+def test_parse_issue_timeline_with_plan_and_closing_delivery_keeps_g1_report() -> None:
+    """An item with one plan PR and one closing delivery PR on distinct branches keeps `FunnelPath.G1`
+    and its `ready delivery PR to merge` step totals (#8204)."""
+    events = [
+        _labeled(_ts(2026, 11, 17, 10), "status/new"),
+        _labeled(_ts(2026, 11, 17, 11), "status/ready"),
+        _cross_ref_pr(
+            300,
+            "docs(spec): plan #704",
+            created_at=_ts(2026, 11, 17, 12),
+            head_ref="docs/openspec/704-item",
+            merged_at=_ts(2026, 11, 17, 13),
+        ),
+        _cross_ref_pr(
+            301,
+            "feat(app): deliver #704",
+            created_at=_ts(2026, 11, 17, 14),
+            head_ref="feat/704-item",
+            draft=False,
+            ready_at=_ts(2026, 11, 17, 15),
+            merged_at=_ts(2026, 11, 17, 17),
+        ),
+    ]
+
+    item = parse_issue_timeline(
+        _REPO,
+        704,
+        created_at=_ts(2026, 11, 17, 9),
+        state="closed",
+        events=events,
+        closing_pulls=(301,),
+    )
+    assert item is not None
+    assert item.plan_pr is not None
+    assert item.plan_pr.number == 300
+    assert item.delivery_pr is not None
+    assert item.delivery_pr.number == 301
+    assert item.path is FunnelPath.G1
+
+    report = build_funnel_report([item], since=_SINCE, until=_NOW, loki_url=LOKI_URL, repos=[_REPO])
+    merge_step = _step(report.cohorts[0], "ready delivery PR to merge", path=FunnelPath.G1)
+    assert (merge_step.n, merge_step.passed) == (1, 1)
+
+
+def test_read_repo_funnel_items_queries_closed_by_pull_requests_and_ignores_release(
+    github_api: GitHubApiFake,
+) -> None:
+    """Window search queries `closedByPullRequestsReferences` on each issue node and ignores a
+    later release PR that names the issue without closing it (#8204)."""
+    hold_graphql_quota()
+    _serve_ready_item(
+        github_api,
+        705,
+        cross_reference(
+            _ts(2026, 11, 17, 14),
+            source_pull(
+                301,
+                "feat(app): deliver 705",
+                created_at=_ts(2026, 11, 17, 14),
+                head_ref="feat/705-item",
+                merged_at=_ts(2026, 11, 17, 15),
+            ),
+        ),
+        cross_reference(
+            _ts(2026, 11, 17, 16),
+            source_pull(
+                302,
+                "chore(main): release 1.0.0",
+                created_at=_ts(2026, 11, 17, 16),
+                head_ref="release-please--branches--main",
+                merged_at=_ts(2026, 11, 17, 17),
+            ),
+        ),
+        closing_pulls=(301,),
+    )
+
+    items = read_repo_funnel_items(RepoRef(_REPO), since=_SINCE, until=_UNTIL)
+
+    sent_query = json.loads(github_api.sent[0].content).get("query", "")
+    assert "closedByPullRequestsReferences" in sent_query
+    assert len(items) == 1
+    assert items[0].delivery_pr is not None
+    assert items[0].delivery_pr.number == 301
