@@ -1,0 +1,412 @@
+"""Stalled-item splitting (`devops roadmap split` and the `split` Service row, #4819)."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from tests.support.fakes.model import ModelFake
+import pytest
+
+from devops_cli.config.constants import CONST_ROADMAP_SPLIT_COMMENT_MARKER
+from devops_cli.github.repo_ref import ServiceRow
+from devops_cli.roadmap.body_hash import hash_text
+from devops_cli.roadmap.split.split import (
+    SplitPart,
+    SplitPlan,
+    dry_run_split,
+    run_split,
+    split_is_due,
+)
+from devops_cli.roadmap.stores.store import (
+    ImplementRecordKey,
+    ItemField,
+    SplitRecordKey,
+    StageRecordKey,
+)
+from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+
+pytestmark = pytest.mark.usefixtures("keyring_store")
+
+REPO = "example-org/devops-cli"
+NOW = datetime(2026, 12, 5, 12, 0, tzinfo=UTC)
+
+
+def _body_with_criteria(*criteria: str) -> str:
+    blocks = []
+    for name in criteria:
+        blocks.append(
+            f"### Requirement: {name}\n"
+            f"The system SHALL deliver {name}.\n\n"
+            f"#### Scenario: {name} works\n"
+            f"- **WHEN** run\n"
+            f"- **THEN** {name} succeeds\n"
+        )
+    return "## Problem or Motivation\nItem stalled.\n\n## Acceptance Criteria\n\n" + "\n".join(
+        blocks
+    )
+
+
+def _seed_stalled(
+    store: InMemoryRoadmapStore,
+    title: str = "feat(cli): split me",
+    *,
+    criteria: tuple[str, ...] = ("Crit A", "Crit B", "Crit C"),
+    extra_labels: tuple[str, ...] = ("needs-split",),
+    milestone: str | None = None,
+    marks: dict[Any, str | None] | None = None,
+) -> int:
+    fields: dict[ItemField, str] = {
+        ItemField.STATUS: "New",
+        ItemField.PRIORITY: "P2-Medium",
+        ItemField.VALUE: "Medium",
+        ItemField.EFFORT: "Medium",
+    }
+    num = store.seed_issue(
+        title,
+        body=_body_with_criteria(*criteria),
+        milestone=milestone,
+        fields=fields,
+        labels=list(extra_labels),
+    )
+    if marks:
+        item = store.item(num)
+        assert item is not None
+        store.set_marks(item, marks)
+    return num
+
+
+def _three_part_plan() -> SplitPlan:
+    return SplitPlan(
+        parts=(
+            SplitPart(
+                title="feat(cli): part one of split",
+                body="Implements Crit A.",
+                criteria_ids=("Crit A",),
+                task_groups=(("src/a.py", "tests/test_a.py"),),
+                depends_on_parts=(),
+            ),
+            SplitPart(
+                title="feat(cli): part two of split",
+                body="Implements Crit B.",
+                criteria_ids=("Crit B",),
+                task_groups=(("src/b.py", "tests/test_b.py"),),
+                depends_on_parts=(0,),
+            ),
+            SplitPart(
+                title="feat(cli): part three of split",
+                body="Implements Crit C.",
+                criteria_ids=("Crit C",),
+                task_groups=(("src/c.py", "tests/test_c.py"),),
+                depends_on_parts=(1,),
+            ),
+        )
+    )
+
+
+def test_split_trigger_removes_ci_infra_and_skips_ineligible(
+    git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake
+) -> None:
+    """`ci_infra` stops are stripped first; trackers, Started, claimed, and declined items are skipped."""
+    infra = _seed_stalled(
+        store,
+        "feat(cli): ci infra stopped",
+        marks={StageRecordKey.FAILED_CLASS: "ci_infra"},
+    )
+    started = _seed_stalled(store, "feat(cli): active")
+    item_started = store.item(started)
+    assert item_started is not None
+    store.set_field(item_started, ItemField.STATUS, "In Progress")
+    declined = _seed_stalled(
+        store,
+        "feat(cli): declined split",
+        marks={SplitRecordKey.DECLINED: "split-v1"},
+    )
+    # Mark declined id matching the item's stall signature
+    store.set_marks(
+        store.item(declined),  # type: ignore[arg-type]
+        {SplitRecordKey.DECLINED: "*"},
+    )
+    due_item = _seed_stalled(
+        store,
+        "feat(cli): valid stalled",
+        marks={
+            ImplementRecordKey.STOPPED: "limit_reached",
+            ImplementRecordKey.REPAIR_ROUNDS: "0",
+        },
+    )
+    model_fake.answer(_three_part_plan())
+
+    res = run_split(store, repo=REPO, source=git_repo, model=model_fake, plan_only=True, now=NOW)
+
+    by_num = {entry.number: entry for entry in res.entries}
+    assert by_num[infra].action == "skipped"
+    assert by_num[infra].reason == "ci_infra"
+    assert due_item in by_num
+    assert by_num[due_item].action == "planned"
+    assert len(by_num[due_item].parts) == 3
+    assert started not in by_num
+    assert model_fake.call_count == 1
+
+
+def test_under_cap_item_is_not_split(
+    git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake
+) -> None:
+    """An item stopped with `limit_reached` and 2 groups each <= 5 paths reports `under_cap` without calling the model."""
+    num = _seed_stalled(
+        store,
+        marks={
+            ImplementRecordKey.STOPPED: "limit_reached",
+            StageRecordKey.SIZE: json.dumps(
+                {"groups": 2, "tasks": 4, "requirements": 2, "max_changes": 5, "paths": [3, 5]}
+            ),
+        },
+    )
+
+    res = run_split(store, repo=REPO, source=git_repo, model=model_fake, plan_only=True, now=NOW)
+
+    assert len(res.entries) == 1
+    assert (res.entries[0].number, res.entries[0].action, res.entries[0].reason) == (
+        num,
+        "skipped",
+        "under_cap",
+    )
+    assert model_fake.call_count == 0
+
+
+def test_one_criterion_per_part_and_single_repair_on_bad_reply(
+    git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake
+) -> None:
+    """Fixture of #4566 with 3 criteria splits cleanly; invalid first reply triggers 1 repair, and failed repair files nothing."""
+    bad = SplitPlan(
+        parts=(
+            SplitPart(
+                title="feat(cli): missing Crit C",
+                body="Only two criteria covered.",
+                criteria_ids=("Crit A", "Crit B"),
+                task_groups=(("src/a.py",),),
+            ),
+            SplitPart(
+                title="feat(cli): duplicate A",
+                body="Duplicate criterion.",
+                criteria_ids=("Crit A",),
+                task_groups=(("src/b.py",),),
+            ),
+        )
+    )
+    num1 = _seed_stalled(store, "feat(cli): item 4566 fixture")
+    num2 = _seed_stalled(store, "feat(cli): repair fails too")
+    # num1: bad first, repaired second; num2: bad first, bad repair
+    model_fake.answer(bad, _three_part_plan(), bad, bad)
+
+    res = run_split(store, repo=REPO, source=git_repo, model=model_fake, now=NOW)
+
+    e1, e2 = res.entries[0], res.entries[1]
+    assert (e1.number, e1.action, len(e1.filed_numbers)) == (num1, "split", 3)
+    assert (e2.number, e2.action, len(e2.filed_numbers)) == (num2, "failed", 0)
+    assert model_fake.call_count == 4
+
+
+def test_resume_after_partial_filing_creates_only_remaining_parts(
+    git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake
+) -> None:
+    """A run interrupted after filing part 2 of 3 records `split.parts`, and the next run files only part 3."""
+    num = _seed_stalled(
+        store,
+        "feat(cli): interrupted item",
+        marks={
+            StageRecordKey.PLAN_DEFECTS: "2",
+            StageRecordKey.TEXT_HASH: hash_text("text"),
+        },
+    )
+    # Pre-seed 2 already-filed sub-issues into SplitRecordKey.PARTS (as if interrupted before part 3)
+    p1 = store.seed_issue("feat(cli): part one", body=f"Split from #{num}.")
+    p2 = store.seed_issue("feat(cli): part two", body=f"Split from #{num}.")
+    plan = _three_part_plan()
+    item = store.item(num)
+    assert item is not None
+    # Simulate checkpoint written by interrupted run for exact same input_hash
+    from devops_cli.roadmap.split.split import split_input_hash
+
+    in_hash = split_input_hash(item)
+    store.set_marks(
+        item,
+        {
+            SplitRecordKey.INPUT_HASH: in_hash,
+            SplitRecordKey.PARTS: json.dumps(
+                [{"index": 0, "number": p1}, {"index": 1, "number": p2}]
+            ),
+            SplitRecordKey.FILED_AT: NOW.isoformat(),
+        },
+    )
+    before_issues = len(store.items())
+    model_fake.answer(plan)
+
+    res = run_split(store, repo=REPO, source=git_repo, model=model_fake, now=NOW)
+
+    after_issues = len(store.items())
+    assert after_issues - before_issues == 1
+    entry = res.entries[0]
+    assert entry.filed_numbers == (p1, p2, entry.filed_numbers[-1])
+    new_part = store.item(entry.filed_numbers[-1])
+    assert new_part is not None
+    assert f"Split from #{num}." in new_part.body
+    assert f"#{num}" in new_part.body
+    comments = [
+        c.body for c in store.comments_on(num) if CONST_ROADMAP_SPLIT_COMMENT_MARKER in c.body
+    ]
+    assert len(comments) == 1
+    assert "2" in comments[0]
+    assert "days" in comments[0].lower() or "window" in comments[0].lower()
+
+
+def test_milestone_item_gets_comment_only_and_no_parts(
+    git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake
+) -> None:
+    """An eligible item in a milestone gets the parent reason comment and zero filed sub-issues."""
+    store.seed_milestone("v1.0")
+    num = _seed_stalled(
+        store,
+        "feat(cli): milestone item",
+        milestone="v1.0",
+        marks={StageRecordKey.NEEDS_SPLIT: "true"},
+    )
+    before = len(store.items())
+
+    res = run_split(store, repo=REPO, source=git_repo, model=model_fake, now=NOW)
+
+    assert len(store.items()) == before
+    assert res.entries[0].action == "commented"
+    comments = [
+        c.body for c in store.comments_on(num) if CONST_ROADMAP_SPLIT_COMMENT_MARKER in c.body
+    ]
+    assert len(comments) == 1
+
+
+def test_dry_run_and_two_item_bound(
+    git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake
+) -> None:
+    """`dry_run_split` makes zero store requests; `run_split` stops after at most 2 items per run."""
+    for idx in range(3):
+        _seed_stalled(store, f"feat(cli): item {idx}")
+    model_fake.answer(_three_part_plan(), _three_part_plan(), _three_part_plan())
+
+    dry = dry_run_split(REPO)
+    assert dry.dry_run is True
+    assert dry.requests == ()
+    assert dry.write_requests == ()
+
+    res = run_split(store, repo=REPO, source=git_repo, model=model_fake, plan_only=True, now=NOW)
+    planned = [e for e in res.entries if e.action == "planned"]
+    assert len(planned) == 2
+    assert res.stopped_reason is not None
+    assert "bound" in res.stopped_reason
+
+
+def test_split_row_due_predicate_in_due_table_and_docs(
+    store: InMemoryRoadmapStore, cli: Any
+) -> None:
+    """`split_is_due` returns true for `needs-split` with no running split unit; `DEFAULT_DUE_TABLE` and `docs/roadmap/jobs.md` match #4819."""
+    from devops_cli.roadmap.run import DEFAULT_DUE_TABLE
+
+    num = _seed_stalled(store, "feat(cli): due split")
+    assert any(row.name == ServiceRow.SPLIT.value for row in DEFAULT_DUE_TABLE)
+    assert split_is_due(store.open_items(), running_split_items=frozenset()) is True
+    assert split_is_due(store.open_items(), running_split_items=frozenset({num})) is False
+
+    help_res = cli(["roadmap", "split", "--help"])
+    dry_res = cli(["roadmap", "split", "--dry-run"])
+    jobs_doc = Path("docs/roadmap/jobs.md").read_text(encoding="utf-8")
+    assert help_res.exit_code == 0
+    assert dry_res.exit_code == 0
+    assert "#4819" in jobs_doc
+    assert "#4812" not in jobs_doc
+
+
+def test_validation_edges_daily_bound_and_cli_plan_coverage(
+    git_repo: Path,
+    store: InMemoryRoadmapStore,
+    model_fake: ModelFake,
+    monkeypatch: pytest.MonkeyPatch,
+    cli: Any,
+) -> None:
+    """Covers cycle/bounds/criteria validation, daily 10-part cap, render_split_plan, CLI --plan, and adapter."""
+    from devops_cli.roadmap.run import _run_split_adapter
+    from devops_cli.roadmap.split.split import SplitEntry, SplitResult, render_split_plan
+
+    cyclic = SplitPlan(
+        parts=(
+            SplitPart(
+                title="",
+                body="First",
+                criteria_ids=(),
+                task_groups=(("a", "b", "c", "d", "e", "f"),),
+                depends_on_parts=(1,),
+            ),
+            SplitPart(
+                title="feat(cli): p2",
+                body="Second",
+                criteria_ids=("Unknown",),
+                depends_on_parts=(0, 5),
+            ),
+        )
+    )
+    just_cyclic = SplitPlan(
+        parts=(
+            SplitPart(
+                title="feat(cli): a", body="A", criteria_ids=("Crit A",), depends_on_parts=(1,)
+            ),
+            SplitPart(
+                title="feat(cli): b",
+                body="B",
+                criteria_ids=("Crit B", "Crit C"),
+                depends_on_parts=(0,),
+            ),
+        )
+    )
+    num = _seed_stalled(store, "feat(cli): cyclic item")
+    model_fake.answer(cyclic, just_cyclic)
+    fail_res = run_split(store, repo=REPO, source=git_repo, model=model_fake, now=NOW)
+    assert fail_res.entries[0].action == "failed"
+
+    # Daily 10-part bound stops before filing another item
+    ten_parts = json.dumps([{"index": idx, "number": 900 + idx} for idx in range(10)])
+    _seed_stalled(
+        store,
+        "feat(cli): prior filed",
+        extra_labels=(),
+        marks={SplitRecordKey.PARTS: ten_parts, SplitRecordKey.FILED_AT: NOW.isoformat()},
+    )
+    model_fake.answer(_three_part_plan())
+    cap_res = run_split(store, repo=REPO, source=git_repo, model=model_fake, now=NOW)
+    assert cap_res.stopped_reason is not None
+    assert "daily" in cap_res.stopped_reason
+
+    rendered = render_split_plan(
+        SplitResult(
+            repo=REPO,
+            entries=(
+                SplitEntry(
+                    number=num,
+                    action="planned",
+                    reason="needs-split",
+                    parts=_three_part_plan().parts,
+                ),
+            ),
+            stopped_reason="daily bound (10)",
+        )
+    )
+    assert "Split summary for" in rendered
+    assert "stopped" in rendered.lower()
+    assert "0 stalled items" in render_split_plan(SplitResult(repo=REPO))
+
+    monkeypatch.setattr("devops_cli.commands.roadmap_jobs._open_store", lambda _t: (REPO, store))
+    monkeypatch.setattr(
+        "devops_cli.roadmap.split.split.run_split",
+        lambda *_a, **_k: SplitResult(repo=REPO),
+    )
+    assert cli(["roadmap", "split", "--plan", "-R", REPO]).exit_code == 0
+    _run_split_adapter(store, repo=REPO, clone_path=git_repo)

@@ -405,6 +405,39 @@ def resolve_cmd(
 
 
 @dry_run_class("request-plan")
+def split_cmd(
+    repo: RepoOption = None,
+    source: Annotated[Path, typer.Option("--source", help=HELP.roadmap.split_source)] = Path("."),
+    item: Annotated[int | None, typer.Option("--item", min=1, help=HELP.roadmap.split_item)] = None,
+    limit: Annotated[
+        int | None, typer.Option("--limit", min=1, max=2, help=HELP.roadmap.split_limit)
+    ] = None,
+    plan_only: Annotated[bool, typer.Option("--plan", help=HELP.roadmap.split_plan)] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.roadmap.split_dry_run)] = False,
+) -> None:
+    """Split stalled roadmap items into smaller non-overlapping sub-issues (#4819)."""
+    _one_mode(dry_run=dry_run, plan=plan_only)
+    target = _target(repo)
+    from devops_cli.roadmap.split import split as job
+
+    if dry_run or is_dry_run():
+        planned = job.dry_run_split(target, item=item, limit=limit)
+        render_dry_run("split", target, planned.requests, planned.write_requests)
+        return
+    with _exit_on_failure("Could not split stalled items"):
+        _, store = _open_store(target)
+        result = job.run_split(
+            store,
+            repo=target,
+            source=source,
+            item_number=item,
+            limit=limit,
+            plan_only=plan_only,
+        )
+    write_stdout(job.render_split_plan(result) + "\n")
+
+
+@dry_run_class("request-plan")
 def consolidate_cmd(
     repo: RepoOption = None,
     ref: Annotated[str | None, typer.Option("--ref", help=HELP.roadmap.consolidate_ref)] = None,

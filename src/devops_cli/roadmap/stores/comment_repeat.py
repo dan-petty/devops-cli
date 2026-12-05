@@ -41,6 +41,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_RESOLVE_COMMENT_MARKER,
     CONST_ROADMAP_RETITLE_COMMENT_MARKER,
     CONST_ROADMAP_REVIEW_COMMENT_MARKER,
+    CONST_ROADMAP_SPLIT_COMMENT_MARKER,
     CONST_ROADMAP_STAGE_COMMENT_MARKER,
 )
 from devops_cli.roadmap.owner_question import frame_hash
@@ -62,6 +63,7 @@ COMMENT_JOBS: Final[tuple[tuple[str, str], ...]] = (
     (CONST_ROADMAP_FIX_PLAN_COMMENT_MARKER, "fix_plan"),
     (CONST_ROADMAP_REVIEW_COMMENT_MARKER, "review"),
     (CONST_ROADMAP_RESOLVE_COMMENT_MARKER, "resolve"),
+    (CONST_ROADMAP_SPLIT_COMMENT_MARKER, "split"),
 )
 
 # How long an earlier comment of a job refuses the same text.

@@ -15,8 +15,7 @@
 | `brain-daily`: repair, signals, consolidate and evaluate | All repositories of the brain | A schedule at 02:30 UTC each day; the sweep, when `due_jobs` names repair or consolidate, at most once a day for each task | [ADR 0023](../adr/0023-the-project-brain-is-a-derived-index-in-two-cache-tiers-and-two-scheduled-runs-keep-it.md) |
 | `brain-weekly`: aggregate and improve | All repositories of the brain | A schedule at 01:00 UTC each Monday | [ADR 0023](../adr/0023-the-project-brain-is-a-derived-index-in-two-cache-tiers-and-two-scheduled-runs-keep-it.md) |
 | `resolve` | At most 5 items of the repositories of the row | The schedule `15 */4 * * *` (UTC) | `openspec/specs/roadmap-resolve/spec.md` |
-| `group` | The families of items that a bot filed | The schedule `45 3 * * *` (UTC) | #4812 |
-| `split` | At most 2 items | The schedule `30 */6 * * *` (UTC) | #4817 |
+| `split` | At most 2 stalled items | The schedule `30 */6 * * *` (UTC) | #4819 |
 | sweep | All repositories, or one repository for a hint | A schedule every 5 minutes; the router | #4574 |
 | `watch`, `ready`, `release_comments`, `retitle` and the redelivery | Steps of the sweep | Each sweep | `openspec/specs/roadmap-watch-row/spec.md` |
 | implement | One item, as the runner Job | The sweep, when `due_jobs` names implement for the item | [Implement](implement.md) |
