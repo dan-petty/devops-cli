@@ -25,7 +25,7 @@ For each item the job SHALL make the branch `<type>/<issue>-<slug>`, where the t
 - **THEN** the job deletes the pushed branch from `origin`, and the item fails with the refusal
 
 ### Requirement: A staged item gets a draft pull request
-The job SHALL open a draft pull request whose title is `docs(spec): plan #<issue> <summary>` and whose body starts with `Plans #<issue>` and holds no closing keyword. The part of the title after the colon SHALL have at most 60 characters, and the job SHALL NOT cut it: the schema keeps a summary short enough for an issue number of up to 6 digits, and a longer number stops that item with an error. The job SHALL NOT mark the pull request ready: the row `watch` of the Service does.
+The job SHALL open a draft pull request whose title is `docs(spec): plan #<issue> <summary>` and whose body starts with `Plans #<issue>`. The part of the title after the colon SHALL have at most 60 characters. When the issue summary is longer than the room after `plan #<issue> `, the job SHALL shorten it at a word boundary, so the title keeps whole words and ends with no `...`. The body SHALL hold the whole issue summary. The job SHALL NOT mark the draft ready: the Service row `watch` does.
 
 #### Scenario: The draft opens
 - **WHEN** the job stages a Ready bug
@@ -40,28 +40,32 @@ The job SHALL open a draft pull request whose title is `docs(spec): plan #<issue
 - **THEN** the title of each draft starts with `docs(spec): plan #12` and `docs(spec): plan #13` (each followed by a space), and the branch of each keeps the type of its issue
 
 #### Scenario: A summary at the limit
-- **WHEN** the model gives a summary of the most characters that the schema accepts (47: the room after `plan #<issue>` followed by a space for an issue number of 6 digits) for item 7 and for item 3249
-- **THEN** the title holds the whole summary, ends with no `...`, has at most 72 characters, and the planner prompt names the same limit
+- **WHEN** the issue titles of item 7 and of item 3249 hold a summary of 47 characters, the room of an issue number of 6 digits
+- **THEN** the part of the title after the colon holds the whole summary and ends with no `...`, and the whole title has at most 72 characters
 
 #### Scenario: A long summary
-- **WHEN** the model gives a summary that has more than 47 characters as the title shows it, such as 48 characters, or 47 characters with a handle that gets a code span
-- **THEN** the schema refuses the reply, the reply goes back to the model with the count and the limit, and a second refusal stops that item only
+- **WHEN** the issue title of item 929 holds the summary `shorten the plan title summary at a word boundary a`, 51 characters, so that the title would have 61 characters after the colon
+- **THEN** the part of the title after the colon has at most 60 characters, its summary is a prefix of the issue summary that ends at a space, the title ends with no `...`, and the body holds the whole summary
+
+#### Scenario: One word longer than the room
+- **WHEN** the issue title of item 929 holds a summary of one word of 80 characters
+- **THEN** the part of the title after the colon holds that word cut to the room of the number, and the summary is not empty
 
 #### Scenario: Spare whitespace costs nothing
-- **WHEN** the model gives a summary of 47 characters followed by a new line
-- **THEN** the schema accepts the reply, because the title shows the text on one line
+- **WHEN** the issue title of item 999999 holds a summary of 47 characters followed by a new line
+- **THEN** the title holds the whole summary, because the title shows the text on one line
 
 #### Scenario: A number of 7 digits
-- **WHEN** the job builds the title of item 1000000 for a summary of 47 characters
-- **THEN** the job stops that item with an error that names the limit, and the title is not cut
+- **WHEN** the issue title of item 1000000 holds a summary of 47 characters, one more than the room of 46
+- **THEN** the part of the title after the colon has at most 60 characters, its summary is the whole words of the issue summary that fit the room, and the job opens the draft
 
 #### Scenario: An emoji counts as two
-- **WHEN** the model gives a summary of 24 emoji, which are 24 characters and 48 UTF-16 code units
-- **THEN** the schema refuses the reply, because it counts 48 units
+- **WHEN** the issue title of item 1000000 holds a summary of 60 emoji, which are 120 UTF-16 code units
+- **THEN** the part of the title after the colon holds 23 emoji, which are 46 units, the room of the number
 
 #### Scenario: A blank summary
-- **WHEN** the model gives a summary of spaces and new lines only
-- **THEN** the schema refuses the reply, because the title would show no summary
+- **WHEN** the issue title of an item holds no summary, such as `fix:`
+- **THEN** the job stops that item with an error that names the body of the plan, and no draft opens
 
 ### Requirement: A failure stops one item and never hides the others
 A model call that fails SHALL skip its item. The job SHALL stage the other items and record each skipped item in its job record. The command SHALL exit 1 and name each skipped item. Rejected credentials SHALL stop the run. A validation error, such as a timeout, SHALL skip its item the same way. A push that GitHub refuses SHALL stop its item with the reason and leave no remote branch without an open pull request. An item whose text looks like a secret SHALL be left out before the model reads it.

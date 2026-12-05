@@ -5,9 +5,14 @@ from __future__ import annotations
 import pytest
 
 from devops_cli.exceptions import RoadmapStageError
-from devops_cli.roadmap.stage.stage_candidate import issue_summary, plan_texts
+from devops_cli.roadmap.stage.stage_candidate import fit_summary, issue_summary, plan_texts
 
 CHANGE = "8039-neutral-stage-plan"
+# The summary of the issue of #8489, 51 characters: with the lead `plan #929 ` it gives 61
+# characters after the colon, one more than the limit of 60.
+LONG_SUMMARY = "shorten the plan title summary at a word boundary a"
+# The room that the lead `plan #929 ` leaves of the limit of 60 characters.
+ROOM = 50
 
 
 @pytest.mark.parametrize(
@@ -34,6 +39,65 @@ def test_the_plan_title_and_body_name_the_issue_the_summary_and_the_change_folde
     )
 
 
+def test_a_summary_that_fits_the_room_comes_back_unchanged() -> None:
+    summary = "keep the whole summary of the issue in the plan"
+
+    assert len(summary) == 47
+    assert fit_summary(summary, ROOM) == summary
+
+
+def test_a_summary_over_the_room_is_cut_at_a_word_boundary() -> None:
+    fitted = fit_summary(LONG_SUMMARY, ROOM)
+
+    assert fitted == "shorten the plan title summary at a word boundary"
+    assert LONG_SUMMARY.startswith(fitted)
+    assert LONG_SUMMARY[len(fitted)] == " "
+    assert not fitted.endswith("...")
+
+
+def test_one_word_longer_than_the_room_is_cut_to_the_room_and_stays() -> None:
+    assert fit_summary("a" * 80, ROOM) == "a" * ROOM
+
+
+def test_the_room_counts_an_emoji_as_two_units() -> None:
+    assert fit_summary("\U0001f600" * 60, ROOM) == "\U0001f600" * 25
+
+
+def test_a_long_issue_summary_gives_a_plan_title_that_fits_the_limit() -> None:
+    assert len(f"plan #929 {LONG_SUMMARY}") == 61
+
+    texts = plan_texts(929, "929-shorten-the-plan-title", f"fix(roadmap): {LONG_SUMMARY}")
+
+    assert texts.title == (
+        "docs(spec): plan #929 shorten the plan title summary at a word boundary"
+    )
+    assert len(texts.title.partition(": ")[2]) <= 60
+    assert texts.body == (
+        f"{LONG_SUMMARY}\n\nPlans #929\n\nChange: `openspec/changes/929-shorten-the-plan-title/`"
+    )
+
+
+def test_a_summary_of_the_room_of_a_number_of_six_digits_keeps_whole_words() -> None:
+    summary = "keep the whole summary of the issue in the plan"
+
+    texts = plan_texts(999999, "999999-spare-whitespace", f"fix(roadmap): {summary}\n")
+
+    assert texts.title == f"docs(spec): plan #999999 {summary}"
+    assert len(texts.title) == 72
+
+
+def test_a_summary_of_emoji_fits_the_room_of_a_number_of_seven_digits() -> None:
+    summary = "\U0001f600" * 60
+    fitted = "\U0001f600" * 23
+
+    texts = plan_texts(10**6, "1000000-emoji", f"fix(roadmap): {summary}")
+
+    assert texts.title == f"docs(spec): plan #1000000 {fitted}"
+    assert texts.body == (
+        f"{summary}\n\nPlans #1000000\n\nChange: `openspec/changes/1000000-emoji/`"
+    )
+
+
 def test_a_summary_too_short_for_the_body_stops_the_item() -> None:
     with pytest.raises(RoadmapStageError, match="#8039"):
         plan_texts(8039, CHANGE, "fix: short")
@@ -42,8 +106,3 @@ def test_a_summary_too_short_for_the_body_stops_the_item() -> None:
 def test_a_title_that_holds_no_summary_stops_the_item() -> None:
     with pytest.raises(RoadmapStageError, match="gives no body"):
         plan_texts(8039, CHANGE, "fix:")
-
-
-def test_a_summary_too_long_for_the_title_stops_the_item() -> None:
-    with pytest.raises(RoadmapStageError, match="the limit is 60"):
-        plan_texts(8039, CHANGE, "fix: " + "word " * 100)
