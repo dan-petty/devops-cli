@@ -31,6 +31,7 @@ from tests.support.fakes.github import (
     GitHubApiFake,
     github_json,
     route_compare_files,
+    route_file,
 )
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 
@@ -1010,3 +1011,141 @@ def test_a_plan_pull_request_that_closes_its_issue_is_blocked(
     verdict = _assess(tmp_path, pr)
     assert len(verdict.blockers) == 1
     assert "closing keyword closes" in verdict.blockers[0]
+
+
+# ── The steps before the merge of the change (#8585) ────────────────────────────────────────────
+
+_ARCHIVE_TASKS = "openspec/changes/archive/2026-10-23-704-x/tasks.md"
+_OTHER_TASKS = "openspec/changes/705-other/tasks.md"
+_PRE_MERGE_HEADING = "## Agent step before the merge"
+
+
+def _tasks(*items: str, heading: str = _PRE_MERGE_HEADING) -> str:
+    """A `tasks.md` whose one section is `heading` and holds `items`."""
+    return f"# Tasks\n\n{heading}\n\n" + "\n".join(items) + "\n"
+
+
+def _step(
+    github: _GitHub, *items: str, path: str = _ARCHIVE_TASKS, heading: str = _PRE_MERGE_HEADING
+) -> None:
+    """Answer the read of the `tasks.md` of a change folder of the pull request."""
+    route_file(github.api, _REPO, path, _HEAD, _tasks(*items, heading=heading))
+
+
+def _kinds(verdict: MergeReadiness, kind: BlockerKind) -> list[str]:
+    """The text of each blocker of `kind`."""
+    return [blocker.text for blocker in verdict.blocking if blocker.kind is kind]
+
+
+def test_an_unticked_task_before_the_merge_blocks_and_names_the_step(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """A plan whose live step before the merge has not run holds the merge, and the blocker
+    names the step (#8585)."""
+    _step(github, "- [x] 1.1 Read the cluster", "- [ ] Run the live move")
+
+    verdict = _assess(tmp_path)
+
+    assert (verdict.is_ready, len(_kinds(verdict, BlockerKind.PRE_MERGE))) == (False, 1)
+    assert "Run the live move" in _kinds(verdict, BlockerKind.PRE_MERGE)[0]
+
+
+def test_a_pending_item_before_the_merge_blocks_and_names_it(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """A plain bullet that starts `Pending a person:` is a step that has not run, so no checkbox
+    of the section hides it (#8585)."""
+    _step(github, "- [x] 1.1 Read the cluster", "- Pending a person: move the volume")
+
+    texts = _kinds(_assess(tmp_path), BlockerKind.PRE_MERGE)
+
+    assert (len(texts), "Pending a person: move the volume" in texts[0]) == (1, True)
+
+
+def test_a_complete_section_before_the_merge_blocks_nothing(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """Every task of the section is ticked and the section holds no pending item."""
+    _step(github, "- [x] 1.1 Run the live move")
+
+    assert _kinds(_assess(tmp_path), BlockerKind.PRE_MERGE) == []
+
+
+def test_a_change_with_no_such_heading_blocks_nothing(github: _GitHub, tmp_path: Path) -> None:
+    """An unticked task of another section is no step before the merge."""
+    _step(github, "- [ ] 1.1 Write the code", heading="## 1. The code")
+
+    assert _kinds(_assess(tmp_path), BlockerKind.PRE_MERGE) == []
+
+
+def test_a_plan_pull_request_gets_no_step_before_the_merge_blocker(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """A plan delivers nothing, so its own unticked tasks hold no merge (#3280)."""
+    plan_tasks = "openspec/changes/3183-add-plan-title/tasks.md"
+    github.files(_PLAN_FOLDER, {"filename": plan_tasks, "status": "added"})
+    route_file(github.api, _REPO, plan_tasks, _HEAD, _tasks("- [ ] 1.1 Run the live move"))
+
+    verdict = _assess(tmp_path, _pr(title=_PLAN_TITLE, body="Plans #3183\n\nWhy and what."))
+
+    assert _kinds(verdict, BlockerKind.PRE_MERGE) == []
+
+
+def test_the_archived_change_folder_of_the_pull_request_is_read(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """The pull request that archives its change folder moves the `tasks.md` there, so the
+    verdict reads the archived path and names the step it holds (#8585)."""
+    github.files(
+        {"filename": "openspec/changes/704-x/tasks.md", "status": "removed"},
+        {"filename": _ARCHIVE_TASKS, "status": "added"},
+    )
+    _step(github, "- [ ] Run the live move")
+
+    texts = _kinds(_assess(tmp_path), BlockerKind.PRE_MERGE)
+
+    assert (len(texts), "Run the live move" in texts[0]) == (1, True)
+
+
+def test_two_change_folders_give_one_blocker_for_each_folder_with_a_step(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """The blocker names the folder that holds the step, so the other folder's step is no part
+    of it."""
+    github.files(_ARCHIVE_704, {"filename": _OTHER_TASKS, "status": "added"})
+    _step(github, "- [ ] Run the live move")
+    route_file(github.api, _REPO, _OTHER_TASKS, _HEAD, _tasks("- [x] Run the other move"))
+
+    texts = _kinds(_assess(tmp_path), BlockerKind.PRE_MERGE)
+
+    assert (len(texts), "Run the live move" in texts[0], "other move" in texts[0]) == (
+        1,
+        True,
+        False,
+    )
+
+
+def test_a_tasks_md_that_cannot_be_read_blocks_naming_the_path_and_the_error(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """A read that fails cannot prove the steps before the merge done (#8585)."""
+    github.api.route(
+        "GET",
+        f"/repos/{_REPO}/contents/{_ARCHIVE_TASKS}?ref={_HEAD}",
+        github_json({"message": "Server Error"}, status=500),
+    )
+
+    texts = _kinds(_assess(tmp_path), BlockerKind.PRE_MERGE)
+
+    assert (len(texts), _ARCHIVE_TASKS in texts[0], "500" in texts[0]) == (1, True, True)
+
+
+def test_a_merged_pull_request_gets_no_step_before_the_merge_blocker(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """A merged pull request is ready and nothing is read of it."""
+    _step(github, "- [ ] Run the live move")
+
+    verdict = _assess(tmp_path, _pr(merged=True, state="closed"))
+
+    assert (verdict.is_ready, verdict.blockers) == (True, ())

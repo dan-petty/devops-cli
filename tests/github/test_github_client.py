@@ -16,6 +16,7 @@ import pytest
 from devops_cli.config.constants import CONST_GH_CLI, CONST_GITHUB_DIFF_MEDIA_TYPE
 from devops_cli.exceptions.git import (
     GitHubNotFoundError,
+    GitHubOperationError,
     GitHubUnauthenticatedError,
     GitHubUnreadError,
 )
@@ -1096,3 +1097,71 @@ def test_list_open_issues_skips_pulls_and_stops_at_limit(github_api: GitHubApiFa
 
     assert [issue.number for issue in issues] == [11, 12]
     assert len(github_api.requested) == 1
+
+
+def test_a_pull_request_is_read_with_its_node_and_its_armed_auto_merge(
+    github_api: GitHubApiFake,
+) -> None:
+    """The payload names the GraphQL node of the pull request and the auto-merge that an actor
+    armed, which the hold of the steps before the merge reads (#8585)."""
+    github_api.route(
+        "GET",
+        _PULL,
+        github_json(
+            dict(_RECORDED["pull_request"])
+            | {"node_id": "PR_kwDOA", "auto_merge": {"merge_method": "squash"}}
+        ),
+    )
+
+    pull = _client().get_pull_status("octocat/Hello-World", 158)
+
+    assert (pull.node_id, pull.auto_merge) == ("PR_kwDOA", True)
+
+
+def test_a_pull_request_with_no_armed_auto_merge_is_not_armed(github_api: GitHubApiFake) -> None:
+    """GitHub gives the auto-merge as null when no actor armed one."""
+    github_api.route(
+        "GET",
+        _PULL,
+        github_json(dict(_RECORDED["pull_request"]) | {"node_id": "PR_kwDOA", "auto_merge": None}),
+    )
+
+    assert _client().get_pull_status("octocat/Hello-World", 158).auto_merge is False
+
+
+def test_disable_auto_merge_sends_the_node_of_the_pull_request(
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
+) -> None:
+    """The mutation names the node of the pull request and turns its auto-merge off (#8585)."""
+    github_api, _ = github_api_and_gh
+    github_api.route(
+        "POST",
+        "/graphql",
+        github_json({"data": {"disablePullRequestAutoMerge": {"pullRequest": {"number": 158}}}}),
+    )
+
+    _client().disable_auto_merge("PR_kwDOA")
+
+    (sent,) = [request for request in github_api.sent if request.url.path == "/graphql"]
+    body = json.loads(sent.content)
+    assert ("disablePullRequestAutoMerge" in body["query"], body["variables"]) == (
+        True,
+        {"id": "PR_kwDOA"},
+    )
+
+
+def test_a_refused_auto_merge_disable_raises_with_the_error(
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
+) -> None:
+    """An answer that holds `errors` is no answer, so the caller hears of it (#8585)."""
+    github_api, _ = github_api_and_gh
+    github_api.route(
+        "POST",
+        "/graphql",
+        github_json({"data": None, "errors": [{"message": "Could not resolve to a node"}]}),
+    )
+
+    with pytest.raises(GitHubOperationError) as raised:
+        _client().disable_auto_merge("PR_kwDOA")
+
+    assert "Could not resolve to a node" in str(raised.value)
