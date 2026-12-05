@@ -1,4 +1,4 @@
-# valkey-roadmap: the Valkey store of the shared state of the roadmap jobs (ADR 0021 section 3,
+# valkey-roadmap: the Valkey store of the shared state of the roadmap jobs (ADR 0047,
 # #7294). Its first data is the brain index (ADR 0023). The folder builds the shared Valkey base
 # of dan-petty/infra and its three components at one release tag (ADR 0032 section 3), and
 # Renovate updates the four pins together. The suffix makes the names of the Deployment and of
