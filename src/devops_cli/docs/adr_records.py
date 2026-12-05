@@ -14,6 +14,7 @@ changes the hash of that body too.
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
+from itertools import pairwise
 from pathlib import Path
 from typing import Final
 
@@ -41,6 +42,9 @@ _LINK_KEYS: Final[tuple[tuple[str, str], ...]] = (
     ("amends", "amended_by"),
     ("amended_by", "amends"),
 )
+# The section of a record with `kind: tool`, and the label that starts each of its three paragraphs.
+_EXIT_HEADING: Final = "Leaving the Tool"
+_EXIT_LABELS: Final = ("Interface:", "Revisit when:", "Exit cost:")
 _INDEX_HEAD: Final = (
     "| Record | Title | Status | Date | Links |",
     "| :--- | :--- | :--- | :--- | :--- |",
@@ -188,11 +192,48 @@ def _hash_problems(name: str, adr: Adr, text: str) -> Iterator[str]:
         yield f"{name}: the body changed after acceptance: its hash is {found}."
 
 
+def _exit_paragraphs(text: str) -> list[str] | None:
+    """The paragraphs of the section `Leaving the Tool` of the record `text`, or None when the
+    record has no such level-2 section. The section ends at the next level-2 heading."""
+    paragraphs: list[str] | None = None
+    inside = False
+    tokens = body_tokens(text)
+    for before, token in pairwise(tokens):
+        if before.type == "heading_open" and before.tag == "h2":
+            inside = token.content.strip() == _EXIT_HEADING
+            if inside:
+                paragraphs = []
+        elif inside and before.type == "paragraph_open" and paragraphs is not None:
+            paragraphs.append(token.content.strip())
+    return paragraphs
+
+
+def _kind_problems(name: str, adr: Adr, text: str) -> Iterator[str]:
+    """A problem for a record with `kind: tool` that lacks the section `Leaving the Tool` or one of
+    its three labeled paragraphs."""
+    if adr.front_matter.kind != "tool":
+        return
+    paragraphs = _exit_paragraphs(text)
+    if paragraphs is None:
+        yield (
+            f"{name}: a record with kind: tool has no section `## {_EXIT_HEADING}`, with the "
+            f"paragraphs {', '.join(_EXIT_LABELS[:-1])} and {_EXIT_LABELS[-1]}."
+        )
+        return
+    for label in _EXIT_LABELS:
+        if not any(paragraph.startswith(label) for paragraph in paragraphs):
+            yield (
+                f"{name}: the section `## {_EXIT_HEADING}` has no paragraph that starts "
+                f"with {label}"
+            )
+
+
 def _record_problems(name: str, adr: Adr, text: str, numbers: Mapping[str, Adr]) -> Iterator[str]:
     """Each rule of `docs/adr/README.md` that the record `adr` in the file `name` breaks."""
     yield from _key_problems(name, adr)
     yield from _link_problems(name, adr, numbers)
     yield from _hash_problems(name, adr, text)
+    yield from _kind_problems(name, adr, text)
     if adr.number > _LAST_RECORD_BEFORE_RULES:
         yield from _length_problems(name, adr, text)
 

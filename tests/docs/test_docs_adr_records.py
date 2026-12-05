@@ -150,6 +150,59 @@ def test_a_record_that_breaks_a_rule_is_a_problem(texts: dict[str, str], problem
     assert [found for found in record_problems(texts) if found.startswith(problem)] != []
 
 
+LEAVING = """
+## Leaving the Tool
+
+Interface: A Kubernetes Job, run by the one adapter `jobs.py`.
+
+Revisit when: The cost of a run is over the budget of the item.
+
+Exit cost: One adapter and its setting, about 0.1 M tokens.
+"""
+
+
+def _tool(body: str) -> str:
+    """An accepted record with `kind: tool` and the body `body`."""
+    return _accepted("kind: tool", body=body)
+
+
+def test_a_tool_record_with_the_three_facts_has_no_problem() -> None:
+    assert record_problems({"0001-a.md": _tool(BODY + LEAVING)}) == []
+
+
+def test_a_tool_record_with_no_section_is_a_problem() -> None:
+    assert record_problems({"0001-a.md": _tool(BODY)}) == [
+        "0001-a.md: a record with kind: tool has no section `## Leaving the Tool`, "
+        "with the paragraphs Interface:, Revisit when: and Exit cost:."
+    ]
+
+
+@pytest.mark.parametrize("label", ["Interface:", "Revisit when:", "Exit cost:"])
+def test_a_tool_record_with_a_label_missing_names_the_label(label: str) -> None:
+    body = BODY + LEAVING.replace(f"\n{label}", "\nNote:")
+
+    assert record_problems({"0001-a.md": _tool(body)}) == [
+        f"0001-a.md: the section `## Leaving the Tool` has no paragraph that starts with {label}"
+    ]
+
+
+def test_a_label_outside_the_section_does_not_count() -> None:
+    labels = "Interface: A Job.\n\nRevisit when: Never.\n\nExit cost: None.\n"
+    body = f"{BODY}\n{labels}\n## Leaving the Tool\n\nNothing here.\n"
+
+    assert len(record_problems({"0001-a.md": _tool(body)})) == 3
+
+
+def test_a_record_without_kind_tool_needs_no_section() -> None:
+    assert record_problems({"0001-a.md": _accepted()}) == []
+
+
+def test_a_kind_other_than_tool_is_not_valid() -> None:
+    text = _record("status: proposed\nkind: library")
+
+    assert any("is not valid" in found for found in record_problems({"0001-a.md": text}))
+
+
 def test_a_new_record_over_the_limits_of_length_is_a_problem() -> None:
     title = "# " + " ".join(["Word"] * 11)
     body = f"{title}\n\n" + " ".join(["text"] * 1001) + "\n"

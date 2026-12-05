@@ -28,6 +28,7 @@ Each record starts with a YAML front matter. MADR 4 defines `status`, `date`, `d
 | `supersedes`, `superseded-by` | The numbers of other records, each as a quoted string of four digits: `["0017"]`. |
 | `amends`, `amended-by` | The numbers of other records, in the same form. |
 | `body-hash` | The SHA-256 of the body. An accepted record has it. |
+| `kind` | `tool` only. Set it on a record that picks a tool, a library, an extension or a workflow engine. The record then has the section `Leaving the Tool`. |
 
 Write each record number in quotes. YAML reads an unquoted `0017` as the octal number 15, so the test refuses it.
 
@@ -76,6 +77,16 @@ A record after ADR 0025 has a body of 1,000 words or fewer, a title of 10 words 
 
 The alternatives check sends at most `CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS` tokens of decisions (`src/devops_cli/config/constants.py`), and it leaves out the oldest records that do not fit. The records in force keep at least 1,000 tokens under this cap. A pull request that changes them also writes their count and their total in the comment of the constant. `test_adrs_in_force_keep_headroom_and_matching_constant_comment` checks the margin and the comment. When a record does not fit, supersede records or shorten options first. Then raise the cap, at most to an eighth of the planner window, and write the raise in the body of the pull request. Short option bullets keep the budget.
 
+## Leaving the Tool
+
+A record that sets `kind: tool` has a level-2 section `## Leaving the Tool`, after `### Confirmation` and before `## More Information`. The section has three paragraphs. Each starts with its label:
+
+- `Interface:` the standard interface through which the project uses the tool, such as a Kubernetes Job, a RuntimeClass, an OCI image, MCP, OTLP, an OpenAI-compatible API or a git remote, and the one adapter module that holds the code of the tool.
+- `Revisit when:` the measured signal that makes the choice due for review, such as a success band, a cost, a maintenance state or a new scope.
+- `Exit cost:` what a replacement changes, in files or in tokens and time.
+
+The test fails for each record with `kind: tool` that lacks the section or one label. No record of an earlier number is exempt, because no record set the key before the rule. A record without the key has no such section. An accepted record cannot get the key later, because the key is a change of its front matter that the rules above do not allow.
+
 ## Considered Options and Confirmation
 
 A record has one `Considered Options` section. Each option is a bullet that ends in one of these forms:
@@ -101,6 +112,7 @@ date: YYYY-MM-DD
 decision-makers: [owner]
 issue: N
 supersedes: ["NNNN"]
+kind: tool # only for a record that picks a tool
 ---
 
 # Title of 10 words or fewer
@@ -131,6 +143,16 @@ Chosen option: "Option 1", because <reason>.
 ### Confirmation
 
 The test, the CI row or the metric that shows that the code keeps the decision.
+
+## Leaving the Tool
+
+Only with `kind: tool`.
+
+Interface: The standard interface, and the one adapter module.
+
+Revisit when: The measured signal.
+
+Exit cost: What a replacement changes.
 
 ## More Information
 

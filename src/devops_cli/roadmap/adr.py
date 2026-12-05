@@ -25,7 +25,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import PurePosixPath
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import pydantic
 import yaml
@@ -107,7 +107,9 @@ class AdrStatus(StrEnum):
 class AdrFrontMatter(BaseModel):
     """The front matter of an ADR. Each key is optional, as in MADR 4; the invariant test of the
     project asks for `status`, `date`, `decision-makers` and, after acceptance, `body-hash`. A file
-    names each key by its alias, such as `superseded-by`; code can give the field name."""
+    names each key by its alias, such as `superseded-by`; code can give the field name. `kind: tool`
+    marks a record that picks a tool, a library, an extension or a workflow engine: it has the
+    section `Leaving the Tool` (`docs/adr/README.md`)."""
 
     model_config = ConfigDict(frozen=True, extra="forbid", validate_by_name=True)
 
@@ -123,6 +125,7 @@ class AdrFrontMatter(BaseModel):
     amends: tuple[AdrNumber, ...] = ()
     amended_by: tuple[AdrNumber, ...] = Field(default=(), alias="amended-by")
     body_hash: str | None = Field(default=None, alias="body-hash")
+    kind: Literal["tool"] | None = None
 
 
 @dataclass(frozen=True)
