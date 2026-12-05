@@ -12,9 +12,13 @@ from __future__ import annotations
 from typing import Final
 
 from devops_cli.roadmap.alternatives_reply_fixable import REPLY_FIXABLE
+from devops_cli.roadmap.brain_merge import MERGE_SAME_NEED
+from devops_cli.roadmap.brain_quality import ENTRY_QUALITY
 from devops_cli.roadmap.decision_point import Registry
 from devops_cli.roadmap.references.relevance import REFERENCE_RELEVANCE
 
-REGISTRY: Final[Registry] = Registry((REPLY_FIXABLE, REFERENCE_RELEVANCE))
+REGISTRY: Final[Registry] = Registry(
+    (REPLY_FIXABLE, ENTRY_QUALITY, MERGE_SAME_NEED, REFERENCE_RELEVANCE)
+)
 
 __all__ = ["REGISTRY"]

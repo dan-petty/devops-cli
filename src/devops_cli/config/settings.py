@@ -136,7 +136,9 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_ALTERNATIVES_RECHECK_DAYS,
     DEFAULT_ROADMAP_ALTERNATIVES_REFERENCES,
     DEFAULT_ROADMAP_ALTERNATIVES_RETRY_DAYS,
+    DEFAULT_ROADMAP_BRAIN_DAILY_CAP_USD,
     DEFAULT_ROADMAP_BRAIN_DIGEST,
+    DEFAULT_ROADMAP_BRAIN_MODE,
     DEFAULT_ROADMAP_DOCS_AUDIT_MODE,
     DEFAULT_ROADMAP_FIX_CHECKS_MAX_WAIT_MINUTES,
     DEFAULT_ROADMAP_FIX_CHECKS_MODE,
@@ -1836,6 +1838,16 @@ class RoadmapBrainConfig(BaseModel):
     digest: Annotated[BrainDigestMode, Variable()] = Field(
         description="Whether the alternatives check reads the brain digest of an item before its model call (#4682, ADR 0023 section 1). `on` reads the near items of the entry of the item in the brain index of the Valkey of `roadmap.state.url`, with the date of each check, its verdict, its tool and the ADRs in force that reject the tool, at most 2,000 tokens, and adds them to the one request of the model as `brain`. A store that is not configured or does not answer, and an item with no entry, give an empty digest, and the check runs as before. `off` makes no read of the brain index",
         default=DEFAULT_ROADMAP_BRAIN_DIGEST,
+    )
+    mode: Annotated[RowMode, Variable()] = Field(
+        description="Mode of the scheduled `brain-daily` workflow (`off`, `plan`, or `on`); starts in `plan` until the cluster drill passes",
+        default=DEFAULT_ROADMAP_BRAIN_MODE,
+    )
+    daily_cap_usd: Annotated[float, Variable()] = Field(
+        description="Hard daily USD spend ceiling across all model calls in `devops roadmap brain daily`",
+        default=DEFAULT_ROADMAP_BRAIN_DAILY_CAP_USD,
+        gt=0,
+        le=DEFAULT_ROADMAP_BRAIN_DAILY_CAP_USD,
     )
 
 

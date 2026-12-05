@@ -499,6 +499,84 @@ devops roadmap release [OPTIONS] <item>
 
 ---
 
+## `devops roadmap brain`
+
+**Keep the project brain healthy with repair, consolidate, evaluate, and daily runs.**
+
+```bash
+devops roadmap brain COMMAND [ARGS]...
+```
+
+### `devops roadmap brain daily`
+
+**Run repair, signals, consolidate, and evaluate in order for the repository.**
+
+```bash
+devops roadmap brain daily [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--confirm` | `boolean` | - | Apply store and GitHub writes when RowMode allows them. |
+| `--dry-run` | `boolean` | - | Make no request: print the requests a run would send. |
+| `--format` | `choice (table|json)` | `table` | Output format (table or json). |
+
+### `devops roadmap brain repair`
+
+**Rebuild brain index keys, prune expired keys, verify reference links, and reconcile item blocks.**
+
+```bash
+devops roadmap brain repair [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--confirm` | `boolean` | - | Apply store and GitHub writes when RowMode allows them. |
+| `--dry-run` | `boolean` | - | Make no request: print the requests a run would send. |
+| `--format` | `choice (table|json)` | `table` | Output format (table or json). |
+
+### `devops roadmap brain consolidate`
+
+**Apply deterministic merges, run bounded shortlist judgements, and log brain.merge_same_need decisions.**
+
+```bash
+devops roadmap brain consolidate [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--confirm` | `boolean` | - | Apply store and GitHub writes when RowMode allows them. |
+| `--dry-run` | `boolean` | - | Make no request: print the requests a run would send. |
+| `--format` | `choice (table|json)` | `table` | Output format (table or json). |
+
+### `devops roadmap brain evaluate`
+
+**Score brain entries deterministically and log brain.entry_quality decisions in shadow mode.**
+
+```bash
+devops roadmap brain evaluate [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--confirm` | `boolean` | - | Apply store and GitHub writes when RowMode allows them. |
+| `--dry-run` | `boolean` | - | Make no request: print the requests a run would send. |
+| `--format` | `choice (table|json)` | `table` | Output format (table or json). |
+
+---
+
 ## `devops roadmap eval`
 
 **Score the roadmap jobs. grades reads the live result lines of each job in Loki. Each other command runs a job's real code on committed cases with a chosen model. Each is on demand and no part of the test suite.**

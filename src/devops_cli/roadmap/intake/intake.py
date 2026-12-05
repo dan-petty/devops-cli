@@ -171,6 +171,7 @@ from devops_cli.roadmap.nearest import embedding_text, nearest
 from devops_cli.roadmap.pull_form import SUMMARY_MAX_CHARS, summary_length
 from devops_cli.roadmap.status_sync import StatusFacts, derive_status
 from devops_cli.roadmap.stores.store import (
+    Candidate,
     ChangeKind,
     CloseReason,
     Closure,
@@ -189,10 +190,14 @@ from devops_cli.roadmap.stores.store import (
     RoadmapStore,
     encode_job_record,
     field_label,
+    is_brain_tracker_issue,
     item_of,
     roadmap_issues,
     select_items,
     with_record,
+)
+from devops_cli.roadmap.stores.store import (
+    select_candidates as _store_select_candidates,
 )
 from devops_cli.roadmap.title_labels import (
     declared_label_specs,
@@ -735,8 +740,17 @@ def _new_subject(run: _Run, new: NewCandidate) -> Subject:
 
 
 def _is_candidate(issue: IssueRecord, run: _Run) -> bool:
-    """Whether `issue` is a candidate: open, and no item, as it holds no Priority."""
-    return issue.state is GitHubState.OPEN and issue.number not in run.items
+    """Whether `issue` is a candidate: open, no item, and not a brain tracker (#4687)."""
+    return (
+        issue.state is GitHubState.OPEN
+        and issue.number not in run.items
+        and not is_brain_tracker_issue(issue)
+    )
+
+
+def select_candidates(store: IntakeReads) -> list[Candidate]:
+    """Return open unplaced intake candidates of `store`, skipping brain trackers."""
+    return list(_store_select_candidates(store.issues()))
 
 
 def _subjects(
