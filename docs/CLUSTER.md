@@ -225,7 +225,7 @@ Do these steps in this order. Step 1 does not need the cluster.
 6. If the private key leaked, generate a new key and delete the old one (step 9). A token minted with the old key stays valid until it expires, up to one hour after its mint.
 7. To keep the Service stopped, open a pull request that sets `replicas: 0` in `k8s/devops/roadmap-service/deployment.yaml`. After a person merges it, turn on automated sync for `bootstrap` again: it restores `cluster`, and `cluster` restores `devops` from git.
 
-Do not restart the pod to clear a halt before you know its cause. A restart clears the halt, the hourly budget and the count of failed rounds.
+Do not restart the pod to clear a halt before you know its cause. A restart keeps the halt, the hourly budget and the count of failed rounds.
 
 ## Browser server
 
