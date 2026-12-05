@@ -13,7 +13,12 @@ if TYPE_CHECKING:
 
 from pydantic import BaseModel
 
-from devops_cli.config.constants import CONST_DOCS_SITE_CONFIG_FILE, CONST_GH_CLI
+from devops_cli.config.constants import (
+    CONST_DOCS_SITE_CONFIG_FILE,
+    CONST_DOCS_SITE_URL,
+    CONST_GH_CLI,
+    CONST_GUIDELINES_INDEX,
+)
 from devops_cli.github.rate_limiter import run_gh
 
 logger = logging.getLogger(__name__)
@@ -117,8 +122,23 @@ def _check_docs_directory(docs_dir: Path) -> tuple[bool, list[str]]:
 def verify_pages_configuration(root_dir: Path = Path(".")) -> tuple[bool, list[str]]:
     """Verify local repository readiness for GitHub Pages publishing."""
     resolved = root_dir.resolve()
-    config_ok, config_diags = _check_site_config(resolved / CONST_DOCS_SITE_CONFIG_FILE)
+    config_path = resolved / CONST_DOCS_SITE_CONFIG_FILE
+    config_ok, config_diags = _check_site_config(config_path)
     docs_ok, docs_diags = _check_docs_directory(resolved / "docs")
 
-    all_ok = config_ok and docs_ok
-    return all_ok, config_diags + docs_diags
+    guidelines_ok = True
+    guidelines_diags: list[str] = []
+    if config_ok and (resolved / CONST_GUIDELINES_INDEX).is_file():
+        data = tomllib.loads(config_path.read_text(encoding="utf-8"))
+        site_url = str(data.get("project", data).get("site_url", ""))
+        if site_url != CONST_DOCS_SITE_URL:
+            guidelines_ok = False
+            guidelines_diags.append(
+                f"{CONST_DOCS_SITE_CONFIG_FILE} site_url '{site_url}' does not match "
+                f"CONST_DOCS_SITE_URL '{CONST_DOCS_SITE_URL}'."
+            )
+        elif config_diags:
+            config_diags[0] = config_diags[0].rstrip(")") + ", matches CONST_DOCS_SITE_URL)"
+
+    all_ok = config_ok and docs_ok and guidelines_ok
+    return all_ok, config_diags + docs_diags + guidelines_diags

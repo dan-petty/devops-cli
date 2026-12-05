@@ -32,7 +32,7 @@ The built site output SHALL contain no raw `.md` files. The `Docs Site Build` ch
 
 ### Requirement: devops gh pages verify checks zensical.toml
 
-`devops gh pages verify` SHALL read `zensical.toml` at the project root, and SHALL pass only when that file is valid TOML with a value for each of `site_name`, `site_url` and `repo_url` in its `[project]` table, and `docs/` holds a Markdown file.
+`devops gh pages verify` SHALL read `zensical.toml` at the project root, and SHALL pass only when that file is valid TOML with a value for each of `site_name`, `site_url` and `repo_url` in its `[project]` table, `docs/` holds a Markdown file, and `site_url` equals `CONST_DOCS_SITE_URL` whenever the repository holds `docs/guidelines/index.md`.
 
 #### Scenario: A complete zensical.toml passes
 
@@ -53,6 +53,11 @@ The built site output SHALL contain no raw `.md` files. The `Docs Site Build` ch
 
 - **WHEN** `zensical.toml` holds a table header with no closing bracket
 - **THEN** the check fails and the diagnostic names the invalid TOML syntax
+
+#### Scenario: Repository holding guidelines verifies matching site_url
+
+- **WHEN** `devops gh pages verify` runs in a repository holding `docs/guidelines/index.md` whose `zensical.toml` `site_url` differs from `CONST_DOCS_SITE_URL`
+- **THEN** verification fails and names `CONST_DOCS_SITE_URL` and `zensical.toml`
 
 ### Requirement: devops docs site build stages the site pages at their repository paths
 

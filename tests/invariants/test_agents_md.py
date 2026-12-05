@@ -174,8 +174,8 @@ def test_a_generated_agents_md_routes_only_to_documents_that_exist(tmp_path: Pat
 
     assert (
         len(routing_rows(full)),
-        "Where to look" in bare.read_text(encoding="utf-8"),
-    ) == (len(CONST_AGENTS_MD_ROUTES), False)
+        len(routing_rows(bare)),
+    ) == (len(CONST_AGENTS_MD_ROUTES) + 1, 1)
 
 
 def test_a_generated_agents_md_routes_no_task_to_a_review_guards_file(tmp_path: Path) -> None:
