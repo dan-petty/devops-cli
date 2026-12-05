@@ -58,6 +58,12 @@ spec:
               env:
                 - name: DEVOPS_CLI_CONFIG
                   value: /config/devops-cli.yaml
+                - name: DEVOPS_CLI_VALKEY_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: devops-cli
+                      key: VALKEY_SWEEP_PASSWORD
+                      optional: true
                 - name: DEVOPS_CLI_CONFIG_OVERRIDE
                   value: /config/overrides.yaml
                 - name: DEVOPS_CLI_DATA_DIR

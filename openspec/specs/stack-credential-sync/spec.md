@@ -211,11 +211,11 @@ The cluster Secret push table SHALL declare row `devops/searxng-metrics-auth` wi
 - **THEN** the test finds row `devops/searxng-metrics-auth` of type `kubernetes.io/basic-auth` with user `searxng`, password `keyring searxng_metrics_password` that is not required, restart `deployment/searxng` and its name in `OPTIONAL_FEATURE_SECRETS`, and the test fails before the change
 
 ### Requirement: The valkey-devops role passwords and aclfile come from one push
-Secret `llm/valkey-devops-auth` SHALL hold one generated `hex` 32-byte value for each of the keys `sweep`, `brain`, `agent` and `metrics`, and the key `users.acl` SHALL hold the aclfile that the same push builds from those four values and from key `password`. Secret `devops/devops-cli` SHALL keep `DEVOPS_CLI_VALKEY_PASSWORD` from key `password` of `llm/valkey-devops-auth`.
+Secret `llm/valkey-devops-auth` SHALL hold one generated `hex` 32-byte value for `sweep`, `brain`, `agent` and `metrics`, plus `users.acl` built with `default` disabled, least-privilege role patterns, no ACL commands, and the nine `metrics` scrape commands. Secret `devops/devops-cli` SHALL hold `DEVOPS_CLI_VALKEY_PASSWORD` plus `VALKEY_SWEEP_PASSWORD`, `VALKEY_BRAIN_PASSWORD` and `VALKEY_AGENT_PASSWORD` adopted from `llm/valkey-devops-auth`.
 
 #### Scenario: The plan of the cache Secret
 - **WHEN** The test `tests/k8s/test_cluster_secret_plan.py` plans `llm/valkey-devops-auth` with an empty keyring
-- **THEN** The plan generates one 64-character hex value for each of `sweep`, `brain`, `agent` and `metrics`, and the planned `users.acl` holds `user sweep on >` with the generated `sweep` value and `user default on >` with the generated `password` value
+- **THEN** The plan generates one 64-character hex value for each of `sweep`, `brain`, `agent` and `metrics`, and the planned `users.acl` holds `user sweep on >` with all five prefixes, the nine scrape commands on `metrics`, no `+acl` command, and `user default off >` with the generated `password` value
 
 #### Scenario: A second push changes nothing
 - **WHEN** The test `tests/k8s/test_cluster_secret_plan.py` plans the Secret again with the keyring holding the five values

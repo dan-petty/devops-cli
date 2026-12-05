@@ -56,16 +56,17 @@ DEVOPS_CACHE_VALKEY_BRAIN_KEY = "valkey_devops_brain"
 DEVOPS_CACHE_VALKEY_AGENT_KEY = "valkey_devops_agent"
 DEVOPS_CACHE_VALKEY_METRICS_KEY = "valkey_devops_metrics"
 # The aclfile of devops-cli's cache Valkey, built from the password of `default` and from the four
-# role passwords (#4704). `sweep` writes the roadmap and gh keys, `brain` writes the brain keys and
-# reads the roadmap ones, `agent` writes the rag keys and reads the brain fact keys, and `metrics`
-# holds the commands of the exporter scrape and no key pattern. `default` stays on until #6600.
+# role passwords (#4704, #6600). `default` is off; `sweep` writes roadmap, gh, rag, brain and
+# threat_intel keys; `brain` writes brain keys and reads roadmap keys; `agent` writes rag keys and
+# reads brain fact keys; and `metrics` holds only the nine commands of the exporter scrape.
 DEVOPS_CACHE_VALKEY_ACL_TEMPLATE = (
-    "user default on >{password} ~* &* +@all\n"
-    "user sweep on >{sweep} ~valkey:roadmap:* ~valkey:gh:* +@all -@dangerous\n"
+    "user default off >{password}\n"
+    "user sweep on >{sweep} ~valkey:roadmap:* ~valkey:gh:* ~valkey:rag:* "
+    "~valkey:brain:* ~valkey:threat_intel:* +@all -@dangerous\n"
     "user brain on >{brain} ~valkey:brain:* %R~valkey:roadmap:* +@all -@dangerous\n"
     "user agent on >{agent} ~valkey:rag:* %R~valkey:brain:v1:fact:* +@all -@dangerous\n"
-    "user metrics on >{metrics} +info +config|get +dbsize +client|list +slowlog|get "
-    "+memory|usage +ping\n"
+    "user metrics on >{metrics} +info +config|get +latency|latest +latency|histogram "
+    "+slowlog|len +slowlog|get +commandlog|len +command|info +client|setname\n"
 )
 # The password of each ACL user of `valkey-roadmap`, the Valkey of the shared state of the roadmap
 # jobs (#7294, ADR 0047). No Settings option reads them: the pod reads them from the
@@ -547,9 +548,9 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
         labels={"app.kubernetes.io/name": "valkey-runs"},
     ),
     # The ACL users of devops-cli's cache Valkey, which the Service and the cluster jobs send from
-    # Secret devops/devops-cli (#1655, #4704). The pod mounts key `users.acl` at /run/valkey and
-    # starts valkey-server with `--aclfile`, and the exporter scrapes as `metrics`. Key `password`
-    # keeps the `default` user on until #6600 turns it off.
+    # Secret devops/devops-cli (#1655, #4704, #6600). The pod mounts key `users.acl` at /run/valkey
+    # and starts valkey-server with `--aclfile`, and the exporter scrapes as `metrics`. `default`
+    # is off (#6600), and clients adopt role passwords from this Secret into `devops/devops-cli`.
     ClusterSecret(
         namespace="llm",
         name="valkey-devops-auth",
@@ -732,12 +733,30 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
                 required=False,
             ),
             # `valkey.password` of the pods: the password of the cache Valkey that the ConfigMap's
-            # `valkey.url` names.
+            # `valkey.url` names, plus each role password adopted from `llm/valkey-devops-auth` (#6600).
             SecretEntry(
                 "DEVOPS_CLI_VALKEY_PASSWORD",
                 _DEVOPS_CACHE_VALKEY_AUTH,
                 generator=_DEVOPS_CACHE_VALKEY_GENERATOR,
                 adopt_from=SecretKeyRef("llm", "valkey-devops-auth", "password"),
+            ),
+            SecretEntry(
+                "VALKEY_SWEEP_PASSWORD",
+                _DEVOPS_CACHE_VALKEY_SWEEP,
+                generator=_DEVOPS_CACHE_VALKEY_GENERATOR,
+                adopt_from=SecretKeyRef("llm", "valkey-devops-auth", "sweep"),
+            ),
+            SecretEntry(
+                "VALKEY_BRAIN_PASSWORD",
+                _DEVOPS_CACHE_VALKEY_BRAIN,
+                generator=_DEVOPS_CACHE_VALKEY_GENERATOR,
+                adopt_from=SecretKeyRef("llm", "valkey-devops-auth", "brain"),
+            ),
+            SecretEntry(
+                "VALKEY_AGENT_PASSWORD",
+                _DEVOPS_CACHE_VALKEY_AGENT,
+                generator=_DEVOPS_CACHE_VALKEY_GENERATOR,
+                adopt_from=SecretKeyRef("llm", "valkey-devops-auth", "agent"),
             ),
             # The stage and implement jobs send the token of Secret devops/mcp-server to the role
             # endpoints of the MCP server.

@@ -123,7 +123,7 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: devops-cli
-                  key: DEVOPS_CLI_VALKEY_PASSWORD
+                  key: VALKEY_SWEEP_PASSWORD
                   optional: true
             # The password of the ACL user brain of valkey-roadmap: the alternatives row writes
             # the brain index (#4676). The ConfigMap names the store and the user

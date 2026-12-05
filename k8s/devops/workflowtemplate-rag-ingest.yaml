@@ -81,6 +81,14 @@ spec:
                 fieldPath: metadata.namespace
           - name: DEVOPS_CLI_AI_GATEWAY_CONCURRENCY_EMBEDDING
             value: "1"
+          - name: DEVOPS_CLI_VALKEY_USER
+            value: agent
+          - name: DEVOPS_CLI_VALKEY_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: devops-cli
+                key: VALKEY_AGENT_PASSWORD
+                optional: true
           - name: DEVOPS_CLI_QDRANT_URL
             value: http://qdrant.llm.svc.cluster.local:6333
           - name: DEVOPS_CLI_QDRANT_API_KEY

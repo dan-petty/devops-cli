@@ -96,6 +96,12 @@ spec:
                   name: mcp-server
                   key: DEVOPS_CLI_GRAFANA_TOKEN
                   optional: true
+            - name: DEVOPS_CLI_VALKEY_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: devops-cli
+                  key: VALKEY_SWEEP_PASSWORD
+                  optional: true
             - name: DEVOPS_CLI_CONFIG
               value: /config/devops-cli.yaml
             - name: DEVOPS_CLI_CONFIG_OVERRIDE

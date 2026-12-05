@@ -138,6 +138,12 @@ spec:
                     secretKeyRef:
                       name: devops-cli
                       key: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+                - name: DEVOPS_CLI_VALKEY_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: devops-cli
+                      key: VALKEY_SWEEP_PASSWORD
+                      optional: true
                 - name: OTEL_SERVICE_NAME
                   value: research-sweep
                 - name: OTEL_RESOURCE_ATTRIBUTES
