@@ -949,7 +949,6 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "at most five triage items judged per premise pass (#5508)",
     ),
-    ),
 }
 
 
