@@ -230,16 +230,35 @@ def claim_request_lines(repo: str, number: int) -> list[str]:
     return [request.line() for request in (*reads, *writes, *progress)]
 
 
-def service_claim(store: RoadmapStore, number: int, marks: Mapping[Any, str | None]) -> bool:
+def _item_or_candidate(store: RoadmapStore, number: int) -> Item:
+    found = store.item(number, fresh=True)
+    if found is not None:
+        return found
+    issue = store.issue(number, fresh=True)
+    if issue is not None:
+        return roadmap_store.item_of(issue)
+    raise RoadmapClaimError(MESSAGES.roadmap.claim_not_item.format(number=number))
+
+
+def service_claim(
+    store: RoadmapStore,
+    number: int,
+    marks: Mapping[Any, str | None],
+    *,
+    item: Item | None = None,
+) -> bool:
     """Set `owner/service` and `marks` in one write. False, with nothing written, when an agent or
     a person holds the Item now or claimed it since the read: the Service takes no claimed Item."""
-    item = _item(store, number)
-    if claimed_by(item) is not None:
+    target = item if item is not None else _item_or_candidate(store, number)
+    if claimed_by(target) is not None:
         return False
     try:
-        store.set_field(item, ItemField.OWNER, CONST_ROADMAP_OWNER_SERVICE, marks=marks)
+        store.set_field(target, ItemField.OWNER, CONST_ROADMAP_OWNER_SERVICE, marks=marks)
     except RoadmapItemChangedError:
-        return False
+        refreshed = _item_or_candidate(store, number)
+        if claimed_by(refreshed) is not None:
+            return False
+        raise
     return True
 
 
@@ -248,14 +267,14 @@ def service_release(store: RoadmapStore, number: int, marks: Mapping[Any, str | 
     stays: only `marks` are written then, and a label `owner/service` that a person's label stands
     beside goes. A person's claim between the read and the write ends the release: `marks` are
     written and the owner is left as the person set it."""
-    item = _item(store, number)
+    item = _item_or_candidate(store, number)
     try:
         if item.owner is not None:
             kept = None if item.owner == CONST_ROADMAP_OWNER_SERVICE else item.owner
             store.set_field(item, ItemField.OWNER, kept, marks=marks)
             return
     except RoadmapItemChangedError:
-        item = _item(store, number)
+        item = _item_or_candidate(store, number)
     store.set_marks(item, marks)
 
 

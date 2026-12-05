@@ -124,7 +124,7 @@ def test_a_timeout_records_class_step_and_time_and_does_not_mark_the_item_as_at_
         require_item(store, first).job_record.get(RefineRecordKey.FAILED_BODY_HASH),
         store.writes.count("set_marks") - before,
         clock.waits,
-    ) == (True, ((START + _waited(clock)).isoformat(), "investigate", "provider"), None, 1, [])
+    ) == (True, ((START + _waited(clock)).isoformat(), "investigate", "provider"), None, 2, [])
 
 
 def test_the_next_round_skips_the_item_until_the_time_passes_and_takes_the_others(
@@ -214,7 +214,7 @@ def test_a_reply_that_never_validates_waits_six_hours_and_the_marks_ride_on_one_
     refine_round(store, git_repo)
 
     assert (recorded, held, len(sent) > asked) == (
-        ((failed_at.isoformat(), "investigate", "parser"), True, 1),
+        ((failed_at.isoformat(), "investigate", "parser"), True, 2),
         0,
         True,
     )

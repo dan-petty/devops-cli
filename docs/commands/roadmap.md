@@ -850,6 +850,22 @@ devops roadmap step ready [OPTIONS]
 | `--force`, `-f` | `boolean` | - | Bypass draft readiness verification. |
 | `--dry-run` | `boolean` | - | Make no network request and mark nothing ready. |
 
+### `devops roadmap step recover`
+
+**Free stale roadmap item check-outs against Kubernetes state (#5524).**
+
+```bash
+devops roadmap step recover [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--confirm` | `boolean` | - | Clear stale check-outs and release owner/service claims. Without it, prints nothing and writes nothing. |
+| `--dry-run` | `boolean` | - | Send 0 HTTP requests and write no record. |
+
 ### `devops roadmap step review`
 
 **Give a bot pull request one verdict: mergeable, needs fix, discard or issue changed (#5969).**

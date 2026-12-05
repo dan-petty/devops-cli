@@ -48,7 +48,7 @@ def test_a_stop_after_each_write_of_a_result_leaves_no_second_comment(
 
     assert (replay.whole[-1], [run.at for run in replay.runs], replay.extra_comments()) == (
         "comment",
-        [1, 2],
+        [1, 2, 3],
         [],
     )
 

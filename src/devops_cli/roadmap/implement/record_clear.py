@@ -26,6 +26,8 @@ DELIVERY_CLEAR_KEYS: Final[tuple[ImplementRecordKey, ...]] = (
 RUN_CLEAR_KEYS: Final[tuple[ImplementRecordKey, ...]] = (
     *DELIVERY_CLEAR_KEYS,
     ImplementRecordKey.JOB,
+    ImplementRecordKey.JOB_AT,
+    ImplementRecordKey.JOB_DEADLINE,
     ImplementRecordKey.JOB_STATE,
     ImplementRecordKey.STOPPED,
     ImplementRecordKey.FAILURE,

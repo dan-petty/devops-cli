@@ -1632,6 +1632,9 @@ class RoadmapCommandHelp:
         "writes nothing."
     )
     step_cleanup_dry_run: str = "Make no request and write nothing."
+    step_recover: str = "Free stale roadmap item check-outs against Kubernetes state (#5524)."
+    step_recover_confirm: str = "Clear stale check-outs and release owner/service claims. Without it, prints nothing and writes nothing."
+    step_recover_dry_run: str = "Send 0 HTTP requests and write no record."
     step_watch: str = (
         "Read the state and the checks of a pull request once and print the verdict (#5021)."
     )

@@ -53,7 +53,7 @@ def test_a_stop_after_first_write_leaves_the_body_the_marks_and_the_status_toget
     model_fake.answer(READY)
     plan = plan_refine(store, repo=REPO, source=git_repo)
     asked = model_fake.call_count
-    store.fail_write(at=2, error=stop_error())
+    store.fail_write(at=3, error=stop_error())
 
     with pytest.raises(RoadmapRunError) as stopped:
         apply_refine(store, plan)
@@ -87,7 +87,7 @@ def test_the_result_of_a_ready_item_is_one_write_that_holds_the_body_and_the_sta
     item = require_item(store, number)
 
     assert (store.writes[before:], item.status, _DESIGN in item.body) == (
-        ["set_field", "comment"],
+        ["set_marks", "set_field", "comment"],
         "Ready",
         True,
     )
@@ -112,7 +112,7 @@ def test_an_item_with_no_status_change_is_written_with_one_request_that_holds_th
         item.status,
         _DESIGN in item.body,
         item.job_record.get(RefineRecordKey.NEXT_STEP),
-    ) == (["set_marks", "comment"], "New", True, NextStep.PERSON.value)
+    ) == (["set_marks", "set_marks", "comment"], "New", True, NextStep.PERSON.value)
 
 
 def test_a_ready_item_whose_status_a_person_changed_during_the_round_gets_no_write(
@@ -140,7 +140,7 @@ def test_a_ready_item_whose_status_a_person_changed_during_the_round_gets_no_wri
         _DESIGN in item.body,
         RefineRecordKey.NEXT_STEP in item.job_record,
         store.comments_on(number),
-    ) == (["set_marks"], "New", False, False, [])
+    ) == (["set_marks", "set_marks"], "New", False, False, [])
 
 
 def test_a_ready_item_that_goes_back_to_new_is_written_with_one_request_for_body_and_status(
@@ -158,7 +158,7 @@ def test_a_ready_item_that_goes_back_to_new_is_written_with_one_request_for_body
     item = require_item(store, number)
 
     assert (store.writes[before:], item.status, _DESIGN in item.body) == (
-        ["set_field", "comment"],
+        ["set_marks", "set_field", "comment"],
         "New",
         True,
     )
