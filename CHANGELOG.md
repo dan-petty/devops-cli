@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.301.1](https://github.com/dan-petty/devops-cli/compare/v0.301.0...v0.301.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **roadmap:** hold a merge until its pre-merge step runs ([#8649](https://github.com/dan-petty/devops-cli/issues/8649)) ([005a1a9](https://github.com/dan-petty/devops-cli/commit/005a1a927fab6235d70772f35194901824794746))
+* **roadmap:** the split row sets needs_clone but reads a clone ([#8723](https://github.com/dan-petty/devops-cli/issues/8723)) ([c933697](https://github.com/dan-petty/devops-cli/commit/c9336977ea459ba1b9baa87b85dc54e473ad73d2))
+
 ## [0.301.0](https://github.com/dan-petty/devops-cli/compare/v0.300.0...v0.301.0) (2026-12-05)
 
 
