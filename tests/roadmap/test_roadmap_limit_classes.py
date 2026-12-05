@@ -986,6 +986,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "per-run cap on reference link checks in repair (#4687)",
     ),
+    "DEFAULT_ROADMAP_EVALUATE_SAMPLE": (
+        "other",
+        "target 0.1 sample rate for optional post-attempt evaluation (#5525)",
+    ),
 }
 
 
