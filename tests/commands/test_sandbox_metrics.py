@@ -234,3 +234,39 @@ def test_metrics_snapshot_prints_the_target_as_written_in_every_summary_line(
             (exceeded.output, f"Workload '{target}' exceeded 1 operating threshold(s)."),
         )
     ] == [True] * 3
+
+
+def test_sandbox_status_badges_and_cgroup_fds_use_theme_roles(capsys: Any) -> None:
+    """Sandbox probe badges, cgroup open FD row, and stderr log lines render via theme roles."""
+    from devops_cli.commands.sandbox import (
+        _format_status_badge,
+        _render_cgroup_table,
+        _render_single_log_line,
+    )
+    from devops_cli.sandbox.models import CgroupV2Metrics, ProbeStatus, SandboxLogLine
+
+    assert {
+        s: _format_status_badge(s)
+        for s in (ProbeStatus.PASS, ProbeStatus.FAIL, ProbeStatus.TIMEOUT, ProbeStatus.SKIPPED)
+    } == {
+        ProbeStatus.PASS: "[status.ok]PASS[/status.ok]",
+        ProbeStatus.FAIL: "[status.error]FAIL[/status.error]",
+        ProbeStatus.TIMEOUT: "[status.warn]TIMEOUT[/status.warn]",
+        ProbeStatus.SKIPPED: "[muted]SKIPPED[/muted]",
+    }
+
+    _render_cgroup_table(
+        "sandbox-1",
+        CgroupV2Metrics(
+            cpu_percent=12.5,
+            memory_current_bytes=10 * 1024 * 1024,
+            memory_limit_bytes=100 * 1024 * 1024,
+            memory_usage_percent=10.0,
+            open_fds_count=42,
+        ),
+    )
+    _render_single_log_line(SandboxLogLine(content="warn line", stream="stderr"), incident=None)
+    out = capsys.readouterr().out
+    assert "Open File Descriptors" in out
+    assert "42" in out
+    assert "warn line" in out

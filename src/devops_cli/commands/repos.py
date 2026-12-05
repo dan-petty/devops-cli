@@ -330,7 +330,7 @@ def list_repos(
 
     print_table(
         title=MESSAGES.repos.table_title_cloned.format(root=root),
-        columns=[("Org / Group", "cyan"), "Repository", ("Branch", "green")],
+        columns=[("Org / Group", "accent"), "Repository", ("Branch", "status.ok")],
         rows=rows,
     )
 
@@ -689,13 +689,13 @@ def worktrees_status(
     print_table(
         title="Git Worktrees",
         columns=[
-            ("Worktree", "cyan"),
-            ("Branch", "green"),
-            ("Issue", "cyan"),
-            ("Ahead", "magenta"),
-            ("Dirty", "yellow"),
-            ("Locked", "red"),
-            ("Prunable", "dim"),
+            ("Worktree", "accent"),
+            ("Branch", "status.ok"),
+            ("Issue", "accent"),
+            ("Ahead", "accent"),
+            ("Dirty", "status.warn"),
+            ("Locked", "status.error"),
+            ("Prunable", "muted"),
         ],
         rows=rows,
     )

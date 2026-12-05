@@ -7,10 +7,11 @@ from typing import Any, ClassVar
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Vertical
+from textual.content import Content
 from textual.screen import ModalScreen
 from textual.widgets import DataTable, Label, Static
 
-from devops_cli.output import Text
+from devops_cli.output import Text, get_console
 from devops_cli.output.formatters.scalars import format_latency
 from devops_cli.telemetry.tracer import build_span_waterfall_tree
 from devops_cli.telemetry.waterfall import (
@@ -95,11 +96,12 @@ class TraceWaterfallModal(ModalScreen[None]):
             status_widget.update(f"No valid span tree constructed for trace {self.trace_id}.")
             return
 
+        console = get_console()
         total_dur_ms = max((n.duration_ms for n in tree), default=0.0)
         status_widget.update(
-            Text.from_markup(
-                f"Trace ID: [cyan]{self.trace_id}[/cyan] | Spans: {len(self._spans)} | "
-                f"Total Latency: [green]{format_latency(total_dur_ms)}[/green]"
+            Content.from_markup(
+                f"Trace ID: [$accent]{self.trace_id}[/] | Spans: {len(self._spans)} | "
+                f"Total Latency: [$success]{format_latency(total_dur_ms)}[/]"
             )
         )
 
@@ -111,14 +113,14 @@ class TraceWaterfallModal(ModalScreen[None]):
                 node.relative_duration_pct,
                 is_error=is_err,
             )
-            status_markup = "[red]ERROR[/red]" if is_err else "[green]OK[/green]"
+            status_markup = "[$error]ERROR[/]" if is_err else "[$success]OK[/]"
 
             table.add_row(
-                Text.from_markup(f"{prefix}[bold]{node.name}[/bold]"),
+                Content.from_markup(f"{prefix}[bold]{node.name}[/bold]"),
                 Text(format_latency(node.duration_ms)),
                 Text(f"{node.relative_offset_pct:.0f}%"),
-                Text.from_markup(bar_markup),
-                Text.from_markup(status_markup),
+                console.render_str(bar_markup),
+                Content.from_markup(status_markup),
             )
 
 

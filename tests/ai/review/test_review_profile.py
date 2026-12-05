@@ -207,7 +207,7 @@ def test_the_profile_summary_says_how_many_replies_hit_the_cap(
         write_review_profile(profiler, orchestrator, "playbooks", 2)
 
     assert lines == [
-        f"[dim]Profile: 1s, {summary} -> {tmp_path / 'session' / 'profile.json'}[/dim]"
+        f"[muted]Profile: 1s, {summary} -> {tmp_path / 'session' / 'profile.json'}[/muted]"
     ]
 
 
@@ -260,7 +260,7 @@ def test_the_profile_summary_shows_replayed_count_and_includes_replayed_only_sta
         write_review_profile(profiler, orchestrator, "target", 1)
 
     assert lines == [
-        f"[dim]Profile: 1s, 1 LLM calls; report 1s (1 calls), group_analysis 1s (0 calls, 2 replayed) -> {tmp_path / 'session' / 'profile.json'}[/dim]"
+        f"[muted]Profile: 1s, 1 LLM calls; report 1s (1 calls), group_analysis 1s (0 calls, 2 replayed) -> {tmp_path / 'session' / 'profile.json'}[/muted]"
     ]
 
 

@@ -504,15 +504,15 @@ def _corpus_digest(targets: list[Path], pattern: str) -> str:
 
 def _print_analysis_metadata(analysis_metas: dict[str, FileAnalysisMeta], title: str) -> None:
     """Render a summary table of file analysis metadata."""
-    print_section(f"Analysis Metadata — {title}", style="bold cyan")
+    print_section(f"Analysis Metadata — {title}", style="accent")
     if not analysis_metas:
         print_warning("No analysis metadata found for files in scope.", prefix=False)
         return
     columns = [
-        ("File Path", "cyan"),
-        ("Language", "green"),
-        ("Purpose", "white"),
-        ("Complexity", "magenta"),
+        ("File Path", "accent"),
+        ("Language", "status.ok"),
+        ("Purpose", "status.info"),
+        ("Complexity", "accent"),
     ]
     rows = [
         [
@@ -677,7 +677,7 @@ def _prepare_path_content(
         routed: list[str] = []
     else:
         collecting_msg = MESSAGES.review.collecting_files.format(
-            pattern=f"[cyan]{pattern}[/cyan]", target=f"[dim]{target_resolved}[/dim]"
+            pattern=f"[accent]{pattern}[/accent]", target=f"[muted]{target_resolved}[/muted]"
         )
         print_info(collecting_msg, prefix=False)
         reviewed, routed_paths = _partition_candidate_files(target_resolved, pattern)
@@ -912,7 +912,7 @@ def prepare_branch_content(
         raise typer.Exit(1)
 
     diffing_msg = MESSAGES.review.diffing_branches.format(
-        branch=f"[cyan]{target_branch}[/cyan]", base=f"[cyan]{effective_base}[/cyan]"
+        branch=f"[accent]{target_branch}[/accent]", base=f"[accent]{effective_base}[/accent]"
     )
     print_info(diffing_msg, prefix=False)
 
@@ -988,7 +988,7 @@ def _prepare_pr_content(
             print_error(parse_err, prefix=False)
             raise typer.Exit(1)
 
-    fetch_msg = MESSAGES.review.fetching_pr.format(number=number, repo=f"[cyan]{repo}[/cyan]")
+    fetch_msg = MESSAGES.review.fetching_pr.format(number=number, repo=f"[accent]{repo}[/accent]")
     print_info(fetch_msg, prefix=False)
     gh = get_github_session().client
     pull = gh.get_pull(repo, number)
@@ -1193,8 +1193,8 @@ def write_review_profile(
     capped_note = f", {capped} hit the reply cap" if capped else ""
     stages_note = f"; {stages}" if stages else ""
     print_info(
-        f"[dim]Profile: {format_duration(profile.total_wall_seconds)}, "
-        f"{profile.llm_calls} LLM calls{capped_note}{stages_note}{where}[/dim]",
+        f"[muted]Profile: {format_duration(profile.total_wall_seconds)}, "
+        f"{profile.llm_calls} LLM calls{capped_note}{stages_note}{where}[/muted]",
         prefix=False,
     )
     return profile
@@ -1585,7 +1585,7 @@ def execute_review_workflow(
         pages = [p for p in pages if not any(fn in deleted for fn in diff_file_names(p))]
 
     if summary_only:
-        print_info(f"[dim]{MESSAGES.review.generating_metadata}[/dim]", prefix=False)
+        print_info(f"[muted]{MESSAGES.review.generating_metadata}[/muted]", prefix=False)
         # The analysis of the reviewed repository, never of the working directory (#2098).
         analysis_metas = _load_file_analysis_metas(all_files, repo_root=find_repo_root(target_dir))
         _print_analysis_metadata(analysis_metas, title)
@@ -1701,7 +1701,9 @@ def _run_review_with_executor(
             "file_count": n_af,
         },
     ):
-        print_info(f"[bold cyan]{_session_start(orchestrator, n_af)}[/bold cyan]", prefix=False)
+        print_info(
+            f"[bold][accent]{_session_start(orchestrator, n_af)}[/accent][/bold]", prefix=False
+        )
         results = _run_profiled_session(
             orchestrator,
             all_files,

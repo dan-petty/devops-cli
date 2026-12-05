@@ -359,10 +359,13 @@ def test_format_output_serializers() -> None:
 def test_rich_formatters() -> None:
     """Test format_status_badge, format_link, format_duration, format_latency, format_severity, format_code_span, format_key_value_pairs."""
     # 1. Status badge
-    assert format_status_badge(True) == "[green]Active[/green]"
-    assert format_status_badge(False) == "[red]Disabled[/red]"
-    assert format_status_badge(True, label="Connected") == "[green]Connected[/green]"
-    assert format_status_badge("warn", label="Warning State") == "[yellow]Warning State[/yellow]"
+    assert format_status_badge(True) == "[status.ok]Active[/status.ok]"
+    assert format_status_badge(False) == "[status.error]Disabled[/status.error]"
+    assert format_status_badge(True, label="Connected") == "[status.ok]Connected[/status.ok]"
+    assert (
+        format_status_badge("warn", label="Warning State")
+        == "[status.warn]Warning State[/status.warn]"
+    )
 
     # 2. Hyperlinks
     assert (
@@ -416,7 +419,7 @@ def test_rich_formatters() -> None:
     assert format_severity("medium") == "[sev.medium]MEDIUM[/sev.medium]"
     assert format_severity("low") == "[sev.low]LOW[/sev.low]"
     assert format_severity("clean") == "[status.ok]CLEAN[/status.ok]"
-    assert format_code_span("my-service") == "[cyan]my-service[/cyan]"
+    assert format_code_span("my-service") == "[code]my-service[/code]"
 
     # 5. Bytes and Timestamp age
     from devops_cli.output import format_bytes, format_timestamp_age
@@ -436,11 +439,11 @@ def test_output_pydantic_models() -> None:
     """Test TablePayload, KeyValuePayload, StatusBadge, PanelPayload, MarkdownPayload, SyntaxPayload, RulePayload, ProgressStep."""
     # 1. StatusBadge
     badge = StatusBadge(status=True, label="Online")
-    assert badge.render() == "[green]Online[/green]"
-    assert str(badge) == "[green]Online[/green]"
+    assert badge.render() == "[status.ok]Online[/status.ok]"
+    assert str(badge) == "[status.ok]Online[/status.ok]"
 
     badge_warn = StatusBadge(status="warn", label="Degraded")
-    assert badge_warn.render() == "[yellow]Degraded[/yellow]"
+    assert badge_warn.render() == "[status.warn]Degraded[/status.warn]"
 
     # 2. KeyValuePayload
     kv = KeyValuePayload(title="Summary", items={"Region": "us-east-1", "Pods": 4})
@@ -955,6 +958,8 @@ def test_the_kube_linter_table_names_each_check(
     """
     from rich.console import Console
 
+    from devops_cli.output import ensure_output_theme
+
     monkeypatch.setenv("FORCE_COLOR", "1")
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
     finding = Finding(
@@ -965,9 +970,9 @@ def test_the_kube_linter_table_names_each_check(
     )
     buf = io.StringIO()
 
-    Console(file=buf, color_system=None, width=300, force_terminal=False).print(
-        format_k8s_lint_table([finding], "deployment.yaml").render()
-    )
+    ensure_output_theme(
+        Console(file=buf, color_system=None, width=300, force_terminal=False)
+    ).print(format_k8s_lint_table([finding], "deployment.yaml").render())
 
     assert "[no-anti-affinity] object has 2 replicas" in buf.getvalue()
     assert buf.getvalue() == snapshot
@@ -1272,3 +1277,77 @@ def test_leveled_print_calls_do_not_duplicate_level_prefixes(
     assert not violations, "Found leveled print calls with duplicate prefixes:\n" + "\n".join(
         violations
     )
+
+
+def test_formatters_emit_theme_roles_without_raw_color_markup() -> None:
+    """Output panels, scalars, and tables resolve every branch using semantic theme roles."""
+    from types import SimpleNamespace
+
+    from devops_cli.output.formatters.panels import format_finding_panel
+    from devops_cli.output.formatters.scalars import (
+        format_finding_status_badge,
+        format_review_recommendation,
+    )
+    from devops_cli.output.formatters.tables import (
+        format_benchmark_leaderboard_table,
+        format_dependencies_table,
+        format_k8s_contexts_table,
+        format_k8s_policy_table,
+        format_review_findings_table,
+    )
+
+    finding = SimpleNamespace(
+        severity="UNKNOWN",
+        status="OTHER",
+        verified=False,
+        mitigated=False,
+        title="Sample [title]",
+        location="src/app.py:1",
+        description="desc",
+        fix="fix",
+        references=["https://example.com/ref"],
+    )
+    panel = format_finding_panel(finding, finding_index=2)
+    assert panel.border_style == "status.info"
+    assert "[bold][status.info]" in str(panel.title)
+    assert "[muted]References:" in panel.content
+
+    assert format_finding_status_badge("unmapped") == "[muted]? UNVERIFIED[/muted]"
+    assert format_review_recommendation("comment") == "[bold][muted]COMMENT[/muted][/bold]"
+
+    findings_table = format_review_findings_table([finding])
+    assert "[sev.info]UNKNOWN[/sev.info]" in findings_table.rows[0][0]
+
+    deps_table = format_dependencies_table([SimpleNamespace(severity="UNKNOWN", name="pkg")])
+    assert "[status.ok]UNKNOWN[/status.ok]" in deps_table.rows[0][0]
+
+    leaderboard = format_benchmark_leaderboard_table(
+        SimpleNamespace(
+            leaderboard=[
+                SimpleNamespace(model="m1", self_preference_bias=-6.0),
+                SimpleNamespace(model="m2", self_preference_bias=16.0),
+            ]
+        )
+    )
+    assert "[status.ok]-6.0%[/status.ok] (strict)" in leaderboard.rows[0][-1]
+    assert "[status.error]+16.0%[/status.error] (inflated)" in leaderboard.rows[1][-1]
+
+    contexts_table = format_k8s_contexts_table([SimpleNamespace(name="ctx-a")], active_name="ctx-a")
+    assert contexts_table.rows == [["[status.ok]●[/status.ok]", "ctx-a", "", ""]]
+
+    policy_table = format_k8s_policy_table(
+        SimpleNamespace(
+            engine="kyverno",
+            rule_results=[
+                SimpleNamespace(
+                    policy_name="p",
+                    rule_name="r",
+                    resource_kind="Pod",
+                    resource_name="n",
+                    status="pass",
+                    message="ok",
+                )
+            ],
+        )
+    )
+    assert policy_table.rows[0][3] == "[status.ok]pass[/status.ok]"

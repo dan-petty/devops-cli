@@ -66,9 +66,9 @@ def harness_status(
     print_table(
         title=MESSAGES.ai.harness_title,
         columns=[
-            ("Slot Name", "cyan"),
-            ("State", "bold green"),
-            ("Configuration Details", "white"),
+            ("Slot Name", "accent"),
+            ("State", "status.ok"),
+            ("Configuration Details", "status.info"),
         ],
         rows=rows,
         box_style=None,
@@ -116,7 +116,7 @@ def _render_offload_result(
 
     print_table(
         title=MESSAGES.ai.harness_offload_title,
-        columns=[("Metric / Field", "cyan"), ("Value", "bold green")],
+        columns=[("Metric / Field", "accent"), ("Value", "status.ok")],
         rows=rows,
         box_style=None,
     )
@@ -200,7 +200,7 @@ def harness_run(
 
     print_table(
         title="Harness Run",
-        columns=[("Phase / Output", "cyan"), ("Result", "bold green")],
+        columns=[("Phase / Output", "accent"), ("Result", "status.ok")],
         rows=rows,
         box_style=None,
     )

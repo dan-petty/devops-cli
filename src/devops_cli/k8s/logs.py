@@ -58,7 +58,7 @@ def stream_multi_pod_logs(
             )
         else:
             print_info(
-                "[dim]Stern not found in PATH; falling back to kubectl logs selector[/dim]",
+                "[muted]Stern not found in PATH; falling back to kubectl logs selector[/muted]",
                 prefix=False,
             )
             k_args = ["logs", "-l", f"app={pod_query}", f"--tail={tail_lines}"]

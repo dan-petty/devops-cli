@@ -352,14 +352,14 @@ def render_analogies_table(analogies: list[CrossDomainAnalogy]) -> Table:
     table = Table(
         title="Cross-Domain Analogical Pattern Isomorphisms",
         show_header=True,
-        header_style="bold cyan",
+        header_style="heading",
     )
-    table.add_column("#", justify="right", style="dim")
-    table.add_column("Pattern", style="bold yellow")
-    table.add_column("Source Domain / Module", style="green")
-    table.add_column("Target Domain / Module", style="magenta")
-    table.add_column("Score", justify="right", style="bold cyan")
-    table.add_column("Shared Mechanisms", style="dim")
+    table.add_column("#", justify="right", style="muted")
+    table.add_column("Pattern", style="status.warn")
+    table.add_column("Source Domain / Module", style="status.ok")
+    table.add_column("Target Domain / Module", style="accent")
+    table.add_column("Score", justify="right", style="accent")
+    table.add_column("Shared Mechanisms", style="muted")
 
     for i, a in enumerate(analogies, start=1):
         src_label = (

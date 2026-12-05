@@ -87,27 +87,32 @@ def _render_status_table(
     tunnel_id: str | None,
 ) -> None:
     """Display Cloudflare status overview in a structured table."""
-    columns = [("Component", "bold cyan"), "Value"]
+    columns = [("Component", "accent"), "Value"]
     rows = [
-        ["API Token Status", f"[green]{token_status.status}[/green] (ID: {token_status.id})"],
-        ["Account ID", account_id or "[dim](not set)[/dim]"],
+        [
+            "API Token Status",
+            f"[status.ok]{token_status.status}[/status.ok] (ID: {token_status.id})",
+        ],
+        ["Account ID", account_id or "[muted](not set)[/muted]"],
     ]
     if zone:
         rows.extend(
             [
                 ["Zone ID", zone.id],
                 ["Zone Name", zone.name],
-                ["Zone Status", f"[green]{zone.status}[/green]"],
+                ["Zone Status", f"[status.ok]{zone.status}[/status.ok]"],
                 [
                     "Name Servers",
-                    ", ".join(zone.name_servers) if zone.name_servers else "[dim](default)[/dim]",
+                    ", ".join(zone.name_servers)
+                    if zone.name_servers
+                    else "[muted](default)[/muted]",
                 ],
             ]
         )
     else:
-        rows.append(["Zone", "[dim](not configured)[/dim]"])
+        rows.append(["Zone", "[muted](not configured)[/muted]"])
 
-    rows.append(["Tunnel Identifier", tunnel_id or "[dim](not set)[/dim]"])
+    rows.append(["Tunnel Identifier", tunnel_id or "[muted](not set)[/muted]"])
     print_table("Cloudflare Zero Trust & DNS Status", columns=columns, rows=rows)
 
 
@@ -229,13 +234,13 @@ def dns_list(
         emit_serialized([r.model_dump() for r in records], resolved)
         return
 
-    columns = [("Type", "bold yellow"), ("Name", "bold cyan"), "Content", "Proxied", "TTL"]
+    columns = [("Type", "status.warn"), ("Name", "accent"), "Content", "Proxied", "TTL"]
     rows = [
         [
             r.type,
             r.name,
             r.content,
-            "[green]Yes[/green]" if r.proxied else "[dim]No[/dim]",
+            "[status.ok]Yes[/status.ok]" if r.proxied else "[muted]No[/muted]",
             str(r.ttl),
         ]
         for r in records
@@ -273,13 +278,13 @@ def _render_dns_sync_results(
         emit_serialized(summary, resolved)
         return
 
-    columns = [("Record Name", "bold cyan"), "Action", "Target Tunnel"]
+    columns = [("Record Name", "accent"), "Action", "Target Tunnel"]
     rows = [
         [
             name,
-            f"[green]{action}[/green]"
+            f"[status.ok]{action}[/status.ok]"
             if action in ("created", "updated")
-            else f"[dim]{action}[/dim]",
+            else f"[muted]{action}[/muted]",
             tunnel,
         ]
         for name, action in summary.items()
@@ -387,8 +392,8 @@ def _render_dns_delete_results(
         return
 
     if deleted:
-        columns = [("Record Name", "bold cyan"), "Record ID", "Status"]
-        rows = [[name, rid, "[green]Deleted[/green]"] for name, rid in deleted]
+        columns = [("Record Name", "accent"), "Record ID", "Status"]
+        rows = [[name, rid, "[status.ok]Deleted[/status.ok]"] for name, rid in deleted]
         print_table("DNS Deletion Results", columns=columns, rows=rows)
         print_success(f"Processed {len(deleted)} DNS record(s).")
     if not_found:
@@ -537,12 +542,12 @@ def tunnel_routes(
         emit_serialized(cfg.model_dump(), resolved)
         return
 
-    columns = [("#", "dim"), ("Hostname", "bold cyan"), "Path", ("Service", "bold yellow")]
+    columns = [("#", "muted"), ("Hostname", "accent"), "Path", ("Service", "status.warn")]
     rows = [
         [
             str(i + 1),
-            r.hostname or "[dim](catch-all)[/dim]",
-            r.path or "[dim]-[/dim]",
+            r.hostname or "[muted](catch-all)[/muted]",
+            r.path or "[muted]-[/muted]",
             r.service,
         ]
         for i, r in enumerate(cfg.ingress)
@@ -562,9 +567,9 @@ def _render_tunnel_sync_results(
         emit_serialized(updated_cfg.model_dump(), resolved)
         return
 
-    columns = [("#", "dim"), ("Hostname", "bold cyan"), ("Service", "bold yellow")]
+    columns = [("#", "muted"), ("Hostname", "accent"), ("Service", "status.warn")]
     rows = [
-        [str(i + 1), r.hostname or "[dim](catch-all)[/dim]", r.service]
+        [str(i + 1), r.hostname or "[muted](catch-all)[/muted]", r.service]
         for i, r in enumerate(updated_cfg.ingress)
     ]
     print_table(f"Updated Tunnel Ingress Routes ({tunnel})", columns=columns, rows=rows)
@@ -717,7 +722,7 @@ def access_status(
     if not apps:
         print_info("No Cloudflare Zero Trust Access applications configured.")
         return
-    columns = [("App Name", "bold cyan"), "Domain", "Type", "Session Duration"]
+    columns = [("App Name", "accent"), "Domain", "Type", "Session Duration"]
     rows = [[a.name, a.domain, a.type, a.session_duration] for a in apps]
     print_table("Cloudflare Zero Trust Access Applications", columns=columns, rows=rows)
 
@@ -918,7 +923,7 @@ def access_policies(
     if not policies:
         print_info(f"No Access policies configured for application {app_id}.")
         return
-    columns = [("Policy ID", "dim"), ("Name", "bold cyan"), "Decision", "Rules"]
+    columns = [("Policy ID", "muted"), ("Name", "accent"), "Decision", "Rules"]
     rows = [
         [
             p.id or "-",

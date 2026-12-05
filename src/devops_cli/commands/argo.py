@@ -168,7 +168,7 @@ def _rollout_status_table(state: ArgoRolloutState) -> TablePayload:
     ]
     return TablePayload(
         title=MESSAGES.argo.table_title_rollout_status.format(name=state.name),
-        columns=[("Field", "cyan"), "Value"],
+        columns=[("Field", "accent"), "Value"],
         rows=rows,
     )
 
@@ -230,7 +230,7 @@ def cd_apps_list(
             data = resp.json()
             items = (data.get("items") or []) if isinstance(data, dict) else []
         except Exception as exc:
-            rows.append([f"[red]Error: {exc}[/red]", "—", "—", "—", "—"])
+            rows.append([f"[status.error]Error: {exc}[/status.error]", "—", "—", "—", "—"])
             return format_argo_apps_table(rows)
         for item in items:
             app_info = ArgoCDApp.from_api_item(item)
@@ -737,7 +737,7 @@ def workflows_list(
     workflows = get_argo_crd_service().list_workflows(namespace=_namespace(namespace))
     print_table(
         title=MESSAGES.argo.table_title_workflows,
-        columns=[("Name", "cyan"), "Phase", "Progress", "Started", "Finished"],
+        columns=[("Name", "accent"), "Phase", "Progress", "Started", "Finished"],
         rows=[
             [wf.name, wf.phase, wf.progress or "—", wf.started_at or "—", wf.finished_at or "—"]
             for wf in workflows
@@ -876,7 +876,7 @@ def rollouts_list(
     rollouts = get_argo_crd_service().list_rollouts(namespace=_namespace(namespace))
     print_table(
         title=MESSAGES.argo.table_title_rollouts,
-        columns=[("Name", "cyan"), "Strategy", "Phase", "Step", "Ready", "Updated"],
+        columns=[("Name", "accent"), "Strategy", "Phase", "Step", "Ready", "Updated"],
         rows=[
             [
                 state.name,

@@ -18,17 +18,17 @@ def format_finding_panel(finding: Any, finding_index: int = 1) -> PanelPayload:
 
     sev = getattr(finding, "severity", "INFO")
     sev_upper = str(sev).upper()
-    color = SEV_COLOR_MAP.get(sev_upper, "white")
+    color = SEV_COLOR_MAP.get(sev_upper, "status.info")
     status_badge = format_finding_status_badge(
         getattr(finding, "status", ""),
         verified=getattr(finding, "verified", False),
         mitigated=getattr(finding, "mitigated", False),
     )
     title_str = getattr(finding, "title", "")
-    title_header = f"[{color} bold]Finding #{finding_index}: [{sev_upper}] {escape_text(str(title_str))}[/{color} bold]  {status_badge}"
+    title_header = f"[bold][{color}]Finding #{finding_index}: [{sev_upper}] {escape_text(str(title_str))}[/{color}][/bold]  {status_badge}"
     loc_str = getattr(finding, "location", "-")
     panel_lines = [
-        f"[bold]{MESSAGES.output.location_label}[/bold] [cyan]{escape_text(str(loc_str))}[/cyan]"
+        f"[bold]{MESSAGES.output.location_label}[/bold] [accent]{escape_text(str(loc_str))}[/accent]"
     ]
     desc = getattr(finding, "description", None)
     if desc:
@@ -54,7 +54,7 @@ def format_finding_panel(finding: Any, finding_index: int = 1) -> PanelPayload:
         refs_formatted = MESSAGES.output.references_label.format(
             refs=escape_text(", ".join(str(r) for r in refs_list))
         )
-        panel_lines.extend(["", f"[dim]{refs_formatted}[/dim]"])
+        panel_lines.extend(["", f"[muted]{refs_formatted}[/muted]"])
     return PanelPayload(
         content="\n".join(panel_lines),
         title=title_header,
@@ -76,7 +76,9 @@ def format_argo_app_status_panel(
     """
     if error:
         err_msg = MESSAGES.output.argo_error_fetching.format(error=escape_text(error))
-        return PanelPayload(content=f"[red]{err_msg}[/red]", title=escape_text(name))
+        return PanelPayload(
+            content=f"[status.error]{err_msg}[/status.error]", title=escape_text(name)
+        )
     sync_c = "green" if sync_status == "Synced" else "yellow"
     health_c = "green" if health_status == "Healthy" else "red"
     esc_name = escape_text(name)
@@ -94,4 +96,4 @@ def format_argo_app_status_panel(
             f"  [bold]{MESSAGES.output.argo_image_label}[/bold]    "
             f"[{colour}]{escape_text(text)}[/{colour}]"
         )
-    return PanelPayload(content="\n".join(lines), title=f"[bold cyan]{esc_name}[/bold cyan]")
+    return PanelPayload(content="\n".join(lines), title=f"[bold][accent]{esc_name}[/accent][/bold]")

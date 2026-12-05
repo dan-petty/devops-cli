@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 import typer
+from rich.text import Text
 from typer.testing import CliRunner
 
 from devops_cli.commands.tf import (
@@ -502,10 +503,7 @@ def test_a_dry_run_deploy_warns_of_the_missing_state_without_asking(
         path=cloud_dir, checkout=checkout_dir
     )
     header = MESSAGES.tf.deploy_cloud_header.format(provider="AWS", path=cloud_dir)
-    expected = [
-        "".join(text.replace("[cyan]", "").replace("[/cyan]", "").split())
-        for text in (warning, header)
-    ]
+    expected = ["".join(Text.from_markup(text).plain.split()) for text in (warning, header)]
     assert (exit_code, cwds, [text in output for text in expected]) == (0, [], [True, True])
 
 
