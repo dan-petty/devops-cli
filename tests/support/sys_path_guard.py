@@ -9,6 +9,10 @@ from the checkout, and a third test read two copies of the package.
 The guard wraps the setup and the teardown hooks, so it compares the path after each fixture of
 the test has run its teardown: `monkeypatch.syspath_prepend` restores the path before the
 comparison, also when an autouse fixture made the `monkeypatch` of the test.
+
+A fixture with a scope wider than `function` that changes `sys.path` fails the first test that
+sets it up and the last test that tears it down. The suite has no such fixture: a test changes the
+path through its own `monkeypatch`.
 """
 
 from __future__ import annotations
