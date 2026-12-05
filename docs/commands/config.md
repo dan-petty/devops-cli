@@ -35,7 +35,7 @@ devops config get <key>
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `<key>` | `string` | Yes | Dotted config key, e.g. github.default_org. |
+| `<key>` | `string` | Yes | Dotted config key (e.g. github.default_org) or keyring key of a generated Secret table row. |
 
 ---
 
@@ -56,7 +56,7 @@ devops config set [OPTIONS] <key> <value>
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `<key>` | `string` | Yes | Dotted config key, e.g. github.default_org. |
+| `<key>` | `string` | Yes | Dotted config key (e.g. github.default_org) or keyring key of a generated Secret table row. |
 | `<value>` | `string` | No | Value to set. Omit it for a credential to type it at a hidden prompt, keeping it out of the shell history and the process list. The prompt reads one line, so a multi-line credential comes from --from-file. |
 
 **Options:**
@@ -94,7 +94,7 @@ devops config unset <key>
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `<key>` | `string` | Yes | Dotted config key, e.g. github.default_org. |
+| `<key>` | `string` | Yes | Dotted config key (e.g. github.default_org) or keyring key of a generated Secret table row. |
 
 ---
 
