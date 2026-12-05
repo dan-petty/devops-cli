@@ -1,4 +1,4 @@
-# Scheduled stalled-item splitter Workflow (#4821, #4819, ADR 0021, ADR 0022).
+# Scheduled stalled-item splitter Workflow (#4821, #4819, ADR 0049, ADR 0022).
 # Runs in plan mode until the live check completes and a later change enables confirm mode.
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
