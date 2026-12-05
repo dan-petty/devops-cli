@@ -17,7 +17,9 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable, Generator
-from concurrent.futures import Future, ThreadPoolExecutor
+
+# The base class of ContextPropagatingThreadPoolExecutor.
+from concurrent.futures import Future, ThreadPoolExecutor  # noqa: TID251
 from concurrent.futures import wait as wait_futures
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
@@ -79,21 +81,6 @@ class ContextPropagatingThreadPoolExecutor(ThreadPoolExecutor):
     def submit(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Future[Any]:  # type: ignore[override]
         ctx = contextvars.copy_context()
         return super().submit(ctx.run, fn, *args, **kwargs)
-
-
-class ContextPropagatingThread(threading.Thread):
-    """Thread that runs its target under a snapshot of the spawning thread's context.
-
-    Unless the interpreter is started with `thread_inherit_context`, a thread begins with
-    empty context variables, so work moved onto one loses the active trace and any span it
-    opens becomes a new root. The snapshot is taken in the constructor, which still runs on
-    the spawning thread, and handed to the native `context` parameter rather than assigned
-    over the attribute the standard library uses for it.
-    """
-
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        kwargs.setdefault("context", contextvars.copy_context())
-        super().__init__(*args, **kwargs)
 
 
 def bind_context(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Callable[[], Any]:

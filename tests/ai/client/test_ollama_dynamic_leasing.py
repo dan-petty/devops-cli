@@ -84,7 +84,8 @@ def test_concurrent_slot_leasing_across_threads() -> None:
                 barrier.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)
             return str(leased_url)
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as executor:
+    # The pool models independent callers: a worker must not inherit the context of the test.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as executor:  # noqa: TID251
         futures = [executor.submit(_worker, i) for i in range(6)]
         results = [f.result() for f in futures]
 
@@ -191,7 +192,8 @@ def _lease_once(priority: RequestPriority) -> str:
 def test_a_call_that_waits_for_a_held_slot_observes_the_wait(otlp: FakeCollector) -> None:
     """A normal call queued behind a held slot sends one `ok` observation once the holder
     releases, and its wait is above 0 s."""
-    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+    # The pool models independent callers: a worker must not inherit the context of the test.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:  # noqa: TID251
         with acquire_ollama_slot([NODE], max_parallel=1, priority=RequestPriority.HIGH):
             waiter = pool.submit(_lease_once, RequestPriority.NORMAL)
             queued = wait_until(lambda: get_ollama_waiting_counts()["normal"] == 1)

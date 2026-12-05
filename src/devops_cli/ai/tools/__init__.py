@@ -287,7 +287,8 @@ def _run_coroutine_sync(coro: Any) -> Any:
     if loop and loop.is_running():
         import concurrent.futures
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        # A plain pool runs asyncio.run in a worker. #8512 deletes this bridge.
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:  # noqa: TID251
             return pool.submit(asyncio.run, coro).result()
     return asyncio.run(coro)
 

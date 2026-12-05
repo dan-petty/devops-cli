@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextvars
 import os
 import subprocess
 import threading
@@ -38,7 +39,6 @@ from devops_cli.telemetry.propagation import (
     sanitize_tracestate,
 )
 from devops_cli.telemetry.tracer import (
-    ContextPropagatingThread,
     bind_context,
     clear_span_buffer,
     get_recent_spans,
@@ -428,11 +428,11 @@ def test_a_span_ignores_a_malformed_context_inherited_from_a_parent_process(
 # =============================================================================
 
 
-def test_a_context_propagating_thread_continues_the_spawning_trace(tracer: Any) -> None:
+def test_a_thread_given_a_copied_context_continues_the_spawning_trace(tracer: Any) -> None:
     """Work moved onto a thread must stay inside the trace that scheduled it.
 
-    A bare thread starts with empty context variables, so any span it opens becomes a new
-    root and the work disappears from the trace that caused it.
+    A thread starts with empty context variables, so any span it opens becomes a new root and
+    the work disappears from the trace that caused it, unless the thread gets `context=`.
     """
     seen: dict[str, str | None] = {}
 
@@ -441,15 +441,16 @@ def test_a_context_propagating_thread_continues_the_spawning_trace(tracer: Any) 
 
     with tracer.span("parent-operation"):
         expected = tracer.current_trace_id
-        thread = ContextPropagatingThread(target=worker)
+        thread = threading.Thread(target=worker, context=contextvars.copy_context())
         thread.start()
         thread.join(timeout=THREAD_HANDOFF_BOUND_SECONDS)
 
     assert seen["trace_id"] == expected
 
 
-def test_a_bare_thread_loses_the_trace_which_is_why_the_helper_exists(tracer: Any) -> None:
-    """The failure the propagating thread prevents is asserted, not assumed."""
+def test_a_thread_with_no_context_argument_loses_the_trace(tracer: Any) -> None:
+    """The failure that `context=` prevents is asserted, not assumed. The default context of a
+    thread comes from `sys.flags.thread_inherit_context`, which is 0 on this build."""
     seen: dict[str, str | None] = {}
 
     def worker() -> None:
@@ -465,7 +466,8 @@ def test_a_bare_thread_loses_the_trace_which_is_why_the_helper_exists(tracer: An
 
 def test_bind_context_carries_the_trace_into_a_foreign_executor(tracer: Any) -> None:
     """Work handed to a pool this module does not own keeps its context."""
-    from concurrent.futures import ThreadPoolExecutor
+    # A foreign pool: bind_context carries the context into a pool that this module does not own.
+    from concurrent.futures import ThreadPoolExecutor  # noqa: TID251
 
     with tracer.span("parent-operation"):
         expected = tracer.current_trace_id
@@ -482,7 +484,8 @@ def test_binding_inside_the_worker_would_capture_nothing(tracer: Any) -> None:
     Copying the context inside the worker captures the worker's own empty context, so the
     helper has to be called before the work is submitted.
     """
-    from concurrent.futures import ThreadPoolExecutor
+    # A foreign pool: bind_context carries the context into a pool that this module does not own.
+    from concurrent.futures import ThreadPoolExecutor  # noqa: TID251
 
     with tracer.span("parent-operation"):
         with ThreadPoolExecutor(max_workers=1) as pool:

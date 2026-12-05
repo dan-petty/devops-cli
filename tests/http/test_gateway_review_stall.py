@@ -450,7 +450,8 @@ class TestGatewayRequestsStayWithinTheSlotSum:
         serve_llm(web, gateway.answer)
         import concurrent.futures
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+        # The pool models independent callers: a worker must not inherit the context of the test.
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:  # noqa: TID251
             futures = [pool.submit(client.chat, "system prompt", f"prompt {n}") for n in range(12)]
             for f in futures:
                 f.result()

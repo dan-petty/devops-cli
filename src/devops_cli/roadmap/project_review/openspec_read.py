@@ -20,7 +20,6 @@ import json
 import tempfile
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Final
@@ -34,6 +33,7 @@ from devops_cli.openspec.tool import OpenSpecTool, output_of
 from devops_cli.roadmap.project_review.catalog import ReaderKind
 from devops_cli.roadmap.project_review.git_read import query_text, run_git
 from devops_cli.roadmap.project_review.readers import Reads
+from devops_cli.telemetry import ContextPropagatingThreadPoolExecutor as ThreadPoolExecutor
 
 ARCHIVE: Final = "openspec/changes/archive"
 SPECS: Final = "openspec/specs"
