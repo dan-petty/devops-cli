@@ -30,9 +30,9 @@ def _add(config_path: Path, text: str) -> None:
 def test_a_bare_mode_of_the_intake_loads_as_the_mode(
     isolate_devops_cli_config: Path, mode: str
 ) -> None:
-    _add(isolate_devops_cli_config, f"roadmap:\n  intake:\n    jev: {mode}\n")
+    _add(isolate_devops_cli_config, f"roadmap:\n  open:\n    mode: {mode}\n")
 
-    assert load_settings().roadmap.intake.jev == mode
+    assert load_settings().roadmap.open.mode == mode
 
 
 def test_a_bare_off_for_a_decision_point_loads_as_the_mode_off(
@@ -44,12 +44,12 @@ def test_a_bare_off_for_a_decision_point_loads_as_the_mode_off(
 
 
 def test_a_yaml_bool_for_the_intake_mode_is_refused(isolate_devops_cli_config: Path) -> None:
-    _add(isolate_devops_cli_config, "roadmap:\n  intake:\n    jev: true\n")
+    _add(isolate_devops_cli_config, "roadmap:\n  open:\n    mode: true\n")
 
     with pytest.raises(ConfigurationError) as refused:
         load_settings()
 
-    assert refused.value.key == "roadmap.intake.jev"
+    assert refused.value.key == "roadmap.open.mode"
 
 
 def test_a_key_that_a_mapping_holds_two_times_stops_the_load_and_quotes_no_text(

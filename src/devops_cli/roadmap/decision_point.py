@@ -347,6 +347,42 @@ class ResolverChain[T]:
             resolved = self._failed(exc)
         return self._counted(subject, state, resolved, answers, started)
 
+    def record_model_observation(
+        self,
+        given: T,
+        *,
+        subject: object,
+        probabilities: Mapping[str, float],
+        model_name: str,
+        started: float,
+    ) -> DecisionRecord:
+        """Record pre-fetched model probabilities through the chain and emit metrics (#5275)."""
+        state = self.point.evidence(given)
+        answers: dict[str, float] = {}
+        try:
+            if self.mode is not Mode.RULE:
+                self._check_cuts_model()
+            decision = StepDecision(probabilities=dict(probabilities), model_name=model_name)
+            resolved = self._finish_model_attempt(decision, answers, subject)
+        except FAILED as exc:
+            logger.warning(self._failure_line(subject, exc))
+            resolved = self._failed(exc)
+        return self._counted(subject, state, resolved, answers, started)
+
+    def record_observation_failure(
+        self,
+        given: T,
+        *,
+        subject: object,
+        error: BaseException,
+        started: float,
+    ) -> DecisionRecord:
+        """Record a failed model observation and emit fallback/failure metrics (#5275)."""
+        state = self.point.evidence(given)
+        logger.warning(self._failure_line(subject, error))
+        resolved = self._failed(error)
+        return self._counted(subject, state, resolved, {}, started)
+
     def _failure_line(self, subject: object, exc: BaseException) -> str:
         """The log line of an error of the chain: the point, the subject and the cause."""
         return MESSAGES.roadmap.decision_point_failed.format(

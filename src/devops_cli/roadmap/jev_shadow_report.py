@@ -2,7 +2,7 @@
 
 `devops roadmap eval jev --from-shadow` reads every issue of the repository. An issue whose job
 record holds the mark `intake.jev_shadow` (`ShadowObservation`) was proposed while the setting
-`roadmap.intake.jev` was `shadow`. The report joins the mark with the labels the issue holds now,
+`intake.proposal` was `shadow` under `roadmap.decisions`. The report joins the mark with the labels the issue holds now,
 its final labels, and gives for each field:
 
 - how often Jev and the triage model agree;

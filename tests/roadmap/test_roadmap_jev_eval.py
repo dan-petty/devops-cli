@@ -7,7 +7,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from devops_cli.config.constants import (
-    CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD,
     CONST_ROADMAP_MODEL_PRIORITIES,
     CONST_ROADMAP_SIZE_OPTIONS,
 )
@@ -15,6 +14,7 @@ from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.commit_title import commit_summary
 from devops_cli.roadmap.duplicate_eval import evaluate_duplicates, load_cases
 from devops_cli.roadmap.intake.intake_jev import JevIntakeModel
+from devops_cli.roadmap.intake.intake_proposal import load_intake_cuts
 from devops_cli.roadmap.jev_eval import (
     LabelScore,
     ModelScores,
@@ -34,6 +34,7 @@ LABEL_CASES = load_label_cases()
 DUPLICATE_CASES = load_cases()
 LEVEL = {"Low": 0, "Medium": 1, "High": 2}
 TEXTS = MESSAGES.roadmap
+_DUP_THRESHOLD = load_intake_cuts().duplicate_threshold
 
 
 def _jev(jev: JevFake) -> JevIntakeModel:
@@ -91,7 +92,7 @@ def test_a_case_that_jev_cannot_decide_is_listed_and_agrees_on_no_field(jev: Jev
 def test_a_jev_that_flags_every_neighbour_has_a_false_duplicate_for_each_new_item(
     jev: JevFake,
 ) -> None:
-    jev.picks = {"duplicates.1": CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD}
+    jev.picks = {"duplicates.1": _DUP_THRESHOLD}
 
     score = evaluate_duplicates(DUPLICATE_CASES, _jev(jev), LABELS_YML)
 
@@ -112,7 +113,7 @@ def test_a_jev_that_flags_nothing_has_no_false_duplicate_and_misses_every_duplic
 
 
 def _scores(triage_false: int, jev_false: int, jev: JevFake) -> list[ModelScores]:
-    flagged = {"duplicates.1": CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD}
+    flagged = {"duplicates.1": _DUP_THRESHOLD}
     jev.picks = flagged if jev_false else {}
     labels = LabelScore(cases=1, agreed={"type": 1, "priority": 0, "value": 1, "effort": 0})
     jev_dup = evaluate_duplicates(DUPLICATE_CASES, _jev(jev), LABELS_YML)

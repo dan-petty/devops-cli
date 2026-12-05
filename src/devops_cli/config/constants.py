@@ -4487,12 +4487,6 @@ CONST_ROADMAP_MODEL_PRIORITIES: Final[tuple[str, ...]] = (
 # The Value and Effort values, in the order of their labels' families (`value/high`, ...).
 CONST_ROADMAP_SIZE_OPTIONS: Final[tuple[str, ...]] = ("High", "Medium", "Low")
 # ── Jev decides the proposal fields of intake (#4298) ───────────────────────
-# The least confidence of a choice or score answer that intake takes. A lower one leaves the
-# whole proposal to the analysis model.
-CONST_ROADMAP_JEV_MIN_CONFIDENCE: Final[float] = 0.60
-# The least probability of a noul answer that flags a nearest item as the possible original of a
-# candidate. A false duplicate is worse than a missed one, so the bar is high.
-CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD: Final[float] = 0.90
 # The seconds that one request to Jev may take. Then intake uses the triage model, and a decision
 # step fails open (#4513).
 CONST_ROADMAP_JEV_TIMEOUT_SECONDS: Final[float] = 30.0

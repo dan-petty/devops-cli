@@ -13,8 +13,9 @@ from typing import Final
 
 from devops_cli.roadmap.alternatives_reply_fixable import REPLY_FIXABLE
 from devops_cli.roadmap.decision_point import Registry
+from devops_cli.roadmap.intake.intake_proposal import INTAKE_PROPOSAL
 from devops_cli.roadmap.references.relevance import REFERENCE_RELEVANCE
 
-REGISTRY: Final[Registry] = Registry((REPLY_FIXABLE, REFERENCE_RELEVANCE))
+REGISTRY: Final[Registry] = Registry((REPLY_FIXABLE, REFERENCE_RELEVANCE, INTAKE_PROPOSAL))
 
 __all__ = ["REGISTRY"]
