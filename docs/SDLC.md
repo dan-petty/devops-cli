@@ -24,7 +24,7 @@ flowchart LR
 3. **Zero-Trust Security & Egress Safety**: No plaintext secrets anywhere in code, configuration, or logs (OS Keyring / Vault isolation); SSRF endpoint validation; bounded subprocess timeouts; least-privilege containers.
 4. **Supply Chain Integrity**: Locked dependency graph (`uv.lock`) audited by `uv audit`, and the root `package-lock.json` of the Node tools audited by `osv-scanner`, in the hooks `uv-audit` and `osv-scanner`, the tools of the devtools image pinned by its digest (`npm ci` checks the sha512 of every package of a Node tool), every remote GitHub Action pinned to a commit SHA and every workflow audited by `zizmor` (`devops scan workflows`, which fails on template injection, unpinned actions and excessive permissions; `devops scan report` publishes every zizmor finding to code scanning), build provenance attestations on release artifacts, and static security analysis (`bandit`, `detect-private-key`).
 5. **Automated Code Review & Fact Grounding**: Tool-anchored code review pipeline evaluates all changes across static security analyzers, vulnerability audits, and secret scanning, with bounded model analysis for admitted finding groups.
-6. **Branch Isolation & Human-in-the-Loop Governance**: Every change goes on a topic branch whose pull request targets `main`. AI agents cannot merge code autonomously; maintainers approve and squash-merge. release-please makes each release, and the scheduled workflow `release-merge.yml` or a person merges its pull request.
+6. **Branch Isolation & Human-in-the-Loop Governance**: Every change goes on a topic branch whose pull request targets `main`. AI agents cannot merge pull requests outside homelab; only a person merges them except for [machine merges](#machine-merges).
 7. **Production Telemetry & DORA Observability**: OpenTelemetry tracing spans and Prometheus metrics instrument every CLI subcommand, background runner, and review stage.
 
 ---
@@ -343,7 +343,7 @@ gitGraph
 - **Declarative Code Ownership (`.github/CODEOWNERS`)**: Pull requests automatically assign reviews based on touched file paths (Core CLI, AI/MCP, K8s, Security, CI/CD).
 - **Automated Dependency Updates (`.github/renovate.json`)**:
   - Service repositories extend `renovate/base.json` from dan-petty/infra (`github>dan-petty/infra//renovate/base`); `.github/renovate.json` extends it with repo-specific rules and enables `pre-commit` with no disabled managers.
-  - Security fixes (`vulnerabilityAlerts`) use GitHub auto-merge after required `main` checks pass (#6031); Renovate merges minor, patch, and digest updates on a later run after every PR check passes (#6547); major updates, pins, and lockfile maintenance wait for a person.
+  - Security fixes (`vulnerabilityAlerts`) use GitHub auto-merge and Renovate merges each update after its checks pass, including major updates and pins, except updates that `dependencyDashboardApproval` holds (see [Machine Merges](#machine-merges)).
   - Ecosystem groups (`separateMinorPatch: true`), cross-manager tool groups (`uv`, `ruff`, `rumdl`, `actionlint`), and weekly lockfile maintenance (`uv lock --upgrade`, root `package-lock.json`) run in UTC under Renovate defaults; security alerts allow at most 4 open PRs, while `copier` (`* * * * 1` single branch) and noisy images (`renovate`, `searxng`) run on Monday (UTC) alongside `separateMinorPatch: false` on `dan-petty/github-workflows` workflow callers.
   - Base images in `Dockerfile` (including `devtools`, #4361), `openspec`, `uv`, `node`, lockfile maintenance, and updates touching `src/devops_cli/` (such as `python runtime` changing `DEFAULT_PYTHON_VERSION`, #5585, #4363, #6061) use `fix(deps)` so they appear in changelog entries; other updates use `chore(deps)`.
   - Custom regex managers match setup-uv Python minor pins, type checkers, and `^k8s/devops/.+\.ya?ml$`; an OpenSpec bump needs no other edit (#8053), and devcontainer bumps update `devcontainer-lock.json`.
@@ -354,7 +354,15 @@ gitGraph
   - **Standardized Projects v2 & Issues Views (`https://github.com/dan-petty/devops-cli/projects` & `https://github.com/dan-petty/devops-cli/issues/views`)**:
     - Four standardized views (*Sprint Kanban*, *Roadmap Timeline*, *Triage & Quality Table*, *Value vs Effort Priority Matrix*) track lifecycles (`New` -> `Ready` -> `In Progress` -> `In Review` -> `Done`, or `Blocked`).
     - Audit via `devops gh views list` / `spec` / `audit`, sync via `devops gh views sync`, and link via `devops gh project link <number>`.
-- **Human-in-the-Loop Merging**: AI agents prepare PRs, monitor remote CI, and remediate failures. Only a person merges a pull request ([`AGENTS.md`](../AGENTS.md)).
+- **Human-in-the-Loop Merging**: AI agents prepare PRs, monitor remote CI, and remediate failures. Only a person merges a pull request outside homelab, except for the machine merges below ([`AGENTS.md`](../AGENTS.md)).
+
+#### Machine Merges
+
+Only a person merges a pull request outside homelab except for these three machine merges (agents merge homelab pull requests after the vetting):
+
+1. **Renovate**: Renovate merges each update after its checks pass, including major updates and pins, except updates that `dependencyDashboardApproval` holds. Security fixes (`vulnerabilityAlerts`) use GitHub auto-merge after required checks pass.
+2. **Release pull requests**: `release.yml` turns on auto-merge of the release pull request with the App token, and the scheduled workflow `release-merge.yml` or a person merges it ([`RELEASE_CYCLE.md`](../RELEASE_CYCLE.md)).
+3. **Repository onboarding**: `devops repos onboard` row 11 marks a template pull request ready and turns on auto-merge ([ADR 0035](adr/0035-the-onboard-command-owns-the-repository-settings.md)); outside homelab, agents open it as a draft for a person to merge.
 - **Human Review Round (`tuicr`)**: When a person reviews a diff in `tuicr` and leaves `issue`, `question`, or `nit` comments (`.devops/tuicr.config.toml`):
   1. Find the active session with `tuicr review list --repo <worktree>` (`"active": true`; ask the user if zero or multiple are active).
   2. Read only the JSON from `tuicr review comments --repo <worktree> --session <slug>` (do not read the clipboard or session file).

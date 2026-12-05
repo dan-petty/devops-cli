@@ -18,7 +18,7 @@
 12. **Keep your own files out of git.** Put agent files in `.data/agent/`, scratch scripts in `.data/agent/scratch/`. Back up a file outside the workspace before an edit. Never change `config.yaml`.
 13. **Keep tool output small.** Search first and read only the lines you need. Ask commands for less output: `git diff --stat`, `--jq`, `--limit`, a Loki `limit`. Keep error lines, `file:line` and failed test IDs.
 
-**Only a person** merges a pull request outside homelab (Renovate merges the updates of #6031 and #6547 after the required checks pass), sees a secret value, works on hardware, releases, rotates an exposed credential or one that needs a provider login, accepts a risk past the 14-day limit and edits `config.yaml`. Agents do each other step a command can do, settings and homelab nodes too, with a limit, a second-agent review and 1 retry ([agent steps](SECURITY.md#agent-steps)).
+**Only a person** merges a pull request outside homelab ([machine merges](docs/SDLC.md#machine-merges)), sees a secret value, works on hardware, releases, rotates an exposed credential or one that needs a provider login, accepts a risk past the 14-day limit and edits `config.yaml`. Agents do each other step a command can do, settings and homelab nodes too, with a limit, a second-agent review and 1 retry ([agent steps](SECURITY.md#agent-steps)).
 
 ## Where to look
 
