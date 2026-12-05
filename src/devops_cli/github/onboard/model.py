@@ -35,6 +35,27 @@ _FAILING_STATES: Final[frozenset[RowState]] = frozenset(
 
 
 @dataclass(frozen=True)
+class AgentStep:
+    """A step that a command allows an agent to do, with its command, limit and review (#8262)."""
+
+    text: str
+    document: str
+    command: str | None = None
+    limit: str = "1 pull request"
+    review: str = "a second agent checks the outcome"
+    once_only: bool = False
+
+    def summary(self) -> str:
+        """Format the action, optional command, limit and review as one line without merge text."""
+        parts = [self.text.rstrip(".")]
+        if self.command:
+            parts.append(f"command: `{self.command}`")
+        parts.append(f"limit: {self.limit}")
+        parts.append(f"review: {self.review}")
+        return "; ".join(parts) + "."
+
+
+@dataclass(frozen=True)
 class PersonStep:
     """A step that GitHub, or a project rule, allows only a person to do, and the document that
     says so."""
@@ -78,8 +99,8 @@ DOC_COPIER: Final[str] = "https://copier.readthedocs.io/en/stable/#installation"
 @dataclass(frozen=True)
 class Row:
     """One step of the run: its number, its name, its state, what it changed or would change,
-    what it kept that is stricter than the baseline, why, and the person steps that stay. A row
-    that `informs_only` never changes the exit code."""
+    what it kept that is stricter than the baseline, why, and the agent or person steps that stay.
+    A row that `informs_only` never changes the exit code."""
 
     number: int
     name: str
@@ -88,6 +109,7 @@ class Row:
     warnings: tuple[str, ...] = ()
     reason: str | None = None
     steps: tuple[PersonStep, ...] = ()
+    agent_steps: tuple[AgentStep, ...] = ()
     informs_only: bool = False
 
     @property
@@ -151,6 +173,15 @@ class OnboardReport:
         return any(
             row.failing or (not self.confirm and row.state is RowState.WAITING) for row in self.rows
         )
+
+    @property
+    def agent_steps(self) -> tuple[AgentStep, ...]:
+        """Each agent step of the rows, once, in row order."""
+        seen: dict[tuple[str, str | None], AgentStep] = {}
+        for row in self.rows:
+            for step in row.agent_steps:
+                seen.setdefault((step.text, step.command), step)
+        return tuple(seen.values())
 
     @property
     def person_steps(self) -> tuple[PersonStep, ...]:
@@ -266,6 +297,7 @@ class RowContext:
 
 
 __all__ = [
+    "AgentStep",
     "OnboardOptions",
     "OnboardReport",
     "PersonStep",

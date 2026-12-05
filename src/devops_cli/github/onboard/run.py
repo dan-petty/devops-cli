@@ -29,6 +29,7 @@ from devops_cli.github.onboard.baseline import (
     resolve_ref,
 )
 from devops_cli.github.onboard.model import (
+    AgentStep,
     AnswerEntry,
     OnboardOptions,
     OnboardReport,
@@ -126,6 +127,7 @@ class _Run:
         self.baseline: Baseline | None = None
         self.baseline_error: str | None = None
         self.baseline_steps: tuple[PersonStep, ...] = ()
+        self.baseline_agent_steps: tuple[AgentStep, ...] = ()
         self.answer_entries: tuple[AnswerEntry, ...] = ()
         self.kept: tuple[str, ...] = ()
 
@@ -154,6 +156,7 @@ class _Run:
                 RowState.NOT_READABLE,
                 reason=reason,
                 steps=self.baseline_steps,
+                agent_steps=self.baseline_agent_steps,
             )
         return step(self.baseline)
 
@@ -225,6 +228,7 @@ class _Run:
         except BaselineUnreadableError as exc:
             self.baseline_error = exc.message
             self.baseline_steps = (exc.step,) if exc.step else ()
+            self.baseline_agent_steps = (exc.agent_step,) if exc.agent_step else ()
 
 
 def _skip_rest(run: _Run, reason: str) -> None:
@@ -360,6 +364,14 @@ def render_report(report: OnboardReport, *, include_once_only: bool = True) -> s
         if include_once_only
         else tuple(step for step in report.person_steps if not step.once_only)
     )
+    if not report.agent_steps:
+        lines.append("Agent steps: none.")
+    else:
+        lines.append("Agent steps:")
+        lines.extend(
+            f"{index}. {step.summary()} ({step.document})"
+            for index, step in enumerate(report.agent_steps, start=1)
+        )
     if not steps:
         lines.append("Person steps: none.")
     else:

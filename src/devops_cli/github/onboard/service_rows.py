@@ -34,6 +34,7 @@ from devops_cli.github.onboard.model import (
     DOC_INSTALL_APP,
     DOC_SERVICES_ENTRY,
     DOC_WEBHOOKS,
+    AgentStep,
     PersonStep,
     Row,
     RowContext,
@@ -390,11 +391,30 @@ def _add_to_service_repos(settings: Settings, repo: str) -> None:
 
 _PUSH_ARGS: Final[tuple[str, ...]] = ("k8s", "push-secrets", "--only", _SERVICE_SECRET, "--rotate")
 _DEPLOY_ARGS: Final[tuple[str, ...]] = ("k8s", "deploy-stack", "--stack", _SERVICE_STACK)
-_DEPLOY_STEP: Final[str] = (
-    "From a clean checkout of origin/main of devops-cli, with infra.repos naming a clean checkout "
-    "of origin/main of the infra repo, run "
-    f"`devops {' '.join(_PUSH_ARGS)}` and `devops {' '.join(_DEPLOY_ARGS)}`."
+_DEPLOY_COMMAND: Final[str] = f"devops {' '.join(_PUSH_ARGS)} && devops {' '.join(_DEPLOY_ARGS)}"
+_DEPLOY_STEP: Final[AgentStep] = AgentStep(
+    text=(
+        "From clean checkouts of origin/main of devops-cli and the infra repo, run "
+        f"`devops {' '.join(_PUSH_ARGS)}` and `devops {' '.join(_DEPLOY_ARGS)}`"
+    ),
+    command=_DEPLOY_COMMAND,
+    limit="1 deploy of stack devops",
+    review="a second agent checks `devops k8s status`",
+    document=DOC_DEPLOY,
 )
+
+
+def _overrides_agent_step(source: str, repo: str) -> AgentStep:
+    """Return the agent step that adds `repo` to rendered `devops-cli-config-overrides`."""
+    return AgentStep(
+        text=f"Open a pull request adding {repo} to `{source}` in the environment repository",
+        command="devops pr create",
+        limit="1 pull request",
+        review=f"a second agent checks rendered `{_OVERRIDES_CONFIGMAP}` includes {repo}",
+        document=DOC_DEPLOY,
+    )
+
+
 _OVERRIDES_CONFIGMAP: Final[str] = "devops-cli-config-overrides"
 _OVERRIDES_DATA_KEY: Final[str] = "overrides.yaml"
 _KUSTOMIZE_OVERLAY_KEYS: Final[tuple[str, ...]] = (
@@ -579,12 +599,17 @@ def _service_row_when_listed(
 ) -> Row:
     name = "Service"
     if overrides.repos is None:
-        step = PersonStep(
-            f"Configure `infra.repos` or pass `--k8s-dir` to read rendered `{_OVERRIDES_CONFIGMAP}` "
-            f"({overrides.reason}).",
-            DOC_DEPLOY,
+        step = AgentStep(
+            text=(
+                f"Configure `infra.repos` or pass `--k8s-dir` to read rendered "
+                f"`{_OVERRIDES_CONFIGMAP}` ({overrides.reason})"
+            ),
+            command="devops repos onboard <repo> --k8s-dir <infra-checkout>/k8s",
+            limit="1 read pass",
+            review="a second agent checks row 13 reads rendered overrides",
+            document=DOC_DEPLOY,
         )
-        return Row(13, name, RowState.PERSON, reason=overrides.reason, steps=(step,))
+        return Row(13, name, RowState.PERSON, reason=overrides.reason, agent_steps=(step,))
     if ctx.repo in overrides.repos:
         return Row(13, name, RowState.PRESENT)
     if not writer.confirm:
@@ -594,16 +619,13 @@ def _service_row_when_listed(
             RowState.PENDING,
             changes=(f"add {ctx.repo} to {overrides.source}",),
         )
-    step = PersonStep(
-        f"Add {ctx.repo} to `{overrides.source}` in the environment tree and merge the change.",
-        DOC_DEPLOY,
-    )
+    step = _overrides_agent_step(overrides.source, ctx.repo)
     return Row(
         13,
         name,
         RowState.PERSON,
         reason=f"{ctx.repo} is not in {overrides.source}",
-        steps=(step,),
+        agent_steps=(step,),
     )
 
 
@@ -637,48 +659,51 @@ def service_row(
             else []
         )
     )
-    deploy_step = PersonStep(_DEPLOY_STEP, DOC_DEPLOY)
     if not writer.confirm:
         return Row(13, name, RowState.PENDING, changes=tuple(changes))
     plan = deploy()
     if plan.reason is not None:
-        step = PersonStep(
-            f"Add {ctx.repo} to service.repos with `devops config set service.repos`, then: "
-            f"{_DEPLOY_STEP}",
-            DOC_DEPLOY,
+        step = AgentStep(
+            text=(
+                f"Add {ctx.repo} to service.repos with `devops config set service.repos`, then "
+                "deploy secrets and stack from clean origin/main checkouts"
+            ),
+            command=f"devops config set service.repos ... && {_DEPLOY_COMMAND}",
+            limit="1 deploy of stack devops",
+            review="a second agent checks `devops k8s status`",
+            document=DOC_DEPLOY,
         )
-        return Row(13, name, RowState.REFUSED, reason=plan.reason, steps=(step,))
+        return Row(13, name, RowState.REFUSED, reason=plan.reason, agent_steps=(step,))
     writer.run("service-repos", lambda: _add_to_service_repos(settings, ctx.repo))
-    extra_steps: list[PersonStep] = []
+    extra_steps: list[AgentStep] = []
     if plan.tree is None:
-        extra_steps.append(deploy_step)
+        extra_steps.append(_DEPLOY_STEP)
     else:
         # The child commands read the tree that the check read.
         tree = ("--k8s-dir", str(plan.tree.root))
         writer.run("push-secrets", lambda: _run_devops(ctx.options.workdir, *_PUSH_ARGS, *tree))
         writer.run("deploy-stack", lambda: _run_devops(ctx.options.workdir, *_DEPLOY_ARGS, *tree))
     if overrides.repos is None or ctx.repo not in overrides.repos:
-        extra_steps.append(
-            PersonStep(
-                f"Add {ctx.repo} to `{overrides.source}` in the environment tree and merge the change.",
-                DOC_DEPLOY,
-            )
-        )
-    return Row(13, name, RowState.APPLIED, changes=tuple(changes), steps=tuple(extra_steps))
+        extra_steps.append(_overrides_agent_step(overrides.source, ctx.repo))
+    return Row(13, name, RowState.APPLIED, changes=tuple(changes), agent_steps=tuple(extra_steps))
 
 
 def cluster_row(ctx: RowContext) -> Row:
     """Row 14: with `--service`, the services entry of the repository in the environment
-    repository, whose rules name who merges its pull request. Its values belong to the service
-    repository."""
+    repository. Its values belong to the service repository (#8262)."""
     if not ctx.options.service:
         return Row(14, "Cluster", RowState.SKIPPED, reason="no --service")
-    step = PersonStep(
-        f"Add the services entry k8s/services/{ctx.options.repo.name}.yaml of {ctx.repo} to the "
-        "environment repository, and merge its pull request.",
-        DOC_SERVICES_ENTRY,
+    step = AgentStep(
+        text=(
+            f"Open a pull request adding `k8s/services/{ctx.options.repo.name}.yaml` for "
+            f"{ctx.repo} to the environment repository"
+        ),
+        command="devops pr create",
+        limit="1 pull request",
+        review="a second agent checks the services entry and required checks",
+        document=DOC_SERVICES_ENTRY,
     )
-    return Row(14, "Cluster", RowState.PERSON, steps=(step,))
+    return Row(14, "Cluster", RowState.PERSON, agent_steps=(step,))
 
 
 def _first_point(qdrant: QdrantClient, collection: str, repo: str) -> dict[str, Any] | None:

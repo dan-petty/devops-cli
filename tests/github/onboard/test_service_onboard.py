@@ -452,6 +452,28 @@ def test_onboarding_issue_redacts_secrets_and_lists_person_steps(
     assert secret_token not in body
 
 
+def test_onboarding_issue_places_agent_steps_before_person_steps() -> None:
+    """`## Agent steps` renders before `## Person steps` in onboarding issue bodies (#8262)."""
+    from devops_cli.github.onboard.model import AgentStep, PersonStep
+    from devops_cli.github.onboard.service_onboard import _render_onboarding_issue
+
+    body = _render_onboarding_issue(
+        (),
+        (PersonStep("Install app", "DOC"),),
+        kept_files=(),
+        agent_steps=(
+            AgentStep(
+                text="Open PR",
+                command="devops pr create",
+                limit="1 pull request",
+                review="a second agent checks it",
+                document="DOC",
+            ),
+        ),
+    )
+    assert body.index("## Agent steps") < body.index("## Person steps")
+
+
 def test_unreadable_baseline_does_not_fail_row_and_sends_only_issue(
     onboard_github: OnboardHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:

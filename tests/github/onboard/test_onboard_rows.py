@@ -289,7 +289,9 @@ def test_no_copier_program_makes_the_baseline_rows_not_readable(
 
     assert _row(report, 2).state is RowState.NOT_READABLE
     assert "copier is not on PATH" in str(_row(report, 2).reason)
-    assert [step.document for step in report.person_steps if "copier" in step.text] == [DOC_COPIER]
+    assert [step.document for step in report.agent_steps if "copier" in step.text] == [DOC_COPIER]
+    assert any("devtools image" in step.text for step in report.agent_steps)
+    assert not any("copier" in step.text for step in report.person_steps)
 
 
 def test_a_token_without_workflow_stops_a_confirm_before_any_write(
@@ -676,13 +678,14 @@ def test_a_missing_release_key_is_the_last_person_step(
     assert DOC_SECRETS in last
 
 
-def test_a_service_repository_gets_the_person_step_of_its_entry(
+def test_a_service_repository_gets_the_agent_step_of_its_entry(
     onboard_github: OnboardHarness,
 ) -> None:
     report = _run(onboard_github, service=True, only=frozenset({14}))
 
     assert _states(report) == {14: RowState.PERSON}
-    assert "k8s/services/app.yaml" in report.person_steps[0].text
+    assert "k8s/services/app.yaml" in report.agent_steps[0].text
+    assert not any("k8s/services/app.yaml" in step.text for step in report.person_steps)
 
 
 def test_a_drifted_repository_gets_one_write_for_each_difference(
@@ -706,6 +709,7 @@ def test_a_drifted_repository_gets_one_write_for_each_difference(
     assert _row(report, 13).state is RowState.PRESENT
     assert onboard_github.calls("deploy-stack") == []
     assert not any("deploy-stack" in step.text for step in report.person_steps)
+    assert not any("deploy-stack" in step.text for step in report.agent_steps)
 
 
 def test_a_stale_template_pull_request_gets_a_new_commit(
@@ -2273,7 +2277,10 @@ def test_row_13_confirm_returns_person_step_for_overrides_without_deploying(
 
     row = _row(report, 13)
     assert row.state is RowState.PERSON
-    assert any("devops-cli-config-overrides" in step.text for step in row.steps), row.steps
+    assert any("devops-cli-config-overrides" in step.text for step in row.agent_steps), (
+        row.agent_steps
+    )
+    assert not any("devops-cli-config-overrides" in step.text for step in row.steps), row.steps
     assert onboard_github.calls("push-secrets") == []
     assert onboard_github.calls("deploy-stack") == []
 
@@ -2289,9 +2296,9 @@ def test_row_13_without_environment_tree_is_not_present_and_accepts_k8s_dir(
 
     row = _row(missing_tree, 13)
     assert row.state is RowState.PERSON
-    assert any("infra.repos" in step.text and "--k8s-dir" in step.text for step in row.steps), (
-        row.steps
-    )
+    assert any(
+        "infra.repos" in step.text and "--k8s-dir" in step.text for step in row.agent_steps
+    ), row.agent_steps
 
     alt_repo = tmp_path / "alt-infra"
     alt_k8s = alt_repo / "k8s"
@@ -2516,5 +2523,72 @@ def test_row_13_confirm_adds_new_repo_and_adds_deploy_step_without_tree(
 
     row = _row(report, 13)
     assert row.state is RowState.APPLIED
-    assert any("deploy-stack" in step.text for step in row.steps), row.steps
-    assert any("devops-cli-config-overrides" in step.text for step in row.steps), row.steps
+    assert any("deploy-stack" in step.text for step in row.agent_steps), row.agent_steps
+    assert any("devops-cli-config-overrides" in step.text for step in row.agent_steps), (
+        row.agent_steps
+    )
+    assert not any("deploy-stack" in step.text for step in row.steps), row.steps
+    assert not any("devops-cli-config-overrides" in step.text for step in row.steps), row.steps
+
+
+def test_agent_steps_exclude_merge_and_render_before_person_steps(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """Services entry, deploy, and overrides move to Agent steps with command, limit, review, and
+    no merge wording, rendered before Person steps (#8262)."""
+    config(service={"repos": []}, infra={"repos": []})
+    onboard_github.state.installed = False
+
+    report = onboard_repository(
+        OnboardOptions(
+            repo=RepoRef(REPO),
+            confirm=True,
+            deploy=False,
+            service=True,
+            workdir=onboard_github.workdir,
+            only=frozenset({7, 13, 14}),
+        ),
+        session=get_github_session(),
+        settings=load_settings(),
+    )
+
+    assert report.agent_steps
+    assert report.person_steps
+    for step in report.agent_steps:
+        rendered = step.summary().lower()
+        assert step.command
+        assert step.limit in rendered
+        assert "second agent" in step.review.lower()
+        assert "merge" not in rendered
+    assert any("k8s/services/app.yaml" in step.text for step in report.agent_steps)
+    assert any("deploy-stack" in step.text for step in report.agent_steps)
+    assert any("devops-cli-config-overrides" in step.text for step in report.agent_steps)
+    assert all(
+        needle not in step.text
+        for step in report.person_steps
+        for needle in ("k8s/services/app.yaml", "deploy-stack", "devops-cli-config-overrides")
+    )
+    rendered_report = render_report(report)
+    assert rendered_report.index("Agent steps:") < rendered_report.index("Person steps:")
+
+
+def test_person_steps_stay_with_a_person(onboard_github: OnboardHarness, config: Any) -> None:
+    """App install, token scope, App webhook URL, paid plan rulesets, and PR merge remain Person
+    steps (#8262)."""
+    from devops_cli.github.onboard.service_rows import webhook_url_step
+
+    config(
+        service={"repos": [REPO], "webhook_url": "https://service.example.com/hooks"},
+    )
+    onboard_github.state.installed = False
+    onboard_github.state.scopes = "repo"
+    onboard_github.state.private = True
+    onboard_github.state.rulesets_forbidden = True
+    onboard_github.state.payload.update(private=True, visibility="private")
+
+    report = _run(onboard_github)
+    person_texts = [step.text for step in report.person_steps]
+    assert any("example-service" in t for t in person_texts)
+    assert any("gh auth refresh" in t for t in person_texts)
+    assert any("Free plan" in t for t in person_texts)
+    assert "webhook" in webhook_url_step().text.lower()

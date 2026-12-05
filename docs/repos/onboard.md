@@ -92,7 +92,7 @@ The template pull request of row 9 writes both files, from the repository templa
 
 ## Steps after the run
 
-The output ends with the steps that the command does not do, under the label `Person steps:`. Each step has the document that gives the reason. Steps 2, 4, 6 and 10 name the agent work, its limit and its review.
+The output ends with `Agent steps:` (for steps an agent can run, each with its command, limit and second-agent review) before `Person steps:` (for steps that GitHub or `SECURITY.md` keeps with a person). Each step has the document that gives the reason.
 
 1. **Each repository:** run the command with your own login. Only the authenticated user creates a personal repository ([create a repository](https://docs.github.com/en/rest/repos/repos#create-a-repository-for-the-authenticated-user)), and rulesets need admin access ([rulesets](https://docs.github.com/en/rest/repos/rules#create-a-repository-ruleset)).
 2. **Once, a person:** store the release key and the client ID with `devops config set`. GitHub shows the private key only on the page of the App, to a person who logs in. It never gives a secret value back ([Actions secrets](https://docs.github.com/en/rest/actions/secrets)). After a new key, an agent runs `devops repos onboard <repo> --confirm --only 6 --rotate-release-key` for each repository of the release flow. The command prints 0 characters of the key. A second agent checks that row 6 is `present` and that the next release run passes, and comments once. On a failure, the first agent stops and comments the evidence. The person revokes the old key only after a pass.

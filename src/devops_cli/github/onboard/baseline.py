@@ -29,7 +29,7 @@ from devops_cli.config.constants import CONST_MAX_ERROR_DETAIL_LENGTH
 from devops_cli.config.yaml_errors import load_yaml, parse_config_yaml
 from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions import DevOpsCLIError
-from devops_cli.github.onboard.model import DOC_COPIER, AnswerEntry, PersonStep
+from devops_cli.github.onboard.model import DOC_COPIER, AgentStep, AnswerEntry, PersonStep
 from devops_cli.lang import ERRORS
 from devops_cli.security.sanitizer import mask_secrets
 
@@ -57,8 +57,15 @@ class BaselineUnreadableError(DevOpsCLIError):
 
     error_code = "ONBOARD_BASELINE_UNREADABLE"
 
-    def __init__(self, message: str, *, step: PersonStep | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        step: PersonStep | None = None,
+        agent_step: AgentStep | None = None,
+    ) -> None:
         self.step = step
+        self.agent_step = agent_step
         super().__init__(message)
 
 
@@ -371,7 +378,13 @@ def render_baseline(
     if program is None:
         raise BaselineUnreadableError(
             "The program copier is not on PATH.",
-            step=PersonStep(f"Install the program copier: `{_COPIER_INSTALL}`.", DOC_COPIER),
+            agent_step=AgentStep(
+                text="Install `copier` on this workstation or run inside the devtools image",
+                command=_COPIER_INSTALL,
+                limit="at most 2 tries",
+                review="a second agent checks `copier --version` exits 0 and no row stays `not readable`",
+                document=DOC_COPIER,
+            ),
         )
     with tempfile.TemporaryDirectory(prefix="onboard-") as folder:
         # The folder has the name of the repository, which a template can read.
