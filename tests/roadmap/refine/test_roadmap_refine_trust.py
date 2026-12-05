@@ -780,3 +780,116 @@ def test_a_refused_round_holds_retry_and_tries_1_while_replies_reach_review(
         _record(store, number, RefineRecordKey.NEXT_STEP),
         _record(store, number, RefineRecordKey.TRIES),
     ) == ("New", "refused", "retry", "1")
+
+
+def _open_finding(index: int) -> Finding:
+    return Finding(
+        type=DefectType.FALSE_PREMISE,
+        severity=Severity.MAJOR,
+        where=Locator(part=PlanPart.PROPOSAL, section="problem_statement"),
+        problem=f"Defect {index} remains open.",
+        quote=PREMISE,
+    )
+
+
+def test_falling_judge_findings_extend_tries_at_soft_cap(
+    store: InMemoryRoadmapStore, git_repo: Path
+) -> None:
+    """Falling judge open findings extend `judge_refused` from 3 tries to `retry` (#4867)."""
+    number = _seed(store)
+    proposer = _Proposer()
+    verifier = _Verifier(_open_finding(1), _open_finding(2), _open_finding(3))
+    r1 = _round(store, git_repo, proposer, verifier).refined_items[0]
+
+    verifier.findings = [_open_finding(1), _open_finding(2)]
+    r2 = _round(store, git_repo, proposer, verifier).refined_items[0]
+
+    verifier.findings = [_open_finding(1)]
+    r3 = _round(store, git_repo, proposer, verifier).refined_items[0]
+
+    failure_text = _record(store, number, RefineRecordKey.FAILURE) or ""
+    assert (r1.next_step, r2.next_step, r3.next_step) == (
+        NextStep.RETRY,
+        NextStep.RETRY,
+        NextStep.RETRY,
+    )
+    assert _record(store, number, RefineRecordKey.TRIES) == "3"
+    assert "extended" in failure_text.lower()
+    assert "2" in failure_text
+    assert "1" in failure_text
+    assert r3.step_details
+    assert "2" in r3.step_details[0]
+    assert "1" in r3.step_details[0]
+
+    verifier.findings = []
+    _round(store, git_repo, proposer, verifier)
+    assert _status(store, number) == "Ready"
+
+
+def test_flat_judge_findings_fail_at_soft_cap(store: InMemoryRoadmapStore, git_repo: Path) -> None:
+    """Flat open findings on try 3 end with `failed` at the soft cap (#4867)."""
+    number = _seed(store)
+    proposer = _Proposer()
+    verifier = _Verifier(_open_finding(1), _open_finding(2))
+    _round(store, git_repo, proposer, verifier)
+    _round(store, git_repo, proposer, verifier)
+    r3 = _round(store, git_repo, proposer, verifier).refined_items[0]
+
+    assert r3.next_step is NextStep.FAILED
+    assert _record(store, number, RefineRecordKey.TRIES) == "3"
+
+
+def test_hard_ceiling_of_five_ends_falling_judge_refusals(
+    store: InMemoryRoadmapStore, git_repo: Path
+) -> None:
+    """Hard ceiling of 5 tries stops even falling open findings (#4867)."""
+    from devops_cli.config import constants
+
+    ceiling = getattr(constants, "CONST_ROADMAP_REFINE_MAX_TRIES_CEILING", None)
+    assert ceiling == 5
+
+    number = _seed(store)
+    proposer = _Proposer()
+    counts = [5, 4, 3, 2, 1]
+    steps: list[NextStep] = []
+    for count in counts:
+        verifier = _Verifier(*(_open_finding(idx) for idx in range(count)))
+        steps.append(_round(store, git_repo, proposer, verifier).refined_items[0].next_step)
+
+    assert steps == [
+        NextStep.RETRY,
+        NextStep.RETRY,
+        NextStep.RETRY,
+        NextStep.RETRY,
+        NextStep.FAILED,
+    ]
+    assert _record(store, number, RefineRecordKey.TRIES) == "5"
+
+
+def test_form_check_failure_keeps_limit_of_three_after_judge_refusal(
+    store: InMemoryRoadmapStore, git_repo: Path
+) -> None:
+    """Non-`judge_refused` failures keep limit 3 even when prior rounds were `judge_refused` (#4867)."""
+    number = _seed(store)
+    proposer = _Proposer()
+    verifier = _Verifier(_open_finding(1), _open_finding(2))
+    _round(store, git_repo, proposer, verifier)
+    _round(store, git_repo, proposer, verifier)
+
+    bad_proposal = RefinementProposal(
+        problem_statement="",
+        acceptance_criteria=[_CRITERION],
+        existing_tool="No open tool covers the need.",
+    )
+    r3 = _round(store, git_repo, _Proposer(bad_proposal), verifier).refined_items[0]
+
+    assert r3.next_step is NextStep.FAILED
+    assert _record(store, number, RefineRecordKey.TRIES) == "3"
+
+
+def test_refine_page_documents_soft_cap_and_ceiling() -> None:
+    """Verify `docs/roadmap/refine.md` documents the soft cap and ceiling 5 (#4867)."""
+    doc_path = Path(__file__).resolve().parents[3] / "docs" / "roadmap" / "refine.md"
+    text = doc_path.read_text(encoding="utf-8")
+    assert "CONST_ROADMAP_REFINE_MAX_TRIES" in text
+    assert "CONST_ROADMAP_REFINE_MAX_TRIES_CEILING" in text or "ceiling of 5" in text.lower()
