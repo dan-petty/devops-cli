@@ -19,3 +19,14 @@ The settings loader SHALL read an optional YAML file named by `DEVOPS_CLI_CONFIG
 #### Scenario: Checked-in ConfigMaps and workload mounts pass k8s gate checks
 - **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` renders `k8s/devops`
 - **THEN** all ConfigMaps validate against `Settings`, `devops-cli-config-sandbox` drops credential keys, and admission policy checks enforce both projected sources and `DEVOPS_CLI_CONFIG_OVERRIDE`
+
+### Requirement: The devops ConfigMaps hold the Loki address
+ConfigMap `devops-cli-config` and its credential-free copy `devops-cli-config-sandbox` of `k8s/devops/` SHALL set `loki.url` to `http://loki.logging.svc.cluster.local:3100`, beside `grafana.url`, so each Loki reader in a cluster Job reads the address from one place.
+
+#### Scenario: The render of the devops stack holds the key
+- **WHEN** `kubectl kustomize k8s/devops` renders the product base
+- **THEN** the `devops-cli.yaml` of ConfigMap `devops-cli-config` and of ConfigMap `devops-cli-config-sandbox` each holds `loki.url` with the value `http://loki.logging.svc.cluster.local:3100`, beside `grafana.url`
+
+#### Scenario: The base passes the manifest check
+- **WHEN** `uv run devops ci --check --only kube-linter` runs on the base that holds the key
+- **THEN** the row exits 0

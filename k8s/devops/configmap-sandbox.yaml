@@ -158,6 +158,11 @@ data:
       url: http://argocd-server.argocd.svc.cluster.local:80
     grafana:
       url: http://grafana.monitoring.svc.cluster.local:80
+    # Service `loki` in namespace logging on TCP 3100, the log store that the grade-check Workflow
+    # reads. NetworkPolicy grade-check-loki-egress admits the egress of the grade-check pods, and
+    # the ingress policy of namespace logging must also admit them (dan-petty/homelab#276).
+    loki:
+      url: http://loki.logging.svc.cluster.local:3100
     telemetry:
       enabled: true
       endpoint: http://otel-collector-opentelemetry-collector.otel.svc.cluster.local:4318
