@@ -3,7 +3,8 @@
 Each record has the front matter of MADR 4 with a status, a date and the roles that decided it. A
 supersession or an amendment links both records, each to the other. An accepted record keeps the
 hash of its body, so an edit of the body in place fails here. A record after ADR 0025 keeps the
-limits of length. A record with `kind: tool` has the section `Leaving the Tool`. The index of the README is the one that `devops docs generate` writes.
+limits of length. A record with `kind: tool` has the section `Leaving the Tool`. The index of the
+README is the one that `devops docs generate` writes.
 """
 
 from __future__ import annotations

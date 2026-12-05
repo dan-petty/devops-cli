@@ -79,7 +79,7 @@ The alternatives check sends at most `CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS`
 
 ## Leaving the Tool
 
-A record that sets `kind: tool` has a level-2 section `## Leaving the Tool`, after `### Confirmation` and before `## More Information`. The section has three paragraphs. Each starts with its label:
+A record that sets `kind: tool` has a level-2 section `## Leaving the Tool`, after `### Confirmation` and before `## More Information`. The section has three paragraphs. Each paragraph starts with its label in plain text, not in bold:
 
 - `Interface:` the standard interface through which the project uses the tool, such as a Kubernetes Job, a RuntimeClass, an OCI image, MCP, OTLP, an OpenAI-compatible API or a git remote, and the one adapter module that holds the code of the tool.
 - `Revisit when:` the measured signal that makes the choice due for review, such as a success band, a cost, a maintenance state or a new scope.
