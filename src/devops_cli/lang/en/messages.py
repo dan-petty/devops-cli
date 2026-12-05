@@ -656,6 +656,16 @@ class RepoMessages:
     worktrees_add_held_by_worktree: str = (
         "Issue {issue} is held by the worktree {path} on branch {branch}."
     )
+    worktrees_add_held_with_reason: str = (
+        "Issue {issue} is held by the worktree {path} on branch {branch} ({reason})."
+    )
+    worktrees_add_held_merged: str = (
+        "Issue {issue} is held by the worktree {path} on branch {branch} "
+        "({reason}; head of merged PR #{pr}).\n"
+        "Clean up with:\n"
+        "  git worktree remove {path}\n"
+        "  git branch -D {branch}"
+    )
     worktrees_add_held_by_directory: str = (
         "Issue {issue} is held by the directory {path}, where its worktree goes."
     )

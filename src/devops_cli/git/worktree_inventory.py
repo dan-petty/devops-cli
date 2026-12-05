@@ -513,15 +513,28 @@ def _decide(
     return _Decision(entry, removable=True, reason=f"head of merged pull request #{number}")
 
 
-def _require_repo(repo: str | None) -> str:
+def _require_repo(repo: str | None, *, operation: str = "worktrees prune") -> str:
     """The GitHub repository whose pull requests are read, or the error that names why none is."""
     if repo is None:
         raise GitOperationError(
             "The checkout has no GitHub origin, so the merged pull requests of its worktrees "
             "cannot be read; add an origin remote, or use --force",
-            operation="worktrees prune",
+            operation=operation,
         )
     return repo
+
+
+def merged_pull_of_commit(
+    repo: str | None, tip: str, *, operation: str = "worktrees prune"
+) -> int | None:
+    """The number of the merged pull request whose head commit is `tip`, or None (#8351)."""
+    from devops_cli.github.session import get_github_session
+
+    client = get_github_session().client
+    for pull in client.get_commit_pulls(_require_repo(repo, operation=operation), tip):
+        if pull.merged_at is not None and pull.head_sha == tip:
+            return pull.number
+    return None
 
 
 def plan_prune(
@@ -597,13 +610,7 @@ def prune_worktrees(
     """
 
     def merged_pull(tip: str) -> int | None:
-        from devops_cli.github.session import get_github_session
-
-        client = get_github_session().client
-        for pull in client.get_commit_pulls(_require_repo(repo), tip):
-            if pull.merged_at is not None and pull.head_sha == tip:
-                return pull.number
-        return None
+        return merged_pull_of_commit(repo, tip)
 
     current_dir = Path.cwd().resolve()
     decisions = [
