@@ -2572,11 +2572,12 @@ class OpenSpecCommandHelp:
     update_path: str = "Optional target path passed to `openspec update`."
     update_json: str = "Print planned updates as JSON when previewing upstream output."
     archive: str = (
-        "Archive a change with `openspec archive <change> --yes`, then run `openspec validate "
-        "--all --strict`. Both runs use an isolated configuration with telemetry off. The command "
-        "exits 1 when a run fails, or when the archive leaves the change folder in place or makes "
-        "no archive folder. A failed archive skips the validation. With --dry-run, it lists "
-        "the two commands and runs none."
+        "Check `openspec instructions apply --change <change> --json` for unticked tasks, "
+        "archive with `openspec archive <change> --yes`, then run `openspec validate --all "
+        "--strict`. Every run uses an isolated configuration with telemetry off. The command "
+        "exits 1 when open tasks remain, a run fails, or when the archive leaves the change "
+        "folder in place or makes no archive folder. A failed check or archive skips later "
+        "steps. With --dry-run, it lists the commands and runs none."
     )
     archive_change: str = "Name of the change folder under openspec/changes, as <issue>-<slug>."
     archive_skip_specs: str = "Skip spec merge operations in upstream `openspec archive`."

@@ -21,6 +21,7 @@ from tests.support.fakes.openspec import OpenSpecFake
 
 Cli = Callable[..., Any]
 CHANGE = "1930-export-widgets"
+INSTRUCTIONS_COMMAND = ("instructions", "apply", "--change", CHANGE, "--json")
 ARCHIVE_COMMAND = ("archive", CHANGE, "--yes")
 SOURCE = Path("openspec/changes") / CHANGE
 ARCHIVED = Path("openspec/changes/archive")
@@ -33,6 +34,12 @@ def _archive(tree: Path) -> None:
 
 def _archive_commands(fake: OpenSpecFake) -> list[tuple[str, ...]]:
     return [call.argv for call in fake.calls if call.argv[0] in {"archive", "validate"}]
+
+
+def _all_archive_flow_commands(fake: OpenSpecFake) -> list[tuple[str, ...]]:
+    return [
+        call.argv for call in fake.calls if call.argv[0] in {"instructions", "archive", "validate"}
+    ]
 
 
 def test_archive_fails_when_the_tool_exits_zero_and_moves_nothing(
@@ -126,7 +133,11 @@ def test_archive_in_dry_run_does_not_report_archived(
     assert result.exit_code == 0
     assert "Would archive no-such-change-zz" in result.output
     assert "Archived" not in result.output
-    assert "openspec archive no-such-change-zz --yes" in result.output
+    instructions_pos = result.output.index(
+        "openspec instructions apply --change no-such-change-zz --json"
+    )
+    archive_pos = result.output.index("openspec archive no-such-change-zz --yes")
+    assert instructions_pos < archive_pos
     assert "openspec validate --all --strict" in result.output
     assert openspec_fake.calls == []
 
@@ -184,3 +195,90 @@ def test_archive_uses_linked_worktree_below_workspace(
     assert (wt / SOURCE).exists() is False
     assert any(p.is_dir() for p in (wt / ARCHIVED).iterdir())
     assert not (outer / ARCHIVED).exists()
+
+
+def _instructions_payload(tasks: list[dict[str, Any]], remaining: int) -> str:
+    import json
+
+    return json.dumps(
+        {
+            "changeName": CHANGE,
+            "progress": {
+                "total": len(tasks),
+                "complete": len(tasks) - remaining,
+                "remaining": remaining,
+            },
+            "tasks": tasks,
+        }
+    )
+
+
+def test_archive_stops_before_move_on_one_open_task(openspec_fake: OpenSpecFake) -> None:
+    """An unticked task stops the archive before `openspec archive` runs and names the task."""
+    tree = openspec_fake.tree("archive-adds-a-spec")
+    payload = _instructions_payload(
+        [{"id": "1", "description": "1.1 First task", "done": False, "line": 3}],
+        remaining=1,
+    )
+    openspec_fake.script(INSTRUCTIONS_COMMAND, 0, stdout=payload)
+
+    with pytest.raises(ToolExecutionError) as failed:
+        _archive(tree)
+
+    assert "1.1 First task" in failed.value.message
+    assert _all_archive_flow_commands(openspec_fake) == [INSTRUCTIONS_COMMAND]
+    assert (tree / SOURCE).is_dir()
+
+
+def test_archive_names_every_open_task_and_keeps_tasks_md_unchanged(
+    openspec_fake: OpenSpecFake,
+) -> None:
+    """Multiple unticked tasks are all named and `tasks.md` stays identical byte-for-byte."""
+    tree = openspec_fake.tree("archive-adds-a-spec")
+    tasks_path = tree / SOURCE / "tasks.md"
+    raw = b"## 1. Work\n\n- [x] 1.1 Done\n- [ ] 2.1 Open\n"
+    tasks_path.write_bytes(raw)
+    payload = _instructions_payload(
+        [
+            {"id": "1", "description": "1.1 Done", "done": True, "line": 3},
+            {"id": "2", "description": "2.1 Open", "done": False, "line": 4},
+            {"id": "3", "description": "2.2 Second task", "done": False, "line": 5},
+        ],
+        remaining=2,
+    )
+    openspec_fake.script(INSTRUCTIONS_COMMAND, 0, stdout=payload)
+
+    with pytest.raises(ToolExecutionError) as failed:
+        _archive(tree)
+
+    assert "2.1 Open" in failed.value.message
+    assert "2.2 Second task" in failed.value.message
+    assert tasks_path.read_bytes() == raw
+    assert _all_archive_flow_commands(openspec_fake) == [INSTRUCTIONS_COMMAND]
+
+
+def test_archive_proceeds_when_no_tasks_exist(openspec_fake: OpenSpecFake) -> None:
+    """A change with an empty task list archives as today."""
+    tree = openspec_fake.tree("archive-adds-a-spec")
+    openspec_fake.script(INSTRUCTIONS_COMMAND, 0, stdout=_instructions_payload([], remaining=0))
+
+    _archive(tree)
+
+    assert _all_archive_flow_commands(openspec_fake) == [
+        INSTRUCTIONS_COMMAND,
+        ARCHIVE_COMMAND,
+        ("validate", "--all", "--strict"),
+    ]
+
+
+def test_archive_stops_when_instructions_command_fails(openspec_fake: OpenSpecFake) -> None:
+    """A non-zero instructions run stops before `archive` and names the output and exit code."""
+    tree = openspec_fake.tree("archive-adds-a-spec")
+    openspec_fake.script(INSTRUCTIONS_COMMAND, 1, stderr="no change\n")
+
+    with pytest.raises(ToolExecutionError) as failed:
+        _archive(tree)
+
+    assert "no change" in failed.value.message
+    assert "1" in failed.value.message
+    assert _all_archive_flow_commands(openspec_fake) == [INSTRUCTIONS_COMMAND]

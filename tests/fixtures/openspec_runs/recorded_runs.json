@@ -3,13 +3,25 @@
   "archive-adds-a-spec": [
    {
     "argv": [
+     "instructions",
+     "apply",
+     "--change",
+     "1930-export-widgets",
+     "--json"
+    ],
+    "returncode": 0,
+    "stderr": "",
+    "stdout": "{\n  \"changeName\": \"1930-export-widgets\",\n  \"changeDir\": \"{cwd}/openspec/changes/1930-export-widgets\",\n  \"schemaName\": \"spec-driven\",\n  \"contextFiles\": {\n    \"proposal\": [\n      \"{cwd}/openspec/changes/1930-export-widgets/proposal.md\"\n    ],\n    \"specs\": [\n      \"{cwd}/openspec/changes/1930-export-widgets/specs/widget-export/spec.md\"\n    ],\n    \"tasks\": [\n      \"{cwd}/openspec/changes/1930-export-widgets/tasks.md\"\n    ]\n  },\n  \"progress\": {\n    \"total\": 1,\n    \"complete\": 1,\n    \"remaining\": 0\n  },\n  \"tasks\": [\n    {\n      \"id\": \"1\",\n      \"description\": \"1.1 Write the file\",\n      \"done\": true,\n      \"sourcePath\": \"{cwd}/openspec/changes/1930-export-widgets/tasks.md\",\n      \"line\": 3\n    }\n  ],\n  \"taskTrackingConfigured\": true,\n  \"state\": \"all_done\",\n  \"missingPrerequisites\": [\n    \"design\"\n  ],\n  \"instruction\": \"All tracked tasks are complete.\\nReview or verify the change as appropriate before archiving.\",\n  \"context\": \"Example context for every artifact.\\n\",\n  \"root\": {\n    \"path\": \"{cwd}\",\n    \"source\": \"nearest\"\n  }\n}\n"
+   },
+   {
+    "argv": [
      "archive",
      "1930-export-widgets",
      "--yes"
     ],
     "returncode": 0,
     "stderr": "",
-    "stdout": "Task status: \u2713 Complete\n\nSpecs to update:\n  widget-export: create\nApplying changes to openspec/specs/widget-export/spec.md:\n  + 1 added\nTotals: + 1, ~ 0, - 0, \u2192 0\nSpecs updated successfully.\nChange '1930-export-widgets' archived as '2026-11-17-1930-export-widgets'.\n"
+    "stdout": "Task status: \u2713 Complete\n\nSpecs to update:\n  widget-export: create\nApplying changes to openspec/specs/widget-export/spec.md:\n  + 1 added\nTotals: + 1, ~ 0, - 0, \u2192 0\nSpecs updated successfully.\nChange '1930-export-widgets' archived as '2026-12-05-1930-export-widgets'.\n"
    },
    {
     "argv": [
@@ -25,6 +37,18 @@
   "archive-is-refused": [
    {
     "argv": [
+     "instructions",
+     "apply",
+     "--change",
+     "1931-export-json",
+     "--json"
+    ],
+    "returncode": 0,
+    "stderr": "",
+    "stdout": "{\n  \"changeName\": \"1931-export-json\",\n  \"changeDir\": \"{cwd}/openspec/changes/1931-export-json\",\n  \"schemaName\": \"spec-driven\",\n  \"contextFiles\": {\n    \"proposal\": [\n      \"{cwd}/openspec/changes/1931-export-json/proposal.md\"\n    ],\n    \"specs\": [\n      \"{cwd}/openspec/changes/1931-export-json/specs/widget-export/spec.md\"\n    ],\n    \"tasks\": [\n      \"{cwd}/openspec/changes/1931-export-json/tasks.md\"\n    ]\n  },\n  \"progress\": {\n    \"total\": 1,\n    \"complete\": 1,\n    \"remaining\": 0\n  },\n  \"tasks\": [\n    {\n      \"id\": \"1\",\n      \"description\": \"1.1 Write the file\",\n      \"done\": true,\n      \"sourcePath\": \"{cwd}/openspec/changes/1931-export-json/tasks.md\",\n      \"line\": 3\n    }\n  ],\n  \"taskTrackingConfigured\": true,\n  \"state\": \"all_done\",\n  \"missingPrerequisites\": [\n    \"design\"\n  ],\n  \"instruction\": \"All tracked tasks are complete.\\nReview or verify the change as appropriate before archiving.\",\n  \"context\": \"Example context for every artifact.\\n\",\n  \"root\": {\n    \"path\": \"{cwd}\",\n    \"source\": \"nearest\"\n  }\n}\n"
+   },
+   {
+    "argv": [
      "archive",
      "1931-export-json",
      "--yes"
@@ -37,13 +61,25 @@
   "archive-leaves-a-placeholder-purpose": [
    {
     "argv": [
+     "instructions",
+     "apply",
+     "--change",
+     "1932-export-widgets",
+     "--json"
+    ],
+    "returncode": 0,
+    "stderr": "",
+    "stdout": "{\n  \"changeName\": \"1932-export-widgets\",\n  \"changeDir\": \"{cwd}/openspec/changes/1932-export-widgets\",\n  \"schemaName\": \"spec-driven\",\n  \"contextFiles\": {\n    \"proposal\": [\n      \"{cwd}/openspec/changes/1932-export-widgets/proposal.md\"\n    ],\n    \"specs\": [\n      \"{cwd}/openspec/changes/1932-export-widgets/specs/widget-export/spec.md\"\n    ],\n    \"tasks\": [\n      \"{cwd}/openspec/changes/1932-export-widgets/tasks.md\"\n    ]\n  },\n  \"progress\": {\n    \"total\": 1,\n    \"complete\": 1,\n    \"remaining\": 0\n  },\n  \"tasks\": [\n    {\n      \"id\": \"1\",\n      \"description\": \"1.1 Write the file\",\n      \"done\": true,\n      \"sourcePath\": \"{cwd}/openspec/changes/1932-export-widgets/tasks.md\",\n      \"line\": 3\n    }\n  ],\n  \"taskTrackingConfigured\": true,\n  \"state\": \"all_done\",\n  \"missingPrerequisites\": [\n    \"design\"\n  ],\n  \"instruction\": \"All tracked tasks are complete.\\nReview or verify the change as appropriate before archiving.\",\n  \"context\": \"Example context for every artifact.\\n\",\n  \"root\": {\n    \"path\": \"{cwd}\",\n    \"source\": \"nearest\"\n  }\n}\n"
+   },
+   {
+    "argv": [
      "archive",
      "1932-export-widgets",
      "--yes"
     ],
     "returncode": 0,
     "stderr": "",
-    "stdout": "Task status: \u2713 Complete\n\nSpecs to update:\n  widget-export: create\nApplying changes to openspec/specs/widget-export/spec.md:\n  + 1 added\nTotals: + 1, ~ 0, - 0, \u2192 0\nSpecs updated successfully.\nChange '1932-export-widgets' archived as '2026-11-17-1932-export-widgets'.\n"
+    "stdout": "Task status: \u2713 Complete\n\nSpecs to update:\n  widget-export: create\nApplying changes to openspec/specs/widget-export/spec.md:\n  + 1 added\nTotals: + 1, ~ 0, - 0, \u2192 0\nSpecs updated successfully.\nChange '1932-export-widgets' archived as '2026-12-05-1932-export-widgets'.\n"
    },
    {
     "argv": [
@@ -92,5 +128,5 @@
    }
   ]
  },
- "version": "2.1.0"
+ "version": "2.3.0"
 }

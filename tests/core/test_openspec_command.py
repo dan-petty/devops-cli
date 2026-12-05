@@ -16,6 +16,9 @@ from tests.support.fakes.openspec import VERSION_ARGS, OpenSpecFake
 Cli = Callable[..., Any]
 
 ARCHIVE_COMMAND = ("archive", "1930-export-widgets", "--yes")
+INSTRUCTIONS_1930 = ("instructions", "apply", "--change", "1930-export-widgets", "--json")
+INSTRUCTIONS_1931 = ("instructions", "apply", "--change", "1931-export-json", "--json")
+INSTRUCTIONS_1932 = ("instructions", "apply", "--change", "1932-export-widgets", "--json")
 # The key of OpenSpec in the `packages` of a `package-lock.json`.
 LOCKED_PACKAGE = "node_modules/@fission-ai/openspec"
 VALIDATE_COMMAND = ("validate", "--all", "--strict")
@@ -232,6 +235,7 @@ def test_archive_archives_the_change_then_validates_every_spec_and_change(
 
     assert (result.exit_code, "Archived 1930-export-widgets." in result.output) == (0, True)
     assert _runs_after_the_settings(openspec_fake) == [
+        (INSTRUCTIONS_1930, tree),
         (ARCHIVE_COMMAND, tree),
         (VALIDATE_COMMAND, tree),
     ]
@@ -267,7 +271,7 @@ def test_archive_runs_under_the_opt_outs_and_a_configuration_directory_of_its_ow
         ],
         config_home == developer_config,
         config_home.exists(),
-    ) == ([opt_outs] * 5, False, False)
+    ) == ([opt_outs] * 6, False, False)
 
 
 def test_a_refused_archive_skips_the_validation_and_exits_1(
@@ -285,7 +289,8 @@ def test_a_refused_archive_skips_the_validation_and_exits_1(
     assert "Aborted. No files were changed." in result.output
     assert "The validation did not run." in result.output
     assert _runs_after_the_settings(openspec_fake) == [
-        (("archive", "1931-export-json", "--yes"), tree)
+        (INSTRUCTIONS_1931, tree),
+        (("archive", "1931-export-json", "--yes"), tree),
     ]
 
 
@@ -303,6 +308,7 @@ def test_an_archive_that_leaves_a_spec_the_validation_fails_exits_1(
     assert "Purpose section is still a placeholder" in result.output
     assert "The archive is applied." in result.output
     assert _runs_after_the_settings(openspec_fake) == [
+        (INSTRUCTIONS_1932, tree),
         (("archive", "1932-export-widgets", "--yes"), tree),
         (VALIDATE_COMMAND, tree),
     ]
@@ -469,6 +475,7 @@ def test_archive_flags_dry_run_and_refused_no_validate(
     res_archive = cli("openspec", "archive", "1930-export-widgets", "--skip-specs", "--json")
     assert (res_archive.exit_code, res_archive.stdout) == (0, '{"archived":true}\n')
     assert _runs_after_the_settings(openspec_fake) == [
+        (INSTRUCTIONS_1930, tree),
         (("archive", "1930-export-widgets", "--yes", "--skip-specs", "--json"), tree),
         (VALIDATE_COMMAND, tree),
     ]
