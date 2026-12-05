@@ -4364,6 +4364,9 @@ CONST_ROADMAP_REVIEW_COMMENT_MARKER: Final[str] = "<!-- devops roadmap review --
 # The marker of the comment of `devops roadmap resolve` (#4805): one comment holding resolved
 # answers and owner-only escalations for each item round.
 CONST_ROADMAP_RESOLVE_COMMENT_MARKER: Final[str] = "<!-- devops roadmap resolve -->"
+# The marker of the comment of `devops roadmap split` (#4819): one comment recording the stall
+# reason, filed part count, and observation window.
+CONST_ROADMAP_SPLIT_COMMENT_MARKER: Final[str] = "<!-- devops roadmap split -->"
 # The gold-set gate of a live `resolve` run (#4808): at least 52 of the 58 gold answers match in
 # class and source, each of the 19 person steps becomes a criterion, and none of the 10 owner
 # questions gets an answer. The score of the last gold-set run is a file of the data directory.
@@ -4402,6 +4405,7 @@ CONST_ROADMAP_JOB_COMMENT_MARKERS: Final[tuple[str, ...]] = (
     CONST_ROADMAP_FIX_PLAN_COMMENT_MARKER,
     CONST_ROADMAP_REVIEW_COMMENT_MARKER,
     CONST_ROADMAP_RESOLVE_COMMENT_MARKER,
+    CONST_ROADMAP_SPLIT_COMMENT_MARKER,
 )
 # `devops roadmap consolidate` (#1127): where its files are, under the data directory.
 CONST_ROADMAP_CONSOLIDATE_DIR: Final[str] = "roadmap/consolidate"

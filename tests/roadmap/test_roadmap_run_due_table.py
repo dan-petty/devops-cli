@@ -469,6 +469,7 @@ def test_idle_records_zero_or_one_store_calls(
         cloudflare_status=recent,
         metrics=recent,
         alternatives=recent,
+        split=recent,
         open=recent,
         cleanup=recent,
     )

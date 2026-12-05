@@ -75,6 +75,7 @@ def test_service_wiring(cli: Callable[..., Any], server_starter: Any) -> None:
             "retitle",
             "refine",
             "alternatives",
+            "split",
         ],
         True,
         [row.name for row in DEFAULT_DUE_TABLE],

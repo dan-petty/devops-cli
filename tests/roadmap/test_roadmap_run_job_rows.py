@@ -67,6 +67,7 @@ def test_the_alternatives_row_follows_refine_and_is_due_every_239_minutes_and_by
         "refine": five_minutes_ago,
         "retitle": five_minutes_ago,
         "stage": five_minutes_ago,
+        "split": five_minutes_ago,
     }
 
     def ran(batch: dict[tuple[str, str, str], int], **stamps: datetime) -> tuple[str, ...]:
@@ -84,7 +85,7 @@ def test_the_alternatives_row_follows_refine_and_is_due_every_239_minutes_and_by
     hinted = ran({OPENED: 1}, **recent, alternatives=NOW - timedelta(hours=2))
 
     assert (first, too_soon, on_time, hinted) == (
-        ("intake", "retitle", "refine", "alternatives"),
+        ("intake", "retitle", "refine", "alternatives", "split"),
         (),
         ("alternatives",),
         ("intake",),
@@ -107,7 +108,7 @@ def test_the_dry_run_of_the_cli_lists_the_alternatives_row(
         result.exit_code,
         "Due: metrics, implement, watch, stage, cleanup, open, release_comments, redeliver,"
         " onboard, incident, github_status, cloudflare_status, intake, retitle, refine,"
-        " alternatives\n" in result.output,
+        " alternatives, split\n" in result.output,
     ) == (0, True)
 
 

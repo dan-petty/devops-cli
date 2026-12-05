@@ -50,6 +50,7 @@ from devops_cli.commands.roadmap_jobs import (
     retitle_cmd,
     run_cmd,
     run_roadmap_command,
+    split_cmd,
     stage_cmd,
 )
 from devops_cli.commands.roadmap_review import review_app
@@ -68,6 +69,7 @@ app.command("refine", help=HELP.roadmap.refine)(refine_cmd)
 app.command("alternatives", help=HELP.roadmap.alternatives)(alternatives_cmd)
 app.command("retitle", help=HELP.roadmap.retitle)(retitle_cmd)
 app.command("resolve", help=HELP.roadmap.resolve)(resolve_cmd)
+app.command("split", help=HELP.roadmap.split)(split_cmd)
 app.command("consolidate", help=HELP.roadmap.consolidate)(consolidate_cmd)
 app.command("stage", help=HELP.roadmap.stage)(stage_cmd)
 app.command("run", help=HELP.roadmap.run)(run_cmd)

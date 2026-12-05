@@ -1900,6 +1900,21 @@ class RoadmapCommandHelp:
         "any comment or record mark."
     )
     resolve_dry_run: str = "Make no request: print the requests a run makes, with placeholders."
+    split: str = (
+        "Split stalled open items into 2 to 5 smaller non-overlapping sub-issues via intake (#4819). "
+        "Selects open items with the `needs-split` label, a `too-large` stage return, or qualifying "
+        "size stops after stripping `ci_infra`, provider, conflict, and open dependency causes. "
+        "Stops cleanly at 2 items per run, 5 parts per item, 10 parts per day, 300,000 tokens per "
+        "item, and 0.05 USD per run."
+    )
+    split_source: str = (
+        "Checkout of the repository whose HEAD the split reads (default: the current directory). "
+        "Its origin must be the target repository."
+    )
+    split_item: str = "Specific issue number to split instead of selecting from the queue."
+    split_limit: str = "Maximum number of eligible items to process in this run (at most 2)."
+    split_plan: str = "Read GitHub, plan split parts, and print the plan without filing issues or writing comments."
+    split_dry_run: str = "Make no request: print the requests a run makes, with placeholders."
     implement: str = (
         "Implement a Staged or Planned item: the job takes items, runs one agent on the change of "
         "each item, and opens or updates its draft pull request. Details: "

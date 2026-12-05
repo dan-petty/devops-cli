@@ -134,6 +134,27 @@ devops roadmap resolve [OPTIONS]
 
 ---
 
+## `devops roadmap split`
+
+**Split stalled open items into 2 to 5 smaller non-overlapping sub-issues via intake (#4819). Selects open items with the `needs-split` label, a `too-large` stage return, or qualifying size stops after stripping `ci_infra`, provider, conflict, and open dependency causes. Stops cleanly at 2 items per run, 5 parts per item, 10 parts per day, 300,000 tokens per item, and 0.05 USD per run.**
+
+```bash
+devops roadmap split [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--source` | `path` | `.` | Checkout of the repository whose HEAD the split reads (default: the current directory). Its origin must be the target repository. |
+| `--item` | `integer` | - | Specific issue number to split instead of selecting from the queue. |
+| `--limit` | `integer` | - | Maximum number of eligible items to process in this run (at most 2). |
+| `--plan` | `boolean` | - | Read GitHub, plan split parts, and print the plan without filing issues or writing comments. |
+| `--dry-run` | `boolean` | - | Make no request: print the requests a run makes, with placeholders. |
+
+---
+
 ## `devops roadmap consolidate`
 
 **Propose groups of open items that share a root cause, and write the plan to a local file. A model proposes and then tries to refute each shortlist, code checks the answers, and nothing changes on GitHub. Details: docs/roadmap/consolidate.md.**

@@ -544,6 +544,15 @@ class ResolveRecordKey(StrEnum):
     USEFUL = "resolve.useful"
 
 
+class SplitRecordKey(StrEnum):
+    """Job record keys written by `devops roadmap split` (#4819)."""
+
+    INPUT_HASH = "split.input_hash"
+    PARTS = "split.parts"
+    FILED_AT = "split.filed_at"
+    DECLINED = "split.declined"
+
+
 JobRecord = dict[
     ItemField
     | RefineRecordKey
@@ -558,7 +567,8 @@ JobRecord = dict[
     | OwnerQuestionRecordKey
     | FixConflictRecordKey
     | ClaimRecordKey
-    | ResolveRecordKey,
+    | ResolveRecordKey
+    | SplitRecordKey,
     str | None,
 ]
 
@@ -1010,6 +1020,7 @@ _JOB_RECORD_KEYS = frozenset(
         *FixConflictRecordKey,
         *ClaimRecordKey,
         *ResolveRecordKey,
+        *SplitRecordKey,
     )
 )
 
@@ -1792,6 +1803,7 @@ __all__ = [
     "RetitleRecordKey",
     "ReviewRecordKey",
     "RoadmapStore",
+    "SplitRecordKey",
     "StageRecordKey",
     "Verdict",
     "as_utc",

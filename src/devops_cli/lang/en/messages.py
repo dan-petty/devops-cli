@@ -2953,6 +2953,12 @@ class RoadmapMessages:
     )
     resolve_useful_share: str = "Useful share of the measured answers: {share:.2f}"
     resolve_stopped: str = "The run stopped before its last item: {reason}."
+    # The split row of stalled items (#4819): summary, skipped reasons, milestone comment, and stop bounds.
+    split_summary_heading: str = "Split summary for #{number}: {action}"
+    split_parent_comment: str = (
+        "{marker}\nSplit review for #{number}: reason={reason}, parts={parts}, window={days} days."
+    )
+    split_stopped: str = "The split run stopped before the next item: {reason}."
     # Deferred parts (#2423): the first line of a new issue, the detail of an item that a part
     # keeps waiting, and the warning of a round that filed only some parts.
     refine_deferred_split_from: str = "Split from #{number}."
