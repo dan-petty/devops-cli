@@ -2,6 +2,30 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.299.0](https://github.com/dan-petty/devops-cli/compare/v0.298.0...v0.299.0) (2026-12-05)
+
+
+### Features
+
+* **gh:** pass through repo, ruleset, variable and org ([#8618](https://github.com/dan-petty/devops-cli/issues/8618)) ([3ec24fb](https://github.com/dan-petty/devops-cli/commit/3ec24fb45b8edbe68422b25720ca21fa1f58b96a))
+* **k8s:** schedule the docs and Pages steps for each Service repo ([#8652](https://github.com/dan-petty/devops-cli/issues/8652)) ([8d09b05](https://github.com/dan-petty/devops-cli/commit/8d09b05e83e8c09d27997c25e093f39882ca4dec)), closes [#5159](https://github.com/dan-petty/devops-cli/issues/5159)
+* **roadmap:** compare release effects and parse signal links ([#8664](https://github.com/dan-petty/devops-cli/issues/8664)) ([0adb794](https://github.com/dan-petty/devops-cli/commit/0adb794a47f43f6841b969a25524435112f4d61c))
+* **security:** warn 3 days before scanner ignore expiry ([#8318](https://github.com/dan-petty/devops-cli/issues/8318)) ([#8718](https://github.com/dan-petty/devops-cli/issues/8718)) ([b131516](https://github.com/dan-petty/devops-cli/commit/b13151640c613a58f10816a388885fd71fa18473))
+
+
+### Bug Fixes
+
+* **repos:** move onboard command steps to agent steps ([#8262](https://github.com/dan-petty/devops-cli/issues/8262)) ([#8689](https://github.com/dan-petty/devops-cli/issues/8689)) ([20f8d03](https://github.com/dan-petty/devops-cli/commit/20f8d0306f7beeb42ab5a78ad748984c36584d23))
+* **roadmap:** a long issue title fails the plan title ([1bfb372](https://github.com/dan-petty/devops-cli/commit/1bfb372e8bb0cd0fea1c0fd346b0fd2d105cee61))
+* **roadmap:** a long issue title fails the plan title ([#8669](https://github.com/dan-petty/devops-cli/issues/8669)) ([1bfb372](https://github.com/dan-petty/devops-cli/commit/1bfb372e8bb0cd0fea1c0fd346b0fd2d105cee61))
+* **roadmap:** give agent pending criteria a command checks ([#8261](https://github.com/dan-petty/devops-cli/issues/8261)) ([#8711](https://github.com/dan-petty/devops-cli/issues/8711)) ([8216cd2](https://github.com/dan-petty/devops-cli/commit/8216cd24895953aedef3ec47fbdc8f60b8b7dfee))
+* **roadmap:** stop sys.path leaks from lizard and a test Config ([#8710](https://github.com/dan-petty/devops-cli/issues/8710)) ([#8716](https://github.com/dan-petty/devops-cli/issues/8716)) ([147b868](https://github.com/dan-petty/devops-cli/commit/147b8682a9047871ec02b4f42d7b6ccfe7a2a16a))
+
+
+### Code Refactoring
+
+* **roadmap:** register intake.proposal decision point ([#5275](https://github.com/dan-petty/devops-cli/issues/5275)) ([#8617](https://github.com/dan-petty/devops-cli/issues/8617)) ([19a82ef](https://github.com/dan-petty/devops-cli/commit/19a82ef38a545acfa122349117efea0cee17156c))
+
 ## [0.298.0](https://github.com/dan-petty/devops-cli/compare/v0.297.1...v0.298.0) (2026-12-05)
 
 
