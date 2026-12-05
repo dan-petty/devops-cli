@@ -900,6 +900,72 @@ serverFiles:
           - record: devops_cli:job_gh_requests_per_success:ratio7d
             expr: >-
               sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_gh_requests:sum1m{success="true"}[7d])) / (devops_cli:job_successes:sum7d > 0)
+          # 28d baseline measures, binomial p-chart lower limit, and efficiency targets (#5174)
+          - record: devops_cli:job_attempts:sum28d
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_attempts:count1m{infra="false"}[28d]))
+          - record: devops_cli:job_successes:sum28d
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_attempts:count1m{infra="false", success="true"}[28d])) or (0 * devops_cli:job_attempts:sum28d)
+          - record: devops_cli:job_success_ratio:ratio28d
+            expr: devops_cli:job_successes:sum28d / (devops_cli:job_attempts:sum28d > 0)
+          - record: devops_cli:job_baseline_ready:bool
+            expr: >-
+              (((devops_cli:job_attempts:sum28d >= 100) and (sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_attempts:count1m{infra="false"}[24h] offset 27d1m)) > 0)) * 0 + 1)
+              or (0 * devops_cli:job_attempts:sum28d)
+          - record: devops_cli:job_success_pchart_lower:ratio7d
+            expr: >-
+              clamp_min(
+                devops_cli:job_success_ratio:ratio28d
+                - 3 * sqrt((devops_cli:job_success_ratio:ratio28d * (1 - devops_cli:job_success_ratio:ratio28d)) / (devops_cli:job_attempts:sum7d > 0)),
+                0
+              ) and (devops_cli:job_baseline_ready:bool == 1)
+          - record: devops_cli:job_under_normal:bool7d
+            expr: >-
+              (((devops_cli:job_success_ratio:ratio7d < devops_cli:job_success_pchart_lower:ratio7d) * 0 + 1) or (0 * devops_cli:job_success_pchart_lower:ratio7d))
+              and (devops_cli:job_baseline_ready:bool == 1)
+          - record: devops_cli:job_tokens_per_success:ratio1m
+            expr: >-
+              sum by (roadmap_job, repo) (devops_cli:job_tokens:sum1m{success="true"})
+              / (sum by (roadmap_job, repo) (devops_cli:job_attempts:count1m{infra="false", success="true"}) > 0)
+          - record: devops_cli:job_seconds_per_success:ratio1m
+            expr: >-
+              sum by (roadmap_job, repo) (devops_cli:job_seconds:sum1m{success="true"})
+              / (sum by (roadmap_job, repo) (devops_cli:job_attempts:count1m{infra="false", success="true"}) > 0)
+          - record: devops_cli:job_cost_usd_micros_per_success:ratio1m
+            expr: >-
+              sum by (roadmap_job, repo) (devops_cli:job_cost_usd_micros:sum1m{success="true"})
+              / (sum by (roadmap_job, repo) (devops_cli:job_attempts:count1m{infra="false", success="true"}) > 0)
+          - record: devops_cli:job_tokens_per_success:median7d
+            expr: quantile_over_time(0.5, devops_cli:job_tokens_per_success:ratio1m[7d])
+          - record: devops_cli:job_tokens_per_success:median28d
+            expr: quantile_over_time(0.5, devops_cli:job_tokens_per_success:ratio1m[28d])
+          - record: devops_cli:job_tokens_per_success:p90_28d
+            expr: quantile_over_time(0.9, devops_cli:job_tokens_per_success:ratio1m[28d])
+          - record: devops_cli:job_seconds_per_success:median7d
+            expr: quantile_over_time(0.5, devops_cli:job_seconds_per_success:ratio1m[7d])
+          - record: devops_cli:job_seconds_per_success:median28d
+            expr: quantile_over_time(0.5, devops_cli:job_seconds_per_success:ratio1m[28d])
+          - record: devops_cli:job_seconds_per_success:p90_28d
+            expr: quantile_over_time(0.9, devops_cli:job_seconds_per_success:ratio1m[28d])
+          - record: devops_cli:job_cost_usd_micros_per_success:median7d
+            expr: quantile_over_time(0.5, devops_cli:job_cost_usd_micros_per_success:ratio1m[7d])
+          - record: devops_cli:job_cost_usd_micros_per_success:median28d
+            expr: quantile_over_time(0.5, devops_cli:job_cost_usd_micros_per_success:ratio1m[28d])
+          - record: devops_cli:job_cost_usd_micros_per_success:p90_28d
+            expr: quantile_over_time(0.9, devops_cli:job_cost_usd_micros_per_success:ratio1m[28d])
+          - record: devops_cli:job_tokens_efficiency_signal:bool7d
+            expr: >-
+              (((devops_cli:job_tokens_per_success:median7d > devops_cli:job_tokens_per_success:p90_28d) * 0 + 1) or (0 * devops_cli:job_tokens_per_success:p90_28d))
+              and (devops_cli:job_baseline_ready:bool == 1)
+          - record: devops_cli:job_seconds_efficiency_signal:bool7d
+            expr: >-
+              (((devops_cli:job_seconds_per_success:median7d > devops_cli:job_seconds_per_success:p90_28d) * 0 + 1) or (0 * devops_cli:job_seconds_per_success:p90_28d))
+              and (devops_cli:job_baseline_ready:bool == 1)
+          - record: devops_cli:job_cost_usd_micros_efficiency_signal:bool7d
+            expr: >-
+              (((devops_cli:job_cost_usd_micros_per_success:median7d > devops_cli:job_cost_usd_micros_per_success:p90_28d) * 0 + 1) or (0 * devops_cli:job_cost_usd_micros_per_success:p90_28d))
+              and (devops_cli:job_baseline_ready:bool == 1)
       # The four SLO groups of #4709: the render of the Sloth specs of
       # k8s/devops/monitoring/slos/, which hold the objective and the 28-day window of each SLO and
       # the four burn-rate rows of docs/guidelines/sre.md. A person changes a spec and renders the

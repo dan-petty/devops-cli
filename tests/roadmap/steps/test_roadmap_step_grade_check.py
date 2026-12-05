@@ -423,6 +423,7 @@ def test_fetch_grade_histories_reads_loki_streams_and_computes_baselines(
     from tests.support.roadmap_job_grades import SERVICE_STREAM
 
     caplog.set_level(logging.INFO, logger="devops_cli.roadmap.job_result")
+    caplog.set_level(logging.INFO, logger="devops_cli.roadmap.steps.grade_check")
     for idx in range(2):
         log_job_result(
             RoadmapJob.STAGE,
@@ -469,9 +470,110 @@ def test_fetch_grade_histories_reads_loki_streams_and_computes_baselines(
     assert (latest.attempts, latest.successes, latest.first_pass) == (3, 1, 1)
     assert stage.tokens_per_success == 4500.0
     assert stage.seconds_per_success == 55.0
-    assert stage.baseline_tokens_median == 4500.0
+    assert stage.baseline_tokens_median is None
     assert stage.top_classes[0].failure_class == "plan_defect"
     assert stage.top_classes[0].sample_items == (100, 101)
+
+
+def test_grade_check_reads_recorded_prometheus_limit_and_efficiency(
+    github_api: GitHubApiFake,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """`grade-check` reads recorded limit and efficiency series from Prometheus with no baseline query (#5174)."""
+    import httpx2
+
+    from devops_cli.roadmap.failure import FailureClass
+    from devops_cli.roadmap.job_result import RoadmapJob, log_job_result
+    from devops_cli.server.json_logs import JsonLogFormatter
+    from tests.support.fakes.loki import LokiFake
+    from tests.support.roadmap_job_grades import SERVICE_STREAM
+
+    caplog.set_level(logging.INFO, logger="devops_cli.roadmap.job_result")
+    caplog.set_level(logging.INFO, logger="devops_cli.roadmap.steps.grade_check")
+    for idx in range(33):
+        log_job_result(
+            RoadmapJob.STAGE,
+            REPO,
+            400 + idx,
+            "staged",
+            counts={"plan_calls": 1, "tokens": 1200, "seconds": 25},
+        )
+    for idx in range(7):
+        log_job_result(
+            RoadmapJob.STAGE,
+            REPO,
+            500 + idx,
+            "failed",
+            failure=FailureClass.PLAN_DEFECT,
+            counts={"plan_calls": 2, "tokens": 1200, "seconds": 25},
+        )
+    loki = LokiFake()
+    for record in caplog.records:
+        if record.getMessage().startswith("roadmap job result:"):
+            loki.push(SERVICE_STREAM, JsonLogFormatter().format(record))
+
+    loki_queries: list[str] = []
+    prom_queries: list[str] = []
+
+    def handler(req: httpx2.Request) -> httpx2.Response | None:
+        if req.url.path == "/loki/api/v1/query":
+            loki_queries.append(req.url.params.get("query", ""))
+            return loki._answer(req)
+        if req.url.path == "/api/v1/query":
+            prom_queries.append(req.url.params.get("query", ""))
+            return httpx2.Response(
+                200,
+                json={
+                    "status": "success",
+                    "data": {
+                        "resultType": "vector",
+                        "result": [
+                            {
+                                "metric": {
+                                    "__name__": name,
+                                    "roadmap_job": "stage",
+                                    "repo": REPO,
+                                },
+                                "value": [1700000000, str(val)],
+                            }
+                            for name, val in [
+                                ("devops_cli:job_baseline_ready:bool", 1.0),
+                                ("devops_cli:job_success_ratio:ratio28d", 0.95),
+                                ("devops_cli:job_success_pchart_lower:ratio7d", 0.8466),
+                                ("devops_cli:job_under_normal:bool7d", 1.0),
+                                ("devops_cli:job_tokens_per_success:median28d", 800.0),
+                                ("devops_cli:job_tokens_per_success:p90_28d", 1000.0),
+                                ("devops_cli:job_tokens_per_success:median7d", 1200.0),
+                                ("devops_cli:job_tokens_efficiency_signal:bool7d", 1.0),
+                            ]
+                        ],
+                    },
+                },
+            )
+        return None
+
+    github_api.serve(handler)
+    _seed_issue_search(github_api, [])
+
+    result = grade_check_module.run_grade_check(
+        REPO,
+        loki_url=LOKI_URL,
+        prometheus_url="http://prometheus.example.invalid:9090",
+        mode="plan",
+        confirm=False,
+        now=NOW,
+    )
+
+    assert len(prom_queries) == 1
+    # 14*(counts+first_passes) + classes + sample + 1 current 7d efficiency = 33 (only 1 tokens query, no 4-week baseline).
+    assert len(loki_queries) == 33
+    assert sum(1 for q in loki_queries if "tokens" in q) == 1
+    assert any(
+        sig.job == "stage" and sig.under_normal and "tokens" in sig.efficiency_metrics
+        for sig in result.signals
+    )
+    assert any("under its own normal" in rec.getMessage() for rec in caplog.records)
+    assert any(c.trigger == "tokens" for c in result.creates)
 
 
 def test_grade_check_edge_branches_off_mode_loki_error_and_seconds_jump(
@@ -493,6 +595,7 @@ def test_grade_check_edge_branches_off_mode_loki_error_and_seconds_jump(
     )
 
     caplog.set_level(logging.INFO, logger="devops_cli.roadmap.job_result")
+    caplog.set_level(logging.INFO, logger="devops_cli.roadmap.steps.grade_check")
     off_res = grade_check_module.run_grade_check(REPO, loki_url=LOKI_URL, mode="off")
     assert off_res.mode == "off"
     assert any("result=checked" in rec.getMessage() for rec in caplog.records)

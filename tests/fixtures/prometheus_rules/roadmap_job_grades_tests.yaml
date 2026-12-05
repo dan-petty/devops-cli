@@ -253,3 +253,140 @@ tests:
         exp_samples:
           - labels: 'devops_cli:job_gh_requests_per_success:ratio7d{roadmap_job="refine", repo="example/app"}'
             value: 5
+
+  - name: 28-day baseline, binomial p-chart lower limit, and efficiency signal (#5174)
+    interval: 1h
+    input_series:
+      # stage: 200 attempts over 28d (190 successes => p_bar=0.95), 40 in 7d (35 successes => p=0.875 >= 0.85 limit).
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="stage", repo="example/app", version="1.0.0", success="true", first_pass="true", infra="false", failure_class="none"}'
+        values: '0 8x15 14 13 0x650 35 0 0'
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="stage", repo="example/app", version="1.0.0", success="false", first_pass="false", infra="false", failure_class="plan_defect"}'
+        values: '0x17 5 0x650 5 0 0'
+      # stage efficiency: 16 steps @ 800 tok (20s, 200u), 2 steps @ 1000 tok (25s, 250u), 1 step in 7d @ 1200 tok (30s, 300u).
+      - series: 'devops_cli:job_tokens:sum1m{roadmap_job="stage", repo="example/app", version="1.0.0", success="true"}'
+        values: '0 6400x15 14000 13000 0x650 42000 0 0'
+      - series: 'devops_cli:job_seconds:sum1m{roadmap_job="stage", repo="example/app", version="1.0.0", success="true"}'
+        values: '0 160x15 350 325 0x650 1050 0 0'
+      - series: 'devops_cli:job_cost_usd_micros:sum1m{roadmap_job="stage", repo="example/app", version="1.0.0", success="true"}'
+        values: '0 1600x15 3500 3250 0x650 10500 0 0'
+      # implement: 200 attempts over 28d (190 successes => p_bar=0.95), 40 in 7d (33 successes => p=0.825 < 0.85 limit).
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="implement", repo="example/app", version="1.0.0", success="true", first_pass="true", infra="false", failure_class="none"}'
+        values: '0 157 0x667 33 0 0'
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="implement", repo="example/app", version="1.0.0", success="false", first_pass="false", infra="false", failure_class="tests"}'
+        values: '0 0 3 0x666 7 0 0'
+      - series: 'devops_cli:job_tokens:sum1m{roadmap_job="implement", repo="example/app", version="1.0.0", success="true"}'
+        values: '0 157000 0x667 33000 0 0'
+    promql_expr_test:
+      - expr: devops_cli:job_baseline_ready:bool
+        eval_time: 672h
+        exp_samples:
+          - labels: 'devops_cli:job_baseline_ready:bool{roadmap_job="stage", repo="example/app"}'
+            value: 1
+          - labels: 'devops_cli:job_baseline_ready:bool{roadmap_job="implement", repo="example/app"}'
+            value: 1
+      - expr: devops_cli:job_success_ratio:ratio28d
+        eval_time: 672h
+        exp_samples:
+          - labels: 'devops_cli:job_success_ratio:ratio28d{roadmap_job="stage", repo="example/app"}'
+            value: 0.95
+          - labels: 'devops_cli:job_success_ratio:ratio28d{roadmap_job="implement", repo="example/app"}'
+            value: 0.95
+      - expr: round(devops_cli:job_success_pchart_lower:ratio7d, 0.01)
+        eval_time: 672h
+        exp_samples:
+          - labels: '{roadmap_job="stage", repo="example/app"}'
+            value: 0.85
+          - labels: '{roadmap_job="implement", repo="example/app"}'
+            value: 0.85
+      - expr: devops_cli:job_under_normal:bool7d
+        eval_time: 672h
+        exp_samples:
+          - labels: 'devops_cli:job_under_normal:bool7d{roadmap_job="stage", repo="example/app"}'
+            value: 0
+          - labels: 'devops_cli:job_under_normal:bool7d{roadmap_job="implement", repo="example/app"}'
+            value: 1
+      - expr: devops_cli:job_tokens_per_success:median28d{roadmap_job="stage"}
+        eval_time: 672h
+        exp_samples:
+          - labels: 'devops_cli:job_tokens_per_success:median28d{roadmap_job="stage", repo="example/app"}'
+            value: 800
+      - expr: devops_cli:job_tokens_per_success:p90_28d{roadmap_job="stage"}
+        eval_time: 672h
+        exp_samples:
+          - labels: 'devops_cli:job_tokens_per_success:p90_28d{roadmap_job="stage", repo="example/app"}'
+            value: 1000
+      - expr: devops_cli:job_tokens_per_success:median7d{roadmap_job="stage"}
+        eval_time: 672h
+        exp_samples:
+          - labels: 'devops_cli:job_tokens_per_success:median7d{roadmap_job="stage", repo="example/app"}'
+            value: 1200
+      - expr: devops_cli:job_seconds_per_success:p90_28d{roadmap_job="stage"}
+        eval_time: 672h
+        exp_samples:
+          - labels: 'devops_cli:job_seconds_per_success:p90_28d{roadmap_job="stage", repo="example/app"}'
+            value: 25
+      - expr: devops_cli:job_seconds_per_success:median7d{roadmap_job="stage"}
+        eval_time: 672h
+        exp_samples:
+          - labels: 'devops_cli:job_seconds_per_success:median7d{roadmap_job="stage", repo="example/app"}'
+            value: 30
+      - expr: devops_cli:job_cost_usd_micros_per_success:p90_28d{roadmap_job="stage"}
+        eval_time: 672h
+        exp_samples:
+          - labels: 'devops_cli:job_cost_usd_micros_per_success:p90_28d{roadmap_job="stage", repo="example/app"}'
+            value: 250
+      - expr: devops_cli:job_cost_usd_micros_per_success:median7d{roadmap_job="stage"}
+        eval_time: 672h
+        exp_samples:
+          - labels: 'devops_cli:job_cost_usd_micros_per_success:median7d{roadmap_job="stage", repo="example/app"}'
+            value: 300
+      - expr: devops_cli:job_tokens_efficiency_signal:bool7d
+        eval_time: 672h
+        exp_samples:
+          - labels: 'devops_cli:job_tokens_efficiency_signal:bool7d{roadmap_job="stage", repo="example/app"}'
+            value: 1
+          - labels: 'devops_cli:job_tokens_efficiency_signal:bool7d{roadmap_job="implement", repo="example/app"}'
+            value: 0
+      - expr: devops_cli:job_seconds_efficiency_signal:bool7d{roadmap_job="stage"}
+        eval_time: 672h
+        exp_samples:
+          - labels: 'devops_cli:job_seconds_efficiency_signal:bool7d{roadmap_job="stage", repo="example/app"}'
+            value: 1
+      - expr: devops_cli:job_cost_usd_micros_efficiency_signal:bool7d{roadmap_job="stage"}
+        eval_time: 672h
+        exp_samples:
+          - labels: 'devops_cli:job_cost_usd_micros_efficiency_signal:bool7d{roadmap_job="stage", repo="example/app"}'
+            value: 1
+
+  - name: Cold start suppresses baseline readiness, p-chart limit, and signals under 28 days or 100 attempts (#5174)
+    interval: 1h
+    input_series:
+      # intake: 28 days spanned (attempt at 1h), but only 99 attempts (< 100).
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="intake", repo="example/app", version="1.0.0", success="true", first_pass="true", infra="false", failure_class="none"}'
+        values: '0 1 0x667 90 0 0'
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="intake", repo="example/app", version="1.0.0", success="false", first_pass="false", infra="false", failure_class="model"}'
+        values: '0x669 8 0 0'
+      - series: 'devops_cli:job_tokens:sum1m{roadmap_job="intake", repo="example/app", version="1.0.0", success="true"}'
+        values: '0 1000 0x667 90000 0 0'
+      # alternatives: 150 attempts (>= 100), but lines only cover 26d23h (< 28 days).
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="alternatives", repo="example/app", version="1.0.0", success="true", first_pass="true", infra="false", failure_class="none"}'
+        values: '_x24 100 0x643 35 0 0'
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="alternatives", repo="example/app", version="1.0.0", success="false", first_pass="false", infra="false", failure_class="model"}'
+        values: '_x669 15 0 0'
+    promql_expr_test:
+      - expr: devops_cli:job_baseline_ready:bool
+        eval_time: 672h
+        exp_samples:
+          - labels: 'devops_cli:job_baseline_ready:bool{roadmap_job="intake", repo="example/app"}'
+            value: 0
+          - labels: 'devops_cli:job_baseline_ready:bool{roadmap_job="alternatives", repo="example/app"}'
+            value: 0
+      - expr: devops_cli:job_success_pchart_lower:ratio7d
+        eval_time: 672h
+        exp_samples: []
+      - expr: devops_cli:job_under_normal:bool7d
+        eval_time: 672h
+        exp_samples: []
+      - expr: devops_cli:job_tokens_efficiency_signal:bool7d
+        eval_time: 672h
+        exp_samples: []

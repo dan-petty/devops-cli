@@ -9,7 +9,6 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from statistics import median
 from typing import Final
 from urllib.parse import urlencode
 
@@ -39,8 +38,11 @@ from devops_cli.roadmap.job_grade_report import (
     ITEM_FIELDS,
     RESULT_LINES,
     GradeQueryKind,
+    HistoryBaseline,
     _query_count_split,
     _utc_stamp,
+    plan_prometheus_baseline_query,
+    read_prometheus_baselines,
 )
 from devops_cli.roadmap.job_result import (
     GradeCheckResult,
@@ -60,8 +62,6 @@ GRADE_ISSUE_MARKER: Final[str] = "devops-job-grade"
 _DAILY_CHECKS: Final[int] = 14
 _ENTRY_CHECKS: Final[int] = 3
 _CLOSE_CHECKS: Final[int] = 7
-_EFFICIENCY_RISE_RATIO: Final[float] = 1.25
-_BASELINE_DAYS: Final[int] = 28
 
 _FLOOR_GRADES: Final[tuple[tuple[float, JobGrade], ...]] = tuple(
     (policy.floor, policy.grade)
@@ -123,6 +123,19 @@ class WorkflowGradeHistory:
     baseline_tokens_median: float | None = None
     seconds_per_success: float | None = None
     baseline_seconds_median: float | None = None
+    baseline: HistoryBaseline | None = None
+
+
+@dataclass(frozen=True)
+class WorkflowSignalReport:
+    """Recorded Prometheus limit and efficiency signals reported for one workflow (#5174)."""
+
+    job: str
+    repo: str
+    under_normal: bool = False
+    efficiency_metrics: tuple[str, ...] = ()
+    pchart_lower: float | None = None
+    baseline_ratio: float | None = None
 
 
 @dataclass(frozen=True)
@@ -184,6 +197,7 @@ class GradeCheckStepResult:
     filed: tuple[tuple[str, int], ...] = ()
     edited: tuple[int, ...] = ()
     closed: tuple[int, ...] = ()
+    signals: tuple[WorkflowSignalReport, ...] = ()
     dry_run: bool = False
 
     def to_json(self) -> str:
@@ -199,6 +213,15 @@ class GradeCheckStepResult:
             "filed_issues": [number for _, number in self.filed],
             "edited_issues": list(self.edited),
             "closed_issues": list(self.closed),
+            "signals": [
+                {
+                    "job": sig.job,
+                    "repo": sig.repo,
+                    "under_normal": sig.under_normal,
+                    "efficiency_metrics": list(sig.efficiency_metrics),
+                }
+                for sig in self.signals
+            ],
         }
         return json.dumps(payload, separators=(",", ":"))
 
@@ -322,24 +345,24 @@ def _area_scope(job: str) -> str:
     return default_scope
 
 
+def _effective_baseline(history: WorkflowGradeHistory) -> HistoryBaseline:
+    if history.baseline is not None:
+        return history.baseline
+    return HistoryBaseline(
+        ready=False,
+        tokens_median_28d=history.baseline_tokens_median,
+        seconds_median_28d=history.baseline_seconds_median,
+    )
+
+
 def _efficiency_trigger(history: WorkflowGradeHistory, current: JobGrade) -> str | None:
     if current not in {JobGrade.ACCEPTABLE, JobGrade.WELL}:
         return None
-    if (
-        history.tokens_per_success is not None
-        and history.baseline_tokens_median is not None
-        and history.baseline_tokens_median > 0
-        and history.tokens_per_success >= history.baseline_tokens_median * _EFFICIENCY_RISE_RATIO
-    ):
-        return "tokens"
-    if (
-        history.seconds_per_success is not None
-        and history.baseline_seconds_median is not None
-        and history.baseline_seconds_median > 0
-        and history.seconds_per_success >= history.baseline_seconds_median * _EFFICIENCY_RISE_RATIO
-    ):
-        return "seconds"
-    return None
+    exceeded = _effective_baseline(history).efficiency_exceeded(
+        tokens_per_success=history.tokens_per_success,
+        seconds_per_success=history.seconds_per_success,
+    )
+    return exceeded[0] if exceeded else None
 
 
 def _render_title(history: WorkflowGradeHistory, trigger: str, current: JobGrade) -> str:
@@ -348,7 +371,7 @@ def _render_title(history: WorkflowGradeHistory, trigger: str, current: JobGrade
     pct = round((latest.ratio or 0.0) * 100)
     if trigger == "grade_100":
         return f"test({scope}): check the {history.job} measure at 100% first pass"
-    if trigger in {"tokens", "seconds"}:
+    if trigger in {"tokens", "seconds", "cost"}:
         return f"perf({scope}): cut the {history.job} {trigger} for each success"
     return f"fix({scope}): raise the {history.job} success from {pct}% at grade {current.value}"
 
@@ -410,6 +433,31 @@ def _render_body(
         )
         lines.append(f"- **Tokens per success**: `{tok}` (28d median: `{base_tok}`)")
         lines.append(f"- **Seconds per success**: `{sec}` (28d median: `{base_sec}`)")
+    if history.baseline is not None:
+        under_normal = history.baseline.is_under_normal(latest.ratio)
+        eff_metrics = history.baseline.efficiency_exceeded(
+            tokens_per_success=history.tokens_per_success,
+            seconds_per_success=history.seconds_per_success,
+        )
+        if under_normal or eff_metrics:
+            lines.extend(["", "### Signals", ""])
+            if under_normal:
+                lower_val = (
+                    f"{history.baseline.pchart_lower_7d:.4f}"
+                    if history.baseline.pchart_lower_7d is not None
+                    else "n/a"
+                )
+                base_val = (
+                    f"{history.baseline.baseline_ratio_28d:.4f}"
+                    if history.baseline.baseline_ratio_28d is not None
+                    else "n/a"
+                )
+                lines.append(
+                    f"- **Signal**: under its own normal (`p={ratio_txt}` < lower limit "
+                    f"`{lower_val}` on 28d baseline `{base_val}`)"
+                )
+            if eff_metrics:
+                lines.append(f"- **Efficiency signal**: `{', '.join(eff_metrics)}`")
     return "\n".join(lines)
 
 
@@ -564,30 +612,11 @@ def _top_classes_by_job(
     }
 
 
-def _baseline_medians(
-    repo_ref: RepoRef, repo: str, loki_url: str, at: datetime
-) -> tuple[dict[str, float], dict[str, float]]:
-    baseline_tok: dict[str, list[float]] = {}
-    baseline_sec: dict[str, list[float]] = {}
-    for week in range(4):
-        eff = _efficiency_per_success(
-            repo_ref, repo, loki_url, at - timedelta(days=7 * week), GradeWindow.D7.value
-        )
-        for job, (tok, sec) in eff.items():
-            if tok is not None:
-                baseline_tok.setdefault(job, []).append(tok)
-            if sec is not None:
-                baseline_sec.setdefault(job, []).append(sec)
-    return (
-        {job: median(vals) for job, vals in baseline_tok.items()},
-        {job: median(vals) for job, vals in baseline_sec.items()},
-    )
-
-
 def fetch_grade_histories(
-    repo: str, loki_url: str, *, now: datetime | None = None
+    repo: str, loki_url: str, *, prometheus_url: str | None = None, now: datetime | None = None
 ) -> tuple[WorkflowGradeHistory, ...]:
-    """Read 14 daily 7-day snapshots, top failure classes, and 28-day baselines from Loki (#5173)."""
+    """Read 14 daily 7-day snapshots, top failure classes, current 7d efficiency from Loki, and
+    recorded 28-day baselines/limits from Prometheus (#5173, #5174)."""
     at = now or datetime.now(UTC)
     repo_ref = RepoRef(repo)
     per_job_snaps: dict[str, list[DailyGradeSnapshot]] = {}
@@ -610,21 +639,28 @@ def fetch_grade_histories(
 
     classes_by_job = _top_classes_by_job(repo, repo_ref, loki_url, at)
     current_eff = _efficiency_per_success(repo_ref, repo, loki_url, at, GradeWindow.D7.value)
-    med_tok, med_sec = _baseline_medians(repo_ref, repo, loki_url, at)
+    resolved_prom = prometheus_url or load_settings().prometheus.url
+    baselines = read_prometheus_baselines(resolved_prom, repo=repo_ref) if resolved_prom else {}
 
-    return tuple(
-        WorkflowGradeHistory(
-            job=job,
-            repo=repo,
-            snapshots=tuple(per_job_snaps[job]),
-            top_classes=classes_by_job.get(job, ()),
-            tokens_per_success=current_eff.get(job, (None, None))[0],
-            baseline_tokens_median=med_tok.get(job),
-            seconds_per_success=current_eff.get(job, (None, None))[1],
-            baseline_seconds_median=med_sec.get(job),
+    histories: list[WorkflowGradeHistory] = []
+    for job in sorted(per_job_snaps):
+        baseline = baselines.get((job, repo.casefold()))
+        histories.append(
+            WorkflowGradeHistory(
+                job=job,
+                repo=repo,
+                snapshots=tuple(per_job_snaps[job]),
+                top_classes=classes_by_job.get(job, ()),
+                tokens_per_success=current_eff.get(job, (None, None))[0],
+                baseline_tokens_median=baseline.tokens_median_28d if baseline is not None else None,
+                seconds_per_success=current_eff.get(job, (None, None))[1],
+                baseline_seconds_median=(
+                    baseline.seconds_median_28d if baseline is not None else None
+                ),
+                baseline=baseline,
+            )
         )
-        for job in sorted(per_job_snaps)
-    )
+    return tuple(histories)
 
 
 def _index_open_grade_issues(
@@ -765,8 +801,9 @@ def dry_run_grade_check(
     *,
     mode: RowMode | None = None,
     loki_url: str | None = None,
+    prometheus_url: str | None = None,
 ) -> GradeCheckStepResult:
-    """Return planned `grade-check` Loki and GitHub requests without network calls (#5173)."""
+    """Return planned `grade-check` Loki, Prometheus, and GitHub requests without network calls."""
     active_mode: RowMode = mode or load_settings().roadmap.grade_check.mode
     resolved_loki = loki_url or "http://loki.example.invalid:3100"
     if active_mode == "off":
@@ -775,37 +812,86 @@ def dry_run_grade_check(
         )
 
     query_q = f'"{GRADE_ISSUE_MARKER}" in:body is:issue repo:{repo}'
-    reads = (
+    reads: list[PlannedRequest] = [
         planned_session_read(
             f"/loki/api/v1/query?query={urlencode({'q': 'counts_7d'})}",
             "loki/query (14 daily 7-day result line checks)",
         ),
+    ]
+    resolved_prom = prometheus_url or load_settings().prometheus.url
+    if resolved_prom:
+        prom_query = plan_prometheus_baseline_query(RepoRef(repo))
+        prom_endpoint = f"{str(resolved_prom).strip().rstrip('/')}/api/v1/query"
+        reads.append(PlannedRequest(method="GET", target=f"{prom_endpoint}?query={prom_query}"))
+    reads.append(
         planned_session_read(
             f"/search/issues?{urlencode({'q': query_q, 'per_page': 100, 'page': 1})}",
             f"search/issues (grade-check issues in {repo})",
-        ),
+        )
     )
     return GradeCheckStepResult(
         repo=repo,
         mode=active_mode,
         loki_url=resolved_loki,
-        requests=reads,
+        requests=tuple(reads),
         dry_run=True,
     )
+
+
+def _collect_workflow_signals(
+    histories: Sequence[WorkflowGradeHistory],
+) -> tuple[WorkflowSignalReport, ...]:
+    reports: list[WorkflowSignalReport] = []
+    for history in histories:
+        if history.baseline is None or not history.snapshots:
+            continue
+        latest = max(history.snapshots, key=lambda item: item.day)
+        under_normal = history.baseline.is_under_normal(latest.ratio)
+        eff_metrics = history.baseline.efficiency_exceeded(
+            tokens_per_success=history.tokens_per_success,
+            seconds_per_success=history.seconds_per_success,
+        )
+        if under_normal or eff_metrics:
+            reports.append(
+                WorkflowSignalReport(
+                    job=history.job,
+                    repo=history.repo,
+                    under_normal=under_normal,
+                    efficiency_metrics=eff_metrics,
+                    pchart_lower=history.baseline.pchart_lower_7d,
+                    baseline_ratio=history.baseline.baseline_ratio_28d,
+                )
+            )
+    return tuple(reports)
 
 
 def _log_planned_actions(
     creates: Sequence[PlannedGradeCreate],
     edits: Sequence[PlannedGradeEdit],
     closes: Sequence[PlannedGradeClose],
+    signals: Sequence[WorkflowSignalReport] = (),
 ) -> None:
-    """Emit structured log lines for all planned grade-check mutations."""
+    """Emit structured log lines for all planned grade-check mutations and recorded signals."""
     for c in creates:
         logger.info("grade-check planned create (%s): %s", c.trigger, c.candidate.title)
     for e in edits:
         logger.info("grade-check planned edit #%d (%s)", e.number, e.job)
     for cl in closes:
         logger.info("grade-check planned close #%d (%s)", cl.number, cl.job)
+    for sig in signals:
+        if sig.under_normal:
+            logger.info(
+                "grade-check signal (%s): under its own normal (lower=%s, baseline=%s)",
+                sig.job,
+                sig.pchart_lower,
+                sig.baseline_ratio,
+            )
+        if sig.efficiency_metrics:
+            logger.info(
+                "grade-check signal (%s): efficiency (%s)",
+                sig.job,
+                ", ".join(sig.efficiency_metrics),
+            )
 
 
 def _apply_grade_actions(
@@ -849,6 +935,7 @@ def run_grade_check(
     repo: str,
     *,
     loki_url: str | None = None,
+    prometheus_url: str | None = None,
     mode: RowMode | None = None,
     confirm: bool = False,
     dry_run: bool = False,
@@ -864,7 +951,9 @@ def run_grade_check(
         log_job_result(RoadmapJob.GRADE_CHECK, repo, None, GradeCheckResult.CHECKED.value)
         return GradeCheckStepResult(repo=repo, mode=active_mode, loki_url=loki_url or "")
     if dry_run:
-        return dry_run_grade_check(repo, mode=active_mode, loki_url=loki_url)
+        return dry_run_grade_check(
+            repo, mode=active_mode, loki_url=loki_url, prometheus_url=prometheus_url
+        )
 
     resolved_loki = loki_url or resolve_loki_url()
     gh_client: GitHubClient = (session or get_github_session()).client
@@ -872,7 +961,7 @@ def run_grade_check(
         workflow_histories = (
             tuple(histories)
             if histories is not None
-            else fetch_grade_histories(repo, resolved_loki, now=now)
+            else fetch_grade_histories(repo, resolved_loki, prometheus_url=prometheus_url, now=now)
         )
         hits = gh_client.search_issue_bodies(repo, GRADE_ISSUE_MARKER)
     except DevOpsCLIError:
@@ -882,7 +971,8 @@ def run_grade_check(
     creates, edits, closes = _plan_workflow_actions(
         workflow_histories, _index_open_grade_issues(hits), stable_100_days=stable_100_days
     )
-    _log_planned_actions(creates, edits, closes)
+    signals = _collect_workflow_signals(workflow_histories)
+    _log_planned_actions(creates, edits, closes, signals)
 
     filed: tuple[tuple[str, int], ...] = ()
     edited: tuple[int, ...] = ()
@@ -903,6 +993,7 @@ def run_grade_check(
         filed=filed,
         edited=edited,
         closed=closed,
+        signals=signals,
     )
 
 
@@ -916,6 +1007,7 @@ __all__ = [
     "PlannedGradeCreate",
     "PlannedGradeEdit",
     "WorkflowGradeHistory",
+    "WorkflowSignalReport",
     "classes_digest",
     "dry_run_grade_check",
     "evaluate_held_grade",

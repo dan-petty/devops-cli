@@ -52,9 +52,11 @@ from devops_cli.config.settings import Settings, load_settings
 from devops_cli.exceptions import ServiceRequestError
 from devops_cli.exceptions.git import GitHubUnreadError
 from devops_cli.github.repo_ref import RepoRef
+from devops_cli.http.egress import EgressLevel
 from devops_cli.k8s.logql import query_loki_metrics
 from devops_cli.lang import MESSAGES
 from devops_cli.models.prometheus import PrometheusQueryResult, PrometheusSeries
+from devops_cli.prometheus.client import PrometheusClient
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.job_grade import (
     MIN_ATTEMPTS,
@@ -151,10 +153,118 @@ class GradeBy(StrEnum):
 
 
 class GradeSignal(StrEnum):
-    """A signal beside the grade: a broken workflow, or an infrastructure share."""
+    """A signal beside the grade: broken, infra, under its own normal, or efficiency (#5174)."""
 
     BROKEN = "broken"
     INFRA = "infra"
+    UNDER_NORMAL = "under_normal"
+    EFFICIENCY = "efficiency"
+
+
+COLD_START_EFFICIENCY_RISE_RATIO: Final[float] = 1.25
+_BASELINE_RESOURCES: Final[tuple[str, ...]] = ("tokens", "seconds", "cost")
+_BASELINE_FLOAT_FIELDS: Final[dict[str, str]] = {
+    "devops_cli:job_success_ratio:ratio28d": "baseline_ratio_28d",
+    "devops_cli:job_success_pchart_lower:ratio7d": "pchart_lower_7d",
+    "devops_cli:job_tokens_per_success:median7d": "tokens_median_7d",
+    "devops_cli:job_tokens_per_success:median28d": "tokens_median_28d",
+    "devops_cli:job_tokens_per_success:p90_28d": "tokens_p90_28d",
+    "devops_cli:job_seconds_per_success:median7d": "seconds_median_7d",
+    "devops_cli:job_seconds_per_success:median28d": "seconds_median_28d",
+    "devops_cli:job_seconds_per_success:p90_28d": "seconds_p90_28d",
+    "devops_cli:job_cost_usd_micros_per_success:median7d": "cost_median_7d",
+    "devops_cli:job_cost_usd_micros_per_success:median28d": "cost_median_28d",
+    "devops_cli:job_cost_usd_micros_per_success:p90_28d": "cost_p90_28d",
+}
+_BASELINE_BOOL_FIELDS: Final[dict[str, str]] = {
+    "devops_cli:job_baseline_ready:bool": "ready",
+    "devops_cli:job_under_normal:bool7d": "under_normal",
+    "devops_cli:job_tokens_efficiency_signal:bool7d": "tokens_signal",
+    "devops_cli:job_seconds_efficiency_signal:bool7d": "seconds_signal",
+    "devops_cli:job_cost_usd_micros_efficiency_signal:bool7d": "cost_signal",
+}
+_BASELINE_METRIC_RE: Final[str] = (
+    "devops_cli:job_(baseline_ready:bool|success_ratio:ratio28d|success_pchart_lower:ratio7d"
+    "|under_normal:bool7d|(tokens|seconds|cost_usd_micros)_per_success:(median7d|median28d|p90_28d)"
+    "|(tokens|seconds|cost_usd_micros)_efficiency_signal:bool7d)"
+)
+
+
+class HistoryBaseline(BaseModel):
+    """28-day Prometheus baseline limits and efficiency targets for one workflow and repo (#5174)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    ready: bool = Field(
+        default=False, description="True once 28d and >=100 baseline attempts exist"
+    )
+    baseline_ratio_28d: float | None = Field(default=None, description="28-day success ratio p̄")
+    pchart_lower_7d: float | None = Field(
+        default=None, description="Binomial lower limit p - 3*sqrt(p(1 - p)/n)"
+    )
+    under_normal: bool | None = Field(
+        default=None, description="Recorded Prometheus signal for 7d ratio below lower limit"
+    )
+    tokens_median_7d: float | None = None
+    tokens_median_28d: float | None = None
+    tokens_p90_28d: float | None = None
+    tokens_signal: bool | None = None
+    seconds_median_7d: float | None = None
+    seconds_median_28d: float | None = None
+    seconds_p90_28d: float | None = None
+    seconds_signal: bool | None = None
+    cost_median_7d: float | None = None
+    cost_median_28d: float | None = None
+    cost_p90_28d: float | None = None
+    cost_signal: bool | None = None
+
+    def is_under_normal(self, current_ratio: float | None) -> bool:
+        """Whether 7-day success ratio falls below the ready 28-day p-chart lower limit."""
+        if not self.ready:
+            return False
+        if self.under_normal is not None:
+            return self.under_normal
+        return (
+            self.pchart_lower_7d is not None
+            and current_ratio is not None
+            and current_ratio < self.pchart_lower_7d
+        )
+
+    def efficiency_exceeded(
+        self,
+        *,
+        tokens_per_success: float | None = None,
+        seconds_per_success: float | None = None,
+        cost_per_success: float | None = None,
+    ) -> tuple[str, ...]:
+        """Resource names exceeding 28-day p90 (ready) or fixed +25% median (cold start)."""
+        current_values = {
+            "tokens": tokens_per_success,
+            "seconds": seconds_per_success,
+            "cost": cost_per_success,
+        }
+        exceeded: list[str] = []
+        for resource in _BASELINE_RESOURCES:
+            if self.ready:
+                sig = getattr(self, f"{resource}_signal")
+                med7 = getattr(self, f"{resource}_median_7d")
+                p90 = getattr(self, f"{resource}_p90_28d")
+                if sig is True or (
+                    sig is None and med7 is not None and p90 is not None and med7 > p90
+                ):
+                    exceeded.append(resource)
+            else:
+                med28 = getattr(self, f"{resource}_median_28d")
+                med7 = getattr(self, f"{resource}_median_7d")
+                current = current_values[resource] if current_values[resource] is not None else med7
+                if (
+                    current is not None
+                    and med28 is not None
+                    and med28 > 0
+                    and current >= med28 * COLD_START_EFFICIENCY_RISE_RATIO
+                ):
+                    exceeded.append(resource)
+        return tuple(exceeded)
 
 
 @dataclass(frozen=True)
@@ -411,7 +521,17 @@ class WorkflowGrade(BaseModel):
     efficiency: Efficiency | None = Field(description="None for a job with no tokens on its line")
     versions: list[VersionGrade] = Field(description="Versions with 10 attempts or more")
     trend: list[WindowGrade] = Field(description="The measure in 24 h and in 6 h")
-    signals: list[GradeSignal] = Field(description="Broken in 6 h, infrastructure share in 24 h")
+    signals: list[GradeSignal] = Field(
+        description="Broken in 6 h, infra in 24 h, under_normal or efficiency vs 28 d history"
+    )
+    history_baseline: HistoryBaseline | None = Field(
+        default=None,
+        description="Recorded 28-day baseline and p-chart limits when Prometheus was read",
+    )
+    efficiency_signals: list[str] = Field(
+        default_factory=list,
+        description="Resources whose 7-day median exceeds 28-day p90 (or cold-start +25%)",
+    )
     verdicts: VerdictGrade | None = Field(
         default=None,
         description="The verdicts of the bot pull requests of stage or implement; None for "
@@ -880,7 +1000,12 @@ def _window_grade(window: GradeWindow, counts: _Counts) -> WindowGrade:
     )
 
 
-def _signals(trend: Mapping[GradeWindow, _Counts]) -> list[GradeSignal]:
+def _signals(
+    trend: Mapping[GradeWindow, _Counts],
+    *,
+    under_normal: bool = False,
+    efficiency_breaches: Sequence[str] = (),
+) -> list[GradeSignal]:
     broken = trend[GradeWindow.H6]
     infra = trend[GradeWindow.H24]
     signals = []
@@ -888,7 +1013,46 @@ def _signals(trend: Mapping[GradeWindow, _Counts]) -> list[GradeSignal]:
         signals.append(GradeSignal.BROKEN)
     if infra.all_attempts >= _INFRA_ATTEMPTS and infra.infra / infra.all_attempts > _INFRA_SHARE:
         signals.append(GradeSignal.INFRA)
+    if under_normal:
+        signals.append(GradeSignal.UNDER_NORMAL)
+    if efficiency_breaches:
+        signals.append(GradeSignal.EFFICIENCY)
     return signals
+
+
+def plan_prometheus_baseline_query(repo: RepoRef | None = None) -> str:
+    """Return the single PromQL instant selector reading recorded baseline series (#5174)."""
+    repo_match = f', repo="{repo.display}"' if repo is not None else ""
+    return f'{{__name__=~"{_BASELINE_METRIC_RE}"{repo_match}}}'
+
+
+def parse_prometheus_baselines(
+    result: PrometheusQueryResult,
+) -> dict[tuple[str, str], HistoryBaseline]:
+    """Parse recorded 28-day baseline and efficiency series into keyed `HistoryBaseline` records."""
+    fields_by_key: dict[tuple[str, str], dict[str, object]] = defaultdict(dict)
+    for series in result.series:
+        job = series.labels.get("roadmap_job", "")
+        if not job:
+            continue
+        name = series.labels.get("__name__", "")
+        folded_key = (job, (series.labels.get("repo") or "").casefold())
+        numeric = _number(series.value)
+        if field_name := _BASELINE_FLOAT_FIELDS.get(name):
+            fields_by_key[folded_key][field_name] = numeric
+        elif bool_name := _BASELINE_BOOL_FIELDS.get(name):
+            fields_by_key[folded_key][bool_name] = numeric >= 0.5
+    return {key: HistoryBaseline.model_validate(fields) for key, fields in fields_by_key.items()}
+
+
+def read_prometheus_baselines(
+    prometheus_url: str, *, repo: RepoRef | None = None
+) -> dict[tuple[str, str], HistoryBaseline]:
+    """Query recorded 28-day baseline limits and efficiency targets from Prometheus (#5174)."""
+    expr = plan_prometheus_baseline_query(repo)
+    with PrometheusClient(prometheus_url, EgressLevel.PRIVATE) as client:
+        payload = client.query(expr)
+    return parse_prometheus_baselines(PrometheusQueryResult.from_instant_response(payload))
 
 
 @dataclass(frozen=True)
@@ -1188,6 +1352,7 @@ def _workflow(
     judge_outcomes: JudgeOutcomeRead | None = None,
     plan_outcomes: Mapping[str, PlanOutcomeSummary] | None = None,
     efforts: Sequence[EffortGrade] = (),
+    baseline: HistoryBaseline | None = None,
 ) -> WorkflowGrade:
     job, repo = key
     counts = parsed.counts[parsed.window].get(key, _Counts())
@@ -1214,6 +1379,18 @@ def _workflow(
     total_errors = sum(e.count for e in key_entries)
     tool_rates = _tool_rates_for(total_calls, key_entries)
     top_failing = tool_rates[:_TOP_FAILING_TOOLS] if measure.grade in _UNDER_EIGHTY_GRADES else []
+    eff = _efficiency(key, parsed.efficiency, counts.all_successes, policy.efficiency)
+    under_normal = baseline.is_under_normal(measure.ratio) if baseline is not None else False
+    eff_breaches = (
+        list(
+            baseline.efficiency_exceeded(
+                tokens_per_success=eff.tokens_per_success if eff is not None else None,
+                seconds_per_success=eff.seconds_per_success if eff is not None else None,
+            )
+        )
+        if baseline is not None
+        else []
+    )
     return WorkflowGrade(
         job=job,
         repo=repo,
@@ -1225,7 +1402,7 @@ def _workflow(
         first_pass_ratio=share(first_pass, counts.attempts) if first_pass is not None else None,
         top_classes=parsed.classes.get(key, []),
         action=policy.action,
-        efficiency=_efficiency(key, parsed.efficiency, counts.all_successes, policy.efficiency),
+        efficiency=eff,
         versions=[
             _version_grade(
                 version,
@@ -1237,7 +1414,9 @@ def _workflow(
             if version_counts.all_attempts >= _MIN_VERSION_ATTEMPTS
         ],
         trend=[_window_grade(at, trend[at]) for at in TREND_WINDOWS],
-        signals=_signals(trend),
+        signals=_signals(trend, under_normal=under_normal, efficiency_breaches=eff_breaches),
+        history_baseline=baseline,
+        efficiency_signals=eff_breaches,
         verdicts=verdicts.grade(job, repo) if verdicts is not None else None,
         drafts_pending=pending,
         tool_calls=total_calls,
@@ -1517,6 +1696,7 @@ def build_grade_report(
     plan_outcomes: Mapping[str, PlanOutcomeSummary] | None = None,
     by_model: bool = False,
     by_effort: bool = False,
+    baselines: Mapping[tuple[str, str], HistoryBaseline] | None = None,
 ) -> GradeReport:
     """The report from the answer of each planned query, by the key of the query, and the
     verdicts of the bot pull requests when the report read them."""
@@ -1547,6 +1727,11 @@ def build_grade_report(
                 judge_outcomes,
                 folded_plan_outcomes,
                 efforts=_build_effort_grades(efforts_by_key.get(key, {})),
+                baseline=(
+                    baselines.get((key[0], (key[1] or "").casefold()))
+                    if baselines is not None
+                    else None
+                ),
             )
             for key in keys
         ],
@@ -1703,6 +1888,7 @@ def grade_report(
     reads: GraphQLReads | None = None,
     by_model: bool = False,
     by_effort: bool = False,
+    prometheus_url: str | None = None,
 ) -> GradeReport:
     """Send the planned queries to Loki, read the verdicts of the bot pull requests from GitHub
     when a bot is set, and build the report."""
@@ -1736,6 +1922,8 @@ def grade_report(
     if verdicts is not None and _has_stage_attempts(window, answers):
         stages, impls = read_plan_attempt_lines(window, repo, loki_url, end=at)
         plan_outcomes = plan_outcomes_by_repo(stages, impls, verdicts.pulls)
+    resolved_prom = prometheus_url or load_settings().prometheus.url
+    baselines = read_prometheus_baselines(resolved_prom, repo=repo) if resolved_prom else None
     return build_grade_report(
         window,
         repo,
@@ -1747,6 +1935,7 @@ def grade_report(
         plan_outcomes=plan_outcomes,
         by_model=by_model,
         by_effort=by_effort,
+        baselines=baselines,
     )
 
 
@@ -1912,6 +2101,23 @@ def _details(row: WorkflowGrade) -> list[str]:
         GradeSignal.BROKEN: texts.grades_signal_broken.format(attempts=_BROKEN_ATTEMPTS),
         GradeSignal.INFRA: texts.grades_signal_infra.format(
             share=_INFRA_SHARE, attempts=_INFRA_ATTEMPTS
+        ),
+        GradeSignal.UNDER_NORMAL: texts.grades_signal_under_normal.format(
+            ratio=_ratio_text(row.measure.ratio),
+            limit=_ratio_text(
+                row.history_baseline.pchart_lower_7d if row.history_baseline else None
+            ),
+            baseline=_ratio_text(
+                row.history_baseline.baseline_ratio_28d if row.history_baseline else None
+            ),
+        ),
+        GradeSignal.EFFICIENCY: texts.grades_signal_efficiency.format(
+            metrics=", ".join(row.efficiency_signals) or "resources",
+            detail=(
+                "7 d median exceeds 28 d p90."
+                if row.history_baseline and row.history_baseline.ready
+                else "Current per-success usage is 25% or more above the median baseline."
+            ),
         ),
     }
     lines += [signal_texts[signal] for signal in row.signals]
@@ -2119,6 +2325,7 @@ __all__ = [
     "GradeReport",
     "GradeSignal",
     "GradeWindow",
+    "HistoryBaseline",
     "ModelGrade",
     "ModelQueryKind",
     "ModelRecommendation",
@@ -2132,10 +2339,13 @@ __all__ = [
     "build_grade_report",
     "count_label",
     "grade_report",
+    "parse_prometheus_baselines",
     "plan_funnel",
     "plan_grade_queries",
     "plan_outcome",
+    "plan_prometheus_baseline_query",
     "plan_verdict_search",
+    "read_prometheus_baselines",
     "render_grade_report",
     "stage_plan_query",
 ]

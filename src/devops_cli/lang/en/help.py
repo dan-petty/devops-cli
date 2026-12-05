@@ -1694,6 +1694,10 @@ class RoadmapCommandHelp:
     step_grade_check: str = "Evaluate daily held grades and manage one issue per workflow (#5173)."
     step_grade_check_all: str = "Run grade-check for each repository listed in service.repos."
     step_grade_check_loki_url: str = "Override the Loki base URL used to query job result lines."
+    step_grade_check_prometheus_url: str = (
+        "Override the Prometheus base URL used to read recorded baseline limits and efficiency "
+        "signals."
+    )
     step_grade_check_confirm: str = (
         "File, edit, and close workflow grade issues when roadmap.grade_check.mode is on. "
         "Without it, the step prints its plan and writes nothing."
@@ -1751,6 +1755,10 @@ class RoadmapCommandHelp:
         "and 6h."
     )
     eval_grades_loki_url: str = "The Loki to query. Without it, the loki.url setting."
+    eval_grades_prometheus_url: str = (
+        "Prometheus base URL for recorded 28-day baseline limits and efficiency signals. "
+        "Without it, the prometheus.url setting."
+    )
     eval_grades_by_model: str = (
         "Also report one row for each workflow, served model, and route, with input-token "
         "percentiles and tier recommendations."
