@@ -507,6 +507,13 @@ class OpenSpecMessages:
     archive_failed: str = (
         "{command} failed with exit code {code}. The reason is above. The validation did not run."
     )
+    archive_instructions_failed: str = (
+        "{command} failed with exit code {code}: {detail}. The archive did not run."
+    )
+    archive_open_tasks: str = (
+        "Cannot archive {change}: unticked tasks remain:\n{tasks}\n"
+        "Tick each completed task in tasks.md before archiving."
+    )
     archive_left_invalid: str = (
         "{command} failed with exit code {code}. The archive is applied. Fix the specs that the "
         "tool names above. Then run `uv run pre-commit run openspec-validate --all-files`. Do not run the archive again."

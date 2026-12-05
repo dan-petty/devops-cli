@@ -166,7 +166,7 @@ devops openspec update [OPTIONS] <path>
 
 ## `devops openspec archive`
 
-**Archive a change with `openspec archive <change> --yes`, then run `openspec validate --all --strict`. Both runs use an isolated configuration with telemetry off. The command exits 1 when a run fails, or when the archive leaves the change folder in place or makes no archive folder. A failed archive skips the validation. With --dry-run, it lists the two commands and runs none.**
+**Check `openspec instructions apply --change <change> --json` for unticked tasks, archive with `openspec archive <change> --yes`, then run `openspec validate --all --strict`. Every run uses an isolated configuration with telemetry off. The command exits 1 when open tasks remain, a run fails, or when the archive leaves the change folder in place or makes no archive folder. A failed check or archive skips later steps. With --dry-run, it lists the commands and runs none.**
 
 ```bash
 devops openspec archive [OPTIONS] <change>
