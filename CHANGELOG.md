@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.289.0](https://github.com/dan-petty/devops-cli/compare/v0.288.0...v0.289.0) (2026-12-05)
+
+
+### Features
+
+* **research:** ingest curated notices and best-practice docs ([#3913](https://github.com/dan-petty/devops-cli/issues/3913)) ([#8563](https://github.com/dan-petty/devops-cli/issues/8563)) ([5853ff8](https://github.com/dan-petty/devops-cli/commit/5853ff8f713052a0c5ecb23b31365f8ebae68331))
+
 ## [0.288.0](https://github.com/dan-petty/devops-cli/compare/v0.287.0...v0.288.0) (2026-12-05)
 
 
