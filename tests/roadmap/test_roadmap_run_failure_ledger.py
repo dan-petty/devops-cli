@@ -20,7 +20,7 @@ from devops_cli.exceptions import (
     RoadmapRunError,
 )
 from devops_cli.roadmap.run import (
-    STATUS_LANE_ROWS,
+    NO_MODEL_ROWS,
     FailureLedger,
     JobOutcome,
     run_due_jobs,
@@ -50,7 +50,7 @@ def test_a_ledger_record_with_an_implement_entry_loads_and_keeps_the_row_suspend
             REPO,
             seeded_store,
             batch={POLL_KEY: 1},
-            table=lane_table(STATUS_LANE_ROWS, implement=failing),
+            table=lane_table(NO_MODEL_ROWS, implement=failing),
             data_dir=tmp_path,
             now=at,
             failures=FailureLedger(record=record),
@@ -133,7 +133,7 @@ def test_a_suspended_implement_row_runs_again_on_a_later_poll_round_when_the_fau
             REPO,
             seeded_store,
             batch={POLL_KEY: 1},
-            table=lane_table(STATUS_LANE_ROWS, implement=implement),
+            table=lane_table(NO_MODEL_ROWS, implement=implement),
             data_dir=tmp_path,
             now=at,
             failures=failures,

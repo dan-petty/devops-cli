@@ -18,7 +18,7 @@ import yaml
 
 from devops_cli.exceptions import GitOperationError
 from devops_cli.roadmap import run
-from devops_cli.roadmap.run import STATUS_LANE_ROWS, FailureLedger, JobOutcome, run_due_jobs
+from devops_cli.roadmap.run import NO_MODEL_ROWS, FailureLedger, JobOutcome, run_due_jobs
 from devops_cli.roadmap.stage.stage import LeftOut, StageApplied, StagePlan, emit_stage_results
 from devops_cli.roadmap.stores.store import ItemField
 from devops_cli.telemetry.instruments import ROADMAP_STAGE_TOTAL
@@ -42,7 +42,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
-STAGE_ROW = next(row for row in STATUS_LANE_ROWS if row.name == "stage")
+STAGE_ROW = next(row for row in NO_MODEL_ROWS if row.name == "stage")
 OPENED = github_json({"number": 5, "html_url": "https://example.com/pull/5"}, status=201)
 CRONJOBS = ("batch", "v1", "cronjobs")
 JOBS = ("batch", "v1", "jobs")

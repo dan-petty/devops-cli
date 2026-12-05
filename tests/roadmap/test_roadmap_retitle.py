@@ -31,7 +31,7 @@ from devops_cli.roadmap.retitle import (
 )
 from devops_cli.roadmap.run import (
     DEFAULT_DUE_TABLE,
-    MODEL_LANE_ROWS,
+    MODEL_ROWS,
     JobOutcome,
     JobRow,
     build_stub_table,
@@ -361,7 +361,7 @@ def test_the_retitle_dry_run_makes_no_request(
 
 
 def _retitle_row() -> JobRow:
-    return next(row for row in MODEL_LANE_ROWS if row.name == "retitle")
+    return next(row for row in MODEL_ROWS if row.name == "retitle")
 
 
 def _use_model(monkeypatch: pytest.MonkeyPatch, model: FakeModel) -> None:
@@ -370,7 +370,7 @@ def _use_model(monkeypatch: pytest.MonkeyPatch, model: FakeModel) -> None:
 
 def test_the_retitle_row_is_the_first_row_of_the_model_lane() -> None:
     """Stage left the model lane for the status lane (#4559), so retitle comes first."""
-    names = [row.name for row in MODEL_LANE_ROWS]
+    names = [row.name for row in MODEL_ROWS]
 
     assert names.index("retitle") == 0
     assert any(row.name == "retitle" for row in DEFAULT_DUE_TABLE)

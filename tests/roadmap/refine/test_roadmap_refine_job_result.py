@@ -13,7 +13,7 @@ from pydantic_ai.exceptions import UnexpectedModelBehavior
 from devops_cli.ai.client.models import AIClientError, AICredentialsError, AIKeySpendLimitError
 from devops_cli.exceptions import RoadmapRefineError
 from devops_cli.roadmap.refine.refine import QuestionAnswer, RefinementProposal
-from devops_cli.roadmap.run import MODEL_LANE_ROWS
+from devops_cli.roadmap.run import MODEL_ROWS
 from devops_cli.roadmap.stage.stage_eval_cases import DefectType, Severity
 from devops_cli.roadmap.stage.stage_verify import Finding, Locator, PlanPart, Verification
 from devops_cli.roadmap.stores.store import ItemField, RefineRecordKey
@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.usefixtures("keyring_store", "app_slug")
 
-REFINE_ROW = next(row for row in MODEL_LANE_ROWS if row.name == "refine")
+REFINE_ROW = next(row for row in MODEL_ROWS if row.name == "refine")
 FALSE_PREMISE = Finding(
     type=DefectType.FALSE_PREMISE,
     severity=Severity.MAJOR,

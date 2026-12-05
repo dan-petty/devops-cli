@@ -17,7 +17,7 @@ The job SHALL run its agent only when `roadmap.implement.in_runner` is true. Wit
 - **THEN** it raises `RoadmapImplementError` that names `roadmap.implement.in_runner`, and the model is not asked
 
 ### Requirement: The Service submits implement Jobs for the disjoint items of one repository
-The status lane of the Service SHALL have a row `implement` after `metrics`, due every ten minutes and on a first run. It runs in the job clone. A round SHALL count the Jobs with the repository label that have not ended, against the setting `roadmap.implement.max_parallel_jobs`. It SHALL plan the Staged and Planned items of the default filter up to the free slots. It creates one Job for each from CronJob `devops-cli-runner`, in plan order. The Service SHALL run no step itself.
+The due table of the Service (`NO_MODEL_ROWS`) SHALL have a row `implement` after `metrics`, due every ten minutes and on a first run. It runs in the job clone. A round SHALL count the Jobs with the repository label that have not ended, against the setting `roadmap.implement.max_parallel_jobs`. It SHALL plan the Staged and Planned items of the default filter up to the free slots. It creates one Job for each from CronJob `devops-cli-runner`, in plan order. The Service SHALL run no step itself.
 
 #### Scenario: A Staged low-effort P1 bug
 - **WHEN** the Kubernetes API is faked with CronJob `devops-cli-runner`, and a round of the row runs on a Staged Ready P1 bug of low effort
@@ -110,8 +110,8 @@ The round SHALL record the name of the Job in `implement.job` and the digest of 
 ### Requirement: A round of another lane that has not ended does not delay the implement row
 The row `implement` SHALL run in a lane that holds no row that calls a model. A poll SHALL make it due by its interval, whether or not a round of another lane of the same repository is running. A suspended `implement` row in the ledger of failed rounds SHALL stay suspended until the hour ends, and a ledger record that holds an entry of the row SHALL load.
 
-#### Scenario: The model lane is in a long refine round
-- **WHEN** the lane of `refine`, a row of the earlier model lane, runs a refine round that has not ended, and a poll reaches each lane of the repository
+#### Scenario: The refine lane is in a long refine round
+- **WHEN** the lane of `refine`, a row of `MODEL_ROWS`, runs a refine round that has not ended, and a poll reaches each lane of the repository
 - **THEN** the lanes of `metrics` and `implement` run their rows while the refine round is still running
 
 #### Scenario: The rows of each lane

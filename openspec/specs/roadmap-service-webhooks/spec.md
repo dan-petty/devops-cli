@@ -183,7 +183,7 @@ The hook delivery reader SHALL read App webhook deliveries via `GET /app/hook/de
 - **THEN** it requests `/app/hook/deliveries` routes only and updates `devops_cli_service_webhook_delivery_failures`
 
 ### Requirement: Redeliver failed App webhook deliveries via App JWT
-The `redeliver` status-lane row SHALL list `/app/hook/deliveries` with an App JWT, keep a cursor and pending `guid` entries in `redeliver.json` for up to 3 days, clear a `guid` on a later 2xx attempt, and ask for redelivery of each other pending `guid` within the caps of a round. Only the row of the first repository of the service repository list SHALL ask. Each attempt SHALL carry an App JWT signed after its wait.
+The `redeliver` no-model row (`NO_MODEL_ROWS`) SHALL list `/app/hook/deliveries` with an App JWT, keep a cursor and pending `guid` entries in `redeliver.json` for up to 3 days, clear a `guid` on a later 2xx attempt, and ask for redelivery of each other pending `guid` within the caps of a round. Only the row of the first repository of the service repository list SHALL ask. Each attempt SHALL carry an App JWT signed after its wait.
 
 #### Scenario: Failed delivery retried until later 2xx or 3-day expiry
 - **WHEN** `GET /app/hook/deliveries` returns a failed `guid` younger than 3 days with no later 2xx attempt
@@ -206,7 +206,7 @@ The `redeliver` status-lane row SHALL list `/app/hook/deliveries` with an App JW
 - **THEN** the round sends no attempt for another delivery
 
 ### Requirement: Schedule redeliver row and expose unresolved gauge
-The Service SHALL schedule `redeliver` as a no-clone status-lane row (`first_run_due` true, interval `DEFAULT_ROADMAP_REDELIVER_INTERVAL_MINUTES = 7`), set `devops_cli_service_webhook_unresolved_deliveries` to the pending count (0 on 404 or empty list), and chart it on the telemetry dashboard.
+The Service SHALL schedule `redeliver` as a no-clone row in `NO_MODEL_ROWS` (`first_run_due` true, interval `DEFAULT_ROADMAP_REDELIVER_INTERVAL_MINUTES = 7`), set `devops_cli_service_webhook_unresolved_deliveries` to the pending count (0 on 404 or empty list), and chart it on the telemetry dashboard.
 
 #### Scenario: No App webhook returns 404
 - **WHEN** `GET /app/hook/deliveries` returns HTTP 404 or an empty list

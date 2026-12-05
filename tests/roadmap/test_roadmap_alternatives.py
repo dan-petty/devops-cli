@@ -62,7 +62,7 @@ from devops_cli.roadmap.body_hash import extract_section_and_outside
 from devops_cli.roadmap.owner_question import OwnerQuestion, QuestionOption
 from devops_cli.roadmap.page_fetch import PageFetch
 from devops_cli.roadmap.refine.refine import RecordedCheck, covers_question, recorded_check
-from devops_cli.roadmap.run import MODEL_LANE_ROWS, run_due_jobs
+from devops_cli.roadmap.run import MODEL_ROWS, run_due_jobs
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
 from devops_cli.roadmap.stores.store import (
     AlternativesRecordKey,
@@ -3416,7 +3416,7 @@ def test_the_command_checks_the_one_item_it_names(
 
 
 def _alternatives_row() -> Any:
-    return next(row for row in MODEL_LANE_ROWS if row.name == "alternatives")
+    return next(row for row in MODEL_ROWS if row.name == "alternatives")
 
 
 def _answer_with(monkeypatch: pytest.MonkeyPatch, script: Script) -> None:

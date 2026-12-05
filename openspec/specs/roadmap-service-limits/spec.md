@@ -371,7 +371,7 @@ A new input SHALL run a suspended job at once, before its `retry_after`, and a f
 - **THEN** the job ran in that round, its count is 1, and its entry has no `retry_after`
 
 #### Scenario: A lane that reads no change
-- **WHEN** a row of the status lane or the model lane is suspended
+- **WHEN** a row of `NO_MODEL_ROWS` or `MODEL_ROWS` is suspended
 - **THEN** its input holds the hour of the round, so the row runs in a later hour as before, and `retry_after` ends the suspension of the row `intake` only
 
 #### Scenario: A record of five fields

@@ -23,7 +23,7 @@ from devops_cli.config.defaults import DEFAULT_ROADMAP_STATUS_PAGE_INTERVAL_MINU
 from devops_cli.exceptions import RoadmapRunError
 from devops_cli.roadmap.run import (
     DEFAULT_DUE_TABLE,
-    STATUS_LANE_ROWS,
+    NO_MODEL_ROWS,
     FailureLedger,
     JobRow,
     run_due_jobs,
@@ -79,7 +79,7 @@ LANE = "status"
 
 def _row(name: str) -> JobRow:
     """The row `name` of the status lane, or a failed assertion that names it."""
-    for row in STATUS_LANE_ROWS:
+    for row in NO_MODEL_ROWS:
         if row.name == name:
             return row
     raise AssertionError(f"The status lane has no row {name}.")
@@ -87,7 +87,7 @@ def _row(name: str) -> JobRow:
 
 def _status_table() -> tuple[JobRow, ...]:
     """The status lane with the real runners of the two status reads and a stub for the others."""
-    return lane_table(STATUS_LANE_ROWS, **{name: _row(name).runner for name in STATUS_READS})
+    return lane_table(NO_MODEL_ROWS, **{name: _row(name).runner for name in STATUS_READS})
 
 
 def _jobs(row: str, result: str) -> float:
@@ -103,7 +103,7 @@ def test_row_names_of_the_status_lane_end_with_the_two_status_reads() -> None:
     two status reads last, in this order, and the default table runs them before the other lanes
     (#4052, #5024)."""
     assert (
-        tuple(row.name for row in STATUS_LANE_ROWS),
+        tuple(row.name for row in NO_MODEL_ROWS),
         tuple(row.name for row in DEFAULT_DUE_TABLE[: len(STATUS_ROW_NAMES)]),
     ) == (STATUS_ROW_NAMES, STATUS_ROW_NAMES)
 

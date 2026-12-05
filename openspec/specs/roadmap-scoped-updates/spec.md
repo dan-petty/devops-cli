@@ -6,7 +6,7 @@ The update that a subscribed webhook event of the roadmap runs at once, scoped t
 ## Requirements
 
 ### Requirement: An issues delivery runs intake of its one issue
-`run_scoped_update` SHALL run intake of the one issue that a delivery of the `issues` event with the action `opened`, `edited` or `reopened` names, on the triage lane, with intake's own decision code. It SHALL decide and write nothing for another issue.
+`run_scoped_update` SHALL run intake of the one issue that a delivery of the `issues` event with the action `opened`, `edited` or `reopened` names, on the `intake` lane, with intake's own decision code. It SHALL decide and write nothing for another issue.
 
 #### Scenario: A delivery about one of three candidates
 - **WHEN** a delivery of `issues` with the action `opened`, `edited` or `reopened` names candidate 2 of three candidates
@@ -73,11 +73,11 @@ The poll SHALL run intake when the repository has an issue newer than the newest
 ### Requirement: The Service runs a subscribed event's scoped update on the lane of its table row
 The roadmap consumer SHALL run each subscribed event that `scoped_update_of` matches on the lane of its row (`lane_of_row`), when the delivery names an issue, pull request, or release, without queueing unscoped full rounds (`lane=None`). Other non-scoped events wake only lanes whose `batch_keys` declare them (or all configured lanes individually for removed-issue deliveries).
 
-#### Scenario: A subscribed issues delivery runs on the triage lane
+#### Scenario: A subscribed issues delivery runs on the intake lane
 - **WHEN** a signed delivery of `issues` `opened`, `edited` or `reopened` with an issue number arrives, and the Service runs the default lanes
 - **THEN** the Service runs the scoped update on the worker of the lane `intake`, and queues no full round on another lane
 
-#### Scenario: A subscribed pull request delivery runs on the status lane
+#### Scenario: A subscribed pull request delivery runs on a no-model row lane
 - **WHEN** a signed delivery of `pull_request` `synchronize` names pull request 42, and the Service runs the default lanes
 - **THEN** the Service runs the scoped watch round on the worker of the lane `status`, and queues no full round on another lane
 

@@ -41,7 +41,7 @@ from devops_cli.roadmap.implement.implement import parse_implement_filters, plan
 from devops_cli.roadmap.implement.implement_submit import run_implement_round
 from devops_cli.roadmap.job_launcher import CREATED_AT_ANNOTATION
 from devops_cli.roadmap.planned import PlannedChanges
-from devops_cli.roadmap.run import MODEL_LANE_ROWS, STATUS_LANE_ROWS, TRIAGE_LANE_ROWS, JobOutcome
+from devops_cli.roadmap.run import INTAKE_ROWS, MODEL_ROWS, NO_MODEL_ROWS, JobOutcome
 from devops_cli.roadmap.stores.store import (
     CloseReason,
     ImplementRecordKey,
@@ -77,7 +77,7 @@ from tests.support.roadmap_stage import STAGE_REPO, StageRepo
 
 pytestmark = pytest.mark.usefixtures("keyring_store", "app_slug", "openspec_passes")
 
-IMPLEMENT_ROW = next(row for row in STATUS_LANE_ROWS if row.name == "implement")
+IMPLEMENT_ROW = next(row for row in NO_MODEL_ROWS if row.name == "implement")
 JOBS = ("batch", "v1", "jobs")
 CRONJOBS = ("batch", "v1", "cronjobs")
 MARKER = "<!-- devops roadmap implement -->"
@@ -173,11 +173,11 @@ def test_the_row_follows_metrics_on_the_status_lane_runs_on_a_clone_and_is_due_e
 ):
     """The row calls no model, so it is not on the model lane, where a long refine round would
     hold it back (#2757)."""
-    names = [row.name for row in STATUS_LANE_ROWS]
+    names = [row.name for row in NO_MODEL_ROWS]
     assert (
         names,
-        [row.name for row in TRIAGE_LANE_ROWS],
-        [row.name for row in MODEL_LANE_ROWS],
+        [row.name for row in INTAKE_ROWS],
+        [row.name for row in MODEL_ROWS],
         IMPLEMENT_ROW.needs_clone,
         IMPLEMENT_ROW.first_run_due,
         IMPLEMENT_ROW.interval,

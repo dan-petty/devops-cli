@@ -110,7 +110,7 @@ The row `release_comments` SHALL treat an HTTP 404 for the `service` or the `run
 - **THEN** the release gets its `Live since` comment
 
 #### Scenario: Three rounds with the same 404
-- **WHEN** the status lane runs the row 3 times while the newest release is less than 20 minutes old and its tag gives HTTP 404
+- **WHEN** the `release_comments` row runs 3 times while the newest release is less than 20 minutes old and its tag gives HTTP 404
 - **THEN** each round ends without a failure and the row is not suspended
 
 ### Requirement: A missing tag of an older release and other read errors fail

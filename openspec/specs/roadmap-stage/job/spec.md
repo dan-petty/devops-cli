@@ -145,8 +145,8 @@ When the check-out of the item names the Job of the pod, the stage SHALL judge t
 - **WHEN** a blobless checkout and a default checkout clone the repository.
 - **THEN** the first clone command holds `--filter=blob:none` and the second does not.
 
-### Requirement: The stage row runs on the status lane and plans no item
-The row `stage` SHALL run on the status lane. It SHALL call no model, plan no item and read no model clone: a stage Job plans each item.
+### Requirement: The stage row runs in NO_MODEL_ROWS and plans no item
+The row `stage` SHALL run in `NO_MODEL_ROWS` (`DEFAULT_DUE_TABLE`). It SHALL call no model, plan no item and read no model clone: a stage Job plans each item.
 
 #### Scenario: The row makes no model call
 - **WHEN** the row runs a round with a Ready item

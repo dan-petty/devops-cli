@@ -12,7 +12,7 @@ import pytest
 
 from devops_cli.github.release_title import RELEASE_CONFIG_PATH
 from devops_cli.roadmap.open_row import delivery_why, open_candidates, run_open_round
-from devops_cli.roadmap.run import STATUS_LANE_ROWS
+from devops_cli.roadmap.run import NO_MODEL_ROWS
 from devops_cli.roadmap.stores.store import ImplementRecordKey, ItemField, StageRecordKey
 from tests.support.fakes.github import github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
-OPEN_ROW = next(row for row in STATUS_LANE_ROWS if row.name == "open")
+OPEN_ROW = next(row for row in NO_MODEL_ROWS if row.name == "open")
 LABELS_YML = (
     '- name: "scope/roadmap"\n  color: "ededed"\n'
     '- name: "type/test"\n  color: "ededed"\n'
@@ -68,7 +68,7 @@ def _push(stage_repo: StageRepo, branch: str) -> str:
 def test_the_row_follows_stage_needs_a_clone_is_due_on_a_first_run_and_starts_in_plan() -> None:
     from devops_cli.config.settings import RoadmapConfig
 
-    names = [row.name for row in STATUS_LANE_ROWS]
+    names = [row.name for row in NO_MODEL_ROWS]
 
     assert (
         names[names.index("cleanup") + 1],
