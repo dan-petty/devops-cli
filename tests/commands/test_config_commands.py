@@ -611,3 +611,79 @@ def test_k8s_and_cloudflare_domain_configuration(
         loaded.cloudflare.domain,
         loaded.cloudflare.tunnel,
     ) == ("example.com", "example.com", "homelab")
+
+
+def _has_eight_char_part(value: str, *outputs: str) -> bool:
+    parts = [value[i : i + 8] for i in range(max(0, len(value) - 7))]
+    return any(part in text for part in parts for text in outputs)
+
+
+@pytest.mark.usefixtures("environment_tree")
+def test_generate_a_keyring_only_value_stores_it_without_printing(
+    keyring_store: FakeKeyring,
+) -> None:
+    """`--generate` accepts a keyring-only generated key and prints no part of it (#8314)."""
+    result = runner.invoke(config_app, ["set", "searxng_secret_key", "--generate"])
+
+    stored = keyring_store.writes.get("searxng_secret_key", "")
+    assert (
+        result.exit_code,
+        re.fullmatch(r"[0-9a-f]{64}", stored) is not None,
+        _has_eight_char_part(stored, result.output),
+    ) == (0, True, False)
+
+
+@pytest.mark.usefixtures("environment_tree")
+def test_rotate_a_keyring_only_value_replaces_it_without_printing(
+    keyring_store: FakeKeyring,
+) -> None:
+    """`--generate --rotate` replaces a keyring-only key without printing any part (#8314)."""
+    old_value = "alpha-bravo-charlie-delta-0001"
+    keyring_store.values["grafana_renderer_token"] = old_value
+
+    result = runner.invoke(config_app, ["set", "grafana_renderer_token", "--generate", "--rotate"])
+
+    rotated = keyring_store.values["grafana_renderer_token"]
+    assert (
+        result.exit_code,
+        rotated != old_value,
+        len(rotated) >= 32,
+        _has_eight_char_part(old_value, result.output),
+        _has_eight_char_part(rotated, result.output),
+    ) == (0, True, True, False, False)
+
+
+@pytest.mark.usefixtures("environment_tree")
+def test_dry_run_rotate_keyring_only_value_writes_nothing(
+    keyring_store: FakeKeyring,
+) -> None:
+    """`--dry-run` preserves the known keyring value and writes nothing (#8314)."""
+    known = "alpha-bravo-charlie-delta-0002"
+    keyring_store.values["searxng_secret_key"] = known
+
+    result = runner.invoke(
+        config_app, ["set", "searxng_secret_key", "--generate", "--rotate", "--dry-run"]
+    )
+
+    assert (
+        result.exit_code,
+        keyring_store.writes,
+        keyring_store.values["searxng_secret_key"],
+        _has_eight_char_part(known, result.output),
+    ) == (0, {}, known, False)
+
+
+@pytest.mark.parametrize("with_tree", [False, True])
+def test_unknown_key_with_generate_rotate_keeps_error(
+    keyring_store: FakeKeyring,
+    request: pytest.FixtureRequest,
+    with_tree: bool,
+) -> None:
+    """A key matching no setting and no Secret row still fails with Unknown config key (#8314)."""
+    if with_tree:
+        request.getfixturevalue("environment_tree")
+    result = runner.invoke(config_app, ["set", "no_such_key", "--generate", "--rotate"])
+
+    assert result.exit_code != 0
+    assert "Unknown config key: 'no_such_key'" in result.output
+    assert keyring_store.writes == {}

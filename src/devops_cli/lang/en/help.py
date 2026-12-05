@@ -2495,7 +2495,10 @@ class ConfigCommandHelp:
     audit_keys: str = (
         "Audit OS Keyring token health, backend status, and zero-plaintext secret compliance."
     )
-    key: str = "Dotted config key, e.g. github.default_org."
+    key: str = (
+        "Dotted config key (e.g. github.default_org) or keyring key of a generated "
+        "Secret table row."
+    )
     value: str = (
         "Value to set. Omit it for a credential to type it at a hidden prompt, "
         "keeping it out of the shell history and the process list. The prompt reads one line, "

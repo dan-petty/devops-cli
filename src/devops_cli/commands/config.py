@@ -257,6 +257,43 @@ def _refuse_a_second_source(
         raise typer.BadParameter(MESSAGES.config.generate_with_from_file, param_hint="'--generate'")
 
 
+def _resolve_generated(key: str) -> tuple[Any, str]:
+    """Find the generator and target keyring name for `key` (option or keyring-only key)."""
+    from devops_cli.k8s.cluster_secrets import (
+        CLUSTER_SECRETS,
+        generator_for_keyring_key,
+        generator_for_option,
+        generator_option_names,
+        load_cluster_secrets_table,
+    )
+
+    if is_config_key(key):
+        generator = generator_for_option(key, table=CLUSTER_SECRETS)
+        if generator is None:
+            table = load_cluster_secrets_table()
+            generator = generator_for_option(key, table=table)
+            if generator is None:
+                options = ", ".join(generator_option_names(table=table))
+                print_error(
+                    MESSAGES.config.generate_no_generator.format(key=key, options=options),
+                    prefix=False,
+                    safe=True,
+                )
+                raise typer.Exit(1)
+        return generator, credential(key).keyring_name
+
+    generator = generator_for_keyring_key(key, table=CLUSTER_SECRETS)
+    if generator is None:
+        try:
+            table = load_cluster_secrets_table()
+        except ConfigurationError:
+            raise _unknown_key(key) from None
+        generator = generator_for_keyring_key(key, table=table)
+    if generator is None:
+        raise _unknown_key(key)
+    return generator, key
+
+
 def _store_generated(key: str, *, rotate: bool, dry_run: bool) -> None:
     """Make a credential with the generator of the cluster Secret table, and store it.
 
@@ -265,26 +302,7 @@ def _store_generated(key: str, *, rotate: bool, dry_run: bool) -> None:
     keyring: no argument, file, log record or output holds it. A dry run prints the kind, the
     byte count and a masked placeholder, and reads nothing.
     """
-    from devops_cli.k8s.cluster_secrets import (
-        CLUSTER_SECRETS,
-        generator_for_option,
-        generator_option_names,
-        load_cluster_secrets_table,
-    )
-
-    # A key of a product row needs no environment tree.
-    generator = generator_for_option(key, table=CLUSTER_SECRETS)
-    if generator is None:
-        table = load_cluster_secrets_table()
-        generator = generator_for_option(key, table=table)
-    if generator is None:
-        options = ", ".join(generator_option_names(table=table))
-        print_error(
-            MESSAGES.config.generate_no_generator.format(key=key, options=options),
-            prefix=False,
-            safe=True,
-        )
-        raise typer.Exit(1)
+    generator, name = _resolve_generated(key)
     if dry_run:
         print_info(
             MESSAGES.config.generate_dry_run.format(
@@ -294,7 +312,6 @@ def _store_generated(key: str, *, rotate: bool, dry_run: bool) -> None:
             safe=True,
         )
         return
-    name = credential(key).keyring_name
     try:
         require_persistent_keyring()
         if keyring_read(name) is not None and not rotate:
@@ -335,12 +352,12 @@ def set_value(
     `devops config set <key> --from-file key.pem`, or `--from-file -` to read stdin.
     """
     _refuse_a_second_source(value, from_file, generate=generate, rotate=rotate)
-    # An unknown key exits before the prompt, the read of the file and the load of the settings.
-    if not is_config_key(key):
-        raise _unknown_key(key)
     if generate:
         _store_generated(key, rotate=rotate, dry_run=dry_run or is_dry_run())
         return
+    # An unknown key exits before the prompt, the read of the file and the load of the settings.
+    if not is_config_key(key):
+        raise _unknown_key(key)
     value = (
         _value_or_prompt(key, value)
         if from_file is None

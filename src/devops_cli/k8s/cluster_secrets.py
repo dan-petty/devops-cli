@@ -905,6 +905,27 @@ def generator_for_option(
     )
 
 
+def generator_for_keyring_key(
+    keyring_key: str, table: Iterable[ClusterSecret] | None = None
+) -> SecretGenerator | None:
+    """The generator the table declares for keyring-only entry `keyring_key` (#8314)."""
+    if table is None:
+        table = load_cluster_secrets_table()
+    return next(
+        (
+            entry.generator
+            for secret in table
+            for entry in secret.entries
+            if entry.generator is not None
+            and any(
+                source.key == keyring_key and source.option is None
+                for source in keyring_sources(entry)
+            )
+        ),
+        None,
+    )
+
+
 def generator_option_names(
     table: Iterable[ClusterSecret] | None = None,
 ) -> tuple[str, ...]:
