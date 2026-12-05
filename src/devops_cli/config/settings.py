@@ -112,6 +112,8 @@ from devops_cli.config.defaults import (
     DEFAULT_OLLAMA_EMBEDDING_CLUSTER_URL,
     DEFAULT_OLLAMA_MAX_PARALLEL,
     DEFAULT_OTEL_ENDPOINT,
+    DEFAULT_PROJECT_REVIEW_JOB_DEADLINE_SECONDS,
+    DEFAULT_PROJECT_REVIEW_NARRATIVE_MAX_COST_USD,
     DEFAULT_QDRANT_TIMEOUT_SECONDS,
     DEFAULT_RAG_CHUNK_OVERLAP,
     DEFAULT_RAG_CHUNK_SIZE,
@@ -1005,6 +1007,10 @@ class AITasksConfig(BaseModel):
     ] = Field(
         default_factory=AIReviewTaskOverride,
         description="The task of the model of `devops roadmap step review`: does the diff of a bot pull request do what its plan and its issue ask",
+    )
+    project_review: _JobTask = Field(
+        default_factory=AITaskOverride,
+        description="The task of the model narrative of `devops roadmap review` (#4726)",
     )
 
 
@@ -2106,6 +2112,16 @@ class RoadmapProjectReviewConfig(BaseModel):
     incident_triggers: RoadmapIncidentTriggersConfig = Field(
         description="Thresholds that start a postmortem-style incident section in the project review (#4714)",
         default_factory=RoadmapIncidentTriggersConfig,
+    )
+    narrative_max_cost_usd: Annotated[float, Variable()] = Field(
+        description="Maximum allowed estimated USD cost for a single project review narrative run (#4726)",
+        default=DEFAULT_PROJECT_REVIEW_NARRATIVE_MAX_COST_USD,
+        gt=0,
+    )
+    job_deadline_seconds: Annotated[float, Variable()] = Field(
+        description="Run deadline in seconds for the project review job; model timeout stays strictly shorter (#4726)",
+        default=DEFAULT_PROJECT_REVIEW_JOB_DEADLINE_SECONDS,
+        gt=0,
     )
 
 

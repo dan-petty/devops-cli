@@ -273,6 +273,9 @@ def render_review_page(
         f"Window {data.window.id} recorded {len(data.facts)} facts ({ok_count} ok), "
         f"{len(figures)} figures, and {len(data.disagreements)} disagreements."
     )
+    narrative_paragraphs = (
+        [para.text for para in data.narrative.paragraphs] if data.narrative is not None else []
+    )
     return (
         report_environment(_TEMPLATES_DIR)
         .get_template(_TEMPLATE_NAME)
@@ -282,6 +285,7 @@ def render_review_page(
             css=report_css(),
             window=window_ctx,
             summary=summary,
+            narrative_paragraphs=narrative_paragraphs,
             sections=sections,
             collection_summary=collection_summary,
         )
