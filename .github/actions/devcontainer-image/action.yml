@@ -16,6 +16,10 @@ inputs:
   labels:
     description: OCI image labels, one key=value on each line (the docker/metadata-action labels).
     required: true
+  annotations:
+    description: OCI image annotations, one [level:]key=value on each line (the docker/metadata-action annotations).
+    required: false
+    default: ""
   cache-from:
     description: A docker buildx --cache-from value; empty reads no cache.
     required: false
@@ -89,22 +93,27 @@ runs:
           "${CACHE_ARGS[@]}"
 
     # The project layer is added in a second build using the `project` stage of .devcontainer/Dockerfile
-    # starting FROM the Feature image digest (#6470). It receives the labels, SBOM, provenance, and
-    # outputs the final digest.
+    # starting FROM the Feature image digest (#6470). It receives the labels, annotations, SBOM,
+    # provenance, and outputs the final digest.
     - name: Build the project layer and push the final image by digest
       id: build
       shell: bash
       env:
         IMAGE: ${{ inputs.image }}
         LABELS: ${{ inputs.labels }}
+        ANNOTATIONS: ${{ inputs.annotations }}
         CACHE_FROM: ${{ inputs.cache-from }}
       run: |
         set -euo pipefail
         FEATURE_DIGEST=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/devcontainer-features-metadata.json")
         LABEL_ARGS=()
-        while read -r LABEL; do
+        while IFS= read -r LABEL; do
           if [ -n "$LABEL" ]; then LABEL_ARGS+=(--label "$LABEL"); fi
         done <<< "$LABELS"
+        ANNOTATION_ARGS=()
+        while IFS= read -r ANNOTATION; do
+          if [ -n "$ANNOTATION" ]; then ANNOTATION_ARGS+=(--annotation "$ANNOTATION"); fi
+        done <<< "$ANNOTATIONS"
         CACHE_ARGS=()
         if [ -n "$CACHE_FROM" ]; then CACHE_ARGS+=(--cache-from "$CACHE_FROM"); fi
         docker buildx build \
@@ -117,6 +126,7 @@ runs:
           --output type=image,push-by-digest=true,name-canonical=true,push=true \
           --metadata-file "$RUNNER_TEMP/devcontainer-build-metadata.json" \
           "${LABEL_ARGS[@]}" \
+          "${ANNOTATION_ARGS[@]}" \
           "${CACHE_ARGS[@]}" \
           --tag "$IMAGE" \
           .

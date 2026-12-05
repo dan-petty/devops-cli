@@ -80,10 +80,19 @@ jobs:
 
       - name: Extract Metadata for DevContainer Image
         id: meta
+        env:
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: index
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: localhost:5000/devcontainer
           labels: |
+            org.opencontainers.image.title=devops-cli-devcontainer
+            org.opencontainers.image.description=DevOps CLI workstation development container environment
+            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.documentation=https://github.com/dan-petty/devops-cli/blob/main/README.md
+            org.opencontainers.image.source=https://github.com/dan-petty/devops-cli
+            org.opencontainers.image.version=ci-${{ github.run_id }}
+          annotations: |
             org.opencontainers.image.title=devops-cli-devcontainer
             org.opencontainers.image.description=DevOps CLI workstation development container environment
             org.opencontainers.image.licenses=MIT
@@ -97,6 +106,7 @@ jobs:
         with:
           image: localhost:5000/devcontainer
           labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
           cache-from: type=registry,ref=ghcr.io/${{ github.repository }}/devcontainer:buildcache
 
       - name: Start the DevContainer Image as Its Remote User
