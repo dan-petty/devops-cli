@@ -203,13 +203,6 @@ Secret `monitoring/grafana-admin` SHALL hold entry `llm-gateway-key` from keyrin
 - **WHEN** the cluster secret table is read
 - **THEN** Secret `monitoring/grafana-admin` defines `llm-gateway-key` with keyring source `llm_gateway_master_key`
 
-### Requirement: The SearXNG metrics Secret row comes from the keyring
-The cluster Secret push table SHALL declare row `devops/searxng-metrics-auth` with secret type `kubernetes.io/basic-auth`, literal user `searxng` and the optional keyring password `searxng_metrics_password`, `OPTIONAL_FEATURE_SECRETS` SHALL name the row, and a push SHALL restart `deployment/searxng`. A push that finds no password in the keyring or in the live Secret SHALL skip the password with a warning.
-
-#### Scenario: The metrics Secret row comes from the keyring
-- **WHEN** `uv run pytest -n 4 tests/invariants/test_k8s_searxng.py` runs
-- **THEN** the test finds row `devops/searxng-metrics-auth` of type `kubernetes.io/basic-auth` with user `searxng`, password `keyring searxng_metrics_password` that is not required, restart `deployment/searxng` and its name in `OPTIONAL_FEATURE_SECRETS`, and the test fails before the change
-
 ### Requirement: The valkey-devops role passwords and aclfile come from one push
 Secret `llm/valkey-devops-auth` SHALL hold one generated `hex` 32-byte value for `sweep`, `brain`, `agent` and `metrics`, plus `users.acl` built with `default` disabled, least-privilege role patterns, no ACL commands, and the nine `metrics` scrape commands. Secret `devops/devops-cli` SHALL hold `DEVOPS_CLI_VALKEY_PASSWORD` plus `VALKEY_SWEEP_PASSWORD`, `VALKEY_BRAIN_PASSWORD` and `VALKEY_AGENT_PASSWORD` adopted from `llm/valkey-devops-auth`.
 
@@ -227,3 +220,10 @@ The managed credentials SHALL declare `healthchecks.ping_url` as an optional key
 #### Scenario: The credential table holds the heartbeat key
 - **WHEN** the managed credentials are inspected
 - **THEN** `healthchecks.ping_url` is declared with keyring entry `healthchecks_ping_url`
+
+### Requirement: The SearXNG metrics Secret row generates a missing password
+The cluster Secret push table SHALL name row `research/searxng-metrics-auth` of type `kubernetes.io/basic-auth` with literal user `searxng`, keyring password `searxng_metrics_password`, and deployment restart `deployment/searxng`, and `OPTIONAL_FEATURE_SECRETS` SHALL name the row. A push SHALL generate a missing password as 32 hex bytes.
+
+#### Scenario: The metrics Secret row generates a missing password
+- **WHEN** the cluster Secret table defines generator entries and `tests/k8s/test_cluster_secrets_file.py` plus `tests/k8s/test_cluster_secret_push.py` run
+- **THEN** generator rows load cleanly and generated passwords are stored in the keyring before applying the Secret
