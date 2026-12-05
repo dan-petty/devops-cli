@@ -556,6 +556,12 @@ def _valid_pipeline_panels() -> list[Panel]:
             expr='sum by (item_class) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__range])) / sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo",result="succeeded"}[$__range]))',
             panel_id=5,
         ),
+        _panel(
+            "Gateway Spend by Repository",
+            GridPos(h=8, w=12, x=0, y=16),
+            expr='label_replace(sum by (repo) (increase(litellm_spend_metric_total{repo=~"$repo"}[$__range])), "repo", "no repository", "repo", "None")',
+            panel_id=6,
+        ),
     ]
 
 
@@ -579,8 +585,23 @@ def test_pipeline_dashboard_missing_panel_fails_and_names_panel() -> None:
         Dashboard(uid="devops-roadmap-pipeline", title="Roadmap Pipeline", panels=panels)
     )
     assert errors == [
-        "Missing required panel 'Tokens per Delivered Item' reading devops_cli_service_implement_tokens_total"
+        "Missing required panel 'Gateway Spend by Repository' reading litellm_spend_metric_total"
     ]
+
+
+def test_pipeline_dashboard_gateway_spend_missing_repo_variable_fails() -> None:
+    """A gateway spend panel grouping by repo requires $repo without forcing $job."""
+    panels = _valid_pipeline_panels()
+    panels[-1] = _panel(
+        "Gateway Spend by Repository",
+        GridPos(h=8, w=12, x=0, y=16),
+        expr="sum by (repo) (increase(litellm_spend_metric_total[$__range]))",
+        panel_id=6,
+    )
+    errors = validate_roadmap_pipeline_dashboard(
+        Dashboard(uid="devops-roadmap-pipeline", title="Roadmap Pipeline", panels=panels)
+    )
+    assert errors == ["Gateway Spend by Repository: missing repo variable filter in query"]
 
 
 def test_pipeline_dashboard_missing_job_or_repo_variable_fails() -> None:
