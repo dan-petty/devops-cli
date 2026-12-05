@@ -208,6 +208,7 @@ class Repair:
     author: Callable[[], tuple[str, str]]
     workflows: Callable[[str, str, int], tuple[str, ...]] = lambda repo, ref, item: ()
     scratch: Path | None = None
+    conflict_model: Callable[[int], tuple[Any, int]] | None = None
 
 
 @dataclass(frozen=True)

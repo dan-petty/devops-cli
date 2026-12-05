@@ -35,7 +35,7 @@ import logging
 import re
 import shlex
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -118,6 +118,7 @@ class FixConflictReport:
     rounds: int = 0
     files: tuple[str, ...] = ()
     reason: str = ""
+    failure: str = ""
 
     def to_json(self) -> str:
         data: dict[str, Any] = {
@@ -134,6 +135,8 @@ class FixConflictReport:
             data["files"] = list(self.files)
         if self.reason:
             data["reason"] = self.reason
+        if self.failure:
+            data["failure"] = self.failure
         return json.dumps(data)
 
 
@@ -361,6 +364,7 @@ class ConflictRound:
         head: str = "",
         rounds: int | None = None,
         files: Sequence[str] = (),
+        failure: str = "",
     ) -> FixConflictReport:
         """The report of the round, on the judged head unless `head` names the pushed one."""
         return FixConflictReport(
@@ -371,6 +375,7 @@ class ConflictRound:
             rounds=self.rounds if rounds is None else rounds,
             files=tuple(files),
             reason=reason,
+            failure=failure,
         )
 
 
@@ -433,11 +438,14 @@ def run_fix_conflict(
     *,
     head: str | None = None,
     confirm: bool = False,
+    model: Any = None,
+    model_loader: Callable[[int], tuple[Any, int]] | None = None,
+    window: int | None = None,
 ) -> FixConflictReport:
     """Execute the fix-conflict step on pull request `pull` (#5019): the admission, then the three
     phases in one process (`repair_round`, #6703). Without `confirm` the round ends in `prepare`
     with its plan, runs no code of the checkout and writes nothing. With `confirm` the agent phase
-    rebases and runs tier 1, which runs code of the pull request, and `publish` pushes: only a
+    rebases and runs tier 1 and the shared model conflict resolver, and `publish` pushes: only a
     runner Job passes it, after `require_runner` and the hardening of its process, as the command
     does."""
     from devops_cli.roadmap.steps.fix_conflict_phases import repair_round
@@ -446,7 +454,15 @@ def run_fix_conflict(
     judged = admit_round(store, client, repo, pull, head=head)
     if isinstance(judged, FixConflictReport):
         return judged
-    return repair_round(store, client, judged, confirm=confirm)
+    return repair_round(
+        store,
+        client,
+        judged,
+        confirm=confirm,
+        model=model,
+        model_loader=model_loader,
+        window=window,
+    )
 
 
 def dry_run_fix_conflict(

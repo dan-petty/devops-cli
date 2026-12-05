@@ -33,8 +33,10 @@ from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.implement import implement_phases as phases
 from devops_cli.roadmap.implement.implement import ImplementTarget
 from devops_cli.roadmap.phases.files import RunFolders
+from devops_cli.roadmap.phases.rebase import ConflictResolution, ResolvedConflictFile
 from devops_cli.roadmap.stores.store import ImplementRecordKey, ImplementResult
 from tests.support.fakes.github import API, github_json
+from tests.support.fakes.model import ModelFake
 from tests.support.git_calls import git
 from tests.support.model_script import ModelScript, say
 from tests.support.roadmap_implement import (
@@ -46,7 +48,7 @@ from tests.support.roadmap_implement import (
     JobWorld,
     run_clone,
 )
-from tests.support.roadmap_stage import STAGE_NAME, STAGE_REPO
+from tests.support.roadmap_stage import STAGE_NAME, STAGE_REPO, advance_origin
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -483,3 +485,58 @@ def test_each_phase_mints_a_token_with_the_permissions_that_it_needs(
     assert (publish[0]["contents"], publish[0]["pull_requests"]) == ("write", "write")
     assert "workflows" not in publish[0]
     assert [p["workflows"] for p in publish if "workflows" in p] == workflows
+
+
+def test_implement_agent_settles_source_conflict_and_stops_on_unsettled(
+    job_world: JobWorld, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`implement` uses the shared model conflict step during rebase and stops with `conflict` when
+    unsettled (#6640)."""
+    monkeypatch.delenv("GIT_EDITOR", raising=False)
+    (target,) = job_world.plan().selected
+    repo = job_world.repo
+    repo.git("switch", "-q", BRANCH)
+    (repo.clone / "src").mkdir(parents=True, exist_ok=True)
+    (repo.clone / "src/conflict.py").write_text("VALUE = 2\n", encoding="utf-8")
+    repo.git("add", "src/conflict.py")
+    repo.git("-c", f"user.name={STAGE_NAME}", "commit", "-q", "-m", "feat: branch conflict file")
+    repo.git("push", "-q", "origin", BRANCH)
+    repo.git("switch", "-q", "main")
+    adv_dir = tmp_path / "adv"
+    adv_dir.mkdir()
+    advance_origin(repo, adv_dir, {"src/conflict.py": "VALUE = 1\n"})
+
+    monkeypatch.setattr(
+        phases,
+        "run_agent",
+        lambda *_a, **_k: phases.AgentReport(added=True),
+    )
+
+    folders_ok = RunFolders(tmp_path / "run-ok")
+    _prepare(job_world, folders_ok, target)
+    resolving = ModelFake()
+    resolving.answer(
+        ConflictResolution(
+            resolved=True,
+            files=(ResolvedConflictFile(path="src/conflict.py", content="VALUE = 3\n"),),
+        )
+    )
+    phases.agent_implement(folders_ok, phases.AgentTools(resolving, WINDOW, install_hooks=False))
+    outcome_ok = phases.read_implement_outcome(folders_ok)
+    assert outcome_ok.kind is phases.OutcomeKind.DONE
+    checkout_ok = Path(
+        phases.AgentInput.model_validate_json(
+            (folders_ok.work / "input.json").read_text(encoding="utf-8")
+        ).checkout
+    )
+    assert (checkout_ok / "src/conflict.py").read_text(encoding="utf-8") == "VALUE = 3\n"
+
+    folders_stop = RunFolders(tmp_path / "run-stop")
+    _prepare(job_world, folders_stop, target)
+    unsettled = ModelFake()
+    unsettled.answer(ConflictResolution(resolved=False, reason="unsettled"))
+    phases.agent_implement(folders_stop, phases.AgentTools(unsettled, WINDOW, install_hooks=False))
+    outcome_stop = phases.read_implement_outcome(folders_stop)
+    assert outcome_stop.kind is phases.OutcomeKind.STOPPED
+    assert outcome_stop.stop is not None
+    assert outcome_stop.stop.failure_class is FailureClass.CONFLICT

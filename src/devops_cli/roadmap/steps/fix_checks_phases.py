@@ -39,7 +39,7 @@ GitHub credential, so only `--phase agent` installs the git hooks of the reposit
 from __future__ import annotations
 
 import tempfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -102,7 +102,14 @@ from devops_cli.roadmap.phases.publish import (
     merged_workflows,
     publish_patch,
 )
-from devops_cli.roadmap.phases.rebase import holds, rebase_or_abort
+from devops_cli.roadmap.phases.rebase import (
+    ConflictResolution,
+    ConflictResolver,
+    ConflictSide,
+    holds,
+    rebase_or_abort,
+    resolve_stop_with_model,
+)
 from devops_cli.roadmap.steps.fix_checks import (
     FixChecksReport,
     FixRound,
@@ -387,10 +394,30 @@ def agent_phase(folders: RunFolders, repair: Repair, *, install_hooks: bool) -> 
     inputs = AgentInput.model_validate_json(inputs_file.read_text(encoding="utf-8"))
     path = Path(inputs.checkout)
     default = default_branch(path, operation=_OPERATION)
-    rebased = rebase_or_abort(path, inputs.onto, operation=_OPERATION) if inputs.onto else None
+    resolver: ConflictResolver | None = None
+    if repair.conflict_model is not None:
+        loader = repair.conflict_model
+
+        def _resolve(conflicts: Sequence[ConflictSide], scope: str) -> ConflictResolution | None:
+            model, window = loader(inputs.item)
+            return resolve_stop_with_model(model, conflicts, scope, row=_TASK, window=window)
+
+        resolver = _resolve
+    rebased = (
+        rebase_or_abort(
+            path, inputs.onto, operation=_OPERATION, issue=inputs.item, resolver=resolver, row=_TASK
+        )
+        if inputs.onto
+        else None
+    )
     if rebased is not None and rebased.reason:
         outcome = AgentOutcome(
-            kind=OutcomeKind.STOPPED, result=FixChecksResult.STOPPED, reason=rebased.reason
+            kind=OutcomeKind.STOPPED,
+            result=FixChecksResult.STOPPED,
+            reason=rebased.reason,
+            failure=FailureClass.CONFLICT.value
+            if rebased.conflict
+            else FailureClass.CI_INFRA.value,
         )
     else:
         report = repair.agent(
@@ -734,6 +761,10 @@ def job_repair(repo: str) -> Repair:
         session = get_github_session()
         return session.login, session.commit_email
 
+    def conflict_model(item: int) -> tuple[Any, int]:
+        window = load_settings().ai.for_task(_TASK).context_window
+        return task_model_for_item(_TASK, item=item), window
+
     return Repair(
         checkout=checkout,
         agent=agent,
@@ -741,6 +772,7 @@ def job_repair(repo: str) -> Repair:
         author=author,
         workflows=merged_workflows,
         scratch=_runs(),
+        conflict_model=conflict_model,
     )
 
 
