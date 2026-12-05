@@ -14,6 +14,7 @@ import pytest
 from devops_cli.config.constants import (
     CONST_GITHUB_APP_PRIVATE_KEY_ENV,
     CONST_OPENSPEC_CONFIG_PATH,
+    CONST_ROADMAP_ONBOARD_ISSUE_END_MARKER,
     CONST_ROADMAP_ONBOARD_ISSUE_MARKER,
     CONST_ROADMAP_REFINE_END_MARKER,
     CONST_ROADMAP_REFINE_START_MARKER,
@@ -23,13 +24,14 @@ from devops_cli.config.settings import load_settings
 from devops_cli.core.process import github_token
 from devops_cli.github.onboard.model import RowState
 from devops_cli.github.onboard.service_onboard import (
+    _session_issue_runner,
     run_onboard_for_repo,
     run_onboard_managed_repos,
 )
 from devops_cli.github.session import get_github_session, reset_github_session
 from devops_cli.roadmap.run import NO_MODEL_ROWS, run_due_jobs
 from devops_cli.roadmap.stores.store import encode_job_record, with_record
-from tests.support.fakes.github import github_json
+from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.github_repository import (
     APP_SETTINGS,
@@ -579,3 +581,160 @@ def test_the_write_pass_keeps_a_differing_file_that_the_repository_owns(
     branch = state.commits[state.refs[TEMPLATE_BRANCH]]
     assert branch[".pre-commit-config.yaml"] == "repos: [own]\n"
     assert result.kept_files == (".pre-commit-config.yaml",)
+
+
+def test_open_fence_in_rendered_report_with_record_sends_no_second_write(
+    onboard_github: OnboardHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An open code fence in the rendered report is closed before comparing so a round with an
+    existing record does not re-PATCH the issue (#8221)."""
+    from devops_cli.github.onboard import service_onboard
+
+    open_report = f"{CONST_ROADMAP_ONBOARD_ISSUE_MARKER}\n\n```yaml\na: 1\n"
+    monkeypatch.setattr(
+        service_onboard, "_render_onboarding_issue", lambda *args, **kwargs: open_report
+    )
+    session = get_github_session()
+    settings = load_settings()
+    first = run_onboard_for_repo(
+        REPO, session=session, settings=settings, workdir=onboard_github.workdir
+    )
+    assert first.issue_number is not None
+    issue = onboard_github.state.issues[first.issue_number - 1]
+    issue["body"] = with_record(open_report, encode_job_record({}, _RECORD))
+    onboard_github.api.sent.clear()
+
+    second = run_onboard_for_repo(
+        REPO, session=session, settings=settings, workdir=onboard_github.workdir
+    )
+
+    assert (second.issue_number, second.issue_action) == (first.issue_number, "none")
+    assert onboard_github.writes() == []
+
+
+def test_record_mark_added_after_listing_survives_changed_report_write(
+    onboard_github: OnboardHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A record mark written by another writer between listing and write survives the PATCH (#8221)."""
+    from devops_cli.github.onboard import service_onboard
+
+    session = get_github_session()
+    settings = load_settings()
+    first = run_onboard_for_repo(
+        REPO, session=session, settings=settings, workdir=onboard_github.workdir
+    )
+    assert first.issue_number is not None
+    issue = onboard_github.state.issues[first.issue_number - 1]
+    onboard_github.state.onboard(release_flow=True)
+    onboard_github.state.commits[onboard_github.state.refs["main"]].pop(CONST_OPENSPEC_CONFIG_PATH)
+
+    real_find = service_onboard._find_open_onboarding_issue
+
+    def find_and_race(sess: Any, repo: str) -> dict[str, Any] | None:
+        listed = real_find(sess, repo)
+        if listed is not None:
+            issue["body"] = with_record(
+                issue["body"], encode_job_record({}, {**_RECORD, "stage.pr": "99"})
+            )
+        return listed
+
+    monkeypatch.setattr(service_onboard, "_find_open_onboarding_issue", find_and_race)
+    onboard_github.api.sent.clear()
+
+    updated = run_onboard_for_repo(
+        REPO, session=session, settings=settings, workdir=onboard_github.workdir
+    )
+
+    assert updated.issue_action == "updated"
+    patches = _patch_json(onboard_github, f"/issues/{first.issue_number}")
+    assert len(patches) == 1
+    assert '"stage.pr": "99"' in patches[0]["body"]
+
+
+def test_person_text_below_report_survives_changed_report(
+    onboard_github: OnboardHarness,
+) -> None:
+    """Text added by a person between the end marker and the first job block stays in the body
+    when the report changes (#8221)."""
+    session = get_github_session()
+    settings = load_settings()
+    first = run_onboard_for_repo(
+        REPO, session=session, settings=settings, workdir=onboard_github.workdir
+    )
+    assert first.issue_number is not None
+    issue = onboard_github.state.issues[first.issue_number - 1]
+    old_report = issue["body"]
+    assert CONST_ROADMAP_ONBOARD_ISSUE_END_MARKER in old_report
+    onboard_github.state.onboard(release_flow=True)
+    onboard_github.state.commits[onboard_github.state.refs["main"]].pop(CONST_OPENSPEC_CONFIG_PATH)
+    person_line = "Person note: keep this line above the refine section."
+    issue["body"] = with_record(
+        f"{old_report.rstrip()}\n\n{person_line}\n\n{_REFINE_SECTION}",
+        encode_job_record({}, _RECORD),
+    )
+    onboard_github.api.sent.clear()
+
+    updated = run_onboard_for_repo(
+        REPO, session=session, settings=settings, workdir=onboard_github.workdir
+    )
+
+    assert updated.issue_action == "updated"
+    patches = _patch_json(onboard_github, f"/issues/{first.issue_number}")
+    assert len(patches) == 1
+    written_body = patches[0]["body"]
+    assert written_body.index(CONST_ROADMAP_ONBOARD_ISSUE_END_MARKER) < written_body.index(
+        person_line
+    )
+    assert written_body.index(person_line) < written_body.index(CONST_ROADMAP_REFINE_START_MARKER)
+
+
+def test_open_issue_without_end_marker_migrates_with_end_marker_on_changed_report(
+    onboard_github: OnboardHarness,
+) -> None:
+    """An open onboarding issue created before the end marker migrates to include it on the next
+    changed report (#8221)."""
+    session = get_github_session()
+    settings = load_settings()
+    first = run_onboard_for_repo(
+        REPO, session=session, settings=settings, workdir=onboard_github.workdir
+    )
+    assert first.issue_number is not None
+    issue = onboard_github.state.issues[first.issue_number - 1]
+    legacy_report = issue["body"].replace(f"\n\n{CONST_ROADMAP_ONBOARD_ISSUE_END_MARKER}", "")
+    assert CONST_ROADMAP_ONBOARD_ISSUE_END_MARKER not in legacy_report
+    issue["body"] = with_record(
+        f"{legacy_report.rstrip()}\n\n{_REFINE_SECTION}", encode_job_record({}, _RECORD)
+    )
+    onboard_github.state.onboard(release_flow=True)
+    onboard_github.state.commits[onboard_github.state.refs["main"]].pop(CONST_OPENSPEC_CONFIG_PATH)
+    onboard_github.api.sent.clear()
+
+    updated = run_onboard_for_repo(
+        REPO, session=session, settings=settings, workdir=onboard_github.workdir
+    )
+
+    assert updated.issue_action == "updated"
+    patches = _patch_json(onboard_github, f"/issues/{first.issue_number}")
+    assert len(patches) == 1
+    written_body = patches[0]["body"]
+    assert CONST_ROADMAP_ONBOARD_ISSUE_END_MARKER in written_body
+    assert written_body.index(CONST_ROADMAP_ONBOARD_ISSUE_END_MARKER) < written_body.index(
+        CONST_ROADMAP_REFINE_START_MARKER
+    )
+
+
+def test_session_runner_translates_github_operation_error_to_nonzero_exit(
+    github_api: GitHubApiFake,
+) -> None:
+    """`_session_issue_runner` converts `GitHubOperationError` to exit 1 with HTTP stderr."""
+    github_api.route(
+        "PATCH",
+        f"/repos/{REPO}/issues/999",
+        github_json({"message": "Not Found"}, status=404),
+    )
+    runner = _session_issue_runner(get_github_session())
+    result = runner(
+        ["api", "-X", "PATCH", f"repos/{REPO}/issues/999"],
+        input='{"body": "updated"}',
+    )
+    assert (result.returncode, f"repos/{REPO}/issues/999" in result.stderr) == (1, True)

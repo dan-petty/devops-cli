@@ -3,6 +3,8 @@ only, and maintains one marker-identified onboarding issue per repository."""
 
 from __future__ import annotations
 
+import json
+import subprocess
 import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -13,18 +15,21 @@ from devops_cli.config.constants import (
     CONST_GITHUB_APP_ONBOARD_TOKEN_PERMISSIONS,
     CONST_OPENSPEC_CONFIG_PATH,
     CONST_OPENSPEC_SPECS_DIR,
+    CONST_ROADMAP_ONBOARD_ISSUE_END_MARKER,
     CONST_ROADMAP_ONBOARD_ISSUE_MARKER,
     CONST_ROADMAP_ONBOARD_ISSUE_TITLE,
 )
 from devops_cli.config.defaults import DEFAULT_GH_REST_PER_PAGE
 from devops_cli.core.process import token_permissions_scope
+from devops_cli.exceptions import GitHubOperationError
 from devops_cli.github.onboard.model import OnboardOptions, OnboardReport, PersonStep, Row, RowState
 from devops_cli.github.onboard.run import onboard_repository
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.body_hash import block_marker_spans
 from devops_cli.roadmap.stores.comment_registry import CommentJob, CommentKind, JobComment
+from devops_cli.roadmap.stores.github_store import GhRunner, GitHubRoadmapStore
 from devops_cli.roadmap.stores.job_comments import post_client_job_comment
-from devops_cli.roadmap.stores.store import record_block, split_record, with_record
+from devops_cli.roadmap.stores.store import closed_body, split_record
 from devops_cli.security.sanitizer import mask_secrets
 
 if TYPE_CHECKING:
@@ -138,7 +143,8 @@ def _render_onboarding_issue(
         lines.extend(["", "## Person steps"])
         for index, step in enumerate(steps, start=1):
             lines.append(f"{index}. {step.text} ({step.document})")
-    return mask_secrets("\n".join(lines) + "\n", syntax="data")
+    masked = mask_secrets("\n".join(lines) + "\n", syntax="data")
+    return f"{closed_body(masked).rstrip()}\n\n{CONST_ROADMAP_ONBOARD_ISSUE_END_MARKER}\n"
 
 
 def _find_open_onboarding_issue(session: GitHubSession, repo: str) -> dict[str, Any] | None:
@@ -200,42 +206,85 @@ def _apply_and_recheck(
     return final_report, tuple(missing), tuple(kept_files)
 
 
-def _own_text_and_job_blocks(body: str) -> tuple[str, str]:
-    """The text of the onboard job in `body`, which holds no record block, and the text after it:
-    `body` from its first job block on, empty when `body` holds no job block (#7967). Refine and
-    the alternatives job write their blocks at the end of the body, after the text of this job."""
+def _split_report_and_tail(body: str) -> tuple[str, str, bool]:
+    """Split `body` (without its roadmap record) into the onboard report text, everything after
+    it (person notes and job blocks), and whether `CONST_ROADMAP_ONBOARD_ISSUE_END_MARKER`
+    marked the boundary (#8221). Open issues without an end marker fall back to the first job
+    block (#7967)."""
+    if CONST_ROADMAP_ONBOARD_ISSUE_END_MARKER in body:
+        before, marker, after = body.partition(CONST_ROADMAP_ONBOARD_ISSUE_END_MARKER)
+        return f"{before}{marker}", after.lstrip("\r\n"), True
     spans = block_marker_spans(body)
     cut = spans[0][1] if spans else len(body)
-    return body[:cut], body[cut:]
+    return body[:cut], body[cut:].lstrip("\r\n"), False
+
+
+def _normalize_rendered_report(rendered: str) -> tuple[str, str]:
+    """Return `(report_without_end, report_with_end)` with any open fenced code block closed
+    before the end marker (#8221)."""
+    if CONST_ROADMAP_ONBOARD_ISSUE_END_MARKER in rendered:
+        before_end = rendered.partition(CONST_ROADMAP_ONBOARD_ISSUE_END_MARKER)[0]
+        closed = closed_body(before_end).rstrip()
+    else:
+        closed = closed_body(rendered).rstrip()
+    return closed, f"{closed}\n\n{CONST_ROADMAP_ONBOARD_ISSUE_END_MARKER}\n"
+
+
+def _session_issue_runner(session: GitHubSession) -> GhRunner:
+    """Adapt `GitHubSession.rest` to the `GhRunner` protocol used by `GitHubRoadmapStore`."""
+
+    def run(
+        args: list[str],
+        *,
+        input: str | None = None,
+        check: bool = False,
+        quiet: bool = True,
+    ) -> subprocess.CompletedProcess[str]:
+        del check, quiet
+        method, endpoint = (
+            ("PATCH", args[3]) if len(args) >= 4 and args[1] == "-X" else ("GET", args[1])
+        )
+        payload = json.loads(input) if input else None
+        try:
+            answer = session.rest(method, f"/{endpoint.lstrip('/')}", body=payload)
+        except GitHubOperationError as exc:
+            status = getattr(exc, "status_code", None)
+            stderr = f"gh: HTTP {status}" if status else str(exc)
+            return subprocess.CompletedProcess(args, 1, "", stderr)
+        return subprocess.CompletedProcess(args, 0, json.dumps(answer), "")
+
+    return run
 
 
 def _sync_onboarding_issue(
     session: GitHubSession, repo: str, rendered: str
 ) -> tuple[int, Literal["none", "created", "updated"]]:
-    """Create the single marker-identified onboarding issue with the text `rendered`, or write
-    `rendered` in the open one when the text of the job there differs.
-
-    Intake and refine write the roadmap record and their blocks in the body of the issue. The job
-    compares and replaces only its own text, and the write keeps the job blocks and the record.
-    So a round with unchanged text sends no write, and refine does not judge the item again
-    (#7967)."""
+    """Create the single marker-identified onboarding issue with `rendered`, or update it through
+    `GitHubRoadmapStore.write_issue_body` when its report text differs (#7967, #8221)."""
+    body_only, report_with_end = _normalize_rendered_report(rendered)
     existing = _find_open_onboarding_issue(session, repo)
     if existing is None:
         created = session.rest(
             "POST",
             f"/repos/{repo}/issues",
-            body={"title": CONST_ROADMAP_ONBOARD_ISSUE_TITLE, "body": rendered, "labels": []},
+            body={
+                "title": CONST_ROADMAP_ONBOARD_ISSUE_TITLE,
+                "body": report_with_end,
+                "labels": [],
+            },
         )
         return int(created["number"]), "created"
     number = int(existing["number"])
-    live, held = split_record(str(existing.get("body") or ""), issue=f"{repo}#{number}")
-    own_text, job_blocks = _own_text_and_job_blocks(live)
-    if own_text.strip() == rendered.strip():
+    live, _ = split_record(str(existing.get("body") or ""), issue=f"{repo}#{number}")
+    own_text, tail, has_end = _split_report_and_tail(live)
+    expected = report_with_end if has_end else body_only
+    if own_text.strip() == expected.strip():
         return number, "none"
-    # The job blocks follow one empty line, as refine writes its section.
-    text = f"{rendered.rstrip()}\n\n{job_blocks}" if job_blocks else rendered
-    body = with_record(text, record_block(held, {}, number=number))
-    session.rest("PATCH", f"/repos/{repo}/issues/{number}", body={"body": body})
+    # Keep person notes and job blocks after the end marker with one blank line separator.
+    next_body = f"{report_with_end.rstrip()}\n\n{tail}" if tail else report_with_end
+    GitHubRoadmapStore(
+        repo, runner=_session_issue_runner(session), session=session
+    ).write_issue_body(number, next_body)
     return number, "updated"
 
 
