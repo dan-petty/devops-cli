@@ -87,3 +87,33 @@ def test_admission_policy_requires_batch_priority_class() -> None:
         and "has(object.spec.template.spec.priorityClassName)" in expr
         for expr in expressions
     )
+
+
+def test_admission_policy_refuses_workflow_pod_label_and_templates_omit_it() -> None:
+    """`roadmap-service-jobs` refuses `workflows.argoproj.io/workflow` on Job pod templates (#7412)."""
+    docs = _load_yaml_docs("roadmap-service/admissionpolicy.yaml")
+    policy = next(
+        d
+        for d in docs
+        if d["kind"] == "ValidatingAdmissionPolicy"
+        and d["metadata"]["name"] == "roadmap-service-jobs"
+    )
+    matching_rules = [
+        rule
+        for rule in policy["spec"]["validations"]
+        if '!("workflows.argoproj.io/workflow" in object.spec.template.metadata.labels)'
+        in rule["expression"]
+    ]
+    assert len(matching_rules) == 1
+    assert "workflows.argoproj.io/workflow" in matching_rules[0]["message"]
+
+    for rel_path in (
+        "cronjob-runner.yaml",
+        "cronjob-stage.yaml",
+        "roadmap-service/cronjob-planner-run.yaml",
+    ):
+        cronjob = _load_yaml(rel_path)
+        labels = (
+            cronjob["spec"]["jobTemplate"]["spec"]["template"].get("metadata", {}).get("labels", {})
+        )
+        assert "workflows.argoproj.io/workflow" not in labels, rel_path
