@@ -630,8 +630,14 @@ ROADMAP_ROW_SECONDS = Instrument(
     "Seconds that a roadmap row took to run, one sample for each run, by repo, row and result: "
     "success, error or stopped, and by lane in a round of the Service. A row that is not due, "
     "that the failure ledger suspends, or that a clone failure keeps from running adds no "
-    "sample. One repository adds at most 51 series: 17 rows and 3 results, because the default "
+    "sample. One repository adds at most 54 series: 18 rows and 3 results, because the default "
     "lane of a row has the name of the row",
+)
+ROADMAP_P0_INFLOW_TOTAL = Instrument(
+    "devops_cli_roadmap_p0_inflow_total",
+    InstrumentKind.COUNTER,
+    "1",
+    "P0 roadmap items raised or placed by source (`intake`, `inherit`, `incident` or `person`) (#5510).",
 )
 ROADMAP_ROW_QUEUE_ITEMS = Instrument(
     "devops_cli_roadmap_row_queue_items",
@@ -1104,6 +1110,7 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     ROADMAP_PERSON_CAUSE_OUTFLOW_TOTAL,
     ROADMAP_PERSON_CAUSE_AGE,
     ROADMAP_ROW_SECONDS,
+    ROADMAP_P0_INFLOW_TOTAL,
     ROADMAP_ROW_QUEUE_ITEMS,
     ROADMAP_ROW_INTERVAL_SECONDS,
     ROADMAP_STEP_SECONDS,
@@ -1328,6 +1335,7 @@ __all__ = [
     "ROADMAP_ITEM_AGE",
     "ROADMAP_JEV_COMPLETENESS_TOTAL",
     "ROADMAP_OLDEST_ITEM",
+    "ROADMAP_P0_INFLOW_TOTAL",
     "ROADMAP_PAGE_FETCHES_TOTAL",
     "ROADMAP_PERSON_CAUSE_AGE",
     "ROADMAP_PERSON_CAUSE_INFLOW_TOTAL",

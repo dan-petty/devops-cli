@@ -1142,6 +1142,8 @@ DEFAULT_ROADMAP_RELEASE_COMMENTS_INTERVAL_MINUTES: int = 11
 # plan pull request that is still open, so it is due more often than the stage row (37) and less
 # often than every tick.
 DEFAULT_ROADMAP_CLEANUP_INTERVAL_MINUTES: int = 11
+# How often the blocker priority inheritance row runs on its own cadence (#5510).
+DEFAULT_ROADMAP_INHERIT_INTERVAL_MINUTES: int = 11
 # How often the onboard row checks managed repositories for missing project dependencies (#4664).
 DEFAULT_ROADMAP_ONBOARD_INTERVAL_MINUTES: int = 241
 # The tokens that the inputs of one implementation step may hold: the step's instructions, the

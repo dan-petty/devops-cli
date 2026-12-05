@@ -13,6 +13,7 @@ from devops_cli.commands.roadmap_step_fix_conflict import fix_conflict_cmd
 from devops_cli.commands.roadmap_step_grade_check import grade_check_cmd
 from devops_cli.commands.roadmap_step_infra_apply import infra_apply_cmd
 from devops_cli.commands.roadmap_step_infra_plan import infra_plan_cmd
+from devops_cli.commands.roadmap_step_inherit import inherit_cmd
 from devops_cli.commands.roadmap_step_open import open_cmd
 from devops_cli.commands.roadmap_step_pages_health import pages_health_cmd
 from devops_cli.commands.roadmap_step_ready import ready_cmd
@@ -28,6 +29,7 @@ step_app.command("fix-conflict", help=HELP.roadmap.step_fix_conflict)(fix_confli
 step_app.command("grade-check", help=HELP.roadmap.step_grade_check)(grade_check_cmd)
 step_app.command("infra-apply", help=HELP.roadmap.step_infra_apply)(infra_apply_cmd)
 step_app.command("infra-plan", help=HELP.roadmap.step_infra_plan)(infra_plan_cmd)
+step_app.command("inherit", help=HELP.roadmap.step_inherit)(inherit_cmd)
 step_app.command("open", help=HELP.roadmap.step_open)(open_cmd)
 step_app.command("pages-health", help=HELP.roadmap.step_pages_health)(pages_health_cmd)
 step_app.command("ready", help=HELP.roadmap.step_ready)(ready_cmd)

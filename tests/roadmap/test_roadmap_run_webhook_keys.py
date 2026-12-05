@@ -37,8 +37,8 @@ _ROWS = tuple(row.name for row in DEFAULT_DUE_TABLE)
     ("action", "due"),
     [
         ("edited", {"refine", "retitle"}),
-        ("labeled", {"refine", "stage", "implement"}),
-        ("unlabeled", {"refine", "stage", "implement"}),
+        ("labeled", {"refine", "stage", "implement", "inherit"}),
+        ("unlabeled", {"refine", "stage", "implement", "inherit"}),
         ("closed", {"stage", "implement", "cleanup"}),
         ("assigned", set()),
     ],

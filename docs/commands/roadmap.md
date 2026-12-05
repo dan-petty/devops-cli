@@ -763,6 +763,22 @@ devops roadmap step infra-plan [OPTIONS]
 | `--playbook` | `string` | `site.yaml` | The playbook, as a path from the repo root, such as ansible/playbooks/site.yaml. |
 | `--dry-run` | `boolean` | - | Make no network request and change nothing. |
 
+### `devops roadmap step inherit`
+
+**Raise priority of open blockers across blocked-by chains (#5510).**
+
+```bash
+devops roadmap step inherit [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--confirm` | `boolean` | - | Apply inherited priority labels and record marks. |
+| `--dry-run` | `boolean` | - | Make no write or network request and print planned raises. |
+
 ### `devops roadmap step open`
 
 **Open, update, or recover the draft pull request of an item (#5020).**

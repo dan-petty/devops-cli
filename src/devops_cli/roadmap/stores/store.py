@@ -559,6 +559,13 @@ class SplitRecordKey(StrEnum):
     DECLINED = "split.declined"
 
 
+class InheritRecordKey(StrEnum):
+    """Job record keys written by `devops roadmap step inherit` (#5510)."""
+
+    SOURCE = "inherit.source"
+    AT = "inherit.at"
+
+
 JobRecord = dict[
     ItemField
     | RefineRecordKey
@@ -574,7 +581,8 @@ JobRecord = dict[
     | FixConflictRecordKey
     | ClaimRecordKey
     | ResolveRecordKey
-    | SplitRecordKey,
+    | SplitRecordKey
+    | InheritRecordKey,
     str | None,
 ]
 
@@ -1027,6 +1035,7 @@ _JOB_RECORD_KEYS = frozenset(
         *ClaimRecordKey,
         *ResolveRecordKey,
         *SplitRecordKey,
+        *InheritRecordKey,
     )
 )
 
@@ -1758,6 +1767,11 @@ def reset_roadmap_store() -> None:
     _INSTALLED_STORE_FACTORY = None
 
 
+def has_installed_roadmap_store() -> bool:
+    """Whether `install_roadmap_store` has installed an in-process store factory."""
+    return _INSTALLED_STORE_FACTORY is not None
+
+
 def get_roadmap_store(
     repo: str, *, runner: GhRunner | None = None, listing: IncrementalListing | None = None
 ) -> RoadmapStore:
@@ -1799,6 +1813,7 @@ __all__ = [
     "GitHubState",
     "ImplementRecordKey",
     "ImplementResult",
+    "InheritRecordKey",
     "IntakeReads",
     "IntakeRecordKey",
     "IssueComment",
@@ -1831,6 +1846,7 @@ __all__ = [
     "field_values",
     "find_milestone",
     "get_roadmap_store",
+    "has_installed_roadmap_store",
     "install_roadmap_store",
     "item_of",
     "milestone_edits",

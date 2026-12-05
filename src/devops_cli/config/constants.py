@@ -4221,6 +4221,12 @@ CONST_ROADMAP_CLEANUP_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (
     ("webhook", "issues", "closed"),
     ("webhook", "pull_request", "closed"),
 )
+# The webhook events that make the inherit row due (#5510): a label change may change an item's
+# priority and re-evaluate blocker inheritance.
+CONST_ROADMAP_INHERIT_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (
+    ("webhook", "issues", "labeled"),
+    ("webhook", "issues", "unlabeled"),
+)
 # The webhook events that a delivery runs the watch row for (#4413): a new head or a review of a
 # staged pull request, and a finished check suite of one.
 CONST_ROADMAP_WATCH_WEBHOOK_EVENTS: Final[frozenset[str]] = frozenset(

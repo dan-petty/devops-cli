@@ -373,6 +373,7 @@ def test_the_implement_row_is_due_on_the_status_lane_by_its_interval_and_by_no_h
 
     fresh = {
         "metrics": NOW - timedelta(minutes=1),
+        "inherit": NOW - timedelta(minutes=1),
         "watch": NOW - timedelta(minutes=1),
         "stage": NOW - timedelta(minutes=1),
         "cleanup": NOW - timedelta(minutes=1),
@@ -401,6 +402,7 @@ def test_the_implement_row_is_due_on_the_status_lane_by_its_interval_and_by_no_h
             "redeliver",
             "onboard",
             "incident",
+            "inherit",
             "github_status",
             "cloudflare_status",
         ),
@@ -461,6 +463,7 @@ def test_each_lanes_success_stays_in_schedule_json_when_their_rounds_interleave(
             "redeliver",
             "onboard",
             "incident",
+            "inherit",
             "github_status",
             "cloudflare_status",
         ),
@@ -480,6 +483,7 @@ def test_each_lanes_success_stays_in_schedule_json_when_their_rounds_interleave(
             "redeliver": NOW.isoformat(),
             "onboard": NOW.isoformat(),
             "incident": NOW.isoformat(),
+            "inherit": NOW.isoformat(),
             "github_status": NOW.isoformat(),
             "cloudflare_status": NOW.isoformat(),
         },

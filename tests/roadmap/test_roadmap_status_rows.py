@@ -64,6 +64,7 @@ STATUS_ROW_NAMES = (
     "redeliver",
     "onboard",
     "incident",
+    "inherit",
     "github_status",
     "cloudflare_status",
 )
@@ -172,6 +173,7 @@ def test_source_failed_github_status_read_counts_an_error_for_its_row_only(
             "redeliver": (1, 0),
             "onboard": (1, 0),
             "incident": (1, 0),
+            "inherit": (1, 0),
             "github_status": (0, 1),
             "cloudflare_status": (1, 0),
         },

@@ -156,11 +156,11 @@ def test_routed_lanes_selects_only_lanes_whose_batch_keys_declare_the_key() -> N
         routed_lanes(("webhook", "issues", "labeled"), grouped, groups),
     ) == (
         ("intake",),
-        ("implement", "stage", "refine"),
+        ("implement", "stage", "inherit", "refine"),
         ("implement", "stage", "cleanup"),
         ("implement", "stage", "cleanup"),
         (),
-        ("implement", "stage", "model"),
+        ("implement", "stage", "inherit", "model"),
     )
 
 
@@ -180,6 +180,6 @@ def test_lanes_to_wake_filters_by_batch_keys_and_due_stamp() -> None:
     ) == (
         ("refine",),
         ("retitle", "refine"),
-        ("implement", "refine"),
+        ("implement", "inherit", "refine"),
         ("model",),
     )
