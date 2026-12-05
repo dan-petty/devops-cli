@@ -502,7 +502,15 @@ def _agent_outcome(inputs: AgentInput, tools: AgentTools) -> ImplementOutcome:
     try:
         taken: tuple[str, ...] = ()
         if inputs.rebase:
-            rebased = rebase_or_abort(path, inputs.onto, operation=GIT_OPERATION)
+            rebased = rebase_or_abort(
+                path,
+                inputs.onto,
+                operation=GIT_OPERATION,
+                model=tools.model,
+                issue=inputs.item,
+                row=_ROW,
+                window=tools.window,
+            )
             if rebased.reason:
                 stop = StopFacts(
                     step=step,

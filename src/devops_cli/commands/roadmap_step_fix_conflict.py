@@ -110,8 +110,18 @@ def _run(
             else:
                 require_runner(target)
         if phase is RunPhase.ALL or (not confirm and phase is RunPhase.PREPARE):
+            loader = None
+            if confirm:
+                from devops_cli.roadmap.steps.fix_conflict_phases import job_conflict_model
+
+                loader = job_conflict_model
             return run_fix_conflict(
-                get_roadmap_store(target), target, pull, head=head, confirm=confirm
+                get_roadmap_store(target),
+                target,
+                pull,
+                head=head,
+                confirm=confirm,
+                model_loader=loader,
             )
         # The command refuses a confirmed phase with no `--work`, so a phase with no run folder is a
         # plan: `agent` and `publish` of a plan do nothing.
@@ -129,6 +139,7 @@ def _phase(
     from devops_cli.roadmap.phases.files import RunFolders
     from devops_cli.roadmap.steps.fix_conflict_phases import (
         agent_phase,
+        job_conflict_model,
         prepare_phase,
         publish_phase,
     )
@@ -136,7 +147,7 @@ def _phase(
 
     folders = RunFolders(work)
     if phase is RunPhase.AGENT:
-        agent_phase(folders)
+        agent_phase(folders, model_loader=job_conflict_model)
         return None
     store = get_roadmap_store(target)
     client = get_github_session().client
