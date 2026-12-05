@@ -5,9 +5,9 @@ Kind: manifests.
 - [x] 1.1 In `k8s/devops/configmap.yaml`, add a comment that names Service `loki` in namespace `logging` on TCP 3100, and under it the key `loki.url: http://loki.logging.svc.cluster.local:3100` after `grafana.url` (`k8s/devops/configmap.yaml:156-161`). Add the same comment and the same key to `k8s/devops/configmap-sandbox.yaml`, which is the credential-free copy of the same configuration.
   - Verification: `$ test "$(kubectl kustomize k8s/devops | grep -c 'url: http://loki.logging.svc.cluster.local:3100')" = 2`
 - [x] 1.2 Run the ConfigMap cases that load the two committed files and compare the sandbox copy with the base.
-  - Verification: `$ uv run devops ci test tests/k8s/test_k8s_configmap.py`
+  - Verification: `$ uv run pytest tests/k8s/test_k8s_configmap.py`
 - [x] 1.3 Run the manifest check row over the changed base.
-  - Verification: `$ uv run devops ci --check --only kube-linter`
+  - Verification: `$ uv run pre-commit run kube-linter --hook-stage manual --all-files`
 
 ## 2. The label rule refuses grade-check
 
@@ -17,7 +17,7 @@ Kind: manifests.
   - Verification: `$ test "$(grep -c 'grade-check' k8s/devops/roadmap-service/admissionpolicy.yaml)" -ge 3`
   - Verification: `$ uv run python -c 'import yaml; from cel_expr_python import cel; docs=[d for d in yaml.safe_load_all(open("k8s/devops/roadmap-service/admissionpolicy.yaml")) if d]; env=cel.NewEnv(variables={k: cel.Type.DYN for k in ("object","oldObject","request","variables")}); [env.compile(v["expression"]) for d in docs for v in d.get("spec",{}).get("validations",[])]'` (it compiles each rule of the policy, and it fails on an unbalanced parenthesis)
 - [x] 2.2 Run the manifest check row over the changed policy.
-  - Verification: `$ uv run devops ci --check --only kube-linter`
+  - Verification: `$ uv run pre-commit run kube-linter --hook-stage manual --all-files`
 
 ## 3. The cluster document names what a cluster Job reaches
 
@@ -26,7 +26,7 @@ Kind: documents.
 - [x] 3.1 Replace the last sentence of the paragraph of `docs/CLUSTER.md:9` (`Commands that need Qdrant, Prometheus, Grafana, Argo CD or a repository checkout do not run there yet.`) with the one line that the design gives, which names Qdrant on TCP 6333 for each Job but the planner run Job, Prometheus on TCP 9090 for the pod of CronJob `openrouter-reconcile`, Loki only through an egress rule, today the grade-check pods, Grafana and Argo CD for no Job, and a repository checkout in the planner run Job alone. Keep the paragraph on its one line.
   - Verification: `$ ! git grep -n "Commands that need Qdrant" docs/CLUSTER.md`
 - [x] 3.2 Run the docs check row over the changed document.
-  - Verification: `$ uv run devops ci docs`
+  - Verification: `$ uv run pre-commit run docs-check --hook-stage manual --all-files`
 
 ## Workflow follow-up
 

@@ -7,6 +7,6 @@
 - **WHEN** `git grep -n "Commands that need Qdrant" docs/CLUSTER.md` runs
 - **THEN** it prints nothing and exits non-zero
 
-#### Scenario: The docs row passes
-- **WHEN** `uv run devops ci docs` runs on the corrected `docs/CLUSTER.md`
-- **THEN** the row exits 0, and each setting key and each flag that the sentence names is one that the code declares
+#### Scenario: The docs check passes
+- **WHEN** `uv run pre-commit run docs-check --hook-stage manual --all-files` runs on the corrected `docs/CLUSTER.md`
+- **THEN** the hook exits 0, and each setting key and each flag that the sentence names is one that the code declares
