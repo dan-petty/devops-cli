@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Marker-identified onboarding issue is idempotent and redacted
-When missing dependencies or person steps remain, the `onboard` row SHALL keep one open issue with `CONST_ROADMAP_ONBOARD_ISSUE_MARKER`. It SHALL compare its rendered text with the body up to the first job block, without the roadmap record, and write only if they differ. A write SHALL replace that text and keep the job blocks and the record. The row SHALL send no write when no marked issue is open, keep `not readable` states non-failing with zero writes, and redact secrets with `mask_secrets`.
+When missing dependencies or person steps remain, the `onboard` row SHALL keep one open issue with `CONST_ROADMAP_ONBOARD_ISSUE_MARKER`. It SHALL compare its rendered text with the body up to the first job block, without the record, and write only if they differ. A write SHALL replace that text and keep the job blocks and the record. The row SHALL send zero writes when every row is present and no marked issue is open, keep `not readable` rows non-failing, and redact secrets with `mask_secrets`.
 
 #### Scenario: Idempotent second round and updated round
 - **WHEN** `run_onboard_for_repo` runs on an un-onboarded repo, runs a second time unchanged, and then runs after the repository's missing rows change

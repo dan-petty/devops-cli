@@ -331,6 +331,7 @@ class RepositoryState:
     template_full_name: str | int = TEMPLATE
     graphql: list[str] = field(default_factory=list)
     issues: list[dict[str, Any]] = field(default_factory=list)
+    comments: list[dict[str, Any]] = field(default_factory=list)
     _ids: itertools.count[int] = field(default_factory=lambda: itertools.count(100))
 
     def __post_init__(self) -> None:
@@ -500,6 +501,7 @@ class RepositoryState:
             ("GET", rf"{repo}/issues", self._issues),
             ("POST", rf"{repo}/issues", self._create_issue),
             ("PATCH", rf"{repo}/issues/(?P<number>\d+)", self._update_issue),
+            ("POST", rf"{repo}/issues/(?P<number>\d+)/comments", self._create_comment),
             ("GET", rf"{repo}/git/ref/heads/(?P<branch>.+)", self._ref),
             (
                 "GET",
@@ -738,6 +740,13 @@ class RepositoryState:
         }
         self.issues.append(issue)
         return github_json(issue, status=201)
+
+    def _create_comment(
+        self, found: re.Match[str], _query: Any, body: dict[str, Any]
+    ) -> httpx2.Response:
+        comment = {"id": next(self._ids), "issue": int(found["number"]), **body}
+        self.comments.append(comment)
+        return github_json(comment, status=201)
 
     def _update_issue(
         self, found: re.Match[str], _query: Any, body: dict[str, Any]

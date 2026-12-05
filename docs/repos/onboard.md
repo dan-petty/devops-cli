@@ -132,6 +132,8 @@ The Job leaves out row 12, so it does not check the hook of the Service. Without
 
 In each round, the `onboard` row of the Service reads rows 2 to 10, 12, 15 and 16 of each repository of `service.repos`. It writes only rows 8 and 9, and it keeps one onboarding issue (#4664). A row that is `not readable` stops the writes of the round.
 
+When no row is actionable and no person step stays, the round closes the marker-identified issue as completed, and it posts one comment before the close (#8233). A round whose repository holds no open marked issue sends no write. A repository whose rows drift again after a close gets a new issue.
+
 As the App, each token of the round asks for `CONST_GITHUB_APP_ONBOARD_TOKEN_PERMISSIONS`: the set of the drift check, and Issues, Pull requests and Workflows write (#7785). GitHub gives the Code Quality setup of row 4 and the bypass actors of row 10 only to Administration write. It gives the environments of rows 5 and 6 only to Environments read and Secrets read. Without them, GitHub answers 403, and the row is `not readable`. The tokens of the other rows of the Service keep their own set. The Service image holds the program `copier` for the rows that read the baseline.
 
 ## A missing dependency that a job finds
