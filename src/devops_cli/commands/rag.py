@@ -282,14 +282,13 @@ def index_kb_cmd(
 
 
 # =============================================================================
-# Command: devops ai rag query / search
+# Command: devops ai rag query
 # =============================================================================
 
 
 @app.command("query")
-@app.command("search")
 @dry_run_class("request-plan")
-def search(
+def query(
     query: Annotated[str, typer.Argument(help=HELP.rag.query)],
     project: Annotated[
         str | None,

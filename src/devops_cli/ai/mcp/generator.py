@@ -300,7 +300,10 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
     },
     ("ssh", "status"): {"allowed": frozenset({"prefix"}), "required": frozenset()},
     ("ai", "gateway", "status"): {"allowed": frozenset({"provider"}), "required": frozenset()},
-    ("ai", "gateway", "routes"): {"allowed": frozenset({"provider"}), "required": frozenset()},
+    ("ai", "gateway", "model", "info"): {
+        "allowed": frozenset({"provider"}),
+        "required": frozenset(),
+    },
     ("ai", "gateway", "probe-backend"): {
         "allowed": frozenset({"backend"}),
         "required": frozenset(),

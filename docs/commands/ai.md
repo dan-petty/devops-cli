@@ -55,22 +55,6 @@ devops ai models [OPTIONS]
 
 ---
 
-## `devops ai preload`
-
-**Preload configured model into VRAM across all configured Ollama servers.**
-
-```bash
-devops ai preload [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-
----
-
 ## `devops ai test`
 
 **Send a test prompt to verify AI provider connectivity across configured servers.**
@@ -1276,34 +1260,6 @@ devops ai rag index-kb [OPTIONS]
 | `--explain`, `-e` | `boolean` | - | Explain RAG vector embeddings, Qdrant indexing, and terminology. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
-### `devops ai rag search`
-
-**Perform semantic search across indexed workspace code and documentation.**
-
-```bash
-devops ai rag search [OPTIONS] <query>
-```
-
-**Arguments:**
-
-| Argument | Type | Required | Description |
-|---|---|---|---|
-| `<query>` | `string` | Yes | Natural language query or code search term. |
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--project`, `-p` | `string` | - | Project / repository name override. |
-| `--language`, `-l` | `string` | - | Filter or target specific programming language. |
-| `--category`, `-c` | `string` | - | Filter by category (code, docs, topics, tasks). |
-| `--top-k`, `-k` | `integer` | - | Number of results to return. The default is the `ai.rag.top_k` setting. |
-| `--min-score`, `-s` | `float` | - | Minimum similarity score (0.0 - 1.0). The default is the `ai.rag.score_threshold` setting. |
-| `--collection` | `string` | - | Target collection override. |
-| `--file`, `-f` | `string` | - | Filter by filepath glob pattern. |
-| `--explain` | `boolean` | - | Explain RAG vector embeddings, Qdrant indexing, and terminology. |
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-
 ### `devops ai rag query`
 
 **Perform semantic search across indexed workspace code and documentation.**
@@ -1701,23 +1657,6 @@ devops ai gateway status [OPTIONS]
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
-### `devops ai gateway routes`
-
-**List registered virtual models and target backend inference instances.**
-
-```bash
-devops ai gateway routes [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--gateway-url`, `-u` | `string` | - | Optional gateway base URL override. Only the configured gateway gets the AI API key. |
-| `--provider`, `-p` | `string` | - | Gateway provider: litellm. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-
 ### `devops ai gateway connect`
 
 **Find the cluster's LLM gateway NodePort, verify it answers, and configure LAN review calls.**
@@ -1854,6 +1793,31 @@ devops ai gateway render [OPTIONS]
 | `--thresholds` | `path` | - | Path to the GPU architecture thresholds YAML. |
 | `--tier-templates` | `path` | - | Directory of the Ollama tier templates. |
 | `--k8s-dir` | `path` | - | The environment tree: the Kubernetes folder of the infra repo. Default: kubernetes.dir of the project profile of the current repository, else of the one infra repo that gives it. |
+
+### `devops ai gateway model`
+
+**Inspect registered LLM Gateway model routes.**
+
+```bash
+devops ai gateway model COMMAND [ARGS]...
+```
+
+#### `devops ai gateway model info`
+
+**List registered virtual models and target backend inference instances.**
+
+```bash
+devops ai gateway model info [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--gateway-url`, `-u` | `string` | - | Optional gateway base URL override. Only the configured gateway gets the AI API key. |
+| `--provider`, `-p` | `string` | - | Gateway provider: litellm. |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
 

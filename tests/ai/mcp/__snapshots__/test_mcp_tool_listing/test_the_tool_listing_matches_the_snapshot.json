@@ -522,23 +522,7 @@
       "type": "object"
     }
   },
-  "ai_gateway_probe_backend": {
-    "description": "Directly probe health and latency of an inference backend.",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "backend": {
-          "description": "Backend to probe (e.g. ollama).",
-          "type": "string"
-        }
-      },
-      "required": [
-        "backend"
-      ],
-      "type": "object"
-    }
-  },
-  "ai_gateway_routes": {
+  "ai_gateway_model_info": {
     "description": "List registered virtual models and target backend inference instances.",
     "input_schema": {
       "additionalProperties": false,
@@ -556,6 +540,22 @@
           "description": "Gateway provider: litellm."
         }
       },
+      "type": "object"
+    }
+  },
+  "ai_gateway_probe_backend": {
+    "description": "Directly probe health and latency of an inference backend.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "backend": {
+          "description": "Backend to probe (e.g. ollama).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "backend"
+      ],
       "type": "object"
     }
   },

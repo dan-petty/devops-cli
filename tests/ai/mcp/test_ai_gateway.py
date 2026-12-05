@@ -337,13 +337,13 @@ class TestAIGatewayCLI:
     """Test suite for CLI devops ai gateway commands."""
 
     def test_routes_command_table_and_json(self, refusing_port: int) -> None:
-        """Verify 'devops ai gateway routes' executes with table and JSON formatting.
+        """Verify 'devops ai gateway model info' executes with table and JSON formatting.
 
         The gateway is down, refused through `refusing_port`, so the routes are the defaults.
         """
         gateway = ["--gateway-url", f"http://127.0.0.1:{refusing_port}"]
-        res_table = runner.invoke(gateway_cli_app, ["routes", *gateway])
-        res_json = runner.invoke(gateway_cli_app, ["routes", *gateway, "--format", "json"])
+        res_table = runner.invoke(gateway_cli_app, ["model", "info", *gateway])
+        res_json = runner.invoke(gateway_cli_app, ["model", "info", *gateway, "--format", "json"])
 
         parsed = json.loads(res_json.output)
         assert (
@@ -521,15 +521,15 @@ class TestFastMCPGatewayTools:
         """Verify FastMCP server exports gateway tools and resources."""
         from devops_cli.ai.mcp.server import (
             ai_gateway_failover,
+            ai_gateway_model_info,
             ai_gateway_probe_backend,
-            ai_gateway_routes,
             ai_gateway_status,
             get_ai_gateway_resource,
         )
 
         with patch("devops_cli.ai.mcp.server._run_mcp_cmd", return_value="{}") as mock_run:
             ai_gateway_status()
-            ai_gateway_routes()
+            ai_gateway_model_info()
             ai_gateway_failover("devops-coder", simulate=True)
             ai_gateway_probe_backend("ollama")
             get_ai_gateway_resource()
@@ -562,7 +562,7 @@ class TestFastMCPGatewayTools:
 
 GATEWAY_TOOL_PARAMETERS = {
     "ai_gateway_status": ["provider"],
-    "ai_gateway_routes": ["provider"],
+    "ai_gateway_model_info": ["provider"],
     "ai_gateway_probe_backend": ["backend"],
 }
 """The parameters that the MCP tools of the gateway read-only commands publish: no URL."""
@@ -574,8 +574,8 @@ CONFIGURED_TOOL_CALLS = {
         {"gateway_url": "http://example.com/v1"},
         80,
     ),
-    "routes": (
-        "ai_gateway_routes",
+    "model info": (
+        "ai_gateway_model_info",
         {},
         {"gateway_url": "http://example.com/v1"},
         80,
@@ -628,10 +628,10 @@ class TestGatewayToolsTakeNoUrlFromTheModel:
                 {"backend": "ollama", "backend_url": "http://127.0.0.1:8200/v1/sys/seal-status?x="},
                 "backend_url",
             ),
-            ("ai_gateway_routes", {"gateway_url": "https://example.org/v1"}, "gateway_url"),
+            ("ai_gateway_model_info", {"gateway_url": "https://example.org/v1"}, "gateway_url"),
             ("ai_gateway_status", {"gateway_url": "https://example.org/v1"}, "gateway_url"),
         ],
-        ids=["backend on loopback", "routes on a public host", "status on a public host"],
+        ids=["backend on loopback", "model info on a public host", "status on a public host"],
     )
     async def test_a_url_argument_is_refused_and_reaches_no_socket(
         self,
@@ -695,7 +695,7 @@ class TestGatewayToolsTakeNoUrlFromTheModel:
             {("example.com", port)} if dialled else set()
         )
 
-    async def test_the_routes_tool_sends_the_key_to_the_configured_gateway(
+    async def test_the_model_info_tool_sends_the_key_to_the_configured_gateway(
         self, monkeypatch: pytest.MonkeyPatch, config: Any, web: WebFake
     ) -> None:
         """The key still reaches the gateway that the configuration names."""
@@ -703,7 +703,7 @@ class TestGatewayToolsTakeNoUrlFromTheModel:
         config(ai={"gateway_url": "http://example.com/v1"})
         web.serve(lambda request: httpx2.Response(200, json={"data": []}))
 
-        failed, _reply = await _call_gateway_tool("ai_gateway_routes", {})
+        failed, _reply = await _call_gateway_tool("ai_gateway_model_info", {})
 
         assert (
             failed,
@@ -866,7 +866,7 @@ class TestGatewayRouteDiscovery:
         monkeypatch.setattr("devops_cli.commands.ai_gateway.load_settings", lambda: settings)
         monkeypatch.setattr("devops_cli.commands.ai_gateway.get_ai_api_key", lambda _s: "sk-gw")
 
-        result = runner.invoke(gateway_cli_app, ["routes", "--format", "json"])
+        result = runner.invoke(gateway_cli_app, ["model", "info", "--format", "json"])
 
         assert (
             result.exit_code,
@@ -889,7 +889,7 @@ class TestGatewayRouteDiscovery:
         monkeypatch.setattr("devops_cli.commands.ai_gateway.load_settings", lambda: settings)
         monkeypatch.setattr("devops_cli.commands.ai_gateway.get_ai_api_key", lambda _s: None)
 
-        result = runner.invoke(gateway_cli_app, ["routes"])
+        result = runner.invoke(gateway_cli_app, ["model", "info"])
 
         assert (result.exit_code, "DEVOPS_CLI_AI_API_KEY" in result.output) == (1, True)
 
@@ -1062,7 +1062,7 @@ class TestTheKeyGoesOnlyToTheConfiguredGateway:
         config(ai={"gateway_url": CONFIGURED_GATEWAY})
         web.serve(lambda request: httpx2.Response(401, json={}))
 
-        result = cli("ai", "gateway", "routes", "--gateway-url", "http://example.org/v1")
+        result = cli("ai", "gateway", "model", "info", "--gateway-url", "http://example.org/v1")
 
         assert (
             result.exit_code,

@@ -492,46 +492,6 @@ def models(
 
 
 # =============================================================================
-# Command: devops ai preload
-# =============================================================================
-
-
-@dry_run_class("request-plan")
-@app.command()
-def preload(
-    dry_run: Annotated[
-        bool,
-        typer.Option("--dry-run", help=HELP.options.dry_run),
-    ] = False,
-) -> None:
-    """Preload configured model into VRAM across all configured Ollama servers."""
-    if dry_run or is_dry_run():
-        from devops_cli.ai.ai_plans import plan_ai_preload
-
-        planned = plan_ai_preload()
-        render_request_plan("Plan for preloading AI models", planned)
-        return
-
-    from devops_cli.ai.client import get_llm_client
-    from devops_cli.config.settings import load_settings
-
-    settings = load_settings()
-    if settings.ai.provider != "ollama":
-        p = settings.ai.provider
-        print_warning(f"Model preloading is for Ollama provider (current: {p}).", prefix=False)
-        return
-    client = get_llm_client(settings=settings)
-    print_info(
-        f"Preloading model [bold cyan]{settings.ai.model}[/bold cyan] across Ollama nodes...",
-        prefix=False,
-    )
-    results = _results_by_server(client.preload_models())
-    for server, ok in results.items():
-        status = "[green]✓ preloaded[/green]" if ok else "[red]✗ failed[/red]"
-        print_info(f"  {server}: {status}", prefix=False)
-
-
-# =============================================================================
 # Command: devops ai test
 # =============================================================================
 
@@ -814,13 +774,13 @@ def prewarm(
 ) -> None:
     """Prewarm local LLM models into GPU VRAM or proactively evict them to free memory."""
     if dry_run or is_dry_run():
-        from devops_cli.ai.ai_plans import plan_ai_prewarm
+        from devops_cli.ai.ai_plans import parse_keep_alive, plan_ai_prewarm
         from devops_cli.config.settings import load_settings
 
         settings = load_settings()
         urls = _resolve_prewarm_urls(url, all_nodes, settings.ai.get_ollama_urls)
         target_model = model or settings.ai.model
-        target_keep_alive = DEFAULT_AI_EVICT_KEEP_ALIVE if evict else keep_alive
+        target_keep_alive = DEFAULT_AI_EVICT_KEEP_ALIVE if evict else parse_keep_alive(keep_alive)
         planned = plan_ai_prewarm(model=target_model, keep_alive=target_keep_alive, urls=urls)
         resolved = resolve_format(output_format, json_output=json_output)
         if resolved != CONST_OUTPUT_FORMAT_TABLE:
@@ -832,6 +792,7 @@ def prewarm(
         render_request_plan(f"Plan for prewarming model '{target_model}'", planned)
         return
 
+    from devops_cli.ai.ai_plans import parse_keep_alive
     from devops_cli.ai.client import (
         AIClientError,
         RequestPriority,
@@ -843,7 +804,7 @@ def prewarm(
 
     settings = load_settings()
     target_model = model or settings.ai.model
-    target_keep_alive = DEFAULT_AI_EVICT_KEEP_ALIVE if evict else keep_alive
+    target_keep_alive = DEFAULT_AI_EVICT_KEEP_ALIVE if evict else parse_keep_alive(keep_alive)
     urls = _resolve_prewarm_urls(url, all_nodes, settings.ai.get_ollama_urls)
 
     with (

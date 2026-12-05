@@ -192,7 +192,23 @@ def _resolve_gateway_base(gateway_url: str | None) -> str:
     return raw.rstrip("/").removesuffix("/v1").rstrip("/")
 
 
-def plan_ai_gateway_routes(gateway_url: str | None = None) -> list[PlannedRequest]:
+def parse_keep_alive(raw: str | int) -> str | int:
+    """Return numeric keep_alive as int so Ollama payloads send integers unquoted."""
+    if not isinstance(raw, str):
+        return raw
+    try:
+        return int(raw.strip())
+    except ValueError:
+        return raw
+
+
+def _rag_collection_names() -> tuple[str, str]:
+    from devops_cli.ai.rag.indexer import rag_collection_names
+
+    return rag_collection_names()
+
+
+def plan_ai_gateway_model_info(gateway_url: str | None = None) -> list[PlannedRequest]:
     """Plan model info query to LLM gateway."""
     base = _resolve_gateway_base(gateway_url)
     return [
@@ -242,21 +258,6 @@ def plan_ai_models() -> list[PlannedRequest]:
     ]
 
 
-def plan_ai_preload() -> list[PlannedRequest]:
-    """Plan preloading configured model into VRAM across all configured Ollama servers."""
-    settings = load_settings()
-    servers = settings.ai.get_ollama_urls or ["<ai.ollama_urls>"]
-    model = settings.ai.model
-    return [
-        PlannedRequest(
-            method="POST",
-            target=f"{s.rstrip('/')}/api/generate",
-            stdin=f'{{"model": "{model}", "keep_alive": -1}}',
-        )
-        for s in servers
-    ]
-
-
 def plan_ai_prewarm(
     model: str | None = None,
     keep_alive: str | int = DEFAULT_AI_PREWARM_KEEP_ALIVE,
@@ -266,11 +267,12 @@ def plan_ai_prewarm(
     settings = load_settings()
     target_model = model or settings.ai.model
     target_servers = list(urls) if urls else (settings.ai.get_ollama_urls or ["<ai.ollama_urls>"])
+    payload = json.dumps({"model": target_model, "keep_alive": parse_keep_alive(keep_alive)})
     return [
         PlannedRequest(
             method="POST",
             target=f"{s.rstrip('/')}/api/generate",
-            stdin=f'{{"model": "{target_model}", "keep_alive": "{keep_alive}"}}',
+            stdin=payload,
         )
         for s in target_servers
     ]
@@ -416,13 +418,17 @@ def plan_ai_rag_clear(
     **kwargs: Any,
 ) -> list[PlannedRequest]:
     """Plan Qdrant vector collection deletion requests."""
-    target_col = collection or "devops-code, devops-docs"
+    if collection:
+        cols = [col.strip() for col in collection.split(",") if col.strip()]
+    else:
+        code_col, docs_col = _rag_collection_names()
+        cols = list(dict.fromkeys((code_col, docs_col)))
     return [
         PlannedRequest(
             method="DELETE",
-            target=_get_qdrant_target(f"/collections/{col.strip()}"),
+            target=_get_qdrant_target(f"/collections/{col}"),
         )
-        for col in target_col.split(",")
+        for col in cols
     ]
 
 
@@ -433,10 +439,11 @@ def plan_ai_rag_drift(
     **kwargs: Any,
 ) -> list[PlannedRequest]:
     """Plan RAG drift detection requests comparing Qdrant vectors with local files."""
+    code_col, _ = _rag_collection_names()
     return [
         PlannedRequest(
             method="POST",
-            target=_get_qdrant_target("/collections/devops-code/points/scroll"),
+            target=_get_qdrant_target(f"/collections/{code_col}/points/scroll"),
             stdin='{"limit": 100, "with_payload": true}',
         )
     ]
@@ -449,7 +456,7 @@ def plan_ai_rag_ingest(
 ) -> list[PlannedRequest]:
     """Plan managed repository RAG ingestion requests."""
     settings = load_settings()
-    col = collection or "devops_rag"
+    col = collection or _rag_collection_names()[0]
     target_repos = list(repo) if repo else list(settings.service.repos or ["<owner>/<repo>"])
     requests: list[PlannedRequest] = []
     for item in target_repos:
@@ -487,7 +494,7 @@ def plan_ai_rag_index(
     **kwargs: Any,
 ) -> list[PlannedRequest]:
     """Plan workspace codebase scanning and Qdrant indexing requests."""
-    col = collection or "devops_rag"
+    col = collection or _rag_collection_names()[0]
     return [
         PlannedRequest(
             method="POST",
@@ -508,7 +515,7 @@ def plan_ai_rag_index_kb(
     **kwargs: Any,
 ) -> list[PlannedRequest]:
     """Plan knowledge base indexing requests into Qdrant."""
-    col = collection or "devops_rag"
+    col = collection or _rag_collection_names()[1]
     return [
         PlannedRequest(
             method="POST",
@@ -535,7 +542,7 @@ def plan_ai_rag_query(
     **kwargs: Any,
 ) -> list[PlannedRequest]:
     """Plan semantic search requests over Qdrant collections."""
-    col = collection or "devops_rag"
+    col = collection or _rag_collection_names()[0]
     search_payload: dict[str, Any] = {
         "vector": "<query-vector>",
         "limit": 10 if top_k is None else top_k,
@@ -550,7 +557,7 @@ def plan_ai_rag_query(
         ),
         PlannedRequest(
             method="POST",
-            target=_get_qdrant_target(f"/collections/{col}/points/search"),
+            target=_get_qdrant_target(f"/collections/{col}/points/query"),
             stdin=json.dumps(search_payload),
         ),
     ]

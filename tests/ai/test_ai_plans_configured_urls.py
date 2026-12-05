@@ -15,12 +15,17 @@ from devops_cli.ai.ai_plans import (
     plan_ai_ask_jev,
     plan_ai_benchmark,
     plan_ai_chat,
-    plan_ai_gateway_routes,
+    plan_ai_gateway_model_info,
     plan_ai_gateway_status,
     plan_ai_gateway_tune,
     plan_ai_models,
-    plan_ai_preload,
     plan_ai_prewarm,
+    plan_ai_rag_clear,
+    plan_ai_rag_drift,
+    plan_ai_rag_index,
+    plan_ai_rag_index_kb,
+    plan_ai_rag_ingest,
+    plan_ai_rag_query,
     plan_ai_rag_status,
     plan_ai_test,
 )
@@ -50,7 +55,6 @@ def test_ollama_unset_plans_emit_placeholder_without_localhost(
     assert plan_ai_test()[0].target == "<ai.ollama_urls>/api/chat"
     assert plan_ai_models()[0].target == "<ai.ollama_urls>/api/tags"
     assert plan_ai_analyze_path()[0].target == "<ai.ollama_urls>/api/embeddings"
-    assert plan_ai_preload()[0].target.startswith("<ai.ollama_urls>/")
     assert plan_ai_prewarm()[0].target.startswith("<ai.ollama_urls>/")
     assert plan_ai_benchmark()[0].target.startswith("<ai.ollama_urls>/")
 
@@ -105,7 +109,7 @@ def test_gateway_and_qdrant_plans_emit_placeholders_when_unset(
     config(ai={"provider": "gateway", "gateway_url": None}, qdrant={"url": None})
 
     assert plan_ai_gateway_status()[0].target == "<ai.gateway_url>/health"
-    assert plan_ai_gateway_routes()[0].target == "<ai.gateway_url>/model/info"
+    assert plan_ai_gateway_model_info()[0].target == "<ai.gateway_url>/model/info"
     assert plan_ai_gateway_tune()[0].target == "<ai.gateway_url>/chat/completions"
     assert (
         plan_ai_ask_jev("binary", "status?", context="gateway health status")[0].target
@@ -115,6 +119,40 @@ def test_gateway_and_qdrant_plans_emit_placeholders_when_unset(
         plan_ai_benchmark(benchmark_type="embedding")[0].target == "<ai.gateway_url>/v1/embeddings"
     )
     assert plan_ai_rag_status()[0].target == "<qdrant.url>/collections"
+
+
+def test_rag_plans_take_configured_collection_names_and_query_route(
+    config: Callable[..., Path],
+) -> None:
+    """Each RAG plan takes collections from `rag_collection_names()` and uses `/points/query`."""
+    config(
+        qdrant={"url": "https://qdrant.example.com", "collection_prefix": "demo"},
+        service={"repos": ["example/repo"]},
+    )
+
+    all_targets = [
+        req.target
+        for requests in (
+            plan_ai_rag_clear(),
+            plan_ai_rag_drift(),
+            plan_ai_rag_ingest(),
+            plan_ai_rag_index(),
+            plan_ai_rag_index_kb(),
+            plan_ai_rag_query("find helper"),
+        )
+        for req in requests
+    ]
+    qdrant_targets = [t for t in all_targets if t.startswith("https://qdrant.example.com/")]
+    assert qdrant_targets
+    assert all("demo_rag" in target for target in qdrant_targets), qdrant_targets
+    for forbidden in ("devops-code", "devops-docs", "devops_rag"):
+        assert all(forbidden not in target for target in qdrant_targets), (
+            forbidden,
+            qdrant_targets,
+        )
+
+    query_plan = plan_ai_rag_query("find helper")
+    assert query_plan[1].target == "https://qdrant.example.com/collections/demo_rag/points/query"
 
 
 def test_ai_plans_does_not_import_default_service_urls() -> None:

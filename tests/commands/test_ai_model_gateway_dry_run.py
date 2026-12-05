@@ -17,7 +17,6 @@ from devops_cli.commands.ai import (
     agents,
     chat,
     models,
-    preload,
     prewarm,
     prompt_eval_cmd,
 )
@@ -28,10 +27,10 @@ from devops_cli.commands.ai_chaos import run_chaos_model_cmd
 from devops_cli.commands.ai_gateway import (
     connect_cmd,
     failover_cmd,
+    info_cmd,
     load_cmd,
     probe_backend_cmd,
     render_cmd,
-    routes_cmd,
     status_cmd,
     tune_cmd,
 )
@@ -56,11 +55,10 @@ REQUEST_PLAN_COMMANDS = [
         probe_backend_cmd,
         ["ai", "gateway", "probe-backend", "ollama", "--dry-run"],
     ),
-    ("ai gateway routes", routes_cmd, ["ai", "gateway", "routes", "--dry-run"]),
+    ("ai gateway model info", info_cmd, ["ai", "gateway", "model", "info", "--dry-run"]),
     ("ai gateway status", status_cmd, ["ai", "gateway", "status", "--dry-run"]),
     ("ai gateway tune", tune_cmd, ["ai", "gateway", "tune", "--dry-run"]),
     ("ai models", models, ["ai", "models", "--dry-run"]),
-    ("ai preload", preload, ["ai", "preload", "--dry-run"]),
     ("ai prewarm", prewarm, ["ai", "prewarm", "--dry-run"]),
     ("ai prompt-eval", prompt_eval_cmd, ["ai", "prompt-eval", "--dry-run"]),
     ("ai test", ai_test_cmd, ["ai", "test", "--dry-run"]),
