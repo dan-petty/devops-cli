@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.287.0](https://github.com/dan-petty/devops-cli/compare/v0.286.0...v0.287.0) (2026-12-05)
+
+
+### Features
+
+* **roadmap:** run the research sweep on a schedule ([#8558](https://github.com/dan-petty/devops-cli/issues/8558)) ([196ccc8](https://github.com/dan-petty/devops-cli/commit/196ccc8f77e3d1399bde10ef511d8ced20238e93))
+
 ## [0.286.0](https://github.com/dan-petty/devops-cli/compare/v0.285.5...v0.286.0) (2026-12-04)
 
 
