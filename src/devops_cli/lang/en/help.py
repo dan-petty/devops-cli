@@ -1473,6 +1473,45 @@ class GHCommandHelp:
     )
     secret_source: str = "Source store for secrets to synchronize (keyring or vault)."
     secret_names: str = "Comma-separated list of secret names to synchronize."
+    repo_app: str = (
+        "Inspect and manage GitHub repositories, autolink references, and deploy keys via gh repo."
+    )
+    repo_view: str = "Display the description and README of a GitHub repository via gh repo view."
+    repo_list: str = "List repositories owned by a user or organization via gh repo list."
+    repo_edit: str = "Edit repository settings via gh repo edit."
+    repo_archive: str = "Archive a GitHub repository via gh repo archive."
+    repo_unarchive: str = "Unarchive a GitHub repository via gh repo unarchive."
+    repo_rename: str = "Rename a GitHub repository via gh repo rename."
+    repo_autolink_app: str = (
+        "Manage autolink references for a GitHub repository via gh repo autolink."
+    )
+    repo_autolink_list: str = "List autolink references for a repository via gh repo autolink list."
+    repo_autolink_view: str = "View one autolink reference via gh repo autolink view."
+    repo_autolink_create: str = (
+        "Create a repository autolink reference via gh repo autolink create."
+    )
+    repo_autolink_delete: str = (
+        "Delete a repository autolink reference via gh repo autolink delete."
+    )
+    repo_deploy_key_app: str = "Manage deploy keys for a GitHub repository via gh repo deploy-key."
+    repo_deploy_key_list: str = "List deploy keys for a repository via gh repo deploy-key list."
+    repo_deploy_key_add: str = "Add a deploy key to a repository via gh repo deploy-key add."
+    repo_deploy_key_delete: str = (
+        "Delete a deploy key from a repository via gh repo deploy-key delete."
+    )
+    ruleset_app: str = "Inspect GitHub repository and organization rulesets via gh ruleset."
+    ruleset_list: str = "List rulesets for a repository or organization via gh ruleset list."
+    ruleset_view: str = "View one GitHub ruleset via gh ruleset view."
+    ruleset_check: str = "Inspect rulesets that apply to a branch via gh ruleset check."
+    variable_app: str = "Manage GitHub Actions variables via gh variable."
+    variable_list: str = (
+        "List repository, environment, or organization variables via gh variable list."
+    )
+    variable_get: str = "Get one variable value via gh variable get."
+    variable_set: str = "Set a variable value via gh variable set."
+    variable_delete: str = "Delete a variable via gh variable delete."
+    org_app: str = "Inspect GitHub organizations via gh org."
+    org_list: str = "List GitHub organizations for the authenticated account via gh org list."
     secret_vault_path: str = (
         "Vault KV-v2 secret path when source is vault (default: secret/devops)."
     )
