@@ -1244,10 +1244,13 @@ class PRCommandHelp:
         "omitted. Give it with --repo to open a pull request in another repository."
     )
     describe: str = (
-        "Print the title and the body of the pull request that delivers an issue. The first line "
-        "is the title, then a blank line, then the body."
+        "Print the title and the body of the pull request that delivers an issue. Line 1 is the "
+        "title. Line 2 is empty. The body starts on line 3."
     )
-    describe_issue: str = "Number of the issue that the pull request closes."
+    describe_issue: str = (
+        "Number of the issue that the pull request closes; read from the active branch "
+        "(<type>/<issue>-<slug>) when omitted."
+    )
     describe_summary: str = (
         "Summary of the title: what the change does. The title, with the type and the scope, has "
         "at most 72 characters. The command never cuts it."

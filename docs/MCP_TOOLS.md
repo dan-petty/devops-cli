@@ -100,7 +100,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`pr_checks`](#pr_checks) | `true` | Check remote CI quality gate status on a pull request. |
 | [`pr_close`](#pr_close) | `false` | Close a pull request. |
 | [`pr_comment`](#pr_comment) | `false` | Post a comment on a pull request. |
-| [`pr_describe`](#pr_describe) | `true` | Print the title and the body of the pull request that delivers an issue. The first line is the title, then a blank line, then the body. |
+| [`pr_describe`](#pr_describe) | `true` | Print the title and the body of the pull request that delivers an issue. Line 1 is the title. Line 2 is empty. The body starts on line 3. |
 | [`pr_diff`](#pr_diff) | `true` | View diff of a pull request. |
 | [`pr_edit`](#pr_edit) | `false` | Edit pull request base branch, title, body, or milestone. |
 | [`pr_list`](#pr_list) | `true` | List pull requests with base targeting and review status. |
@@ -1644,7 +1644,7 @@ Post a comment on a pull request.
 
 ### `pr_describe`
 
-Print the title and the body of the pull request that delivers an issue. The first line is the title, then a blank line, then the body.
+Print the title and the body of the pull request that delivers an issue. Line 1 is the title. Line 2 is empty. The body starts on line 3.
 
 **Annotations:** `readOnlyHint: true`
 
@@ -1652,11 +1652,12 @@ Print the title and the body of the pull request that delivers an issue. The fir
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `issue` | `integer` | Yes | - | Number of the issue that the pull request closes. |
 | `summary` | `string` | Yes | - | Summary of the title: what the change does. The title, with the type and the scope, has at most 72 characters. The command never cuts it. |
+| `issue` | `integer` | No | - | Number of the issue that the pull request closes; read from the active branch (\<type\>/\<issue\>-\<slug\>) when omitted. |
 | `why` | `string` | No | - | Text of the body: what the change does, and why. The section Why of the proposal when omitted. |
 | `attribution` | `array[string]` | No | - | A paragraph for the end of the body, after the Change line. Repeat the option for more. |
 | `repo` | `string` | No | - | Target repository in OWNER/REPO format. |
+| `output_format` | `string (plain, json)` | No | `plain` | Output format type (json, table, yaml, yml). |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `pr_diff`

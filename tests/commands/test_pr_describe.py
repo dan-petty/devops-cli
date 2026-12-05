@@ -218,3 +218,96 @@ def test_a_dry_run_lists_the_read_of_the_issue_and_opens_no_store(
     result = _describe(runner, "--summary", "build the form of a pull request")
     assert (result.exit_code, roadmap_store_repos) == (0, [])
     assert f"repos/{REPO}/issues/1" in result.stdout
+
+
+def test_branch_infers_missing_issue_and_writes_stderr(
+    runner: CliRunner, checkout: Path, process_fake: Any
+) -> None:
+    """When `<issue>` is omitted on `<type>/<issue>-<slug>`, `pr describe` infers it and notes stderr (#5454)."""
+    del checkout
+    from tests.support.fakes.process import ProcessAnswer
+
+    process_fake.answer(
+        ["git", "branch", "--show-current"], ProcessAnswer(stdout="fix/123-some-slug\n")
+    )
+    set_dry_run(True)
+    result = runner.invoke(app, ["describe", "--repo", REPO, "--summary", "x", "--dry-run"])
+    assert (
+        result.exit_code,
+        f"repos/{REPO}/issues/123" in result.stdout,
+        "Issue: #123 (from the branch name)" in result.stderr,
+    ) == (0, True, True)
+
+
+def test_given_issue_argument_wins_over_branch_number(
+    runner: CliRunner, checkout: Path, process_fake: Any
+) -> None:
+    """An explicit `<issue>` argument wins over the branch issue and prints no branch note (#5454)."""
+    del checkout
+    from tests.support.fakes.process import ProcessAnswer
+
+    process_fake.answer(
+        ["git", "branch", "--show-current"], ProcessAnswer(stdout="fix/123-some-slug\n")
+    )
+    set_dry_run(True)
+    result = runner.invoke(app, ["describe", "456", "--repo", REPO, "--summary", "x", "--dry-run"])
+    assert (
+        result.exit_code,
+        f"repos/{REPO}/issues/456" in result.stdout,
+        "from the branch name" in result.stderr,
+    ) == (0, True, False)
+
+
+def test_other_branch_keeps_missing_argument_error(
+    runner: CliRunner, checkout: Path, process_fake: Any
+) -> None:
+    """Branches outside `<type>/<issue>-<slug>` keep the `Missing argument` error (#5454)."""
+    del checkout
+    from tests.support.fakes.process import ProcessAnswer
+
+    process_fake.answer(["git", "branch", "--show-current"], ProcessAnswer(stdout="wip-123\n"))
+    result = runner.invoke(app, ["describe", "--repo", REPO, "--summary", "x", "--dry-run"])
+    assert (result.exit_code, "Missing argument" in result.stderr) == (2, True)
+
+
+@pytest.mark.usefixtures("issue", "checkout")
+def test_json_format_outputs_title_and_body_and_plain_stays_unchanged(
+    runner: CliRunner,
+) -> None:
+    """`--format json` writes `{"title", "body"}` and plain output stays unlabeled (#5454)."""
+    import json
+
+    plain = _describe(runner, "--summary", "build the form of a pull request")
+    json_res = _describe(
+        runner, "--summary", "build the form of a pull request", "--format", "json"
+    )
+    assert (plain.exit_code, json_res.exit_code) == (0, 0)
+    assert "title:" not in plain.stdout.lower()
+    assert "body:" not in plain.stdout.lower()
+    payload = json.loads(json_res.stdout)
+    assert set(payload.keys()) == {"title", "body"}
+    assert all(isinstance(v, str) for v in payload.values())
+
+
+def test_help_states_plain_output_layout(runner: CliRunner) -> None:
+    """`devops pr describe --help` documents the 3-part line layout (#5454)."""
+    result = runner.invoke(app, ["describe", "--help"])
+    normalized = " ".join(result.stdout.split())
+    assert (
+        result.exit_code,
+        "Line 1 is the title. Line 2 is empty. The body starts on line 3." in normalized,
+    ) == (0, True)
+
+
+def test_pull_request_number_is_rejected_with_issue_hint(
+    runner: CliRunner, roadmap_store: InMemoryRoadmapStore, checkout: Path
+) -> None:
+    """Passing a pull request number exits 1 telling the user to give an issue number (#5454)."""
+    del checkout
+    pr_num = roadmap_store.seed_issue("feat(pr): some pull request", pull_request=True)
+    result = runner.invoke(app, ["describe", str(pr_num), "--repo", REPO, "--summary", "x"])
+    assert (
+        result.exit_code,
+        "pull request" in result.stderr.lower(),
+        "issue" in result.stderr.lower(),
+    ) == (1, True, True)

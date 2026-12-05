@@ -224,7 +224,7 @@ devops pr edit [OPTIONS] <number>
 
 ## `devops pr describe`
 
-**Print the title and the body of the pull request that delivers an issue. The first line is the title, then a blank line, then the body.**
+**Print the title and the body of the pull request that delivers an issue. Line 1 is the title. Line 2 is empty. The body starts on line 3.**
 
 ```bash
 devops pr describe [OPTIONS] <issue>
@@ -234,7 +234,7 @@ devops pr describe [OPTIONS] <issue>
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `<issue>` | `integer` | Yes | Number of the issue that the pull request closes. |
+| `<issue>` | `integer` | No | Number of the issue that the pull request closes; read from the active branch (\<type\>/\<issue\>-\<slug\>) when omitted. |
 
 **Options:**
 
@@ -244,6 +244,7 @@ devops pr describe [OPTIONS] <issue>
 | `--why` | `string` | - | Text of the body: what the change does, and why. The section Why of the proposal when omitted. |
 | `--attribution` | `string` | - | A paragraph for the end of the body, after the Change line. Repeat the option for more. |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
+| `--format`, `-f` | `choice (plain|json)` | `plain` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---

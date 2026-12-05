@@ -1897,6 +1897,10 @@ class PRMessages:
         "{length}. Write a shorter summary."
     )
     describe_no_item: str = "Issue #{issue} is no item of the roadmap in {repo}."
+    describe_is_pull_request: str = (
+        "#{issue} is a pull request, not an issue. Pass an issue number in the form <issue>."
+    )
+    describe_issue_from_branch: str = "Issue: #{issue} (from the branch name)"
     describe_no_change: str = (
         "No change folder for issue #{issue}: {pattern} holds none. Plan the change first."
     )

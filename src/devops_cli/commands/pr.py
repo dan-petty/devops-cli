@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Annotated, Any, Literal, TextIO, cast
 
 import typer
+from typer._click.exceptions import MissingParameter
+from typer.core import _TyperParameter
 
 from devops_cli.config.constants import (
     CONST_CI_WORKFLOW_FILE,
@@ -38,6 +40,7 @@ from devops_cli.dry_run.requests import PlannedRequest, render_request_plan
 from devops_cli.dry_run.state import is_dry_run, set_dry_run
 from devops_cli.exceptions import RoadmapImplementError, ValidationError
 from devops_cli.exceptions.git import GitHubOperationError, GitHubUnreadError
+from devops_cli.git.branch_form import issue_of_branch
 from devops_cli.github.branch_update import (
     build_dispatch_ci_cmd,
     build_update_branch_cmd,
@@ -108,8 +111,9 @@ from devops_cli.output import (
     print_table,
     print_warning,
     write_stdout,
+    write_stream,
 )
-from devops_cli.output.serialization import TableJsonFormat
+from devops_cli.output.serialization import TableJsonFormat, emit_serialized
 from devops_cli.roadmap import pull_labels
 from devops_cli.roadmap.implement.implement_pull import Answer, Draft, draft_readiness, read_draft
 from devops_cli.roadmap.pull_status import set_delivered_status
@@ -123,6 +127,13 @@ class MonitorFormat(StrEnum):
     JSON = "json"
     YAML = "yaml"
     MARKDOWN = "markdown"
+
+
+class DescribeFormat(StrEnum):
+    """Supported output formats for `devops pr describe`."""
+
+    PLAIN = "plain"
+    JSON = "json"
 
 
 logger = logging.getLogger(__name__)
@@ -1106,7 +1117,9 @@ def edit_pr(
 
 
 def _detect_current_branch() -> str | None:
-    res = run_subprocess(["git", "branch", "--show-current"], check=False, quiet=True)
+    res = run_subprocess(
+        ["git", "branch", "--show-current"], check=False, quiet=True, local_read=True
+    )
     return res.stdout.strip() if res.returncode == 0 and res.stdout.strip() else None
 
 
@@ -1404,16 +1417,44 @@ def _plan_describe(repo: str, issue: int) -> None:
     render_request_plan(MESSAGES.pr.describe_dry_run_heading, plan)
 
 
+def _resolve_describe_issue(ctx: typer.Context, issue: int | None) -> int:
+    """Resolve explicit `issue`, or infer `<issue>` from the active `<type>/<issue>-<slug>` branch."""
+    if issue is not None:
+        return issue
+    inferred = issue_of_branch(_detect_current_branch())
+    if inferred is None:
+        param = next(
+            (p for p in ctx.command.params if p.name == "issue" and isinstance(p, _TyperParameter)),
+            None,
+        )
+        raise MissingParameter(
+            ctx=ctx,
+            param=param,
+            param_hint="'issue'",
+            param_type="argument",
+        )
+    write_stream(
+        f"{MESSAGES.pr.describe_issue_from_branch.format(issue=inferred)}\n",
+        stream="stderr",
+    )
+    return inferred
+
+
 @app.command("describe", help=HELP.pr.describe)
 @dry_run_class("request-plan")
 def describe_pr(
-    issue: Annotated[int, typer.Argument(min=1, help=HELP.pr.describe_issue)],
+    ctx: typer.Context,
     summary: Annotated[str, typer.Option("--summary", "-s", help=HELP.pr.describe_summary)],
+    issue: Annotated[int | None, typer.Argument(min=1, help=HELP.pr.describe_issue)] = None,
     why: Annotated[str | None, typer.Option("--why", help=HELP.pr.describe_why)] = None,
     attribution: Annotated[
         list[str] | None, typer.Option("--attribution", help=HELP.pr.describe_attribution)
     ] = None,
     repo: Annotated[str | None, typer.Option("--repo", "-R", help=HELP.pr.target_repo)] = None,
+    output_format: Annotated[
+        DescribeFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = DescribeFormat.PLAIN,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """Build the title and the body of the pull request that delivers an issue. It cuts no text: a
@@ -1423,12 +1464,13 @@ def describe_pr(
     from devops_cli.roadmap.pull_describe import describe_pull
     from devops_cli.roadmap.stores.store import get_roadmap_store
 
+    resolved_issue = _resolve_describe_issue(ctx, issue)
     target = _target_repo(repo)
     if not target or "/" not in target:
         print_error(MESSAGES.pr.describe_no_repo, safe=True, to_stderr=True)
         raise typer.Exit(1)
     if dry_run or is_dry_run():
-        _plan_describe(target, issue)
+        _plan_describe(target, resolved_issue)
         return
     today = date.today()
     try:
@@ -1436,7 +1478,7 @@ def describe_pr(
             get_roadmap_store(target),
             repo=target,
             root=_checkout(),
-            issue=issue,
+            issue=resolved_issue,
             summary=summary,
             why=why,
             attribution=attribution or (),
@@ -1449,6 +1491,9 @@ def describe_pr(
         print_warning(
             MESSAGES.pr.describe_dated_today.format(date=today.isoformat()), to_stderr=True
         )
+    if output_format == DescribeFormat.JSON:
+        emit_serialized({"title": described.title, "body": described.body}, "json")
+        return
     write_stdout(f"{described.title}\n\n{described.body}\n")
 
 
