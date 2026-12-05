@@ -1226,3 +1226,20 @@ def test_check_readiness_failed_check_hint_names_devops_gh(
         line.strip().startswith("Inspect failed job logs via: gh run view")
         for line in result.output.splitlines()
     )
+
+
+def test_format_bucket_badge_uses_theme_roles() -> None:
+    """`_format_bucket_badge` maps every check bucket to semantic theme role markup."""
+    from devops_cli.commands.pr import _format_bucket_badge
+
+    assert {
+        bucket: _format_bucket_badge(bucket)
+        for bucket in ("pass", "skipping", "pending", "cancel", "fail", "unread")
+    } == {
+        "pass": "[status.ok]✓ pass[/status.ok]",
+        "skipping": "[muted]– skipping[/muted]",
+        "pending": "[status.warn]● pending[/status.warn]",
+        "cancel": "[bold][accent]⊘ cancel[/accent][/bold]",
+        "fail": "[status.error]✗ fail[/status.error]",
+        "unread": "[status.error]? unread[/status.error]",
+    }

@@ -1277,3 +1277,77 @@ def test_leveled_print_calls_do_not_duplicate_level_prefixes(
     assert not violations, "Found leveled print calls with duplicate prefixes:\n" + "\n".join(
         violations
     )
+
+
+def test_formatters_emit_theme_roles_without_raw_color_markup() -> None:
+    """Output panels, scalars, and tables resolve every branch using semantic theme roles."""
+    from types import SimpleNamespace
+
+    from devops_cli.output.formatters.panels import format_finding_panel
+    from devops_cli.output.formatters.scalars import (
+        format_finding_status_badge,
+        format_review_recommendation,
+    )
+    from devops_cli.output.formatters.tables import (
+        format_benchmark_leaderboard_table,
+        format_dependencies_table,
+        format_k8s_contexts_table,
+        format_k8s_policy_table,
+        format_review_findings_table,
+    )
+
+    finding = SimpleNamespace(
+        severity="UNKNOWN",
+        status="OTHER",
+        verified=False,
+        mitigated=False,
+        title="Sample [title]",
+        location="src/app.py:1",
+        description="desc",
+        fix="fix",
+        references=["https://example.com/ref"],
+    )
+    panel = format_finding_panel(finding, finding_index=2)
+    assert panel.border_style == "status.info"
+    assert "[bold][status.info]" in str(panel.title)
+    assert "[muted]References:" in panel.content
+
+    assert format_finding_status_badge("unmapped") == "[muted]? UNVERIFIED[/muted]"
+    assert format_review_recommendation("comment") == "[bold][muted]COMMENT[/muted][/bold]"
+
+    findings_table = format_review_findings_table([finding])
+    assert "[sev.info]UNKNOWN[/sev.info]" in findings_table.rows[0][0]
+
+    deps_table = format_dependencies_table([SimpleNamespace(severity="UNKNOWN", name="pkg")])
+    assert "[status.ok]UNKNOWN[/status.ok]" in deps_table.rows[0][0]
+
+    leaderboard = format_benchmark_leaderboard_table(
+        SimpleNamespace(
+            leaderboard=[
+                SimpleNamespace(model="m1", self_preference_bias=-6.0),
+                SimpleNamespace(model="m2", self_preference_bias=16.0),
+            ]
+        )
+    )
+    assert "[status.ok]-6.0%[/status.ok] (strict)" in leaderboard.rows[0][-1]
+    assert "[status.error]+16.0%[/status.error] (inflated)" in leaderboard.rows[1][-1]
+
+    contexts_table = format_k8s_contexts_table([SimpleNamespace(name="ctx-a")], active_name="ctx-a")
+    assert contexts_table.rows == [["[status.ok]●[/status.ok]", "ctx-a", "", ""]]
+
+    policy_table = format_k8s_policy_table(
+        SimpleNamespace(
+            engine="kyverno",
+            rule_results=[
+                SimpleNamespace(
+                    policy_name="p",
+                    rule_name="r",
+                    resource_kind="Pod",
+                    resource_name="n",
+                    status="pass",
+                    message="ok",
+                )
+            ],
+        )
+    )
+    assert policy_table.rows[0][3] == "[status.ok]pass[/status.ok]"
