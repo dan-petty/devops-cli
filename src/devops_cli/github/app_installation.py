@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from http import HTTPStatus
@@ -42,15 +42,19 @@ from devops_cli.config.constants import (
     CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS,
     CONST_GITHUB_APP_LEDGER_KEY,
     CONST_GITHUB_APP_METRICS_TOKEN_PERMISSIONS,
+    CONST_GITHUB_APP_ONBOARD_TOKEN_PERMISSIONS,
+    CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS,
     CONST_GITHUB_APP_PRIVATE_KEY_ENV,
+    CONST_GITHUB_APP_PUBLISH_TOKEN_PERMISSIONS,
     CONST_GITHUB_APP_TOKEN_PERMISSIONS,
     CONST_GITHUB_USER_AGENT,
     CONST_MAX_ERROR_DETAIL_LENGTH,
     CONST_URL_GITHUB_API_BASE,
 )
 from devops_cli.exceptions import ConfigurationError
+from devops_cli.exceptions.base import DevOpsCLIError
 from devops_cli.github.repo_ref import ServiceRow
-from devops_cli.lang import ERRORS
+from devops_cli.lang import ERRORS, MESSAGES
 
 logger = logging.getLogger(__name__)
 
@@ -366,6 +370,155 @@ def repository_installed(app: GitHubApp, repo: str) -> bool:
 def installation_token_path(installation_id: int) -> str:
     """Where an App exchanges its JWT for an installation token of installation `installation_id`."""
     return f"/app/installations/{installation_id}/access_tokens"
+
+
+_PERMISSION_LEVEL_RANKS: Final[Mapping[str, int]] = MappingProxyType(
+    {"read": 1, "write": 2, "admin": 3}
+)
+
+# All token permission mappings requested by Service components and cluster jobs. Excludes
+# CONST_GITHUB_APP_READ_TOKEN_PERMISSIONS (reader App in tf/github stacks) and
+# CONST_RENOVATE_GITHUB_APP_TOKEN_PERMISSIONS (separate Renovate App).
+SERVICE_PERMISSION_SETS: Final[tuple[tuple[str, Mapping[Any, Any]], ...]] = (
+    ("ROW_TOKEN_PERMISSIONS", ROW_TOKEN_PERMISSIONS),
+    ("CONST_GITHUB_APP_TOKEN_PERMISSIONS", CONST_GITHUB_APP_TOKEN_PERMISSIONS),
+    ("CONST_GITHUB_APP_METRICS_TOKEN_PERMISSIONS", CONST_GITHUB_APP_METRICS_TOKEN_PERMISSIONS),
+    ("CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS", CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS),
+    ("CONST_GITHUB_APP_ONBOARD_TOKEN_PERMISSIONS", CONST_GITHUB_APP_ONBOARD_TOKEN_PERMISSIONS),
+    ("CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS", CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS),
+    ("CONST_GITHUB_APP_PUBLISH_TOKEN_PERMISSIONS", CONST_GITHUB_APP_PUBLISH_TOKEN_PERMISSIONS),
+)
+
+
+def _level_rank(level: str) -> int:
+    """Order GitHub permission levels from lowest to highest."""
+    return _PERMISSION_LEVEL_RANKS.get(level, 0)
+
+
+def _iter_flat_permissions(mapping: Mapping[Any, Any]) -> Iterator[tuple[str, str]]:
+    """Yield `(permission, level)` pairs from a flat mapping or a `ROW_TOKEN_PERMISSIONS` table."""
+    for key, value in mapping.items():
+        if isinstance(value, Mapping):
+            for nested_key, nested_level in value.items():
+                yield str(nested_key), str(nested_level)
+        else:
+            yield str(key), str(value)
+
+
+def required_installation_permissions(
+    permission_sets: Iterable[Mapping[Any, Any]] | None = None,
+) -> dict[str, str]:
+    """Return the highest-level union across `permission_sets` (defaulting to Service sets)."""
+    sets = (
+        [mapping for _, mapping in SERVICE_PERMISSION_SETS]
+        if permission_sets is None
+        else permission_sets
+    )
+    merged: dict[str, str] = {}
+    for mapping in sets:
+        for perm, level in _iter_flat_permissions(mapping):
+            existing = merged.get(perm)
+            if existing is None or _level_rank(level) > _level_rank(existing):
+                merged[perm] = level
+    return merged
+
+
+def _permission_sources(
+    named_sets: tuple[tuple[str, Mapping[Any, Any]], ...],
+) -> tuple[dict[str, str], dict[str, list[tuple[str, str]]]]:
+    """Return `(required_union, {permission: [(set_name, level), ...]})` across `named_sets`."""
+    sources: dict[str, list[tuple[str, str]]] = {}
+    for set_name, mapping in named_sets:
+        for perm, level in _iter_flat_permissions(mapping):
+            sources.setdefault(perm, []).append((set_name, level))
+    return required_installation_permissions(mapping for _, mapping in named_sets), sources
+
+
+def _format_grant_deficits(
+    granted: Mapping[str, str],
+    required: Mapping[str, str],
+    sources: Mapping[str, list[tuple[str, str]]],
+) -> list[str]:
+    """Format missing or lower-level permission deficits with affected permission set names."""
+    deficits: list[str] = []
+    for perm in sorted(required):
+        asked = required[perm]
+        have = granted.get(perm)
+        if have is None:
+            names = ", ".join(sorted({name for name, _ in sources[perm]}))
+            deficits.append(f"{perm} (missing, asked {asked} by {names})")
+        elif _level_rank(have) < _level_rank(asked):
+            need_names = ", ".join(
+                sorted(
+                    {name for name, lvl in sources[perm] if _level_rank(lvl) > _level_rank(have)}
+                )
+            )
+            deficits.append(f"{perm} (granted {have}, asked {asked} by {need_names})")
+    return deficits
+
+
+def _scrub_private_key(text: str, private_key: str) -> str:
+    """Remove private key text from error details before raising."""
+    cleaned = text.replace(private_key, "<redacted>") if private_key else text
+    return cleaned[:CONST_MAX_ERROR_DETAIL_LENGTH]
+
+
+def check_installation_grant(
+    app: GitHubApp | None = None,
+    *,
+    named_sets: tuple[tuple[str, Mapping[Any, Any]], ...] = SERVICE_PERMISSION_SETS,
+) -> dict[str, str]:
+    """Verify the App installation grants every permission asked by `named_sets`.
+
+    Reads `GET /app/installations/{installation_id}` with the App JWT before starting Service
+    workers. Raises `ConfigurationError` on read failure, missing permission, or lower grant level,
+    and logs one sorted warning for granted permissions outside the union.
+    """
+    target = app or configured_app()
+    path = f"/app/installations/{target.installation_id}"
+    try:
+        data, _ = app_get_page(target, path)
+    except DevOpsCLIError as error:
+        status = error.details.get("status")
+        status_label = f"HTTP {status}" if status is not None else error.error_code
+        reason = _scrub_private_key(error.message, target.private_key)
+        raise ConfigurationError(
+            ERRORS.git.github_app_grant_read_failed.format(
+                login=target.bot_login,
+                path=path,
+                status=status_label,
+                reason=reason,
+            ),
+            key="service.github_app",
+        ) from error
+
+    raw_perms = data.get("permissions") if isinstance(data, Mapping) else {}
+    granted = (
+        {str(name): str(level) for name, level in raw_perms.items()}
+        if isinstance(raw_perms, Mapping)
+        else {}
+    )
+    required, sources = _permission_sources(named_sets)
+    deficits = _format_grant_deficits(granted, required, sources)
+    if deficits:
+        raise ConfigurationError(
+            ERRORS.git.github_app_grant_insufficient.format(
+                login=target.bot_login,
+                path=path,
+                details="; ".join(deficits),
+            ),
+            key="service.github_app",
+        )
+
+    extra = [f"{perm}: {granted[perm]}" for perm in sorted(granted) if perm not in required]
+    if extra:
+        logger.warning(
+            MESSAGES.serve.github_app_extra_grants.format(
+                installation_id=target.installation_id,
+                grants=", ".join(extra),
+            )
+        )
+    return granted
 
 
 def _token_path(app: GitHubApp) -> str:

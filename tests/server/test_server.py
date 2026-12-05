@@ -8,6 +8,8 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
@@ -17,8 +19,10 @@ from devops_cli.config.constants import (
     CONST_GITHUB_APP_PRIVATE_KEY_ENV,
     CONST_SERVICE_METRICS_PORT,
 )
+from devops_cli.github.app_installation import required_installation_permissions
 from devops_cli.server.app import create_app
 from devops_cli.server.json_logs import service_log_config
+from tests.support.fakes.github import GitHubApiFake, github_json
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -322,16 +326,39 @@ def test_serve_service_mode_flags_rejected(runner: CliRunner) -> None:
     ) == (2, True, 2, True)
 
 
-def _set_github_app(monkeypatch: pytest.MonkeyPatch, *, key: bool = True) -> None:
+def _generate_app_pem() -> str:
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    return key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode()
+
+
+_TEST_APP_PEM = _generate_app_pem()
+
+
+def _set_github_app(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    key: bool = True,
+    github_api: GitHubApiFake | None = None,
+) -> None:
     """The Service's GitHub App settings, and its private key in the environment unless `key` is
     False, as Secret devops/devops-cli gives it to the pod (ADR 0015)."""
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_APP_ID", "1001")
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_INSTALLATION_ID", "42")
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_SLUG", "devops-roadmap")
     if key:
-        monkeypatch.setenv(CONST_GITHUB_APP_PRIVATE_KEY_ENV, "test-app-private-key")
+        monkeypatch.setenv(CONST_GITHUB_APP_PRIVATE_KEY_ENV, _TEST_APP_PEM)
     else:
         monkeypatch.delenv(CONST_GITHUB_APP_PRIVATE_KEY_ENV, raising=False)
+    if github_api is not None:
+        github_api.route(
+            "GET",
+            "/app/installations/42",
+            github_json({"permissions": required_installation_permissions()}),
+        )
 
 
 def test_serve_service_mode_config_validation(
@@ -370,11 +397,14 @@ def test_serve_service_mode_config_validation(
 
 
 def test_serve_service_mode_success(
-    runner: CliRunner, monkeypatch: pytest.MonkeyPatch, server_starter: Any
+    runner: CliRunner,
+    monkeypatch: pytest.MonkeyPatch,
+    server_starter: Any,
+    github_api: GitHubApiFake,
 ) -> None:
     """Test valid --service invocation starts the server without banner."""
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", '["example-org/repo1"]')
-    _set_github_app(monkeypatch)
+    _set_github_app(monkeypatch, github_api=github_api)
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET", "secret-1")
 
     result = runner.invoke(serve_app, ["--service", "--host", "::1", "--port", "8787"])
@@ -386,12 +416,15 @@ def test_serve_service_mode_success(
 
 
 def test_serve_service_mode_gives_the_service_its_metrics_port(
-    runner: CliRunner, monkeypatch: pytest.MonkeyPatch, server_starter: Any
+    runner: CliRunner,
+    monkeypatch: pytest.MonkeyPatch,
+    server_starter: Any,
+    github_api: GitHubApiFake,
 ) -> None:
     """`devops serve --service` gives the Service factory the metrics port and the host of the
     server, so the counters stay scrapeable after uvicorn closes its socket (#4876)."""
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", '["example-org/repo1"]')
-    _set_github_app(monkeypatch)
+    _set_github_app(monkeypatch, github_api=github_api)
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET", "secret-1")
 
     result = runner.invoke(serve_app, ["--service", "--host", "::1", "--port", "8787"])
@@ -409,6 +442,7 @@ def test_serve_service_mode_leaves_logging_to_the_server(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     server_starter: Any,
+    github_api: GitHubApiFake,
 ) -> None:
     """`devops serve --service` hands its JSON logging to uvicorn, which applies it as it starts.
 
@@ -418,7 +452,7 @@ def test_serve_service_mode_leaves_logging_to_the_server(
     saw a `devops_cli` record.
     """
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", '["example-org/repo1"]')
-    _set_github_app(monkeypatch)
+    _set_github_app(monkeypatch, github_api=github_api)
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET", "secret-1")
 
     result = runner.invoke(serve_app, ["--service"])
@@ -432,6 +466,7 @@ def test_serve_service_mode_hands_the_starter_an_app_factory_and_the_json_log_co
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     server_starter: Any,
+    github_api: GitHubApiFake,
 ) -> None:
     """The command gives the starter a factory and the JSON `log_config`, and builds no app itself.
 
@@ -439,7 +474,7 @@ def test_serve_service_mode_hands_the_starter_an_app_factory_and_the_json_log_co
     of an empty webhook secret is logged as JSON. The fake builds exactly one app, inside the start.
     """
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", '["example-org/repo1", "example-org/repo2"]')
-    _set_github_app(monkeypatch)
+    _set_github_app(monkeypatch, github_api=github_api)
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET", "secret-1")
 
     result = runner.invoke(serve_app, ["--service"])

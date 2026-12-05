@@ -2480,6 +2480,7 @@ class ServeMessages:
         "Configuration error: the Service acts as GitHub App {login}, but the environment holds "
         "no {key_env}. Secret devops/devops-cli gives the key to the Service's pod."
     )
+    github_app_extra_grants: str = "Installation {installation_id} grants permissions that no Service token asks for: {grants}."
     # Logged once for each webhook delivery, whatever came of it; its record carries the provider,
     # event, action, delivery, repository and outcome (#1386).
     webhook_delivery: str = "Webhook delivery handled."

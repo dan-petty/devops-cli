@@ -91,6 +91,12 @@ class GitErrorMessages:
     github_app_row_permissions_missing: str = (
         "GitHub App has no token permission row defined for ServiceRow {row!r}."
     )
+    github_app_grant_read_failed: str = (
+        "GitHub App {login} failed to read installation permissions at {path} ({status}): {reason}."
+    )
+    github_app_grant_insufficient: str = (
+        "GitHub App {login} lacks installation permissions required at {path}: {details}."
+    )
     gh_api_agent_refused: str = (
         "An agent cannot run {method} {endpoint} ({route_class}, rule `{pattern}`). "
         "Only the owner can write this route: run the command in a person session outside an "
