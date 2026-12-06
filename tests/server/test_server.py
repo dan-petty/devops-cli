@@ -396,6 +396,25 @@ def test_serve_service_mode_config_validation(
     ) == (1, True, 1, True, 1, True, True, 1, True)
 
 
+def test_serve_service_mode_with_empty_installation_ids_exits_1_naming_the_overrides_file(
+    runner: CliRunner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An empty owner map stops the Service start with the setting and the cluster override (#8714)."""
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", '["example-org/repo1"]')
+    _set_github_app(monkeypatch)
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_INSTALLATION_IDS", "{}")
+
+    result = runner.invoke(serve_app, ["--service"])
+
+    output = " ".join(result.output.split())
+    assert (
+        result.exit_code,
+        "service.github_app.installation_ids" in output,
+        "DEVOPS_CLI_CONFIG_OVERRIDE" in output,
+        "devops-cli-config-overrides" in output,
+    ) == (1, True, True, True)
+
+
 def test_serve_service_mode_success(
     runner: CliRunner,
     monkeypatch: pytest.MonkeyPatch,

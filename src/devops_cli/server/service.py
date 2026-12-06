@@ -1484,6 +1484,8 @@ def validate_service_mode(
         )
         if not value
     ]
+    if missing == ["service.github_app.installation_ids"]:
+        raise ValidationError(MESSAGES.serve.github_app_installation_ids_empty)
     if missing:
         raise ValidationError(MESSAGES.serve.github_app_unset.format(settings=", ".join(missing)))
 

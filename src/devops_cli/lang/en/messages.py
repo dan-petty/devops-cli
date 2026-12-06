@@ -2523,6 +2523,11 @@ class ServeMessages:
     github_app_unset: str = (
         "Configuration error: the Service acts as a GitHub App, so {settings} must be configured."
     )
+    github_app_installation_ids_empty: str = (
+        "Configuration error: service.github_app.installation_ids is empty. In a cluster, the "
+        "overrides file DEVOPS_CLI_CONFIG_OVERRIDE (ConfigMap devops-cli-config-overrides) sets it; "
+        "elsewhere, set it with 'devops config set service.github_app.installation_ids'."
+    )
     github_app_key_missing: str = (
         "Configuration error: the Service acts as GitHub App {login}, but the environment holds "
         "no {key_env}. Secret devops/devops-cli gives the key to the Service's pod."
