@@ -54,6 +54,73 @@ def test_every_entry_devops_path_resolves_to_registered_command() -> None:
             )
 
 
+def test_every_entry_owned_options_are_declared_by_devops_command() -> None:
+    """Every flag in `entry.owned_options` MUST be declared on its resolved Click command (#8468)."""
+    from devops_cli.ai.mcp.generator import resolve_click_command
+
+    missing: list[tuple[str, str, tuple[str, ...]]] = []
+    for key, entry in REGISTRY.items():
+        for devops_path in entry.devops_paths:
+            words = tuple(devops_path.split()[1:])
+            click_cmd = resolve_click_command(words)
+            declared = {
+                opt
+                for param in click_cmd.params
+                for opt in (*getattr(param, "opts", ()), *getattr(param, "secondary_opts", ()))
+            }
+            for opt_name, owned in entry.owned_options.items():
+                if not set(owned.flags) <= declared:
+                    missing.append((key, opt_name, owned.flags))
+
+    assert missing == []
+
+
+def test_gh_run_view_and_download_registry_contracts() -> None:
+    """`gh run view` and `gh run download` declare their REGISTRY contracts and caps (#8468)."""
+    import asyncio
+
+    from devops_cli.ai.mcp.server import mcp
+    from devops_cli.config.defaults import DEFAULT_GH_RUN_LOG_TIMEOUT_SECONDS
+
+    view_entry = REGISTRY["gh run view"]
+    assert view_entry.mode == "read"
+    assert view_entry.runner is run_gh
+    assert view_entry.run_cost > 0
+    assert view_entry.timeout == DEFAULT_GH_RUN_LOG_TIMEOUT_SECONDS
+    assert {"--web", "--hostname"} <= set(view_entry.refused_options)
+    for opt in (
+        "--json",
+        "--jq",
+        "--attempt",
+        "--exit-status",
+        "--repo",
+        "--log",
+        "--log-failed",
+        "--job",
+    ):
+        assert opt in view_entry.owned_options
+    assert "-q" in view_entry.owned_options["--jq"].flags
+    assert "-a" in view_entry.owned_options["--attempt"].flags
+    assert {"--json", "--jq"} <= set(view_entry.mcp_allowlist)
+
+    download_entry = REGISTRY["gh run download"]
+    assert download_entry.mode == "read"
+    assert download_entry.runner is run_gh
+    assert download_entry.run_cost > 0
+    assert download_entry.timeout == DEFAULT_GH_RUN_LOG_TIMEOUT_SECONDS
+    for opt, short in (("--name", "-n"), ("--pattern", "-p"), ("--dir", "-D")):
+        assert opt in download_entry.owned_options
+        assert short in download_entry.owned_options[opt].flags
+
+    tool_names = {t.name for t in asyncio.run(mcp._list_tools())}
+    assert "gh_run_download" not in tool_names
+    tools = {t.name: t for t in asyncio.run(mcp._list_tools())}
+    for tool_name in ("gh_run_list", "gh_run_view"):
+        props = tools[tool_name].parameters.get("properties", {})
+        assert "json_fields" in props
+        assert "jq_expr" in props
+
+
 def test_gh_run_list_cost_page_rule_and_timeout() -> None:
     """`gh run list` exposes positive run cost, `-L/--limit` page rule, and positive timeout."""
     entry = REGISTRY["gh run list"]
