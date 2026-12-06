@@ -14,13 +14,17 @@ expression that is too long or malformed, and a relative duration such as `30m`.
 
 from __future__ import annotations
 
+import re
+import time
+from datetime import datetime
 from types import TracebackType
-from typing import Any, Self
+from typing import Any, Final, Self
 
 import httpx2
 
 from devops_cli.config.defaults import DEFAULT_HTTP_TIMEOUT_SECONDS
 from devops_cli.exceptions.http import ClientLifecycleError
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
 from devops_cli.http.retry import SERVICE_READ_RETRY, service_error
@@ -31,6 +35,8 @@ MAX_PROMQL_LENGTH = 4096
 MAX_DURATION_SECONDS = 31_536_000.0  # 365 days
 
 _DURATION_UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
+_UNIX_TIMESTAMP_RE: Final[re.Pattern[str]] = re.compile(r"^\d+(?:\.\d+)?$")
+_RELATIVE_DURATION_RE: Final[re.Pattern[str]] = re.compile(r"^\d+[smhd]$", re.IGNORECASE)
 
 
 class PrometheusContentTypeError(ValueError):
@@ -80,6 +86,36 @@ def parse_duration(text: str) -> float:
     if seconds > MAX_DURATION_SECONDS:
         raise DurationTooLongError("Duration exceeds maximum allowed value (365 days).")
     return seconds
+
+
+def format_unix_timestamp(ts: float) -> str:
+    """Format Unix epoch seconds cleanly without a redundant `.0` suffix."""
+    return str(int(ts)) if ts.is_integer() else str(ts)
+
+
+def parse_time_option(text: str, now: float | None = None) -> str:
+    """Parse a CLI range time option (`--start` or `--end`) for the Prometheus API (#8457).
+
+    Accepts a non-negative Unix timestamp in seconds (plain number, optional fraction), an
+    offset-aware RFC 3339 timestamp, or a relative duration before `now` (`30m`, `1h`, `7d`).
+    Raises `ValueError` for any other text.
+    """
+    value = text.strip()
+    if not value:
+        raise ValidationError(ERRORS.prometheus.invalid_time_option.format(value=text))
+    if _UNIX_TIMESTAMP_RE.match(value):
+        return value
+    if _RELATIVE_DURATION_RE.match(value):
+        base = time.time() if now is None else now
+        return format_unix_timestamp(base - parse_duration(value))
+    if "T" in value or "t" in value or " " in value:
+        try:
+            dt = datetime.fromisoformat(value)
+        except ValueError:
+            dt = None
+        if dt is not None and dt.tzinfo is not None:
+            return format_unix_timestamp(dt.timestamp())
+    raise ValidationError(ERRORS.prometheus.invalid_time_option.format(value=text))
 
 
 class PrometheusClient:

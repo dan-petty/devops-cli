@@ -2732,8 +2732,14 @@ class PrometheusCommandHelp:
     query_range: str = "Execute a range PromQL query."
     expr: str = "PromQL expression."
     eval_time: str = "Evaluation time (RFC3339 or Unix)."
-    start_time: str = "Start: duration ago (e.g. 1h) or Unix ts."
-    end_time: str = "Query range end timestamp or relative duration."
+    start_time: str = (
+        "Range start: relative duration (e.g. 1h), Unix timestamp (a plain number is seconds), "
+        "or RFC 3339."
+    )
+    end_time: str = (
+        "Range end: relative duration (e.g. 1h), Unix timestamp (a plain number is seconds), "
+        "or RFC 3339."
+    )
     step: str = "Query resolution step interval."
     time_at: str = "Evaluation timestamp for instant vector query."
     rules: str = "Inspect Prometheus recording and alerting rules."

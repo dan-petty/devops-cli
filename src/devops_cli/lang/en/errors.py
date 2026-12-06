@@ -487,6 +487,10 @@ class PrometheusErrorMessages:
     invalid_promql: str = "Invalid PromQL expression: {errors}"
     unexpected_content_type: str = "Unexpected Content-Type '{content_type}' from Prometheus API."
     query_failed: str = "Query failed: {error}"
+    invalid_time_option: str = (
+        "Invalid time '{value}'. Use a relative duration (such as 30m, 1h, 7d), "
+        "a Unix timestamp in seconds, or an RFC 3339 timestamp."
+    )
 
 
 @dataclass(frozen=True)
