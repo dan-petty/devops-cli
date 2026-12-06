@@ -129,7 +129,7 @@ The render of ConfigMap `devops-cli-config` from `k8s/devops/configmap.yaml` SHA
 `deployment/roadmap-service` SHALL set `replicas: 1` and `RollingUpdate` with `maxSurge: 1` and `maxUnavailable: 0`, so the old pod gets SIGTERM only after `/readyz` passes on the new pod. The new pod SHALL run on the home volume node beside the old pod, and readiness SHALL NOT wait for the Lease `roadmap-service-rows`.
 
 #### Scenario: The manifest checks
-- **WHEN** `uv run devops ci --check --only k8s,kube-linter` runs
+- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` runs
 - **THEN** both rows pass, and `kube-linter` checks `deployment/roadmap-service` with no exception annotation
 
 #### Scenario: A release of the Service
