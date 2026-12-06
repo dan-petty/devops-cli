@@ -3,7 +3,7 @@
 Reads open trusted items across five deterministic sources (`key_questions`, `pending_person`,
 `judge_findings`, `stage_pending`, and trusted `comment`s), classifies each question through a
 deterministic rule chain (`FORM`, `WAIT`, `P_STEP`, `OWNER`, `ANSWERABLE`), builds an index of
-recorded owner decisions from ADR 0038 and dated owner comments, and records results resumably.
+recorded owner decisions from `SECURITY.md` and `AGENTS.md`, plus dated owner comments, and records results resumably.
 The answer step of `resolve_answer` answers each question with a verified source, or frames it
 for the owner (#4808).
 """
@@ -60,26 +60,19 @@ if TYPE_CHECKING:
     from devops_cli.roadmap.resolve_answer import Answerer, ItemAnswers, SourceReader
     from devops_cli.roadmap.resolve_question_class import QuestionClassCase
 
-_ADR_0038_RELATIVE: Final[Path] = (
-    Path("docs") / "adr" / "0038-owner-decisions-on-what-agents-may-do.md"
-)
-_DEFAULT_ADR_0038: Final[Path] = Path(__file__).resolve().parents[3] / _ADR_0038_RELATIVE
+_SECURITY_RELATIVE: Final[Path] = Path("SECURITY.md")
+_AGENTS_RELATIVE: Final[Path] = Path("AGENTS.md")
+_PACKAGE_ROOT: Final[Path] = Path(__file__).resolve().parents[3]
 _COOLDOWN: Final[timedelta] = timedelta(hours=24)
 _REFINE_RECENT_WINDOW: Final[timedelta] = timedelta(hours=1)
 _PENDING_PERSON_LINE_RE: Final = re.compile(
     r"^\s*[-*]\s+\[\s\]\s+(.+)$",
 )
 _ISO_DATE_RE: Final = re.compile(r"\b(20\d{2}-\d{2}-\d{2})\b")
+_BOLD_RE: Final = re.compile(r"\*\*([^*]+)\*\*")
 _OWNER_COMMENT_DECISION_RE: Final = re.compile(
     r'Owner\s+decision\s+(20\d{2}-\d{2}-\d{2})\s*:\s*["“](.+?)["”]',
     re.IGNORECASE,
-)
-_ADR_DECISION_RE: Final = re.compile(
-    r"^###\s+(Decision\s+\d+)\s*\n+"
-    r"-\s+\*\*Date:\*\*\s*(20\d{2}-\d{2}-\d{2})\s*\n+"
-    r"-\s+\*\*Decision:\*\*\s*(.+?)\s*(?:\n|$)"
-    r"(?:-\s+\*\*Limit:\*\*\s*(.+?)\s*(?:\n|$))?",
-    re.MULTILINE,
 )
 _PRIORITY_ORDER: Final[dict[str, int]] = {
     CONST_ROADMAP_CRITICAL_PRIORITY: 0,
@@ -284,7 +277,7 @@ class ClassifiedQuestion:
 
 @dataclass(frozen=True)
 class OwnerDecision:
-    """One dated owner decision indexed from ADR 0038 or an owner comment."""
+    """One owner decision indexed from SECURITY.md, AGENTS.md, or an owner comment."""
 
     source: str
     date: str
@@ -565,44 +558,85 @@ def classify_question(text: str, *, source: str = "key_questions") -> Classified
     )
 
 
-def _read_adr_0038_decisions(adr_path: Path) -> list[OwnerDecision]:
-    if not adr_path.is_file():
+def _markdown_section(text: str, heading: str) -> str | None:
+    """Return the body under Markdown heading `## <heading>` up to the next level-2 heading."""
+    match = re.search(rf"^##\s+{re.escape(heading)}\s*$", text, re.MULTILINE)
+    if match is None:
+        return None
+    rest = text[match.end() :]
+    next_heading = re.search(r"^##\s+", rest, re.MULTILINE)
+    return rest[: next_heading.start()] if next_heading is not None else rest
+
+
+def _strip_bold(text: str) -> str:
+    """Unwrap Markdown `**...**` bold markers and collapse runs of whitespace."""
+    return " ".join(_BOLD_RE.sub(r"\1", text).split())
+
+
+def _read_agent_steps_decisions(security_path: Path) -> list[OwnerDecision]:
+    """Index the lead rule and bullets under `## Agent Steps` of `SECURITY.md` (#8545)."""
+    if not security_path.is_file():
         return []
-    text = adr_path.read_text(encoding="utf-8")
-    rel_source = "docs/adr/0038-owner-decisions-on-what-agents-may-do.md"
+    section = _markdown_section(security_path.read_text(encoding="utf-8"), "Agent Steps")
+    if section is None:
+        return []
+    source = "SECURITY.md#agent-steps"
+    date_match = _ISO_DATE_RE.search(section)
+    section_date = date_match.group(1) if date_match is not None else ""
+    first_bullet = re.search(r"(?m)^\s*[-*]\s+", section)
+    lead_raw = section if first_bullet is None else section[: first_bullet.start()]
     decisions: list[OwnerDecision] = []
-    for match in _ADR_DECISION_RE.finditer(text):
-        title = match.group(1).strip()
-        date_str = match.group(2).strip()
-        body = match.group(3).strip()
-        limit = (match.group(4) or "").strip()
-        anchor = title.lower().replace(" ", "-")
-        summary = f"{body} Limit: {limit}" if limit else body
-        decisions.append(
-            OwnerDecision(
-                source=f"{rel_source}#{anchor}",
-                date=date_str,
-                quote=f"{title}: {' '.join(summary.split())}",
-            )
-        )
+    if lead_text := _strip_bold(lead_raw):
+        decisions.append(OwnerDecision(source=source, date=section_date, quote=lead_text))
+    if first_bullet is None:
+        return decisions
+    bullets_block = section[first_bullet.start() :]
+    for raw_bullet in re.split(r"(?m)^\s*[-*]\s+", bullets_block):
+        if bullet_text := _strip_bold(raw_bullet):
+            decisions.append(OwnerDecision(source=source, date=section_date, quote=bullet_text))
     return decisions
 
 
-def _default_adr_0038() -> Path:
-    """Resolve the ADR 0038 path from the active repository root, falling back to package layout."""
-    repo_candidate = find_repo_root() / _ADR_0038_RELATIVE
+def _read_agents_only_person_decision(agents_path: Path) -> list[OwnerDecision]:
+    """Index the `Only a person` paragraph under `## Rules for every task` of `AGENTS.md`."""
+    if not agents_path.is_file():
+        return []
+    section = _markdown_section(agents_path.read_text(encoding="utf-8"), "Rules for every task")
+    if section is None:
+        return []
+    for paragraph in re.split(r"\n\s*\n", section):
+        normalized = _strip_bold(paragraph)
+        if normalized.startswith("Only a person"):
+            return [
+                OwnerDecision(
+                    source="AGENTS.md#rules-for-every-task",
+                    date="",
+                    quote=normalized,
+                )
+            ]
+    return []
+
+
+def _resolve_repo_doc(relative: Path) -> Path:
+    """Resolve a repository Markdown file from `find_repo_root()`, falling back to `_PACKAGE_ROOT`."""
+    repo_candidate = find_repo_root() / relative
     if repo_candidate.is_file():
         return repo_candidate
-    return _DEFAULT_ADR_0038
+    return _PACKAGE_ROOT / relative
 
 
 def read_owner_decisions(
     *,
     comments: Sequence[IssueComment] = (),
-    adr_path: Path | None = None,
+    security_path: Path | None = None,
+    agents_path: Path | None = None,
 ) -> list[OwnerDecision]:
-    """Read dated owner decisions from ADR 0038 followed by explicit owner-decision comments."""
-    decisions = _read_adr_0038_decisions(adr_path or _default_adr_0038())
+    """Read owner decisions from `SECURITY.md` (`Agent Steps`) and `AGENTS.md` (`Only a person`),
+    followed by explicit owner-decision comments."""
+    decisions = _read_agent_steps_decisions(security_path or _resolve_repo_doc(_SECURITY_RELATIVE))
+    decisions.extend(
+        _read_agents_only_person_decision(agents_path or _resolve_repo_doc(_AGENTS_RELATIVE))
+    )
     for comment in comments:
         if is_registered_job_comment(comment.body):
             continue
