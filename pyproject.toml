@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "devops-cli"
-version = "0.301.1"
+version = "0.302.0"
 
 description = "DevOps CLI for managing repos, SSH keys, Kubernetes, and more"
 requires-python = ">=3.14"
@@ -17,6 +17,7 @@ dependencies = [
     "cryptography==51.0.1",
     "httpx2==2.17.2",
     "httpcore2==2.17.2",
+    "urllib3==2.8.0",
     "anyio==4.16.0",
     "keyring==25.7.0",
     "PyYAML==6.0.4",
@@ -156,6 +157,7 @@ dev = [
     # .pre-commit-config.yaml run the same release.
     "commitizen==4.20.1",
     "types-psutil==7.2.2.20261122",
+    "pytest-env==1.9.0",
 ]
 # The tools of the CI job `Tests & Coverage`, which joins the coverage data of the test shards and
 # checks the floors (#7544). The job installs only this group, and the dev group includes it.
@@ -454,6 +456,8 @@ filterwarnings = [
     "error::pytest.PytestAssertRewriteWarning",
     "ignore:int argument support is deprecated:DeprecationWarning",
 ]
+# Unset FORCE_COLOR from the shell before pytest collects or builds Rich consoles (#8584).
+env = ["U:FORCE_COLOR"]
 
 
 [tool.coverage.run]
@@ -589,8 +593,10 @@ also_copy = [
 # uv has no setting that reports an OSV lookup error as a warning or lengthens its retry, so an
 # already-synced `uv run` aborts before its program starts when api.osv.dev does not resolve. The
 # check therefore runs where a package can arrive: an install step sets UV_MALWARE_CHECK=1, and a
-# check hook and an interactive shell set it to 0 (#4881).
-preview-features = ["malware-check", "check-command"]
+# check hook and an interactive shell set it to 0 (#4881). The setting turns off the experimental
+# warnings of `uv audit`, `uv check` and the malware check. `UV_MALWARE_CHECK=1` turns the check on,
+# and `UV_MALWARE_CHECK=0` turns it off.
+preview-features = ["malware-check", "check-command", "audit-command"]
 
 [tool.ty.environment]
 python-version = "3.14"
@@ -640,9 +646,6 @@ DEP002 = [
 ]
 DEP003 = [
     "pydantic_evals",
-    # The kubernetes client raises the errors of its urllib3 for a connection that fails, and
-    # k8s/lease.py catches them (#6058).
-    "urllib3",
 ]
 # The template of the service dashboards (grafana/service_dashboard.py) runs only at build time,
 # in the environment repository, so its SDK is in the dev group (#5184).

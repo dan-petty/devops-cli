@@ -46,12 +46,6 @@ ESCAPED_GRANDCHILD: Final[str] = f"setsid {GRANDCHILD} </dev/null >/dev/null 2>&
 non-interactive `sh` leads no process group, so `setsid` makes the session in place and its pid
 is the pid of the sleep."""
 
-SUMMARY_LINE: Final[str] = "========== 3 passed in 0.42s =========="
-"""The summary line a fake pytest prints before it hangs."""
-
-SECOND_SIGNAL: Final[str] = "second"
-"""The record a test writes into the stop-signal log as it sends its second signal."""
-
 
 def hung_script(
     *,
@@ -80,12 +74,6 @@ def hung_with_grandchild(pid_file: Path, script: str = "") -> list[str]:
     return ["sh", "-c", script or hung_script(), str(pid_file)]
 
 
-def interrupted_like_pytest(marker: Path) -> str:
-    """A script that handles SIGINT as pytest does: its teardown records `marker`, stops the
-    grandchild it started and exits 130."""
-    return hung_script(on_interrupt=f'echo teardown > "{marker}"; kill "$c"; exit 130')
-
-
 def records_stop_signals(log: Path, grandchild: str = GRANDCHILD) -> str:
     """A script whose child and grandchild ignore SIGINT and SIGTERM, so only SIGKILL stops them;
     the child records each SIGINT it gets as `int` and each SIGTERM as `term` in `log`, from
@@ -96,18 +84,6 @@ def records_stop_signals(log: Path, grandchild: str = GRANDCHILD) -> str:
         after_spawn=f"trap 'echo int >> \"{log}\"' INT; trap 'echo term >> \"{log}\"' TERM; ",
         grandchild=grandchild,
     )
-
-
-def mark_second_signal(log: Path) -> None:
-    """Record, in the log `records_stop_signals` writes, that the test sends its second signal."""
-    with log.open("a", encoding="utf-8") as records:
-        records.write(f"{SECOND_SIGNAL}\n")
-
-
-def records_after_second_signal(log: Path) -> list[str]:
-    """The records the child wrote after the test marked its second signal."""
-    records = log.read_text(encoding="utf-8").split()
-    return records[records.index(SECOND_SIGNAL) + 1 :]
 
 
 def fake_program(path: Path, pid_file: Path, script: str = "") -> Path:

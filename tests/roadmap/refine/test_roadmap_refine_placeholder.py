@@ -148,7 +148,20 @@ def test_a_placeholder_in_a_required_key_fails_the_schema(text: str) -> None:
             },
             "key_questions",
         ),
-        (VALID | {"deferred": [{"title": "feat(x): part", "body": "placeholder"}]}, "deferred"),
+        (
+            VALID
+            | {
+                "deferred": [
+                    {
+                        "title": "feat(x): part",
+                        "problem": "placeholder",
+                        "why_deferred": "A real reason.",
+                        "acceptance_criteria": ["A real criterion."],
+                    }
+                ]
+            },
+            "deferred",
+        ),
         (VALID | {"split_offs": ["x"]}, "split_offs"),
     ],
 )

@@ -37,7 +37,7 @@ from devops_cli.k8s.cluster_job import (
 from devops_cli.roadmap import run
 from devops_cli.roadmap.job_launcher import CREATED_AT_ANNOTATION
 from devops_cli.roadmap.run import MODEL_ROWS, NO_MODEL_ROWS, JobOutcome
-from devops_cli.roadmap.stage.stage_job import JobCheckIn, recorded_check_in
+from devops_cli.roadmap.stage.stage_job import JobCheckIn
 from devops_cli.roadmap.stage.stage_left_out import LeftOutKind
 from devops_cli.roadmap.stage.stage_submit import job_name_of, run_stage_round
 from devops_cli.roadmap.stores.store import Item, StageRecordKey
@@ -772,8 +772,11 @@ def test_a_job_that_ended_after_it_published_its_plan_checks_in_as_succeeded(
 
 
 def _end(store: InMemoryRoadmapStore) -> tuple[str | None, str | None]:
-    check_in = recorded_check_in(_item(store))
-    return (None, None) if check_in is None else (check_in.job, check_in.result)
+    raw = _item(store).job_record.get(StageRecordKey.JOB_RESULT)
+    if not raw:
+        return (None, None)
+    check_in = JobCheckIn.model_validate_json(raw)
+    return (check_in.job, check_in.result)
 
 
 def test_a_missing_job_is_evicted_freed_and_submitted_again_at_once(

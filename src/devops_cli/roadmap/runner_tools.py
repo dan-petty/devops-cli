@@ -175,6 +175,7 @@ RUNNER_TOOLS: tuple[RunnerTool, ...] = (
         "hook:uv-lock-check",
         "hook:actionlint",
         "hook:zizmor",
+        "hook:argo-lint",
     ),
     _base("bash", "test:live"),
     _base("find", "test:live"),

@@ -512,28 +512,6 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "other",
         "the least wait for a full window, so a request does not read it again at once",
     ),
-    # ── Jev completeness check of a draft (#4308) ─────────────────────────────────────────
-    "CONST_ROADMAP_JEV_MAX_CRITERIA": (
-        "kept",
-        "an issue with more criteria than 40 is a list to split, and Jev answers all questions",
-    ),
-    "CONST_ROADMAP_JEV_CRITERION_THRESHOLD": (
-        "other",
-        "a probability below which a criterion is in doubt; the eval reports other values",
-    ),
-    "CONST_ROADMAP_JEV_MIN_TEST_SCORE": (
-        "other",
-        "a score of the tests below which the draft is held",
-    ),
-    "CONST_ROADMAP_JEV_EVAL_MAX_FALSE_HOLD_RATE": (
-        "other",
-        "the eval keeps the switch off above this share of false holds",
-    ),
-    "CONST_ROADMAP_JEV_EVAL_MIN_CASES": ("other", "the eval says the set is too small below this"),
-    "CONST_ROADMAP_JEV_EVAL_MIN_CASES_PER_LABEL": (
-        "other",
-        "the eval says the set is too small below this for a label",
-    ),
     "CONST_ROADMAP_IMPLEMENT_JOB_LOG_LINES": ("kept", "lines of the Job log in a comment"),
     "DEFAULT_ROADMAP_IMPLEMENT_REQUEST_TIMEOUT_SECONDS": (
         "setting",

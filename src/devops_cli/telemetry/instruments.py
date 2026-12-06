@@ -711,18 +711,6 @@ ROADMAP_INTAKE_CANDIDATES_TOTAL = Instrument(
     "authentication error ends the round, and the candidates after it count nothing. The round "
     "sends 0 for the four results before its first candidate. One repository adds 4 series",
 )
-ROADMAP_JEV_COMPLETENESS_TOTAL = Instrument(
-    "devops_cli_roadmap_jev_completeness_total",
-    InstrumentKind.COUNTER,
-    "1",
-    "Decisions of the Jev completeness check of a draft pull request, one count for each check, "
-    "by outcome: passed (Jev found each acceptance criterion delivered), held (Jev doubts a "
-    "criterion or the tests, so the draft stays a draft), error (Jev gave no answer, so the "
-    "draft stays a draft) or skipped (the issue lists no criterion or too many, or the diff is "
-    "too large). A check adds 1 to its outcome and 0 to the other three, so the four series "
-    "exist from the first check. The check runs only when the setting "
-    "roadmap.stage.jev_completeness is true. Series: 4 for each scraped pod",
-)
 EMBEDDING_CACHE_LOOKUPS_TOTAL = Instrument(
     "devops_cli_embedding_cache_lookups_total",
     InstrumentKind.COUNTER,
@@ -1140,7 +1128,6 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     ROADMAP_ROW_INTERVAL_SECONDS,
     ROADMAP_STEP_SECONDS,
     ROADMAP_INTAKE_CANDIDATES_TOTAL,
-    ROADMAP_JEV_COMPLETENESS_TOTAL,
     EMBEDDING_CACHE_LOOKUPS_TOTAL,
     BRAIN_CACHE_TOTAL,
     BRAIN_READS_TOTAL,
@@ -1360,7 +1347,6 @@ __all__ = [
     "ROADMAP_ISSUE_BRANCHES",
     "ROADMAP_ITEMS",
     "ROADMAP_ITEM_AGE",
-    "ROADMAP_JEV_COMPLETENESS_TOTAL",
     "ROADMAP_OLDEST_ITEM",
     "ROADMAP_P0_INFLOW_TOTAL",
     "ROADMAP_PAGE_FETCHES_TOTAL",

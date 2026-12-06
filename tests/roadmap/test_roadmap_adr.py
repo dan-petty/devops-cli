@@ -505,6 +505,48 @@ def test_the_census_rejections_replay(
     ("adr", "tool_names", "rejected"),
     [
         pytest.param(
+            _real_adr(41),
+            ("Mastercard/restapi", "restapi"),
+            False,
+            id="adr-0041-deferred-until",
+        ),
+        pytest.param(
+            Adr(
+                41,
+                "Deferred option check",
+                "## Considered Options\n\n"
+                "- **Tool A**: deferred until another component is ready.\n"
+                "- **Tool B**: rejected, because it lacks an audit log.",
+            ),
+            ("Tool A",),
+            False,
+            id="synthetic-deferred-until",
+        ),
+        pytest.param(
+            Adr(
+                41,
+                "Deferred option check",
+                "## Considered Options\n\n"
+                "- **Tool A**: deferred until another component is ready.\n"
+                "- **Tool B**: rejected, because it lacks an audit log.",
+            ),
+            ("Tool B",),
+            True,
+            id="synthetic-rejected",
+        ),
+    ],
+)
+def test_deferred_until_option_is_not_counted_as_rejection(
+    adr: Adr, tool_names: tuple[str, ...], rejected: bool
+) -> None:
+    """An option stating `deferred until <condition>.` refuses no tool (#8529)."""
+    assert rejects(adr, *tool_names) is rejected
+
+
+@pytest.mark.parametrize(
+    ("adr", "tool_names", "rejected"),
+    [
+        pytest.param(
             _real_adr(14),
             ("dan-petty/devops-cli", "devops-cli"),
             False,

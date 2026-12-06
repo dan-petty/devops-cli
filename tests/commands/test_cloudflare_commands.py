@@ -13,6 +13,7 @@ import pytest
 from devops_cli.cloudflare.client import CloudflareClient
 from devops_cli.exceptions.cloudflare import CloudflareAPIError, CloudflareAuthError
 from devops_cli.models.cloudflare import AccessNames
+from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.dial import record_connects
 from tests.support.fakes.dns import DnsFake
 from tests.support.fakes.http import RecordedRequest, WebFake
@@ -1163,14 +1164,11 @@ def test_cloudflare_client_get_access_policies_paginated(web: WebFake) -> None:
     assert [p.id for p in policies] == ["pol-1", "pol-2"]
 
 
-def test_cloudflare_client_request_retries_429_with_retry_after(web: WebFake) -> None:
-    """A 429 with Retry-After: 1 followed by a 200 succeeds without a real sleep: the test injects tenacity's sleep."""
-    sleep_calls: list[float] = []
-
-    def mock_sleep(seconds: float) -> None:
-        sleep_calls.append(seconds)
-
-    client = CloudflareClient(token="test-token", sleep=mock_sleep)
+def test_cloudflare_client_request_retries_429_with_retry_after(
+    web: WebFake, clock: ClockFake
+) -> None:
+    """A 429 with Retry-After: 1 followed by a 200 succeeds using the clock seam."""
+    client = CloudflareClient(token="test-token")
 
     rate_limited = httpx2.Response(
         429,
@@ -1186,17 +1184,13 @@ def test_cloudflare_client_request_retries_429_with_retry_after(web: WebFake) ->
     res = client.verify_token()
     assert (res.id, res.status) == ("token-123", "active")
     assert len(web.sent) == 2
-    assert sleep_calls == [1.0]
+    assert len(clock.waits) == 1
+    assert clock.waits[0] >= 1.0
 
 
-def test_cloudflare_client_request_does_not_retry_403(web: WebFake) -> None:
+def test_cloudflare_client_request_does_not_retry_403(web: WebFake, clock: ClockFake) -> None:
     """A 403 is not retried."""
-    sleep_calls: list[float] = []
-
-    def mock_sleep(seconds: float) -> None:
-        sleep_calls.append(seconds)
-
-    client = CloudflareClient(token="test-token", sleep=mock_sleep)
+    client = CloudflareClient(token="test-token")
 
     web.serve(
         lambda request: httpx2.Response(
@@ -1208,7 +1202,7 @@ def test_cloudflare_client_request_does_not_retry_403(web: WebFake) -> None:
         client.verify_token()
     assert raised.value.error_code == "CLOUDFLARE_AUTH_ERROR"
     assert len(web.sent) == 1
-    assert len(sleep_calls) == 0
+    assert clock.waits == []
 
 
 @pytest.mark.usefixtures("keyring_store")

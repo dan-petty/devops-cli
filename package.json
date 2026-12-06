@@ -2,6 +2,7 @@
   "name": "devops-cli",
   "private": true,
   "devDependencies": {
+    "@conventional-commits/parser": "0.4.1",
     "@fission-ai/openspec": "2.3.0",
     "style-dictionary": "5.8.0"
   },

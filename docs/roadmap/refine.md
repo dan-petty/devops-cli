@@ -117,7 +117,7 @@ An item with open sub-issues or the label `type/epic` is a tracker. Its sub-issu
 
 ## Parts that cannot be built now
 
-A part of an item can be one that nobody can build or decide now. When the rest of the item is Ready, refine moves that part to new issues through intake. Each new issue starts with `Split from #<issue>.`. Refine names the new issues under `Moved to new items` in its section and records them as `refine.deferred`. Its event line names that part.
+A part of an item can be one that nobody can build or decide now. When the rest of the item is Ready, refine moves that part to new issues through intake. Each new issue starts with `Split from #<issue>.`, followed by `## Problem`, `## Why deferred`, and `## Acceptance criteria` rendered from the `problem`, `why_deferred`, and `acceptance_criteria` fields of the deferred part. Refine names the new issues under `Moved to new items` in its section and records them as `refine.deferred`. Its event line names that part.
 
 An item that is too big for one pull request waits for a split. An agent files the parts that refine proposed under Fit as sub-issues with `devops roadmap intake`, and a second agent checks that the parts cover each acceptance criterion of the item ([Agent Steps](../../SECURITY.md#agent-steps)).
 

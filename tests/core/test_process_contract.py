@@ -1,8 +1,8 @@
 """Contract suite for the process runner edge: real DefaultProcessRunner and ProcessFake (#775, ADR 0056).
 
 Tests the promises of the process runner edge:
-- Sync and async subprocess execution return CompletedProcess with matching fields.
-- Command argv preparation standardizes uv preview feature flags.
+- Subprocess execution returns CompletedProcess with matching fields.
+- uv arguments pass unchanged without preview flag injection.
 - Dry-run mode intercepts mutating commands, returning PlannedProcessResult without starting child processes.
 - Read intents (local_read=True, intent="read" or "local_read") bypass dry-run interception.
 - Error handling raises CalledProcessError when check=True and returncode != 0.
@@ -12,7 +12,6 @@ Tests the promises of the process runner edge:
 
 from __future__ import annotations
 
-import asyncio
 import signal
 import subprocess
 import threading
@@ -34,6 +33,7 @@ from devops_cli.dry_run import PlannedRequest
 from devops_cli.exceptions.tools import SubprocessError
 from devops_cli.lang import ERRORS
 from tests.support.fakes.clock import ClockFake
+from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import (
     FakeChild,
     FakeSandboxProcess,
@@ -100,35 +100,16 @@ def test_sync_execution_contract(
     assert result.args == ["git", "version"]
 
 
+@pytest.mark.live("uv")
 @pytest.mark.parametrize("runner_instance", ["real", "fake"], indirect=True)
-@pytest.mark.asyncio
-async def test_async_execution_contract(
-    runner_instance: tuple[ProcessRunner, bool], tmp_path: Path
-) -> None:
-    """Both real and fake runners execute async commands returning CompletedProcess with correct fields."""
-    runner, _is_fake = runner_instance
-    result = await runner.run_async(["git", "version"], cwd=tmp_path)
-
-    assert isinstance(result, subprocess.CompletedProcess)
-    assert result.returncode == 0
-    assert "git version" in result.stdout
-    assert result.args == ["git", "version"]
-
-
-@pytest.mark.parametrize("runner_instance", ["real", "fake"], indirect=True)
-def test_uv_flag_injection_contract(
-    runner_instance: tuple[ProcessRunner, bool], tmp_path: Path
-) -> None:
-    """Both real and fake runners inject standardized preview flags into uv command lines."""
-    runner, _is_fake = runner_instance
-    prepared = runner.prepare_cmd(["uv", "run", "pytest"])
-    assert prepared == [
-        "uv",
-        "--preview-features",
-        "malware-check,check-command",
-        "run",
-        "pytest",
-    ]
+def test_uv_flag_contract(runner_instance: tuple[ProcessRunner, bool], tmp_path: Path) -> None:
+    """Both real and fake runners pass `uv` arguments unchanged without preview flag injection."""
+    runner, is_fake = runner_instance
+    if is_fake:
+        assert isinstance(runner, ProcessFake)
+        runner.answer(["uv", "--version"], ProcessAnswer(returncode=0, stdout="uv 0.13.12\n"))
+    result = runner.run(["uv", "--version"], cwd=tmp_path)
+    assert (result.returncode, result.args) == (0, ["uv", "--version"])
 
 
 @pytest.mark.parametrize("runner_instance", ["real", "fake"], indirect=True)
@@ -240,19 +221,6 @@ def test_process_fake_call_recording(tmp_path: Path) -> None:
     assert call.local_read is True
 
 
-@pytest.mark.asyncio
-async def test_process_fake_async_parity(tmp_path: Path) -> None:
-    """ProcessFake run_async records calls and honors answers identically to sync run."""
-    fake = ProcessFake()
-    fake.answer(["git", "branch"], ProcessAnswer(returncode=0, stdout="* main\n"))
-    res = await fake.run_async(["git", "branch"], cwd=tmp_path)
-
-    assert res.returncode == 0
-    assert res.stdout == "* main\n"
-    assert fake.call_count == 1
-    assert fake.calls[0].argv == ("git", "branch")
-
-
 def test_process_fake_fixture_and_which_interception(process_fake: ProcessFake) -> None:
     """The process_fake fixture sets the seam and hermetically fakes shutil.which for non-passthrough tools."""
     import shutil
@@ -314,29 +282,27 @@ def test_a_git_child_gets_the_same_token_from_the_real_runner_and_through_the_po
     )
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("runner_instance", ["real", "fake"], indirect=True)
 @pytest.mark.live("sleep")
-async def test_a_stop_signals_each_recorded_child_and_no_detached_child(
+def test_a_stop_signals_each_recorded_child_and_no_detached_child(
     runner_instance: tuple[ProcessRunner, bool],
 ) -> None:
-    """A stop signals each child that `run`, `run_async`, `spawn_sandbox` and `spawn_attached`
+    """A stop signals each child that `run`, `spawn_sandbox` and `spawn_attached`
     started, and none that `spawn_detached` started (#8514)."""
     runner, is_fake = runner_instance
     if not is_fake:
-        await _assert_a_real_stop_ends_the_recorded_children(runner)
+        _assert_a_real_stop_ends_the_recorded_children(runner)
         return
     assert isinstance(runner, ProcessFake)
-    recorded = [FakeChild(pid=pid) for pid in (101, 102, 104)]
+    recorded = [FakeChild(pid=pid) for pid in (101, 104)]
     sandbox = FakeSandboxProcess(pid=103, pipe_stdout_writer=True)
     detached = FakeChild(pid=105)
-    for child, words in zip(recorded, (["run"], ["async"], ["attached"]), strict=True):
+    for child, words in zip(recorded, (["run"], ["attached"]), strict=True):
         runner.answer(["echo", *words], ProcessAnswer(process=child))
     runner.answer_sandbox(sandbox)
     runner.answer(["echo", "detached"], ProcessAnswer(process=detached))
 
     runner.run(["echo", "run"])
-    await runner.run_async(["echo", "async"])
     runner.spawn_sandbox(["echo", "sandbox"])
     runner.spawn_attached(["echo", "attached"])
     runner.spawn_detached(["echo", "detached"])
@@ -346,7 +312,6 @@ async def test_a_stop_signals_each_recorded_child_and_no_detached_child(
         assert (runner.stop_signals, detached.signals) == (
             [
                 (101, signal.SIGTERM),
-                (102, signal.SIGTERM),
                 (103, signal.SIGTERM),
                 (104, signal.SIGTERM),
             ],
@@ -356,7 +321,7 @@ async def test_a_stop_signals_each_recorded_child_and_no_detached_child(
         sandbox.close()
 
 
-async def _assert_a_real_stop_ends_the_recorded_children(runner: ProcessRunner) -> None:
+def _assert_a_real_stop_ends_the_recorded_children(runner: ProcessRunner) -> None:
     """The real sandbox and attached children end with return code -15, and the detached child
     still runs."""
     sandbox = runner.spawn_sandbox(["sleep", "30"])
@@ -443,7 +408,7 @@ def test_a_survivor_and_its_grandchild_in_another_session_get_sigkill_after_the_
 def test_a_child_start_after_the_stop_begins_is_refused(
     runner_instance: tuple[ProcessRunner, bool],
 ) -> None:
-    """After `refuse_new_children`, the four seam methods raise `SubprocessError` and start no
+    """After `refuse_new_children`, the three seam methods raise `SubprocessError` and start no
     child, and `reset_child_stop` allows a child again (#8514)."""
     runner, is_fake = runner_instance
     refuse_new_children()
@@ -451,7 +416,6 @@ def test_a_child_start_after_the_stop_begins_is_refused(
         refusals = []
         for start in (
             lambda: runner.run(["echo", "run"]),
-            lambda: asyncio.run(runner.run_async(["echo", "async"])),
             lambda: runner.spawn_sandbox(["echo", "sandbox"]),
             lambda: runner.spawn_attached(["echo", "attached"]),
         ):
@@ -463,7 +427,29 @@ def test_a_child_start_after_the_stop_begins_is_refused(
 
     started = runner.run(["echo", "after"])
 
-    assert (refusals, started.returncode) == ([ERRORS.tools.child_start_refused] * 4, 0)
+    assert (refusals, started.returncode) == ([ERRORS.tools.child_start_refused] * 3, 0)
     if is_fake:
         assert isinstance(runner, ProcessFake)
         assert [call.argv for call in runner.calls] == [("echo", "after")]
+
+
+@pytest.mark.live("python3")
+def test_subprocess_telemetry_masks_secrets_in_error_sample(otlp: FakeCollector) -> None:
+    """Verify run_subprocess masks secrets in error sample recorded to telemetry."""
+    cmd = [
+        "python3",
+        "-c",
+        "import sys; sys.stderr.write('Error: password=SuperSecretPassword123\\n'); sys.exit(1)",
+    ]
+    with pytest.raises(subprocess.CalledProcessError) as raised:
+        run_subprocess(cmd, check=True)
+    assert str(raised.value) != "" or "outside" in str(raised.value).lower()
+
+    found = False
+    for span in otlp.spans:
+        if "subprocess.error_sample" in span.attributes:
+            attr_val = str(span.attributes["subprocess.error_sample"])
+            assert "SuperSecretPassword123" not in attr_val
+            assert "<masked" in attr_val.lower() or "[REDACTED" in attr_val
+            found = True
+    assert found
