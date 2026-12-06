@@ -494,7 +494,23 @@ def test_the_resolve_marker_is_a_job_comment_marker_of_the_resolve_row() -> None
     assert (CONST_ROADMAP_RESOLVE_COMMENT_MARKER, ServiceRow.RESOLVE.value) in COMMENT_JOBS
 
 
-def test_owner_decision_index_reads_adr_0038_then_dated_comments_ignoring_bare_owner() -> None:
+def test_owner_decision_index_reads_security_agents_then_dated_comments_ignoring_bare_owner(
+    tmp_path: Path,
+) -> None:
+    security = tmp_path / "SECURITY.md"
+    security.write_text(
+        "## Agent Steps\n\n"
+        "An agent does each project step that a command can do (owner decision of 2026-12-03).\n\n"
+        "- **Review.** A second agent checks the result.\n"
+        "- **Project management.** An agent sets labels and claims.\n",
+        encoding="utf-8",
+    )
+    agents = tmp_path / "AGENTS.md"
+    agents.write_text(
+        "## Rules for every task\n\n"
+        "**Only a person** merges a pull request outside homelab and edits `config.yaml`.\n",
+        encoding="utf-8",
+    )
     store = InMemoryRoadmapStore(clock=lambda: NOW)
     num = store.seed_issue("owner decisions")
     store.seed_comment(
@@ -514,14 +530,23 @@ def test_owner_decision_index_reads_adr_0038_then_dated_comments_ignoring_bare_o
         f'{CONST_ROADMAP_RESOLVE_COMMENT_MARKER}\nOwner decision 2026-11-11: "Ignored job quote."',
     )
 
-    decisions = read_owner_decisions(comments=store.comments_on(num))
-
-    sources = [d.source for d in decisions]
-    quotes = [d.quote for d in decisions]
-    assert sources[0].startswith("docs/adr/0038")
-    assert any(
-        d.date == "2026-11-10" and "Use the single queue for resolve." in d.quote for d in decisions
+    decisions = read_owner_decisions(
+        comments=store.comments_on(num), security_path=security, agents_path=agents
     )
+
+    assert [(d.source, d.date) for d in decisions] == [
+        ("SECURITY.md#agent-steps", "2026-12-03"),
+        ("SECURITY.md#agent-steps", "2026-12-03"),
+        ("SECURITY.md#agent-steps", "2026-12-03"),
+        ("AGENTS.md#rules-for-every-task", ""),
+        ("comment", "2026-11-10"),
+    ]
+    assert decisions[0].quote.startswith("An agent does each project step")
+    assert "Review." in decisions[1].quote
+    assert "Project management." in decisions[2].quote
+    assert decisions[3].quote.startswith("Only a person")
+    assert decisions[4].quote == "Use the single queue for resolve."
+    quotes = [d.quote for d in decisions]
     assert not any("Looks good to me" in q for q in quotes)
     assert not any("Ignored job quote." in q for q in quotes)
 
@@ -566,32 +591,52 @@ def test_read_owner_decisions_uses_repo_root_when_installed_outside_src_tree(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Service-container installs put `resolve.py` under site-packages outside the checkout;
-    `read_owner_decisions` still resolves ADR 0038 from `find_repo_root()` (#6408)."""
-    adr = tmp_path / "docs" / "adr" / "0038-owner-decisions-on-what-agents-may-do.md"
-    adr.parent.mkdir(parents=True)
-    adr.write_text(
-        "### Decision 1\n\n- **Date:** 2026-10-03\n- **Decision:** Keep owner gates.\n",
+    `read_owner_decisions` still resolves `SECURITY.md` and `AGENTS.md` from `find_repo_root()`
+    (#6408, #8545)."""
+    (tmp_path / "SECURITY.md").write_text(
+        "## Agent Steps\n\nAn agent does each project step (owner decision of 2026-12-03).\n",
         encoding="utf-8",
     )
-    missing_package_path = tmp_path / "venv" / "lib" / "python3.14" / "docs" / "adr" / adr.name
-    monkeypatch.setattr(resolve_mod, "_DEFAULT_ADR_0038", missing_package_path)
+    (tmp_path / "AGENTS.md").write_text(
+        "## Rules for every task\n\n**Only a person** merges a pull request.\n",
+        encoding="utf-8",
+    )
+    missing_package_root = tmp_path / "venv" / "lib" / "python3.14"
+    monkeypatch.setattr(resolve_mod, "_PACKAGE_ROOT", missing_package_root)
     monkeypatch.setattr(resolve_mod, "find_repo_root", lambda: tmp_path)
 
     decisions = read_owner_decisions()
 
     assert [(d.source, d.date, d.quote) for d in decisions] == [
         (
-            "docs/adr/0038-owner-decisions-on-what-agents-may-do.md#decision-1",
-            "2026-10-03",
-            "Decision 1: Keep owner gates.",
-        )
+            "SECURITY.md#agent-steps",
+            "2026-12-03",
+            "An agent does each project step (owner decision of 2026-12-03).",
+        ),
+        (
+            "AGENTS.md#rules-for-every-task",
+            "",
+            "Only a person merges a pull request.",
+        ),
     ]
 
-    empty_root = tmp_path / "no-adr"
+    empty_root = tmp_path / "no-docs"
     empty_root.mkdir()
     monkeypatch.setattr(resolve_mod, "find_repo_root", lambda: empty_root)
-    monkeypatch.setattr(resolve_mod, "_DEFAULT_ADR_0038", adr)
+    monkeypatch.setattr(resolve_mod, "_PACKAGE_ROOT", tmp_path)
     assert read_owner_decisions() == decisions
+
+
+def test_read_owner_decisions_reads_repository_security_and_agents() -> None:
+    """Default `read_owner_decisions()` indexes the repository's SECURITY.md and AGENTS.md (#8545)."""
+    decisions = read_owner_decisions()
+
+    assert any(d.source == "SECURITY.md#agent-steps" and d.date == "2026-12-03" for d in decisions)
+    assert any(
+        d.source == "AGENTS.md#rules-for-every-task" and d.quote.startswith("Only a person")
+        for d in decisions
+    )
+    assert not any("0038" in d.source for d in decisions)
 
 
 @pytest.mark.parametrize(
