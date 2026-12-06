@@ -44,7 +44,8 @@ from devops_cli.k8s.service_probe import PodTarget, plan_probe_from_pod
 NAMESPACE = "research"
 SERVICE = "browser"
 SERVICE_PORT = 3000
-# The label that the egress policies of namespace `devops` select for the browser port, and the value that it carries.
+# The label that the egress policies of namespace `devops` select for the browser port,
+# and the value that it carries.
 BROWSER_CLIENT_LABEL = "browser-client"
 BROWSER_CLIENT_LABEL_VALUE = "true"
 # The name prefix of the pod that tries the browser Service with no browser client label.
