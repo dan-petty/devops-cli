@@ -63,7 +63,7 @@ from devops_cli.dry_run.state import is_dry_run
 from devops_cli.exceptions.docker import RegistryReadError
 from devops_cli.exceptions.k8s import ImagePinError
 from devops_cli.exceptions.security import SSRFBlockedError
-from devops_cli.k8s.app_render import path_source_folder, render_path_source
+from devops_cli.k8s.app_render import build_path_source, path_source_folder, render_path_source
 from devops_cli.k8s.app_sources import (
     SourceTrees,
     application_sources,
@@ -759,7 +759,7 @@ def _write_application_sources(
             folder = path_source_folder(trees, source)
             if folder is None:
                 continue
-            rendered = build_manifest_path(folder)
+            rendered = build_path_source(folder, source)
             if destination is not None:
                 if is_kustomization(folder):
                     rendered = _kustomize_stream(rendered, builds / f"{name}-{index}", destination)
