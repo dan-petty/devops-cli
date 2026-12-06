@@ -945,6 +945,9 @@ class OTelTelemetryClient:
         # One flush at a time: the collector drops a delta that is not later than the last one
         # it added to the series, so a flush collects only once the export before it is done.
         self._flush_lock = threading.Lock()
+        # Whether `shutdown` closed the client. A closed client sends nothing, also from a thread
+        # that outlives the command or the test that owned it (#8495).
+        self._closed = False
         # Exports still in flight, drained at shutdown; and how exports have fared, so a
         # collector that never answers is reported rather than silently dropping everything.
         self._pending: set[Future[None]] = set()
@@ -1244,10 +1247,11 @@ class OTelTelemetryClient:
         """Emit one OTel SDK `LogRecord` for batched protobuf export to /v1/logs.
 
         A dry run sends nothing: it makes no external request, the collector included (#412).
+        A client that `shutdown` closed emits nothing.
         """
         from devops_cli.dry_run.state import in_dry_run_invocation
 
-        if not self.enabled or in_dry_run_invocation():
+        if not self.enabled or self._closed or in_dry_run_invocation():
             return
         attrs = getattr(log_record, "attributes", None) or {}
         logger_name = str(attrs.get("log.logger") or CONST_OTEL_SCOPE_NAME)
@@ -1470,8 +1474,11 @@ class OTelTelemetryClient:
 
     def export_encoded(self, signal: OtlpSignal, body: bytes, content_type: str) -> bool:
         """Hand one encoded export request to the exporter on this thread, count how it fared,
-        and return whether the collector took it."""
-        if not self.enabled:
+        and return whether the collector took it.
+
+        A client that `shutdown` closed sends nothing: it returns False and counts no failure.
+        """
+        if not self.enabled or self._closed:
             return False
         try:
             self._exporter.export(signal, body, content_type)
@@ -1488,10 +1495,14 @@ class OTelTelemetryClient:
         self.export_encoded(signal, body, content_type)
 
     def _queue_export(self, signal: OtlpSignal, body: bytes, content_type: str) -> None:
-        """Send an encoded payload asynchronously via background executor."""
+        """Send an encoded payload asynchronously via background executor.
+
+        A client that `shutdown` closed queues nothing, so a thread that outlives its owner
+        starts no export and builds no executor.
+        """
         from devops_cli.dry_run.state import in_dry_run_invocation
 
-        if not self.enabled or in_dry_run_invocation():
+        if not self.enabled or self._closed or in_dry_run_invocation():
             return
         if not self._export_slots.acquire(blocking=False):
             self.export_dropped += 1
@@ -1541,7 +1552,12 @@ class OTelTelemetryClient:
             self._sdk_instruments.clear()
 
     def flush(self, timeout: float = DEFAULT_OTEL_DRAIN_TIMEOUT_SECONDS) -> None:
-        """Export buffered SDK spans, metrics, and logs, waiting up to ``timeout`` seconds."""
+        """Export buffered SDK spans, metrics, and logs, waiting up to ``timeout`` seconds.
+
+        A client that `shutdown` closed exports nothing: `shutdown` flushes before it closes.
+        """
+        if self._closed:
+            return
         with self._flush_lock:
             self._flush_sdk_metrics()
             _flush_library_spans(timeout)
@@ -1554,9 +1570,14 @@ class OTelTelemetryClient:
                 wait_futures(pending, timeout=timeout)
 
     def shutdown(self, timeout_millis: int = DEFAULT_OTEL_SHUTDOWN_TIMEOUT_MS) -> None:
-        """Cleanly close the SDK providers, executor, and exporter with a bounded drain timeout."""
+        """Cleanly close the SDK providers, executor, and exporter with a bounded drain timeout.
+
+        The client flushes what it holds first, and then closes: a span, a metric or a log that
+        a thread of the closed client asks for afterwards reaches no collector.
+        """
         self._stop_periodic_export()
         self.flush()
+        self._closed = True
         if self._executor is not None:
             try:
                 self._executor.shutdown(wait=True, cancel_futures=True)
@@ -1676,8 +1697,8 @@ def reset_tracer() -> None:
     detach_otel_logging_handler()
     global _GLOBAL_TRACER
     if _GLOBAL_TRACER is not None:
-        # Library spans go out through the tracer that `get_tracer` returns, so they go out
-        # before the dropped tracer stops being that tracer.
+        # The library provider exports through the tracer that owns it, so the flush must run
+        # before that tracer closes and its client refuses the batch.
         _flush_library_spans(DEFAULT_OTEL_DRAIN_TIMEOUT_SECONDS)
     dropped, _GLOBAL_TRACER = _GLOBAL_TRACER, None
     if dropped is not None:
