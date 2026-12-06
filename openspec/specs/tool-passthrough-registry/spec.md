@@ -35,10 +35,10 @@ Every command string in `devops_paths` for every entry in `REGISTRY` SHALL resol
 - **THEN** `resolve_devops_argv` returns `None` for every path
 
 ### Requirement: Pass-through registry holds gh issue write entries
-`devops_cli.core.passthrough.REGISTRY` SHALL register `'gh issue create'`, `'gh issue edit'`, `'gh issue close'`, and `'gh issue reopen'` with `runner` equal to `run_gh`, `mode` equal to `'write'`, non-empty `owned_options` and `refused_options`, positive `run_cost` and `timeout`, and `mcp_allowlist` whose entries all belong to `owned_options`.
+`devops_cli.core.passthrough.REGISTRY` SHALL register `'gh issue create'`, `'gh issue edit'`, `'gh issue close'`, `'gh issue reopen'`, and `'gh issue transfer'` with `runner` equal to `run_gh`, `mode` equal to `'write'`, non-empty `owned_options` and `refused_options`, positive `run_cost` and `timeout`, and `mcp_allowlist` whose entries all belong to `owned_options`.
 
 #### Scenario: Registry contains valid write contracts for all four issue writes
-- **WHEN** `tests/core/test_passthrough.py` inspects `REGISTRY['gh issue create']`, `REGISTRY['gh issue edit']`, `REGISTRY['gh issue close']`, and `REGISTRY['gh issue reopen']`
+- **WHEN** `tests/core/test_passthrough.py` inspects `REGISTRY['gh issue create']`, `REGISTRY['gh issue edit']`, `REGISTRY['gh issue close']`, `REGISTRY['gh issue reopen']`, and `REGISTRY['gh issue transfer']`
 - **THEN** every entry has `mode == 'write'`, `runner is run_gh`, valid `mcp_allowlist` keys inside `owned_options`, and resolves cleanly via `resolve_devops_argv`
 
 ### Requirement: Wrapper short flags never conflict with wrapped tool options
@@ -79,3 +79,17 @@ Wrapper commands SHALL remove conflicting short flags (`-t` on `devops scan triv
 #### Scenario: Agent write is refused at registry guard
 - **WHEN** `require_passthrough_write_access` runs under an agent caller for any approved write verb (`gh repo edit`, `gh repo archive`, `gh repo unarchive`, `gh repo rename`, `gh repo autolink create`, `gh repo autolink delete`, `gh repo deploy-key add`, `gh repo deploy-key delete`, `gh variable set`, `gh variable delete`)
 - **THEN** it raises a `DevOpsCLIError` refusal and records zero `gh` calls
+
+### Requirement: Registry registers gh run view and gh run download
+`REGISTRY` SHALL register `'gh run view'` (with `--json`, `-q/--jq`, `-a/--attempt`, `--exit-status`, refused `--web`/`--hostname`, positive `run_cost`, `DEFAULT_GH_RUN_LOG_TIMEOUT_SECONDS`, and MCP exposure of `--json` and `--jq` within allowlist caps) and `'gh run download'` (with `-n/--name`, `-p/--pattern`, `-D/--dir`, and no MCP tool).
+
+#### Scenario: Contracts and MCP exposure for run view and download
+- **WHEN** tests inspect `REGISTRY['gh run view']`, `REGISTRY['gh run download']`, and FastMCP tools
+- **THEN** both contracts match, `gh_run_list` and `gh_run_view` publish `json_fields` and `jq_expr` within caps, and `gh_run_download` is absent
+
+### Requirement: Every registry owned option is declared on its command
+Tests SHALL verify for every entry in `REGISTRY` that every flag in `owned_options` is declared by the resolved Click command.
+
+#### Scenario: Missing Click flag fails registry audit
+- **WHEN** a `REGISTRY` entry lists an owned flag missing from its Click command
+- **THEN** `test_every_entry_owned_options_are_declared_by_devops_command` fails naming that entry and flag

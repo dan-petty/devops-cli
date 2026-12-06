@@ -579,9 +579,8 @@ def test_two_tracers_with_one_instance_send_equal_metric_resources(
 def test_a_workstation_metric_resource_names_its_host_as_the_instance(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """With no `OTEL_RESOURCE_ATTRIBUTES`, the instance is the host name, which every command on
-    the host shares, so the commands of a workstation send one metric stream (#1629, #5338). A
-    constant or a value for each process would join the hosts or split the commands."""
+    """With no `OTEL_RESOURCE_ATTRIBUTES`, the instance is `<host>-<pid>` so concurrent CLI
+    commands on one workstation send distinct collector streams without delta drops (#8463)."""
     monkeypatch.delenv("OTEL_SERVICE_NAME", raising=False)
     monkeypatch.delenv("OTEL_RESOURCE_ATTRIBUTES", raising=False)
     monkeypatch.setattr("platform.node", lambda: "workstation-1")
@@ -592,10 +591,33 @@ def test_a_workstation_metric_resource_names_its_host_as_the_instance(
 
     metric_resource = _metric_resource(collector)
     assert metric_resource["service.name"] == "devops-cli"
-    assert metric_resource["service.instance.id"] == "workstation-1"
+    assert metric_resource["service.instance.id"] == f"workstation-1-{os.getpid()}"
     assert metric_resource["os.type"] == "linux"
     assert metric_resource["telemetry.sdk.name"] == "opentelemetry"
     assert metric_resource["telemetry.sdk.language"] == "python"
+
+
+def test_two_processes_on_one_host_send_distinct_instance_ids(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two CLI processes on the same host with different PIDs send distinct `service.instance.id`
+    values starting with `<host>-` when `OTEL_RESOURCE_ATTRIBUTES` is unset (#8463)."""
+    monkeypatch.delenv("OTEL_SERVICE_NAME", raising=False)
+    monkeypatch.delenv("OTEL_RESOURCE_ATTRIBUTES", raising=False)
+    monkeypatch.setattr("platform.node", lambda: "workstation-1")
+    monkeypatch.setattr("platform.system", lambda: "Linux")
+
+    instance_ids = []
+    for pid in (101, 202):
+        monkeypatch.setattr("os.getpid", lambda pid=pid: pid)
+        collector = FakeCollector()
+        client = collector.client(service_name="devops-cli")
+        client.increment_counter("devops_cli_command_total", 1, attributes={})
+        instance_ids.append(_metric_resource(collector)["service.instance.id"])
+
+    assert instance_ids == ["workstation-1-101", "workstation-1-202"]
+    assert instance_ids[0] != instance_ids[1]
+    assert all(value.startswith("workstation-1-") for value in instance_ids)
 
 
 def test_a_span_resource_names_the_host_while_the_metric_resource_does_not(

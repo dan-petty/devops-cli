@@ -788,11 +788,11 @@ The commands `tls ca`, `tls cert`, `tls homelab`, `tls inspect` and `tls verify`
 - **THEN** the output says which bundle it would write, and `<dir>` is empty or absent
 
 ### Requirement: uv-request-plans
-The four commands `uv lock`, `uv python-install`, `uv run` and `uv sync` SHALL carry the `request-plan` dry-run class and expose `--dry-run`. Under `--dry-run` each command SHALL start no process and SHALL print one request. That request SHALL hold the argument list of the real run, with the uv preview features that the process runner adds.
+The four commands `uv lock`, `uv python-install`, `uv run` and `uv sync` SHALL carry the `request-plan` dry-run class and expose `--dry-run`. Under `--dry-run` each command SHALL start no process and SHALL print one request. That request SHALL hold the argument list of the real run.
 
 #### Scenario: Dry run on uv sync
 - **WHEN** a user runs `devops uv sync --frozen --dry-run` or `devops --dry-run uv sync --frozen`
-- **THEN** no process starts and the plan prints one request whose argument list is `uv --preview-features malware-check,check-command sync --frozen`
+- **THEN** no process starts and the plan prints one request whose argument list is `uv sync --frozen`
 
 #### Scenario: Dry run on uv run keeps the tokens after the separator
 - **WHEN** a user runs `devops --dry-run uv run -- pytest --dry-run`
@@ -818,7 +818,7 @@ The commands `test load`, `test run` and `test sandbox` SHALL carry the `request
 
 #### Scenario: Dry run on test run
 - **WHEN** a user runs `devops --dry-run test run tests/unit -x -k parse`
-- **THEN** no process starts and the plan prints one request `uv run pytest -x -k parse tests/unit` with the uv preview features
+- **THEN** no process starts and the plan prints one request `uv run pytest -x -k parse tests/unit`
 
 #### Scenario: Dry run on test sandbox
 - **WHEN** a user runs `devops test sandbox --dry-run --workspace <dir> echo hi` with the Docker client patched to fail
@@ -991,3 +991,10 @@ The seven external-request commands in `gh api`, `gh metrics`, `gh rate-limit`, 
 #### Scenario: Dry run on status
 - **WHEN** user executes `devops status --dry-run`
 - **THEN** no external HTTP request is made and planned statuspage requests are printed
+
+### Requirement: Proxy dry-run forwarding omits injected --dry-run when a mode flag is active
+When `DEVOPS_CLI_DRY_RUN` or root `--dry-run` forwards a command that already carries an explicit `--dry-run`, `--plan`, or `--confirm` option, `command_resolver` SHALL forward the arguments unchanged without adding `--dry-run` so commands with mutual-exclusion mode checks run their `is_dry_run()` preview path cleanly.
+
+#### Scenario: roadmap implement with --confirm under DEVOPS_CLI_DRY_RUN=true
+- **WHEN** `DEVOPS_CLI_DRY_RUN=true` is set and `devops roadmap implement --repo example/roadmap --item 7 --confirm` runs
+- **THEN** `--dry-run` is not injected, the command exits 0 with its dry-run preview, and no cluster request is made

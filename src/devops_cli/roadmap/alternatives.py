@@ -224,7 +224,7 @@ from devops_cli.roadmap.stores.store import (
     Verdict,
     is_brain_tracker_issue,
 )
-from devops_cli.roadmap.trust import is_approved, is_trusted, trusted_replies
+from devops_cli.roadmap.trust import is_trusted, trusted_replies
 from devops_cli.telemetry.instruments import (
     ROADMAP_ALTERNATIVES_OLDEST_CHECK_AGE,
     ROADMAP_ALTERNATIVES_SEARCHES,
@@ -874,7 +874,6 @@ def _is_eligible(item: Item) -> bool:
         item.state is GitHubState.OPEN
         and item.status in {CONST_ROADMAP_STATUS_NEW, CONST_ROADMAP_STATUS_READY}
         and is_trusted(item)
-        and is_approved(item)
         and not item.is_tracker
         and not is_brain_tracker_issue(item)
     )

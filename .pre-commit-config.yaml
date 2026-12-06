@@ -9,16 +9,15 @@ repos:
       - id: no-commit-to-branch
         args: [--branch, main]
       # The hook fails when the pattern matches the branch name, so the lookahead matches each
-      # name that is not `<type>/<issue>-<slug>`, `copilot/<slug>`, or `ci/repository-template`. The
-      # types are those of release-please-config.json (CONTRIBUTING.md, Naming). GitHub gives the
-      # Copilot cloud agent a `copilot/` branch, and onboard opens template pull requests on
-      # `ci/repository-template` (#5136, #7310).
+      # name that is not `<type>/<issue>-<slug>` or `ci/repository-template`. The types are those
+      # of release-please-config.json (CONTRIBUTING.md, Naming), and onboard opens template pull
+      # requests on `ci/repository-template` (#7310).
       - id: no-commit-to-branch
         alias: branch-name
-        name: branch name is <type>/<issue>-<slug>, copilot/<slug>, or ci/repository-template (CONTRIBUTING.md, Naming)
+        name: branch name is <type>/<issue>-<slug> or ci/repository-template (CONTRIBUTING.md, Naming)
         args:
           - --pattern
-          - '^(?!(?:(?:feat|fix|perf|refactor|revert|docs|test|build|ci|style|chore)/[0-9]+-[a-z0-9]+(?:-[a-z0-9]+)*|copilot/[a-z0-9]+(?:-[a-z0-9]+)*|ci/repository-template)$)'
+          - '^(?!(?:(?:feat|fix|perf|refactor|revert|docs|test|build|ci|style|chore)/[0-9]+-[a-z0-9]+(?:-[a-z0-9]+)*|ci/repository-template)$)'
       # The `manual` stage is the CI run of the hygiene hooks, and of every other check, in `make lint`
       # (#4779). The manifest of pre-commit-hooks gives `trailing-whitespace`, `end-of-file-fixer`
       # and `check-added-large-files` the stages `pre-commit`, `pre-push` and `manual`, and
@@ -266,6 +265,15 @@ repos:
         require_serial: true
         stages: [manual]
 
+      - id: adr-path-history
+        name: check Status History when an accepted ADR's path moves (#8473)
+        entry: timeout 10 env UV_MALWARE_CHECK=0 uv run --no-sync python -m devops_cli.docs.adr_path_history
+        language: unsupported
+        pass_filenames: false
+        always_run: true
+        require_serial: true
+        stages: [pre-commit, manual]
+
       - id: devcontainer-validate
         name: devops devcontainer validate
         entry: env UV_MALWARE_CHECK=0 uv run --no-sync devops devcontainer validate --workspace .
@@ -295,6 +303,15 @@ repos:
         pass_filenames: false
         require_serial: true
         stages: [manual]
+
+      - id: argo-lint
+        name: argo-lint (Argo objects of k8s/devops)
+        entry: timeout 5 sh -c 'argo lint --offline k8s/devops/workflowtemplate-*.yaml k8s/devops/cronworkflow-*.yaml'
+        language: unsupported
+        files: ^k8s/devops/
+        pass_filenames: false
+        require_serial: true
+        stages: [pre-push, manual]
 
       # The workflow checks read only the files of the workflows, so they run only when a push
       # changes one (#3043). The runner image holds no `actionlint`, and a check that does not

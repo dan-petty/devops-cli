@@ -182,7 +182,7 @@ Domain results are modelled with Pydantic in `devops_cli.models`. The REST route
 - **Closed Tool Schemas**: An MCP tool and an agent schema refuse unknown arguments: `extra="forbid"` in Pydantic, `additionalProperties: false` in JSON Schema. The validation error names the arguments that the tool accepts.
 
 ### 3. Safe Subprocess Execution & Process Group Management
-All external binaries run through `run_subprocess` / `run_subprocess_async` (`devops_cli.core.process`):
+All external binaries run through `run_subprocess` (`devops_cli.core.process`):
 - Strict command argument list verification (rejecting hyphen-prefixed injection payloads) with `shell=False`.
 - Explicit bounded timeouts (default 1800 s) with standardized `TimeoutExpired` domain error translation.
 - An audit-record writer (`devops_cli.core.audit.record_audit_event`, `.data/logs/audit.jsonl`) records each write of a config file (`save_settings`). It is not yet called from command or subprocess execution.

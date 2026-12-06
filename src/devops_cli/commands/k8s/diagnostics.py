@@ -107,10 +107,6 @@ def pods_cmd(
         bool,
         typer.Option("--watch", "-w", help=HELP.k8s.watch),
     ] = False,
-    interval: Annotated[
-        float,
-        typer.Option("--interval", "-i", help=HELP.k8s.interval),
-    ] = 3.0,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -374,12 +370,12 @@ def security_stream_cmd(
             "-t",
             min=CONST_MIN_SECURITY_STREAM_TAIL_LINES,
             max=CONST_MAX_SECURITY_STREAM_TAIL_LINES,
-            help=HELP.k8s.tail_lines,
+            help=HELP.k8s.security_tail,
         ),
     ] = DEFAULT_SECURITY_STREAM_TAIL_LINES,
     follow: Annotated[
         bool,
-        typer.Option("--follow/--no-follow", "-f", help=HELP.k8s.follow_logs),
+        typer.Option("--follow/--no-follow", "-f", help=HELP.k8s.security_follow),
     ] = False,
     simulate: Annotated[
         bool,
@@ -412,6 +408,7 @@ def security_stream_cmd(
             label=label,
             tail=tail,
             follow=follow,
+            duration=duration,
         )
         render_request_plan("devops k8s security-stream", requests)
         return

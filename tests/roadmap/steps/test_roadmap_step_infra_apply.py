@@ -346,3 +346,39 @@ def test_manage_apply_failure_issue_updates_existing_open_issue() -> None:
     assert msg == f"Updated issue #101 in {REPO} for host node-1.example.com."
     client.update_issue_body.assert_called_once()
     client.create_issue.assert_not_called()
+
+
+def test_run_infra_apply_forwards_pull_number_as_apply_item(tmp_path: Path) -> None:
+    """`run_infra_apply` sets `item=pull` on the `ApplyRequest` it submits (#8500)."""
+    settings = Settings(
+        infra=InfraConfig(
+            repos=[InfraRepoConfig(repo=REPO, path=tmp_path, agent_access=AgentAccess.SAFE)]
+        )
+    )
+    target = _MemoryTarget(REPO, PULL)
+    client = MagicMock()
+    plan_record = _sample_plan(status=PlanStatus.OK)
+    read_mock = MagicMock(ref="origin/main", commit=COMMIT, checkout_differs=False)
+    report = _sample_report(result=ApplyResult.OK)
+    seen_requests: list[object] = []
+
+    def fake_apply(
+        _target_obj: object, _settings: object, req: object, **_kw: object
+    ) -> ApplyReport:
+        seen_requests.append(req)
+        return report
+
+    code = run_infra_apply(
+        REPO,
+        PULL,
+        COMMIT,
+        settings=settings,
+        client=client,
+        target=target,
+        plan_runner=lambda *_: (plan_record, read_mock),
+        apply_runner=fake_apply,
+    )
+
+    assert code == 0
+    assert len(seen_requests) == 1
+    assert getattr(seen_requests[0], "item", None) == PULL

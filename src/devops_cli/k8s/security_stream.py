@@ -6,10 +6,10 @@ import json
 import logging
 import re
 import subprocess
-import time
-from typing import Any
+from typing import Any, Final
 
 from devops_cli.config.constants import CONST_FALCO_SEVERITY_LEVELS
+from devops_cli.core import clock
 from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions.k8s import KubernetesLoggingError
 from devops_cli.models.k8s import (
@@ -27,6 +27,14 @@ from devops_cli.telemetry import trace_span
 logger = logging.getLogger(__name__)
 
 SEVERITY_LEVELS = CONST_FALCO_SEVERITY_LEVELS
+
+# Each read stops at this bound, so a read that fails is an error and not a short window.
+_READ_TIMEOUT_SECONDS: Final = 20
+
+# Without `-f`, kubectl reads the pods of a selector one after another, and the kubelet computes
+# `--since` when each request arrives. The margin equals the read bound, so each pod that kubectl
+# reaches within the read gets the whole window.
+_SINCE_MARGIN_SECONDS: Final = _READ_TIMEOUT_SECONDS
 
 # Text alert line regex pattern for standard Falco syslog/terminal output
 _TEXT_ALERT_RE = re.compile(
@@ -154,13 +162,22 @@ def generate_simulated_alerts(count: int = 3) -> list[FalcoAlert]:
     return templates[: max(1, min(count, len(templates)))]
 
 
-def _build_kubectl_command(request: SecurityStreamRequest) -> list[str]:
-    """Construct safe argument list for kubectl logs query against Falco pods."""
-    cmd = ["kubectl", "logs", "-n", request.namespace, "-l", request.label_selector]
-    cmd.extend(["--tail", str(request.tail_lines)])
-    if request.follow:
-        cmd.append("-f")
-    return cmd
+def security_stream_argv(
+    namespace: str,
+    label: str,
+    tail: int,
+    follow: bool,
+    duration: int,
+) -> list[str]:
+    """Build the argv of `devops k8s security-stream` for the live read and for the plan.
+
+    With `follow` the read takes the window from the Falco log file: `--since` bounds it and an
+    explicit `--tail=-1` removes the 10 line default of a selector, so no `-f` is needed.
+    """
+    cmd = ["kubectl", "logs", "-n", namespace, "-l", label]
+    if follow:
+        return [*cmd, f"--since={duration + _SINCE_MARGIN_SECONDS}s", "--tail=-1"]
+    return [*cmd, "--tail", str(tail)]
 
 
 def tally_severity_counts(alerts: list[FalcoAlert]) -> tuple[int, int, int]:
@@ -204,7 +221,7 @@ def _build_stream_result(
     again: a counter of them would count each alert once for each read.
     """
     crit, warn, note = tally_severity_counts(alerts)
-    elapsed = time.monotonic() - start_time
+    elapsed = clock.monotonic() - start_time
     span.set_attribute("alerts.count", len(alerts))
     span.set_attribute("alerts.critical", crit)
     return SecurityStreamResult(
@@ -222,7 +239,7 @@ def stream_security_events(
     dry_run: bool = False,
 ) -> SecurityStreamResult:
     """Stream and filter runtime security anomaly events from Kubernetes Falco probes."""
-    start_time = time.monotonic()
+    start_time = clock.monotonic()
 
     with trace_span(
         "k8s.security_stream",
@@ -240,24 +257,28 @@ def stream_security_events(
             ]
             return _build_stream_result(filtered, start_time, span)
 
-        cmd = _build_kubectl_command(request)
-        timeout_sec = (
-            float(request.duration_seconds)
-            if request.follow
-            else float(request.duration_seconds + 5)
+        argv = security_stream_argv(
+            namespace=request.namespace,
+            label=request.label_selector,
+            tail=request.tail_lines,
+            follow=request.follow,
+            duration=request.duration_seconds,
         )
+        if request.follow:
+            clock.sleep(request.duration_seconds)
         try:
-            proc = run_subprocess(cmd, timeout=timeout_sec)
+            proc = run_subprocess(argv, timeout=_READ_TIMEOUT_SECONDS)
         except subprocess.TimeoutExpired as exc:
-            raw_out = exc.stdout or ""
-            stdout_str = (
-                raw_out.decode("utf-8", errors="replace")
-                if isinstance(raw_out, bytes)
-                else str(raw_out)
-            )
-            alerts = _process_stream_output(stdout_str, request.severity)
-            span.set_attribute("stream.timed_out_gracefully", True)
-            return _build_stream_result(alerts, start_time, span)
+            raise KubernetesLoggingError(
+                f"Failed to read the security window: kubectl logs stopped after "
+                f"{_READ_TIMEOUT_SECONDS} s",
+                query=f"kubectl logs -n {request.namespace} -l {request.label_selector}",
+                details={
+                    "namespace": request.namespace,
+                    "label_selector": request.label_selector,
+                    "timeout_seconds": _READ_TIMEOUT_SECONDS,
+                },
+            ) from exc
 
         if proc.returncode != 0:
             logger.debug("kubectl logs failed with exit code %s", proc.returncode)

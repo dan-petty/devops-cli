@@ -345,6 +345,7 @@ PRODUCT_MANIFESTS_BY_STACK: dict[str, list[Path]] = {
         Path("cronjob-repos-drift.yaml"),
         Path("cronjob-openrouter-reconcile.yaml"),
         Path("cronjob-research-sweep.yaml"),
+        Path("admissionpolicy-workflowtemplate.yaml"),
         Path("mcp-server", "serviceaccount.yaml"),
         Path("mcp-server", "clusterrole.yaml"),
         Path("mcp-server", "deployment.yaml"),
@@ -380,7 +381,7 @@ KUSTOMIZATIONS_BY_STACK: dict[str, tuple[Path, ...]] = {
 # reverse order before Helm releases uninstall: a directory goes through `_apply_kustomizations`
 # (`kubectl apply -k`) and a file through `_apply_manifest_files` (`kubectl apply -f`) (#1367, #1391).
 POST_HELM_BY_STACK: dict[str, tuple[Path, ...]] = {
-    "infra": (Path("argo-workflows", "workflowtemplate-version.yaml"), Path("object-store")),
+    "infra": (Path("object-store"),),
     "llm": (Path("llm", "gateway-db.yaml"), Path("llm", "gateway", "servicemonitor.yaml")),
     "chat": (Path("mattermost"),),
 }
