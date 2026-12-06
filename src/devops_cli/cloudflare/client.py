@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
-import datetime
 import ipaddress
 import json
 import logging
-from collections.abc import Callable, Sequence
-from email.utils import parsedate_to_datetime
-from typing import Any
+from collections.abc import Sequence
+from typing import Any, Final
 
 import httpx2
-import tenacity
 
 from devops_cli.config.constants import (
     CONST_CLOUDFLARE_CATCHALL_SERVICE,
@@ -23,16 +20,11 @@ from devops_cli.config.constants import (
     CONST_CLOUDFLARE_WILDCARD_PREFIX,
     CONST_URL_CLOUDFLARE_API_BASE,
 )
-from devops_cli.config.defaults import (
-    DEFAULT_CLOUDFLARE_MAX_RETRIES,
-    DEFAULT_CLOUDFLARE_RETRY_MAX_WAIT,
-    DEFAULT_CLOUDFLARE_RETRY_MIN_WAIT,
-)
-from devops_cli.core import clock
 from devops_cli.exceptions.cloudflare import CloudflareAPIError, CloudflareAuthError
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
+from devops_cli.http.retry import IDEMPOTENT_METHODS, ReadRetryPolicy
 from devops_cli.models.cloudflare import (
     AccessNames,
     CloudflareAccessApplication,
@@ -255,6 +247,9 @@ def _build_policy_include_rules(
     return rules
 
 
+_CLOUDFLARE_RETRY: Final = ReadRetryPolicy(methods=IDEMPOTENT_METHODS)
+
+
 def _build_dns_records_params(record_type: str | None, name: str | None) -> dict[str, Any]:
     """Build query parameters dictionary for listing DNS records."""
     params: dict[str, Any] = {"per_page": 100, "page": 1}
@@ -263,56 +258,6 @@ def _build_dns_records_params(record_type: str | None, name: str | None) -> dict
     if name:
         params["name"] = name
     return params
-
-
-def _parse_retry_after(value: str | None) -> float | None:
-    """Parse a Retry-After header as seconds or an HTTP date string."""
-    if not value:
-        return None
-    try:
-        seconds = float(value)
-        if seconds >= 0:
-            return seconds
-    except ValueError:
-        pass
-    try:
-        retry_time = parsedate_to_datetime(value)
-        if retry_time.tzinfo is None:
-            retry_time = retry_time.replace(tzinfo=datetime.UTC)
-        now = datetime.datetime.now(datetime.UTC)
-        seconds = (retry_time - now).total_seconds()
-        if seconds > 0:
-            return seconds
-    except ValueError, TypeError, AssertionError:
-        pass
-    return None
-
-
-def _wait_cloudflare_retry_after(
-    state: tenacity.RetryCallState,
-    fallback_strategy: Callable[[tenacity.RetryCallState], float] | None = None,
-) -> float:
-    """Determine wait duration from the Retry-After header or exponential backoff."""
-    outcome = state.outcome
-    if outcome is not None and not outcome.failed:
-        resp = outcome.result()
-        if hasattr(resp, "headers") and resp.headers:
-            retry_after_str = resp.headers.get("retry-after")
-            delay = _parse_retry_after(retry_after_str)
-            if delay is not None:
-                return float(min(delay, DEFAULT_CLOUDFLARE_RETRY_MAX_WAIT))
-    fallback = fallback_strategy or tenacity.wait_exponential(
-        multiplier=DEFAULT_CLOUDFLARE_RETRY_MIN_WAIT, max=DEFAULT_CLOUDFLARE_RETRY_MAX_WAIT
-    )
-    return float(fallback(state))
-
-
-def _should_retry_response(resp: Any) -> bool:
-    """Check whether a response status code indicates a retryable rate limit or server error."""
-    if not hasattr(resp, "status_code"):
-        return False
-    status = int(resp.status_code)
-    return status == 429 or (500 <= status < 600)
 
 
 class CloudflareClient:
@@ -324,14 +269,12 @@ class CloudflareClient:
         account_id: str | None = None,
         zone_id: str | None = None,
         base_url: str = CONST_URL_CLOUDFLARE_API_BASE,
-        sleep: Callable[[float], None] = clock.sleep,
         transport: httpx2.BaseTransport | None = None,
     ) -> None:
         self._token = token
         self._account_id = account_id
         self._zone_id = zone_id
         self._base_url = base_url.rstrip("/")
-        self._sleep = sleep
         self._transport = transport
 
     @property
@@ -373,30 +316,19 @@ class CloudflareClient:
         url = f"{self._base_url}/{path.lstrip('/')}"
         headers = _build_auth_headers(self._token)
 
-        def make_request() -> httpx2.Response:
-            with http_client(
-                EgressLevel.PUBLIC, read_timeout=30.0, transport=self._transport
-            ) as client:
-                try:
-                    return client.request(
-                        method, url, headers=headers, json=json_data, params=params
-                    )
-                except httpx2.HTTPError as exc:
-                    raise CloudflareAPIError(
-                        f"Cloudflare HTTP request to {path} failed: {exc}",
-                        details={"path": path, "method": method},
-                    ) from exc
-
-        retrying = tenacity.Retrying(
-            stop=tenacity.stop_after_attempt(DEFAULT_CLOUDFLARE_MAX_RETRIES),
-            retry=tenacity.retry_if_result(_should_retry_response),
-            wait=_wait_cloudflare_retry_after,
-            sleep=self._sleep,
-            retry_error_callback=lambda state: (
-                state.outcome.result() if state.outcome and not state.outcome.failed else None
-            ),
-        )
-        resp = retrying(make_request)
+        with http_client(
+            EgressLevel.PUBLIC,
+            read_timeout=30.0,
+            transport=self._transport,
+            retries=_CLOUDFLARE_RETRY,
+        ) as client:
+            try:
+                resp = client.request(method, url, headers=headers, json=json_data, params=params)
+            except httpx2.HTTPError as exc:
+                raise CloudflareAPIError(
+                    f"Cloudflare HTTP request to {path} failed: {exc}",
+                    details={"path": path, "method": method},
+                ) from exc
         return self._handle_response(resp, path, method, include_info=include_info)
 
     def _handle_response(

@@ -35,7 +35,14 @@ from devops_cli.roadmap.alternatives import (
     Verdict,
     select_items,
 )
-from devops_cli.roadmap.inventory import Inventory, canonical_id, project_of, read_inventory
+from devops_cli.roadmap.inventory import (
+    Inventory,
+    _install_packages,
+    _tool_entries,
+    canonical_id,
+    project_of,
+    read_inventory,
+)
 from devops_cli.roadmap.stores.store import AlternativesRecordKey, ItemField
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -284,6 +291,41 @@ def test_the_tool_list_of_the_deployed_source_modules_holds_its_programs(
     )
 
     assert inventory.tools == frozenset({"opa", "jq"})
+
+
+def test_the_tool_list_keeps_program_constants_and_call_arguments() -> None:
+    """Only call arguments and `BIN_*` / `*_COMMAND` upper-case constants enter `_tool_entries` (#8427)."""
+    source = (
+        '_COLLECTION_KEY = "collection"\n'
+        'BIN_OPA = "opa"\n'
+        'RUNNER_COMMAND = "ansible-runner"\n'
+        "[BIN_OPA, RUNNER_COMMAND]\n"
+        'check_binary("git")\n'
+    )
+
+    assert _tool_entries(source) == frozenset({"opa", "ansible-runner", "git"})
+
+
+def test_install_packages_joins_continued_lines() -> None:
+    """Backslash-continued install lines join before matching packages (#8427)."""
+    text = "RUN pip install requests>=2.0 \\\n    flask==3.0\n"
+
+    assert _install_packages(text) == frozenset({"requests", "flask"})
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("pip install requests>=2.0", "requests"),
+        ("pip install urllib3<3", "urllib3"),
+        ("pip install ruff!=0.1.0", "ruff"),
+        ("pip install pydantic~=2.0", "pydantic"),
+        ("pip install flask==3.0", "flask"),
+    ],
+)
+def test_install_packages_cuts_version_specifiers(line: str, expected: str) -> None:
+    """Install tokens cut at `<`, `>`, `=`, `!`, or `~` before storing the package name (#8427)."""
+    assert _install_packages(line) == frozenset({expected})
 
 
 @pytest.mark.parametrize(
