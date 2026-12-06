@@ -467,6 +467,14 @@ other SARIF 2.1.0 name.
 
 `.devops/review.toml` defines project-specific suppressions, path classes, and severity caps. Examples include an internal connector allowed to reach private networks or a path class that caps findings in tests and documentation.
 
+To link design studies to roadmap items without storing study files in the repository, each issue body that a study informed holds one hidden comment line (`roadmap/signal_link.py`):
+
+```markdown
+<!-- devops-study: {"v":1,"date":"YYYY-MM-DD","topic":"<short topic>","decision":"<chosen option>"} -->
+```
+
+The line holds four typed fields: `"v"` (integer `1`), `"date"` (`YYYY-MM-DD` string), `"topic"` (short string), and `"decision"` (chosen option string). It holds no `.data/` path and no study prose. The agent that files or changes an issue from a design study writes the `devops-study` line in the issue body, and `study_lines` in `roadmap/project_review/readers.py` reads the lines from `ListingSnapshot` with zero GitHub requests.
+
 ### Synthetic Defect Corpora
 
 A review of a real repository cannot say what it missed.
