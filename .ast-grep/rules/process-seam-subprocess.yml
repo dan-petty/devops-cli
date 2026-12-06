@@ -12,8 +12,8 @@ note: |
   began. `src/devops_cli/core/process.py` holds the calls of `subprocess`, `os` and `asyncio` that
   start a child, so every other module in src/ goes through it.
   The rule covers src/ only. The tests start real children under the hermetic floor
-  (tests/conftest.py), with 160 hits in 64 test files, and their move to the seam is a separate
-  cost. A type annotation such as `subprocess.Popen[bytes]`, an exception such as
+  (tests/conftest.py). A grep of `subprocess.(run|Popen|call|check_call|check_output)(` finds
+  190 calls in 71 test files, and their move to the seam is a separate cost. A type annotation such as `subprocess.Popen[bytes]`, an exception such as
   `subprocess.TimeoutExpired` and a constant such as `subprocess.PIPE` start no child, so the
   rule matches calls and the import of the five names that start one.
 rule:
