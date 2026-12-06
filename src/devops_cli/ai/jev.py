@@ -50,11 +50,6 @@ def context_window(model_name: str = CONST_AI_JEV_MODEL) -> int:
     return CONST_AI_JEV_CONTEXT_WINDOW
 
 
-def max_diff_tokens() -> int:
-    """The diff cap of the Jev completeness check: one fourth of the window (#4308, #5209)."""
-    return context_window() // 4
-
-
 DEFAULT_ROUTING_TIERS: Final[dict[str, str]] = {
     "devops-coder": "Fast local coder tier for routine edits, formatting, and single-file changes.",
     "deepseek-v4.1-flash-1017": (
@@ -258,7 +253,6 @@ __all__ = [
     "choice_type",
     "context_window",
     "create_jev_model",
-    "max_diff_tokens",
     "prompt_for_state",
     "route_with_jev",
     "score_type",

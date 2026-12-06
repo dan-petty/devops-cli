@@ -73,6 +73,9 @@ def test_a_node_gives_its_state() -> None:
         cordoned=True,
         kernel="7.2.8",
         kubelet="v1.34.1+k3s1",
+        cpu_capacity="8",
+        cpu_allocatable="8",
+        containerd="containerd://2.1.4",
         memory_capacity_bytes=16310540 * 1024,
         memory_allocatable_bytes=15000 * 1024**2,
         gpu_allocatable=2,
@@ -155,7 +158,26 @@ def test_the_table_shows_memory_in_gib_and_the_ping_columns(tmp_path: Path) -> N
 
     assert columns[-2:] == ["SSH", "Reboot"]
     assert cells == [
-        ["node-1.example.com", "yes", "node-1", "no node", "", "", "", "", "", "", ""],
+        [
+            "node-1.example.com",
+            "yes",
+            "node-1",
+            "no node",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+        ],
         [
             "node-2.example.com",
             "yes",
@@ -166,10 +188,100 @@ def test_the_table_shows_memory_in_gib_and_the_ping_columns(tmp_path: Path) -> N
             "v1.34.1+k3s1",
             "16.0 / 16.0",
             "1",
+            "",
+            "",
+            "containerd://2.1.4",
+            "",
+            "",
+            "",
+            "",
             "reachable",
             "yes",
         ],
     ]
+
+
+def test_a_node_with_all_facts_populates_every_status_column(tmp_path: Path) -> None:
+    """CPU capacity/allocatable, containerd, GPU labels and runtime handlers render cleanly (#8500)."""
+    from kubernetes import client
+
+    from devops_cli.config.constants import (
+        CONST_K8S_GPU_ARCHITECTURE_LABEL,
+        CONST_K8S_GPU_PRODUCT_LABEL,
+        CONST_K8S_GPU_TOTAL_VRAM_LABEL,
+    )
+
+    api_node = node(
+        "node-2",
+        kernel="7.2.15",
+        kubelet="v1.34.1+k3s1",
+        capacity={"cpu": "16", "memory": "16Gi", "nvidia.com/gpu": "1"},
+        allocatable={"cpu": "15500m", "memory": "16Gi", "nvidia.com/gpu": "1"},
+    )
+    api_node.metadata.labels = {
+        CONST_K8S_GPU_PRODUCT_LABEL: "RTX-4090",
+        CONST_K8S_GPU_TOTAL_VRAM_LABEL: "24",
+        CONST_K8S_GPU_ARCHITECTURE_LABEL: "ada-lovelace",
+    }
+    api_node.status.runtime_handlers = [client.V1NodeRuntimeHandler(name="runsc")]
+    rows = host_statuses(_inventory(tmp_path), OFFLINE, [node_state(api_node)])
+    read = ReadCommit(
+        ref="origin/main", commit="a" * 40, checkout_branch="main", checkout_commit="a" * 40
+    )
+    report = StatusReport(
+        repo="example-org/infra",
+        path=str(tmp_path),
+        read=read,
+        kube_context="ctx",
+        rows=(rows[1],),
+    )
+
+    columns, cells = status_table(report, ping=False)
+
+    assert columns[-7:] == [
+        "CPU capacity",
+        "CPU allocatable",
+        "Containerd",
+        "GPU product",
+        "VRAM GiB",
+        "GPU architecture",
+        "Runtime handlers",
+    ]
+    assert cells[0][-7:] == [
+        "16",
+        "15.5",
+        "containerd://2.1.4",
+        "RTX-4090",
+        "24",
+        "ada-lovelace",
+        "runsc",
+    ]
+
+
+def test_a_node_with_no_gpu_labels_shows_empty_marks(tmp_path: Path) -> None:
+    """A node with no GPU labels or runtime handlers uses empty marks in those columns (#8500)."""
+    api_node = node(
+        "node-1",
+        kernel="7.2.15",
+        kubelet="v1.34.1+k3s1",
+        capacity={"cpu": "8", "memory": "16Gi"},
+        allocatable={"cpu": "7", "memory": "16Gi"},
+    )
+    rows = host_statuses(_inventory(tmp_path), OFFLINE, [node_state(api_node)])
+    read = ReadCommit(
+        ref="origin/main", commit="a" * 40, checkout_branch="main", checkout_commit="a" * 40
+    )
+    report = StatusReport(
+        repo="example-org/infra",
+        path=str(tmp_path),
+        read=read,
+        kube_context="ctx",
+        rows=(rows[0],),
+    )
+
+    _, cells = status_table(report, ping=False)
+
+    assert cells[0][-7:] == ["8", "7", "containerd://2.1.4", "", "", "", ""]
 
 
 @pytest.mark.parametrize(

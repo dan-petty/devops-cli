@@ -53,6 +53,21 @@ from devops_cli.exceptions.validation import DocsIntrospectionError
 from devops_cli.output import write_text_file
 from devops_cli.telemetry import trace_span
 
+_EXIT_STATUS_MEANINGS: Final[dict[str, str]] = {
+    "CONST_EXIT_SUCCESS": "Command completed successfully with zero defects or violations.",
+    "CONST_EXIT_FAILURE": "General operational failure, unhandled runtime defect, or schema violation.",
+    "CONST_EXIT_USAGE": "Invalid CLI arguments, missing parameters, or syntax validation error.",
+    "CONST_EXIT_ERROR_INFERENCE": "AI model inference failed or returned an unusable response.",
+    "CONST_EXIT_TEMPFAIL": (
+        "Temporary failure (`EX_TEMPFAIL`); a retry can succeed later "
+        "(for example, shared state unavailable)."
+    ),
+    "CONST_EXIT_COMMAND_NOT_FOUND": (
+        "Required executable not found on `PATH` (POSIX command not found)."
+    ),
+    "CONST_EXIT_CANCELLED": "Execution interrupted by user signal (`SIGINT` / `Ctrl+C`).",
+}
+
 _RICH_TAG_RE = re.compile(
     r"\[/?(?:bold|dim|green|cyan|yellow|red|magenta|blue|italic|underline)[^\]]*\]"
 )
@@ -1217,6 +1232,21 @@ class DocGenerator:
             parts = parts[1:] or ["core"]
         return (parts[0] if parts else "core").capitalize()
 
+    @staticmethod
+    def _exit_status_rows() -> list[str]:
+        """Build `## Standard Process Exit Codes` rows sorted by numeric value (#8547)."""
+        from devops_cli.config import constants
+
+        exit_constants = sorted(
+            (value, name)
+            for name, value in vars(constants).items()
+            if name.startswith("CONST_EXIT_") and isinstance(value, int)
+        )
+        return [
+            f"| `{value}` | `{name}` | {_EXIT_STATUS_MEANINGS[name]} |"
+            for value, name in exit_constants
+        ]
+
     def generate_error_catalog_docs(self) -> str:
         """Programmatically generate Exit Code and Error Taxonomy catalog from DevOpsCLIError hierarchy."""
         from devops_cli.exceptions.base import DevOpsCLIError
@@ -1233,10 +1263,7 @@ class DocGenerator:
             "",
             "| Exit Code | Constant | Meaning |",
             "|---|---|---|",
-            "| `0` | `CONST_EXIT_SUCCESS` | Command completed successfully with zero defects or violations. |",
-            "| `1` | `CONST_EXIT_FAILURE` | General operational failure, unhandled runtime defect, or schema violation. |",
-            "| `2` | `CONST_EXIT_USAGE` | Invalid CLI arguments, missing parameters, or syntax validation error. |",
-            "| `130` | `CONST_EXIT_CANCELLED` | Execution interrupted by user signal (`SIGINT` / `Ctrl+C`). |",
+            *self._exit_status_rows(),
             "",
             "---",
             "",

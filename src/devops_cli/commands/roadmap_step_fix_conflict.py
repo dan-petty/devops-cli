@@ -11,6 +11,7 @@ checkout and writes nothing.
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 
@@ -68,11 +69,14 @@ def fix_conflict_cmd(
         raise typer.Exit(1)
     if dry_run or is_dry_run():
         return
-    try:
-        report = _run(repo, pull, head, confirm, phase, work)
-    except DevOpsCLIError as exc:
-        print_error(f"Could not fix conflicts on PR #{pull}: {exc}", safe=True)
-        raise typer.Exit(1) from exc
+    from devops_cli.roadmap.job_result import job_lines_to_stderr, log_job_line
+
+    with job_lines_to_stderr():
+        try:
+            report = _run(repo, pull, head, confirm, phase, work)
+        except DevOpsCLIError as exc:
+            log_job_line(f"Could not fix conflicts on PR #{pull}: {exc}", level=logging.ERROR)
+            raise typer.Exit(1) from exc
     if report is not None:
         write_stdout(report.to_json() + "\n")
 
