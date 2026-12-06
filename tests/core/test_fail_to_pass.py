@@ -532,6 +532,60 @@ def test_a_fix_that_changes_no_source_code_needs_no_test_that_fails_on_base(
     )
 
 
+@pytest.mark.parametrize(
+    ("base_source", "head_source", "needs_proof"),
+    [
+        ("VALUE = 1\n", "# why\nVALUE = 1  # noqa: E501\n\n\n", False),
+        ("def f(a):\n    return a\n", "def f(\n    a,\n):\n    return a  # keep\n", False),
+        ("VALUE = 1\n", "VALUE = 2\n", True),
+        ('def f():\n    """Old."""\n', 'def f():\n    """New."""\n', True),
+        ("VALUE = 1\n", "VALUE = (\n", True),
+        (None, "# only a comment\n", True),
+        (
+            "if FLAG:\n    def test_x():\n        return 1\n",
+            "if FLAG:\n    def test_x():\n        return 2\n",
+            True,
+        ),
+    ],
+    ids=["comments", "layout", "code", "docstring", "no-parse", "new-file", "guarded-test-name"],
+)
+def test_a_fix_that_changes_only_comments_or_layout_of_source_needs_no_test_that_fails_on_base(
+    tmp_path: Path,
+    replay_state: _FailToPassState,
+    base_source: str | None,
+    head_source: str,
+    needs_proof: bool,
+) -> None:
+    """A test cannot fail on base for a change that leaves the syntax tree of each source file as
+    it is. A change of code, a new file and a file that does not parse still need a test."""
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "mod.py").write_text(head_source, encoding="utf-8")
+    if base_source is not None:
+        replay_state.base_tests["src/mod.py"] = base_source
+    replay_state.changed_source_files = ("src/mod.py",)
+    replay_state.changed_test_files = ()
+
+    report = run_fail_to_pass(tmp_path, base="main")
+
+    assert (report.needs_proof, report.satisfied) == (needs_proof, not needs_proof)
+
+
+def test_a_named_head_that_changes_only_comments_of_source_needs_no_test_that_fails_on_base(
+    tmp_path: Path, replay_state: _FailToPassState
+) -> None:
+    """The head that `--head` names is read from its revision, never from the working tree."""
+    (tmp_path / ".git").mkdir()
+    replay_state.base_tests["src/mod.py"] = "VALUE = 1\n"
+    replay_state.head_tests["src/mod.py"] = "VALUE = 1  # note\n"
+    replay_state.changed_source_files = ("src/mod.py",)
+    replay_state.changed_test_files = ()
+
+    report = run_fail_to_pass(tmp_path, base="main", head="feature")
+
+    assert (report.needs_proof, report.satisfied) == (False, True)
+
+
 def test_fail_to_pass_materialises_base_and_overlays_head_tests(
     tmp_path: Path, replay_state: _FailToPassState
 ) -> None:
@@ -1524,6 +1578,13 @@ def test_fail_to_pass_dry_run_lists_the_replay_and_starts_nothing(
         "git diff --name-status -z --find-renames '<merge-base>' --",
         "git ls-files --others --exclude-standard -z -- tests",
     ]
+    assert lines[5:7] == [
+        "git --literal-pathspecs ls-tree -z --full-tree '<merge-base>' -- '<changed source file>'",
+        "git cat-file blob '<blob of the changed source file>'",
+    ]
+    conditions = [line.split("  [", 1)[1] for line in _plan_lines(result.output)[7:]]
+    # The reads of the changed source files come before the replay, which the rest lists.
+    lines = [*lines[:5], *lines[7:]]
     assert lines[5] == "git worktree add --quiet --detach '<temp-dir>/tree' '<merge-base>'"
     assert lines[6] == "git archive --format=tar '--output=<temp-dir>/tests.tar' HEAD -- tests"
     assert lines[7:9] == [
@@ -1541,7 +1602,6 @@ def test_fail_to_pass_dry_run_lists_the_replay_and_starts_nothing(
     ]
     assert " -m pytest " in lines[14]
     assert lines[14].endswith("'<unchanged test files>'")
-    conditions = [line.split("  [", 1)[1] for line in _plan_lines(result.output)[5:]]
     replay = "only if the fix changes source code and a changed test file exists]"
     assert [conditions[index] for index in (0, 1, 7, 8)] == [replay] * 4
     assert all("a changed support file exists" in c for c in conditions[2:4])
@@ -1690,6 +1750,24 @@ def test_fail_to_pass_dry_run_lists_base_support_file_reads(
         any("ls-tree" in line and "<changed support file>" in line for line in support_reads),
         any("cat-file" in line and "the merge base holds it" in line for line in support_reads),
     ) == (2, True, True)
+
+
+def test_fail_to_pass_dry_run_lists_the_reads_of_changed_source_files(
+    cli: Any, process_fake: ProcessFake
+) -> None:
+    """The dry run lists the reads that compare the syntax tree of a changed source file, with no
+    process (#8858): the head from its revision when `--head` names one, the merge base only when
+    the head holds the file."""
+    result = cli(["test", "fail-to-pass", "--base", "main", "--head", "feature", "--dry-run"])
+
+    assert result.exit_code == 0, result.output
+    assert process_fake.calls == []
+    reads = [line for line in _plan_lines(result.output) if "a changed source file exists" in line]
+    assert (
+        len(reads),
+        sum("ls-tree" in line and "<changed source file>" in line for line in reads),
+        sum("cat-file" in line and "the merge base holds it" in line for line in reads),
+    ) == (4, 2, 1)
 
 
 def test_changed_tests_refuses_a_base_that_is_no_revision_name(

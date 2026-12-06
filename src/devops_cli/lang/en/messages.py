@@ -2689,9 +2689,10 @@ class TestMessages:
         "{errored} errored)."
     )
     fail_to_pass_no_source: str = (
-        "The fix changes no source code (a .py file under src/ outside the knowledge base), so it "
-        "needs no test that fails on its base. A validator or a check command proves a change of "
-        "a prompt, a pin, a manifest or other data."
+        "The fix changes no source code (a .py file under src/ outside the knowledge base, with "
+        "a syntax tree that differs from the merge base), so it needs no test that fails on its "
+        "base. A validator or a check command proves a change of a comment, a prompt, a pin, a "
+        "manifest or other data."
     )
     fail_to_pass_no_tests: str = (
         "The fix changes no tests/**/test_*.py file. A fix adds or changes a test that fails on "
