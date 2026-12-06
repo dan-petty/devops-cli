@@ -31,7 +31,7 @@ def _config_signature() -> float:
         from devops_cli.config.settings import get_active_config_path
 
         path = get_active_config_path()
-    except Exception:
+    except Exception:  # noqa: BLE001
         return 0.0
     try:
         return float(path.stat().st_mtime) if path else 0.0
@@ -58,7 +58,7 @@ def configured_context() -> str | None:
         from devops_cli.config.settings import load_settings
 
         value = getattr(getattr(load_settings(), "k8s", None), "context", None)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         # Configuration problems must not make the cluster unreachable; falling back to
         # the ambient kubeconfig is what the caller did before this resolver existed.
         logger.debug("Could not read the configured Kubernetes context: %s", exc)

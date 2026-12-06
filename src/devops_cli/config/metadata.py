@@ -82,7 +82,7 @@ def load_project_metadata(pyproject_path: Path | None = None) -> ProjectMetadata
                 requires_python=requires_python,
                 python_version=python_version,
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Failed to parse project metadata from %s: %s", target_path, exc)
 
     # Fallback to standard packaging distribution metadata

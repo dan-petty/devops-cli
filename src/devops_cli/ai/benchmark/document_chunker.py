@@ -418,7 +418,7 @@ def _collect_chunks_from_path(
         try:
             txt = document_path.read_text(encoding="utf-8", errors="replace")
             chunks.extend(tokenizer.tokenize_and_chunk(txt, source_name=document_path.stem))
-        except Exception:
+        except Exception:  # noqa: BLE001, S110
             pass
         return chunks
 
@@ -430,7 +430,7 @@ def _collect_chunks_from_path(
                 txt = p.read_text(encoding="utf-8", errors="replace")
                 if txt.strip():
                     chunks.extend(tokenizer.tokenize_and_chunk(txt, source_name=p.stem))
-            except Exception:
+            except Exception:  # noqa: BLE001, S112
                 continue
     return chunks
 

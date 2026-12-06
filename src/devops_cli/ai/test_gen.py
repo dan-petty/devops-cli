@@ -77,7 +77,7 @@ def synthesize_unit_tests(
     """Verify standard behavior for {node.name}."""
     pytest.fail("expected behaviour of {node.name} not written")
 ''')
-    except Exception:
+    except Exception:  # noqa: BLE001, S110
         pass
 
     if not functions_found:

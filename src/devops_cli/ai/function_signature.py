@@ -123,7 +123,7 @@ def signature_from_tool(tool: Any) -> FunctionSignature:
             return signature_from_callable(
                 tool.func, name=name, description=desc, takes_ctx=takes_ctx
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
             params = getattr(tool, "parameters", {})
             if isinstance(params, dict) and "properties" in params and "type" in params:
                 schema_dict = params

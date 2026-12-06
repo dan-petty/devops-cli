@@ -315,7 +315,7 @@ def test_verdicts_given_at_once_on_one_session_all_land(
         start.wait()
         try:
             review_cli.verify_finding(session.name, **kwargs)
-        except BaseException as exc:
+        except BaseException as exc:  # noqa: BLE001
             failures.append(exc)
 
     threads = [threading.Thread(target=give, args=(kwargs,)) for kwargs in calls]

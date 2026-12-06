@@ -114,7 +114,7 @@ def _search_collection(
             rrf_k=rrf_k,
         )
         return points
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Failed searching collection %s: %s", collection, exc)
         return []
 

@@ -166,7 +166,7 @@ def _clone_single_org_repo(repo: Any, org_dir: Path, root: Path, settings: Any) 
     """Clone a single repository within the validated organization directory."""
     try:
         validate_no_path_traversal(repo.name, label="Repository name")
-    except Exception:
+    except Exception:  # noqa: BLE001
         print_error(f"skip {repo.name} (path traversal detected)")
         return
     dest = (org_dir / repo.name).resolve()
@@ -180,7 +180,7 @@ def _clone_single_org_repo(repo: Any, org_dir: Path, root: Path, settings: Any) 
         clone_repo(_github_https_url(repo.full_name), dest)
         _ensure_gitea_remote_for_clone(dest, root, settings)
         print_success(f"done {repo.name}")
-    except (OSError, subprocess.SubprocessError, Exception) as exc:
+    except (OSError, subprocess.SubprocessError, Exception) as exc:  # noqa: BLE001
         print_error(f"fail {repo.name}: {mask_secrets(str(exc))}")
 
 

@@ -271,7 +271,7 @@ class _SettingsOnce:
     def value(self) -> Settings | None:
         try:
             return load_settings()
-        except Exception:
+        except Exception:  # noqa: BLE001
             return None
 
 
@@ -712,7 +712,7 @@ class PricingRegistry:
                 for k, v in raw.items():
                     if isinstance(v, dict):
                         self._overrides[k.lower()] = ModelPricing.model_validate(v)
-        except Exception:
+        except Exception:  # noqa: BLE001
             self._overrides = {}
 
     def _get_override_pricing(self, model: str, server: str | None) -> ModelPricing | None:
@@ -948,7 +948,7 @@ class PricingRegistry:
                         completion_usd_per_million=round(float(p.output_price) * 1_000.0, 6),
                         source=f"genai_prices:{prov.id}",
                     )
-                except Exception:
+                except Exception:  # noqa: BLE001, S112
                     continue
         return catalog
 

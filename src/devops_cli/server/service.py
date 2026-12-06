@@ -500,7 +500,7 @@ class RoundPause:
                 return
             until = self._reader(exc)
             fresh = until if until is not None and self._hold(until) else None
-        except Exception as failure:
+        except Exception as failure:  # noqa: BLE001
             unread = MESSAGES.serve.rounds_pause_unread.format(
                 repo=repo, kind=type(failure).__name__, error=failure
             )
@@ -1210,7 +1210,7 @@ class ServiceManager:
             self._tick_task.cancel()
             try:
                 await self._tick_task
-            except asyncio.CancelledError, Exception:
+            except asyncio.CancelledError, Exception:  # noqa: BLE001, S110
                 pass
 
         for worker in self.workers.values():

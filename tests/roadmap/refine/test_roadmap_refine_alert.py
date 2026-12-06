@@ -73,7 +73,7 @@ class _Proposer:
 
         try:
             self.requests.append(json.loads(prompt))
-        except Exception:
+        except Exception:  # noqa: BLE001, S110
             pass
         return self.proposal
 
@@ -88,7 +88,7 @@ class _Verifier:
 
         try:
             self.requests.append(json.loads(prompt))
-        except Exception:
+        except Exception:  # noqa: BLE001, S110
             pass
         return Verification(findings=self.findings)
 

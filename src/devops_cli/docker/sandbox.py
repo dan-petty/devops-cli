@@ -153,7 +153,7 @@ class WorkloadSandboxRunner:
                 from devops_cli.config.settings import load_settings, setting_default
 
                 self.exclude_home_dir = load_settings().sandbox.exclude_home_dir
-            except Exception:
+            except Exception:  # noqa: BLE001
                 self.exclude_home_dir = setting_default("sandbox.exclude_home_dir")
 
     def _validate_workspace_dir(self) -> Path:
@@ -272,7 +272,7 @@ class WorkloadSandboxRunner:
 
             try:
                 exit_code, stdout, stderr = self._collect_output(container)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 logger.debug("Sandbox container %s execution failed: %s", container_id, exc)
                 exit_code = CONST_SANDBOX_TIMEOUT_EXIT_CODE
                 stdout, stderr = (

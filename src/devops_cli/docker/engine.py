@@ -567,7 +567,7 @@ class DockerEngineService:
         if client is not None:
             try:
                 client.close()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 logger.debug("Docker Engine client close failed: %s", exc)
 
     def ping(self, timeout: float = DEFAULT_DOCKER_PING_TIMEOUT_SECONDS) -> bool:
@@ -577,7 +577,7 @@ class DockerEngineService:
             return bool(cached)
         try:
             reachable = bool(self.client().ping())
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Docker daemon ping failed after %.1fs budget: %s", timeout, exc)
             reachable = False
         self._set_cached(
@@ -763,7 +763,7 @@ class DockerEngineService:
         """Remove a container via a direct Engine API call, tolerating an already-reaped one."""
         try:
             self.client().api.remove_container(container_id, force=force)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Container %s removal failed: %s", container_id, exc)
 
     def stop_container(
@@ -838,13 +838,13 @@ class DockerEngineService:
             if (getattr(network, "attrs", {}) or {}).get("Internal") is True:
                 return True
             network.remove()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Internal network %s absent or non-conforming: %s", name, exc)
 
         try:
             client.networks.create(name, driver="bridge", internal=True)
             return True
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Internal network %s creation failed: %s", name, exc)
             return False
 

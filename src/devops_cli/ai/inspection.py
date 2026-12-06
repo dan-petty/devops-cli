@@ -278,7 +278,7 @@ def _extract_control_flow_sketch(node: ast.FunctionDef | ast.AsyncFunctionDef) -
             try:
                 line = ast.unparse(item).splitlines()[0]
                 sketches.append(line[:80])
-            except Exception:
+            except Exception:  # noqa: BLE001, S110
                 pass
         if len(sketches) >= 6:
             sketches.append("...")

@@ -512,7 +512,7 @@ def probe_single_ollama_endpoint(
             else "0.00s"
         )
         return (u, True, str(resp).strip(), wall_sec)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         return (u, False, str(exc), "0.0s")
 
 
@@ -895,7 +895,7 @@ def _generate_agents_content(repo: Path, template: bool) -> str:
     try:
         client = get_llm_client("metadata", settings=settings)
         context = collect_project_context(repo)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         print_warning(f"LLM unavailable ({exc}), falling back to template.", prefix=False)
         return generate_agents_md(meta)
 
@@ -906,7 +906,7 @@ def _generate_agents_content(repo: Path, template: bool) -> str:
     system = _agents_system_prompt(meta)
     try:
         content = client.chat(system=system, user=_agent_prompt(context, CONST_AGENTS_MD_FILENAME))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         msg = MESSAGES.messages.llm_failed_template_fallback.format(exc=exc)
         print_warning(msg, prefix=False)
         return generate_agents_md(meta)
@@ -1255,7 +1255,7 @@ def _run_chat_loop(
             )
         except KeyboardInterrupt:
             print_info("\n[muted]Interrupted.[/muted]\n", prefix=False)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             print_error(f"\nError: {exc}\n", prefix=False)
             continue
 

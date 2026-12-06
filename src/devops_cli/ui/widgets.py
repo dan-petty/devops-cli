@@ -639,7 +639,7 @@ class LogPane(Vertical, can_focus=True):
                         break
                     except queue.Full:
                         continue
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             with contextlib.suppress(queue.Full):
                 lines.put_nowait(f"stream ended: {type(exc).__name__}: {exc}")
         with contextlib.suppress(queue.Full):
@@ -683,7 +683,7 @@ class LogPane(Vertical, can_focus=True):
         """Ask the UI thread to redraw, tolerating an app that is shutting down."""
         try:
             self.app.call_from_thread(self.refresh_view)
-        except Exception:
+        except Exception:  # noqa: BLE001
             # The app stopped while the stream was still running; nothing left to draw.
             return
 

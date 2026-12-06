@@ -500,7 +500,7 @@ def resolve_store_path(
 
     try:
         data_dir = load_settings().data.dir
-    except Exception:
+    except Exception:  # noqa: BLE001
         data_dir = setting_default("data.dir")
 
     return resolve_data_path(data_dir / name, start_path=start_path)
@@ -566,7 +566,7 @@ def is_ignored_by_git(repo_root: Path, target_path: Path, is_dir: bool | None = 
 
     try:
         return get_index(repo_root).is_ignored(target_path, is_dir=is_dir)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         # An unreadable repository is not an ignored path; failing open keeps a walk
         # going rather than silently skipping everything it could not evaluate.
         logger.debug("Ignore evaluation failed for %s: %s", target_path, exc)
@@ -640,7 +640,7 @@ def _list_git_tracked_files(repo_root: Path, resolved_target: Path) -> list[Path
             ):
                 files.append(p)
         return sorted(files)
-    except Exception as err:
+    except Exception as err:  # noqa: BLE001
         logger.warning("git ls-files failed in %s: %s", repo_root, err)
         return None
 
@@ -719,7 +719,7 @@ def is_safe_subpath(root: Path | str, target: Path | str) -> bool:
             else target_p.resolve()
         )
         return resolved_target.is_relative_to(resolved_root)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return False
 
 

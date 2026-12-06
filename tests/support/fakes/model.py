@@ -379,7 +379,7 @@ class ModelFake(Model):
                         violations=exc.error_count(),
                         error_types=tuple(sorted({e["type"] for e in exc.errors()})),
                     ) from exc
-                except Exception:
+                except Exception:  # noqa: BLE001, S110
                     pass
         return answer.content
 

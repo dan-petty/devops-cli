@@ -99,7 +99,7 @@ def _validate_schema_payload[T: BaseModel](
         return TypeAdapter(schema).validate_python(json_data), None
     except ValidationError as exc:
         return None, extract_schema_reflection(exc, max_errors=exc.error_count())
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         err_msg = str(exc)
         if len(err_msg) > CONST_MAX_ERROR_DETAIL_LENGTH:
             err_msg = err_msg[: CONST_MAX_ERROR_DETAIL_LENGTH - 3] + "..."

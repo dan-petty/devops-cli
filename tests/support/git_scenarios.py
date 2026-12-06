@@ -160,7 +160,7 @@ def outcome(call: Callable[[], Any], ws: Workspace) -> list[Any]:
     """`["ok", value]` for a call that returned, `["error", class name, text]` for one that raised."""
     try:
         return ["ok", call()]
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         return ["error", type(exc).__name__, ws.shown(str(exc))]
 
 

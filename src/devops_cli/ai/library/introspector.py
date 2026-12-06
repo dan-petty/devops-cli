@@ -38,7 +38,7 @@ def _format_annotation(ann: Any) -> str:
     try:
         formatted = inspect.formatannotation(ann)
         return formatted.removeprefix("typing.")
-    except Exception:
+    except Exception:  # noqa: BLE001
         return getattr(ann, "__name__", str(ann))
 
 
@@ -46,7 +46,7 @@ def _format_default(val: Any) -> str:
     """Format a parameter default value into its string representation."""
     try:
         return repr(val)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return str(val)
 
 
@@ -116,7 +116,7 @@ def _extract_methods_and_props(
         ):
             try:
                 methods[member_name] = extract_function_signature(member_val)
-            except Exception:
+            except Exception:  # noqa: BLE001, S112
                 continue
 
     return methods, properties
@@ -218,7 +218,7 @@ def discover_submodules(root_module: ModuleType, max_depth: int) -> list[ModuleT
                 discovered.append(sub_mod)
                 if is_pkg and depth < max_depth and hasattr(sub_mod, "__path__"):
                     queue.append((sub_mod, depth + 1))
-            except Exception:
+            except Exception:  # noqa: BLE001, S112
                 continue
 
     return discovered

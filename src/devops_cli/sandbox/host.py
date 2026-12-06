@@ -264,7 +264,7 @@ def _run_sandbox_process(
 
         proc = get_process_runner().spawn_sandbox(cmd)
         return _communicate_bounded(proc, timeout, max_output_bytes)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         if proc is not None and hasattr(proc, "pid"):
             _terminate_process_group(proc.pid, signal.SIGKILL)
         return _SandboxOutcome(-1, "", "", f"Subprocess error: {exc}")

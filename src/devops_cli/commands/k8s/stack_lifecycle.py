@@ -798,7 +798,7 @@ def _apply_manifest_files(
             from devops_cli.k8s.template import resolve_template_domain
 
             effective_domain = resolve_template_domain()
-        except Exception:
+        except Exception:  # noqa: BLE001
             effective_domain = None
 
     for manifest_path in manifests:

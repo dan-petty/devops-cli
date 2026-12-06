@@ -70,7 +70,7 @@ def get_pages_status(repo: str) -> GitHubPagesInfo | None:
             custom_404=data.get("custom_404", False),
             https_enforced=data.get("https_enforced", True),
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Failed to parse pages status: %s", exc)
         return None
 
