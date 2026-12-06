@@ -28,11 +28,15 @@ The resolver SHALL extract questions from refine `Key questions`, `Pending a per
 - **THEN** untrusted comments are ignored, `stage.pending` produces a question, classes follow `FORM -> WAIT -> P_STEP -> OWNER -> ANSWERABLE`, `WAIT` records `wake_at`, and `#3907` / `#2144` classify as `ANSWERABLE`.
 
 ### Requirement: Owner-only classes and owner-decision index
-`OWNER_ONLY_CLASSES` SHALL define the eight owner-only classes (`merges`, `secret values`, `hardware`, `config edits`, `releases`, `spend caps`, `thresholds`, `private data`) with non-empty quotes from `AGENTS.md:11`, `AGENTS.md:16`, `AGENTS.md:21`, `CONTRIBUTING.md`, ADR 0013, or ADR 0048, and the owner-decision index SHALL read ADR 0038 first followed by dated owner-decision comments with exact quotes and no job markers while ignoring bare `OWNER` author associations.
+`OWNER_ONLY_CLASSES` SHALL define the eight owner-only classes (`merges`, `secret values`, `hardware`, `config edits`, `releases`, `spend caps`, `thresholds`, `private data`) with quotes from in-force sources, and the owner-decision index SHALL read `SECURITY.md#agent-steps` (`2026-12-03`) and `AGENTS.md#rules-for-every-task` (`Only a person`) first, followed by dated owner comments, ignoring bare `OWNER` comments and job markers.
+
+#### Scenario: Owner index reads SECURITY.md and AGENTS.md before dated comments
+- **WHEN** `SECURITY.md` holds `## Agent Steps` with the `2026-12-03` lead rule and bullets, `AGENTS.md` holds the `Only a person` paragraph under `## Rules for every task`, and an issue has a dated `OWNER` comment
+- **THEN** `read_owner_decisions` returns the `SECURITY.md#agent-steps` decisions dated `2026-12-03`, followed by the `AGENTS.md#rules-for-every-task` decision starting with `Only a person`, followed by the dated comment
 
 #### Scenario: Owner index excludes bare association
-- **WHEN** the index inspects ADR 0038 plus a dated owner-decision comment and a plain `OWNER` comment without a dated line or quote
-- **THEN** ADR 0038 and the dated owner-decision comment are indexed while the plain `OWNER` comment is excluded.
+- **WHEN** the index inspects `SECURITY.md` and `AGENTS.md` plus a dated owner-decision comment and a plain `OWNER` comment without a dated line or quote
+- **THEN** the file decisions and the dated owner-decision comment are indexed while the plain `OWNER` comment is excluded
 
 ### Requirement: Resolve marker, record keys, service row, and resumability
 `ResolveRecordKey` SHALL expose the eight `resolve.*` keys in `JobRecord`, `CONST_ROADMAP_RESOLVE_COMMENT_MARKER` SHALL belong to `CONST_ROADMAP_JOB_COMMENT_MARKERS` and `COMMENT_JOBS`, `ServiceRow.RESOLVE` SHALL equal `"resolve"`, and live runs interrupted after any single write SHALL resume without duplicate writes.
