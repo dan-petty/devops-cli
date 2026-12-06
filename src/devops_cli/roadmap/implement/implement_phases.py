@@ -102,6 +102,7 @@ from devops_cli.roadmap.implement.implement_pull import (
     Draft,
     DraftKind,
     draft_readiness,
+    is_stage_plan_pull,
 )
 from devops_cli.roadmap.implement.implement_report import RunReport, StopFacts
 from devops_cli.roadmap.item_comments import SectionForm, fit_comments, held_comments
@@ -377,13 +378,18 @@ def prepare_implement(
             branch=target.branch,
         )
         (clone.path / CONST_ROADMAP_IMPLEMENT_SCRATCH_DIR).mkdir(parents=True, exist_ok=True)
+        implement_pr: str | None = None
+        if target.pull is not None and not is_stage_plan_pull(
+            store, repo, target.item, target.pull
+        ):
+            implement_pr = str(target.pull)
         marks: dict[Any, str | None] = {
             ImplementRecordKey.BRANCH: target.branch,
             ImplementRecordKey.RESULT: None,
             ImplementRecordKey.PUBLISHED_SHA: None,
             ImplementRecordKey.REPAIR_ROUNDS: None,
             # The draft of this run: a draft of an earlier Job that the plan did not find open goes.
-            ImplementRecordKey.PR: str(target.pull) if target.pull is not None else None,
+            ImplementRecordKey.PR: implement_pr,
         }
         if target.retry:
             for key in (
@@ -904,6 +910,7 @@ def _publish_done(
         if pull is None:
             pull = _open_draft(store, state, published, facts.title)
             report.pull = pull
+            report.delivered_title = facts.title
     if state.pull is None and facts.body is not None:
         report.delivery_metadata(pull, facts.title, facts.body)
     report.write_pull_comment(pull)
