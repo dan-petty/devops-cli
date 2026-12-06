@@ -1521,9 +1521,9 @@ Stream runtime security anomaly events from Kubernetes Falco eBPF probes.
 | `namespace` | `string` | No | `falco` | Kubernetes namespace. |
 | `label` | `string` | No | `app.kubernetes.io/name=falco` | Kubernetes label selector filter (e.g. app=frontend). |
 | `severity` | `string` | No | - | Minimum severity filter threshold (Notice, Warning, Error, Critical). |
-| `duration` | `integer` | No | `30` | Observation streaming window duration in seconds. |
-| `tail` | `integer` | No | `100` | Number of historical log lines to stream. |
-| `follow` | `boolean` | No | `False` | Continuously stream live log output. |
+| `duration` | `integer` | No | `30` | Observation window in seconds. It applies only with --follow. |
+| `tail` | `integer` | No | `100` | Number of log lines to read per pod. It applies only without --follow. |
+| `follow` | `boolean` | No | `False` | Wait the window, then read the lines of the window once. Without --follow the command reads the last --tail lines at once. |
 | `simulate` | `boolean` | No | `False` | Generate simulated kernel eBPF security anomalies for testing. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |

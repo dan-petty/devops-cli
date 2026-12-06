@@ -4161,14 +4161,14 @@
         },
         "duration": {
           "default": 30,
-          "description": "Observation streaming window duration in seconds.",
-          "maximum": 3600,
+          "description": "Observation window in seconds. It applies only with --follow.",
+          "maximum": 30,
           "minimum": 1,
           "type": "integer"
         },
         "follow": {
           "default": false,
-          "description": "Continuously stream live log output.",
+          "description": "Wait the window, then read the lines of the window once. Without --follow the command reads the last --tail lines at once.",
           "type": "boolean"
         },
         "json_output": {
@@ -4205,7 +4205,7 @@
         },
         "tail": {
           "default": 100,
-          "description": "Number of historical log lines to stream.",
+          "description": "Number of log lines to read per pod. It applies only without --follow.",
           "maximum": 10000,
           "minimum": 1,
           "type": "integer"

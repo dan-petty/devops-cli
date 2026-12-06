@@ -316,6 +316,8 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
         "required": frozenset(),
     },
     # No `output`: the command prints the stream, so the model needs no file.
+    # A follow call waits `duration` and then reads for up to 20 s, so 30 s of wait plus the read
+    # stays under the 60 s budget of the row in `CONST_MCP_EXPOSURE_TABLE`. The CLI keeps 1 to 3600.
     ("k8s", "security-stream"): {
         "allowed": frozenset(
             {
@@ -332,6 +334,7 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
             }
         ),
         "required": frozenset(),
+        "bounds": {"duration": {"ge": 1, "le": 30}},
     },
     # No `cert_path` or `key_path`: the command reads the certificate from its configured store.
     ("k8s", "create-tls-secret"): {
