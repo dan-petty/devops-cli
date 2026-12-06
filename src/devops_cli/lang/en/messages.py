@@ -1545,6 +1545,13 @@ class InfraMessages:
         "Kubelet",
         "Memory GiB",
         "GPU",
+        "CPU capacity",
+        "CPU allocatable",
+        "Containerd",
+        "GPU product",
+        "VRAM GiB",
+        "GPU architecture",
+        "Runtime handlers",
     )
     status_ping_columns: tuple[str, ...] = ("SSH", "Reboot")
     status_caption: str = "Memory GiB: capacity / allocatable. GPU: allocatable."
