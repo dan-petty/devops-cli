@@ -770,6 +770,82 @@ def test_run_ingest_pass_catches_repo_failure(tmp_path: Path) -> None:
         )
 
 
+def test_run_ingest_pass_names_the_reason_of_each_failed_repo(tmp_path: Path) -> None:
+    """The error shows why each repository failed, so a reader of the pod log needs no telemetry."""
+    settings = Settings.model_validate(
+        {
+            "service": {"repos": ["owner/bad", "owner/good"]},
+            "data": {"rag_dir": str(tmp_path)},
+            "qdrant": {"url": "http://localhost:6333"},
+        }
+    )
+
+    def failing_git_runner(cmd: list[str], **kwargs: Any) -> Any:
+        if any("owner/bad" in arg for arg in cmd):
+            raise GitOperationError("network down")
+        return subprocess.CompletedProcess(cmd, 0, stdout="ref: refs/heads/main\tHEAD\n", stderr="")
+
+    indexer = WorkspaceIndexer(
+        qdrant=cast(Any, FakeQdrantClient()),
+        embedder=FixedVectorEngine(),
+        cache_dir=tmp_path,
+    )
+
+    with pytest.raises(RagIngestError) as raised:
+        run_ingest_pass(
+            settings=settings,
+            data_dir=tmp_path,
+            indexer=indexer,
+            git_runner=failing_git_runner,
+            gh_runner=_make_fake_gh_runner({"owner/bad": "public", "owner/good": "public"}),
+        )
+    assert "owner/bad: network down" in str(raised.value)
+    assert "owner/good" not in str(raised.value)
+
+
+def test_run_ingest_pass_scopes_each_repo_for_the_github_app(tmp_path: Path) -> None:
+    """A GitHub App with several owners picks the installation from the repository in scope."""
+    from devops_cli.telemetry.repo_context import current_repo
+
+    settings = Settings.model_validate(
+        {
+            "service": {"repos": ["owner/one", "other/two"]},
+            "data": {"rag_dir": str(tmp_path)},
+            "qdrant": {"url": "http://localhost:6333"},
+        }
+    )
+    seen: list[tuple[str, str | None]] = []
+
+    def git_runner(cmd: list[str], **kwargs: Any) -> Any:
+        scoped = current_repo()
+        seen.append(("git", scoped.display if scoped else None))
+        return subprocess.CompletedProcess(cmd, 0, stdout="ref: refs/heads/main\tHEAD\n", stderr="")
+
+    def gh_runner(cmd: list[str], **kwargs: Any) -> Any:
+        scoped = current_repo()
+        seen.append(("gh", scoped.display if scoped else None))
+        return subprocess.CompletedProcess(cmd, 0, stdout='{"private": false}', stderr="")
+
+    indexer = WorkspaceIndexer(
+        qdrant=cast(Any, FakeQdrantClient()),
+        embedder=FixedVectorEngine(),
+        cache_dir=tmp_path,
+    )
+    run_ingest_pass(
+        settings=settings,
+        data_dir=tmp_path,
+        indexer=indexer,
+        git_runner=git_runner,
+        gh_runner=gh_runner,
+    )
+    assert seen == [
+        ("gh", "owner/one"),
+        ("git", "owner/one"),
+        ("gh", "other/two"),
+        ("git", "other/two"),
+    ]
+
+
 def test_run_ingest_pass_updates_last_success_timestamp(
     tmp_path: Path, otlp: FakeCollector
 ) -> None:
