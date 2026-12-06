@@ -23,6 +23,7 @@ from dataclasses import dataclass, replace
 
 from devops_cli.ai.web_search import first_configured_provider
 from devops_cli.config.constants import (
+    CONST_OPENSPEC_CHANGES_DIR,
     CONST_OPENSPEC_CONFIG_PATH,
     CONST_ROADMAP_ADR_DIRECTORY,
     CONST_ROADMAP_ALTERNATIVES_MAX_FACT_READS,
@@ -150,6 +151,13 @@ class StoreRequests:
         at = ref or MESSAGES.roadmap.intake_placeholder_default_branch
         return [
             self.gh(gh.repository_file_args(self.repo, path, ref=ref), "file", path=path, ref=at)
+        ]
+
+    def directories(self, path: str) -> Requests:
+        """The folders directly under `path` of the default branch, from the one contents request
+        that the store reads them with (#8471)."""
+        return [
+            self.gh(gh.repository_file_args(self.repo, path, ref=None), "directories", path=path)
         ]
 
     def listing(self, endpoint: str, key: str, **values: str) -> Requests:
@@ -1347,10 +1355,11 @@ def inbox_requests(
     repo: str,
 ) -> tuple[tuple[PlannedRequest, ...], tuple[PlannedRequest, ...]]:
     """What `devops roadmap inbox` reads, in order (#2915). It reads the open issues, the open
-    pull requests, the labels of the repository and `.github/labels.yml` on the default branch,
-    and the newest commit that changed that file only when the labels differ. It reads the check
-    runs of the head commit of each open draft of a job, one read for each draft (#3494). It
-    reads the listing of every issue never, makes no write and calls no model."""
+    pull requests, the labels of the repository, `.github/labels.yml` on the default branch and
+    the folders under `openspec/changes/` of that branch, and the newest commit that changed the
+    labels file only when the labels differ. It reads the check runs of the head commit of each
+    open draft of a job, one read for each draft (#3494). It reads the listing of every issue
+    never, makes no write and calls no model."""
     store = StoreRequests(repo)
     differ = MESSAGES.roadmap.plan_conditions["labels_differ"]
     reads = [
@@ -1358,6 +1367,7 @@ def inbox_requests(
         *store.open_pulls(),
         *store.repository_labels(),
         *store.file(CONST_ROADMAP_LABELS_PATH, None),
+        *store.directories(CONST_OPENSPEC_CHANGES_DIR),
         *within(store.path_change(CONST_ROADMAP_LABELS_PATH), differ),
         *store.check_runs(),
     ]
