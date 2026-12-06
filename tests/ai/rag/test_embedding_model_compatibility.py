@@ -34,7 +34,7 @@ def test_a_collection_refuses_an_index_run_with_a_different_model_and_keeps_its_
     indexer = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=tmp_path / ".cache")
 
     with pytest.raises(EmbeddingsError) as exc_info:
-        indexer.index_workspace(tmp_path, project="p", include_kb=False, visibility="public")
+        indexer.index_workspace(tmp_path, project="p", visibility="public")
 
     err = exc_info.value
     assert (

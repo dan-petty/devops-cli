@@ -14,11 +14,9 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from devops_cli.ai.kb import knowledge_base_digest
 from devops_cli.ai.rag.chunker import SemanticChunker
 from devops_cli.ai.rag.indexer import WorkspaceIndexer, detect_project_name
 from devops_cli.config.commands import BIN_GIT
-from devops_cli.config.constants import CONST_RAG_KB_PROJECT
 from devops_cli.config.defaults import (
     DEFAULT_MAX_AST_FILE_SIZE_BYTES,
     DEFAULT_RAG_CACHE_DIR,
@@ -48,9 +46,6 @@ class RAGDriftReport(BaseModel):
     current_head_commit: str | None = None
     drift_score: float = 0.0
     reindexed_files: int = 0
-    kb_drift: bool = False
-    installed_kb_digest: str | None = None
-    recorded_kb_digest: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Convert report to dictionary representation."""
@@ -234,52 +229,19 @@ def _count_collection_project_points(qdrant: Any, coll: str, project: str) -> in
     return 0
 
 
-def _check_qdrant_kb_digest_drift(
-    qdrant: Any, docs_collection: str
-) -> tuple[bool, str | None, str | None]:
-    """Check if Qdrant knowledge base digest matches the installed knowledge base."""
-    inst_digest = knowledge_base_digest()
-    if not hasattr(qdrant, "scroll_points"):
-        return False, inst_digest, None
-    try:
-        records = qdrant.scroll_points(
-            docs_collection,
-            filter_payload={"project_name": CONST_RAG_KB_PROJECT},
-            limit=1,
-        )
-        if isinstance(records, list) and records and isinstance(records[0], dict):
-            payload = records[0].get("payload")
-            rec = payload.get("kb_digest") if isinstance(payload, dict) else None
-            rec_digest = rec if isinstance(rec, str) else None
-            kb_drift = bool(inst_digest and rec_digest and rec_digest != inst_digest)
-            return kb_drift, inst_digest, rec_digest
-        return bool(inst_digest), inst_digest, None
-    except (
-        DevOpsCLIError,
-        OSError,
-        RuntimeError,
-        ValueError,
-        KeyError,
-        AttributeError,
-        TypeError,
-    ) as exc:
-        logger.debug("Failed scrolling KB points for digest check: %s", exc)
-        return False, inst_digest, None
-
-
 def _inspect_qdrant_drift(
     indexer: WorkspaceIndexer,
     project: str,
     active_paths: set[str],
     stale_files: list[str],
-) -> tuple[list[str], bool, str | None, str | None]:
-    """Check Qdrant vector store point counts and KB digest to detect store-level drift."""
+) -> list[str]:
+    """Check Qdrant vector store point counts to detect store-level drift."""
     qdrant = getattr(indexer, "qdrant", None)
     if qdrant is None or not hasattr(qdrant, "is_alive"):
-        return stale_files, False, None, None
+        return stale_files
     alive = qdrant.is_alive()
     if not isinstance(alive, bool) or not alive:
-        return stale_files, False, None, None
+        return stale_files
 
     updated_stale = list(stale_files)
     collections = tuple(dict.fromkeys((indexer.code_collection, indexer.docs_collection)))
@@ -288,18 +250,7 @@ def _inspect_qdrant_drift(
     if qdrant_points == 0 and active_paths:
         updated_stale = sorted(set(updated_stale) | active_paths)
 
-    kb_drift, inst_digest, rec_digest = _check_qdrant_kb_digest_drift(
-        qdrant, indexer.docs_collection
-    )
-    if not isinstance(inst_digest, str):
-        inst_digest = None
-    if not isinstance(rec_digest, str):
-        rec_digest = None
-
-    if project == CONST_RAG_KB_PROJECT and kb_drift and active_paths:
-        updated_stale = sorted(set(updated_stale) | active_paths)
-
-    return updated_stale, kb_drift, inst_digest, rec_digest
+    return updated_stale
 
 
 class RAGDriftDetector:
@@ -337,7 +288,7 @@ class RAGDriftDetector:
             )
             deleted_files = _find_deleted_files(cache, self.project, active_paths)
 
-            stale_files, kb_drift, inst_digest, rec_digest = _inspect_qdrant_drift(
+            stale_files = _inspect_qdrant_drift(
                 self.indexer, self.project, active_paths, stale_files
             )
 
@@ -347,10 +298,8 @@ class RAGDriftDetector:
             drift_score = _calculate_drift_score(
                 total_active, len(stale_files), len(new_files), len(deleted_files)
             )
-            if kb_drift and self.project == CONST_RAG_KB_PROJECT:
-                drift_score = max(drift_score, 1.0)
 
-            drifted = drift_score > 0 or git_drift or kb_drift
+            drifted = drift_score > 0 or git_drift
             emit(RAG_DRIFT_DETECTED, 1.0 if drifted else 0.0, {"project": self.project})
             emit(RAG_DRIFT_SCORE, drift_score, {"project": self.project})
 
@@ -366,9 +315,6 @@ class RAGDriftDetector:
                 last_indexed_commit=last_commit,
                 current_head_commit=cur_commit,
                 drift_score=drift_score,
-                kb_drift=kb_drift,
-                installed_kb_digest=inst_digest,
-                recorded_kb_digest=rec_digest,
             )
 
     def detect_and_sync(self, auto_sync: bool = False) -> RAGDriftReport:
