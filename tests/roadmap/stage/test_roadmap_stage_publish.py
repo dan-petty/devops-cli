@@ -27,7 +27,7 @@ from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.stage.stage import plan_body_hash
 from devops_cli.roadmap.stage.stage_change import closing_keyword_in
-from devops_cli.roadmap.stage.stage_job import StageJobExit, recorded_check_in
+from devops_cli.roadmap.stage.stage_job import JobCheckIn, StageJobExit
 from devops_cli.roadmap.stage.stage_job_phases import (
     clean_text,
     publish_stage_job,
@@ -363,8 +363,7 @@ def test_a_timeout_after_the_end_time_checks_in_the_deadline(
     assert run.exit_code is StageJobExit.DEADLINE
     item = store.item(number)
     assert item is not None
-    check_in = recorded_check_in(item)
-    assert check_in is not None
+    check_in = JobCheckIn.model_validate_json(item.job_record[StageRecordKey.JOB_RESULT])
     assert check_in.result == "deadline"
 
 

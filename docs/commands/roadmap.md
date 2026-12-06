@@ -597,23 +597,6 @@ devops roadmap eval jev [OPTIONS]
 | `--from-shadow` | `boolean` | - | Read the shadow records of Jev instead of running the cases. While `intake.proposal` is `shadow` under `roadmap.decisions`, intake records the Jev answers of each new candidate in the job record of its issue. This option reads every issue of the repository, joins each record with the labels the issue holds now, and prints for each field how often Jev and the triage model agree, how often each equals the final label, and how often Jev equals it in each band of its probability. It also counts the duplicate flags against the issues closed as a duplicate. It makes no model request and no write, and it ignores --max-calls and --min-confidence. |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 
-### `devops roadmap eval completeness`
-
-**Score the Jev completeness check of the draft pull requests on a labelled set. The set holds the diffs of merged pull requests whose issue lists acceptance criteria (complete drafts), and incomplete drafts: plans that the stage golden set labels with a dropped criterion, and merged diffs from which one hunk is removed. For each case the command makes one request to Jev (a Noul question for each criterion and a Score question for the tests) and prints the recall of the incomplete drafts, the false holds on the complete drafts, the same rates at other thresholds, the spend, and whether the switch roadmap.stage.jev_completeness stays off. It stores the report as JSON under the data directory, with the probability of each criterion.**
-
-```bash
-devops roadmap eval completeness [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--limit` | `integer` | - | Run at most this many cases, the first ones of the set. |
-| `--json` | `boolean` | - | Print the report as JSON in place of the table. |
-| `--dry-run` | `boolean` | - | Make no request: list the cases and the model calls that a run makes. |
-| `--cases` | `path` | - | Folder of the cases. Default: tests/fixtures/roadmap_eval/completeness. |
-
 ### `devops roadmap eval grades`
 
 **Print the job grade of each roadmap workflow and repository from its result lines in Loki (docs/roadmap/job-success.md). For each row: the attempts with no infrastructure cut, the successes, p, the Wilson 95% interval, the grade (100, 90, 80, 70, 60, <60, or too few under 30 attempts), the point grade and the range of grades of the interval, the first-pass ratio, the all-attempts ratio and the infrastructure share, the top 3 failure classes, the owner action of the grade, the tokens and seconds of each attempt and of each success, each version with 10 attempts or more, the attempts in 24 h and in 6 h, and the broken and infrastructure signals. It sends LogQL metric queries to the instant query endpoint of Loki and changes nothing. The 100 grade needs the first-pass counts that only the stage and implement lines hold today. For stage and implement it also reads the pull requests of the bot of service.github_app.slug that changed in the window (updated:>=), with one GraphQL search to GitHub for each 100, and gives the share of each first verdict label and the verdict score beside p, for the pull requests opened in the window. It scores the drafted lines of implement of each pull request once, by its forge state: merged or out of draft gives 1 success and a failure for each other line, closed gives a failure for each line, and a draft keeps its lines out of the attempts in drafts_pending.**

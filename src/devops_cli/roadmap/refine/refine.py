@@ -167,8 +167,9 @@ from devops_cli.ai.client.models import (
     StructuredOutputValidationError,
 )
 from devops_cli.ai.context_budget import count_tokens, truncate_to_token_limit
+from devops_cli.ai.page_text import PageText
 from devops_cli.ai.task_loader import load_task_prompt
-from devops_cli.ai.web_search import first_configured_provider
+from devops_cli.ai.web_search import first_configured_provider, normalize_url
 from devops_cli.config.commands import BIN_GIT
 from devops_cli.config.constants import (
     CONST_AGENTS_MD_FILENAME,
@@ -181,6 +182,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_P1_PRIORITY,
     CONST_ROADMAP_P2_PRIORITY,
     CONST_ROADMAP_P3_PRIORITY,
+    CONST_ROADMAP_PAGE_FETCH_MAX,
     CONST_ROADMAP_REFINE_COMMENT_CAP_WINDOW_HOURS,
     CONST_ROADMAP_REFINE_COMMENT_MARKER,
     CONST_ROADMAP_REFINE_CONTEXT_MAX_TOKENS,
@@ -402,11 +404,13 @@ _TREE_OPERATION: Final[str] = "roadmap.refine.tree"
 class DeferredPart(BaseModel):
     """A part of the item that cannot be built as written, or that waits on a `person` question or
     a block that only an outside event settles. Refine files it as a new issue so that the rest of
-    the item can reach Ready (#2423)."""
+    the item can reach Ready (#2423, #8475)."""
 
     model_config = ConfigDict(extra="forbid")
     title: ReplyText = Field(min_length=1)
-    body: ReplyText = Field(min_length=1)
+    problem: ReplyText = Field(min_length=1)
+    why_deferred: ReplyText = Field(min_length=1)
+    acceptance_criteria: list[ReplyText] = Field(min_length=1)
 
 
 class RefinementProposal(BaseModel):
@@ -915,13 +919,18 @@ def _reviews_options(qa: QuestionAnswer, sources: Sequence[str]) -> bool:
 # ── Git & Checkout Inspection ─────────────────────────────────────────────────
 
 
-def git_result(checkout: Path, *args: str) -> tuple[int, str]:
+DEFAULT_GIT_RESULT_TIMEOUT_SECONDS: Final[float] = 15
+
+
+def git_result(
+    checkout: Path, *args: str, timeout: float = DEFAULT_GIT_RESULT_TIMEOUT_SECONDS
+) -> tuple[int, str]:
     """The exit code of `git <args>` in `checkout` and its output, or its error text on failure."""
     try:
         proc = run_subprocess(
             [BIN_GIT, "-C", str(checkout), *args],
             env={"GIT_TERMINAL_PROMPT": "0"},
-            timeout=15,
+            timeout=timeout,
             quiet=True,
         )
         return proc.returncode, proc.stdout if proc.returncode == 0 else (proc.stderr or "").strip()
@@ -1791,9 +1800,17 @@ def _block_paths(cited: Sequence[str], source: Path, sha: str) -> list[str]:
     return kept
 
 
+def _url_allowed(url: str, allowed_urls: set[str]) -> bool:
+    """Whether `url` matches a verified URL in `allowed_urls` modulo trailing slash (#8470)."""
+    if url in allowed_urls:
+        return True
+    normalized = normalize_url(url)
+    return any(normalize_url(candidate) == normalized for candidate in allowed_urls)
+
+
 def _is_valid_source(src: str, allowed_urls: set[str], source: Path, sha: str) -> bool:
-    if src in allowed_urls or urlsplit(src).scheme in {"http", "https"}:
-        return src in allowed_urls
+    if _url_allowed(src, allowed_urls) or urlsplit(src).scheme in {"http", "https"}:
+        return _url_allowed(src, allowed_urls)
     match = _CITED_PATH_RE.match(src.strip())
     if not match:
         return False
@@ -2650,7 +2667,9 @@ def _neutralized(match: re.Match[str], allowed_urls: set[str], fence: Callable[[
     """
     raw = match[0]
     link = raw.rstrip(_TRAILING_PUNCTUATION)
-    if link in allowed_urls and not _BACKTICK_BEFORE_SPACE_RE.match(match.string, match.end()):
+    if _url_allowed(link, allowed_urls) and not _BACKTICK_BEFORE_SPACE_RE.match(
+        match.string, match.end()
+    ):
         return raw
     ticks = fence()
     return f"{ticks}{link}{ticks}{raw[len(link) :]}"
@@ -2738,7 +2757,7 @@ def sanitize_text(text: str, allowed_urls: set[str], *, escape_tags: bool = True
     # 4. Process markdown links outside code
     def _link_sub(m: re.Match[str]) -> str:
         label, url = m.group(1), m.group(2)
-        if url in allowed_urls:
+        if _url_allowed(url, allowed_urls):
             return f"[{label}]({url})"
         ticks = _fence()
         return f"{label} ({ticks}{url}{ticks})"
@@ -4599,6 +4618,37 @@ def _cannot_build_refined(
     )
 
 
+def _fetch_cited_body_urls(
+    proposal: RefinementProposal,
+    body_pages: PageFetch | None,
+    allowed_urls: set[str],
+    source: Path,
+    sha: str,
+    *,
+    attempted: set[str],
+) -> None:
+    """Fetch named body URLs cited by unverified `fact` answers before marking `(missing verified
+    source)`, up to `CONST_ROADMAP_PAGE_FETCH_MAX` using a separate `PageFetch` budget (#8470)."""
+    if body_pages is None:
+        return
+    for qa in proposal.key_questions:
+        if qa.kind != "fact" or any(
+            _is_valid_source(s, allowed_urls, source, sha) for s in qa.sources
+        ):
+            continue
+        for src in qa.sources:
+            key = normalize_url(src.strip())
+            if key not in body_pages.named or _url_allowed(src, allowed_urls) or key in attempted:
+                continue
+            if body_pages.fetches >= CONST_ROADMAP_PAGE_FETCH_MAX:
+                return
+            attempted.add(key)
+            outcome = body_pages.page_of(src)
+            if isinstance(outcome, PageText):
+                allowed_urls.add(outcome.source_url)
+                break
+
+
 def _validate_and_investigate(
     item: Item,
     repo: str,
@@ -4630,6 +4680,13 @@ def _validate_and_investigate(
     from devops_cli.roadmap.agent_run import tool_counts_by_run
 
     allowed_urls: set[str] = set(alert_urls)
+    body_pages = (
+        PageFetch(TOOLSET_REFINE, named=named_urls(item.title, current_body)) if web.fetch else None
+    )
+    attempted_body_urls: set[str] = set()
+    _fetch_cited_body_urls(
+        raw_proposal, body_pages, allowed_urls, source, sha, attempted=attempted_body_urls
+    )
     proposal, open_questions = validate_proposal(
         raw_proposal,
         current_body,
@@ -4650,6 +4707,7 @@ def _validate_and_investigate(
         sha=sha,
         web=web.on,
         pages=pages,
+        allowed_urls=set(allowed_urls),
         research=research_ask(pages, TOOLSET_REFINE),
     )
     stopped: InvestigationStopped | None = None
@@ -4673,6 +4731,9 @@ def _validate_and_investigate(
             revised_cannot_build = revised
         else:
             allowed_urls = tools.allowed_urls | alert_urls
+            _fetch_cited_body_urls(
+                revised, body_pages, allowed_urls, source, sha, attempted=attempted_body_urls
+            )
             proposal, open_questions = validate_proposal(
                 revised,
                 current_body,
@@ -5172,6 +5233,21 @@ def _joined(text: str) -> str:
     return " ".join(text.split())
 
 
+def _deferral_body(item: Item, part: DeferredPart, urls: set[str]) -> str:
+    """Format the split issue body from structured `DeferredPart` fields with explicit headings (#8475)."""
+    split_from = MESSAGES.roadmap.refine_deferred_split_from.format(number=item.number)
+    problem = sanitize_text(part.problem.strip(), urls)
+    why_deferred = sanitize_text(part.why_deferred.strip(), urls)
+    criteria = "\n".join(
+        f"- {sanitize_text(_joined(criterion), urls)}" for criterion in part.acceptance_criteria
+    )
+    return (
+        f"{split_from}\n\n## Problem\n{problem}\n\n"
+        f"## Why deferred\n{why_deferred}\n\n"
+        f"## Acceptance criteria\n{criteria}"
+    )
+
+
 def _deferral_candidate(
     item: Item, part: DeferredPart, urls: set[str], apart: Collection[int] = ()
 ) -> NewCandidate:
@@ -5179,9 +5255,8 @@ def _deferral_candidate(
     the link to `item`. It has no `source`, so intake links no sub-issue and `item` stays a plain
     item that the stage job takes (#2423)."""
     title = sanitize_text(_joined(part.title), urls)
-    body = sanitize_text(part.body.strip(), urls)
-    split_from = MESSAGES.roadmap.refine_deferred_split_from.format(number=item.number)
-    return NewCandidate(title=title, body=f"{split_from}\n\n{body}", apart=apart)
+    body = _deferral_body(item, part, urls)
+    return NewCandidate(title=title, body=body, apart=apart)
 
 
 def _plan_deferrals(
@@ -5213,7 +5288,7 @@ def _plan_deferrals(
             return (), refused
         if any(decision.outcome is not Outcome.PLACE for decision in plan.decisions):
             return (), refused
-        planned.append(PlannedDeferral(DeferredPart(title=candidate.title, body=part.body), plan))
+        planned.append(PlannedDeferral(part.model_copy(update={"title": candidate.title}), plan))
     return tuple(planned), None
 
 

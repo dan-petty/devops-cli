@@ -42,9 +42,9 @@ from devops_cli.lang import ERRORS
 if TYPE_CHECKING:
     from concurrent.futures import Future
 
-# RFC 9110 section 9.2.2: the methods whose repeat has the effect of one request. The clients of
-# this policy read with GET.
-_IDEMPOTENT_METHODS: Final = frozenset({"GET", "HEAD", "OPTIONS"})
+# RFC 9110 section 9.2.1 & 9.2.2: safe methods (read-only) and idempotent methods.
+SAFE_METHODS: Final = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
+IDEMPOTENT_METHODS: Final = SAFE_METHODS | {"PUT", "DELETE"}
 
 # A service that limits the rate, or a gateway or proxy whose backend is not ready. A 500 is an
 # internal error of the service, which a second attempt does not repair.
@@ -74,12 +74,13 @@ _TEXT_MEDIA_TYPE: Final = "text/plain"
 
 @dataclass(frozen=True, slots=True)
 class ReadRetryPolicy:
-    """How a client sends a read again: the attempts, the waits and the time bound.
+    """How a client sends a request again: attempts, waits, time bound, methods and statuses.
 
     The wait before attempt n + 1 is `first_wait_seconds * 2 ** (n - 1)` plus a jitter of up to
     `jitter_seconds`, at most `max_wait_seconds` with the jitter, and at least the delay of a
     `Retry-After` header. No attempt starts when the time since the first attempt plus the next
-    wait is `budget_seconds` or more.
+    wait is `budget_seconds` or more. Only requests whose method is in `methods` and whose failed
+    reply has a status in `statuses` run again.
     """
 
     attempts: int = 4
@@ -87,6 +88,8 @@ class ReadRetryPolicy:
     max_wait_seconds: float = 8.0
     jitter_seconds: float = 1.0
     budget_seconds: float = 20.0
+    methods: frozenset[str] = SAFE_METHODS
+    statuses: frozenset[int] = _RETRY_STATUSES
 
 
 # The policy of the reads of a cluster service. Its waits are 7 s to 10 s in total, and its time
@@ -136,7 +139,7 @@ class ReadRetryTransport(httpx2.BaseTransport):
             return self._wrapped.handle_request(request)
 
         try:
-            if request.method not in _IDEMPOTENT_METHODS:
+            if request.method not in self._policy.methods:
                 return attempt()
             return self._retrying(started)(attempt)
         finally:
@@ -153,7 +156,8 @@ class ReadRetryTransport(httpx2.BaseTransport):
             stop=stop_after_attempt(self._policy.attempts)
             | StopBeforeDelay(self._policy.budget_seconds, started=started),
             wait=self._wait,
-            retry=retry_if_exception_type(_RETRY_ERRORS) | retry_if_result(_is_transient_reply),
+            retry=retry_if_exception_type(_RETRY_ERRORS)
+            | retry_if_result(self._is_transient_reply),
             before_sleep=_close_reply,
             retry_error_callback=_last_outcome,
             sleep=clock.sleep,
@@ -165,9 +169,8 @@ class ReadRetryTransport(httpx2.BaseTransport):
         asked = _retry_after(state)
         return backoff if asked is None else max(backoff, asked)
 
-
-def _is_transient_reply(response: httpx2.Response) -> bool:
-    return response.status_code in _RETRY_STATUSES
+    def _is_transient_reply(self, response: httpx2.Response) -> bool:
+        return response.status_code in self._policy.statuses
 
 
 def _close_reply(state: RetryCallState) -> None:
@@ -191,7 +194,7 @@ def _retry_after(state: RetryCallState) -> float | None:
     header = state.outcome.result().headers.get("retry-after")
     if header is None:
         return None
-    from devops_cli.github.error_classifier import parse_retry_after
+    from devops_cli.core.retry_after import parse_retry_after
 
     return parse_retry_after(header)
 
@@ -306,6 +309,8 @@ def _hint(status: int | None, setting: str | None) -> str:
 
 
 __all__ = [
+    "IDEMPOTENT_METHODS",
+    "SAFE_METHODS",
     "SERVICE_READ_RETRY",
     "ReadRetryPolicy",
     "ReadRetryTransport",

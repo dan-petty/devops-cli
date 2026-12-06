@@ -129,6 +129,13 @@ def _format_in_process_error(exc: Exception) -> str:
     return f"In-process execution error: {exc_name}: {masked}"
 
 
+def _dispatch_error_response(exc: Exception, sub_args: list[str], app: Any) -> str:
+    """Log the #5457 warning with static tool label and class, returning the masked cause."""
+    tool = _dispatch_tool_label(sub_args, app)
+    logger.warning("In-process dispatch failed (%s): %s", tool, type(exc).__name__)
+    return _format_in_process_error(exc)
+
+
 @contextmanager
 def _isolate_child_stdio() -> Iterator[tuple[Any, Any]]:
     """Redirect OS file descriptors 1 and 2 to temporary files during in-process execution.
@@ -331,12 +338,14 @@ class InProcessDispatcher:
                     res_stderr or "",
                     child_err,
                 )
+                exc = res.exception if res is not None else None
+                if isinstance(exc, Exception) and not isinstance(exc, SystemExit):
+                    err_text = _dispatch_error_response(exc, sub_args, app)
+                    return 1, f"{out}\n{err_text}" if out else err_text
                 fallback = "Success" if res_exit == 0 else "no output captured"
                 return res_exit, out or fallback
             except Exception as exc:
-                tool = _dispatch_tool_label(sub_args, app)
-                logger.warning("In-process dispatch failed (%s): %s", tool, type(exc).__name__)
-                return 1, _format_in_process_error(exc)
+                return 1, _dispatch_error_response(exc, sub_args, app)
 
 
 # ── Global Dispatcher Singleton ───────────────────────────────────────────────

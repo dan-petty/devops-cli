@@ -32,7 +32,6 @@ from devops_cli.roadmap.runner_tools import (
     tool_names,
 )
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
-from tests.support.git_calls import PREVIEW
 from tests.support.paths import REPO_ROOT, TESTS_ROOT
 from tests.support.trees import parse_python_file
 
@@ -181,8 +180,8 @@ UV = next(tool for tool in RUNNER_TOOLS if tool.name == "uv")
 
 
 def _argv(call: ProcessCall) -> tuple[str, ...]:
-    """The words of a call, without the preview flags that the process runner puts after `uv`."""
-    return tuple(word for word in call.argv if word not in PREVIEW)
+    """The words of a call."""
+    return call.argv
 
 
 def test_the_project_passes_when_it_prints_its_installed_version(
@@ -239,7 +238,6 @@ def every_tool_passes(process_fake: ProcessFake) -> ProcessFake:
     """Each version command exits 0, and the project prints its installed version."""
 
     def answer(call: Any) -> ProcessAnswer:
-        # The process runner puts preview flags after `uv`, so the tool is found by its program.
         tool = next(t for t in RUNNER_TOOLS if t.check and t.check[0] == call.argv[0])
         return ProcessAnswer(stdout=f"{tool.name} {expected_text(tool)}\n")
 

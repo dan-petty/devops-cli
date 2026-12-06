@@ -150,3 +150,10 @@ The printed text of each migrated message MUST equal its text before the migrati
 #### Scenario: The terminal output tests keep their expected text
 - **WHEN** `uv run pytest tests/output/test_output.py` runs on the pull request.
 - **THEN** Each test that compares printed text passes with no change to its expected string.
+
+### Requirement: Test sessions unset shell FORCE_COLOR before creating Rich consoles
+The pytest configuration SHALL unset `FORCE_COLOR` via `pytest-env` before test collection and Rich console creation so `Console(file=io.StringIO()).is_terminal` stays `False`.
+
+#### Scenario: Pytest runs with shell FORCE_COLOR and GITHUB_ACTIONS set
+- **WHEN** `FORCE_COLOR=1 GITHUB_ACTIONS=true uv run pytest -n 0 tests/output/test_output.py::test_a_console_does_not_read_force_color_from_the_shell -q` executes
+- **THEN** `FORCE_COLOR` is absent from the test environment and `Console(file=io.StringIO()).is_terminal` is `False`
