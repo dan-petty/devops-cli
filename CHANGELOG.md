@@ -2,6 +2,74 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.304.0](https://github.com/dan-petty/devops-cli/compare/v0.303.0...v0.304.0) (2026-12-06)
+
+
+### Features
+
+* **gh:** add devops gh issue transfer ([#8465](https://github.com/dan-petty/devops-cli/issues/8465)) ([#8790](https://github.com/dan-petty/devops-cli/issues/8790)) ([20e2729](https://github.com/dan-petty/devops-cli/commit/20e272933fe41ab6b851287086abc89162df294c))
+* **gh:** mirror gh options on run list, view, and download ([#8468](https://github.com/dan-petty/devops-cli/issues/8468)) ([#8791](https://github.com/dan-petty/devops-cli/issues/8791)) ([c2a8f70](https://github.com/dan-petty/devops-cli/commit/c2a8f7069abec51dc7f5cf853c1f833902823711))
+* **k8s:** run all rule fixtures and check Alerting table ([#7314](https://github.com/dan-petty/devops-cli/issues/7314)) ([#8753](https://github.com/dan-petty/devops-cli/issues/8753)) ([32d8612](https://github.com/dan-petty/devops-cli/commit/32d8612ae271498507d7b45f7b17005956b392bf))
+* **monitoring:** alert when no issues webhook reaches Service ([#8441](https://github.com/dan-petty/devops-cli/issues/8441)) ([#8769](https://github.com/dan-petty/devops-cli/issues/8769)) ([5c96d9e](https://github.com/dan-petty/devops-cli/commit/5c96d9e053db5d73024fd4e6b01d21e6a83cc42f))
+* **roadmap:** a closed issue of another repo ends a person wait ([#8448](https://github.com/dan-petty/devops-cli/issues/8448)) ([#8773](https://github.com/dan-petty/devops-cli/issues/8773)) ([be4b548](https://github.com/dan-petty/devops-cli/commit/be4b5481a3568fb5110437818977f014273296a1))
+* **roadmap:** record design studies so the review can read them ([#5222](https://github.com/dan-petty/devops-cli/issues/5222)) ([#8751](https://github.com/dan-petty/devops-cli/issues/8751)) ([d4f8e7a](https://github.com/dan-petty/devops-cli/commit/d4f8e7a38c634d2aa1da86e77c658eb35fdcba0e))
+
+
+### Bug Fixes
+
+* **ci:** make the mutation run complete its first stats run ([#7905](https://github.com/dan-petty/devops-cli/issues/7905)) ([#8748](https://github.com/dan-petty/devops-cli/issues/8748)) ([aae35d3](https://github.com/dan-petty/devops-cli/commit/aae35d3ef95f15924b687b20a3857f5dcc78063d))
+* **ci:** run gitleaks report from tree root with tree config ([#8072](https://github.com/dan-petty/devops-cli/issues/8072)) ([#8756](https://github.com/dan-petty/devops-cli/issues/8756)) ([73a695e](https://github.com/dan-petty/devops-cli/commit/73a695e02a81b05649a6bf0ad4a7b3566f76d2b0))
+* **deps:** update dan-petty/devtools Docker digest to 0dcd580 ([#8764](https://github.com/dan-petty/devops-cli/issues/8764)) ([d87ab12](https://github.com/dan-petty/devops-cli/commit/d87ab12143ba26f42aa4cac87868ade6d30009cb))
+* **deps:** update dan-petty/devtools Docker tag to v1.10.12 ([#8826](https://github.com/dan-petty/devops-cli/issues/8826)) ([fb26cec](https://github.com/dan-petty/devops-cli/commit/fb26cecf3aecefe9e9ce7743f56df7b84663563a))
+* **k8s:** add the webhook alert row to the k8s README ([#8833](https://github.com/dan-petty/devops-cli/issues/8833)) ([#8837](https://github.com/dan-petty/devops-cli/issues/8837)) ([a20525f](https://github.com/dan-petty/devops-cli/commit/a20525f0b1f919dcb4e68eaf05efa4ec03114296))
+* **k8s:** apply kustomize.images when rendering path sources ([#8543](https://github.com/dan-petty/devops-cli/issues/8543)) ([#8800](https://github.com/dan-petty/devops-cli/issues/8800)) ([7d764bc](https://github.com/dan-petty/devops-cli/commit/7d764bc21a1b57317b4afc76d52703417912d564))
+* **k8s:** deploy-stack recovers a pending release with Helm ([#8744](https://github.com/dan-petty/devops-cli/issues/8744)) ([e45994f](https://github.com/dan-petty/devops-cli/commit/e45994f951621825fd2349b91ffc8e383792a755))
+* **k8s:** deploy-stack recovers a pending release with Helm commands ([e45994f](https://github.com/dan-petty/devops-cli/commit/e45994f951621825fd2349b91ffc8e383792a755))
+* **k8s:** deploy-stack skips four files of the product base ([a9d52e6](https://github.com/dan-petty/devops-cli/commit/a9d52e6d5e78d4066bc0cc11ea2c2faddf2e4ef8))
+* **k8s:** deploy-stack skips four files of the product base ([#8725](https://github.com/dan-petty/devops-cli/issues/8725)) ([a9d52e6](https://github.com/dan-petty/devops-cli/commit/a9d52e6d5e78d4066bc0cc11ea2c2faddf2e4ef8))
+* **k8s:** let only labelled devops pods reach the browser ([#8447](https://github.com/dan-petty/devops-cli/issues/8447)) ([#8747](https://github.com/dan-petty/devops-cli/issues/8747)) ([434611c](https://github.com/dan-petty/devops-cli/commit/434611c53261d8c07e70798af9cde59151c5d0aa))
+* **k8s:** raise error on failed kubectl logs fallback reads ([#8440](https://github.com/dan-petty/devops-cli/issues/8440)) ([#8767](https://github.com/dan-petty/devops-cli/issues/8767)) ([b12ea9b](https://github.com/dan-petty/devops-cli/commit/b12ea9b6a1d1c94d8c1436d33866c36fbbda4cc6))
+* **k8s:** stream-logs prints lines; security-stream reads its window ([65ae421](https://github.com/dan-petty/devops-cli/commit/65ae421cdaf3c15e675db76f2211c7d0217449e5))
+* **k8s:** stream-logs prints lines; security-stream reads its window ([#8743](https://github.com/dan-petty/devops-cli/issues/8743)) ([65ae421](https://github.com/dan-petty/devops-cli/commit/65ae421cdaf3c15e675db76f2211c7d0217449e5))
+* **k8s:** the base ConfigMap keeps an owner placeholder ([#8745](https://github.com/dan-petty/devops-cli/issues/8745)) ([45169a0](https://github.com/dan-petty/devops-cli/commit/45169a0a0d001f20e7f1d84fa667ffebeea5b007))
+* **mcp:** run each MCP tool call in a child process ([#8741](https://github.com/dan-petty/devops-cli/issues/8741)) ([18a25dd](https://github.com/dan-petty/devops-cli/commit/18a25dd5356457d903d5aa1e0f2b43186db91095))
+* **mcp:** surface masked cause of failed in-process command ([#8464](https://github.com/dan-petty/devops-cli/issues/8464)) ([#8788](https://github.com/dan-petty/devops-cli/issues/8788)) ([0050325](https://github.com/dan-petty/devops-cli/commit/0050325ea16df087cea755b64e77ffebb6d370de))
+* **monitoring:** read prometheus --start and --end flags ([#8457](https://github.com/dan-petty/devops-cli/issues/8457)) ([#8778](https://github.com/dan-petty/devops-cli/issues/8778)) ([0cbb656](https://github.com/dan-petty/devops-cli/commit/0cbb6563afb84f13ca70e759b83bd5b654055992))
+* **rag:** remove devops-cli-kb readers causing false KB drift ([#8438](https://github.com/dan-petty/devops-cli/issues/8438)) ([#8765](https://github.com/dan-petty/devops-cli/issues/8765)) ([b1e250d](https://github.com/dan-petty/devops-cli/commit/b1e250decc1d06e8baf98f848b17d3a1d3dad653))
+* **review:** attribute devops review verify by caller ([#8242](https://github.com/dan-petty/devops-cli/issues/8242)) ([#8758](https://github.com/dan-petty/devops-cli/issues/8758)) ([2993850](https://github.com/dan-petty/devops-cli/commit/2993850f179ee184bd09cb1c249410106e0921f5))
+* **roadmap:** auto-fetch cited body URLs in refine ([#8470](https://github.com/dan-petty/devops-cli/issues/8470)) ([#8793](https://github.com/dan-petty/devops-cli/issues/8793)) ([7986f1d](https://github.com/dan-petty/devops-cli/commit/7986f1d066c580642a597363456f415f884fefca))
+* **roadmap:** check bot-filed items before the refine judge ([#8740](https://github.com/dan-petty/devops-cli/issues/8740)) ([e5f1caa](https://github.com/dan-petty/devops-cli/commit/e5f1caafc2d800a417ad02a9a8929526fa90a92f))
+* **roadmap:** delete the stage holders of the tool registry ([#8435](https://github.com/dan-petty/devops-cli/issues/8435)) ([#8763](https://github.com/dan-petty/devops-cli/issues/8763)) ([395b7f2](https://github.com/dan-petty/devops-cli/commit/395b7f2ca8151057d48e8ed353ae774c3f92fd97))
+* **roadmap:** ground a pull request of several items ([#8310](https://github.com/dan-petty/devops-cli/issues/8310)) ([#8759](https://github.com/dan-petty/devops-cli/issues/8759)) ([3720cae](https://github.com/dan-petty/devops-cli/commit/3720cae34ac096eb7533d423dd48d96033be2143))
+* **roadmap:** index owner decisions from SECURITY.md ([#8545](https://github.com/dan-petty/devops-cli/issues/8545)) ([#8803](https://github.com/dan-petty/devops-cli/issues/8803)) ([6d6742a](https://github.com/dan-petty/devops-cli/commit/6d6742aaa43a41aedc1da8babb34ba0d26dbeb7e))
+* **roadmap:** keep a person's covers answer across new checks ([#8446](https://github.com/dan-petty/devops-cli/issues/8446)) ([#8772](https://github.com/dan-petty/devops-cli/issues/8772)) ([a7eeb22](https://github.com/dan-petty/devops-cli/commit/a7eeb222a5e27323c67a38cbbe4bafe6b02d338d))
+* **roadmap:** leave the onboarding issue out of intake and ([#8750](https://github.com/dan-petty/devops-cli/issues/8750)) ([45b3546](https://github.com/dan-petty/devops-cli/commit/45b3546e84d76bdda4963964edb93f2978a2bb49))
+* **roadmap:** refine asks the owner about a release that is live ([#8454](https://github.com/dan-petty/devops-cli/issues/8454)) ([#8777](https://github.com/dan-petty/devops-cli/issues/8777)) ([163c7bc](https://github.com/dan-petty/devops-cli/commit/163c7bc2c96e59e609d552153c94bed7ba4ef17d))
+* **roadmap:** refine waits with no end after a section edit ([d3132cf](https://github.com/dan-petty/devops-cli/commit/d3132cf159f07b897e290541098a315924429949))
+* **roadmap:** refine waits with no end after a section edit ([#8754](https://github.com/dan-petty/devops-cli/issues/8754)) ([d3132cf](https://github.com/dan-petty/devops-cli/commit/d3132cf159f07b897e290541098a315924429949))
+* **roadmap:** refuse empty refine split and stale filing ([#8459](https://github.com/dan-petty/devops-cli/issues/8459)) ([#8783](https://github.com/dan-petty/devops-cli/issues/8783)) ([ee73410](https://github.com/dan-petty/devops-cli/commit/ee73410af0896aee59bb4458addf482aa7dac84d))
+* **roadmap:** report and delete the change folders of closed issues ([#8815](https://github.com/dan-petty/devops-cli/issues/8815)) ([ea379f5](https://github.com/dan-petty/devops-cli/commit/ea379f5e7ba326406d0c0c7e3f1dca2f058833cd))
+* **roadmap:** stop refine reading live state from dated text ([#8439](https://github.com/dan-petty/devops-cli/issues/8439)) ([#8766](https://github.com/dan-petty/devops-cli/issues/8766)) ([dd9e065](https://github.com/dan-petty/devops-cli/commit/dd9e06544375d5914c9a3a6dc161d578a7dbe679))
+* **security:** keep --scanner bandit free of Trivy ignore expiry ([#8768](https://github.com/dan-petty/devops-cli/issues/8768)) ([cda31fc](https://github.com/dan-petty/devops-cli/commit/cda31fc7013fdb906f4c0f83df46bc36daff13d0))
+* **telemetry:** drop stale Job instance list from TELEMETRY.md ([#8442](https://github.com/dan-petty/devops-cli/issues/8442)) ([#8770](https://github.com/dan-petty/devops-cli/issues/8770)) ([322d0cd](https://github.com/dan-petty/devops-cli/commit/322d0cdc81ce850409bc0ab7f557525439ba22b6))
+* **telemetry:** isolate service.instance.id per writer ([#8463](https://github.com/dan-petty/devops-cli/issues/8463)) ([#8787](https://github.com/dan-petty/devops-cli/issues/8787)) ([4b827dd](https://github.com/dan-petty/devops-cli/commit/4b827dde14b6c6ce581b3a3370f90c293002cf8f))
+* **tests:** test_ssh register case reads a binary body ([33be94d](https://github.com/dan-petty/devops-cli/commit/33be94dd008864e67ff502bc390694a367d5850b))
+* **tests:** test_ssh register case reads a binary body ([#8762](https://github.com/dan-petty/devops-cli/issues/8762)) ([33be94d](https://github.com/dan-petty/devops-cli/commit/33be94dd008864e67ff502bc390694a367d5850b))
+
+
+### Performance Improvements
+
+* **roadmap:** bound devops roadmap intake to 2 minutes at p95 ([#8395](https://github.com/dan-petty/devops-cli/issues/8395)) ([#8760](https://github.com/dan-petty/devops-cli/issues/8760)) ([ef86753](https://github.com/dan-petty/devops-cli/commit/ef86753d2d08a9e5449619b0ae6f27a6d9b64d14))
+* **roadmap:** read listing snapshot in roadmap commands ([#8449](https://github.com/dan-petty/devops-cli/issues/8449)) ([#8774](https://github.com/dan-petty/devops-cli/issues/8774)) ([aa78cb6](https://github.com/dan-petty/devops-cli/commit/aa78cb6c00cd52976743bf6db2cd7fca77e707e4))
+
+
+### Code Refactoring
+
+* **adr:** supersede ADR 0015 with ADR 0057 token sets ([#8235](https://github.com/dan-petty/devops-cli/issues/8235)) ([#8757](https://github.com/dan-petty/devops-cli/issues/8757)) ([b3eac2c](https://github.com/dan-petty/devops-cli/commit/b3eac2c538646c8dc20012bc22beebcbbcf8635c))
+* **ci:** handle CIJobTimeOverBudget in incident job ([#7513](https://github.com/dan-petty/devops-cli/issues/7513)) ([#8755](https://github.com/dan-petty/devops-cli/issues/8755)) ([6520efe](https://github.com/dan-petty/devops-cli/commit/6520efe42c06a6009aa5e4e921a64478156987b9))
+* **k8s:** drop devops-cli-version from infra stack ([#8462](https://github.com/dan-petty/devops-cli/issues/8462)) ([#8786](https://github.com/dan-petty/devops-cli/issues/8786)) ([9d74255](https://github.com/dan-petty/devops-cli/commit/9d7425592fbec831abc08911b9ac9be271cd7921))
+* **roadmap:** align AW-G3 and ADR 0057 with ready rule ([#7222](https://github.com/dan-petty/devops-cli/issues/7222)) ([#8752](https://github.com/dan-petty/devops-cli/issues/8752)) ([994b033](https://github.com/dan-petty/devops-cli/commit/994b033fabf1578394e4eab7af93a782e2eb10b3))
+
 ## [0.303.0](https://github.com/dan-petty/devops-cli/compare/v0.302.0...v0.303.0) (2026-12-06)
 
 
