@@ -617,6 +617,22 @@ def test_doc_generator_telemetry_docs(generator: DocGenerator) -> None:
     assert ("## LLM Span Attributes" in content, f"`{pinned}`" in content) == (True, True)
 
 
+def test_telemetry_docs_keep_instance_id_rule_without_stale_job_list(
+    generator: DocGenerator,
+) -> None:
+    """TELEMETRY.md states the instance-id concurrency rule without a stale CronJob list (#8442)."""
+    content = generator.generate_telemetry_docs()
+
+    assert (
+        "need different `service.instance.id` values" in content,
+        "OTEL_RESOURCE_ATTRIBUTES" in content,
+        "k8s/devops/" in content,
+        "Both CronJob templates" in content,
+        "cronjob" in content.lower(),
+        "devops-cli-job" in content,
+    ) == (True, True, True, False, False, False)
+
+
 def test_doc_generator_knowledge_base_index(generator: DocGenerator) -> None:
     """Verify programmatic generation of KNOWLEDGE_BASE.md and KB article index."""
     import devops_cli
