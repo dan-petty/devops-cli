@@ -39,14 +39,19 @@ def _ago(**span: float) -> datetime:
     return NOW - timedelta(**span)
 
 
-@pytest.fixture
-def store() -> InMemoryRoadmapStore:
-    made = InMemoryRoadmapStore(repo=REPO, clock=lambda: NOW)
+def _with_labels(made: InMemoryRoadmapStore) -> InMemoryRoadmapStore:
+    """`made` with the labels file and the labels that the inbox reads, so it lists no missing
+    label."""
     made.seed_file(CONST_ROADMAP_LABELS_PATH, LABELS)
     made.seed_label("scope/cli", "DCDCD6", "The CLI")
     for spec in WORKFLOW_LABELS:
         made.seed_label(spec.name, spec.color, spec.description)
     return made
+
+
+@pytest.fixture
+def store() -> InMemoryRoadmapStore:
+    return _with_labels(InMemoryRoadmapStore(repo=REPO, clock=lambda: NOW))
 
 
 def _item(
@@ -759,10 +764,33 @@ def test_an_open_owner_question_has_one_line_with_the_question_and_the_command(
         "asks: the owner question waits: Split the group or raise the budget of the step?"
     )
     assert lines[0].clear == (
-        f'Answer it in a comment on #{asked}: `gh issue comment {asked} --body "<answer>"`'
+        f"Answer it in a comment on #{asked}: "
+        f"`devops gh issue comment {asked} --repo {REPO} --body-file <file>`"
     )
+    assert '--body "' not in lines[0].clear
     assert inbox.people == tuple(lines)
     assert "Open owner questions" in render_inbox(inbox, repo=REPO)
+
+
+def test_each_owner_hint_names_the_repository_of_its_item() -> None:
+    """An owner hint names the repository of its own inbox, so a person who copies it does not
+    comment on the repository of the current directory (#8443)."""
+    for repo in ("example/one", "example/two"):
+        made = _with_labels(InMemoryRoadmapStore(repo=repo, clock=lambda: NOW))
+        asked = _item(
+            made,
+            "asks",
+            marks={
+                OwnerQuestionRecordKey.HASH: "a" * 64,
+                OwnerQuestionRecordKey.TEXT: "Split the group or raise the budget of the step?",
+            },
+        )
+        inbox = read_inbox(made, repo=repo, now=NOW, planned_limit=20, draft_days=7, wait_days=7)
+
+        assert _lines(inbox, InboxKind.OWNER)[0].clear == (
+            f"Answer it in a comment on #{asked}: "
+            f"`devops gh issue comment {asked} --repo {repo} --body-file <file>`"
+        )
 
 
 @pytest.mark.parametrize(

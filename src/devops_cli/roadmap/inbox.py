@@ -432,7 +432,7 @@ def _duplicate_flag_lines(items: Iterable[Item], repo: str, now: datetime) -> li
     return lines
 
 
-def _owner_lines(items: Iterable[Item], now: datetime) -> list[InboxLine]:
+def _owner_lines(items: Iterable[Item], repo: str, now: datetime) -> list[InboxLine]:
     """One line for each open non-tracker item whose job record holds an owner question that no
     trusted reply answered (#3077, #6446). The open frame is the marker of the wait, so no status
     label is added, and the comment that answers it clears the line."""
@@ -449,7 +449,7 @@ def _owner_lines(items: Iterable[Item], now: datetime) -> list[InboxLine]:
         subject = texts.inbox_subjects["owner"].format(
             title=item.title, question=record.get(OwnerQuestionRecordKey.TEXT) or ""
         )
-        clear = texts.inbox_clears["owner"].format(number=item.number)
+        clear = texts.inbox_clears["owner"].format(number=item.number, repo=repo)
         lines.append(
             InboxLine(
                 InboxKind.OWNER,
@@ -570,7 +570,7 @@ def read_inbox(
         *_failed_lines(items, repo, now),
         *_stage_retry_lines(items, repo, now),
         *_duplicate_flag_lines(items, repo, now),
-        *_owner_lines(items, now),
+        *_owner_lines(items, repo, now),
         *_claim_lines(items, pulls, repo, now),
         *_label_lines(store, repo, now),
         *_queue_lines(items, repo, planned_limit),

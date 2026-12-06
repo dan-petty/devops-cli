@@ -28,7 +28,7 @@ The lines come in this order of classes:
 14. The state of the Planned queue, when the count of Planned items is at `roadmap.stage.planned_limit`, class `queue`. The stage job then plans only items with the priority `P0-Critical` or `P1-High`, and a refine round still takes New items. The line has no number and no age.
 15. The image digests that Argo CD has not rolled, class `digest` ([below](#the-image-digest)).
 
-A second list holds open owner questions on items that are not trackers (class `owner`). Each line lists the item number, age, question, and the clear command `gh issue comment <number> --body "<answer>"`. It also holds the other open pull requests of people and agents, class `person`. It marks the drafts.
+A second list holds open owner questions on items that are not trackers (class `owner`). Each line lists the item number, age, question, and the clear command `devops gh issue comment <number> --repo <owner/name> --body-file <file>`. The command names the repository of the item and reads the answer from a file, so the shell keeps each backtick of the answer as text. It also holds the other open pull requests of people and agents, class `person`. It marks the drafts.
 
 ## The counts as telemetry
 
