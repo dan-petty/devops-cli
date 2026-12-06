@@ -203,6 +203,7 @@ class RefineRecordKey(StrEnum):
     FAILED_STEP = "refine.failed_step"
     FAILED_CLASS = "refine.failed_class"
     RULES = "refine.rules"
+    RELEASE_TAG = "refine.release_tag"
     FRAME = "refine.frame"
     CANNOT_BUILD = "refine.cannot_build"
     # The hash of resolve's answers that refine's last round read (#4806).
