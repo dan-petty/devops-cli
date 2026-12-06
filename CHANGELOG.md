@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.305.1](https://github.com/dan-petty/devops-cli/compare/v0.305.0...v0.305.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **lint:** a new swallowed error in an ignored file fails no check ([414d3f6](https://github.com/dan-petty/devops-cli/commit/414d3f6c4a3c96dc07bf4172643ae1f792a7b727))
+
 ## [0.305.0](https://github.com/dan-petty/devops-cli/compare/v0.304.3...v0.305.0) (2026-12-06)
 
 
