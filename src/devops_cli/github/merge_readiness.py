@@ -552,7 +552,7 @@ def _judge_grounding(
     changed: ChangedFilesRead,
     runner: GhRun,
 ) -> bool:
-    """Hold a PR to the one Item it delivers, where the base holds `openspec/changes/`.
+    """Hold a PR to the open Items it delivers, where the base holds `openspec/changes/`.
 
     A lookup of the change directory that fails for any reason but a 404 can't rule grounding
     out, so the rules still apply and the failure is a blocker. Where grounding does not apply,

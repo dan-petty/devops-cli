@@ -565,7 +565,7 @@ def test_readiness_reads_the_files_the_base_and_the_closing_issues_once_each(
         [command for command in sent if "contents/openspec" in command],
         [command for command in sent if _CLOSING in command],
         any("projectItems" in command for command in sent),
-        verdict.grounding is not None and verdict.grounding.own_issue is not None,
+        verdict.grounding is not None and bool(verdict.grounding.own_issues),
     ) == (
         [f"GET https://api.github.com{_COMPARE}"],
         [],
@@ -730,15 +730,15 @@ def test_a_compare_answer_at_the_file_limit_is_one_blocker_naming_the_limit(
 def test_a_compare_answer_at_the_file_limit_keeps_the_rules_that_read_no_file(
     github: _GitHub, tmp_path: Path
 ) -> None:
-    """A truncated file list stops only the rules that read it: the issue the PR closes is still
-    judged (#2530)."""
+    """A truncated file list stops only the rules that read it: the issues the PR closes are still
+    judged (#2530, #8310)."""
     github.files(*_AT_THE_LIMIT)
-    github.closing(_issue(), _issue(705))
+    github.closing(_issue(), _issue(705, labels=("type/feature",)))
     verdict = _assess(tmp_path)
     assert (
         [blocker.kind for blocker in verdict.blocking],
         sum("300 files" in blocker for blocker in verdict.blockers),
-        sum("closes 2 issues" in blocker for blocker in verdict.blockers),
+        sum("#705 is not a roadmap item" in blocker for blocker in verdict.blockers),
     ) == ([BlockerKind.GROUNDING] * 2, 1, 1), verdict.blockers
 
 

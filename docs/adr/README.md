@@ -224,5 +224,6 @@ The links to the OpenSpec change, the spec, the settings and the issue.
 | [0055](0055-agent-claims-from-the-service-and-duplicate-closes.md) | Agent claims from the Service and duplicate closes | accepted | 2026-12-05 |  |
 | [0056](0056-tests-double-edges-and-ratchet-programs.md) | Tests double edges and ratchet live programs | accepted | 2026-12-05 | supersedes 0007 |
 | [0057](0057-ready-mark-uses-checks-draft-readiness-and-verdict.md) | Ready mark needs passed checks and draft readiness | accepted | 2026-12-06 | amends 0049 |
+| [0058](0058-related-items-share-one-pull-request.md) | Related items share one pull request | proposed | 2026-12-06 |  |
 
 <!-- ADR_INDEX_END -->

@@ -4,7 +4,7 @@
 
 ## Rules for every task
 
-1. **One issue, one pull request.** Work on a topic branch from `origin/main`. Never commit or push to `main`.
+1. **One issue, one pull request,** or one for issues on the same files, each with its own `Closes`. Branch from `origin/main`; never push `main`.
 2. **Check the premise first.** Confirm it in docs, source or command output. Never return a tracker: work its open sub-issues or related ones. If newer issues or code replace the item, close it as not planned. If a leaf item cannot be built as written, write no compensating code: return it with evidence and stop. Stop also when you swallow an error, make product code detect tests, or put a second fix on a fix.
 3. **Use an open tool before you build.** Name the tool or library that covers the need. To build instead, write the cost in tokens and time. This rule outranks every other convention.
 4. **Test new behavior first.** Prove other changes with a command.

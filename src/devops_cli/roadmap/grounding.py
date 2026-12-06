@@ -1,9 +1,9 @@
-"""The item rules a pull request is grounded by: it delivers exactly one roadmap Item (#704, #2442).
+"""The item rules that ground a pull request: it delivers one or more roadmap Items (#704, #8310).
 
-A pull request into the default branch closes exactly one open issue of its own repository that
-holds a `priority/*` label, a roadmap Item (ADR 0042), and it adds the archived change folder of
-that issue's change, which `uv run devops openspec archive` writes. Only that archive writes the
-living specs and the archive.
+A pull request into the default branch closes one or more open issues of its own repository that
+each hold a `priority/*` label, a roadmap Item (ADR 0042), and it adds the archived change folder
+of each issue's change, which `uv run devops openspec archive` writes. Only those archives write
+the living specs and the archive.
 
 Each rule is a pure predicate over the `Grounding` facts: it names what is missing, or returns
 None. A rule that needs what an earlier one found missing returns None, so each failure is one
@@ -122,18 +122,22 @@ class Grounding(NamedTuple):
         return self.default != "" and self.base == self.default
 
     @property
-    def issue(self) -> ClosingIssue | None:
-        """The one issue the PR closes; None unless it closes exactly one, read."""
+    def issues(self) -> tuple[ClosingIssue, ...]:
+        """The issues the PR closes; empty unless at least one was read and all were read."""
         closing = self.closing
-        if closing is None or closing.error or closing.total != 1 or len(closing.issues) != 1:
-            return None
-        return closing.issues[0]
+        if (
+            closing is None
+            or closing.error
+            or closing.total == 0
+            or closing.total != len(closing.issues)
+        ):
+            return ()
+        return closing.issues
 
     @property
-    def own_issue(self) -> ClosingIssue | None:
-        """The one issue the PR closes when it is an issue of the PR's repository."""
-        issue = self.issue
-        return issue if issue is not None and issue.is_of(self.repo) else None
+    def own_issues(self) -> tuple[ClosingIssue, ...]:
+        """The issues the PR closes that belong to the PR's repository."""
+        return tuple(issue for issue in self.issues if issue.is_of(self.repo))
 
 
 def targets_the_default_branch(grounding: Grounding) -> str | None:
@@ -149,52 +153,66 @@ def targets_the_default_branch(grounding: Grounding) -> str | None:
 
 
 def closing_issues_were_read(grounding: Grounding) -> str | None:
-    """The issues the PR closes were read, so the issue rules have something to judge."""
+    """The issues the PR closes were all read, so the issue rules have something to judge."""
     closing = grounding.closing
-    if closing is None or not closing.error:
+    if closing is None:
         return None
-    return MESSAGES.pr.grounding_closing_unread.format(number=grounding.pr_num, error=closing.error)
+    if closing.error:
+        return MESSAGES.pr.grounding_closing_unread.format(
+            number=grounding.pr_num, error=closing.error
+        )
+    if closing.total != len(closing.issues):
+        return MESSAGES.pr.grounding_closing_unread.format(
+            number=grounding.pr_num,
+            error=f"read {len(closing.issues)} of {closing.total} closing issues",
+        )
+    return None
 
 
-def closes_one_issue(grounding: Grounding) -> str | None:
-    """The PR closes exactly one issue when it merges."""
-    closing, texts, number = grounding.closing, MESSAGES.pr, grounding.pr_num
-    if closing is None or closing.error or closing.total == 1:
+def closes_at_least_one_issue(grounding: Grounding) -> str | None:
+    """The PR closes at least one issue when it merges."""
+    closing = grounding.closing
+    if (
+        closing is None
+        or closing.error
+        or closing.total != len(closing.issues)
+        or closing.total >= 1
+    ):
         return None
-    if closing.total == 0:
-        return texts.grounding_closes_no_issue.format(number=number)
-    issues = ", ".join(issue.reference(grounding.repo) for issue in closing.issues)
-    return texts.grounding_closes_several_issues.format(
-        number=number, count=closing.total, issues=issues
-    )
+    return MESSAGES.pr.grounding_closes_no_issue.format(number=grounding.pr_num)
 
 
 def closes_an_issue_of_its_repository(grounding: Grounding) -> str | None:
-    """The one issue the PR closes is an issue of the PR's repository, whose change it archives."""
-    issue = grounding.issue
-    if issue is None or grounding.own_issue is not None:
+    """Each issue the PR closes is an issue of the PR's repository, whose change it archives."""
+    foreign = next((issue for issue in grounding.issues if not issue.is_of(grounding.repo)), None)
+    if foreign is None:
         return None
     return MESSAGES.pr.grounding_closes_foreign_issue.format(
-        number=grounding.pr_num, issue=issue.reference(grounding.repo), repo=grounding.repo
+        number=grounding.pr_num, issue=foreign.reference(grounding.repo), repo=grounding.repo
     )
 
 
 def closes_an_open_issue(grounding: Grounding) -> str | None:
-    """The one issue the PR closes is open."""
-    issue = grounding.own_issue
-    if issue is None or issue.state.lower() == CONST_ISSUE_STATE_OPEN:
+    """Each own issue the PR closes is open."""
+    closed = next(
+        (issue for issue in grounding.own_issues if issue.state.lower() != CONST_ISSUE_STATE_OPEN),
+        None,
+    )
+    if closed is None:
         return None
     return MESSAGES.pr.grounding_closes_closed_issue.format(
-        number=grounding.pr_num, issue=issue.number
+        number=grounding.pr_num, issue=closed.number
     )
 
 
 def closes_an_item(grounding: Grounding) -> str | None:
-    """The one issue the PR closes is a roadmap Item: it holds a `priority/*` label."""
-    issue = grounding.own_issue
-    if issue is None or issue.is_item():
+    """Each own issue the PR closes is a roadmap Item: it holds a `priority/*` label."""
+    non_item = next((issue for issue in grounding.own_issues if not issue.is_item()), None)
+    if non_item is None:
         return None
-    return MESSAGES.pr.grounding_issue_not_item.format(number=grounding.pr_num, issue=issue.number)
+    return MESSAGES.pr.grounding_issue_not_item.format(
+        number=grounding.pr_num, issue=non_item.number
+    )
 
 
 def changed_files_were_read(grounding: Grounding) -> str | None:
@@ -256,52 +274,66 @@ def _archived_folder(change: str) -> str:
 
 
 def archives_its_change(grounding: Grounding) -> str | None:
-    """The PR adds the archived change folder of the one issue it closes."""
-    issue = grounding.own_issue
-    if issue is None or not grounding.changed.complete:
+    """The PR adds the archived change folder of each own issue it closes."""
+    issues = grounding.own_issues
+    if not issues or not grounding.changed.complete:
         return None
     files = grounding.changed.files
-    if any(_archives(changed, issue.number) for changed in files):
+    missing = next(
+        (
+            issue
+            for issue in issues
+            if not any(_archives(changed, issue.number) for changed in files)
+        ),
+        None,
+    )
+    if missing is None:
         return None
-    change = _its_change(files, issue.number)
+    change = _its_change(files, missing.number)
     return MESSAGES.pr.grounding_change_not_archived.format(
-        number=grounding.pr_num, folder=_archived_folder(change), issue=issue.number, change=change
+        number=grounding.pr_num,
+        folder=_archived_folder(change),
+        issue=missing.number,
+        change=change,
     )
 
 
-def _is_a_record_of_another_change(path: str, issue: int, archives_its_own: bool) -> bool:
+def _is_a_record_of_another_change(
+    path: str, issue_numbers: frozenset[int], archives_any: bool
+) -> bool:
     """Whether `path` is in the living specs or the archive, outside what the archive of the
-    change of `issue` writes."""
+    changes of `issue_numbers` writes."""
     if path.startswith(f"{CONST_OPENSPEC_SPECS_DIR}/"):
-        return not archives_its_own
+        return not archives_any
     if not path.startswith(f"{CONST_OPENSPEC_ARCHIVE_DIR}/"):
         return False
     match = re.fullmatch(CONST_OPENSPEC_ARCHIVED_FOLDER_RE, path)
-    return match is None or int(match.group("issue")) != issue
+    return match is None or int(match.group("issue")) not in issue_numbers
 
 
 def writes_only_its_own_record(grounding: Grounding) -> str | None:
-    """Only the archive of the change of the issue the PR closes writes the living specs and
-    the archive."""
-    issue = grounding.own_issue
-    if issue is None or not grounding.changed.complete:
+    """Only the archive of the change of each closed issue writes the living specs and the
+    archive."""
+    issues = grounding.own_issues
+    if not issues or not grounding.changed.complete:
         return None
     files = grounding.changed.files
-    archives_its_own = any(_archives(changed, issue.number) for changed in files)
+    issue_numbers = frozenset(issue.number for issue in issues)
+    archives_any = any(_archives(changed, number) for number in issue_numbers for changed in files)
     written = [
         changed.filename
         for changed in files
-        if _is_a_record_of_another_change(changed.filename, issue.number, archives_its_own)
+        if _is_a_record_of_another_change(changed.filename, issue_numbers, archives_any)
     ]
     if not written:
         return None
     return MESSAGES.pr.grounding_record_written.format(
         number=grounding.pr_num,
         paths=", ".join(written)[:CONST_MAX_ERROR_DETAIL_LENGTH],
-        issue=issue.number,
+        issue=", #".join(str(issue.number) for issue in issues),
         specs=CONST_OPENSPEC_SPECS_DIR,
         archive=CONST_OPENSPEC_ARCHIVE_DIR,
-        folder=_archived_folder(_its_change(files, issue.number)),
+        folder=", ".join(_archived_folder(_its_change(files, issue.number)) for issue in issues),
     )
 
 
@@ -309,7 +341,7 @@ def writes_only_its_own_record(grounding: Grounding) -> str | None:
 GROUNDING_RULES: tuple[Callable[[Grounding], str | None], ...] = (
     targets_the_default_branch,
     closing_issues_were_read,
-    closes_one_issue,
+    closes_at_least_one_issue,
     closes_an_issue_of_its_repository,
     closes_an_open_issue,
     closes_an_item,
