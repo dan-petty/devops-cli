@@ -5,10 +5,9 @@ the step itself is tested in `test_roadmap_implement_job.py`."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 
@@ -48,10 +47,17 @@ def _item(
     )
 
 
-def _implement(cli: Callable[..., Any], number: int | None, *flags: str, repo: bool = True) -> Any:
+def _implement(
+    cli: Callable[..., Any],
+    number: int | None,
+    *flags: str,
+    repo: bool = True,
+    env: Mapping[str, str] | None = None,
+) -> Any:
     item = ["--item", str(number)] if number is not None else []
     base = ["--repo", REPO] if repo else []
-    return cli("roadmap", "implement", *base, *item, "--context", FAKE_CONTEXT, *flags)
+    kwargs: dict[str, Any] = {"env": env} if env is not None else {}
+    return cli("roadmap", "implement", *base, *item, "--context", FAKE_CONTEXT, *flags, **kwargs)
 
 
 def _output(result: Any) -> str:
@@ -353,10 +359,9 @@ def test_the_dry_run_state_skips_the_job_even_when_confirm_is_given(
     roadmap_store_repos: list[str],
     cluster_jobs: JobCluster,
 ) -> None:
-    # The variable DEVOPS_CLI_DRY_RUN cannot stand in for this patch (#8507, #8612): the lazy proxy
-    # adds `--dry-run` to the arguments, and `--confirm` with it is refused before the code runs.
-    with patch("devops_cli.commands.roadmap_jobs.is_dry_run", return_value=True):
-        result = _implement(cli, 7, "--confirm")
+    """An exported `DEVOPS_CLI_DRY_RUN=true` wins over `--confirm` without module patching
+    (#8507, #8612)."""
+    result = _implement(cli, 7, "--confirm", env={"DEVOPS_CLI_DRY_RUN": "true"})
 
     assert (result.exit_code, roadmap_store_repos, cluster_jobs.calls) == (0, [], [])
     assert "no request was made" in _output(result)
