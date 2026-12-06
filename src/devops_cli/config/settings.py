@@ -1584,10 +1584,6 @@ class RoadmapStageConfig(RowCadenceConfig, _EvaluateSettingsMixin):
         default=DEFAULT_ROADMAP_STAGE_STEP_TOKENS,
         ge=1000,
     )
-    jev_completeness: Annotated[bool, Variable()] = Field(
-        description="Whether the watch row asks TypeSafe Jev if a green plan draft delivers each acceptance criterion of its issue, before it marks the draft ready. A criterion in doubt, a weak test score or an error of Jev keeps the draft a draft and posts one note; the check never marks a draft ready, merges or closes",
-        default=False,
-    )
     jobs: Annotated[int, Variable()] = Field(
         description="The most stage Jobs that run at once in the cluster, for every repository together: each Job holds its own GitHub request budget and its own telemetry `service.instance.id` equal to its Job name. The stage row of the Service lists the stage Jobs by their component label, and creates a Job for each Ready item that the selection takes, up to this count less the Jobs that run. The owner decision of 2026-11-19 keeps the default at 1 while the Jobs do not share the request windows in `valkey-roadmap` (#6364)",
         default=DEFAULT_ROADMAP_STAGE_JOBS,

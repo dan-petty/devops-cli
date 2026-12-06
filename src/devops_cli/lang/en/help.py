@@ -1784,20 +1784,6 @@ class RoadmapCommandHelp:
     eval_stage_dry_run: str = (
         "Make no request: list the cases and the model calls that a run makes."
     )
-    eval_completeness: str = (
-        "Score the Jev completeness check of the draft pull requests on a labelled set. The set "
-        "holds the diffs of merged pull requests whose issue lists acceptance criteria (complete "
-        "drafts), and incomplete drafts: plans that the stage golden set labels with a dropped "
-        "criterion, and merged diffs from which one hunk is removed. For each case the command "
-        "makes one request to Jev (a Noul question for each criterion and a Score question for "
-        "the tests) and prints the recall of the incomplete drafts, the false holds on the "
-        "complete drafts, the same rates at other thresholds, the spend, and whether the switch "
-        "roadmap.stage.jev_completeness stays off. It stores the report as JSON under the data "
-        "directory, with the probability of each criterion."
-    )
-    eval_completeness_cases: str = (
-        "Folder of the cases. Default: tests/fixtures/roadmap_eval/completeness."
-    )
     eval_grades: str = (
         "Print the job grade of each roadmap workflow and repository from its result lines in "
         "Loki (docs/roadmap/job-success.md). For each row: the attempts with no infrastructure "
