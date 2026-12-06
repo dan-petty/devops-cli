@@ -278,9 +278,9 @@ def configured_app(
 
 def mint_installation_token(
     app: GitHubApp | None = None, *, permissions: Mapping[str, str] | None = None
-) -> tuple[str, str, datetime | None]:
+) -> tuple[str, datetime]:
     """A new installation token of `app`, else of the App the process acts as, and when it
-    expires, or "" and why GitHub gave none.
+    expires; raises `GitHubUnauthenticatedError` when GitHub refuses or the key is invalid (#8729).
 
     The token carries only the permissions of `_token_permissions`, and the log names the
     permissions of GitHub's reply, without their levels. A reply that grants more is no error.
@@ -298,16 +298,20 @@ def mint_installation_token(
     from gidgethub import HTTPException
 
     from devops_cli.exceptions.base import DevOpsCLIError
-    from devops_cli.exceptions.git import GitHubRateLimitError, GitHubUnreadError
+    from devops_cli.exceptions.git import (
+        GitHubRateLimitError,
+        GitHubUnauthenticatedError,
+        GitHubUnreadError,
+    )
     from devops_cli.github.error_classifier import classify_http_error
 
     app = app or configured_app(permissions=permissions)
     if not _is_rsa_private_key(app.private_key):
-        return "", _token_failed(app, ERRORS.git.github_app_key_unreadable), None
+        raise GitHubUnauthenticatedError(_token_failed(app, ERRORS.git.github_app_key_unreadable))
     try:
         answer = _exchange(app)
     except DevOpsCLIError as refusal:
-        return "", _token_failed(app, refusal.message), None
+        raise GitHubUnauthenticatedError(_token_failed(app, refusal.message)) from refusal
     except (HTTPException, httpx2.HTTPError, ValueError, LookupError) as error:
         failure = classify_http_error(error, method="POST", path=_token_path(app))
         if isinstance(failure, GitHubUnreadError | GitHubRateLimitError):
@@ -324,18 +328,20 @@ def mint_installation_token(
                 request=f"POST {_token_path(app)}",
                 reason=str(error)[:CONST_MAX_ERROR_DETAIL_LENGTH],
             )
-        return "", _token_failed(app, reason), None
+        raise GitHubUnauthenticatedError(_token_failed(app, reason)) from error
     try:
         token, expires_at = str(answer["token"]), datetime.fromisoformat(answer["expires_at"])
-    except KeyError, TypeError, ValueError:
-        return "", _token_failed(app, ERRORS.git.github_app_answer_unreadable), None
+    except (KeyError, TypeError, ValueError) as err:
+        raise GitHubUnauthenticatedError(
+            _token_failed(app, ERRORS.git.github_app_answer_unreadable)
+        ) from err
     granted = answer.get("permissions")
     logger.info(
         "GitHub App %s has a new installation token with these permissions: %s",
         app.bot_login,
         ", ".join(sorted(granted)) if isinstance(granted, dict) else "",
     )
-    return token, "", expires_at
+    return token, expires_at
 
 
 def mint_row_installation_token(
@@ -343,7 +349,7 @@ def mint_row_installation_token(
     *,
     app: GitHubApp | None = None,
     repository: str | None = None,
-) -> tuple[str, str, datetime | None]:
+) -> tuple[str, datetime]:
     """Mint a GitHub App installation token scoped to the permissions and repository of `row` (#5498)."""
     perms = row_token_permissions(row)
     base = app or configured_app(permissions=perms, repository=repository)

@@ -1220,3 +1220,77 @@ def test_cnpg_patch_close_failure_stops_the_host(lab: Lab, person_caller: None) 
     assert result.exit_code == 1
     assert "patch close failed: connection reset" in result.output
     assert f"{NODE_3} stopped at the step health" in result.output
+
+
+def _capture_job_results(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    from devops_cli.roadmap import job_result
+
+    calls: list[dict[str, Any]] = []
+
+    def fake_log(job: Any, repo: str, item: int | None, result: str, **kwargs: Any) -> None:
+        calls.append({"job": job, "repo": repo, "item": item, "result": result, **kwargs})
+
+    monkeypatch.setattr(job_result, "log_job_result", fake_log)
+    return calls
+
+
+def test_apply_ok_logs_one_infra_apply_result_line(
+    lab: Lab, person_caller: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An apply that ends ok logs one `infra_apply` result line with playbook, counts and no host (#8500)."""
+    from devops_cli.roadmap.job_result import RoadmapJob
+
+    calls = _capture_job_results(monkeypatch)
+    plan = lab.plan(NODE_3)
+
+    result = lab.apply(plan)
+
+    assert result.exit_code == 0, result.output
+    assert len(calls) == 1
+    call = calls[0]
+    assert (call["job"], call["repo"], call["item"], call["result"]) == (
+        RoadmapJob.INFRA_APPLY,
+        REPO,
+        None,
+        "applied",
+    )
+    assert set(call["counts"]) >= {"hosts", "changed", "retries"}
+    assert call["counts"]["hosts"] == 1
+    assert call["names"] == {"playbook": PLAYBOOK}
+    assert NODE_3 not in repr(call)
+
+
+def test_apply_stopped_logs_failed_infra_apply_result_line(
+    lab: Lab, person_caller: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An apply that stops logs `infra_apply` with result `failed` (#8500)."""
+    from devops_cli.roadmap.job_result import RoadmapJob
+
+    calls = _capture_job_results(monkeypatch)
+    c = FakeCNPGCluster("llm-gateway-db", "llm", "node-3", instances=1)
+    lab.cluster.cnpg_clusters = {"llm-gateway-db": c}
+    lab.cluster.patch_open_error = None
+    lab.cluster.patch_error = "patch open failed: connection reset"
+    plan = lab.plan(NODE_3)
+
+    result = lab.apply(plan)
+
+    assert result.exit_code == 1
+    assert len(calls) == 1
+    assert (calls[0]["job"], calls[0]["result"]) == (RoadmapJob.INFRA_APPLY, "failed")
+
+
+def test_apply_refused_logs_failed_infra_apply_result_line(
+    lab: Lab, agent_caller: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A refused apply (access guard) logs `infra_apply` with result `failed` (#8500)."""
+    from devops_cli.roadmap.job_result import RoadmapJob
+
+    calls = _capture_job_results(monkeypatch)
+    plan = lab.plan(NODE_1)
+
+    result = lab.apply(plan, level="safe")
+
+    assert result.exit_code == 1
+    assert len(calls) == 1
+    assert (calls[0]["job"], calls[0]["result"]) == (RoadmapJob.INFRA_APPLY, "failed")
