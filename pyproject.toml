@@ -156,6 +156,7 @@ dev = [
     # .pre-commit-config.yaml run the same release.
     "commitizen==4.20.1",
     "types-psutil==7.2.2.20261122",
+    "pytest-env==1.9.0",
 ]
 # The tools of the CI job `Tests & Coverage`, which joins the coverage data of the test shards and
 # checks the floors (#7544). The job installs only this group, and the dev group includes it.
@@ -454,6 +455,8 @@ filterwarnings = [
     "error::pytest.PytestAssertRewriteWarning",
     "ignore:int argument support is deprecated:DeprecationWarning",
 ]
+# Unset FORCE_COLOR from the shell before pytest collects or builds Rich consoles (#8584).
+env = ["U:FORCE_COLOR"]
 
 
 [tool.coverage.run]
