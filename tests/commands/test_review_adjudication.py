@@ -26,9 +26,11 @@ from devops_cli.ai.review.verdicts import apply_verdict
 from devops_cli.ai.review_schema import ReviewSessionPayload, SavedFinding
 from devops_cli.commands import review as review_cli
 from devops_cli.commands.review import app
+from devops_cli.config.constants import CONST_VERIFIED_BY_AGENT, CONST_VERIFIED_BY_HUMAN
 from devops_cli.review.state import FindingState
 
 runner = CliRunner()
+pytestmark = pytest.mark.usefixtures("person_caller")
 
 _SUBJECT = review_subject("path", "/repo/src", ["diff --git a/mod.py b/mod.py\n"])
 _OLDER = "2026-10-01T09:00:00+00:00"
@@ -612,3 +614,98 @@ def test_verify_command_persists_confirmed_state_in_session_files(
     assert findings[0].confirmed_by == "human"
     assert candidates[0].state == FindingState.CONFIRMED
     assert candidates[0].confirmed_by == "human"
+
+
+def test_verify_records_agent_when_is_agent_caller_true(
+    agent_caller: None,
+    isolate_data_dir: Path,
+    write_review_session: Callable[..., Path],
+) -> None:
+    """When `is_agent_caller()` is true, `verify` records `verified_by="agent"` (issue #8242)."""
+    del agent_caller
+    session = write_review_session(
+        isolate_data_dir / "reviews" / "20261206-090000",
+        generated_at=_OLDER,
+        subject=_SUBJECT,
+        findings=[_finding("Exposed secret", 1)],
+        candidates=[_finding("Candidate leak", 2, "INVALIDATED")],
+    )
+
+    verified = runner.invoke(app, ["verify", session.name, "--index", "1", "--status", "VERIFIED"])
+    after_verify = _saved(session / "findings.json")
+    assert verified.exit_code == 0, verified.output
+    assert after_verify[0].verified_by == CONST_VERIFIED_BY_AGENT
+    assert after_verify[0].status == "VERIFIED"
+
+    mitigated = runner.invoke(
+        app,
+        [
+            "verify",
+            session.name,
+            "--candidate",
+            "1",
+            "--status",
+            "MITIGATED",
+            "--reason",
+            "Guarded in src/devops_cli/ai/review/adjudication.py",
+        ],
+    )
+    after_mitigate_findings = _saved(session / "findings.json")
+    after_mitigate_candidates = _saved(session / "candidates.json")
+    assert mitigated.exit_code == 0, mitigated.output
+    assert after_mitigate_findings[1].verified_by == CONST_VERIFIED_BY_AGENT
+    assert after_mitigate_candidates[0].verified_by == CONST_VERIFIED_BY_AGENT
+
+    reset = runner.invoke(app, ["verify", session.name, "--index", "1", "--status", "UNVERIFIED"])
+    after_reset = _saved(session / "findings.json")
+    assert reset.exit_code == 0, reset.output
+    assert after_reset[0].verified_by is None
+
+
+def test_verify_records_human_when_is_agent_caller_false(
+    person_caller: None,
+    isolate_data_dir: Path,
+    write_review_session: Callable[..., Path],
+) -> None:
+    """When `is_agent_caller()` is false, `verify` records `verified_by="human"`."""
+    del person_caller
+    session = write_review_session(
+        isolate_data_dir / "reviews" / "20261206-090001",
+        generated_at=_OLDER,
+        subject=_SUBJECT,
+        findings=[_finding("Exposed secret", 1)],
+    )
+
+    verified = runner.invoke(app, ["verify", session.name, "--index", "1", "--status", "VERIFIED"])
+    after_verify = _saved(session / "findings.json")
+    assert verified.exit_code == 0, verified.output
+    assert after_verify[0].verified_by == CONST_VERIFIED_BY_HUMAN
+    assert after_verify[0].status == "VERIFIED"
+
+
+def test_agent_verdicts_documentation_and_docstring_contract() -> None:
+    """Docs and docstrings distinguish agent vs human verdicts and ground-truth counting (#8242)."""
+    import ast
+
+    repo = Path(__file__).resolve().parents[2]
+    adjudication_source = (repo / "src/devops_cli/ai/review/adjudication.py").read_text(
+        encoding="utf-8"
+    )
+    module_doc = (ast.get_docstring(ast.parse(adjudication_source)) or "").lower()
+    assert "agent" in module_doc
+    assert "person" in module_doc
+
+    context_text = (repo / "CONTEXT.md").read_text(encoding="utf-8")
+    verdict_block = context_text.split("**Verdict**:", maxsplit=1)[1].split("\n\n", maxsplit=1)[0]
+    assert "agent" in verdict_block
+    assert "human" in verdict_block
+
+    for rel_path in (
+        "docs/adr/0053-review-findings-come-from-tools-sandbox-checked-facts.md",
+        "docs/SELF_IMPROVEMENT.md",
+    ):
+        doc_lower = (repo / rel_path).read_text(encoding="utf-8").lower()
+        assert "neither tier" in doc_lower, rel_path
+        assert "second agent" in doc_lower, rel_path
+        assert "ground truth" in doc_lower, rel_path
+        assert "exporter" in doc_lower or "feedback export" in doc_lower, rel_path
