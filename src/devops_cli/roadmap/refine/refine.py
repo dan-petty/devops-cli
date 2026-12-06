@@ -719,14 +719,41 @@ class RecordedCheck:
 @dataclass(frozen=True)
 class CoversQuestion:
     """The question a `covers` verdict asks: adopt the tool, or keep the item with a reason. The
-    refine model decides it with a review of options (#8248). `answered` is set when a person
-    replied after the job's latest comment, and then the reply decides the answer. `answers` holds
-    those replies (the newest ones, each cut to its token cap): the request carries them, as
+    refine model decides it with a review of options (#8248). `answered` is set when a person's
+    reply stays an answer while each later alternatives comment and the current check name the same tool
+    (or on a linked shared frame), and then the reply decides the answer (#8446). `answers`
+    holds those replies (the newest ones, each cut to its token cap): the request carries them, as
     `replies` loses them once refine comments again."""
 
     text: str
     answered: bool
     answers: tuple[str, ...] = ()
+
+
+_ALTERNATIVES_BEFORE_TOOL_RE: Final[re.Pattern[str]] = re.compile(
+    r"Before this check:\s*`[^`]+`,\s*tool\s+(\S+)"
+)
+
+
+def _alternatives_comment_before_tool(body: str) -> str | None:
+    """The tool URL named in an alternatives comment's `Before this check:` line, or None."""
+    matched = _ALTERNATIVES_BEFORE_TOOL_RE.search(body)
+    return matched.group(1).rstrip(".,;:)") if matched else None
+
+
+def _covers_comment_replies(
+    comments: Sequence[IssueComment], current_tool: str
+) -> Sequence[IssueComment]:
+    """The slice of `comments` after the latest alternatives comment whose prior check named no
+    tool or a different tool than `current_tool` (#8446)."""
+    cutoff = 0
+    for index, comment in enumerate(comments):
+        if (
+            CONST_ROADMAP_ALTERNATIVES_COMMENT_MARKER in comment.body
+            and _alternatives_comment_before_tool(comment.body) != current_tool
+        ):
+            cutoff = index + 1
+    return comments[cutoff:]
 
 
 def recorded_check(item: Item, body: str) -> RecordedCheck | None:
@@ -855,10 +882,10 @@ def covers_question(
     tool_name: str = "",
 ) -> CoversQuestion | None:
     """The question that a `covers` check asks the refine model, or None for any other check or
-    when the item already names the covering tool (#6443). It is answered when a comment of a
-    person follows the job's latest comment, any comment of a person when the job left none, or
-    when a trusted person replies after the shared frame on the linked frame item (#6602): a
-    comment of a roadmap job, bot, or `actor` is no answer."""
+    when the item already names the covering tool (#6443). A reply stays an answer while each
+    later alternatives comment and the current check name the same tool (#8446), or when a
+    trusted person replies after the shared frame on the linked frame item (#6602): a comment of a
+    roadmap job, bot, or `actor` is no answer."""
     if check is None or check.verdict is not Verdict.COVERS or not check.tool:
         return None
     if (title or body) and item_names_tool(
@@ -866,8 +893,8 @@ def covers_question(
     ):
         return None
     question = MESSAGES.roadmap.refine_alternatives_question.format(url=check.tool)
-    after_check = replies_after_marker(comments, CONST_ROADMAP_ALTERNATIVES_COMMENT_MARKER)
-    persons = comments_without_jobs(comments if after_check is None else after_check)
+    candidates = _covers_comment_replies(comments, check.tool)
+    persons = [comment for comment in candidates if is_person_comment(comment, actor)]
     frame_reply = (
         _linked_frame_answer(check.tool, question, frame_comments, actor)
         if linked_frame_item(comments) is not None
