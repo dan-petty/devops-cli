@@ -107,10 +107,6 @@ def pods_cmd(
         bool,
         typer.Option("--watch", "-w", help=HELP.k8s.watch),
     ] = False,
-    interval: Annotated[
-        float,
-        typer.Option("--interval", "-i", help=HELP.k8s.interval),
-    ] = 3.0,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),

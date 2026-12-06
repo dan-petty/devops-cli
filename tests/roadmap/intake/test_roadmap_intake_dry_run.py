@@ -275,13 +275,13 @@ def test_a_limited_plan_decides_the_oldest_candidates_and_names_those_it_leaves(
     ) == (["feat: candidate 1", "feat: candidate 2"], True)
 
 
-def test_an_exported_dry_run_with_confirm_is_refused_and_makes_no_request(
+def test_an_exported_dry_run_with_confirm_runs_dry_run_and_makes_no_request(
     no_requests: None, monkeypatch: pytest.MonkeyPatch, run_intake: Callable[..., str]
 ) -> None:
-    """`devops` turns an exported dry run into the `--dry-run` flag before the command runs, so
-    the command refuses `--confirm` as a second mode."""
+    """An exported dry run wins over `--confirm`: intake runs its dry-run path, makes no request
+    and exits 0 (#8612)."""
     monkeypatch.setenv("DEVOPS_CLI_DRY_RUN", "1")
-    assert "Pass one of" in run_intake("--confirm", exit_code=1)
+    assert "Dry run: no request was made" in run_intake("--confirm")
 
 
 @pytest.fixture

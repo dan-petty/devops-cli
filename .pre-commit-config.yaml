@@ -265,6 +265,15 @@ repos:
         require_serial: true
         stages: [manual]
 
+      - id: adr-path-history
+        name: check Status History when an accepted ADR's path moves (#8473)
+        entry: timeout 10 env UV_MALWARE_CHECK=0 uv run --no-sync python -m devops_cli.docs.adr_path_history
+        language: unsupported
+        pass_filenames: false
+        always_run: true
+        require_serial: true
+        stages: [pre-commit, manual]
+
       - id: devcontainer-validate
         name: devops devcontainer validate
         entry: env UV_MALWARE_CHECK=0 uv run --no-sync devops devcontainer validate --workspace .
@@ -294,6 +303,15 @@ repos:
         pass_filenames: false
         require_serial: true
         stages: [manual]
+
+      - id: argo-lint
+        name: argo-lint (Argo objects of k8s/devops)
+        entry: timeout 5 sh -c 'argo lint --offline k8s/devops/workflowtemplate-*.yaml k8s/devops/cronworkflow-*.yaml'
+        language: unsupported
+        files: ^k8s/devops/
+        pass_filenames: false
+        require_serial: true
+        stages: [pre-push, manual]
 
       # The workflow checks read only the files of the workflows, so they run only when a push
       # changes one (#3043). The runner image holds no `actionlint`, and a check that does not

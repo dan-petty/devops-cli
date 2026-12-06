@@ -1351,3 +1351,11 @@ def test_formatters_emit_theme_roles_without_raw_color_markup() -> None:
         )
     )
     assert policy_table.rows[0][3] == "[status.ok]pass[/status.ok]"
+
+
+def test_a_console_does_not_read_force_color_from_the_shell() -> None:
+    """The test session strips `FORCE_COLOR` so Rich consoles never enter 80x25 dumb-terminal
+    mode from the outer shell environment (#8584)."""
+    from rich.console import Console
+
+    assert Console(file=io.StringIO()).is_terminal is False
