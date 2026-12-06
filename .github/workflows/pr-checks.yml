@@ -45,6 +45,26 @@ jobs:
         with:
           cache-suffix: title-type
 
+      # The Node that `.node-version` names runs the @conventional-commits/parser check (#8724).
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      - name: Install Node dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Test the squash message check
+        run: node --test .github/scripts/check-squash-message.test.mjs
+
+      # The title and body reach the shell only via environment variables, never interpolated (#8724).
+      - name: Check that release-please parses the squash message
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: node .github/scripts/check-squash-message.mjs
+
       # The title is text of the author of the pull request, so it reaches the shell as a variable.
       - name: Check the Title Is a Conventional Commit
         env:

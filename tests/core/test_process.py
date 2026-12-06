@@ -717,7 +717,7 @@ def test_a_gh_child_of_the_app_gets_the_installation_token(
     )
     installation = "ghs_" + "x" * 36
     expires = datetime.now(UTC) + timedelta(hours=1)
-    monkeypatch.setattr(process, "_lookup_session_token", lambda: (installation, "", expires))
+    monkeypatch.setattr(process, "_lookup_session_token", lambda: (installation, expires))
 
     assert _tokens_of(["gh", "api", "rate_limit"]) == (installation, None, None)
 
@@ -1008,9 +1008,9 @@ def test_a_refresh_that_reads_the_token_finishes_while_the_hold_is_waited(
     mints: list[float] = []
     valid_expiry = datetime.now(UTC) + timedelta(hours=1)
 
-    def fake_lookup() -> tuple[str, str, datetime | None]:
+    def fake_lookup() -> tuple[str, datetime | None]:
         mints.append(clock.monotonic())
-        return f"ghs_{len(mints)}", "", valid_expiry
+        return f"ghs_{len(mints)}", valid_expiry
 
     monkeypatch.setattr(process, "_lookup_session_token", fake_lookup)
 
@@ -1082,14 +1082,14 @@ def test_a_renewal_that_is_rate_limited_holds_the_next_mint_while_the_kept_token
 
     calls = 0
 
-    def fake_lookup() -> tuple[str, str, datetime | None]:
+    def fake_lookup() -> tuple[str, datetime | None]:
         nonlocal calls
         calls += 1
         if calls == 1:
-            return "ghs_first", "", datetime.now(UTC) + timedelta(minutes=5)
+            return "ghs_first", datetime.now(UTC) + timedelta(minutes=5)
         if calls == 2:
             raise GitHubRateLimitError("limited", details={"status": 429, "retry_after": 30.0})
-        return "ghs_second", "", datetime.now(UTC) + timedelta(hours=1)
+        return "ghs_second", datetime.now(UTC) + timedelta(hours=1)
 
     monkeypatch.setattr(process, "_lookup_session_token", fake_lookup)
 
@@ -1133,7 +1133,7 @@ def test_a_valid_kept_token_waits_no_hold(
     monkeypatch.setattr(
         process,
         "_lookup_session_token",
-        lambda: ("ghs_valid", "", datetime.now(UTC) + timedelta(hours=1)),
+        lambda: ("ghs_valid", datetime.now(UTC) + timedelta(hours=1)),
     )
 
     first = process.github_token()
@@ -1143,9 +1143,7 @@ def test_a_valid_kept_token_waits_no_hold(
     assert (first, second, clock.waits) == ("ghs_valid", "ghs_valid", [])
 
 
-def _token_renewal_script(
-    monkeypatch: pytest.MonkeyPatch, outcomes: list[Exception | tuple[str, str]]
-) -> None:
+def _token_renewal_script(monkeypatch: pytest.MonkeyPatch, outcomes: list[Exception | str]) -> None:
     """Make each lookup of the installation token raise or return the next outcome. A token that
     comes back expires in 5 minutes, so the next call finds its renewal due."""
     from datetime import UTC, datetime, timedelta
@@ -1159,11 +1157,11 @@ def _token_renewal_script(
     monkeypatch.setattr(process, "_wait_github_hold", lambda _token_key, _identity_key: None)
     script = iter(outcomes)
 
-    def lookup() -> tuple[str, str, Any]:
+    def lookup() -> tuple[str, Any]:
         outcome = next(script)
         if isinstance(outcome, Exception):
             raise outcome
-        return outcome[0], outcome[1], datetime.now(UTC) + timedelta(minutes=5)
+        return outcome, datetime.now(UTC) + timedelta(minutes=5)
 
     monkeypatch.setattr(process, "_lookup_session_token", lookup)
 
@@ -1181,7 +1179,7 @@ def test_a_failed_renewal_logs_its_cause_once_until_a_renewal_works(
     refused = GitHubUnreadError("GitHub answered the token exchange with HTTP 502")
     _token_renewal_script(
         monkeypatch,
-        [("ghs_1", ""), refused, refused, refused, ("ghs_2", ""), refused],
+        ["ghs_1", refused, refused, refused, "ghs_2", refused],
     )
 
     with caplog.at_level(logging.WARNING, logger="devops_cli.core.process"):
@@ -1199,12 +1197,15 @@ def test_a_failed_renewal_logs_its_cause_once_until_a_renewal_works(
 def test_a_renewal_that_finds_no_token_logs_the_reason_of_the_lookup(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A renewal that returns no token and a reason keeps the old token and logs the reason."""
+    """A renewal that raises `GitHubUnauthenticatedError` keeps the old token and logs the reason."""
     import logging
 
     from devops_cli.core import process
+    from devops_cli.exceptions.git import GitHubUnauthenticatedError
 
-    _token_renewal_script(monkeypatch, [("ghs_1", ""), ("", "the installation was removed")])
+    _token_renewal_script(
+        monkeypatch, ["ghs_1", GitHubUnauthenticatedError("the installation was removed")]
+    )
 
     with caplog.at_level(logging.WARNING, logger="devops_cli.core.process"):
         tokens = [process.github_token() for _ in range(2)]
@@ -1216,3 +1217,74 @@ def test_a_renewal_that_finds_no_token_logs_the_reason_of_the_lookup(
             "token serves until it expires"
         ],
     )
+
+
+def test_lookup_session_token_propagates_unauthenticated_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`_lookup_session_token` raises `GitHubUnauthenticatedError` with `_lookup_github_token`'s reason."""
+    from devops_cli.core import process
+    from devops_cli.exceptions.git import GitHubUnauthenticatedError
+
+    def raise_missing() -> str:
+        raise GitHubUnauthenticatedError("gh auth login is required")
+
+    monkeypatch.setattr(process, "acts_as_github_app", lambda: False)
+    monkeypatch.setattr(process, "_lookup_github_token", raise_missing)
+
+    with pytest.raises(GitHubUnauthenticatedError, match="gh auth login is required"):
+        process._lookup_session_token()
+
+
+def test_fetch_and_store_session_token_logs_renewal_reason_on_401(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """`_fetch_and_store_session_token` logs a warning holding `HTTP 401` and keeps the cached token."""
+    import logging
+    from datetime import UTC, datetime, timedelta
+
+    from devops_cli.core import process
+    from devops_cli.exceptions.git import GitHubUnauthenticatedError
+
+    process.reset_github_token()
+    token_key = ("app:905", ())
+    process._github_tokens[token_key] = ("ghs_cached", datetime.now(UTC) + timedelta(minutes=2))
+    monkeypatch.setattr(
+        process,
+        "_lookup_session_token",
+        lambda: (_ for _ in ()).throw(GitHubUnauthenticatedError("HTTP 401")),
+    )
+
+    with caplog.at_level(logging.WARNING, logger="devops_cli.core.process"):
+        kept, rate_limit_error = process._fetch_and_store_session_token(token_key, None)
+
+    assert (kept, rate_limit_error) == ("ghs_cached", None)
+    assert [
+        "HTTP 401" in r.getMessage() for r in caplog.records if r.levelno == logging.WARNING
+    ] == [True]
+
+
+def test_token_lookup_annotations_keep_token_and_reason_apart() -> None:
+    """No GitHub token lookup returns a tuple or union holding more than one `str` member (#8729)."""
+    from typing import get_args, get_origin, get_type_hints
+
+    from devops_cli.core import process
+    from devops_cli.github import app_installation
+
+    def _str_count(annotation: Any) -> int:
+        if annotation is str:
+            return 1
+        origin = get_origin(annotation)
+        if origin is None:
+            return 0
+        return sum(_str_count(arg) for arg in get_args(annotation))
+
+    for func in (
+        process._lookup_github_token,
+        process._lookup_session_token,
+        process._fetch_and_store_session_token,
+        app_installation.mint_installation_token,
+        app_installation.mint_row_installation_token,
+    ):
+        hints = get_type_hints(func)
+        assert _str_count(hints["return"]) <= 1, (func.__name__, hints["return"])

@@ -68,13 +68,13 @@ def test_stage_mint_uses_row_permissions_and_repository(
         ),
     )
 
-    token, reason, _ = mint_row_installation_token(
+    token, _ = mint_row_installation_token(
         ServiceRow.STAGE,
         app=_app(rsa_pem, token_repository=None),
         repository="dan-petty/other-repo",
     )
 
-    assert (token, reason, len(github_api.sent)) == ("ghs_stage", "", 1)
+    assert (token, len(github_api.sent)) == ("ghs_stage", 1)
     payload = json.loads(github_api.sent[0].content)
     assert payload == {
         "permissions": dict(ROW_TOKEN_PERMISSIONS[ServiceRow.STAGE]),

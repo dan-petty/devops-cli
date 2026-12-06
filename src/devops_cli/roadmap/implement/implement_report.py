@@ -39,6 +39,7 @@ from devops_cli.roadmap.failure import (
 )
 from devops_cli.roadmap.fence import code_fence
 from devops_cli.roadmap.implement.implement import ImplementTarget
+from devops_cli.roadmap.implement.implement_pull import is_stage_plan_pull
 from devops_cli.roadmap.phases.agent import AgentReport, AgentSpend
 from devops_cli.roadmap.pull_labels import (
     add_pull_labels,
@@ -121,6 +122,10 @@ class RunReport:
     pull: int | None
     run: AgentReport = field(default_factory=AgentReport)
     earlier: AgentSpend = field(default_factory=AgentSpend)
+    delivered_title: str | None = field(default=None, init=False, repr=False)
+
+    def _record_pull(self, item: Item, pull: int) -> bool:
+        return not is_stage_plan_pull(self.store, self.repo, item, pull, title=self.delivered_title)
 
     @property
     def number(self) -> int:
@@ -194,6 +199,7 @@ class RunReport:
         client = get_github_session().client
         before = client.get_pull(self.repo, pull)
         client.update_pull(self.repo, pull, title=title, body=body)
+        self.delivered_title = title
         try:
             declared = declared_labels(self.store, ref=None)
             old = title_labels(before.title, declared)
@@ -224,15 +230,16 @@ class RunReport:
     def end_drafted(self, pull: int, sha: str) -> None:
         """End the run at the draft pull request `pull`, whose head is `sha` (#6559): record the
         result `drafted`, set Status In Review and comment the spend on the item."""
+        fresh = self.fresh()
         marks: dict[Any, str | int | None] = {
             **self._run_marks(),
             ImplementRecordKey.SHA: sha,
-            ImplementRecordKey.PR: str(pull),
+            ImplementRecordKey.PR: str(pull) if self._record_pull(fresh, pull) else None,
             ImplementRecordKey.CHECKED_SHA: None,
             ImplementRecordKey.PUBLISHED_SHA: None,
             ImplementRecordKey.RESULT: ImplementResult.DRAFTED.value,
         }
-        write_status(self.store, self.fresh(), StatusFacts(pull_ready=True), marks=marks)
+        write_status(self.store, fresh, StatusFacts(pull_ready=True), marks=marks)
         job_key = self.target.item.job_record.get(ImplementRecordKey.JOB) or str(self.number)
         self.store.job_comment(
             CommentTarget.issue(self.number),
@@ -320,6 +327,7 @@ class RunReport:
                     step=stop.step, issue=self.number, url=posted.url or self.target.item.url
                 ),
             )
+        fresh = self.fresh()
         marks: dict[Any, str | int | None] = {
             **self._run_marks(),
             ImplementRecordKey.STOPPED: stop.step,
@@ -328,10 +336,10 @@ class RunReport:
             ImplementRecordKey.CHECK: check or None,
             ImplementRecordKey.REPAIR_ROUNDS: stop.repair_rounds,
         }
-        if self.pull is not None:
+        if self.pull is not None and self._record_pull(fresh, self.pull):
             marks[ImplementRecordKey.PR] = str(self.pull)
         marks[ImplementRecordKey.RESULT] = ImplementResult.STOPPED.value
-        write_status(self.store, self.fresh(), StatusFacts(stopped=True), marks=marks)
+        write_status(self.store, fresh, StatusFacts(stopped=True), marks=marks)
 
 
 def _json(value: dict[str, Any]) -> str:

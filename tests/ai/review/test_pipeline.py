@@ -365,3 +365,29 @@ def test_scanner_finding_citing_absent_kubernetes_object_is_rejected(tmp_path: P
         ["k8s/deploy.yaml", ""],
         2,
     )
+
+
+def test_admission_accepts_a_scanner_finding_at_a_path_with_a_space(tmp_path: Path) -> None:
+    """A scanner finding at a path with a space is admitted, not rejected as absent (#8530)."""
+    (tmp_path / "sub dir").mkdir()
+    (tmp_path / "sub dir" / "b.py").write_text(
+        "".join(f"# line {i}\n" for i in range(1, 22)), encoding="utf-8"
+    )
+    candidate = Finding(severity="LOW", location="sub dir/b.py:21", title="[B101] assert used")
+
+    rejection_counts: dict[str, int] = {}
+    admitted, _ = admit_scanner_findings(
+        wrap_static_findings([candidate], tool="bandit"),
+        session_id="s8530-space",
+        worktree_root=tmp_path,
+        file_paths=["sub dir/b.py"],
+        secret_scan_files=[],
+        resolve_file_path=lambda p: tmp_path / p,
+        coverage_gaps={},
+        rejection_counts=rejection_counts,
+    )
+
+    assert (
+        rejection_counts.get("path-not-in-commit"),
+        [(f.path, f.line) for f in admitted],
+    ) == (None, [("sub dir/b.py", 21)])

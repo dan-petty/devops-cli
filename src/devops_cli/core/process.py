@@ -397,12 +397,12 @@ def github_identity() -> GitHubIdentity:
     return GitHubIdentity(key=github_token())
 
 
-def _lookup_github_token() -> tuple[str, str]:
+def _lookup_github_token() -> str:
     """Run `gh auth token`; it applies GH_TOKEN, then GITHUB_TOKEN, then gh's stored login.
 
     The child is a `gh auth` call, so it gets the ambient tokens and never a pinned one. A timeout
     tries again, because a loaded host can start gh slower than the limit (#4940). Returns the
-    token, or "" and the unauthenticated error's message when there is none.
+    token, raising `GitHubUnauthenticatedError` with the reason when there is none (#8729).
     """
     from devops_cli.lang import ERRORS
 
@@ -417,26 +417,35 @@ def _lookup_github_token() -> tuple[str, str]:
                 timeout=timeout,
                 extra_allowed_env=CONST_GH_LOGIN_ENV_VARS,
             )
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as err:
             if attempt + 1 < attempts:
                 continue
             reason = ERRORS.git.github_token_lookup_timed_out.format(seconds=timeout)
-            return "", ERRORS.git.github_token_lookup_failed.format(reason=reason)
+            raise GitHubUnauthenticatedError(
+                ERRORS.git.github_token_lookup_failed.format(reason=reason)
+            ) from err
         except OSError as err:
-            return "", ERRORS.git.github_token_lookup_failed.format(reason=type(err).__name__)
+            raise GitHubUnauthenticatedError(
+                ERRORS.git.github_token_lookup_failed.format(reason=type(err).__name__)
+            ) from err
         token = proc.stdout.strip() if proc.returncode == 0 else ""
         if token:
-            return token, ""
+            return token
         if proc.returncode == CONST_EXIT_COMMAND_NOT_FOUND:
             reason = ERRORS.git.github_token_lookup_not_found
-            return "", ERRORS.git.github_token_lookup_failed.format(reason=reason)
-        return "", ERRORS.git.github_unauthenticated.format(status=proc.returncode)
+            raise GitHubUnauthenticatedError(
+                ERRORS.git.github_token_lookup_failed.format(reason=reason)
+            )
+        raise GitHubUnauthenticatedError(
+            ERRORS.git.github_unauthenticated.format(status=proc.returncode)
+        )
     reason = ERRORS.git.github_token_lookup_timed_out.format(seconds=timeout)
-    return "", ERRORS.git.github_token_lookup_failed.format(reason=reason)
+    raise GitHubUnauthenticatedError(ERRORS.git.github_token_lookup_failed.format(reason=reason))
 
 
-def _lookup_session_token() -> tuple[str, str, datetime | None]:
-    """A new token for the session, the reason when there is none, and when the token expires.
+def _lookup_session_token() -> tuple[str, datetime | None]:
+    """A new token for the session and when it expires; raises `GitHubUnauthenticatedError` when
+    there is none.
 
     The App mints an installation token; otherwise `gh auth token` prints gh's token, which does
     not expire within the process.
@@ -450,8 +459,7 @@ def _lookup_session_token() -> tuple[str, str, datetime | None]:
             installation_id=_ACTIVE_INSTALLATION_ID.get(),
         )
         return mint_installation_token(app=app, permissions=permissions)
-    token, why = _lookup_github_token()
-    return token, why, None
+    return _lookup_github_token(), None
 
 
 def _renewal_due(expires_at: datetime | None) -> bool:
@@ -554,44 +562,49 @@ def _log_failed_renewal(
 
 def _fetch_and_store_session_token(
     token_key: _TokenCacheKey, installation_id: int | None
-) -> tuple[str, str, GitHubRateLimitError | None]:
+) -> tuple[str, GitHubRateLimitError | None]:
     """Look up, mint, or reuse the cached token while `_GITHUB_TOKEN_LOCK` is held."""
     held = _github_tokens.get(token_key)
     if held is not None and not _renewal_due(held[1]):
-        return held[0], "", None
+        return held[0], None
     rate_limit_error: GitHubRateLimitError | None = None
     failure: GitHubUnreadError | GitHubRateLimitError | None = None
+    why = ""
+    kept = ""
     reset_token = (
         _ACTIVE_INSTALLATION_ID.set(installation_id) if installation_id is not None else None
     )
     try:
-        token, why, expires_at = _lookup_session_token()
+        token, expires_at = _lookup_session_token()
     except GitHubUnreadError as err:
-        if not _kept_token(token_key):
+        kept = _kept_token(token_key)
+        if not kept:
             raise
         failure = err
-        token, why, expires_at = "", "", None
     except GitHubRateLimitError as err:
         rate_limit_error = err
-        if not _kept_token(token_key):
+        kept = _kept_token(token_key)
+        if not kept:
             raise
         failure = err
-        token, why, expires_at = "", "", None
+    except GitHubUnauthenticatedError as err:
+        kept = _kept_token(token_key)
+        if not kept:
+            raise
+        why = err.message
+    else:
+        _github_tokens[token_key] = (token, expires_at)
+        _renewal_failure_logged.discard(token_key)
+        return token, rate_limit_error
     finally:
         if reset_token is not None:
             _ACTIVE_INSTALLATION_ID.reset(reset_token)
-    if token:
-        _github_tokens[token_key] = (token, expires_at)
-        _renewal_failure_logged.discard(token_key)
-        return token, "", rate_limit_error
-    if kept := _kept_token(token_key):
-        _log_failed_renewal(token_key, failure, why)
-        return kept, "", rate_limit_error
-    return "", why, rate_limit_error
+    _log_failed_renewal(token_key, failure, why)
+    return kept, rate_limit_error
 
 
-def _session_github_token(*, installation_id: int | None = None) -> tuple[str, str]:
-    """The session's token, looked up on first use; or "" and why there is none.
+def _session_github_token(*, installation_id: int | None = None) -> str:
+    """The session's token, looked up on first use, or raises `GitHubUnauthenticatedError`.
 
     gh's token is kept for the life of the process, and an App's installation token of each
     installation and phase permission scope until its renewal is due. A lookup that finds none is
@@ -600,16 +613,14 @@ def _session_github_token(*, installation_id: int | None = None) -> tuple[str, s
     ends (#6671, #7934, #5327).
     """
     if pinned := _pinned_unconfigured_token(installation_id):
-        return pinned, ""
+        return pinned
     token_key, identity_key = _resolve_session_token_target(installation_id)
     _wait_github_hold(token_key, identity_key)
     rate_limit_error: GitHubRateLimitError | None = None
     try:
         with _GITHUB_TOKEN_LOCK:
-            token, why, rate_limit_error = _fetch_and_store_session_token(
-                token_key, installation_id
-            )
-            return token, why
+            token, rate_limit_error = _fetch_and_store_session_token(token_key, installation_id)
+            return token
     except GitHubRateLimitError as err:
         rate_limit_error = err
         raise
@@ -621,10 +632,7 @@ def _session_github_token(*, installation_id: int | None = None) -> tuple[str, s
 def github_token(*, installation_id: int | None = None) -> str:
     """The session's current GitHub token, raising the unauthenticated error when there is none:
     gh's token, or the App's installation token, minted again before it expires."""
-    token, why = _session_github_token(installation_id=installation_id)
-    if not token:
-        raise GitHubUnauthenticatedError(why)
-    return token
+    return _session_github_token(installation_id=installation_id)
 
 
 def finds_github_login() -> bool:
@@ -645,11 +653,12 @@ def _git_github_token() -> str:
     with _GITHUB_TOKEN_LOCK:
         if _git_lookup_failed and not _github_tokens:
             return ""
-    token = _session_github_token()[0]
-    if not token:
+    try:
+        return _session_github_token()
+    except GitHubUnauthenticatedError:
         with _GITHUB_TOKEN_LOCK:
             _git_lookup_failed = True
-    return token
+        return ""
 
 
 def reset_github_token() -> None:

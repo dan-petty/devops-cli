@@ -1189,6 +1189,7 @@ CONST_K8S_NODE_ROLE_LABEL_PREFIX = "node-role.kubernetes.io/"
 # values each tier accepts.
 CONST_K8S_GPU_RESOURCE: Final[str] = "nvidia.com/gpu"
 CONST_K8S_GPU_PRESENT_LABEL: Final[str] = "nvidia.com/gpu.present"
+CONST_K8S_GPU_PRODUCT_LABEL: Final[str] = "nvidia.com/gpu.product"
 CONST_K8S_GPU_TOTAL_VRAM_LABEL: Final[str] = "nvidia.com/gpu.total-vram-gib"
 CONST_K8S_GPU_ARCHITECTURE_LABEL: Final[str] = "nvidia.com/gpu.architecture"
 CONST_K8S_GPU_FAMILY_LABEL: Final[str] = "nvidia.com/gpu.family"
