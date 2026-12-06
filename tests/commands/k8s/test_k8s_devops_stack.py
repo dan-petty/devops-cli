@@ -17,7 +17,7 @@ from tests.support.paths import REPO_ROOT
 runner = CliRunner()
 
 
-# The GitHub App the Service acts as, in config.yaml (ADR 0015).
+# The GitHub App the Service acts as, in config.yaml (ADR 0058).
 _GITHUB_APP = "  github_app:\n    app_id: 1001\n    installation_ids:\n      owner: 42\n    slug: devops-roadmap\n"
 
 

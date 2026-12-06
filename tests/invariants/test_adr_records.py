@@ -54,3 +54,44 @@ def test_the_readme_lists_the_kind_key_and_the_three_facts_of_a_tool_record() ->
     assert "| `kind` |" in page
     assert "## Leaving the Tool" in page
     assert all(label in page for label in ("Interface:", "Revisit when:", "Exit cost:"))
+
+
+def test_adr_0058_keeps_all_token_sets_guards_and_restated_rules() -> None:
+    """ADR 0058 supersedes record 0015 and states every active token set, write guard, webhook/key
+    rule, and restated rule/option (#8235)."""
+    adr_0058 = (ADR_DIRECTORY / "0058-github-app-token-sets-and-write-guards.md").read_text(
+        encoding="utf-8"
+    )
+    adr_0015 = (
+        ADR_DIRECTORY / "0015-roadmap-jobs-act-as-a-github-app-on-the-personal-account.md"
+    ).read_text(encoding="utf-8")
+
+    assert "status: superseded" in adr_0015
+    assert 'superseded-by: ["0058"]' in adr_0015
+    assert adr_0015.rstrip().endswith("2026-12-06: Superseded by ADR 0058.")
+    for expected in (
+        "CONST_GITHUB_APP_TOKEN_PERMISSIONS",
+        "CONST_GITHUB_APP_METRICS_TOKEN_PERMISSIONS",
+        "CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS",
+        "CONST_GITHUB_APP_ONBOARD_TOKEN_PERMISSIONS",
+        "CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS",
+        "CONST_GITHUB_APP_PUBLISH_TOKEN_PERMISSIONS",
+        "bypass_actors",
+        "Code Quality",
+        "RouteWriter",
+        "--confirm",
+        "--plan",
+        "service.github_app.webhook_secret",
+        "GitHub Actions secret",
+        "devops/devops-cli",
+        "DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY",
+        "gidgethub",
+        "GH_TOKEN",
+        "organization",
+        "classic token",
+        "Fine-grained personal access token",
+        "settings alone",
+    ):
+        assert expected in adr_0058, expected
+    assert "has no webhook" not in adr_0058.lower()
+    assert "no user authorization" not in adr_0058.lower()

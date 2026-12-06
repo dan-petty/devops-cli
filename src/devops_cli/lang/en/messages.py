@@ -2519,7 +2519,7 @@ class ServeMessages:
     openapi_json: str = "  [accent]•[/accent] OpenAPI JSON:[link=http://{host}:{port}/openapi.json]http://{host}:{port}/openapi.json[/link]"
     health_endpoint: str = "  [accent]•[/accent] Health:      [link=http://{host}:{port}/health]http://{host}:{port}/health[/link]"
     metrics_endpoint: str = "  [accent]•[/accent] Metrics:     [link=http://{host}:{port}/metrics]http://{host}:{port}/metrics[/link]\n"
-    # The Service acts as the GitHub App (ADR 0015), so it does not start without the App.
+    # The Service acts as the GitHub App (ADR 0058), so it does not start without the App.
     github_app_unset: str = (
         "Configuration error: the Service acts as a GitHub App, so {settings} must be configured."
     )
