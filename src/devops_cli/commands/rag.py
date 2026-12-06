@@ -82,13 +82,6 @@ def index_cmd(
         bool,
         typer.Option("--force", "-f", help=HELP.options.force),
     ] = False,
-    include_kb: Annotated[
-        bool,
-        typer.Option(
-            "--include-kb/--no-include-kb",
-            help=HELP.rag.include_kb,
-        ),
-    ] = True,
     collection: Annotated[
         str | None,
         typer.Option("--collection", "-c", help=HELP.rag.collection),
@@ -125,7 +118,6 @@ def index_cmd(
             path=target_path,
             project=project,
             force=force,
-            include_kb=include_kb,
             collection=collection,
         )
         render_request_plan(f"Plan for AI RAG index on '{target_path}'", plan)
@@ -170,7 +162,6 @@ def index_cmd(
             target_path,
             project=project,
             force=force,
-            include_kb=include_kb,
             visibility="public",
             progress_callback=_on_progress,
         )
@@ -182,102 +173,6 @@ def index_cmd(
     print_success(
         f"Indexed {indexed_files} files ({chunks_count} chunks) "
         f"into '{code_coll}' & '{docs_coll}'{removed_msg}"
-    )
-
-
-# =============================================================================
-# Command: devops rag index-kb
-# =============================================================================
-
-
-@app.command("index-kb")
-@dry_run_class("request-plan")
-def index_kb_cmd(
-    force: Annotated[
-        bool,
-        typer.Option("--force", "-f", help=HELP.options.force),
-    ] = False,
-    collection: Annotated[
-        str | None,
-        typer.Option("--collection", "-c", help=HELP.rag.collection),
-    ] = None,
-    explain: Annotated[
-        bool,
-        typer.Option(
-            "--explain",
-            "-e",
-            help=HELP.rag.explain,
-        ),
-    ] = False,
-    dry_run: Annotated[
-        bool,
-        typer.Option("--dry-run", help=HELP.options.dry_run),
-    ] = False,
-) -> None:
-    """Index the bundled DevOps CLI Knowledge Base into Qdrant for RAG agent retrieval."""
-    if explain:
-        from devops_cli.ai.explain import render_explanation
-
-        render_explanation("rag")
-        return
-
-    if dry_run or is_dry_run():
-        from devops_cli.ai.ai_plans import plan_ai_rag_index_kb
-        from devops_cli.dry_run import render_request_plan
-
-        plan = plan_ai_rag_index_kb(
-            force=force,
-            collection=collection,
-        )
-        render_request_plan("Plan for AI RAG index-kb", plan)
-        return
-
-    from devops_cli.ai.rag.indexer import resolve_rag_components
-
-    qdrant, embedder, code_coll, docs_coll = resolve_rag_components()
-    if collection:
-        docs_coll = collection
-
-    if not qdrant.is_alive():
-        print_error(
-            MESSAGES.rag.cannot_connect_qdrant.format(url=qdrant.base_url),
-            prefix=False,
-        )
-        raise typer.Exit(1)
-
-    from devops_cli.ai.rag.indexer import WorkspaceIndexer
-
-    indexer = WorkspaceIndexer(
-        qdrant=qdrant,
-        embedder=embedder,
-        code_collection=code_coll,
-        docs_collection=docs_coll,
-    )
-
-    print_section(
-        f" [accent]RAG Knowledge Base Indexer[/accent]  "
-        f"[muted]Qdrant: {qdrant.base_url} | Model: {embedder.model}[/muted] ",
-        style="accent",
-    )
-
-    with progress_context("Scanning knowledge base...", multi_stage=True) as update_progress:
-
-        def _on_progress(desc: str, current: int, total: int) -> None:
-            pct = (current / max(1, total)) * 100
-            update_progress(f"{desc} ({current}/{total})", pct)
-
-        results = indexer.index_knowledge_base(
-            force=force,
-            progress_callback=_on_progress,
-        )
-
-    indexed_files = results.get("indexed_files", results.get("files_indexed", 0))
-    chunks_count = results.get("total_chunks", results.get("chunks_indexed", 0))
-    print_success(
-        f"Knowledge Base indexing complete! "
-        f"Indexed [accent]{indexed_files}[/accent] KB file(s), "
-        f"upserted [accent]{chunks_count}[/accent] chunk(s) "
-        f"into [accent]{docs_coll}[/accent]."
     )
 
 
@@ -452,8 +347,6 @@ def _newest_index_time(qdrant: Any, coll_name: str) -> str:
 
 def _render_collection_row(qdrant: Any, coll_name: str) -> list[str]:
     """Extract summary row for a single collection."""
-    from devops_cli.config.constants import CONST_RAG_KB_PROJECT
-
     info = qdrant.get_collection_info(coll_name) if hasattr(qdrant, "get_collection_info") else {}
     pts = (
         info.get("points_count")
@@ -470,18 +363,12 @@ def _render_collection_row(qdrant: Any, coll_name: str) -> list[str]:
     )
     c_status = info.get("status", "ok")
 
-    model, last_indexed, kb_digest = "—", "—", "—"
+    model, last_indexed = "—", "—"
     if hasattr(qdrant, "scroll_points") and pts > 0:
         try:
             sample = qdrant.scroll_points(coll_name, limit=1)
             model = _extract_payload_field(sample, "embedding_model") or "—"
             last_indexed = _newest_index_time(qdrant, coll_name)
-
-            kb_sample = qdrant.scroll_points(
-                coll_name, filter_payload={"project_name": CONST_RAG_KB_PROJECT}, limit=1
-            )
-            raw_kb = _extract_payload_field(kb_sample, "kb_digest")
-            kb_digest = raw_kb[:16] if raw_kb else "—"
         except (
             DevOpsCLIError,
             OSError,
@@ -493,7 +380,7 @@ def _render_collection_row(qdrant: Any, coll_name: str) -> list[str]:
         ) as exc:
             logger.debug("Failed extracting metadata for collection %s: %s", coll_name, exc)
 
-    return [coll_name, str(pts), model, str(v_size), kb_digest, last_indexed, str(c_status)]
+    return [coll_name, str(pts), model, str(v_size), last_indexed, str(c_status)]
 
 
 def _render_collections_table(qdrant: Any, collections: list[str]) -> None:
@@ -507,7 +394,6 @@ def _render_collections_table(qdrant: Any, collections: list[str]) -> None:
             ("Points", "right"),
             "Embedding Model",
             ("Dimension", "right"),
-            "KB Digest",
             "Last Indexed",
             "Status",
         ],
@@ -706,8 +592,6 @@ def _render_drift_report(
         print_warning(
             f"Git commit HEAD has drifted from indexed commit: {report.last_indexed_commit} -> {report.current_head_commit}"
         )
-    if getattr(report, "kb_drift", False):
-        print_warning("Knowledge base index digest in Qdrant has drifted from installed KB.")
     _print_drift_file_lists(report)
     if report.reindexed_files > 0:
         print_success(f"Auto-synced {report.reindexed_files} file(s) into Qdrant.")

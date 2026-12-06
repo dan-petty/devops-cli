@@ -929,11 +929,6 @@
           "description": "Force execution ignoring non-blocking warnings.",
           "type": "boolean"
         },
-        "include_kb": {
-          "default": true,
-          "description": "Keep CLI compatibility; knowledge base docs come from the repository tree.",
-          "type": "boolean"
-        },
         "path": {
           "default": ".",
           "description": "Directory or file to index into vector store.",

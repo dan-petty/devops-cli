@@ -266,7 +266,6 @@ def ingest_repository(
         tree_dir,
         project=repo,
         force=(not intact),
-        include_kb=False,
         visibility=visibility,
         commit=head,
     )

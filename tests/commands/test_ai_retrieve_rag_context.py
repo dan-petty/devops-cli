@@ -15,7 +15,7 @@ import pytest
 
 from devops_cli.ai.rag.investigator import clear_investigation_cache
 from devops_cli.commands.ai import retrieve_rag_context
-from tests.support.fakes.qdrant import seed_chunk, seed_knowledge_base
+from tests.support.fakes.qdrant import seed_chunk
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -40,7 +40,6 @@ def test_a_matching_chunk_is_returned_as_prompt_text(
     config: Callable[..., Path], qdrant: Any, embedder: Any
 ) -> None:
     config(ai={"rag": {"enabled": True}})
-    seed_knowledge_base(qdrant, embedding_model=embedder.model)
     seed_chunk(qdrant, embedder, QUERY, file_path="src/devops_cli/ai/client.py")
 
     text = retrieve_rag_context(QUERY)

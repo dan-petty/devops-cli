@@ -873,14 +873,14 @@ RAG_DRIFT_SCORE = Instrument(
     InstrumentKind.GAUGE,
     "1",
     "Share of a project's files that changed, were added or were deleted since its last index, "
-    "from its last drift check, by project. A drifted knowledge base scores 1",
+    "from its last drift check, by project",
 )
 RAG_DRIFT_DETECTED = Instrument(
     "devops_cli_rag_drift_detected",
     InstrumentKind.GAUGE,
     "1",
-    "Whether the last drift check of a project found drift in its files, its git head or its "
-    "knowledge base: 1, or 0, by project",
+    "Whether the last drift check of a project found drift in its files or its git head: 1, or 0, "
+    "by project",
 )
 RAG_INVESTIGATIONS_TOTAL = Instrument(
     "devops_cli_rag_investigations_total",
