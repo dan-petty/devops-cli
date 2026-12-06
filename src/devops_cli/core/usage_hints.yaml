@@ -85,6 +85,15 @@ hints:
     reason: other_name
     hint: "Use `devops gh api repos/{owner}/{repo}/pulls/comments`."
 
+  - command_path: gh run list
+    typed: -n
+    reason: other_name
+    hint: "Use `-L` (`--limit`): `devops gh run list` follows gh's `-L/--limit` flag."
+  - command_path: gh run list
+    typed: --format
+    reason: other_name
+    hint: "Use `--json` (and `-q/--jq`): `devops gh run list` follows gh's JSON flags."
+
   - command_path: cloudflare
     typed: service-status
     reason: other_name

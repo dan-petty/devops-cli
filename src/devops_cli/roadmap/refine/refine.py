@@ -167,8 +167,9 @@ from devops_cli.ai.client.models import (
     StructuredOutputValidationError,
 )
 from devops_cli.ai.context_budget import count_tokens, truncate_to_token_limit
+from devops_cli.ai.page_text import PageText
 from devops_cli.ai.task_loader import load_task_prompt
-from devops_cli.ai.web_search import first_configured_provider
+from devops_cli.ai.web_search import first_configured_provider, normalize_url
 from devops_cli.config.commands import BIN_GIT
 from devops_cli.config.constants import (
     CONST_AGENTS_MD_FILENAME,
@@ -181,6 +182,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_P1_PRIORITY,
     CONST_ROADMAP_P2_PRIORITY,
     CONST_ROADMAP_P3_PRIORITY,
+    CONST_ROADMAP_PAGE_FETCH_MAX,
     CONST_ROADMAP_REFINE_COMMENT_CAP_WINDOW_HOURS,
     CONST_ROADMAP_REFINE_COMMENT_MARKER,
     CONST_ROADMAP_REFINE_CONTEXT_MAX_TOKENS,
@@ -203,6 +205,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_REFINE_OUTSIDE_MARKER,
     CONST_ROADMAP_REFINE_RULES_SINCE,
     CONST_ROADMAP_REFINE_START_MARKER,
+    CONST_ROADMAP_RELEASE_MARKER,
     CONST_ROADMAP_STAGE_COMMENT_MARKER,
     CONST_ROADMAP_STAGE_COMMENT_MARKERS,
     CONST_ROADMAP_STATUS_NEW,
@@ -425,6 +428,12 @@ class RefinementProposal(BaseModel):
     block_paths: list[str] = Field(default_factory=list)
     deferred: list[DeferredPart] = Field(default_factory=list, max_length=_MAX_DEFERRED_PARTS)
 
+    @model_validator(mode="after")
+    def _split_requires_two_parts(self) -> Self:
+        if not self.fits_one_pr and len(self.split_offs) < 2:
+            raise ValueError("split_offs must hold at least 2 parts when fits_one_pr is false.")
+        return self
+
 
 class CannotBuild(BaseModel):
     """Structured reply returned when an item cannot be built as written, with no proposal (#7266)."""
@@ -593,6 +602,7 @@ class RefinedItem:
     cannot_build: CannotBuild | None = None
     stop_reason: str | None = None
     resolve_answers_hash: str | None = None
+    release_tag: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1796,9 +1806,17 @@ def _block_paths(cited: Sequence[str], source: Path, sha: str) -> list[str]:
     return kept
 
 
+def _url_allowed(url: str, allowed_urls: set[str]) -> bool:
+    """Whether `url` matches a verified URL in `allowed_urls` modulo trailing slash (#8470)."""
+    if url in allowed_urls:
+        return True
+    normalized = normalize_url(url)
+    return any(normalize_url(candidate) == normalized for candidate in allowed_urls)
+
+
 def _is_valid_source(src: str, allowed_urls: set[str], source: Path, sha: str) -> bool:
-    if src in allowed_urls or urlsplit(src).scheme in {"http", "https"}:
-        return src in allowed_urls
+    if _url_allowed(src, allowed_urls) or urlsplit(src).scheme in {"http", "https"}:
+        return _url_allowed(src, allowed_urls)
     match = _CITED_PATH_RE.match(src.strip())
     if not match:
         return False
@@ -2655,7 +2673,9 @@ def _neutralized(match: re.Match[str], allowed_urls: set[str], fence: Callable[[
     """
     raw = match[0]
     link = raw.rstrip(_TRAILING_PUNCTUATION)
-    if link in allowed_urls and not _BACKTICK_BEFORE_SPACE_RE.match(match.string, match.end()):
+    if _url_allowed(link, allowed_urls) and not _BACKTICK_BEFORE_SPACE_RE.match(
+        match.string, match.end()
+    ):
         return raw
     ticks = fence()
     return f"{ticks}{link}{ticks}{raw[len(link) :]}"
@@ -2743,7 +2763,7 @@ def sanitize_text(text: str, allowed_urls: set[str], *, escape_tags: bool = True
     # 4. Process markdown links outside code
     def _link_sub(m: re.Match[str]) -> str:
         label, url = m.group(1), m.group(2)
-        if url in allowed_urls:
+        if _url_allowed(url, allowed_urls):
             return f"[{label}]({url})"
         ticks = _fence()
         return f"{label} ({ticks}{url}{ticks})"
@@ -2873,7 +2893,7 @@ def render_proposal_section(
     if proposal.fits_one_pr:
         lines.append("Fits in one pull request.")
     else:
-        lines.append(f"Needs splitting into {len(proposal.split_offs) or 2} items:")
+        lines.append(f"Needs splitting into {len(proposal.split_offs)} items:")
         for idx, so in enumerate(proposal.split_offs, start=1):
             lines.append(f"{idx}. {so.strip()}")
 
@@ -3508,21 +3528,137 @@ def _blocked_wait_details(
     item: Item,
     graph: DependencyGraph | None,
     open_numbers: Collection[int] | None,
+    *,
+    comments_of: Callable[[int], Sequence[IssueComment]] | None = None,
+    repo: str | None = None,
 ) -> tuple[str, ...] | None:
-    """Open blocker labels for a recorded `BLOCKED` wait, or None when no blocker holds (#6450)."""
+    """Open blocker or unlive release-wait labels for a recorded `BLOCKED` wait (#6450, #8454)."""
     tree = graph.tree if graph is not None else ItemTree(store.items)
     open_nums = (
         open_numbers
         if open_numbers is not None
         else (graph.open_numbers if graph is not None else {it.number for it in store.open_items()})
     )
-    blockers = _open_blockers(open_nums, item, tree)
-    if not blockers:
+    recorded = recorded_blockers(item)
+    suspected = _text_issues(
+        _suspected_block_text(item.body), item.number, repo=_repo_from_item(item, repo)
+    )
+    suspected_set = set(suspected)
+    dep_recorded = [number for number in recorded if number not in suspected_set]
+    release_recorded = [number for number in recorded if number in suspected_set]
+    dep_blockers = (
+        _blockers(item, dep_recorded, lambda n: tree.item(n) if n in open_nums else None, tree)
+        if dep_recorded
+        else ()
+    )
+    reader = store.comments_on if comments_of is None else comments_of
+    release_waiting = [
+        number for number in release_recorded if _live_release_of(store, number, reader) is None
+    ]
+    if not dep_blockers and not release_waiting:
         return None
-    held = graph if graph is not None else DependencyGraph.of(store.open_items(), tree=tree)
-    if held.cycle_of(item.number) is not None:
+    if dep_blockers:
+        held = graph if graph is not None else DependencyGraph.of(store.open_items(), tree=tree)
+        if held.cycle_of(item.number) is not None:
+            return None
+    return tuple(f"#{number}" for number in (*dep_blockers, *release_waiting))
+
+
+_RELEASE_LIVE_HEADER_RE: Final[re.Pattern[str]] = re.compile(
+    "^"
+    + re.escape(CONST_ROADMAP_RELEASE_MARKER.format(tag="__TAG__", kind="live")).replace(
+        "__TAG__", r"(\S+)"
+    )
+    + "$"
+)
+_RELEASE_LIVE_TIME_RE: Final[re.Pattern[str]] = re.compile(r"^Live since (.+)$")
+
+
+@dataclass(frozen=True)
+class _ReleaseLiveState:
+    """Release tag and live timestamp recorded by `release_comments` on a closed issue (#8454)."""
+
+    issue: int
+    tag: str
+    live_since: str
+
+    def as_fact(self) -> dict[str, Any]:
+        return {"issue": self.issue, "tag": self.tag, "live_since": self.live_since}
+
+
+def _suspected_block_text(body: str) -> str:
+    """The `Suspected block` part of refine's section in `body`, or an empty string."""
+    _, section = extract_section_and_outside(body)
+    if section is None:
+        return ""
+    text = section_text(section, frozenset({_PART_SUSPECTED_BLOCK.casefold()})).strip()
+    return "" if text.rstrip(".") == "None" else text
+
+
+def _live_release_of(
+    store: RoadmapStore,
+    number: int,
+    comments_of: Callable[[int], Sequence[IssueComment]],
+) -> _ReleaseLiveState | None:
+    """The latest `Live since` release state on closed issue `number`, or None (#8454)."""
+    found = store.item(number)
+    if found is None or found.state is not GitHubState.CLOSED:
         return None
-    return tuple(f"#{number}" for number in blockers)
+    for comment in reversed(comments_of(number)):
+        lines = [line.strip() for line in comment.body.splitlines() if line.strip()]
+        if not lines:
+            continue
+        match = _RELEASE_LIVE_HEADER_RE.match(lines[0])
+        if match is None:
+            continue
+        live_since = next(
+            (m.group(1).strip() for line in lines[1:] if (m := _RELEASE_LIVE_TIME_RE.match(line))),
+            comment.created_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC"),
+        )
+        return _ReleaseLiveState(issue=number, tag=match.group(1), live_since=live_since)
+    return None
+
+
+def _suspected_block_release_states(
+    store: RoadmapStore,
+    text: str,
+    own: int,
+    *,
+    repo: str | None,
+    comments_of: Callable[[int], Sequence[IssueComment]],
+) -> tuple[list[int], list[_ReleaseLiveState]]:
+    """Split own-repo issues named in `text` into waiting vs. live-released (#8454)."""
+    waiting: list[int] = []
+    live: list[_ReleaseLiveState] = []
+    for number in _text_issues(text, own, repo=repo):
+        state = _live_release_of(store, number, comments_of)
+        if state is None:
+            waiting.append(number)
+        else:
+            live.append(state)
+    return waiting, live
+
+
+def _person_release_wait_ended(
+    store: RoadmapStore,
+    item: Item,
+    *,
+    repo: str | None,
+    comments_of: Callable[[int], Sequence[IssueComment]],
+) -> bool:
+    """Whether a person-waiting item has no open questions and all named release issues live."""
+    _, section = extract_section_and_outside(item.body)
+    if section is not None:
+        questions = section_text(section, frozenset({_PART_OPEN_QUESTIONS.casefold()})).strip()
+        if questions and questions.rstrip(".") != "None":
+            return False
+    suspected = _suspected_block_text(item.body)
+    if not suspected:
+        return False
+    waiting, live = _suspected_block_release_states(
+        store, suspected, item.number, repo=_repo_from_item(item, repo), comments_of=comments_of
+    )
+    return bool(live) and not waiting
 
 
 def _still_waiting(
@@ -3535,6 +3671,7 @@ def _still_waiting(
     tracked_paths: Collection[str] | None = None,
     open_numbers: Collection[int] | None = None,
     repo: str | None = None,
+    raw_comments_on: Callable[[int], list[IssueComment]] | None = None,
 ) -> WaitingItem | None:
     """The next step an item nothing changed since its last round still waits on, or None when
     the wait is over and refine looks at it again (#1758): the round recorded no step, a blocker
@@ -3569,16 +3706,26 @@ def _still_waiting(
     details: tuple[str, ...] = ()
     names_cause = step is NextStep.PERSON
     comments: list[IssueComment] | None = None
+    release_comments = raw_comments_on or comments_on
     match step:
         case None | NextStep.RETRY:
             return None
         case NextStep.BLOCKED:
-            blocked = _blocked_wait_details(store, item, graph, open_numbers)
+            blocked = _blocked_wait_details(
+                store,
+                item,
+                graph,
+                open_numbers,
+                comments_of=release_comments,
+                repo=repo,
+            )
             if blocked is None:
                 return None
             details = blocked
         case NextStep.PERSON:
-            if _person_cycle_ended(store, item, graph):
+            if _person_cycle_ended(store, item, graph) or _person_release_wait_ended(
+                store, item, repo=repo, comments_of=release_comments
+            ):
                 return None
         case NextStep.ALTERNATIVES:
             # A recorded verdict ends the wait (#2951): the check writes its block and its record,
@@ -3832,6 +3979,7 @@ class _Selection:
                 tracked_paths=self.tracked_paths,
                 open_numbers=self.get_open_numbers(),
                 repo=self.repo,
+                raw_comments_on=self.raw_comments_on,
             )
             if waits is not None:
                 self.waiting.append(waits)
@@ -4010,6 +4158,7 @@ def _select_round(
     tracked_paths: Collection[str] | None = None,
     open_numbers: Collection[int] | None = None,
     repo: str | None = None,
+    all_comments: dict[int, list[IssueComment]] | None = None,
 ) -> tuple[list[Item], list[WaitingItem], int]:
     """The selection of `select_candidates`, and the count of the items that it ordered before
     the rules of each item and the limit: the queue of the refine row (#5470). The selection of a
@@ -4036,6 +4185,7 @@ def _select_round(
         if open_numbers is not None
         else (graph.open_numbers if graph is not None else None),
         repo=repo,
+        all_comments=all_comments if all_comments is not None else {},
     )
     comment_counts = {
         it.number: it.comments for group in (*milestone_items, backlog_items) for it in group
@@ -4333,6 +4483,7 @@ def _proposal_request(
     *,
     resolved: ResolvedInputs | None = None,
     resolved_hashes: Collection[str] = (),
+    release_states: Sequence[_ReleaseLiveState] = (),
 ) -> dict[str, Any]:
     """The JSON document that the proposal model receives."""
     request: dict[str, Any] = {
@@ -4357,6 +4508,8 @@ def _proposal_request(
         "judge_findings": _judge_findings(item),
         "owner_answer": _owner_answer_request(item, answer),
     }
+    if release_states:
+        request["release_states"] = [state.as_fact() for state in release_states]
     if alert is not None:
         request["alert"] = {
             "number": alert.number,
@@ -4471,6 +4624,37 @@ def _cannot_build_refined(
     )
 
 
+def _fetch_cited_body_urls(
+    proposal: RefinementProposal,
+    body_pages: PageFetch | None,
+    allowed_urls: set[str],
+    source: Path,
+    sha: str,
+    *,
+    attempted: set[str],
+) -> None:
+    """Fetch named body URLs cited by unverified `fact` answers before marking `(missing verified
+    source)`, up to `CONST_ROADMAP_PAGE_FETCH_MAX` using a separate `PageFetch` budget (#8470)."""
+    if body_pages is None:
+        return
+    for qa in proposal.key_questions:
+        if qa.kind != "fact" or any(
+            _is_valid_source(s, allowed_urls, source, sha) for s in qa.sources
+        ):
+            continue
+        for src in qa.sources:
+            key = normalize_url(src.strip())
+            if key not in body_pages.named or _url_allowed(src, allowed_urls) or key in attempted:
+                continue
+            if body_pages.fetches >= CONST_ROADMAP_PAGE_FETCH_MAX:
+                return
+            attempted.add(key)
+            outcome = body_pages.page_of(src)
+            if isinstance(outcome, PageText):
+                allowed_urls.add(outcome.source_url)
+                break
+
+
 def _validate_and_investigate(
     item: Item,
     repo: str,
@@ -4502,6 +4686,13 @@ def _validate_and_investigate(
     from devops_cli.roadmap.agent_run import tool_counts_by_run
 
     allowed_urls: set[str] = set(alert_urls)
+    body_pages = (
+        PageFetch(TOOLSET_REFINE, named=named_urls(item.title, current_body)) if web.fetch else None
+    )
+    attempted_body_urls: set[str] = set()
+    _fetch_cited_body_urls(
+        raw_proposal, body_pages, allowed_urls, source, sha, attempted=attempted_body_urls
+    )
     proposal, open_questions = validate_proposal(
         raw_proposal,
         current_body,
@@ -4522,6 +4713,7 @@ def _validate_and_investigate(
         sha=sha,
         web=web.on,
         pages=pages,
+        allowed_urls=set(allowed_urls),
         research=research_ask(pages, TOOLSET_REFINE),
     )
     stopped: InvestigationStopped | None = None
@@ -4545,6 +4737,9 @@ def _validate_and_investigate(
             revised_cannot_build = revised
         else:
             allowed_urls = tools.allowed_urls | alert_urls
+            _fetch_cited_body_urls(
+                revised, body_pages, allowed_urls, source, sha, attempted=attempted_body_urls
+            )
             proposal, open_questions = validate_proposal(
                 revised,
                 current_body,
@@ -4605,6 +4800,56 @@ def _review_bot_proposal(
     )
 
 
+def _cached_comments_reader(
+    store: RoadmapStore, all_comments: dict[int, list[IssueComment]] | None
+) -> Callable[[int], list[IssueComment]]:
+    """Return a cached raw comment reader scoped to the current round."""
+    cache_map = all_comments if all_comments is not None else {}
+
+    def _read(number: int) -> list[IssueComment]:
+        if number not in cache_map:
+            cache_map[number] = store.comments_on(number)
+        return cache_map[number]
+
+    return _read
+
+
+def _resolve_release_block(
+    store: RoadmapStore,
+    item: Item,
+    proposal: RefinementProposal,
+    open_questions: Sequence[str],
+    blockers: tuple[int, ...],
+    cycle: tuple[int, ...] | None,
+    *,
+    repo: str,
+    comments_of: Callable[[int], Sequence[IssueComment]],
+    body_live_releases: Sequence[_ReleaseLiveState],
+) -> tuple[RefinementProposal, tuple[int, ...], str | None]:
+    """Resolve any own-repository release wait in `proposal.suspected_block` (#8454)."""
+    if open_questions or not proposal.fits_one_pr or blockers or cycle is not None:
+        resolved = () if (open_questions or blockers) else body_live_releases
+        tag = ",".join(dict.fromkeys(state.tag for state in resolved)) or None
+        return proposal, blockers, tag
+    suspected = _suspected_block(proposal)
+    if suspected is None:
+        tag = ",".join(dict.fromkeys(state.tag for state in body_live_releases)) or None
+        return proposal, blockers, tag
+    waiting_rel, live_releases = _suspected_block_release_states(
+        store,
+        suspected,
+        item.number,
+        repo=_repo_from_item(item, repo),
+        comments_of=comments_of,
+    )
+    if waiting_rel:
+        return proposal, tuple(waiting_rel), None
+    updated = proposal.model_copy(update={"suspected_block": None}) if live_releases else proposal
+    resolved_states: Sequence[_ReleaseLiveState] = live_releases or body_live_releases
+    tag = ",".join(dict.fromkeys(state.tag for state in resolved_states)) or None
+    return updated, blockers, tag
+
+
 def refine_one_item(
     store: RoadmapStore,
     item: Item,
@@ -4623,6 +4868,7 @@ def refine_one_item(
     actor: str | None = None,
     open_numbers: Collection[int] | None = None,
     begin_work: Callable[[int], str | None] | None = None,
+    all_comments: dict[int, list[IssueComment]] | None = None,
 ) -> RefinedItem:
     """Refines one item through context collection, proposal, validation and, when a question
     stays open, the investigation with `web`'s search and the `investigator` model (#2398). A
@@ -4662,7 +4908,15 @@ def refine_one_item(
     # Step 2: Proposal generation. Only the comments of trusted authors reach the model (#3502).
     # The time of the read starts the wait of a round that posts no comment (#6196).
     read_at = datetime.now(UTC)
+    raw_comments_on = _cached_comments_reader(store, all_comments)
     comments = trusted_replies(store.comments_on(item.number))
+    _, body_live_releases = _suspected_block_release_states(
+        store,
+        _suspected_block_text(current_body),
+        item.number,
+        repo=_repo_from_item(item, repo),
+        comments_of=raw_comments_on,
+    )
     returned = _stage_return(item, comments)
     check = recorded_check(item, current_body)
     frame_number = (
@@ -4708,6 +4962,7 @@ def refine_one_item(
         repo,
         resolved=resolved,
         resolved_hashes=answered_hashes,
+        release_states=body_live_releases,
     )
     with ensure_agent_run_context("refine", item.number, 1):
         alert_urls = _alert_urls(alert, repo)
@@ -4788,7 +5043,18 @@ def refine_one_item(
         )
         blockers = _open_dependencies(open_nums, proposal, item, tree)
         cycle = _proposal_cycle(store, item, blockers, tree, graph)
-        proposal_ready = check_ready(proposal, open_questions, blockers, cycle=cycle)
+        proposal, effective_blockers, release_tag = _resolve_release_block(
+            store,
+            item,
+            proposal,
+            open_questions,
+            blockers,
+            cycle,
+            repo=repo,
+            comments_of=raw_comments_on,
+            body_live_releases=body_live_releases,
+        )
+        proposal_ready = check_ready(proposal, open_questions, effective_blockers, cycle=cycle)
         # Refine gates Ready on the alternatives check's verdict (#2951): an item with no check stays
         # New and waits for the row, unless the check is off for the repository.
         gate = alternatives_gate(check, on=web.on)
@@ -4813,7 +5079,7 @@ def refine_one_item(
         step, model_details, blocked_by = next_step_of(
             proposal,
             open_questions,
-            blockers,
+            effective_blockers,
             is_ready=is_ready,
             waiting_for_alternatives=waiting_for_alternatives,
             cycle=cycle,
@@ -4940,6 +5206,7 @@ def refine_one_item(
         context_after=getattr(ctx, "after", 0),
         tool_calls=tool_tuples,
         resolve_answers_hash=resolve_hash,
+        release_tag=release_tag,
     )
 
 
@@ -5189,6 +5456,7 @@ def plan_refine(
     # The tree reads every Item, closed parents too, and only when an item names an open tracker.
     graph = DependencyGraph.of(open_items, tree=ItemTree(store.items))
     open_numbers = graph.open_numbers
+    cached_comments: dict[int, list[IssueComment]] = {}
 
     candidates, waiting, queue = _select_round(
         store,
@@ -5200,6 +5468,7 @@ def plan_refine(
         tracked_paths=tracked_paths,
         open_numbers=open_numbers,
         repo=repo,
+        all_comments=cached_comments,
     )
     if writer is not None:
         writer.begin(len(candidates))
@@ -5238,6 +5507,7 @@ def plan_refine(
         actor=actor,
         open_numbers=open_numbers,
         writer=writer,
+        all_comments=cached_comments,
     )
 
     has_writes = (
@@ -5275,6 +5545,7 @@ def _refine_selected_candidates(
     actor: str | None,
     open_numbers: frozenset[int],
     writer: RefineWriter | None,
+    all_comments: dict[int, list[IssueComment]] | None = None,
 ) -> tuple[list[RefinedItem], list[RefineFailure]]:
     """Run per-candidate refinement, settling writes and skipping items that left (#7363)."""
     refined: list[RefinedItem] = []
@@ -5299,6 +5570,7 @@ def _refine_selected_candidates(
                 actor=actor,
                 open_numbers=open_numbers,
                 writer=writer,
+                all_comments=all_comments,
             )
             if exc is not None:
                 failure = _failed_item(cand, repo, exc)
@@ -5338,6 +5610,7 @@ def _refine_candidate_safe(
     actor: str | None,
     open_numbers: frozenset[int],
     writer: RefineWriter | None,
+    all_comments: dict[int, list[IssueComment]] | None = None,
 ) -> tuple[RefinedItem | None, AIClientError | None]:
     """Run `refine_one_item` for one candidate inside `attempt_context` and handle gone/client errors."""
     try:
@@ -5358,6 +5631,7 @@ def _refine_candidate_safe(
             actor=actor,
             open_numbers=open_numbers,
             begin_work=writer.begin_item if writer is not None else None,
+            all_comments=all_comments,
         )
     except AICredentialsError as refused:
         # A refused key says nothing about the item, so the round writes nothing to it.
@@ -5754,6 +6028,8 @@ def _refine_marks(r: RefinedItem, deferred: Sequence[int], section_hash: str | N
         marks[RefineRecordKey.CANNOT_BUILD] = "true"
     elif RefineRecordKey.CANNOT_BUILD in r.item.job_record:
         marks[RefineRecordKey.CANNOT_BUILD] = None
+    if r.release_tag is not None or RefineRecordKey.RELEASE_TAG in r.item.job_record:
+        marks[RefineRecordKey.RELEASE_TAG] = r.release_tag
     if deferred:
         marks[RefineRecordKey.DEFERRED] = _numbers_text(deferred)
     return marks

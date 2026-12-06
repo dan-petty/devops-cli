@@ -27,6 +27,7 @@ from devops_cli.config.defaults import (
     DEFAULT_GH_API_PAGINATE_TIMEOUT_SECONDS,
     DEFAULT_GH_LABEL_LIST_LIMIT,
     DEFAULT_GH_REST_PER_PAGE,
+    DEFAULT_GH_RUN_LOG_TIMEOUT_SECONDS,
     DEFAULT_GH_SUBPROCESS_TIMEOUT_SECONDS,
     DEFAULT_PROJECT_METRICS_RELEASE_LIMIT,
 )
@@ -78,6 +79,7 @@ from devops_cli.github.issues import (
     issue_list_args,
     issue_reopen_args,
     issue_status_args,
+    issue_transfer_args,
     issue_view_args,
     plan_issue_close,
     plan_issue_create,
@@ -85,6 +87,7 @@ from devops_cli.github.issues import (
     plan_issue_list,
     plan_issue_reopen,
     plan_issue_status,
+    plan_issue_transfer,
     plan_issue_view,
 )
 from devops_cli.github.labels import (
@@ -1082,11 +1085,16 @@ def pages_verify_cmd(
 # =============================================================================
 
 
-def _run_gh_passthrough(cmd: list[str], *, max_retries: int = 2) -> None:
+def _run_gh_passthrough(
+    cmd: list[str], *, max_retries: int = 2, timeout: float | None = None
+) -> None:
     """Execute a `gh` command and print its masked stdout, stderr, and exit code unchanged."""
     from devops_cli.security.sanitizer import mask_secrets
 
-    res = run_gh(cmd, check=False, max_retries=max_retries)
+    kwargs: dict[str, Any] = {"check": False, "max_retries": max_retries}
+    if timeout is not None:
+        kwargs["timeout"] = timeout
+    res = run_gh(cmd, **kwargs)
     if res.stdout:
         write_stream(mask_secrets(res.stdout), stream="stdout")
     if res.stderr:
@@ -1667,6 +1675,22 @@ def issues_reopen_cmd(
     _run_gh_passthrough(issue_reopen_args(number, comment=comment, repo=repo), max_retries=0)
 
 
+@issue_app.command("transfer", help=HELP.gh.issue_transfer)
+@dry_run_class("request-plan")
+def issues_transfer_cmd(
+    number: Annotated[int, typer.Argument(min=1, help=HELP.gh.issue_transfer_number)],
+    destination_repo: Annotated[str, typer.Argument(help=HELP.gh.issue_transfer_destination)],
+    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """Transfer an issue to another repository via gh issue transfer (#8465)."""
+    if dry_run or is_dry_run():
+        planned = plan_issue_transfer(number, destination_repo, repo=repo)
+        render_request_plan(f"Planned requests for devops gh issue transfer {number}:", planned)
+        return
+    _run_gh_passthrough(issue_transfer_args(number, destination_repo, repo=repo), max_retries=0)
+
+
 @issue_app.command("comment", help=HELP.gh.issue_comment)
 @dry_run_class("request-plan")
 def issues_comment_cmd(
@@ -1928,101 +1952,59 @@ def gh_status_cmd(
 # =============================================================================
 
 
-def _format_run_status(status: str, conclusion: str) -> str:
-    """Format workflow run status badge."""
-    upper_conclusion = conclusion.upper()
-    if upper_conclusion == "SUCCESS":
-        return "[status.ok]✓ Success[/status.ok]"
-    if upper_conclusion in {"FAILURE", "TIMED_OUT", "STARTUP_FAILURE"}:
-        return f"[status.error]✗ {conclusion}[/status.error]"
-    if status.upper() == "COMPLETED":
-        return f"[muted]{conclusion or status}[/muted]"
-    return f"[status.warn]● {status}[/status.warn]"
-
-
-def _format_runs_table_rows(runs: list[dict[str, Any]]) -> list[list[str]]:
-    """Format workflow run dictionary entries into table rows."""
-    return [
-        [
-            str(r.get("databaseId", "")),
-            str(r.get("name", "")),
-            _format_run_status(str(r.get("status", "")), str(r.get("conclusion") or "")),
-            str(r.get("headBranch", "")),
-            str(r.get("event", "")),
-            str(r.get("url", "")),
-        ]
-        for r in runs
-    ]
-
-
 @run_app.command("list", help=HELP.gh.run_list)
 @dry_run_class("request-plan")
 def runs_list_cmd(
-    limit: Annotated[int, typer.Option("--limit", "-n", help=HELP.options.limit)] = 10,
+    limit: Annotated[
+        int | None,
+        typer.Option("--limit", "-L", min=1, help="Maximum number of workflow runs to fetch"),
+    ] = None,
     branch: Annotated[str | None, typer.Option("--branch", "-b", help="Filter by branch")] = None,
+    workflow: Annotated[
+        str | None, typer.Option("--workflow", "-w", help="Filter by workflow file or name")
+    ] = None,
+    status: Annotated[
+        str | None, typer.Option("--status", "-s", help="Filter by execution status")
+    ] = None,
+    json_fields: Annotated[str | None, typer.Option("--json", help=HELP.gh.run_json_fields)] = None,
+    jq_expr: Annotated[str | None, typer.Option("--jq", "-q", help=HELP.gh.run_jq_expr)] = None,
     repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
-    output_format: Annotated[
-        TableJsonFormat,
-        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
-    ] = TableJsonFormat.TABLE,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """List recent GitHub Actions workflow runs."""
-    if output_format not in {"table", "json"}:
-        print_error(f"Unsupported format '{output_format}'. Supported formats: table, json.")
-        raise typer.Exit(1)
+    """List recent GitHub Actions workflow runs via gh run list (#8468)."""
+    from devops_cli.github.run_view import runs_list_args, runs_list_requests
 
-    target_repo = repo or _resolve_repo()
     if dry_run or is_dry_run():
-        from devops_cli.github.run_view import runs_list_requests
-
-        planned = runs_list_requests(limit=limit, branch=branch, repo=target_repo if repo else None)
-        if output_format == "json":
-            emit_serialized({"dry_run": True, "requests": [r.__dict__ for r in planned]}, "json")
-            return
-        render_request_plan(f"Plan for listing workflow runs ({target_repo})", planned)
+        planned = runs_list_requests(
+            limit=limit,
+            branch=branch,
+            workflow=workflow,
+            status=status,
+            json_fields=json_fields,
+            jq_expr=jq_expr,
+            repo=repo,
+        )
+        render_request_plan(
+            f"Plan for listing workflow runs ({repo})"
+            if repo
+            else "Plan for listing workflow runs",
+            planned,
+        )
         return
 
-    cmd = [
-        "run",
-        "list",
-        "--limit",
-        str(limit),
-        "--json",
-        "databaseId,name,status,conclusion,headBranch,event,url",
-    ]
-    if branch:
-        cmd.extend(["--branch", branch])
-    if repo:
-        cmd.extend(["--repo", target_repo])
-
-    res = run_gh(cmd, check=False)
-    if res.returncode != 0:
-        from devops_cli.security.sanitizer import mask_secrets
-
-        clean_err = mask_secrets(res.stderr.strip()[:256])
-        print_error(f"Failed to list workflow runs: {clean_err}", safe=True)
-        raise typer.Exit(res.returncode)
-
-    try:
-        runs = json.loads(res.stdout) if res.stdout.strip() else []
-    except json.JSONDecodeError:
-        runs = []
-
-    if output_format == "json":
-        from devops_cli.output import write_stream
-
-        write_stream(json.dumps(runs, indent=2) + "\n")
-        return
-
-    print_table(
-        title=f"Workflow Runs ({target_repo})",
-        columns=["Run ID", "Workflow", "Status", "Branch", "Event", "URL"],
-        rows=_format_runs_table_rows(runs),
+    cmd = runs_list_args(
+        limit=limit,
+        branch=branch,
+        workflow=workflow,
+        status=status,
+        json_fields=json_fields,
+        jq_expr=jq_expr,
+        repo=repo,
     )
+    _run_gh_passthrough(cmd)
 
 
 @run_app.command("view", help=HELP.gh.run_view)
@@ -2032,44 +2014,93 @@ def runs_view_cmd(
     log_failed: Annotated[bool, typer.Option("--log-failed", help=HELP.gh.run_log_failed)] = False,
     full_log: Annotated[bool, typer.Option("--log", help=HELP.gh.run_log)] = False,
     job: Annotated[str | None, typer.Option("--job", "-j", help=HELP.gh.run_job)] = None,
+    json_fields: Annotated[str | None, typer.Option("--json", help=HELP.gh.run_json_fields)] = None,
+    jq_expr: Annotated[str | None, typer.Option("--jq", "-q", help=HELP.gh.run_jq_expr)] = None,
+    attempt: Annotated[
+        int | None, typer.Option("--attempt", "-a", min=1, help=HELP.gh.run_attempt)
+    ] = None,
+    exit_status: Annotated[
+        bool, typer.Option("--exit-status", help=HELP.gh.run_exit_status)
+    ] = False,
     repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """View details or failure logs of a specific workflow run."""
-    from devops_cli.github.run_view import fetch_workflow_run_view, runs_view_requests
+    """View details or failure logs of a specific workflow run via gh run view (#8468)."""
+    from devops_cli.github.run_view import run_view_args, runs_view_requests
 
-    target_repo = repo or _resolve_repo()
     if dry_run or is_dry_run():
         planned = runs_view_requests(
             run_id,
             log_failed=log_failed,
             full_log=full_log,
             job=job,
-            repo=target_repo if repo else None,
+            json_fields=json_fields,
+            jq_expr=jq_expr,
+            attempt=attempt,
+            exit_status=exit_status,
+            repo=repo,
         )
         render_request_plan(f"Plan for viewing workflow run #{run_id}", planned)
         return
 
-    res = fetch_workflow_run_view(
+    cmd = run_view_args(
         run_id,
         log_failed=log_failed,
         full_log=full_log,
         job=job,
-        repo=target_repo if repo else None,
-        runner=run_gh,
+        json_fields=json_fields,
+        jq_expr=jq_expr,
+        attempt=attempt,
+        exit_status=exit_status,
+        repo=repo,
     )
-    if res.returncode != 0:
-        clean_err = res.stderr.strip()[:256]
-        print_error(f"Failed to view workflow run #{run_id}: {clean_err}", safe=True)
-        raise typer.Exit(res.returncode)
+    _run_gh_passthrough(cmd, timeout=DEFAULT_GH_RUN_LOG_TIMEOUT_SECONDS)
 
-    if res.stdout:
-        from devops_cli.output import write_stream
 
-        write_stream(res.stdout.rstrip() + "\n")
+@run_app.command("download", help=HELP.gh.run_download)
+@dry_run_class("request-plan")
+def runs_download_cmd(
+    run_id: Annotated[int | None, typer.Argument(help=HELP.gh.run_download_id)] = None,
+    name: Annotated[
+        list[str] | None, typer.Option("--name", "-n", help=HELP.gh.run_download_name)
+    ] = None,
+    pattern: Annotated[
+        list[str] | None, typer.Option("--pattern", "-p", help=HELP.gh.run_download_pattern)
+    ] = None,
+    dir_path: Annotated[
+        str | None, typer.Option("--dir", "-D", help=HELP.gh.run_download_dir)
+    ] = None,
+    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help=HELP.options.dry_run),
+    ] = False,
+) -> None:
+    """Download artifacts generated by a workflow run via gh run download (#8468)."""
+    from devops_cli.github.run_view import run_download_args, runs_download_requests
+
+    if dry_run or is_dry_run():
+        planned = runs_download_requests(
+            run_id,
+            name=name or (),
+            pattern=pattern or (),
+            dir_path=dir_path,
+            repo=repo,
+        )
+        render_request_plan("Plan for downloading workflow run artifacts", planned)
+        return
+
+    cmd = run_download_args(
+        run_id,
+        name=name or (),
+        pattern=pattern or (),
+        dir_path=dir_path,
+        repo=repo,
+    )
+    _run_gh_passthrough(cmd, timeout=DEFAULT_GH_RUN_LOG_TIMEOUT_SECONDS)
 
 
 # =============================================================================

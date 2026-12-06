@@ -178,6 +178,12 @@ def stage_jobs_selector() -> dict[str, str]:
     return {COMPONENT_LABEL: STAGE_COMPONENT}
 
 
+def otel_instance_env(name: str) -> dict[str, str]:
+    """The OpenTelemetry resource environment setting `service.instance.id` to `name` so each
+    Job writes its own collector metric stream (#8463)."""
+    return {"OTEL_RESOURCE_ATTRIBUTES": f"service.instance.id={name}"}
+
+
 def stage_job_env(repo: RepoRef, name: str, deadline: datetime) -> dict[str, str]:
     """The plain environment values of the stage Job `name`: the repository of its GitHub token,
     the name of the Job, the time at which the deadline of the Job ends, and a distinct
@@ -190,7 +196,7 @@ def stage_job_env(repo: RepoRef, name: str, deadline: datetime) -> dict[str, str
         variables[CONST_GITHUB_APP_TOKEN_REPOSITORY_SETTING]: repo.display,
         variables[CONST_ROADMAP_STAGE_JOB_SETTING]: name,
         variables[CONST_ROADMAP_STAGE_JOB_DEADLINE_SETTING]: deadline.astimezone(UTC).isoformat(),
-        "OTEL_RESOURCE_ATTRIBUTES": f"service.instance.id={name}",
+        **otel_instance_env(name),
     }
 
 
