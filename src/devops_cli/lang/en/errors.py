@@ -439,6 +439,9 @@ class MCPErrorMessages:
     not_a_devops_command: str = (
         "The MCP dispatcher runs only a devops command. '{program}' is not one."
     )
+    nul_byte_in_command: str = (
+        "The MCP dispatcher refuses a command argument that holds a NUL byte."
+    )
     integer_below_minimum: str = "Invalid value for '{name}': {value}. Must be >= {min_val}."
     integer_above_maximum: str = "Invalid value for '{name}': {value}. Must be <= {max_val}."
     unknown_provider: str = "Invalid value for 'provider': use one of {choices}."

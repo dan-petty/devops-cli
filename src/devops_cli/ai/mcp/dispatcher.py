@@ -53,8 +53,10 @@ def devops_sub_args(cmd: list[str]) -> list[str]:
     """Return the arguments after `devops` in `cmd` (`uv run devops ...` or `devops ...`).
 
     The dispatcher runs only the `devops` command line. Any other program is refused and
-    nothing starts.
+    nothing starts. An argument with a NUL byte is refused too: no process can take it.
     """
+    if any("\x00" in part for part in cmd):
+        raise ValidationError(ERRORS.mcp.nul_byte_in_command, field="cmd")
     if len(cmd) >= 3 and cmd[0] == "uv" and cmd[1] == "run" and cmd[2] == "devops":
         return cmd[3:]
     if len(cmd) >= 1 and cmd[0] == "devops":

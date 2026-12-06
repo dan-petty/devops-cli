@@ -42,6 +42,13 @@ The dispatcher SHALL return exit code 1 with a text that names the command path 
 - **WHEN** A test makes the process fake raise `OSError` with the errno of an argument list that is too long for a tool call of `devops gh pr view`.
 - **THEN** The dispatch returns exit code 1 and a text that holds `devops gh` and `OSError`.
 
+### Requirement: A NUL byte in an argument is refused before a child starts
+The dispatcher SHALL refuse a command line that holds an argument with a NUL byte by raising `ValidationError`, and no child process SHALL start.
+
+#### Scenario: A NUL byte in an argument
+- **WHEN** A test dispatches `devops gh issue view` with an argument that holds a NUL byte over the process fake.
+- **THEN** The dispatch raises `ValidationError` and the process fake records no call.
+
 ### Requirement: A failed dispatch writes no argument to a log record
 A dispatch that outlasts its timeout or does not start SHALL write one warning record that names the command path of the call and the class of the error, and no record of the dispatcher SHALL hold an argument value or the message of an error.
 

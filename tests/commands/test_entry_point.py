@@ -172,7 +172,7 @@ def test_the_child_process_of_an_mcp_call_prints_plain_output(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The dispatcher sets `DEVOPS_CLI_MCP_CALL` in the environment of its child, and that marker
-    keeps the output plain, as the `mcp_call` context did for the thread (#8518)."""
+    keeps the output plain (#8518)."""
     monkeypatch.delenv("TYPER_USE_RICH", raising=False)
     monkeypatch.setenv(CONST_MCP_CALL_ENV, "1")
 

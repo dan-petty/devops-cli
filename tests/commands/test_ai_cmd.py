@@ -955,7 +955,8 @@ def test_the_prewarm_table_reply_names_each_server_by_host_and_port(
 
     assert (
         result.exit_code,
-        "example.com:11434" in result.output,
+        "✓ example.com:11434: confirmed HTTP 200 (keep_alive=1h)"
+        in [line.strip() for line in result.output.splitlines()],
         [
             text
             for text in ("FAKE-2676-user", "FAKE-2676-query", "http://")

@@ -225,6 +225,16 @@ def test_a_command_line_that_is_not_a_devops_one_is_refused_and_nothing_runs(
         assert process_fake.calls == []
 
 
+def test_an_argument_with_a_nul_byte_is_refused_and_no_child_starts(
+    process_fake: ProcessFake,
+) -> None:
+    """`subprocess` raises `ValueError` for a NUL byte, so the dispatcher refuses it first (#8518)."""
+    with pytest.raises(ValidationError, match="NUL"):
+        SubprocessDispatcher().dispatch(["devops", "gh", "issue", "view", "a\x00b"])
+
+    assert process_fake.calls == []
+
+
 def test_the_arguments_after_devops_are_read_from_both_spellings() -> None:
     assert (
         devops_sub_args(["uv", "run", "devops", "config", "show"]),
