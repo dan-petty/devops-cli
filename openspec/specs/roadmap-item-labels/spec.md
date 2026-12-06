@@ -17,7 +17,7 @@ The roadmap store SHALL read an Item's Status, Priority, Value and Effort each f
 - **THEN** the next read gives the Item the Status `Blocked`
 
 ### Requirement: An Item is an issue with a priority label
-The roadmap store SHALL list as Items the issues of the repository, open and closed and never pull requests, that hold a `priority/*` label of the family. It SHALL list as Candidates the open issues that hold none. Neither list, nor the issues that intake reads, SHALL hold an issue whose author login is in `roadmap.skip_authors`, whose default is the bot of the Renovate App.
+The roadmap store SHALL list as Items the issues of the repository, open and closed and never pull requests, that hold a `priority/*` label of the family. It SHALL list as Candidates the open issues that hold none. Neither list, nor the issues that intake reads, SHALL hold an issue whose author login is in `roadmap.skip_authors`, whose default is the bot of the Renovate App. Neither list SHALL hold an issue whose body starts with `<!-- devops roadmap onboard -->`.
 
 #### Scenario: Items and Candidates
 - **WHEN** the repository holds an open issue with `priority/p2-medium`, a closed issue with `priority/p3-low`, an open issue with no `priority/*` label and a pull request with `priority/p1-high`
@@ -30,6 +30,10 @@ The roadmap store SHALL list as Items the issues of the repository, open and clo
 #### Scenario: The setting names the bots
 - **WHEN** `roadmap.skip_authors` holds only `another-tool[bot]`
 - **THEN** an issue of `another-tool[bot]` is no Item, and an issue of `dan-petty-renovate[bot]` or of `another-tool[bot]x` is one; with an empty list, no issue is left out for its author
+
+#### Scenario: The onboarding issue of the Service
+- **WHEN** the repository holds an open issue with `priority/p2-medium` and `status/new` whose body starts with `<!-- devops roadmap onboard -->`, and an open issue whose body starts with the same marker and holds no `priority/*` label
+- **THEN** the Items and the Candidates hold neither issue
 
 ### Requirement: A job sets a field by replacing the family's labels
 A job's write of a field SHALL remove every label of the field's family from the issue, SHALL add the label of the value, and SHALL write the issue's labels and its job record in one request. A value that is not one of the field's values SHALL raise before any write.
@@ -421,3 +425,14 @@ A record write to an issue whose block was written for another issue SHALL merge
 #### Scenario: Cache reports closed while GitHub is open
 - **WHEN** `store.issue(number)` returns a cached closed issue, `store.issue(number, fresh=True)` returns an open issue, and `clear_closed_issues` runs
 - **THEN** `clear_closed_issues` reads with `fresh=True` and sends no label removal
+
+### Requirement: The onboarding issue of the Service is no work item
+The roadmap store SHALL apply one start-of-body test to each issue that it lists: an issue whose body starts, after the leading whitespace, with `CONST_ROADMAP_ONBOARD_ISSUE_MARKER`, the text `<!-- devops roadmap onboard -->`, SHALL be no Item and no Candidate, and no selection of a roadmap row SHALL hold it. An issue whose body holds the marker after other text SHALL stay an Item or a Candidate.
+
+#### Scenario: Leading whitespace before the marker
+- **WHEN** the body of an issue starts with a blank line or with spaces and then `<!-- devops roadmap onboard -->`
+- **THEN** the Items and the Candidates hold no such issue
+
+#### Scenario: A body that quotes the marker
+- **WHEN** the body of an issue holds other text and then `<!-- devops roadmap onboard -->`, and the issue holds `priority/p2-medium`
+- **THEN** the Items hold that issue

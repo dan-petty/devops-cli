@@ -9,7 +9,7 @@ A candidate is one of two things:
 - An open issue that has no `priority/*` label. Intake takes every such issue, or only the issues named with `--issue`.
 - A new issue that does not exist yet. A caller files it with `--title` and `--body-file`. Intake labels the new issue `source/agent` when an agent files it, which is the default of `--filed-by`. A person who passes `--filed-by person` gets no such label.
 
-Intake takes no issue that a bot of `roadmap.skip_authors` opened, and does not compare a candidate with such an issue. The default is `dan-petty-renovate[bot]`, the bot of the Renovate App: its Dependency Dashboard is a tracking issue that Renovate writes again each run. No other roadmap job takes such an issue (#6038).
+Intake takes no issue that a bot of `roadmap.skip_authors` opened, and does not compare a candidate with such an issue. The default is `dan-petty-renovate[bot]`, the bot of the Renovate App: its Dependency Dashboard is a tracking issue that Renovate writes again each run. No other roadmap job takes such an issue (#6038). Intake compares no candidate with the onboarding issue of the Service. The body of that issue starts with `<!-- devops roadmap onboard -->`, and no roadmap row takes it (#8469).
 
 A text that looks like it holds a secret is refused.
 

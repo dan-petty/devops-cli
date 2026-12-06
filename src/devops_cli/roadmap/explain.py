@@ -24,10 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, NamedTuple
 
-from devops_cli.config.constants import (
-    CONST_OPENSPEC_CONFIG_PATH,
-    CONST_ROADMAP_ONBOARD_ISSUE_MARKER,
-)
+from devops_cli.config.constants import CONST_OPENSPEC_CONFIG_PATH
 from devops_cli.config.defaults import DEFAULT_ROADMAP_IMPLEMENT_LIMIT
 from devops_cli.config.settings import load_settings
 from devops_cli.git.worktree_add import read_remote_heads
@@ -57,6 +54,7 @@ from devops_cli.roadmap.stores.store import (
     ImplementResult,
     Item,
     RoadmapStore,
+    is_onboarding_issue,
 )
 
 _GIT_OPERATION: Final[str] = "roadmap.explain"
@@ -281,12 +279,11 @@ def explain_item(
 
 
 def _find_onboarding_issue(store: RoadmapStore) -> int | None:
-    """Return the first open issue number holding the onboarding marker, if any (#4664)."""
+    """Return the first open issue that `is_onboarding_issue` names, if any (#4664). The test is
+    the start-of-body test of the roadmap listing, so an issue that quotes the marker after other
+    text is no onboarding issue (#8469)."""
     for candidate in store.issues():
-        if (
-            candidate.state is GitHubState.OPEN
-            and CONST_ROADMAP_ONBOARD_ISSUE_MARKER in candidate.body
-        ):
+        if candidate.state is GitHubState.OPEN and is_onboarding_issue(candidate):
             return candidate.number
     return None
 
