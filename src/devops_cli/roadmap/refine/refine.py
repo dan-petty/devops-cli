@@ -272,6 +272,14 @@ from devops_cli.roadmap.page_fetch import (
     named_urls,
     page_fetch_configured,
 )
+from devops_cli.roadmap.post_merge_step import (
+    POST_MERGE_PERSON_CRITERION,
+    POST_RELEASE_AGENT_CRITERION,
+    PostMergeStepKind,
+    agent_release_criterion_fields,
+    agent_retention_days,
+    post_merge_step_kind,
+)
 from devops_cli.roadmap.pull_form import PLACEHOLDER_ERROR_TYPE, ReplyText, is_placeholder
 from devops_cli.roadmap.refine.refine_investigation import (
     InvestigationStopped,
@@ -453,11 +461,23 @@ class RefinementProposal(BaseModel):
 
 
 class CannotBuild(BaseModel):
-    """Structured reply returned when an item cannot be built as written, with no proposal (#7266)."""
+    """Structured reply returned when an item cannot be built as written, with no proposal (#7266).
+    `agent_command`, when non-empty, names one command an agent runs to deliver the item (#8455)."""
 
     model_config = ConfigDict(extra="forbid")
     reason: ReplyText
     evidence: ReplyText
+    agent_command: str = ""
+
+    @field_validator("agent_command")
+    @classmethod
+    def _agent_command_not_placeholder(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            return ""
+        if is_placeholder(cleaned):
+            raise PydanticCustomError(PLACEHOLDER_ERROR_TYPE, MESSAGES.roadmap.reply_placeholder)
+        return cleaned
 
 
 class RefineReply(BaseModel):
@@ -475,7 +495,7 @@ class RefineReply(BaseModel):
         if isinstance(data, RefinementProposal):
             return {"proposal": data}
         if isinstance(data, Mapping) and "proposal" not in data and "cannot_build" not in data:
-            if data and set(data) <= {"reason", "evidence"}:
+            if data and set(data) <= {"reason", "evidence", "agent_command"}:
                 return {"cannot_build": CannotBuild.model_validate(data)}
             return {"proposal": RefinementProposal.model_validate(data)}
         return data
@@ -507,6 +527,7 @@ class NextStep(StrEnum):
 
     READY = "ready"
     PERSON = "person"
+    AGENT = "agent"
     SPLIT = "split"
     BLOCKED = "blocked"
     ALTERNATIVES = "alternatives"
@@ -1905,41 +1926,9 @@ def _marked(
     return qa.model_copy(update={"answer": f"{answer} {marker}".strip()})
 
 
-_POST_MERGE_CRITERION_NAME: Final[str] = "Pending a person after the merge"
-_POST_MERGE_QUESTION_PREFIX: Final[re.Pattern[str]] = re.compile(r"\b(?:who|when)\b", re.IGNORECASE)
-_POST_MERGE_PREBUILD_WORDS: Final[re.Pattern[str]] = re.compile(
-    r"\b(?:secret|repository setting|host)\b", re.IGNORECASE
-)
-_POST_MERGE_MERGE_VERB: Final[re.Pattern[str]] = re.compile(r"\bmerg(?:e|es)\b", re.IGNORECASE)
-_POST_MERGE_TARGET: Final[re.Pattern[str]] = re.compile(
-    r"\b(?:pull request|pr|record|adr|change|draft)\b", re.IGNORECASE
-)
-_POST_RELEASE_CHECK: Final[re.Pattern[str]] = re.compile(
-    r"\b(?:confirms?|proves?|runs?|verifies?|checks?)\b", re.IGNORECASE
-)
-_POST_RELEASE_SUBJECT: Final[re.Pattern[str]] = re.compile(
-    r"\b(?:live\s+(?:proof|keys?|check)|proof|check)\b", re.IGNORECASE
-)
-_POST_RELEASE_TIMING: Final[re.Pattern[str]] = re.compile(
-    r"\bafter\s+(?:the\s+)?(?:merge\s+and\s+(?:the\s+)?)?(?:merge|release)\b", re.IGNORECASE
-)
-
-
-def _is_post_merge_person_question(question: str) -> bool:
-    """Whether a `person` question asks about post-merge delivery or post-release live proof
-    rather than a pre-build plan decision (#6445)."""
-    if _POST_MERGE_PREBUILD_WORDS.search(question):
-        return False
-    if not _POST_MERGE_QUESTION_PREFIX.search(question):
-        return False
-    if _POST_MERGE_MERGE_VERB.search(question) and _POST_MERGE_TARGET.search(question):
-        return True
-    return bool(
-        re.search(r"\bwho\b", question, re.IGNORECASE)
-        and _POST_RELEASE_CHECK.search(question)
-        and _POST_RELEASE_SUBJECT.search(question)
-        and _POST_RELEASE_TIMING.search(question)
-    )
+def _is_post_merge_person_question(question: str, answer: str = "") -> bool:
+    """Whether a `person` question converts into a post-merge/post-release criterion (#6445, #8455)."""
+    return post_merge_step_kind(question, answer) is not None
 
 
 def _verified_resolve_quote(
@@ -2056,6 +2045,73 @@ def _resolved_owner_decisions(
     return items
 
 
+def _resolved_post_merge_steps(
+    resolved: ResolvedInputs | None,
+) -> tuple[bool, list[tuple[str, str]]]:
+    has_person = False
+    agent_qas: list[tuple[str, str]] = []
+    if resolved is None:
+        return has_person, agent_qas
+    for res_entry in resolved.answers:
+        if not res_entry.is_p_step:
+            continue
+        if post_merge_step_kind(res_entry.text, res_entry.answer or "") is PostMergeStepKind.AGENT:
+            agent_qas.append((res_entry.answer or "", res_entry.text))
+        else:
+            has_person = True
+    return has_person, agent_qas
+
+
+def _classify_person_qa(
+    qa: QuestionAnswer,
+    *,
+    skipped: bool,
+    res_entry: ResolvedAnswerEntry | None,
+) -> tuple[PostMergeStepKind | None, bool]:
+    """Return `(post_merge_step_kind, is_open_person_question)` for one `person` QA."""
+    if skipped:
+        if not (res_entry and res_entry.is_p_step):
+            return None, False
+        return post_merge_step_kind(qa.question, qa.answer) or PostMergeStepKind.PERSON, False
+    step_kind = post_merge_step_kind(qa.question, qa.answer)
+    return (step_kind, False) if step_kind is not None else (None, True)
+
+
+def _append_post_merge_criteria(
+    criteria: Sequence[AcceptanceCriterion],
+    *,
+    has_person: bool,
+    agent_qas: Sequence[tuple[str, str]],
+) -> list[AcceptanceCriterion]:
+    validated_criteria = list(criteria)
+    existing = {criterion.name.strip() for criterion in validated_criteria}
+    if has_person and POST_MERGE_PERSON_CRITERION not in existing:
+        validated_criteria.append(
+            AcceptanceCriterion(
+                name=POST_MERGE_PERSON_CRITERION,
+                requirement=(
+                    "After the pull request merges, a person MUST complete the post-merge step."
+                ),
+                scenario="Post-merge person step",
+                when="the pull request is merged and released",
+                then="a person completes or confirms the post-merge check",
+            )
+        )
+    if agent_qas and POST_RELEASE_AGENT_CRITERION not in existing:
+        answer_text, question_text = agent_qas[0]
+        req, scen, when_text, then_text = agent_release_criterion_fields(answer_text, question_text)
+        validated_criteria.append(
+            AcceptanceCriterion(
+                name=POST_RELEASE_AGENT_CRITERION,
+                requirement=req,
+                scenario=scen,
+                when=when_text,
+                then=then_text,
+            )
+        )
+    return validated_criteria
+
+
 def validate_proposal(
     proposal: RefinementProposal,
     body: str,
@@ -2089,7 +2145,7 @@ def validate_proposal(
     skip_hashes = set(answered_hashes) | (
         set(resolved.answered_hashes) if resolved is not None else set()
     )
-    has_post_merge_step = bool(resolved is not None and resolved.has_p_step)
+    has_post_merge_step, agent_step_qas = _resolved_post_merge_steps(resolved)
     asked = _asked_questions(body, covers, resolved_hashes=skip_hashes)
     covers_number = len(asked) if covers is not None else None
     covers_decided = False
@@ -2109,11 +2165,18 @@ def validate_proposal(
             open_questions.append(f"{qa.question} {_MISSING_SOURCE}")
             continue
         if qa.kind == "person":
-            if q_hash in skip_hashes or raw_hash in skip_hashes:
-                has_post_merge_step = has_post_merge_step or bool(res_entry and res_entry.is_p_step)
+            step_kind, open_person = _classify_person_qa(
+                qa,
+                skipped=q_hash in skip_hashes or raw_hash in skip_hashes,
+                res_entry=res_entry,
+            )
+            if step_kind is PostMergeStepKind.AGENT:
+                agent_step_qas.append((qa.answer, qa.question))
                 continue
-            if _is_post_merge_person_question(qa.question):
+            if step_kind is PostMergeStepKind.PERSON:
                 has_post_merge_step = True
+                continue
+            if not open_person:
                 continue
             open_questions.append(f"{qa.question} {_A_PERSON_DECIDES}")
         verified_quote = _verified_resolve_quote(res_entry, qa.sources, source, sha, comments)
@@ -2151,21 +2214,11 @@ def validate_proposal(
     valid_deps = list(
         dict.fromkeys([*(dep for dep in proposal.dependencies if dep in all_known_issues), *titled])
     )
-    validated_criteria = list(proposal.acceptance_criteria)
-    if has_post_merge_step and not any(
-        criterion.name.strip() == _POST_MERGE_CRITERION_NAME for criterion in validated_criteria
-    ):
-        validated_criteria.append(
-            AcceptanceCriterion(
-                name=_POST_MERGE_CRITERION_NAME,
-                requirement=(
-                    "After the pull request merges, a person MUST complete the post-merge step."
-                ),
-                scenario="Post-merge person step",
-                when="the pull request is merged and released",
-                then="a person completes or confirms the post-merge check",
-            )
-        )
+    validated_criteria = _append_post_merge_criteria(
+        proposal.acceptance_criteria,
+        has_person=has_post_merge_step,
+        agent_qas=agent_step_qas,
+    )
 
     validated_proposal = proposal.model_copy(
         update={
@@ -3518,17 +3571,21 @@ def _settled_step_wait(item: Item, step: NextStep | None) -> WaitingItem | None:
     if step is NextStep.FAILED:
         return None if _failed_wait_restarted(item) else _settled_wait(item, step)
     if step is not None and (
-        step is NextStep.EDIT or (step is NextStep.PERSON and _is_cannot_build(item))
+        step in {NextStep.EDIT, NextStep.AGENT}
+        or (step is NextStep.PERSON and _is_cannot_build(item))
     ):
         return _settled_wait(item, step)
     return None
 
 
 def _settled_wait(item: Item, step: NextStep) -> WaitingItem:
-    """The wait that only a body edit ends: `EDIT`, `FAILED` with its failure line, or `PERSON`
-    after a cannot-build result (#7266)."""
+    """The wait that only a body edit ends: `EDIT`, `FAILED` with its failure line, `AGENT` with
+    its command, or `PERSON` after a cannot-build result (#7266, #8455)."""
     if step is NextStep.FAILED:
         return WaitingItem(item, step, (_recorded_failure(item),))
+    if step is NextStep.AGENT:
+        cmd = item.job_record.get(RefineRecordKey.AGENT_COMMAND)
+        return WaitingItem(item, step, (cmd,) if cmd else ())
     if step is NextStep.PERSON and _is_cannot_build(item):
         return WaitingItem(item, step, (MESSAGES.roadmap.refine_cannot_build_wait,))
     return WaitingItem(item, step, ())
@@ -4746,11 +4803,24 @@ def _cannot_build_refined(
     seen_body_hash, seen_section_hash = body_hashes(current_body)
     clean_reason = sanitize_text(_joined(cannot_build.reason), allowed_urls)
     clean_evidence = sanitize_text(_joined(cannot_build.evidence), allowed_urls)
-    comment = MESSAGES.roadmap.refine_cannot_build_comment.format(
-        marker=CONST_ROADMAP_REFINE_COMMENT_MARKER,
-        reason=clean_reason,
-        evidence=clean_evidence,
-    )
+    if cannot_build.agent_command:
+        clean_command = sanitize_text(cannot_build.agent_command, allowed_urls)
+        comment = MESSAGES.roadmap.refine_agent_command_comment.format(
+            marker=CONST_ROADMAP_REFINE_COMMENT_MARKER,
+            command=clean_command,
+            reason=clean_reason,
+            evidence=clean_evidence,
+        )
+        step = NextStep.AGENT
+        details: tuple[str, ...] = (clean_command, clean_reason)
+    else:
+        comment = MESSAGES.roadmap.refine_cannot_build_comment.format(
+            marker=CONST_ROADMAP_REFINE_COMMENT_MARKER,
+            reason=clean_reason,
+            evidence=clean_evidence,
+        )
+        step = NextStep.PERSON
+        details = (clean_reason, clean_evidence)
     return RefinedItem(
         item=item,
         proposal=RefinementProposal(problem_statement="", existing_tool=""),
@@ -4761,8 +4831,8 @@ def _cannot_build_refined(
         new_body=current_body,
         body_hash=seen_body_hash,
         section_hash=seen_section_hash,
-        next_step=NextStep.PERSON,
-        step_details=(clean_reason, clean_evidence),
+        next_step=step,
+        step_details=details,
         read_body_hash=hash_text(current_body),
         read_at=read_at,
         context_before=getattr(ctx, "before", 0),
@@ -6246,6 +6316,32 @@ def _deferrals_text(refs: Sequence[_DeferredRef | int]) -> str:
     return ",".join(ref.token() if isinstance(ref, _DeferredRef) else str(ref) for ref in refs)
 
 
+def _cannot_build_marks(r: RefinedItem) -> JobRecord:
+    """Marks recording either a plain `cannot_build` wait or a one-command `agent` step (#8455)."""
+    existing = r.item.job_record
+    if r.cannot_build is not None and r.cannot_build.agent_command:
+        marks: JobRecord = {
+            RefineRecordKey.AGENT_COMMAND: r.cannot_build.agent_command,
+            RefineRecordKey.AGENT_LATEST_START: (
+                r.read_at + timedelta(days=agent_retention_days(r.cannot_build.agent_command))
+            )
+            .date()
+            .isoformat(),
+        }
+        if RefineRecordKey.CANNOT_BUILD in existing:
+            marks[RefineRecordKey.CANNOT_BUILD] = None
+        return marks
+    marks = {}
+    if r.cannot_build is not None:
+        marks[RefineRecordKey.CANNOT_BUILD] = "true"
+    elif RefineRecordKey.CANNOT_BUILD in existing:
+        marks[RefineRecordKey.CANNOT_BUILD] = None
+    for key in (RefineRecordKey.AGENT_COMMAND, RefineRecordKey.AGENT_LATEST_START):
+        if key in existing:
+            marks[key] = None
+    return marks
+
+
 def _refine_marks(
     r: RefinedItem, deferred: Sequence[_DeferredRef | int], section_hash: str | None
 ) -> JobRecord:
@@ -6282,10 +6378,7 @@ def _refine_marks(
         marks[RefineRecordKey.REPEATED_AT] = None
     if r.judge is not None or RefineRecordKey.JUDGE in r.item.job_record:
         marks[RefineRecordKey.JUDGE] = r.judge.value if r.judge is not None else None
-    if r.cannot_build is not None:
-        marks[RefineRecordKey.CANNOT_BUILD] = "true"
-    elif RefineRecordKey.CANNOT_BUILD in r.item.job_record:
-        marks[RefineRecordKey.CANNOT_BUILD] = None
+    marks.update(_cannot_build_marks(r))
     if r.release_tag is not None or RefineRecordKey.RELEASE_TAG in r.item.job_record:
         marks[RefineRecordKey.RELEASE_TAG] = r.release_tag
     if deferred:
@@ -6342,7 +6435,10 @@ def _apply_refined(
     section_hash = body_hashes(body)[1]
     marks = _refine_marks(r, deferred, section_hash)
     body_to_write = None if r.cannot_build is not None else body
-    result_name = _CANNOT_BUILD_RESULT if r.cannot_build is not None else r.next_step.value
+    one_cmd_agent = r.cannot_build is not None and bool(r.cannot_build.agent_command)
+    result_name = (
+        r.next_step.value if one_cmd_agent or r.cannot_build is None else _CANNOT_BUILD_RESULT
+    )
 
     # Status change & marks: a Ready item refine finds not ready goes back to New (#1515), unless
     # a person set the label (#2951, ADR 0042).
@@ -6497,7 +6593,7 @@ def _log_attempt(
         outcome, failure, names = _ATTEMPT_ERROR, result.failure_class, None
     elif write_failure is not None:
         outcome, failure, names = _ATTEMPT_ERROR, write_failure, None
-    elif result.cannot_build is not None:
+    elif result.cannot_build is not None and not result.cannot_build.agent_command:
         outcome, failure, names = _CANNOT_BUILD_RESULT, None, None
     else:
         outcome = result.next_step.value

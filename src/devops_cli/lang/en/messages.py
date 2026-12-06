@@ -3051,6 +3051,12 @@ class RoadmapMessages:
         "Reason: {reason}\n\n"
         "Evidence: {evidence}"
     )
+    refine_agent_command_comment: str = (
+        "{marker}\n"
+        "Next step: an agent runs `{command}` to complete this item.\n\n"
+        "Reason: {reason}\n\n"
+        "Evidence: {evidence}"
+    )
     refine_cannot_build_wait: str = (
         "This item cannot be built as written. A body edit makes refine try again."
     )
@@ -3078,6 +3084,7 @@ class RoadmapMessages:
     refine_left_waits: dict[str, str] = field(
         default_factory=lambda: {
             "person": "The item waits on a person. {details}",
+            "agent": "The item waits on an agent. {details}",
             "split": "The item waits for an agent to split it. {details}",
             "blocked": "The item waits for {details} to close.",
             "edit": "The item waits for a body edit. {details}",
@@ -3160,6 +3167,7 @@ class RoadmapMessages:
         default_factory=lambda: {
             "ready": "## Refined to Ready",
             "person": "## Waiting on a person",
+            "agent": "## Waiting on an agent",
             "split": "## Split proposed",
             "blocked": "## Blocked by open items",
             "edit": "## Waiting on a body edit",
@@ -4416,6 +4424,7 @@ class RoadmapMessages:
             "queue": "The stage job waits for deliveries",
             "stale_change": "Active change folders whose issue is not an open item",
             "digest": "Image digests that Argo CD has not rolled",
+            "agent": "Agent live proofs and one-command items",
             "person": "Pull requests of people and agents",
             "owner": "Open owner questions",
         }
@@ -4467,6 +4476,7 @@ class RoadmapMessages:
                 "The image digests of the Application {application} are not read: the read "
                 "needs the cluster ({error})"
             ),
+            "agent": "{title}: run `{command}` before {latest_start}",
         }
     )
     inbox_clears: dict[str, str] = field(
@@ -4522,6 +4532,10 @@ class RoadmapMessages:
                 "`devops roadmap explain {number} --repo {repo}` says what it waits for."
             ),
             "digest": "devops argo cd applications get {application}",
+            "agent": (
+                "Run `{command}`, then post one comment on #{number} (--repo {repo}) holding "
+                "`{marker}` with the result."
+            ),
             "claim": "devops roadmap release {number} --repo {repo} --confirm",
             "labels": "devops gh label sync --repo {repo}",
             "queue": (

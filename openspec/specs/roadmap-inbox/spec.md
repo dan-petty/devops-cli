@@ -342,3 +342,10 @@ The stale-change read SHALL send at most one GitHub request for each repository 
 #### Scenario: A dry run
 - **WHEN** `devops roadmap inbox --dry-run` runs for one repository
 - **THEN** The reads that it lists hold one read of the entries of `openspec/changes/`, and it lists no write
+
+### Requirement: Agent inbox class lists open agent items and due plan bullets
+The `agent` inbox class (`InboxKind.AGENT`) SHALL list each open item holding `refine.next_step=agent` with its item number, `refine.agent_command`, and `refine.agent_latest_start`, and SHALL list each `Pending an agent:` bullet of a plan archived within 30 days whose item has no comment holding `<!-- devops-roadmap-agent-result -->`. It SHALL read comments ONLY for the items of archived plans holding a `Pending an agent:` bullet.
+
+#### Scenario: Open agent item and due plan bullet
+- **WHEN** `read_inbox` runs against an open `agent` item and a plan archive containing a 3-day-old `Pending an agent:` plan without `<!-- devops-roadmap-agent-result -->`, one with that marker, and a 31-day-old plan
+- **THEN** `InboxKind.AGENT` lists the 3-day-old due plan bullet and the open `agent` item, omits the completed and 31-day-old plans, and reads comments only for the 3-day-old plans carrying `Pending an agent:`

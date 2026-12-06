@@ -17,11 +17,15 @@ from devops_cli.commands.roadmap_shared import (
     _refuse,
     _target,
 )
-from devops_cli.config.constants import CONST_OUTPUT_FORMAT_TABLE
+from devops_cli.config.constants import (
+    CONST_OPENSPEC_CHANGES_DIR,
+    CONST_OUTPUT_FORMAT_TABLE,
+)
 from devops_cli.config.defaults import DEFAULT_LOG_TAIL_LINES
-from devops_cli.core.repo import find_repo_root
+from devops_cli.core.repo import find_repo_root, get_repo_origin_name
 from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.exceptions.config import ConfigurationError
+from devops_cli.github.repo_ref import RepoRef
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import (
     print_error,
@@ -171,9 +175,24 @@ def inbox_cmd(
                 draft_days=settings.roadmap.inbox.draft_days,
                 wait_days=settings.roadmap.inbox.wait_days,
                 cluster_lines=cluster_lines if position == 0 else (),
+                archive_dir=_local_archive_dir(target),
             )
         emit_inbox_counts(inbox, repo=target)
         write_stdout(render_inbox(inbox, repo=target, kinds=kinds) + "\n")
+
+
+def _local_archive_dir(repo: str) -> Path | None:
+    """Return local `openspec/changes/archive` only when CWD belongs to `repo` (#8455)."""
+    origin = get_repo_origin_name(Path.cwd())
+    if not origin:
+        return None
+    try:
+        if RepoRef(origin) != RepoRef(repo):
+            return None
+    except ValueError:
+        return None
+    archive_dir = find_repo_root(Path.cwd()) / CONST_OPENSPEC_CHANGES_DIR / "archive"
+    return archive_dir if archive_dir.is_dir() else None
 
 
 def _inbox_repos(repo: str | None, configured: Sequence[str]) -> list[str]:

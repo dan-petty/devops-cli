@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -20,7 +21,14 @@ from devops_cli.exceptions.git import GitHubFileNotFoundError
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.body_hash import hash_text
 from devops_cli.roadmap.failure import FailureClass
-from devops_cli.roadmap.inbox import Inbox, InboxKind, InboxLine, read_inbox, render_inbox
+from devops_cli.roadmap.inbox import (
+    Inbox,
+    InboxKind,
+    InboxLine,
+    _due_plan_agent_entries,
+    read_inbox,
+    render_inbox,
+)
 from devops_cli.roadmap.intake.intake_flag import DuplicateFlag
 from devops_cli.roadmap.stores.store import (
     GitHubState,
@@ -1027,3 +1035,94 @@ def test_the_stale_change_class_comes_after_the_queue_and_before_the_digest() ->
     kinds = list(InboxKind)
     queue = kinds.index(InboxKind.QUEUE)
     assert kinds[queue + 1 : queue + 3] == [InboxKind.STALE_CHANGE, InboxKind.DIGEST]
+
+
+# ── The agent live-proof and one-command class (#8455) ────────────────────────
+
+
+def test_agent_inbox_class_lists_open_agent_items_and_due_plan_bullets_with_limited_comment_reads(
+    store: InMemoryRoadmapStore,
+    tmp_path: Path,
+) -> None:
+    open_agent = _item(
+        store,
+        "Run inbox command",
+        marks={
+            RefineRecordKey.NEXT_STEP: "agent",
+            RefineRecordKey.AGENT_COMMAND: "uv run devops roadmap inbox --kind agent",
+            RefineRecordKey.AGENT_LATEST_START: "2026-12-20",
+        },
+        updated_at=_ago(days=1),
+    )
+    due_item = _item(store, "Due archived check", state=GitHubState.CLOSED)
+    done_item = _item(store, "Already reported check", state=GitHubState.CLOSED)
+    old_item = _item(store, "Expired archived check", state=GitHubState.CLOSED)
+    plain_item = _item(store, "Plain archived plan", state=GitHubState.CLOSED)
+    store.seed_comment(done_item, "Done.\n<!-- devops-roadmap-agent-result -->\n")
+
+    archive_dir = tmp_path / "archive"
+    due_date = (NOW - timedelta(days=3)).date().isoformat()
+    old_date = (NOW - timedelta(days=31)).date().isoformat()
+    for name, text in (
+        (f"{due_date}-{due_item}-due", "- Pending an agent: run `devops k8s browser-check`."),
+        (f"{due_date}-{done_item}-done", "- Pending an agent: run `devops prometheus query`."),
+        (f"{old_date}-{old_item}-old", "- Pending an agent: run `devops k8s logs`."),
+        (f"{due_date}-{plain_item}-plain", "- [x] 1.1 Only normal tasks."),
+    ):
+        folder = archive_dir / name
+        folder.mkdir(parents=True)
+        (folder / "tasks.md").write_text(text, encoding="utf-8")
+
+    comment_reads: list[int] = []
+    orig_comments_on = store.comments_on
+
+    def _counting_comments_on(number: int) -> Any:
+        comment_reads.append(number)
+        return orig_comments_on(number)
+
+    store.comments_on = _counting_comments_on  # type: ignore[method-assign]
+
+    inbox = read_inbox(
+        store,
+        repo=REPO,
+        now=NOW,
+        planned_limit=20,
+        draft_days=7,
+        wait_days=7,
+        archive_dir=archive_dir,
+    )
+    lines = _lines(inbox, InboxKind.AGENT)
+    expected_latest = ((NOW - timedelta(days=3)).date() + timedelta(days=30)).isoformat()
+
+    assert set(comment_reads) == {due_item, done_item}
+    assert [(line.number, line.item) for line in lines] == [
+        (due_item, due_item),
+        (open_agent, open_agent),
+    ]
+    assert "devops k8s browser-check" in lines[0].subject
+    assert expected_latest in lines[0].subject
+    assert "<!-- devops-roadmap-agent-result -->" in lines[0].clear
+    assert "uv run devops roadmap inbox --kind agent" in lines[1].subject
+    assert "2026-12-20" in lines[1].subject
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Pending an agent: run `devops k8s logs`.",
+        "- Pending an agent: run `devops k8s logs`.",
+        "- [ ] Pending an agent: run `devops k8s logs`.",
+        "  [x] Pending an agent: run `devops k8s logs`.",
+    ],
+)
+def test_the_inbox_reads_a_pending_agent_line_with_or_without_a_list_mark(
+    tmp_path: Path, line: str
+) -> None:
+    """The archived plans hold the bare `Pending an agent:` form too (#8455)."""
+    folder = tmp_path / f"{NOW.date().isoformat()}-77-plan"
+    folder.mkdir()
+    (folder / "tasks.md").write_text(f"- [x] 1.1 Done.\n{line}\n", encoding="utf-8")
+
+    entries = _due_plan_agent_entries(tmp_path, NOW.date())
+
+    assert [(issue, text) for _, issue, text in entries] == [(77, "run `devops k8s logs`.")]

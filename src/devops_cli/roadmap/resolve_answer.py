@@ -44,6 +44,7 @@ from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.agent_run import ToolOutcome
 from devops_cli.roadmap.body_hash import hash_text
 from devops_cli.roadmap.owner_question import OwnerQuestion, QuestionOption
+from devops_cli.roadmap.post_merge_step import post_merge_criterion_text
 from devops_cli.roadmap.refine.refine_investigation import InvestigationTools
 from devops_cli.roadmap.resolve import (
     ClassifiedQuestion,
@@ -72,10 +73,6 @@ _PERSON_ACTOR: Final[re.Pattern[str]] = re.compile(
     r"\b(?:a|the)\s+(?:person|owner|maintainer)\b", re.IGNORECASE
 )
 _SENTENCE_END: Final[re.Pattern[str]] = re.compile(r"(?<=[.!?])\s+|\n+")
-_PERSON_STEP_PREFIX: Final[re.Pattern[str]] = re.compile(
-    r"^pending\s+(?:a\s+)?person(?:\s+after\s+the\s+merge)?\s*:\s*", re.IGNORECASE
-)
-_POST_MERGE_CRITERION: Final[str] = "Pending a person after the merge"
 
 
 class AnswerClass(StrEnum):
@@ -343,7 +340,7 @@ def _kept(
 
 
 def _criterion(text: str) -> str:
-    return f"{_POST_MERGE_CRITERION}: {_PERSON_STEP_PREFIX.sub('', text).strip()}"
+    return post_merge_criterion_text(text)
 
 
 def _frame(item: Item, entry: AnswerEntry) -> OwnerQuestion:
