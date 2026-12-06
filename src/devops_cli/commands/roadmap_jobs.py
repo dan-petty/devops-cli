@@ -176,43 +176,47 @@ def _intake(
     started_at = datetime.now(UTC)
     started_mono = clock.monotonic()
     timing = IntakeTiming()
-    with _exit_on_failure("Could not plan intake"):
-        # Counts from here the requests the identity's ledger paces, gh's and the session's.
-        meter = SpendMeter()
-        target = _target(repo)
-        store = roadmap_store.get_roadmap_store(target, listing=intake_listing(full=full))
-        plan = plan_intake(
-            store,
-            repo=target,
-            model=meter.model(build_intake_model()),
-            ref=ref,
-            issues=issues,
-            new=new,
-            limit=limit,
-            timing=timing,
-        )
-    if not confirm:
-        plan = replace(plan, spend=meter.spend())
-    write_stdout(render_intake(plan, repo=target))
-    if not plan.has_writes:
-        _record_intake_timing(timing_json, timing, started_mono, started_at)
-        if new is not None and confirm and any(d.outcome is Outcome.SKIP for d in plan.decisions):
-            raise typer.Exit(1)
-        return
-    if not confirm:
-        _record_intake_timing(timing_json, timing, started_mono, started_at)
-        print_info(MESSAGES.roadmap.intake_preview)
-        return
+    try:
+        with _exit_on_failure("Could not plan intake"):
+            # Counts from here the requests the identity's ledger paces, gh's and the session's.
+            meter = SpendMeter()
+            target = _target(repo)
+            store = roadmap_store.get_roadmap_store(target, listing=intake_listing(full=full))
+            plan = plan_intake(
+                store,
+                repo=target,
+                model=meter.model(build_intake_model()),
+                ref=ref,
+                issues=issues,
+                new=new,
+                limit=limit,
+                timing=timing,
+            )
+        if not confirm:
+            plan = replace(plan, spend=meter.spend())
+        write_stdout(render_intake(plan, repo=target))
+        if not plan.has_writes:
+            if (
+                new is not None
+                and confirm
+                and any(d.outcome is Outcome.SKIP for d in plan.decisions)
+            ):
+                raise typer.Exit(1)
+            return
+        if not confirm:
+            print_info(MESSAGES.roadmap.intake_preview)
+            return
 
-    def _print_filed(number: int) -> None:
-        print_info(MESSAGES.roadmap.intake_filed.format(number=number))
+        def _print_filed(number: int) -> None:
+            print_info(MESSAGES.roadmap.intake_filed.format(number=number))
 
-    with _exit_on_failure("Intake stopped part-way; run it again to finish"):
-        applied = apply_intake(store, plan, repo=target, timing=timing, on_filed=_print_filed)
-    _record_intake_timing(timing_json, timing, started_mono, started_at)
-    print_success(MESSAGES.roadmap.intake_applied.format(placed=applied.placed))
-    with _exit_on_failure("Intake finished with candidates it could not write"):
-        raise_for_failed_placements(applied)
+        with _exit_on_failure("Intake stopped part-way; run it again to finish"):
+            applied = apply_intake(store, plan, repo=target, timing=timing, on_filed=_print_filed)
+        print_success(MESSAGES.roadmap.intake_applied.format(placed=applied.placed))
+        with _exit_on_failure("Intake finished with candidates it could not write"):
+            raise_for_failed_placements(applied)
+    finally:
+        _record_intake_timing(timing_json, timing, started_mono, started_at)
 
 
 @dry_run_class("request-plan")

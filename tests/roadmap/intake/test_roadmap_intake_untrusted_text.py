@@ -109,7 +109,7 @@ def test_the_model_sees_the_candidate_as_json_data_under_the_intake_prompt() -> 
         asked: list[tuple[str, str]] = field(default_factory=list)
 
         def chat_structured(
-            self, system: str, prompt: str, schema: type[ModelProposal]
+            self, system: str, prompt: str, schema: type[ModelProposal], **_: object
         ) -> ModelProposal:
             self.asked.append((system, prompt))
             return schema.model_validate(DEFAULT_PROPOSAL)

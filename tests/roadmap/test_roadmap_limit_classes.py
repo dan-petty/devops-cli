@@ -648,6 +648,22 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "the age from which the inbox marks a wait; roadmap.inbox.wait_days",
     ),
     "DEFAULT_ROADMAP_INTAKE_INTERVAL_MINUTES": ("other", "a schedule"),
+    "DEFAULT_ROADMAP_INTAKE_CALL_TIMEOUT_S": (
+        "setting",
+        "per-call timeout for an intake proposal request; roadmap.intake.call_timeout_s",
+    ),
+    "DEFAULT_ROADMAP_INTAKE_MAX_ATTEMPTS": (
+        "setting",
+        "maximum attempts on retryable 5xx in intake; roadmap.intake.max_attempts",
+    ),
+    "DEFAULT_ROADMAP_INTAKE_BACKOFF_S": (
+        "setting",
+        "backoff delay between retryable 5xx attempts in intake; roadmap.intake.backoff_s",
+    ),
+    "DEFAULT_ROADMAP_INTAKE_TOTAL_TIMEOUT_S": (
+        "setting",
+        "time budget of the model calls of one issue in intake; roadmap.intake.total_timeout_s",
+    ),
     "CONST_ROADMAP_JEV_TIMEOUT_SECONDS": (
         "kept",
         "the wait for one Jev request; a stuck call falls back to the triage model",

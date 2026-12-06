@@ -22,20 +22,25 @@ from functools import cached_property
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, create_model
+from tenacity import Retrying, retry_if_exception, stop_after_attempt, wait_fixed
 
+from devops_cli.ai.client.models import AIClientError, StructuredOutputValidationError
+from devops_cli.ai.retries import is_retryable_status_code
 from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.constants import (
     CONST_AI_GATEWAY_PROVIDER,
     CONST_ROADMAP_MODEL_PRIORITIES,
     CONST_ROADMAP_SIZE_OPTIONS,
 )
-from devops_cli.config.settings import AIConfig
+from devops_cli.config.settings import AIConfig, RoadmapIntakeConfig
+from devops_cli.core import clock
+from devops_cli.exceptions import RoadmapTimeBudgetError
 from devops_cli.exceptions.ai import ModelGatewayUnreachableError
 from devops_cli.exceptions.base import DevOpsCLIError
+from devops_cli.roadmap.time_budget import TimeBudget
 
 # The prompt in `ai/tasks/` that tells the model what to return.
 _SYSTEM_PROMPT = "roadmap_intake_system.md"
-_NOTHING_WRITTEN = "intake wrote nothing"
 # The fields of a request that the user message of the triage model does not carry.
 _NOT_SENT = frozenset({"needs_type", "type_notes"})
 
@@ -180,8 +185,23 @@ class ProposalClient(Protocol):
     """What intake needs of `LLMClient`."""
 
     def chat_structured(
-        self, system: str, prompt: str, schema: type[ModelProposal]
+        self,
+        system: str,
+        prompt: str,
+        schema: type[ModelProposal],
+        *,
+        timeout: float | None = None,
     ) -> ModelProposal: ...
+
+
+def _is_retryable_propose_error(exc: BaseException) -> bool:
+    """Retry non-timeout `AIClientError` replies carrying a retryable HTTP 5xx/transient status."""
+    return (
+        isinstance(exc, AIClientError)
+        and not exc.timed_out
+        and exc.status is not None
+        and is_retryable_status_code(exc.status)
+    )
 
 
 # A model call that fails: the embedder's `EmbeddingsError` and the client's `LLMInferenceError`
@@ -210,11 +230,18 @@ class GatewayIntakeModel:
         api_key: str | None = None,
         embedder: Embedder | None = None,
         client: ProposalClient | None = None,
+        config: RoadmapIntakeConfig | None = None,
     ) -> None:
         self._ai = ai
         self._api_key = api_key
         self._given_embedder = embedder
         self._given_client = client
+        self._config = config or RoadmapIntakeConfig()
+        self._budget = self._new_budget()
+
+    def _new_budget(self) -> TimeBudget:
+        """A budget of `total_timeout_s` that starts now: one issue's share of a round (#8395)."""
+        return TimeBudget.start(self._config.total_timeout_s, "roadmap.intake.total_timeout_s")
 
     @property
     def gateway(self) -> str:
@@ -242,27 +269,62 @@ class GatewayIntakeModel:
         )
 
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
-        """Embed `texts` with the `embedding` task's model."""
+        """Embed `texts` with the `embedding` task's model.
+
+        The embed call opens a round, so it starts the budget of the first proposal.
+        """
+        self._budget = self._new_budget()
         try:
             return self._embedder.embed_texts(list(texts))
         except _FAILED_CALL as exc:
             raise ModelGatewayUnreachableError(
-                self.gateway, exc, consequence=_NOTHING_WRITTEN
+                self.gateway, exc, consequence="the embed phase wrote nothing"
             ) from exc
 
-    def propose(self, request: ProposalRequest) -> ModelProposal:
-        """Ask the `intake` task's model for its proposal."""
-        from devops_cli.ai.client.models import StructuredOutputValidationError
+    def _call_propose(self, system: str, prompt: str, schema: type[ModelProposal]) -> ModelProposal:
+        self._budget.raise_if_spent("propose")
+        return self._client.chat_structured(
+            system, prompt, schema, timeout=self._config.call_timeout_s
+        )
 
+    def propose(self, request: ProposalRequest) -> ModelProposal:
+        """Ask the `intake` task's model for its proposal.
+
+        The budget of `total_timeout_s` bounds one candidate: the next candidate of the round gets
+        a new budget when this call ends, so a round of many candidates does not run out (#8395).
+        """
         try:
-            return self._client.chat_structured(
-                intake_system_prompt(), request.as_json(), proposal_schema(request.types)
+            return self._propose_within_budget(request)
+        finally:
+            self._budget = self._new_budget()
+
+    def _propose_within_budget(self, request: ProposalRequest) -> ModelProposal:
+        system = intake_system_prompt()
+        prompt = request.as_json()
+        schema = proposal_schema(request.types)
+        try:
+            retrying = Retrying(
+                stop=stop_after_attempt(self._config.max_attempts),
+                wait=wait_fixed(self._config.backoff_s),
+                retry=retry_if_exception(_is_retryable_propose_error),
+                sleep=clock.sleep,
+                reraise=True,
             )
+            return retrying(self._call_propose, system, prompt, schema)
         except StructuredOutputValidationError as exc:
             raise UnusableProposalError(str(exc)[:300]) from exc
+        except RoadmapTimeBudgetError:
+            raise
         except _FAILED_CALL as exc:
+            status_note = (
+                f" (HTTP {exc.status})"
+                if isinstance(exc, AIClientError) and exc.status is not None
+                else ""
+            )
             raise ModelGatewayUnreachableError(
-                self.gateway, exc, consequence=_NOTHING_WRITTEN
+                self.gateway,
+                exc,
+                consequence=f"the propose phase wrote nothing{status_note}",
             ) from exc
 
 
@@ -274,7 +336,9 @@ def build_intake_model() -> IntakeModel:
     from devops_cli.roadmap.decision_point import Mode
 
     settings = load_settings()
-    gateway = GatewayIntakeModel(settings.ai, api_key=get_ai_api_key(settings))
+    gateway = GatewayIntakeModel(
+        settings.ai, api_key=get_ai_api_key(settings), config=settings.roadmap.intake
+    )
     mode = Mode(settings.roadmap.decisions.get("intake.proposal", Mode.OFF))
     if mode is Mode.SHADOW:
         from devops_cli.roadmap.intake.intake_jev_shadow import ShadowIntakeModel

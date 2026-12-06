@@ -958,6 +958,11 @@ DEFAULT_REVIEW_INTAKE_TITLE_CHARS: int = 200
 # The minutes between two runs of a row are prime numbers (#2965): no two rows keep the same
 # poll tick for long, and no row lands on a multiple of 5 minutes.
 DEFAULT_ROADMAP_INTAKE_INTERVAL_MINUTES: int = 29
+# Call bound, 5xx retry attempts, backoff wait and time budget of one issue for `devops roadmap intake` (#8395).
+DEFAULT_ROADMAP_INTAKE_CALL_TIMEOUT_S: int = 45
+DEFAULT_ROADMAP_INTAKE_MAX_ATTEMPTS: int = 2
+DEFAULT_ROADMAP_INTAKE_BACKOFF_S: int = 2
+DEFAULT_ROADMAP_INTAKE_TOTAL_TIMEOUT_S: int = 120
 DEFAULT_ROADMAP_INBOX_DRAFT_DAYS: int = 7
 DEFAULT_ROADMAP_INBOX_WAIT_DAYS: int = 7
 DEFAULT_ROADMAP_STALL_HOURS: int = 24
