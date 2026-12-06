@@ -16,6 +16,7 @@ from devops_cli.roadmap.job_result import (
     SUCCESS_RESULTS,
     CodeReviewResult,
     GradeCheckResult,
+    InfraApplyResult,
     JevResult,
     RoadmapJob,
     job_lines_to_stderr,
@@ -140,6 +141,7 @@ def test_each_intended_result_is_a_result_of_its_job() -> None:
         RoadmapJob.JEV: {result.value for result in JevResult},
         RoadmapJob.CODE_REVIEW: {result.value for result in CodeReviewResult},
         RoadmapJob.GRADE_CHECK: {result.value for result in GradeCheckResult},
+        RoadmapJob.INFRA_APPLY: {result.value for result in InfraApplyResult},
     }
     if RetitleResult is not None and hasattr(RoadmapJob, "RETITLE"):
         results[RoadmapJob.RETITLE] = {result.value for result in RetitleResult}
@@ -147,6 +149,12 @@ def test_each_intended_result_is_a_result_of_its_job() -> None:
     assert {job: SUCCESS_RESULTS[job] <= results[job] for job in RoadmapJob} == dict.fromkeys(
         RoadmapJob, True
     )
+
+
+def test_infra_apply_result_enum_holds_applied_and_failed() -> None:
+    """`RoadmapJob.INFRA_APPLY` and `InfraApplyResult` hold the infra apply outcomes (#8500)."""
+    assert RoadmapJob.INFRA_APPLY.value == "infra_apply"
+    assert {result.value for result in InfraApplyResult} == {"applied", "failed"}
 
 
 # The next steps of refine that are no wait: the job failed (`retry`, `failed`), or refine changes
