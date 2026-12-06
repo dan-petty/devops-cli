@@ -114,18 +114,13 @@ def test_runs_list_json_dry_run_output(
     no_external_calls: None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Criterion 3: --format json produces dry_run: true and requests."""
+    """Dry-run of `gh run list --json` prints the planned `gh run list` request."""
     monkeypatch.setattr(
         "devops_cli.core.repo.get_repo_origin_name", lambda *args, **kwargs: "dan-petty/devops-cli"
     )
-    res = cli("gh", "run", "list", "--dry-run", "--format", "json")
+    res = cli("gh", "run", "list", "--dry-run", "--json", "databaseId")
     assert res.exit_code == 0, res.output
-    data = json.loads(res.output)
-    assert data["dry_run"] is True
-    assert "requests" in data
-    assert len(data["requests"]) == 1
-    req = data["requests"][0]
-    assert req["argv"][:3] == ["gh", "run", "list"]
+    assert "gh run list --json databaseId" in " ".join(res.output.split())
 
 
 def test_survey_json_dry_run_output(
@@ -362,6 +357,6 @@ def test_additional_branch_coverage_for_dry_run_commands(
     )
     assert "issue" in built_cmd
 
-    res_json = cli("gh", "run", "list", "--format", "json", "--dry-run", "-R", "owner/repo")
+    res_json = cli("gh", "run", "list", "--json", "databaseId", "--dry-run", "-R", "owner/repo")
     assert res_json.exit_code == 0
-    assert '"dry_run": true' in res_json.output
+    assert "gh run list --json databaseId --repo owner/repo" in " ".join(res_json.output.split())

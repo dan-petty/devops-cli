@@ -64,6 +64,7 @@ from devops_cli.k8s.cluster_job import (
     JobTemplate,
     TemplateName,
     job_name,
+    otel_instance_env,
     phase_containers,
     repository_label,
     runner_job_name,
@@ -143,16 +144,15 @@ def _new_name(template: JobTemplate, repo: str | None, item: int | None) -> str:
     return job_name(template=template)
 
 
-def _stage_env(
+def _job_env(
     template: JobTemplate, repo: str | None, name: str, cronjob: Mapping[str, Any]
 ) -> dict[str, str]:
-    """The environment of a stage Job: the repository of its token, its name and the end of the
-    deadline of its template from now. The deadline counts from the start of the Job, which comes
-    after now, so the Job ends its work before its deadline. Empty for any other Job."""
-    if template != STAGE_TEMPLATE or repo is None:
-        return {}
-    seconds = cronjob["spec"]["jobTemplate"]["spec"]["activeDeadlineSeconds"]
-    return stage_job_env(RepoRef(repo), name, datetime.now(UTC) + timedelta(seconds=seconds))
+    """Per-Job environment values: its unique `service.instance.id` (#8463), plus the repository,
+    Job name, and template deadline when running the stage template (#5483)."""
+    if template == STAGE_TEMPLATE and repo is not None:
+        seconds = cronjob["spec"]["jobTemplate"]["spec"]["activeDeadlineSeconds"]
+        return stage_job_env(RepoRef(repo), name, datetime.now(UTC) + timedelta(seconds=seconds))
+    return otel_instance_env(name)
 
 
 def _selector(labels: Mapping[str, str]) -> str:
@@ -464,7 +464,7 @@ def execute_job(
             MESSAGES.k8s.job_runner_running.format(repo=repo, names=", ".join(running))
         )
     name = _new_name(template, repo, item)
-    env = {**(env or {}), **_stage_env(template, repo, name, cronjob)}
+    env = {**(env or {}), **_job_env(template, repo, name, cronjob)}
     jobs.create(
         list(args),
         template=template,

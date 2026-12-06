@@ -15,6 +15,7 @@ from typing import Any, Final, Literal
 from devops_cli.config.constants import CONST_ROADMAP_CONSOLIDATE_MAX_LIMIT
 from devops_cli.config.defaults import (
     DEFAULT_GH_REST_PER_PAGE,
+    DEFAULT_GH_RUN_LOG_TIMEOUT_SECONDS,
     DEFAULT_GH_SUBPROCESS_TIMEOUT_SECONDS,
     DEFAULT_OPENSPEC_COMMAND_TIMEOUT_SECONDS,
 )
@@ -127,6 +128,60 @@ _GH_RUN_LIST_MCP_ALLOWLIST: Final[dict[str, McpOptionRule]] = {
     "--status": McpOptionRule(arity=1, max_length=64, description="Workflow run status filter."),
     "--json": McpOptionRule(arity=1, max_length=512, description="Comma-separated JSON fields."),
     "--jq": McpOptionRule(arity=1, max_length=512, description="jq filter expression."),
+}
+
+_GH_RUN_VIEW_OWNED: Final[dict[str, OwnedOption]] = {
+    "--repo": OwnedOption(
+        flags=("-R", "--repo"),
+        description="Target GitHub repository in OWNER/REPO format.",
+    ),
+    "--log": OwnedOption(flags=("--log",), description="View full log for every step."),
+    "--log-failed": OwnedOption(flags=("--log-failed",), description="View log for failed steps."),
+    "--job": OwnedOption(flags=("-j", "--job"), description="View a specific job ID log."),
+    "--json": OwnedOption(flags=("--json",), description="Output JSON with the specified fields."),
+    "--jq": OwnedOption(
+        flags=("-q", "--jq"), description="Filter JSON output using a jq expression."
+    ),
+    "--attempt": OwnedOption(
+        flags=("-a", "--attempt"),
+        description="The attempt number of the workflow run.",
+    ),
+    "--exit-status": OwnedOption(
+        flags=("--exit-status",),
+        description="Exit with non-zero status if run failed.",
+    ),
+}
+
+_GH_RUN_VIEW_MCP_ALLOWLIST: Final[dict[str, McpOptionRule]] = {
+    "--repo": McpOptionRule(arity=1, max_length=200, description="Validated OWNER/REPO."),
+    "--log": McpOptionRule(arity=0, max_value=1, description="View full execution log."),
+    "--log-failed": McpOptionRule(arity=0, max_value=1, description="View failed steps log."),
+    "--job": McpOptionRule(arity=1, max_length=200, description="Job ID filter."),
+    "--json": McpOptionRule(arity=1, max_length=512, description="Comma-separated JSON fields."),
+    "--jq": McpOptionRule(arity=1, max_length=512, description="jq filter expression."),
+    "--attempt": McpOptionRule(arity=1, max_value=100, description="Workflow run attempt number."),
+    "--exit-status": McpOptionRule(
+        arity=0, max_value=1, description="Propagate workflow failure as non-zero exit status."
+    ),
+}
+
+_GH_RUN_DOWNLOAD_OWNED: Final[dict[str, OwnedOption]] = {
+    "--repo": OwnedOption(
+        flags=("-R", "--repo"),
+        description="Target GitHub repository in OWNER/REPO format.",
+    ),
+    "--name": OwnedOption(
+        flags=("-n", "--name"),
+        description="Download artifacts that match a given name.",
+    ),
+    "--pattern": OwnedOption(
+        flags=("-p", "--pattern"),
+        description="Download artifacts that match a glob pattern.",
+    ),
+    "--dir": OwnedOption(
+        flags=("-D", "--dir"),
+        description="The directory to download artifacts into.",
+    ),
 }
 
 _WRITE_REFUSED_OPTIONS: Final[dict[str, str]] = {
@@ -519,10 +574,7 @@ REGISTRY: Final[dict[str, PassthroughEntry]] = {
         runner=run_gh,
         mode="read",
         owned_options=_GH_RUN_LIST_OWNED,
-        refused_options={
-            "--hostname": "Custom GitHub Enterprise hosts are refused to prevent unintended egress.",
-            "--web": "Interactive browser launches are refused in automated and wrapper execution.",
-        },
+        refused_options=_READ_REFUSED_OPTIONS,
         mcp_allowlist=_GH_RUN_LIST_MCP_ALLOWLIST,
         run_cost=1,
         page_rule=PageRule(
@@ -532,6 +584,28 @@ REGISTRY: Final[dict[str, PassthroughEntry]] = {
             items_per_unit=100,
         ),
         timeout=DEFAULT_GH_SUBPROCESS_TIMEOUT_SECONDS,
+    ),
+    "gh run view": PassthroughEntry(
+        devops_paths=("devops gh run view",),
+        runner=run_gh,
+        mode="read",
+        owned_options=_GH_RUN_VIEW_OWNED,
+        refused_options=_READ_REFUSED_OPTIONS,
+        mcp_allowlist=_GH_RUN_VIEW_MCP_ALLOWLIST,
+        run_cost=1,
+        page_rule=PageRule(flags=(), default_limit=1, max_limit=1, items_per_unit=1),
+        timeout=DEFAULT_GH_RUN_LOG_TIMEOUT_SECONDS,
+    ),
+    "gh run download": PassthroughEntry(
+        devops_paths=("devops gh run download",),
+        runner=run_gh,
+        mode="read",
+        owned_options=_GH_RUN_DOWNLOAD_OWNED,
+        refused_options=_READ_REFUSED_OPTIONS,
+        mcp_allowlist={},
+        run_cost=1,
+        page_rule=PageRule(flags=(), default_limit=1, max_limit=1, items_per_unit=1),
+        timeout=DEFAULT_GH_RUN_LOG_TIMEOUT_SECONDS,
     ),
     "gh issue create": PassthroughEntry(
         devops_paths=("devops gh issue create",),
