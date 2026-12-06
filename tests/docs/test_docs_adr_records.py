@@ -13,6 +13,7 @@ from devops_cli.docs.adr_records import (
     ADR_INDEX_END,
     ADR_INDEX_PAGE,
     ADR_INDEX_START,
+    active_change_issues,
     body_hash,
     record_problems,
     render_index,
@@ -69,10 +70,72 @@ def test_the_records_of_the_repository_have_no_problem_when_they_keep_the_rules(
         "0001-old.md": _accepted("superseded-by: ['0002']", status="superseded"),
         "0002-new.md": _accepted("supersedes: ['0001']", "amended-by: ['0003']"),
         "0003-change.md": _accepted("amends: ['0002']"),
-        "0004-draft.md": _record("status: proposed\ndate: 2026-11-12\ndecision-makers: [owner]"),
+        "0004-draft.md": _record(
+            "status: proposed\ndate: 2026-11-12\ndecision-makers: [owner]\nissue: 4"
+        ),
     }
 
-    assert record_problems(texts) == []
+    assert record_problems(texts, active_issues=frozenset({4})) == []
+
+
+PROPOSED = "status: proposed\ndate: 2026-11-12\ndecision-makers: [owner]"
+
+
+def test_a_proposed_record_with_no_active_change_is_a_problem() -> None:
+    text = _record(f"{PROPOSED}\nissue: 4")
+
+    assert record_problems({"0001-a.md": text}, active_issues=frozenset()) == [
+        "0001-a.md: the status is proposed, and issue 4 has no active change folder."
+    ]
+
+
+def test_a_proposed_record_with_its_active_change_has_no_problem() -> None:
+    text = _record(f"{PROPOSED}\nissue: 4")
+
+    assert record_problems({"0001-a.md": text}, active_issues=frozenset({4})) == []
+
+
+def test_a_proposed_record_with_no_issue_is_a_problem() -> None:
+    text = _record(PROPOSED)
+
+    assert record_problems({"0001-a.md": text}, active_issues=frozenset()) == [
+        "0001-a.md: the status is proposed, and the front matter names no issue."
+    ]
+
+
+def test_each_proposed_record_checks_its_own_issue() -> None:
+    texts = {
+        "0001-a.md": _record(f"{PROPOSED}\nissue: 4"),
+        "0002-b.md": _record(f"{PROPOSED}\nissue: 5"),
+    }
+
+    assert record_problems(texts, active_issues=frozenset({4})) == [
+        "0002-b.md: the status is proposed, and issue 5 has no active change folder."
+    ]
+
+
+def test_an_accepted_record_needs_no_active_change() -> None:
+    assert record_problems({"0001-a.md": _accepted("issue: 5")}, active_issues=frozenset()) == []
+
+
+def test_the_active_issues_keyword_is_required() -> None:
+    with pytest.raises(TypeError, match="active_issues"):
+        record_problems({"0001-a.md": _accepted()})  # type: ignore[call-arg]
+
+
+def test_the_active_change_folders_of_a_checkout_are_the_folders_of_a_change(
+    tmp_path: Path,
+) -> None:
+    changes = tmp_path / "openspec" / "changes"
+    (changes / "12-a").mkdir(parents=True)
+    (changes / "archive" / "2026-01-01-13-b").mkdir(parents=True)
+    (changes / "14-c.md").write_text("# A change\n", encoding="utf-8")
+
+    assert active_change_issues(tmp_path) == frozenset({12})
+
+
+def test_a_checkout_with_no_change_folder_has_no_active_issue(tmp_path: Path) -> None:
+    assert active_change_issues(tmp_path) == frozenset()
 
 
 @pytest.mark.parametrize(
@@ -147,7 +210,11 @@ def test_the_records_of_the_repository_have_no_problem_when_they_keep_the_rules(
     ],
 )
 def test_a_record_that_breaks_a_rule_is_a_problem(texts: dict[str, str], problem: str) -> None:
-    assert [found for found in record_problems(texts) if found.startswith(problem)] != []
+    assert [
+        found
+        for found in record_problems(texts, active_issues=frozenset())
+        if found.startswith(problem)
+    ] != []
 
 
 LEAVING = """
@@ -167,11 +234,11 @@ def _tool(body: str) -> str:
 
 
 def test_a_tool_record_with_the_three_facts_has_no_problem() -> None:
-    assert record_problems({"0001-a.md": _tool(BODY + LEAVING)}) == []
+    assert record_problems({"0001-a.md": _tool(BODY + LEAVING)}, active_issues=frozenset()) == []
 
 
 def test_a_tool_record_with_no_section_is_a_problem() -> None:
-    assert record_problems({"0001-a.md": _tool(BODY)}) == [
+    assert record_problems({"0001-a.md": _tool(BODY)}, active_issues=frozenset()) == [
         "0001-a.md: a record with kind: tool has no section `## Leaving the Tool`, "
         "with the paragraphs Interface:, Revisit when: and Exit cost:."
     ]
@@ -181,7 +248,7 @@ def test_a_tool_record_with_no_section_is_a_problem() -> None:
 def test_a_tool_record_with_a_label_missing_names_the_label(label: str) -> None:
     body = BODY + LEAVING.replace(f"\n{label}", "\nNote:")
 
-    assert record_problems({"0001-a.md": _tool(body)}) == [
+    assert record_problems({"0001-a.md": _tool(body)}, active_issues=frozenset()) == [
         f"0001-a.md: the section `## Leaving the Tool` has no paragraph that starts with {label}"
     ]
 
@@ -190,17 +257,20 @@ def test_a_label_outside_the_section_does_not_count() -> None:
     labels = "Interface: A Job.\n\nRevisit when: Never.\n\nExit cost: None.\n"
     body = f"{BODY}\n{labels}\n## Leaving the Tool\n\nNothing here.\n"
 
-    assert len(record_problems({"0001-a.md": _tool(body)})) == 3
+    assert len(record_problems({"0001-a.md": _tool(body)}, active_issues=frozenset())) == 3
 
 
 def test_a_record_without_kind_tool_needs_no_section() -> None:
-    assert record_problems({"0001-a.md": _accepted()}) == []
+    assert record_problems({"0001-a.md": _accepted()}, active_issues=frozenset()) == []
 
 
 def test_a_kind_other_than_tool_is_not_valid() -> None:
     text = _record("status: proposed\nkind: library")
 
-    assert any("is not valid" in found for found in record_problems({"0001-a.md": text}))
+    assert any(
+        "is not valid" in found
+        for found in record_problems({"0001-a.md": text}, active_issues=frozenset())
+    )
 
 
 def test_a_new_record_over_the_limits_of_length_is_a_problem() -> None:
@@ -208,7 +278,7 @@ def test_a_new_record_over_the_limits_of_length_is_a_problem() -> None:
     body = f"{title}\n\n" + " ".join(["text"] * 1001) + "\n"
     name = "0026-" + "-".join(["slug"] * 13) + ".md"
 
-    assert record_problems({name: _accepted(body=body)}) == [
+    assert record_problems({name: _accepted(body=body)}, active_issues=frozenset()) == [
         f"{name}: the body has 1001 words, more than 1000.",
         f"{name}: the title has 11 words, more than 10.",
         f"{name}: the slug has 64 characters, more than 60.",
@@ -218,7 +288,13 @@ def test_a_new_record_over_the_limits_of_length_is_a_problem() -> None:
 def test_a_record_written_before_the_rules_has_no_limit_of_length() -> None:
     body = "# " + " ".join(["Word"] * 11) + "\n\n" + " ".join(["text"] * 1001) + "\n"
 
-    assert record_problems({"0025-" + "-".join(["slug"] * 13) + ".md": _accepted(body=body)}) == []
+    assert (
+        record_problems(
+            {"0025-" + "-".join(["slug"] * 13) + ".md": _accepted(body=body)},
+            active_issues=frozenset(),
+        )
+        == []
+    )
 
 
 INDEX_TEXTS = {
