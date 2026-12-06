@@ -984,6 +984,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "other",
         "target 0.1 sample rate for optional post-attempt evaluation (#5525)",
     ),
+    "CONST_ROADMAP_AGENT_RETENTION_DAYS": (
+        "other",
+        "retention window of merged agent post-release plans in inbox (#8455)",
+    ),
 }
 
 

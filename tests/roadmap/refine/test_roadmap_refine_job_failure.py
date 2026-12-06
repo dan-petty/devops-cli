@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -669,3 +670,64 @@ def test_investigation_cannot_build_posts_reason_and_evidence(
     assert len(comments) == 1
     assert "Target module was deleted." in comments[0].body
     assert "src/missing.py does not exist in git." in comments[0].body
+
+
+def test_cannot_build_with_agent_command_records_agent_next_step_and_command(
+    git_repo: Path, store: InMemoryRoadmapStore, model_fake: Any
+) -> None:
+    """When one agent command delivers the item, refine records `next_step=agent` and `agent_command` (#8455)."""
+    from devops_cli.roadmap.refine.refine import CannotBuild
+
+    store.seed_visibility(is_private=True)
+    number = _seed(store)
+    cmd = "uv run devops roadmap inbox --kind agent"
+    model_fake.answer(
+        CannotBuild(
+            reason="One read-only command delivers the check.",
+            evidence="docs/roadmap/inbox.md",
+            agent_command=cmd,
+        )
+    )
+
+    plan = plan_refine(store, repo=REPO, source=git_repo)
+    apply_refine(store, plan)
+
+    job_record = _item(store, number).job_record
+    assert plan.refined_items[0].next_step is NextStep.AGENT
+    assert job_record.get(RefineRecordKey.NEXT_STEP) == "agent"
+    assert job_record.get(RefineRecordKey.AGENT_COMMAND) == cmd
+    assert job_record.get(RefineRecordKey.CANNOT_BUILD) is None
+    comments = store.comments_on(number)
+    assert len(comments) == 1
+    assert cmd in comments[0].body
+    assert "cannot be built as written" not in comments[0].body
+
+    calls_before = model_fake.call_count
+    second = plan_refine(store, repo=REPO, source=git_repo)
+    assert second.refined_items == []
+    assert any(w.item.number == number and w.step is NextStep.AGENT for w in second.waiting_items)
+    assert model_fake.call_count == calls_before
+
+
+def test_a_tempo_agent_command_starts_no_later_than_the_tempo_retention(
+    git_repo: Path, store: InMemoryRoadmapStore, model_fake: Any
+) -> None:
+    """The latest start is the read time plus the retention of the data source, 7 days for Tempo (#8455)."""
+    from devops_cli.roadmap.refine.refine import CannotBuild
+
+    store.seed_visibility(is_private=True)
+    number = _seed(store)
+    model_fake.answer(
+        CannotBuild(
+            reason="One read-only command delivers the check.",
+            evidence="docs/roadmap/inbox.md",
+            agent_command="uv run devops telemetry profile --tempo",
+        )
+    )
+
+    plan = plan_refine(store, repo=REPO, source=git_repo)
+    apply_refine(store, plan)
+
+    read_at = plan.refined_items[0].read_at
+    expected = (read_at + timedelta(days=7)).date().isoformat()
+    assert _item(store, number).job_record.get(RefineRecordKey.AGENT_LATEST_START) == expected
