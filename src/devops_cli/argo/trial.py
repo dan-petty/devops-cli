@@ -201,8 +201,9 @@ def start_trial(
     )
 
     if not dry_run:
-        apply_trial_namespace(resolved_name, context=context)
-        get_argo_crd_service(context=context).apply_application(
+        resolved_context = resolve_context(context)
+        apply_trial_namespace(resolved_name, context=resolved_context)
+        get_argo_crd_service(context=resolved_context).apply_application(
             app_manifest, namespace=DEFAULT_ARGOCD_NAMESPACE
         )
 
@@ -220,6 +221,7 @@ def end_trial(
     app_name = normalize_trial_name(name)
 
     if not dry_run:
+        resolved_context = resolve_context(context)
         # kubectl waits for the removal itself. Whole seconds, at least 1: `--timeout=0` means 168 h.
         wait_seconds = max(1, math.ceil(timeout_seconds))
         cmd = build_kubectl_cmd(
@@ -232,14 +234,14 @@ def end_trial(
                 "--wait=true",
                 f"--timeout={wait_seconds}s",
             ],
-            context=resolve_context(context),
+            context=resolved_context,
         )
         result = run_subprocess(cmd, quiet=True, timeout=wait_seconds + TRIAL_DELETE_MARGIN_SECONDS)
         if result.returncode != 0:
             detail = (result.stderr or result.stdout or "").strip()
             raise ArgoError(f"Failed to delete Application '{app_name}': {detail}")
 
-        delete_trial_namespace(app_name, context=context)
+        delete_trial_namespace(app_name, context=resolved_context)
 
     return app_name
 

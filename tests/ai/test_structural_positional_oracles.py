@@ -5,6 +5,7 @@ from __future__ import annotations
 from devops_cli.ai.review_schema import (
     Finding,
     canonicalize_finding_location,
+    canonicalize_model_finding_location,
 )
 from devops_cli.config.constants import (
     CONST_REVIEW_PROMPT_PLACEHOLDER_BASENAMES,
@@ -29,12 +30,14 @@ def test_canonicalize_location_strict_structural_boundary() -> None:
         ("uv.lock:jinja2", "uv.lock:jinja2"),
         ("Dockerfile:cve-1", "Dockerfile:cve-1"),
         ("packages/@scope/web.json:pkg", "packages/@scope/web.json:pkg"),
-        ("Embedded location: src/core/config.py:42 in text", "src/core/config.py:42"),
     ]
 
     normalized = [canonicalize_finding_location(raw) for raw, _ in valid_locations]
     expected = [exp for _, exp in valid_locations]
-    assert normalized == expected
+    embedded = canonicalize_model_finding_location(
+        "Embedded location: src/core/config.py:42 in text"
+    )
+    assert (normalized, embedded) == (expected, "src/core/config.py:42")
 
     invalid_locations = [
         "In this function we should check bounds",

@@ -9,7 +9,7 @@ The nightly Job that runs the drift check of the repository settings, `devops re
 CronJob `repos-drift` in `k8s/devops/` SHALL run `devops repos onboard --all --plan` once each day in the runner image, one Job at a time and with no retry. It SHALL run only the rows that the token of the drift check can read: rows 0 to 11.
 
 #### Scenario: The manifest
-- **WHEN** `uv run devops ci --check --only k8s` renders and lints `k8s/devops/`
+- **WHEN** `uv run pre-commit run kube-linter --hook-stage manual --all-files` renders and lints `k8s/devops/`
 - **THEN** it passes with CronJob `repos-drift` in the render
 
 #### Scenario: A run in the cluster

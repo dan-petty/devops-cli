@@ -91,7 +91,6 @@ from devops_cli.github.repo_ref import RepoRef
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.openspec.project import uses_openspec
-from devops_cli.output import print_info
 from devops_cli.roadmap.agent_run import ensure_agent_run_context
 from devops_cli.roadmap.claim import claimed_by
 from devops_cli.roadmap.commit_title import commit_type, scopeless_title
@@ -103,9 +102,11 @@ from devops_cli.roadmap.implement.implement_pull import (
     Draft,
     DraftKind,
     draft_readiness,
+    is_stage_plan_pull,
 )
 from devops_cli.roadmap.implement.implement_report import RunReport, StopFacts
 from devops_cli.roadmap.item_comments import SectionForm, fit_comments, held_comments
+from devops_cli.roadmap.job_result import log_job_line
 from devops_cli.roadmap.phases.agent import AgentReport, AgentRequest, AgentSpend, run_agent
 from devops_cli.roadmap.phases.checkout import clone_branch
 from devops_cli.roadmap.phases.files import (
@@ -377,13 +378,18 @@ def prepare_implement(
             branch=target.branch,
         )
         (clone.path / CONST_ROADMAP_IMPLEMENT_SCRATCH_DIR).mkdir(parents=True, exist_ok=True)
+        implement_pr: str | None = None
+        if target.pull is not None and not is_stage_plan_pull(
+            store, repo, target.item, target.pull
+        ):
+            implement_pr = str(target.pull)
         marks: dict[Any, str | None] = {
             ImplementRecordKey.BRANCH: target.branch,
             ImplementRecordKey.RESULT: None,
             ImplementRecordKey.PUBLISHED_SHA: None,
             ImplementRecordKey.REPAIR_ROUNDS: None,
             # The draft of this run: a draft of an earlier Job that the plan did not find open goes.
-            ImplementRecordKey.PR: str(target.pull) if target.pull is not None else None,
+            ImplementRecordKey.PR: implement_pr,
         }
         if target.retry:
             for key in (
@@ -904,6 +910,7 @@ def _publish_done(
         if pull is None:
             pull = _open_draft(store, state, published, facts.title)
             report.pull = pull
+            report.delivered_title = facts.title
     if state.pull is None and facts.body is not None:
         report.delivery_metadata(pull, facts.title, facts.body)
     report.write_pull_comment(pull)
@@ -1001,7 +1008,7 @@ def publish_phase(
             # The Service reads the log of `publish`, so the reason is masked as each line of the
             # log of the runner is.
             line = MESSAGES.roadmap.implement_phase_left_out.format(item=item, reason=state.reason)
-            print_info(mask_secrets(line), safe=True)
+            log_job_line(line)
             return _record_skip(store, item)
         recorded = _fresh(store, item).job_record.get(ImplementRecordKey.BRANCH)
         if recorded != state.branch:
