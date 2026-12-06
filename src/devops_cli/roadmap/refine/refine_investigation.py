@@ -390,8 +390,9 @@ class InvestigationTools(ResearchToolset):
     def search_code(self, text: str, path: str = "") -> ToolReturn:
         """Search the files of the repository for a text, in any case.
         Each match is one line, as `path:line:content` (cut to 200 characters), with code lines
-        ordered before documents. By default `openspec/changes/archive` is left out; set `path`
-        to search the archive or one folder. A cut answer ends with `left out` counts by folder.
+        ordered before documents. By default `openspec/changes/archive/` is left out because it
+        holds past plans and not the current state; set `path` to search it for history facts or
+        search one folder. A cut answer ends with `left out` counts by folder.
 
         Args:
             text: The text to find. It is a plain text, not a regular expression.

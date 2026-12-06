@@ -464,3 +464,27 @@ def test_split_prompt_docs_messages_and_spec_cover_minimum_and_refresh() -> None
     spec_text = Path("openspec/specs/roadmap-refine/proposal/spec.md").read_text(encoding="utf-8")
     assert "split_offs" in spec_text
     assert "fewer than 2" in spec_text
+
+
+def test_refine_reply_separates_dated_text_from_live_state() -> None:
+    """Dated texts cannot back current values; unpinned live values read first (#8439)."""
+    reply = load_task_prompt("roadmap_refine_reply.md")
+    sources_section, _, rest = reply.partition("- `options`")
+    _before, _, sources_block = sources_section.partition("- `sources`")
+    _before_suspected, _, after_suspected = rest.partition("- `suspected_block`")
+    suspected_block, _, _dependencies = after_suspected.partition("- `dependencies`")
+    dated_kinds = ("issue body", "openspec/changes/archive/", "changelog entry", "test fixture")
+
+    assert (
+        [kind for kind in dated_kinds if kind not in sources_block],
+        "current value" in sources_block,
+        "history fact" in sources_block,
+        "reads the live value first" in sources_block,
+        "never put a `suspected_block`" in sources_block.lower(),
+        "`person` question" in sources_block,
+        "deferred part" in sources_block,
+        "suspected block" in suspected_block.lower(),
+        "deferred part" in suspected_block,
+        "`person` question" in suspected_block,
+        "live value" in suspected_block,
+    ) == ([], True, True, True, True, True, True, True, True, True, True)
