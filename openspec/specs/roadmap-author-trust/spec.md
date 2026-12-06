@@ -1,7 +1,7 @@
 # roadmap-author-trust Specification
 
 ## Purpose
-Which authors the roadmap jobs trust: a person with write access and two bots with an exact login, the approval that an item of a bot needs from the review of refine, the retry right that no bot has, and the replies that the models of refine and of the alternatives job read. The trust check of a job is the author rule and, for an item of a bot, the approval.
+Which authors the roadmap jobs trust: a person with write access and two bots with an exact login, the approval of refine's review that the stage and implement jobs need for an item of a bot, the retry right that no bot has, and the replies that the models of refine and of the alternatives job read. The trust check of a job is the author rule. The approval of refine's review gates the stage and implement jobs. The alternatives job takes a trusted bot item with no approval.
 
 ## Requirements
 
@@ -10,11 +10,11 @@ The refine, stage, implement and alternatives jobs SHALL take an item only when 
 
 #### Scenario: An item of the Service App
 - **WHEN** an item's author login is `devops-cli-service[bot]` with the association CONTRIBUTOR, and `service.github_app.slug` is `devops-cli-service`
-- **THEN** a refine round takes the item, and the stage, implement and alternatives jobs take it once refine's review approved it
+- **THEN** a refine round and the alternatives job take the item, and the stage and implement jobs take it once refine's review approved it
 
 #### Scenario: An item of github-actions
 - **WHEN** an item's author login is `github-actions[bot]` with the association CONTRIBUTOR
-- **THEN** a refine round takes the item, and the other jobs take it once refine's review approved it
+- **THEN** a refine round and the alternatives job take the item, and the stage and implement jobs take it once refine's review approved it
 
 #### Scenario: An item of another bot or of an outside account
 - **WHEN** an item's author login is `dependabot[bot]`, or an account with the association NONE opened it
@@ -42,15 +42,15 @@ When `service.github_app.slug` is unset, `bot_login` SHALL be None, and the trus
 - **THEN** the Item of the listing, the Item that the store reads and the issue record all give that login
 
 ### Requirement: An item of a bot needs the approval of refine's review
-The stage, implement and alternatives jobs SHALL take an item whose author is a bot only when its job record holds `refine.judge` `approved`. The body of the item SHALL also hash as `refine.body_hash` and `refine.section_hash` record, outside the section of refine and in it. An item of a person SHALL need no approval. The reason of a job that leaves out such an item SHALL say that no review approved its body as it is now.
+The stage and implement jobs SHALL take an item whose author is a bot only when its job record holds `refine.judge` `approved`. The body of the item SHALL also hash as `refine.body_hash` and `refine.section_hash` record, outside the section of refine and in it. An item of a person SHALL need no approval. The reason of a job that leaves out such an item SHALL say that no review approved its body as it is now. The alternatives job SHALL take such an item with no approval.
 
 #### Scenario: A bot item with no approval
 - **WHEN** a Ready item of the Service App has no `refine.judge` in its job record
-- **THEN** the stage and implement jobs leave it out with the reason that no review approved it, and the alternatives job does not check it
+- **THEN** the stage and implement jobs leave it out with the reason that no review approved it, and the alternatives job checks it
 
 #### Scenario: A bot item with a refusal
 - **WHEN** a Ready item of `github-actions[bot]` holds `refine.judge` `refused`
-- **THEN** the stage and implement jobs leave it out
+- **THEN** the stage and implement jobs leave it out, and the alternatives job checks it
 
 #### Scenario: A bot item with an approval
 - **WHEN** a Ready item of the Service App holds `refine.judge` `approved`, and its body hashes as the record holds
@@ -58,11 +58,11 @@ The stage, implement and alternatives jobs SHALL take an item whose author is a 
 
 #### Scenario: A bot item whose body changed after the review
 - **WHEN** a Ready item of the Service App holds `refine.judge` `approved`, and a person edited its body, in the section of refine or outside it
-- **THEN** the stage, implement and alternatives jobs leave it out, and the reason says that no review approved its body as it is now
+- **THEN** the stage and implement jobs leave it out, the reason says that no review approved its body as it is now, and the alternatives job checks it
 
 #### Scenario: A hash that no review wrote
 - **WHEN** a round records the hashes of a body with no review, because the body is too big to refine or the model failed on it twice
-- **THEN** the round clears `refine.judge`, and no job takes the item as approved
+- **THEN** the round clears `refine.judge`, and the stage and implement jobs take no such item as approved
 
 #### Scenario: An item of a person
 - **WHEN** a Ready item of the owner has no `refine.judge`
