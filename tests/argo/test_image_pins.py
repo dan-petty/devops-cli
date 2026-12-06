@@ -12,6 +12,7 @@ from devops_cli.argo.image_pins import (
     check_application_pins,
     check_pins,
     kustomize_image_pins,
+    parse_kustomize_image,
 )
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
@@ -58,6 +59,30 @@ def test_a_pin_is_a_kustomize_image_that_names_a_tag_and_a_digest(
 ) -> None:
     """Only an entry with a tag and a digest pins a moving tag to one digest."""
     assert kustomize_image_pins(_application(entries)) == expected
+
+
+@pytest.mark.parametrize(
+    ("entry", "expected"),
+    [
+        (f"{IMAGE}:v1@{PINNED}", {"name": IMAGE, "newTag": "v1", "digest": PINNED}),
+        (
+            f"old/name=new.example.com/app:v2@{PINNED}",
+            {
+                "name": "old/name",
+                "newName": "new.example.com/app",
+                "newTag": "v2",
+                "digest": PINNED,
+            },
+        ),
+        ("old/name=new/name", {"name": "old/name", "newName": "new/name"}),
+    ],
+    ids=["same-name", "renamed", "name-only"],
+)
+def test_a_kustomize_image_entry_becomes_an_images_entry_of_a_kustomization(
+    entry: str, expected: dict[str, str]
+) -> None:
+    """The entry form `[<name>=]<new name>[:<tag>][@<digest>]` maps to the keys of kustomize."""
+    assert parse_kustomize_image(entry).to_kustomize_dict() == expected
 
 
 def test_a_multi_source_application_gives_the_pins_of_its_sources() -> None:

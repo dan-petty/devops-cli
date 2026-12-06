@@ -14,15 +14,14 @@ from __future__ import annotations
 
 import os
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 import yaml
 
 from devops_cli.argo.image_pins import parse_kustomize_image
-from devops_cli.config.constants import CONST_K8S_TEMPLATE_EXTENSIONS
-from devops_cli.exceptions.k8s import ApplicationSourceError, KubernetesContextError
+from devops_cli.exceptions.k8s import ApplicationSourceError
 from devops_cli.k8s.app_sources import SourceTrees, source_revision
 from devops_cli.k8s.template import build_manifest_path, is_kustomization
 from devops_cli.lang import ERRORS
@@ -48,46 +47,33 @@ def path_source_folder(trees: SourceTrees, source: Mapping[str, Any]) -> Path | 
     return folder
 
 
-def _render_with_kustomize_images(folder: Path, images: Sequence[Any]) -> str:
-    """Build `folder` through a temporary kustomization overlay applying `images` (#8543)."""
-    image_specs = [
-        {str(key): str(value) for key, value in entry.items()}
-        if isinstance(entry, Mapping)
-        else parse_kustomize_image(str(entry)).to_kustomize_dict()
-        for entry in images
-    ]
-    with tempfile.TemporaryDirectory() as tmpdir:
-        overlay = Path(tmpdir)
-        if is_kustomization(folder) or folder.is_file():
-            resources = [os.path.relpath(folder.resolve(), overlay)]
-        elif folder.is_dir():
-            resources = [
-                os.path.relpath(manifest.resolve(), overlay)
-                for manifest in sorted(folder.iterdir())
-                if manifest.is_file() and manifest.suffix.lower() in CONST_K8S_TEMPLATE_EXTENSIONS
-            ]
-            if not resources:
-                raise KubernetesContextError(f"No YAML manifests found in directory: {folder}")
-        else:
-            raise KubernetesContextError(f"Manifest path not found: {folder}")
-        overlay_spec = {"resources": resources, "images": image_specs}
-        (overlay / "kustomization.yaml").write_text(
-            yaml.safe_dump(overlay_spec, sort_keys=False), encoding="utf-8"
+def build_path_source(folder: Path, source: Mapping[str, Any]) -> str:
+    """The build of `folder`, the folder of the path source `source`. When the folder holds a
+    kustomization and the source lists `kustomize.images`, the build runs through a temporary
+    kustomization that names the folder as its resource and lists the entries under `images`, so
+    the `images` transformer of kustomize applies them as Argo CD does (#8543). Argo CD applies
+    `kustomize.images` only to a kustomization, so a plain folder builds as it is."""
+    kustomize = source.get("kustomize")
+    entries = kustomize.get("images") if isinstance(kustomize, Mapping) else None
+    if not entries or not is_kustomization(folder):
+        return build_manifest_path(folder)
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        overlay = {
+            "resources": [os.path.relpath(folder.resolve(), root.resolve())],
+            "images": [parse_kustomize_image(str(entry)).to_kustomize_dict() for entry in entries],
+        }
+        (root / "kustomization.yaml").write_text(
+            yaml.safe_dump(overlay, sort_keys=False), encoding="utf-8"
         )
-        return build_manifest_path(overlay, load_restrictor="LoadRestrictionsNone")
+        return build_manifest_path(root)
 
 
 def render_path_source(trees: SourceTrees, source: Mapping[str, Any]) -> str | None:
-    """The build of the path source `source` of an Application, applying `kustomize.images` when
-    present, or None in a dry run that would fetch its repository."""
+    """The build of the path source `source` of an Application, with its `kustomize.images`, or
+    None in a dry run that would fetch its repository."""
     folder = path_source_folder(trees, source)
-    if folder is None:
-        return None
-    kustomize = source.get("kustomize")
-    images = kustomize.get("images") if isinstance(kustomize, Mapping) else None
-    if isinstance(images, Sequence) and not isinstance(images, str | bytes) and images:
-        return _render_with_kustomize_images(folder, images)
-    return build_manifest_path(folder)
+    return None if folder is None else build_path_source(folder, source)
 
 
-__all__ = ["path_source_folder", "render_path_source"]
+__all__ = ["build_path_source", "path_source_folder", "render_path_source"]

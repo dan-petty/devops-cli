@@ -46,10 +46,10 @@ def _local_repo(root: Path) -> Path:
 
 
 def test_app_render_exports_only_path_source_helpers() -> None:
-    """`app_render` exports only `path_source_folder` and `render_path_source` and drops dead writers."""
+    """`app_render` exports only the path source helpers and drops dead writers."""
     doc = app_render.__doc__ or ""
 
-    assert app_render.__all__ == ["path_source_folder", "render_path_source"]
+    assert app_render.__all__ == ["build_path_source", "path_source_folder", "render_path_source"]
     for removed in ("write_path_renders", "_RENDERS_DIR", "_SOURCES_DIR", "_WORKERS"):
         assert not hasattr(app_render, removed)
     assert "path_source_folder" in doc
@@ -126,13 +126,37 @@ def test_render_path_source_applies_kustomize_images(
     assert (
         result,
         recorded_argv[0][0:2],
-        recorded_argv[0][3:],
-        len(recorded_kustomization[0]["resources"]),
+        len(recorded_argv[0]),
+        recorded_kustomization[0]["resources"][0].endswith("k8s/web"),
         recorded_kustomization[0]["images"],
     ) == (
         "built: overlay\n",
         ("kubectl", "kustomize"),
-        ("--load-restrictor", "LoadRestrictionsNone"),
-        1,
+        3,
+        True,
         [{"name": "example.com/app", "newTag": "v1", "digest": digest}],
     )
+
+
+def test_a_folder_with_no_kustomization_builds_as_it_is_with_kustomize_images(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """Argo CD applies `kustomize.images` only to a kustomization, so a plain folder builds with no
+    overlay (#8543)."""
+    repo = tmp_path / "repo"
+    (repo / "k8s" / "plain").mkdir(parents=True)
+    (repo / "k8s" / "plain" / "web.yaml").write_text("kind: Pod\n", encoding="utf-8")
+    trees = SourceTrees(repo, _ORIGIN, tmp_path / "work")
+
+    render_path_source(
+        trees,
+        {
+            "repoURL": _ORIGIN,
+            "path": "k8s/plain",
+            "kustomize": {"images": ["example.com/app=example.com/app:v1"]},
+        },
+    )
+
+    assert [
+        call.argv for call in process_fake.calls if call.argv[:2] == ("kubectl", "kustomize")
+    ] == []
