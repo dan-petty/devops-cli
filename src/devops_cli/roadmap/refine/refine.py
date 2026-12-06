@@ -401,11 +401,13 @@ _TREE_OPERATION: Final[str] = "roadmap.refine.tree"
 class DeferredPart(BaseModel):
     """A part of the item that cannot be built as written, or that waits on a `person` question or
     a block that only an outside event settles. Refine files it as a new issue so that the rest of
-    the item can reach Ready (#2423)."""
+    the item can reach Ready (#2423, #8475)."""
 
     model_config = ConfigDict(extra="forbid")
     title: ReplyText = Field(min_length=1)
-    body: ReplyText = Field(min_length=1)
+    problem: ReplyText = Field(min_length=1)
+    why_deferred: ReplyText = Field(min_length=1)
+    acceptance_criteria: list[ReplyText] = Field(min_length=1)
 
 
 class RefinementProposal(BaseModel):
@@ -913,13 +915,18 @@ def _reviews_options(qa: QuestionAnswer, sources: Sequence[str]) -> bool:
 # ── Git & Checkout Inspection ─────────────────────────────────────────────────
 
 
-def git_result(checkout: Path, *args: str) -> tuple[int, str]:
+DEFAULT_GIT_RESULT_TIMEOUT_SECONDS: Final[float] = 15
+
+
+def git_result(
+    checkout: Path, *args: str, timeout: float = DEFAULT_GIT_RESULT_TIMEOUT_SECONDS
+) -> tuple[int, str]:
     """The exit code of `git <args>` in `checkout` and its output, or its error text on failure."""
     try:
         proc = run_subprocess(
             [BIN_GIT, "-C", str(checkout), *args],
             env={"GIT_TERMINAL_PROMPT": "0"},
-            timeout=15,
+            timeout=timeout,
             quiet=True,
         )
         return proc.returncode, proc.stdout if proc.returncode == 0 else (proc.stderr or "").strip()
@@ -4965,6 +4972,21 @@ def _joined(text: str) -> str:
     return " ".join(text.split())
 
 
+def _deferral_body(item: Item, part: DeferredPart, urls: set[str]) -> str:
+    """Format the split issue body from structured `DeferredPart` fields with explicit headings (#8475)."""
+    split_from = MESSAGES.roadmap.refine_deferred_split_from.format(number=item.number)
+    problem = sanitize_text(part.problem.strip(), urls)
+    why_deferred = sanitize_text(part.why_deferred.strip(), urls)
+    criteria = "\n".join(
+        f"- {sanitize_text(_joined(criterion), urls)}" for criterion in part.acceptance_criteria
+    )
+    return (
+        f"{split_from}\n\n## Problem\n{problem}\n\n"
+        f"## Why deferred\n{why_deferred}\n\n"
+        f"## Acceptance criteria\n{criteria}"
+    )
+
+
 def _deferral_candidate(
     item: Item, part: DeferredPart, urls: set[str], apart: Collection[int] = ()
 ) -> NewCandidate:
@@ -4972,9 +4994,8 @@ def _deferral_candidate(
     the link to `item`. It has no `source`, so intake links no sub-issue and `item` stays a plain
     item that the stage job takes (#2423)."""
     title = sanitize_text(_joined(part.title), urls)
-    body = sanitize_text(part.body.strip(), urls)
-    split_from = MESSAGES.roadmap.refine_deferred_split_from.format(number=item.number)
-    return NewCandidate(title=title, body=f"{split_from}\n\n{body}", apart=apart)
+    body = _deferral_body(item, part, urls)
+    return NewCandidate(title=title, body=body, apart=apart)
 
 
 def _plan_deferrals(
@@ -5006,7 +5027,7 @@ def _plan_deferrals(
             return (), refused
         if any(decision.outcome is not Outcome.PLACE for decision in plan.decisions):
             return (), refused
-        planned.append(PlannedDeferral(DeferredPart(title=candidate.title, body=part.body), plan))
+        planned.append(PlannedDeferral(part.model_copy(update={"title": candidate.title}), plan))
     return tuple(planned), None
 
 

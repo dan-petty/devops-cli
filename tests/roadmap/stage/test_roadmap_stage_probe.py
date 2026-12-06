@@ -224,9 +224,9 @@ def test_every_command_reads_and_the_checkout_does_not_change(
 ) -> None:
     ran: list[tuple[str, ...]] = []
 
-    def spy(checkout: Path, *args: str) -> tuple[int, str]:
+    def spy(checkout: Path, *args: str, timeout: float = 15) -> tuple[int, str]:
         ran.append(args)
-        return git_result(checkout, *args)
+        return git_result(checkout, *args, timeout=timeout)
 
     monkeypatch.setattr(stage_probe, "git_result", spy)
     body = f"`{LIVE}` `{GONE}` `keep_comment` `validate_url`"

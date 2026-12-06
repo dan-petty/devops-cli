@@ -12,11 +12,12 @@ from tests.support.paths import REPO_ROOT
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from devops_cli.roadmap.premise import GitResult
     from tests.support.roadmap_stage import StageRepo
 
 
 def test_the_definition_lines_of_an_identifier_come_from_the_commit() -> None:
-    lines = definition_lines(REPO_ROOT, "HEAD", "definition_lines") or ()
+    lines = definition_lines(REPO_ROOT, "HEAD", "definition_lines", timeout=120) or ()
 
     assert any(
         line.startswith("HEAD:src/devops_cli/roadmap/premise.py:") and "definition_lines" in line
@@ -72,9 +73,9 @@ def test_a_python_definition_needs_one_command(stage_repo: StageRepo) -> None:
     )
     ran: list[tuple[str, ...]] = []
 
-    def spy(checkout: Path, *args: str) -> tuple[int, str]:
+    def spy(checkout: Path, *args: str, timeout: float = 15) -> tuple[int, str]:
         ran.append(args)
-        return git_result(checkout, *args)
+        return git_result(checkout, *args, timeout=timeout)
 
     lines = definition_lines(stage_repo.clone, sha, "scout_reaches_target", spy, commands=1)
 
@@ -97,3 +98,36 @@ def test_one_command_leaves_a_name_of_another_language_undecided(stage_repo: Sta
     lines = definition_lines(stage_repo.clone, sha, "scout_reaches_target", commands=1)
 
     assert lines is None
+
+
+def _timeout_spy() -> tuple[list[float | None], GitResult]:
+    timeouts: list[float | None] = []
+
+    def spy(checkout: Path, *args: str, timeout: float | None = None) -> tuple[int, str]:
+        timeouts.append(timeout)
+        return (
+            git_result(checkout, *args)
+            if timeout is None
+            else git_result(checkout, *args, timeout=timeout)
+        )
+
+    return timeouts, spy
+
+
+def test_a_caller_timeout_reaches_each_git_command(stage_repo: StageRepo) -> None:
+    sha = _head(stage_repo, {SCOUT: SCOUT_SOURCE, MAIN: MAIN_SOURCE})
+    timeouts, spy = _timeout_spy()
+
+    lines = definition_lines(stage_repo.clone, sha, "scout_reaches_target", spy, timeout=120)
+
+    assert lines == (f"{sha}:{SCOUT}:4:fn scout_reaches_target() {{",)
+    assert timeouts == [120, 120]
+
+
+def test_the_product_default_timeout_stays_15_s(stage_repo: StageRepo) -> None:
+    sha = _head(stage_repo, {SCOUT: SCOUT_SOURCE})
+    timeouts, spy = _timeout_spy()
+
+    definition_lines(stage_repo.clone, sha, "scout_reaches_target", spy)
+
+    assert timeouts == [15, 15]

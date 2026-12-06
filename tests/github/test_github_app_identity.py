@@ -386,6 +386,20 @@ def test_a_refused_exchange_raises_the_unauthenticated_error_with_githubs_status
     app_identity: GitHubApiFake,
 ) -> None:
     """GitHub's refusal of the JWT leaves the process without a token, and says why."""
+    from devops_cli.github.app_installation import configured_app, mint_installation_token
+
+    app_identity.route(
+        "POST",
+        MINT,
+        github_json({"message": "A JSON web token could not be decoded"}, status=401),
+    )
+    with pytest.raises(GitHubUnauthenticatedError) as direct_raised:
+        mint_installation_token(configured_app())
+    assert (
+        BOT_LOGIN in direct_raised.value.message,
+        "A JSON web token could not be decoded" in direct_raised.value.message,
+    ) == (True, True)
+
     app_identity.route(
         "POST",
         MINT,
@@ -582,7 +596,7 @@ def test_configured_app_accepts_explicit_permissions_and_drift_check_wins(
     from devops_cli.github.app_installation import configured_app, mint_installation_token
 
     app_identity.route("POST", MINT, _installation_token("ghs_prepare", timedelta(hours=1)))
-    token, _, _ = mint_installation_token(
+    token, _ = mint_installation_token(
         configured_app(permissions=CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS)
     )
     assert (token, json.loads(app_identity.sent[0].content)) == (
@@ -600,7 +614,7 @@ def test_configured_app_accepts_explicit_permissions_and_drift_check_wins(
 
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_DRIFT_CHECK", "true")
     app_identity.route("POST", MINT, _installation_token("ghs_ro", timedelta(hours=1)))
-    token_ro, _, _ = mint_installation_token(
+    token_ro, _ = mint_installation_token(
         configured_app(permissions=CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS)
     )
     assert (token_ro, json.loads(app_identity.sent[1].content)) == (

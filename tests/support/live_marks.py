@@ -26,7 +26,7 @@ LIVE_ALLOWLIST: Final[frozenset[str]] = frozenset(
         "sh",
         "sleep",
         "test",
-        "true",
+        "uv",
     }
 )
 
