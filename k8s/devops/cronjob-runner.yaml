@@ -77,9 +77,9 @@ spec:
                 # The telemetry of a runner Job reports under the service name `roadmap-implement`.
                 - name: OTEL_SERVICE_NAME
                   value: roadmap-implement
-                # Every Job pod of the workload sends this one instance, so its metric stream
-                # continues across the Job pods instead of starting again at zero in the same
-                # Prometheus series (#4697).
+                # Fallback instance ID for unoverridden runs (#4697); Job creators override this
+                # with `service.instance.id=<job-name>` on all phase containers so concurrent Jobs
+                # write separate collector metric streams (#8463).
                 - name: OTEL_RESOURCE_ATTRIBUTES
                   value: service.instance.id=devops-cli-job
                 # The spans and the log records name the cluster (`k8s.cluster.name`) and the
@@ -157,9 +157,9 @@ spec:
                 # The telemetry of a runner Job reports under the service name `roadmap-implement`.
                 - name: OTEL_SERVICE_NAME
                   value: roadmap-implement
-                # Every Job pod of the workload sends this one instance, so its metric stream
-                # continues across the Job pods instead of starting again at zero in the same
-                # Prometheus series (#4697).
+                # Fallback instance ID for unoverridden runs (#4697); Job creators override this
+                # with `service.instance.id=<job-name>` on all phase containers so concurrent Jobs
+                # write separate collector metric streams (#8463).
                 - name: OTEL_RESOURCE_ATTRIBUTES
                   value: service.instance.id=devops-cli-job
                 # The spans and the log records name the cluster (`k8s.cluster.name`) and the
@@ -245,9 +245,9 @@ spec:
                 # The telemetry of a runner Job reports under the service name `roadmap-implement`.
                 - name: OTEL_SERVICE_NAME
                   value: roadmap-implement
-                # Every Job pod of the workload sends this one instance, so its metric stream
-                # continues across the Job pods instead of starting again at zero in the same
-                # Prometheus series (#4697).
+                # Fallback instance ID for unoverridden runs (#4697); Job creators override this
+                # with `service.instance.id=<job-name>` on all phase containers so concurrent Jobs
+                # write separate collector metric streams (#8463).
                 - name: OTEL_RESOURCE_ATTRIBUTES
                   value: service.instance.id=devops-cli-job
                 # The spans and the log records name the cluster (`k8s.cluster.name`) and the

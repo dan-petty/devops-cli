@@ -45,6 +45,7 @@ from devops_cli.ai.context_budget import count_tokens
 from devops_cli.ai.spend.ledger import SpendLedger
 from devops_cli.config.constants import (
     CONST_ROADMAP_INVESTIGATION_REPLY_WINDOW_SHARE,
+    CONST_ROADMAP_PAGE_FETCH_MAX,
     CONST_ROADMAP_REFINE_INVESTIGATION_MAX_REQUESTS,
     CONST_ROADMAP_REFINE_INVESTIGATION_MAX_TOOL_CALLS,
     CONST_ROADMAP_REFINE_INVESTIGATION_RETRIES,
@@ -1542,3 +1543,172 @@ def test_investigate_carries_style_request(git_repo: Path) -> None:
     assert len(seen) >= 1
     assert "Investigate instructions." in seen[0]
     assert style in seen[0]
+
+
+def _proposal(*qas: QuestionAnswer) -> RefinementProposal:
+    return _FIRST.model_copy(update={"key_questions": list(qas)})
+
+
+def _public_store(body: str) -> InMemoryRoadmapStore:
+    public = InMemoryRoadmapStore(repo=REPO, is_private=False)
+    number = public.seed_issue(
+        "Item", body=body, fields={ItemField.STATUS: "New", ItemField.PRIORITY: "P1-High"}
+    )
+    record_alternatives_check(public, number, "none")
+    return public
+
+
+def test_fact_citing_named_body_url_fetches_automatically_without_model_fetch(
+    git_repo: Path, browser: BrowserFake
+) -> None:
+    """A fact whose source URL is named in the item body is verified automatically before missing-source
+    failure without consuming the investigator's `fetch_page` calls (#8470)."""
+    public = _public_store("See https://example.com/docs/flags.")
+    fact_proposal = _proposal(
+        QuestionAnswer(
+            question="Does --dir exist?",
+            answer="Yes.",
+            kind="fact",
+            sources=["https://example.com/docs/flags"],
+        )
+    )
+    script = Script(fact_proposal)
+
+    plan = _round(public, git_repo, fact_proposal, script)
+
+    refined = plan.refined_items[0]
+    assert (
+        refined.next_step,
+        refined.open_questions,
+        browser.visits,
+        script.seen,
+    ) == (NextStep.READY, [], ["https://example.com/docs/flags"], [])
+
+
+def test_cited_body_url_with_empty_or_failed_fetch_stays_open(
+    git_repo: Path, browser: BrowserFake
+) -> None:
+    """When a cited body URL returns no text or fails to fetch, the fact stays open with
+    `(missing verified source)` (#8470)."""
+    browser.serve("https://example.com/empty", text="   ")
+    public = _public_store("See https://example.com/empty.")
+    fact_proposal = _proposal(
+        QuestionAnswer(
+            question="What is there?",
+            answer="Unknown.",
+            kind="fact",
+            sources=["https://example.com/empty"],
+        )
+    )
+    plan = _round(public, git_repo, fact_proposal, Script(fact_proposal))
+
+    refined = plan.refined_items[0]
+    assert (
+        refined.next_step,
+        refined.open_questions,
+        browser.visits,
+    ) == (
+        NextStep.RETRY,
+        ["What is there? (missing verified source)"],
+        ["https://example.com/empty"],
+    )
+
+
+def test_fact_citing_url_not_in_body_is_not_fetched(git_repo: Path, browser: BrowserFake) -> None:
+    """Refine fetches only cited URLs named by the item text (`named_urls`) (#8470)."""
+    public = _public_store("See https://example.com/body-only.")
+    fact_proposal = _proposal(
+        QuestionAnswer(
+            question="Other source?",
+            answer="Claim.",
+            kind="fact",
+            sources=["https://example.com/other"],
+        )
+    )
+    plan = _round(public, git_repo, fact_proposal, Script(fact_proposal))
+
+    refined = plan.refined_items[0]
+    assert (
+        refined.open_questions,
+        "https://example.com/other" in browser.visits,
+    ) == (["Other source? (missing verified source)"], False)
+
+
+def test_cited_body_url_trailing_slash_matches_normalized_fetch(
+    git_repo: Path, browser: BrowserFake
+) -> None:
+    """A cited URL with a trailing slash matches the normalized fetched URL (#8470)."""
+    public = _public_store("See https://example.com/docs/flags.")
+    fact_proposal = _proposal(
+        QuestionAnswer(
+            question="Does --dir exist?",
+            answer="Yes.",
+            kind="fact",
+            sources=["https://example.com/docs/flags/"],
+        )
+    )
+    plan = _round(public, git_repo, fact_proposal, Script(fact_proposal))
+
+    refined = plan.refined_items[0]
+    assert (
+        refined.next_step,
+        refined.open_questions,
+        refined.proposal.key_questions[0].sources,
+        browser.visits,
+    ) == (
+        NextStep.READY,
+        [],
+        ["https://example.com/docs/flags/"],
+        ["https://example.com/docs/flags"],
+    )
+
+
+def test_cited_body_url_stays_open_when_page_fetch_is_off(git_repo: Path) -> None:
+    """When `browser.url` is unset, refine makes no named URL fetch and keeps the existing rule (#8470)."""
+    public = _public_store("See https://example.com/docs/flags.")
+    fact_proposal = _proposal(
+        QuestionAnswer(
+            question="Does --dir exist?",
+            answer="Yes.",
+            kind="fact",
+            sources=["https://example.com/docs/flags"],
+        )
+    )
+    plan = _round(public, git_repo, fact_proposal, Script(fact_proposal))
+
+    refined = plan.refined_items[0]
+    assert (refined.next_step, refined.open_questions) == (
+        NextStep.RETRY,
+        ["Does --dir exist? (missing verified source)"],
+    )
+
+
+def test_named_url_fetches_are_capped_per_round_without_consuming_model_fetches(
+    git_repo: Path, browser: BrowserFake
+) -> None:
+    """Named URL fetches stop at `CONST_ROADMAP_PAGE_FETCH_MAX` and leave model fetches intact (#8470)."""
+    urls = [f"https://example.com/u{i}" for i in range(1, CONST_ROADMAP_PAGE_FETCH_MAX + 2)]
+    public = _public_store(" ".join(urls))
+    fact_proposal = _proposal(
+        *[
+            QuestionAnswer(question=f"Fact {i}?", answer="Yes.", kind="fact", sources=[url])
+            for i, url in enumerate(urls, start=1)
+        ]
+    )
+    # Investigation receives the 4th fact and still has its own model fetch budget to verify it.
+    settled_after_model_fetch = _proposal(
+        *[
+            QuestionAnswer(question=f"Fact {i}?", answer="Yes.", kind="fact", sources=[url])
+            for i, url in enumerate(urls, start=1)
+        ]
+    )
+    script = Script(call("fetch_page", url=urls[-1]), settled_after_model_fetch)
+
+    plan = _round(public, git_repo, fact_proposal, script)
+
+    refined = plan.refined_items[0]
+    assert (
+        refined.next_step,
+        refined.open_questions,
+        browser.visits,
+    ) == (NextStep.READY, [], urls)

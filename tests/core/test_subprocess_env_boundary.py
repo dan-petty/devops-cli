@@ -26,7 +26,6 @@ from devops_cli.core.process import (
     DEFAULT_DENIED_ENV_PATTERNS,
     build_subprocess_env,
     run_subprocess,
-    run_subprocess_async,
 )
 from devops_cli.exceptions import SecurityError
 from devops_cli.exceptions.git import GitHubUnauthenticatedError
@@ -633,28 +632,6 @@ def test_run_subprocess_forwards_explicit_env(monkeypatch: pytest.MonkeyPatch) -
     assert "AMBIENT_LEAK_CHECK" not in child_env
 
 
-@pytest.mark.live("python")
-@pytest.mark.anyio
-async def test_run_subprocess_async_isolates_child_process(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Verify run_subprocess_async also enforces environment isolation."""
-    monkeypatch.setenv("PATH", os.environ.get("PATH", "/usr/bin:/bin"))
-    monkeypatch.setenv("HOME", os.environ.get("HOME", str(tmp_path)))
-    monkeypatch.setenv("VAULT_TOKEN", "hvs.async_leak_test")
-    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "aws_async_leak_test")
-
-    cmd = [sys.executable, "-c", "import os, json; print(json.dumps(dict(os.environ)))"]
-    proc = await run_subprocess_async(cmd)
-    assert proc.returncode == 0
-
-    child_env = json.loads(proc.stdout)
-    assert "PATH" in child_env
-    assert "HOME" in child_env
-    assert "VAULT_TOKEN" not in child_env
-    assert "AWS_SECRET_ACCESS_KEY" not in child_env
-
-
 def test_constants_integrity() -> None:
     """Verify allowed and denied constants are immutable and contain essential markers."""
     assert isinstance(DEFAULT_ALLOWED_ENV_VARS, frozenset)
@@ -1070,24 +1047,3 @@ def test_gh_auth_gets_a_token_its_caller_passes(monkeypatch: pytest.MonkeyPatch)
     with faked_children(side_effect=(children := _Children(_gh_answers()))):
         run_subprocess([CONST_GH_CLI, "auth", "status"], env={"GH_TOKEN": "C"})
     assert _child_envs(children) == [([CONST_GH_CLI, "auth", "status"], "C", None)]
-
-
-@pytest.mark.anyio
-async def test_the_async_runner_pins_gh_too(
-    monkeypatch: pytest.MonkeyPatch, pin_github_session: str
-) -> None:
-    """The async runner gives a gh child the pinned token as the sync one does."""
-    import asyncio
-
-    spawned: list[tuple[list[str], str | None]] = []
-
-    async def spawn(*argv: str, env: dict[str, str], **_: object) -> None:
-        spawned.append((list(argv), token_seen(env)))
-        raise FileNotFoundError(argv[0])
-
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
-    proc = await run_subprocess_async([CONST_GH_CLI, "issue", "list"])
-    assert (proc.returncode, spawned) == (
-        127,
-        [([CONST_GH_CLI, "issue", "list"], pin_github_session)],
-    )

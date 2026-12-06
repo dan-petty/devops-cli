@@ -19,6 +19,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from devops_cli.core import process
+from devops_cli.exceptions.git import GitHubUnauthenticatedError
 from devops_cli.lang import ERRORS
 from tests.support.fakes.process import popen_answering
 
@@ -34,8 +35,12 @@ def token_seen(env: Mapping[str, str]) -> str | None:
 def fail_the_github_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make `gh auth token` print no token from now on, as when gh has no login."""
     unauthenticated = ERRORS.git.github_unauthenticated.format(status=1)
+
+    def fail_lookup() -> str:
+        raise GitHubUnauthenticatedError(unauthenticated)
+
     monkeypatch.setattr(process, "_github_tokens", {})
-    monkeypatch.setattr(process, "_lookup_github_token", lambda: ("", unauthenticated))
+    monkeypatch.setattr(process, "_lookup_github_token", fail_lookup)
 
 
 @contextlib.contextmanager

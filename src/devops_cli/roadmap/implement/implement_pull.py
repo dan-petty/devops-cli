@@ -123,10 +123,9 @@ def kind_of(
 
     Reads the record, in this order: `owner/agent` gives agent, `owner/human` gives person,
     `implement.pr` equal to the pull request gives implement, `stage.pr` equal to it gives
-    stage plan, else person. When both records hold the pull request number, the title
-    breaks the tie: a title starting with `docs(spec): plan` (`docs: plan` when
-    `has_spec_scope` is False, or legacy `docs(openspec): plan`) gives stage plan, else
-    implement.
+    stage plan, else person. When `implement.pr` holds the pull request number, a title
+    starting with `docs(spec): plan` (`docs: plan` when `has_spec_scope` is False, or legacy
+    `docs(openspec): plan`) overrides it and gives stage plan instead of implement.
     """
     if item is None:
         return DraftKind.PERSON
@@ -137,15 +136,42 @@ def kind_of(
     pull_str = str(pull) if pull is not None else None
     implement_pr = item.job_record.get(ImplementRecordKey.PR)
     stage_pr = item.job_record.get(StageRecordKey.PR)
-    if pull_str and implement_pr == pull_str and stage_pr == pull_str:
+    if pull_str and implement_pr == pull_str:
         if title is not None and is_plan_title_prefix(title, has_spec_scope=has_spec_scope):
             return DraftKind.STAGE_PLAN
-        return DraftKind.IMPLEMENT
-    if pull_str and implement_pr == pull_str:
         return DraftKind.IMPLEMENT
     if pull_str and stage_pr == pull_str:
         return DraftKind.STAGE_PLAN
     return DraftKind.PERSON
+
+
+def is_stage_plan_pull(
+    store: RoadmapStore,
+    repo: str,
+    item: Item,
+    pull: int,
+    *,
+    title: str | None = None,
+) -> bool:
+    """Whether `pull` for `item` carries a stage-plan title on GitHub."""
+    base_ref: str | None = None
+    resolved_title = title
+    if resolved_title is None:
+        status = get_github_session().client.get_pull_status(repo, pull)
+        resolved_title = status.title
+        base_ref = status.base_ref
+    synthetic = item.model_copy(
+        update={"job_record": {**item.job_record, ImplementRecordKey.PR: str(pull)}}
+    )
+    return (
+        kind_of(
+            synthetic,
+            pull,
+            resolved_title,
+            has_spec_scope=store_has_spec_scope(store, ref=base_ref),
+        )
+        is DraftKind.STAGE_PLAN
+    )
 
 
 def _stage_summary(title: str, item: Item | None) -> str:

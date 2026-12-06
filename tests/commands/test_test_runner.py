@@ -353,7 +353,7 @@ def test_no_change_runs_the_whole_suite(runner_project: Path) -> None:
     assert _changed_run()[0] == ["tests"]
 
 
-_UV = "uv --preview-features malware-check,check-command"
+_UV = "uv"
 
 
 @pytest.mark.parametrize("flag_first", [True, False])

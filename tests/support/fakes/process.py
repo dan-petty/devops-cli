@@ -1,7 +1,7 @@
 """Process runner fake and recording types for hermetic subprocess testing (#775, ADR 0056).
 
-Provides `ProcessFake` to replace real child process execution across sync and async
-interfaces, recording calls and returning scripted answers.
+Provides `ProcessFake` to replace real child process execution,
+recording calls and returning scripted answers.
 
 `popen_answering` is the stdlib-edge fallback beneath the seam, for a test that needs the real
 process runner: for the work of the runner itself, such as the token pin and the environment, or
@@ -25,10 +25,7 @@ import pytest
 from devops_cli.config.defaults import DEFAULT_SUBPROCESS_TIMEOUT_SECONDS
 from devops_cli.core import clock as clock_seam
 from devops_cli.core import process as core_process
-from devops_cli.core.process import (
-    PlannedProcessResult,
-    prepare_tool_cmd,
-)
+from devops_cli.core.process import PlannedProcessResult
 from devops_cli.dry_run import is_dry_run
 from tests.support.started_programs import started_words
 
@@ -85,7 +82,7 @@ class EndedProcess:
 
 
 class FakeChild:
-    """A double for a child that the seam recorded, with no OS pipe: `run`, `run_async` and
+    """A double for a child that the seam recorded, with no OS pipe: `run` and
     `spawn_attached` answer with it, so a stop of the seam has a child to signal (#8514)."""
 
     def __init__(self, *, pid: int = 23456, returncode: int | None = None) -> None:
@@ -322,7 +319,7 @@ class ProcessFake:
         self.sandbox_processes: list[FakeSandboxProcess] = []
         self._sandbox_answers: list[FakeSandboxProcess | Callable[..., FakeSandboxProcess]] = []
         self.terminated_pids: list[tuple[int, int]] = []
-        # The children that `run`, `run_async`, `spawn_sandbox` and `spawn_attached` started, and
+        # The children that `run`, `spawn_sandbox` and `spawn_attached` started, and
         # the signal that `stop_children` recorded for each of them (#8514).
         self.children: list[Any] = []
         self.stop_signals: list[tuple[int, int]] = []
@@ -453,10 +450,6 @@ class ProcessFake:
                 return ans(call) if callable(ans) else ans
         return ProcessAnswer()
 
-    def prepare_cmd(self, cmd: Sequence[str] | list[str]) -> list[str]:
-        """Prepare command arguments list, injecting standardized uv preview features when starting uv."""
-        return prepare_tool_cmd(cmd)
-
     def _record_checked_call(
         self,
         argv: tuple[str, ...],
@@ -517,7 +510,7 @@ class ProcessFake:
         as `stdin`.
         """
         core_process.require_child_start_allowed()
-        full_cmd = prepare_tool_cmd(cmd)
+        full_cmd = list(cmd)
         call = self._record_checked_call(
             tuple(full_cmd),
             cwd=cwd,
@@ -602,85 +595,13 @@ class ProcessFake:
             return EndedProcess(ans.returncode)
         return ans.process(call) if callable(ans.process) else ans.process
 
-    async def run_async(
-        self,
-        cmd: Sequence[str],
-        *,
-        cwd: Path | None = None,
-        env: dict[str, str] | None = None,
-        timeout: float = DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-        capture_output: bool = True,
-        intent: str | None = None,
-        local_read: bool = False,
-        stdin: str | bytes | None = None,
-        check: bool = False,
-        **kwargs: Any,
-    ) -> subprocess.CompletedProcess[str]:
-        """Record and execute an asynchronous subprocess command."""
-        core_process.require_child_start_allowed()
-        full_cmd = prepare_tool_cmd(cmd)
-        call = self._record_checked_call(
-            tuple(full_cmd),
-            cwd=cwd,
-            env=env,
-            timeout=timeout,
-            capture_output=capture_output,
-            intent=intent,
-            local_read=local_read,
-            stdin=stdin,
-            check=check,
-            isolate_env=kwargs.get("isolate_env", True),
-            extra_allowed_env=kwargs.get("extra_allowed_env"),
-        )
-
-        if is_dry_run() and not (local_read or intent in ("read", "local_read")):
-            method = call.argv[0] if call.argv else "process"
-            target = " ".join(call.argv[1:]) if len(call.argv) > 1 else "workspace"
-            return PlannedProcessResult(
-                method=method,
-                target=target,
-                argv=call.argv,
-                stdin=call.stdin if isinstance(call.stdin, str) else None,
-                env=tuple((k, v) for k, v in sorted((call.env or {}).items())),
-            )
-
-        ans = self._match_answer(call)
-
-        if timeout > 0 and ans.delay > timeout:
-            raise subprocess.TimeoutExpired(cmd=list(call.argv), timeout=timeout)
-        if ans.delay > 0:
-            clock_seam.sleep(ans.delay)
-
-        if ans.side_effect is not None:
-            if isinstance(ans.side_effect, BaseException):
-                raise ans.side_effect
-            if isinstance(ans.side_effect, type) and issubclass(ans.side_effect, BaseException):
-                raise ans.side_effect()
-            if callable(ans.side_effect):
-                return ans.side_effect(call)
-
-        if ans.process is not None:
-            self.children.append(ans.process)
-
-        res = subprocess.CompletedProcess[str](
-            args=list(call.argv),
-            returncode=ans.returncode,
-            stdout=ans.stdout,
-            stderr=ans.stderr,
-        )
-        if check and res.returncode != 0:
-            raise subprocess.CalledProcessError(
-                res.returncode, res.args, output=res.stdout, stderr=res.stderr
-            )
-        return res
-
 
 @pytest.fixture
 def process_fake(monkeypatch: pytest.MonkeyPatch) -> Iterator[ProcessFake]:
     """The process runner edge, faked for every command that starts child processes (ADR 0056, #775).
 
     Installs an in-memory `ProcessFake` into the process runner seam. Any subprocess call
-    via `run_subprocess`, `run_subprocess_async`, or `get_process_runner()` routes to this fake.
+    via `run_subprocess` or `get_process_runner()` routes to this fake.
     Also fakes `shutil.which` for any tool not on the passthrough list (`git`, `bwrap`),
     returning a hermetic fake path `/usr/local/bin/<tool>`.
     """

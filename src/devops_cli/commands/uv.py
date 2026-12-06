@@ -10,7 +10,7 @@ import typer
 
 from devops_cli.config.defaults import DEFAULT_SUBPROCESS_TIMEOUT_SECONDS
 from devops_cli.core.cli import new_typer
-from devops_cli.core.process import prepare_tool_cmd, run_subprocess
+from devops_cli.core.process import run_subprocess
 from devops_cli.dry_run import is_dry_run
 from devops_cli.dry_run.decorator import dry_run_class
 from devops_cli.dry_run.requests import PlannedRequest, render_request_plan
@@ -32,7 +32,7 @@ def _plan(cmd: Sequence[str], *, dry_run: bool) -> bool:
     It returns whether it printed the plan, so that the caller starts nothing."""
     if not (dry_run or is_dry_run()):
         return False
-    argv = tuple(prepare_tool_cmd(cmd))
+    argv = tuple(cmd)
     request = PlannedRequest(method="uv", target=" ".join(cmd[1:2]), argv=argv)
     render_request_plan(f"devops {' '.join(cmd)}", [request])
     return True

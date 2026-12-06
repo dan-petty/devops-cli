@@ -15,6 +15,7 @@ from __future__ import annotations
 from devops_cli.ai.review_schema import (
     Finding,
     canonicalize_finding_location,
+    canonicalize_model_finding_location,
     sanitize_finding_text,
 )
 
@@ -25,7 +26,7 @@ def test_canonicalize_location_extracts_embedded_canonical_path() -> None:
         "file path and line numbers. We need to find the lines where the vulnerability occurs. "
         "So location: src/devops_cli/docker/sandbox.py:20-22."
     )
-    extracted = canonicalize_finding_location(text_with_embedded)
+    extracted = canonicalize_model_finding_location(text_with_embedded)
     assert extracted == "src/devops_cli/docker/sandbox.py:20-22"
 
 
