@@ -5174,8 +5174,8 @@ CONST_VERIFIED_BY_UNKNOWN: Final[str] = "unknown"
 # A verdict a person gave through `devops review verify`: the only ground truth, which review
 # history ranks above any number of machine verdicts.
 CONST_VERIFIED_BY_HUMAN: Final[str] = "human"
-# A verdict an agent gave, which sessions saved before #1150 hold: review history never counts it
-# as a person's.
+# A verdict an agent gave, which `devops review verify` records for an agent caller (and which
+# sessions saved before #1150 hold): review history never counts it as a person's.
 CONST_VERIFIED_BY_AGENT: Final[str] = "agent"
 # The prefix of a verdict a deterministic check gave (`deterministic:syntax_error`, ...). Such a
 # label is a machine's, not a person's, so `ai prompt-eval` leaves it out unless asked (#950).
