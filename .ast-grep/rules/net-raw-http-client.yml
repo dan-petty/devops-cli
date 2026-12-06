@@ -5,15 +5,27 @@ files:
   - "src/**"
 message: Raw HTTP client or request call. Build HTTP clients with http_client or async_http_client of devops_cli.http.entry to check egress at the connect.
 rule:
-  all:
-    - pattern: httpx2.$METHOD($$$ARGS)
-    - not:
-        inside:
-          kind: function_definition
-          has:
-            field: name
-            regex: '^(_build_client|_build_async_client)$'
-          stopBy: end
+  any:
+    - all:
+        - pattern: httpx2.$METHOD($$$ARGS)
+        - not:
+            inside:
+              kind: function_definition
+              has:
+                field: name
+                regex: '^(_build_client|_build_async_client)$'
+              stopBy: end
+    - pattern: requests.$METHOD($$$ARGS)
+    - pattern: urllib.request.$OPEN($$$ARGS)
+    - pattern: http.client.$CONN($$$ARGS)
+    - pattern: urllib3.$POOL($$$ARGS)
+    - pattern: $OPEN($$$ARGS)
 constraints:
   METHOD:
-    regex: '^(Client|AsyncClient|get|post|put|patch|delete|head|request|stream)$'
+    regex: '^(Client|AsyncClient|get|post|put|patch|delete|head|request|stream|Session)$'
+  OPEN:
+    regex: '^(urlopen|build_opener|OpenerDirector)$'
+  CONN:
+    regex: '^(HTTPConnection|HTTPSConnection)$'
+  POOL:
+    regex: '^(PoolManager|ProxyManager|HTTPConnectionPool|HTTPSConnectionPool|request)$'
