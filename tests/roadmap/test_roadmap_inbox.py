@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -925,3 +926,72 @@ def test_a_flagged_item_with_a_plan_has_no_line(store: InMemoryRoadmapStore) -> 
     _flagged(store, days=9, **{StageRecordKey.PR: "12"})
 
     assert _lines(_read(store), InboxKind.DUPLICATE_FLAG) == []
+
+
+# ── The agent live-proof and one-command class (#8455) ────────────────────────
+
+
+def test_agent_inbox_class_lists_open_agent_items_and_due_plan_bullets_with_limited_comment_reads(
+    store: InMemoryRoadmapStore,
+    tmp_path: Path,
+) -> None:
+    open_agent = _item(
+        store,
+        "Run inbox command",
+        marks={
+            RefineRecordKey.NEXT_STEP: "agent",
+            RefineRecordKey.AGENT_COMMAND: "uv run devops roadmap inbox --kind agent",
+            RefineRecordKey.AGENT_LATEST_START: "2026-12-20",
+        },
+        updated_at=_ago(days=1),
+    )
+    due_item = _item(store, "Due archived check", state=GitHubState.CLOSED)
+    done_item = _item(store, "Already reported check", state=GitHubState.CLOSED)
+    old_item = _item(store, "Expired archived check", state=GitHubState.CLOSED)
+    plain_item = _item(store, "Plain archived plan", state=GitHubState.CLOSED)
+    store.seed_comment(done_item, "Done.\n<!-- devops-roadmap-agent-result -->\n")
+
+    archive_dir = tmp_path / "archive"
+    due_date = (NOW - timedelta(days=3)).date().isoformat()
+    old_date = (NOW - timedelta(days=31)).date().isoformat()
+    for name, text in (
+        (f"{due_date}-{due_item}-due", "- Pending an agent: run `devops k8s browser-check`."),
+        (f"{due_date}-{done_item}-done", "- Pending an agent: run `devops prometheus query`."),
+        (f"{old_date}-{old_item}-old", "- Pending an agent: run `devops k8s logs`."),
+        (f"{due_date}-{plain_item}-plain", "- [x] 1.1 Only normal tasks."),
+    ):
+        folder = archive_dir / name
+        folder.mkdir(parents=True)
+        (folder / "tasks.md").write_text(text, encoding="utf-8")
+
+    comment_reads: list[int] = []
+    orig_comments_on = store.comments_on
+
+    def _counting_comments_on(number: int) -> Any:
+        comment_reads.append(number)
+        return orig_comments_on(number)
+
+    store.comments_on = _counting_comments_on  # type: ignore[method-assign]
+
+    inbox = read_inbox(
+        store,
+        repo=REPO,
+        now=NOW,
+        planned_limit=20,
+        draft_days=7,
+        wait_days=7,
+        archive_dir=archive_dir,
+    )
+    lines = _lines(inbox, InboxKind.AGENT)
+    expected_latest = ((NOW - timedelta(days=3)).date() + timedelta(days=30)).isoformat()
+
+    assert set(comment_reads) == {due_item, done_item}
+    assert [(line.number, line.item) for line in lines] == [
+        (due_item, due_item),
+        (open_agent, open_agent),
+    ]
+    assert "devops k8s browser-check" in lines[0].subject
+    assert expected_latest in lines[0].subject
+    assert "<!-- devops-roadmap-agent-result -->" in lines[0].clear
+    assert "uv run devops roadmap inbox --kind agent" in lines[1].subject
+    assert "2026-12-20" in lines[1].subject

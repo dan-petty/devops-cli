@@ -210,7 +210,7 @@ def test_answered_question_hash_in_resolve_answers_is_not_asked_again(
 def test_p_step_resolve_answer_creates_post_merge_criterion_and_sets_ready(
     git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake
 ) -> None:
-    """A `P_STEP` resolve answer becomes the 'Pending a person after the merge' criterion and sets the item Ready."""
+    """A `P_STEP` resolve answer becomes the 'Pending an agent after the release' criterion for live proofs and sets the item Ready."""
     question = "Who confirms the live proof after the merge and release?"
     number = seed_with_body(store, f"Problem.\n\n## Key questions\n- {question}\n")
     item = require_item(store, number)
@@ -237,7 +237,7 @@ def test_p_step_resolve_answer_creates_post_merge_criterion_and_sets_ready(
 
     refined = plan.refined_items[0]
     criteria_names = [c.name for c in refined.proposal.acceptance_criteria]
-    assert "Pending a person after the merge" in criteria_names
+    assert "Pending an agent after the release" in criteria_names
     assert refined.open_questions == []
     assert refined.next_step == "ready"
     assert require_item(store, number).status == "Ready"
@@ -445,7 +445,7 @@ def test_ready_from_resolve_answers_alone_without_person_reply(
     refined = plan.refined_items[0]
     assert refined.open_questions == []
     assert not any(qa.kind == "person" for qa in refined.proposal.key_questions)
-    assert "Pending a person after the merge" in [
+    assert "Pending an agent after the release" in [
         c.name for c in refined.proposal.acceptance_criteria
     ]
     assert refined.next_step == "ready"

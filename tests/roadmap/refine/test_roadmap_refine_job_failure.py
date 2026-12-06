@@ -669,3 +669,30 @@ def test_investigation_cannot_build_posts_reason_and_evidence(
     assert len(comments) == 1
     assert "Target module was deleted." in comments[0].body
     assert "src/missing.py does not exist in git." in comments[0].body
+
+
+def test_cannot_build_with_agent_command_records_agent_next_step_and_command(
+    git_repo: Path, store: InMemoryRoadmapStore, model_fake: Any
+) -> None:
+    """When one agent command delivers the item, refine records `next_step=agent` and `agent_command` (#8455)."""
+    from devops_cli.roadmap.refine.refine import CannotBuild
+
+    store.seed_visibility(is_private=True)
+    number = _seed(store)
+    cmd = "uv run devops roadmap inbox --kind agent"
+    model_fake.answer(
+        CannotBuild(
+            reason="One read-only command delivers the check.",
+            evidence="docs/roadmap/inbox.md",
+            agent_command=cmd,
+        )
+    )
+
+    plan = plan_refine(store, repo=REPO, source=git_repo)
+    apply_refine(store, plan)
+
+    job_record = _item(store, number).job_record
+    assert plan.refined_items[0].next_step is NextStep.AGENT
+    assert job_record.get(RefineRecordKey.NEXT_STEP) == "agent"
+    assert job_record.get(RefineRecordKey.AGENT_COMMAND) == cmd
+    assert job_record.get(RefineRecordKey.CANNOT_BUILD) is None

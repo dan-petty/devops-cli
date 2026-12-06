@@ -195,7 +195,9 @@ def test_an_owner_question_gets_the_owner_frame_and_no_answer() -> None:
 
 
 def test_a_person_step_becomes_one_criterion_that_names_a_person() -> None:
-    question = _question("Pending a person: run the live proof.", QuestionClass.P_STEP)
+    question = _question(
+        "Pending a person: merge the pull request after the review.", QuestionClass.P_STEP
+    )
 
     answers = answer_item(_item(), (question,), answerer=_Answerer(), reader=_Reader())
 
@@ -205,6 +207,22 @@ def test_a_person_step_becomes_one_criterion_that_names_a_person() -> None:
     assert entry.answer.startswith("Pending a person after the merge:")
     assert post_check(entry.answer) is None
     assert answers.frame is None
+
+
+def test_a_live_proof_step_becomes_a_pending_agent_criterion() -> None:
+    question = _question(
+        "Pending a person: run devops prometheus query after the release.",
+        QuestionClass.P_STEP,
+    )
+
+    answers = answer_item(_item(), (question,), answerer=_Answerer(), reader=_Reader())
+
+    (entry,) = answers.entries
+    assert entry.result is AnswerResult.CRITERION
+    assert entry.answer is not None
+    assert entry.answer.startswith("Pending an agent after the release:")
+    assert "Pending a person after the merge" not in entry.answer
+    assert post_check(entry.answer) is None
 
 
 def test_the_post_check_refuses_a_text_that_tells_an_agent_to_merge() -> None:

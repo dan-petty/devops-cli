@@ -27,7 +27,7 @@ roadmap job result: job=<job> repo=<owner/repo> item=#<n> result=<result> succes
 | :--- | :--- | :--- | :--- | :--- |
 | `stage` | Each item tried by a stage Job or round; check-in writer or recovered failed end. | `staged`, `needs_split`, `failed`, `degenerate` | `staged` | `plan_calls`, `tokens`, `seconds`, `plan` (pull number on `staged`) |
 | `implement` | Each runner Job reported by the implement row (or `watch` stop on stale drafts). | `drafted`, `yielded`, `stopped` | `drafted` | `repair_rounds`, `extensions`, `tokens`, `seconds`, `pull` (`row=watch` on stop) |
-| `refine` | Each item processed by a refine round (first key refusal logs `error` and stops). | Next step of the item or `error` | `alternatives`, `blocked`, `cannot_build`, `edit`, `person`, `ready`, `split` | `tries`; `failed_<n>` for failed form/gate checks on job failure |
+| `refine` | Each item processed by a refine round (first key refusal logs `error` and stops). | Next step of the item or `error` | `agent`, `alternatives`, `blocked`, `cannot_build`, `edit`, `person`, `ready`, `split` | `tries`; `failed_<n>` for failed form/gate checks on job failure |
 | `refine_judge` | Each model review of a bot-opened Ready proposal. | `approved`, `refused` | `approved` (each verdict that holds (before a `status/planned` or `status/new` reset)) | `round`, `findings`, `body_hash` |
 | `alternatives` | Each written check or failed alternatives check. | Verdict, `refused`, or `failed` | `covers`, `in-use`, `none`, `not-applicable`, `partly`, `rejected` | `searches`, `returns`, `reason` |
 | `intake` | Each candidate written by an intake round. | `placed`, `duplicate`, `skipped`, `failed` | `duplicate`, `placed` | `fallbacks` |
