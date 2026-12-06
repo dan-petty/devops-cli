@@ -7,7 +7,6 @@ import logging
 import os
 import re
 import shutil
-import subprocess
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -44,7 +43,7 @@ from devops_cli.config.metadata import get_project_python_version
 from devops_cli.config.settings import load_settings
 from devops_cli.core.cli import new_typer, repo_label
 from devops_cli.core.polling import poll
-from devops_cli.core.process import run_subprocess
+from devops_cli.core.process import run_subprocess, spawn_detached
 from devops_cli.core.serialization import strip_json_comments
 from devops_cli.core.templating import render_json_template
 from devops_cli.devcontainer.devcontainer_plans import (
@@ -981,13 +980,9 @@ def _spawn_background_k8s_bootstrap(
             timestamp_str = datetime.now(UTC).isoformat()
             log_handle.write(f"\n# --- Background K8s Bootstrap spawned at {timestamp_str} ---\n")
             log_handle.flush()
-            subprocess.Popen(
-                cmd,
-                cwd=str(workspace_dir),
-                stdout=log_handle,
-                stderr=log_handle,
-                start_new_session=True,
-            )
+            # The workspace is the working directory, because settings find the project config
+            # from it; the child keeps the ambient environment of the devcontainer.
+            spawn_detached(cmd, cwd=workspace_dir, log=log_handle, isolate_env=False)
         return f"Spawned background Minikube & Kubernetes bootstrap (log: {log_file})"
     except Exception as exc:
         logger.debug("Failed to spawn background k8s bootstrap: %s", exc)

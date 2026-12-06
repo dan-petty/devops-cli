@@ -1,0 +1,34 @@
+id: process-seam-subprocess
+valid:
+  - 'run_subprocess(["git", "status"])'
+  - 'process = spawn_detached(["sleep", "30"])'
+  - |
+    def start(proc: subprocess.Popen[bytes]) -> None:
+        pass
+  - |
+    try:
+        pass
+    except subprocess.TimeoutExpired:
+        pass
+  - 'from subprocess import TimeoutExpired'
+  - 'from subprocess import CalledProcessError, TimeoutExpired'
+  - 'subprocess.PIPE'
+  - 'os.getpid()'
+  - 'os.kill(pid, 0)'
+  - 'asyncio.sleep(1)'
+invalid:
+  - 'subprocess.run(["git", "status"])'
+  - 'subprocess.Popen(["sleep", "30"])'
+  - 'subprocess.call(["true"])'
+  - 'subprocess.check_call(["true"])'
+  - 'subprocess.check_output(["true"])'
+  - 'os.system("true")'
+  - 'os.popen("true")'
+  - 'os.execvp("true", ["true"])'
+  - 'os.spawnl(os.P_WAIT, "/bin/true", "true")'
+  - 'os.posix_spawn("/bin/true", ["true"], {})'
+  - 'asyncio.create_subprocess_exec("true")'
+  - 'asyncio.create_subprocess_shell("true")'
+  - 'from subprocess import PIPE, Popen'
+  - 'from subprocess import Popen as P'
+  - 'from subprocess import run'

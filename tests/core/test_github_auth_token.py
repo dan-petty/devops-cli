@@ -8,6 +8,7 @@ from collections.abc import Iterator
 import pytest
 
 from devops_cli.core import process
+from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 
 TOKEN_COMMAND = ["gh", "auth", "token"]
@@ -20,7 +21,10 @@ def _clean_token() -> Iterator[None]:
     process.reset_github_token()
 
 
-def test_a_lookup_returns_the_token_of_its_second_attempt(process_fake: ProcessFake) -> None:
+def test_a_lookup_returns_the_token_of_its_second_attempt(
+    process_fake: ProcessFake, clock: ClockFake
+) -> None:
+    """The retry waits on the clock seam, once and for 0 s, between the two calls (#8510)."""
     calls: list[ProcessCall] = []
 
     def answer(call: ProcessCall) -> subprocess.CompletedProcess[str]:
@@ -31,9 +35,10 @@ def test_a_lookup_returns_the_token_of_its_second_attempt(process_fake: ProcessF
 
     process_fake.answer(TOKEN_COMMAND, ProcessAnswer(side_effect=answer))
 
-    assert (process._lookup_github_token(), len(process_fake.calls)) == (
+    assert (process._lookup_github_token(), len(process_fake.calls), clock.waits) == (
         ("gh-token", ""),
         2,
+        [0.0],
     )
 
 

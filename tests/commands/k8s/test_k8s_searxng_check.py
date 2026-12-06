@@ -8,7 +8,6 @@ The tests fake the process edge and the HTTP edge, and none skips on the state o
 from __future__ import annotations
 
 import json
-import signal
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -169,6 +168,13 @@ def cluster(service: _Service, process_fake: ProcessFake, clock: ClockFake) -> P
     return process_fake
 
 
+def _stubborn_forward(_call: ProcessCall) -> RunningForward:
+    """A forward that SIGTERM does not end."""
+    forward = RunningForward()
+    forward.ignores_terminate = True
+    return forward
+
+
 def _check(cli: Callable[..., Any], *args: str) -> Any:
     return cli("k8s", "searxng-check", "--local-port", str(_PORT), *args)
 
@@ -242,6 +248,11 @@ def test_the_report_has_one_row_for_each_search(
     assert {row: len(_lines(result, row)) >= 1 for row in _ROWS} == {row: True for row in _ROWS}
 
 
+def _forward(cluster: ProcessFake) -> RunningForward:
+    """The forward child that the command started."""
+    return next(child for child in cluster.children if isinstance(child, RunningForward))
+
+
 def test_the_forward_goes_to_service_searxng_and_stops_when_the_command_ends(
     cli: Callable[..., Any], cluster: ProcessFake, web: WebFake
 ) -> None:
@@ -253,8 +264,8 @@ def test_the_forward_goes_to_service_searxng_and_stops_when_the_command_ends(
         "svc/searxng" in forward.argv,
         f"{_PORT}:8080" in forward.argv,
         namespace_of(forward.argv),
-        cluster.terminated_pids,
-    ) == (("kubectl", "port-forward"), True, True, "research", [(-1, signal.SIGTERM)])
+        _forward(cluster).calls,
+    ) == (("kubectl", "port-forward"), True, True, "research", ["terminate", "wait"])
     assert next(r.url for r in web.recorded) == f"{_BASE}/healthz"
 
 
@@ -555,10 +566,29 @@ def test_a_service_that_does_not_answer_health_stops_the_command_and_stops_the_f
 
     result = _check(cli)
 
-    assert (result.exit_code, _searches(web), cluster.terminated_pids) == (
+    assert (result.exit_code, _searches(web), _forward(cluster).calls) == (
         1,
         [],
-        [(-1, signal.SIGTERM)],
+        ["terminate", "wait"],
+    )
+
+
+def test_a_forward_that_ignores_sigterm_gets_sigkill_after_the_wait(
+    cli: Callable[..., Any], cluster: ProcessFake, web: WebFake
+) -> None:
+    """The command ends the forward with SIGTERM, waits for the end, and sends SIGKILL when the
+    forward is still there; it signals no process group (#8510)."""
+    cluster.answer(
+        lambda call: call.argv[:2] == ("kubectl", "port-forward"),
+        ProcessAnswer(process=_stubborn_forward),
+    )
+    web.refuse(f"{_BASE}/healthz")
+
+    _check(cli)
+
+    assert (_forward(cluster).calls, cluster.terminated_pids) == (
+        ["terminate", "wait", "kill", "wait"],
+        [],
     )
 
 

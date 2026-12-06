@@ -1,8 +1,7 @@
 """`devops k8s tunnel`: the local end of the Kubernetes API route at `k8s.<domain>` (#1641).
 
 cloudflared is never started. `ProcessFake` answers the login and records the detached forward,
-and answers the forward with a stand-in the test starts itself: `git hash-object --stdin`, in a
-session of its own, which waits on its standard input as a listener waits for connections. A
+and answers the forward with a `RunningForward`, a child that runs until a signal ends it. A
 socket the test binds stands in for cloudflared's listener.
 """
 
@@ -10,7 +9,6 @@ from __future__ import annotations
 
 import signal
 import socket
-import subprocess
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -23,8 +21,8 @@ from devops_cli.k8s.tunnel import TunnelRecord, load_tunnel, tunnel_state_file
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.kubernetes import FAKE_CONTEXT, FakeCluster, FakeVersion, api_exception
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
+from tests.support.kubectl_calls import RunningForward
 from tests.support.tcp_probe import TcpProbe
-from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS
 
 _HOST = "k8s.example.com"
 
@@ -47,12 +45,10 @@ class _Listener:
     def open(self) -> None:
         self.sock.listen()
 
-    def opened_by(
-        self, process: subprocess.Popen[bytes]
-    ) -> Callable[[ProcessCall], subprocess.Popen[bytes]]:
+    def opened_by(self, process: RunningForward) -> Callable[[ProcessCall], RunningForward]:
         """A `spawn_detached` answer: the forward starts, so the port accepts connections."""
 
-        def start(call: ProcessCall) -> subprocess.Popen[bytes]:
+        def start(call: ProcessCall) -> RunningForward:
             self.open()
             return process
 
@@ -68,21 +64,9 @@ def listener() -> Iterator[_Listener]:
 
 
 @pytest.fixture
-def stand_in() -> Iterator[subprocess.Popen[bytes]]:
-    """A process in a session of its own that runs until it is signalled."""
-    with subprocess.Popen(
-        ["git", "hash-object", "--stdin"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    ) as proc:
-        try:
-            yield proc
-        finally:
-            if proc.poll() is None:
-                proc.kill()
-            proc.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)
+def stand_in() -> RunningForward:
+    """The forward child: it runs until a signal ends it."""
+    return RunningForward()
 
 
 def _forward_calls(fake: ProcessFake) -> list[tuple[str, ...]]:
@@ -113,7 +97,7 @@ def test_start_logs_in_then_starts_one_detached_forward(
     config: Callable[..., Path],
     process_fake: ProcessFake,
     listener: _Listener,
-    stand_in: subprocess.Popen[bytes],
+    stand_in: RunningForward,
 ) -> None:
     """The login runs first with the terminal attached, then one forward starts in its own session."""
     config(k8s={"tunnel_host": _HOST})
@@ -161,7 +145,7 @@ def test_start_with_context_adds_the_tunnel_context(
     config: Callable[..., Path],
     process_fake: ProcessFake,
     listener: _Listener,
-    stand_in: subprocess.Popen[bytes],
+    stand_in: RunningForward,
 ) -> None:
     """`--context` writes the `<cluster>-tunnel` cluster and context from the home context."""
     config(k8s={"tunnel_host": _HOST, "context": "home"})
@@ -229,7 +213,7 @@ def test_stop_ends_the_forward_process_group(
     config: Callable[..., Path],
     process_fake: ProcessFake,
     listener: _Listener,
-    stand_in: subprocess.Popen[bytes],
+    stand_in: RunningForward,
 ) -> None:
     """Stop signals the recorded forward's group and removes the record."""
     config(k8s={"tunnel_host": _HOST})
@@ -242,9 +226,9 @@ def test_stop_ends_the_forward_process_group(
 
     assert (
         result.exit_code,
-        stand_in.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS) != 0,
+        stand_in.signals,
         load_tunnel(tunnel_state_file()),
-    ) == (0, True, None)
+    ) == (0, [signal.SIGTERM], None)
 
 
 def test_status_counts_a_refused_credential_as_an_answer(
@@ -309,13 +293,14 @@ def test_api_server_answers_counts_any_http_status(
     assert KubernetesService.get_instance().api_server_answers(FAKE_CONTEXT) is answers
 
 
-def test_a_record_counts_only_while_its_process_runs(stand_in: subprocess.Popen[bytes]) -> None:
+def test_a_record_counts_only_while_its_process_runs(
+    process_fake: ProcessFake, stand_in: RunningForward
+) -> None:
     """A recorded pid counts as the forward only while it keeps its start time."""
-    from devops_cli.k8s.port_forward_daemon import process_start_ticks
-
+    process_fake.hand_out(stand_in)
     record = TunnelRecord(
         pid=stand_in.pid,
-        start_ticks=process_start_ticks(stand_in.pid),
+        start_ticks=process_fake.process_start_ticks(stand_in.pid),
         hostname=_HOST,
         address=DEFAULT_REST_HOST,
         port=16443,
@@ -323,19 +308,8 @@ def test_a_record_counts_only_while_its_process_runs(stand_in: subprocess.Popen[
     )
     running = record.is_alive
     stand_in.kill()
-    stand_in.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)
 
     assert (running, record.is_alive) == (True, False)
-
-
-class _ForwardThatRuns:
-    """A forward child that runs and never listens: `poll()` gives None, and `pid` names no
-    process, so the stop of its group sends no signal."""
-
-    pid = -1
-
-    def poll(self) -> None:
-        return None
 
 
 def test_start_gives_up_when_the_port_never_listens_after_the_timeout_on_the_clock_seam(
@@ -344,13 +318,12 @@ def test_start_gives_up_when_the_port_never_listens_after_the_timeout_on_the_clo
     process_fake: ProcessFake,
     tcp_probe: TcpProbe,
     clock: ClockFake,
+    stand_in: RunningForward,
 ) -> None:
     """A port that never listens ends the start at the timeout of the clock seam: it waits 15 s in
     steps of 0.2 s, stops the forward and forgets its record."""
     config(k8s={"tunnel_host": _HOST})
-    process_fake.answer(
-        lambda call: _is_tcp_forward(call.argv), ProcessAnswer(process=_ForwardThatRuns())
-    )
+    process_fake.answer(lambda call: _is_tcp_forward(call.argv), ProcessAnswer(process=stand_in))
 
     result = cli("k8s", "tunnel", "start", "--port", "45123")
 
@@ -360,4 +333,4 @@ def test_start_gives_up_when_the_port_never_listens_after_the_timeout_on_the_clo
         15.0 <= sum(clock.waits) < 15.5,
         process_fake.terminated_pids,
         tunnel_state_file().exists(),
-    ) == (True, {0.2}, True, [(-1, signal.SIGTERM)], False)
+    ) == (True, {0.2}, True, [(stand_in.pid, signal.SIGTERM)], False)

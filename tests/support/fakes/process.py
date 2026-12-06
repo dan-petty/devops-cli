@@ -12,6 +12,7 @@ run-shaped call (#8401).
 
 from __future__ import annotations
 
+import itertools
 import os
 import signal
 import subprocess
@@ -49,6 +50,8 @@ class ProcessCall:
     isolate_env: bool = True
     # Started with `spawn_detached`: in a session of its own, with nothing to wait for.
     detached: bool = False
+    # The open file that a detached child writes its output to, or None.
+    log: Any = None
     # The names of ambient variables the caller lets the child inherit besides the base set.
     extra_allowed_env: frozenset[str] = frozenset()
 
@@ -83,6 +86,16 @@ class EndedProcess:
         """The return code: the child has ended."""
         return self.returncode
 
+    def wait(self, timeout: float | None = None) -> int:
+        """The return code at once: the child has ended."""
+        return self.returncode
+
+    def terminate(self) -> None:
+        """No effect: the child has ended."""
+
+    def kill(self) -> None:
+        """No effect: the child has ended."""
+
 
 class FakeChild:
     """A double for a child that the seam recorded, with no OS pipe: `run`, `run_async` and
@@ -96,6 +109,11 @@ class FakeChild:
     def poll(self) -> int | None:
         return self.returncode
 
+    def wait(self, timeout: float | None = None) -> int:
+        if self.returncode is None:
+            self.returncode = 0
+        return self.returncode
+
     def send_signal(self, sig: int) -> None:
         self.signals.append(sig)
         if self.returncode is None:
@@ -105,6 +123,54 @@ class FakeChild:
         self.send_signal(signal.SIGTERM)
 
     def kill(self) -> None:
+        self.send_signal(signal.SIGKILL)
+
+
+FIRST_FAKE_PID: Final[int] = 2**22
+"""The first pid that `RunningChild` hands out. Linux gives no pid this high (its `PID_MAX_LIMIT` is
+2**22), so no real process holds such a pid, and the refusal of the own pid and group never applies
+to it."""
+
+_FAKE_PIDS = itertools.count(FIRST_FAKE_PID)
+
+
+class RunningChild:
+    """A child that runs until a signal ends it, with a pid of its own that no process holds.
+    `calls` holds each `terminate`, `wait` and `kill` in order, and `signals` each signal."""
+
+    def __init__(self) -> None:
+        self.pid = next(_FAKE_PIDS)
+        self.returncode: int | None = None
+        self.signals: list[int] = []
+        self.calls: list[str] = []
+        self.waits: list[float | None] = []
+        # A child that SIGTERM does not end: only SIGKILL does.
+        self.ignores_terminate = False
+
+    def poll(self) -> int | None:
+        return self.returncode
+
+    def wait(self, timeout: float | None = None) -> int:
+        self.calls.append("wait")
+        self.waits.append(timeout)
+        if self.returncode is None:
+            raise subprocess.TimeoutExpired(cmd=["running-child"], timeout=timeout or 0.0)
+        return self.returncode
+
+    def send_signal(self, sig: int) -> None:
+        self.signals.append(sig)
+        if self.returncode is not None or sig == 0:
+            return
+        if sig == signal.SIGTERM and self.ignores_terminate:
+            return
+        self.returncode = -sig
+
+    def terminate(self) -> None:
+        self.calls.append("terminate")
+        self.send_signal(signal.SIGTERM)
+
+    def kill(self) -> None:
+        self.calls.append("kill")
         self.send_signal(signal.SIGKILL)
 
 
@@ -194,6 +260,9 @@ class FakeSandboxProcess:
         if not self.stderr.closed:
             self.stderr.close()
 
+
+FAKE_START_TICKS: Final[int] = 1000
+"""The fake start time of the first child that a `ProcessFake` hands out; the next child has one more."""
 
 ANSWERED_CHILD_PID: Final[int] = 2**22
 """The pid of a child that `popen_answering` answers. Linux gives no pid this high (its
@@ -322,6 +391,8 @@ class ProcessFake:
         self.sandbox_processes: list[FakeSandboxProcess] = []
         self._sandbox_answers: list[FakeSandboxProcess | Callable[..., FakeSandboxProcess]] = []
         self.terminated_pids: list[tuple[int, int]] = []
+        # Each child that a start handed out, for the stop and the start time of a recorded one.
+        self._handed_out: list[Any] = []
         # The children that `run`, `run_async`, `spawn_sandbox` and `spawn_attached` started, and
         # the signal that `stop_children` recorded for each of them (#8514).
         self.children: list[Any] = []
@@ -349,6 +420,7 @@ class ProcessFake:
             proc = FakeSandboxProcess(returncode=0)
         self.sandbox_processes.append(proc)
         self.children.append(proc)
+        self.hand_out(proc)
         return proc
 
     def spawn_attached(
@@ -380,7 +452,7 @@ class ProcessFake:
             return EndedProcess(ans.returncode)
         child = ans.process(call) if callable(ans.process) else ans.process
         self.children.append(child)
-        return child
+        return self.hand_out(child)
 
     def stop_children(self, sig: int = signal.SIGTERM) -> None:
         """Record `sig` for each child that the seam started and that still runs, and send it."""
@@ -389,16 +461,60 @@ class ProcessFake:
                 self.stop_signals.append((child.pid, sig))
                 child.send_signal(sig)
 
-    def terminate_process_group(self, pid: int, sig: int = signal.SIGTERM) -> bool:
-        """Record process group termination and signal matching fake processes."""
-        self.terminated_pids.append((pid, sig))
-        for proc in self.sandbox_processes:
-            if proc.pid == pid:
-                proc.send_signal(sig)
-                return True
-        from devops_cli.core.process import _terminate_process_group_os
+    def hand_out(self, child: Any) -> Any:
+        """Count `child` among the children that this fake handed out and return it, so a test that
+        writes the record of a forward by hand has a running child to point it at."""
+        if not any(known is child for known in self._handed_out):
+            self._handed_out.append(child)
+        return child
 
-        return _terminate_process_group_os(pid, sig)
+    def _running(self, pid: int) -> Any | None:
+        """The child that this fake handed out with `pid` and that still runs, or None."""
+        for child in self._handed_out:
+            if child.pid == pid and child.poll() is None:
+                return child
+        return None
+
+    def _ticks_of(self, child: Any) -> int:
+        """The fake start time of a child that this fake handed out."""
+        return FAKE_START_TICKS + next(
+            index for index, known in enumerate(self._handed_out) if known is child
+        )
+
+    def process_start_ticks(self, pid: int) -> int | None:
+        """The fake start time of a running child that this fake handed out; None for each other
+        pid and for a child that has ended. It never reads /proc."""
+        child = self._running(pid)
+        return None if child is None else self._ticks_of(child)
+
+    def process_is_running(self, pid: int, start_ticks: int | None) -> bool:
+        """Whether `pid` is a running child of this fake that started at `start_ticks`."""
+        return start_ticks is not None and self.process_start_ticks(pid) == start_ticks
+
+    def terminate_process_group(
+        self, pid: int, sig: int = signal.SIGTERM, *, start_ticks: int | None = None
+    ) -> bool:
+        """Record the stop and signal the child that this fake handed out with `pid`.
+
+        It refuses the pids that the real runner refuses first. It matches only a running child
+        that it handed out, and its start time when the call gives one. For each other pid it
+        returns False and sends no signal.
+        """
+        self.terminated_pids.append((pid, sig))
+        if pid <= 1 or pid in (os.getpid(), os.getpgrp()):
+            return False
+        for sandbox in self.sandbox_processes:
+            if sandbox.pid == pid:
+                sandbox.send_signal(sig)
+                return True
+        child = self._running(pid)
+        if child is None:
+            return False
+        if start_ticks is not None and start_ticks != self._ticks_of(child):
+            return False
+        if sig != 0:
+            child.send_signal(sig)
+        return True
 
     def reset(self) -> None:
         """Clear the recorded calls and the scripted answers, as a fresh fake holds them.
@@ -411,6 +527,7 @@ class ProcessFake:
         self.sandbox_processes.clear()
         self._sandbox_answers.clear()
         self.terminated_pids.clear()
+        self._handed_out.clear()
         self.children.clear()
         self.stop_signals.clear()
 
@@ -471,6 +588,7 @@ class ProcessFake:
         check: bool = False,
         isolate_env: bool = True,
         detached: bool = False,
+        log: Any = None,
         extra_allowed_env: set[str] | list[str] | frozenset[str] | None = None,
     ) -> ProcessCall:
         """Validate env overrides through `build_subprocess_env`, record the call, and return it."""
@@ -491,6 +609,7 @@ class ProcessFake:
             check=check,
             isolate_env=isolate_env,
             detached=detached,
+            log=log,
             extra_allowed_env=frozenset(extra_allowed_env or ()),
         )
         self.calls.append(call)
@@ -560,6 +679,7 @@ class ProcessFake:
 
         if ans.process is not None:
             self.children.append(ans.process)
+            self.hand_out(ans.process)
 
         res = subprocess.CompletedProcess[str](
             args=list(call.argv),
@@ -577,6 +697,8 @@ class ProcessFake:
         self,
         cmd: Sequence[str] | list[str],
         *,
+        cwd: Path | None = None,
+        log: Any = None,
         env: dict[str, str] | None = None,
         isolate_env: bool = True,
         extra_allowed_env: set[str] | list[str] | frozenset[str] | None = None,
@@ -587,9 +709,11 @@ class ProcessFake:
         """
         call = self._record_checked_call(
             tuple(cmd),
+            cwd=cwd,
             env=env,
             capture_output=False,
             detached=True,
+            log=log,
             isolate_env=isolate_env,
             extra_allowed_env=extra_allowed_env,
         )
@@ -600,7 +724,7 @@ class ProcessFake:
             raise ans.side_effect()
         if ans.process is None:
             return EndedProcess(ans.returncode)
-        return ans.process(call) if callable(ans.process) else ans.process
+        return self.hand_out(ans.process(call) if callable(ans.process) else ans.process)
 
     async def run_async(
         self,
@@ -661,6 +785,7 @@ class ProcessFake:
 
         if ans.process is not None:
             self.children.append(ans.process)
+            self.hand_out(ans.process)
 
         res = subprocess.CompletedProcess[str](
             args=list(call.argv),

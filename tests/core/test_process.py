@@ -202,45 +202,6 @@ def test_process_group_guard_helpers() -> None:
     ) == (True, True, True, True, True, False)
 
 
-def test_terminate_process_group_guards_and_lifecycle(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify terminate_process_group guards against PID <= 1, self, and signals group or process."""
-    import os
-    import signal
-    from unittest.mock import MagicMock
-
-    from devops_cli.core.process import terminate_process_group
-
-    assert terminate_process_group(0) is False
-    assert terminate_process_group(1) is False
-    assert terminate_process_group(-10) is False
-    mock_pid: Any = MagicMock()
-    assert terminate_process_group(mock_pid) is False
-    assert terminate_process_group(os.getpid()) is False
-
-    # The test sets a group number of its own, so the guard does not see the group of the test
-    # process. The images start devops under tini (#8059, #8414), but a container with no init
-    # still puts devops in group 1, and the guard refuses group 1 (#6340).
-    own_pgid = 4242
-    mock_kill = MagicMock()
-    mock_killpg = MagicMock()
-    monkeypatch.setattr(os, "kill", mock_kill)
-    monkeypatch.setattr(os, "killpg", mock_killpg)
-    monkeypatch.setattr(os, "getpgrp", lambda: own_pgid)
-    monkeypatch.setattr(os, "getpgid", lambda pid: own_pgid)
-
-    assert terminate_process_group(42424, signal.SIGTERM) is True
-    assert mock_kill.call_count == 1
-    assert mock_killpg.call_count == 0
-
-    mock_kill.reset_mock()
-    mock_killpg.reset_mock()
-    monkeypatch.setattr(os, "getpgid", lambda pid: 99999 if pid != 0 else own_pgid)
-
-    assert terminate_process_group(42424, signal.SIGTERM) is True
-    assert mock_kill.call_count == 0
-    assert mock_killpg.call_count == 1
-
-
 def _records(log: Path) -> list[str]:
     """The records in a log the hung child writes, none before it writes one."""
     return log.read_text(encoding="utf-8").split() if log.is_file() else []
@@ -621,21 +582,6 @@ def test_default_process_runner_spawn_sandbox() -> None:
         if proc.poll() is None:
             proc.kill()
             proc.wait()
-
-
-def test_terminate_process_group_custom_os() -> None:
-    """terminate_process_group uses custom os module when passed."""
-    import signal
-    from unittest.mock import MagicMock
-
-    from devops_cli.core.process import terminate_process_group
-
-    mock_os = MagicMock()
-    mock_os.getpid.return_value = 999
-    mock_os.getpgrp.return_value = 100
-    mock_os.getpgid.side_effect = lambda p: 200 if p == 200 else 100
-    assert terminate_process_group(200, os_module=mock_os) is True
-    mock_os.killpg.assert_called_once_with(200, signal.SIGTERM)
 
 
 def test_dry_run_intent_handling() -> None:

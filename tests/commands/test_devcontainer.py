@@ -7,7 +7,6 @@ import os
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from unittest.mock import MagicMock
 
 import pytest
 from typer.testing import CliRunner
@@ -257,27 +256,47 @@ class TestDevcontainerCli:
         ) == (0, True, True, False)
 
     def test_post_start_spawns_background_k8s_bootstrap(
-        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self,
+        runner: CliRunner,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        process_fake: ProcessFake,
     ) -> None:
-        """devops devcontainer post-start must spawn background bootstrap if autostart enabled."""
+        """devops devcontainer post-start must spawn background bootstrap if autostart enabled.
+
+        The bootstrap starts through `spawn_detached` in the workspace, with a log file and the
+        ambient environment (#8510).
+        """
         fake_home = tmp_path / "home"
         fake_home.mkdir()
         monkeypatch.setenv("HOME", str(fake_home))
         monkeypatch.setenv("DEVOPS_MINIKUBE_AUTOSTART", "true")
 
-        monkeypatch.setattr("shutil.which", lambda prog: f"/usr/local/bin/{prog}")
-        mock_proc = MagicMock()
-        mock_proc.__enter__.return_value = mock_proc
-        mock_proc.communicate.return_value = ("", "")
-        mock_proc.returncode = 0
-        monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: mock_proc)
-
         result = runner.invoke(app, ["post-start", "--workspace", str(tmp_path)])
-        assert result.exit_code == 0
-        assert "Spawned background Minikube & Kubernetes bootstrap" in result.output
+
+        (bootstrap,) = [call for call in process_fake.calls if call.detached]
+        assert (
+            result.exit_code,
+            "Spawned background Minikube & Kubernetes bootstrap" in result.output,
+            bootstrap.argv[:5],
+            bootstrap.cwd,
+            bootstrap.isolate_env,
+            bootstrap.log is not None,
+        ) == (
+            0,
+            True,
+            ("devops", "devcontainer", "bootstrap-k8s", "--workspace", str(tmp_path)),
+            tmp_path,
+            False,
+            True,
+        )
 
     def test_post_start_skips_bootstrap_when_context_is_not_minikube(
-        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self,
+        runner: CliRunner,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        process_fake: ProcessFake,
     ) -> None:
         """devops devcontainer post-start must NOT spawn bootstrap when context is not minikube unless forced."""
         fake_home = tmp_path / "home"
@@ -286,13 +305,6 @@ class TestDevcontainerCli:
         monkeypatch.setenv("DEVOPS_CLI_K8S_CONTEXT", "production-cloud")
         monkeypatch.delenv("DEVOPS_MINIKUBE_AUTOSTART", raising=False)
         monkeypatch.delenv("DEVOPS_K8S_AUTOSTART_MINIKUBE", raising=False)
-
-        monkeypatch.setattr("shutil.which", lambda prog: f"/usr/local/bin/{prog}")
-        mock_proc = MagicMock()
-        mock_proc.__enter__.return_value = mock_proc
-        mock_proc.communicate.return_value = ("", "")
-        mock_proc.returncode = 0
-        monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: mock_proc)
 
         result = runner.invoke(app, ["post-start", "--workspace", str(tmp_path)])
         assert result.exit_code == 0
@@ -1000,7 +1012,11 @@ class TestDevcontainerCli:
         ) == (0, False, False)
 
     def test_post_start_autodeploy_k8s_stack(
-        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self,
+        runner: CliRunner,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        process_fake: ProcessFake,
     ) -> None:
         """devops devcontainer post-start spawns bootstrap with stack and no deploy flag."""
         fake_home = tmp_path / "home"
@@ -1009,25 +1025,13 @@ class TestDevcontainerCli:
         monkeypatch.setenv("DEVOPS_MINIKUBE_AUTOSTART", "true")
         monkeypatch.setenv("DEVOPS_K8S_STACK", "infra")
 
-        monkeypatch.setattr("shutil.which", lambda prog: f"/usr/local/bin/{prog}")
-        mock_proc = MagicMock()
-        mock_proc.__enter__.return_value = mock_proc
-        mock_proc.communicate.return_value = ("", "")
-        mock_proc.returncode = 0
-        captured_popen: list[list[str]] = []
-
-        def fake_popen(cmd: list[str], *a: object, **kw: object) -> MagicMock:
-            captured_popen.append(cmd)
-            return mock_proc
-
-        monkeypatch.setattr("subprocess.Popen", fake_popen)
         result = runner.invoke(app, ["post-start", "--workspace", str(tmp_path)])
         assert result.exit_code == 0
         assert "Spawned background Minikube & Kubernetes bootstrap" in result.output
         bootstrap_calls = [
-            cmd
-            for cmd in captured_popen
-            if len(cmd) >= 3 and cmd[:3] == ["devops", "devcontainer", "bootstrap-k8s"]
+            list(call.argv)
+            for call in process_fake.calls
+            if call.detached and call.argv[:3] == ("devops", "devcontainer", "bootstrap-k8s")
         ]
         assert len(bootstrap_calls) == 1
         spawned_cmd = bootstrap_calls[0]

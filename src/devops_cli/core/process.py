@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import errno
 import fnmatch
 import logging
 import os
@@ -16,7 +17,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Protocol
+from typing import IO, Any, Protocol
 
 # The stop of a child tree (#8401) is the one user of psutil: pyproject.toml bans it elsewhere.
 import psutil  # noqa: TID251
@@ -60,6 +61,10 @@ from devops_cli.telemetry.instruments import SUBPROCESS_DURATION, emit
 from devops_cli.telemetry.tracer import SpanHandle, get_tracer, trace_span
 
 logger = logging.getLogger(__name__)
+
+_PROC_ROOT = Path("/proc")
+# PIDFD_SIGNAL_PROCESS_GROUP of Linux 6.9 and later; the stdlib has no constant for it.
+_PIDFD_SIGNAL_PROCESS_GROUP = 4
 
 # The children that the seam started and that still run (#8514), by pid. A worker thread adds and
 # removes an entry; a SIGTERM handler copies the dict in one call and takes no lock, so it never
@@ -404,35 +409,39 @@ def _lookup_github_token() -> tuple[str, str]:
     tries again, because a loaded host can start gh slower than the limit (#4940). Returns the
     token, or "" and the unauthenticated error's message when there is none.
     """
+    from tenacity import Retrying, retry_if_exception_type, stop_after_attempt
+
     from devops_cli.lang import ERRORS
 
     timeout = DEFAULT_GH_AUTH_TOKEN_TIMEOUT_SECONDS
-    attempts = max(1, DEFAULT_GH_AUTH_TOKEN_ATTEMPTS)
-    for attempt in range(attempts):
-        try:
-            proc = run_subprocess(
-                [CONST_GH_CLI, CONST_GH_AUTH_SUBCOMMAND, "token"],
-                check=False,
-                quiet=True,
-                timeout=timeout,
-                extra_allowed_env=CONST_GH_LOGIN_ENV_VARS,
-            )
-        except subprocess.TimeoutExpired:
-            if attempt + 1 < attempts:
-                continue
-            reason = ERRORS.git.github_token_lookup_timed_out.format(seconds=timeout)
-            return "", ERRORS.git.github_token_lookup_failed.format(reason=reason)
-        except OSError as err:
-            return "", ERRORS.git.github_token_lookup_failed.format(reason=type(err).__name__)
-        token = proc.stdout.strip() if proc.returncode == 0 else ""
-        if token:
-            return token, ""
-        if proc.returncode == CONST_EXIT_COMMAND_NOT_FOUND:
-            reason = ERRORS.git.github_token_lookup_not_found
-            return "", ERRORS.git.github_token_lookup_failed.format(reason=reason)
-        return "", ERRORS.git.github_unauthenticated.format(status=proc.returncode)
-    reason = ERRORS.git.github_token_lookup_timed_out.format(seconds=timeout)
-    return "", ERRORS.git.github_token_lookup_failed.format(reason=reason)
+    # Built in each call, so a test that replaces `clock.sleep` sees it.
+    retrying = Retrying(
+        stop=stop_after_attempt(DEFAULT_GH_AUTH_TOKEN_ATTEMPTS),
+        retry=retry_if_exception_type(subprocess.TimeoutExpired),
+        sleep=clock.sleep,
+        reraise=True,
+    )
+    try:
+        proc = retrying(
+            run_subprocess,
+            [CONST_GH_CLI, CONST_GH_AUTH_SUBCOMMAND, "token"],
+            check=False,
+            quiet=True,
+            timeout=timeout,
+            extra_allowed_env=CONST_GH_LOGIN_ENV_VARS,
+        )
+    except subprocess.TimeoutExpired:
+        reason = ERRORS.git.github_token_lookup_timed_out.format(seconds=timeout)
+        return "", ERRORS.git.github_token_lookup_failed.format(reason=reason)
+    except OSError as err:
+        return "", ERRORS.git.github_token_lookup_failed.format(reason=type(err).__name__)
+    token = proc.stdout.strip() if proc.returncode == 0 else ""
+    if token:
+        return token, ""
+    if proc.returncode == CONST_EXIT_COMMAND_NOT_FOUND:
+        reason = ERRORS.git.github_token_lookup_not_found
+        return "", ERRORS.git.github_token_lookup_failed.format(reason=reason)
+    return "", ERRORS.git.github_unauthenticated.format(status=proc.returncode)
 
 
 def _lookup_session_token() -> tuple[str, str, datetime | None]:
@@ -1075,6 +1084,8 @@ class ProcessRunner(Protocol):
         self,
         cmd: Sequence[str] | list[str],
         *,
+        cwd: Path | None = None,
+        log: IO[Any] | None = None,
         isolate_env: bool = True,
         extra_allowed_env: set[str] | list[str] | frozenset[str] | None = None,
     ) -> DetachedProcess: ...
@@ -1101,7 +1112,13 @@ class ProcessRunner(Protocol):
         self,
         pid: int,
         sig: int = signal.SIGTERM,
+        *,
+        start_ticks: int | None = None,
     ) -> bool: ...
+
+    def process_start_ticks(self, pid: int) -> int | None: ...
+
+    def process_is_running(self, pid: int, start_ticks: int | None) -> bool: ...
 
 
 class DetachedProcess(Protocol):
@@ -1110,6 +1127,12 @@ class DetachedProcess(Protocol):
     pid: int
 
     def poll(self) -> int | None: ...
+
+    def wait(self, timeout: float | None = None) -> int: ...
+
+    def terminate(self) -> None: ...
+
+    def kill(self) -> None: ...
 
 
 class DefaultProcessRunner:
@@ -1123,22 +1146,28 @@ class DefaultProcessRunner:
         self,
         cmd: Sequence[str] | list[str],
         *,
+        cwd: Path | None = None,
+        log: IO[Any] | None = None,
         isolate_env: bool = True,
         extra_allowed_env: set[str] | list[str] | frozenset[str] | None = None,
     ) -> DetachedProcess:
-        """Start `cmd` in a session of its own, with no terminal and no pipes.
+        """Start `cmd` in a session of its own, with no terminal and no input.
 
-        The child runs on after this process ends, and a SIGINT from the terminal does not reach
-        it. `terminate_process_group` with its pid stops it and its children.
+        The child runs in `cwd` and writes its output to the open file `log`, or to nowhere when
+        there is none. It runs on after this process ends, and a SIGINT from the terminal does not
+        reach it. `terminate_process_group` with its pid stops it and its children.
         """
+        _validate_subprocess_cwd(cwd)
         sub_env = build_subprocess_env(
             isolate_env=isolate_env, extra_allowed_keys=extra_allowed_env
         )
+        output = subprocess.DEVNULL if log is None else log
         return subprocess.Popen(
             list(cmd),
+            cwd=cwd,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stdout=output,
+            stderr=output,
             env=sub_env,
             start_new_session=True,
         )
@@ -1201,9 +1230,75 @@ class DefaultProcessRunner:
         self,
         pid: int,
         sig: int = signal.SIGTERM,
+        *,
+        start_ticks: int | None = None,
     ) -> bool:
-        """Terminate process group using default OS process group signaling (#2149)."""
-        return _terminate_process_group_os(pid, sig)
+        """Send `sig` to the group of `pid` when `pid` leads it, else to `pid` alone (#2149, #8510).
+
+        It refuses, and returns False with no signal, pid 0 and 1 and below, the pid of the caller
+        and the group of the caller: libc `killpg(1)` is `kill(-1)`, and `killpg(0)` signals the
+        caller's group. A group signal needs the leader to be alive or unreaped, and a pid that
+        does not lead its group gets `os.kill`, so the leader of a foreign group never gets the
+        signal. With `start_ticks`, the signal goes only to the process that started at that time,
+        and one pidfd binds the check to the signal. False when the process does not exist or the
+        caller may not signal it.
+        """
+        if pid <= 1 or pid in (os.getpid(), os.getpgrp()):
+            return False
+        if start_ticks is None:
+            return _signal_leader_or_pid(pid, sig)
+        return self._signal_started_at(pid, sig, start_ticks)
+
+    def _signal_started_at(self, pid: int, sig: int, start_ticks: int) -> bool:
+        """Signal `pid` when it started at `start_ticks`; no pid that the kernel reused gets it.
+
+        A pidfd names the process that held the pid when it opened. The start time is read after
+        that, so a mismatch means that the pid went to another process.
+        """
+        if not hasattr(os, "pidfd_open"):
+            return self.process_start_ticks(pid) == start_ticks and _signal_leader_or_pid(pid, sig)
+        try:
+            pidfd = os.pidfd_open(pid)
+        except OSError:
+            return False
+        try:
+            if self.process_start_ticks(pid) != start_ticks:
+                return False
+            return _signal_through_pidfd(pidfd, pid, sig)
+        finally:
+            os.close(pidfd)
+
+    def process_start_ticks(self, pid: int) -> int | None:
+        """When a process started, in clock ticks after boot (field 22 of /proc/<pid>/stat).
+
+        A pid alone does not name a process: once it exits, the kernel hands the pid to a later
+        one. The pid and its start time together do. None when the process does not exist or
+        /proc cannot be read.
+        """
+        if pid <= 0:
+            return None
+        try:
+            stat = (_PROC_ROOT / str(pid) / "stat").read_bytes()
+        except OSError:
+            return None
+        # The command name (field 2) is parenthesised and may itself hold spaces or ")", so the
+        # fields are counted from the last ")". State, field 3, is at index 0 and field 22 at 19.
+        return int(stat[stat.rindex(b")") + 2 :].split()[19])
+
+    def process_is_running(self, pid: int, start_ticks: int | None) -> bool:
+        """Whether the process started as `pid` at `start_ticks` still runs.
+
+        Where /proc can be read, the pid must still carry the start time recorded at launch, so a
+        pid the kernel has since handed to another process does not count. Elsewhere the pid only
+        has to exist.
+        """
+        if (_PROC_ROOT / "self" / "stat").is_file():
+            return start_ticks is not None and self.process_start_ticks(pid) == start_ticks
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return False
+        return True
 
     def run(
         self,
@@ -1506,12 +1601,17 @@ def run_subprocess(
 def spawn_detached(
     cmd: Sequence[str] | list[str],
     *,
+    cwd: Path | None = None,
+    log: IO[Any] | None = None,
     isolate_env: bool = True,
     extra_allowed_env: set[str] | list[str] | frozenset[str] | None = None,
 ) -> DetachedProcess:
-    """Start `cmd` detached, in a session of its own, through the active process runner."""
+    """Start `cmd` detached, in a session of its own, through the active process runner.
+
+    The child runs in `cwd` and writes its output to the open file `log`, or to nowhere.
+    """
     return get_process_runner().spawn_detached(
-        cmd, isolate_env=isolate_env, extra_allowed_env=extra_allowed_env
+        cmd, cwd=cwd, log=log, isolate_env=isolate_env, extra_allowed_env=extra_allowed_env
     )
 
 
@@ -1549,61 +1649,67 @@ def _is_invalid_pgid(pgid: int | None) -> bool:
     return bool(hasattr(os, "getpgrp") and pgid == os.getpgrp())
 
 
-def _terminate_process_group_os(
-    pid: int,
-    sig: int = signal.SIGTERM,
-    os_module: Any = os,
-) -> bool:
-    """Safely terminate an isolated process group hierarchy via OS calls."""
-    if not isinstance(pid, int) or pid <= 1:
-        return False
+def _signal_leader_or_pid(pid: int, sig: int) -> bool:
+    """Send `sig` to the group of `pid` when `pid` leads it, else to `pid` alone.
+
+    False when the process does not exist or the caller may not signal it.
+    """
     try:
-        if pid == os_module.getpid():
-            return False
-        group = os_module.getpgid(pid)
-    except OSError, ProcessLookupError, TypeError:
+        if os.getpgid(pid) == pid:
+            return _signal_process_group(pid, sig)
+        os.kill(pid, sig)
+    except ProcessLookupError, PermissionError:
         return False
+    return True
 
-    if group <= 1:
-        return False
 
-    self_pgrp = os_module.getpgrp() if hasattr(os_module, "getpgrp") else -1
-    own_pgrp_0 = os_module.getpgid(0) if hasattr(os_module, "getpgid") else -1
-    if group == self_pgrp or group == own_pgrp_0:
-        try:
-            os_module.kill(pid, sig)
-            return True
-        except OSError, ProcessLookupError, PermissionError:
-            return False
+def _signal_through_pidfd(pidfd: int, pid: int, sig: int) -> bool:
+    """Send `sig` through `pidfd` to the group of `pid` when it leads one, else to `pid` alone.
 
-    if not hasattr(os_module, "killpg"):
-        try:
-            os_module.kill(pid, sig)
-            return True
-        except OSError, ProcessLookupError, PermissionError:
-            return False
-
+    A kernel before Linux 6.9 does not know the group flag and answers EINVAL: the signal then
+    goes through `killpg`, as the pid is a leader.
+    """
     try:
-        os_module.killpg(group, sig)
-        return True
-    except OSError, ProcessLookupError, PermissionError:
+        if os.getpgid(pid) != pid:
+            signal.pidfd_send_signal(pidfd, sig)
+        else:
+            try:
+                signal.pidfd_send_signal(pidfd, sig, None, _PIDFD_SIGNAL_PROCESS_GROUP)
+            except OSError as err:
+                if err.errno != errno.EINVAL:
+                    raise
+                return _signal_process_group(pid, sig)
+    except ProcessLookupError, PermissionError:
         return False
+    return True
 
 
 def terminate_process_group(
     pid: int,
     sig: int = signal.SIGTERM,
-    os_module: Any = os,
+    *,
+    start_ticks: int | None = None,
 ) -> bool:
-    """Safely terminate an isolated process group hierarchy, falling back to direct process kill.
+    """Send `sig` to the group of `pid` when `pid` leads it, else to `pid` alone, and return
+    whether a signal went out.
 
-    Guards against PID 0, PID 1, non-integers, self PID, and the caller's own PGID to prevent
-    accidental termination of container init or ambient caller processes. If the process shares
-    the caller's process group, signals only the direct process to avoid killing the caller.
+    The active runner refuses pid 0 and 1 and below, the pid of the caller and the group of the
+    caller, so a stop never reaches the container init or the calling program. A pid that does not
+    lead its group gets `os.kill`, so the leader of a foreign group does not get the signal. With
+    `start_ticks`, the signal goes only to the process that started at that time.
     """
-    if os_module is not os:
-        return _terminate_process_group_os(pid, sig, os_module)
-    return get_process_runner().terminate_process_group(pid, sig)
+    return get_process_runner().terminate_process_group(pid, sig, start_ticks=start_ticks)
+
+
+def process_start_ticks(pid: int) -> int | None:
+    """When a process started, in clock ticks after boot, through the active process runner."""
+    return get_process_runner().process_start_ticks(pid)
+
+
+def process_is_running(pid: int, start_ticks: int | None) -> bool:
+    """Whether the process started as `pid` at `start_ticks` still runs, through the active
+    process runner."""
+    return get_process_runner().process_is_running(pid, start_ticks)
 
 
 async def _wait_for_group_exit_async(

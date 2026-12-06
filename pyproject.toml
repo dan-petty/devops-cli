@@ -95,6 +95,7 @@ dependencies = [
     "limits[valkey]==5.8.0",
     "psutil==7.2.2",
     "feedparser==6.0.14",
+    "filelock==4.3.3",
 ]
 
 [project.optional-dependencies]
@@ -434,7 +435,7 @@ markers = [
     "record: live fixture recording tests; a default run deselects them, and -m record selects them",
     "live: live tests requiring the named local tool binaries; skipped where a binary is not installed; a live mark outside the allowlist fails collection",
     "real_sleep: marks tests allowed to perform real time.sleep (refuse-real-sleeps floor)",
-    "process_table: process runner tests whose stop walks a real child tree with psutil, which then reads /proc/stat and /proc/<pid>/stat of the host",
+    "process_table: process runner tests that read the process table of the host: the stop of a child tree walks it with psutil, and the start time of a child is read from it. They read /proc/stat and /proc/<pid>/stat, and no other file of /proc",
     "unreachable: tests that exercise a refused endpoint before its fake lands",
 ]
 # Treat every warning as an error (#1878). Explicit error filters stay documented (#965, #1312),

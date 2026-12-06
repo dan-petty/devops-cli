@@ -42,7 +42,7 @@ import ipaddress
 import json
 import logging
 import secrets
-import signal
+import subprocess
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -52,6 +52,7 @@ import httpx2
 
 from devops_cli.config.commands import BIN_KUBECTL
 from devops_cli.config.defaults import (
+    DEFAULT_CHILD_STOP_GRACE_SECONDS,
     DEFAULT_PROBE_CONNECT_SECONDS,
     DEFAULT_PROBE_EXEC_MARGIN_SECONDS,
     DEFAULT_PROBE_POD_LIFETIME_SECONDS,
@@ -63,7 +64,7 @@ from devops_cli.config.defaults import (
     DEFAULT_SERVICE_FORWARD_WAIT_SECONDS,
 )
 from devops_cli.core import clock
-from devops_cli.core.process import run_subprocess, spawn_attached, terminate_process_group
+from devops_cli.core.process import run_subprocess, spawn_attached
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions.k8s import ServiceProbeError
 from devops_cli.exceptions.validation import ValidationError
@@ -729,6 +730,19 @@ def _answers(base_url: str, health_path: str) -> bool:
     return response.status_code == 200
 
 
+def _stop_forward(process: subprocess.Popen[bytes]) -> None:
+    """End the forward: SIGTERM, a wait of `DEFAULT_CHILD_STOP_GRACE_SECONDS` for it to end, and
+    SIGKILL when it is still there (#8510). The signals go to the forward alone, not to a group."""
+    if process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=DEFAULT_CHILD_STOP_GRACE_SECONDS)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
 @contextmanager
 def forward_service(
     *,
@@ -744,7 +758,8 @@ def forward_service(
     The health request carries no credential. A forward that ends before the route answers, or a
     route that stays silent for `DEFAULT_SERVICE_FORWARD_WAIT_SECONDS`, raises `ServiceProbeError`.
     The forward stops when the block ends, also after an error. It runs in the group of the caller,
-    as an attached child of the seam, so a SIGTERM to devops stops it (#8514).
+    as an attached child of the seam, so a SIGTERM to devops stops it (#8514). The end of the block
+    sends it SIGTERM, waits for it to end, and sends SIGKILL if it is still there (#8510).
     """
     base_url = f"http://127.0.0.1:{local_port}"
     process = spawn_attached(forward_argv(service, namespace, remote_port, local_port, context))
@@ -769,5 +784,4 @@ def forward_service(
             clock.sleep(DEFAULT_SERVICE_FORWARD_POLL_SECONDS)
         yield base_url
     finally:
-        if process.poll() is None:
-            terminate_process_group(process.pid, signal.SIGTERM)
+        _stop_forward(process)

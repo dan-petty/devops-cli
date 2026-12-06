@@ -18,13 +18,19 @@ import inspect
 import json
 import math
 import subprocess
-import time
 import uuid
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field
+from tenacity import (
+    RetryCallState,
+    Retrying,
+    retry_if_result,
+    stop_after_attempt,
+    wait_incrementing,
+)
 
 from devops_cli.ai import gateway, gateway_bench
 from devops_cli.ai.gateway import fetch_model_info
@@ -36,12 +42,17 @@ from devops_cli.ai.gateway_probes import (
 from devops_cli.ai.run_store import Mechanism, RunRecord, load_runs
 from devops_cli.ai.spend.ledger import SpendLedger, get_spend_ledger
 from devops_cli.config.constants import (
+    CONST_EXIT_COMMAND_NOT_FOUND,
     CONST_GPU_MEMORY_BANDWIDTH_GBPS,
     CONST_REVIEW_CHARS_PER_TOKEN,
 )
 from devops_cli.config.defaults import DEFAULT_GATEWAY_TUNE_IMAGE
 from devops_cli.core import clock
+from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions import DevOpsCLIError
+
+if TYPE_CHECKING:
+    from concurrent.futures import Future
 
 _INSTRUCTION = "List up to five concrete defects in this code, one line each.\n\n"
 # Share of a deployment's max_input_tokens a measurement prompt may fill.
@@ -283,35 +294,46 @@ _UNREACHABLE = "Unable to connect to the server"
 _KUBECTL_ATTEMPTS = 3
 
 
+def _unreached(proc: subprocess.CompletedProcess[str]) -> bool:
+    """Whether kubectl never reached the API server, so a retry cannot repeat the request."""
+    return proc.returncode != 0 and _UNREACHABLE in (proc.stderr or "")
+
+
+def _last_reply(state: RetryCallState) -> subprocess.CompletedProcess[str]:
+    """The last reply when the attempts end: tenacity calls it only after an attempt."""
+    return cast("Future[subprocess.CompletedProcess[str]]", state.outcome).result()
+
+
 def _kubectl(
     args: list[str],
     *,
     context: str | None,
-    timeout: float | None = 60.0,
+    timeout: float = 60.0,
     input_data: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run kubectl, retrying when the API server was unreachable.
+    """Run kubectl through the process seam, retrying when the API server was unreachable.
 
     The context flag goes first so it never lands after a `--` separator. A sweep makes dozens
-    of calls, so one transient connection failure would otherwise abort it.
+    of calls, so one transient connection failure would otherwise abort it. A kubectl that is
+    not installed raises `GatewayTuneError`, so a caller never reads it as an empty answer.
     """
     cmd = ["kubectl", *(["--context", context] if context else []), *args]
-    for attempt in range(1, _KUBECTL_ATTEMPTS + 1):
-        try:
-            proc = subprocess.run(
-                cmd,
-                input=input_data,
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                check=False,
-            )
-        except (subprocess.SubprocessError, OSError) as exc:
-            raise GatewayTuneError(f"kubectl {args[0]} failed: {exc}") from exc
-        if proc.returncode == 0 or _UNREACHABLE not in (proc.stderr or ""):
-            return proc
-        if attempt < _KUBECTL_ATTEMPTS:
-            clock.sleep(attempt)
+    # Built in each call, so a test that replaces `clock.sleep` sees it.
+    retrying = Retrying(
+        stop=stop_after_attempt(_KUBECTL_ATTEMPTS),
+        wait=wait_incrementing(start=1, increment=1),
+        retry=retry_if_result(_unreached),
+        sleep=clock.sleep,
+        retry_error_callback=_last_reply,
+    )
+    try:
+        proc = retrying(run_subprocess, cmd, input=input_data, timeout=timeout)
+    except (subprocess.SubprocessError, OSError) as exc:
+        raise GatewayTuneError(f"kubectl {args[0]} failed: {exc}") from exc
+    if proc.returncode == CONST_EXIT_COMMAND_NOT_FOUND and "terminated with exit code" not in (
+        proc.stderr or ""
+    ):
+        raise GatewayTuneError(f"kubectl {args[0]} failed: {_detail(proc)}")
     return proc
 
 
@@ -364,8 +386,7 @@ def _wait_for_running(
     pod: str, container: str, namespace: str, context: str | None, timeout: float, poll: float
 ) -> None:
     """Poll the ephemeral container until it is running."""
-    deadline = time.monotonic() + timeout
-    # ast-grep-ignore: clock-seam-deadline
+    deadline = clock.monotonic() + timeout
     while True:
         state = _container_state(pod, container, namespace, context)
         if "running" in state:
@@ -377,7 +398,7 @@ def _wait_for_running(
         waiting = state.get("waiting") or {}
         if waiting.get("reason") in _IMAGE_PULL_FAILURES:
             raise GatewayTuneError(f"Cannot start the sweep container: {waiting.get('message')}")
-        if time.monotonic() > deadline:
+        if clock.monotonic() > deadline:
             raise GatewayTuneError(
                 f"The sweep container in {namespace}/{pod} did not start in {timeout:.0f} s."
             )

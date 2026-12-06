@@ -8,10 +8,9 @@ and CLI template subcommands.
 from __future__ import annotations
 
 import json
+import subprocess
 from collections import Counter
 from pathlib import Path
-from typing import Any
-from unittest.mock import MagicMock
 
 import pytest
 from typer.testing import CliRunner
@@ -48,6 +47,7 @@ from devops_cli.ai.run_store import (
     new_run,
 )
 from devops_cli.main import app
+from tests.support.fakes.process import ProcessAnswer, ProcessFake
 
 cli = CliRunner(env={"COLUMNS": "250", "NO_COLOR": "1", "TERM": "dumb"})
 
@@ -106,7 +106,7 @@ def test_hcl_syntax_checker() -> None:
 def test_cmd_checker_missing_binary(monkeypatch: pytest.MonkeyPatch) -> None:
     """Verify missing external checkers report SweepStatus.NOT_RUN rather than passing."""
     monkeypatch.setattr("shutil.which", lambda _: None)
-    result = _run_cmd_checker(["nonexistent-compiler", "--check"], b"code", "mock-checker")
+    result = _run_cmd_checker(["nonexistent-compiler", "--check"], "code", "mock-checker")
 
     assert (result.status, result.checker, result.error) == (
         SweepStatus.NOT_RUN,
@@ -115,39 +115,47 @@ def test_cmd_checker_missing_binary(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def test_cmd_checker_execution_results(monkeypatch: pytest.MonkeyPatch) -> None:
+def _answer_checker(process_fake: ProcessFake, name: str, answer: ProcessAnswer) -> None:
+    """Answer the call of the checker program `name`, whatever the path that `which` found."""
+    process_fake.answer(lambda call: Path(call.argv[0]).name == name, answer)
+
+
+def test_cmd_checker_execution_results(process_fake: ProcessFake) -> None:
     """Verify external CLI checker handles zero exit, non-zero exit, and exceptions."""
-    monkeypatch.setattr("shutil.which", lambda cmd: f"/usr/bin/{cmd}")
+    _answer_checker(process_fake, "gcc", ProcessAnswer(returncode=0))
+    res_pass = _run_cmd_checker(["gcc", "-fsyntax-only"], "int x = 0;", "gcc")
 
-    def mock_run_success(*args: Any, **kwargs: Any) -> MagicMock:
-        return MagicMock(returncode=0, stdout=b"", stderr=b"")
+    process_fake.answer(
+        lambda call: Path(call.argv[0]).name == "gcc",
+        ProcessAnswer(returncode=1, stderr="syntax error: unexpected token"),
+    )
+    res_fail = _run_cmd_checker(["gcc", "-fsyntax-only"], "int x =", "gcc")
 
-    monkeypatch.setattr("subprocess.run", mock_run_success)
-    res_pass = _run_cmd_checker(["gcc", "-fsyntax-only"], b"int x = 0;", "gcc")
-
-    def mock_run_failure(*args: Any, **kwargs: Any) -> MagicMock:
-        return MagicMock(returncode=1, stdout=b"", stderr=b"syntax error: unexpected token")
-
-    monkeypatch.setattr("subprocess.run", mock_run_failure)
-    res_fail = _run_cmd_checker(["gcc", "-fsyntax-only"], b"int x =", "gcc")
+    process_fake.answer(
+        lambda call: Path(call.argv[0]).name == "gcc",
+        ProcessAnswer(side_effect=subprocess.TimeoutExpired(cmd="gcc", timeout=10)),
+    )
+    res_timeout = _run_cmd_checker(["gcc", "-fsyntax-only"], "int x", "gcc")
 
     assert (
         res_pass.status,
         res_fail.status,
         res_fail.error,
+        res_timeout.status,
+        [(call.stdin, call.timeout, call.local_read) for call in process_fake.calls],
     ) == (
         SweepStatus.PASS,
         SweepStatus.FAIL,
         "syntax error: unexpected token",
+        SweepStatus.FAIL,
+        [("int x = 0;", 10, True), ("int x =", 10, True), ("int x", 10, True)],
     )
 
 
-def test_c_cpp_shell_node_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_c_cpp_shell_node_dispatch(process_fake: ProcessFake) -> None:
     """Verify dispatch for C, C++, shell, and node checkers."""
-    monkeypatch.setattr("shutil.which", lambda cmd: f"/usr/bin/{cmd}")
-    monkeypatch.setattr(
-        "subprocess.run", lambda *a, **k: MagicMock(returncode=0, stdout=b"", stderr=b"")
-    )
+    for name in ("gcc", "g++", "bash", "node"):
+        _answer_checker(process_fake, name, ProcessAnswer(returncode=0))
 
     c_res = _check_c("int main() { return 0; }")
     cpp_res = _check_cpp("int main() { return 0; }")

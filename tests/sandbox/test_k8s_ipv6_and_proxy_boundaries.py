@@ -10,7 +10,6 @@ Verifies #1111:
 from __future__ import annotations
 
 import json
-import os
 import re
 from contextlib import nullcontext
 from types import SimpleNamespace
@@ -38,6 +37,7 @@ from tests.support.fakes.dns import DnsFake
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.kubernetes import FakeCluster, node, service
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
+from tests.support.kubectl_calls import RunningForward
 
 # =============================================================================
 # 1. IPv6 Builders & Bracketing
@@ -238,13 +238,18 @@ def test_dry_run_preview_matches_service_ref_describe(cli: Any) -> None:
     ],
 )
 def test_port_forward_message_formatting(
-    addr: str, expected_target: str, cli: Any, cluster: FakeCluster
+    addr: str,
+    expected_target: str,
+    cli: Any,
+    cluster: FakeCluster,
+    process_fake: ProcessFake,
 ) -> None:
     """Verify port-forward messages handle IPv6 and lists without raising."""
-    with (
-        patch("time.sleep"),
-        patch("subprocess.Popen", return_value=SimpleNamespace(pid=os.getpid())),
-    ):
+    process_fake.answer(
+        lambda call: call.argv[:2] == ("kubectl", "port-forward"),
+        ProcessAnswer(process=lambda _call: RunningForward()),
+    )
+    with patch("time.sleep"):
         result = cli(
             ["k8s", "port-forward", "--stack", "infra", "--argocd-port", "8080", "--address", addr]
         )

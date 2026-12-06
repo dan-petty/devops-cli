@@ -13,6 +13,7 @@ Tests the promises of the process runner edge:
 from __future__ import annotations
 
 import asyncio
+import os
 import signal
 import subprocess
 import threading
@@ -21,6 +22,7 @@ from typing import Any
 
 import pytest
 
+from devops_cli.core import process as core_process
 from devops_cli.core.process import (
     DefaultProcessRunner,
     PlannedProcessResult,
@@ -40,6 +42,7 @@ from tests.support.fakes.process import (
     ProcessAnswer,
     ProcessCall,
     ProcessFake,
+    RunningChild,
 )
 from tests.support.github_identity import faked_children
 from tests.support.hung_children import (
@@ -467,3 +470,208 @@ def test_a_child_start_after_the_stop_begins_is_refused(
     if is_fake:
         assert isinstance(runner, ProcessFake)
         assert [call.argv for call in runner.calls] == [("echo", "after")]
+
+
+def _start_running_child(runner: ProcessRunner) -> Any:
+    """A child that runs until a signal ends it: a real `sleep` on the real runner, and a
+    `RunningChild` on the fake."""
+    if isinstance(runner, ProcessFake):
+        runner.answer(["sleep", "30"], ProcessAnswer(process=RunningChild()))
+    return runner.spawn_detached(["sleep", "30"])
+
+
+def _end(runner: ProcessRunner, child: Any) -> None:
+    """End a child that `_start_running_child` started, and reap it."""
+    runner.terminate_process_group(child.pid, signal.SIGKILL)
+    if child.poll() is None:
+        child.kill()
+    child.wait()
+
+
+def _process_state(pid: int) -> str | None:
+    """The state letter of `pid` in /proc (`Z` for a zombie), or None when it does not exist."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_bytes()
+    except OSError:
+        return None
+    return stat[stat.rindex(b")") + 2 :].split()[0].decode()
+
+
+def _gone(pid: int) -> bool:
+    return _process_state(pid) in (None, "Z")
+
+
+def _grandchild_pid(pid_file: Path) -> int:
+    """The pid that a script wrote to `pid_file`, once it wrote one."""
+    assert wait_until(lambda: pid_file.is_file() and bool(pid_file.read_text().strip()))
+    return int(pid_file.read_text())
+
+
+_LEADER_WITH_GRANDCHILD = 'sleep 30 & echo $! > "{pid_file}"; exec sleep 30'
+"""A script whose shell leaves a `sleep` child in its own group and becomes a `sleep` itself."""
+
+
+@pytest.mark.live("sleep")
+def test_a_stop_signals_the_group_of_a_leader() -> None:
+    """The stop of a group leader ends the leader (#8510)."""
+    runner = DefaultProcessRunner()
+    child = _start_running_child(runner)
+    try:
+        stopped = runner.terminate_process_group(child.pid, signal.SIGTERM)
+
+        assert (stopped, child.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)) == (
+            True,
+            -signal.SIGTERM,
+        )
+    finally:
+        _end(runner, child)
+
+
+@pytest.mark.process_table
+@pytest.mark.live("sh", "sleep")
+def test_a_stop_of_a_non_leader_in_a_foreign_group_leaves_the_leader_running(
+    tmp_path: Path,
+) -> None:
+    """A grandchild in the group of a detached leader gets the signal alone: the leader of its
+    group stays alive (#8510)."""
+    runner = DefaultProcessRunner()
+    pid_file = tmp_path / "grandchild.pid"
+    leader = runner.spawn_detached(["sh", "-c", _LEADER_WITH_GRANDCHILD.format(pid_file=pid_file)])
+    try:
+        grandchild = _grandchild_pid(pid_file)
+
+        stopped = runner.terminate_process_group(grandchild, signal.SIGTERM)
+
+        assert (stopped, wait_until(lambda: _gone(grandchild)), leader.poll()) == (
+            True,
+            True,
+            None,
+        )
+    finally:
+        _end(runner, leader)
+
+
+@pytest.mark.process_table
+@pytest.mark.live("sh", "sleep")
+def test_a_stop_of_a_non_leader_in_the_group_of_the_caller_signals_that_pid_only(
+    tmp_path: Path,
+) -> None:
+    """A grandchild in the group of the caller gets the signal, and its parent and the caller
+    keep running (#8510)."""
+    runner = DefaultProcessRunner()
+    pid_file = tmp_path / "grandchild.pid"
+    parent = runner.spawn_attached(["sh", "-c", _LEADER_WITH_GRANDCHILD.format(pid_file=pid_file)])
+    try:
+        grandchild = _grandchild_pid(pid_file)
+
+        stopped = runner.terminate_process_group(grandchild, signal.SIGTERM)
+
+        assert (stopped, wait_until(lambda: _gone(grandchild)), parent.poll()) == (
+            True,
+            True,
+            None,
+        )
+    finally:
+        parent.kill()
+        parent.wait()
+
+
+@pytest.mark.parametrize("runner_instance", ["real", "fake"], indirect=True)
+def test_a_stop_refuses_pid_zero_one_and_below_the_caller_and_its_group(
+    runner_instance: tuple[ProcessRunner, bool],
+) -> None:
+    """The stop refuses pid 0, pid 1, pid -1, the pid of the caller and the group of the caller,
+    and sends no signal. The signal is 0 so that a refusal that fails sends no harm (#8510)."""
+    runner, _is_fake = runner_instance
+
+    refused = [
+        runner.terminate_process_group(pid, 0) for pid in (0, 1, -1, os.getpid(), os.getpgrp())
+    ]
+
+    assert refused == [False] * 5
+
+
+@pytest.mark.parametrize("runner_instance", ["real", "fake"], indirect=True)
+@pytest.mark.live("sleep")
+def test_a_stop_of_an_ended_child_sends_nothing(
+    runner_instance: tuple[ProcessRunner, bool],
+) -> None:
+    """A child that ended and that its owner reaped is no target: the stop returns False (#8510)."""
+    runner, _is_fake = runner_instance
+    child = _start_running_child(runner)
+    _end(runner, child)
+
+    assert runner.terminate_process_group(child.pid, 0) is False
+
+
+@pytest.mark.process_table
+@pytest.mark.parametrize("runner_instance", ["real", "fake"], indirect=True)
+@pytest.mark.live("sleep")
+def test_a_stop_sends_no_signal_when_the_recorded_start_time_does_not_agree(
+    runner_instance: tuple[ProcessRunner, bool],
+) -> None:
+    """With the start time of the child the stop goes through, and with another time it does
+    not (#8510)."""
+    runner, _is_fake = runner_instance
+    child = _start_running_child(runner)
+    try:
+        ticks = runner.process_start_ticks(child.pid)
+        assert ticks is not None
+
+        answers = (
+            runner.terminate_process_group(child.pid, 0, start_ticks=ticks + 1),
+            runner.terminate_process_group(child.pid, 0, start_ticks=ticks),
+        )
+
+        assert answers == (False, True)
+    finally:
+        _end(runner, child)
+
+
+@pytest.mark.process_table
+@pytest.mark.parametrize("runner_instance", ["real", "fake"], indirect=True)
+@pytest.mark.live("sleep")
+def test_the_start_time_and_the_liveness_of_a_child_come_from_the_runner(
+    runner_instance: tuple[ProcessRunner, bool],
+) -> None:
+    """A running child has a start time and runs; after it ends it has none and does not run. A
+    pid that the runner did not start has no start time (#8510)."""
+    runner, _is_fake = runner_instance
+    child = _start_running_child(runner)
+    try:
+        ticks = runner.process_start_ticks(child.pid)
+        assert ticks is not None
+        running = (
+            runner.process_is_running(child.pid, ticks),
+            runner.process_is_running(child.pid, ticks + 1),
+            runner.process_is_running(child.pid, None),
+        )
+    finally:
+        _end(runner, child)
+
+    assert (
+        running,
+        runner.process_start_ticks(child.pid),
+        runner.process_is_running(child.pid, ticks),
+        runner.process_start_ticks(-1),
+    ) == ((True, False, False), None, False, None)
+
+
+@pytest.mark.live("sleep")
+def test_without_proc_the_liveness_is_a_signal_zero_to_the_pid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Where /proc cannot be read, a pid only has to exist, and the child has no start time (#8510)."""
+    monkeypatch.setattr(core_process, "_PROC_ROOT", tmp_path / "no-proc")
+    runner = DefaultProcessRunner()
+    child = _start_running_child(runner)
+    try:
+        running = runner.process_is_running(child.pid, None)
+    finally:
+        _end(runner, child)
+
+    assert (
+        running,
+        runner.process_start_ticks(child.pid),
+        runner.process_is_running(child.pid, None),
+    ) == (True, None, False)

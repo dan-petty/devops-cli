@@ -36,6 +36,7 @@ from devops_cli.ai.review.samples import (
     samples_dir,
 )
 from devops_cli.ai.run_store import Mechanism, SavedRun, record_run
+from devops_cli.core.process import run_subprocess
 
 
 class SweepStatus(StrEnum):
@@ -108,8 +109,11 @@ def _is_only_missing_include(error: str | None) -> bool:
     )
 
 
-def _run_cmd_checker(cmd: list[str], input_bytes: bytes, checker_name: str) -> CheckResult:
-    """Run an external CLI command with stdin bytes as syntax checker."""
+def _run_cmd_checker(cmd: list[str], content: str, checker_name: str) -> CheckResult:
+    """Run an external CLI command as syntax checker, with `content` on its standard input.
+
+    The command runs through the process seam. It only reads, so a dry run runs it too.
+    """
     binary = shutil.which(cmd[0])
     if not binary:
         return CheckResult(
@@ -117,12 +121,10 @@ def _run_cmd_checker(cmd: list[str], input_bytes: bytes, checker_name: str) -> C
         )
     full_cmd = [binary, *cmd[1:]]
     try:
-        proc = subprocess.run(
-            full_cmd, input=input_bytes, capture_output=True, timeout=10, check=False
-        )
+        proc = run_subprocess(full_cmd, input=content, timeout=10, local_read=True)
         if proc.returncode == 0:
             return CheckResult(checker=checker_name, status=SweepStatus.PASS)
-        err = (proc.stderr or proc.stdout).decode(errors="replace").strip()
+        err = (proc.stderr or proc.stdout).strip()
         if _is_only_missing_include(err):
             return CheckResult(checker=checker_name, status=SweepStatus.NOT_RUN, error=err[:256])
         return CheckResult(checker=checker_name, status=SweepStatus.FAIL, error=err[:256])
@@ -161,7 +163,7 @@ def _check_c(content: str, path: Path | str = "code.c") -> CheckResult:
     inc_flags = _c_include_flags(path)
     return _run_cmd_checker(
         ["gcc", "-fsyntax-only", *inc_flags, "-x", "c", "-"],
-        content.encode("utf-8"),
+        content,
         "gcc",
     )
 
@@ -170,7 +172,7 @@ def _check_cpp(content: str, path: Path | str = "code.cpp") -> CheckResult:
     inc_flags = _c_include_flags(path)
     return _run_cmd_checker(
         ["g++", "-std=c++20", "-fsyntax-only", *inc_flags, "-x", "c++", "-"],
-        content.encode("utf-8"),
+        content,
         "g++",
     )
 
@@ -186,13 +188,11 @@ def _check_header(content: str, path: Path | str = "header.h") -> CheckResult:
 
 
 def _check_node_js(content: str) -> CheckResult:
-    return _run_cmd_checker(
-        ["node", "--input-type=module", "--check"], content.encode("utf-8"), "node"
-    )
+    return _run_cmd_checker(["node", "--input-type=module", "--check"], content, "node")
 
 
 def _check_shell(content: str) -> CheckResult:
-    return _run_cmd_checker(["bash", "-n"], content.encode("utf-8"), "bash")
+    return _run_cmd_checker(["bash", "-n"], content, "bash")
 
 
 def _check_hcl(content: str) -> CheckResult:

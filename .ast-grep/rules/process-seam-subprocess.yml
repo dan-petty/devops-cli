@@ -1,0 +1,39 @@
+id: process-seam-subprocess
+language: python
+severity: error
+files:
+  - "src/**"
+ignores:
+  - "src/devops_cli/core/process.py"
+message: A call starts a child outside the process seam. Start it with run_subprocess, run_subprocess_async, spawn_detached or spawn_attached of devops_cli.core.process.
+note: |
+  The process seam (ADR 0007) is the one place that starts a child. It builds the isolated
+  environment, records the child so that a stop signals it, and refuses a start after the stop
+  began. `src/devops_cli/core/process.py` holds the calls of `subprocess`, `os` and `asyncio` that
+  start a child, so every other module in src/ goes through it.
+  The rule covers src/ only. The tests start real children under the hermetic floor
+  (tests/conftest.py), with 160 hits in 64 test files, and their move to the seam is a separate
+  cost. A type annotation such as `subprocess.Popen[bytes]`, an exception such as
+  `subprocess.TimeoutExpired` and a constant such as `subprocess.PIPE` start no child, so the
+  rule matches calls and the import of the five names that start one.
+rule:
+  any:
+    - pattern: subprocess.$SP($$$ARGS)
+    - pattern: os.$OS($$$ARGS)
+    - pattern: asyncio.$AS($$$ARGS)
+    - all:
+        - kind: import_from_statement
+        - has:
+            field: module_name
+            regex: '^subprocess$'
+        - has:
+            kind: dotted_name
+            regex: '^(run|Popen|call|check_call|check_output)$'
+            stopBy: end
+constraints:
+  SP:
+    regex: '^(run|Popen|call|check_call|check_output)$'
+  OS:
+    regex: '^(system|popen|spawn[lv]p?e?|posix_spawnp?|exec[lv]p?e?)$'
+  AS:
+    regex: '^(create_subprocess_exec|create_subprocess_shell)$'

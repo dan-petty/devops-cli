@@ -47,7 +47,7 @@ from devops_cli.config.defaults import (
 )
 from devops_cli.config.settings import load_settings, save_settings, setting_default
 from devops_cli.core import clock
-from devops_cli.core.process import spawn_detached
+from devops_cli.core.process import process_start_ticks, spawn_detached
 from devops_cli.core.validation import is_loopback_host
 from devops_cli.dry_run import dry_run_class, is_dry_run, render_dry_run_result
 from devops_cli.exceptions import ConfigurationError
@@ -1065,11 +1065,7 @@ def _launch_port_forwards(
     The state file stays locked from its read to its save, so a run started at the same
     time records its forwards after these instead of over them.
     """
-    from devops_cli.k8s.port_forward_daemon import (
-        PortForwardInfo,
-        get_daemon_manager,
-        process_start_ticks,
-    )
+    from devops_cli.k8s.port_forward_daemon import PortForwardInfo, get_daemon_manager
 
     daemon_mgr = get_daemon_manager()
     ctx_args = ["--context", effective_context] if effective_context else []

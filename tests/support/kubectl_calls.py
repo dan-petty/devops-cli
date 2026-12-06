@@ -3,32 +3,15 @@ its flags and not by the position of its words."""
 
 from __future__ import annotations
 
-import signal
 from collections.abc import Sequence
 
-from tests.support.fakes.process import ProcessFake
+from tests.support.fakes.process import ProcessFake, RunningChild
 
 
-class RunningForward:
-    """The `kubectl port-forward` child while it runs. Its pid is one that no process holds, so a
-    stop of the forward signals nothing real."""
-
-    pid = -1
-
-    def __init__(self) -> None:
-        self.signals: list[int] = []
-
-    def poll(self) -> int | None:
-        return None
-
-    def send_signal(self, sig: int) -> None:
-        self.signals.append(sig)
-
-    def terminate(self) -> None:
-        self.send_signal(signal.SIGTERM)
-
-    def kill(self) -> None:
-        self.send_signal(signal.SIGKILL)
+class RunningForward(RunningChild):
+    """The `kubectl port-forward` child while it runs, with a pid of its own that no process holds,
+    so a stop of the forward signals nothing real. `calls` holds each `terminate`, `wait` and `kill`
+    that stopped it, in order."""
 
 
 def without_context(argv: Sequence[str]) -> list[str]:
