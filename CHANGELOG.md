@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.305.2](https://github.com/dan-petty/devops-cli/compare/v0.305.1...v0.305.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* **ai:** rag-ingest has no repo scope and hides the reason ([#8860](https://github.com/dan-petty/devops-cli/issues/8860)) ([66e50c3](https://github.com/dan-petty/devops-cli/commit/66e50c319e7b372dc4ca67e14780775ea19b3662))
+* **cli:** Fail-to-Pass check ignores a comment-only change ([#8864](https://github.com/dan-petty/devops-cli/issues/8864)) ([0bae4a6](https://github.com/dan-petty/devops-cli/commit/0bae4a6c664ffd24603ec7b8c5de9bdc419baae0)), closes [#8858](https://github.com/dan-petty/devops-cli/issues/8858)
+* **security:** drop the research sweep Trivy UID ignores ([#8861](https://github.com/dan-petty/devops-cli/issues/8861)) ([4f0c33f](https://github.com/dan-petty/devops-cli/commit/4f0c33fd97adfba12d98435f6e171d4373043aab)), closes [#8859](https://github.com/dan-petty/devops-cli/issues/8859)
+* **service:** stop the growth of the roadmap Service working set ([#8857](https://github.com/dan-petty/devops-cli/issues/8857)) ([f49dad2](https://github.com/dan-petty/devops-cli/commit/f49dad217ebfa96f679816e5d88ddf51db5ff3c6)), closes [#8579](https://github.com/dan-petty/devops-cli/issues/8579)
+
 ## [0.305.1](https://github.com/dan-petty/devops-cli/compare/v0.305.0...v0.305.1) (2026-12-06)
 
 
