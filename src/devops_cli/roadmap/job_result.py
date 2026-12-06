@@ -60,6 +60,7 @@ _LINE_LOGGERS: Final[tuple[str, ...]] = (
     "devops_cli.roadmap.round_log",
     __name__,
 )
+_JOB_LINES_ACTIVE: ContextVar[bool] = ContextVar("job_lines_active", default=False)
 
 # A name that a line may hold: an enum value, a class name or a count name of the job.
 _NAME: Final = re.compile(r"[A-Za-z0-9_.-]{1,64}")
@@ -586,11 +587,33 @@ def log_job_result(
     logger.info("%s %s", LINE_PREFIX, " ".join(fields), extra=extra)
 
 
+def log_job_line(message: str, *, level: int = logging.INFO) -> None:
+    """Write a masked status or error message to the job result logger (#8573).
+
+    Inside `job_lines_to_stderr`, logs on `logger` (`devops_cli.roadmap.job_result`) so stderr
+    receives single-line JSON with `level` and `time`. Outside a job log context, falls back to
+    Rich output (`print_error` for `logging.ERROR` and above, `print_info` otherwise).
+    """
+    from devops_cli.security.sanitizer import mask_secrets
+
+    safe_message = mask_secrets(message)
+    if _JOB_LINES_ACTIVE.get():
+        logger.log(level, "%s", safe_message)
+        return
+    from devops_cli.output import print_error, print_info
+
+    if level >= logging.ERROR:
+        print_error(safe_message, safe=True)
+    else:
+        print_info(safe_message, safe=True)
+
+
 @contextmanager
 def job_lines_to_stderr() -> Iterator[None]:
-    """Write the `INFO` lines of the round log and the result lines to stderr as JSON, in the form
-    of the Service lines, while the block runs: each line has its time and its level (#8410). The
-    lines hold counts and names, and no text of a model or of an issue."""
+    """Write the `INFO` lines of the round log, `log_job_line` messages, and the result lines to
+    stderr as JSON, in the form of the Service lines, while the block runs: each line has its time
+    and its level (#8410, #8573). Also routes `logging.lastResort` through `JsonLogFormatter`
+    while active so telemetry fallback warnings carry a level and a time."""
     from devops_cli.server.json_logs import JsonLogFormatter
     from devops_cli.telemetry.logging_bridge import TraceCorrelationFilter
     from devops_cli.telemetry.repo_context import RepoContextFilter
@@ -599,14 +622,24 @@ def job_lines_to_stderr() -> Iterator[None]:
     handler.setFormatter(JsonLogFormatter())
     handler.addFilter(TraceCorrelationFilter())
     handler.addFilter(RepoContextFilter())
+    last_resort = logging.StreamHandler(sys.stderr)
+    last_resort.setLevel(logging.WARNING)
+    last_resort.setFormatter(JsonLogFormatter())
+    last_resort.addFilter(TraceCorrelationFilter())
+    last_resort.addFilter(RepoContextFilter())
+    previous_last_resort = logging.lastResort
+    logging.lastResort = last_resort
     loggers = [logging.getLogger(name) for name in _LINE_LOGGERS]
     levels = [each.level for each in loggers]
     for each in loggers:
         each.addHandler(handler)
         each.setLevel(logging.INFO)
+    token = _JOB_LINES_ACTIVE.set(True)
     try:
         yield
     finally:
+        _JOB_LINES_ACTIVE.reset(token)
+        logging.lastResort = previous_last_resort
         for each, level in zip(loggers, levels, strict=True):
             each.removeHandler(handler)
             each.setLevel(level)
@@ -780,6 +813,7 @@ __all__ = [
     "is_first_pass",
     "item_effort",
     "job_lines_to_stderr",
+    "log_job_line",
     "log_job_result",
     "record_attempt_ai",
     "record_attempt_gh",

@@ -365,3 +365,24 @@ def test_a_job_writes_its_lines_to_stderr_as_json_with_a_time_and_a_level(
         record["logger"],
         record["message"].startswith("roadmap job result: job=stage repo=owner/repo item=#12"),
     ) == ("INFO", True, "devops_cli.roadmap.job_result", True)
+
+
+def test_log_job_line_inside_job_lines_to_stderr_writes_json_with_level_and_time(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Plain status or error messages sent through `log_job_line` become single-line JSON (#8573)."""
+    import logging
+
+    from devops_cli.roadmap.job_result import log_job_line
+
+    with job_lines_to_stderr():
+        log_job_line("Skipped item #1", level=logging.WARNING)
+
+    (line,) = capsys.readouterr().err.splitlines()
+    record = json.loads(line)
+    assert (record["level"], bool(record["time"]), record["logger"], record["message"]) == (
+        "WARNING",
+        True,
+        "devops_cli.roadmap.job_result",
+        "Skipped item #1",
+    )
