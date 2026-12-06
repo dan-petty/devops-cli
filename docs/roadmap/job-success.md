@@ -14,11 +14,11 @@ Each roadmap job writes one line for each attempt:
 roadmap job result: job=<job> repo=<owner/repo> item=#<n> result=<result> success=<true|false> class=<class> infra=<true|false> first_pass=<true|false> [effort=<high|low|medium|none>] <count>=<n> ... pipeline=1 unit=<unit|-> version=<version>
 ```
 
-- **`job`**: `stage`, `implement`, `refine`, `refine_judge`, `alternatives`, `intake`, `fix_checks`, `fix_conflict`, `retitle`, `review`, `jev`, `code_review`, `grade_check`.
+- **`job`**: `stage`, `implement`, `refine`, `refine_judge`, `alternatives`, `intake`, `fix_checks`, `fix_conflict`, `retitle`, `review`, `jev`, `code_review`, `grade_check`, `infra_apply`.
 - **`success`**: `true` when `result` is in `SUCCESS_RESULTS[job]` (Intended result below).
 - **`class`**: failure class from `roadmap/failure.py`, or `none`.
 - **`infra`**: `true` when `class` is in `INFRA_CLASSES` (`ci_infra`, `limit_reached`, `oom`, `provider`, `spend_limit`).
-- **`first_pass`**: `true` when intended result and rule holds (`stage` (`plan_calls` <= `1`), `implement` (`repair_rounds` <= `0`, `extensions` <= `0`), `refine` (`tries` <= `1`), `refine_judge` (`round` <= `1`, `findings` <= `0`), `alternatives` (`returns` <= `0`), `intake` (`fallbacks` <= `0`), `fix_checks` (`attempt` <= `1`), `fix_conflict` (`attempt` <= `1`), `jev` (`retries` <= `0`), `code_review` (`chunk_retries` <= `0`, `fallbacks` <= `0`)).
+- **`first_pass`**: `true` when intended result and rule holds (`stage` (`plan_calls` <= `1`), `implement` (`repair_rounds` <= `0`, `extensions` <= `0`), `refine` (`tries` <= `1`), `refine_judge` (`round` <= `1`, `findings` <= `0`), `alternatives` (`returns` <= `0`), `intake` (`fallbacks` <= `0`), `fix_checks` (`attempt` <= `1`), `fix_conflict` (`attempt` <= `1`), `jev` (`retries` <= `0`), `code_review` (`chunk_retries` <= `0`, `fallbacks` <= `0`), `infra_apply` (`retries` <= `0`)).
 - **`effort`**: `high|low|medium|none` on `implement`, `stage` lines (#6008), read from the `effort/*` label of the item at the attempt.
 - **`pipeline`**: `PIPELINE_VERSION` (`1`), independent of release version.
 - **Name charset**: values match `[A-Za-z0-9_.-]{1,64}` else `other`.
@@ -38,6 +38,7 @@ roadmap job result: job=<job> repo=<owner/repo> item=#<n> result=<result> succes
 | `jev` | Each Jev decision request from a decision point or `ask-jev`. | `decided`, `failed_open` | `decided` | `retries`; `point`, `answer` |
 | `code_review` | Each non-dry-run `devops review` session on a PR, branch, or path. | `completed`, `partial`, `failed` | `completed` | `files`, `findings`, `chunk_retries`, `fallbacks` |
 | `grade_check` | Each repository run of `devops roadmap step grade-check`. | `checked`, `failed` | `checked` | none |
+| `infra_apply` | Each apply run of `devops infra apply`. | `applied`, `failed` | `applied` | `hosts`, `changed`, `retries`, `seconds`, `playbook` |
 
 <!-- JOB_RESULTS_END -->
 
