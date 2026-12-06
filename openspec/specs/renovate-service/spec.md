@@ -43,7 +43,7 @@ The shared preset `github>dan-petty/infra//renovate/base` SHALL set `automerge: 
 - **THEN** the body of the pull request says that automerge is off
 
 ### Requirement: The Renovate config moves pydantic-ai and fastmcp together and skips a release that no lock can hold
-The `packageRules` of `.github/renovate.json` SHALL put `pydantic-ai`, `pydantic-ai-slim`, `pydantic-ai-harness` and `fastmcp` in one group, so one pull request moves a pydantic-ai cap on `fastmcp-slim` and the `fastmcp` pin together. A rule that skips a release SHALL name that release with `allowedVersions: "!=<version>"` and SHALL NOT block each later release. The file SHALL hold no rule for a package that no file of the repository names.
+The `packageRules` of `.github/renovate.json` SHALL put `pydantic-ai`, `pydantic-ai-slim`, `pydantic-ai-harness` and `fastmcp` in one group, so one pull request moves a pydantic-ai cap on `fastmcp-slim` and the `fastmcp` pin together. A rule that skips releases SHALL name each skipped release with `!=<version>` clauses in `allowedVersions` and SHALL NOT block each later release. The file SHALL hold no rule for a package that no file of the repository names.
 
 #### Scenario: The config validates
 - **WHEN** a person runs `npx --yes --package renovate@44.239.2 -- renovate-config-validator --strict --no-global .github/renovate.json`

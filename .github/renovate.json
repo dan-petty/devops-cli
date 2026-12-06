@@ -126,14 +126,14 @@
       ]
     },
     {
-      "description": "pydantic-ai 2.78.0 requires fastmcp-slim<4.2.6, and fastmcp 4.2.6 is the newest fastmcp, so uv finds no solution (#8173). Skip 2.78.0 and its harness 0.78.0, which pins pydantic-ai-slim==2.78.0. The next release of each package is a candidate again. Check: pydantic-ai-slim 2.79.0 or later, or a 2.78 patch, requires fastmcp-slim above 4.2.6.",
+      "description": "pydantic-ai 2.78.0 and 2.79.0 require fastmcp-slim<4.2.6, and fastmcp 4.2.7 is pinned on main, so uv finds no solution (#8173, #8841). Skip 2.78.0 and 2.79.0 and their harness releases 0.78.0 and 0.79.0, which pin those pydantic-ai-slim releases. The next release of each package is a candidate again. Check: pydantic-ai-slim 2.80.0 or later, or a patch release, requires fastmcp-slim above 4.2.7.",
       "matchPackageNames": ["pydantic-ai", "pydantic-ai-slim"],
-      "allowedVersions": "!=2.78.0"
+      "allowedVersions": "!=2.78.0, !=2.79.0"
     },
     {
-      "description": "pydantic-ai-harness 0.78.0 pins pydantic-ai-slim==2.78.0, which the rule above skips.",
+      "description": "pydantic-ai-harness 0.78.0 and 0.79.0 pin pydantic-ai-slim==2.78.0 and 2.79.0, which the rule above skips.",
       "matchPackageNames": ["pydantic-ai-harness"],
-      "allowedVersions": "!=0.78.0"
+      "allowedVersions": "!=0.78.0, !=0.79.0"
     },
     {
       "description": "google-genai <= 2.34.0 (via pydantic-ai[spec]) restricts tenacity to <9.2.0.",
