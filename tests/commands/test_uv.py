@@ -10,7 +10,7 @@ import pytest
 from tests.support.fakes.git import GitFake
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 
-_UV = "uv --preview-features malware-check,check-command"
+_UV = "uv"
 
 
 def _project(directory: Path, python_version: str | None = None) -> Path:

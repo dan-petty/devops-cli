@@ -93,15 +93,9 @@ from devops_cli.roadmap.fix_checks_row import (
 )
 from devops_cli.roadmap.grounding import ChangedFilesRead
 from devops_cli.roadmap.implement.implement_pull import Answer, Readiness
-from devops_cli.roadmap.jev_completeness import (
-    CompletenessOutcome,
-    check_completeness,
-    completeness_note,
-)
 from devops_cli.roadmap.job_result import WATCH_STOP, RoadmapJob, item_effort, log_job_result
 from devops_cli.roadmap.pre_merge import read_pre_merge
 from devops_cli.roadmap.release_feed import closing_numbers
-from devops_cli.roadmap.stage.stage_criteria import acceptance_criteria
 from devops_cli.roadmap.status_sync import (
     StatusFacts,
     facts_of,
@@ -410,39 +404,6 @@ def _find_plan_item(store: RoadmapStore, pull_number: int, head_ref: str | None)
         if item.state is GitHubState.OPEN and _is_plan_of(item, pull_number, head_ref):
             return item
     return None
-
-
-def _jev_holds(
-    store: RoadmapStore, repo: str, item: Item, number: int, head: str, base_ref: str
-) -> bool:
-    """Whether Jev completeness check holds this plan draft."""
-    if not load_settings().roadmap.stage.jev_completeness:
-        return False
-    mark = item.job_record.get(StageRecordKey.JEV) or ""
-    if mark == f"{head}:{CompletenessOutcome.HELD}":
-        return True
-    client = get_github_session().client
-    diff = client.get_compare_diff(repo, base_ref, head)
-    result = check_completeness(acceptance_criteria(item.body), diff, "plan")
-    if not result.holds:
-        if mark:
-            store.set_marks(item, {StageRecordKey.JEV: None})
-        return False
-    error_mark = f"{head}:{CompletenessOutcome.ERROR}"
-    if not (result.outcome is CompletenessOutcome.ERROR and mark == error_mark):
-        post_client_job_comment(
-            repo,
-            number,
-            JobComment(
-                job=CommentJob.STAGE,
-                key=f"jev-{head}",
-                kind=CommentKind.STATE,
-                body=completeness_note(result, number),
-            ),
-            client=client,
-        )
-    store.set_marks(item, {StageRecordKey.JEV: f"{head}:{result.outcome}"})
-    return True
 
 
 def _read_open_pulls_graphql(owner: str, name: str) -> list[dict[str, Any]]:
@@ -831,7 +792,7 @@ def _ready_plan(
     `read_ready_draft` reads (#6123): the record can hold one pull request as the plan and as the
     delivery of its item, and `read_draft` takes the kind from the record, so a delivery with a
     task that is not ticked stays a draft. The ledger keeps a refused head in `ready_head`, so the
-    row judges that head once. Last, the Jev completeness check can hold the draft. A plan draft
+    row judges that head once. A plan draft
     that is also the delivery of its item (`implement.pr`) takes the guards of the delivery ready
     path (`_delivery_held`): no stop, mode `on`, and no owner label on the pull request (`labels`)
     or the item (#6559)."""
@@ -855,8 +816,6 @@ def _ready_plan(
             readiness.answer.value,
             readiness.reason,
         )
-        return False
-    if _jev_holds(ctx.store, ctx.repo, item, pull, head, base_ref):
         return False
     held = ctx.store.item(item.number, fresh=True)
     if held is None or _has_live_unit(held):

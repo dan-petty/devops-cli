@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "devops-cli"
-version = "0.301.2"
+version = "0.302.0"
 
 description = "DevOps CLI for managing repos, SSH keys, Kubernetes, and more"
 requires-python = ">=3.14"
@@ -593,8 +593,10 @@ also_copy = [
 # uv has no setting that reports an OSV lookup error as a warning or lengthens its retry, so an
 # already-synced `uv run` aborts before its program starts when api.osv.dev does not resolve. The
 # check therefore runs where a package can arrive: an install step sets UV_MALWARE_CHECK=1, and a
-# check hook and an interactive shell set it to 0 (#4881).
-preview-features = ["malware-check", "check-command"]
+# check hook and an interactive shell set it to 0 (#4881). The setting turns off the experimental
+# warnings of `uv audit`, `uv check` and the malware check. `UV_MALWARE_CHECK=1` turns the check on,
+# and `UV_MALWARE_CHECK=0` turns it off.
+preview-features = ["malware-check", "check-command", "audit-command"]
 
 [tool.ty.environment]
 python-version = "3.14"
