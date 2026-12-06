@@ -47,6 +47,7 @@ from devops_cli.config.constants import (
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.premise import definition_lines
 from devops_cli.roadmap.refine.refine import (
+    DEFAULT_GIT_RESULT_TIMEOUT_SECONDS,
     SYMBOL_PATHSPECS,
     cited_identifiers,
     cited_paths,
@@ -140,10 +141,15 @@ class _Run:
     _surfaces: dict[str, tuple[str, dict[str, int]] | None] = field(default_factory=dict)
     _test_modules: dict[str, list[str]] | None = None
 
-    def git(self, source: Path, *args: str) -> tuple[int, str]:
+    def git(
+        self,
+        source: Path,
+        *args: str,
+        timeout: float = DEFAULT_GIT_RESULT_TIMEOUT_SECONDS,
+    ) -> tuple[int, str]:
         """Run one command of the budget in `source`, which is the checkout of the run."""
         self.left -= 1
-        return git_result(source, *args)
+        return git_result(source, *args, timeout=timeout)
 
     def _class_source(self, name: str) -> tuple[str, str] | None:
         """The path and the text of the class `name` at the staging commit, with one `git grep`
