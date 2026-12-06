@@ -570,6 +570,31 @@ def test_doc_generator_error_catalog_docs(generator: DocGenerator) -> None:
     assert "SSRF_BLOCKED" in content or "CONFIGURATION_ERROR" in content
 
 
+def test_error_catalog_lists_every_exit_status_constant(generator: DocGenerator) -> None:
+    """Standard Process Exit Codes table covers every CONST_EXIT_* constant (#8547)."""
+    from devops_cli.config import constants
+
+    expected_constants = {
+        name: value
+        for name, value in vars(constants).items()
+        if name.startswith("CONST_EXIT_") and isinstance(value, int)
+    }
+    content = generator.generate_error_catalog_docs()
+    section = content.split("## Standard Process Exit Codes", 1)[1].split("\n---\n", 1)[0]
+    rows: dict[str, str] = {}
+    for line in section.splitlines():
+        if line.startswith("| `"):
+            cells = [cell.strip().strip("`") for cell in line.strip("|").split("|")]
+            if len(cells) >= 3:
+                rows[cells[1]] = line
+
+    missing = sorted(name for name in expected_constants if name not in rows)
+    assert not missing, f"Missing CONST_EXIT_* rows in Standard Process Exit Codes: {missing}"
+    for name, value in expected_constants.items():
+        assert f"| `{value}` | `{name}` |" in rows[name]
+    assert "retry" in rows["CONST_EXIT_TEMPFAIL"].lower()
+
+
 def test_doc_generator_telemetry_docs(generator: DocGenerator) -> None:
     """Verify programmatic generation of TELEMETRY.md from OpenTelemetry & metrics."""
     content = generator.generate_telemetry_docs()

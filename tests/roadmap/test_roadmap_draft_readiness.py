@@ -648,3 +648,59 @@ def test_read_draft_classifies_unscoped_plan_pr_when_repo_lacks_spec_scope() -> 
     draft = read_draft("dan-petty/infra", 193, pull=pull, store=store, client=client)
 
     assert draft.kind is DraftKind.STAGE_PLAN
+
+
+def test_kind_of_resolves_implement_pr_as_stage_plan_when_title_is_plan() -> None:
+    """When only `implement.pr` holds the PR number, a plan title still yields STAGE_PLAN (#8570)."""
+    item = Item(
+        number=166,
+        title="feat: add the plan",
+        url="u1",
+        job_record={ImplementRecordKey.PR: "335"},
+    )
+    assert (
+        kind_of(item, 335, title="docs(spec): plan #166 add the plan"),
+        kind_of(item, 335, title="fix(roadmap): keep the last comment"),
+    ) == (DraftKind.STAGE_PLAN, DraftKind.IMPLEMENT)
+
+
+def test_read_draft_and_readiness_accept_plan_named_only_by_implement_pr() -> None:
+    """`draft_readiness` accepts a plan PR with unticked tasks even when only `implement.pr` names
+    it (#8570)."""
+    store = InMemoryRoadmapStore()
+    issue_num = store.seed_issue(
+        "Issue 166",
+        body=with_record("", encode_job_record({}, {ImplementRecordKey.PR: "335"})),
+        fields={ItemField.PRIORITY: "P2-Medium"},
+    )
+    client = MagicMock()
+    pull = PullStatus(
+        state="open",
+        draft=True,
+        title="docs(spec): plan #166 add the plan",
+        body="Plans #166",
+        head_ref=f"fix/{issue_num}-add-the-plan",
+        head_sha="sha123",
+    )
+    unticked_tasks = (
+        "## 1. Group 1\n"
+        "- [ ] 1.1 Task 1\n- [ ] 1.2 Task 2\n- [ ] 1.3 Task 3\n"
+        "- [ ] 1.4 Task 4\n- [ ] 1.5 Task 5\n"
+    )
+    client.get_compare_files.return_value = CompareFiles(
+        files=[
+            PullRequestFile(
+                filename=f"openspec/changes/{issue_num}-add-the-plan/tasks.md",
+                status="added",
+            ),
+        ],
+        truncated=False,
+        merge_base="base123",
+    )
+    client.get_file_at.return_value = unticked_tasks
+
+    draft = read_draft("dan-petty/devops-cli", 335, pull=pull, store=store, client=client)
+    readiness = draft_readiness(draft)
+
+    assert draft.kind is DraftKind.STAGE_PLAN
+    assert readiness.answer is Answer.READY
