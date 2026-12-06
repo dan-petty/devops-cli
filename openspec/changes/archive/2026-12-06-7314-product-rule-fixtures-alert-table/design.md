@@ -11,4 +11,4 @@
 
 - **Rely on `promtool test rules` alone to catch empty fixtures**: Rejected because `promtool test rules` (v3.16.0) exits 0 when a rule-test file has an empty or case-less `tests` list.
 - **Document only `BrowserUnavailable` and `RoadmapServiceItemStuck` without a check in `devops k8s check`**: Rejected because `k8s/devops/monitoring/prometheus-rules-values.yaml` already drifted by 14 alerts (`59` active vs `45` documented in column `Alert`) with no automated check catching omissions.
-- **Create a separate CLI command or standalone script**: Rejected because `devops k8s check` (`src/devops_cli/commands/k8s/check.py`) already aggregates product-coupled Kubernetes and monitoring checks and runs in CI.
+- **Create a separate CLI command or standalone script**: Rejected because `devops k8s check` (`src/devops_cli/commands/k8s/check.py`) already aggregates product-coupled Kubernetes and monitoring checks. No gate of this repository runs it, so `tests/prometheus/test_k8s_monitoring_alerting.py` calls `check_alerting_table` on the real files.

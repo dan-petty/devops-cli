@@ -21,7 +21,7 @@ In `#7314`, `PROMTOOL_UNIT_TESTS` in `tests/prometheus/test_k8s_monitoring_alert
 
 - Modified source: `src/devops_cli/k8s/check.py`, `src/devops_cli/commands/k8s/check.py`.
 - Modified tests & fixtures: `tests/prometheus/test_k8s_monitoring_alerting.py`, `tests/fixtures/prometheus_rules/openrouter_reconcile_tests.yaml`, `tests/commands/k8s/test_k8s_check.py`.
-- Modified documentation: `k8s/README.md`, `docs/CLI_REFERENCE.md` (regenerated).
+- Modified documentation: `k8s/README.md`, `docs/commands/k8s.md` (regenerated).
 
 Does this change fit one pull request? Yes, all edits concern Prometheus rule test coverage and Alerting table completeness.
 

@@ -44,6 +44,7 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES,
 )
 from devops_cli.exceptions import ConfigurationError
+from devops_cli.k8s.check import check_alerting_table
 from devops_cli.prometheus.client import parse_duration
 from devops_cli.prometheus.promql import selectors
 from devops_cli.prometheus.slo_rules import SLO_RECORD_NAMES
@@ -854,3 +855,9 @@ def test_rule_fixture_check_rejects_empty_fixture_with_path(tmp_path: Path) -> N
 def test_every_rule_fixture_holds_at_least_one_case(rule_tests: Path) -> None:
     """Every rule fixture file in `tests/fixtures/prometheus_rules/` holds at least one case (#7314)."""
     _assert_rule_fixture_has_cases(rule_tests)
+
+
+def test_every_active_product_alert_has_a_row_in_the_alerting_table() -> None:
+    """The real `k8s/README.md` lists each active alert of the real product rules: no gate runs
+    `devops k8s check` on this repository, so this test keeps the table complete (#7314)."""
+    assert check_alerting_table(K8S / "devops", root=REPO_ROOT, require_files=True) == []

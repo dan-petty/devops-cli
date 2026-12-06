@@ -61,3 +61,11 @@ When `monitoring/dashboards/llm-stack.json` or `monitoring/dashboards/devops-roa
 #### Scenario: Missing product alert row
 - **WHEN** `prometheus-rules-values.yaml` defines an active `alert` rule absent from column `Alert` of the `## Alerting` table in `k8s/README.md`
 - **THEN** `devops k8s check` exits 1 and prints a finding naming the missing alert and `README.md` path
+
+#### Scenario: Missing rules file with --product-dir
+- **WHEN** `--product-dir` names a root with no `monitoring/prometheus-rules-values.yaml`
+- **THEN** `devops k8s check` exits 1 and prints a finding naming the missing rules file
+
+#### Scenario: Missing rules file with default resolution
+- **WHEN** no `--product-dir` is given and the resolved product root has no rules file
+- **THEN** the check uses the product root of the repository checkout of the CLI, and skips the alert check when that root has no rules file
