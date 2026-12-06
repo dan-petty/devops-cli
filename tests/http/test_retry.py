@@ -16,7 +16,13 @@ from devops_cli.config.defaults import DEFAULT_MCP_TOOL_FAST_TIMEOUT_SECONDS
 from devops_cli.exceptions import ServiceRequestError, SSRFBlockedError
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
-from devops_cli.http.retry import SERVICE_READ_RETRY, service_error
+from devops_cli.http.retry import (
+    IDEMPOTENT_METHODS,
+    SAFE_METHODS,
+    SERVICE_READ_RETRY,
+    ReadRetryPolicy,
+    service_error,
+)
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.http import WebFake
 
@@ -152,6 +158,51 @@ def test_a_request_that_is_not_idempotent_is_sent_once(
     assert (response.status_code, len(web.sent), clock.waits) == (503, 1, [])
 
 
+def test_safe_and_idempotent_method_sets() -> None:
+    """Method sets mirror RFC 9110 and `SERVICE_READ_RETRY` defaults to safe methods."""
+    assert SAFE_METHODS == frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
+    assert IDEMPOTENT_METHODS == SAFE_METHODS | {"PUT", "DELETE"}
+    assert SERVICE_READ_RETRY.methods == SAFE_METHODS
+
+
+@pytest.mark.parametrize("method", ["PUT", "DELETE"])
+def test_idempotent_methods_policy_retries_put_and_delete(
+    web: WebFake, clock: ClockFake, method: str
+) -> None:
+    """A policy configured with `IDEMPOTENT_METHODS` retries `PUT` and `DELETE` on 503."""
+    _answer_in_turn(web, httpx2.Response(503), httpx2.Response(200, json=_VECTOR))
+    client = http_client(EgressLevel.PUBLIC, retries=ReadRetryPolicy(methods=IDEMPOTENT_METHODS))
+
+    response = client.request(method, _URL)
+
+    assert (response.status_code, len(web.sent), len(clock.waits)) == (200, 2, 1)
+
+
+@pytest.mark.parametrize("method", ["POST", "PATCH"])
+def test_idempotent_methods_policy_sends_non_idempotent_writes_once(
+    web: WebFake, clock: ClockFake, method: str
+) -> None:
+    """Even with `IDEMPOTENT_METHODS`, `POST` and `PATCH` are sent once."""
+    web.answer(_URL, 503)
+    client = http_client(EgressLevel.PUBLIC, retries=ReadRetryPolicy(methods=IDEMPOTENT_METHODS))
+
+    response = client.request(method, _URL)
+
+    assert (response.status_code, len(web.sent), clock.waits) == (503, 1, [])
+
+
+def test_custom_statuses_policy_retries_listed_status(web: WebFake, clock: ClockFake) -> None:
+    """A policy's `statuses` controls which reply codes trigger another attempt."""
+    _answer_in_turn(web, httpx2.Response(500), httpx2.Response(200, json=_VECTOR))
+    client = http_client(
+        EgressLevel.PUBLIC, retries=ReadRetryPolicy(statuses=frozenset({500, 503}))
+    )
+
+    response = client.get(_URL)
+
+    assert (response.status_code, len(web.sent), len(clock.waits)) == (200, 2, 1)
+
+
 def test_an_address_that_the_level_refuses_is_not_sent_again(
     web: WebFake, clock: ClockFake
 ) -> None:
@@ -227,6 +278,36 @@ def test_a_pooled_client_with_a_retry_option_is_not_one_without(web: WebFake) ->
         plain is retrying,
         retrying is http_client(EgressLevel.PUBLIC, key="origin", retries=SERVICE_READ_RETRY),
     ) == (False, True)
+
+
+def test_a_pooled_client_key_ignores_policy_frozenset_order(web: WebFake) -> None:
+    """Two equal `ReadRetryPolicy` instances share a pool key regardless of set insertion order."""
+    first = http_client(
+        EgressLevel.PUBLIC,
+        key="origin",
+        retries=ReadRetryPolicy(statuses=frozenset([500, 508])),
+    )
+    second = http_client(
+        EgressLevel.PUBLIC,
+        key="origin",
+        retries=ReadRetryPolicy(statuses=frozenset([508, 500])),
+    )
+    first_methods = http_client(
+        EgressLevel.PUBLIC,
+        key="origin",
+        retries=ReadRetryPolicy(methods=frozenset(["GET", "PUT"])),
+    )
+    second_methods = http_client(
+        EgressLevel.PUBLIC,
+        key="origin",
+        retries=ReadRetryPolicy(methods=frozenset(["PUT", "GET"])),
+    )
+
+    assert (first is second, first_methods is second_methods, first is first_methods) == (
+        True,
+        True,
+        False,
+    )
 
 
 # =============================================================================
