@@ -112,7 +112,8 @@ def _is_only_missing_include(error: str | None) -> bool:
 def _run_cmd_checker(cmd: list[str], content: str, checker_name: str) -> CheckResult:
     """Run an external CLI command as syntax checker, with `content` on its standard input.
 
-    The command runs through the process seam. It only reads, so a dry run runs it too.
+    The command runs through the process seam. A checker reads only its standard input and writes
+    no file, so the seam runs it under a dry run too.
     """
     binary = shutil.which(cmd[0])
     if not binary:

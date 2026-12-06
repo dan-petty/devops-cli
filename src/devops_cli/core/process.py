@@ -12,7 +12,7 @@ import signal
 import subprocess
 import threading
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -1256,17 +1256,27 @@ class DefaultProcessRunner:
         that, so a mismatch means that the pid went to another process.
         """
         if not hasattr(os, "pidfd_open"):
-            return self.process_start_ticks(pid) == start_ticks and _signal_leader_or_pid(pid, sig)
+            return self._signal_after_check(pid, sig, start_ticks)
         try:
             pidfd = os.pidfd_open(pid)
-        except OSError:
+        except ProcessLookupError:
             return False
+        except OSError:
+            # ENOSYS on an old kernel, or EPERM under a seccomp filter: no pidfd, but the process
+            # may run, so check the start time and signal in two steps.
+            return self._signal_after_check(pid, sig, start_ticks)
         try:
             if self.process_start_ticks(pid) != start_ticks:
                 return False
-            return _signal_through_pidfd(pidfd, pid, sig)
+            return _signal_through_pidfd(
+                pidfd, pid, sig, lambda: self.process_start_ticks(pid) == start_ticks
+            )
         finally:
             os.close(pidfd)
+
+    def _signal_after_check(self, pid: int, sig: int, start_ticks: int) -> bool:
+        """Signal `pid` when it started at `start_ticks`, with no pidfd to bind the two steps."""
+        return self.process_start_ticks(pid) == start_ticks and _signal_leader_or_pid(pid, sig)
 
     def process_start_ticks(self, pid: int) -> int | None:
         """When a process started, in clock ticks after boot (field 22 of /proc/<pid>/stat).
@@ -1290,8 +1300,10 @@ class DefaultProcessRunner:
 
         Where /proc can be read, the pid must still carry the start time recorded at launch, so a
         pid the kernel has since handed to another process does not count. Elsewhere the pid only
-        has to exist.
+        has to exist. Pid 1 and below never count: a signal 0 to pid 0 or -1 would succeed.
         """
+        if pid <= 1:
+            return False
         if (_PROC_ROOT / "self" / "stat").is_file():
             return start_ticks is not None and self.process_start_ticks(pid) == start_ticks
         try:
@@ -1663,11 +1675,14 @@ def _signal_leader_or_pid(pid: int, sig: int) -> bool:
     return True
 
 
-def _signal_through_pidfd(pidfd: int, pid: int, sig: int) -> bool:
+def _signal_through_pidfd(
+    pidfd: int, pid: int, sig: int, still_started: Callable[[], bool]
+) -> bool:
     """Send `sig` through `pidfd` to the group of `pid` when it leads one, else to `pid` alone.
 
     A kernel before Linux 6.9 does not know the group flag and answers EINVAL: the signal then
-    goes through `killpg`, as the pid is a leader.
+    goes through `killpg`, as the pid is a leader. `killpg` has no pidfd, so `still_started` is
+    read again just before it, and a mismatch sends nothing.
     """
     try:
         if os.getpgid(pid) != pid:
@@ -1678,7 +1693,7 @@ def _signal_through_pidfd(pidfd: int, pid: int, sig: int) -> bool:
             except OSError as err:
                 if err.errno != errno.EINVAL:
                     raise
-                return _signal_process_group(pid, sig)
+                return still_started() and _signal_process_group(pid, sig)
     except ProcessLookupError, PermissionError:
         return False
     return True

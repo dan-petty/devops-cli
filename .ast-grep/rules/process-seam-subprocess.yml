@@ -7,7 +7,7 @@ ignores:
   - "src/devops_cli/core/process.py"
 message: A call starts a child outside the process seam. Start it with run_subprocess, run_subprocess_async, spawn_detached or spawn_attached of devops_cli.core.process.
 note: |
-  The process seam (ADR 0007) is the one place that starts a child. It builds the isolated
+  The process seam (ADR 0056) is the one place that starts a child. It builds the isolated
   environment, records the child so that a stop signals it, and refuses a start after the stop
   began. `src/devops_cli/core/process.py` holds the calls of `subprocess`, `os` and `asyncio` that
   start a child, so every other module in src/ goes through it.

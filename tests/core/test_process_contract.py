@@ -13,6 +13,7 @@ Tests the promises of the process runner edge:
 from __future__ import annotations
 
 import asyncio
+import errno
 import os
 import signal
 import subprocess
@@ -675,3 +676,136 @@ def test_without_proc_the_liveness_is_a_signal_zero_to_the_pid(
         runner.process_start_ticks(child.pid),
         runner.process_is_running(child.pid, None),
     ) == (True, None, False)
+
+
+def _raise_einval_for_the_group_flag(
+    pidfd: int, sig: int, siginfo: Any = None, flags: int = 0
+) -> None:
+    """A kernel before Linux 6.9: the group flag of `pidfd_send_signal` gives EINVAL."""
+    raise OSError(errno.EINVAL, "Invalid argument")
+
+
+@pytest.mark.process_table
+@pytest.mark.live("sleep")
+def test_a_stop_with_a_start_time_still_works_when_the_pidfd_open_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With EPERM or ENOSYS from `os.pidfd_open`, the runner checks the start time and signals in
+    two steps: a real child still ends, and a time that does not agree sends nothing (#8510)."""
+
+    def refuse(pid: int, flags: int = 0) -> int:
+        raise PermissionError(errno.EPERM, "Operation not permitted")
+
+    monkeypatch.setattr(os, "pidfd_open", refuse)
+    runner = DefaultProcessRunner()
+    child = _start_running_child(runner)
+    try:
+        ticks = runner.process_start_ticks(child.pid)
+        assert ticks is not None
+        wrong = runner.terminate_process_group(child.pid, signal.SIGTERM, start_ticks=ticks + 1)
+        right = runner.terminate_process_group(child.pid, signal.SIGTERM, start_ticks=ticks)
+
+        assert (wrong, right, child.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)) == (
+            False,
+            True,
+            -signal.SIGTERM,
+        )
+    finally:
+        _end(runner, child)
+
+
+@pytest.mark.process_table
+@pytest.mark.live("sleep")
+def test_a_stop_with_a_start_time_works_where_there_is_no_pidfd_open(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Where `os.pidfd_open` does not exist, as on macOS, the stop checks the start time and
+    signals in two steps (#8510)."""
+    monkeypatch.delattr(os, "pidfd_open")
+    runner = DefaultProcessRunner()
+    child = _start_running_child(runner)
+    try:
+        ticks = runner.process_start_ticks(child.pid)
+        assert ticks is not None
+        wrong = runner.terminate_process_group(child.pid, signal.SIGTERM, start_ticks=ticks + 1)
+        right = runner.terminate_process_group(child.pid, signal.SIGTERM, start_ticks=ticks)
+
+        assert (wrong, right, child.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)) == (
+            False,
+            True,
+            -signal.SIGTERM,
+        )
+    finally:
+        _end(runner, child)
+
+
+@pytest.mark.process_table
+@pytest.mark.live("sh", "sleep")
+def test_a_stop_of_a_non_leader_with_a_start_time_signals_only_a_matching_one(
+    tmp_path: Path,
+) -> None:
+    """A grandchild that is no group leader gets the signal through its pidfd when its start time
+    agrees, and gets none when it does not (#8510)."""
+    runner = DefaultProcessRunner()
+    pid_file = tmp_path / "grandchild.pid"
+    parent = runner.spawn_attached(["sh", "-c", _LEADER_WITH_GRANDCHILD.format(pid_file=pid_file)])
+    try:
+        grandchild = _grandchild_pid(pid_file)
+        ticks = runner.process_start_ticks(grandchild)
+        assert ticks is not None
+
+        wrong = runner.terminate_process_group(grandchild, signal.SIGTERM, start_ticks=ticks + 1)
+        alive_after_wrong = not _gone(grandchild)
+        right = runner.terminate_process_group(grandchild, signal.SIGTERM, start_ticks=ticks)
+
+        assert (wrong, alive_after_wrong, right, wait_until(lambda: _gone(grandchild))) == (
+            False,
+            True,
+            True,
+            True,
+        )
+    finally:
+        parent.kill()
+        parent.wait()
+
+
+@pytest.mark.process_table
+@pytest.mark.live("sleep")
+def test_the_group_flag_that_a_kernel_refuses_falls_back_to_killpg_after_a_second_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """EINVAL for the group flag sends the signal through `killpg` for a leader, and the start
+    time is read again just before it: a time that changed sends nothing (#8510)."""
+    monkeypatch.setattr(signal, "pidfd_send_signal", _raise_einval_for_the_group_flag)
+    runner = DefaultProcessRunner()
+    child = _start_running_child(runner)
+    try:
+        ticks = runner.process_start_ticks(child.pid)
+        assert ticks is not None
+        real_ticks = runner.process_start_ticks
+        reads = iter([ticks, ticks + 1])
+        monkeypatch.setattr(runner, "process_start_ticks", lambda pid: next(reads))
+        changed = runner.terminate_process_group(child.pid, signal.SIGTERM, start_ticks=ticks)
+        alive_after_change = child.poll() is None
+        monkeypatch.setattr(runner, "process_start_ticks", real_ticks)
+        agreed = runner.terminate_process_group(child.pid, signal.SIGTERM, start_ticks=ticks)
+
+        assert (
+            changed,
+            alive_after_change,
+            agreed,
+            child.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS),
+        ) == (False, True, True, -signal.SIGTERM)
+    finally:
+        _end(runner, child)
+
+
+@pytest.mark.parametrize("pid", [0, 1, -1])
+def test_liveness_of_pid_one_and_below_is_false_also_with_no_proc(
+    pid: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Where /proc cannot be read, signal 0 to pid 0 or -1 would succeed: the runner says False
+    for each pid of 1 and below (#8510)."""
+    monkeypatch.setattr(core_process, "_PROC_ROOT", tmp_path / "no-proc")
+
+    assert DefaultProcessRunner().process_is_running(pid, None) is False
