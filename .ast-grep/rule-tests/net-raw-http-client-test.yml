@@ -7,8 +7,19 @@ valid:
   - |
     def _build_client():
         return httpx2.Client()
+  - 'header = parse_http_list(value)'
+  - 'res = pending_requests.get(key)'
 invalid:
   - 'client = httpx2.Client()'
   - 'client = httpx2.AsyncClient(timeout=10)'
   - 'res = httpx2.get("https://example.com")'
   - 'res = httpx2.post("https://example.com", json=data)'
+  - 'res = urllib.request.urlopen(url)'
+  - 'res = urlopen(url)'
+  - 'res = requests.get(url)'
+  - 'session = requests.Session()'
+  - 'conn = http.client.HTTPSConnection(host)'
+  - 'pool = urllib3.PoolManager()'
+  - |
+    def _build_client():
+        return urllib.request.urlopen(url)
