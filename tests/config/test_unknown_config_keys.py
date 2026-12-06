@@ -95,7 +95,7 @@ def test_ai_gateway_weights_is_an_unknown_key(isolate_devops_cli_config: Path) -
     )
 
 
-def test_the_sections_that_refuse_an_unknown_key_are_ai_its_tasks_and_each_task() -> None:
+def test_the_sections_that_refuse_an_unknown_key_are_ai_its_tasks_and_github_app() -> None:
     """The next test writes an unknown key into each of these sections."""
     assert _refusing_sections() == [
         ("ai",),
@@ -117,6 +117,7 @@ def test_the_sections_that_refuse_an_unknown_key_are_ai_its_tasks_and_each_task(
         ("ai", "tasks", "fix_checks"),
         ("ai", "tasks", "review"),
         ("ai", "tasks", "project_review"),
+        ("service", "github_app"),
     ]
 
 
@@ -198,3 +199,63 @@ def test_portkey_url_is_refused_as_removed_key_and_absent_from_ai_config(
         1,
         "CONFIGURATION_ERROR",
     )
+
+
+_WITH_OLD_INSTALLATION_ID = """\
+telemetry:
+  enabled: false
+
+service:
+  github_app:
+    installation_id: 42
+"""
+
+
+def test_renamed_installation_id_names_the_new_key_and_the_file(
+    isolate_devops_cli_config: Path,
+) -> None:
+    """`service.github_app.installation_id` is on line 6. Release v0.297.0 replaced it with the
+    owner-keyed `service.github_app.installation_ids`, so a stale override stops the load (#8709).
+    """
+    _use(isolate_devops_cli_config, _WITH_OLD_INSTALLATION_ID)
+
+    error = _load_error()
+
+    assert (error.message, error.exit_code, error.error_code) == (
+        "Unknown configuration key 'service.github_app.installation_id' at "
+        f"{isolate_devops_cli_config}:6. "
+        "Setting service.github_app.installation_ids replaced it. "
+        "Remove it with: devops config unset service.github_app.installation_id",
+        1,
+        "CONFIGURATION_ERROR",
+    )
+
+
+def test_renamed_installation_id_beside_the_new_key_names_the_new_key_and_the_file(
+    isolate_devops_cli_config: Path,
+) -> None:
+    """A config file that sets both keys still fails: the old key is no key of the section."""
+    _use(
+        isolate_devops_cli_config,
+        "service:\n  github_app:\n    installation_id: 42\n    installation_ids:\n"
+        "      example-org: 42\n",
+    )
+
+    error = _load_error()
+
+    assert error.message == (
+        "Unknown configuration key 'service.github_app.installation_id' at "
+        f"{isolate_devops_cli_config}:3. "
+        "Setting service.github_app.installation_ids replaced it. "
+        "Remove it with: devops config unset service.github_app.installation_id"
+    )
+
+
+def test_installation_ids_without_the_old_key_loads(isolate_devops_cli_config: Path) -> None:
+    """The new owner-keyed key alone loads the settings."""
+    _use(
+        isolate_devops_cli_config,
+        "service:\n  github_app:\n    installation_ids:\n      example-org: 42\n",
+    )
+
+    assert load_settings().service.github_app.installation_ids == {"example-org": 42}

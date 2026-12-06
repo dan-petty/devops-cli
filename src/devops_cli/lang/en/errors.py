@@ -133,6 +133,7 @@ class ConfigErrorMessages:
     )
     unknown_key_location: str = " at {path}:{line}"
     unknown_key_removed: str = " Release {release} removed it."
+    unknown_key_renamed: str = " Setting {key} replaced it."
     unknown_key_serving: str = (
         " Per-model sampling and serving settings belong in a gateway deployment's "
         "litellm_params or the Ollama tag."

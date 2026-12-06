@@ -77,7 +77,7 @@ def test_service_manager_lane_statuses() -> None:
     current_time = _now()
     config = ServiceConfig(
         repos=["org/repo1", "org/repo2"],
-        github_app=GitHubAppConfig(bot_login="test-bot[bot]"),
+        github_app=GitHubAppConfig(slug="test-bot"),
     )
     manager = ServiceManager(
         config=config,

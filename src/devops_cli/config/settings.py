@@ -1319,7 +1319,7 @@ class GitHubAppConfig(BaseModel):
     the cluster's pods; a workstation keeps the gh login of its person.
     """
 
-    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+    model_config = ConfigDict(extra="forbid", validate_assignment=True, hide_input_in_errors=True)
 
     app_id: Annotated[int | None, Variable()] = Field(
         default=None,
