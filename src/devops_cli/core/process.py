@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import fnmatch
 import logging
@@ -772,8 +771,7 @@ def _signal_each(processes: list[psutil.Process], sig: int) -> None:
 
 
 def _stop_tree(child: subprocess.Popen[Any], own_session: bool, *, interrupted: bool) -> None:
-    """Stop `child` and each of its descendants after a timeout, a Ctrl+C or another error, as
-    `run_async` stops a group (#8401).
+    """Stop `child` and each of its descendants after a timeout, a Ctrl+C or another error (#8401).
 
     The walk of the descendants runs one time, before any signal: a child that ends during a
     wait leaves its descendants with no parent link, and a later walk does not find them. After a
@@ -1023,41 +1021,14 @@ class PlannedProcessResult(subprocess.CompletedProcess[str], PlannedRequest):
         object.__setattr__(self, "repeat", repeat)
 
 
-def prepare_tool_cmd(cmd: Sequence[str] | list[str]) -> list[str]:
-    """Prepare command arguments list, injecting uv preview features when starting uv."""
-    full_cmd = list(cmd)
-    if full_cmd and full_cmd[0] == "uv" and "--preview-features" not in full_cmd:
-        full_cmd[1:1] = ["--preview-features", "malware-check,check-command"]
-    return full_cmd
-
-
 class ProcessRunner(Protocol):
     """Protocol for process runners executing system subprocesses."""
-
-    def prepare_cmd(self, cmd: Sequence[str] | list[str]) -> list[str]: ...
 
     def run(
         self,
         cmd: Sequence[str] | list[str],
         *,
         input: str | None = None,
-        cwd: Path | None = None,
-        env: dict[str, str] | None = None,
-        capture_output: bool = True,
-        text: bool = True,
-        check: bool = False,
-        quiet: bool = False,
-        timeout: float = DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-        isolate_env: bool = True,
-        extra_allowed_env: set[str] | list[str] | frozenset[str] | None = None,
-        local_read: bool = False,
-        intent: str | None = None,
-    ) -> subprocess.CompletedProcess[str]: ...
-
-    async def run_async(
-        self,
-        cmd: Sequence[str] | list[str],
-        *,
         cwd: Path | None = None,
         env: dict[str, str] | None = None,
         capture_output: bool = True,
@@ -1114,10 +1085,6 @@ class DetachedProcess(Protocol):
 
 class DefaultProcessRunner:
     """The default production process runner executing real system processes."""
-
-    def prepare_cmd(self, cmd: Sequence[str] | list[str]) -> list[str]:
-        """Prepare command arguments list, injecting standardized uv preview features when starting uv."""
-        return prepare_tool_cmd(cmd)
 
     def spawn_detached(
         self,
@@ -1297,149 +1264,6 @@ class DefaultProcessRunner:
                 )
             return proc
 
-    async def run_async(
-        self,
-        cmd: Sequence[str] | list[str],
-        *,
-        cwd: Path | None = None,
-        env: dict[str, str] | None = None,
-        capture_output: bool = True,
-        text: bool = True,
-        check: bool = False,
-        quiet: bool = False,
-        timeout: float = DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-        isolate_env: bool = True,
-        extra_allowed_env: set[str] | list[str] | frozenset[str] | None = None,
-        local_read: bool = False,
-        intent: str | None = None,
-    ) -> subprocess.CompletedProcess[str]:
-        full_cmd = list(cmd)
-        _validate_subprocess_cwd(cwd)
-        require_child_start_allowed()
-        if is_dry_run() and not (local_read or intent in ("read", "local_read")):
-            if not quiet and not _QUIET_SUBPROCESS_ARGS.intersection(full_cmd):
-                from devops_cli.output import print_dry_run_command
-
-                print_dry_run_command(full_cmd, cwd=str(cwd) if cwd else None)
-            method = full_cmd[0] if full_cmd else "process"
-            target = " ".join(full_cmd[1:]) if len(full_cmd) > 1 else "workspace"
-            return PlannedProcessResult(
-                method=method,
-                target=target,
-                argv=tuple(full_cmd),
-                stdin=None,
-            )
-
-        bin_name = Path(full_cmd[0]).name if full_cmd else "unknown"
-        start_time = time.perf_counter()
-
-        sub_env = build_subprocess_env(
-            env=env,
-            isolate_env=isolate_env,
-            extra_allowed_keys=extra_allowed_env,
-        )
-        pin = await asyncio.to_thread(_github_pin, full_cmd, env)
-        _pin(pin, sub_env)
-
-        with (
-            trace_span(
-                f"subprocess.{bin_name}",
-                attributes=_subprocess_span_attributes(full_cmd, bin_name, cwd, timeout),
-            ) as span_h,
-        ):
-            get_tracer().inject_trace_env(sub_env)
-            stdout_pipe = asyncio.subprocess.PIPE if capture_output else None
-            stderr_pipe = asyncio.subprocess.PIPE if capture_output else None
-
-            try:
-                proc = await _spawn_under_stop(
-                    full_cmd,
-                    cwd=cwd,
-                    env=sub_env,
-                    stdout=stdout_pipe,
-                    stderr=stderr_pipe,
-                    start_new_session=(os.name == "posix"),
-                )
-                _record_child(proc)
-                try:
-                    stdout_bytes, stderr_bytes = await _communicate_or_stop_group(
-                        proc, full_cmd, timeout
-                    )
-                finally:
-                    _forget_child(proc.pid)
-            except FileNotFoundError:
-                dur = time.perf_counter() - start_time
-                span_h.set_attribute("subprocess.executable_found", False)
-                span_h.set_attribute("subprocess.exit_code", CONST_EXIT_COMMAND_NOT_FOUND)
-                span_h.set_attribute("process.exit.code", CONST_EXIT_COMMAND_NOT_FOUND)
-                span_h.set_attribute("subprocess.duration_seconds", dur)
-                span_h.set_attribute("subprocess.status", "not_found")
-                span_h.add_event("subprocess_not_found", {"bin": bin_name})
-                if check:
-                    raise
-                return subprocess.CompletedProcess(
-                    full_cmd,
-                    returncode=CONST_EXIT_COMMAND_NOT_FOUND,
-                    stdout="",
-                    stderr=f"Executable '{bin_name}' not found in PATH",
-                )
-
-            ret_code = proc.returncode if proc.returncode is not None else 0
-            stdout_str = (
-                stdout_bytes.decode("utf-8", errors="replace")
-                if (text and stdout_bytes is not None)
-                else (stdout_bytes.decode("utf-8", errors="replace") if stdout_bytes else "")
-            )
-            stderr_str = (
-                stderr_bytes.decode("utf-8", errors="replace")
-                if (text and stderr_bytes is not None)
-                else (stderr_bytes.decode("utf-8", errors="replace") if stderr_bytes else "")
-            )
-
-            dur = time.perf_counter() - start_time
-            span_h.set_attribute("subprocess.exit_code", ret_code)
-            span_h.set_attribute("process.exit.code", ret_code)
-            span_h.set_attribute("subprocess.duration_seconds", dur)
-            span_h.set_attribute("subprocess.status", "ok" if ret_code == 0 else "non_zero")
-
-            if stdout_bytes:
-                span_h.set_attribute("subprocess.stdout_bytes", len(stdout_bytes))
-            if stderr_bytes:
-                span_h.set_attribute("subprocess.stderr_bytes", len(stderr_bytes))
-
-            if ret_code != 0 and check:
-                span_h.set_attribute("error", True)
-                raw_sample = (stderr_str or stdout_str or "")[:400]
-                from devops_cli.security.sanitizer import mask_secrets
-
-                err_sample = mask_secrets(raw_sample) if raw_sample else ""
-                if err_sample:
-                    span_h.set_attribute("subprocess.error_sample", err_sample)
-                span_h.add_event(
-                    "subprocess_failed",
-                    {"exit_code": ret_code, "error_sample": err_sample},
-                )
-                raise subprocess.CalledProcessError(
-                    ret_code, full_cmd, output=stdout_str, stderr=stderr_str
-                )
-
-            span_h.add_event(
-                "subprocess_completed",
-                {"exit_code": ret_code, "duration_seconds": dur},
-            )
-
-            emit(
-                SUBPROCESS_DURATION,
-                dur,
-                {"bin": bin_name, "status": "ok" if ret_code == 0 else "error"},
-            )
-            return subprocess.CompletedProcess(
-                full_cmd,
-                returncode=ret_code,
-                stdout=stdout_str,
-                stderr=stderr_str,
-            )
-
 
 _PROCESS_RUNNER: ProcessRunner | None = None
 _PROCESS_RUNNER_LOCK = threading.Lock()
@@ -1542,13 +1366,6 @@ def _signal_process_group(pgid: int, sig: int) -> bool:
     return True
 
 
-def _is_invalid_pgid(pgid: int | None) -> bool:
-    """Check whether a pgid is invalid or belongs to the current process group."""
-    if not isinstance(pgid, int) or pgid <= 1:
-        return True
-    return bool(hasattr(os, "getpgrp") and pgid == os.getpgrp())
-
-
 def _terminate_process_group_os(
     pid: int,
     sig: int = signal.SIGTERM,
@@ -1604,165 +1421,3 @@ def terminate_process_group(
     if os_module is not os:
         return _terminate_process_group_os(pid, sig, os_module)
     return get_process_runner().terminate_process_group(pid, sig)
-
-
-async def _wait_for_group_exit_async(
-    proc: asyncio.subprocess.Process, pgid: int, deadline: float
-) -> bool:
-    """Poll for group exit until deadline. Returns True if group exited. The leader is reaped as
-    it exits; once it has, the poll sleeps between probes of the members left (#1669)."""
-    while time.monotonic() < deadline:
-        if proc.returncode is not None and not _signal_process_group(pgid, 0):
-            return True
-        if proc.returncode is not None:
-            await asyncio.sleep(DEFAULT_SHELL_STOP_POLL_SECONDS)
-            continue
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(proc.wait(), timeout=DEFAULT_SHELL_STOP_POLL_SECONDS)
-    return not _signal_process_group(pgid, 0)
-
-
-async def _kill_leader_async(proc: asyncio.subprocess.Process) -> None:
-    """Kill only the leader, when its group cannot be signalled; one already reaped is left be."""
-    if proc.returncode is None:
-        with contextlib.suppress(ProcessLookupError):
-            proc.kill()
-    await proc.wait()
-
-
-async def _escalate_async(
-    proc: asyncio.subprocess.Process,
-    pgid: int,
-    later_signals: tuple[int, ...],
-    grace: float,
-) -> bool:
-    """Give the group `grace` seconds after the signal already sent, then send each later signal
-    with the same grace; whether the group exited."""
-    if await _wait_for_group_exit_async(proc, pgid, time.monotonic() + grace):
-        return True
-    for sig in later_signals:
-        if not _signal_process_group(pgid, sig):
-            return True
-        if await _wait_for_group_exit_async(proc, pgid, time.monotonic() + grace):
-            return True
-    return False
-
-
-async def _reap_after_kill_async(
-    proc: asyncio.subprocess.Process, grace: float
-) -> asyncio.CancelledError | None:
-    """Wait up to `grace` seconds for the killed leader to be reaped, through any cancellation;
-    the last cancellation absorbed, if any."""
-    deadline = time.monotonic() + grace
-    absorbed: asyncio.CancelledError | None = None
-    while proc.returncode is None and (remaining := deadline - time.monotonic()) > 0:
-        try:
-            await asyncio.wait_for(proc.wait(), timeout=remaining)
-        except TimeoutError:
-            break
-        except asyncio.CancelledError as cancellation:
-            absorbed = cancellation
-    return absorbed
-
-
-async def _terminate_process_group_async(
-    proc: asyncio.subprocess.Process,
-    *,
-    first_signal: int = signal.SIGTERM,
-    stop_grace_seconds: float = DEFAULT_SHELL_STOP_GRACE_SECONDS,
-) -> None:
-    """Stop the process group of proc: `first_signal`, then SIGTERM if that was not it, each with
-    `stop_grace_seconds` to end the group, then SIGKILL. The group is stopped even when its
-    leader has exited, since killpg still reaches the members left (#1669).
-
-    Once begun, the stop is not given up. A further cancellation cuts the grace short and is
-    raised again only once the group is killed, and the SIGKILL is sent from a `finally`. A
-    signal handler that raises, as `asyncio.run`'s handler raises KeyboardInterrupt at a second
-    Ctrl-C, can raise before the `try` or in the `finally` and skip the SIGKILL, so a caller that
-    must not lose it turns each stop signal into a cancellation, as the test runs of CI did
-    (#2069)."""
-    pgid = proc.pid
-    if _is_invalid_pgid(pgid) or not _signal_process_group(pgid, first_signal):
-        await _kill_leader_async(proc)
-        return
-    later = () if first_signal == signal.SIGTERM else (signal.SIGTERM,)
-    exited = False
-    absorbed: asyncio.CancelledError | None = None
-    try:
-        exited = await _escalate_async(proc, pgid, later, stop_grace_seconds)
-    except asyncio.CancelledError as cancellation:
-        absorbed = cancellation
-    finally:
-        if not exited:
-            _signal_process_group(pgid, signal.SIGKILL)
-    if not exited:
-        absorbed = await _reap_after_kill_async(proc, stop_grace_seconds) or absorbed
-    if absorbed is not None:
-        raise absorbed
-
-
-async def _spawn_under_stop(cmd: list[str], **kwargs: Any) -> asyncio.subprocess.Process:
-    """Start `cmd`, shielded: a cancellation while the start is still pending lets it finish and
-    then stops the child's whole process group, where asyncio's own clean-up kills only the
-    child (#1669). The start absorbs every further cancellation until it completes. Under
-    `asyncio.run`'s own Ctrl-C handler, a second Ctrl-C while the child is still starting raises
-    KeyboardInterrupt instead, `asyncio.Runner.close` cancels the start itself, and asyncio's
-    clean-up then kills the direct child alone."""
-    spawn = asyncio.ensure_future(asyncio.create_subprocess_exec(*cmd, **kwargs))
-    try:
-        return await asyncio.shield(spawn)
-    except asyncio.CancelledError:
-        while not spawn.done():
-            with contextlib.suppress(asyncio.CancelledError):
-                await asyncio.wait({spawn})
-        if not spawn.cancelled() and spawn.exception() is None:
-            await _terminate_process_group_async(spawn.result(), first_signal=signal.SIGINT)
-        raise
-
-
-async def _communicate_or_stop_group(
-    proc: asyncio.subprocess.Process, cmd: list[str], timeout: float
-) -> tuple[bytes | None, bytes | None]:
-    """The child's output once it exits. A run past `timeout` stops the child's whole process
-    group and raises `subprocess.TimeoutExpired`. A cancelled run stops the group too and stays
-    cancelled: the child's session is its own, so no Ctrl-C reaches it, and the stop first sends
-    the SIGINT a terminal would have sent, so a pytest runs its KeyboardInterrupt teardown and
-    its `finally` blocks before SIGTERM and SIGKILL follow (#1669)."""
-    try:
-        return await asyncio.wait_for(proc.communicate(), timeout=timeout)
-    except TimeoutError:
-        await _terminate_process_group_async(proc)
-        raise subprocess.TimeoutExpired(cmd, timeout) from None
-    except asyncio.CancelledError:
-        await _terminate_process_group_async(proc, first_signal=signal.SIGINT)
-        raise
-
-
-async def run_subprocess_async(
-    cmd: list[str],
-    *,
-    cwd: Path | None = None,
-    env: dict[str, str] | None = None,
-    capture_output: bool = True,
-    text: bool = True,
-    check: bool = False,
-    quiet: bool = False,
-    timeout: float = DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-    isolate_env: bool = True,
-    extra_allowed_env: set[str] | list[str] | frozenset[str] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    """Execute a subprocess command asynchronously with non-blocking I/O, unified timeout bounds,
-    dry-run reporting, W3C trace context propagation, OpenTelemetry tracing, and ambient environment isolation,
-    through the active process runner."""
-    return await get_process_runner().run_async(
-        cmd,
-        cwd=cwd,
-        env=env,
-        capture_output=capture_output,
-        text=text,
-        check=check,
-        quiet=quiet,
-        timeout=timeout,
-        isolate_env=isolate_env,
-        extra_allowed_env=extra_allowed_env,
-    )

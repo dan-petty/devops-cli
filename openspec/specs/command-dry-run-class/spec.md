@@ -788,11 +788,11 @@ The commands `tls ca`, `tls cert`, `tls homelab`, `tls inspect` and `tls verify`
 - **THEN** the output says which bundle it would write, and `<dir>` is empty or absent
 
 ### Requirement: uv-request-plans
-The four commands `uv lock`, `uv python-install`, `uv run` and `uv sync` SHALL carry the `request-plan` dry-run class and expose `--dry-run`. Under `--dry-run` each command SHALL start no process and SHALL print one request. That request SHALL hold the argument list of the real run, with the uv preview features that the process runner adds.
+The four commands `uv lock`, `uv python-install`, `uv run` and `uv sync` SHALL carry the `request-plan` dry-run class and expose `--dry-run`. Under `--dry-run` each command SHALL start no process and SHALL print one request. That request SHALL hold the argument list of the real run.
 
 #### Scenario: Dry run on uv sync
 - **WHEN** a user runs `devops uv sync --frozen --dry-run` or `devops --dry-run uv sync --frozen`
-- **THEN** no process starts and the plan prints one request whose argument list is `uv --preview-features malware-check,check-command sync --frozen`
+- **THEN** no process starts and the plan prints one request whose argument list is `uv sync --frozen`
 
 #### Scenario: Dry run on uv run keeps the tokens after the separator
 - **WHEN** a user runs `devops --dry-run uv run -- pytest --dry-run`
@@ -818,7 +818,7 @@ The commands `test load`, `test run` and `test sandbox` SHALL carry the `request
 
 #### Scenario: Dry run on test run
 - **WHEN** a user runs `devops --dry-run test run tests/unit -x -k parse`
-- **THEN** no process starts and the plan prints one request `uv run pytest -x -k parse tests/unit` with the uv preview features
+- **THEN** no process starts and the plan prints one request `uv run pytest -x -k parse tests/unit`
 
 #### Scenario: Dry run on test sandbox
 - **WHEN** a user runs `devops test sandbox --dry-run --workspace <dir> echo hi` with the Docker client patched to fail
