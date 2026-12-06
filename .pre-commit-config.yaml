@@ -82,6 +82,17 @@ repos:
         # validate` checks the plans. The agent records, the test fixtures and the vendored
         # folders hold text that no one edits to repair a link.
         exclude: ^(docs/adr/\d{4}-|openspec/changes/|docs/agent/archive/|tests/fixtures/|node_modules/)
+      # The headings of the template hold for each record that a pull request adds (#8476). An
+      # accepted body is frozen by its hash, so a record before the rule cannot change to fit:
+      # ADR 0050 holds `### Revisit Condition`, and ADR 0055 holds `## Status History` after
+      # `## More Information`. The hook starts after ADR 0055, the last record on this base.
+      - id: rumdl-check
+        name: rumdl check (ADR template headings)
+        alias: rumdl-adr-template
+        types: [markdown]
+        stages: [pre-commit, manual]
+        args: [--config, .rumdl-adr.toml]
+        files: ^docs/adr/(?:005[6-9]|00[6-9]\d|0[1-9]\d\d|[1-9]\d{3,})-
 
   - repo: local
     hooks:

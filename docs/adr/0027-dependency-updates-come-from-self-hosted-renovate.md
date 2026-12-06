@@ -1,10 +1,11 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-16
 decision-makers: [owner]
 issue: 4905
 tracker: 4893
 amended-by: ["0032"]
+body-hash: 3a6ff9a4df02d1d3de22efa47f3111c458ab83b1e5c8588bf1dda7f20c41fb3f
 ---
 
 # Dependency updates come from self-hosted Renovate
