@@ -117,8 +117,9 @@ def write_app_token(app: TokenApp, path: Path) -> WrittenToken:
     from devops_cli.output.file_writer import write_text_file
 
     github_app = token_app(app)
-    token, reason, expires_at = mint_installation_token(github_app)
-    if not token or expires_at is None:
-        raise GitHubUnauthenticatedError(reason, operation="gh_app_token")
+    try:
+        token, expires_at = mint_installation_token(github_app)
+    except GitHubUnauthenticatedError as exc:
+        raise GitHubUnauthenticatedError(exc.message, operation="gh_app_token") from exc
     write_text_file(path, token, mode=CONST_PERM_TOKEN_FILE)
     return WrittenToken(login=github_app.bot_login, path=path, expires_at=expires_at)
