@@ -1,8 +1,8 @@
 # The roadmap Service and the pod of a stage Job call SearXNG in namespace research on TCP 8080
-# (#3924, #5483). The roadmap Service and the pod of the browser check Job call the browser server in
-# namespace research on TCP 3000 (#8050, #8122). These policies add to
-# `devops-default-perimeter-egress`, which gives none of those ports. A runner Job pod gets neither
-# port.
+# (#3924, #5483). The roadmap Service and the pod of the browser check Job call the browser server
+# in namespace research on TCP 3000 (#8050, #8122), and each of those two egress policies selects
+# the label `browser-client: "true"`. These policies add to `devops-default-perimeter-egress`,
+# which gives none of those ports. A runner Job pod gets neither port.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -50,8 +50,8 @@ spec:
         - protocol: TCP
           port: 8080
 ---
-# The roadmap Service calls the browser server in namespace research on TCP 3000 (#8050). The Job pod
-# (`devops-cli-job`) gets this port from `browser-check-client` below (#8122).
+# The roadmap Service calls the browser server in namespace research on TCP 3000 (#8050). This
+# egress selects the pod of the Service, which carries the label `browser-client: "true"`.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -63,6 +63,7 @@ spec:
   podSelector:
     matchLabels:
       app.kubernetes.io/name: roadmap-service
+      browser-client: "true"
   policyTypes:
     - Egress
   egress:
@@ -74,10 +75,11 @@ spec:
         - protocol: TCP
           port: 3000
 ---
-# The browser check runs in a Job of this namespace and calls the browser server in namespace research
-# on TCP 3000 (#8122). This egress selects the pod of any Job (`devops-cli-job`), and the ingress
-# policy of the browser server admits only a pod with the label `browser-client: "true"`. The label
-# probe pod carries no `browser-client` label, so it must get `ECONNREFUSED` on TCP 3000.
+# The browser check runs in a Job of this namespace and calls the browser server in namespace
+# research on TCP 3000 (#8122). This egress selects the pods with the label
+# `browser-client: "true"` only, which are the pod of the browser check Job and the pods of
+# `roadmap-service`. The label probe pod carries no `browser-client` label, so it gets no egress
+# to the port and must get `ECONNREFUSED` on TCP 3000.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -88,7 +90,7 @@ metadata:
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: devops-cli-job
+      browser-client: "true"
   policyTypes:
     - Egress
   egress:

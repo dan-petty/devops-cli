@@ -145,7 +145,7 @@ data:
     qdrant:
       url: http://qdrant.llm.svc.cluster.local:6333
     # The Playwright browser server in namespace research, which loads a web page for its text. It
-    # has no login: its NetworkPolicy admits only a pod with the label browser-client.
+    # has no login: the egress policies of namespace devops select the pods that reach it.
     browser:
       url: ws://browser.research.svc.cluster.local:3000/
     # The SearXNG service in namespace research, which searches the web with no key. The cluster

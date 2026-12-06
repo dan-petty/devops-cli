@@ -33,8 +33,8 @@ spec:
         # The policy valkey-ingress-roadmap admits only a pod with this label to valkey-roadmap
         # (#4676; docs/CLUSTER.md, valkey-roadmap).
         valkey-client: "true"
-        # The ingress policies of the browser server admit only a pod with this label (#8050;
-        # docs/CLUSTER.md, Browser server).
+        # The egress policies of namespace devops select a pod with this label to reach the browser
+        # server (#8050; docs/CLUSTER.md, Browser server).
         browser-client: "true"
       annotations:
         prometheus.io/scrape: "true"

@@ -18,7 +18,8 @@ The command runs these checks in a Job of namespace `devops`, because the browse
 RuntimeClass `gvisor` refuses each `kubectl port-forward` connection (#8122). The pod of the Job
 carries the label `browser-client: "true"`, and it reaches the browser Service of the cluster
 through `in_cluster_server`. A second pod, with no `browser-client` label, tries TCP 3000 of that
-Service: the ingress policy of the browser server must refuse the connect.
+Service: the egress policies of namespace `devops` give the port to a pod with the label
+`browser-client: "true"` only, so the connect must be refused.
 """
 
 from __future__ import annotations
@@ -43,7 +44,7 @@ from devops_cli.k8s.service_probe import PodTarget, plan_probe_from_pod
 NAMESPACE = "research"
 SERVICE = "browser"
 SERVICE_PORT = 3000
-# The label that the ingress policy of the browser server admits, and the value that it carries.
+# The label that the egress policies of namespace `devops` select for the browser port, and the value that it carries.
 BROWSER_CLIENT_LABEL = "browser-client"
 BROWSER_CLIENT_LABEL_VALUE = "true"
 # The name prefix of the pod that tries the browser Service with no browser client label.
@@ -115,7 +116,8 @@ def label_probe_target() -> PodTarget:
 
 def label_probe_labels() -> dict[str, str]:
     """The labels of the label probe pod: the Job label that `build_job` sets, and no
-    `browser-client` label, so the ingress policy of the browser server must refuse the connect."""
+    `browser-client` label, so the egress policies of namespace `devops` give the probe no egress to
+    TCP 3000 of the browser Service."""
     return {JOB_NAME_LABEL: JOB_NAME_LABEL_VALUE}
 
 
