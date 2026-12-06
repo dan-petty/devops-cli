@@ -273,3 +273,31 @@ def test_drift_checks_tree_only_with_no_kb_fields_or_qdrant_kb_scroll(
         for call in qdrant.calls
     )
     assert [val for _attrs, val in otlp.points(RAG_DRIFT_DETECTED.name)] == [0.0]
+
+
+def test_an_unreachable_store_leaves_the_stale_files_to_the_cache_scan(
+    tmp_path: Path, indexer: WorkspaceIndexer, qdrant: Any
+) -> None:
+    workspace = _workspace(tmp_path)
+    (workspace / "main.py").write_text("def hello(): pass\n", encoding="utf-8")
+    indexer.index_workspace(workspace, visibility="public")
+    qdrant.collections["devops_rag"] = []
+    qdrant.refusing = True
+
+    report = _detector(workspace, indexer).detect_drift()
+
+    assert (report.stale_files, report.drift_score) == ([], 0.0)
+
+
+def test_an_indexer_without_a_liveness_probe_leaves_the_stale_files_to_the_cache_scan(
+    tmp_path: Path, indexer: WorkspaceIndexer, qdrant: Any
+) -> None:
+    workspace = _workspace(tmp_path)
+    (workspace / "main.py").write_text("def hello(): pass\n", encoding="utf-8")
+    indexer.index_workspace(workspace, visibility="public")
+    qdrant.collections["devops_rag"] = []
+    indexer.qdrant = object()  # type: ignore[assignment]
+
+    report = _detector(workspace, indexer).detect_drift()
+
+    assert (report.stale_files, report.drift_score) == ([], 0.0)
