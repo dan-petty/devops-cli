@@ -215,7 +215,7 @@ The links to the OpenSpec change, the spec, the settings and the issue.
 | [0046](0046-an-agent-applies-the-github-settings-root-after-the-merge.md) | An agent applies the GitHub settings root after the merge | accepted | 2026-12-03 | amends 0041 |
 | [0047](0047-valkey-keys-are-coordination-keys-or-cache-keys.md) | Valkey keys are coordination keys or cache keys | accepted | 2026-12-03 | supersedes 0021; amends 0023 |
 | [0048](0048-job-limits-are-settings-with-soft-caps-and-hard-ceilings.md) | Job limits are settings with soft caps and hard ceilings | accepted | 2026-12-03 | supersedes 0021; amends 0023, 0025 |
-| [0049](0049-roadmap-jobs-run-in-pods-and-due-jobs-names-due-work.md) | Roadmap jobs run in pods, and due_jobs names due work | accepted | 2026-12-03 | supersedes 0021; amends 0009 |
+| [0049](0049-roadmap-jobs-run-in-pods-and-due-jobs-names-due-work.md) | Roadmap jobs run in pods, and due_jobs names due work | accepted | 2026-12-03 | supersedes 0021; amends 0009; amended by 0057 |
 | [0050](0050-release-please-drafts-and-auto-merges-releases.md) | Release-please drafts releases and release-merge arms auto-merge | accepted | 2026-12-04 | supersedes 0013 |
 | [0051](0051-open-tools-own-child-stops-retries-subtasks-deadlines.md) | Open tools own child stops, retries, sub-tasks and deadlines | accepted | 2026-12-04 |  |
 | [0052](0052-argo-workflows-is-the-engine-of-the-roadmap-jobs.md) | Argo Workflows is the engine of the roadmap jobs | accepted | 2026-12-05 | supersedes 0008 |
@@ -223,5 +223,6 @@ The links to the OpenSpec change, the spec, the settings and the issue.
 | [0054](0054-zensical-builds-the-docs-site-through-github-pages.md) | Zensical builds the docs site through GitHub Pages | accepted | 2026-12-05 |  |
 | [0055](0055-agent-claims-from-the-service-and-duplicate-closes.md) | Agent claims from the Service and duplicate closes | accepted | 2026-12-05 |  |
 | [0056](0056-tests-double-edges-and-ratchet-programs.md) | Tests double edges and ratchet live programs | accepted | 2026-12-05 | supersedes 0007 |
+| [0057](0057-ready-mark-uses-checks-draft-readiness-and-verdict.md) | Ready mark needs passed checks and draft readiness | accepted | 2026-12-06 | amends 0049 |
 
 <!-- ADR_INDEX_END -->
