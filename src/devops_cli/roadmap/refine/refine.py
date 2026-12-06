@@ -321,6 +321,7 @@ from devops_cli.roadmap.stores.store import (
     Verdict,
     as_utc,
     closed_body,
+    get_roadmap_store,
 )
 from devops_cli.roadmap.trust import (
     is_approved,
@@ -3123,29 +3124,63 @@ def _repo_from_item(item: Item, repo: str | None = None) -> str | None:
     return match.group(1) if match else None
 
 
-def _text_issues(text: str, own: int, *, repo: str | None = None) -> list[int]:
-    """The numbers of the own-repository issues that `text` names, each once and not `own`,
-    the first `CONST_ROADMAP_REFINE_MAX_WAIT_CHECKS` of them (#6198, #7379)."""
+def _allowed_wait_repos(service_repos: Collection[str] | None = None) -> dict[str, str]:
+    """Map case-folded repository names in `service.repos` to their configured casing (#8448)."""
+    configured = load_settings().service.repos if service_repos is None else service_repos
+    return {entry.casefold(): entry for entry in configured}
+
+
+def _wait_issue_refs(
+    text: str,
+    own: int,
+    *,
+    repo: str | None = None,
+    service_repos: Collection[str] | None = None,
+) -> list[str]:
+    """The issues that `text` names, each once and not `own`, up to
+    `CONST_ROADMAP_REFINE_MAX_WAIT_CHECKS` across own and `service.repos` repositories (#6198,
+    #7379, #8448). Bare numbers matching a cross-repository link and references outside
+    `service.repos` are ignored."""
     own_repo = repo.casefold() if repo is not None else None
+    allowed = _allowed_wait_repos(service_repos)
     cross_links = {
         int(match.group(2))
         for match in _GITHUB_OBJECT_URL_RE.finditer(text)
         if own_repo is None or match.group(1).casefold() != own_repo
     }
-    hits: list[tuple[int, int]] = [
-        (match.start(), int(match.group(1)))
+    hits: list[tuple[int, str | None, int]] = [
+        (match.start(), None, int(match.group(1)))
         for match in ISSUE_REF_RE.finditer(text)
         if int(match.group(1)) not in cross_links
     ]
-    if own_repo is not None:
-        hits.extend(
-            (match.start(), int(match.group(2)))
-            for match in _QUALIFIED_ISSUE_REF_RE.finditer(text)
-            if match.group(1).casefold() == own_repo
-        )
+    for match in _QUALIFIED_ISSUE_REF_RE.finditer(text):
+        ref_key = match.group(1).casefold()
+        number = int(match.group(2))
+        if own_repo is not None and ref_key == own_repo:
+            hits.append((match.start(), None, number))
+        elif (canonical := allowed.get(ref_key)) is not None:
+            hits.append((match.start(), canonical, number))
     hits.sort(key=lambda item: item[0])
-    ordered = dict.fromkeys(number for _, number in hits if number != own)
-    return list(ordered)[:CONST_ROADMAP_REFINE_MAX_WAIT_CHECKS]
+    seen: set[tuple[str | None, int]] = set()
+    ordered: list[str] = []
+    for _, target_repo, number in hits:
+        key = (None if target_repo is None else target_repo.casefold(), number)
+        if (target_repo is None and number == own) or key in seen:
+            continue
+        seen.add(key)
+        ordered.append(f"#{number}" if target_repo is None else f"{target_repo}#{number}")
+        if len(ordered) >= CONST_ROADMAP_REFINE_MAX_WAIT_CHECKS:
+            break
+    return ordered
+
+
+def _text_issues(text: str, own: int, *, repo: str | None = None) -> list[int]:
+    """Own-repository issue numbers named by `text` (#6198, #7379)."""
+    return [
+        parsed[1]
+        for ref in _wait_issue_refs(text, own, repo=repo, service_repos=())
+        if (parsed := _parse_issue_ref(ref)) is not None and parsed[0] is None
+    ]
 
 
 # A code scanning alert reference in text: code-scanning/(alerts/)?123 or alert 123.
@@ -3199,17 +3234,29 @@ def _wait_text(body: str, comments: Sequence[IssueComment]) -> str:
     return "\n".join([_wait_parts(body), *(comment.body for comment in replies)])
 
 
+_RECORDED_ISSUE_REF_RE: Final[re.Pattern[str]] = re.compile(
+    r"^(?:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+))?#(\d+)$"
+)
+
+
+def _parse_issue_ref(name: str) -> tuple[str | None, int] | None:
+    """Parse a recorded wait issue reference (`#12` or `owner/name#12`), or None for a path."""
+    match = _RECORDED_ISSUE_REF_RE.match(name)
+    return (match.group(1), int(match.group(2))) if match else None
+
+
 def _wait_refs(
     text: str,
     own: int,
     *,
     repo: str | None = None,
     tracked_paths: Collection[str] | None = None,
+    service_repos: Collection[str] | None = None,
 ) -> str:
     """The issues and then the paths that `text`, the wait text of issue `own`, names, comma
-    separated as the job record holds them: `#12,src/a.py`. A path that `tracked_paths` does not
-    hold is no path (#6444)."""
-    issues = (f"#{number}" for number in _text_issues(text, own, repo=repo))
+    separated as the job record holds them: `#12,owner/other#7,src/a.py`. A path that
+    `tracked_paths` does not hold is no path (#6444)."""
+    issues = _wait_issue_refs(text, own, repo=repo, service_repos=service_repos)
     return ",".join([*issues, *text_paths(text, tracked_paths=tracked_paths)])
 
 
@@ -3218,23 +3265,48 @@ def _named_cause_ended(
     refs: str,
     since: datetime,
     tracked_paths: Collection[str] | None = None,
+    *,
+    repo: str | None = None,
+    service_repos: Collection[str] | None = None,
+    repo_stores: dict[str, RoadmapStore] | None = None,
 ) -> bool:
     """Whether an issue that `refs`, the references of a wait text (`_wait_refs`), names closed,
     or a file that it names changed, at or after `since`, the time of refine's last comment
-    (#3483). The paths need not be the ones the round recorded as the cause of a block. A path
-    that `tracked_paths` does not hold costs no commits read (#6444)."""
+    (#3483, #8448). The paths need not be the ones the round recorded as the cause of a block. A
+    path that `tracked_paths` does not hold costs no commits read (#6444)."""
     names = [name for name in refs.split(",") if name]
-    issues = [int(name[1:]) for name in names if name.startswith("#")]
     paths = [name for name in _ref_paths(names) if _tree_holds(name, tracked_paths)]
     if changed_since(store, paths, since):
         return True
-    return any(_closed_since(store, number, since) for number in issues)
+    parsed_refs = [parsed for name in names if (parsed := _parse_issue_ref(name)) is not None]
+    if not parsed_refs:
+        return False
+    allowed = (
+        _allowed_wait_repos(service_repos)
+        if any(target_repo is not None for target_repo, _ in parsed_refs)
+        else {}
+    )
+    own_key = repo.casefold() if repo is not None else None
+    stores = {} if repo_stores is None else repo_stores
+    for target_repo, number in parsed_refs:
+        if target_repo is None or (own_key is not None and target_repo.casefold() == own_key):
+            target_store = store
+        else:
+            canonical = allowed.get(target_repo.casefold())
+            if canonical is None:
+                continue
+            if canonical not in stores:
+                stores[canonical] = get_roadmap_store(canonical)
+            target_store = stores[canonical]
+        if _closed_since(target_store, number, since):
+            return True
+    return False
 
 
 def _ref_paths(names: Sequence[str]) -> list[str]:
     """The paths among `names`, the references of a wait text: each one that is no issue. An
-    empty name, as an empty record splits into, is no path (#6444)."""
-    return [name for name in names if name and not name.startswith("#")]
+    empty name, as an empty record splits into, is no path (#6444, #8448)."""
+    return [name for name in names if name and _parse_issue_ref(name) is None]
 
 
 def _recorded_reads(
@@ -3434,6 +3506,7 @@ def _wait_state(
     questions: _Questions,
     tracked_paths: Collection[str] | None = None,
     repo: str | None = None,
+    service_repos: Collection[str] | None = None,
 ) -> tuple[datetime, str, JobRecord | None] | None:
     """What the exits of a wait need: the time of refine's last comment, the references of the
     wait text, and the marks that record them when the record does not hold them, or None when a
@@ -3466,6 +3539,7 @@ def _wait_state(
         item.number,
         repo=_repo_from_item(item, repo),
         tracked_paths=tracked_paths,
+        service_repos=service_repos,
     )
     return commented_at, refs, _read_marks(item, commented_at, refs)
 
@@ -3699,6 +3773,8 @@ def _still_waiting(
     open_numbers: Collection[int] | None = None,
     repo: str | None = None,
     raw_comments_on: Callable[[int], list[IssueComment]] | None = None,
+    service_repos: Collection[str] | None = None,
+    repo_stores: dict[str, RoadmapStore] | None = None,
 ) -> WaitingItem | None:
     """The next step an item nothing changed since its last round still waits on, or None when
     the wait is over and refine looks at it again (#1758): the round recorded no step, a blocker
@@ -3779,9 +3855,13 @@ def _still_waiting(
             questions=questions,
             tracked_paths=tracked_paths,
             repo=repo,
+            service_repos=service_repos,
         ),
         store,
         tracked_paths,
+        repo=repo,
+        service_repos=service_repos,
+        repo_stores=repo_stores,
     )
 
 
@@ -3793,6 +3873,10 @@ def _wait_still_on(
     state: tuple[datetime, str, JobRecord | None] | None,
     store: RoadmapStore,
     tracked_paths: Collection[str] | None = None,
+    *,
+    repo: str | None = None,
+    service_repos: Collection[str] | None = None,
+    repo_stores: dict[str, RoadmapStore] | None = None,
 ) -> WaitingItem | None:
     """The wait of an item that nothing changed for, from the state of its wait, or None when
     older rules set a person or blocked wait (#4795, #6523), a cited path changed, or a named cause
@@ -3806,7 +3890,15 @@ def _wait_still_on(
         return None
     if (names_cause or step is NextStep.BLOCKED) and _set_by_older_rules(item, since):
         return None
-    if names_cause and _named_cause_ended(store, refs, since, tracked_paths):
+    if names_cause and _named_cause_ended(
+        store,
+        refs,
+        since,
+        tracked_paths,
+        repo=repo,
+        service_repos=service_repos,
+        repo_stores=repo_stores,
+    ):
         return None
     return WaitingItem(item, step, details, marks=marks)
 
@@ -3929,6 +4021,8 @@ class _Selection:
     open_numbers: Collection[int] | None = None
     """The issue numbers of the open items of the round (#6553); None when read on demand."""
     repo: str | None = None
+    service_repos: Collection[str] | None = None
+    _repo_stores: dict[str, RoadmapStore] = field(default_factory=dict)
     _open_items: Sequence[Item] | None = None
     all_comments: dict[int, list[IssueComment]] = field(default_factory=dict)
 
@@ -4008,6 +4102,8 @@ class _Selection:
                 open_numbers=self.get_open_numbers(),
                 repo=self.repo,
                 raw_comments_on=self.raw_comments_on,
+                service_repos=self.service_repos,
+                repo_stores=self._repo_stores,
             )
             if waits is not None:
                 self.waiting.append(waits)
