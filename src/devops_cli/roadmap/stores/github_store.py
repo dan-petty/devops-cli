@@ -665,9 +665,10 @@ _ANY_OBJECT = TypeAdapter(dict[str, Any])
 _NEWEST_ISSUES_QUERY = "state=all&sort=created&direction=desc"
 _NEWEST_ISSUES_PAGE = 10
 
-# The `type` that the contents API gives an entry that is a file; a directory, a symlink and a
-# submodule have others.
+# The `type` that the contents API gives an entry that is a file and one that is a directory; a
+# symlink and a submodule have others.
 _FILE_ENTRY = "file"
+_DIR_ENTRY = "dir"
 
 _REPOSITORY = (
     "query($owner: String!, $name: String!{params}) {{ "
@@ -1697,6 +1698,14 @@ class GitHubRoadmapStore(RoadmapStore):
         text, where = self._contents(directory, ref)
         entries = self._validate(text, _DIRECTORY, where)
         return sorted(entry.path for entry in entries if entry.type == _FILE_ENTRY)
+
+    def repository_directories(self, directory: str, *, ref: str | None = None) -> list[str]:
+        """The sorted paths of the folders directly in `directory` on `ref`, from the same contents
+        request as `repository_files` (#8471). A directory that is not there raises as a missing
+        file does, and a path that is a file is malformed."""
+        text, where = self._contents(directory, ref)
+        entries = self._validate(text, _DIRECTORY, where)
+        return sorted(entry.path for entry in entries if entry.type == _DIR_ENTRY)
 
     def _contents(
         self, path: str, ref: str | None, repository: str | None = None

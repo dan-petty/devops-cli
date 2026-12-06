@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from devops_cli.config.constants import (
+    CONST_OPENSPEC_CHANGES_DIR,
     CONST_ROADMAP_LABELS_PATH,
     CONST_ROADMAP_REFINE_END_MARKER,
     CONST_ROADMAP_REFINE_START_MARKER,
@@ -960,3 +961,69 @@ def test_a_flagged_item_with_a_plan_has_no_line(store: InMemoryRoadmapStore) -> 
     _flagged(store, days=9, **{StageRecordKey.PR: "12"})
 
     assert _lines(_read(store), InboxKind.DUPLICATE_FLAG) == []
+
+
+# ── The active change folders whose issue is not an open item (#8471) ────────────────────
+
+
+def _folder(store: InMemoryRoadmapStore, folder: str) -> None:
+    """The active change `folder` on the default branch of `store`."""
+    store.seed_file(f"{CONST_OPENSPEC_CHANGES_DIR}/{folder}/proposal.md", "Why\n")
+
+
+def test_a_change_folder_of_an_issue_that_is_no_open_item_has_one_line(
+    store: InMemoryRoadmapStore,
+) -> None:
+    open_item = _item(store, "open work")
+    _folder(store, "3445-x")
+    _folder(store, f"{open_item}-y")
+
+    lines = _lines(_read(store), InboxKind.STALE_CHANGE)
+
+    assert [(line.number, line.subject) for line in lines] == [
+        (3445, "3445-x: the folder is active, and #3445 is not an open item")
+    ]
+
+
+def test_the_line_of_a_stale_change_names_the_read_of_the_issue_and_both_clearing_steps(
+    store: InMemoryRoadmapStore,
+) -> None:
+    _folder(store, "3445-x")
+
+    (line,) = _lines(_read(store), InboxKind.STALE_CHANGE)
+
+    assert f"devops gh issue view 3445 --repo {REPO}" in line.clear
+    assert "devops openspec archive 3445-x" in line.clear
+    assert "delete the folder in a pull request" in line.clear
+    assert "When it is open, keep the folder" in line.clear
+
+
+def test_the_line_of_a_stale_change_has_no_age_and_has_the_follow_command(
+    store: InMemoryRoadmapStore,
+) -> None:
+    _folder(store, "3445-x")
+
+    inbox = _read(store)
+    (line,) = _lines(inbox, InboxKind.STALE_CHANGE)
+
+    assert (line.age, line.item) == (None, 3445)
+    assert "  #3445  -  " in render_inbox(inbox, repo=REPO)
+    assert "devops roadmap follow 3445" in render_inbox(inbox, repo=REPO)
+
+
+def test_a_repository_without_change_folders_has_no_stale_change_line(
+    store: InMemoryRoadmapStore,
+) -> None:
+    plan = store.seed_pull("plan", head_ref="feat/1-plan")
+    _item(store, marks={StageRecordKey.PR: str(plan)})
+
+    inbox = _read(store)
+
+    assert _lines(inbox, InboxKind.STALE_CHANGE) == []
+    assert [(line.kind, line.number) for line in inbox.jobs] == [(InboxKind.PLAN, plan)]
+
+
+def test_the_stale_change_class_comes_after_the_queue_and_before_the_digest() -> None:
+    kinds = list(InboxKind)
+    queue = kinds.index(InboxKind.QUEUE)
+    assert kinds[queue + 1 : queue + 3] == [InboxKind.STALE_CHANGE, InboxKind.DIGEST]

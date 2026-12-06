@@ -966,6 +966,29 @@ class InMemoryRoadmapStore(RoadmapStore):
             )
         return found
 
+    def repository_directories(self, directory: str, *, ref: str | None = None) -> list[str]:
+        """The sorted paths of the folders committed directly in `directory` on `ref`, raising when
+        none is."""
+        self.listed.append(directory)
+        if self._listing_error is not None:
+            error, self._listing_error = self._listing_error, None
+            raise error
+        prefix = f"{directory}/"
+        found = sorted(
+            {
+                f"{prefix}{path.removeprefix(prefix).partition('/')[0]}"
+                for path, at in self._roadmap.files
+                if at == ref and path.startswith(prefix) and "/" in path.removeprefix(prefix)
+            }
+        )
+        if not found:
+            raise GitHubFileNotFoundError(
+                f"{self._roadmap.repo} has no {directory} on {ref or 'its default branch'}.",
+                operation="roadmap.read",
+                details={"path": directory[:256], "ref": (ref or "")[:256]},
+            )
+        return found
+
     def repository_is_private(self) -> bool:
         """Whether the repository is private, or the error `fail_read` set."""
         self._readable("repository_is_private")

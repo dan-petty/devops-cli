@@ -1,10 +1,11 @@
 """The inbox: what waits for an agent or a person on the roadmap (#2915, #8248).
 
 `read_inbox` reads the open issues, the open pull requests, the labels of the repository and
-`.github/labels.yml`, and returns the lines that an agent or a person clears, with the number, the age and
-the one step that clears each. It writes nothing and calls no model. It never reads every issue:
-a closed item holds no `status/*` and no `owner/*` label, because the row `implement` of the
-Service removes them (`status_sync.clear_closed_issues`, #4660), so the open ones are enough.
+`.github/labels.yml`, the folders under `openspec/changes/` of the default branch, and returns
+the lines that an agent or a person clears, with the number, the age and the one step that clears
+each. It writes nothing and calls no model. It never reads every issue: a closed item holds no
+`status/*` and no `owner/*` label, because the row `implement` of the Service removes them
+(`status_sync.clear_closed_issues`, #4660), so the open ones are enough.
 
 **The jobs' lines**, in the order of the gates (docs/ROADMAP_WORKFLOW.md): ready plan pull
 requests (G1), ready implementation pull requests (G2), the release pull request (G3), items in
@@ -13,10 +14,11 @@ from the job record and the refine section of the body, #3483, #8478), New items
 split, New items with a covering tool that refine decided on (#3494, #8248), New items whose
 refine job failed at the try limit (#3632), Ready items whose stage job failed, which the stage job
 takes again when the wait of the failure class ends (#2968), drafts of jobs, old claims, labels
-that the repository lacks, and the Planned queue when it is at the limit of the stage job
-(#3487). A pull request is a job's when the job record of an open item names it: `implement.pr`
-makes it an implementation, `stage.pr` a plan, and `implement.pr` wins because a staged branch
-keeps one pull request through both jobs. A draft of a job is listed when it is older than
+that the repository lacks, the Planned queue when it is at the limit of the stage job (#3487),
+and the active change folders of the default branch whose issue is not an open item (#8471). A
+pull request is a job's when the job record of an open item names it: `implement.pr` makes it an
+implementation, `stage.pr` a plan, and `implement.pr` wins because a staged branch keeps one pull
+request through both jobs. A draft of a job is listed when it is older than
 `roadmap.inbox.draft_days`, or when a check run of its head commit failed. A pull request that a
 runner Job holds is not listed: the Job pushes to it. The release pull request is the open one
 whose head branch starts with the prefix of release-please.
@@ -42,6 +44,7 @@ from datetime import datetime, timedelta
 from typing import Final
 
 from devops_cli.config.constants import (
+    CONST_OPENSPEC_CHANGES_DIR,
     CONST_ROADMAP_IMPLEMENT_RETRY_COMMENT,
     CONST_ROADMAP_INBOX_CLAIM_DAYS,
     CONST_ROADMAP_INBOX_LABEL_NAMES,
@@ -51,6 +54,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_STATUS_NEW,
     CONST_ROADMAP_STATUS_READY,
 )
+from devops_cli.exceptions.git import GitHubFileNotFoundError
 from devops_cli.git.branch_form import issue_of_branch
 from devops_cli.github.labels import diff_labels
 from devops_cli.github.repo_ref import RepoRef
@@ -60,7 +64,7 @@ from devops_cli.roadmap.body_hash import body_hashes
 from devops_cli.roadmap.follow import follow_command
 from devops_cli.roadmap.inbox_kind import COUNTED_KINDS, InboxKind
 from devops_cli.roadmap.intake.intake_flag import flag_holds, recorded_flag
-from devops_cli.roadmap.planned import planned_count, planned_limit_priorities
+from devops_cli.roadmap.planned import active_folders, planned_count, planned_limit_priorities
 from devops_cli.roadmap.pull_labels import declared_specs
 from devops_cli.roadmap.refine.refine import NextStep
 from devops_cli.roadmap.status_sync import job_holds
@@ -533,6 +537,28 @@ def _queue_lines(items: Iterable[Item], repo: str, planned_limit: int) -> list[I
     return [InboxLine(InboxKind.QUEUE, None, None, subject, clear)]
 
 
+def _stale_change_lines(store: RoadmapStore, items: Iterable[Item], repo: str) -> list[InboxLine]:
+    """One line for each active change folder of the default branch whose issue is not an open
+    item (#8471). It has no age, because the inbox reads no closed issue: the line names the read
+    of the issue and the steps that clear it, because an open issue that has no priority, or that a
+    skipped bot filed, is not an open item either and keeps its folder. A repository with no
+    `openspec/changes/` gives no line, and any other failed read raises."""
+    try:
+        paths = store.repository_directories(CONST_OPENSPEC_CHANGES_DIR)
+    except GitHubFileNotFoundError:
+        return []
+    texts = MESSAGES.roadmap
+    open_numbers = {item.number for item in items}
+    lines: list[InboxLine] = []
+    for number, folder in sorted(active_folders(paths).items()):
+        if number in open_numbers:
+            continue
+        subject = texts.inbox_subjects["stale_change"].format(folder=folder, issue=number)
+        clear = texts.inbox_clears["stale_change"].format(issue=number, repo=repo, folder=folder)
+        lines.append(InboxLine(InboxKind.STALE_CHANGE, number, None, subject, clear, item=number))
+    return lines
+
+
 def _marked(line: InboxLine, wait_days: int) -> InboxLine:
     """The line with its mark when its wait is over `wait_days` (#3494). A line with no age is
     never marked."""
@@ -558,12 +584,14 @@ def read_inbox(
     cluster_lines: Sequence[InboxLine] = (),
 ) -> Inbox:
     """What waits for a person in `repo` at `now`. It reads the open items, the open pull
-    requests, the labels and the labels file, and the newest commit of that file when the labels
-    differ, and writes nothing. A line states when the count of Planned items is at
-    `planned_limit`, the limit of the stage job. A read that fails raises its error, and the
-    labels file of a repository that has none fails the read. `cluster_lines` are lines that the
-    caller read from the cluster, such as the digest lines of #4832: this function reads GitHub
-    only, so it takes them as they are and orders them with the others."""
+    requests, the labels and the labels file, the folders under `openspec/changes/` of the
+    default branch, and the newest commit of that file when the labels differ, and writes
+    nothing. A line states when the count of Planned items is at `planned_limit`, the limit of the
+    stage job, and a line states when an active change folder belongs to an issue that is not an
+    open item. A read that fails raises its error, and the labels file of a repository that has
+    none fails the read. `cluster_lines` are lines that the caller read from the cluster, such as
+    the digest lines of #4832: this function reads GitHub only, so it takes them as they are and
+    orders them with the others."""
     items = store.open_items()
     pulls = store.open_pulls()
     named = _named_pulls(items)
@@ -580,6 +608,7 @@ def read_inbox(
         *_claim_lines(items, pulls, repo, now),
         *_label_lines(store, repo, now),
         *_queue_lines(items, repo, planned_limit),
+        *_stale_change_lines(store, items, repo),
         *cluster_lines,
     ]
     ordered = sorted((_marked(line, wait_days) for line in lines), key=_order)
