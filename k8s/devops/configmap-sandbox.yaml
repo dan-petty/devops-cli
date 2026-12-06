@@ -166,12 +166,10 @@ data:
       enabled: true
       endpoint: http://otel-collector-opentelemetry-collector.otel.svc.cluster.local:4318
     service:
-      repos:
-        - owner/repo
+      repos: []
       # The GitHub App the Service and the cluster jobs act as (ADR 0015). Its private key
       # reaches the pods from Secret devops-cli, never from this ConfigMap.
       github_app:
-        app_id: 1
         installation_ids: {}
         slug: devops-cli-service
     # The stage job of the Service (docs/CLUSTER.md, Roadmap service): it stages the Ready items
@@ -270,8 +268,7 @@ data:
       # Scheduled question resolver settings (#4809): starts in `plan` until the gold-set gate passes.
       resolve:
         mode: plan
-        repos:
-          - owner/repo
+        repos: []
         limit: 5
       # Scheduled docs-audit and pages-health step modes (#5159): start in `plan`.
       docs_audit:
