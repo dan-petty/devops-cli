@@ -229,8 +229,6 @@ def plan_body_problems(body: str, issue: int) -> list[str]:
             problems += _trailer_problems("\n".join(lines[change_at + 1 :]))
     if _TEMPLATE_COMMENT in body:
         problems.append(texts.form_template_text)
-    if "BREAKING CHANGE" in body:
-        problems.append(texts.form_body_breaking)
     return problems
 
 

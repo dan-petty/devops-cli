@@ -293,3 +293,29 @@ def test_a_short_plan_text_names_plans_and_where_the_text_goes() -> None:
     (problem,) = plan_body_problems(body, 3215)
 
     assert ("Plans" in problem, "above" in problem, "20" in problem) == (True, True, True)
+
+
+# ── A breaking change ─────────────────────────────────────────────────────────
+
+
+BREAKING_WHY = (
+    "The workflow input `mode` becomes required, so a caller must pass it. "
+    "BREAKING CHANGE: a call with no `mode` is refused."
+)
+BREAKING_CHANGE = "openspec/changes/7921-plan-form"
+
+
+def test_a_plan_body_that_holds_a_breaking_change_has_no_problem() -> None:
+    """A `!` or a `BREAKING CHANGE:` footer marks a breaking change and raises the minor version
+    before `1.0.0` (CONTRIBUTING.md, section 4; `release-please-config.json`), and commitizen
+    allows the footer, so the plan form refuses no such text (#7921)."""
+    body = f"{BREAKING_WHY}\n\nPlans #7921\n\nChange: `{BREAKING_CHANGE}/`"
+
+    assert plan_body_problems(body, 7921) == []
+
+
+def test_the_plan_body_builder_keeps_a_breaking_change() -> None:
+    body = build_plan_body(why=BREAKING_WHY, issue=7921, change=BREAKING_CHANGE)
+
+    assert "BREAKING CHANGE" in body
+    assert plan_body_problems(body, 7921) == []
