@@ -104,6 +104,11 @@
       "groupName": "pydantic-ai"
     },
     {
+      "description": "logfire, logfire-sdk and opentelemetry packages move in one pull request, because logfire-sdk caps opentelemetry-api, opentelemetry-sdk, opentelemetry-semantic-conventions and opentelemetry-instrumentation (#8844).",
+      "matchPackageNames": ["logfire", "logfire-sdk", "/^opentelemetry-/"],
+      "groupName": "opentelemetry"
+    },
+    {
       "description": "The devtools image of .devcontainer/Dockerfile, of the root Dockerfile and of each workflow that names it, for each manager: one pull request moves every reference. The runner image builds FROM the image, so the update is a fix. A group takes the prefix of its first update, so the group sets the prefix itself.",
       "matchPackageNames": ["ghcr.io/dan-petty/devtools"],
       "groupName": "devtools",
@@ -139,6 +144,24 @@
       "description": "google-genai <= 2.34.0 (via pydantic-ai[spec]) restricts tenacity to <9.2.0.",
       "matchPackageNames": ["tenacity"],
       "allowedVersions": "<9.2.0"
+    },
+    {
+      "description": "logfire-sdk 6.2.0 caps opentelemetry-api and opentelemetry-sdk below 1.46.0 (#8844). Skip 1.46.0 and 1.46.1 so later releases stay candidates when logfire lifts the cap.",
+      "matchPackageNames": [
+        "opentelemetry-api",
+        "opentelemetry-sdk",
+        "opentelemetry-exporter-otlp-proto-common"
+      ],
+      "allowedVersions": "!=1.46.0, !=1.46.1"
+    },
+    {
+      "description": "opentelemetry-semantic-conventions and opentelemetry-instrumentation-httpx publish 0.x beta releases alongside opentelemetry 1.x (#8844). Allow beta minor bumps so they move with 1.x releases, while skipping 0.67b0 and 0.67b1 that logfire-sdk 6.2.0 caps (<0.67b0).",
+      "matchPackageNames": [
+        "opentelemetry-semantic-conventions",
+        "opentelemetry-instrumentation-httpx"
+      ],
+      "ignoreUnstable": false,
+      "allowedVersions": "!=0.67b0, !=0.67b1"
     },
     {
       "description": "The requires-python specification in pyproject.toml defines the runtime lower bound, not a pinned dependency. Renovate must not update it.",
