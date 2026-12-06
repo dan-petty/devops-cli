@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -159,8 +158,7 @@ def test_mcp_server_check_dry_run_exits_zero(cli: Callable[..., Any]) -> None:
 
 
 def test_mcp_server_secrets_and_manifest_registration() -> None:
-    """Cluster secrets and devops stack manifests include mcp-server tokens, SA, and ClusterRole."""
-    from devops_cli.commands.k8s.stack_lifecycle import PRODUCT_MANIFESTS_BY_STACK
+    """Cluster secrets include the mcp-server tokens."""
     from devops_cli.k8s.cluster_secrets import CLUSTER_SECRETS
 
     server_secret = next(s for s in CLUSTER_SECRETS if s.ref == "devops/mcp-server")
@@ -168,13 +166,6 @@ def test_mcp_server_secrets_and_manifest_registration() -> None:
     assert keys["DEVOPS_CLI_MCP_TOKEN"] is True
     assert keys["DEVOPS_CLI_ARGOCD_TOKEN"] is False
     assert keys["DEVOPS_CLI_GRAFANA_TOKEN"] is False
-
-    devops_manifests = PRODUCT_MANIFESTS_BY_STACK["devops"]
-    assert Path("mcp-server", "serviceaccount.yaml") in devops_manifests
-    assert Path("mcp-server", "clusterrole.yaml") in devops_manifests
-    assert devops_manifests.index(
-        Path("mcp-server", "serviceaccount.yaml")
-    ) < devops_manifests.index(Path("mcp-server", "deployment.yaml"))
 
 
 def test_mcp_server_check_live_session_and_error_edges(

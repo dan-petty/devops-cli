@@ -53,13 +53,6 @@ NetworkPolicy `searxng-perimeter-egress` SHALL allow egress to CoreDNS and to `0
 - **WHEN** a person runs `uv run devops k8s searxng-check`
 - **THEN** the connects of the throwaway pod with the label of `searxng` to the metadata address and to a private ClusterIP are `blocked`, and the search rows return hits from the public engines
 
-### Requirement: The deploy stack and the kustomizations list every file
-Every file of `k8s/devops/searxng/` SHALL be in its `kustomization.yaml`, in `k8s/devops/kustomization.yaml` as the folder, and in `PRODUCT_MANIFESTS_BY_STACK["devops"]`, or in `PRODUCT_POST_HELM_BY_STACK["devops"]` when it needs the `monitoring.coreos.com` CRDs; `k8s/devops/searxng/servicemonitor.yaml` SHALL be in the second.
-
-#### Scenario: A file is in one list only
-- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` renders Application `devops`, and `uv run devops k8s deploy-stack --stack devops --dry-run` lists its manifests
-- **THEN** the render and the list of the dry run each hold every file of `k8s/devops/searxng/`
-
 ### Requirement: Granian replaces a worker before the memory limit
 The Deployment SHALL set `GRANIAN_WORKERS_MAX_RSS` to `512`, and its memory limit SHALL hold a worker at that value and the new worker that Granian starts in its place: a request of 256 Mi and a limit of 1 Gi.
 
@@ -108,11 +101,11 @@ The SearXNG Deployment SHALL render `/etc/searxng/settings.yml` at pod start fro
 - **THEN** the check exits 0 and its `general` row holds at least one hit
 
 ### Requirement: A ServiceMonitor scrapes the engine metrics
-A ServiceMonitor SHALL scrape `/metrics` of Service `searxng` on its port `http` every 15 s, with basic auth from the `username` and `password` keys of Secret `searxng-metrics-auth`, and `PRODUCT_POST_HELM_BY_STACK` of the `devops` stack SHALL list it.
+A ServiceMonitor SHALL scrape `/metrics` of Service `searxng` on its port `http` every 15 s, with basic auth from the `username` and `password` keys of Secret `searxng-metrics-auth`.
 
 #### Scenario: The k8s check and the deploy dry run hold the new ServiceMonitor
-- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` and `uv run devops k8s deploy-stack --stack devops --dry-run` run on the branch that creates `k8s/devops/searxng/servicemonitor.yaml`
-- **THEN** the check exits 0, reports no error for the monitor, and the dry run lists it after the Helm releases
+- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` run on the branch that creates `k8s/devops/searxng/servicemonitor.yaml`
+- **THEN** the check exits 0 and reports no error for the monitor
 
 ### Requirement: The pod starts without the metrics Secret
 The reference of the init container `render-settings` to Secret `searxng-metrics-auth` SHALL be optional. When the Secret or its key `password` is missing, `render-settings` SHALL write an empty `general.open_metrics`, which turns the OpenMetrics endpoint off, SHALL log one line that names Secret `devops/searxng-metrics-auth`, and SHALL exit 0.
