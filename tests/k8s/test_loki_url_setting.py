@@ -84,7 +84,7 @@ def test_no_option_and_no_setting_falls_back_to_kubectl_with_no_http(
         ProcessAnswer(returncode=0, stdout="2026-09-10T12:00:00Z devops line\n"),
     )
 
-    result = execute_logql_query('{namespace="devops"}')
+    result = execute_logql_query('{app="web", namespace="devops"}')
 
     assert (result.source, web.sent) == ("k8s_fallback", [])
 

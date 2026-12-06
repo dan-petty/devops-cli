@@ -218,15 +218,139 @@ def test_parse_logql_query_invalid_regex_raises_domain_error() -> None:
     assert raised.value.error_code == "K8S_LOGGING_ERROR"
 
 
-def test_execute_kubectl_logql_no_matching_pods_preserves_empty(process_fake: ProcessFake) -> None:
-    """Test kubectl fallback returns empty results instead of querying unrelated pods when app selector has no matches."""
+def test_execute_kubectl_logql_nonzero_exit_raises_with_stderr(process_fake: ProcessFake) -> None:
+    """Exit code != 0 from kubectl logs raises KubernetesLoggingError with stderr in details (#8440)."""
+    import pytest
+
+    from devops_cli.exceptions.k8s import KubernetesLoggingError
     from tests.support.fakes.process import ProcessAnswer
 
-    process_fake.answer("kubectl logs", ProcessAnswer(returncode=1, stdout=""))
-    query = parse_logql_query('{app="does-not-exist"}')
-    res = execute_kubectl_logql(query, namespace="default")
-    assert res.entries == []
-    assert res.source == "k8s_fallback"
+    process_fake.answer(
+        "kubectl logs",
+        ProcessAnswer(
+            returncode=1,
+            stdout="",
+            stderr="error: You must be logged in to the server",
+        ),
+    )
+    query = parse_logql_query('{namespace="devops", pod="api-0"}')
+    with pytest.raises(KubernetesLoggingError) as raised:
+        execute_kubectl_logql(query, namespace="devops")
+
+    assert (
+        raised.value.error_code,
+        "error: You must be logged in to the server" in str(raised.value.details),
+    ) == ("K8S_LOGGING_ERROR", True)
+
+
+def test_execute_kubectl_logql_empty_stdout_with_stderr_raises(process_fake: ProcessFake) -> None:
+    """Exit code 0 with empty stdout and stderr raises KubernetesLoggingError (#8440)."""
+    import pytest
+
+    from devops_cli.exceptions.k8s import KubernetesLoggingError
+    from tests.support.fakes.process import ProcessAnswer
+
+    process_fake.answer(
+        "kubectl logs",
+        ProcessAnswer(returncode=0, stdout="", stderr="No resources found in devops namespace."),
+    )
+    query = parse_logql_query('{namespace="devops", container="service"}')
+    with pytest.raises(KubernetesLoggingError) as raised:
+        execute_kubectl_logql(query, namespace="devops")
+
+    assert "No resources found in devops namespace." in str(raised.value.details)
+
+
+def test_execute_kubectl_logql_namespace_only_selector_refused(process_fake: ProcessFake) -> None:
+    """A namespace-only selector raises before running kubectl (#8440)."""
+    import pytest
+
+    from devops_cli.exceptions.k8s import KubernetesLoggingError
+
+    query = parse_logql_query('{namespace="devops"}')
+    with pytest.raises(KubernetesLoggingError) as raised:
+        execute_kubectl_logql(query, limit=20)
+
+    msg = str(raised.value)
+    assert (
+        "pod" in msg,
+        "label" in msg,
+        "loki.url" in msg,
+        "--loki-url" in msg,
+        process_fake.calls,
+    ) == (True, True, True, True, [])
+
+
+def test_execute_kubectl_logql_filter_reads_full_window_and_keeps_newest_matches(
+    process_fake: ProcessFake,
+) -> None:
+    """A query with `|=` sends `--tail=-1`, finds early matches, and caps at newest `limit` (#8440)."""
+    from tests.support.fakes.process import ProcessAnswer
+
+    lines_50 = [
+        "line 1 Repository not found",
+        *(f"line {i} ok" for i in range(2, 51)),
+    ]
+    process_fake.answer("kubectl logs", ProcessAnswer(returncode=0, stdout="\n".join(lines_50)))
+    query = parse_logql_query('{namespace="devops", pod="api-0"} |= "Repository not found"')
+    res = execute_kubectl_logql(query, namespace="devops", limit=20)
+
+    assert len(process_fake.calls) == 1
+    argv = process_fake.calls[0].argv
+    assert ("--tail=-1" in argv, "--tail=20" in argv) == (True, False)
+    assert [entry.line for entry in res.entries] == ["line 1 Repository not found"]
+
+
+def test_execute_kubectl_logql_filter_returns_newest_limit_matches(
+    process_fake: ProcessFake,
+) -> None:
+    """When more than `limit` lines match `|=`, the newest `limit` matches are kept (#8440)."""
+    from tests.support.fakes.process import ProcessAnswer
+
+    lines = "\n".join(f"match-{i}" for i in range(1, 31))
+    process_fake.answer("kubectl logs", ProcessAnswer(returncode=0, stdout=lines))
+    query = parse_logql_query('{namespace="devops", pod="api-0"} |= "match-"')
+    res = execute_kubectl_logql(query, namespace="devops", limit=5)
+
+    assert [entry.line for entry in res.entries] == [
+        "match-26",
+        "match-27",
+        "match-28",
+        "match-29",
+        "match-30",
+    ]
+
+
+def test_execute_kubectl_logql_without_filter_keeps_tail_limit(
+    process_fake: ProcessFake,
+) -> None:
+    """Without a `|=` filter, `kubectl logs` keeps `--tail=<limit>` (#8440)."""
+    from tests.support.fakes.process import ProcessAnswer
+
+    process_fake.answer("kubectl logs", ProcessAnswer(returncode=0, stdout="line 1\n"))
+    query = parse_logql_query('{namespace="devops", pod="api-0"}')
+    execute_kubectl_logql(query, namespace="devops", limit=20)
+
+    argv = process_fake.calls[0].argv
+    assert ("--tail=20" in argv, "--tail=-1" in argv) == (True, False)
+
+
+def test_cli_k8s_logs_reports_kubectl_fallback_error(
+    cli: Callable[..., Any], process_fake: ProcessFake
+) -> None:
+    """`devops k8s logs` exits 1 and prints stderr when the fallback raises (#8440)."""
+    from tests.support.fakes.process import ProcessAnswer
+
+    process_fake.answer(
+        "kubectl logs",
+        ProcessAnswer(returncode=1, stdout="", stderr="error: You must be logged in to the server"),
+    )
+    res = cli("k8s", "logs", "--query", '{namespace="devops", pod="api-0"}')
+
+    assert (res.exit_code, "error: You must be logged in to the server" in res.output) == (
+        1,
+        True,
+    )
 
 
 def test_mcp_k8s_logs_flag_injection_rejected() -> None:
@@ -381,7 +505,7 @@ def test_execute_kubectl_logql_fallback_supported_query(process_fake: ProcessFak
     assert "-n" in call.argv
     assert "prod" in call.argv
     assert "--since=30m" in call.argv
-    assert "--tail=50" in call.argv
+    assert "--tail=-1" in call.argv
 
     assert res.source == "k8s_fallback"
     assert len(res.entries) == 1
