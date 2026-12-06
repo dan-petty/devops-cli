@@ -13,9 +13,9 @@ The `Roadmap Job Success` row of `k8s/devops/dashboards/roadmap-service-telemetr
 - **WHEN** `uv run devops grafana dashboards lint k8s/devops/dashboards` runs
 - **THEN** The lint exits 0 and reports no error for `roadmap-service-telemetry.json`.
 
-#### Scenario: List the panel names in the living spec
-- **WHEN** `git grep -n -E "Outcomes:|Decisions:" -- openspec/specs/roadmap-outcome-monitoring/spec.md` runs
-- **THEN** it prints `Outcomes: plan PRs per day by repository`, `Outcomes: tokens per plan PR`, `Outcomes: tokens per ready implement PR`, `Decisions: decisions per hour by point, resolver and band`, `Decisions: fallback share by point`, and `Decisions: rule and model agreement (7 d)`, and no other panel name.
+#### Scenario: List the outcome and decision panels of the dashboard
+- **WHEN** `git grep -o -E '"title": "(Outcomes|Decisions):[^"]*"' -- k8s/devops/dashboards/roadmap-service-telemetry.json` runs
+- **THEN** it prints `Outcomes: plan PRs per day by repository`, `Outcomes: tokens per plan PR`, `Outcomes: tokens per ready implement PR`, `Decisions: decisions per hour by point, resolver and band`, `Decisions: fallback share by point`, and `Decisions: rule and model agreement (7 d)`, and no other line.
 
 ### Requirement: Prometheus fallback alert
 The fallback-share alert SHALL be a Prometheus rule in group `roadmap-service-outcomes` of `serverFiles.devops_cli_alerting_rules.yml` in `k8s/devops/monitoring/prometheus-rules-values.yaml` that fires when the share of `devops_cli_decision_point_total` with resolver `fallback` is over 20% for 1 hour.
