@@ -3815,7 +3815,7 @@
         },
         "timeout": {
           "default": "10m",
-          "description": "Timeout for Helm operations when waiting.",
+          "description": "Time to wait for each Helm operation, as a Go duration such as 90s, 10m or 1h30m. Refuses zero and a negative value.",
           "type": "string"
         },
         "wait": {

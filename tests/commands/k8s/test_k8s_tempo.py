@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 
 from tests.support.fakes.kubernetes import FakeCluster
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
+from tests.support.k8s_commands import answer_no_pending_releases
 
 
 @pytest.fixture
@@ -67,6 +68,7 @@ def test_k8s_deploy_stack_shows_tempo_connection_info(
         lambda call: call.argv[:2] == ("helm", "version"),
         ProcessAnswer(returncode=0, stdout="v3.17.0\n"),
     )
+    answer_no_pending_releases(process_fake)
 
     argv = ["k8s", "deploy-stack", "--stack", "infra", "--no-push-secrets"]
     result = cli([*argv, "--k8s-dir", str(env_tree)])

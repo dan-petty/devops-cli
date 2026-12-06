@@ -1,0 +1,68 @@
+# Tasks
+
+## 1. The pending releases are read once for each namespace and recovered with checked commands
+
+Kind: behavior. Reads: `src/devops_cli/commands/k8s/stack_lifecycle.py`, `src/devops_cli/commands/k8s/cluster_runtime.py`, `src/devops_cli/exceptions/k8s.py`, `src/devops_cli/core/cli.py`, `src/devops_cli/lang/en/errors.py`, `tests/support/fakes/process.py`, `tests/support/cluster_secret_fakes.py`, `tests/support/k8s_commands.py`, `tests/commands/k8s/test_k8s.py`, `tests/commands/k8s/test_k8s_logging_stack.py`. Changes: `tests/support/cluster_secret_fakes.py`, `tests/support/k8s_commands.py`, `tests/commands/k8s/test_k8s.py`, `tests/commands/k8s/test_k8s_logging_stack.py`, `src/devops_cli/commands/k8s/stack_lifecycle.py`, `src/devops_cli/lang/en/errors.py`.
+
+- [x] 1.1 Answer the new read in the process doubles, and give every existing test that answers Helm its answer. In `tests/support/cluster_secret_fakes.py`, answer `argv[:2] == ["helm", "list"]` with `[]` and exit 0 in `FakeCluster._answer` (`:114-134`). In `tests/support/k8s_commands.py`, add `answer_no_pending_releases(process_fake)` beside `answer_helm_version` (`:200-202`), which scripts `process_fake.answer(("helm", "list"), ProcessAnswer(stdout="[]"))`. Call it in each of these 25 tests, which reach the Helm loop and answer Helm themselves: `tests/commands/k8s/test_k8s.py::test_deploy_stack_applies_the_build_of_each_path_source_and_teardown_deletes_it`, `::test_deploy_stack_reports_post_helm_apply_failure_when_crd_not_installed`, `::test_deploy_stack_warns_on_kubectl_version_skew`, `::test_infra_stack_applies_the_perimeter_before_and_the_template_after_every_chart`, `::test_k8s_deploy_stack_no_wait`, `::test_k8s_helm_upgrade_command_includes_pinned_version`, `::test_llm_stack_applies_gateway_servicemonitor_after_helm_and_deletes_before_uninstall`, `::test_native_deploy_stack_infra_applies_the_monitoring_kustomization`, `::test_native_deploy_stack_llm_applies_the_gateway_kustomization_after_the_secret_push`, `::test_native_deploy_stack_llm_applies_the_open_webui_origins_before_its_chart` and `::test_only_the_dry_runs_build_a_path_source_with_no_route_to_the_network`; `tests/commands/k8s/test_k8s_context.py::test_deploy_and_teardown_stack_use_effective_context`; the six tests of `tests/commands/k8s/test_k8s_gpu_placement.py`; `tests/commands/k8s/test_k8s_logging_stack.py::test_deploy_logging_stack_live` and `::test_deploy_stack_dry_run_lists_the_helm_commands_that_the_real_run_starts`; `tests/commands/k8s/test_k8s_networking.py::test_deploy_stack_defaults_do_not_port_forward_or_configure_urls`; the three tests of `tests/commands/k8s/test_k8s_qdrant_security.py`; and `tests/commands/k8s/test_k8s_tempo.py::test_k8s_deploy_stack_shows_tempo_connection_info`. In the same edit, delete the `helm status` answers of those tests, and delete the four tests of `tests/commands/k8s/test_k8s.py:1228-1300` that import `_recover_stuck_helm_release` and the two tests `::test_deploy_stack_with_process_fake_pending_upgrade_rolls_back` (`:1323`) and `::test_deploy_stack_with_process_fake_pending_install_uninstalls` (`:1377`), whose cases 1.2 writes over `devops k8s deploy-stack`. Leave the four tests that answer Helm only through `install_kubectl_world` unchanged: the two of `tests/commands/k8s/test_k8s_bootstrap.py`, `tests/commands/k8s/test_k8s_context.py::test_k8s_bootstrap_success` and `tests/commands/k8s/test_k8s.py::test_k8s_bootstrap_and_stacks` get the answer from `FakeCluster._answer`.
+  - Verification: `$ uv run pytest -n 4 tests/commands/k8s`
+- [x] 1.2 In `tests/commands/k8s/test_k8s.py`, write the tests that fail on the base: a run of `--stack infra` reads `helm list -n <namespace> --pending -o json` once for each namespace and before the first `helm upgrade`, and the namespace `monitoring`, which holds five releases of `--stack infra`, gets one read; a read that exits non-zero exits 1 and names the namespace; a read that prints no stdout exits 1 and names the namespace; a read that prints `{}` exits 1 and names the namespace; a read that prints `[]` for each namespace starts no `helm rollback` and no `helm uninstall` and still starts the `helm upgrade` of each release; `pending-upgrade` runs `helm rollback <release> -n <namespace> --timeout 10m` before that release's `helm upgrade`; `pending-rollback` does the same; `pending-install` runs `helm uninstall <release> -n <namespace> --wait --cascade foreground --timeout 10m` before that release's `helm upgrade`; a `helm rollback` that exits 1 gives exit 1, an error line that names the release, and no `helm upgrade` for that release; a `helm uninstall` that exits 1 gives exit 1, an error line that names the release, and no `helm upgrade` for that release. Answer Helm only through `process_fake` and `FakeCluster`, as `tests/commands/k8s/test_k8s.py:1323-1423` does, and patch no name of `devops_cli`.
+  - Verification: `$ uv run pytest -n 4 tests/commands/k8s/test_k8s.py` fails on the base
+- [x] 1.3 In `src/devops_cli/commands/k8s/stack_lifecycle.py`, add `_pending_helm_releases(releases, helm_ctx)`, which asks `["helm", "list", "-n", namespace, "--pending", "-o", "json", *helm_ctx]` once for each distinct namespace of `releases`, parses the answer with `json.loads`, refuses a non-zero exit, an empty stdout, JSON that is not a list and an item without a string `name`, `namespace` or `status` with `KubernetesDeployError(ERRORS.k8s.helm_pending_read_failed.format(namespace=namespace, detail=detail))`, and returns a `dict[tuple[str, str], str]` of `(namespace, release name)` to status. Call it in `deploy_stack` after `is_v4 = _check_helm_version_for_deploy(all_releases)` (`:1837`) and before `_deploy_helm_repos` (`:1840`), guarded by `if all_releases`, and pass the map to `_install_single_release`. Replace the read of `_recover_stuck_helm_release` (`:410-450`) with the status parameter, and add `_PENDING_RECOVERY_COMMANDS = {"pending-install": ("uninstall", "--wait", "--cascade", "foreground"), "pending-upgrade": ("rollback",), "pending-rollback": ("rollback",)}`, which builds `["helm", *command, release_name, "-n", namespace, *helm_ctx, "--timeout", timeout]`. Run it with `runtime._run_cmd(cmd, check=False, capture=True)`, and raise `KubernetesDeployError(ERRORS.k8s.helm_recovery_failed.format(release=release_name, namespace=namespace, detail=(res.stderr or res.stdout).strip()))` when the exit code is not zero. Add `helm_pending_read_failed: str = "Cannot read the pending Helm releases in namespace '{namespace}': {detail}"` and `helm_recovery_failed: str = "Helm release '{release}' in namespace '{namespace}' is still pending and its recovery command failed: {detail}"` to `K8sErrorMessages` in `src/devops_cli/lang/en/errors.py`, and keep every warning line of the recovery.
+  - Verification: `$ uv run pytest -n 4 tests/commands/k8s/test_k8s.py` passes
+  - Verification: `$ uv run pytest -n 4 tests/commands/k8s` passes
+- [x] 1.4 Regenerate the documentation for the two new messages, and keep the module green.
+  - Verification: `$ uv run --no-sync devops docs generate`
+  - Verification: `$ uv run --no-sync devops docs check`
+
+## 2. `--timeout` is a Go duration and bounds each Helm child
+
+Kind: behavior. Reads: `src/devops_cli/commands/k8s/stack_lifecycle.py`, `src/devops_cli/commands/k8s/cluster_runtime.py`, `src/devops_cli/lang/en/errors.py`, `pyproject.toml`, `uv.lock`, `tests/support/fakes/process.py`, `tests/commands/k8s/test_k8s.py`. Changes: `src/devops_cli/commands/k8s/stack_lifecycle.py`, `src/devops_cli/lang/en/errors.py`, `pyproject.toml`, `uv.lock`, `tests/commands/k8s/test_k8s.py`, `docs/commands/k8s.md`, `docs/MCP_TOOLS.md`, `tests/ai/mcp/__snapshots__/test_mcp_tool_listing/`.
+
+- [x] 2.1 In `tests/commands/k8s/test_k8s.py`, write the tests that fail on the base: `deploy-stack --timeout 0`, `--timeout -5m` and `--timeout nope` each exit 2 with a usage error that names `--timeout`, and start no child at all; `deploy-stack --stack logging --timeout 1d` gives `--timeout 24h` to each `helm upgrade`, `helm rollback` and `helm uninstall` call that carries `--timeout`, and a run with `--no-wait` gives `--timeout 24h` to the `helm rollback` and `helm uninstall` calls and no `--timeout` to the `helm upgrade`; a run with the default `--timeout` gives each `helm upgrade`, `helm rollback` and `helm uninstall` call a `ProcessCall.timeout` of 1,920 s, and a run with `--timeout 1h` gives 10,920 s; `deploy-stack --help` names `Go duration` and `zero`. Read the recorded calls through `process_fake.calls`, as `tests/commands/k8s/test_k8s.py:1323-1423` does.
+  - Verification: `$ uv run pytest -n 4 tests/commands/k8s/test_k8s.py` fails on the base
+- [x] 2.2 In `src/devops_cli/commands/k8s/stack_lifecycle.py`, add `_HELM_CHILD_TIMEOUT_FACTOR: Final[int] = 3`, `_HELM_CHILD_TIMEOUT_MARGIN_SECONDS: Final[int] = 120` and `_helm_child_timeout_seconds(timeout)`, which returns `_HELM_CHILD_TIMEOUT_FACTOR * durationpy.from_str(timeout).total_seconds() + _HELM_CHILD_TIMEOUT_MARGIN_SECONDS`. Add `_helm_timeout(value: str) -> str`, which returns `durationpy.to_str(durationpy.from_str(value))` and raises `typer.BadParameter(ERRORS.k8s.helm_timeout_invalid.format(value=value))` for a `DurationError` and for a `timedelta` of zero or less. Give the `--timeout` option the callback, the help text "Time to wait for each Helm operation, as a Go duration such as 90s, 10m or 1h30m. Refuses zero and a negative value." and the default `10m`. Pass `timeout=_helm_child_timeout_seconds(timeout)` to the `runtime._run_cmd` of `helm upgrade` (`:881`), of `helm rollback` and of `helm uninstall`, and add `helm_timeout_invalid: str = "The value '{value}' of --timeout is not a Go duration of more than zero, such as 90s, 10m or 1h30m"` to `K8sErrorMessages` in `src/devops_cli/lang/en/errors.py`. Add `"durationpy==0.12"` to `dependencies` of `[project]` in `pyproject.toml` (`:11`) and run `uv lock`.
+  - Verification: `$ uv run pytest -n 4 tests/commands/k8s/test_k8s.py` passes
+  - Verification: `$ uv lock --check`
+  - Verification: `$ uv run --no-sync deptry src`
+- [x] 2.3 Regenerate the command pages and the MCP tool listing for the new option help, and review the snapshot diff.
+  - Verification: `$ uv run --no-sync devops docs generate`
+  - Verification: `$ uv run pytest tests/ai/mcp/test_mcp_tool_listing.py --snapshot-update`
+  - Verification: `$ uv run --no-sync devops docs check`
+
+## 3. The obsolete Helm version probe goes
+
+Kind: refactor. Reads: `src/devops_cli/commands/k8s/stack_lifecycle.py`, `tests/commands/k8s/test_k8s.py`. Changes: `src/devops_cli/commands/k8s/stack_lifecycle.py`, `tests/commands/k8s/test_k8s.py`.
+
+- [x] 3.1 Delete `_is_helm_v4_or_newer` (`src/devops_cli/commands/k8s/stack_lifecycle.py:679-691`), make `is_v4` a required `bool` of `_build_helm_upgrade_cmd` and `_install_single_release`, and delete `test_is_helm_v4_or_newer_capability_detection` (`tests/commands/k8s/test_k8s.py:2265-2289`). Both callers pass `is_v4` (`:1652` and `:1863`), and `test_build_helm_upgrade_cmd_carries_take_ownership` already passes it, so no other line changes.
+  - Verification: `$ uv run pytest -n 4 tests/commands/k8s/test_k8s.py` passes
+  - Verification: `$ ! git grep -n "_is_helm_v4_or_newer" src/ tests/`
+
+## 4. The documents name the two nested limits
+
+Kind: documents. Reads: `ARCHITECTURE.md` (section 6, "Nested Time Limits", `:153-160`), `src/devops_cli/config/constants.py`, `src/devops_cli/ai/mcp/generator.py`. Changes: `ARCHITECTURE.md`.
+
+- [x] 4.1 Add two items to the "Nested Time Limits" list of `ARCHITECTURE.md`. The first says, in those words, that Helm's `--timeout` of `devops k8s deploy-stack` sits inside the bound `3 x T + 120 s` of each `helm upgrade`, `helm rollback` and `helm uninstall` child. The second names the 360 s limit of the MCP tool `k8s_deploy_stack` (`src/devops_cli/config/constants.py:390`, `src/devops_cli/ai/mcp/generator.py:697`) as a known break: the MCP limit stops a long Helm wait first.
+  - Verification: `$ uv run --no-sync devops docs check`
+  - Verification: `$ git grep -n "3 x T + 120" ARCHITECTURE.md`
+  - Verification: `$ git grep -n "k8s_deploy_stack" ARCHITECTURE.md`
+
+## 5. The checks of the change
+
+Kind: other. Reads: the tree. Changes: none.
+
+- [x] 5.1 Run the scoped tests, the dependency checks, the generated documents and the OpenSpec checks over the change.
+  - Verification: `$ uv run --no-sync pytest tests/commands/k8s tests/ai/mcp/test_mcp_tool_listing.py -q`
+  - Verification: `$ uv lock --check`
+  - Verification: `$ uv run --no-sync deptry src`
+  - Verification: `$ uv run --no-sync devops docs check`
+  - Verification: `$ uv run --no-sync devops openspec validate --all --strict`
+  - Verification: `$ npm exec --offline -- openspec validate --all --strict`
+  - Verification: `$ make lint`
+
+## Workflow follow-up
+
+- Pending an agent: file the follow-up issue for the exit 0 that `deploy-stack` gives after a failed `helm upgrade` (`src/devops_cli/commands/k8s/stack_lifecycle.py:882-885` prints the error and goes on), or name the open issue that holds it, and post its number in one comment on #8519 (AGENTS.md rule 11). This change does not fix it.
+- Pending an agent: run `helm list -n <namespace> --pending -o json` on a cluster with no pending release, and post in one comment on #8519 that it prints `[]` and exits 0, or the output that it gives instead.
+- Pending an agent: after the merge, run `uv run --no-sync pytest tests/commands/k8s tests/ai/mcp/test_mcp_tool_listing.py -q` on `main` and post its exit status and its passed count in one comment on #8519.
+- Pending a person: review the diff in tuicr (tuicr -r origin/main..HEAD).

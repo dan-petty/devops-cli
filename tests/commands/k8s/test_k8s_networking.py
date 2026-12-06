@@ -32,7 +32,7 @@ from devops_cli.config.settings import Settings
 from tests.support.config_writes import written_keys
 from tests.support.fakes.kubernetes import FakeCluster, service
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
-from tests.support.k8s_commands import answer_ingresses
+from tests.support.k8s_commands import answer_ingresses, answer_no_pending_releases
 from tests.support.tcp_probe import TcpProbe
 
 
@@ -337,6 +337,7 @@ def test_deploy_stack_defaults_do_not_port_forward_or_configure_urls(
 ) -> None:
     """deploy_stack does not invoke port-forward or configure-urls unless requested."""
     process_fake.answer("helm version", ProcessAnswer(stdout="v3.17.0\n"))
+    answer_no_pending_releases(process_fake)
     seen: list[tuple[int, int]] = []
 
     deploy_stack(stack="infra", k8s_dir=env_tree, push_secrets=False)

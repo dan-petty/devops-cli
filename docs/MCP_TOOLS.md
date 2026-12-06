@@ -1390,7 +1390,7 @@ Right after the namespaces, it pushes the Secrets of the base rows, its stacks a
 | `context` | `string` | No | - | Kubernetes cluster context name. |
 | `domain` | `string` | No | - | Domain to substitute for template (defaults to k8s.domain in config.yaml). |
 | `wait` | `boolean` | No | `True` | Wait for Helm releases and workloads to become ready before returning. |
-| `timeout` | `string` | No | `10m` | Timeout for Helm operations when waiting. |
+| `timeout` | `string` | No | `10m` | Time to wait for each Helm operation, as a Go duration such as 90s, 10m or 1h30m. Refuses zero and a negative value. |
 | `port_forward` | `boolean` | No | `False` | Start background port-forwarding daemons for deployed services. |
 | `configure_urls` | `boolean` | No | `False` | Auto-configure devops-cli settings with detected Kubernetes service URLs. |
 | `push_secrets` | `boolean` | No | `True` | Push the stacks' Secrets from the OS keyring before applying anything (--no-push-secrets for a cluster without a keyring). |

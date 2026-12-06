@@ -156,6 +156,8 @@ flowchart TD
   - Set the step limit of a roadmap Job shorter than its item limit.
   - Set the item limit shorter than the deadline of the Job.
   - Set the timeout of a call that makes reads, such as an MCP tool call, longer than each read.
+  - The `--timeout` of `devops k8s deploy-stack` sits inside the bound `3 x T + 120 s` of each `helm upgrade`, `helm rollback` and `helm uninstall` child.
+  - Known break: the MCP tool `k8s_deploy_stack` stops after 360 s (`CONST_MCP_EXPOSURE_TABLE`), so the MCP limit stops a long Helm wait first (#8519).
   - Known break: some MCP resources stop at 30 s, before the 60 s bound of their GitHub read (#4678).
   - The idle cut of a network hop does not nest. The Cloudflare tunnel in front of the LLM gateway cuts a request that has no data for 125 s. Thus each chat call streams. The gateway sends a keepalive into a streamed reply after 30 s with no data (the gateway configuration of the environment tree, dan-petty/homelab).
 

@@ -8,9 +8,11 @@ import secrets
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Final, NotRequired, TypedDict, assert_never
 
+import durationpy
 import typer
 from packaging.version import InvalidVersion, Version
 from pydantic import ValidationError
@@ -408,47 +410,127 @@ PRODUCT_POST_HELM_BY_STACK: dict[str, tuple[Path, ...]] = {
 }
 
 
-def _recover_stuck_helm_release(
-    release_name: str, namespace: str, context: str | None = None
-) -> None:
-    """If Helm release is stuck in a pending state, rollback or uninstall it before upgrade."""
-    helm_ctx = ["--kube-context", context] if context else []
-    status_cmd = [
-        "helm",
-        "status",
-        release_name,
-        "-n",
-        namespace,
-        "-o",
-        "json",
-    ] + helm_ctx
-    res = runtime._run_cmd(status_cmd, check=False, capture=True)
-    if res.returncode != 0 or not res.stdout:
-        return
+# The Helm command that recovers each pending status, from `helm list --pending`, and the verb of
+# its warning line. Helm holds three pending statuses, so the domain is closed (#8519).
+_PENDING_RECOVERY_COMMANDS: dict[str, tuple[str, ...]] = {
+    "pending-install": ("uninstall", "--wait", "--cascade", "foreground"),
+    "pending-upgrade": ("rollback",),
+    "pending-rollback": ("rollback",),
+}
+_RECOVERY_VERBS: dict[str, str] = {"rollback": "Rolling back", "uninstall": "Uninstalling"}
 
+# The bound of each `helm upgrade`, `helm rollback` and `helm uninstall` child is three times
+# `--timeout` plus this margin, because Helm can wait for more than one Kubernetes operation under
+# one `--timeout`. It is a backstop and not a guarantee (#8519).
+_HELM_CHILD_TIMEOUT_FACTOR: Final[int] = 3
+_HELM_CHILD_TIMEOUT_MARGIN_SECONDS: Final[int] = 120
+
+
+def _helm_child_timeout_seconds(timeout: str) -> float:
+    """The child bound of one Helm command: three times `timeout` plus the margin."""
+    return (
+        _HELM_CHILD_TIMEOUT_FACTOR * durationpy.from_str(timeout).total_seconds()
+        + _HELM_CHILD_TIMEOUT_MARGIN_SECONDS
+    )
+
+
+def _helm_timeout(value: str) -> str:
+    """Refuse a `--timeout` that is no Go duration of more than zero, and write it in Go units."""
     try:
-        data = json.loads(res.stdout)
-        status = str(data.get("info", {}).get("status", "")).strip().lower()
-        if status == "pending-install":
-            print_warning(
-                f"Helm release '{release_name}' in namespace '{namespace}' is stuck in "
-                f"'{status}'. Uninstalling release before upgrade..."
+        parsed = durationpy.from_str(value)
+    except durationpy.DurationError as exc:
+        raise typer.BadParameter(ERRORS.k8s.helm_timeout_invalid.format(value=value)) from exc
+    if parsed <= timedelta(0):
+        raise typer.BadParameter(ERRORS.k8s.helm_timeout_invalid.format(value=value))
+    return durationpy.to_str(parsed)
+
+
+def _pending_helm_releases(
+    releases: Sequence[StackRelease], helm_ctx: list[str]
+) -> dict[tuple[str, str], str]:
+    """Read the pending releases of each namespace of `releases`, with one read for each."""
+    pending: dict[tuple[str, str], str] = {}
+    for namespace in dict.fromkeys(release["namespace"] for release in releases):
+        res = runtime._run_cmd(
+            ["helm", "list", "-n", namespace, "--pending", "-o", "json", *helm_ctx],
+            check=False,
+            capture=True,
+        )
+        if res.returncode != 0 or not res.stdout.strip():
+            raise _pending_read_failure(namespace, (res.stderr or res.stdout).strip())
+        for name, status in _parse_pending_releases(namespace, res.stdout).items():
+            pending[(namespace, name)] = status
+    return pending
+
+
+def _pending_read_failure(namespace: str, detail: str) -> KubernetesDeployError:
+    """The error of a `helm list --pending` read that names no readable list of releases."""
+    return KubernetesDeployError(
+        ERRORS.k8s.helm_pending_read_failed.format(
+            namespace=namespace, detail=detail or "the command printed no output"
+        )
+    )
+
+
+def _parse_pending_releases(namespace: str, answer: str) -> dict[str, str]:
+    """The status of each pending release that a `helm list --pending -o json` answer names."""
+    try:
+        items = json.loads(answer)
+    except json.JSONDecodeError as exc:
+        raise _pending_read_failure(namespace, f"the output is not JSON ({exc})") from exc
+    if not isinstance(items, list):
+        raise _pending_read_failure(namespace, f"the output is not a list of releases: {answer}")
+    pending: dict[str, str] = {}
+    for item in items:
+        if not isinstance(item, dict) or not all(
+            isinstance(item.get(key), str) for key in ("name", "namespace", "status")
+        ):
+            raise _pending_read_failure(
+                namespace, f"a release holds no name, namespace and status: {item}"
             )
-            runtime._run_cmd(
-                ["helm", "uninstall", release_name, "-n", namespace] + helm_ctx,
-                check=False,
+        pending[item["name"]] = item["status"]
+    return pending
+
+
+def _recover_stuck_helm_release(
+    release_name: str,
+    namespace: str,
+    status: str,
+    *,
+    helm_ctx: list[str],
+    timeout: str,
+    child_timeout: float,
+) -> None:
+    """Roll back or uninstall a release that Helm reports as pending, or raise on a failure."""
+    command = _PENDING_RECOVERY_COMMANDS[status]
+    print_warning(
+        f"Helm release '{release_name}' in namespace '{namespace}' is stuck in "
+        f"'{status}'. {_RECOVERY_VERBS[command[0]]} release before upgrade..."
+    )
+    res = runtime._run_cmd(
+        [
+            "helm",
+            command[0],
+            release_name,
+            "-n",
+            namespace,
+            *command[1:],
+            *helm_ctx,
+            "--timeout",
+            timeout,
+        ],
+        check=False,
+        capture=True,
+        timeout=child_timeout,
+    )
+    if res.returncode != 0:
+        raise KubernetesDeployError(
+            ERRORS.k8s.helm_recovery_failed.format(
+                release=release_name,
+                namespace=namespace,
+                detail=(res.stderr or res.stdout).strip(),
             )
-        elif status in ("pending-upgrade", "pending-rollback"):
-            print_warning(
-                f"Helm release '{release_name}' in namespace '{namespace}' is stuck in "
-                f"'{status}'. Rolling back release before upgrade..."
-            )
-            runtime._run_cmd(
-                ["helm", "rollback", release_name, "-n", namespace] + helm_ctx,
-                check=False,
-            )
-    except json.JSONDecodeError, KeyError, TypeError:
-        pass
+        )
 
 
 def _get_openwebui_bootstrap_credentials() -> dict[str, str]:
@@ -677,32 +759,16 @@ def _check_helm_version_for_deploy(all_releases: Sequence[StackRelease]) -> bool
         raise typer.Exit(1) from exc
 
 
-def _is_helm_v4_or_newer() -> bool:
-    """Detect whether the active Helm CLI is version 4 or newer."""
-    proc = runtime._run_cmd(
-        ["helm", "version", "--template", "{{.Version}}"], check=False, capture=True
-    )
-    if proc.returncode != 0 or not proc.stdout:
-        return False
-    ver_clean = proc.stdout.strip().lstrip("v")
-    try:
-        ver = Version(ver_clean)
-        return ver.major >= 4
-    except InvalidVersion:
-        return False
-
-
 def _build_helm_upgrade_cmd(
     release: StackRelease,
     helm_ctx: list[str],
     wait: bool,
     timeout: str,
-    is_v4: bool | None = None,
+    is_v4: bool,
 ) -> list[str]:
     """Construct helm upgrade --install command matching installed Helm capabilities."""
     helm_cmd = ["helm", "upgrade", "--install", "--take-ownership"]
-    v4 = _is_helm_v4_or_newer() if is_v4 is None else is_v4
-    if v4:
+    if is_v4:
         helm_cmd.append("--force-conflicts")
     helm_cmd.extend(
         [
@@ -858,28 +924,35 @@ def _delete_build(build: _PathBuild, kubectl_ctx: list[str]) -> None:
 
 def _install_single_release(
     release: StackRelease,
-    effective_context: str | None,
     helm_ctx: list[str],
     wait: bool,
     timeout: str,
+    *,
+    is_v4: bool,
+    pending: Mapping[tuple[str, str], str],
     unready_nodes: Sequence[str] = (),
-    is_v4: bool | None = None,
 ) -> None:
-    """Install or upgrade a single Helm release after recovering pending state if stuck."""
+    """Install or upgrade a single Helm release after recovering its pending state if stuck."""
     effective_wait = wait
     if wait and unready_nodes and release["name"] in CONST_HELM_DAEMONSET_RELEASES:
         print_warning(
             f"Cluster has unready nodes ({', '.join(unready_nodes)}). Skipping Helm '--wait' for DaemonSet release '{release['name']}'."
         )
         effective_wait = False
-    _recover_stuck_helm_release(
-        release["name"],
-        release["namespace"],
-        context=effective_context,
-    )
+    child_timeout = _helm_child_timeout_seconds(timeout)
+    status = pending.get((release["namespace"], release["name"]))
+    if status is not None:
+        _recover_stuck_helm_release(
+            release["name"],
+            release["namespace"],
+            status,
+            helm_ctx=helm_ctx,
+            timeout=timeout,
+            child_timeout=child_timeout,
+        )
     print_info(f"[bold]Installing {release['name']}...[/bold]", prefix=False)
     helm_cmd = _build_helm_upgrade_cmd(release, helm_ctx, effective_wait, timeout, is_v4=is_v4)
-    result = runtime._run_cmd(helm_cmd, check=False, capture=True)
+    result = runtime._run_cmd(helm_cmd, check=False, capture=True, timeout=child_timeout)
     if result.returncode != 0:
         err_details = (result.stderr or result.stdout or "").strip()
         print_error(f"Failed to install {release['name']}: {err_details}", prefix=False)
@@ -1716,7 +1789,15 @@ def deploy_stack(
     ] = True,
     timeout: Annotated[
         str,
-        typer.Option("--timeout", "-t", help="Timeout for Helm operations when waiting."),
+        typer.Option(
+            "--timeout",
+            "-t",
+            help=(
+                "Time to wait for each Helm operation, as a Go duration such as 90s, 10m or "
+                "1h30m. Refuses zero and a negative value."
+            ),
+            callback=_helm_timeout,
+        ),
     ] = "10m",
     port_forward: Annotated[
         bool,
@@ -1837,6 +1918,10 @@ def deploy_stack(
         # 5b. Verify Helm version requirement before Helm operations
         is_v4 = _check_helm_version_for_deploy(all_releases)
 
+        # 5c. Read the pending releases of each namespace before any Helm change, so a read that
+        # fails stops the run and each recovery command runs checked (#8519)
+        pending = _pending_helm_releases(all_releases, helm_ctx) if all_releases else {}
+
         # 6. Add Helm repos for selected stacks
         _deploy_helm_repos(selected_stacks)
 
@@ -1863,12 +1948,12 @@ def deploy_stack(
         for release in all_releases:
             _install_single_release(
                 release,
-                effective_context,
                 helm_ctx,
                 wait,
                 timeout,
-                unready_nodes=unready_nodes,
                 is_v4=is_v4,
+                pending=pending,
+                unready_nodes=unready_nodes,
             )
 
         # 9b. Apply post-Helm custom resources and kustomizations whose CRDs the charts installed

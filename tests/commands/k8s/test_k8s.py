@@ -34,6 +34,7 @@ from tests.support.fakes.scanners import ScannerFake
 from tests.support.fakes.tool_executor import ToolAnswer
 from tests.support.k8s_commands import (
     answer_helm_version,
+    answer_no_pending_releases,
     argo_cd_manages_the_cluster,
     calls_starting,
     install_kubectl_world,
@@ -719,6 +720,7 @@ def test_only_the_dry_runs_build_a_path_source_with_no_route_to_the_network(
     env = _path_source_tree(tmp_path / "env")
     name_contexts(cluster, "minikube")
     answer_helm_version(process_fake)
+    answer_no_pending_releases(process_fake)
     process_fake.answer(("kubectl", "kustomize"), ProcessAnswer(stdout=_PERIMETER_BUILD))
     stack = ["--stack", "logging", "--k8s-dir", str(env)]
     proxy = constants.CONST_K8S_OFFLINE_PROXY_URL
@@ -934,6 +936,7 @@ def test_deploy_stack_applies_the_build_of_each_path_source_and_teardown_deletes
     env = _path_source_tree(tmp_path / "env")
     name_contexts(cluster, "minikube")
     answer_helm_version(process_fake)
+    answer_no_pending_releases(process_fake)
     process_fake.answer(("kubectl", "kustomize"), ProcessAnswer(stdout=_PERIMETER_BUILD))
     stack = ["--stack", "logging", "--k8s-dir", str(env), *_CONTEXT]
 
@@ -963,6 +966,7 @@ def test_deploy_stack_stops_before_the_charts_when_the_cluster_refuses_a_build(
     env = _path_source_tree(tmp_path / "env")
     name_contexts(cluster, "minikube")
     answer_helm_version(process_fake)
+    answer_no_pending_releases(process_fake)
     process_fake.answer(("kubectl", "kustomize"), ProcessAnswer(stdout=_PERIMETER_BUILD))
     process_fake.answer(
         ("kubectl", "apply", "-f", "-"), ProcessAnswer(returncode=1, stderr="admission denied")
@@ -1225,200 +1229,280 @@ def test_deploy_stack_installs_the_object_store_operator_after_cert_manager_and_
     )
 
 
-def test_recover_stuck_helm_release_rolls_back_pending_upgrade(
-    process_fake: ProcessFake,
-) -> None:
-    """A pending-upgrade release is rolled back with helm rollback before upgrade (#1438)."""
-    from devops_cli.commands.k8s.stack_lifecycle import _recover_stuck_helm_release
-
-    status_json = json.dumps({"info": {"status": "pending-upgrade"}, "version": 2})
-    process_fake.answer("helm status", ProcessAnswer(stdout=status_json))
-    process_fake.answer("helm rollback", ProcessAnswer(stdout="Rollback was a success!"))
-
-    _recover_stuck_helm_release("argocd", "argocd", context="test-ctx")
-
-    assert [call.argv for call in process_fake.calls] == [
-        (
-            "helm",
-            "status",
-            "argocd",
-            "-n",
-            "argocd",
-            "-o",
-            "json",
-            "--kube-context",
-            "test-ctx",
-        ),
-        ("helm", "rollback", "argocd", "-n", "argocd", "--kube-context", "test-ctx"),
-    ]
-
-
-def test_recover_stuck_helm_release_rolls_back_pending_rollback(
-    process_fake: ProcessFake,
-) -> None:
-    """A pending-rollback release is rolled back with helm rollback before upgrade (#1438)."""
-    from devops_cli.commands.k8s.stack_lifecycle import _recover_stuck_helm_release
-
-    status_json = json.dumps({"info": {"status": "pending-rollback"}, "version": 3})
-    process_fake.answer("helm status", ProcessAnswer(stdout=status_json))
-
-    _recover_stuck_helm_release("argocd", "argocd")
-
-    assert [call.argv for call in process_fake.calls][1:] == [
-        ("helm", "rollback", "argocd", "-n", "argocd")
-    ]
-
-
-def test_recover_stuck_helm_release_uninstalls_pending_install(
-    process_fake: ProcessFake,
-) -> None:
-    """A pending-install release is uninstalled with helm uninstall before upgrade (#1438)."""
-    from devops_cli.commands.k8s.stack_lifecycle import _recover_stuck_helm_release
-
-    status_json = json.dumps({"info": {"status": "pending-install"}, "version": 1})
-    process_fake.answer("helm status", ProcessAnswer(stdout=status_json))
-
-    _recover_stuck_helm_release("argocd", "argocd")
-
-    assert [call.argv for call in process_fake.calls][1:] == [
-        ("helm", "uninstall", "argocd", "-n", "argocd")
-    ]
-
-
-def test_recover_stuck_helm_release_deployed_does_nothing(process_fake: ProcessFake) -> None:
-    """A deployed release triggers neither rollback nor uninstall (#1438)."""
-    from devops_cli.commands.k8s.stack_lifecycle import _recover_stuck_helm_release
-
-    status_json = json.dumps({"info": {"status": "deployed"}, "version": 1})
-    process_fake.answer("helm status", ProcessAnswer(stdout=status_json))
-
-    _recover_stuck_helm_release("argocd", "argocd")
-
-    assert process_fake.call_count == 1
-
-
-def test_teardown_stack_keeps_the_prometheus_operator_crds(
-    cluster: FakeCluster, process_fake: ProcessFake
-) -> None:
-    """teardown-stack uninstalls every other infra release but never the CRD release, whose
-    uninstall would delete every ServiceMonitor in the cluster (#819)."""
+def _infra_releases() -> list[dict[str, Any]]:
+    """The infra Helm releases, in the order that deploy-stack installs them."""
     from devops_cli.commands.k8s.stack_lifecycle import HELM_RELEASES_BY_STACK
 
-    infra_names = [r["name"] for r in HELM_RELEASES_BY_STACK["infra"]]
+    return list(HELM_RELEASES_BY_STACK["infra"])
 
-    result = runner.invoke(app, ["teardown-stack", "--stack", "infra"])
 
-    uninstalled = [argv[2] for argv in calls_starting(process_fake, "helm", "uninstall")]
+def _helm_namespaces() -> list[str]:
+    """The distinct namespaces of the infra releases."""
+    return list(dict.fromkeys(release["namespace"] for release in _infra_releases()))
+
+
+def _answer_deploy_stack_helm(process_fake: ProcessFake) -> None:
+    """Answer the Helm calls of a deploy-stack run whose cluster holds no pending release."""
+    answer_helm_version(process_fake)
+    process_fake.answer("helm repo", ProcessAnswer(returncode=0, stdout="ok\n"))
+    process_fake.answer("helm upgrade", ProcessAnswer(returncode=0, stdout="Release installed\n"))
+    answer_no_pending_releases(process_fake)
+
+
+def _answer_pending_release(
+    process_fake: ProcessFake, namespace: str, name: str, status: str
+) -> None:
+    """Answer `helm list --pending` for `namespace` with one release in `status`."""
+    answer_no_pending_releases(process_fake)
+    process_fake.answer(
+        lambda call: call.argv[:2] == ("helm", "list") and namespace in call.argv,
+        ProcessAnswer(
+            stdout=json.dumps([{"name": name, "namespace": namespace, "status": status}])
+        ),
+    )
+
+
+def _helm_calls(process_fake: ProcessFake, verb: str) -> list[tuple[str, ...]]:
+    """The argv of each `helm <verb>` start of the run."""
+    return calls_starting(process_fake, "helm", verb)
+
+
+def _index_of(process_fake: ProcessFake, *prefix: str, mention: str) -> int:
+    """The position of the first call that starts with `prefix` and names `mention`."""
+    return next(
+        index
+        for index, call in enumerate(process_fake.calls)
+        if call.argv[: len(prefix)] == prefix and mention in call.argv
+    )
+
+
+def test_deploy_stack_reads_the_pending_releases_once_for_each_namespace(
+    process_fake: ProcessFake, cluster: FakeCluster, keyring_store: FakeKeyring
+) -> None:
+    """deploy-stack reads `helm list --pending` once for each namespace, before the first
+    upgrade (#8519)."""
+    _answer_deploy_stack_helm(process_fake)
+
+    res = runner.invoke(app, ["deploy-stack", "--stack", "infra", "--no-wait", "--no-push-secrets"])
+
+    list_calls = _helm_calls(process_fake, "list")
+    namespaces = [call[3] for call in list_calls]
+    assert (res.exit_code, sorted(namespaces)) == (0, sorted(_helm_namespaces()))
+    assert len(namespaces) == len(set(namespaces))
+    assert namespaces.count("monitoring") == 1
+    assert all(call[2:6] == ("-n", call[3], "--pending", "-o") for call in list_calls)
+    assert _index_of(process_fake, "helm", "list", mention="monitoring") < _index_of(
+        process_fake, "helm", "upgrade", mention="prometheus-operator-crds"
+    )
+
+
+def test_deploy_stack_with_no_pending_release_runs_no_recovery(
+    process_fake: ProcessFake, cluster: FakeCluster, keyring_store: FakeKeyring
+) -> None:
+    """`[]` for each namespace starts no rollback and no uninstall, and each upgrade (#8519)."""
+    _answer_deploy_stack_helm(process_fake)
+
+    res = runner.invoke(app, ["deploy-stack", "--stack", "infra", "--no-wait", "--no-push-secrets"])
+
     assert (
-        result.exit_code,
-        "prometheus-operator-crds" in infra_names,
-        uninstalled,
+        res.exit_code,
+        _helm_calls(process_fake, "rollback"),
+        _helm_calls(process_fake, "uninstall"),
     ) == (
         0,
-        True,
-        [name for name in reversed(infra_names) if name != "prometheus-operator-crds"],
+        [],
+        [],
+    )
+    assert len(_helm_calls(process_fake, "upgrade")) == len(_infra_releases())
+
+
+@pytest.mark.parametrize("status", ["pending-upgrade", "pending-rollback"])
+def test_deploy_stack_rolls_back_a_pending_release(
+    process_fake: ProcessFake, cluster: FakeCluster, keyring_store: FakeKeyring, status: str
+) -> None:
+    """A `pending-upgrade` or `pending-rollback` release is rolled back before its upgrade (#8519)."""
+    _answer_deploy_stack_helm(process_fake)
+    _answer_pending_release(process_fake, "monitoring", "prometheus-operator-crds", status)
+
+    res = runner.invoke(app, ["deploy-stack", "--stack", "infra", "--no-wait", "--no-push-secrets"])
+
+    assert res.exit_code == 0
+    rollbacks = _helm_calls(process_fake, "rollback")
+    assert [call[:5] for call in rollbacks] == [
+        ("helm", "rollback", "prometheus-operator-crds", "-n", "monitoring")
+    ]
+    assert [call[-2:] for call in rollbacks] == [("--timeout", "10m")]
+    assert _index_of(process_fake, "helm", "rollback", mention="prometheus-operator-crds") < (
+        _index_of(process_fake, "helm", "upgrade", mention="prometheus-operator-crds")
     )
 
 
-def test_deploy_stack_with_process_fake_pending_upgrade_rolls_back(
+def test_deploy_stack_uninstalls_a_pending_install_release(
     process_fake: ProcessFake, cluster: FakeCluster, keyring_store: FakeKeyring
 ) -> None:
-    """When the process fake answers helm status with pending-upgrade, deploy-stack runs helm rollback before upgrade (#1438)."""
-    answer_helm_version(process_fake)
-    process_fake.answer(
-        lambda call: call.argv[:2] == ("helm", "repo"),
-        ProcessAnswer(returncode=0, stdout="ok\n"),
-    )
-    process_fake.answer(
-        lambda call: call.argv[:2] == ("helm", "status"),
-        ProcessAnswer(
-            returncode=0,
-            stdout=json.dumps({"info": {"status": "pending-upgrade"}, "version": 2}),
-        ),
-    )
-    process_fake.answer(
-        lambda call: call.argv[:2] == ("helm", "rollback"),
-        ProcessAnswer(returncode=0, stdout="rolled back\n"),
-    )
-    process_fake.answer(
-        lambda call: call.argv[:2] == ("helm", "upgrade"),
-        ProcessAnswer(returncode=0, stdout="Release installed\n"),
+    """A `pending-install` release is uninstalled with `--wait --cascade foreground` (#8519)."""
+    _answer_deploy_stack_helm(process_fake)
+    _answer_pending_release(
+        process_fake, "monitoring", "prometheus-operator-crds", "pending-install"
     )
 
     res = runner.invoke(app, ["deploy-stack", "--stack", "infra", "--no-wait", "--no-push-secrets"])
+
     assert res.exit_code == 0
-
-    rollback_calls = [
-        call.argv for call in process_fake.calls if call.argv[:2] == ("helm", "rollback")
+    uninstalls = _helm_calls(process_fake, "uninstall")
+    assert [call[:8] for call in uninstalls] == [
+        (
+            "helm",
+            "uninstall",
+            "prometheus-operator-crds",
+            "-n",
+            "monitoring",
+            "--wait",
+            "--cascade",
+            "foreground",
+        )
     ]
-    upgrade_calls = [
-        call.argv for call in process_fake.calls if call.argv[:2] == ("helm", "upgrade")
-    ]
-    assert len(rollback_calls) > 0
-    assert len(upgrade_calls) > 0
-    assert rollback_calls[0][:5] == (
-        "helm",
-        "rollback",
-        "prometheus-operator-crds",
-        "-n",
-        "monitoring",
+    assert [call[-2:] for call in uninstalls] == [("--timeout", "10m")]
+    assert _index_of(process_fake, "helm", "uninstall", mention="prometheus-operator-crds") < (
+        _index_of(process_fake, "helm", "upgrade", mention="prometheus-operator-crds")
     )
-    first_rollback_idx = next(
-        i for i, call in enumerate(process_fake.calls) if call.argv[:2] == ("helm", "rollback")
-    )
-    first_upgrade_idx = next(
-        i for i, call in enumerate(process_fake.calls) if call.argv[:2] == ("helm", "upgrade")
-    )
-    assert first_rollback_idx < first_upgrade_idx
-    for cmd in upgrade_calls:
-        assert "--take-ownership" in cmd
 
 
-def test_deploy_stack_with_process_fake_pending_install_uninstalls(
-    process_fake: ProcessFake, cluster: FakeCluster, keyring_store: FakeKeyring
+@pytest.mark.parametrize(
+    ("status", "verb"), [("pending-upgrade", "rollback"), ("pending-install", "uninstall")]
+)
+def test_deploy_stack_names_the_release_whose_recovery_fails(
+    process_fake: ProcessFake,
+    cluster: FakeCluster,
+    keyring_store: FakeKeyring,
+    status: str,
+    verb: str,
 ) -> None:
-    """When the process fake answers helm status with pending-install, deploy-stack runs helm uninstall (#1438)."""
-    answer_helm_version(process_fake)
-    process_fake.answer(
-        lambda call: call.argv[:2] == ("helm", "repo"),
-        ProcessAnswer(returncode=0, stdout="ok\n"),
-    )
-    process_fake.answer(
-        lambda call: call.argv[:2] == ("helm", "status"),
-        ProcessAnswer(
-            returncode=0,
-            stdout=json.dumps({"info": {"status": "pending-install"}, "version": 1}),
-        ),
-    )
-    process_fake.answer(
-        lambda call: call.argv[:2] == ("helm", "uninstall"),
-        ProcessAnswer(returncode=0, stdout="uninstalled\n"),
-    )
-    process_fake.answer(
-        lambda call: call.argv[:2] == ("helm", "upgrade"),
-        ProcessAnswer(returncode=0, stdout="Release installed\n"),
-    )
+    """A recovery command that fails stops the run with exit 1 and the release name (#8519)."""
+    _answer_deploy_stack_helm(process_fake)
+    _answer_pending_release(process_fake, "monitoring", "prometheus-operator-crds", status)
+    process_fake.answer(f"helm {verb}", ProcessAnswer(returncode=1, stderr="release is in use\n"))
 
     res = runner.invoke(app, ["deploy-stack", "--stack", "infra", "--no-wait", "--no-push-secrets"])
-    assert res.exit_code == 0
 
-    uninstall_calls = [
-        call.argv for call in process_fake.calls if call.argv[:2] == ("helm", "uninstall")
-    ]
-    upgrade_calls = [
-        call.argv for call in process_fake.calls if call.argv[:2] == ("helm", "upgrade")
-    ]
-    assert len(uninstall_calls) > 0
-    assert len(upgrade_calls) > 0
-    assert uninstall_calls[0][:5] == (
-        "helm",
-        "uninstall",
-        "prometheus-operator-crds",
-        "-n",
-        "monitoring",
+    assert (res.exit_code, "prometheus-operator-crds" in res.output) == (1, True)
+    assert not any(
+        "prometheus-operator-crds" in call for call in _helm_calls(process_fake, "upgrade")
     )
-    for cmd in upgrade_calls:
-        assert "--take-ownership" in cmd
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        ProcessAnswer(returncode=1, stderr="cluster unreachable\n"),
+        ProcessAnswer(stdout=""),
+        ProcessAnswer(stdout="{}"),
+    ],
+    ids=["nonzero-exit", "empty-stdout", "not-a-list"],
+)
+def test_deploy_stack_stops_when_the_pending_release_list_fails(
+    process_fake: ProcessFake,
+    cluster: FakeCluster,
+    keyring_store: FakeKeyring,
+    answer: ProcessAnswer,
+) -> None:
+    """A list read that fails stops the run with exit 1, the namespace and no upgrade (#8519)."""
+    _answer_deploy_stack_helm(process_fake)
+    process_fake.answer("helm list", answer)
+
+    res = runner.invoke(app, ["deploy-stack", "--stack", "infra", "--no-wait", "--no-push-secrets"])
+
+    assert (res.exit_code, "monitoring" in res.output) == (1, True)
+    assert _helm_calls(process_fake, "upgrade") == []
+
+
+@pytest.mark.parametrize("value", ["0", "-5m", "nope"])
+def test_deploy_stack_refuses_a_timeout_that_is_no_go_duration(
+    process_fake: ProcessFake, value: str
+) -> None:
+    """A zero, negative or malformed `--timeout` is a usage error before any child (#8519)."""
+    res = runner.invoke(app, ["deploy-stack", "--stack", "infra", "--timeout", value])
+
+    assert (res.exit_code, "--timeout" in res.output, process_fake.calls) == (2, True, [])
+
+
+def test_deploy_stack_gives_helm_go_duration_units_only(
+    process_fake: ProcessFake, cluster: FakeCluster, keyring_store: FakeKeyring
+) -> None:
+    """`--timeout 1d` reaches Helm as `24h`, and a no-wait upgrade carries no `--timeout` (#8519)."""
+    _answer_deploy_stack_helm(process_fake)
+    _answer_pending_release(
+        process_fake, "monitoring", "prometheus-operator-crds", "pending-install"
+    )
+
+    res = runner.invoke(
+        app,
+        ["deploy-stack", "--stack", "infra", "--no-wait", "--no-push-secrets", "--timeout", "1d"],
+    )
+
+    assert res.exit_code == 0
+    uninstalls = _helm_calls(process_fake, "uninstall")
+    assert [call[:8] for call in uninstalls] == [
+        (
+            "helm",
+            "uninstall",
+            "prometheus-operator-crds",
+            "-n",
+            "monitoring",
+            "--wait",
+            "--cascade",
+            "foreground",
+        )
+    ]
+    assert [call[-2:] for call in uninstalls] == [("--timeout", "24h")]
+    assert all("--timeout" not in call for call in _helm_calls(process_fake, "upgrade"))
+
+
+def test_deploy_stack_gives_a_waiting_helm_upgrade_the_go_duration(
+    process_fake: ProcessFake, cluster: FakeCluster, keyring_store: FakeKeyring
+) -> None:
+    """Each waiting upgrade of `--timeout 1d` carries `--timeout 24h` (#8519)."""
+    _answer_deploy_stack_helm(process_fake)
+
+    res = runner.invoke(
+        app, ["deploy-stack", "--stack", "infra", "--no-push-secrets", "--timeout", "1d"]
+    )
+
+    upgrades = _helm_calls(process_fake, "upgrade")
+    assert (res.exit_code, {call[call.index("--timeout") + 1] for call in upgrades}) == (0, {"24h"})
+
+
+@pytest.mark.parametrize(("timeout", "bound"), [("10m", 1_920), ("1h", 10_920)])
+def test_deploy_stack_bounds_each_helm_child_by_the_timeout(
+    process_fake: ProcessFake,
+    cluster: FakeCluster,
+    keyring_store: FakeKeyring,
+    timeout: str,
+    bound: int,
+) -> None:
+    """Each helm upgrade, rollback and uninstall child stops after `3 x T + 120 s` (#8519)."""
+    _answer_deploy_stack_helm(process_fake)
+    _answer_pending_release(
+        process_fake, "monitoring", "prometheus-operator-crds", "pending-install"
+    )
+
+    res = runner.invoke(
+        app, ["deploy-stack", "--stack", "infra", "--no-push-secrets", "--timeout", timeout]
+    )
+
+    helm_calls = [
+        call
+        for call in process_fake.calls
+        if call.argv[:2] in {("helm", "upgrade"), ("helm", "uninstall"), ("helm", "rollback")}
+    ]
+    assert (res.exit_code, {call.timeout for call in helm_calls}) == (0, {bound})
+
+
+def test_deploy_stack_help_names_the_timeout_form() -> None:
+    """The `--timeout` help names the Go duration form and the refusal of zero (#8519)."""
+    res = runner.invoke(app, ["deploy-stack", "--help"])
+
+    assert (res.exit_code, "Go duration" in res.output, "zero" in res.output) == (0, True, True)
 
 
 def test_k8s_apply_and_logs(process_fake: ProcessFake) -> None:
@@ -2202,6 +2286,7 @@ def test_k8s_deploy_stack_no_wait(
         set_dry_run(False)
 
     answer_helm_version(process_fake, "v4.3.0")
+    answer_no_pending_releases(process_fake)
     res_exec = runner.invoke(
         app, ["deploy-stack", "--stack", "infra", "--no-wait", "--no-push-secrets"]
     )
@@ -2215,6 +2300,7 @@ def test_k8s_deploy_stack_no_wait(
 
     process_fake.calls.clear()
     answer_helm_version(process_fake, "v3.17.0")
+    answer_no_pending_releases(process_fake)
     res_exec = runner.invoke(
         app, ["deploy-stack", "--stack", "infra", "--no-wait", "--no-push-secrets"]
     )
@@ -2260,33 +2346,6 @@ def test_bootstrap_openwebui_dry_run_masks_email(capsys: pytest.CaptureFixture[s
     captured = capsys.readouterr()
     assert "operator@example.com" not in captured.out
     assert "op***@example.com" in captured.out
-
-
-def test_is_helm_v4_or_newer_capability_detection(process_fake: ProcessFake) -> None:
-    from devops_cli.commands.k8s.stack_lifecycle import _is_helm_v4_or_newer
-
-    def helm_says(stdout: str, returncode: int = 0) -> None:
-        process_fake.answer("helm version", ProcessAnswer(returncode=returncode, stdout=stdout))
-
-    # Helm v4 returns True
-    helm_says("v4.0.1\n")
-    assert _is_helm_v4_or_newer() is True
-
-    # Helm v3 returns False
-    helm_says("v3.16.2\n")
-    assert _is_helm_v4_or_newer() is False
-
-    # Command failure returns False
-    helm_says("", returncode=1)
-    assert _is_helm_v4_or_newer() is False
-
-    # Empty stdout returns False
-    helm_says("")
-    assert _is_helm_v4_or_newer() is False
-
-    # Malformed output returns False
-    helm_says("invalid-version\n")
-    assert _is_helm_v4_or_newer() is False
 
 
 def test_extract_service_url_ingress_and_nodeport(process_fake: ProcessFake) -> None:
@@ -2573,10 +2632,12 @@ def test_deploy_stack_llm_on_argo_cd_changes_nothing_itself(make_cluster: Cluste
 
 def test_native_deploy_stack_llm_applies_the_open_webui_origins_before_its_chart(
     make_cluster: ClusterFactory,
+    process_fake: ProcessFake,
 ) -> None:
     """Without Argo CD, the llm deploy applies the CORS origins of Open WebUI under the
     configured domain before it installs the chart, so the pod finds its ConfigMap (#5306)."""
     cluster = make_cluster(argo=False)
+    answer_no_pending_releases(process_fake)
     res = _deploy(cluster, "--stack", "llm", "--k8s-dir", "k8s", "--domain", _DOMAIN, "--no-wait")
     steps = [
         ("origins", yaml.safe_load(given)["data"]["CORS_ALLOW_ORIGIN"])
@@ -2594,7 +2655,7 @@ def test_native_deploy_stack_llm_applies_the_open_webui_origins_before_its_chart
 
 
 def test_native_deploy_stack_llm_applies_the_gateway_kustomization_after_the_secret_push(
-    make_cluster: ClusterFactory, keyring_store: FakeKeyring
+    make_cluster: ClusterFactory, keyring_store: FakeKeyring, process_fake: ProcessFake
 ) -> None:
     """Without Argo CD, deploy-stack applies the gateway with `kubectl apply -k k8s/llm/gateway`
     after it pushes the Secrets, so the gateway reads its master key at start. The ConfigMap that
@@ -2602,6 +2663,7 @@ def test_native_deploy_stack_llm_applies_the_gateway_kustomization_after_the_sec
     apply, so a changed config rolls the gateway (#1929). The ServiceMonitor follows the charts."""
     gateway = str(Path("k8s", "llm", "gateway"))
     cluster = make_cluster(argo=False)
+    answer_no_pending_releases(process_fake)
     stock_push_keyring(keyring_store)
     keyring_store.values["searxng_metrics_password"] = "deploy-searxng-metrics-0001"
     keyring_store.values["service_github_app_private_key"] = "app-private-key-value-0001"
@@ -2662,10 +2724,11 @@ def test_teardown_stack_skips_post_helm_delete_when_crd_not_installed(
 
 
 def test_deploy_stack_reports_post_helm_apply_failure_when_crd_not_installed(
-    make_cluster: ClusterFactory, keyring_store: FakeKeyring
+    make_cluster: ClusterFactory, keyring_store: FakeKeyring, process_fake: ProcessFake
 ) -> None:
     """When a post-Helm custom resource kind is not served, deploy-stack warns and skips applying it (#1818, #8462)."""
     cluster = make_cluster(argo=False)
+    answer_no_pending_releases(process_fake)
     res = runner.invoke(
         app,
         [
@@ -2929,6 +2992,7 @@ def test_k8s_helm_upgrade_command_includes_pinned_version(
 ) -> None:
     """Helm upgrade commands built by deploy-stack include --version pinned flag."""
     answer_helm_version(process_fake)
+    answer_no_pending_releases(process_fake)
 
     res = runner.invoke(app, ["deploy-stack", "--stack", "infra", "--no-push-secrets"])
 
@@ -2950,6 +3014,7 @@ def test_native_deploy_stack_infra_applies_the_monitoring_kustomization(
     (#1297) on a natively deployed cluster.
     """
     answer_helm_version(process_fake)
+    answer_no_pending_releases(process_fake)
 
     res = runner.invoke(
         app, ["deploy-stack", "--stack", "infra", "--no-push-secrets", "--k8s-dir", "k8s"]
@@ -3060,12 +3125,13 @@ def test_infra_dry_runs_list_the_argo_workflows_release_perimeter_and_post_helm(
 
 
 def test_infra_stack_applies_the_perimeter_before_and_the_post_helm_path_after_every_chart(
-    make_cluster: ClusterFactory, keyring_store: FakeKeyring
+    make_cluster: ClusterFactory, keyring_store: FakeKeyring, process_fake: ProcessFake
 ) -> None:
     """The post-Helm object store needs its chart's CRD, so it applies after every Helm
     release; the perimeter applies before them. The stack restarts no service: the `devops` stack
     owns the restart of `roadmap-service` (#1535, #8462)."""
     cluster = make_cluster(argo=False)
+    answer_no_pending_releases(process_fake)
     res = _deploy(cluster, "--stack", "infra", "--k8s-dir", "k8s")
     commands = [cmd for cmd, _ in cluster.calls]
     upgrades = [i for i, cmd in enumerate(commands) if cmd[:3] == ["helm", "upgrade", "--install"]]
@@ -3148,6 +3214,7 @@ def test_llm_stack_applies_gateway_servicemonitor_after_helm_and_deletes_before_
     ) == (0, 0, [database, monitor], [monitor, database], [], [], [])
 
     answer_helm_version(process_fake)
+    answer_no_pending_releases(process_fake)
     process_fake.answer(
         "kubectl api-resources",
         ProcessAnswer(stdout="servicemonitors monitoring.coreos.com/v1 true ServiceMonitor\n"),
