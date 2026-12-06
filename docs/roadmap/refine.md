@@ -119,7 +119,7 @@ An item with open sub-issues or the label `type/epic` is a tracker. Its sub-issu
 
 A part of an item can be one that nobody can build or decide now. When the rest of the item is Ready, refine moves that part to new issues through intake. Each new issue starts with `Split from #<issue>.`. Refine names the new issues under `Moved to new items` in its section and records them as `refine.deferred`. Its event line names that part.
 
-An item that is too big for one pull request waits for a split. An agent files the parts that refine proposed under Fit as sub-issues with `devops roadmap intake`, and a second agent checks that the parts cover each acceptance criterion of the item ([Agent Steps](../../SECURITY.md#agent-steps)).
+An item that is too big for one pull request waits for a split. Before filing parts, an agent runs `devops roadmap refine --item <n> --confirm` first and files the parts of that round with `devops roadmap intake` (when `fits_one_pr` is `true`, it files no part), and a second agent checks that the parts cover each acceptance criterion of the item ([Agent Steps](../../SECURITY.md#agent-steps)).
 
 When a proposal has an empty `acceptance_criteria` list alongside an open `(a person decides)` question, refine records the person wait and posts the owner-question comment without failing `acceptance_criteria`. When an item cannot be built as written, the model returns `cannot_build` with a `reason` and `evidence` instead of a proposal: refine writes no proposal to the body, posts one comment with the reason and evidence, records `refine.next_step` as `person` and `refine.cannot_build` as `true`, waits with no retry until the body changes, and logs `result=cannot_build` (not `class=form_check`).
 

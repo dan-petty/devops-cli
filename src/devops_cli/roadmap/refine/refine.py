@@ -423,6 +423,12 @@ class RefinementProposal(BaseModel):
     block_paths: list[str] = Field(default_factory=list)
     deferred: list[DeferredPart] = Field(default_factory=list, max_length=_MAX_DEFERRED_PARTS)
 
+    @model_validator(mode="after")
+    def _split_requires_two_parts(self) -> Self:
+        if not self.fits_one_pr and len(self.split_offs) < 2:
+            raise ValueError("split_offs must hold at least 2 parts when fits_one_pr is false.")
+        return self
+
 
 class CannotBuild(BaseModel):
     """Structured reply returned when an item cannot be built as written, with no proposal (#7266)."""
@@ -2866,7 +2872,7 @@ def render_proposal_section(
     if proposal.fits_one_pr:
         lines.append("Fits in one pull request.")
     else:
-        lines.append(f"Needs splitting into {len(proposal.split_offs) or 2} items:")
+        lines.append(f"Needs splitting into {len(proposal.split_offs)} items:")
         for idx, so in enumerate(proposal.split_offs, start=1):
             lines.append(f"{idx}. {so.strip()}")
 

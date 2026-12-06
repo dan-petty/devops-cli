@@ -16,7 +16,7 @@ The reply sets either `proposal` or `cannot_build` (and sets the other to `null`
   - `options` is, for a `decision`, each option that you compared, at least 2, as an object with exactly three keys: `option`, a short name; `chosen`, `true` for the option that the answer takes, else `false`; and `reason`, why you chose or rejected it. It is an empty list for a `fact` or a `person` question.
   - `body_question` is the `number` of the body question that the answer answers, or `null`.
 - `fits_one_pr`: `true` when one pull request can deliver the whole change, else `false`.
-- `split_offs`: when `fits_one_pr` is `false`, one line for each item the change splits into; otherwise an empty list.
+- `split_offs`: when `fits_one_pr` is `false`, at least 2 lines, one for each item the change splits into; otherwise an empty list.
 - `suspected_block`: one line that names what outside this roadmap the work waits on, such as an upstream release or a date, or `null`. A design choice is never a suspected block: give it as a `decision`.
 - `dependencies`: the numbers of the issues this one needs done first, or an empty list.
 - `block_paths`: when `suspected_block` or `dependencies` is set and code in this repository causes the block, the paths of the files that hold that code, each a repository path such as `src/app.py` *(example)*; otherwise an empty list. A change to one of these files makes refine look at the issue again.
