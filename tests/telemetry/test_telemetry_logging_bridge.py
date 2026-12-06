@@ -295,3 +295,35 @@ def test_the_fallback_is_attached_when_the_bridge_is_already_on_the_logger(
     attach_otel_logging_handler(root)
 
     assert [type(h).__name__ for h in telemetry.handlers] == ["_TelemetryLastResortHandler"]
+
+
+def test_a_telemetry_warning_inside_job_lines_to_stderr_has_level_and_time(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Inside `job_lines_to_stderr`, telemetry last-resort warnings write JSON with level and time
+    (#8573), and `logging.lastResort` is restored afterward."""
+    import json
+
+    from devops_cli.roadmap.job_result import job_lines_to_stderr
+
+    before = logging.lastResort
+    _bridge_on_a_bare_root(monkeypatch)
+
+    with job_lines_to_stderr():
+        logging.getLogger("devops_cli.telemetry.tracer").warning("The OTel export queue is full")
+
+    (line,) = capsys.readouterr().err.splitlines()
+    record = json.loads(line)
+    assert (
+        logging.lastResort is before,
+        record["level"],
+        bool(record["time"]),
+        record["logger"],
+        record["message"],
+    ) == (
+        True,
+        "WARNING",
+        True,
+        "devops_cli.telemetry.tracer",
+        "The OTel export queue is full",
+    )
