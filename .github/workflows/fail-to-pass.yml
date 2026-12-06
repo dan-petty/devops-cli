@@ -4,10 +4,11 @@ name: Fail-to-Pass Test Replay
 # under src/ can make a test fail on base. Code is a .py file under src/ outside the knowledge
 # base; a prompt, a pin, a lockfile or other data under src/ is no code, and a test of it would
 # read a value (#6207). So the workflow runs for a pull request that changes source code, and its
-# job runs only for a fix title. `devops test fail-to-pass` reads the same
-# rule (`is_source_code`), so a local run agrees. A pull request that the filter skips gets no check run; a job that its condition skips
-# reports Success. Neither is a required check of main (ADR 0043), so neither blocks a merge
-# (#1879).
+# job runs only for a fix title. `devops test fail-to-pass` reads the same rule
+# (`is_source_code`), so a local run agrees. A change of comments or layout leaves the syntax tree
+# as it is, so the command passes it with no replay (#8858). A pull request that the filter skips
+# gets no check run; a job that its condition skips reports Success. Neither is a required check
+# of main (ADR 0043), so neither blocks a merge (#1879).
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]

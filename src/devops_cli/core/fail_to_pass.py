@@ -8,8 +8,10 @@ overlaid, and runs those test files with the current pytest (`-n 0`, `-p no:cach
 is reported as errored and the others still run. The run keeps the `addopts` of the tree, so a
 test that reads them passes as in a normal run, and `-n 0` stops only their xdist workers (#5599).
 A test that fails on base proves a change of code, so only a fix that changes source code
-(`is_source_code`: a `.py` file under `src/` outside the knowledge base) needs
-one; a fix that changes none passes with no replay (#6207). The workflow runs it only for a
+(`is_source_code`: a `.py` file under `src/` outside the knowledge base, whose syntax tree
+differs from the merge base) needs one. A change of comments or layout leaves the tree as it is, so
+no test can fail on base for it (#8858). A fix that changes no source code passes with no replay
+(#6207). The workflow runs it only for a
 fix pull request (#1879), so the command reads no title, label or body. A replay whose pytest
 was interrupted, stopped with an internal or usage error, or wrote no complete JUnit report
 could not run on base, and fails (#1669). A replay with a failure that the host path
@@ -30,6 +32,7 @@ test that proves the fix.
 
 from __future__ import annotations
 
+import ast
 import shutil
 import subprocess
 import sys
@@ -376,8 +379,41 @@ def changed_tests(root: Path, base: str, head: str = "HEAD") -> ChangedTests:
         merge_base=merge_base,
         test_files=tuple(path for path in paths if is_test_file(PurePosixPath(path))),
         support_files=tuple(path for path in paths if is_support_file(PurePosixPath(path))),
-        source_files=tuple(path for path in paths if is_source_code(PurePosixPath(path))),
+        source_files=tuple(
+            path
+            for path in paths
+            if is_source_code(PurePosixPath(path))
+            and _source_syntax_changed(root, merge_base, head, path)
+        ),
     )
+
+
+def _source_syntax_changed(root: Path, merge_base: str, head: str, path: str) -> bool:
+    """Whether the syntax tree of a source file differs between the merge base and the head.
+
+    A change of comments or layout leaves the tree as it is, so no test can fail on base for it
+    (#8858). A file that is new, or that does not parse, counts as changed (`_syntax_dump`).
+    The head `HEAD` is the working tree, as the diff of `changed_tests` reads it.
+    """
+    if head == "HEAD":
+        head_file = root / path
+        head_source = head_file.read_text(encoding="utf-8") if head_file.is_file() else None
+    else:
+        head_source = read_file_at_revision(root, head, path)
+    base_source = read_file_at_revision(root, merge_base, path) if head_source is not None else None
+    base_tree, head_tree = _syntax_dump(base_source), _syntax_dump(head_source)
+    return base_tree is None or head_tree is None or base_tree != head_tree
+
+
+def _syntax_dump(source: str | None) -> str | None:
+    """The dump of the whole syntax tree of `source`, or None when there is no source or it does
+    not parse. `parse_tests` is no fit here: it leaves out a `test_*` function in a block."""
+    if source is None:
+        return None
+    try:
+        return ast.dump(ast.parse(source))
+    except SyntaxError:
+        return None
 
 
 def _archive_to_dir(root: Path, archive_args: list[str], tar_path: Path, dest: Path) -> None:
@@ -476,6 +512,11 @@ CHANGED_TESTS_PLACEHOLDER = "<changed test files>"
 BLOB_PLACEHOLDER = "<blob of the changed test file>"
 CHANGED_SUPPORT_PLACEHOLDER = "<changed support file>"
 SUPPORT_BLOB_PLACEHOLDER = "<blob of the changed support file>"
+CHANGED_SOURCE_PLACEHOLDER = "<changed source file>"
+SOURCE_BLOB_PLACEHOLDER = "<blob of the changed source file>"
+SOURCE_READ = "a changed source file exists"
+EACH_SOURCE = "for each changed source file"
+HEAD_HOLDS = "the head holds it"
 SUPPORT_READ = "a changed support file exists"
 EACH_SUPPORT = "for each changed support file"
 UNCHANGED_CHECK = "a test that failed or errored on base is in a changed test file"
@@ -520,6 +561,23 @@ def plan_fail_to_pass(base: str, head: str = "HEAD") -> list[PlannedRequest]:
         )
     else:
         requests.append(git(untracked_tests_argv()))
+    # `_source_syntax_changed` reads the head from the working tree for `HEAD`, else from its
+    # revision, and the merge base only when the head holds the file.
+    if diff_head is not None:
+        requests += [
+            git(ls_tree_argv(diff_head, CHANGED_SOURCE_PLACEHOLDER), SOURCE_READ),
+            git(cat_file_argv(SOURCE_BLOB_PLACEHOLDER), both(SOURCE_READ, HEAD_HOLDS)),
+        ]
+    requests += [
+        git(
+            ls_tree_argv(MERGE_BASE_PLACEHOLDER, CHANGED_SOURCE_PLACEHOLDER),
+            both(SOURCE_READ, HEAD_HOLDS),
+        ),
+        git(
+            cat_file_argv(SOURCE_BLOB_PLACEHOLDER),
+            both(SOURCE_READ, HEAD_HOLDS, "the merge base holds it"),
+        ),
+    ]
     requests += [
         git(worktree_add_argv(tree, MERGE_BASE_PLACEHOLDER), replay),
         git(archive_argv(tmp / "tests.tar", tests_archive_args(head)), replay),
