@@ -133,13 +133,10 @@ def test_a_rule_with_no_band_leaves_the_case_to_the_model(tmp_path: Path, jev: J
     assert jev.asked == [["a", "b"]]
 
 
-def test_decide_and_adecide_answer_inside_a_running_event_loop(
-    tmp_path: Path, jev: JevFake
-) -> None:
-    """A caller that runs an event loop gets the decision of the model from either entry point:
-    `decide` sends on the portal of the process, and `adecide` awaits the same request on the loop
-    of the caller (#5272). Each path builds its own model, because the pooled client of a model
-    belongs to one loop (#4319)."""
+def test_decide_and_adecide_give_the_same_decision(tmp_path: Path, jev: JevFake) -> None:
+    """`decide` calls `Agent.run_sync` for a caller with no running loop, and `adecide` awaits the
+    same request on the loop of a caller (#5272). Each path builds its own model, because the
+    pooled client of a model belongs to one loop (#4319)."""
     point = _point(_cuts(tmp_path))
 
     async def drive() -> DecisionRecord:
@@ -280,11 +277,11 @@ def test_a_model_error_falls_back_and_names_the_error(
 
 
 def test_a_failed_request_gives_the_fallback_and_counts_its_class(
-    tmp_path: Path, jev: JevFake, otlp: FakeCollector
+    tmp_path: Path, jev: JevFake, otlp: FakeCollector, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A model that raises an error no class of `FAILED` names gives the fallback, and the failed
-    counter holds the class `other`. A request that the timeout ends counts the class `timeout`
-    (#5272)."""
+    counter holds the class `other`. A request that the timeout ends counts the class `timeout`,
+    and the log names the `RunTimedOut` error of pydantic-ai (#5272)."""
     jev.unreachable(RuntimeError("the decision model broke"))
 
     broken = _chain(_point(_cuts(tmp_path)), jev).decide({"text": "a plan"}, subject=7)
@@ -295,9 +292,13 @@ def test_a_failed_request_gives_the_fallback_and_counts_its_class(
     otlp.clear()
     jev.error = None
     jev.hold()
-    slow = _chain(_point(_cuts(tmp_path), timeout=0.01), jev).decide({"text": "a plan"}, subject=7)
+    with caplog.at_level(logging.WARNING):
+        slow = _chain(_point(_cuts(tmp_path), timeout=0.01), jev).decide(
+            {"text": "a plan"}, subject=7
+        )
 
     assert (slow.resolver, slow.band) == (Resolver.FALLBACK, None)
+    assert "RunTimedOut" in caplog.text
     assert otlp.points(FAILED_COUNTER) == [({"point": "demo.point", "error": "timeout"}, 1)]
 
 
