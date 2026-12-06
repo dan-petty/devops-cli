@@ -240,6 +240,61 @@ def test_webhook_refuses_unknown_installation_id_logs_it_and_starts_no_job(
     assert any("999" in rec.getMessage() for rec in caplog.records)
 
 
+def test_configured_app_with_empty_installation_ids_names_the_overrides_file(
+    config: Any,
+    github_api: GitHubApiFake,
+    monkeypatch: pytest.MonkeyPatch,
+    app_pem: str,
+) -> None:
+    """An empty owner map refuses the token with the setting and the cluster override (#8714)."""
+    config(
+        service={
+            "github_app": {
+                "app_id": 1001,
+                "installation_ids": {},
+                "slug": "devops-roadmap",
+            }
+        }
+    )
+    monkeypatch.setenv(CONST_GITHUB_APP_PRIVATE_KEY_ENV, app_pem)
+    reset_github_session()
+
+    with pytest.raises(ConfigurationError) as raised:
+        configured_app()
+
+    message = raised.value.message
+    assert (
+        "service.github_app.installation_ids" in message,
+        "DEVOPS_CLI_CONFIG_OVERRIDE" in message,
+        "devops-cli-config-overrides" in message,
+        github_api.requested,
+    ) == (True, True, True, [])
+
+
+def test_validate_service_mode_with_empty_installation_ids_names_the_overrides_file() -> None:
+    """An empty owner map refuses the Service start with the setting and the cluster override."""
+    settings = Settings(
+        service=ServiceConfig(
+            repos=["example-org/repo1"],
+            github_app=GitHubAppConfig(
+                app_id=1001,
+                installation_ids={},
+                slug="devops-roadmap",
+            ),
+        )
+    )
+
+    with pytest.raises(CliValidationError) as raised:
+        validate_service_mode(settings, raw_webhook_secret="secret-1", has_private_key=True)
+
+    message = raised.value.message
+    assert (
+        "service.github_app.installation_ids" in message,
+        "DEVOPS_CLI_CONFIG_OVERRIDE" in message,
+        "devops-cli-config-overrides" in message,
+    ) == (True, True, True)
+
+
 def test_validate_service_mode_requires_installation_id_for_every_repo_owner() -> None:
     """Service validation refuses startup if any repo owner lacks an installation ID entry."""
     settings = Settings(

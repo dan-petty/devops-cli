@@ -207,6 +207,24 @@ def test_an_override_file_merges_over_project_and_global_and_preserves_nested_de
     ) == ("override-model", 1200.0, 5)
 
 
+def test_an_override_owner_map_adds_its_one_owner_to_an_empty_base_map(
+    monkeypatch: pytest.MonkeyPatch,
+    config: Callable[..., Path],
+    tmp_path: Path,
+) -> None:
+    """The base ConfigMaps set an empty owner map, so the override names the only owner (#8714)."""
+    config(service={"github_app": {"installation_ids": {}}})
+    override = tmp_path / "overrides.yaml"
+    override.write_text(
+        "service:\n  github_app:\n    installation_ids:\n      example: 123456\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("DEVOPS_CLI_CONFIG_OVERRIDE", str(override))
+    reset_settings_cache()
+
+    assert load_settings().service.github_app.installation_ids == {"example": 123456}
+
+
 def test_an_override_file_with_invalid_value_names_the_override_file(
     monkeypatch: pytest.MonkeyPatch, config: Callable[..., Path], tmp_path: Path
 ) -> None:
