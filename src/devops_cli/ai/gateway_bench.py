@@ -74,7 +74,7 @@ def _get_text(url: str, timeout: float) -> tuple[int, str]:
     try:
         _validate_http_url(url)
         # The module runs as source in the gateway pod's python:3.14-slim container, which has no
-        # devops-cli package, so it cannot use devops_cli.http.entry (#792).
+        # devops-cli package, so it cannot use devops_cli.http.entry (#595).
         # ast-grep-ignore: net-raw-http-client
         with urllib.request.urlopen(url, timeout=timeout) as response:  # nosec B310 # _validate_http_url allows only http and https
             return response.status, response.read().decode("utf-8", "replace")
@@ -108,7 +108,7 @@ def _post_json(url: str, body: dict[str, Any], timeout: float) -> dict[str, Any]
         url, json.dumps(body).encode(), {"Content-Type": "application/json"}
     )
     # The module runs as source in the gateway pod's python:3.14-slim container, which has no
-    # devops-cli package, so it cannot use devops_cli.http.entry (#792).
+    # devops-cli package, so it cannot use devops_cli.http.entry (#595).
     # ast-grep-ignore: net-raw-http-client
     with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310 # _validate_http_url allows only http and https
         result: dict[str, Any] = json.load(response)

@@ -72,7 +72,7 @@ The exemption exists for `src/devops_cli/http/entry.py:122` `_build_client` and 
 
   ```python
   # The module runs as source in the gateway pod's python:3.14-slim container, which has no
-  # devops-cli package, so it cannot use devops_cli.http.entry (#792).
+  # devops-cli package, so it cannot use devops_cli.http.entry (#595).
   # ast-grep-ignore: net-raw-http-client
   with urllib.request.urlopen(url, timeout=timeout) as response:  # nosec B310 # _validate_http_url allows only http and https
   ```
