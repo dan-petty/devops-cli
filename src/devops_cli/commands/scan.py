@@ -878,7 +878,7 @@ def scan_report(
 
     results = global_scanner_registry.scan_all(target_abs, names=selected)
     report = build_report(results, target_abs, min_severity=min_severity)
-    ignore_report = evaluate_ignore_expiry(target_abs)
+    ignore_report = evaluate_ignore_expiry(target_abs, scanners=selected)
 
     if sarif is not None:
         write_sarif(report.findings, sarif, report.outcomes)

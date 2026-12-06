@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import tomllib
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -15,6 +16,13 @@ _WARNING_DAYS: Final[int] = 3
 _URGENT_DAYS: Final[int] = 1
 _ISSUE_PATTERN: Final[re.Pattern[str]] = re.compile(r"#\d+")
 _YAML_SECTIONS: Final[tuple[str, ...]] = ("misconfigurations", "vulnerabilities")
+# The ignore file of each scanner, beside its reader (#8749). A `<name>-ignore.yaml` file
+# belongs to the scanner `<name>` and needs no row.
+_IGNORE_FILE_SCANNERS: Final[tuple[tuple[str, str], ...]] = (
+    (".trivyignore.yaml", "trivy"),
+    ("osv-scanner.toml", "osv-scanner"),
+)
+_CUSTOM_IGNORE_SUFFIX: Final[str] = "-ignore.yaml"
 
 
 @dataclass(frozen=True)
@@ -173,38 +181,50 @@ def _read_osv_ignores(path: Path, today: date) -> list[IgnoreExpiryEntry]:
     return entries
 
 
+def _ignore_files(root: Path, scanners: Collection[str]) -> list[Path]:
+    """Each ignore file of `root` whose scanner is in `scanners`, in the order it is read."""
+    paths = [root / name for name, scanner in _IGNORE_FILE_SCANNERS if scanner in scanners]
+    paths.extend(
+        path
+        for path in sorted(root.glob(f"*{_CUSTOM_IGNORE_SUFFIX}"))
+        if path.name[: -len(_CUSTOM_IGNORE_SUFFIX)] in scanners
+    )
+    return [path for path in paths if path.is_file()]
+
+
+def _read_ignore_file(path: Path, today: date) -> list[IgnoreExpiryEntry]:
+    """Read expiring entries from one ignore file, choosing the parser by its suffix."""
+    match path.suffix:
+        case ".toml":
+            return _read_osv_ignores(path, today)
+        case _:
+            return _read_yaml_ignores(path, today)
+
+
 def collect_expiring_ignores(
-    target: Path, *, today: date | None = None
+    target: Path, *, scanners: Collection[str], today: date | None = None
 ) -> tuple[IgnoreExpiryEntry, ...]:
-    """Collect ignore entries ending within 3 UTC days or already ended."""
+    """Collect ignore entries of the scanners that run, ending within 3 UTC days or ended."""
     root = target.parent if target.is_file() else target
     if not root.is_dir():
         return ()
     ref_today = today if today is not None else datetime.now(UTC).date()
     entries: list[IgnoreExpiryEntry] = []
 
-    trivy_file = root / ".trivyignore.yaml"
-    yaml_files: list[Path] = []
-    if trivy_file.is_file():
-        yaml_files.append(trivy_file)
-    for path in sorted(root.glob("*-ignore.yaml")):
-        if path.is_file() and path != trivy_file:
-            yaml_files.append(path)
-
-    for yaml_path in yaml_files:
-        entries.extend(_read_yaml_ignores(yaml_path, ref_today))
-
-    osv_file = root / "osv-scanner.toml"
-    if osv_file.is_file():
-        entries.extend(_read_osv_ignores(osv_file, ref_today))
+    for path in _ignore_files(root, scanners):
+        entries.extend(_read_ignore_file(path, ref_today))
 
     entries.sort(key=lambda entry: (entry.expires_on, entry.finding_id, entry.source))
     return tuple(entries)
 
 
-def evaluate_ignore_expiry(target: Path, *, today: date | None = None) -> IgnoreExpiryReport:
-    """Evaluate expiring ignore entries and their exit status under `target`."""
-    return IgnoreExpiryReport(entries=collect_expiring_ignores(target, today=today))
+def evaluate_ignore_expiry(
+    target: Path, *, scanners: Collection[str], today: date | None = None
+) -> IgnoreExpiryReport:
+    """Evaluate expiring ignore entries of the scanners that run under `target`."""
+    return IgnoreExpiryReport(
+        entries=collect_expiring_ignores(target, scanners=scanners, today=today)
+    )
 
 
 __all__ = [
