@@ -9,5 +9,7 @@
 
 ## 2. Documents
 
-- [x] 2.1 Update `docs/roadmap/refine.md` and `roadmap-refine/deferred-parts` spec
-  - Verification: `$ uv run devops docs check`
+- [x] 2.1 Update `docs/roadmap/refine.md` and `roadmap-refine/deferred-parts` spec, and verify generated docs
+  - Verification: `$ uv run devops docs generate && uv run devops docs check`
+
+Pending a person: review the diff in tuicr (tuicr -r <base>..HEAD).

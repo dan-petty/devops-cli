@@ -230,7 +230,7 @@ from devops_cli.exceptions.roadmap import (
 )
 from devops_cli.exceptions.security import SecurityError
 from devops_cli.exceptions.validation import ValidationError
-from devops_cli.github.repo_ref import RepoRef, is_repository_name
+from devops_cli.github.repo_ref import RepoRef, is_repository_name, repo_ref_or_none
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.adr import Adr, adr_of, item_names_tool
 from devops_cli.roadmap.agent_run import ensure_agent_run_context
@@ -5453,7 +5453,7 @@ def _target_for_part(
     part: DeferredPart, *, item_repo: str, configured: Mapping[str, str]
 ) -> tuple[str | None, bool]:
     """Resolve `(target_repo, is_foreign)` for `part`, returning `(None, True)` when unconfigured."""
-    if not part.repository or RepoRef(part.repository) == RepoRef(item_repo):
+    if not part.repository or (item_repo and RepoRef(part.repository) == RepoRef(item_repo)):
         return item_repo, False
     key = RepoRef(part.repository).key
     if key not in configured:
@@ -5479,7 +5479,11 @@ def _plan_deferrals(
         (_joined(title), RepoRef(ref.repo).key if ref.repo else "")
         for ref, title in _recorded_deferrals(store, item, repo=repo)
     }
-    configured = {RepoRef(entry).key: entry for entry in load_settings().service.repos}
+    configured = {
+        ref.key: entry
+        for entry in load_settings().service.repos
+        if (ref := repo_ref_or_none(entry)) is not None
+    }
     parts: list[tuple[DeferredPart, str, bool]] = []
     for part in proposal.deferred:
         target_repo, is_foreign = _target_for_part(part, item_repo=repo, configured=configured)
@@ -6211,9 +6215,9 @@ def _file_deferrals(
     initial_count = len(refs)
     stores: dict[str, RoadmapStore] = {}
     for deferral in refined.deferred:
-        is_foreign = bool(deferral.part.repository) and RepoRef(
-            deferral.part.repository
-        ) != RepoRef(repo)
+        is_foreign = bool(deferral.part.repository) and (
+            not repo or RepoRef(deferral.part.repository) != RepoRef(repo)
+        )
         target_repo = deferral.part.repository if is_foreign else repo
         target_store = (
             _deferred_store_for(store, target_repo, item_repo=repo, cache=stores)

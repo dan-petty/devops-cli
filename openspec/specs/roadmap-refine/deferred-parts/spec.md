@@ -81,7 +81,7 @@ When a deferred part names a repository absent from `service.repos`, intake has 
 - **THEN** the item stays New, the next step is `person`, its detail names the part title, and no issue is filed
 
 ### Requirement: A deferred part is filed once
-The request to the proposal model SHALL carry `deferred_issues`: the number and title of each issue in the `refine.deferred` record of the item. Refine SHALL drop a deferred part whose title equals, with the white space joined, the title of a recorded issue. When a round files only some parts, refine SHALL record their numbers, SHALL write no section and no status, and SHALL log a warning that names the item.
+The request to the proposal model SHALL carry `deferred_issues`: the number, optional `repository` (for cross-repository parts), and title of each issue in the `refine.deferred` record of the item. Refine SHALL drop a deferred part whose title equals, with the white space joined, the title of a recorded issue in the same target repository. When a round files only some parts, refine SHALL record their references, SHALL write no section and no status, and SHALL log a warning that names the item.
 
 #### Scenario: A part filed in an earlier round
 - **WHEN** the job record holds `refine.deferred` `21` for an item, issue 21 has the title `Decide the storage` and the model defers a part with that title again

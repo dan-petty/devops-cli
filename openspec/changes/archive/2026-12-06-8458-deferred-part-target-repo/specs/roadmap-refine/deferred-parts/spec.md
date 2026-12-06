@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: The refine reply can defer a part of the item
-The refine reply SHALL accept `deferred`: at most 3 parts with non-empty `title`, `problem`, `why_deferred`, non-empty `acceptance_criteria`, and an optional `repository` in `<owner>/<name>` form (empty means the item repository).
+The refine reply SHALL accept the key `deferred`: a list of at most 3 parts, each with a non-empty `title`, `problem`, `why_deferred`, non-empty `acceptance_criteria` list (`ReplyText`), and an optional `repository` in `<owner>/<name>` form (empty means the item repository). The key SHALL default to an empty list. The reply SHALL be refused when a part has another key (including `body`), when any required field is empty, or when the list holds more than 3 parts.
 
 #### Scenario: A reply with two parts
 - **WHEN** a reply gives `deferred` with two parts, each with `title`, `problem`, `why_deferred`, and `acceptance_criteria`
@@ -17,16 +17,20 @@ The refine reply SHALL accept `deferred`: at most 3 parts with non-empty `title`
 - **WHEN** a reply gives `deferred` with four parts
 - **THEN** the reply fails validation
 
+#### Scenario: A reply with the legacy body key
+- **WHEN** a reply gives a deferred part holding `title` and `body`
+- **THEN** validation fails with `extra_forbidden` at `deferred.0.body`
+
 #### Scenario: A reply without the key
 - **WHEN** a reply gives no `deferred`
 - **THEN** the proposal holds no part, and the round behaves as it did before
 
 ### Requirement: Refine files each deferred part through intake when it sets the item Ready
-Refine SHALL plan and file each deferred part against its target repository when `service.repos` holds another named repository, using `Split from #<issue>.` in the item repository and `Split from <owner>/<name>#<n>.` in another repository.
+When refine plans an item Ready with deferred parts, it SHALL build an intake plan per part against its target repository, with no `source`, and `--confirm` SHALL file the parts before writing the section or status. Each body SHALL start with the link to the item (`Split from #<issue>.` or `Split from <owner>/<name>#<n>.`), followed by `## Problem`, `## Why deferred`, and `## Acceptance criteria` headings. Refine SHALL file no part unless Ready, and SHALL set no milestone.
 
 #### Scenario: Two parts on a Ready item
-- **WHEN** a round with `--confirm` refines a New item whose proposal holds two own-repository deferred parts
-- **THEN** two issues exist in the item repository starting with `Split from #<issue>.`, and the item is Ready
+- **WHEN** a round with `--confirm` refines a New item whose proposal is complete and holds two own-repository deferred parts, and intake places both
+- **THEN** two issues exist in the item repository with the part titles, their bodies hold `Split from #<issue>.`, `## Problem`, `## Why deferred`, and `## Acceptance criteria` headings with dash-prefixed criterion lines, and the item is Ready
 
 #### Scenario: Cross-repository target in `service.repos`
 - **WHEN** a deferred part names another repository held by `service.repos`
@@ -61,3 +65,14 @@ When a deferred part names a repository absent from `service.repos`, intake has 
 #### Scenario: Intake skips a part
 - **WHEN** a complete proposal holds a deferred part and the intake model gives no usable proposal for it
 - **THEN** the item stays New, the next step is `person`, its detail names the part title, and no issue is filed
+
+### Requirement: A deferred part is filed once
+The request to the proposal model SHALL carry `deferred_issues`: the number, optional `repository` (for cross-repository parts), and title of each issue in the `refine.deferred` record of the item. Refine SHALL drop a deferred part whose title equals, with the white space joined, the title of a recorded issue in the same target repository. When a round files only some parts, refine SHALL record their references, SHALL write no section and no status, and SHALL log a warning that names the item.
+
+#### Scenario: A part filed in an earlier round
+- **WHEN** the job record holds `refine.deferred` `21` for an item, issue 21 has the title `Decide the storage` and the model defers a part with that title again
+- **THEN** the intake plan holds no candidate for it and the request held `deferred_issues` with issue 21
+
+#### Scenario: A write fails for the second part
+- **WHEN** the store refuses the creation of the second of two parts
+- **THEN** the job record holds the number of the first issue as `refine.deferred`, the body and Status of the item are as they were, and a warning names the item

@@ -768,3 +768,89 @@ def test_deferred_docs_state_target_repository_rule() -> None:
     assert "target repository" in refine_doc.lower() or "service.repos" in refine_doc
     assert "target repository" in spec_doc.lower()
     assert "service.repos" in spec_doc
+
+
+def test_deferred_part_rejects_placeholder_repository_and_treats_own_repo_as_local(
+    store: _Store,
+    git_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(ValidationError) as raised:
+        DeferredPart(
+            title="feat(infra): placeholder repo",
+            problem="Details.",
+            why_deferred="Blocked on external repo.",
+            acceptance_criteria=["Target repo is valid."],
+            repository="TBD",
+        )
+    assert raised.value.errors()[0]["loc"] == ("repository",)
+
+    monkeypatch.setattr(refine_module, "load_settings", lambda: Settings(service={"repos": []}))
+    own_part = DeferredPart(
+        title="feat(roadmap): own repo part",
+        problem="Needs follow-up in own repo.",
+        why_deferred="Separate scope.",
+        acceptance_criteria=["Follow-up lands."],
+        repository="Example/Roadmap",
+    )
+    proposal = _PROPOSAL.model_copy(update={"deferred": [own_part]})
+
+    plan = _plan(store, git_repo, proposal=proposal)
+    applied = apply_refine(store, plan)
+
+    filed = [issue for issue in store.issues() if issue.number != 1]
+    assert (
+        applied.readied_count,
+        len(filed),
+        filed[0].body.splitlines()[0],
+        _record(store, 1, RefineRecordKey.DEFERRED),
+        f"### Moved to new items\n#{filed[0].number}\n" in store.read_issue_body(1),
+    ) == (1, 1, "Split from #1.", str(filed[0].number), True)
+
+
+def test_deferred_mixed_batch_with_unconfigured_repo_files_nothing(
+    store: _Store,
+    git_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    configured_repo = "Dan-Petty/Homelab"
+    unconfigured_repo = "dan-petty/other"
+    monkeypatch.setattr(
+        refine_module,
+        "load_settings",
+        lambda: Settings(service={"repos": [REPO, configured_repo]}),
+    )
+    intake_calls: list[str] = []
+    monkeypatch.setattr(
+        refine_module,
+        "plan_intake",
+        lambda *args, **kwargs: intake_calls.append(kwargs.get("repo", "")),
+    )
+    first = DeferredPart(
+        title="feat(infra): configured part",
+        problem="Needs homelab change.",
+        why_deferred="Owned by homelab.",
+        acceptance_criteria=["Homelab updated."],
+        repository="dan-petty/homelab",
+    )
+    second = DeferredPart(
+        title="feat(infra): unconfigured part",
+        problem="Needs other change.",
+        why_deferred="Owned by other repo.",
+        acceptance_criteria=["Other updated."],
+        repository=unconfigured_repo,
+    )
+    proposal = _PROPOSAL.model_copy(update={"deferred": [first, second]})
+    intake = _Intake()
+
+    plan = _plan(store, git_repo, proposal=proposal, intake=intake)
+
+    (refined,) = plan.refined_items
+    assert (
+        refined.is_ready,
+        refined.next_step,
+        refined.deferred,
+        intake.titles,
+        intake_calls,
+        any(unconfigured_repo in d and second.title in d for d in refined.step_details),
+    ) == (False, NextStep.PERSON, (), [], [], True)
