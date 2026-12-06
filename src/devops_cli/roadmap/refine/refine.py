@@ -167,8 +167,9 @@ from devops_cli.ai.client.models import (
     StructuredOutputValidationError,
 )
 from devops_cli.ai.context_budget import count_tokens, truncate_to_token_limit
+from devops_cli.ai.page_text import PageText
 from devops_cli.ai.task_loader import load_task_prompt
-from devops_cli.ai.web_search import first_configured_provider
+from devops_cli.ai.web_search import first_configured_provider, normalize_url
 from devops_cli.config.commands import BIN_GIT
 from devops_cli.config.constants import (
     CONST_AGENTS_MD_FILENAME,
@@ -181,6 +182,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_P1_PRIORITY,
     CONST_ROADMAP_P2_PRIORITY,
     CONST_ROADMAP_P3_PRIORITY,
+    CONST_ROADMAP_PAGE_FETCH_MAX,
     CONST_ROADMAP_REFINE_COMMENT_CAP_WINDOW_HOURS,
     CONST_ROADMAP_REFINE_COMMENT_MARKER,
     CONST_ROADMAP_REFINE_CONTEXT_MAX_TOKENS,
@@ -1789,9 +1791,17 @@ def _block_paths(cited: Sequence[str], source: Path, sha: str) -> list[str]:
     return kept
 
 
+def _url_allowed(url: str, allowed_urls: set[str]) -> bool:
+    """Whether `url` matches a verified URL in `allowed_urls` modulo trailing slash (#8470)."""
+    if url in allowed_urls:
+        return True
+    normalized = normalize_url(url)
+    return any(normalize_url(candidate) == normalized for candidate in allowed_urls)
+
+
 def _is_valid_source(src: str, allowed_urls: set[str], source: Path, sha: str) -> bool:
-    if src in allowed_urls or urlsplit(src).scheme in {"http", "https"}:
-        return src in allowed_urls
+    if _url_allowed(src, allowed_urls) or urlsplit(src).scheme in {"http", "https"}:
+        return _url_allowed(src, allowed_urls)
     match = _CITED_PATH_RE.match(src.strip())
     if not match:
         return False
@@ -2648,7 +2658,9 @@ def _neutralized(match: re.Match[str], allowed_urls: set[str], fence: Callable[[
     """
     raw = match[0]
     link = raw.rstrip(_TRAILING_PUNCTUATION)
-    if link in allowed_urls and not _BACKTICK_BEFORE_SPACE_RE.match(match.string, match.end()):
+    if _url_allowed(link, allowed_urls) and not _BACKTICK_BEFORE_SPACE_RE.match(
+        match.string, match.end()
+    ):
         return raw
     ticks = fence()
     return f"{ticks}{link}{ticks}{raw[len(link) :]}"
@@ -2736,7 +2748,7 @@ def sanitize_text(text: str, allowed_urls: set[str], *, escape_tags: bool = True
     # 4. Process markdown links outside code
     def _link_sub(m: re.Match[str]) -> str:
         label, url = m.group(1), m.group(2)
-        if url in allowed_urls:
+        if _url_allowed(url, allowed_urls):
             return f"[{label}]({url})"
         ticks = _fence()
         return f"{label} ({ticks}{url}{ticks})"
@@ -4464,6 +4476,37 @@ def _cannot_build_refined(
     )
 
 
+def _fetch_cited_body_urls(
+    proposal: RefinementProposal,
+    body_pages: PageFetch | None,
+    allowed_urls: set[str],
+    source: Path,
+    sha: str,
+    *,
+    attempted: set[str],
+) -> None:
+    """Fetch named body URLs cited by unverified `fact` answers before marking `(missing verified
+    source)`, up to `CONST_ROADMAP_PAGE_FETCH_MAX` using a separate `PageFetch` budget (#8470)."""
+    if body_pages is None:
+        return
+    for qa in proposal.key_questions:
+        if qa.kind != "fact" or any(
+            _is_valid_source(s, allowed_urls, source, sha) for s in qa.sources
+        ):
+            continue
+        for src in qa.sources:
+            key = normalize_url(src.strip())
+            if key not in body_pages.named or _url_allowed(src, allowed_urls) or key in attempted:
+                continue
+            if body_pages.fetches >= CONST_ROADMAP_PAGE_FETCH_MAX:
+                return
+            attempted.add(key)
+            outcome = body_pages.page_of(src)
+            if isinstance(outcome, PageText):
+                allowed_urls.add(outcome.source_url)
+                break
+
+
 def _validate_and_investigate(
     item: Item,
     repo: str,
@@ -4495,6 +4538,13 @@ def _validate_and_investigate(
     from devops_cli.roadmap.agent_run import tool_counts_by_run
 
     allowed_urls: set[str] = set(alert_urls)
+    body_pages = (
+        PageFetch(TOOLSET_REFINE, named=named_urls(item.title, current_body)) if web.fetch else None
+    )
+    attempted_body_urls: set[str] = set()
+    _fetch_cited_body_urls(
+        raw_proposal, body_pages, allowed_urls, source, sha, attempted=attempted_body_urls
+    )
     proposal, open_questions = validate_proposal(
         raw_proposal,
         current_body,
@@ -4515,6 +4565,7 @@ def _validate_and_investigate(
         sha=sha,
         web=web.on,
         pages=pages,
+        allowed_urls=set(allowed_urls),
         research=research_ask(pages, TOOLSET_REFINE),
     )
     stopped: InvestigationStopped | None = None
@@ -4538,6 +4589,9 @@ def _validate_and_investigate(
             revised_cannot_build = revised
         else:
             allowed_urls = tools.allowed_urls | alert_urls
+            _fetch_cited_body_urls(
+                revised, body_pages, allowed_urls, source, sha, attempted=attempted_body_urls
+            )
             proposal, open_questions = validate_proposal(
                 revised,
                 current_body,
