@@ -779,6 +779,28 @@ def test_a_worktree_whose_path_is_not_utf8_checks_itself(
     ) == (latin1.resolve(), False, workspace_with_worktrees.main.resolve())
 
 
+def test_standalone_project_under_linked_worktree_does_not_read_parent_git_file(
+    workspace_with_worktrees: Workspace,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify a standalone repository inside a linked worktree (such as `mutants/`) resolves to
+    itself without opening the enclosing worktree's `.git` pointer (#7905)."""
+    from devops_cli.core import repo as core_repo
+
+    standalone = workspace_with_worktrees.outside / "mutants"
+    (standalone / ".git").mkdir(parents=True)
+    (standalone / "pyproject.toml").write_text('[project]\nname = "mutants"\n', encoding="utf-8")
+
+    def fail_if_parent_checked(path: Path) -> Path:
+        if path.resolve() == workspace_with_worktrees.outside.resolve():
+            raise AssertionError(f"Unexpected _own_common_dir call on enclosing worktree {path}")
+        return path / ".git"
+
+    monkeypatch.setattr(core_repo, "_own_common_dir", fail_if_parent_checked)
+
+    assert find_top_level_repo_root(standalone) == standalone.resolve()
+
+
 def test_core_repo_gitignore_and_files(tmp_path: Path, git_fake: GitFake) -> None:
     """Verify gitignore parsing and listing repo files."""
     (tmp_path / ".git").mkdir(exist_ok=True)

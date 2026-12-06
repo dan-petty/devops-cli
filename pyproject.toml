@@ -492,8 +492,9 @@ output = ".data/coverage.json"
 # not a nested file.
 [tool.mutmut]
 source_paths = ["src/devops_cli"]
-# Appended after addopts, so `-n 0` overrides `-n logical`: mutmut runs the tests in its process.
-pytest_add_cli_args = ["-n", "0"]
+# Appended after addopts: `-n 0` overrides `-n logical` (mutmut runs each mutant in its process) and
+# `--snapshot-warn-unused` keeps `--collect-only` / subset runs from failing on unused syrupy snapshots.
+pytest_add_cli_args = ["-n", "0", "--snapshot-warn-unused"]
 # The suite runs from mutants/, whose src holds mutmut's generated code, which holds no git
 # checkout and no .venv. A test is left out only when it reads src as data (it sees the generated
 # code, or scans the 475 MB tree), relies on git tracking the checkout, or relies on its .venv:
@@ -503,22 +504,40 @@ pytest_add_cli_args_test_selection = [
     "--ignore=tests/invariants/test_architectural_invariants.py",
     "--ignore=tests/core/test_public_export_surface.py",
     "--ignore=tests/docs/test_docs.py",
+    "--ignore=tests/docs/test_docs_knowledge_base_argv.py",
     "--ignore=tests/docs/test_docs_source_argv_collector.py",
     "--ignore=tests/ai/test_ai_task_loader.py",
+    "--ignore=tests/roadmap/test_roadmap_run_adapter_imports.py",
     "--deselect=tests/output/test_output.py::test_rich_imports_confined_to_output_submodule",
     # The caller it records is mutmut's trampoline, generated code between the test and the span.
     "--deselect=tests/telemetry/test_telemetry.py::test_span_caller_location_and_runtime_attributes",
+    # The caller it records in `code.function` is mutmut's trampoline wrapper, not `_delegate`.
+    "--ignore=tests/commands/test_failed_command_record.py",
     # Parses Python source files under src to verify that mock attribute probes do not exist.
     "--deselect=tests/invariants/test_source_tree.py::test_no_mock_attribute_probes_in_src",
     # Parses source files under src to verify leveled print prefixes.
     "--deselect=tests/output/test_output.py::test_leveled_print_calls_do_not_duplicate_level_prefixes",
     # Parses gateway_bench.py source which in mutants holds mutmut trampoline imports.
     "--deselect=tests/ai/test_ai_gateway_tune.py::TestBench::test_gateway_bench_imports_only_standard_library",
+    # Tokenizes all mutated source files in src/ (475 MB).
+    "--deselect=tests/ai/rag/test_semantic_chunking.py::test_python_source_line_coverage_meets_thresholds",
+    # Parses ASTs of all mutated source files in src/ (475 MB) and reads git HEAD.
+    "--deselect=tests/ai/test_project_digest.py::test_the_digest_lists_each_module_each_import_edge_and_each_decision_record",
+    "--deselect=tests/ai/test_project_digest.py::test_the_digest_hashes_its_sections_and_names_the_commit_it_was_given",
+    "--deselect=tests/ai/test_project_digest.py::test_the_project_digest_tool_and_the_index_section_name_the_same_sections",
+    # Scans mutated source strings in plans.py and flags generated mutmut variants.
+    "--deselect=tests/commands/test_k8s_bootstrap_mattermost.py::test_source_scan_finds_no_unfiltered_pod_list_first_item_lookup",
     # mutmut trampolines wrap methods and fail runtime protocol checks.
     "--deselect=tests/commands/test_valkey.py::TestValkeyClientDestination::test_valkey_protocol_is_satisfied_by_valkey_client",
     # git tracking of the checkout
     "--deselect=tests/ai/test_run_store.py::test_a_record_names_its_setup_and_subject_by_content",
     "--deselect=tests/ai/client/test_url_credential_masking.py::test_no_forbidden_constructs_remain",
+    "--deselect=tests/docs/test_docs_inventory.py::test_gitattributes_marks_only_generated_markdown_files",
+    "--deselect=tests/k8s/test_cluster_secret_source.py::test_only_product_valkey_rows_remain",
+    "--deselect=tests/roadmap/split/test_roadmap_split.py::test_split_row_due_predicate_in_due_table_and_docs",
+    "--deselect=tests/commands/test_roadmap_eval_resolve.py::test_eval_resolve_replay_writes_score_and_passes",
+    "--deselect=tests/roadmap/test_roadmap_resolve_eval.py::test_gold_sources_exist_at_base_commit_and_missing_quote_fails",
+    "--deselect=tests/roadmap/test_roadmap_resolve_eval.py::test_scorer_writes_gold_score_and_enforces_bar",
     # Without the checkout's git origin it fetches the pull request's head from GitHub.
     "--deselect=tests/commands/test_review_scope.py::test_the_pr_command_reviews_against_the_pr_head",
     # Needs the full git history of the checkout (git log --follow).
@@ -537,8 +556,6 @@ pytest_add_cli_args_test_selection = [
     "--deselect=tests/roadmap/stage/test_roadmap_stage_class_claim.py::test_class_sources_reads_a_class_with_no_base",
     # Reads model fields from historical commit of the checkout.
     "--deselect=tests/roadmap/stage/test_roadmap_stage_models.py::test_model_fields_reads_module_and_fields",
-    # Reads skill files from .kilocode which is not copied into mutants/.
-    "--ignore=tests/invariants/test_skills.py",
     # Resolves relative links across markdown files not copied into mutants/.
     "--deselect=tests/invariants/test_agents_md.py::test_every_relative_link_in_the_test_conventions_and_their_pointers_resolves",
     # Reads zensical.toml and .nav.yml which are not copied into mutants/.
@@ -575,14 +592,13 @@ pytest_add_cli_args_test_selection = [
     "--deselect=tests/sandbox/test_host_sandbox.py::test_every_allowlisted_criteria_binary_resolves_inside_the_sandbox_mounts",
 ]
 also_copy = [
-    ".agents", ".claude/skills", ".devcontainer", ".devops", ".dockerignore", ".editorconfig",
-    ".gh-dash.yml", ".gitattributes",
-    ".github", ".gitignore", ".mcp.json", "kilo.jsonc", ".pre-commit-config.yaml", ".python-version",
-    ".tuicrignore",
-    "AGENTS.md", "ARCHITECTURE.md", "CHANGELOG.md", "CLAUDE.md", "CONTEXT.md",
-    "CONTRIBUTING.md", "Dockerfile", "LICENSE", "README.md", "RELEASE_CYCLE.md", "SECURITY.md",
-    "config.example.yaml", "design", "docs", "k8s", "openspec", "release-please-config.json", "tf",
-    "GEMINI.md",
+    ".agents", ".ast-grep", ".claude/skills", ".claude/settings.json", ".devcontainer", ".devops",
+    ".dockerignore", ".editorconfig", ".gh-dash.yml", ".gitattributes", ".github", ".gitignore",
+    ".kilocode", ".mcp.json", "kilo.jsonc", ".pre-commit-config.yaml", ".python-version",
+    ".tuicrignore", "AGENTS.md", "ARCHITECTURE.md", "CLAUDE.md", "CHANGELOG.md", "CONTEXT.md",
+    "CONTRIBUTING.md", "Dockerfile", "GEMINI.md", "LICENSE", "Makefile", "README.md",
+    "RELEASE_CYCLE.md", "SECURITY.md", "config.example.yaml", "design", "docs", "k8s", "openspec",
+    "package-lock.json", "release-please-config.json", "tf",
 ]
 
 [tool.uv]

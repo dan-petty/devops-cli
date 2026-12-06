@@ -1408,3 +1408,82 @@ def test_a_test_that_leaves_sys_path_changed_fails_at_teardown_naming_the_entrie
         "test_restores_its_entry left" in stdout,
         "test_sees_the_entry_of_the_fixture left" in stdout,
     ) == (True, True, True, True, True, True, False, False)
+
+
+def test_session_host_path_and_program_guards_restore_on_teardown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Session-scoped `refuse_host_paths` and `refuse_real_programs` restore globals when a
+    pytest session exits so in-process callers (such as mutmut after `pytest.main`) can open
+    files and run commands in the root checkout (#7905)."""
+    import builtins
+    import io
+    import subprocess
+
+    import tests.conftest as root_conftest
+
+    orig_open = builtins.open
+    orig_io_open = io.open
+    orig_popen = subprocess.Popen.__init__
+
+    def fake_open(*args: object, **kwargs: object) -> object:
+        return orig_open(*args, **kwargs)  # type: ignore[arg-type]
+
+    def fake_io_open(*args: object, **kwargs: object) -> object:
+        return orig_io_open(*args, **kwargs)  # type: ignore[arg-type]
+
+    def fake_popen(self: object, *args: object, **kwargs: object) -> None:
+        return orig_popen(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(root_conftest, "_HOST_PATH_GUARD_INSTALLED", False)
+    monkeypatch.setattr(root_conftest, "_PROCESS_GUARD_INSTALLED", False)
+    monkeypatch.setattr(builtins, "open", fake_open)
+    monkeypatch.setattr(io, "open", fake_io_open)
+    monkeypatch.setattr(subprocess.Popen, "__init__", fake_popen)
+
+    host_gen = iter(root_conftest.refuse_host_paths.__wrapped__() or ())
+    next(host_gen, None)
+    assert builtins.open is not fake_open
+    for _ in host_gen:
+        pass
+
+    assert builtins.open is fake_open
+    assert io.open is fake_io_open
+    assert root_conftest._HOST_PATH_GUARD_INSTALLED is False
+
+    prog_gen = iter(root_conftest.refuse_real_programs.__wrapped__() or ())
+    next(prog_gen, None)
+    assert subprocess.Popen.__init__ is not fake_popen
+    for _ in prog_gen:
+        pass
+
+    assert subprocess.Popen.__init__ is fake_popen
+    assert root_conftest._PROCESS_GUARD_INSTALLED is False
+
+
+def test_isolate_tempdir_restores_tempfile_tempdir_when_test_monkeypatches_it(
+    tmp_path: Path,
+) -> None:
+    """Test-level `monkeypatch.setattr(tempfile, 'tempdir', ...)` must not leak across teardown."""
+    import tempfile
+
+    import tests.conftest as root_conftest
+
+    custom = tmp_path / "custom"
+    custom.mkdir()
+    fresh_mp = pytest.MonkeyPatch()
+    outer_tempdir = tempfile.tempdir
+    sentinel = str(tmp_path / "sentinel")
+    tempfile.tempdir = sentinel
+    try:
+        gen = iter(root_conftest.isolate_tempdir.__wrapped__(tmp_path, fresh_mp))
+        next(gen)
+        fresh_mp.setattr(tempfile, "tempdir", str(custom))
+
+        for _ in gen:
+            pass
+        fresh_mp.undo()
+
+        assert tempfile.tempdir == sentinel
+    finally:
+        tempfile.tempdir = outer_tempdir

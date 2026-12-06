@@ -28,10 +28,13 @@ STATUS_CELLS = [
 ]
 
 
+STATUS_CELL_IDS = [case[0].replace("✓", "ok") for case in STATUS_CELLS]
+
+
 @pytest.mark.parametrize(
     ("status", "expected_cell", "status_kind"),
     STATUS_CELLS,
-    ids=[case[0] for case in STATUS_CELLS],
+    ids=STATUS_CELL_IDS,
 )
 def test_the_network_table_colors_a_status_by_its_risk(
     status: str, expected_cell: str, status_kind: SecurityStatus | None
@@ -50,3 +53,8 @@ def test_the_network_table_colors_a_status_by_its_risk(
 
     assert len(table.rows) == 1, f"No row returned for status '{status}'"
     assert table.rows[0][3] == expected_cell
+
+
+def test_network_table_color_param_ids_stay_ascii_across_sessions() -> None:
+    """Explicit parametrize id lists stay ASCII so repeated in-process pytest.main runs match."""
+    assert all(case_id.isascii() for case_id in STATUS_CELL_IDS)
