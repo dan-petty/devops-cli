@@ -300,6 +300,17 @@ class K8sErrorMessages:
         "The product base of devops-cli is not at {path}. Run the command in a checkout of "
         "devops-cli, or give {option} with its k8s/devops folder."
     )
+    helm_pending_read_failed: str = (
+        "Cannot read the pending Helm releases in namespace '{namespace}': {detail}"
+    )
+    helm_recovery_failed: str = (
+        "Helm release '{release}' in namespace '{namespace}' is still pending and its recovery "
+        "command failed: {detail}"
+    )
+    helm_timeout_invalid: str = (
+        "The value '{value}' of --timeout is not a Go duration of more than zero, such as 90s, "
+        "10m or 1h30m"
+    )
 
 
 @dataclass(frozen=True)

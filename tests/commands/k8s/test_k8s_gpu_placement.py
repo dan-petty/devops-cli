@@ -25,6 +25,7 @@ from devops_cli.config.constants import (
 from devops_cli.k8s.gpu_placement import ollama_tiers, placement_warnings
 from tests.support.fakes.kubernetes import FakeCluster
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
+from tests.support.k8s_commands import answer_no_pending_releases
 
 
 def _node(name: str, labels: dict[str, str] | None = None, gpus: str | None = None) -> dict:
@@ -60,6 +61,7 @@ def _deploy(
         lambda call: call.argv[:2] == ("helm", "version"),
         ProcessAnswer(returncode=0, stdout="v3.17.0\n"),
     )
+    answer_no_pending_releases(process_fake)
     if argo:
         cluster.custom_objects.objects[("argoproj.io", "v1alpha1", "applications")] = [
             {"metadata": {"name": "cluster", "namespace": "argocd"}}
@@ -278,6 +280,7 @@ def test_other_stacks_do_not_read_the_nodes_for_placement(
         lambda call: call.argv[:2] == ("helm", "version"),
         ProcessAnswer(returncode=0, stdout="v3.17.0\n"),
     )
+    answer_no_pending_releases(process_fake)
     cluster.custom_objects.objects[("argoproj.io", "v1alpha1", "applications")] = [
         {"metadata": {"name": "cluster", "namespace": "argocd"}}
     ]

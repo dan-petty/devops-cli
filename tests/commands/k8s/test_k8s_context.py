@@ -14,6 +14,7 @@ from tests.support.fakes.kubernetes import FakeCluster
 from tests.support.fakes.process import ProcessFake
 from tests.support.k8s_commands import (
     answer_helm_version,
+    answer_no_pending_releases,
     calls_starting,
     install_kubectl_world,
     minikube_running,
@@ -382,6 +383,7 @@ def test_deploy_and_teardown_stack_use_effective_context(
     monkeypatch.setenv("DEVOPS_CLI_K8S_CONTEXT", effective)
     name_contexts(cluster, effective)
     answer_helm_version(process_fake)
+    answer_no_pending_releases(process_fake)
     manifest_dir = tmp_path / "k8s"
     manifest_dir.mkdir()
     write_chart_applications(manifest_dir, "infra")

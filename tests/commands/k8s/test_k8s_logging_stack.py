@@ -18,7 +18,7 @@ from devops_cli.dry_run import set_dry_run
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.kubernetes import FakeCluster
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
-from tests.support.k8s_commands import answer_helm_version
+from tests.support.k8s_commands import answer_helm_version, answer_no_pending_releases
 
 runner = CliRunner()
 
@@ -183,10 +183,7 @@ def test_deploy_stack_dry_run_lists_the_helm_commands_that_the_real_run_starts(
         lambda call: call.argv[:2] == ("helm", "repo"),
         ProcessAnswer(returncode=0, stdout="ok\n"),
     )
-    process_fake.answer(
-        lambda call: call.argv[:2] == ("helm", "status"),
-        ProcessAnswer(returncode=1, stdout="not found\n"),
-    )
+    answer_no_pending_releases(process_fake)
     process_fake.answer(
         lambda call: call.argv[:2] == ("helm", "upgrade"),
         ProcessAnswer(returncode=0, stdout="Release installed\n"),
@@ -263,6 +260,7 @@ def test_deploy_logging_stack_live(
 ) -> None:
     """Verify deploy-stack --stack logging execution."""
     answer_helm_version(process_fake)
+    answer_no_pending_releases(process_fake)
     argv = ["deploy-stack", "--stack", "logging", "--no-push-secrets", "--k8s-dir", str(env_tree)]
 
     result = runner.invoke(app, argv)

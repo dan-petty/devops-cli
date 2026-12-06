@@ -202,6 +202,11 @@ def answer_helm_version(process_fake: ProcessFake, version: str = "v3.17.0") -> 
     process_fake.answer("helm version", ProcessAnswer(stdout=f"{version}\n"))
 
 
+def answer_no_pending_releases(process_fake: ProcessFake) -> None:
+    """Make `helm list --pending` report no pending release, as Helm does for `[]`."""
+    process_fake.answer("helm list", ProcessAnswer(stdout="[]"))
+
+
 def minikube_starts_on_demand(process_fake: ProcessFake) -> None:
     """Make `minikube status` report a stopped host until a `minikube start` has run."""
 
