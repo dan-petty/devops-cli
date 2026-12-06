@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.304.1](https://github.com/dan-petty/devops-cli/compare/v0.304.0...v0.304.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **roadmap:** route live proofs to agent criteria ([#8455](https://github.com/dan-petty/devops-cli/issues/8455)) ([#8781](https://github.com/dan-petty/devops-cli/issues/8781)) ([7790576](https://github.com/dan-petty/devops-cli/commit/77905768cd411aad657173f115d72adc21353314))
+
 ## [0.304.0](https://github.com/dan-petty/devops-cli/compare/v0.303.0...v0.304.0) (2026-12-06)
 
 
