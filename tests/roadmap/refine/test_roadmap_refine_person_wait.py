@@ -635,3 +635,76 @@ def test_person_wait_ignores_cross_repo_pr_link_and_wakes_on_own_qualified_ref(
     model_fake.answer(READY)
     resumed = plan_refine(store, repo=REPO, source=git_repo)
     assert [r.item.number for r in resumed.refined_items] == [qualified_waiting]
+
+
+def test_cross_repo_service_issue_close_wakes_person_wait_and_unconfigured_repo_sends_no_request(
+    git_repo: Path,
+    store: InMemoryRoadmapStore,
+    model_fake: ModelFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Qualified `owner/name#<n>` in `service.repos` is stored in `refine.wait_refs` and wakes
+    when that issue closes after `refine.read_at`; repositories outside `service.repos` end no
+    wait and receive zero store requests (#8448)."""
+    from devops_cli.roadmap.stores.store import install_roadmap_store, reset_roadmap_store
+
+    service_other = "dan-petty/homelab"
+    outside_repo = "other/external"
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", f'["{REPO}", "{service_other}"]')
+    other_store = InMemoryRoadmapStore(repo=service_other)
+    other_store.seed_visibility(is_private=True)
+    other_issue = seed_item(other_store, "In Progress", "P1-High")
+    outside_opened: list[str] = []
+
+    def fake_store(repo_name: str, **_kwargs: Any) -> Any:
+        if repo_name == service_other:
+            return other_store
+        outside_opened.append(repo_name)
+        raise AssertionError(f"unexpected store access for {repo_name}")
+
+    store.seed_visibility(is_private=True)
+    waiting_service = seed_person_wait(
+        store,
+        f"Blocked on {service_other}#{other_issue} and PR #5240 "
+        f"(https://github.com/ansible/ansible-lint/pull/5240).",
+    )
+    waiting_outside = seed_person_wait(store, f"Blocked on {outside_repo}#99 before continuing.")
+
+    install_roadmap_store(fake_store)
+    try:
+        refine_round(store, git_repo)
+        assert require_item(store, waiting_service).job_record.get(RefineRecordKey.WAIT_REFS) == (
+            f"{service_other}#{other_issue}"
+        )
+        assert (
+            require_item(store, waiting_outside).job_record.get(RefineRecordKey.WAIT_REFS) is None
+        )
+
+        still_waiting = plan_refine(store, repo=REPO, source=git_repo)
+        assert (still_waiting.refined_items, outside_opened) == ([], [])
+
+        other_store.as_actor("alice").close_by_hand(other_issue, CloseReason.COMPLETED)
+        model_fake.answer(READY)
+        resumed = plan_refine(store, repo=REPO, source=git_repo)
+        assert ([r.item.number for r in resumed.refined_items], outside_opened) == (
+            [waiting_service],
+            [],
+        )
+    finally:
+        reset_roadmap_store()
+
+
+def test_wait_refs_caps_own_and_cross_repo_issues_together(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`CONST_ROADMAP_REFINE_MAX_WAIT_CHECKS` counts own and `service.repos` issues together
+    while still skipping bare numbers matching a cross-repository link (#7379, #8448)."""
+    service_other = "dan-petty/homelab"
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", f'["{REPO}", "{service_other}"]')
+    refs = _wait_refs(
+        f"Wait for #1, {service_other}#2, #3, {service_other}#4, #5, {service_other}#6, "
+        f"and PR #99 (https://github.com/{service_other}/pull/99).",
+        999,
+        repo=REPO,
+    )
+    assert refs == f"#1,{service_other}#2,#3,{service_other}#4,#5"
