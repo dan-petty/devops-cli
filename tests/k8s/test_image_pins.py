@@ -97,15 +97,67 @@ spec:
 """
 
 
+def _read_kustomize_resources(directory: Path) -> list[str]:
+    """Read the YAML manifests listed by `kustomization.yaml` in `directory` recursively."""
+    kustomization = yaml.safe_load((directory / "kustomization.yaml").read_text(encoding="utf-8"))
+    out: list[str] = []
+    for name in kustomization["resources"]:
+        target = (directory / name).resolve()
+        if (target / "kustomization.yaml").is_file():
+            out.extend(_read_kustomize_resources(target))
+        elif target.is_dir():
+            out.extend(
+                path.read_text(encoding="utf-8")
+                for path in sorted(target.iterdir())
+                if path.is_file() and path.suffix.lower() in {".yaml", ".yml"}
+            )
+        else:
+            out.append(target.read_text(encoding="utf-8"))
+    return out
+
+
+def _apply_fake_image_overrides(node: Any, overrides: dict[str, dict[str, str]]) -> Any:
+    """Apply kustomize `images` entries to `image` fields in YAML structures."""
+    if isinstance(node, list):
+        return [_apply_fake_image_overrides(item, overrides) for item in node]
+    if isinstance(node, dict):
+        updated: dict[Any, Any] = {}
+        for key, value in node.items():
+            if key == "image" and isinstance(value, str):
+                base_name = value.partition("@")[0]
+                last_slash = base_name.rfind("/")
+                colon = base_name.rfind(":")
+                if colon > last_slash:
+                    base_name = base_name[:colon]
+                spec = overrides.get(base_name)
+                if spec is not None:
+                    new_name = spec.get("newName") or spec["name"]
+                    tag = f":{spec['newTag']}" if spec.get("newTag") else ""
+                    digest = f"@{spec['digest']}" if spec.get("digest") else ""
+                    updated[key] = f"{new_name}{tag}{digest}"
+                    continue
+            updated[key] = _apply_fake_image_overrides(value, overrides)
+        return updated
+    return node
+
+
 def _kustomize(call: ProcessCall) -> ProcessAnswer:
     """`kubectl kustomize <directory>` prints each resource that the kustomization of the directory
-    lists, as one YAML stream."""
+    lists, applying any `images` overrides, as one YAML stream."""
     directory = Path(call.argv[2])
     kustomization = yaml.safe_load((directory / "kustomization.yaml").read_text(encoding="utf-8"))
-    resources = [
-        (directory / name).read_text(encoding="utf-8") for name in kustomization["resources"]
+    resources = _read_kustomize_resources(directory)
+    images = kustomization.get("images") or []
+    if not images:
+        return ProcessAnswer(stdout="---\n".join(resources))
+    overrides = {str(entry["name"]): entry for entry in images}
+    docs = [
+        _apply_fake_image_overrides(doc, overrides)
+        for text in resources
+        for doc in yaml.safe_load_all(text)
+        if doc is not None
     ]
-    return ProcessAnswer(stdout="---\n".join(resources))
+    return ProcessAnswer(stdout=yaml.safe_dump_all(docs, sort_keys=False))
 
 
 @pytest.fixture(autouse=True)
@@ -2082,3 +2134,43 @@ def test_the_namespace_function_image_names_a_digest() -> None:
     from devops_cli.k8s import image_pins as image_pins_module
 
     assert names_digest(image_pins_module._SET_NAMESPACE_IMAGE)
+
+
+def test_a_path_source_applies_kustomize_images_of_its_application(tmp_path: Path) -> None:
+    """A path Application's `kustomize.images` overrides run before the pins check (#8543)."""
+    digest = "sha256:" + "a" * 64
+    pinned = f"example.com/app:v1@{digest}"
+    apps = tmp_path / "k8s" / "argocd" / "apps"
+    apps.mkdir(parents=True)
+    (apps / "web.yaml").write_text(
+        "apiVersion: argoproj.io/v1alpha1\n"
+        "kind: Application\n"
+        "metadata:\n"
+        "  name: web\n"
+        "  namespace: argocd\n"
+        "spec:\n"
+        "  project: default\n"
+        "  source:\n"
+        "    repoURL: https://github.com/example/repo\n"
+        "    path: k8s/web\n"
+        "    kustomize:\n"
+        "      images:\n"
+        f"        - example.com/app={pinned}\n"
+        "  destination:\n"
+        "    namespace: web\n",
+        encoding="utf-8",
+    )
+    web = tmp_path / "k8s" / "web"
+    web.mkdir(parents=True)
+    (web / "kustomization.yaml").write_text("resources:\n- deployment.yaml\n", encoding="utf-8")
+    (web / "deployment.yaml").write_text(
+        "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n"
+        "  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n"
+        "      labels:\n        app: web\n    spec:\n      containers:\n"
+        "        - name: app\n          image: example.com/app:placeholder\n",
+        encoding="utf-8",
+    )
+
+    pins = collect_image_pins(_env(tmp_path))
+
+    assert (pins.pinned, pins.latest, pins.unpinned) == ({pinned: ("web",)}, {}, {})

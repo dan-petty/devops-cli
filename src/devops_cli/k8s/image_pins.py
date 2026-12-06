@@ -759,7 +759,10 @@ def _write_application_sources(
             folder = path_source_folder(trees, source)
             if folder is None:
                 continue
-            rendered = build_manifest_path(folder)
+            maybe_rendered = render_path_source(trees, source)
+            if maybe_rendered is None:
+                continue
+            rendered = maybe_rendered
             if destination is not None:
                 if is_kustomization(folder):
                     rendered = _kustomize_stream(rendered, builds / f"{name}-{index}", destination)
