@@ -627,6 +627,37 @@ def test_read_owner_decisions_uses_repo_root_when_installed_outside_src_tree(
     assert read_owner_decisions() == decisions
 
 
+@pytest.mark.parametrize(
+    ("security_text", "agents_text"),
+    [
+        (None, None),
+        ("## Other\n\nNo agent steps here.\n", "## Other\n\nNo rules here.\n"),
+        (
+            "## Agent Steps\n\nLead rule.\n",
+            "## Rules for every task\n\n1. One issue, one pull request.\n",
+        ),
+    ],
+    ids=["files-missing", "headings-missing", "no-only-a-person-paragraph"],
+)
+def test_read_owner_decisions_returns_no_source_decision_for_a_missing_source(
+    tmp_path: Path, security_text: str | None, agents_text: str | None
+) -> None:
+    """A missing file, a missing heading or a missing `Only a person` paragraph adds no decision
+    from that source (#8545)."""
+    security_path = tmp_path / "SECURITY.md"
+    agents_path = tmp_path / "AGENTS.md"
+    if security_text is not None:
+        security_path.write_text(security_text, encoding="utf-8")
+    if agents_text is not None:
+        agents_path.write_text(agents_text, encoding="utf-8")
+
+    decisions = read_owner_decisions(security_path=security_path, agents_path=agents_path)
+
+    assert not any(d.source.startswith("AGENTS.md") for d in decisions)
+    expected_security = ["Lead rule."] if security_text and "Lead rule." in security_text else []
+    assert [d.quote for d in decisions] == expected_security
+
+
 def test_read_owner_decisions_reads_repository_security_and_agents() -> None:
     """Default `read_owner_decisions()` indexes the repository's SECURITY.md and AGENTS.md (#8545)."""
     decisions = read_owner_decisions()
