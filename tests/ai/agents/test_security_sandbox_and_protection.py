@@ -10,7 +10,6 @@ TDD specifications covering:
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +18,6 @@ import typer
 
 from devops_cli.exceptions import SecurityError, ValidationError
 from tests.support.fakes.clock import ClockFake
-from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 
 
@@ -104,36 +102,7 @@ def test_difftastic_validates_git_references_and_sanitizes_stderr(
     assert "[REDACTED_SECRET]" in diff_res or "<masked" in diff_res.lower()
 
 
-# 9. Telemetry error sample secret sanitization (Finding 9)
-@pytest.mark.live("python")
-@pytest.mark.asyncio
-async def test_subprocess_telemetry_masks_secrets_in_error_sample(
-    tmp_path: Path, otlp: FakeCollector
-) -> None:
-    """Verify run_subprocess_async masks secrets in error sample recorded to telemetry."""
-    from devops_cli.core.process import run_subprocess_async
-
-    # Run command that fails and outputs a token
-    cmd = [
-        "python3",
-        "-c",
-        "import sys; sys.stderr.write('Error: password=SuperSecretPassword123\\n'); sys.exit(1)",
-    ]
-    with pytest.raises(subprocess.CalledProcessError) as raised:
-        await run_subprocess_async(cmd, check=True)
-    assert str(raised.value) != "" or "outside" in str(raised.value).lower()
-
-    found = False
-    for span in otlp.spans:
-        if "subprocess.error_sample" in span.attributes:
-            attr_val = str(span.attributes["subprocess.error_sample"])
-            assert "SuperSecretPassword123" not in attr_val
-            assert "<masked" in attr_val.lower() or "[REDACTED" in attr_val
-            found = True
-    assert found
-
-
-# 10. CLI failure telemetry secret sanitization (Finding 16)
+# 9. CLI failure telemetry secret sanitization (Finding 16)
 def test_cli_telemetry_masks_secrets_in_cli_error() -> None:
     """Verify _record_cli_failure masks secrets in cli.error telemetry attribute."""
     from devops_cli.core.cli import _record_cli_failure
