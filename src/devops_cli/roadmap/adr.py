@@ -8,8 +8,12 @@ them. The check keeps the number, the title of the first level-1 heading, the fr
 `Considered Options` section: each ADR of the project records there the tools it chose and the
 tools it rejected, and a whole ADR holds many times the tokens of its options. Only an ADR in force
 reaches the check: one that is accepted, or has no status, and that no ADR supersedes. A repository
-with no `docs/adr/` has no ADR, and that is no error. A front matter that does not validate stops
-the read with an error that names the file.
+with no `docs/adr/` has no ADR, and that is no error. `adr_of` reads the front matter of this
+repository strictly, and a front matter that does not validate stops that read with an error that
+names the file. `read_adrs` reads the record of another repository leniently: it drops a key that
+the model does not define, takes `decision-makers` as a text or a list, matches the status without
+case and keeps a date of month precision with no date. A record whose front matter is still not
+valid is left out, with a warning that names it.
 
 `names` is the test of the check whether a text names a tool. The check applies it to the title and
 the body of an item, and to the text of an ADR. `rejects` is the test whether an ADR rejects a tool:
@@ -21,7 +25,7 @@ from __future__ import annotations
 import datetime
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import PurePosixPath
@@ -135,6 +139,17 @@ class AdrFrontMatter(BaseModel):
     kind: Literal["tool"] | None = None
 
 
+# The front matter keys that `AdrFrontMatter` defines, by field name and by alias: the lenient
+# read drops every other key, and a key that the model gains adds itself here.
+_FRONT_MATTER_KEYS = frozenset(AdrFrontMatter.model_fields) | frozenset(
+    info.alias for info in AdrFrontMatter.model_fields.values() if info.alias
+)
+# The text of each `AdrStatus` member: the lenient read matches it without case.
+_STATUS_BY_TEXT = {status.value: status for status in AdrStatus}
+# The status of the MADR 4.0.0 template, which names the successor: `superseded by ADR-NNNN`.
+_SUPERSEDED_BY_STATUS = re.compile(r"superseded\s+by\s+ADR-\d{4}", re.IGNORECASE)
+
+
 @dataclass(frozen=True)
 class Adr:
     """What the check keeps of one ADR: its number, its title, its `Considered Options` section
@@ -173,6 +188,61 @@ def number_of(path: str) -> int | None:
     return int(found["number"]) if found else None
 
 
+def _status_of(value: Any) -> AdrStatus | None:
+    """The status that the front matter value `value` names: a value of `AdrStatus` without case,
+    `superseded by ADR-NNNN` as superseded, and any other value as proposed, which is not in
+    force. A value of None stays no status."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    found = _STATUS_BY_TEXT.get(text.casefold())
+    if found is not None:
+        return found
+    return AdrStatus.SUPERSEDED if _SUPERSEDED_BY_STATUS.fullmatch(text) else AdrStatus.PROPOSED
+
+
+def _date_of(value: Any) -> datetime.date | None:
+    """The date that the front matter value `value` states, or None when it is not a full ISO
+    date. No day is invented for a date of month precision."""
+    if isinstance(value, datetime.date):
+        return value
+    try:
+        return datetime.date.fromisoformat(str(value).strip())
+    except ValueError:
+        return None
+
+
+def _people_of(value: Any) -> Any:
+    """The people that the front matter value `value` names: a text is one person, and a list is
+    one person for each value. Any other value stays as it is, so that the model refuses it."""
+    if isinstance(value, str):
+        return (value,)
+    if isinstance(value, list):
+        return tuple(str(item) for item in value)
+    return value
+
+
+# The front matter values that the lenient read normalizes, by YAML alias.
+_LENIENT_VALUES: dict[str, Callable[[Any], Any]] = {
+    "status": _status_of,
+    "date": _date_of,
+    "decision-makers": _people_of,
+}
+
+
+def _lenient_data(data: Any) -> Any:
+    """The front matter `data` as the lenient read takes it: the keys that `AdrFrontMatter`
+    defines, each value of `_LENIENT_VALUES` normalized. A value that is no mapping stays as it is,
+    so that the model refuses it."""
+    if not isinstance(data, Mapping):
+        return data
+    return {
+        key: _LENIENT_VALUES[key](value) if key in _LENIENT_VALUES else value
+        for key, value in data.items()
+        if key in _FRONT_MATTER_KEYS
+    }
+
+
 def _front_matter(path: str, tokens: Sequence[Token]) -> AdrFrontMatter:
     """The front matter of the ADR `path` that `tokens` start with, or no keys when it has none."""
     if not tokens or tokens[0].type != _FRONT_MATTER_TYPE:
@@ -181,6 +251,24 @@ def _front_matter(path: str, tokens: Sequence[Token]) -> AdrFrontMatter:
         data: Any = yaml.safe_load(tokens[0].content)
         return AdrFrontMatter.model_validate(
             {} if data is None else data, by_alias=True, by_name=False
+        )
+    except (yaml.YAMLError, pydantic.ValidationError) as error:
+        raise ValidationError(
+            f"{path}: the front matter is not valid: {error}", field="front matter"
+        ) from error
+
+
+def _lenient_front_matter(path: str, tokens: Sequence[Token]) -> AdrFrontMatter:
+    """The front matter of the ADR `path` that `tokens` start with, read leniently for a record of
+    another repository: a key that `AdrFrontMatter` does not define is dropped, and the values of
+    `_LENIENT_VALUES` are normalized. A front matter that is still not valid raises
+    `ValidationError`."""
+    if not tokens or tokens[0].type != _FRONT_MATTER_TYPE:
+        return AdrFrontMatter()
+    try:
+        data: Any = yaml.safe_load(tokens[0].content)
+        return AdrFrontMatter.model_validate(
+            _lenient_data({} if data is None else data), by_alias=True, by_name=False
         )
     except (yaml.YAMLError, pydantic.ValidationError) as error:
         raise ValidationError(
@@ -219,9 +307,11 @@ def body_tokens(text: str) -> list[Token]:
     return body
 
 
-def adr_of(path: str, text: str) -> Adr | None:
-    """The ADR that the file `path` holds as `text`, or None when its name is no ADR name or it
-    has no title. A front matter that does not validate raises `ValidationError`."""
+def _record_of(
+    path: str, text: str, front_matter_of: Callable[[str, Sequence[Token]], AdrFrontMatter]
+) -> Adr | None:
+    """The ADR that the file `path` holds as `text`, read by `front_matter_of`, or None when its
+    name is no ADR name or it has no title."""
     number = number_of(path)
     if number is None:
         return None
@@ -229,17 +319,40 @@ def adr_of(path: str, text: str) -> Adr | None:
     title = _title(tokens)
     if title is None:
         return None
-    front_matter = _front_matter(path, tokens)
+    front_matter = front_matter_of(path, tokens)
     body_start = tokens[0].map[1] if tokens[0].type == _FRONT_MATTER_TYPE and tokens[0].map else 0
     body = "\n".join(text.splitlines()[body_start:])
     return Adr(number, title, section_text(body, _OPTIONS_TITLE), front_matter)
 
 
+def adr_of(path: str, text: str) -> Adr | None:
+    """The ADR that the file `path` holds as `text`, or None when its name is no ADR name or it
+    has no title. A front matter that does not validate raises `ValidationError`."""
+    return _record_of(path, text, _front_matter)
+
+
+def _lenient_adr_of(path: str, text: str) -> Adr | None:
+    """The ADR that the file `path` holds as `text`, read leniently as `read_adrs` reads a record
+    of another repository. A front matter that is still not valid raises `ValidationError`."""
+    return _record_of(path, text, _lenient_front_matter)
+
+
+def _read_adr(store: RoadmapStore, path: str) -> Adr | None:
+    """The ADR at `path`, or None when it is no ADR or its front matter is still not valid after
+    the lenient read. A warning names the record that the read leaves out."""
+    try:
+        return _lenient_adr_of(path, store.repository_file(path))
+    except ValidationError as error:
+        logger.warning("%s The alternatives check leaves the ADR out.", error)
+        return None
+
+
 def read_adrs(store: RoadmapStore) -> tuple[Adr, ...]:
     """The ADRs of the repository on its default branch that are in force, the highest number
     first. An ADR that is not accepted, that names a successor or that another ADR supersedes is
-    left out. A repository with no `docs/adr/` has none. Any other failed read raises, and so does a
-    front matter that does not validate."""
+    left out. A repository with no `docs/adr/` has none. Any other failed read raises. The front
+    matter of each record is read leniently, and a record whose front matter is still not valid is
+    left out with a warning that names it."""
     try:
         paths = store.repository_files(CONST_ROADMAP_ADR_DIRECTORY)
     except GitHubFileNotFoundError:
@@ -247,8 +360,7 @@ def read_adrs(store: RoadmapStore) -> tuple[Adr, ...]:
     found = [
         adr
         for path in paths
-        if number_of(path) is not None
-        and (adr := adr_of(path, store.repository_file(path))) is not None
+        if number_of(path) is not None and (adr := _read_adr(store, path)) is not None
     ]
     superseded = {number for adr in found for number in adr.front_matter.supersedes}
     return tuple(
