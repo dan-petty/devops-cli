@@ -154,12 +154,14 @@ def test_dry_run_plans_match_dispatched_arguments() -> None:
         issue_create_args,
         issue_edit_args,
         issue_reopen_args,
+        issue_transfer_args,
         issues_list_args,
         issues_list_requests,
         plan_issue_close,
         plan_issue_create,
         plan_issue_edit,
         plan_issue_reopen,
+        plan_issue_transfer,
     )
     from devops_cli.github.run_view import (
         run_view_args,
@@ -190,6 +192,11 @@ def test_dry_run_plans_match_dispatched_arguments() -> None:
     ro_args = issue_reopen_args(42, comment="Reopened", repo="owner/repo")
     ro_plan = plan_issue_reopen(42, comment="Reopened", repo="owner/repo")
     assert list(ro_plan[0].argv) == ro_args
+
+    tr_args = issue_transfer_args(42, "owner/dest", repo="owner/src")
+    tr_plan = plan_issue_transfer(42, "owner/dest", repo="owner/src")
+    assert tr_args == ["gh", "issue", "transfer", "42", "owner/dest", "--repo", "owner/src"]
+    assert list(tr_plan[0].argv) == tr_args
 
     # 4. runs list
     rl_args = runs_list_args(limit=5, repo="owner/repo")
@@ -299,6 +306,20 @@ def test_additional_branch_coverage_for_dry_run_commands(
     )
     assert res_reopen.exit_code == 0
     assert "Planned requests for devops gh issue reopen 42" in res_reopen.output
+
+    res_transfer = cli(
+        "gh",
+        "issue",
+        "transfer",
+        "42",
+        "owner/dest",
+        "--dry-run",
+        "-R",
+        "owner/src",
+    )
+    assert res_transfer.exit_code == 0
+    assert "Planned requests for devops gh issue transfer 42" in res_transfer.output
+    assert "owner/dest" in res_transfer.output
 
     # 4. Runs list with branch
     res_rl = cli("gh", "run", "list", "--branch", "feature-x", "--dry-run", "-R", "owner/repo")

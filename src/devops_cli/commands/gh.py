@@ -78,6 +78,7 @@ from devops_cli.github.issues import (
     issue_list_args,
     issue_reopen_args,
     issue_status_args,
+    issue_transfer_args,
     issue_view_args,
     plan_issue_close,
     plan_issue_create,
@@ -85,6 +86,7 @@ from devops_cli.github.issues import (
     plan_issue_list,
     plan_issue_reopen,
     plan_issue_status,
+    plan_issue_transfer,
     plan_issue_view,
 )
 from devops_cli.github.labels import (
@@ -1665,6 +1667,22 @@ def issues_reopen_cmd(
         render_request_plan(f"Planned requests for devops gh issue reopen {number}:", planned)
         return
     _run_gh_passthrough(issue_reopen_args(number, comment=comment, repo=repo), max_retries=0)
+
+
+@issue_app.command("transfer", help=HELP.gh.issue_transfer)
+@dry_run_class("request-plan")
+def issues_transfer_cmd(
+    number: Annotated[int, typer.Argument(min=1, help=HELP.gh.issue_transfer_number)],
+    destination_repo: Annotated[str, typer.Argument(help=HELP.gh.issue_transfer_destination)],
+    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """Transfer an issue to another repository via gh issue transfer (#8465)."""
+    if dry_run or is_dry_run():
+        planned = plan_issue_transfer(number, destination_repo, repo=repo)
+        render_request_plan(f"Planned requests for devops gh issue transfer {number}:", planned)
+        return
+    _run_gh_passthrough(issue_transfer_args(number, destination_repo, repo=repo), max_retries=0)
 
 
 @issue_app.command("comment", help=HELP.gh.issue_comment)
