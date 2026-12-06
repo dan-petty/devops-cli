@@ -190,7 +190,7 @@ class KubernetesService:
 
         try:
             self._apis = self._source.connect(resolved)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Failed to initialize Kubernetes API client: %s", exc)
             self._apis = None
             return False
@@ -230,7 +230,7 @@ class KubernetesService:
             return "ok", self._apis.version.get_code(_request_timeout=timeout)
         except api_error_type():
             return "refused", None
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Cluster reachability probe failed: %s", exc)
             return "down", None
 
@@ -468,7 +468,7 @@ class KubernetesService:
                     import httpx2
 
                     return str(httpx2.URL(scheme="http", host=address, port=int(node_port)))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Failed to resolve service endpoint for %s: %s", service, exc)
 
         return None

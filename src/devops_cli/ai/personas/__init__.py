@@ -162,7 +162,7 @@ def load_custom_repo_persona(repo_path: Path, persona_name: str) -> PersonaDefin
         resolved_file = custom_file.resolve(strict=True)
         if not resolved_file.is_relative_to(resolved_repo):
             return None
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
     content = _load(custom_file)
     return PersonaDefinition(

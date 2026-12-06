@@ -57,7 +57,7 @@ def _validate_enhanced_metadata(
 
     try:
         parsed = EnhancedMetadataOutput.model_validate(data)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         return None, f"Schema validation error: {exc}"
 
     if has_content and (not parsed.primary_purpose or len(parsed.primary_purpose.strip()) < 5):
@@ -106,7 +106,7 @@ def enhance_file_metadata_with_ai(
         lookup = f"{rel_path} {' '.join(static_symbols[:CONST_INDEX_LOOKUP_SYMBOLS])}"
         ctx = investigate_rag_context(lookup, top_k=2)
         rag_context = format_rag_investigation_for_prompt(ctx, "Related Architectural Context")
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("RAG investigation failed for metadata enhancement: %s", exc)
 
     prompt = (
@@ -133,7 +133,7 @@ def enhance_file_metadata_with_ai(
                 retry_msg = _METADATA_RETRY_TEMPLATE.format(err=err)
                 messages.append(ChatMessage(role="assistant", content=raw_text))
                 messages.append(ChatMessage(role="user", content=retry_msg))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Attempt %s metadata enhancement chat failed: %s", attempt, exc)
 
     return None
@@ -195,7 +195,7 @@ def _get_last_updated(rel_path: str, repo_root: Path | None = None) -> str:
             )
             if res.returncode == 0 and res.stdout.strip():
                 return str(res.stdout.strip())
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Failed to read git commit time for %s: %s", rel_path, exc)
 
         full_p = (repo_root / rel_path).resolve()
@@ -203,7 +203,7 @@ def _get_last_updated(rel_path: str, repo_root: Path | None = None) -> str:
             try:
                 mtime = full_p.stat().st_mtime
                 return datetime.fromtimestamp(mtime, tz=UTC).isoformat()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 logger.debug("Failed to read mtime for %s: %s", rel_path, exc)
 
     return datetime.now(UTC).isoformat()
@@ -232,7 +232,7 @@ def _extract_function_pseudocode(node: ast.FunctionDef | ast.AsyncFunctionDef) -
         try:
             stmt_code = ast.unparse(stmt).splitlines()[0]
             res.append(f"    {stmt_code[:60]}")
-        except Exception:
+        except Exception:  # noqa: BLE001, S110
             pass
     return res
 
@@ -261,7 +261,7 @@ def _extract_python_pseudocode_outline(content: str) -> list[str]:
                 lines.extend(_extract_function_pseudocode(node))
             elif isinstance(node, ast.ClassDef):
                 lines.extend(_extract_class_pseudocode(node))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Failed to extract Python pseudocode outline: %s", exc)
 
     return lines[:10]
@@ -281,7 +281,7 @@ def _extract_json_pseudocode(content: str) -> list[str] | None:
             return out or None
         if isinstance(data, list) and data:
             return [json.dumps(item)[:60] for item in data[:8]]
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Failed parsing json content for pseudocode: %s", exc)
     return None
 
@@ -327,7 +327,7 @@ def _generate_ai_pseudocode(
         ]
         filtered = [s for s in raw_steps if s and not _is_import_or_docstring_line(s)]
         return filtered[:10] if filtered else None
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Failed generating AI pseudocode for %s: %s", rel_path, exc)
     return None
 
@@ -386,7 +386,7 @@ def _extract_semantic_outline_meta(rel_path: str, repo_root: Path | None) -> dic
             target_file, level=FocalLevel.TOPOLOGY, repo_root=repo_root
         )
         return outline.model_dump()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Failed to generate semantic outline for %s: %s", rel_path, exc)
         return None
 

@@ -138,7 +138,7 @@ def _resolve_k8s_node_port_url(ctx_args: list[str], node_port: int) -> str | Non
                 import httpx2
 
                 return str(httpx2.URL(scheme="http", host=node_ip, port=int(node_port)))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Failed to resolve k8s node port URL: %s", exc)
     return None
 
@@ -208,7 +208,7 @@ def _detect_kubectl_service_url(
 
             svc_data = json.loads(svc_res.stdout)
             return _extract_service_ingress_or_nodeport(svc_data, ctx_args)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Failed to detect kubectl service URL for %s: %s", service, exc)
     return None
 
@@ -224,7 +224,7 @@ def _detect_service_url(service: str, namespace: str, context: str | None = None
         )
         if native_url:
             return native_url
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Native service endpoint resolution failed: %s", exc)
 
     return _detect_minikube_service_url(
@@ -245,7 +245,7 @@ def _verify_url_reachability(url: str, timeout: float = DEFAULT_HTTP_PROBE_TIMEO
         port = origin.port or 80
         with socket.create_connection((origin.host, port), timeout=timeout):
             return True
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("URL %s reachability check failed: %s", url, exc)
         return False
 
@@ -723,7 +723,7 @@ def _discover_ingress_hosts(effective_ctx: str | None = None) -> dict[str, list[
             ns = item.get("metadata", {}).get("namespace")
             _extract_rule_hosts(item.get("spec", {}).get("rules", []), svc_hosts, namespace=ns)
         return svc_hosts
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Failed discovering Ingress hosts: %s", exc)
         return {}
 

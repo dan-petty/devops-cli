@@ -78,7 +78,7 @@ class AgentTool(BaseModel):
                 description=self.description,
                 takes_ctx=self.takes_ctx,
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
             params = self.parameters or {}
             if isinstance(params, dict) and "properties" in params and "type" in params:
                 schema_dict = params

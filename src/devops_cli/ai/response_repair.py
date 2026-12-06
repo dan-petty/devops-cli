@@ -178,7 +178,7 @@ def _strip_reasoning(text: str) -> str:
 def _repair_loads(text: str) -> Any:
     try:
         return json_repair.loads(text)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
 

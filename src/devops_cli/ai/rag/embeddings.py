@@ -583,7 +583,7 @@ class EmbeddingsEngine:
     def __del__(self) -> None:
         try:
             self.close()
-        except Exception:
+        except Exception:  # noqa: BLE001, S110
             pass
 
     def _is_gateway_provider(self) -> bool:
@@ -848,7 +848,7 @@ class EmbeddingsEngine:
         try:
             with self._make_http_client(timeout) as client:
                 return self._parse_ollama_node_metadata(client, base_url)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Probing Ollama node %s failed: %s", _endpoint_text(base_url), exc)
             return None
 
@@ -951,7 +951,7 @@ class EmbeddingsEngine:
                             res, endpoint, self.model, texts, _openai_reply_input_tokens, seconds
                         )
                         return len(items[0]["embedding"])
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Probing OpenAI endpoint failed: %s", exc)
         return None
 
@@ -1136,7 +1136,7 @@ class EmbeddingsEngine:
         for attempt, base_url in enumerate(urls):
             try:
                 return self._try_single_candidate(base_url, batch_texts, attempt)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 logger.debug("Ollama embedding on %s failed: %s", _endpoint_text(base_url), exc)
                 failures.append(_endpoint_failure(_ollama_embed_endpoint(base_url), exc))
                 errors.append(exc)

@@ -965,7 +965,7 @@ def sync_views(
             )
         else:
             print_warning(f"Could not sync views: {res.get('status', 'Project not found')}")
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         print_warning(f"Views sync skipped or failed: {exc}", safe=True)
 
     _display_issues_saved_views(target_repo)

@@ -80,7 +80,7 @@ def _parse_cached_symbol(raw: str) -> FunctionSignature | ClassSignature | None:
             return FunctionSignature.model_validate(data)
         if "methods" in data or "bases" in data:
             return ClassSignature.model_validate(data)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Failed to deserialize cached symbol JSON: %s", exc)
     return None
 
@@ -355,7 +355,7 @@ class LibraryVectorStore:
                     )
                     self._cache_symbol_in_valkey(f"symbol:{symbol}", json_str)
                     return match
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 logger.debug("Failed parsing contract file %s: %s", filepath, exc)
         return None
 

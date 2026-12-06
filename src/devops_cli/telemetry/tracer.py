@@ -579,7 +579,7 @@ def _detect_k8s_context() -> tuple[str | None, str | None]:
         k8s_cfg = getattr(load_settings(), "k8s", None)
         if k8s_cfg and not ctx:
             ctx = getattr(k8s_cfg, "context", None)
-    except Exception:
+    except Exception:  # noqa: BLE001, S110
         pass
     return ctx, ns
 
@@ -605,7 +605,7 @@ def _normalize_code_filepath(filepath: str) -> str:
         if p.is_relative_to(cwd):
             return str(p.relative_to(cwd))
         return str(p)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return filepath
 
 
@@ -628,7 +628,7 @@ def _detect_caller_code_attributes(depth_offset: int = 1) -> dict[str, Any]:
                     attrs["code.function"] = func_name
                 if lineno:
                     attrs["code.lineno"] = lineno
-    except Exception:
+    except Exception:  # noqa: BLE001, S110
         pass
     return attrs
 
@@ -1011,7 +1011,7 @@ class OTelTelemetryClient:
             from devops_cli import __version__
 
             return __version__
-        except Exception:
+        except Exception:  # noqa: BLE001
             return "0.0.0"
 
     def _build_span_resource(self) -> Any:
@@ -1482,7 +1482,7 @@ class OTelTelemetryClient:
             return False
         try:
             self._exporter.export(signal, body, content_type)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self.export_failures += 1
             self.last_export_error = str(exc) or type(exc).__name__
             logger.debug("OTel payload send failed to %s%s: %s", self.endpoint, signal, exc)
@@ -1516,7 +1516,7 @@ class OTelTelemetryClient:
         try:
             executor = self._get_executor()
             future = executor.submit(self._send_encoded_sync, signal, body, content_type)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._export_slots.release()
             logger.debug("Failed submitting OTel payload to executor: %s", exc)
             return
@@ -1581,7 +1581,7 @@ class OTelTelemetryClient:
         if self._executor is not None:
             try:
                 self._executor.shutdown(wait=True, cancel_futures=True)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 logger.debug("Failed closing OTel executor: %s", exc)
             self._executor = None
         with self._client_lock:
@@ -1611,7 +1611,7 @@ def _resolve_telemetry_settings() -> TelemetryConfig:
 
     try:
         return load_settings().telemetry
-    except Exception:
+    except Exception:  # noqa: BLE001
         return telemetry_from_environment()
 
 

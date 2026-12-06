@@ -94,7 +94,7 @@ def _try_reuse_cached_file_meta(
         analyzed_dt = datetime.fromisoformat(old_meta.last_analyzed)
         if file_mtime <= analyzed_dt:
             return old_meta.model_copy(update={"last_analyzed": datetime.now(UTC).isoformat()})
-    except Exception:
+    except Exception:  # noqa: BLE001, S110
         pass
     return None
 
@@ -131,7 +131,7 @@ def _process_single_repo_file_meta(
             repo_root=repo,
             ai_client=ai_client,
         )
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
 
@@ -153,7 +153,7 @@ def _is_branch_file_inspectable(file_path: Path, repo: Path) -> bool:
         if not resolved.is_relative_to(repo.resolve()):
             return False
         return file_path.stat().st_size <= CONST_MAX_FILE_SIZE_BYTES
-    except Exception:
+    except Exception:  # noqa: BLE001
         return False
 
 
@@ -178,7 +178,7 @@ def _try_reuse_branch_file_meta(
         from devops_cli.ai.analyze.symbols import apply_branch_symbol_delta
 
         return apply_branch_symbol_delta(reused, repo, base_revision, change, content)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
 
@@ -219,7 +219,7 @@ def _process_single_branch_file_meta(
         from devops_cli.ai.analyze.symbols import apply_branch_symbol_delta
 
         return apply_branch_symbol_delta(meta, repo, base_revision, change, content)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
 
@@ -321,7 +321,7 @@ def analyze_path(  # noqa: C901
                 f"[muted]Analyzing with AI backend: [accent]{ai_client.backend_info}[/accent]...[/muted]",
                 prefix=False,
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
             ai_client = None
 
     ref_str = str(target.relative_to(repo)) if target_abs != repo else repo.name
@@ -335,7 +335,7 @@ def analyze_path(  # noqa: C901
             existing_data = json.loads(out_file_path.read_text(encoding="utf-8"))
             existing_payload = AnalysisMetadata.model_validate(existing_data)
             existing_file_metas = {f.path: f for f in existing_payload.files}
-        except Exception:
+        except Exception:  # noqa: BLE001
             existing_file_metas = {}
 
     file_metas: list[FileAnalysisMeta] = []
@@ -425,7 +425,7 @@ def analyze_branch(
                 f"[muted]Analyzing with AI backend: [accent]{ai_client.backend_info}[/accent]...[/muted]",
                 prefix=False,
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
             ai_client = None
 
     sanitized_ref = sanitize_reference(target_branch, repo)
@@ -440,7 +440,7 @@ def analyze_branch(
             existing_data = json.loads(out_file_path.read_text(encoding="utf-8"))
             existing_payload = AnalysisMetadata.model_validate(existing_data)
             existing_file_metas = {f.path: f for f in existing_payload.files}
-        except Exception:
+        except Exception:  # noqa: BLE001
             existing_file_metas = {}
 
     # The merge base is where `git diff base...target` starts; without one, base itself.
@@ -525,7 +525,7 @@ def analyze_pr(  # noqa: C901
                 f"[muted]Analyzing with AI backend: [accent]{ai_client.backend_info}[/accent]...[/muted]",
                 prefix=False,
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
             ai_client = None
 
     repo_name = get_repo_origin_name(repo)
@@ -559,7 +559,7 @@ def analyze_pr(  # noqa: C901
 
         try:
             file_path = safe_resolve_subpath(repo, path)
-        except Exception:
+        except Exception:  # noqa: BLE001, S112
             continue
         status = f_file.status
         if file_path.exists() and status != "removed":
@@ -578,7 +578,7 @@ def analyze_pr(  # noqa: C901
                 )
                 file_metas.append(meta)
                 continue
-            except Exception:
+            except Exception:  # noqa: BLE001, S110
                 pass
 
         file_metas.append(

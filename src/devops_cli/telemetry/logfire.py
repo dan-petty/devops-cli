@@ -112,7 +112,7 @@ class LogfireBridge:
             import logfire
 
             logfire.force_flush()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Logfire flush error suppressed: %s", exc)
 
     def shutdown(self) -> None:
@@ -123,7 +123,7 @@ class LogfireBridge:
             import logfire
 
             logfire.shutdown()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Logfire shutdown error suppressed: %s", exc)
         finally:
             self._enabled = False

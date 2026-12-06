@@ -174,9 +174,9 @@ def _load_gitignore_spec(root: Path) -> Any:
             return None
         try:
             return pathspec.PathSpec.from_lines("gitignore", patterns)
-        except Exception:
+        except Exception:  # noqa: BLE001
             return pathspec.PathSpec.from_lines("gitwildmatch", patterns)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
 
@@ -727,7 +727,7 @@ def _scan_single_file_for_indexing(
         content = file_path.read_text(encoding="utf-8", errors="replace")
         content_hash = SemanticChunker._hash_content(content)
         file_hashes[cache_key] = content_hash
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.warning("Failed to read file %s for indexing: %s", file_path, exc)
         return None
 
@@ -1026,7 +1026,7 @@ class WorkspaceIndexer:
 
                 try:
                     self.qdrant.api_key = get_qdrant_api_key(load_settings())
-                except Exception as err:
+                except Exception as err:  # noqa: BLE001
                     logger.debug(
                         "Failed to resolve Qdrant API key from keyring: %s", type(err).__name__
                     )
@@ -1053,7 +1053,7 @@ class WorkspaceIndexer:
         if self.cache_file.exists():
             try:
                 return json.loads(self.cache_file.read_text(encoding="utf-8"))  # type: ignore[no-any-return]
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 logger.debug("Failed to read index cache file: %s", exc)
         return {}
 
@@ -1067,7 +1067,7 @@ class WorkspaceIndexer:
                 data = json.loads(self.counts_file.read_text(encoding="utf-8"))
                 if isinstance(data, dict):
                     return data
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 logger.debug("Failed to read index counts file: %s", exc)
         return {}
 

@@ -211,7 +211,7 @@ def list_repository_secrets(repo: str) -> list[str]:
             data = json.loads(res.stdout)
             raw_secrets = data.get("secrets", [])
             return [str(s.get("name", "")) for s in raw_secrets if s.get("name")]
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.warning("Error parsing repository secrets list: %s", exc)
             return []
 

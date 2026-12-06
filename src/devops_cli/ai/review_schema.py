@@ -109,7 +109,7 @@ def _parse_stringified_collection(s: str) -> list[Any] | None:
             parsed = parser(s)
             if isinstance(parsed, (list, tuple, set)):
                 return list(parsed)
-        except Exception:
+        except Exception:  # noqa: BLE001, S112
             continue
     return None
 
@@ -481,7 +481,7 @@ def _parse_single_criterion(raw: Any) -> VerificationCriterion | None:
         return raw
     try:
         return VerificationCriterion.model_validate(raw)
-    except Exception:
+    except Exception:  # noqa: BLE001
         if isinstance(raw, dict):
             desc = str(raw.get("description") or raw.get("command") or "").strip()
             return VerificationCriterion(command=None, description=desc, executable=False)
@@ -1136,7 +1136,7 @@ def _validate_raw_findings_list(data: list[Any]) -> list[Finding]:
             f = Finding.model_validate(item)
             if not f.is_empty:
                 parsed_findings.append(f)
-        except Exception:
+        except Exception:  # noqa: BLE001, S110
             pass
     return parsed_findings
 
@@ -1232,13 +1232,13 @@ def _review_result_from_dict(data: dict[str, Any]) -> ReviewResult | None:
     if "findings" in data:
         try:
             return ReviewResult.model_validate(data)
-        except Exception:
+        except Exception:  # noqa: BLE001, S110
             pass
     raw_findings = _findings_list(data)
     if raw_findings is None:
         try:
             return ReviewResult.model_validate(data)
-        except Exception:
+        except Exception:  # noqa: BLE001
             return None
     summary = data.get("summary")
     return ReviewResult(

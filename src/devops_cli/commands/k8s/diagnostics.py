@@ -54,7 +54,7 @@ def _build_pods_table(
             all_namespaces=all_namespaces,
         )
         return format_k8s_pods_table(pods)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         from devops_cli.security.sanitizer import mask_secrets
 
         safe_err = mask_secrets(str(exc))

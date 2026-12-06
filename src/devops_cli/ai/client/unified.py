@@ -397,7 +397,7 @@ class LLMClient(
         if validator is not None:
             try:
                 return bool(validator(raw_str))
-            except Exception:
+            except Exception:  # noqa: BLE001
                 return False
         return True
 

@@ -76,7 +76,7 @@ def _load_indexed_commit(cache_dir: Path) -> str | None:
     if marker.is_file():
         try:
             return marker.read_text(encoding="utf-8").strip() or None
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Failed reading commit marker %s: %s", marker, exc)
             return None
     return None
@@ -88,7 +88,7 @@ def _save_indexed_commit(cache_dir: Path, commit: str) -> None:
         cache_dir.mkdir(parents=True, exist_ok=True)
         marker = cache_dir / CONST_RAG_COMMIT_MARKER
         marker.write_text(commit.strip() + "\n", encoding="utf-8")
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Failed saving indexed commit marker: %s", exc)
 
 
@@ -119,7 +119,7 @@ def _scan_file_drift(
     try:
         content = resolved_fpath.read_text(encoding="utf-8", errors="replace")
         cur_hash = SemanticChunker._hash_content(content)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Failed reading file %s: %s", resolved_fpath, exc)
         return
 

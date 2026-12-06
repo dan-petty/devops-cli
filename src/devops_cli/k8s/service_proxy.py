@@ -421,7 +421,7 @@ def discover_service(
 
     try:
         listing = service_api.core_api(resolved).list_namespaced_service(namespace=namespace)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Could not list services in namespace '%s': %s", namespace, exc)
         return None
 

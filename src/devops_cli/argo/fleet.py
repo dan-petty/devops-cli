@@ -95,7 +95,7 @@ def sync_single_target(
                 message="Application synced successfully",
                 duration_seconds=duration,
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             duration = round(time.monotonic() - start_time, 2)
             target = ArgoFleetAppTarget(
                 app_name=target_app,

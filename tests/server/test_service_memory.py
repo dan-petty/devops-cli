@@ -206,7 +206,7 @@ def test_lanes_that_read_one_repository_hold_one_parsed_snapshot(tmp_path: Path)
 
                 listing.read(LISTING_REPO, read)
                 assert FULL_LISTING not in queries
-        except BaseException as error:
+        except BaseException as error:  # noqa: BLE001
             errors.append(error)
             start.abort()
 

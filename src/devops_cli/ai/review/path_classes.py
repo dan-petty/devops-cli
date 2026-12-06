@@ -42,7 +42,7 @@ def _read_config_content(base_revision: BaseRevision | None, repo_root: Path | N
         try:
             if cfg_file.is_file():
                 return cfg_file.read_text(encoding="utf-8")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Failed reading %s from disk: %s", cfg_file, exc)
 
     return None
@@ -67,7 +67,7 @@ def _parse_toml_classes(content: str) -> dict[str, tuple[str, ...]]:
     """Parse TOML content extracting path classes."""
     try:
         data: dict[str, Any] = tomllib.loads(content)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.warning("Failed parsing %s: %s; using defaults", CONST_REVIEW_CONFIG_FILE, exc)
         return dict(CONST_DEFAULT_PATH_CLASSES)
 

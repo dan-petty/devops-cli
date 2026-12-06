@@ -463,7 +463,7 @@ def status_cmd(
             collections = qdrant.list_collections()
             if collections:
                 _render_collections_table(qdrant, collections)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             print_warning(f"Could not fetch collection details: {exc}", prefix=False)
 
 

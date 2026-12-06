@@ -126,7 +126,7 @@ class BaseLLMProviderMixin:
             return cast("httpx2.Client", self._transport_client)
         try:
             b_type = self.backend_type
-        except Exception:
+        except Exception:  # noqa: BLE001
             b_type = "default"
         key = f"llm:{type(self).__name__}:{b_type}"
         return http_client(self._egress_level(), key=key, retries=self._retries())
@@ -142,7 +142,7 @@ class BaseLLMProviderMixin:
             cleaned = _clean_http_error_body(raw_body)
             if cleaned:
                 detail = f": {mask_secrets(cleaned)}"
-        except Exception:
+        except Exception:  # noqa: BLE001, S110
             pass
         return AIClientError(f"Provider request failed with HTTP {status}{detail}", status=status)
 

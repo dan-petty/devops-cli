@@ -52,7 +52,7 @@ def test_a_refusal_fails_the_test_through_a_handler_of_every_exception(
     def scan() -> str:
         try:
             subprocess.run(["gitleaks", "version"], check=False)
-        except Exception:
+        except Exception:  # noqa: BLE001
             return "failed scan"
         return "ran"
 

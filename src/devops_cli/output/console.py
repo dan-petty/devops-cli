@@ -652,7 +652,7 @@ def print_panel(
             active_console.print(
                 _RichPanel(renderable, title=title, border_style=border_style, **kwargs)
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
             from rich.text import Text
 
             raw_text = renderable if isinstance(renderable, str) else str(renderable)

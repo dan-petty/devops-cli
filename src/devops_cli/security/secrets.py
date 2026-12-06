@@ -141,7 +141,7 @@ class KeyringProvider:
 
         try:
             return get_keyring_secret(ref.keyring_key)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Keyring lookup failed for %s: %s", ref.name, exc)
             return None
 
@@ -196,7 +196,7 @@ class SettingsProvider:
 
         try:
             current: Any = self._settings()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Settings unavailable while resolving %s: %s", ref.name, exc)
             return None
 
@@ -233,7 +233,7 @@ class VaultProvider:
             from devops_cli.security.vault_broker import VaultSecretBroker
 
             self._broker = VaultSecretBroker()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Vault broker unavailable: %s", exc)
             return None
         return self._broker

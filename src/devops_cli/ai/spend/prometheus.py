@@ -142,7 +142,7 @@ def _resolve_spend_report(
             reference_model=reference_model,
             hardware_cost_usd=hardware_cost_usd,
         )
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
 

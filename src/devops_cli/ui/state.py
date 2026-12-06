@@ -121,7 +121,7 @@ class DashboardState:
         for listener in listeners:
             try:
                 listener(snapshot)
-            except Exception:
+            except Exception:  # noqa: BLE001, S112
                 # A broken listener must not abort the publish or the worker behind it.
                 continue
 

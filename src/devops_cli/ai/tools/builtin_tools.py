@@ -186,7 +186,7 @@ def _file_contains_bytes(path: Path, query_bytes: bytes, query_len: int) -> bool
                 if query_bytes in search_buf:
                     return True
                 tail = chunk[-(query_len - 1) :] if query_len > 1 else b""
-    except Exception:
+    except Exception:  # noqa: BLE001
         return False
     return False
 
@@ -426,7 +426,7 @@ def rag_search(
         return context.formatted_text
     except EmbeddingsError as exc:
         return MESSAGES.rag.search_embedding_failed.format(error=exc.message)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         return f"RAG search error: {exc}"
 
 
@@ -456,7 +456,7 @@ def scan_osv(
         if lookup.status != "ok":
             return f"OSV lookup failed: {lookup.reason}"
         return _osv_records_reply(package_name, ecosystem, lookup.vulnerabilities)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         return f"OSV vulnerability query error: {exc}"
 
 
@@ -542,7 +542,7 @@ def check_threat_intel(target: str) -> str:
         if is_public_ip(str(address)):
             return _shodan_reply(str(address))
         return _local_address_reply(target, str(address))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         return f"Threat intelligence check error: {exc}"
 
 

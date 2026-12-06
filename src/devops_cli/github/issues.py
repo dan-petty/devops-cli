@@ -228,7 +228,7 @@ def get_repository_issues(
             raw_list = json.loads(res.stdout)
             if isinstance(raw_list, list):
                 return [parse_issue(item) for item in raw_list if isinstance(item, dict)]
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Failed to parse issues: %s", exc)
 
     return fetch_issues_rest(

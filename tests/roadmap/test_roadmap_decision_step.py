@@ -121,7 +121,7 @@ def test_a_request_that_is_never_answered_ends_in_timeout_error(jev: JevFake) ->
     def call() -> None:
         try:
             outcome.put(decide(_request("a"), model=jev.model, timeout=0.01))
-        except Exception as exc:  # the test asserts on the error that the call raised
+        except Exception as exc:  # noqa: BLE001 — the test asserts on the error that the call raised
             outcome.put(exc)
 
     caller = threading.Thread(target=call, daemon=True)

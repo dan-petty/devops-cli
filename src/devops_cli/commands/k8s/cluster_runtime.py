@@ -152,7 +152,7 @@ def should_autostart_minikube(target_context: str | None = None) -> bool:
     if not effective_ctx:
         try:
             effective_ctx = load_settings().k8s.context
-        except Exception:
+        except Exception:  # noqa: BLE001
             # If configuration cannot be loaded, fail closed to prevent accidental start
             return False
 
@@ -168,7 +168,7 @@ def resolve_effective_context(context: str | None = None) -> str | None:
 
         configured = load_settings().k8s.context
         return configured.strip() if configured and configured.strip() else None
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
 
@@ -181,7 +181,7 @@ def _cluster_reachable(context: str | None = None) -> bool:
 
         if KubernetesService.get_instance().is_cluster_reachable(context=effective_context):
             return True
-    except Exception:
+    except Exception:  # noqa: BLE001, S110
         pass
 
     cmd = ["kubectl", "cluster-info", "--request-timeout=5s"]

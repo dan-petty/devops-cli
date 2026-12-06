@@ -302,7 +302,7 @@ def _claude_stream_frame(event: httpx2.ServerSentEvent) -> StreamFrame:
         return StreamFrame()
     try:
         payload = json.loads(event.data)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return (
             StreamFrame(complete=True, last=True)
             if event.event == "message_stop"

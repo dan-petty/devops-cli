@@ -408,9 +408,9 @@ def _call_get_tools(toolset: Any, ctx: Any = None) -> Any:
     except TypeError:
         try:
             res = toolset.get_tools(None) if ctx is None else toolset.get_tools()
-        except Exception:
+        except Exception:  # noqa: BLE001
             return None
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
     if inspect.iscoroutine(res):

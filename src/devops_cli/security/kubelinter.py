@@ -51,7 +51,7 @@ def manifest_location(target_path: str) -> str:
 
         resolved = manifest.resolve()
         return str(resolved.relative_to(find_worktree_root(resolved)))
-    except Exception:
+    except Exception:  # noqa: BLE001
         return manifest.name
 
 

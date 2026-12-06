@@ -1033,7 +1033,7 @@ def test_test_modules_repeat_no_floor_resets() -> None:
             continue
         try:
             tree = ast.parse(full_path.read_text(encoding="utf-8"), filename=str(full_path))
-        except Exception:
+        except Exception:  # noqa: BLE001, S112
             continue
         for node in ast.walk(tree):
             if isinstance(node, ast.FunctionDef) and node.name == fixture_name:

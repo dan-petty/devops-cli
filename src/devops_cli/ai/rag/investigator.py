@@ -336,7 +336,7 @@ def _search(
         if not exc.is_transient:
             _stop_rag_for_run(retriever.embedder.model, exc)
         return None
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
     _RAG_SERVED.set()
     return ctx
@@ -436,7 +436,7 @@ def investigate_rag_context(
                 file_filter=file_filter,
                 max_chars=max_chars,
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             _report_lookup_failure(exc)
             ctx = None
         found = None if ctx is None else _recorded_results(ctx, r_span, clean_query, start_time)
