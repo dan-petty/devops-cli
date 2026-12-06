@@ -20,6 +20,7 @@ from devops_cli.roadmap.adr import (
     Adr,
     AdrFrontMatter,
     AdrStatus,
+    _lenient_adr_of,
     adr_of,
     fit_to_budget,
     names,
@@ -128,6 +129,12 @@ def test_an_adr_with_no_front_matter_has_no_status_and_is_in_force() -> None:
         pytest.param("status: superseded by ADR-0021", id="unknown-status"),
         pytest.param("- accepted", id="not-a-mapping"),
         pytest.param("kind: library", id="unknown-kind"),
+        pytest.param("status: accepted\ndecision-makers: Ann, Bob", id="free-text-decision-makers"),
+        pytest.param("status: accepted\ntags: [a]", id="unknown-key-tags"),
+        pytest.param("status: Accepted", id="status-without-case"),
+        pytest.param("status: accepted\ndate: 2025-01", id="month-only-date"),
+        pytest.param("status: accepted\nparent: ADR-0001\nnav_order: 3", id="parent-and-nav-order"),
+        pytest.param("status: draft", id="draft"),
     ],
 )
 def test_a_front_matter_that_is_not_valid_stops_the_read_and_names_the_file(
@@ -230,13 +237,145 @@ def test_an_adr_that_another_adr_amends_stays_and_its_entry_names_the_amending_a
     )
 
 
-def test_a_front_matter_that_is_not_valid_stops_the_read_of_the_adrs(
+def test_a_front_matter_with_keys_that_the_model_does_not_define_keeps_the_record(
+    store: InMemoryRoadmapStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    _seed(store, 2, "Middle", "status: accepted\ntags: [a]\nparent: ADR-0001\nnav_order: 3")
+
+    with caplog.at_level(logging.WARNING):
+        (adr,) = read_adrs(store)
+
+    assert ((adr.number, adr.title), caplog.records) == ((2, "Middle"), [])
+
+
+def test_a_free_text_decision_makers_is_one_item_and_a_list_is_one_item_for_each_value(
+    store: InMemoryRoadmapStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    _seed(store, 2, "Text", "status: accepted\ndecision-makers: Ann, Bob")
+    _seed(store, 3, "List", "status: accepted\ndecision-makers: [Ann, Bob]")
+
+    with caplog.at_level(logging.WARNING):
+        listed, text = read_adrs(store)
+
+    assert (
+        text.front_matter.decision_makers,
+        listed.front_matter.decision_makers,
+        caplog.records,
+    ) == (("Ann, Bob",), ("Ann", "Bob"), [])
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        pytest.param("Accepted", AdrStatus.ACCEPTED, id="without-case"),
+        pytest.param("draft", AdrStatus.PROPOSED, id="draft"),
+        pytest.param("superseded by ADR-0005", AdrStatus.SUPERSEDED, id="superseded-by-adr"),
+    ],
+)
+def test_the_lenient_read_maps_the_status_of_a_record_and_logs_no_warning(
+    store: InMemoryRoadmapStore,
+    caplog: pytest.LogCaptureFixture,
+    status: str,
+    expected: AdrStatus,
+) -> None:
+    path = "docs/adr/0002-decision.md"
+    _seed(store, 2, "Middle", f"status: {status}")
+
+    with caplog.at_level(logging.WARNING):
+        adr = _lenient_adr_of(path, store.repository_file(path))
+
+    assert adr is not None
+    assert (adr.front_matter.status, caplog.records) == (expected, [])
+
+
+def test_an_accepted_record_reaches_the_request_and_a_draft_or_a_superseded_one_does_not(
     store: InMemoryRoadmapStore,
 ) -> None:
-    _seed(store, 2, "Middle", "status: done")
+    _seed(store, 1, "Case", "status: Accepted")
+    _seed(store, 2, "Draft", "status: draft")
+    _seed(store, 3, "Superseded", "status: superseded by ADR-0005")
 
-    with pytest.raises(ValidationError, match=r"docs/adr/0002-decision\.md"):
-        read_adrs(store)
+    assert [adr.number for adr in read_adrs(store)] == [1]
+
+
+def test_a_month_only_date_is_no_date_and_a_full_iso_date_is_kept(
+    store: InMemoryRoadmapStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    _seed(store, 2, "Month", "status: accepted\ndate: 2025-01")
+    _seed(store, 3, "Day", "status: accepted\ndate: 2025-01-15")
+    _seed(store, 4, "Text", 'status: accepted\ndate: "2025-01-15"')
+
+    with caplog.at_level(logging.WARNING):
+        text, day, month = read_adrs(store)
+
+    assert (
+        month.front_matter.date,
+        day.front_matter.date,
+        text.front_matter.date,
+        caplog.records,
+    ) == (None, datetime.date(2025, 1, 15), datetime.date(2025, 1, 15), [])
+
+
+def test_a_null_status_is_no_status_and_the_record_is_in_force(
+    store: InMemoryRoadmapStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    _seed(store, 2, "Middle", "status:")
+
+    with caplog.at_level(logging.WARNING):
+        (adr,) = read_adrs(store)
+
+    assert (adr.front_matter.status, adr.in_force, caplog.records) == (None, True, [])
+
+
+def test_a_front_matter_that_is_not_yaml_is_left_out_with_a_warning_that_names_it(
+    store: InMemoryRoadmapStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    _seed(store, 1, "Valid", "status: accepted")
+    _seed(store, 2, "Broken", "tags: [a")
+
+    with caplog.at_level(logging.WARNING):
+        adrs = read_adrs(store)
+
+    assert [adr.number for adr in adrs] == [1]
+    assert ["docs/adr/0002-decision.md" in record.getMessage() for record in caplog.records] == [
+        True
+    ]
+
+
+def test_a_link_number_that_yaml_reads_as_an_integer_is_left_out_with_a_warning_that_names_it(
+    store: InMemoryRoadmapStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    _seed(store, 2, "Link", "status: superseded\nsuperseded-by: [0012]")
+
+    with caplog.at_level(logging.WARNING):
+        adrs = read_adrs(store)
+
+    assert adrs == ()
+    assert ["docs/adr/0002-decision.md" in record.getMessage() for record in caplog.records] == [
+        True
+    ]
+
+
+@pytest.mark.parametrize(
+    "front_matter",
+    [
+        pytest.param("- accepted", id="not-a-mapping"),
+        pytest.param("decision-makers: {Ann: 1}", id="decision-makers-not-a-text-or-a-list"),
+        pytest.param("status: accepted\nsuperseded-by: ['12']", id="link-number-not-four-digits"),
+    ],
+)
+def test_a_record_whose_front_matter_is_still_not_valid_is_left_out_with_a_warning(
+    store: InMemoryRoadmapStore, caplog: pytest.LogCaptureFixture, front_matter: str
+) -> None:
+    _seed(store, 2, "Broken", front_matter)
+
+    with caplog.at_level(logging.WARNING):
+        adrs = read_adrs(store)
+
+    assert adrs == ()
+    assert ["docs/adr/0002-decision.md" in record.getMessage() for record in caplog.records] == [
+        True
+    ]
 
 
 def _entries(count: int, options: str) -> tuple[Adr, ...]:
