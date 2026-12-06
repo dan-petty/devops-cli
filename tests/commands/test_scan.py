@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -214,6 +217,76 @@ def test_scan_serialized_output_with_findings(
     assert data["reason"] == ""
     assert len(data["findings"]) == 1
     assert data["findings"][0]["title"] == "[CVE-2026-0001] Test Flaw"
+
+
+@pytest.mark.usefixtures("cached_default_ruleset")
+def test_a_bandit_only_report_reads_no_ignore_file_of_another_scanner(
+    tmp_path: Path, scanner_fake: ScannerFake, cli: Callable[..., Any]
+) -> None:
+    """`scan report --scanner bandit` exits 0 on a tree whose Trivy and OSV ignore files each hold
+    an entry that ends within 1 UTC day: the expiry check reads the ignore file of a scanner that
+    runs (#8749)."""
+    scanner_fake.script("bandit", ToolAnswer(stdout='{"results": []}'))
+    tomorrow = (datetime.now(UTC).date() + timedelta(days=1)).isoformat()
+    (tmp_path / ".trivyignore.yaml").write_text(
+        "misconfigurations:\n"
+        "  - id: KSV-9999\n"
+        f"    expired_at: {tomorrow}\n"
+        "    statement: Expiring tomorrow (#9001)\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "osv-scanner.toml").write_text(
+        "[[IgnoredVulns]]\n"
+        'id = "GHSA-9999"\n'
+        f'effectiveUntil = "{tomorrow}T00:00:00Z"\n'
+        'reason = "no fix (#9002)"\n',
+        encoding="utf-8",
+    )
+
+    result = cli(["scan", "report", "--scanner", "bandit", str(tmp_path)])
+
+    assert (
+        result.exit_code,
+        "Ignore entries ending soon" in result.output,
+        "KSV-9999" in result.output,
+        "GHSA-9999" in result.output,
+    ) == (0, False, False, False)
+
+
+@pytest.mark.usefixtures("cached_default_ruleset")
+def test_the_security_scan_step_reads_no_near_expiry_trivy_entry(
+    tmp_path: Path, scanner_fake: ScannerFake, cli: Callable[..., Any]
+) -> None:
+    """The `Security Scan` step of CI skips `trivy`, so a Trivy ignore entry that ends within 1 UTC
+    day makes its report exit 0 (#8749)."""
+    tomorrow = (datetime.now(UTC).date() + timedelta(days=1)).isoformat()
+    (tmp_path / ".trivyignore.yaml").write_text(
+        "misconfigurations:\n"
+        "  - id: KSV-9999\n"
+        f"    expired_at: {tomorrow}\n"
+        "    statement: Expiring tomorrow (#9001)\n",
+        encoding="utf-8",
+    )
+    sarif = tmp_path / "scan.sarif"
+
+    result = cli(
+        [
+            "scan",
+            "report",
+            "--sarif",
+            str(sarif),
+            "--skip",
+            "bandit,trivy,kubelinter,kubeconform",
+            str(tmp_path),
+        ]
+    )
+
+    assert (
+        result.exit_code,
+        "Ignore entries ending soon" in result.output,
+        "KSV-9999" in result.output,
+        sarif.is_file(),
+    ) == (0, False, False, True)
 
 
 def test_alert_filer_module_is_absent() -> None:
