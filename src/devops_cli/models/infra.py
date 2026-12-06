@@ -101,6 +101,23 @@ class NodeState(BaseModel):
         description="The GPUs that pods can request (each <vendor>/gpu resource); none when the "
         "node has no GPU resource",
     )
+    cpu_capacity: str | None = Field(default=None, description="The CPU capacity of the node")
+    cpu_allocatable: str | None = Field(default=None, description="The allocatable CPU of the node")
+    containerd: str | None = Field(
+        default=None, description="The container runtime version of the node"
+    )
+    gpu_product: str | None = Field(
+        default=None, description="The GPU product label of the node, if present"
+    )
+    gpu_vram_gib: str | None = Field(
+        default=None, description="The total GPU VRAM in GiB label of the node, if present"
+    )
+    gpu_architecture: str | None = Field(
+        default=None, description="The GPU architecture label of the node, if present"
+    )
+    runtime_handlers: tuple[str, ...] = Field(
+        default=(), description="The runtime handler names reported on the node status"
+    )
 
 
 class PingState(StrEnum):

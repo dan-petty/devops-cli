@@ -13,11 +13,11 @@ Each query of a devops-cli dashboard SHALL read a counter through `rate(` or `in
 - **THEN** the dashboard invariant of `tests/test_telemetry_instruments.py` fails and names the query and the series
 
 ### Requirement: A gauge panel shows the latest value in the time range
-Each gauge panel of the project dashboard, other than the upstream status panels, SHALL read `last_over_time(<metric>[$__range])`, grouped by the labels of the panel, and SHALL add no `or vector(0)`, so a panel with no value in the time range shows no data instead of 0.
+Each gauge panel of the project dashboard, other than the upstream status panels, SHALL read `last_over_time(<metric>[1h])`, grouped by the labels of the panel, and SHALL add no `or vector(0)`, so a panel with no value in the time range shows no data instead of 0.
 
 #### Scenario: The commits of each release
-- **WHEN** the panel "Commits per Release" reads the project gauges
-- **THEN** its query is `sum by (release) (last_over_time(devops_cli_project_commits[$__range]))`
+- **WHEN** the panel "Commits & Pull Requests per Release" reads the project gauges
+- **THEN** its queries are `topk(10, sum by (release) (last_over_time(devops_cli_project_commits{job="$job",repo="$repo",release=~"$release"}[1h])))` and `topk(10, sum by (release) (last_over_time(devops_cli_project_prs{job="$job",repo="$repo",release=~"$release"}[1h])))`
 
 ### Requirement: Only a counter name ends in `_total`
 Each counter that devops-cli sends SHALL have a name that ends in `_total`, and no gauge or histogram SHALL.
@@ -49,7 +49,7 @@ Each gauge that devops-cli sends SHALL reach Prometheus through one path: throug
 - **THEN** the telemetry invariant check fails and names the shared gauge names
 
 ### Requirement: The panels that read the items gauge group them by release
-The panels "Items by Release" and "Active Items by State" SHALL group `devops_cli_project_items` only by labels that the gauge sends. The description of each panel and of the instrument SHALL name the labels, and the panel "Items by Release" SHALL show an item in no release as `unreleased`.
+The panels "Items by Release" and "Items by state" SHALL group `devops_cli_project_items` only by labels that the gauge sends, with the `job`, `repo` and (for releases) `release` filters over `[1h]`. The description of each panel and of the instrument SHALL name the labels.
 
 #### Scenario: A panel groups by a label that the gauge does not send
 - **WHEN** a query of the project dashboard groups `devops_cli_project_items` by a label that is not `release`, `state`, `type` or `priority`
@@ -57,11 +57,11 @@ The panels "Items by Release" and "Active Items by State" SHALL group `devops_cl
 
 #### Scenario: The items of each release
 - **WHEN** the panel "Items by Release" reads the items gauge
-- **THEN** its query is `label_replace(sum by (release, state) (last_over_time(devops_cli_project_items[$__range])), "release", "unreleased", "release", "^$")`
+- **THEN** its query is `sum by (release, state) (last_over_time(devops_cli_project_items{job="$job",repo="$repo",release=~"$release"}[1h])) and on (release) topk(10, sum by (release) (last_over_time(devops_cli_project_commits{job="$job",repo="$repo",release=~"$release"}[1h])))`
 
 #### Scenario: The items of each state
-- **WHEN** the panel "Active Items by State" reads the items gauge
-- **THEN** its query is `sum by (state) (last_over_time(devops_cli_project_items[$__range]))`
+- **WHEN** the panel "Items by state" reads the items gauge
+- **THEN** its queries read `sum by (state) (last_over_time(devops_cli_project_items{job="$job",repo="$repo"}[1h]))`
 
 ### Requirement: The items gauge counts the Items of the repository by release
 `devops_cli_project_items` SHALL count the Items of the repository, open and closed, with the labels `release`, `state`, `type` and `priority`. The `release` label SHALL be the first `v*` tag whose commits close the Item with a closing keyword, and empty for an open Item or a closed Item that no release holds. The `type` label SHALL be the `type/*` label of the issue without its prefix, empty when the issue has none, and the `priority` label SHALL be the Item's Priority.
@@ -183,11 +183,11 @@ When the read of the label changes of an Item fails, `collect_project_metrics_re
 - **THEN** no age point is sent and no request path ends in `/events`
 
 ### Requirement: The dashboard shows the age of the oldest item in each state
-The project dashboard SHALL hold the timeseries panel "Oldest Item Age by State" in the row of the items panels, with the unit `s`. Its queries SHALL be `max by (state) (last_over_time(devops_cli_roadmap_item_age_seconds[$__range]))` and `max(last_over_time(devops_cli_roadmap_claim_age_seconds[$__range]))`. The panel "Inbox Items by Kind" SHALL fill the right half of the same row.
+The project dashboard SHALL hold the timeseries panel "Oldest Item Age by Phase" in the row of the items panels, with the unit `s`. Its queries SHALL read `max by (state, plan) (last_over_time(devops_cli_roadmap_item_age_seconds{job="$job",repo="$repo"}[1h]))`. The panel "Inbox Items by Kind" SHALL fill the right half of the same row.
 
 #### Scenario: The queries of the panel
 - **WHEN** `uv run devops grafana dashboards lint k8s/devops/dashboards/project-metrics.json` runs
-- **THEN** panel "Oldest Item Age by State" uses those two declared queries with zero overlaps and zero lint errors
+- **THEN** panel "Oldest Item Age by Phase" uses `max by (state, plan) (last_over_time(devops_cli_roadmap_item_age_seconds{job="$job",repo="$repo"}[1h]))` with zero overlaps and zero lint errors
 
 ### Requirement: Each project series carries the repository of its snapshot
 Each point of a `devops_cli_project_*` instrument SHALL carry the label `repo`, the casefolded `owner/name` of the report that holds the value, so the snapshots of two repositories never share a series. The description of each such instrument SHALL name `repo`.
@@ -223,11 +223,11 @@ The panels "GitHub Published Service Status" and "Cloudflare Published Service S
 - **THEN** the panel "GitHub Published Service Status" shows no data
 
 ### Requirement: The dashboard shows the count of each inbox kind
-The project dashboard SHALL hold the bar gauge panel "Inbox Items by Kind" in the right half of the row of the panel "Oldest Item Age by State", with unit `short` and query `sum by (kind) (last_over_time(devops_cli_roadmap_inbox_items[$__range]))`. The panel SHALL pass the dashboard lint of the repository.
+The project dashboard SHALL hold the bar gauge panel "Inbox Items by Kind" in the right half of the row of the panel "Oldest Item Age by Phase", with unit `short` and query `sum by (kind) (last_over_time(devops_cli_roadmap_inbox_items{job="$job",repo="$repo"}[1h]))`. The panel SHALL pass the dashboard lint of the repository.
 
 #### Scenario: The panel query
 - **WHEN** `uv run devops grafana dashboards lint k8s/devops/dashboards/project-metrics.json` runs
-- **THEN** panel "Inbox Items by Kind" is a `bargauge` querying with legend `{{kind}}` and unit `short`, with no overlap and zero lint errors
+- **THEN** panel "Inbox Items by Kind" is a `bargauge` querying `sum by (kind) (last_over_time(devops_cli_roadmap_inbox_items{job="$job",repo="$repo"}[1h]))` with legend `{{kind}}` and unit `short`, with no overlap and zero lint errors
 
 ### Requirement: Store-derived taxonomy
 The metrics collector SHALL derive taxonomy counts from the open Items that the roadmap store holds.
@@ -300,3 +300,10 @@ Panels 2, 3, 4, and 5 SHALL query `Releases`, panels 10 and 11 SHALL query `Work
 #### Scenario: Service row skips unused GitHub reads while CLI keeps them
 - **WHEN** `_run_metrics_adapter` runs and when `collect_project_metrics_report` is called with default flags
 - **THEN** `_run_metrics_adapter` sends no request to `actions/runs` or `milestones`, and default `collect_project_metrics_report` calls request both
+
+### Requirement: The drift check fails on a mismatch
+The docs consistency test SHALL fail when a panel title or concrete query in `openspec/specs/project-metrics-dashboard/spec.md` is absent from `k8s/devops/dashboards/project-metrics.json`.
+
+#### Scenario: A missing panel query
+- **WHEN** a test fixture removes a dashboard query or panel title that the spec names
+- **THEN** `tests/docs/test_project_metrics_dashboard_spec.py` detects the mismatch and names the missing query or title

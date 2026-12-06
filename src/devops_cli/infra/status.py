@@ -22,6 +22,11 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Final
 
+from devops_cli.config.constants import (
+    CONST_K8S_GPU_ARCHITECTURE_LABEL,
+    CONST_K8S_GPU_PRODUCT_LABEL,
+    CONST_K8S_GPU_TOTAL_VRAM_LABEL,
+)
 from devops_cli.config.defaults import DEFAULT_INFRA_PING_TIMEOUT_SECONDS
 from devops_cli.config.settings import InfraRepoConfig, Settings
 from devops_cli.crypto.ssh_keys import find_newest_key
@@ -91,6 +96,15 @@ def memory_bytes(resources: dict[str, str] | None) -> int | None:
     return int(value) if value is not None else None
 
 
+def _cpu_cores(resources: dict[str, str] | None) -> str | None:
+    """CPU cores parsed from a Kubernetes resource map, formatted without trailing zeros."""
+    value = _quantity((resources or {}).get("cpu"))
+    if value is None:
+        return None
+    normalized = format(value.normalize(), "f")
+    return normalized.rstrip("0").rstrip(".") if "." in normalized else normalized
+
+
 def node_state(node: Any) -> NodeState:
     """The state of a node of the Kubernetes API (a `V1Node`)."""
     status = node.status
@@ -99,6 +113,12 @@ def node_state(node: Any) -> NodeState:
     info = status.node_info if status else None
     capacity = status.capacity if status else None
     allocatable = status.allocatable if status else None
+    labels = (node.metadata.labels if node.metadata else None) or {}
+    handlers = tuple(
+        handler.name
+        for handler in ((status.runtime_handlers if status else None) or [])
+        if getattr(handler, "name", None)
+    )
     return NodeState(
         name=node.metadata.name,
         ready=ready,
@@ -108,6 +128,13 @@ def node_state(node: Any) -> NodeState:
         memory_capacity_bytes=memory_bytes(capacity),
         memory_allocatable_bytes=memory_bytes(allocatable),
         gpu_allocatable=gpu_total(allocatable),
+        cpu_capacity=_cpu_cores(capacity),
+        cpu_allocatable=_cpu_cores(allocatable),
+        containerd=(info.container_runtime_version or None) if info else None,
+        gpu_product=labels.get(CONST_K8S_GPU_PRODUCT_LABEL) or None,
+        gpu_vram_gib=labels.get(CONST_K8S_GPU_TOTAL_VRAM_LABEL) or None,
+        gpu_architecture=labels.get(CONST_K8S_GPU_ARCHITECTURE_LABEL) or None,
+        runtime_handlers=handlers,
     )
 
 
@@ -224,7 +251,7 @@ def status_table(report: StatusReport, *, ping: bool) -> tuple[list[str], list[l
         line = [row.host or texts.status_no_host, _yes(row.in_service), row.node_name]
         state = row.node
         if state is None:
-            line += [texts.status_no_node, *[_NO_VALUE] * 5]
+            line += [texts.status_no_node, *[_NO_VALUE] * 12]
         else:
             line += [
                 state.ready,
@@ -233,6 +260,13 @@ def status_table(report: StatusReport, *, ping: bool) -> tuple[list[str], list[l
                 state.kubelet or _NO_VALUE,
                 f"{_gib(state.memory_capacity_bytes)} / {_gib(state.memory_allocatable_bytes)}",
                 _NO_VALUE if state.gpu_allocatable is None else str(state.gpu_allocatable),
+                state.cpu_capacity or _NO_VALUE,
+                state.cpu_allocatable or _NO_VALUE,
+                state.containerd or _NO_VALUE,
+                state.gpu_product or _NO_VALUE,
+                state.gpu_vram_gib or _NO_VALUE,
+                state.gpu_architecture or _NO_VALUE,
+                ", ".join(state.runtime_handlers) or _NO_VALUE,
             ]
         if ping:
             line += (

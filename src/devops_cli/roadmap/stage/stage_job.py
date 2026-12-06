@@ -63,7 +63,6 @@ The planner run tool (ADR 0018) has no wiring in a plan run, so the stage Job ha
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import IntEnum, StrEnum
@@ -110,8 +109,6 @@ from devops_cli.server.service import RequestBudget
 if TYPE_CHECKING:
     pass
 
-logger = logging.getLogger(__name__)
-
 BUDGET_SETTING: Final[str] = "roadmap.stage.time_budget_seconds"
 # The result of the check-in of a Job that the deadline ended.
 DEADLINE_RESULT: Final[str] = "deadline"
@@ -154,19 +151,6 @@ class JobCheckIn(BaseModel):
     def record(self) -> str:
         """The value of `stage.job_result`."""
         return self.model_dump_json()
-
-
-def recorded_check_in(item: Item) -> JobCheckIn | None:
-    """The check-in that the job record of `item` holds, or None when it holds none. A record that
-    is no check-in is logged and read as none."""
-    recorded = item.job_record.get(StageRecordKey.JOB_RESULT)
-    if not recorded:
-        return None
-    try:
-        return JobCheckIn.model_validate_json(recorded)
-    except ValueError:
-        logger.warning("The stage Job result recorded on #%d is not a check-in.", item.number)
-        return None
 
 
 @dataclass(frozen=True)
@@ -529,7 +513,6 @@ __all__ = [
     "job_clone",
     "job_time_budget",
     "known_job",
-    "recorded_check_in",
     "require_job_token_scope",
     "stage_error_end",
 ]
