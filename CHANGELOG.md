@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.305.3](https://github.com/dan-petty/devops-cli/compare/v0.305.2...v0.305.3) (2026-12-06)
+
+
+### Bug Fixes
+
+* **config:** a renamed setting must not break the live overrides ([#8850](https://github.com/dan-petty/devops-cli/issues/8850)) ([7ac6aa9](https://github.com/dan-petty/devops-cli/commit/7ac6aa962bc28433f967fbed6256595880db2b65))
+
 ## [0.305.2](https://github.com/dan-petty/devops-cli/compare/v0.305.1...v0.305.2) (2026-12-06)
 
 
