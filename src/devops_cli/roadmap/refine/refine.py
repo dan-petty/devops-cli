@@ -230,6 +230,7 @@ from devops_cli.exceptions.roadmap import (
 )
 from devops_cli.exceptions.security import SecurityError
 from devops_cli.exceptions.validation import ValidationError
+from devops_cli.github.repo_ref import RepoRef, is_repository_name, repo_ref_or_none
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.adr import Adr, adr_of, item_names_tool
 from devops_cli.roadmap.agent_run import ensure_agent_run_context
@@ -413,13 +414,28 @@ _TREE_OPERATION: Final[str] = "roadmap.refine.tree"
 class DeferredPart(BaseModel):
     """A part of the item that cannot be built as written, or that waits on a `person` question or
     a block that only an outside event settles. Refine files it as a new issue so that the rest of
-    the item can reach Ready (#2423, #8475)."""
+    the item can reach Ready (#2423, #8475). `repository`, when non-empty, names the target
+    `<owner>/<name>` repository (#8458)."""
 
     model_config = ConfigDict(extra="forbid")
     title: ReplyText = Field(min_length=1)
     problem: ReplyText = Field(min_length=1)
     why_deferred: ReplyText = Field(min_length=1)
     acceptance_criteria: list[ReplyText] = Field(min_length=1)
+    repository: str = ""
+
+    @field_validator("repository")
+    @classmethod
+    def _repository_form(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            return ""
+        if is_placeholder(cleaned):
+            raise PydanticCustomError(
+                PLACEHOLDER_ERROR_TYPE,
+                MESSAGES.roadmap.reply_placeholder,
+            )
+        return RepoRef(cleaned).display
 
 
 class RefinementProposal(BaseModel):
@@ -2887,12 +2903,27 @@ def _requirement_block(criterion: AcceptanceCriterion) -> list[str]:
     ]
 
 
-def _moved_part(numbers: Sequence[int]) -> str:
-    """The last part of refine's section: the new issues of the deferred parts (#2423, #6196), or
-    nothing when the item has none."""
-    if not numbers:
+@dataclass(frozen=True)
+class _DeferredRef:
+    """One filed deferred-part issue: `repo` is empty for the item repository, else `<owner>/<name>`."""
+
+    number: int
+    repo: str = ""
+
+    def token(self) -> str:
+        return f"{self.repo}#{self.number}" if self.repo else str(self.number)
+
+    def moved_label(self) -> str:
+        return f"{self.repo}#{self.number}" if self.repo else f"#{self.number}"
+
+
+def _moved_part(refs: Sequence[_DeferredRef | int]) -> str:
+    """The last part of refine's section: the new issues of the deferred parts (#2423, #6196, #8458),
+    or nothing when the item has none."""
+    if not refs:
         return ""
-    return f"\n\n### {_PART_MOVED}\n" + ", ".join(f"#{number}" for number in numbers)
+    labels = [ref.moved_label() if isinstance(ref, _DeferredRef) else f"#{ref}" for ref in refs]
+    return f"\n\n### {_PART_MOVED}\n" + ", ".join(labels)
 
 
 def _cycle_line(cycle: Sequence[int] | None) -> list[str]:
@@ -2923,7 +2954,7 @@ def render_proposal_section(
     allowed_urls: set[str],
     *,
     block_paths: Sequence[str] = (),
-    deferred: Sequence[int] = (),
+    deferred: Sequence[_DeferredRef | int] = (),
     cycle: Sequence[int] | None = None,
     owner_decisions: Sequence[tuple[str, str]] = (),
 ) -> str:
@@ -3006,7 +3037,11 @@ def render_proposal_section(
     )
 
 
-def _with_moved(body: str, before: Sequence[int], after: Sequence[int]) -> str:
+def _with_moved(
+    body: str,
+    before: Sequence[_DeferredRef | int],
+    after: Sequence[_DeferredRef | int],
+) -> str:
     """`body`, which ends with the section that `render_proposal_section` built with `before`, the
     new items of the deferred parts, with `after` in their place (#6196)."""
     end = f"\n{CONST_ROADMAP_REFINE_END_MARKER}"
@@ -4669,7 +4704,12 @@ def _proposal_request(
             )
         ],
         "deferred_issues": [
-            {"number": number, "title": title} for number, title in _recorded_deferrals(store, item)
+            (
+                {"number": ref.number, "repository": ref.repo, "title": title}
+                if ref.repo
+                else {"number": ref.number, "title": title}
+            )
+            for ref, title in _recorded_deferrals(store, item, repo=repo)
         ],
         "judge_findings": _judge_findings(item),
         "owner_answer": _owner_answer_request(item, answer),
@@ -5274,7 +5314,7 @@ def refine_one_item(
     # of a deferred part is one of its open questions, and it names the new items that the record
     # holds (#6196).
     shown = [*open_questions, refused] if refused is not None else open_questions
-    moved = _recorded_numbers(item)
+    moved = _recorded_deferral_refs(item, repo=repo)
     rendered_section = render_proposal_section(
         proposal,
         shown,
@@ -5383,25 +5423,74 @@ def _result_changed(
     )
 
 
-def _recorded_numbers(item: Item) -> list[int]:
+def _parse_deferred_ref(raw: str, *, item_repo: str = "") -> _DeferredRef | None:
+    """Parse one `refine.deferred` entry: `<n>` for `item_repo`, or `<owner>/<name>#<n>`."""
+    text = raw.strip()
+    if not text:
+        return None
+    if text.isascii() and text.isdigit():
+        return _DeferredRef(number=int(text))
+    repo_text, sep, num_text = text.partition("#")
+    if not (
+        sep == "#" and num_text.isascii() and num_text.isdigit() and is_repository_name(repo_text)
+    ):
+        return None
+    try:
+        ref = RepoRef(repo_text)
+    except ValidationError:
+        return None
+    if item_repo and ref == RepoRef(item_repo):
+        return _DeferredRef(number=int(num_text))
+    return _DeferredRef(number=int(num_text), repo=ref.display)
+
+
+def _recorded_deferral_refs(item: Item, *, repo: str = "") -> list[_DeferredRef]:
     """The issues that refine filed for the deferred parts of `item` in earlier rounds."""
     recorded = item.job_record.get(RefineRecordKey.DEFERRED) or ""
-    return [int(number) for number in recorded.split(",") if number.strip().isdigit()]
+    parsed = (_parse_deferred_ref(entry, item_repo=repo) for entry in recorded.split(","))
+    return [entry for entry in parsed if entry is not None]
 
 
-def _recorded_deferrals(store: RoadmapStore, item: Item) -> list[tuple[int, str]]:
-    """The number and title of each issue that refine filed for a deferred part of `item`."""
-    found = ((number, store.item(number)) for number in _recorded_numbers(item))
-    return [(number, filed.title) for number, filed in found if filed is not None]
+def _deferred_store_for(
+    store: RoadmapStore,
+    target_repo: str,
+    *,
+    item_repo: str,
+    cache: dict[str, RoadmapStore],
+) -> RoadmapStore:
+    if not target_repo or (item_repo and RepoRef(target_repo) == RepoRef(item_repo)):
+        return store
+    key = RepoRef(target_repo).key
+    if key not in cache:
+        cache[key] = get_roadmap_store(target_repo)
+    return cache[key]
+
+
+def _recorded_deferrals(
+    store: RoadmapStore, item: Item, *, repo: str = ""
+) -> list[tuple[_DeferredRef, str]]:
+    """The reference and title of each issue that refine filed for a deferred part of `item`."""
+    stores: dict[str, RoadmapStore] = {}
+    found = (
+        (ref, _deferred_store_for(store, ref.repo, item_repo=repo, cache=stores).item(ref.number))
+        for ref in _recorded_deferral_refs(item, repo=repo)
+    )
+    return [(ref, filed.title) for ref, filed in found if filed is not None]
 
 
 def _joined(text: str) -> str:
     return " ".join(text.split())
 
 
-def _deferral_body(item: Item, part: DeferredPart, urls: set[str]) -> str:
-    """Format the split issue body from structured `DeferredPart` fields with explicit headings (#8475)."""
-    split_from = MESSAGES.roadmap.refine_deferred_split_from.format(number=item.number)
+def _deferral_body(item: Item, part: DeferredPart, urls: set[str], *, source_repo: str = "") -> str:
+    """Format the split issue body from structured `DeferredPart` fields with explicit headings (#8475, #8458)."""
+    split_from = (
+        MESSAGES.roadmap.refine_deferred_split_from_repo.format(
+            repo=source_repo, number=item.number
+        )
+        if source_repo
+        else MESSAGES.roadmap.refine_deferred_split_from.format(number=item.number)
+    )
     problem = sanitize_text(part.problem.strip(), urls)
     why_deferred = sanitize_text(part.why_deferred.strip(), urls)
     criteria = "\n".join(
@@ -5415,14 +5504,31 @@ def _deferral_body(item: Item, part: DeferredPart, urls: set[str]) -> str:
 
 
 def _deferral_candidate(
-    item: Item, part: DeferredPart, urls: set[str], apart: Collection[int] = ()
+    item: Item,
+    part: DeferredPart,
+    urls: set[str],
+    apart: Collection[int] = (),
+    *,
+    source_repo: str = "",
 ) -> NewCandidate:
     """The new issue of `part`: its text sanitized like the section, and a body that starts with
     the link to `item`. It has no `source`, so intake links no sub-issue and `item` stays a plain
-    item that the stage job takes (#2423)."""
+    item that the stage job takes (#2423). Cross-repo parts link `<owner>/<name>#<n>` (#8458)."""
     title = sanitize_text(_joined(part.title), urls)
-    body = _deferral_body(item, part, urls)
+    body = _deferral_body(item, part, urls, source_repo=source_repo)
     return NewCandidate(title=title, body=body, apart=apart)
+
+
+def _target_for_part(
+    part: DeferredPart, *, item_repo: str, configured: Mapping[str, str]
+) -> tuple[str | None, bool]:
+    """Resolve `(target_repo, is_foreign)` for `part`, returning `(None, True)` when unconfigured."""
+    if not part.repository or (item_repo and RepoRef(part.repository) == RepoRef(item_repo)):
+        return item_repo, False
+    key = RepoRef(part.repository).key
+    if key not in configured:
+        return None, True
+    return configured[key], True
 
 
 def _plan_deferrals(
@@ -5435,26 +5541,78 @@ def _plan_deferrals(
     urls: set[str],
 ) -> tuple[tuple[PlannedDeferral, ...], str | None]:
     """The intake plan of each deferred part of a Ready proposal that no earlier round filed, or
-    the detail that keeps the item waiting on a person: a part that intake cannot place, or
-    whose text looks like a secret (#2423)."""
-    recorded_numbers = _recorded_numbers(item)
-    recorded = {_joined(title) for _, title in _recorded_deferrals(store, item)}
-    parts = [part for part in proposal.deferred if _joined(part.title) not in recorded]
+    the detail that keeps the item waiting on a person: a part whose target repository is not in
+    `service.repos`, a part that intake cannot place, or whose text looks like a secret (#2423,
+    #8458)."""
+    recorded_refs = _recorded_deferral_refs(item, repo=repo)
+    recorded = {
+        (_joined(title), RepoRef(ref.repo).key if ref.repo else "")
+        for ref, title in _recorded_deferrals(store, item, repo=repo)
+    }
+    configured = {
+        ref.key: entry
+        for entry in load_settings().service.repos
+        if (ref := repo_ref_or_none(entry)) is not None
+    }
+    parts: list[tuple[DeferredPart, str, bool]] = []
+    for part in proposal.deferred:
+        target_repo, is_foreign = _target_for_part(part, item_repo=repo, configured=configured)
+        if target_repo is None:
+            clean_title = sanitize_text(_joined(part.title), urls)
+            return (), MESSAGES.roadmap.refine_deferred_refused.format(
+                title=clean_title, repo=part.repository
+            )
+        target_key = RepoRef(target_repo).key if is_foreign else ""
+        if (_joined(part.title), target_key) not in recorded:
+            parts.append((part, target_repo, is_foreign))
     if not parts:
         return (), None
     intake_model = model or build_intake_model()
-    apart = frozenset((item.number, *recorded_numbers))
+    stores: dict[str, RoadmapStore] = {}
     planned: list[PlannedDeferral] = []
-    for part in parts:
-        candidate = _deferral_candidate(item, part, urls, apart=apart)
-        refused = MESSAGES.roadmap.refine_deferred_refused.format(title=candidate.title)
+    for part, target_repo, is_foreign in parts:
+        target_key = RepoRef(target_repo).key
+        apart = (
+            frozenset(
+                ref.number
+                for ref in recorded_refs
+                if ref.repo and RepoRef(ref.repo).key == target_key
+            )
+            if is_foreign
+            else frozenset((item.number, *(ref.number for ref in recorded_refs if not ref.repo)))
+        )
+        candidate = _deferral_candidate(
+            item,
+            part,
+            urls,
+            apart=apart,
+            source_repo=repo if is_foreign else "",
+        )
+        refused = MESSAGES.roadmap.refine_deferred_refused.format(
+            title=candidate.title, repo=target_repo
+        )
+        target_store = (
+            _deferred_store_for(store, target_repo, item_repo=repo, cache=stores)
+            if is_foreign
+            else store
+        )
         try:
-            plan = plan_intake(store, repo=repo, model=intake_model, new=candidate)
+            plan = plan_intake(target_store, repo=target_repo, model=intake_model, new=candidate)
         except SecurityError:
             return (), refused
         if any(decision.outcome is not Outcome.PLACE for decision in plan.decisions):
             return (), refused
-        planned.append(PlannedDeferral(part.model_copy(update={"title": candidate.title}), plan))
+        planned.append(
+            PlannedDeferral(
+                part.model_copy(
+                    update={
+                        "title": candidate.title,
+                        "repository": target_repo if is_foreign else "",
+                    }
+                ),
+                plan,
+            )
+        )
     return tuple(planned), None
 
 
@@ -6119,32 +6277,43 @@ def _tell_outside_authors(store: RoadmapStore, plan: RefinePlan) -> int:
 
 def _file_deferrals(
     store: RoadmapStore, refined: RefinedItem, *, repo: str
-) -> tuple[int, ...] | None:
-    """File the deferred parts of `refined` through intake, and return the numbers of every part
-    of the item, the recorded ones first. When a part is not filed, record the numbers that are,
-    log a warning and return None, so the item keeps its body and its Status (#2423)."""
-    numbers = _recorded_numbers(refined.item)
+) -> tuple[_DeferredRef, ...] | None:
+    """File the deferred parts of `refined` through intake, and return the references of every part
+    of the item, the recorded ones first. When a part is not filed, record the parts that are,
+    log a warning and return None, so the item keeps its body and its Status (#2423, #8458)."""
+    refs = _recorded_deferral_refs(refined.item, repo=repo)
+    initial_count = len(refs)
+    stores: dict[str, RoadmapStore] = {}
     for deferral in refined.deferred:
-        applied = apply_intake(store, deferral.plan, repo=repo)
+        is_foreign = bool(deferral.part.repository) and (
+            not repo or RepoRef(deferral.part.repository) != RepoRef(repo)
+        )
+        target_repo = deferral.part.repository if is_foreign else repo
+        target_store = (
+            _deferred_store_for(store, target_repo, item_repo=repo, cache=stores)
+            if is_foreign
+            else store
+        )
+        applied = apply_intake(target_store, deferral.plan, repo=target_repo)
         (decision,) = deferral.plan.decisions
         number = applied.filed[0] if applied.filed else decision.subject.number
         if applied.failed or not applied.placed or number is None:
-            if len(numbers) > len(_recorded_numbers(refined.item)):
-                store.set_marks(refined.item, {RefineRecordKey.DEFERRED: _numbers_text(numbers)})
+            if len(refs) > initial_count:
+                store.set_marks(refined.item, {RefineRecordKey.DEFERRED: _deferrals_text(refs)})
             logger.warning(
                 MESSAGES.roadmap.refine_deferred_incomplete.format(
                     number=refined.item.number,
-                    filed=len(numbers),
-                    count=len(_recorded_numbers(refined.item)) + len(refined.deferred),
+                    filed=len(refs),
+                    count=initial_count + len(refined.deferred),
                 )
             )
             return None
-        numbers.append(number)
-    return tuple(numbers)
+        refs.append(_DeferredRef(number=number, repo=target_repo if is_foreign else ""))
+    return tuple(refs)
 
 
-def _numbers_text(numbers: Sequence[int]) -> str:
-    return ",".join(str(number) for number in numbers)
+def _deferrals_text(refs: Sequence[_DeferredRef | int]) -> str:
+    return ",".join(ref.token() if isinstance(ref, _DeferredRef) else str(ref) for ref in refs)
 
 
 def _cannot_build_marks(r: RefinedItem) -> JobRecord:
@@ -6173,7 +6342,9 @@ def _cannot_build_marks(r: RefinedItem) -> JobRecord:
     return marks
 
 
-def _refine_marks(r: RefinedItem, deferred: Sequence[int], section_hash: str | None) -> JobRecord:
+def _refine_marks(
+    r: RefinedItem, deferred: Sequence[_DeferredRef | int], section_hash: str | None
+) -> JobRecord:
     """The marks that apply sets in the job record of `r.item`: what the round saw with the hash
     of the section it writes, the next step, the verdict of the review when the item held one or
     the round gave one (#3502), the numbers of the issues that refine filed for the deferred
@@ -6211,7 +6382,7 @@ def _refine_marks(r: RefinedItem, deferred: Sequence[int], section_hash: str | N
     if r.release_tag is not None or RefineRecordKey.RELEASE_TAG in r.item.job_record:
         marks[RefineRecordKey.RELEASE_TAG] = r.release_tag
     if deferred:
-        marks[RefineRecordKey.DEFERRED] = _numbers_text(deferred)
+        marks[RefineRecordKey.DEFERRED] = _deferrals_text(deferred)
     return marks
 
 
@@ -6253,7 +6424,7 @@ def _apply_refined(
     held_unit = unit or check_out(store, r.item.number, CheckoutJob.REFINE, repo=repo, item=r.item)
     # The deferred parts are filed first: an item whose parts are not all filed is not set
     # Ready, and the next round files the rest (#2423)
-    recorded_deferred = tuple(_recorded_numbers(r.item))
+    recorded_deferred = tuple(_recorded_deferral_refs(r.item, repo=repo))
     deferred = _file_deferrals(store, r, repo=repo) if r.deferred else ()
     if deferred is None:
         check_in(store, r.item.number, CheckoutJob.REFINE, unit=held_unit, result=r.next_step.value)
@@ -6321,7 +6492,7 @@ def _apply_refined(
                 facts={
                     "section_hash": section_hash or "",
                     "next_step": r.next_step.value,
-                    "deferred": _numbers_text(deferred),
+                    "deferred": _deferrals_text(deferred),
                     "body": comment,
                 },
                 allow_repeat=deferred_changed,

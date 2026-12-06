@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from devops_cli.config.settings import Settings
 from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.roadmap.body_hash import body_hashes
 from devops_cli.roadmap.intake.intake_model import (
@@ -24,6 +25,7 @@ from devops_cli.roadmap.intake.intake_model import (
     ProposalRequest,
     UnusableProposalError,
 )
+from devops_cli.roadmap.refine import refine as refine_module
 from devops_cli.roadmap.refine.refine import (
     AcceptanceCriterion,
     DeferredPart,
@@ -33,7 +35,14 @@ from devops_cli.roadmap.refine.refine import (
     apply_refine,
     plan_refine,
 )
-from devops_cli.roadmap.stores.store import IssueRecord, Item, ItemField, RefineRecordKey
+from devops_cli.roadmap.stores.store import (
+    IssueRecord,
+    Item,
+    ItemField,
+    RefineRecordKey,
+    install_roadmap_store,
+    reset_roadmap_store,
+)
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
@@ -589,3 +598,259 @@ def test_deferred_a_later_round_files_only_the_parts_that_no_round_filed(
         f"{first.number},{second[0].number}",
         "Ready",
     )
+
+
+def test_deferred_reply_accepts_optional_repository_and_reply_form_documents_it() -> None:
+    part = DeferredPart(
+        title="feat(infra): update ingress",
+        problem="Wait for another repo change.",
+        why_deferred="Depends on homelab ingress update.",
+        acceptance_criteria=["Ingress routes traffic cleanly."],
+        repository="dan-petty/homelab",
+    )
+    reply_form = Path("src/devops_cli/ai/tasks/roadmap_refine_reply.md").read_text(encoding="utf-8")
+
+    assert part.repository == "dan-petty/homelab"
+    assert _STORAGE.repository == ""
+    with pytest.raises(ValidationError) as raised:
+        DeferredPart(
+            title="feat(infra): bad repo",
+            problem="Details.",
+            why_deferred="Blocked on external repo.",
+            acceptance_criteria=["Target repo is valid."],
+            repository="not-a-repo",
+        )
+    assert raised.value.errors()[0]["loc"] == ("repository",)
+    assert "`repository`" in reply_form
+    assert "`<owner>/<name>`" in reply_form
+
+
+def test_deferred_part_in_configured_target_repo_files_there_and_reads_back(
+    store: _Store,
+    git_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    target_repo = "dan-petty/homelab"
+    target_store = _Store(repo=target_repo, is_private=True)
+    target_store.seed_file(".github/labels.yml", LABELS_YML)
+    monkeypatch.setattr(
+        refine_module,
+        "load_settings",
+        lambda: Settings(service={"repos": [REPO, target_repo]}),
+    )
+    install_roadmap_store(
+        lambda requested_repo, **_: target_store if requested_repo == target_repo else store
+    )
+    try:
+        cross_part = DeferredPart(
+            title="feat(infra): deploy DNS rule",
+            problem="Requires homelab deployment.",
+            why_deferred="Owned by homelab repository.",
+            acceptance_criteria=["DNS rule is deployed."],
+            repository=target_repo,
+        )
+        proposal = _PROPOSAL.model_copy(update={"deferred": [cross_part]})
+        planned_repos: list[str] = []
+        applied_repos: list[str] = []
+        orig_plan = refine_module.plan_intake
+        orig_apply = refine_module.apply_intake
+
+        def _spy_plan(target: Any, *, repo: str, **kwargs: Any) -> Any:
+            planned_repos.append(repo)
+            return orig_plan(target, repo=repo, **kwargs)
+
+        def _spy_apply(target: Any, intake_plan: Any, *, repo: str, **kwargs: Any) -> Any:
+            applied_repos.append(repo)
+            return orig_apply(target, intake_plan, repo=repo, **kwargs)
+
+        monkeypatch.setattr(refine_module, "plan_intake", _spy_plan)
+        monkeypatch.setattr(refine_module, "apply_intake", _spy_apply)
+
+        plan = _plan(store, git_repo, proposal=proposal)
+        applied = apply_refine(store, plan)
+
+        filed = target_store.issues()
+        assert len(filed) == 1
+        token = f"{target_repo}#{filed[0].number}"
+        item = store.item(1)
+        assert item is not None
+        assert (
+            applied.readied_count,
+            planned_repos,
+            applied_repos,
+            store.order,
+            [issue.title for issue in filed],
+            filed[0].body.splitlines()[0],
+            _record(store, 1, RefineRecordKey.DEFERRED),
+            f"### Moved to new items\n{token}\n" in store.read_issue_body(1),
+        ) == (
+            1,
+            [target_repo],
+            [target_repo],
+            ["body #1"],
+            [cross_part.title],
+            f"Split from {REPO}#1.",
+            token,
+            True,
+        )
+
+        # Later round reads `<owner>/<name>#<n>` from the target store without filing again.
+        recorded_list = refine_module._recorded_deferrals(store, item, repo=REPO)
+        second_intake = _Intake()
+        second_proposer = _Proposer(proposal)
+        second_plan = plan_refine(
+            store,
+            repo=REPO,
+            source=git_repo,
+            item_number=1,
+            model=second_proposer,
+            intake_model=second_intake,
+        )
+        assert (
+            len(recorded_list),
+            recorded_list[0][1],
+            second_intake.titles,
+            second_plan.refined_items[0].deferred,
+            cross_part.title in second_proposer.prompts[0],
+            len(target_store.issues()),
+        ) == (1, cross_part.title, [], (), True, 1)
+    finally:
+        reset_roadmap_store()
+
+
+def test_deferred_part_in_unconfigured_target_repo_waits_with_refused_detail(
+    store: _Store,
+    git_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    target_repo = "dan-petty/homelab"
+    monkeypatch.setattr(
+        refine_module,
+        "load_settings",
+        lambda: Settings(service={"repos": [REPO]}),
+    )
+    intake_calls: list[str] = []
+    monkeypatch.setattr(
+        refine_module,
+        "plan_intake",
+        lambda *args, **kwargs: intake_calls.append(kwargs.get("repo", "")),
+    )
+    unconfigured = DeferredPart(
+        title="feat(infra): update homelab",
+        problem="Needs homelab change.",
+        why_deferred="Owned by homelab repository.",
+        acceptance_criteria=["Homelab is updated."],
+        repository=target_repo,
+    )
+    proposal = _PROPOSAL.model_copy(update={"deferred": [unconfigured]})
+    intake = _Intake()
+
+    plan = _plan(store, git_repo, proposal=proposal, intake=intake)
+
+    (refined,) = plan.refined_items
+    assert (
+        refined.is_ready,
+        refined.next_step,
+        refined.deferred,
+        intake.titles,
+        intake_calls,
+        any(target_repo in d and unconfigured.title in d for d in refined.step_details),
+    ) == (False, NextStep.PERSON, (), [], [], True)
+
+
+def test_deferred_docs_state_target_repository_rule() -> None:
+    refine_doc = Path("docs/roadmap/refine.md").read_text(encoding="utf-8")
+    spec_doc = Path("openspec/specs/roadmap-refine/deferred-parts/spec.md").read_text(
+        encoding="utf-8"
+    )
+    assert "repository" in refine_doc
+    assert "Split from" in refine_doc
+    assert "target repository" in refine_doc.lower() or "service.repos" in refine_doc
+    assert "target repository" in spec_doc.lower()
+    assert "service.repos" in spec_doc
+
+
+def test_deferred_part_rejects_placeholder_repository_and_treats_own_repo_as_local(
+    store: _Store,
+    git_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(ValidationError) as raised:
+        DeferredPart(
+            title="feat(infra): placeholder repo",
+            problem="Details.",
+            why_deferred="Blocked on external repo.",
+            acceptance_criteria=["Target repo is valid."],
+            repository="TBD",
+        )
+    assert raised.value.errors()[0]["loc"] == ("repository",)
+
+    monkeypatch.setattr(refine_module, "load_settings", lambda: Settings(service={"repos": []}))
+    own_part = DeferredPart(
+        title="feat(roadmap): own repo part",
+        problem="Needs follow-up in own repo.",
+        why_deferred="Separate scope.",
+        acceptance_criteria=["Follow-up lands."],
+        repository="Example/Roadmap",
+    )
+    proposal = _PROPOSAL.model_copy(update={"deferred": [own_part]})
+
+    plan = _plan(store, git_repo, proposal=proposal)
+    applied = apply_refine(store, plan)
+
+    filed = [issue for issue in store.issues() if issue.number != 1]
+    assert (
+        applied.readied_count,
+        len(filed),
+        filed[0].body.splitlines()[0],
+        _record(store, 1, RefineRecordKey.DEFERRED),
+        f"### Moved to new items\n#{filed[0].number}\n" in store.read_issue_body(1),
+    ) == (1, 1, "Split from #1.", str(filed[0].number), True)
+
+
+def test_deferred_mixed_batch_with_unconfigured_repo_files_nothing(
+    store: _Store,
+    git_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    configured_repo = "Dan-Petty/Homelab"
+    unconfigured_repo = "dan-petty/other"
+    monkeypatch.setattr(
+        refine_module,
+        "load_settings",
+        lambda: Settings(service={"repos": [REPO, configured_repo]}),
+    )
+    intake_calls: list[str] = []
+    monkeypatch.setattr(
+        refine_module,
+        "plan_intake",
+        lambda *args, **kwargs: intake_calls.append(kwargs.get("repo", "")),
+    )
+    first = DeferredPart(
+        title="feat(infra): configured part",
+        problem="Needs homelab change.",
+        why_deferred="Owned by homelab.",
+        acceptance_criteria=["Homelab updated."],
+        repository="dan-petty/homelab",
+    )
+    second = DeferredPart(
+        title="feat(infra): unconfigured part",
+        problem="Needs other change.",
+        why_deferred="Owned by other repo.",
+        acceptance_criteria=["Other updated."],
+        repository=unconfigured_repo,
+    )
+    proposal = _PROPOSAL.model_copy(update={"deferred": [first, second]})
+    intake = _Intake()
+
+    plan = _plan(store, git_repo, proposal=proposal, intake=intake)
+
+    (refined,) = plan.refined_items
+    assert (
+        refined.is_ready,
+        refined.next_step,
+        refined.deferred,
+        intake.titles,
+        intake_calls,
+        any(unconfigured_repo in d and second.title in d for d in refined.step_details),
+    ) == (False, NextStep.PERSON, (), [], [], True)
