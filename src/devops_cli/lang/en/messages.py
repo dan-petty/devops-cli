@@ -3020,12 +3020,13 @@ class RoadmapMessages:
         "{marker}\nSplit review for #{number}: reason={reason}, parts={parts}, window={days} days."
     )
     split_stopped: str = "The split run stopped before the next item: {reason}."
-    # Deferred parts (#2423): the first line of a new issue, the detail of an item that a part
-    # keeps waiting, and the warning of a round that filed only some parts.
+    # Deferred parts (#2423, #8458): the first line of a new issue, the detail of an item that
+    # a part keeps waiting, and the warning of a round that filed only some parts.
     refine_deferred_split_from: str = "Split from #{number}."
+    refine_deferred_split_from_repo: str = "Split from {repo}#{number}."
     refine_deferred_refused: str = (
-        'Intake cannot file the deferred part "{title}". Decide the part, or take it out of '
-        "the item."
+        'Intake cannot file the deferred part "{title}" in {repo}. Decide the part, or take it '
+        "out of the item."
     )
     refine_deferred_incomplete: str = (
         "Refine filed {filed} of the {count} deferred parts of #{number} and left the item as it "
