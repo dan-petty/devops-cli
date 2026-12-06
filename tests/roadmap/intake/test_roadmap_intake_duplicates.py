@@ -14,6 +14,7 @@ import pytest
 from devops_cli.config.constants import (
     CONST_ROADMAP_ALTERNATIVES_END_MARKER,
     CONST_ROADMAP_ALTERNATIVES_START_MARKER,
+    CONST_ROADMAP_ONBOARD_ISSUE_MARKER,
     CONST_ROADMAP_REFINE_END_MARKER,
     CONST_ROADMAP_REFINE_START_MARKER,
 )
@@ -389,3 +390,52 @@ def test_candidate_matching_item_closed_as_not_planned_is_filed_as_its_possible_
         not_planned,
         1,
     )
+
+
+# ── The onboarding issue of the Service (#8469) ───────────────────────────────
+
+REPORT = "This repository is missing one or more onboarding dependencies checked by the Service.\n"
+
+
+def _candidate_beside_onboarding_issue(roadmap: Roadmap, **seeded: Any) -> int:
+    """A candidate whose title is close to the onboarding issue of the Service, which the row of
+    `onboard` writes with the marker as the first line of its body."""
+    roadmap.issue(
+        "Cache embeddings",
+        body=f"{CONST_ROADMAP_ONBOARD_ISSUE_MARKER}\n\n{REPORT}",
+        **seeded,
+    )
+    return roadmap.issue("Keep embeddings cached")
+
+
+def test_intake_compares_no_candidate_with_the_onboarding_issue(roadmap: Roadmap) -> None:
+    """The onboarding issue of the Service is a status record and no work item, so intake takes
+    no candidate and compares no candidate with it (#8469)."""
+    candidate = _candidate_beside_onboarding_issue(roadmap)
+    model = FakeModel(duplicates={"Keep embeddings cached": "Cache embeddings"})
+
+    plan = roadmap.plan(model)
+
+    (decision,) = plan.decisions
+    assert (
+        decision.subject.number,
+        [near.number for request in model.requests for near in request.shortlist],
+        decision.possible_duplicate,
+    ) == (candidate, [], None)
+
+
+def test_a_closed_onboarding_issue_is_no_fixed_before_original(roadmap: Roadmap) -> None:
+    """The fixed-before set of the duplicate search holds no onboarding issue, also when the
+    Service closed it as completed in the last 90 days (#8469)."""
+    candidate = _candidate_beside_onboarding_issue(
+        roadmap, state=GitHubState.CLOSED, state_reason=CloseReason.COMPLETED
+    )
+    model = FakeModel(duplicates={"Keep embeddings cached": "Cache embeddings"})
+
+    (decision,) = roadmap.plan(model).decisions
+
+    assert (
+        decision.subject.number,
+        [near.number for request in model.requests for near in request.shortlist],
+        decision.possible_duplicate,
+    ) == (candidate, [], None)

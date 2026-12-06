@@ -955,6 +955,17 @@ def test_job_success_page_states_held_grade_rule_instead_of_80_rule() -> None:
     assert "#the-80-rule" not in text
 
 
+def test_roadmap_pages_name_the_onboarding_marker_as_no_row_item() -> None:
+    """`docs/roadmap/intake.md` and `docs/roadmap/inbox.md` name the onboarding marker as the body
+    of an issue that no roadmap row takes (#8469)."""
+    marker = "<!-- devops roadmap onboard -->"
+    pages = ("intake.md", "inbox.md")
+    texts = {
+        page: (REPO_ROOT / "docs" / "roadmap" / page).read_text(encoding="utf-8") for page in pages
+    }
+    assert [page for page, text in texts.items() if marker not in text] == []
+
+
 def test_intake_doc_shadow_mode_names_jev_passthrough() -> None:
     """`docs/roadmap/intake.md` names OpenRouter, `/v1/systemone`, local `ai.tasks.intake`, and
     the `data_collection` constraint in Mode `shadow` (#6362)."""

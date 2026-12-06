@@ -205,6 +205,7 @@ from devops_cli.roadmap.stores.store import (
     encode_job_record,
     field_label,
     is_brain_tracker_issue,
+    is_onboarding_issue,
     item_of,
     roadmap_issues,
     select_items,
@@ -1591,7 +1592,8 @@ def plan_intake(
     what `waiting` says was decided before. A candidate whose placement failed, by `failed`, less
     than the wait of its failure class before `now` is left out before any model call, and its
     number is in `held` (#4061). The run reads only the issues of `roadmap_issues`, so an issue of
-    a bot of `roadmap.skip_authors` is no candidate and no item to compare with (#6038).
+    a bot of `roadmap.skip_authors` is no candidate and no item to compare with (#6038). It
+    compares no candidate with the onboarding issue of the Service, open or closed (#8469).
 
     A `new` candidate whose text looks like it holds a secret raises `SecurityError` first.
     """
@@ -1601,7 +1603,13 @@ def plan_intake(
     at = now or datetime.now(UTC)
     with active_timing.phase("read", repo):
         raw_issues = store.issues()
-        fixed = store.fixed_before(at - timedelta(days=CONST_ROADMAP_INTAKE_FIXED_WINDOW_DAYS))
+        fixed = [
+            issue
+            for issue in store.fixed_before(
+                at - timedelta(days=CONST_ROADMAP_INTAKE_FIXED_WINDOW_DAYS)
+            )
+            if not is_onboarding_issue(issue)
+        ]
     with active_timing.phase("parse", repo):
         listed = roadmap_issues(raw_issues)
         run = _Run(

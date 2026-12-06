@@ -315,6 +315,25 @@ def test_explain_names_open_onboarding_issue_when_openspec_is_missing(
     assert f"#{onboarding.number}" in rendered
 
 
+def test_explain_names_no_onboarding_issue_that_quotes_the_marker(job_world: JobWorld) -> None:
+    """The finder applies the start-of-body test of the roadmap listing: an issue that holds the
+    marker after other text is a work item that quotes it, not the onboarding issue of the
+    repository (#8469)."""
+    from devops_cli.config.constants import CONST_ROADMAP_ONBOARD_ISSUE_MARKER
+
+    job_world.repo.untrack("openspec/config.yaml")
+    number = _seed(job_world)
+    quoting = job_world.store.create_issue(
+        "chore(repo): onboard repository dependencies",
+        f"The body.\n\n{CONST_ROADMAP_ONBOARD_ISSUE_MARKER}\n",
+    )
+
+    explained = _explain(job_world, number)
+    rendered = render_explanation(explained)
+
+    assert (explained.onboarding_issue, f"#{quoting.number}" in rendered) == (None, False)
+
+
 def test_a_closed_issue_and_a_missing_issue_give_the_shared_reasons(job_world: JobWorld) -> None:
     closed = _seed(job_world, state=GitHubState.CLOSED)
 
