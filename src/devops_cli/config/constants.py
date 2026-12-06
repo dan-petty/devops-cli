@@ -1189,6 +1189,7 @@ CONST_K8S_NODE_ROLE_LABEL_PREFIX = "node-role.kubernetes.io/"
 # values each tier accepts.
 CONST_K8S_GPU_RESOURCE: Final[str] = "nvidia.com/gpu"
 CONST_K8S_GPU_PRESENT_LABEL: Final[str] = "nvidia.com/gpu.present"
+CONST_K8S_GPU_PRODUCT_LABEL: Final[str] = "nvidia.com/gpu.product"
 CONST_K8S_GPU_TOTAL_VRAM_LABEL: Final[str] = "nvidia.com/gpu.total-vram-gib"
 CONST_K8S_GPU_ARCHITECTURE_LABEL: Final[str] = "nvidia.com/gpu.architecture"
 CONST_K8S_GPU_FAMILY_LABEL: Final[str] = "nvidia.com/gpu.family"
@@ -3342,6 +3343,7 @@ CONST_GH_GRAPHQL_PORCELAIN_COMMANDS: Final[frozenset[tuple[str, str]]] = frozens
         ("issue", "edit"),
         ("issue", "list"),
         ("issue", "reopen"),
+        ("issue", "transfer"),
         ("issue", "view"),
         ("pr", "checks"),
         ("pr", "close"),
@@ -3432,21 +3434,6 @@ CONST_AI_JEV_ASK_MAX_LEVELS: Final[int] = 10
 CONST_AI_JEV_ASK_MIN_LEVELS: Final[int] = 2
 CONST_AI_JEV_ASK_OPTION_SEPARATOR: Final[str] = "="
 CONST_URL_TYPESAFE_API_BASE: Final[str] = "https://api.typesafe.ai/v1"
-# The Jev completeness check of a draft pull request (#4308) takes its diff cap from the window
-# that genai-prices gives for the model, one fourth of it (#5209), and an issue that lists more
-# criteria than the cap.
-CONST_ROADMAP_JEV_MAX_CRITERIA: Final[int] = 40
-# A criterion whose probability of "the draft delivers it" is below this value is in doubt.
-CONST_ROADMAP_JEV_CRITERION_THRESHOLD: Final[float] = 0.50
-# A test-strength score (0 to 3) below this value is in doubt.
-CONST_ROADMAP_JEV_MIN_TEST_SCORE: Final[float] = 1.0
-# The eval of the check (`devops roadmap eval completeness`): the switch stays off when more than
-# this share of the complete drafts is held, or when the set holds fewer cases or fewer cases of a
-# label than the minimums. The thresholds that the report sweeps are shares of the probability.
-CONST_ROADMAP_JEV_EVAL_MAX_FALSE_HOLD_RATE: Final[float] = 0.10
-CONST_ROADMAP_JEV_EVAL_MIN_CASES: Final[int] = 30
-CONST_ROADMAP_JEV_EVAL_MIN_CASES_PER_LABEL: Final[int] = 10
-CONST_ROADMAP_JEV_EVAL_SWEEP: Final[tuple[float, ...]] = (0.3, 0.5, 0.7, 0.8, 0.9)
 # The price of Jev in USD for one million input tokens (https://openrouter.ai/typesafe/jev-1.14).
 CONST_AI_JEV_USD_PER_MILLION_INPUT_TOKENS: Final[float] = 0.042
 CONST_AI_GATEWAY_PROVIDER: Final[str] = "gateway"
@@ -3799,7 +3786,7 @@ CONST_ROADMAP_REFINE_MIN_OPTIONS: Final[int] = 2
 # next step sets a later time in its pull request. This one gives the step `failed` its new round
 # (#8185), after the rule of the question resolver (#8248), so each open item that older rules left
 # failed gets one round, and so does each wait on a person that they set.
-CONST_ROADMAP_REFINE_RULES_SINCE: Final[datetime] = datetime(2026, 12, 3, 18, 0, 0, tzinfo=UTC)
+CONST_ROADMAP_REFINE_RULES_SINCE: Final[datetime] = datetime(2026, 12, 6, 7, 30, 0, tzinfo=UTC)
 # The budget of one item's investigation (#2398): its model requests and tool calls, the calls
 # one turn can make (the function tools go when fewer are left), and the lines and characters of
 # one tool answer, so the run stays inside the analysis context window. qwen3.8:27b made two
@@ -3941,9 +3928,9 @@ CONST_ROADMAP_ALTERNATIVES_MAINTAINED_DAYS: Final[int] = 365
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384
 # The ADRs of a repository, as the check reads them (#3505, #5049): the directory that holds them,
 # and the most tokens of their titles and options that reach the model with an item.
-# The 37 ADRs in force of this repository hold 10446 tokens of options; the cap keeps at least a 1000-token margin.
+# The 38 ADRs in force of this repository hold 10542 tokens of options; the cap keeps at least a 1000-token margin.
 CONST_ROADMAP_ADR_DIRECTORY: Final[str] = "docs/adr"
-CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 11500
+CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 11600
 # The class of error that the job records for a reply it refused (#2949): a refusal raises no
 # exception, so it has no class of its own.
 CONST_ROADMAP_ALTERNATIVES_REFUSED_ERROR: Final[str] = "RefusedReply"
@@ -5187,8 +5174,8 @@ CONST_VERIFIED_BY_UNKNOWN: Final[str] = "unknown"
 # A verdict a person gave through `devops review verify`: the only ground truth, which review
 # history ranks above any number of machine verdicts.
 CONST_VERIFIED_BY_HUMAN: Final[str] = "human"
-# A verdict an agent gave, which sessions saved before #1150 hold: review history never counts it
-# as a person's.
+# A verdict an agent gave, which `devops review verify` records for an agent caller (and which
+# sessions saved before #1150 hold): review history never counts it as a person's.
 CONST_VERIFIED_BY_AGENT: Final[str] = "agent"
 # The prefix of a verdict a deterministic check gave (`deterministic:syntax_error`, ...). Such a
 # label is a machine's, not a person's, so `ai prompt-eval` leaves it out unless asked (#950).

@@ -19,6 +19,7 @@ from devops_cli.prometheus.client import (
     PrometheusContentTypeError,
     expression_problem,
     parse_duration,
+    parse_time_option,
 )
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.http import WebFake
@@ -232,3 +233,18 @@ def test_a_duration_over_a_year_is_refused() -> None:
     """The limit is 365 days."""
     with pytest.raises(DurationTooLongError, match="365 days"):
         parse_duration("400d")
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("30m", "1796340600"),
+        ("20261204", "20261204"),
+        ("1764806400", "1764806400"),
+        ("1764806400.5", "1764806400.5"),
+        ("2026-12-04T00:00:00Z", "1796342400"),
+    ],
+)
+def test_parse_time_option_accepts_relative_unix_and_rfc3339(raw: str, expected: str) -> None:
+    """`parse_time_option` converts relative/RFC 3339 inputs and keeps plain Unix numbers (#8457)."""
+    assert parse_time_option(raw, now=1796342400.0) == expected

@@ -55,3 +55,4 @@ Amended on 2026-11-11 by [ADR 0021](0021-the-roadmap-service-is-a-webhook-router
 - 2026-11-26: Living detail moved to `k8s/argo-workflows/` of dan-petty/homelab (#7290).
 - 2026-11-27: Fact out of date: the controller runs namespaced in `devops`, and the manifests use `schedules` and `mutexes` (#5289).
 - 2026-12-05: Superseded by ADR 0052.
+- 2026-12-06: WorkflowTemplate `devops-cli-version` is removed, not moved; `devops-cli-noop` (#7871) is the probe now (#8462).

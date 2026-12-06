@@ -10,8 +10,9 @@ Use `devops roadmap` to file candidates, inspect item readiness, claim work, or 
 ## File, Pivot from Trackers, or Return a Leaf Item
 
 1. Run `uv run devops roadmap intake --title "fix(<scope>): <summary>" --body-file <file> --confirm` to file a new candidate.
-2. Never return a tracker or epic (`type/epic` or an issue with sub-issues). Run `uv run devops roadmap explain <item>` (or inspect its sub-issues and related issues) and claim/work an unblocked open sub-issue or related issue instead; if it is an unsplit tracker, file and link its sub-issues.
-3. Run `uv run devops roadmap return <item> --comment "<evidence>" --confirm` only when a leaf item cannot be built as specified.
+2. When a design study informs a new or changed issue, the agent that files or changes an issue writes `<!-- devops-study: {"v":1,"date":"YYYY-MM-DD","topic":"<short topic>","decision":"<chosen option>"} -->` in its body (hold no `.data/` path and no study prose).
+3. Never return a tracker or epic (`type/epic` or an issue with sub-issues). Run `uv run devops roadmap explain <item>` (or inspect its sub-issues and related issues) and claim/work an unblocked open sub-issue or related issue instead; if it is an unsplit tracker, file and link its sub-issues.
+4. Run `uv run devops roadmap return <item> --comment "<evidence>" --confirm` only when a leaf item cannot be built as specified.
 
 ## Inspect and Claim Items
 

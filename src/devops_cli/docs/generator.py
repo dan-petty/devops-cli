@@ -53,6 +53,21 @@ from devops_cli.exceptions.validation import DocsIntrospectionError
 from devops_cli.output import write_text_file
 from devops_cli.telemetry import trace_span
 
+_EXIT_STATUS_MEANINGS: Final[dict[str, str]] = {
+    "CONST_EXIT_SUCCESS": "Command completed successfully with zero defects or violations.",
+    "CONST_EXIT_FAILURE": "General operational failure, unhandled runtime defect, or schema violation.",
+    "CONST_EXIT_USAGE": "Invalid CLI arguments, missing parameters, or syntax validation error.",
+    "CONST_EXIT_ERROR_INFERENCE": "AI model inference failed or returned an unusable response.",
+    "CONST_EXIT_TEMPFAIL": (
+        "Temporary failure (`EX_TEMPFAIL`); a retry can succeed later "
+        "(for example, shared state unavailable)."
+    ),
+    "CONST_EXIT_COMMAND_NOT_FOUND": (
+        "Required executable not found on `PATH` (POSIX command not found)."
+    ),
+    "CONST_EXIT_CANCELLED": "Execution interrupted by user signal (`SIGINT` / `Ctrl+C`).",
+}
+
 _RICH_TAG_RE = re.compile(
     r"\[/?(?:bold|dim|green|cyan|yellow|red|magenta|blue|italic|underline)[^\]]*\]"
 )
@@ -1217,6 +1232,21 @@ class DocGenerator:
             parts = parts[1:] or ["core"]
         return (parts[0] if parts else "core").capitalize()
 
+    @staticmethod
+    def _exit_status_rows() -> list[str]:
+        """Build `## Standard Process Exit Codes` rows sorted by numeric value (#8547)."""
+        from devops_cli.config import constants
+
+        exit_constants = sorted(
+            (value, name)
+            for name, value in vars(constants).items()
+            if name.startswith("CONST_EXIT_") and isinstance(value, int)
+        )
+        return [
+            f"| `{value}` | `{name}` | {_EXIT_STATUS_MEANINGS[name]} |"
+            for value, name in exit_constants
+        ]
+
     def generate_error_catalog_docs(self) -> str:
         """Programmatically generate Exit Code and Error Taxonomy catalog from DevOpsCLIError hierarchy."""
         from devops_cli.exceptions.base import DevOpsCLIError
@@ -1233,10 +1263,7 @@ class DocGenerator:
             "",
             "| Exit Code | Constant | Meaning |",
             "|---|---|---|",
-            "| `0` | `CONST_EXIT_SUCCESS` | Command completed successfully with zero defects or violations. |",
-            "| `1` | `CONST_EXIT_FAILURE` | General operational failure, unhandled runtime defect, or schema violation. |",
-            "| `2` | `CONST_EXIT_USAGE` | Invalid CLI arguments, missing parameters, or syntax validation error. |",
-            "| `130` | `CONST_EXIT_CANCELLED` | Execution interrupted by user signal (`SIGINT` / `Ctrl+C`). |",
+            *self._exit_status_rows(),
             "",
             "---",
             "",
@@ -1326,15 +1353,19 @@ class DocGenerator:
             "The span and log Resource also holds `host.name`, which finds the pod of a",
             "trace or a log line and splits no metric stream.",
             "The standard `OTEL_RESOURCE_ATTRIBUTES` sets `service.instance.id`, and the metric",
-            "Resource keeps the value. Without that variable, `service.instance.id` is the host",
-            "name, which every command on the host shares. roadmap-service sets",
-            "`service.instance.id` to its pod name from the downward API (#6058): during the surge",
-            "release of #6107 the old and the new pod send at the same time, so each pod sends its",
-            "own stream, and a new pod starts a new series. Both CronJob templates set",
-            "`service.instance.id=devops-cli-job`, so the Job pods of the workload share one stream",
-            "and the series of `devops-cli-job` continues across them. Job pods that run at the",
-            "same time send into that one stream, so the collector drops a delta whose start time is",
-            "before the start of the stream, or that is not later than the last point of the stream.",
+            "Resource keeps the value. Without that variable, `service.instance.id` is",
+            "`<host>-<pid>`, so concurrent CLI processes on one host send distinct metric",
+            "streams (#8463). roadmap-service sets `service.instance.id` to its pod name from",
+            "the downward API (#6058): during the surge release of #6107 the old and the new pod",
+            "send at the same time, so each pod sends its own stream, and a new pod starts a new",
+            "series. The CronJob templates keep `service.instance.id=devops-cli-job` as a",
+            "fallback for unoverridden runs, while `devops k8s run-job` and `roadmap-service`",
+            "set `service.instance.id=<job-name>` on every container of each cluster, runner,",
+            "and stage Job (#6364, #8463) so concurrent Job pods send separate collector streams.",
+            "Writers that still send at the same time into one stream (for example two containers",
+            "sharing a Job name or two processes sharing `service.instance.id`) cause the",
+            "collector to drop a delta whose start time is before the start of the stream, or",
+            "that is not later than the last point of the stream.",
             '`otelcol_deltatocumulative_datapoints{error!=""}` counts the dropped points.',
             "The `/metrics` scrape adds the",
             "label `pod`, so each pod has its own series there. A running total that starts again from",

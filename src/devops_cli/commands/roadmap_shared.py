@@ -14,6 +14,7 @@ from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import print_error
 from devops_cli.roadmap.stores import store as roadmap_store
+from devops_cli.roadmap.stores.listing_snapshot import intake_listing
 from devops_cli.roadmap.stores.store import RoadmapStore
 
 RepoOption = Annotated[str | None, typer.Option("--repo", "-R", help=HELP.roadmap.repo)]
@@ -42,7 +43,7 @@ def _target(repo: str | None) -> str:
 def _open_store(repo: str | None) -> tuple[str, RoadmapStore]:
     """The repository and its roadmap store."""
     target = _target(repo)
-    return target, roadmap_store.get_roadmap_store(target)
+    return target, roadmap_store.get_roadmap_store(target, listing=intake_listing())
 
 
 def _one_mode(**modes: bool) -> None:

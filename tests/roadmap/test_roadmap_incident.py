@@ -678,3 +678,151 @@ def test_raise_incident_alarm_files_one_issue_and_comments_on_a_repeat(
         comments[0].rsplit("\n", 1)[0]
         == "<!-- devops roadmap incident -->\nRepeated breach at T+15m"
     )
+
+
+def _ci_job_time_alert(
+    *,
+    ci_workflow: str = "CI Quality Gate",
+    ci_job: str = "test-shard-1",
+    ci_branch: str = "main",
+    severity: str = "warning",
+    minutes_ago: int = 15,
+    extra_labels: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    starts_at = (_now() - timedelta(minutes=minutes_ago)).isoformat()
+    labels: dict[str, str] = {
+        "alertname": "CIJobTimeOverBudget",
+        "severity": severity,
+        "ci_workflow": ci_workflow,
+        "ci_job": ci_job,
+        "ci_branch": ci_branch,
+    }
+    if extra_labels:
+        labels.update(extra_labels)
+    return {
+        "fingerprint": f"fp-ci-{ci_workflow}-{ci_job}-{ci_branch}",
+        "startsAt": starts_at,
+        "endsAt": (_now() + timedelta(hours=1)).isoformat(),
+        "status": {"state": "active", "silencedBy": [], "inhibitedBy": []},
+        "labels": labels,
+        "annotations": {"mean_seconds": "410", "limit_seconds": "360"},
+    }
+
+
+def test_ci_job_time_alert_opens_one_p0_ci_issue_with_allowlisted_labels(web: WebFake) -> None:
+    """Firing CIJobTimeOverBudget alert opens one P0 scope/ci issue filtering labels via
+    ALLOWED_ALERT_LABELS (#7513)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.roadmap.incident import ALLOWED_ALERT_LABELS, run_incident_job
+
+    assert {"ci_workflow", "ci_job", "ci_branch"} <= ALLOWED_ALERT_LABELS
+    cfg = RoadmapIncidentConfig.model_validate(
+        {"mode": "on", "alertmanager_url": _AM_URL, "env_tree_repo": _ENV_REPO}
+    )
+    alert = _ci_job_time_alert(extra_labels={"unlisted_tag": "drop-me-value"})
+    _setup_alertmanager(web, [alert])
+    _setup_github_base(web)
+    _gh_answer(web, "POST", f"/repos/{_REPO}/issues", {"number": 701}, status=201)
+
+    result = run_incident_job(_REPO, config=cfg, now=_now())
+
+    created = _created_issues(web)
+    assert result.opened == [701]
+    assert len(created) == 1
+    assert created[0]["title"].startswith("fix(ci):")
+    assert "test-shard-1" in created[0]["title"]
+    assert created[0]["labels"] == ["type/bug", "scope/ci", "status/new", "priority/p0-critical"]
+    body = created[0]["body"]
+    assert ("ci_workflow" in body, "ci_job" in body, "ci_branch" in body) == (True, True, True)
+    assert ("CI Quality Gate" in body, "410" in body, "360" in body) == (True, True, True)
+    assert ("unlisted_tag" in body, "drop-me-value" in body) == (False, False)
+
+
+def test_ci_job_time_alert_repeat_comments_without_opening_second_issue(web: WebFake) -> None:
+    """Repeated CIJobTimeOverBudget alerts comment once on the open issue and open no second
+    issue (#7513)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg = RoadmapIncidentConfig.model_validate(
+        {"mode": "on", "alertmanager_url": _AM_URL, "env_tree_repo": _ENV_REPO}
+    )
+    alert = _ci_job_time_alert()
+    _setup_alertmanager(web, [alert])
+    opened_store: list[dict[str, Any]] = []
+    _setup_github_base(web, search_items=lambda _req: opened_store)
+    _gh_answer(
+        web,
+        "POST",
+        f"/repos/{_REPO}/issues",
+        lambda req: (
+            opened_store.append(
+                {
+                    "number": 702,
+                    "state": "open",
+                    **json.loads(req.content.decode("utf-8") or "{}"),
+                }
+            ),
+            {"number": 702},
+        )[1],
+        status=201,
+    )
+    _gh_answer(web, "POST", f"/repos/{_REPO}/issues/702/comments", {"id": 88}, status=201)
+
+    first = run_incident_job(_REPO, config=cfg, now=_now())
+    second = run_incident_job(_REPO, config=cfg, now=_now() + timedelta(minutes=15))
+
+    assert (first.opened, second.opened, second.commented) == ([702], [], [702])
+    assert len(_created_issues(web)) == 1
+    assert len(_posted_comments(web)) == 1
+
+
+def test_ci_job_time_alert_with_critical_severity_opens_only_one_issue(web: WebFake) -> None:
+    """CIJobTimeOverBudget with severity=critical past critical_alert_minutes files one issue,
+    not a duplicate critical alert (#7513)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg = RoadmapIncidentConfig.model_validate(
+        {"mode": "on", "alertmanager_url": _AM_URL, "env_tree_repo": _ENV_REPO}
+    )
+    alert = _ci_job_time_alert(severity="critical", minutes_ago=60)
+    _setup_alertmanager(web, [alert])
+    _setup_github_base(web)
+    _gh_answer(web, "POST", f"/repos/{_REPO}/issues", {"number": 703}, status=201)
+
+    result = run_incident_job(_REPO, config=cfg, now=_now())
+
+    created = _created_issues(web)
+    assert result.opened == [703]
+    assert len(created) == 1
+    assert created[0]["title"].startswith("fix(ci):")
+    assert "scope/ci" in created[0]["labels"]
+    assert "scope/monitoring" not in created[0]["labels"]
+
+
+def test_silenced_ci_job_time_alert_opens_no_issue_and_posts_no_comment(web: WebFake) -> None:
+    """A silenced CIJobTimeOverBudget alert files no issue and posts no comment (#7513)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg = RoadmapIncidentConfig.model_validate(
+        {"mode": "on", "alertmanager_url": _AM_URL, "env_tree_repo": _ENV_REPO}
+    )
+    alert = _ci_job_time_alert()
+    silence = {
+        "id": "sil-ci-1",
+        "status": {"state": "active"},
+        "matchers": [
+            {"name": "alertname", "value": "CIJobTimeOverBudget", "isRegex": False, "isEqual": True}
+        ],
+    }
+    _setup_alertmanager(web, [alert], [silence])
+    _setup_github_base(web)
+
+    result = run_incident_job(_REPO, config=cfg, now=_now())
+
+    assert result.opened == []
+    assert result.commented == []
+    assert _created_issues(web) == []
+    assert _posted_comments(web) == []

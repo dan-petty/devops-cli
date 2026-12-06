@@ -31,11 +31,11 @@ from devops_cli.output import (
 )
 from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
 from devops_cli.prometheus.client import (
-    DurationTooLongError,
     PrometheusClient,
     PrometheusContentTypeError,
     expression_problem,
-    parse_duration,
+    format_unix_timestamp,
+    parse_time_option,
 )
 from devops_cli.prometheus.prometheus_plans import (
     plan_prometheus_analyze,
@@ -110,11 +110,11 @@ def _validate_expr(expr: str) -> None:
         raise typer.Exit(1)
 
 
-def _seconds(duration: str) -> float:
-    """Read a relative duration; one over 365 days is a bad parameter."""
+def _time_option(value: str, now: float) -> str:
+    """Parse a `--start` or `--end` time option into Unix epoch text (#8457)."""
     try:
-        return parse_duration(duration)
-    except DurationTooLongError as exc:
+        return parse_time_option(value, now=now)
+    except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
 
 
@@ -187,20 +187,20 @@ def query_range(
     ] = False,
 ) -> None:
     """Execute a range PromQL query and summarise the result."""
+    now = time.time()
+    start_ts = _time_option(start, now)
+    end_ts = format_unix_timestamp(now) if end is None else _time_option(end, now)
+
     if dry_run or is_dry_run():
         render_request_plan(
             "devops prometheus query-range",
-            plan_prometheus_query_range(_dry_run_base_url(), expr, start, end or "now", step),
+            plan_prometheus_query_range(_dry_run_base_url(), expr, start_ts, end_ts, step),
         )
         return
 
     _validate_expr(expr)
     settings = load_settings()
     base = _base_url(settings)
-
-    now = time.time()
-    start_ts = str(now - _seconds(start))
-    end_ts = end or str(now)
 
     with _prometheus(settings, base) as prometheus:
         payload = prometheus.query_range(expr, start=start_ts, end=end_ts, step=step)
@@ -266,10 +266,14 @@ def analyze(
     ] = False,
 ) -> None:
     """Detect anomalies and project the trend of a metric series, computed locally."""
+    now = time.time()
+    start_ts = _time_option(start, now)
+    end_ts = format_unix_timestamp(now)
+
     if dry_run or is_dry_run():
         render_request_plan(
             "devops prometheus analyze",
-            plan_prometheus_analyze(_dry_run_base_url(), expr, start, "now", step),
+            plan_prometheus_analyze(_dry_run_base_url(), expr, start_ts, end_ts, step),
         )
         return
 
@@ -279,11 +283,9 @@ def analyze(
 
     settings = load_settings()
     base = _base_url(settings)
-    now = time.time()
-    start_ts = str(now - _seconds(start))
 
     with _prometheus(settings, base) as prometheus:
-        payload = prometheus.query_range(expr, start=start_ts, end=str(now), step=step)
+        payload = prometheus.query_range(expr, start=start_ts, end=end_ts, step=step)
 
     results = (payload.get("data") or {}).get("result") or []
     if not results:

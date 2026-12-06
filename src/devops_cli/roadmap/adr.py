@@ -65,6 +65,8 @@ _SEPARATOR = r"[\s._-]+"
 # tags": the chosen marker wins, so the safe test removes the negative phrases first.
 _CHOSEN_OPTION = re.compile(r"\b(?:chosen|adopted)\b", re.IGNORECASE)
 _NOT_CHOSEN_OPTION = re.compile(r"\bnot\s+(?:chosen|adopted)\b", re.IGNORECASE)
+# An option stating "deferred until <condition>." (docs/adr/README.md) refuses no tool (#8529).
+_DEFERRED_OPTION = re.compile(r"\bdeferred\s+until\b", re.IGNORECASE)
 # Option-title normalization for rejects() (#6441): strip parenthetical notes, method gerunds,
 # trailing prepositional tails (without cutting hyphenated words such as "in-process"), and
 # leading determiners/adoption verbs.
@@ -87,6 +89,11 @@ _EDGE_PUNCT = ".,:;\"'"
 def _says_chosen(option: str) -> bool:
     """Whether `option` marks a chosen or adopted tool, even when it also says `not chosen`."""
     return bool(_CHOSEN_OPTION.search(_NOT_CHOSEN_OPTION.sub("", option)))
+
+
+def _says_deferred(option: str) -> bool:
+    """Whether `option` uses the documented `deferred until <condition>.` form (#8529)."""
+    return bool(_DEFERRED_OPTION.search(option))
 
 
 # The number of another ADR in a link key: four digits in quotes. YAML reads an unquoted `0017` as
@@ -438,9 +445,9 @@ def rejects(adr: Adr, *tool_names: str) -> bool:
     if names(adr.title, *tool_names, include_href=False):
         return False
     named = [option for option in _options(adr.options) if _option_names_tool(option, *tool_names)]
-    if not named:
+    if not named or any(_says_chosen(option) for option in named):
         return False
-    return not any(_says_chosen(option) for option in named)
+    return any(not _says_deferred(option) for option in named)
 
 
 def item_names_tool(

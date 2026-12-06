@@ -1,4 +1,4 @@
-"""Verdicts a person gives through `devops review verify` (#949, #1150).
+"""Verdicts a person or an agent gives through `devops review verify` (#949, #1150, #8242).
 
 A verdict is a label on the session's files and nothing else: no catalog learns from it and no
 ledger records it. A known false positive is a reviewed `.devops/review.toml` suppression.
@@ -36,8 +36,10 @@ from devops_cli.config.constants import (
     CONST_STATUS_MITIGATED,
     CONST_STATUS_UNVERIFIED,
     CONST_STATUS_VERIFIED,
+    CONST_VERIFIED_BY_AGENT,
     CONST_VERIFIED_BY_HUMAN,
 )
+from devops_cli.core.caller import is_agent_caller
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.lang import MESSAGES
 from devops_cli.output import write_bytes_file, write_json_file
@@ -67,7 +69,7 @@ _VERDICT_FIELDS = frozenset(
 
 @dataclass(frozen=True, slots=True)
 class Verdict:
-    """A person's verdict to record: its status, and why."""
+    """A person's or agent's verdict to record: its status, and why."""
 
     status: str
     reason: str = ""
@@ -177,13 +179,14 @@ def judge_candidate(
 
 
 def _record_verdict(finding: SavedFinding, verdict: Verdict) -> None:
-    """Apply a person's `verdict` to `finding`; a reset to UNVERIFIED names no adjudicator."""
+    """Apply `verdict` to `finding`; attribute agent callers as `agent` and people as `human`."""
     mitigated = verdict.status == CONST_STATUS_MITIGATED
     reason = _verdict_reason(finding, verdict.status, verdict.reason)
+    adjudicator = CONST_VERIFIED_BY_AGENT if is_agent_caller() else CONST_VERIFIED_BY_HUMAN
     apply_verdict(
         finding,
         verdict.status,
-        by=None if verdict.status == CONST_STATUS_UNVERIFIED else CONST_VERIFIED_BY_HUMAN,
+        by=None if verdict.status == CONST_STATUS_UNVERIFIED else adjudicator,
         reason=reason,
         mitigating_mechanism=reason if mitigated else None,
     )

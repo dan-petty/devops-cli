@@ -208,7 +208,7 @@ Open, suppressed, fixed or confirmed.
 _Avoid_: status, verdict
 
 **Verdict**:
-The decision on a finding: verified (the defect is there), invalidated (a false positive), mitigated (the defect is there, but a named guard in named files limits it) or unverified (no decision yet). It records who gave it: a check, or `human` for each verdict of `devops review verify`. An agent or a person runs that command. Sessions saved before #1150 also record the verifier model or an agent.
+The decision on a finding: verified (the defect is there), invalidated (a false positive), mitigated (the defect is there, but a named guard in named files limits it) or unverified (no decision yet). It records who gave it: a check, or `agent` or `human` when an agent or a person runs `devops review verify`. Sessions saved before #1150 also record the verifier model.
 _Avoid_: status, resolution
 
 **Review session**:

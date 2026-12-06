@@ -6,6 +6,7 @@ issue: 5502
 tracker: 5482
 supersedes: ["0021"]
 amends: ["0009"]
+amended-by: ["0057"]
 body-hash: 68fd2336520398681f98f68e344996e5772c3753277579b6c24a2963c3375583
 ---
 
@@ -88,3 +89,4 @@ Chosen option: "Pods on Argo Workflows, with one pure `due_jobs` function", beca
 ## Status History
 
 2026-12-03: Supersedes ADR 0021 together with ADR 0047 and ADR 0048, and amends ADR 0009 (#5502).
+2026-12-06: Amended by ADR 0057, section Steps and verdicts.

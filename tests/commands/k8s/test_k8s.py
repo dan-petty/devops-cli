@@ -2647,18 +2647,16 @@ def test_teardown_stack_skips_post_helm_delete_when_crd_not_installed(
     make_cluster: ClusterFactory,
 ) -> None:
     """When a post-Helm custom resource kind is not served, teardown-stack skips deleting it
-    and warns (#1818)."""
-    cluster = make_cluster(argo=False, missing_crds=("argoproj.io",))
-    res = runner.invoke(app, ["teardown-stack", "--stack", "infra", "--k8s-dir", "k8s", *_CONTEXT])
+    and warns (#1818, #8462)."""
+    cluster = make_cluster(argo=False)
+    res = runner.invoke(app, ["teardown-stack", "--stack", "llm", "--k8s-dir", "k8s", *_CONTEXT])
     assert res.exit_code == 0
     assert (
-        "Skipped workflowtemplate-version.yaml: the cluster does not serve kind "
-        "'WorkflowTemplate' (argoproj.io/v1alpha1)." in res.output
+        "Skipped gateway-db.yaml: the cluster does not serve kind "
+        "'Cluster' (postgresql.cnpg.io/v1)." in res.output
     )
     deleted_post_helm = [
-        cmd
-        for cmd in cluster.writes()
-        if cmd[1] == "delete" and "workflowtemplate-version.yaml" in " ".join(cmd)
+        cmd for cmd in cluster.writes() if cmd[1] == "delete" and "gateway-db.yaml" in " ".join(cmd)
     ]
     assert deleted_post_helm == []
 
@@ -2666,14 +2664,14 @@ def test_teardown_stack_skips_post_helm_delete_when_crd_not_installed(
 def test_deploy_stack_reports_post_helm_apply_failure_when_crd_not_installed(
     make_cluster: ClusterFactory, keyring_store: FakeKeyring
 ) -> None:
-    """When a post-Helm custom resource kind is not served, deploy-stack warns and skips applying it (#1818)."""
-    cluster = make_cluster(argo=False, missing_crds=("argoproj.io",))
+    """When a post-Helm custom resource kind is not served, deploy-stack warns and skips applying it (#1818, #8462)."""
+    cluster = make_cluster(argo=False)
     res = runner.invoke(
         app,
         [
             "deploy-stack",
             "--stack",
-            "infra",
+            "llm",
             "--k8s-dir",
             "k8s",
             "--no-push-secrets",
@@ -2682,13 +2680,11 @@ def test_deploy_stack_reports_post_helm_apply_failure_when_crd_not_installed(
     )
     assert res.exit_code == 0
     assert (
-        "Failed to apply workflowtemplate-version.yaml: the cluster does not serve kind "
-        "'WorkflowTemplate' (argoproj.io/v1alpha1)." in res.output
+        "Failed to apply gateway-db.yaml: the cluster does not serve kind "
+        "'Cluster' (postgresql.cnpg.io/v1)." in res.output
     )
     applied_post_helm = [
-        cmd
-        for cmd in cluster.writes()
-        if cmd[1] == "apply" and "workflowtemplate-version.yaml" in " ".join(cmd)
+        cmd for cmd in cluster.writes() if cmd[1] == "apply" and "gateway-db.yaml" in " ".join(cmd)
     ]
     assert applied_post_helm == []
 
@@ -3026,16 +3022,15 @@ def test_teardown_stack_removes_the_monitoring_perimeter_with_its_namespace(
 
 
 _ARGO_WORKFLOWS_POLICY = str(Path("k8s", "argo-workflows", "networkpolicy.yaml"))
-_ARGO_WORKFLOWS_TEMPLATE = str(Path("k8s", "argo-workflows", "workflowtemplate-version.yaml"))
-# The object store, the last post-Helm path of stack infra (#4750).
+# The object store, the post-Helm path of stack infra (#4750, #8462).
 _OBJECT_STORE = str(Path("k8s", "object-store"))
 
 
-def test_infra_dry_runs_list_the_argo_workflows_release_perimeter_and_template(
+def test_infra_dry_runs_list_the_argo_workflows_release_perimeter_and_post_helm(
     process_fake: ProcessFake,
 ) -> None:
-    """Both dry runs name the chart, the perimeter and the WorkflowTemplate. A dry run makes no
-    request, which the hermetic floor enforces (#1535)."""
+    """Both dry runs name the chart, the perimeter and the post-Helm path. A dry run makes no
+    request, which the hermetic floor enforces (#1535, #8462)."""
     deploy = runner.invoke(
         app, ["deploy-stack", "--stack", "infra", "--k8s-dir", "k8s", "--dry-run"]
     )
@@ -3056,53 +3051,75 @@ def test_infra_dry_runs_list_the_argo_workflows_release_perimeter_and_template(
         0,
         True,
         True,
-        [_ARGO_WORKFLOWS_TEMPLATE, _OBJECT_STORE],
+        [_OBJECT_STORE],
         0,
         True,
         True,
-        [_OBJECT_STORE, _ARGO_WORKFLOWS_TEMPLATE],
+        [_OBJECT_STORE],
     )
 
 
-def test_infra_stack_applies_the_perimeter_before_and_the_template_after_every_chart(
+def test_infra_stack_applies_the_perimeter_before_and_the_post_helm_path_after_every_chart(
     make_cluster: ClusterFactory, keyring_store: FakeKeyring
 ) -> None:
-    """The WorkflowTemplate needs the CRD its chart installs, so it applies after every Helm
+    """The post-Helm object store needs its chart's CRD, so it applies after every Helm
     release; the perimeter applies before them. The stack restarts no service: the `devops` stack
-    owns the restart of `roadmap-service` (#1535)."""
+    owns the restart of `roadmap-service` (#1535, #8462)."""
     cluster = make_cluster(argo=False)
     res = _deploy(cluster, "--stack", "infra", "--k8s-dir", "k8s")
     commands = [cmd for cmd, _ in cluster.calls]
     upgrades = [i for i, cmd in enumerate(commands) if cmd[:3] == ["helm", "upgrade", "--install"]]
     policy = commands.index(["kubectl", "apply", "-f", _ARGO_WORKFLOWS_POLICY, *_CONTEXT])
-    template = commands.index(["kubectl", "apply", "-f", _ARGO_WORKFLOWS_TEMPLATE, *_CONTEXT])
+    post_helm = commands.index(["kubectl", "apply", "-k", _OBJECT_STORE, *_CONTEXT])
     assert (
         res.exit_code,
         policy < min(upgrades),
-        template > max(upgrades),
+        post_helm > max(upgrades),
         [cmd for cmd in commands if "restart" in cmd or any("roadmap-service" in a for a in cmd)],
     ) == (0, True, True, [])
 
 
-def test_infra_teardown_deletes_the_template_before_the_uninstalls_and_the_namespace_after(
+def test_infra_teardown_deletes_the_post_helm_path_before_the_uninstalls_and_the_namespace_after(
     make_cluster: ClusterFactory,
 ) -> None:
-    """The template is deleted while the chart's CRD still serves it, and the namespace goes after
-    the releases that live in it (#1535)."""
+    """The post-Helm object store is deleted while its chart's CRD still serves it, and the
+    namespace goes after the releases that live in it (#1535, #8462)."""
     cluster = make_cluster(argo=False)
     res = runner.invoke(app, ["teardown-stack", "--stack", "infra", "--k8s-dir", "k8s", *_CONTEXT])
     commands = [cmd for cmd, _ in cluster.calls]
     uninstalls = [i for i, cmd in enumerate(commands) if cmd[:2] == ["helm", "uninstall"]]
-    template = commands.index(
-        ["kubectl", "delete", "-f", _ARGO_WORKFLOWS_TEMPLATE, "--ignore-not-found", *_CONTEXT]
+    post_helm = commands.index(
+        ["kubectl", "delete", "-k", _OBJECT_STORE, "--ignore-not-found", *_CONTEXT]
     )
     namespace = commands.index(
         ["kubectl", "delete", "namespace", "argo-workflows", "--ignore-not-found", *_CONTEXT]
     )
-    assert (res.exit_code, template < min(uninstalls), namespace > max(uninstalls)) == (
+    assert (res.exit_code, post_helm < min(uninstalls), namespace > max(uninstalls)) == (
         0,
         True,
         True,
+    )
+
+
+def test_deploy_stack_infra_dry_run_succeeds_without_removed_version_template(
+    process_fake: ProcessFake,
+) -> None:
+    """`deploy-stack --stack infra --dry-run` succeeds when the environment tree lacks the
+    removed version template (#8462)."""
+    from devops_cli.commands.k8s.stack_lifecycle import POST_HELM_BY_STACK
+
+    for file in Path("k8s", "argo-workflows").glob("*.yaml"):
+        if file.name != "networkpolicy.yaml":
+            file.unlink()
+
+    res = runner.invoke(app, ["deploy-stack", "--stack", "infra", "--k8s-dir", "k8s", "--dry-run"])
+
+    assert (
+        res.exit_code,
+        POST_HELM_BY_STACK["infra"],
+    ) == (
+        0,
+        (Path("object-store"),),
     )
 
 
@@ -3267,6 +3284,20 @@ def test_watching_pods_sends_no_timeout_and_asks_for_bookmarks(cluster: FakeClus
         True,
     )
     assert "timeout_seconds" not in kwargs
+
+
+def test_k8s_pods_rejects_removed_interval_option(cluster: FakeCluster) -> None:
+    """`devops k8s pods` removes `--interval`, `HELP.k8s.interval`, and its MCP deny entry (#8561)."""
+    from devops_cli.ai.mcp.generator import _PATH_PARAM_RESTRICTIONS
+    from devops_cli.commands.k8s import app as k8s_app
+    from devops_cli.lang import HELP
+
+    result = runner.invoke(k8s_app, ["pods", "--interval", "5"])
+
+    assert result.exit_code == 2
+    assert "--interval" in result.output
+    assert not hasattr(HELP.k8s, "interval")
+    assert "interval" not in _PATH_PARAM_RESTRICTIONS[("k8s", "pods")]["denied"]
 
 
 def test_deploy_stack_creates_empty_history_configmap_before_patching_when_absent(

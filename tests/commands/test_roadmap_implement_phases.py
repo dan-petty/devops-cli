@@ -42,6 +42,7 @@ def test_each_phase_makes_its_process_unreadable_before_anything_else(
     dumpable flag first, before it reads the settings of the runner or a file of the run (#2667,
     #3702). The agent phase checks that it holds no App key, and the other phases that they act as
     the App. The spy replaces the kernel call, which would change the test run."""
+
     from devops_cli import ai
     from devops_cli.ai.client import factory
     from devops_cli.core import process_hardening
@@ -116,6 +117,8 @@ def test_a_publish_after_a_prepare_that_left_the_item_out_ends_with_its_reason(
     out, `prepare` prints the plan, as `--phase all` does, and writes a state that says the run
     ended and why. `publish` prints the reason, because the Service reads the log of `publish`
     when the pod succeeds, and exits 0, so the pod does not fail (#6743)."""
+    import json
+
     from devops_cli.core import process_hardening
     from devops_cli.roadmap import run
     from devops_cli.roadmap.implement import implement
@@ -145,3 +148,8 @@ def test_a_publish_after_a_prepare_that_left_the_item_out_ends_with_its_reason(
         "the item is not Ready" in published.output,
         TOKEN in published.output,
     ) == (0, True, 0, True, False)
+    records = [json.loads(line) for line in published.stderr.splitlines() if line.startswith("{")]
+    assert any(
+        r["level"] == "INFO" and bool(r["time"]) and "the item is not Ready" in r["message"]
+        for r in records
+    )

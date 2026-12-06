@@ -1512,3 +1512,30 @@ def test_a_lane_that_waits_past_its_budget_sends_no_hscan(
     loads = _two_loads_at_once(valkey_server, clock, shift=21)
 
     assert (loads, _errors(otlp)) == ((1, [None, None], [True, True]), {("hscan", "budget"): 2.0})
+
+
+def test_shared_snapshot_discards_unknown_job_record_key(
+    tmp_path: Path, valkey_server: FakeServer, shared_valkey: ValkeyCacheTier, otlp: FakeCollector
+) -> None:
+    """A shared snapshot record holding a removed `job_record` key such as `stage.restage` loads
+    from the shared tier (`BrainRead.SHARED`) and drops the unknown key (#8449)."""
+    from devops_cli.roadmap.stores.store import RefineRecordKey
+
+    _tiered(tmp_path / "writer").save(_snapshot(STARTED, 1))
+    _new_process()
+    raw = {
+        "number": 1,
+        "title": "Issue 1",
+        "url": f"https://github.com/{REPO}/issues/1",
+        "job_record": {"stage.restage": "{}", "refine.next_step": "ready"},
+    }
+    _signed_again(valkey_server, {"1": zlib.compress(json.dumps(raw).encode())})
+    otlp.clear()
+
+    loaded = _tiered(tmp_path).load(REPO)
+
+    assert loaded is not None
+    assert (loaded.issues[0].job_record, _reads(otlp)) == (
+        {RefineRecordKey.NEXT_STEP: "ready"},
+        {("snapshot", "shared"): 1.0},
+    )
