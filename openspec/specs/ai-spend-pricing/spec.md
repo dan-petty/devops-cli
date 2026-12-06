@@ -280,7 +280,7 @@ The pricing registry SHALL price every group of `CONST_AI_GATEWAY_HOSTED_MODELS`
 - **THEN** a call of 1,000,000 prompt tokens costs 1.00 USD with the source `settings:ai.price_overrides`
 
 ### Requirement: Every model of the Service template is priced or local
-Every chat and embedding model that `k8s/devops/configmap.example.yaml` names SHALL be a gateway group of `CONST_AI_GATEWAY_HOSTED_MODELS` or of `CONST_AI_GATEWAY_LOCAL_GROUPS`, or a model with a local prefix. A hosted group SHALL have a price, and a local group SHALL be local.
+Every chat and embedding model that `k8s/devops/configmap.yaml` names SHALL be a gateway group of `CONST_AI_GATEWAY_HOSTED_MODELS` or of `CONST_AI_GATEWAY_LOCAL_GROUPS`, or a model with a local prefix. A hosted group SHALL have a price, and a local group SHALL be local.
 
 #### Scenario: The models of the Service template
 - **WHEN** the models of `ai.model` and of each task in the template are read
@@ -502,7 +502,7 @@ A Jev call MUST return its answer when the spend record cannot be written or the
 - **THEN** the call returns its typed answer and the caller sees no exception
 
 ### Requirement: The AI spend dashboard holds the reference prices of the Service
-The hidden constant `reference_price_usd_per_token` of `ai-spend.json` SHALL hold, for each operation and token type, the price that the pricing registry of the spend reports gives the reference model of the operation under the settings of `k8s/devops/configmap.example.yaml`: `ai.reference_model` for chat and `ai.reference_embedding_model` for embeddings. Its description SHALL name both models and `price_overrides`. No recording rule SHALL hold a reference price.
+The hidden constant `reference_price_usd_per_token` of `ai-spend.json` SHALL hold, for each operation and token type, the price that the pricing registry of the spend reports gives the reference model of the operation under the settings of `k8s/devops/configmap.yaml`: `ai.reference_model` for chat and `ai.reference_embedding_model` for embeddings. Its description SHALL name both models and `price_overrides`. No recording rule SHALL hold a reference price.
 
 #### Scenario: The dashboard holds the prices of the Service ConfigMap template
 - **WHEN** a test builds the pricing registry from the settings of the ConfigMap template and reads the dashboard and the Prometheus values

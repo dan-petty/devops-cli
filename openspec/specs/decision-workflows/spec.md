@@ -196,7 +196,7 @@ The chain SHALL load the cuts of a point before it sends the request. When the `
 - **THEN** The model answers, and the cuts give the band
 
 ### Requirement: The example ConfigMap names the decision model
-`k8s/devops/configmap.example.yaml` SHALL set `ai.decision_model` to `typesafe/jev-1.14` once the Service, runner and MCP server images know the key, so a render of the stack keeps the setting.
+`k8s/devops/configmap.yaml` SHALL set `ai.decision_model` to `typesafe/jev-1.14` once the Service, runner and MCP server images know the key, so a render of the stack keeps the setting.
 
 #### Scenario: A render of the stack names the decision model
 - **WHEN** `devops k8s deploy-stack` renders the devops ConfigMap from the example template
