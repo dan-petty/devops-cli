@@ -410,3 +410,10 @@ Refine SHALL read `release_comments` comments at most once per closed issue name
 #### Scenario: Open or unlive named issue waits without owner question
 - **WHEN** a refine round evaluates a suspected block naming an open own-repository issue or a closed one without a `Live since` comment
 - **THEN** refine posts no owner question, sets `NextStep.BLOCKED` with `refine.blocked_by` naming the issue, and keeps `NextStep.PERSON` when the block names no own-repository issue
+
+### Requirement: Post-release live proofs use an agent criterion and one-command items use next_step=agent
+`refine` and `resolve_answer` SHALL share one helper for `Pending an agent after the release` and `Pending a person after the merge`. When `cannot_build` sets `agent_command`, refine SHALL record `refine.next_step=agent` and `refine.agent_command` without `refine.cannot_build`. `CONST_ROADMAP_REFINE_RULES_SINCE` MUST match `docs/roadmap/refine.md`.
+
+#### Scenario: Live proof criterion vs merge criterion and one-command agent item
+- **WHEN** `validate_proposal` receives a post-release live-proof question or a `cannot_build` reply with `agent_command`
+- **THEN** a live-proof question adds `Pending an agent after the release`, a merge question adds `Pending a person after the merge`, and a one-command `cannot_build` reply sets `refine.next_step=agent` and `refine.agent_command`

@@ -206,6 +206,8 @@ class RefineRecordKey(StrEnum):
     RELEASE_TAG = "refine.release_tag"
     FRAME = "refine.frame"
     CANNOT_BUILD = "refine.cannot_build"
+    AGENT_COMMAND = "refine.agent_command"
+    AGENT_LATEST_START = "refine.agent_latest_start"
     # The hash of resolve's answers that refine's last round read (#4806).
     RESOLVE_ANSWERS_HASH = "refine.resolve_answers_hash"
     JOB = "refine.job"

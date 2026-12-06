@@ -494,25 +494,18 @@ def test_a_blocked_wait_of_older_rules_keeps_blocked_when_body_names_open_blocke
         "When does the pull request merge?",
         "Who accepts and merges the ADR?",
         "Who approves and merges the new record?",
-        "Who confirms the live proof after the merge and the release?",
-        "Who proves the live keys after the merge and the release?",
-        "Who runs the live proof after the release?",
     ],
     ids=[
         "who-merges-pr",
         "when-pr-merges",
         "who-accepts-merges-adr",
         "who-approves-merges-record",
-        "live-proof-after-merge-and-release",
-        "live-keys-after-merge-and-release",
-        "live-proof-after-release",
     ],
 )
-def test_a_post_merge_or_live_proof_person_question_becomes_a_pending_person_criterion(
+def test_a_post_merge_person_question_becomes_a_pending_person_criterion(
     git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake, question_text: str
 ) -> None:
-    """Merge questions and post-release live-proof questions convert to a Pending a person after
-    the merge criterion and never wait in New (#6445)."""
+    """Merge questions convert to Pending a person after the merge (#6445, #8455)."""
     store.seed_visibility(is_private=True)
     number = seed_item(store, "New", "P1-High")
     item = require_item(store, number)
@@ -537,12 +530,82 @@ def test_a_post_merge_or_live_proof_person_question_becomes_a_pending_person_cri
     assert (
         open_questions,
         [c.name for c in validated.acceptance_criteria].count("Pending a person after the merge"),
+        "Pending an agent after the release" in [c.name for c in validated.acceptance_criteria],
         ready_ok,
         step,
         [r.item.number for r in plan.refined_items],
         require_item(store, number).status,
         "### Requirement: Pending a person after the merge" in body,
-    ) == ([], 1, True, NextStep.READY, [number], "Ready", True)
+    ) == ([], 1, False, True, NextStep.READY, [number], "Ready", True)
+
+
+@pytest.mark.parametrize(
+    ("question_text", "answer_text"),
+    [
+        (
+            "Who confirms the live proof after the merge and the release?",
+            "Run `devops k8s logs` after the release.",
+        ),
+        (
+            "Who proves the live keys after the merge and the release?",
+            "Run `devops telemetry profile` after the release.",
+        ),
+        (
+            "Who runs the live proof after the release?",
+            "Run `devops prometheus query` after the release.",
+        ),
+    ],
+    ids=[
+        "live-proof-after-merge-and-release",
+        "live-keys-after-merge-and-release",
+        "live-proof-after-release",
+    ],
+)
+def test_a_live_proof_person_question_becomes_a_pending_agent_criterion(
+    git_repo: Path,
+    store: InMemoryRoadmapStore,
+    model_fake: ModelFake,
+    question_text: str,
+    answer_text: str,
+) -> None:
+    """Post-release live-proof questions convert to Pending an agent after the release (#8455)."""
+    store.seed_visibility(is_private=True)
+    number = seed_item(store, "New", "P1-High")
+    item = require_item(store, number)
+    qa = QuestionAnswer(
+        question=question_text,
+        answer=answer_text,
+        kind="person",
+        sources=[],
+        options=[],
+    )
+    proposal = READY.model_copy(update={"key_questions": [qa]})
+    validated, open_questions = validate_proposal(
+        proposal, item.body, set(), git_repo, REFINE_HEAD_SHA, store
+    )
+    ready_ok = check_ready(validated, open_questions, (), cycle=None)
+    step, _, _ = next_step_of(validated, open_questions, (), is_ready=ready_ok)
+
+    model_fake.answer(proposal)
+    plan = refine_round(store, git_repo)
+    body = store.read_issue_body(number)
+    agent_criteria = [
+        c for c in validated.acceptance_criteria if c.name == "Pending an agent after the release"
+    ]
+
+    assert len(agent_criteria) == 1
+    assert "a person MUST complete" not in agent_criteria[0].requirement
+    assert "earliest start" in agent_criteria[0].requirement.lower()
+    assert "latest start" in agent_criteria[0].requirement.lower()
+    assert "Pending a person after the merge" not in [c.name for c in validated.acceptance_criteria]
+    assert (
+        open_questions,
+        ready_ok,
+        step,
+        [r.item.number for r in plan.refined_items],
+        require_item(store, number).status,
+        "### Requirement: Pending an agent after the release" in body,
+    ) == ([], True, NextStep.READY, [number], "Ready", True)
 
 
 def test_pre_build_person_questions_still_wait_also_when_they_name_a_merge(
@@ -603,13 +666,40 @@ def test_wait_refs_ignores_cross_repo_pr_link_and_resolves_qualified_repo_refs()
     repo_root_only = _wait_refs(
         "see https://github.com/ansible/ansible-lint and #12", 10, repo="dan-petty/homelab"
     )
-    assert (cross_pr, bare_own, foreign_qualified, own_qualified, repo_root_only) == (
+    assert (
+        cross_pr,
+        bare_own,
+        foreign_qualified,
+        own_qualified,
+        repo_root_only,
+    ) == (
         "",
         "#12",
         "",
         "#61",
         "#12",
     )
+
+
+def test_prompts_and_docs_match_agent_live_proof_rules() -> None:
+    reply_prompt = Path("src/devops_cli/ai/tasks/roadmap_refine_reply.md").read_text(
+        encoding="utf-8"
+    )
+    proposal_prompt = Path("src/devops_cli/ai/tasks/roadmap_refine_proposal.md").read_text(
+        encoding="utf-8"
+    )
+    refine_doc = Path("docs/roadmap/refine.md").read_text(encoding="utf-8")
+    inbox_doc = Path("docs/roadmap/inbox.md").read_text(encoding="utf-8")
+
+    assert "Pending an agent after the release" in reply_prompt
+    assert "agent_command" in proposal_prompt
+    assert "Pending an agent after the release" in refine_doc
+    assert "`agent`" in refine_doc
+    assert "agent_command" in refine_doc
+    assert constants.CONST_ROADMAP_REFINE_RULES_SINCE.isoformat() in refine_doc
+    assert constants.CONST_ROADMAP_REFINE_RULES_SINCE > datetime(2026, 12, 3, 18, 0, tzinfo=UTC)
+    assert "`agent`" in inbox_doc
+    assert "<!-- devops-roadmap-agent-result -->" in inbox_doc
 
 
 def test_person_wait_ignores_cross_repo_pr_link_and_wakes_on_own_qualified_ref(

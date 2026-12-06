@@ -36,12 +36,16 @@ the issue (`<type>/<issue>-<slug>`). The inbox shows an old claim and never remo
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Final
 
 from devops_cli.config.constants import (
+    CONST_ROADMAP_AGENT_RESULT_MARKER,
+    CONST_ROADMAP_AGENT_RETENTION_DAYS,
     CONST_ROADMAP_IMPLEMENT_RETRY_COMMENT,
     CONST_ROADMAP_INBOX_CLAIM_DAYS,
     CONST_ROADMAP_INBOX_LABEL_NAMES,
@@ -51,6 +55,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_STATUS_NEW,
     CONST_ROADMAP_STATUS_READY,
 )
+from devops_cli.exceptions.git import GitHubNotAnIssueError
 from devops_cli.git.branch_form import issue_of_branch
 from devops_cli.github.labels import diff_labels
 from devops_cli.github.repo_ref import RepoRef
@@ -541,6 +546,134 @@ def _order(line: InboxLine) -> tuple[int, bool, float]:
     return (list(InboxKind).index(line.kind), line.age is None, -seconds)
 
 
+_ARCHIVE_FOLDER_RE: Final[re.Pattern[str]] = re.compile(
+    r"^(?P<date>\d{4}-\d{2}-\d{2})-(?P<issue>\d+)-"
+)
+_PENDING_AGENT_BULLET_RE: Final[re.Pattern[str]] = re.compile(
+    r"^\s*[-*]\s+Pending\s+an\s+agent\s*:\s*(?P<text>.+)$",
+    re.IGNORECASE,
+)
+_BACKTICK_SPAN_RE: Final[re.Pattern[str]] = re.compile(r"`([^`]+)`")
+
+
+def _due_plan_agent_entries(archive_dir: Path, today: date) -> list[tuple[date, int, str]]:
+    """Archived plans in `archive_dir` within `CONST_ROADMAP_AGENT_RETENTION_DAYS` holding a
+    `Pending an agent:` bullet (#8455)."""
+    entries: list[tuple[date, int, str]] = []
+    for folder in sorted(archive_dir.iterdir()):
+        if not folder.is_dir():
+            continue
+        matched = _ARCHIVE_FOLDER_RE.match(folder.name)
+        if matched is None:
+            continue
+        try:
+            archived_date = date.fromisoformat(matched.group("date"))
+        except ValueError:
+            continue
+        age_days = (today - archived_date).days
+        if age_days < 0 or age_days > CONST_ROADMAP_AGENT_RETENTION_DAYS:
+            continue
+        tasks_path = folder / "tasks.md"
+        if not tasks_path.is_file():
+            continue
+        issue = int(matched.group("issue"))
+        for line in tasks_path.read_text(encoding="utf-8").splitlines():
+            bullet = _PENDING_AGENT_BULLET_RE.match(line)
+            if bullet is not None:
+                entries.append((archived_date, issue, bullet.group("text").strip()))
+    return entries
+
+
+def _agent_command_of_bullet(text: str) -> str:
+    if span := _BACKTICK_SPAN_RE.search(text):
+        return span.group(1).strip()
+    return " ".join(text.split())
+
+
+def _has_agent_result_comment(store: RoadmapStore, issue: int, cache: dict[int, bool]) -> bool:
+    if issue not in cache:
+        try:
+            comments = store.comments_on(issue)
+        except GitHubNotAnIssueError:
+            cache[issue] = False
+        else:
+            cache[issue] = any(CONST_ROADMAP_AGENT_RESULT_MARKER in c.body for c in comments)
+    return cache[issue]
+
+
+def _agent_lines(
+    store: RoadmapStore,
+    items: Iterable[Item],
+    repo: str,
+    now: datetime,
+    *,
+    archive_dir: Path | None = None,
+) -> list[InboxLine]:
+    """Lines for open one-command items and due post-release bullets in `archive_dir` (#8455)."""
+    texts = MESSAGES.roadmap
+    lines: list[InboxLine] = []
+    if archive_dir is not None and archive_dir.is_dir():
+        seen_results: dict[int, bool] = {}
+        for archived_date, issue, text in _due_plan_agent_entries(archive_dir, now.date()):
+            if _has_agent_result_comment(store, issue, seen_results):
+                continue
+            latest_start = (
+                archived_date + timedelta(days=CONST_ROADMAP_AGENT_RETENTION_DAYS)
+            ).isoformat()
+            command = _agent_command_of_bullet(text)
+            archived_at = datetime.combine(archived_date, datetime.min.time(), tzinfo=UTC)
+            subject = texts.inbox_subjects["agent_plan"].format(
+                title=f"#{issue} {text}", command=command, latest_start=latest_start
+            )
+            clear = texts.inbox_clears["agent"].format(
+                command=command,
+                number=issue,
+                repo=repo,
+                marker=CONST_ROADMAP_AGENT_RESULT_MARKER,
+            )
+            lines.append(
+                InboxLine(
+                    InboxKind.AGENT,
+                    issue,
+                    _age(now, archived_at),
+                    subject,
+                    clear,
+                    item=issue,
+                )
+            )
+    for item in items:
+        record = item.job_record
+        if (
+            item.state is not GitHubState.OPEN
+            or record.get(RefineRecordKey.NEXT_STEP) != NextStep.AGENT.value
+        ):
+            continue
+        command = record.get(RefineRecordKey.AGENT_COMMAND) or ""
+        latest_start = record.get(RefineRecordKey.AGENT_LATEST_START) or (
+            (now.date() + timedelta(days=CONST_ROADMAP_AGENT_RETENTION_DAYS)).isoformat()
+        )
+        subject = texts.inbox_subjects["agent"].format(
+            title=item.title, command=command, latest_start=latest_start
+        )
+        clear = texts.inbox_clears["agent"].format(
+            command=command,
+            number=item.number,
+            repo=repo,
+            marker=CONST_ROADMAP_AGENT_RESULT_MARKER,
+        )
+        lines.append(
+            InboxLine(
+                InboxKind.AGENT,
+                item.number,
+                _age(now, item.updated_at),
+                subject,
+                clear,
+                item=item.number,
+            )
+        )
+    return lines
+
+
 def read_inbox(
     store: RoadmapStore,
     *,
@@ -550,6 +683,7 @@ def read_inbox(
     draft_days: int,
     wait_days: int,
     cluster_lines: Sequence[InboxLine] = (),
+    archive_dir: Path | None = None,
 ) -> Inbox:
     """What waits for a person in `repo` at `now`. It reads the open items, the open pull
     requests, the labels and the labels file, and the newest commit of that file when the labels
@@ -575,6 +709,7 @@ def read_inbox(
         *_label_lines(store, repo, now),
         *_queue_lines(items, repo, planned_limit),
         *cluster_lines,
+        *_agent_lines(store, items, repo, now, archive_dir=archive_dir),
     ]
     ordered = sorted((_marked(line, wait_days) for line in lines), key=_order)
     return Inbox(

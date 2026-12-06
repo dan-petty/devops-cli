@@ -26,6 +26,7 @@ class InboxKind(StrEnum):
     LABELS = "labels"
     QUEUE = "queue"
     DIGEST = "digest"
+    AGENT = "agent"
     PERSON = "person"
     OWNER = "owner"
 
