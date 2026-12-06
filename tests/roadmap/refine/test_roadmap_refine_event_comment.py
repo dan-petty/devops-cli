@@ -618,7 +618,9 @@ def test_second_deferred_change_with_no_intervening_comment_posts_event_without_
             "deferred": [
                 DeferredPart(
                     title="feat(cli): add deferred storage format",
-                    body="Add the new storage format in `src/sample.py`.",
+                    problem="Storage format is separate.",
+                    why_deferred="Add the new storage format in `src/sample.py`.",
+                    acceptance_criteria=["Add the new storage format."],
                 )
             ]
         }
@@ -628,7 +630,9 @@ def test_second_deferred_change_with_no_intervening_comment_posts_event_without_
             "deferred": [
                 DeferredPart(
                     title="feat(cli): add deferred export option",
-                    body="Add the export flag in `src/sample.py`.",
+                    problem="Export option is separate.",
+                    why_deferred="Add the export flag in `src/sample.py`.",
+                    acceptance_criteria=["Add the export flag."],
                 )
             ]
         }

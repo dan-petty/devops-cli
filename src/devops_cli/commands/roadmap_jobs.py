@@ -810,9 +810,14 @@ def _implement_job(
 
         from devops_cli.ai.client.factory import get_task_model
         from devops_cli.github.request_scope import request_scope
+        from devops_cli.roadmap.job_result import job_lines_to_stderr
 
         # The runner Job does the work of the implement row, so its series name that row (#4475).
-        with _exit_on_failure("Could not run the job"), request_scope(row="implement"):
+        with (
+            _exit_on_failure("Could not run the job"),
+            job_lines_to_stderr(),
+            request_scope(row="implement"),
+        ):
             applied = apply_implement(
                 store,
                 plan,
@@ -851,13 +856,14 @@ def _implement_phase(
     process_hardening.deny_environment_reads()
     _set_runner_row("implement")
     from devops_cli.roadmap.implement import implement_phases as phases
+    from devops_cli.roadmap.job_result import job_lines_to_stderr
     from devops_cli.roadmap.phases.files import RunFolders
     from devops_cli.roadmap.phases.guard import require_agent_runner, require_runner
     from devops_cli.telemetry.repo_context import repo_scope
 
     folders = RunFolders(work)
     target = _target(repo)
-    with _exit_on_failure("Could not run the phase"), repo_scope(target):
+    with _exit_on_failure("Could not run the phase"), job_lines_to_stderr(), repo_scope(target):
         if phase is RunPhase.AGENT:
             require_agent_runner()
             from devops_cli.ai.client.factory import task_model_for_item

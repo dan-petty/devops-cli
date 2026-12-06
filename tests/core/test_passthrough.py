@@ -79,10 +79,10 @@ def test_gh_run_list_mcp_allowlist_has_arity_caps_and_owned_subset() -> None:
 
 
 def test_gh_issue_write_entries_and_graphql_porcelain() -> None:
-    """All four `gh issue` write commands are registered as `write` with GraphQL porcelain (#5226)."""
+    """All five `gh issue` write commands are registered as `write` with GraphQL porcelain (#5226, #8465)."""
     from devops_cli.config.constants import CONST_GH_GRAPHQL_PORCELAIN_COMMANDS
 
-    for verb in ("create", "edit", "close", "reopen"):
+    for verb in ("create", "edit", "close", "reopen", "transfer"):
         key = f"gh issue {verb}"
         assert key in REGISTRY
         entry = REGISTRY[key]

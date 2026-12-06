@@ -877,3 +877,29 @@ def plan_issue_reopen(
     target = repo or ":owner/:repo"
     args = issue_reopen_args(number, comment=comment, repo=repo)
     return [planned_gh(args[1:], f"repos/{target}/issues/{number}")]
+
+
+def issue_transfer_args(
+    number: int | str,
+    destination_repo: str,
+    *,
+    repo: str | None = None,
+) -> list[str]:
+    """CLI arguments for `gh issue transfer` pass-through (#8465)."""
+    cmd = [CONST_GH_CLI, "issue", "transfer", str(number), destination_repo]
+    cmd.extend(_issue_repo_flags(repo))
+    return cmd
+
+
+def plan_issue_transfer(
+    number: int | str,
+    destination_repo: str,
+    *,
+    repo: str | None = None,
+) -> list[PlannedRequest]:
+    """Planned request for `devops gh issue transfer`."""
+    from devops_cli.roadmap.request_plan import planned_gh
+
+    target = repo or ":owner/:repo"
+    args = issue_transfer_args(number, destination_repo, repo=repo)
+    return [planned_gh(args[1:], f"repos/{target}/issues/{number}")]

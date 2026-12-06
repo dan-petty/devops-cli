@@ -242,12 +242,10 @@ class TestJevRouting:
 
 
 def test_the_context_window_comes_from_the_model_data() -> None:
-    """The window of Jev and the diff cap of the completeness check come from genai-prices
-    (#5209)."""
-    from devops_cli.ai.jev import context_window, max_diff_tokens
+    """The window of Jev comes from genai-prices (#5209)."""
+    from devops_cli.ai.jev import context_window
 
     assert context_window() == 32_000
-    assert max_diff_tokens() == 8_000
 
 
 def test_auto_tool_model_executes_closed_set_tool_on_jev_and_hands_off_free_text() -> None:

@@ -682,6 +682,28 @@ devops gh issue reopen [OPTIONS] <number>
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
+### `devops gh issue transfer`
+
+**Transfer an issue to another repository via gh issue transfer.**
+
+```bash
+devops gh issue transfer [OPTIONS] <number> <destination_repo>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<number>` | `integer` | Yes | Number of the issue to transfer. |
+| `<destination_repo>` | `string` | Yes | Destination repository in OWNER/REPO format or URL. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Target repository |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
 ### `devops gh issue comment`
 
 **Post a comment on a GitHub issue.**
