@@ -6,12 +6,15 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
-from devops_cli.ai.client.models import StructuredOutputValidationError
-from devops_cli.config.settings import AIConfig
+from devops_cli.ai.client.models import AIClientError, StructuredOutputValidationError
+from devops_cli.config.settings import AIConfig, RoadmapIntakeConfig
+from devops_cli.exceptions import RoadmapTimeBudgetError
+from devops_cli.exceptions.ai import ModelGatewayUnreachableError
 from devops_cli.roadmap.intake.intake import (
     Outcome,
     apply_intake,
@@ -23,6 +26,7 @@ from devops_cli.roadmap.intake.intake_model import (
     ModelProposal,
     ProposalRequest,
 )
+from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.model import ModelFake
 from tests.support.roadmap_intake import DEFAULT_PROPOSAL, REPO, Embedder, FakeModel, Roadmap
 
@@ -47,7 +51,7 @@ class _SchemaClient:
     schemas: list[type[ModelProposal]] = field(default_factory=list)
 
     def chat_structured(
-        self, system: str, prompt: str, schema: type[ModelProposal]
+        self, system: str, prompt: str, schema: type[ModelProposal], **_: Any
     ) -> ModelProposal:
         self.schemas.append(schema)
         return schema.model_validate(DEFAULT_PROPOSAL)
@@ -103,7 +107,7 @@ def test_a_model_answer_that_fails_validation_skips_only_its_candidate(roadmap: 
 
     class Client:
         def chat_structured(
-            self, system: str, prompt: str, schema: type[ModelProposal]
+            self, system: str, prompt: str, schema: type[ModelProposal], **_: Any
         ) -> ModelProposal:
             if "feat: garbled" in prompt:
                 raise StructuredOutputValidationError("Response validation failed after 3 tries")
@@ -171,3 +175,240 @@ def test_intake_proposal_uses_the_intake_task_model_or_falls_back_to_ai_model(
         ("intake", "base-chat-model"),
         ("intake", "intake-model"),
     ]
+
+
+def test_intake_time_limit_defaults() -> None:
+    """`roadmap.intake` defaults hold `call_timeout_s=45`, `max_attempts=2`, `backoff_s=2`, and
+    `total_timeout_s=120`, all positive (#8395)."""
+    cfg = RoadmapIntakeConfig()
+    values = (cfg.call_timeout_s, cfg.max_attempts, cfg.backoff_s, cfg.total_timeout_s)
+    assert values == (45, 2, 2, 120)
+    assert all(value > 0 for value in values)
+
+
+def test_proposal_call_passes_configured_timeout() -> None:
+    """`GatewayIntakeModel.propose` passes `call_timeout_s` as `timeout` to `chat_structured`."""
+
+    @dataclass
+    class _TimeoutRecordingClient:
+        timeouts: list[float | None] = field(default_factory=list)
+
+        def chat_structured(
+            self,
+            system: str,
+            prompt: str,
+            schema: type[ModelProposal],
+            *,
+            timeout: float | None = None,
+        ) -> ModelProposal:
+            self.timeouts.append(timeout)
+            return schema.model_validate(DEFAULT_PROPOSAL)
+
+    client = _TimeoutRecordingClient()
+    cfg = RoadmapIntakeConfig()
+    model = GatewayIntakeModel(AIConfig(), client=client, config=cfg)
+    model.propose(ProposalRequest(title="t", body="b", shortlist=(), types=("type/feature",)))
+    assert client.timeouts == [cfg.call_timeout_s]
+
+
+def test_proposal_timeout_names_propose_phase(clock: ClockFake) -> None:
+    """A proposal call that times out raises `ModelGatewayUnreachableError` naming `propose`."""
+
+    @dataclass
+    class _TimedOutClient:
+        attempts: int = 0
+
+        def chat_structured(
+            self,
+            system: str,
+            prompt: str,
+            schema: type[ModelProposal],
+            *,
+            timeout: float | None = None,
+        ) -> ModelProposal:
+            self.attempts += 1
+            raise AIClientError("gateway timed out", timed_out=True)
+
+    client = _TimedOutClient()
+    model = GatewayIntakeModel(AIConfig(), client=client)
+    with pytest.raises(ModelGatewayUnreachableError) as caught:
+        model.propose(ProposalRequest(title="t", body="b", shortlist=(), types=("type/feature",)))
+
+    assert "propose" in str(caught.value).lower()
+    assert (client.attempts, clock.waits) == (1, [])
+
+
+def test_embed_failure_names_embed_phase() -> None:
+    """An embed failure raises `ModelGatewayUnreachableError` holding `embed` (#8395)."""
+
+    class _TimeoutEmbedder:
+        def embed_texts(self, texts: list[str], *, is_query: bool = False) -> list[list[float]]:
+            raise TimeoutError("request timed out")
+
+    model = GatewayIntakeModel(AIConfig(), embedder=_TimeoutEmbedder())
+    with pytest.raises(ModelGatewayUnreachableError) as caught:
+        model.embed(["issue title"])
+
+    assert "embed" in str(caught.value).lower()
+
+
+def test_proposal_retries_retryable_5xx_after_backoff_then_succeeds(clock: ClockFake) -> None:
+    """A retryable gateway 5xx retries once after `backoff_s` via `clock.sleep` (#8395)."""
+
+    @dataclass
+    class _FlakyClient:
+        attempts: int = 0
+
+        def chat_structured(
+            self,
+            system: str,
+            prompt: str,
+            schema: type[ModelProposal],
+            *,
+            timeout: float | None = None,
+        ) -> ModelProposal:
+            self.attempts += 1
+            if self.attempts == 1:
+                raise AIClientError("unavailable", status=503)
+            return schema.model_validate(DEFAULT_PROPOSAL)
+
+    cfg = RoadmapIntakeConfig()
+    client = _FlakyClient()
+    model = GatewayIntakeModel(AIConfig(), client=client, config=cfg)
+    result = model.propose(
+        ProposalRequest(title="t", body="b", shortlist=(), types=("type/feature",))
+    )
+
+    assert (client.attempts, clock.waits, result.priority) == (
+        2,
+        [float(cfg.backoff_s)],
+        DEFAULT_PROPOSAL["priority"],
+    )
+
+
+def test_proposal_retry_limit_raises_with_phase_and_status(clock: ClockFake) -> None:
+    """Repeated retryable 5xx stops at `max_attempts` and names `propose` and status (#8395)."""
+
+    @dataclass
+    class _FailingClient:
+        attempts: int = 0
+
+        def chat_structured(
+            self,
+            system: str,
+            prompt: str,
+            schema: type[ModelProposal],
+            *,
+            timeout: float | None = None,
+        ) -> ModelProposal:
+            self.attempts += 1
+            raise AIClientError("unavailable", status=503)
+
+    cfg = RoadmapIntakeConfig()
+    client = _FailingClient()
+    model = GatewayIntakeModel(AIConfig(), client=client, config=cfg)
+    with pytest.raises(ModelGatewayUnreachableError) as caught:
+        model.propose(ProposalRequest(title="t", body="b", shortlist=(), types=("type/feature",)))
+
+    msg = str(caught.value).lower()
+    assert client.attempts == cfg.max_attempts
+    assert "propose" in msg
+    assert "503" in msg
+
+
+def test_total_timeout_stops_propose_after_slow_embed(clock: ClockFake) -> None:
+    """When `embed` spends `total_timeout_s`, `propose` raises `RoadmapTimeBudgetError` (#8395)."""
+
+    class _SlowEmbedder:
+        def embed_texts(self, texts: list[str], *, is_query: bool = False) -> list[list[float]]:
+            clock.shift(120.0)
+            return [[1.0, 0.0] for _ in texts]
+
+    @dataclass
+    class _NeverCalledClient:
+        called: bool = False
+
+        def chat_structured(
+            self,
+            system: str,
+            prompt: str,
+            schema: type[ModelProposal],
+            *,
+            timeout: float | None = None,
+        ) -> ModelProposal:
+            self.called = True
+            return schema.model_validate(DEFAULT_PROPOSAL)
+
+    cfg = RoadmapIntakeConfig(total_timeout_s=120)
+    client = _NeverCalledClient()
+    model = GatewayIntakeModel(AIConfig(), embedder=_SlowEmbedder(), client=client, config=cfg)
+    model.embed(["one"])
+
+    with pytest.raises(RoadmapTimeBudgetError) as caught:
+        model.propose(ProposalRequest(title="t", body="b", shortlist=(), types=("type/feature",)))
+
+    msg = str(caught.value)
+    assert not client.called
+    assert "roadmap.intake.total_timeout_s" in msg
+    assert "propose" in msg
+
+
+def test_each_candidate_of_a_round_gets_its_own_total_timeout(clock: ClockFake) -> None:
+    """A model that serves many proposals does not run out of `total_timeout_s` for the round: each
+    proposal below the limit succeeds, however many follow it (#8395)."""
+
+    @dataclass
+    class _SlowClient:
+        calls: int = 0
+
+        def chat_structured(
+            self,
+            system: str,
+            prompt: str,
+            schema: type[ModelProposal],
+            *,
+            timeout: float | None = None,
+        ) -> ModelProposal:
+            self.calls += 1
+            clock.shift(60.0)
+            return schema.model_validate(DEFAULT_PROPOSAL)
+
+    client = _SlowClient()
+    model = GatewayIntakeModel(
+        AIConfig(), client=client, config=RoadmapIntakeConfig(total_timeout_s=120)
+    )
+    request = ProposalRequest(title="t", body="b", shortlist=(), types=("type/feature",))
+
+    for _ in range(5):
+        model.propose(request)
+
+    assert client.calls == 5
+
+
+def test_the_retries_of_one_proposal_stop_at_the_total_timeout(clock: ClockFake) -> None:
+    """A proposal whose failed attempts spend `total_timeout_s` does not start another (#8395)."""
+
+    @dataclass
+    class _SlowFailingClient:
+        calls: int = 0
+
+        def chat_structured(
+            self,
+            system: str,
+            prompt: str,
+            schema: type[ModelProposal],
+            *,
+            timeout: float | None = None,
+        ) -> ModelProposal:
+            self.calls += 1
+            clock.shift(60.0)
+            raise AIClientError("unavailable", status=503)
+
+    client = _SlowFailingClient()
+    cfg = RoadmapIntakeConfig(total_timeout_s=60, max_attempts=3)
+    model = GatewayIntakeModel(AIConfig(), client=client, config=cfg)
+
+    with pytest.raises(RoadmapTimeBudgetError, match=r"roadmap\.intake\.total_timeout_s"):
+        model.propose(ProposalRequest(title="t", body="b", shortlist=(), types=("type/feature",)))
+
+    assert client.calls == 1

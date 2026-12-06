@@ -176,7 +176,11 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_INCIDENT_MODE,
     DEFAULT_ROADMAP_INCIDENT_RED_REQUIRED_CHECK,
     DEFAULT_ROADMAP_INCIDENT_REVERT_ON_MAIN,
+    DEFAULT_ROADMAP_INTAKE_BACKOFF_S,
+    DEFAULT_ROADMAP_INTAKE_CALL_TIMEOUT_S,
     DEFAULT_ROADMAP_INTAKE_INTERVAL_MINUTES,
+    DEFAULT_ROADMAP_INTAKE_MAX_ATTEMPTS,
+    DEFAULT_ROADMAP_INTAKE_TOTAL_TIMEOUT_S,
     DEFAULT_ROADMAP_JOB_TOOLSET,
     DEFAULT_ROADMAP_MCP_TIMEOUT_SECONDS,
     DEFAULT_ROADMAP_METRICS_INTERVAL_MINUTES,
@@ -1980,6 +1984,26 @@ class RoadmapIntakeConfig(RowCadenceConfig, _EvaluateSettingsMixin):
 
     interval_minutes: Annotated[int, Variable()] = _interval_minutes(
         DEFAULT_ROADMAP_INTAKE_INTERVAL_MINUTES
+    )
+    call_timeout_s: Annotated[int, Variable()] = Field(
+        description="Per-call HTTP timeout in seconds for intake proposal requests (#8395)",
+        default=DEFAULT_ROADMAP_INTAKE_CALL_TIMEOUT_S,
+        ge=1,
+    )
+    max_attempts: Annotated[int, Variable()] = Field(
+        description="Maximum attempts for a proposal call failing with a retryable 5xx status (#8395)",
+        default=DEFAULT_ROADMAP_INTAKE_MAX_ATTEMPTS,
+        ge=1,
+    )
+    backoff_s: Annotated[int, Variable()] = Field(
+        description="Delay in seconds between retryable gateway 5xx attempts in intake (#8395)",
+        default=DEFAULT_ROADMAP_INTAKE_BACKOFF_S,
+        ge=1,
+    )
+    total_timeout_s: Annotated[int, Variable()] = Field(
+        description="Time budget in seconds for the model calls of one issue; no call starts after it (#8395)",
+        default=DEFAULT_ROADMAP_INTAKE_TOTAL_TIMEOUT_S,
+        ge=1,
     )
 
 

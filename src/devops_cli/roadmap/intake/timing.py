@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import socket
 import statistics
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -18,6 +18,7 @@ from devops_cli.roadmap.step_metrics import observe_step
 
 INTAKE_ROW: Final[str] = "intake"
 INTAKE_PHASES: Final[tuple[str, ...]] = ("read", "parse", "embed", "neighbour", "model", "write")
+_P95_MIN_RUNS: Final[int] = 20
 
 
 @dataclass
@@ -113,8 +114,15 @@ def _format_seconds(value: float) -> str:
     return f"{rounded:.1f} s"
 
 
+def _nearest_rank_p95(values: Sequence[float]) -> float:
+    """Nearest-rank 95th percentile (`ceil(0.95 * n)` ordinal value) across `values`."""
+    ordered = sorted(values)
+    rank = (95 * len(ordered) + 99) // 100
+    return ordered[rank - 1]
+
+
 def render_timing_report(path: Path) -> str:
-    """Render a Markdown table of timed intake runs and column medians."""
+    """Render a Markdown table of timed intake runs, column medians, and p95 summary."""
     records = read_timing_records(path)
     headers = ("run", *INTAKE_PHASES, "other", "total")
     rows: list[list[str]] = []
@@ -129,6 +137,7 @@ def render_timing_report(path: Path) -> str:
             ]
         )
 
+    window_note = ""
     if records:
         medians = [
             _format_seconds(statistics.median(r.phases[p] for r in records)) for p in INTAKE_PHASES
@@ -136,13 +145,28 @@ def render_timing_report(path: Path) -> str:
         median_other = _format_seconds(statistics.median(r.other() for r in records))
         median_total = _format_seconds(statistics.median(r.total for r in records))
         rows.append(["median", *medians, median_other, median_total])
+        count = len(records)
+        if count >= _P95_MIN_RUNS:
+            p95_phases = [
+                _format_seconds(_nearest_rank_p95([r.phases[p] for r in records]))
+                for p in INTAKE_PHASES
+            ]
+            p95_other = _format_seconds(_nearest_rank_p95([r.other() for r in records]))
+            p95_total = _format_seconds(_nearest_rank_p95([r.total for r in records]))
+            rows.append([f"p95 (n={count})", *p95_phases, p95_other, p95_total])
+            started = [r.started_at for r in records if r.started_at]
+            window = f"{started[0]} to {started[-1]}" if started else "unknown"
+            window_note = f"\nWindow (n={count}): {window}"
+        else:
+            empty_cells = ["" for _ in (*INTAKE_PHASES, "other", "total")]
+            rows.append([f"low sample (n={count})", *empty_cells])
 
     lines = [
         "| " + " | ".join(headers) + " |",
         "| " + " | ".join("---" for _ in headers) + " |",
         *("| " + " | ".join(row) + " |" for row in rows),
     ]
-    return "\n".join(lines)
+    return "\n".join(lines) + window_note
 
 
 __all__ = [
