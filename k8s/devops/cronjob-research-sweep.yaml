@@ -50,9 +50,12 @@ spec:
           automountServiceAccountToken: false
           securityContext:
             runAsNonRoot: true
-            runAsUser: 1000
-            runAsGroup: 1000
-            fsGroup: 1000
+            # A user and group above 10000 keep the pod clear of the host IDs (Trivy KSV-0020 and
+            # KSV-0021, #8859). The image has no such user: HOME and the write paths are emptyDir
+            # volumes that `fsGroup` makes writable, and the image files are readable by any user.
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
             seccompProfile:
               type: RuntimeDefault
           initContainers:
