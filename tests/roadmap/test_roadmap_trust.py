@@ -1,9 +1,9 @@
 """Which authors the roadmap jobs trust (#2478, #3502): the rule, and the four readers of an item.
 
 The jobs trust an item of a person with write access, and an item whose author login is exactly the
-login of the Service App's bot or `github-actions[bot]`. An item of a bot goes to the stage job, the
-implement job and the alternatives job only after the review of refine approved it. The roadmap is
-the in-memory store, and no model runs.
+login of the Service App's bot or `github-actions[bot]`. An item of a bot goes to the stage job and
+the implement job only after the review of refine approved it, and the alternatives job takes it
+before the review. The roadmap is the in-memory store, and no model runs.
 """
 
 from __future__ import annotations
@@ -338,25 +338,24 @@ def test_the_refine_reader_looks_again_at_a_ready_item_of_a_bot_whose_approval_n
     )
 
 
-def test_the_alternatives_reader_leaves_out_an_item_whose_body_changed_after_the_review(
+def test_the_alternatives_reader_checks_an_item_of_the_app_that_the_review_never_saw(
     store: InMemoryRoadmapStore, app_login: str
 ) -> None:
-    edited = _seed(store, APP, status="Ready", approved=True)
-    store.write_issue_body(edited, _EDITED)
-    kept = _seed(store, APP, status="Ready", approved=True)
+    unjudged = _seed(store, APP)
 
     selection = select_items(
         store, item_number=None, limit=5, recheck_days=30, retry_days=1, now=NOW
     )
 
-    assert [item.number for item in selection.selected] == [kept]
+    assert [item.number for item in selection.selected] == [unjudged]
 
 
-def test_the_alternatives_reader_checks_an_approved_item_of_the_app_and_no_other_bot_item(
+def test_the_alternatives_reader_checks_a_trusted_bot_item_and_no_item_of_another_author(
     store: InMemoryRoadmapStore, app_login: str
 ) -> None:
-    taken = _seed(store, APP, status="Ready", approved=True)
-    _seed(store, APP)
+    approved = _seed(store, APP, status="Ready", approved=True)
+    unjudged = _seed(store, APP)
+    github = _seed(store, CONST_ROADMAP_ACTIONS_BOT_LOGIN)
     _seed(store, "dependabot[bot]", approved=True)
     _seed(store, "a-stranger", "NONE")
     person = _seed(store, "a-person", "OWNER")
@@ -365,7 +364,9 @@ def test_the_alternatives_reader_checks_an_approved_item_of_the_app_and_no_other
         store, item_number=None, limit=5, recheck_days=30, retry_days=1, now=NOW
     )
 
-    assert sorted(item.number for item in selection.selected) == sorted([taken, person])
+    assert sorted(item.number for item in selection.selected) == sorted(
+        [approved, unjudged, github, person]
+    )
 
 
 def test_an_implement_retry_comment_of_the_app_starts_no_retry(app_login: str) -> None:

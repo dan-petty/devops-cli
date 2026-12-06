@@ -63,7 +63,7 @@ Nobody wrote the text of a bot item, so a Ready proposal for it goes through a r
 
 With an open finding, the item stays New and refine records `refine.judge` `refused`. A refusal is a job failure with the check `judge_refused` (see below), so no person edits the body. The job record keeps each open finding with its evidence in `refine.judge_findings`. The next round refines the item again, and its request gives the findings to the model as `judge_findings`, beside the whole failure of the earlier try. The model fixes each finding or takes out the claim. At the third try on the same body, the step is `failed` and the inbox lists the item. Refine writes no comment for a refusal. An item of a person gets no review, so a refusal never stops it.
 
-The approval covers the body that the review read, and the hashes in the job record show it. A body edit ends the approval, and the next round reviews the item again. A Ready bot item that the review refuses after a body edit goes back to New with the step `retry`. The stage job, the implement job and the alternatives job take a bot item only with an approval that holds.
+The approval covers the body that the review read, and the hashes in the job record show it. A body edit ends the approval, and the next round reviews the item again. A Ready bot item that the review refuses after a body edit goes back to New with the step `retry`. The stage job and the implement job take a bot item only with an approval that holds. The alternatives job takes a trusted bot item before the review.
 
 A refusal from before this rule left its item with the step `edit` and a comment that asks a person for a body edit. Such an item keeps that wait. `devops roadmap refine --item <number>` refines it on the new route.
 
