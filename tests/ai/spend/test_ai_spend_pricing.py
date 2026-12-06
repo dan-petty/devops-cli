@@ -1067,7 +1067,9 @@ def _settings_loads_of(call: Callable[[], object]) -> int:
 
     from devops_cli.config import settings as settings_module
 
-    mutants = getattr(settings_module, "x_load_settings__mutmut_mutants", None)
+    mutants = getattr(settings_module, "mutants_x_load_settings__mutmut", None) or getattr(
+        settings_module, "x_load_settings__mutmut_mutants", None
+    )
     codes = (
         {fn.__code__ for fn in mutants.values()}
         if isinstance(mutants, dict)

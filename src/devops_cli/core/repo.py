@@ -206,12 +206,16 @@ def _is_nested_by_design(child: Path, parent: Path) -> bool:
     if child == parent:
         return True
 
-    parent_git = _own_common_dir(parent)
     common_dir = _linked_worktree_common_dir(child) or _stale_worktree_common_dir(child)
     if common_dir is not None:
-        return _worktree_belongs_to_workspace(child, parent, common_dir, parent_git)
+        return _worktree_belongs_to_workspace(child, parent, common_dir, _own_common_dir(parent))
 
-    if _is_under_repos(child, parent) or _submodule_belongs_to_workspace(child, parent_git):
+    if _is_under_repos(child, parent):
+        return True
+
+    if _gitdir_named_by(child) is not None and _submodule_belongs_to_workspace(
+        child, _own_common_dir(parent)
+    ):
         return True
 
     if _is_standalone_project(child):
