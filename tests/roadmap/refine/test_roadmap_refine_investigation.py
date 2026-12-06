@@ -1512,6 +1512,18 @@ def test_search_code_path_filters_archive_subdir_and_rejects_outside_paths(
     )
 
 
+def test_search_code_description_marks_archive_as_past_plans(git_repo: Path) -> None:
+    """`search_code` description notes `openspec/changes/archive/` holds past plans (#8439)."""
+    tools = InvestigationTools(source=git_repo, sha=inspect_checkout(git_repo, REPO))
+    desc = next(t for t in tools.tools() if t.name == "search_code").tool_def.description or ""
+
+    assert (
+        "openspec/changes/archive/" in desc,
+        "past plans" in desc,
+        "not the current state" in desc,
+    ) == (True, True, True)
+
+
 def test_investigate_carries_style_request(git_repo: Path) -> None:
     """`investigate` sends the ASD-STE100 style request in model instructions (#5424)."""
     from pydantic_ai.models.function import FunctionModel
