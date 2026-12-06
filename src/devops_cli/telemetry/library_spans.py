@@ -5,11 +5,13 @@ API, which records nothing until the process sets an SDK tracer provider. `insta
 sets one, once for each process, when the process builds its first pydantic-ai model: a command
 that builds no model loads no SDK (#858).
 
-The provider exports through `SeamSpanExporter`. It encodes the spans with the official OTLP
-encoder and gives the protobuf body to the exporter of the process's tracer
-(`telemetry/exporter.py`, #1319), so library spans take the egress-checked client, go to the
-collector that the own spans go to, and go nowhere in a dry run (#412). The stock OTLP exporters,
-which `OTEL_EXPORTER_OTLP_ENDPOINT` turns on in Logfire, bypass all three.
+The provider exports through `SeamSpanExporter`. It holds the tracer that built the provider. It
+encodes the spans with the official OTLP encoder and gives the protobuf body to that tracer's
+exporter (`telemetry/exporter.py`, #1319), so library spans take the egress-checked client, go to
+the collector that the own spans go to, and go nowhere in a dry run (#412). The stock OTLP
+exporters, which `OTEL_EXPORTER_OTLP_ENDPOINT` turns on in Logfire, bypass all three. A batch that
+the provider of a dropped tracer still holds reaches that closed tracer, which sends nothing, and
+never the tracer of a later command or test (#8495).
 
 The own spans put their ids in the API context (`tracer.py`), so a model or tool span nests under
 the own span that was open when the agent ran, and an own span in a tool nests under the tool span.
@@ -45,14 +47,14 @@ from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapProp
 from devops_cli.dry_run.state import in_dry_run_invocation
 from devops_cli.telemetry.exporter import PROTOBUF_CONTENT_TYPE, OtlpSignal
 from devops_cli.telemetry.propagation import confine_api_propagation
-from devops_cli.telemetry.tracer import get_tracer
+from devops_cli.telemetry.tracer import OTelTelemetryClient, get_tracer
 
 if TYPE_CHECKING:
     import httpx2
     from opentelemetry.instrumentation.httpx import RequestInfo
 
 _LOCK = threading.Lock()
-# The provider of the process. Each export goes to the tracer of that time.
+# The provider of the process. Its exporter holds the tracer that built it.
 _PROVIDER: TracerProvider | None = None
 # Whether pydantic-ai agents make spans now. A reset turns them off, not the provider.
 _AGENTS_INSTRUMENTED = False
@@ -61,10 +63,18 @@ _GATEWAY_PROPAGATOR = CompositePropagator([TraceContextTextMapPropagator(), W3CB
 
 
 class SeamSpanExporter(SpanExporter):
-    """An SDK span exporter that sends each batch through the exporter of the process's tracer."""
+    """An SDK span exporter that sends each batch through the tracer that owns its provider.
+
+    The tracer is the one that built the provider, not the process's tracer at the time of the
+    export: a batch that a dropped tracer's provider still holds then reaches that closed tracer,
+    which sends nothing (#8495).
+    """
+
+    def __init__(self, tracer: OTelTelemetryClient) -> None:
+        self._tracer = tracer
 
     def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
-        tracer = get_tracer()
+        tracer = self._tracer
         if not spans or not tracer.enabled or in_dry_run_invocation():
             return SpanExportResult.SUCCESS
         body = encode_spans(spans).SerializeToString()
@@ -126,9 +136,10 @@ def install_library_spans() -> TracerProvider | None:
 def library_span_processor() -> BatchSpanProcessor | None:
     """A processor that exports Logfire's spans through the seam, or None when the tracer does
     not export."""
-    if not get_tracer().enabled:
+    tracer = get_tracer()
+    if not tracer.enabled:
         return None
-    return BatchSpanProcessor(SeamSpanExporter())
+    return BatchSpanProcessor(SeamSpanExporter(tracer))
 
 
 async def _send_trace_context(_span: trace.Span, request: RequestInfo) -> None:
