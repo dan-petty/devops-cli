@@ -36,7 +36,7 @@ gone, and the `--fix` of the hook removes it. #8416.
   has: 269 lines, 247 in `src/` and 22 in `tests/`, in 122 files.
   `uv run ruff check --config pyproject.toml --add-noqa --select BLE001,S110,S112 src tests`
   writes them, one directive per line.
-- `[tool.coverage.report]` gets `exclude_also = ["# noqa: .*(BLE001|S110|S112)"]`. Coverage then
+- `[tool.coverage.report]` gets `exclude_also = ["# noqa: (BLE001|S110|S112)(, (BLE001|S110|S112))*$"]`. Coverage then
   leaves out each such line and the block that it opens, so `coverage report` and the
   `.data/coverage.xml` of the `Changed-Line Coverage` step hold no line whose only change is that
   comment, and the step counts no changed line that the report does not measure. 631 statements of
@@ -85,9 +85,9 @@ None.
   each of the 122 files.
 - The floor of the tree keeps `fail_under = 85`. Its measurement loses 631 statements (0.38 %),
   and most of them are uncovered today, so its figure rises a little.
-- The changed-line gate keeps `fail_under = 90`. A later change inside a handler that carries such
-  a `# noqa` is measured by neither gate, because coverage leaves the block out. The handler of a
-  new broad catch that carries no `# noqa` stays measured.
+- The changed-line gate keeps `fail_under = 90`. A later change inside a handler whose `# noqa`
+  holds only the codes is measured by neither gate, because coverage leaves the block out. The
+  handler of a new broad catch that carries a reason, or no `# noqa`, stays measured.
 - Overlap: 18 open pull requests of the snapshot in the plan run edit at least one of the 122
   files. The run of `--add-noqa` after a rebase writes the `# noqa` of a line that another change
   adds, and `RUF100` reports one whose hit another change removes.

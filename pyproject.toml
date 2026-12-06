@@ -341,7 +341,7 @@ show_missing = true
 # coverage leaves the line and the block that it opens out of `coverage report` and of the XML that
 # `diff-cover` reads. `exclude_also` adds this pattern to the defaults of coverage, `pragma: no
 # cover`, a body of `...` and `if TYPE_CHECKING:`, which keep their effect.
-exclude_also = ["# noqa: .*(BLE001|S110|S112)"]
+exclude_also = ["# noqa: (BLE001|S110|S112)(, (BLE001|S110|S112))*$"]
 
 # diff-cover reads no line exclusion of its own, so the changed-line gate leaves out the same lines
 # through `exclude_also` above (#8416).

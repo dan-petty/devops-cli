@@ -32,11 +32,11 @@ The job `test`, named `Tests & Coverage`, in `.github/workflows/ci.yml` SHALL up
 - **THEN** the upload step writes no artifact and adds no failure, because `if-no-files-found: warn` holds it to a warning
 
 ### Requirement: The coverage report leaves out a line that carries a noqa
-`[tool.coverage.report]` of `pyproject.toml` SHALL set `exclude_also` to `# noqa: .*(BLE001|S110|S112)`, so `coverage report` and `coverage xml` leave out each line that carries such a `# noqa` and the block that it opens. The `Changed-Line Coverage` step SHALL count no changed line that the report does not measure.
+`[tool.coverage.report]` of `pyproject.toml` SHALL set `exclude_also` to `# noqa: (BLE001|S110|S112)(, (BLE001|S110|S112))*$`, so `coverage report` and `coverage xml` leave out each line whose `# noqa` holds only these codes and no reason, and the block that it opens. A line with a reason stays measured. The `Changed-Line Coverage` step SHALL count no changed line that the report does not measure.
 
 #### Scenario: The coverage configuration holds the pattern
 - **WHEN** `uv run coverage debug config` prints the active settings of coverage
-- **THEN** it reports `exclude_also: # noqa: .*(BLE001|S110|S112)` and `fail_under: 85.0`
+- **THEN** it reports `exclude_also: # noqa: (BLE001|S110|S112)(, (BLE001|S110|S112))*$` and `fail_under: 85.0`
 
 #### Scenario: A changed line that only adds the comment
 - **WHEN** a probe module whose changed line is `except ValueError:  # noqa: BLE001`, whose handler no test enters, is measured with `uv run coverage run` and read with `uv run coverage report --fail-under=0 --format=total`

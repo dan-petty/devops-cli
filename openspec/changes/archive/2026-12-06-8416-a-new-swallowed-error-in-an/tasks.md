@@ -20,8 +20,8 @@ Kind: other. Reads: `pyproject.toml`, `src/`, `tests/`. Changes: `pyproject.toml
 
 Kind: other. Reads: `pyproject.toml`. Changes: `pyproject.toml`.
 
-- [x] 2.1 In `[tool.coverage.report]` of `pyproject.toml`, beside `fail_under = 85`, add `exclude_also = ["# noqa: .*(BLE001|S110|S112)"]`, with a comment that names #8416 and says why: a line whose only change is that comment carries no new behavior, and coverage leaves the line and the block that it opens out of the report and of the XML that `diff-cover` reads. `exclude_also` adds the pattern to the defaults of coverage, `pragma: no cover`, a body of `...` and `if TYPE_CHECKING:`, so the existing markers keep their effect. Then delete the `exclude_lines` list of `[tool.diff_cover]` and keep `fail_under = 90`: diff-cover 12.0.0 reads no `exclude_lines` key, so the list applied to nothing and is a second, dead definition of the same exclusion.
-  - Verification: `$ uv run coverage debug config` reports `exclude_also: # noqa: .*(BLE001|S110|S112)` and `fail_under: 85.0`
+- [x] 2.1 In `[tool.coverage.report]` of `pyproject.toml`, beside `fail_under = 85`, add `exclude_also = ["# noqa: (BLE001|S110|S112)(, (BLE001|S110|S112))*$"]`, with a comment that names #8416 and says why: a line whose only change is that comment carries no new behavior, and coverage leaves the line and the block that it opens out of the report and of the XML that `diff-cover` reads. `exclude_also` adds the pattern to the defaults of coverage, `pragma: no cover`, a body of `...` and `if TYPE_CHECKING:`, so the existing markers keep their effect. Then delete the `exclude_lines` list of `[tool.diff_cover]` and keep `fail_under = 90`: diff-cover 12.0.0 reads no `exclude_lines` key, so the list applied to nothing and is a second, dead definition of the same exclusion.
+  - Verification: `$ uv run coverage debug config` reports `exclude_also: # noqa: (BLE001|S110|S112)(, (BLE001|S110|S112))*$` and `fail_under: 85.0`
   - Verification: `$ uv run python -c "import tomllib, pathlib; print(tomllib.loads(pathlib.Path('pyproject.toml').read_text())['tool']['diff_cover'])"` prints `{'fail_under': 90}`
   - Verification, a repeatable manual check: a probe whose changed line carries the comment and whose handler no test enters reads 100 after this task and 67 before it, where the report names lines 4-5 as missing.
     - `$ printf 'def f():\n    try:\n        return 1\n    except ValueError:  # noqa: BLE001\n        raise RuntimeError("never")\n    return 0\n\n\nf()\n' > .data/agent/scratch/probe_noqa.py`
@@ -54,7 +54,7 @@ Kind: other. Reads: the tree. Changes: none.
   - Verification: `$ uv run pytest -n 4 tests/docs tests/commands/test_ruff_complexity_cap.py`
 - [x] 4.2 Read the `Changed-Line Coverage` step of the pull request. It reports 90 % or more and exits 0. When it fails, the `coverage-xml` artifact of the run names each changed line that stays, and that line names the fix.
   - Verification: `$ uv run ruff check --config pyproject.toml src tests`
-  - Verification: `$ uv run coverage debug config` reports `exclude_also: # noqa: .*(BLE001|S110|S112)`
+  - Verification: `$ uv run coverage debug config` reports `exclude_also: # noqa: (BLE001|S110|S112)(, (BLE001|S110|S112))*$`
 
 ## Workflow follow-up
 
