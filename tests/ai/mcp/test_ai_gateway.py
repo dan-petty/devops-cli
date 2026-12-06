@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 from collections.abc import Callable
@@ -27,8 +28,8 @@ from devops_cli.config.constants import (
 from devops_cli.config.settings import AIConfig
 from devops_cli.exceptions.ai import CapabilityDegradationError
 from tests.support.config_writes import written_keys
-from tests.support.fakes.dns import DnsFake
 from tests.support.fakes.http import WebFake
+from tests.support.fakes.mcp_dispatcher import DispatcherFake
 
 pytestmark = pytest.mark.usefixtures("keyring_store", "web")
 
@@ -536,27 +537,25 @@ class TestFastMCPGatewayTools:
 
         assert mock_run.call_count == 5
 
-    def test_fastmcp_gateway_failover_resets_the_routes(self, isolate_data_dir: Path) -> None:
-        """Verify the tool `ai_gateway_failover` with `reset` restores the default routes, although
-        the tool sends its `simulate` default as `--simulate` (#1986)."""
+    def test_fastmcp_gateway_failover_resets_the_routes(
+        self, mcp_dispatcher: DispatcherFake
+    ) -> None:
+        """The tool hands `ai gateway failover --reset` to the dispatcher and returns its reply.
+
+        The default routes that the command writes to the state file are proven in
+        `test_failover_reset_command` (#1986)."""
         from devops_cli.ai.mcp.server import ai_gateway_failover
 
-        GatewayRouter().trigger_failover("devops-chat", simulate=False)
+        mcp_dispatcher.answer(
+            '{"status": "reset", "restored_routes": ["devops-chat"], '
+            '"circuit_breaker_tripped": false}'
+        )
 
         outcome = json.loads(ai_gateway_failover(reset=True))
 
-        assert (
-            outcome,
-            json.loads(
-                (isolate_data_dir / "agent" / "gateway_state.json").read_text(encoding="utf-8")
-            ),
-        ) == (
-            {
-                "status": "reset",
-                "restored_routes": ["devops-chat"],
-                "circuit_breaker_tripped": False,
-            },
-            _default_route_file(),
+        assert (outcome["status"], mcp_dispatcher.last.sub_args) == (
+            "reset",
+            ("ai", "gateway", "failover", "--simulate", "--reset", "--format", "json"),
         )
 
 
@@ -588,6 +587,13 @@ CONFIGURED_TOOL_CALLS = {
     ),
 }
 """Each tool, its arguments, the setting that names the service that it queries, and its port."""
+
+EXPECTED_TOOL_ARGV = {
+    "ai_gateway_status": ("ai", "gateway", "status", "--format", "json"),
+    "ai_gateway_model_info": ("ai", "gateway", "model", "info", "--format", "json"),
+    "ai_gateway_probe_backend": ("ai", "gateway", "probe-backend", "ollama", "--format", "json"),
+}
+"""The command line that each gateway tool hands to the dispatcher."""
 
 
 async def _call_gateway_tool(tool: str, arguments: dict[str, object]) -> tuple[bool, str]:
@@ -657,59 +663,19 @@ class TestGatewayToolsTakeNoUrlFromTheModel:
             web.sent,
         ) == (True, True, [])
 
-    @pytest.mark.parametrize(
-        ("answer", "flag", "dialled"),
-        [
-            ("127.0.0.1", False, True),
-            ("192.0.2.10", False, False),
-            ("192.0.2.10", True, True),
-        ],
-        ids=["loopback without the flag", "private without the flag", "private with the flag"],
-    )
     @pytest.mark.parametrize("call", list(CONFIGURED_TOOL_CALLS))
-    async def test_each_tool_dials_the_configured_service_at_the_configured_level(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        config: Any,
-        call: str,
-        answer: str,
-        flag: bool,
-        dialled: bool,
-        dns: DnsFake,
-        web: WebFake,
+    def test_each_tool_hands_its_configured_service_to_the_dispatcher(
+        self, mcp_dispatcher: DispatcherFake, call: str
     ) -> None:
-        """Loopback, and private addresses with `ai.allow_private_network`, as for the CLI.
+        """The tool hands the command line of the configured service to the dispatcher, and the
+        command line holds no URL of the calling model. The level at which the command then dials
+        is proven in `tests/commands/test_ai_cmd.py`."""
+        tool, arguments, _setting, _port = CONFIGURED_TOOL_CALLS[call]
+        mcp_dispatcher.answer("{}")
 
-        The floor sets the flag with its environment variable, which outranks the config file, so
-        the test sets the variable.
-        """
-        tool, arguments, setting, port = CONFIGURED_TOOL_CALLS[call]
-        monkeypatch.setenv("DEVOPS_CLI_AI_ALLOW_PRIVATE_NETWORK", str(flag).lower())
-        config(ai=setting)
-        dns.add("example.com", answer)
-        web.serve(lambda request: httpx2.Response(200, json={}))
+        asyncio.run(_call_gateway_tool(tool, arguments))
 
-        await _call_gateway_tool(tool, arguments)
-
-        assert {(request.url.host, request.url.port or 80) for request in web.sent} == (
-            {("example.com", port)} if dialled else set()
-        )
-
-    async def test_the_model_info_tool_sends_the_key_to_the_configured_gateway(
-        self, monkeypatch: pytest.MonkeyPatch, config: Any, web: WebFake
-    ) -> None:
-        """The key still reaches the gateway that the configuration names."""
-        monkeypatch.setenv("DEVOPS_CLI_AI_API_KEY", "sk-secret")
-        config(ai={"gateway_url": "http://example.com/v1"})
-        web.serve(lambda request: httpx2.Response(200, json={"data": []}))
-
-        failed, _reply = await _call_gateway_tool("ai_gateway_model_info", {})
-
-        assert (
-            failed,
-            [request.url.host for request in web.sent],
-            [request.headers.get("authorization") for request in web.sent],
-        ) == (False, ["example.com"], ["Bearer sk-secret"])
+        assert mcp_dispatcher.last.sub_args == EXPECTED_TOOL_ARGV[tool]
 
 
 class TestRouterAndClientGatewayIntegration:

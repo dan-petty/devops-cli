@@ -365,6 +365,11 @@ DEFAULT_OTEL_HTTP_TIMEOUT_SECONDS: float = 1.0
 DEFAULT_MCP_TOOL_TIMEOUT_SECONDS: float = 300.0
 DEFAULT_MCP_TOOL_SHORT_TIMEOUT_SECONDS: float = 60.0
 DEFAULT_MCP_TOOL_FAST_TIMEOUT_SECONDS: float = 30.0
+# Commands that the MCP dispatcher runs at once (#8518). One keeps the one-call limit of the lock
+# that the in-process dispatcher held. Two calls in one workspace race on `.git/index.lock` and on
+# the config file, so a higher value needs a measurement from the pod limits (CPU 1, memory 1Gi)
+# and not from the memory that a child leaves free.
+DEFAULT_MCP_MAX_CONCURRENT_COMMANDS: int = 1
 
 # ── Docker Defaults ───────────────────────────────────────────────────────────
 DEFAULT_DOCKER_TIMEOUT_SECONDS: float = 300.0

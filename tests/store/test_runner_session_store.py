@@ -22,6 +22,7 @@ from devops_cli.review.session import ReviewSessionStore, new_session_name
 from devops_cli.store.kinds import ContentKindSpec
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.keyring import FakeKeyring
+from tests.support.fakes.mcp_dispatcher import DispatcherFake
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.store import InMemoryStoreClient
 
@@ -229,9 +230,14 @@ def test_review_findings_and_mcp_read_stored_session_with_local_precedence(
     keyring_store: FakeKeyring,
     store_client: InMemoryStoreClient,
     process_fake: ProcessFake,
+    mcp_dispatcher: DispatcherFake,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """CLI and MCP read from store when local is absent, and prefer local without store reads."""
+    """CLI and MCP read from store when local is absent, and prefer local without store reads.
+
+    The MCP tool hands `review findings` to the dispatcher, and the command is the one that the
+    CLI half of this test proves.
+    """
     repo_dir = _seed_checkout(tmp_path, process_fake)
     _configure(config, keyring_store, monkeypatch, tmp_path)
     monkeypatch.chdir(repo_dir)
@@ -245,6 +251,7 @@ def test_review_findings_and_mcp_read_stored_session_with_local_precedence(
 
     res_cli = cli("review", "findings", session_id)
     res_cand = cli("review", "findings", session_id, "--candidates")
+    mcp_dispatcher.answer("Stored finding title")
     res_mcp = mcp_review_findings(session=session_id)
 
     assert (
@@ -252,9 +259,10 @@ def test_review_findings_and_mcp_read_stored_session_with_local_precedence(
         "Stored finding title" in res_cli.output,
         "Stored candidate title" in res_cand.output,
         "Stored finding title" in res_mcp,
+        mcp_dispatcher.last.sub_args == ("review", "findings", session_id),
         not (ReviewSessionStore.root() / session_id).exists(),
         store_client.calls_for("PutObject"),
-    ) == (0, True, True, True, True, [])
+    ) == (0, True, True, True, True, True, [])
 
     # Local copy takes precedence with zero store reads.
     store_client.calls.clear()

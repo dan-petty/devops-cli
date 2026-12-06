@@ -286,6 +286,14 @@ def test_security_stream_cli_invalid_severity(cli: Callable[..., Any]) -> None:
     assert "Invalid severity" in result.output or "Error:" in result.output
 
 
+def test_security_stream_cli_refuses_a_tail_below_its_bound(cli: Callable[..., Any]) -> None:
+    """The `--tail` bound of the command refuses 0 before it streams anything."""
+    result = cli("k8s", "security-stream", "--tail", "0")
+
+    assert result.exit_code != 0
+    assert "1<=x<=10000" in result.output or "greater than or equal to 1" in result.output
+
+
 def test_security_stream_cli_failure_exit(
     process_fake: ProcessFake, cli: Callable[..., Any]
 ) -> None:

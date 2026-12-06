@@ -45,6 +45,7 @@ from devops_cli.valkey.endpoint import ValkeyEndpoint, parse_valkey_url
 from tests.support.certificates import LocalCa
 from tests.support.config_writes import written_keys
 from tests.support.fakes.dns import PUBLIC_ADDRESS, DnsFake
+from tests.support.fakes.mcp_dispatcher import DispatcherFake
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.fakes.valkey import (
     bulk_reply,
@@ -743,6 +744,33 @@ class TestValkeyCliCommands:
             res = cli("valkey", "ping")
         assert (res.exit_code, "PONG" in res.output, received) == (0, True, [["PING"]])
 
+    @pytest.mark.parametrize(
+        ("arguments", "commands"),
+        [
+            (("valkey", "ping"), [["PING"]]),
+            (("valkey", "stats"), [["INFO"], ["DBSIZE"]]),
+            (("valkey", "info", "--section", "memory"), [["INFO", "memory"]]),
+            (("valkey", "get", "k"), [["GET", "k"]]),
+            (("valkey", "flush"), [["FLUSHDB"]]),
+        ],
+        ids=["ping", "stats", "info", "get", "flush"],
+    )
+    def test_each_command_sends_the_configured_password(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        config: Callable[..., Path],
+        cli: Callable[..., Any],
+        arguments: tuple[str, ...],
+        commands: list[list[str]],
+    ) -> None:
+        """`DEVOPS_CLI_VALKEY_PASSWORD` reaches the server that `valkey.url` names, for each command."""
+        monkeypatch.setenv("DEVOPS_CLI_VALKEY_PASSWORD", _PASSWORD)
+        with serving_valkey(_VALKEY_REPLIES) as (port, received):
+            config(valkey={"url": f"valkey://127.0.0.1:{port}"})
+            result = cli(*arguments)
+
+        assert (result.exit_code, received) == (0, [["AUTH", _PASSWORD], *commands])
+
     def test_cli_ping_failure(self, cli: Callable[..., Any], refusing_port: int) -> None:
         res = cli("valkey", "ping", "--url", f"valkey://127.0.0.1:{refusing_port}")
         assert (
@@ -989,6 +1017,15 @@ VALKEY_TOOL_CALLS: dict[str, tuple[dict[str, object], list[list[str]]]] = {
 }
 """Each Valkey tool, arguments that it accepts, and the commands that it sends to the server."""
 
+VALKEY_TOOL_ARGV: dict[str, tuple[str, ...]] = {
+    "valkey_ping": ("valkey", "ping"),
+    "valkey_stats": ("valkey", "stats"),
+    "valkey_info": ("valkey", "info", "--section", "memory"),
+    "valkey_get": ("valkey", "get", "k"),
+    "valkey_flush": ("valkey", "flush"),
+}
+"""The command line that each Valkey tool hands to the dispatcher."""
+
 _VALKEY_REPLIES = {
     "PING": b"+PONG\r\n",
     "INFO": bulk_reply(b"# Server\r\nvalkey_version:8.0.0\r\nuptime_in_seconds:3600\r\n"),
@@ -1054,17 +1091,18 @@ class TestValkeyToolsTakeNoUrlFromTheModel:
         ) == (True, True, [])
 
     @pytest.mark.parametrize("tool", list(VALKEY_TOOL_CALLS))
-    async def test_each_tool_dials_the_configured_server_with_the_password(
-        self, monkeypatch: pytest.MonkeyPatch, config: Callable[..., Path], tool: str
+    async def test_each_tool_hands_its_valkey_command_to_the_dispatcher(
+        self, mcp_dispatcher: DispatcherFake, tool: str
     ) -> None:
-        """The password still reaches the server that the configuration names."""
-        monkeypatch.setenv("DEVOPS_CLI_VALKEY_PASSWORD", _PASSWORD)
-        arguments, commands = VALKEY_TOOL_CALLS[tool]
-        with serving_valkey(_VALKEY_REPLIES) as (port, received):
-            config(valkey={"url": f"valkey://127.0.0.1:{port}"})
-            failed, _reply = await _call_valkey_tool(tool, arguments)
+        """The tool hands the command of `valkey.url` to the dispatcher, and the password still
+        reaches the server that the configuration names. The password of each command is proven
+        in `test_each_command_sends_the_configured_password`."""
+        arguments, _commands = VALKEY_TOOL_CALLS[tool]
+        mcp_dispatcher.answer("PONG")
 
-        assert (failed, received) == (False, [["AUTH", _PASSWORD], *commands])
+        failed, _reply = await _call_valkey_tool(tool, arguments)
+
+        assert (failed, mcp_dispatcher.last.sub_args) == (False, VALKEY_TOOL_ARGV[tool])
 
     def test_the_url_option_of_a_command_sends_the_password_to_the_host_that_a_person_types(
         self, monkeypatch: pytest.MonkeyPatch, cli: Callable[..., Any]

@@ -237,13 +237,20 @@ def test_strict_input_validation_stays_off() -> None:
     assert mcp.strict_input_validation is False
 
 
-def test_fastmcp_k8s_security_stream_validation() -> None:
+def test_fastmcp_k8s_security_stream_validation(mcp_dispatcher: DispatcherFake) -> None:
+    """The tool hands `k8s security-stream` to the dispatcher and reports the refusal of that
+    command as a tool error. The bounds are proven in `tests/k8s/test_k8s_security_stream.py`."""
     from fastmcp.exceptions import ToolError
 
     from devops_cli.ai.mcp.server import k8s_security_stream
 
-    with pytest.raises(ToolError, match=r"1<=x<=10000|greater than or equal to 1"):
+    mcp_dispatcher.answer(
+        "Invalid value for '--tail': 0 is not in the range 1<=x<=10000.",
+        exit_code=2,
+        command=["k8s", "security-stream"],
+    )
+
+    with pytest.raises(ToolError, match=r"1<=x<=10000"):
         k8s_security_stream(tail=0)
 
-    with pytest.raises(ToolError, match="Invalid severity"):
-        k8s_security_stream(severity="NonExistent")
+    assert mcp_dispatcher.last.sub_args[:2] == ("k8s", "security-stream")

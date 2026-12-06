@@ -14,6 +14,7 @@ import pytest
 
 from devops_cli.lang import ERRORS
 from tests.support.fakes.http import WebFake
+from tests.support.fakes.mcp_dispatcher import DispatcherFake
 
 BENCHMARK_TOOL_PARAMETERS = [
     "models",
@@ -161,54 +162,34 @@ class TestBenchmarkToolTakesNoServerUrlFromTheModel:
             web.sent,
         ) == (True, True, ["secret.py"], [])
 
-    async def test_the_tool_benchmarks_each_model_on_the_configured_server(
-        self, config: Callable[..., Any], web: WebFake
+    async def test_the_tool_hands_the_benchmark_command_to_the_dispatcher(
+        self, mcp_dispatcher: DispatcherFake
     ) -> None:
-        """With plain model names, the tool posts its chat requests to the configured server only."""
-        config(ai={"provider": "ollama", "ollama_urls": ["http://example.com:11434"]})
-        web.serve(_graded_chat)
+        """With plain model names, the tool hands `ai benchmark` to the dispatcher and returns its
+        reply. The servers that the command then posts to, at each egress level, are proven in
+        `tests/commands/test_ai_cmd.py`."""
+        mcp_dispatcher.answer("m1: total_score 36.0 (90.0%)")
 
-        failed, _ = await _call_benchmark_tool(
+        failed, reply = await _call_benchmark_tool(
             {"models": "m1,m2", "tasks_filter": "sec-ssrf-remediation"}
         )
 
-        assert (
-            failed,
-            {f"{request.url.host}:{request.url.port}" for request in web.sent},
-            {(request.method, request.url.path) for request in web.sent},
-        ) == (False, {"example.com:11434"}, {("POST", "/api/chat")})
-
-    @pytest.mark.parametrize(
-        ("address", "flag", "dialled"),
-        [
-            ("127.0.0.1", False, True),
-            ("192.0.2.10", False, False),
-            ("192.0.2.10", True, True),
-        ],
-        ids=["loopback without the flag", "private without the flag", "private with the flag"],
-    )
-    async def test_the_tool_dials_the_configured_server_at_the_configured_level(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        config: Callable[..., Any],
-        address: str,
-        flag: bool,
-        dialled: bool,
-        web: WebFake,
-    ) -> None:
-        """Loopback, and private addresses with `ai.allow_private_network`, as for the CLI.
-
-        The floor sets the flag with its environment variable, which outranks the config file, so
-        the test sets the variable.
-        """
-        monkeypatch.setenv("DEVOPS_CLI_AI_ALLOW_PRIVATE_NETWORK", str(flag).lower())
-        config(ai={"provider": "ollama", "ollama_urls": [f"http://{address}:11434"]})
-        web.serve(_graded_chat)
-
-        await _call_benchmark_tool({"models": "m1", "tasks_filter": "sec-ssrf-remediation"})
-
-        assert {str(request.url) for request in web.sent} == (
-            {f"http://{address}:11434/api/chat"} if dialled else set()
+        assert (failed, "total_score" in reply) == (False, True)
+        assert mcp_dispatcher.last.sub_args == (
+            "ai",
+            "benchmark",
+            "--models",
+            "m1,m2",
+            "--type",
+            "auto",
+            "--tasks",
+            "sec-ssrf-remediation",
+            "--concurrency",
+            "4",
+            "--format",
+            "table",
+            "--samples",
+            "5",
         )
 
     @pytest.mark.parametrize(

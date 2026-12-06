@@ -25,6 +25,7 @@ from devops_cli.roadmap.run import (
 )
 from devops_cli.server.service import no_round_pause
 from tests.support.fakes.github import GitHubApiFake, github_json
+from tests.support.fakes.mcp_dispatcher import DispatcherFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_run import PLACED, REPO
 
@@ -161,14 +162,33 @@ def test_in_a_pod_the_service_reads_its_volume_only_when_it_holds_the_lease_of_t
     )
 
 
-def test_mcp_mirror_roadmap_run(seeded_store: InMemoryRoadmapStore) -> None:
-    """FastMCP roadmap_run returns due tuple, mutates nothing, and calls no stub."""
+def test_mcp_mirror_roadmap_run(
+    seeded_store: InMemoryRoadmapStore, mcp_dispatcher: DispatcherFake
+) -> None:
+    """FastMCP roadmap_run returns the reply of the command and hands it `--repo`."""
+    seeded_store.seed_issue("An item", fields=PLACED)
+    mcp_dispatcher.answer("no item is due")
+
+    due = roadmap_run(repo=REPO)
+
+    assert (due, mcp_dispatcher.last.sub_args) == (
+        "no item is due",
+        ("roadmap", "run", "--repo", REPO),
+    )
+
+
+def test_the_roadmap_run_command_mutates_nothing_and_calls_no_stub(
+    seeded_store: InMemoryRoadmapStore, cli: Callable[..., Any]
+) -> None:
+    """`devops roadmap run` returns the due tuple, mutates nothing, and calls no stub."""
     seeded_store.seed_issue("An item", fields=PLACED)
     items_before = [it.model_dump() for it in seeded_store.items()]
     writes_before = seeded_store.job_writes()
 
-    due = roadmap_run(repo=REPO)
+    res = cli("roadmap", "run", "--repo", REPO)
 
-    assert isinstance(due, str)
-    assert [it.model_dump() for it in seeded_store.items()] == items_before
-    assert seeded_store.job_writes() == writes_before
+    assert (
+        res.exit_code,
+        [it.model_dump() for it in seeded_store.items()] == items_before,
+        seeded_store.job_writes() == writes_before,
+    ) == (0, True, True)

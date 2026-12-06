@@ -1,10 +1,10 @@
 """The MCP dispatcher seam faked for tests, and the `mcp_dispatcher` fixture that installs it (#3760).
 
 An MCP tool hands one `devops` command line to the CLI through the dispatcher
-(`devops_cli.ai.mcp.dispatcher`). Nothing starts a process there: the real dispatcher runs the
-Typer app in the same process. So the process fake never sees the argv of a tool, and this fake
-records it. A test installs the fake with the `mcp_dispatcher` fixture, scripts the exit code and
-the output of a command with `answer`, and reads each call back from `calls`.
+(`devops_cli.ai.mcp.dispatcher`). The real dispatcher (`SubprocessDispatcher`) starts a child
+process through the process seam, and this fake records the argv that it would start. A test
+installs the fake with the `mcp_dispatcher` fixture, scripts the exit code and the output of a
+command with `answer`, and reads each call back from `calls`.
 
 The fake keeps the rules of the real dispatcher. It refuses an argv that is not a `devops` argv
 with the same `ValidationError`. A command with no scripted answer exits 0 with no output, and the

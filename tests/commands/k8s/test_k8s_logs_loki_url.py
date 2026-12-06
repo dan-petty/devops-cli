@@ -82,3 +82,23 @@ def test_the_help_names_the_setting(cli: Callable[..., Any]) -> None:
 
     assert result.exit_code == 0
     assert "loki.url" in result.output
+
+
+def test_with_no_setting_the_command_falls_back_to_kubectl_with_no_http(
+    config: Callable[..., Path],
+    web: WebFake,
+    process_fake: Any,
+    cli: Callable[..., Any],
+) -> None:
+    """With `loki.url` unset, the command reads the logs of kubectl and sends no localhost request
+    (#5481)."""
+    from tests.support.fakes.process import ProcessAnswer
+
+    process_fake.answer(
+        "kubectl logs",
+        ProcessAnswer(returncode=0, stdout="2026-09-10T12:00:00Z LOG-LINE-kubectl\n"),
+    )
+
+    result = cli("k8s", "logs", '{app="web"}')
+
+    assert (result.exit_code, web.recorded, "LOG-LINE-kubectl" in result.output) == (0, [], True)

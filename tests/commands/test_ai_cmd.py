@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from tests.support.fakes.keyring import FakeKeyring
     from tests.support.fakes.model import ModelFake
 
+import httpx2
 import pytest
 import typer
 
@@ -852,3 +853,112 @@ def test_ai_chat_agent_carries_style_request(
         getattr(msg, "instructions", None) or "" for msg in model_fake.calls[0].messages
     )
     assert style in instructions
+
+
+_AI_EGRESS_COMMANDS = {
+    "gateway status": (("ai", "gateway", "status"), {"gateway_url": "http://example.com/v1"}, 80),
+    "gateway model info": (
+        ("ai", "gateway", "model", "info"),
+        {"gateway_url": "http://example.com/v1"},
+        80,
+    ),
+    "prewarm": (
+        ("ai", "prewarm"),
+        {"provider": "ollama", "ollama_urls": ["http://example.com:11434"]},
+        11434,
+    ),
+    "benchmark": (
+        ("ai", "benchmark", "--models", "m1", "--tasks", "sec-ssrf-remediation"),
+        {"provider": "ollama", "ollama_urls": ["http://example.com:11434"]},
+        11434,
+    ),
+}
+"""Each AI command, the setting that names the service that it queries, and its port."""
+
+
+@pytest.mark.parametrize(
+    ("address", "flag", "dialled"),
+    [
+        ("127.0.0.1", False, True),
+        ("192.0.2.10", False, False),
+        ("192.0.2.10", True, True),
+    ],
+    ids=["loopback without the flag", "private without the flag", "private with the flag"],
+)
+@pytest.mark.parametrize("command", list(_AI_EGRESS_COMMANDS))
+def test_each_ai_command_dials_the_configured_service_at_the_configured_level(
+    monkeypatch: pytest.MonkeyPatch,
+    config: Callable[..., Path],
+    dns: Any,
+    web: Any,
+    command: str,
+    address: str,
+    flag: bool,
+    dialled: bool,
+    cli: Callable[..., Any],
+) -> None:
+    """Loopback, and private addresses with `ai.allow_private_network`, for every AI command.
+
+    The floor sets the flag with its environment variable, which outranks the config file, so the
+    test sets the variable.
+    """
+    arguments, setting, port = _AI_EGRESS_COMMANDS[command]
+    monkeypatch.setenv("DEVOPS_CLI_AI_ALLOW_PRIVATE_NETWORK", str(flag).lower())
+    config(ai=setting)
+    dns.add("example.com", address)
+    web.serve(
+        lambda request: httpx2.Response(
+            200,
+            json=(
+                {"message": {"content": '{"total_score": 36.0}'}}
+                if request.url.path == "/api/chat"
+                else {"data": []}
+            ),
+        )
+    )
+
+    cli(*arguments)
+
+    assert {(request.url.host, request.url.port or 80) for request in web.sent} == (
+        {("example.com", port)} if dialled else set()
+    )
+
+
+def test_the_gateway_model_info_command_sends_the_key_to_the_configured_gateway(
+    monkeypatch: pytest.MonkeyPatch, config: Callable[..., Path], web: Any, cli: Callable[..., Any]
+) -> None:
+    """The key still reaches the gateway that the configuration names."""
+    monkeypatch.setenv("DEVOPS_CLI_AI_API_KEY", "sk-secret")
+    config(ai={"gateway_url": "http://example.com/v1"})
+    web.serve(lambda request: httpx2.Response(200, json={"data": []}))
+
+    cli("ai", "gateway", "model", "info")
+
+    assert (
+        [request.url.host for request in web.sent],
+        [request.headers.get("authorization") for request in web.sent],
+    ) == (["example.com"], ["Bearer sk-secret"])
+
+
+_PREWARM_URL_WITH_SECRETS = "http://FAKE-2676-user@example.com:11434/?x=FAKE-2676-query"
+
+
+def test_the_prewarm_table_reply_names_each_server_by_host_and_port(
+    config: Callable[..., Path], web: Any, cli: Callable[..., Any]
+) -> None:
+    """`devops ai prewarm` names a server as `host[:port]`, never as the URL in `ai.ollama_urls`
+    (#2676). The JSON form is proven in `test_the_json_nodes_are_keyed_by_host_and_port`."""
+    config(ai={"provider": "ollama", "ollama_urls": [_PREWARM_URL_WITH_SECRETS]})
+    web.serve(lambda request: httpx2.Response(200, json={}))
+
+    result = cli("ai", "prewarm", "--keep-alive", "1h", "--all-nodes")
+
+    assert (
+        result.exit_code,
+        "example.com:11434" in result.output,
+        [
+            text
+            for text in ("FAKE-2676-user", "FAKE-2676-query", "http://")
+            if text in result.output
+        ],
+    ) == (0, True, [])

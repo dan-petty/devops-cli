@@ -13,8 +13,6 @@ import pytest
 from keyring.backends.fail import Keyring as FailKeyring
 from typer.testing import CliRunner
 
-import devops_cli.main  # noqa: F401  # loaded here, not in a test: MCP dispatches through it
-from devops_cli.ai.mcp.server import vault_health
 from devops_cli.commands.vault import _validate_vault_path, app
 from devops_cli.config.constants import CONST_VAULT_LOGIN_KEYRING_KEY
 from devops_cli.config.os_keyring import (
@@ -29,6 +27,7 @@ from tests.support.fakes.dial import http_response, record_connects
 from tests.support.fakes.dns import PUBLIC_ADDRESS, DnsFake
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.keyring import FakeKeyring
+from tests.support.fakes.mcp_dispatcher import DispatcherFake
 
 
 def reset_lease_registry() -> None:
@@ -180,7 +179,7 @@ def test_vault_status_names_the_address_a_skipped_token_was_issued_for(
 
 
 @pytest.mark.parametrize("source", ["stored", "environment"])
-def test_mcp_vault_status_never_sends_a_token(
+def test_the_health_command_sends_no_token(
     monkeypatch: pytest.MonkeyPatch, source: str, web: WebFake
 ) -> None:
     """The health request carries no token, whether it comes from the keyring or the environment."""
@@ -189,9 +188,29 @@ def test_mcp_vault_status_never_sends_a_token(
         monkeypatch.setenv("VAULT_TOKEN", ENV_TOKEN)
 
     with vault_answers(web, reply(200, {"initialized": True})) as vault:
-        vault_health()
+        res = runner.invoke(app, ["health"])
 
-    assert [request.headers.get("x-vault-token") for request in vault.recorded] == [None]
+    assert (
+        [request.headers.get("x-vault-token") for request in vault.recorded],
+        res.exit_code,
+    ) == (
+        [None],
+        0,
+    )
+
+
+def test_the_health_command_names_the_settings_it_needs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With no `VAULT_ADDR` and no `DEVOPS_CLI_VAULT_ADDR`, the command fails and names both."""
+    monkeypatch.delenv("VAULT_ADDR")
+
+    res = runner.invoke(app, ["health"])
+
+    assert (
+        res.exit_code,
+        "VAULT_ADDR" in res.output and "DEVOPS_CLI_VAULT_ADDR" in res.output,
+    ) == (1, True)
 
 
 HEALTH_ANSWER = json.dumps(
@@ -254,42 +273,18 @@ class TestStatusToolTakesNoAddressFromTheModel:
             recorder.written,
         ) == (True, True, False, [], [])
 
-    async def test_a_call_with_no_address_asks_the_configured_vault(
-        self, monkeypatch: pytest.MonkeyPatch, dns: DnsFake
+    async def test_the_tool_hands_the_health_command_to_the_dispatcher(
+        self, mcp_dispatcher: DispatcherFake
     ) -> None:
-        """The request goes to `VAULT_ADDR`, and its path is `/v1/sys/health`."""
-        dns.script("example.com", [PUBLIC_ADDRESS])
-        monkeypatch.setenv("VAULT_ADDR", "http://example.com:8200")
-        recorder = record_connects(monkeypatch, [http_response(200, HEALTH_ANSWER)])
+        """The tool hands `vault health` to the dispatcher and returns its reply. The address that
+        the command asks, the path of its request and the settings that it names are proven in
+        `test_vault_status_healthy` and `test_the_health_command_names_the_settings_it_needs`."""
+        mcp_dispatcher.answer(HEALTH_ANSWER)
 
         failed, reply_text = await _call_status_tool({})
 
-        vault = [
-            bytes(written).split(b" HTTP/1.1")[0]
-            for dialled, written in zip(recorder.dialled, recorder.written, strict=True)
-            if dialled == (PUBLIC_ADDRESS, 8200)
-        ]
-        assert (failed, vault, "cluster-2639" in reply_text) == (
-            False,
-            [b"GET /v1/sys/health"],
-            True,
-        )
-
-    async def test_a_call_with_no_configured_vault_names_the_settings(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """With no `VAULT_ADDR` and no `DEVOPS_CLI_VAULT_ADDR`, the tool fails and names both."""
-        monkeypatch.delenv("VAULT_ADDR")
-        recorder = record_connects(monkeypatch, [http_response(200, HEALTH_ANSWER)])
-
-        failed, reply_text = await _call_status_tool({})
-
-        assert (
-            failed,
-            "VAULT_ADDR" in reply_text and "DEVOPS_CLI_VAULT_ADDR" in reply_text,
-            "--vault-addr" in reply_text,
-            [dial for dial in recorder.dialled if dial[1] == 8200],
-        ) == (True, True, False, [])
+        assert (failed, "cluster-2639" in reply_text) == (False, True)
+        assert mcp_dispatcher.last.sub_args == ("vault", "health")
 
 
 def test_the_command_keeps_its_address_option(

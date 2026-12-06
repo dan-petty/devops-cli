@@ -136,7 +136,7 @@ def _run_mcp_resource(
     cmd: list[str],
     timeout: float = DEFAULT_MCP_TOOL_FAST_TIMEOUT_SECONDS,
 ) -> str:
-    """Execute resource query in-process and stream state update to subscribers."""
+    """Run the command of a resource in a child process and stream the state update to subscribers."""
     output = _run_mcp_cmd(cmd, timeout=timeout)
     from devops_cli.ai.mcp.dispatcher import get_mcp_dispatcher
 
