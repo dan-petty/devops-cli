@@ -9,16 +9,15 @@ repos:
       - id: no-commit-to-branch
         args: [--branch, main]
       # The hook fails when the pattern matches the branch name, so the lookahead matches each
-      # name that is not `<type>/<issue>-<slug>`, `copilot/<slug>`, or `ci/repository-template`. The
-      # types are those of release-please-config.json (CONTRIBUTING.md, Naming). GitHub gives the
-      # Copilot cloud agent a `copilot/` branch, and onboard opens template pull requests on
-      # `ci/repository-template` (#5136, #7310).
+      # name that is not `<type>/<issue>-<slug>` or `ci/repository-template`. The types are those
+      # of release-please-config.json (CONTRIBUTING.md, Naming), and onboard opens template pull
+      # requests on `ci/repository-template` (#7310).
       - id: no-commit-to-branch
         alias: branch-name
-        name: branch name is <type>/<issue>-<slug>, copilot/<slug>, or ci/repository-template (CONTRIBUTING.md, Naming)
+        name: branch name is <type>/<issue>-<slug> or ci/repository-template (CONTRIBUTING.md, Naming)
         args:
           - --pattern
-          - '^(?!(?:(?:feat|fix|perf|refactor|revert|docs|test|build|ci|style|chore)/[0-9]+-[a-z0-9]+(?:-[a-z0-9]+)*|copilot/[a-z0-9]+(?:-[a-z0-9]+)*|ci/repository-template)$)'
+          - '^(?!(?:(?:feat|fix|perf|refactor|revert|docs|test|build|ci|style|chore)/[0-9]+-[a-z0-9]+(?:-[a-z0-9]+)*|ci/repository-template)$)'
       # The `manual` stage is the CI run of the hygiene hooks, and of every other check, in `make lint`
       # (#4779). The manifest of pre-commit-hooks gives `trailing-whitespace`, `end-of-file-fixer`
       # and `check-added-large-files` the stages `pre-commit`, `pre-push` and `manual`, and
