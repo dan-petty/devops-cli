@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from devops_cli.k8s.check import check_alerting_table
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.k8s_commands import write_cluster_secrets
 
@@ -195,3 +196,120 @@ def test_k8s_check_refuses_empty_environment_tree(
     assert result.exit_code != 0
     assert "monitoring/dashboards" in result.output
     assert "--k8s-dir" in result.output
+
+
+def test_k8s_check_exits_1_and_names_missing_product_alert_row(
+    tmp_path: Path, cli: Callable[..., Any]
+) -> None:
+    """Active product alerts absent from the `## Alerting` table fail `devops k8s check` (#7314)."""
+    tree = _write_clean_tree(tmp_path)
+    product_root = tmp_path / "product" / "devops"
+    (product_root / "monitoring").mkdir(parents=True)
+    (product_root / "monitoring" / "prometheus-rules-values.yaml").write_text(
+        "serverFiles:\n"
+        "  devops_cli_alerting_rules.yml:\n"
+        "    groups:\n"
+        "      - name: demo\n"
+        "        rules:\n"
+        "          - record: job:metric:total\n"
+        "            expr: vector(1)\n"
+        "          - alert: DemoDocumentedAlert\n"
+        "            expr: vector(1)\n"
+        "          - alert: DemoMissingAlert\n"
+        "            expr: vector(1)\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "product" / "README.md").write_text(
+        "# Cluster\n\n## Alerting\n\n"
+        "| Alert | Fires when | For | Severity | Do this |\n"
+        "| :--- | :--- | :--- | :--- | :--- |\n"
+        "| `DemoDocumentedAlert` | Fires. | — | warning | Fix it. |\n",
+        encoding="utf-8",
+    )
+
+    result = cli("k8s", "check", "--k8s-dir", str(tree), "--product-dir", str(product_root))
+
+    assert (
+        result.exit_code,
+        "DemoMissingAlert" in result.output,
+        "DemoDocumentedAlert" in result.output,
+        "README.md" in result.output,
+    ) == (1, True, False, True)
+
+
+_ALERTING_RULES = (
+    "serverFiles:\n  rules.yml:\n    groups:\n      - name: demo\n        rules:\n"
+    "          - alert: DemoAlert\n            expr: vector(1)\n"
+)
+_TABLE_HEAD = "| Alert | Fires when |\n| :--- | :--- |\n"
+
+
+def _write_product(tmp_path: Path, *, rules: str | None, readme: str | None) -> Path:
+    """Write a product root `tmp_path/k8s/devops` with the given rules file and `k8s/README.md`."""
+    product = tmp_path / "k8s" / "devops"
+    (product / "monitoring").mkdir(parents=True)
+    if rules is not None:
+        (product / "monitoring" / "prometheus-rules-values.yaml").write_text(
+            rules, encoding="utf-8"
+        )
+    if readme is not None:
+        (tmp_path / "k8s" / "README.md").write_text(readme, encoding="utf-8")
+    return product
+
+
+@pytest.mark.parametrize(
+    ("rules", "readme", "expected"),
+    [
+        (None, None, "missing product alert rules file"),
+        (_ALERTING_RULES, None, "missing k8s README Alerting table"),
+        (_ALERTING_RULES, "# Cluster\n", "missing Alerting table"),
+        (_ALERTING_RULES, "## Alerting\n\nNo table.\n", "missing Alerting table"),
+        (_ALERTING_RULES, f"## Alerting\n\n{_TABLE_HEAD}", "missing Alerting table"),
+        (_ALERTING_RULES, f"## Alerting\n\n{_TABLE_HEAD}| `Other` | Fires. |\n", "DemoAlert"),
+    ],
+    ids=["no-rules", "no-readme", "no-heading", "no-table", "no-body", "missing-row"],
+)
+def test_check_alerting_table_reports_each_gap_with_a_strict_product_root(
+    tmp_path: Path, rules: str | None, readme: str | None, expected: str
+) -> None:
+    """A strict product root reports a missing rules file, README, table or row (#7314)."""
+    product = _write_product(tmp_path, rules=rules, readme=readme)
+
+    findings = check_alerting_table(product, root=tmp_path, require_files=True)
+
+    assert [expected in finding for finding in findings] == [True]
+
+
+def test_check_alerting_table_skips_a_missing_rules_file_by_default(tmp_path: Path) -> None:
+    """Without `require_files` a product root with no rules file has nothing to check (#7314)."""
+    product = _write_product(tmp_path, rules=None, readme=None)
+
+    assert check_alerting_table(product, root=tmp_path) == []
+
+
+def test_check_alerting_table_ignores_a_server_files_value_that_is_no_mapping(
+    tmp_path: Path,
+) -> None:
+    """A `serverFiles` list holds no alert rule, so the table needs no row (#7314)."""
+    product = _write_product(
+        tmp_path,
+        rules="serverFiles: [one]\n",
+        readme=f"## Alerting\n\n{_TABLE_HEAD}| `Other` | Fires. |\n",
+    )
+
+    assert check_alerting_table(product, root=tmp_path, require_files=True) == []
+
+
+def test_k8s_check_uses_the_product_root_of_this_checkout_without_product_dir(
+    tmp_path: Path, cli: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """From a folder that holds no product rules, `devops k8s check` checks the Alerting table of
+    the checkout that ships the CLI, and the real table is complete (#7314)."""
+    tree = _write_clean_tree(tmp_path)
+    workdir = tmp_path / "elsewhere"
+    workdir.mkdir()
+    monkeypatch.chdir(workdir)
+
+    result = cli("k8s", "check", "--k8s-dir", str(tree))
+
+    assert (result.exit_code, "Alerting" in result.output) == (0, False)

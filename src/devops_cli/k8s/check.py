@@ -10,11 +10,13 @@ from pathlib import Path
 from typing import Any, Final
 
 import yaml
+from markdown_it import MarkdownIt
+from markdown_it.tree import SyntaxTreeNode
 
 from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions import ToolExecutionError
 from devops_cli.k8s.cluster_secrets import check_secret_key_refs, load_cluster_secrets_table
-from devops_cli.k8s.environment import EnvironmentTree
+from devops_cli.k8s.environment import EnvironmentTree, resolve_product_root
 from devops_cli.prometheus.dashboard_queries import promtool_file_for_dashboard
 from devops_cli.roadmap.failure import FAILURE_CLASS_VALUES, failure_class_values
 from devops_cli.telemetry.instruments import sent_series
@@ -22,6 +24,11 @@ from devops_cli.telemetry.instruments import sent_series
 SERIES_NAME_PATTERN: Final[re.Pattern[str]] = re.compile(r"devops_cli_[a-z0-9_]+")
 ENVIRONMENT_DASHBOARD_NAMES: Final[tuple[str, ...]] = ("llm-stack", "devops-roadmap-service")
 _CASE_DIR: Final[Path] = Path(__file__).parent / "dashboard_queries"
+_TABLE_MARKDOWN: Final[MarkdownIt] = MarkdownIt("commonmark").enable("table")
+_PRODUCT_RULES_RELATIVE: Final[Path] = Path("monitoring/prometheus-rules-values.yaml")
+_DEFAULT_PRODUCT_ROOT: Final[Path] = Path(__file__).resolve().parents[3] / "k8s" / "devops"
+_ALERTING_HEADING: Final[str] = "Alerting"
+_ALERT_NAME_PATTERN: Final[re.Pattern[str]] = re.compile(r"`([A-Za-z0-9_]+)`")
 
 
 def _display_path(path: Path, root: Path | None) -> str:
@@ -162,21 +169,106 @@ def check_dashboard_promtool_cases(dashboards_dir: Path, *, root: Path | None = 
     return findings
 
 
-def check_environment_tree(env: EnvironmentTree) -> list[str]:
+def _active_product_alerts(rules_path: Path) -> list[str]:
+    """Return unique active alert names declared in `prometheus-rules-values.yaml`."""
+    data = yaml.safe_load(rules_path.read_text(encoding="utf-8")) or {}
+    server_files = data.get("serverFiles") or {}
+    if not isinstance(server_files, dict):
+        return []
+    groups = [
+        group
+        for file_doc in server_files.values()
+        if isinstance(file_doc, dict)
+        for group in file_doc.get("groups") or ()
+        if isinstance(group, dict)
+    ]
+    alerts = [
+        rule["alert"]
+        for group in groups
+        for rule in group.get("rules") or ()
+        if isinstance(rule, dict) and isinstance(rule.get("alert"), str)
+    ]
+    return list(dict.fromkeys(alerts))
+
+
+def _documented_alert_names(readme_path: Path) -> set[str] | None:
+    """Return alert names from column `Alert` of `## Alerting` in `readme_path`, or None."""
+    nodes = SyntaxTreeNode(_TABLE_MARKDOWN.parse(readme_path.read_text(encoding="utf-8"))).children
+    heading = next(
+        (
+            index
+            for index, node in enumerate(nodes)
+            if node.tag == "h2" and node.children and node.children[0].content == _ALERTING_HEADING
+        ),
+        None,
+    )
+    if heading is None:
+        return None
+    table = next((node for node in nodes[heading:] if node.type == "table"), None)
+    if table is None:
+        return None
+    body = next((child for child in table.children if child.type == "tbody"), None)
+    if body is None:
+        return None
+    documented: set[str] = set()
+    for row in body.children:
+        if row.children and row.children[0].children:
+            documented.update(_ALERT_NAME_PATTERN.findall(row.children[0].children[0].content))
+    return documented
+
+
+def check_alerting_table(
+    product_root: Path, *, root: Path | None = None, require_files: bool = False
+) -> list[str]:
+    """Report active product alerts absent from the `## Alerting` table of `k8s/README.md`."""
+    rules_path = product_root / _PRODUCT_RULES_RELATIVE
+    if not rules_path.is_file():
+        if require_files:
+            return [f"{_display_path(rules_path, root)}: missing product alert rules file"]
+        return []
+    readme_path = product_root.parent / "README.md"
+    if not readme_path.is_file():
+        return [f"{_display_path(readme_path, root)}: missing k8s README Alerting table"]
+    documented = _documented_alert_names(readme_path)
+    if documented is None:
+        return [f"{_display_path(readme_path, root)}: missing Alerting table"]
+    missing = [name for name in _active_product_alerts(rules_path) if name not in documented]
+    if not missing:
+        return []
+    return [
+        f"{_display_path(readme_path, root)}: missing Alerting row(s) for active product "
+        f"alert(s): {', '.join(missing)}"
+    ]
+
+
+def _resolved_product_root(product_root: Path | None) -> tuple[Path, Path | None, bool]:
+    """Return `(resolved_product_root, display_root, require_files)` for alerting checks."""
+    if product_root is not None:
+        return product_root, product_root.parent, True
+    candidate = resolve_product_root()
+    if not (candidate / _PRODUCT_RULES_RELATIVE).is_file() and _DEFAULT_PRODUCT_ROOT.is_dir():
+        candidate = _DEFAULT_PRODUCT_ROOT
+    return candidate, candidate.parent.parent, False
+
+
+def check_environment_tree(env: EnvironmentTree, *, product_root: Path | None = None) -> list[str]:
     """Run all product-coupled checks on `env` and return every finding."""
     env.require(env.dashboards)
     table = load_cluster_secrets_table(env)
+    resolved_product, alert_root, require_files = _resolved_product_root(product_root)
     return [
         *check_dashboard_series(env.dashboards, root=env.root),
         *check_failure_classes(env.dashboards.parent, root=env.root),
         *check_dashboard_promtool_cases(env.dashboards, root=env.root),
         *check_secret_key_refs(env.root, table=table),
+        *check_alerting_table(resolved_product, root=alert_root, require_files=require_files),
     ]
 
 
 __all__ = [
     "ENVIRONMENT_DASHBOARD_NAMES",
     "SERIES_NAME_PATTERN",
+    "check_alerting_table",
     "check_dashboard_promtool_cases",
     "check_dashboard_series",
     "check_environment_tree",
