@@ -14,7 +14,7 @@ from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 
 runner = CliRunner()
 
-# The GitHub App the Service acts as, in config.yaml (ADR 0015).
+# The GitHub App the Service acts as, in config.yaml (ADR 0059).
 _GITHUB_APP = "  github_app:\n    app_id: 1001\n    installation_ids:\n      owner: 42\n    slug: devops-roadmap\n"
 
 # `deploy-stack` renders ConfigMap `devops-cli-config` from the file `configmap.yaml` of the product
