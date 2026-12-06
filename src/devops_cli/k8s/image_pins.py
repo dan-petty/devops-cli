@@ -40,7 +40,6 @@ import itertools
 import re
 import tempfile
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -75,8 +74,9 @@ from devops_cli.k8s.app_sources import (
 from devops_cli.k8s.argocd_gate import discover_argocd_applications
 from devops_cli.k8s.environment import EnvironmentTree
 from devops_cli.k8s.template import build_manifest_path, is_kustomization
-from devops_cli.k8s.workers import render_worker_count
+from devops_cli.k8s.workers import map_stopping_at_failure, render_worker_count
 from devops_cli.lang import MESSAGES
+from devops_cli.telemetry import ContextPropagatingThreadPoolExecutor as ThreadPoolExecutor
 
 # The tag of a reference that names none.
 _DEFAULT_TAG = "latest"
@@ -797,19 +797,18 @@ def write_application_renders(
     applications = sorted(discover_argocd_applications(env.application_dirs).items())
 
     with ThreadPoolExecutor(max_workers=render_worker_count()) as pool:
-        list(
-            pool.map(
-                lambda item: _write_application_sources(
-                    trees,
-                    item[0],
-                    item[1],
-                    renders,
-                    builds,
-                    charts=charts,
-                    require_chart_objects=require_chart_objects,
-                ),
-                applications,
-            )
+        map_stopping_at_failure(
+            pool,
+            lambda item: _write_application_sources(
+                trees,
+                item[0],
+                item[1],
+                renders,
+                builds,
+                charts=charts,
+                require_chart_objects=require_chart_objects,
+            ),
+            applications,
         )
     return renders
 
@@ -888,11 +887,10 @@ def collect_image_pins(
     with tempfile.TemporaryDirectory(prefix="image-pins-") as tmp:
         trees = SourceTrees(env.repo, origin, Path(tmp) / "sources")
         with ThreadPoolExecutor(max_workers=render_worker_count()) as pool:
-            renders = list(
-                pool.map(
-                    lambda item: _render_application(trees, item[0], item[1], Path(tmp)),
-                    documents,
-                )
+            renders = map_stopping_at_failure(
+                pool,
+                lambda item: _render_application(trees, item[0], item[1], Path(tmp)),
+                documents,
             )
     _require_images(renders, str(env.root))
     pins = _sorted_pins(renders, managed)

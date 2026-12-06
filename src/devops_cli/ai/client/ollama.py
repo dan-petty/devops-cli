@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextvars
 import logging
+import threading
 import time
 from collections.abc import Callable, Generator, Sequence
 from concurrent.futures import as_completed
@@ -109,13 +111,13 @@ class OllamaProviderMixin(BaseLLMProviderMixin):
         target_model = model or self._config.model
         with request_priority_scope(RequestPriority.AS_AVAILABLE):
             if not blocking:
-                import threading
-
+                # The prewarm serves the caller: its spans nest under the caller's span.
                 thread = threading.Thread(
                     target=self._execute_preload_all,
                     args=(target_urls, on_complete, target_model, keep_alive),
                     name=f"ollama-prewarm-{target_model}",
                     daemon=True,
+                    context=contextvars.copy_context(),
                 )
                 thread.start()
                 return {}

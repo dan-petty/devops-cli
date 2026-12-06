@@ -1,6 +1,7 @@
 """Unit tests for OpenTelemetry tracer and metrics emitter."""
 
 import os
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -35,6 +36,23 @@ def collector(unserved_side_channel_port: int) -> str:
     """A collector that refuses every export, as an unserved workstation's does. Its port stays
     bound for the run, so an export a client queues on its own thread is refused whenever it runs."""
     return f"http://127.0.0.1:{unserved_side_channel_port}"
+
+
+@pytest.fixture
+def loopback_client(collector: str) -> Iterator[Callable[[], OTelTelemetryClient]]:
+    """Make clients that export to `collector`, and shut each one down at teardown. A client that
+    stays open exports from its own thread during a later test of the worker, and the web fake
+    of that test records the export."""
+    clients: list[OTelTelemetryClient] = []
+
+    def make() -> OTelTelemetryClient:
+        client = OTelTelemetryClient(endpoint=collector, enabled=True)
+        clients.append(client)
+        return client
+
+    yield make
+    for client in clients:
+        client.shutdown()
 
 
 def test_telemetry_disabled() -> None:
@@ -179,7 +197,8 @@ def test_concurrent_threads_context_isolation() -> None:
             with client.span(f"child_span_{i}"):
                 pass
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+    # The pool models independent callers: a worker must not inherit the context of the test.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:  # noqa: TID251
         list(pool.map(task, range(10)))
 
     by_name = {span.name: span for span in otlp.spans}
@@ -440,9 +459,11 @@ def test_resolve_telemetry_settings_fallback(monkeypatch: pytest.MonkeyPatch) ->
     assert _resolve_telemetry_settings() == TelemetryConfig(enabled=False)
 
 
-def test_span_caller_location_and_runtime_attributes(collector: str) -> None:
+def test_span_caller_location_and_runtime_attributes(
+    loopback_client: Callable[[], OTelTelemetryClient],
+) -> None:
     """Verify trace_span automatically enriches caller location, thread, and process metadata."""
-    client = OTelTelemetryClient(endpoint=collector, enabled=True)
+    client = loopback_client()
     with client.span("test_caller_span") as handle:
         assert (
             handle._attributes.get("code.function")
@@ -455,7 +476,7 @@ def test_span_caller_location_and_runtime_attributes(collector: str) -> None:
 
 
 def test_span_vcs_and_k8s_attributes_detection(
-    monkeypatch: pytest.MonkeyPatch, collector: str
+    monkeypatch: pytest.MonkeyPatch, loopback_client: Callable[[], OTelTelemetryClient]
 ) -> None:
     """Verify trace_span populates VCS branch/commit and K8s context/namespace."""
     reset_tracer()
@@ -468,7 +489,7 @@ def test_span_vcs_and_k8s_attributes_detection(
         lambda: ("mock-cluster", "mock-system"),
     )
 
-    client = OTelTelemetryClient(endpoint=collector, enabled=True)
+    client = loopback_client()
     with client.span("test_vcs_span") as handle:
         assert (
             handle._attributes.get("vcs.ref.name"),
@@ -485,7 +506,7 @@ def test_span_vcs_and_k8s_attributes_detection(
 
 
 def test_a_pod_names_its_cluster_and_namespace_from_its_environment(
-    monkeypatch: pytest.MonkeyPatch, collector: str
+    monkeypatch: pytest.MonkeyPatch, loopback_client: Callable[[], OTelTelemetryClient]
 ) -> None:
     """The devops-cli pods of k8s/devops set K8S_CONTEXT and POD_NAMESPACE: the resource names
     the cluster, and each span names the namespace."""
@@ -493,7 +514,7 @@ def test_a_pod_names_its_cluster_and_namespace_from_its_environment(
     monkeypatch.setenv("K8S_CONTEXT", "example-cluster")
     monkeypatch.setenv("POD_NAMESPACE", "example-namespace")
     reset_tracer()
-    client = OTelTelemetryClient(endpoint=collector, enabled=True)
+    client = loopback_client()
     resource = client.resource_attributes()
     with client.span("pod_span") as handle:
         namespace = handle._attributes.get("k8s.namespace.name")
@@ -619,10 +640,12 @@ def test_a_new_tracer_starts_no_process(monkeypatch: pytest.MonkeyPatch) -> None
     assert (started, description) == ([], f"{platform.system()} {platform.release()}")
 
 
-def test_response_span_attributes_enriched(collector: str) -> None:
+def test_response_span_attributes_enriched(
+    loopback_client: Callable[[], OTelTelemetryClient],
+) -> None:
     """The reply's model and serving backend are recorded; a URL with no port sets the default
     port of its scheme."""
-    client = OTelTelemetryClient(endpoint=collector, enabled=True)
+    client = loopback_client()
     reply = LLMResponse(
         "ok",
         backend_info="openai (example.com)",
