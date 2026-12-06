@@ -179,9 +179,10 @@ def test_the_unlabeled_probe_that_connects_exits_one(
     assert (
         result.exit_code,
         f"no {BROWSER_CLIENT_LABEL} label" in output,
+        "egress policies of namespace devops" in output,
         "<browser-service>" in output,
         verb(kubectl_calls(probe)[-1]),
-    ) == (1, True, True, "delete")
+    ) == (1, True, True, True, "delete")
 
 
 def test_a_failed_check_job_exits_one(
@@ -260,3 +261,12 @@ def test_the_configured_context_reaches_the_job_and_the_probe_when_no_option_is_
         {context_of(argv) for argv in kubectl_calls(probe)},
         cluster_jobs.cluster.connects,
     ) == (0, {FAKE_CONTEXT}, [FAKE_CONTEXT])
+
+
+def test_the_help_names_the_egress_policies_of_the_devops_namespace(
+    cli: Callable[..., Any],
+) -> None:
+    result = _check(cli, "--help")
+
+    output = " ".join(result.output.split())
+    assert (result.exit_code, "egress policies of namespace devops" in output) == (0, True)

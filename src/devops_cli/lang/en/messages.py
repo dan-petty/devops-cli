@@ -871,9 +871,9 @@ class K8sMessages:
         "as an issue, and correct the NetworkPolicy or the release of the server."
     )
     browser_check_label_probe_failed: str = (
-        "A pod with no {label} label opened TCP 3000 of the browser Service ({detail}). The ingress "
-        'policy of the browser server must admit the pods with the label {label}: "{value}" and no '
-        "other pod."
+        "A pod with no {label} label opened TCP 3000 of the browser Service ({detail}). The egress "
+        'policies of namespace devops must select the pods that carry the label {label}: "{value}" '
+        "and no other pod."
     )
     browser_check_cluster_passed: str = (
         "The browser-check Job {name} passed, and a pod with no browser-client label got no "

@@ -638,8 +638,9 @@ fails under RuntimeClass gvisor. The server must load a public page. It must rea
 address (the metadata address, the Kubernetes API and the roadmap Service). The script of a
 public page must not open a WebSocket to the server on loopback, and a page on loopback must
 open it, which shows that the probe works. The command then tries TCP 3000 of the browser
-Service from a pod with no browser-client label, and that connect must be refused. Run it after
-each update of the Playwright release. Exits 1 when a check fails.**
+Service from a pod with no browser-client label, and that connect must be refused, because the
+egress policies of namespace devops give the port to a pod with the label browser-client only.
+Run it after each update of the Playwright release. Exits 1 when a check fails.**
 
 ```bash
 devops k8s browser-check [OPTIONS]
