@@ -1,4 +1,4 @@
-"""A process whose environment holds a GitHub App's private key acts as that App (#1647, ADR 0015).
+"""A process whose environment holds a GitHub App's private key acts as that App (#1647, ADR 0058).
 
 GitHub is faked at the HTTP edge (`github_api`), gh and git at the process edge
 (`faked_children`), and the App's private key is an RSA key each test run generates. Settings come
@@ -48,7 +48,7 @@ BOT_LOGIN = "devops-roadmap[bot]"
 APP_LOGGER = "devops_cli.github.app_installation"
 MINT = "/app/installations/42/access_tokens"
 REPO = "/repos/example-org/app"
-# The permissions the roadmap jobs use (ADR 0015), which the token of a runner Job asks for.
+# The permissions the roadmap jobs use (ADR 0058), which the token of a runner Job asks for.
 JOB_PERMISSIONS = {
     "issues": "write",
     "pull_requests": "write",

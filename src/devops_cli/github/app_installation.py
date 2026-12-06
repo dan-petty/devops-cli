@@ -1,4 +1,4 @@
-"""The GitHub App that the roadmap Service and the cluster jobs act as (ADR 0015).
+"""The GitHub App that the roadmap Service and the cluster jobs act as (ADR 0058).
 
 A process acts as the App when its environment holds the App's private key,
 `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY`, as Secret `devops/devops-cli` gives it to the
@@ -645,7 +645,7 @@ def _not_granted(app: GitHubApp, reason: str) -> str:
 
 
 def _token_permissions(app: GitHubApp) -> dict[str, str]:
-    """The permissions that a token of `app` asks for (ADR 0015).
+    """The permissions that a token of `app` asks for (ADR 0058).
 
     A token that names one repository, a runner Job's, asks for the roadmap jobs' permissions
     only. A token that names no repository, the Service's, also asks for the permissions of the

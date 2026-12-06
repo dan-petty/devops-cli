@@ -1,9 +1,10 @@
 ---
-status: accepted
+status: superseded
 date: 2026-10-28
 decision-makers: [owner]
 issue: 1647
 supersedes: ["0002"]
+superseded-by: ["0058"]
 body-hash: 3fee621df723d91c0d17327732122aa2afcbbb0370e0d01fd94a130e0798958e
 ---
 
@@ -62,3 +63,5 @@ Amended on 2026-11-12 ([#5058](https://github.com/dan-petty/devops-cli/issues/50
 2026-12-03: Fact out of date: the Service onboard round asks for `CONST_GITHUB_APP_ONBOARD_TOKEN_PERMISSIONS` in a phase scope, with administration write, and each permission set keeps its own token (#7785).
 
 2026-12-05: Fact out of date: `service.github_app.installation_ids` maps each repository owner login to its GitHub App installation ID (#5327).
+
+2026-12-06: Superseded by ADR 0058.
