@@ -12,11 +12,31 @@ from types import CodeType
 _MONITORING_TOOL_IDS = range(6)
 
 
+def _mutmut_code_objects(raw: object) -> tuple[CodeType, ...] | None:
+    """When `raw` is a mutmut `_trampoline_wrapper`, return the code objects of its wrapped
+    original and mutant callables instead of the shared trampoline wrapper (#7905)."""
+    code = getattr(raw, "__code__", None)
+    if getattr(code, "co_name", None) != "_trampoline_wrapper":
+        return None
+    for cell in getattr(raw, "__closure__", None) or ():
+        inner = cell.cell_contents
+        if not callable(inner):
+            continue
+        for inner_cell in getattr(inner, "__closure__", None) or ():
+            mutants = inner_cell.cell_contents
+            if isinstance(mutants, dict) and "_mutmut_orig" in mutants:
+                codes = tuple(fn.__code__ for fn in mutants.values() if hasattr(fn, "__code__"))
+                if codes:
+                    return codes
+    return None
+
+
 @contextmanager
 def calls_of(function: Callable[..., object]) -> Iterator[list[CodeType]]:
     """The code of `function` once for each call that starts it in the block. A bound method, such
     as a classmethod read from its class, counts the calls of the function that it binds."""
-    code: CodeType = getattr(function, "__func__", function).__code__
+    raw = getattr(function, "__func__", function)
+    codes = _mutmut_code_objects(raw) or (raw.__code__,)
     monitoring = sys.monitoring
     tool = next(tool for tool in _MONITORING_TOOL_IDS if monitoring.get_tool(tool) is None)
     calls: list[CodeType] = []
@@ -26,10 +46,12 @@ def calls_of(function: Callable[..., object]) -> Iterator[list[CodeType]]:
 
     monitoring.use_tool_id(tool, "call-counts")
     monitoring.register_callback(tool, monitoring.events.PY_START, on_start)
-    monitoring.set_local_events(tool, code, monitoring.events.PY_START)
+    for code in codes:
+        monitoring.set_local_events(tool, code, monitoring.events.PY_START)
     try:
         yield calls
     finally:
-        monitoring.set_local_events(tool, code, monitoring.events.NO_EVENTS)
+        for code in codes:
+            monitoring.set_local_events(tool, code, monitoring.events.NO_EVENTS)
         monitoring.register_callback(tool, monitoring.events.PY_START, None)
         monitoring.free_tool_id(tool)

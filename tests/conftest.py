@@ -598,7 +598,7 @@ def _is_allowed_process(words: list[str]) -> bool:
 
 
 @pytest.fixture(autouse=True, scope="session")
-def refuse_real_programs() -> None:
+def refuse_real_programs() -> Iterator[None]:
     """Deny any process other than git, bwrap, or `@pytest.mark.live` tools (#1310, #5132).
 
     The refusal sits on `subprocess.Popen`, beneath `run_subprocess`, `run_gh`, `subprocess.run`
@@ -608,6 +608,7 @@ def refuse_real_programs() -> None:
     """
     global _PROCESS_GUARD_INSTALLED
     if _PROCESS_GUARD_INSTALLED:
+        yield
         return
     _PROCESS_GUARD_INSTALLED = True
 
@@ -631,8 +632,13 @@ def refuse_real_programs() -> None:
             pytest.fail(msg, pytrace=False)
         real_init(self, args, *rest, **kwargs)
 
-    # Installed for the rest of the process, as the network block is.
+    # Installed for the session; restored on teardown so host tools (e.g. mutmut) finish cleanly.
     setattr(subprocess.Popen, "__init__", refusing_init)
+    try:
+        yield
+    finally:
+        setattr(subprocess.Popen, "__init__", real_init)
+        _PROCESS_GUARD_INSTALLED = False
 
 
 @pytest.fixture(autouse=True, scope="session")
@@ -657,11 +663,11 @@ def refused_program_stand_ins(tmp_path_factory: pytest.TempPathFactory) -> Itera
 _HOST_PATH_GUARD_INSTALLED = False
 
 
-def _install_host_path_guard() -> None:
+def _install_host_path_guard() -> tuple[Any, Any] | None:
     """Install file open guard to deny host paths outside repo, temp, and interpreter (#2165)."""
     global _HOST_PATH_GUARD_INSTALLED
     if _HOST_PATH_GUARD_INSTALLED:
-        return
+        return None
     _HOST_PATH_GUARD_INSTALLED = True
 
     import builtins
@@ -676,32 +682,48 @@ def _install_host_path_guard() -> None:
     from tests.support.paths import REPO_ROOT
 
     unique_roots = allowed_host_roots(REPO_ROOT)
-    real_open = builtins.open
+    real_builtins_open = builtins.open
+    real_io_open = io.open
 
     def guarded_open(file: Any, *args: Any, **kwargs: Any) -> Any:
         if isinstance(file, int):
-            return real_open(file, *args, **kwargs)
+            return real_builtins_open(file, *args, **kwargs)
         raw_path = os.fsdecode(file)
         if not raw_path:
-            return real_open(file, *args, **kwargs)
+            return real_builtins_open(file, *args, **kwargs)
         norm = os.path.normpath(raw_path)
         if _PROCESS_TABLE_TEST[0] and is_process_table_path(norm):
-            return real_open(file, *args, **kwargs)
+            return real_builtins_open(file, *args, **kwargs)
         if is_denied_host_path(norm, raw_path) or not is_allowed_host_path(raw_path, unique_roots):
             msg = f"host path reached without a fake: {raw_path}"
             _UNEXPECTED_LOOPBACK_CONNECTS.append(msg)
             pytest.fail(msg, pytrace=False)
 
-        return real_open(file, *args, **kwargs)
+        return real_builtins_open(file, *args, **kwargs)
 
     builtins.open = guarded_open
     io.open = guarded_open
+    return real_builtins_open, real_io_open
 
 
 @pytest.fixture(autouse=True, scope="session")
-def refuse_host_paths() -> None:
+def refuse_host_paths() -> Iterator[None]:
     """Deny opening host paths outside tmp_path, repo root, and the interpreter (#2165)."""
-    _install_host_path_guard()
+    global _HOST_PATH_GUARD_INSTALLED
+    restorables = _install_host_path_guard()
+    if restorables is None:
+        yield
+        return
+    real_builtins_open, real_io_open = restorables
+    try:
+        yield
+    finally:
+        import builtins
+        import io
+
+        builtins.open = real_builtins_open
+        io.open = real_io_open
+        _HOST_PATH_GUARD_INSTALLED = False
 
 
 def _raise_keyring_deny(service: str, username: str | None) -> NoReturn:
@@ -992,7 +1014,7 @@ def isolate_tempdir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator
     monkeypatch.setenv("TEMP", test_temp_str)
     monkeypatch.setenv("TMP", test_temp_str)
     prev_tempdir = tempfile.tempdir
-    tempfile.tempdir = test_temp_str
+    monkeypatch.setattr(tempfile, "tempdir", test_temp_str)
     try:
         yield tmp_path
     finally:
