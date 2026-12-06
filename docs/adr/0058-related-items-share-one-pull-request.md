@@ -1,8 +1,9 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-06
 decision-makers: [owner]
 issue: 8310
+body-hash: 03d3cb6b0bfbab086c0c9c66097f5528644806daf1109d6af6e2fc44d0666c4e
 ---
 
 # Related items share one pull request

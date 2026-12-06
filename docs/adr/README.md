@@ -165,7 +165,7 @@ Exit cost: What a replacement changes.
 The links to the OpenSpec change, the spec, the settings and the issue.
 ```
 
-The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings with MD043 for each record after ADR 0055, with the configuration `.rumdl-adr.toml`. It requires the title, then `## Context and Problem Statement`, `## Decision Drivers`, `## Considered Options`, `## Decision Outcome`, `### Consequences`, `### Confirmation` and `## More Information`, in this order. It allows other headings between `### Confirmation` and `## More Information`, such as `## Leaving the Tool`, and after `## More Information`, such as `## Status History`.
+The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings with MD043 for each record after ADR 0059, with the configuration `.rumdl-adr.toml`. It requires the title, then `## Context and Problem Statement`, `## Decision Drivers`, `## Considered Options`, `## Decision Outcome`, `### Consequences`, `### Confirmation` and `## More Information`, in this order. It allows other headings between `### Confirmation` and `## More Information`, such as `## Leaving the Tool`, and after `## More Information`, such as `## Status History`.
 
 ## Index
 
@@ -232,7 +232,7 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0055](0055-agent-claims-from-the-service-and-duplicate-closes.md) | Agent claims from the Service and duplicate closes | accepted | 2026-12-05 |  |
 | [0056](0056-tests-double-edges-and-ratchet-programs.md) | Tests double edges and ratchet live programs | accepted | 2026-12-05 | supersedes 0007 |
 | [0057](0057-ready-mark-uses-checks-draft-readiness-and-verdict.md) | Ready mark needs passed checks and draft readiness | accepted | 2026-12-06 | amends 0049 |
-| [0058](0058-related-items-share-one-pull-request.md) | Related items share one pull request | proposed | 2026-12-06 |  |
+| [0058](0058-related-items-share-one-pull-request.md) | Related items share one pull request | accepted | 2026-12-06 |  |
 | [0059](0059-github-app-token-sets-and-write-guards.md) | GitHub App token sets and write guards | accepted | 2026-12-06 | supersedes 0015 |
 
 <!-- ADR_INDEX_END -->
