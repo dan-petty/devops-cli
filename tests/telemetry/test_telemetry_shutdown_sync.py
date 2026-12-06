@@ -11,7 +11,7 @@ from pathlib import Path
 
 import httpx2
 import pytest
-from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 
 import devops_cli.telemetry.tracer as tr
 from devops_cli.telemetry.exporter import PROTOBUF_CONTENT_TYPE, OtlpSignal
@@ -59,6 +59,7 @@ def test_a_batch_of_a_dropped_provider_reaches_no_collector(
     provider = TracerProvider()
     span = provider.get_tracer("test").start_span("library_span")
     span.end()
+    assert isinstance(span, ReadableSpan)
     reset_tracer()
 
     exporter.export([span])
