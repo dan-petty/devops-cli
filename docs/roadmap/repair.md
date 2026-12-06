@@ -22,7 +22,7 @@ The pass leaves an item when a person set it or answered it:
 - The Status label differs from the Status that a job last recorded.
 - An agent or a person owns the item (`owner/agent` or `owner/human`), or a runner Job holds it.
 - A comment of a person follows the newest comment of the job.
-- A person edited the refine section, so its hash differs from the recorded hash.
+- The refine section does not hash as `refine.section_hash`, so refine has not read it. The pass leaves the item because its write removes that section, and the next refine round reads it (#8478).
 - The item is closed.
 
 A comment of another roadmap job is no reply. The alternatives check, the intake reason and a retitle often come after the comment of refine, and each holds the marker of its job. The pass reads past them to the newest comment of the job that stalled the item.

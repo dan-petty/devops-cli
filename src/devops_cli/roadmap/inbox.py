@@ -9,17 +9,17 @@ Service removes them (`status_sync.clear_closed_issues`, #4660), so the open one
 **The jobs' lines**, in the order of the gates (docs/ROADMAP_WORKFLOW.md): ready plan pull
 requests (G1), ready implementation pull requests (G2), the release pull request (G3), items in
 `status/blocked` with their cause, New items that wait on a person in refine (one line for each,
-from the job record alone, #3483), New items with an unapplied split, New items with a covering
-tool that refine decided on (#3494, #8248), New items whose refine job failed at the try limit
-(#3632), Ready items whose stage job failed, which the stage job takes again when the wait of the
-failure class ends (#2968), drafts of jobs, old claims, labels that the repository lacks, and the
-Planned queue when it is at the limit of the stage job (#3487). A pull request is a job's when
-the job record of an open item names it: `implement.pr` makes it an implementation, `stage.pr` a
-plan, and `implement.pr` wins because a staged branch keeps one pull request through both jobs. A
-draft of a job is listed when it is older than `roadmap.inbox.draft_days`, or when a check run of
-its head commit failed. A pull request that a runner Job holds is not listed: the Job pushes to it.
-The release pull request is the open one whose head branch starts with the prefix of
-release-please.
+from the job record and the refine section of the body, #3483, #8478), New items with an unapplied
+split, New items with a covering tool that refine decided on (#3494, #8248), New items whose
+refine job failed at the try limit (#3632), Ready items whose stage job failed, which the stage job
+takes again when the wait of the failure class ends (#2968), drafts of jobs, old claims, labels
+that the repository lacks, and the Planned queue when it is at the limit of the stage job
+(#3487). A pull request is a job's when the job record of an open item names it: `implement.pr`
+makes it an implementation, `stage.pr` a plan, and `implement.pr` wins because a staged branch
+keeps one pull request through both jobs. A draft of a job is listed when it is older than
+`roadmap.inbox.draft_days`, or when a check run of its head commit failed. A pull request that a
+runner Job holds is not listed: the Job pushes to it. The release pull request is the open one
+whose head branch starts with the prefix of release-please.
 
 **The cluster's lines** come from the caller, because this module reads GitHub only: the image
 digests that Argo CD has not rolled, class `digest` (`inbox_digest.py`, #4832).
@@ -56,6 +56,7 @@ from devops_cli.github.labels import diff_labels
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.lang import MESSAGES
 from devops_cli.output import format_duration
+from devops_cli.roadmap.body_hash import body_hashes
 from devops_cli.roadmap.follow import follow_command
 from devops_cli.roadmap.inbox_kind import COUNTED_KINDS, InboxKind
 from devops_cli.roadmap.intake.intake_flag import flag_holds, recorded_flag
@@ -256,10 +257,15 @@ def refine_wait_on_person(item: Item) -> InboxKind | None:
     """`InboxKind.REFINE` when the job record of the open New non-tracker `item` says that refine
     waits on a person, else None: the last round left a question or a suspected block for a person,
     or the stage job returned the item twice on the same body (#3483, #6446). The record is the
-    whole read, so a reply since the round shows only after the next round."""
+    whole read, so a reply since the round shows only after the next round. A record that holds
+    `refine.section_hash` gives no line while the refine section does not hash as it, because the
+    next round reads that section and no act of a person ends that wait (#8478)."""
     if not _open_new_refine_item(item):
         return None
     record = item.job_record
+    section_hash = record.get(RefineRecordKey.SECTION_HASH)
+    if section_hash is not None and body_hashes(item.body)[1] != section_hash:
+        return None
     if record.get(RefineRecordKey.NEXT_STEP) == NextStep.PERSON.value:
         return InboxKind.REFINE
     returned = record.get(RefineRecordKey.RETURNED_BODY_HASH)

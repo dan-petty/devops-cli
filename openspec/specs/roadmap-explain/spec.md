@@ -52,6 +52,10 @@ How `devops roadmap explain` tells a person or an agent, for one roadmap issue, 
 - **WHEN** a New item has no refine record
 - **THEN** the refine job is `yes`
 
+#### Scenario: A refine section that refine has not read
+- **WHEN** an open New item holds a refine section that does not hash as `refine.section_hash`, and no other wait applies
+- **THEN** the refine job is `yes` and the output names no wait for a body edit
+
 ### Requirement: The dry run lists the reads
 `explain --dry-run` SHALL make no request and SHALL list the reads of a run. Its dry-run class SHALL be `request-plan`.
 

@@ -287,7 +287,7 @@ A round whose model call worked SHALL clear `refine.failed_at`, `refine.failed_s
 - **THEN** the record holds `refine.tries` and none of the three keys
 
 ### Requirement: A refine round skips an item that changed since the read
-A refine round in the Service SHALL NOT write the body, the marks or the Status of an item that a person or another job changed between the read and the write, and SHALL NOT fail for it. The next round SHALL read the item again. The change is a write that the store refuses with `RoadmapItemChangedError`, or a body outside the refine section that changed.
+A refine round in the Service SHALL NOT write the body, the marks or the Status of an item that a person or another job changed between the read and the write, and SHALL NOT fail for it. The next round SHALL read the item again. The change is a write that the store refuses with `RoadmapItemChangedError`, or a body that differs from the one that the round read, outside the refine section or in it.
 
 #### Scenario: The Status of an item changes during the round
 - **WHEN** a person moves item 2 of 3 to Blocked while the model works on it
@@ -296,6 +296,10 @@ A refine round in the Service SHALL NOT write the body, the marks or the Status 
 #### Scenario: Another write failure
 - **WHEN** the write of item 2 fails with another `GitHubOperationError`
 - **THEN** the round raises `RoadmapRefineError` that names item 2
+
+#### Scenario: The refine section changes during the round
+- **WHEN** a person changes one word between the markers of the refine section of item 2 of 3 while the model works on it
+- **THEN** item 2 gets no write, its body keeps the section of the person, and the next round takes item 2 with that section
 
 ### Requirement: A skipped item writes no result line
 A refine round SHALL write no `roadmap job result` line for an item that changed since the read, as an alternatives check whose body changed writes none, and SHALL NOT count the item as written or as failed.

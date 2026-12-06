@@ -703,6 +703,43 @@ def test_explain_names_the_edited_body_of_a_ready_item(job_world: JobWorld) -> N
     assert "body" in refine_line.lower()
 
 
+def test_a_changed_section_item_is_taken_by_refine(job_world: JobWorld) -> None:
+    """An open New item whose refine section does not hash as `refine.section_hash` gets a round,
+    so the refine job is `yes` and the line names no wait for a body edit (#8478)."""
+    number = _seed(job_world, status="New")
+    seeded = job_world.store.item(number)
+    assert seeded is not None
+    body = (
+        f"{seeded.body}\n\n{CONST_ROADMAP_REFINE_START_MARKER}\n## Proposed design\nOld.\n"
+        f"{CONST_ROADMAP_REFINE_END_MARKER}"
+    )
+    job_world.store.set_marks(
+        seeded,
+        {
+            RefineRecordKey.BODY_HASH: body_hashes(body)[0],
+            RefineRecordKey.SECTION_HASH: body_hashes(body)[1],
+        },
+    )
+    job_world.store.as_actor("alice").write_issue_body(number, body.replace("Old.", "New."))
+
+    explained = _explain(job_world, number)
+    refine_line = next(
+        line
+        for line in render_explanation(explained).splitlines()
+        if line.startswith("Refine job:")
+    )
+
+    assert (
+        explained.refine.takes,
+        "edit" in refine_line.lower(),
+        "body" in refine_line.lower(),
+    ) == (
+        True,
+        False,
+        False,
+    )
+
+
 def test_explain_names_the_new_comment_of_a_ready_item(job_world: JobWorld) -> None:
     number = _seed(job_world, status="Ready")
     ready = job_world.store.item(number)
