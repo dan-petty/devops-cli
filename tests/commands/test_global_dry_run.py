@@ -244,3 +244,29 @@ def test_global_dry_run_shows_help_without_forwarding(cli: Callable[..., Any]) -
 
     assert result.exit_code == 0
     assert "Usage: devops repos" in result.output
+
+
+@pytest.mark.parametrize("flag", ["--dry-run", "--plan", "--confirm"])
+def test_build_forwarded_args_leaves_mode_flags_unchanged(flag: str) -> None:
+    """`_build_forwarded_args` injects no `--dry-run` when a mode flag is already present (#8612)."""
+    from devops_cli.core.command_resolver import _build_forwarded_args
+
+    tokens = ["roadmap", "implement", "--repo", "example/roadmap", flag]
+    assert _build_forwarded_args(tokens, 2, False) == tokens
+
+
+def test_one_mode_refuses_explicit_plan_and_confirm_under_exported_dry_run(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`_one_mode` still refuses multiple explicit mode flags when `DEVOPS_CLI_DRY_RUN` is set
+    (#8612)."""
+    import typer
+
+    from devops_cli.commands.roadmap_shared import _one_mode
+
+    monkeypatch.setenv("DEVOPS_CLI_DRY_RUN", "true")
+    with pytest.raises(typer.Exit) as exc_info:
+        _one_mode(plan=True, confirm=True)
+
+    assert exc_info.value.exit_code == 1
+    assert "Pass one of --plan and --confirm, not more." in capsys.readouterr().err

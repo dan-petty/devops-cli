@@ -311,7 +311,7 @@ def run_infra_apply(
         return 1
 
     runner_apply = apply_runner or apply_saved_plan
-    apply_req = ApplyRequest(plan_id=plan_record.id, playbook=playbook)
+    apply_req = ApplyRequest(plan_id=plan_record.id, playbook=playbook, item=pull)
     report = runner_apply(target_obj, active_settings, apply_req, approve=lambda _: True)
 
     body = render_apply_comment(repo, commit, report)

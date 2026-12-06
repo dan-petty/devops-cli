@@ -340,8 +340,8 @@ def _extract_base_file_path(loc: str) -> str:
     return loc.split(":")[0].strip()
 
 
-def canonicalize_finding_location(location: str) -> str:
-    """Canonicalize raw LLM location text into standard path/to/file.ext:start-end or path/to/file.ext:line."""
+def _canonicalize_location(location: str, *, model_text: bool) -> str:
+    """Canonicalize a raw location, extracting an embedded one only from text a model writes."""
     loc, had_prompt_leakage = _pre_clean_location(location)
     if not loc:
         return ""
@@ -350,7 +350,7 @@ def canonicalize_finding_location(location: str) -> str:
         if clean_suffix:
             return f":{clean_suffix}"
 
-    if " " in loc:
+    if model_text and " " in loc:
         embedded = _extract_embedded_location(loc)
         if embedded:
             return embedded
@@ -373,7 +373,21 @@ def canonicalize_finding_location(location: str) -> str:
     if _is_structural_path_or_location(loc_file):
         return loc
 
-    return _extract_embedded_location(loc)
+    return _extract_embedded_location(loc) if model_text else ""
+
+
+def canonicalize_finding_location(location: str) -> str:
+    """Canonicalize a location that a scanner, the pipeline or a session gives.
+
+    The path is kept whole, with each space it holds (#8530). Only a location that a model
+    writes in prose goes through `canonicalize_model_finding_location`.
+    """
+    return _canonicalize_location(location, model_text=False)
+
+
+def canonicalize_model_finding_location(location: str) -> str:
+    """Canonicalize a location that a model wrote in prose, extracting the location it holds."""
+    return _canonicalize_location(location, model_text=True)
 
 
 class VerificationCriterion(BaseModel):
@@ -1178,6 +1192,27 @@ def strip_model_set_state(result: ReviewResult) -> ReviewResult:
 # Keys models use for the findings list when they do not follow the schema exactly.
 _FINDINGS_KEYS = ("findings", "issues", "results", "vulnerabilities", "problems")
 
+# The aliases of `Finding.location`, in the order that the model reads them.
+_LOCATION_KEYS = ("location", "file", "path", "target", "line", "lines")
+
+
+def _rewrite_model_location(item: dict[str, Any]) -> None:
+    """Extract the embedded location that a raw finding of a model reply holds (#8530)."""
+    for key in _LOCATION_KEYS:
+        if key in item:
+            item[key] = canonicalize_model_finding_location(item[key])
+            return
+
+
+def _rewrite_model_locations(data: Any) -> None:
+    """Extract the embedded location of each raw finding of a model reply, before it validates."""
+    raw_findings = _findings_list(data) if isinstance(data, dict) else data
+    if not isinstance(raw_findings, list):
+        return
+    for item in raw_findings:
+        if isinstance(item, dict):
+            _rewrite_model_location(item)
+
 
 def _findings_list(data: dict[str, Any]) -> list[Any] | None:
     """The findings list of a reply, under the schema's key, a synonym, or one level down."""
@@ -1232,6 +1267,7 @@ def parse_review_response(response: str | Any) -> ReviewResult | None:
 
     fixed = fix_llm_response(response)
     data = fixed.json_data or extract_json_block(fixed.content)
+    _rewrite_model_locations(data)
     result: ReviewResult | None = None
     if isinstance(data, dict):
         result = _review_result_from_dict(data)
