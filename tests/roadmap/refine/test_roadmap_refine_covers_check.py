@@ -587,3 +587,170 @@ def test_covers_question_skips_when_item_names_tool_url_or_block_tool_name() -> 
         body="Render a JSON table in Grafana.",
     )
     assert (q_4899, q_4597, q_unnamed is not None) == (None, None, True)
+
+
+def _alt_comment(
+    before_verdict: str | None,
+    before_tool: str | None,
+    created_at: datetime,
+) -> Any:
+    from devops_cli.lang import MESSAGES
+    from devops_cli.roadmap.stores.store import IssueComment
+
+    texts = MESSAGES.roadmap
+    if before_verdict is None:
+        before = texts.alternatives_comment_before_none
+    elif before_tool:
+        before = texts.alternatives_comment_before_tool.format(
+            verdict=before_verdict, tool=before_tool
+        )
+    else:
+        before = texts.alternatives_comment_before_no_tool.format(verdict=before_verdict)
+    body = (
+        f"{CONST_ROADMAP_ALTERNATIVES_COMMENT_MARKER}\n"
+        f"{texts.alternatives_comment_changed.format(before=before)}"
+    )
+    return IssueComment(
+        body=body,
+        created_at=created_at,
+        author_login="devops-cli-service[bot]",
+        author_association="CONTRIBUTOR",
+    )
+
+
+def test_covers_question_keeps_person_reply_across_new_comment_for_same_tool() -> None:
+    """Replays #4747: a person's reply stays answered across a newer alternatives comment
+    when every later comment and the current `covers` check name the same tool."""
+    from devops_cli.roadmap.alternatives import Verdict
+    from devops_cli.roadmap.refine.refine import CoversQuestion, RecordedCheck, covers_question
+    from devops_cli.roadmap.stores.store import IssueComment
+
+    now = datetime(2026, 11, 29, 17, 20, tzinfo=UTC)
+    check = RecordedCheck(Verdict.COVERS, _SCANNER, f"Tool: scanner ({_SCANNER}), MIT.")
+    comments = [
+        _alt_comment("covers", _SCANNER, now),
+        IssueComment(
+            body="Adopt the tool: example/scanner.",
+            created_at=now + timedelta(days=1),
+            author_login="alice",
+            author_association="OWNER",
+        ),
+        _alt_comment("in-use", _SCANNER, now + timedelta(days=2)),
+    ]
+
+    result = covers_question(check, comments, actor="devops-cli-service")
+
+    assert result is not None
+    assert (result.answered, result.answers) == (True, ("Adopt the tool: example/scanner.",))
+    assert "same tool" in (CoversQuestion.__doc__ or "")
+
+
+@pytest.mark.parametrize(
+    ("later_comments", "current_tool"),
+    [
+        pytest.param(
+            [
+                _alt_comment("in-use", _OTHER_SCANNER, datetime(2026, 11, 29, 17, 20, tzinfo=UTC)),
+            ],
+            _SCANNER,
+            id="later-comment-other-tool",
+        ),
+        pytest.param(
+            [
+                _alt_comment("covers", _SCANNER, datetime(2026, 11, 29, 17, 20, tzinfo=UTC)),
+            ],
+            _OTHER_SCANNER,
+            id="current-check-other-tool",
+        ),
+        pytest.param(
+            [
+                _alt_comment(None, None, datetime(2026, 11, 29, 17, 20, tzinfo=UTC)),
+            ],
+            _SCANNER,
+            id="later-comment-no-check",
+        ),
+        pytest.param(
+            [
+                _alt_comment("covers", _SCANNER, datetime(2026, 11, 28, 17, 20, tzinfo=UTC)),
+                _alt_comment("covers", _OTHER_SCANNER, datetime(2026, 11, 29, 17, 20, tzinfo=UTC)),
+            ],
+            _SCANNER,
+            id="intermediate-switch-to-other-tool",
+        ),
+    ],
+)
+def test_covers_question_discards_reply_when_tool_changes(
+    later_comments: list[Any], current_tool: str
+) -> None:
+    """When a later alternatives comment or the current check names another tool (or no prior
+    tool), a reply before that check does not answer the question."""
+    from devops_cli.roadmap.alternatives import Verdict
+    from devops_cli.roadmap.refine.refine import RecordedCheck, covers_question
+    from devops_cli.roadmap.stores.store import IssueComment
+
+    reply_at = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
+    comments = [
+        _alt_comment(None, None, reply_at - timedelta(days=1)),
+        IssueComment(
+            body="Adopt the tool: example/scanner.",
+            created_at=reply_at,
+            author_login="alice",
+            author_association="OWNER",
+        ),
+        *later_comments,
+    ]
+    check = RecordedCheck(Verdict.COVERS, current_tool, f"Tool: scanner ({current_tool}), MIT.")
+
+    result = covers_question(check, comments, actor="devops-cli-service")
+
+    assert result is not None
+    assert (result.answered, result.answers) == (False, ())
+
+
+def test_covers_question_ignores_job_bot_and_actor_comments() -> None:
+    """A comment from a registered roadmap job, a `[bot]` login, or `actor` stays no answer."""
+    from devops_cli.roadmap.alternatives import Verdict
+    from devops_cli.roadmap.refine.refine import RecordedCheck, covers_question
+    from devops_cli.roadmap.stores.store import IssueComment
+
+    now = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
+    check = RecordedCheck(Verdict.COVERS, _SCANNER, f"Tool: scanner ({_SCANNER}), MIT.")
+    comments = [
+        _alt_comment("covers", _SCANNER, now),
+        IssueComment(
+            body=f"{constants.CONST_ROADMAP_STAGE_COMMENT_MARKER}\nStage job note.",
+            created_at=now + timedelta(minutes=1),
+            author_login="alice",
+            author_association="OWNER",
+        ),
+        IssueComment(
+            body="Bot comment.",
+            created_at=now + timedelta(minutes=2),
+            author_login="dependabot[bot]",
+            author_association="CONTRIBUTOR",
+        ),
+        IssueComment(
+            body="Service actor comment.",
+            created_at=now + timedelta(minutes=3),
+            author_login="devops-cli-service",
+            author_association="OWNER",
+        ),
+        _alt_comment("in-use", _SCANNER, now + timedelta(minutes=4)),
+        IssueComment(
+            body="Later bot comment.",
+            created_at=now + timedelta(minutes=5),
+            author_login="github-actions[bot]",
+            author_association="OWNER",
+        ),
+        IssueComment(
+            body="Later actor comment.",
+            created_at=now + timedelta(minutes=6),
+            author_login="devops-cli-service",
+            author_association="OWNER",
+        ),
+    ]
+
+    result = covers_question(check, comments, actor="devops-cli-service")
+
+    assert result is not None
+    assert (result.answered, result.answers) == (False, ())
