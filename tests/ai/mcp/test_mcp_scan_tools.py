@@ -10,25 +10,33 @@ import pytest
 from devops_cli.ai.mcp.server import (
     mcp,
 )
+from tests.support.fakes.mcp_dispatcher import DispatcherFake
 from tests.support.fakes.scanners import ScannerFake
-from tests.support.registry_cache import CACHED_RULESET_FILE_NAME
 
 
-@pytest.mark.usefixtures("cached_default_ruleset")
-def test_the_mcp_semgrep_tool_scans_with_the_default_ruleset_unless_the_caller_names_one(
-    scanner_fake: ScannerFake, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_the_mcp_semgrep_tool_hands_the_ruleset_of_the_call_to_the_scan_command(
+    mcp_dispatcher: DispatcherFake, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The MCP `scan_sast` tool runs the Semgrep adapter with `DEFAULT_SEMGREP_CONFIG`, read from
-    its cached ruleset, and with the ruleset that the caller names in its place (#1435). A local
-    path that the caller names resolves under the work tree (#3480)."""
+    """The MCP `scan_sast` tool hands `scan sast` the target of the call and the ruleset that the
+    caller names, resolved under the work tree (#1435, #3480). The ruleset that the command then
+    gives Semgrep, the cached `DEFAULT_SEMGREP_CONFIG` included, is proven in
+    `tests/security/test_security_semgrep.py`."""
     monkeypatch.chdir(tmp_path)
 
     for arguments in ({"target": str(tmp_path)}, {"target": str(tmp_path), "config": "./rules"}):
         asyncio.run(mcp.call_tool("scan_sast", arguments, run_middleware=False))
 
-    assert [run.argv[run.argv.index("--config") + 1] for run in scanner_fake.runs] == [
-        f"./{CACHED_RULESET_FILE_NAME}",
-        str(tmp_path / "rules"),
+    assert [call.sub_args for call in mcp_dispatcher.calls] == [
+        ("scan", "sast", str(tmp_path), "--config", "p/default", "--format", "table"),
+        (
+            "scan",
+            "sast",
+            str(tmp_path),
+            "--config",
+            str(tmp_path / "rules"),
+            "--format",
+            "table",
+        ),
     ]
 
 

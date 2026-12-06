@@ -1,30 +1,32 @@
-"""Unit tests for FastMCP in-process dispatching and resource subscriptions."""
+"""Unit tests for the FastMCP child-process dispatcher and resource subscriptions."""
 
 from __future__ import annotations
 
 import logging
-import os
-import threading
+import sys
 
 import pytest
 from fastmcp import Client
 
-from devops_cli.ai.mcp.dispatcher import InProcessDispatcher
+from devops_cli.ai.mcp.dispatcher import SubprocessDispatcher
 from devops_cli.ai.mcp.server import config_show, get_config_resource, mcp
-from devops_cli.config.constants import CONST_MCP_EXPOSURE_TABLE
-from devops_cli.main import app
+from devops_cli.config.constants import (
+    CONST_DEVOPS_CLI_ENTRY_MODULE,
+    CONST_MCP_EXPOSURE_TABLE,
+)
 from tests.support.fakes.mcp_dispatcher import DispatcherFake
+from tests.support.fakes.process import ProcessAnswer, ProcessFake
+
+_ENTRY_ARGV = [sys.executable, "-P", "-m", CONST_DEVOPS_CLI_ENTRY_MODULE]
 
 
-def test_in_process_dispatcher_typer_dispatch() -> None:
-    """Verify in-process execution via Typer CliRunner.
+def test_the_real_dispatcher_returns_the_output_of_the_child(
+    process_fake: ProcessFake,
+) -> None:
+    """The real dispatcher starts the entry module and returns the output of that child."""
+    process_fake.answer(_ENTRY_ARGV, ProcessAnswer(stdout="Usage: devops workspace"))
 
-    The hermetic floor refuses to start `devops` as a process, so the output shows that the
-    command ran in this process. The test reads no clock (#1902).
-    """
-    dispatcher = InProcessDispatcher()
-
-    code, output = dispatcher.dispatch(["devops", "workspace", "-h"])
+    code, output = SubprocessDispatcher().dispatch(["devops", "workspace", "-h"])
 
     assert (code, "Usage: devops workspace" in output) == (0, True)
 
@@ -65,31 +67,6 @@ def test_a_resource_refresh_queries_the_command_and_notifies_the_publisher(
     )
 
 
-def test_in_process_dispatch_never_writes_child_output_to_protocol_stream(
-    capfd: pytest.CaptureFixture[str],
-) -> None:
-    """A capfd test asserts that nothing reaches the real stdout while a tool dispatches a command whose child prints."""
-    cmd_name = "_test_child_stream_839"
-
-    @app.command(name=cmd_name, hidden=True)
-    def _test_cmd() -> None:
-        os.write(1, b"child direct stdout diagnostic\n")
-        os.write(2, b"child direct stderr diagnostic\n")
-
-    try:
-        dispatcher = InProcessDispatcher()
-        code, out = dispatcher.dispatch(["devops", cmd_name])
-        captured = capfd.readouterr()
-        assert (
-            captured.out,
-            code,
-            "child direct stdout diagnostic" in out,
-            "child direct stderr diagnostic" in out,
-        ) == ("", 0, True, True)
-    finally:
-        app.registered_commands = [c for c in app.registered_commands if c.name != cmd_name]
-
-
 async def test_tool_failure_yields_is_error_with_status_and_diagnostic(
     mcp_dispatcher: DispatcherFake,
 ) -> None:
@@ -120,39 +97,52 @@ def test_a_tool_argv_names_its_command_and_its_timeout_comes_from_the_exposure_t
     assert (tuple(words[:2]), call.timeout) == (("config", "show"), timeout)
 
 
-def test_in_process_dispatcher_timeout_stops_command_within_budget(
+def test_a_timed_out_call_returns_exit_code_124_and_names_the_tool(
+    process_fake: ProcessFake,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A command that does not return stops at its timeout and returns exit code 124 with a diagnostic."""
-    cmd_name = "_test_hang_1356"
-    release_event = threading.Event()
+    """A child that outlasts its timeout returns 124, and the warning names the tool only."""
+    process_fake.answer(_ENTRY_ARGV, ProcessAnswer(delay=1.0))
 
-    @app.command(name=cmd_name, hidden=True)
-    def _test_hang(body: str = "") -> None:
-        release_event.wait(10)
-
-    try:
-        dispatcher = InProcessDispatcher()
-        with caplog.at_level(logging.WARNING, logger="devops_cli.ai.mcp.dispatcher"):
-            code, out = dispatcher.dispatch(
-                ["devops", cmd_name, "--body", "private-comment-text"], timeout=0.1
-            )
-
-        assert (
-            code,
-            "timed out after 0.1 seconds" in out,
-            cmd_name in out,
-            [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING],
-        ) == (
-            124,
-            True,
-            True,
-            ["In-process dispatch of devops timed out after 0.10s"],
+    with caplog.at_level(logging.WARNING, logger="devops_cli.ai.mcp.dispatcher"):
+        code, out = SubprocessDispatcher().dispatch(
+            ["devops", "gh", "issue", "comment", "1", "--body", "private-comment-text"],
+            timeout=0.1,
         )
-        assert "private-comment-text" not in caplog.text
-    finally:
-        release_event.set()
-        app.registered_commands = [c for c in app.registered_commands if c.name != cmd_name]
+
+    warnings = [rec.getMessage() for rec in caplog.records if rec.levelno == logging.WARNING]
+    assert (
+        code,
+        out,
+        warnings,
+    ) == (
+        124,
+        "Command timed out after 0.1 seconds: devops gh issue comment 1 --body "
+        "private-comment-text",
+        ["Dispatch of devops gh issue comment timed out after 0.10s: TimeoutExpired"],
+    )
+    assert "private-comment-text" not in caplog.text
+
+
+def test_a_child_that_does_not_start_returns_exit_code_one_and_names_the_tool(
+    process_fake: ProcessFake,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A start that fails returns 1, and its warning names the tool and the class of the error."""
+    process_fake.answer(
+        _ENTRY_ARGV, ProcessAnswer(side_effect=OSError(7, "Argument list too long"))
+    )
+
+    with caplog.at_level(logging.WARNING, logger="devops_cli.ai.mcp.dispatcher"):
+        code, out = SubprocessDispatcher().dispatch(["devops", "gh", "pr", "view"])
+
+    warnings = [rec.getMessage() for rec in caplog.records if rec.levelno == logging.WARNING]
+    assert (code, "devops gh" in out, "OSError" in out, warnings) == (
+        1,
+        True,
+        True,
+        ["Dispatch of devops gh pr view could not start: OSError"],
+    )
 
 
 async def test_mcp_tool_stops_at_timeout_when_command_never_returns(
@@ -171,46 +161,3 @@ async def test_mcp_tool_stops_at_timeout_when_command_never_returns(
         "timed out after" in text,
         "devops config show" in text,
     ) == (True, True, True, True)
-
-
-def test_in_process_dispatcher_error_returns_masked_bounded_first_line(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """In-process dispatch errors return `<Class>: <masked_first_line>` capped at 200 chars (#5457)."""
-    from typer.testing import CliRunner
-
-    dispatcher = InProcessDispatcher()
-
-    def _raise(exc: BaseException):
-        def _fake(*_args: object, **_kwargs: object) -> object:
-            raise exc
-
-        return _fake
-
-    monkeypatch.setattr(CliRunner, "invoke", _raise(ValueError("bad path x\nignored second line")))
-    code, msg = dispatcher.dispatch(["devops", "gh", "pr", "view"])
-    assert (code, msg) == (1, "In-process execution error: ValueError: bad path x")
-
-    monkeypatch.setattr(CliRunner, "invoke", _raise(ValueError("")))
-    assert dispatcher.dispatch(["devops", "gh", "pr", "view"]) == (
-        1,
-        "In-process execution error: ValueError",
-    )
-
-    monkeypatch.setattr(CliRunner, "invoke", _raise(ValueError("x" * 300)))
-    _, long_msg = dispatcher.dispatch(["devops", "gh", "pr", "view"])
-    assert long_msg == f"In-process execution error: ValueError: {'x' * 200}"
-
-    fake_token = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
-    monkeypatch.setattr(
-        CliRunner,
-        "invoke",
-        _raise(ValueError(f"{'a' * 190}token={fake_token}")),
-    )
-    _, masked_msg = dispatcher.dispatch(["devops", "gh", "pr", "view"])
-    payload = masked_msg.removeprefix("In-process execution error: ValueError: ")
-    assert (len(payload) <= 200, "A1b2C3d4" not in masked_msg, fake_token not in masked_msg) == (
-        True,
-        True,
-        True,
-    )

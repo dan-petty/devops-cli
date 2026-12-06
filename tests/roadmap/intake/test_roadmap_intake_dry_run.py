@@ -10,11 +10,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastmcp.exceptions import ToolError
 
 from devops_cli import entry
-from devops_cli.ai.mcp import server as mcp_server
-from devops_cli.dry_run.state import in_dry_run_invocation
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.intake.intake import (
     IntakePlan,
@@ -28,7 +25,6 @@ from devops_cli.roadmap.stores.store import (
     Evidence,
     EvidenceKind,
 )
-from devops_cli.telemetry.exporter import OtlpSignal
 from devops_cli.telemetry.tracer import get_tracer
 from tests.support.fakes.github import API, RunnerSession
 from tests.support.fakes.otlp import FakeCollector
@@ -303,21 +299,3 @@ def test_a_dry_run_through_the_entry_point_exports_no_telemetry(
         True,
         [],
     )
-
-
-def test_the_mcp_mirror_dry_run_dispatched_in_process_exports_no_telemetry(
-    no_requests: None, collector: FakeCollector
-) -> None:
-    output = mcp_server.roadmap_intake(repo=REPO, dry_run=True, issue=[3])
-    get_tracer().shutdown()
-    after_dry_run = list(collector.exports)
-    with pytest.raises(ToolError) as raised:
-        mcp_server.roadmap_intake(repo=REPO, plan_only=True)
-    assert raised.value is not None
-    get_tracer().shutdown()
-    assert (
-        "Dry run: no request was made" in output,
-        after_dry_run,
-        OtlpSignal.TRACES in [export.signal for export in collector.exports],
-        in_dry_run_invocation(),
-    ) == (True, [], True, False)

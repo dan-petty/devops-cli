@@ -58,8 +58,8 @@ A record of a failure SHALL name the failed thing that is in scope, such as the 
 - **THEN** the WARNING record holds `example/scanner` and `GitHub answered 502.`
 
 #### Scenario: A dispatched command times out
-- **WHEN** the in-process dispatcher stops a command at its timeout
-- **THEN** the WARNING record holds the command and the timeout
+- **WHEN** the MCP dispatcher stops a child process at its timeout
+- **THEN** the WARNING record holds the command path and the timeout
 
 ### Requirement: The Job lines are JSON lines with a time and a level
 `job_lines_to_stderr` SHALL write the round lines and the result line of a Job to stderr as one JSON object for each line, with `time`, `level`, `logger` and `message`, as the Service lines are.

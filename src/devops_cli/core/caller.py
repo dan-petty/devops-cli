@@ -1,20 +1,18 @@
 """Who runs devops-cli: a person, or an agent tool, an MCP call or a cluster Job.
 
 `detect_agent` reads the markers that agent tools set, `AI_AGENT` first. An MCP tool runs its
-command inside `mcp_call`. Kubernetes sets `KUBERNETES_SERVICE_HOST` in every container of a pod,
-so a command that runs in a cluster Job sees it. The usage-error record and the agent access level
-of an infra repo read these markers. A tool that sets no marker counts as a person.
+command in a child process, and that child carries the marker `DEVOPS_CLI_MCP_CALL` in its
+environment. Kubernetes sets `KUBERNETES_SERVICE_HOST` in every container of a pod, so a
+command that runs in a cluster Job sees it. The usage-error record and the agent access level of
+an infra repo read these markers. A tool that sets no marker counts as a person.
 """
 
 from __future__ import annotations
 
-import contextvars
 import os
-from collections.abc import Iterator
-from contextlib import contextmanager
 from typing import Final
 
-from devops_cli.config.constants import CONST_K8S_SERVICE_HOST_ENV
+from devops_cli.config.constants import CONST_K8S_SERVICE_HOST_ENV, CONST_MCP_CALL_ENV
 
 _KILO_MARKER: Final = "KILO"
 _OTHER_TOOL: Final = "other"
@@ -34,24 +32,14 @@ _AGENT_TOOLS: Final[tuple[tuple[str, str], ...]] = (
     ("devops_implement", "devops_implement"),
 )
 
-_MCP_CALL: Final[contextvars.ContextVar[bool]] = contextvars.ContextVar(
-    "devops_cli_mcp_call", default=False
-)
-
-
-@contextmanager
-def mcp_call() -> Iterator[None]:
-    """Mark the commands that run in the block as calls of an MCP tool."""
-    token = _MCP_CALL.set(True)
-    try:
-        yield
-    finally:
-        _MCP_CALL.reset(token)
-
 
 def in_mcp_call() -> bool:
-    """Whether the command runs as the call of an MCP tool."""
-    return _MCP_CALL.get()
+    """Whether the command runs as the call of an MCP tool.
+
+    The dispatcher runs each call in a child process and sets `DEVOPS_CLI_MCP_CALL` in its
+    environment.
+    """
+    return bool(os.environ.get(CONST_MCP_CALL_ENV))
 
 
 def agent_tool() -> str | None:
@@ -81,4 +69,4 @@ def is_agent_caller() -> bool:
     return in_mcp_call() or runs_in_cluster() or agent_tool() is not None
 
 
-__all__ = ["agent_tool", "in_mcp_call", "is_agent_caller", "mcp_call", "runs_in_cluster"]
+__all__ = ["agent_tool", "in_mcp_call", "is_agent_caller", "runs_in_cluster"]

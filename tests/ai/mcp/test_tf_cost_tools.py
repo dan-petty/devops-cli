@@ -15,14 +15,21 @@ from tests.support.fakes.mcp_dispatcher import DispatcherFake
 
 
 def test_tf_cost_breakdown_tool_returns_json(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    mcp_dispatcher: DispatcherFake, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify FastMCP tool tf_cost_breakdown produces valid JSON output."""
+    """The tool hands the breakdown command to the dispatcher and returns its reply.
+
+    The JSON of `devops tf cost breakdown --mock` is proven in `tests/commands/test_tf_cost.py`.
+    """
     monkeypatch.chdir(tmp_path)
+    mcp_dispatcher.answer('{"total_monthly_cost": 108.0}')
 
     out = tf_cost_breakdown(directory=".", mock=True)
 
-    assert "total_monthly_cost" in out
+    assert ("total_monthly_cost" in out, mcp_dispatcher.last.sub_args) == (
+        True,
+        ("tf", "cost", "breakdown", str(tmp_path), "--mock", "--format", "json"),
+    )
 
 
 def test_tf_cost_latest_resource_asks_for_a_mock_breakdown(mcp_dispatcher: DispatcherFake) -> None:

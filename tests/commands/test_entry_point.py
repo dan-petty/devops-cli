@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import os
 import sys
 
 import pytest
 
 from devops_cli import __version__
+from devops_cli.config.constants import CONST_MCP_CALL_ENV
 from devops_cli.dry_run import in_dry_run_invocation, is_dry_run
 from devops_cli.entry import is_completion_requested, main
 from tests.support.fakes.process import ProcessFake
@@ -164,3 +166,21 @@ def test_entry_point_module_does_not_import_set_dry_run() -> None:
 
     source = (REPO_ROOT / "src" / "devops_cli" / "entry.py").read_text(encoding="utf-8")
     assert "set_dry_run" not in source
+
+
+def test_the_child_process_of_an_mcp_call_prints_plain_output(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The dispatcher sets `DEVOPS_CLI_MCP_CALL` in the environment of its child, and that marker
+    keeps the output plain (#8518)."""
+    monkeypatch.delenv("TYPER_USE_RICH", raising=False)
+    monkeypatch.setenv(CONST_MCP_CALL_ENV, "1")
+
+    with pytest.raises(SystemExit) as exited:
+        main(["devops", "workspace", "-h"])
+
+    assert exited.value.code == 0
+    assert (
+        os.environ.get("TYPER_USE_RICH"),
+        "Usage: devops workspace" in capsys.readouterr().out,
+    ) == ("0", True)

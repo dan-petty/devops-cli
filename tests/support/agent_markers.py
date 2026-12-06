@@ -13,6 +13,8 @@ from typing import Any
 
 import pytest
 
+from devops_cli.config.constants import CONST_MCP_CALL_ENV
+
 
 def _marker_names(condition: dict[str, Any]) -> set[str]:
     """The variables that one condition of the agent table of `detect_agent` reads."""
@@ -31,6 +33,8 @@ def agent_marker_names() -> set[str]:
         "CI",
         "GITHUB_ACTIONS",
         "KUBERNETES_SERVICE_HOST",
+        # The marker of the child process that runs one MCP tool call (#8518).
+        CONST_MCP_CALL_ENV,
     }
     for agent in table["agents"]:
         names |= _marker_names(agent["match"])

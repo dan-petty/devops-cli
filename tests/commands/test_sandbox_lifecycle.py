@@ -7,11 +7,10 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-import pytest
-
 from devops_cli.sandbox.models import SandboxInstance, SandboxStatus
 from devops_cli.sandbox.registry import SandboxRegistry
 from tests.support.fakes.docker_engine import DockerEngineFake
+from tests.support.fakes.mcp_dispatcher import DispatcherFake
 
 _IMAGE = "python:3.14-slim"
 
@@ -154,11 +153,13 @@ def test_cli_sandbox_exec(
     assert res_fail.exit_code == 42
 
 
-@pytest.mark.usefixtures("cli")  # loads devops_cli.main, which the MCP tools dispatch through
 def test_fastmcp_sandbox_tools(
-    tmp_path: Path, monkeypatch: Any, docker_daemon: DockerEngineFake
+    tmp_path: Path, monkeypatch: Any, mcp_dispatcher: DispatcherFake
 ) -> None:
-    """The FastMCP sandbox tools and resource run the lifecycle commands in process."""
+    """The FastMCP sandbox tools and resource hand the lifecycle commands to the dispatcher.
+
+    The commands themselves are proven by the CLI tests of this file.
+    """
     from devops_cli.ai.mcp.server import (
         get_sandbox_instances_resource,
         sandbox_deploy,
@@ -167,11 +168,13 @@ def test_fastmcp_sandbox_tools(
     )
 
     monkeypatch.chdir(tmp_path)
-    docker_daemon.add_image(_IMAGE)
+    workspace = str(_workspace(tmp_path))
+    mcp_dispatcher.answer("sandbox deployed successfully", command=["sandbox", "deploy"])
+    mcp_dispatcher.answer("mcp-sb: running", command=["sandbox", "status", "mcp-sb"])
+    mcp_dispatcher.answer('[{"name": "mcp-sb"}]', command=["sandbox", "status", "--all"])
+    mcp_dispatcher.answer("sandbox stopped and removed", command=["sandbox", "stop"])
 
-    deployed = sandbox_deploy(
-        image=_IMAGE, name="mcp-sb", ports=[8080], workspace=str(_workspace(tmp_path))
-    )
+    deployed = sandbox_deploy(image=_IMAGE, name="mcp-sb", ports=[8080], workspace=workspace)
     status = sandbox_status("mcp-sb")
     listed = json.loads(get_sandbox_instances_resource())
     stopped = sandbox_stop("mcp-sb")
@@ -180,3 +183,27 @@ def test_fastmcp_sandbox_tools(
     assert "mcp-sb" in status
     assert [item["name"] for item in listed] == ["mcp-sb"]
     assert "stopped and removed" in stopped.lower()
+    assert [call.sub_args for call in mcp_dispatcher.calls] == [
+        (
+            "sandbox",
+            "deploy",
+            "--image",
+            _IMAGE,
+            "--name",
+            "mcp-sb",
+            "--port",
+            "8080",
+            "--workspace",
+            workspace,
+            "--memory",
+            "2g",
+            "--cpus",
+            "2.0",
+            "--read-only",
+            "--network",
+            "isolated",
+        ),
+        ("sandbox", "status", "mcp-sb", "--format", "json"),
+        ("sandbox", "status", "--all", "--json"),
+        ("sandbox", "stop", "mcp-sb", "--timeout", "10"),
+    ]

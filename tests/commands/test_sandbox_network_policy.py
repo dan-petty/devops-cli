@@ -21,6 +21,7 @@ from devops_cli.sandbox.models import (
     SandboxNetworkMode,
 )
 from tests.support.fakes.dns import PUBLIC_ADDRESS, DnsFake
+from tests.support.fakes.mcp_dispatcher import DispatcherFake
 
 # The kube-dns rule that every whitelist policy opens first.
 _DNS_EGRESS_RULE: dict[str, Any] = {
@@ -860,18 +861,63 @@ def test_no_policy_opens_the_cache_port(mode: str, allow_collector: bool) -> Non
     assert 6379 not in ports
 
 
-@pytest.mark.usefixtures("cli")  # loads devops_cli.main, which the MCP tools dispatch through
-def test_the_mcp_tool_asks_for_the_collector_lane_only_when_told_to() -> None:
-    """`sandbox_network_policy(allow_collector=True)` adds the collector lane to the policies it prints."""
+def test_the_mcp_tool_asks_for_the_collector_lane_only_when_told_to(
+    mcp_dispatcher: DispatcherFake,
+) -> None:
+    """`sandbox_network_policy(allow_collector=True)` hands the collector flag to the command, and a
+    call without it hands no flag. The lane that the command then writes is proven in
+    `test_the_command_asks_for_the_collector_lane_only_when_told_to`."""
     from devops_cli.ai.mcp.server import sandbox_network_policy
 
+    mcp_dispatcher.answer("apiVersion: networking.k8s.io/v1")
+
+    sandbox_network_policy(network_mode="sandbox_namespace", allow_collector=True)
+    sandbox_network_policy(network_mode="sandbox_namespace")
+
+    assert [call.sub_args for call in mcp_dispatcher.calls] == [
+        (
+            "sandbox",
+            "network-policy",
+            "--network-mode",
+            "sandbox_namespace",
+            "--name",
+            "app-sandbox",
+            "--namespace",
+            "sandbox",
+            "--allow-collector",
+        ),
+        (
+            "sandbox",
+            "network-policy",
+            "--network-mode",
+            "sandbox_namespace",
+            "--name",
+            "app-sandbox",
+            "--namespace",
+            "sandbox",
+        ),
+    ]
+
+
+def test_the_command_asks_for_the_collector_lane_only_when_told_to(
+    cli: Callable[..., Any],
+) -> None:
+    """`--allow-collector` adds the collector lane to the policies that the command prints."""
     with_in, with_lane = list(
         yaml.safe_load_all(
-            sandbox_network_policy(network_mode="sandbox_namespace", allow_collector=True)
+            cli(
+                "sandbox",
+                "network-policy",
+                "--network-mode",
+                "sandbox_namespace",
+                "--allow-collector",
+            ).output
         )
     )
     _without_in, without_lane = list(
-        yaml.safe_load_all(sandbox_network_policy(network_mode="sandbox_namespace"))
+        yaml.safe_load_all(
+            cli("sandbox", "network-policy", "--network-mode", "sandbox_namespace").output
+        )
     )
 
     assert (

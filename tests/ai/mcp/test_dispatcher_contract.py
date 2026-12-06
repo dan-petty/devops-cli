@@ -1,75 +1,113 @@
 """Contract suite for the MCP dispatcher seam (`devops_cli.ai.mcp.dispatcher`) and `DispatcherFake` (#3760).
 
 Each contract case runs against the fake (`mcp_dispatcher` fixture) and against
-`InProcessDispatcher`, which runs the Typer app of devops-cli in the test process. The real side
-starts no program and reaches no network: it runs help text, a bad option, an unknown command and
-hidden commands that the test registers on the app. The cases after the contract hold the fake
-alone: the record of calls, the scripted answers, the install and the reset.
+`SubprocessDispatcher`, which runs the command in a child process. The real side scripts the
+answer of the case on `process_fake`, so no child starts: the suite holds the fake to the real
+dispatcher over the argv that it records. The cases after the contract hold the fake alone: the
+record of calls, the scripted answers, the install and the reset.
 """
 
 from __future__ import annotations
 
-import threading
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+import sys
+from typing import Any
 
 import pytest
-import typer
 
 from devops_cli.ai.mcp.dispatcher import (
-    InProcessDispatcher,
     McpDispatcher,
+    SubprocessDispatcher,
     devops_sub_args,
     get_mcp_dispatcher,
     install_mcp_dispatcher,
     reset_mcp_dispatcher,
 )
+from devops_cli.config.constants import CONST_DEVOPS_CLI_ENTRY_MODULE, CONST_MCP_CALL_ENV
 from devops_cli.config.defaults import DEFAULT_MCP_TOOL_SHORT_TIMEOUT_SECONDS
+from devops_cli.dry_run.state import set_dry_run
 from devops_cli.exceptions import ValidationError
-from devops_cli.main import app
 from tests.support.fakes.mcp_dispatcher import DispatchCall, DispatcherFake
+from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 
 _MODES = ["fake", "real"]
+# The argv that the real dispatcher starts: this interpreter, the entry module and the words.
+_ENTRY_ARGV = [sys.executable, "-P", "-m", CONST_DEVOPS_CLI_ENTRY_MODULE]
 
 
 def _dispatcher(request: pytest.FixtureRequest, mode: str) -> McpDispatcher:
-    """The fake behind the `mcp_dispatcher` fixture, or the real in-process dispatcher."""
+    """The fake behind the `mcp_dispatcher` fixture, or the real child-process dispatcher."""
     if mode == "fake":
         fake: DispatcherFake = request.getfixturevalue("mcp_dispatcher")
         return fake
-    return InProcessDispatcher()
+    return SubprocessDispatcher()
 
 
-@contextmanager
-def _hidden_command(name: str, body: Callable[[], None]) -> Iterator[None]:
-    """Register a hidden command on the app of devops-cli, and remove it at the end."""
-    app.command(name=name, hidden=True)(body)
-    try:
-        yield
-    finally:
-        app.registered_commands = [c for c in app.registered_commands if c.name != name]
+def _script(
+    request: pytest.FixtureRequest,
+    mode: str,
+    *,
+    exit_code: int = 0,
+    output: str = "",
+    command: tuple[str, ...] = (),
+    timed_out: bool = False,
+    **answer: Any,
+) -> tuple[McpDispatcher, ProcessFake | None]:
+    """Script the answer of a case on the side of `mode`, and return the dispatcher and the
+    process fake of the real side."""
+    dispatcher = _dispatcher(request, mode)
+    if isinstance(dispatcher, DispatcherFake):
+        if timed_out:
+            dispatcher.time_out(command)
+        else:
+            dispatcher.answer(output, exit_code=exit_code, command=command)
+        return dispatcher, None
+    process_fake: ProcessFake = request.getfixturevalue("process_fake")
+    process_fake.answer(_ENTRY_ARGV, ProcessAnswer(returncode=exit_code, stdout=output, **answer))
+    return dispatcher, process_fake
+
+
+def _last_call(process_fake: ProcessFake | None) -> ProcessCall:
+    """The process request that the real dispatcher recorded."""
+    assert process_fake is not None, "the real mode records its call on the process fake"
+    assert process_fake.calls, "the dispatcher started no child"
+    return process_fake.calls[-1]
 
 
 @pytest.mark.parametrize("mode", _MODES)
 def test_a_command_that_succeeds_returns_exit_code_zero_and_its_output(
     request: pytest.FixtureRequest, mode: str
 ) -> None:
-    dispatcher = _dispatcher(request, mode)
-    if isinstance(dispatcher, DispatcherFake):
-        dispatcher.answer("Usage: devops workspace")
+    dispatcher, process_fake = _script(request, mode, output="Usage: devops workspace")
 
     code, output = dispatcher.dispatch(["devops", "workspace", "-h"])
 
     assert (code, "Usage: devops workspace" in output) == (0, True)
+    if process_fake is not None:
+        call = _last_call(process_fake)
+        assert (
+            call.argv,
+            call.env,
+            call.timeout,
+            call.capture_output,
+            call.local_read,
+            call.stdin,
+            call.isolate_env,
+        ) == (
+            tuple([*_ENTRY_ARGV, "workspace", "-h"]),
+            {CONST_MCP_CALL_ENV: "1"},
+            DEFAULT_MCP_TOOL_SHORT_TIMEOUT_SECONDS,
+            True,
+            True,
+            "",
+            False,
+        )
 
 
 @pytest.mark.parametrize("mode", _MODES)
 def test_the_uv_run_prefix_and_the_bare_program_run_the_same_command(
     request: pytest.FixtureRequest, mode: str
 ) -> None:
-    dispatcher = _dispatcher(request, mode)
-    if isinstance(dispatcher, DispatcherFake):
-        dispatcher.answer("Usage: devops workspace")
+    dispatcher, _ = _script(request, mode, output="Usage: devops workspace")
 
     answers = [
         dispatcher.dispatch(["uv", "run", "devops", "workspace", "-h"]),
@@ -86,9 +124,7 @@ def test_the_uv_run_prefix_and_the_bare_program_run_the_same_command(
 def test_a_bad_option_returns_a_non_zero_exit_code_and_a_diagnostic(
     request: pytest.FixtureRequest, mode: str
 ) -> None:
-    dispatcher = _dispatcher(request, mode)
-    if isinstance(dispatcher, DispatcherFake):
-        dispatcher.answer("No such option: --no-such-option", exit_code=2)
+    dispatcher, _ = _script(request, mode, exit_code=2, output="No such option: --no-such-option")
 
     code, output = dispatcher.dispatch(["devops", "workspace", "--no-such-option"])
 
@@ -99,9 +135,7 @@ def test_a_bad_option_returns_a_non_zero_exit_code_and_a_diagnostic(
 def test_an_unknown_command_returns_a_non_zero_exit_code_and_a_diagnostic(
     request: pytest.FixtureRequest, mode: str
 ) -> None:
-    dispatcher = _dispatcher(request, mode)
-    if isinstance(dispatcher, DispatcherFake):
-        dispatcher.answer("No such command 'no-such-command'.", exit_code=2)
+    dispatcher, _ = _script(request, mode, exit_code=2, output="No such command 'no-such-command'.")
 
     code, output = dispatcher.dispatch(["devops", "no-such-command"])
 
@@ -112,57 +146,59 @@ def test_an_unknown_command_returns_a_non_zero_exit_code_and_a_diagnostic(
 def test_a_command_that_prints_nothing_and_succeeds_returns_success(
     request: pytest.FixtureRequest, mode: str
 ) -> None:
-    dispatcher = _dispatcher(request, mode)
+    dispatcher, _ = _script(request, mode)
 
-    def silent() -> None:
-        return None
-
-    with _hidden_command("_test_silent_3760", silent):
-        result = dispatcher.dispatch(["devops", "_test_silent_3760"])
-
-    assert result == (0, "Success")
+    assert dispatcher.dispatch(["devops", "config", "show"]) == (0, "Success")
 
 
 @pytest.mark.parametrize("mode", _MODES)
 def test_a_command_that_prints_nothing_and_fails_returns_no_output_captured(
     request: pytest.FixtureRequest, mode: str
 ) -> None:
-    dispatcher = _dispatcher(request, mode)
-    if isinstance(dispatcher, DispatcherFake):
-        dispatcher.answer(exit_code=1)
+    dispatcher, _ = _script(request, mode, exit_code=1)
 
-    def failing() -> None:
-        raise typer.Exit(1)
-
-    with _hidden_command("_test_failing_3760", failing):
-        result = dispatcher.dispatch(["devops", "_test_failing_3760"])
-
-    assert result == (1, "no output captured")
+    assert dispatcher.dispatch(["devops", "config", "show"]) == (1, "no output captured")
 
 
 @pytest.mark.parametrize("mode", _MODES)
 def test_a_command_that_outlasts_its_timeout_returns_exit_code_124_and_names_the_command(
     request: pytest.FixtureRequest, mode: str
 ) -> None:
-    dispatcher = _dispatcher(request, mode)
-    if isinstance(dispatcher, DispatcherFake):
-        dispatcher.time_out()
-    release = threading.Event()
+    dispatcher, _ = _script(request, mode, timed_out=True, delay=1.0)
 
-    def hang() -> None:
-        release.wait(10)
+    code, output = dispatcher.dispatch(["devops", "workspace", "-h"], timeout=0.1)
 
+    assert (code, output) == (124, "Command timed out after 0.1 seconds: devops workspace -h")
+
+
+@pytest.mark.parametrize("mode", _MODES)
+def test_a_dry_run_parent_runs_the_child_and_returns_its_output(
+    request: pytest.FixtureRequest, mode: str
+) -> None:
+    dispatcher, process_fake = _script(request, mode, output="dry-run parent output")
+
+    set_dry_run(True)
     try:
-        with _hidden_command("_test_hang_3760", hang):
-            code, output = dispatcher.dispatch(["devops", "_test_hang_3760"], timeout=0.1)
+        code, output = dispatcher.dispatch(["devops", "config", "show"])
     finally:
-        release.set()
+        set_dry_run(False)
 
-    assert (code, "timed out after 0.1 seconds" in output, "_test_hang_3760" in output) == (
-        124,
-        True,
-        True,
+    assert (code, output) == (0, "dry-run parent output")
+    if process_fake is not None:
+        assert _last_call(process_fake).local_read is True
+
+
+def test_a_child_that_does_not_start_returns_a_tool_error_that_names_the_tool(
+    process_fake: ProcessFake,
+) -> None:
+    """An `OSError` of the start, such as `E2BIG` from a long argument, names the command path."""
+    process_fake.answer(
+        _ENTRY_ARGV, ProcessAnswer(side_effect=OSError(7, "Argument list too long"))
     )
+
+    code, output = SubprocessDispatcher().dispatch(["devops", "gh", "pr", "view"])
+
+    assert (code, "devops gh" in output, "OSError" in output) == (1, True, True)
 
 
 @pytest.mark.parametrize("mode", _MODES)
@@ -175,12 +211,28 @@ def test_a_command_line_that_is_not_a_devops_one_is_refused_and_nothing_runs(
     request: pytest.FixtureRequest, mode: str, argv: list[str]
 ) -> None:
     dispatcher = _dispatcher(request, mode)
+    process_fake: ProcessFake | None = (
+        None if mode == "fake" else request.getfixturevalue("process_fake")
+    )
 
     with pytest.raises(ValidationError, match="not one"):
         dispatcher.dispatch(argv)
 
     if isinstance(dispatcher, DispatcherFake):
         assert dispatcher.calls == []
+    else:
+        assert process_fake is not None
+        assert process_fake.calls == []
+
+
+def test_an_argument_with_a_nul_byte_is_refused_and_no_child_starts(
+    process_fake: ProcessFake,
+) -> None:
+    """`subprocess` raises `ValueError` for a NUL byte, so the dispatcher refuses it first (#8518)."""
+    with pytest.raises(ValidationError, match="NUL"):
+        SubprocessDispatcher().dispatch(["devops", "gh", "issue", "view", "a\x00b"])
+
+    assert process_fake.calls == []
 
 
 def test_the_arguments_after_devops_are_read_from_both_spellings() -> None:
@@ -188,6 +240,14 @@ def test_the_arguments_after_devops_are_read_from_both_spellings() -> None:
         devops_sub_args(["uv", "run", "devops", "config", "show"]),
         devops_sub_args(["devops", "repos", "list"]),
     ) == (["config", "show"], ["repos", "list"])
+
+
+def test_the_real_dispatcher_starts_a_child_process() -> None:
+    """The real dispatcher of the seam starts the entry module as a child, and no Typer app runs."""
+    from devops_cli.ai.mcp import dispatcher as module
+
+    assert isinstance(get_mcp_dispatcher(), SubprocessDispatcher)
+    assert not hasattr(module, "InProcessDispatcher")
 
 
 # ── The fake alone ───────────────────────────────────────────────────────────
@@ -244,7 +304,7 @@ def test_the_fixture_installs_the_fake_and_the_reset_brings_the_real_dispatcher_
     reset_mcp_dispatcher()
 
     assert installed is mcp_dispatcher
-    assert type(get_mcp_dispatcher()) is InProcessDispatcher
+    assert type(get_mcp_dispatcher()) is SubprocessDispatcher
 
 
 def test_a_dispatcher_installed_by_hand_is_the_one_the_getter_returns() -> None:

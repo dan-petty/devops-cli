@@ -16,6 +16,7 @@ from devops_cli.github.issues import resolve_milestone_number
 from devops_cli.github.milestones import calculate_milestone_progress
 from devops_cli.roadmap.stores.store import GitHubState, Milestone
 from tests.support.fakes.github import github_json, next_page
+from tests.support.fakes.mcp_dispatcher import DispatcherFake
 from tests.support.fakes.process import ProcessAnswer
 
 if TYPE_CHECKING:
@@ -217,18 +218,33 @@ def test_cli_gh_issues_edit(
     assert "https://github.com/example/repo/issues/42" in result.output
 
 
-def test_fastmcp_gh_tools(
-    roadmap_store: InMemoryRoadmapStore,
-    process_fake: ProcessFake,
-) -> None:
-    """FastMCP tools execute CLI commands."""
-    roadmap_store.seed_milestone("Q4")
-    r1 = gh_milestones_edit("Q4", description="New description", repo="example/repo")
-    assert "updated successfully" in r1.lower()
+def test_fastmcp_gh_tools(mcp_dispatcher: DispatcherFake) -> None:
+    """The FastMCP tools hand their `gh` command lines to the dispatcher and return its reply.
 
-    process_fake.answer(
-        ["gh", "issue", "edit"],
-        ProcessAnswer(returncode=0, stdout="https://github.com/example/repo/issues/10\n"),
+    The commands themselves are proven in `test_gh_milestones_edit` and the issue edit test above.
+    """
+    mcp_dispatcher.answer("Milestone Q4 updated successfully")
+    mcp_dispatcher.answer(
+        "https://github.com/example/repo/issues/10\n", command=["gh", "issue", "edit"]
     )
+
+    r1 = gh_milestones_edit("Q4", description="New description", repo="example/repo")
     r2 = gh_issue_edit(number=10, milestone="12", repo="example/repo")
-    assert "https://github.com/example/repo/issues/10" in r2
+
+    assert (
+        "updated successfully" in r1.lower(),
+        "https://github.com/example/repo/issues/10" in r2,
+    ) == (True, True)
+    assert [call.sub_args for call in mcp_dispatcher.calls] == [
+        (
+            "gh",
+            "milestones",
+            "edit",
+            "Q4",
+            "--description",
+            "New description",
+            "--repo",
+            "example/repo",
+        ),
+        ("gh", "issue", "edit", "10", "--milestone", "12", "--repo", "example/repo"),
+    ]

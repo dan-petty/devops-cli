@@ -21,6 +21,7 @@ from devops_cli.config.settings import AIConfig
 from devops_cli.exceptions import ValidationError
 from devops_cli.telemetry.instruments import AI_PREWARMS_TOTAL
 from tests.support.fakes.http import WebFake
+from tests.support.fakes.mcp_dispatcher import DispatcherFake
 
 
 class DummyOllamaProvider(OllamaProviderMixin):
@@ -333,9 +334,11 @@ class TestCLIPrewarmCommand:
 class TestFastMCPPrewarmTool:
     """Test suite for FastMCP ai_prewarm tool."""
 
-    def test_ai_prewarm_tool_dispatch(self, model_fake: ModelFake) -> None:
-        """Verify ai_prewarm tool invokes devops ai prewarm with safe arguments."""
+    def test_ai_prewarm_tool_dispatch(self, mcp_dispatcher: DispatcherFake) -> None:
+        """The tool hands `ai prewarm` the safe arguments of the call to the dispatcher."""
         from devops_cli.ai.mcp.server import ai_prewarm
+
+        mcp_dispatcher.answer("qwen2.5-coder:7b confirmed HTTP 200 (keep_alive=24h)")
 
         res = ai_prewarm(
             model="qwen2.5-coder:7b",
@@ -343,7 +346,23 @@ class TestFastMCPPrewarmTool:
             evict=True,
             all_nodes=True,
         )
-        assert ("qwen2.5-coder:7b" in res, "evict" in res.lower()) == (True, True)
+
+        assert ("qwen2.5-coder:7b" in res, "--evict" in mcp_dispatcher.last.sub_args) == (
+            True,
+            True,
+        )
+        assert mcp_dispatcher.last.sub_args == (
+            "ai",
+            "prewarm",
+            "--model",
+            "qwen2.5-coder:7b",
+            "--keep-alive",
+            "24h",
+            "--all-nodes",
+            "--evict",
+            "--format",
+            "table",
+        )
 
     def test_ai_prewarm_tool_flag_injection_rejected(self) -> None:
         """Verify ai_prewarm rejects hyphen-prefixed model or keep-alive argument."""
@@ -427,69 +446,25 @@ class TestPrewarmToolTakesNoUrlFromTheModel:
             web.sent,
         ) == (True, True, [])
 
-    async def test_the_tool_prewarms_each_configured_server(
-        self, config: Callable[..., Any], web: WebFake
+    async def test_the_tool_hands_the_prewarm_command_to_the_dispatcher(
+        self, mcp_dispatcher: DispatcherFake
     ) -> None:
-        """With no URL, the tool posts the model and the keep-alive value to every configured server."""
-        config(
-            ai={
-                "provider": "ollama",
-                "model": "gemma4:26b",
-                "ollama_urls": ["http://example.com:11434", "http://example.org:11434"],
-            }
-        )
-        web.serve(_prewarm_ok)
+        """With no URL, the tool hands `ai prewarm` to the dispatcher and returns its reply. The
+        servers that the command then posts to, at each egress level, are proven in
+        `tests/commands/test_ai_cmd.py`."""
+        mcp_dispatcher.answer("example.com:11434 confirmed HTTP 200 (keep_alive=24h)")
 
         failed, reply = await _call_prewarm_tool({"keep_alive": "24h"})
 
-        post_sent = [request for request in web.sent if request.method == "POST"]
-        post_recorded = [request for request in web.recorded if request.method == "POST"]
-
-        assert (
-            failed,
-            sorted(f"{request.url.host}:{request.url.port}" for request in post_sent),
-            [(request.method, request.url.path) for request in post_sent],
-            [request.json for request in post_recorded],
-            reply.count("confirmed HTTP 200 (keep_alive=24h)"),
-        ) == (
-            False,
-            ["example.com:11434", "example.org:11434"],
-            [("POST", "/api/generate")] * 2,
-            [{"model": "gemma4:26b", "prompt": "", "keep_alive": "24h"}] * 2,
-            2,
-        )
-
-    @pytest.mark.parametrize(
-        ("address", "flag", "dialled"),
-        [
-            ("127.0.0.1", False, True),
-            ("192.0.2.10", False, False),
-            ("192.0.2.10", True, True),
-        ],
-        ids=["loopback without the flag", "private without the flag", "private with the flag"],
-    )
-    async def test_the_tool_dials_the_configured_server_at_the_configured_level(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        config: Callable[..., Any],
-        address: str,
-        flag: bool,
-        dialled: bool,
-        web: WebFake,
-    ) -> None:
-        """Loopback, and private addresses with `ai.allow_private_network`, as for the CLI.
-
-        The floor sets the flag with its environment variable, which outranks the config file, so
-        the test sets the variable.
-        """
-        monkeypatch.setenv("DEVOPS_CLI_AI_ALLOW_PRIVATE_NETWORK", str(flag).lower())
-        config(ai={"provider": "ollama", "ollama_urls": [f"http://{address}:11434"]})
-        web.serve(_prewarm_ok)
-
-        await _call_prewarm_tool({})
-
-        assert {str(request.url) for request in web.sent if request.method == "POST"} == (
-            {f"http://{address}:11434/api/generate"} if dialled else set()
+        assert (failed, "confirmed HTTP 200 (keep_alive=24h)" in reply) == (False, True)
+        assert mcp_dispatcher.last.sub_args == (
+            "ai",
+            "prewarm",
+            "--keep-alive",
+            "24h",
+            "--all-nodes",
+            "--format",
+            "table",
         )
 
     def test_the_url_option_of_the_command_prewarms_the_host_that_a_person_types(
@@ -515,7 +490,6 @@ class TestPrewarmToolTakesNoUrlFromTheModel:
 
 
 _SERVER_URL_WITH_SECRETS = "http://FAKE-2676-user@example.com:11434/?x=FAKE-2676-query"
-_SECRET_TEXT = ("FAKE-2676-user", "FAKE-2676-query", "http://")
 
 
 @pytest.mark.usefixtures("keyring_store")
@@ -527,18 +501,6 @@ class TestPrewarmNamesEachServerByHostAndPort:
         """One configured server whose URL holds a user name and a query value, and a 200 reply."""
         config(ai={"provider": "ollama", "ollama_urls": [_SERVER_URL_WITH_SECRETS]})
         web.serve(_prewarm_ok)
-
-    @pytest.mark.usefixtures("served")
-    @pytest.mark.parametrize("json_output", [False, True], ids=["table", "json"])
-    async def test_the_tool_reply_shows_no_url_text(self, json_output: bool) -> None:
-        """The reply of `ai_prewarm` holds `example.com:11434` and none of the URL text."""
-        failed, reply = await _call_prewarm_tool({"json_output": json_output})
-
-        assert (
-            failed,
-            "example.com:11434" in reply,
-            [text for text in _SECRET_TEXT if text in reply],
-        ) == (False, True, [])
 
     @pytest.mark.usefixtures("served")
     def test_the_json_nodes_are_keyed_by_host_and_port(self, cli: Callable[..., Any]) -> None:

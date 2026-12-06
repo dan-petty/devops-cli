@@ -17,7 +17,7 @@ import typer.rich_utils
 from syrupy.assertion import SnapshotAssertion
 
 from devops_cli import __version__
-from devops_cli.ai.mcp.dispatcher import InProcessDispatcher
+from devops_cli.config.constants import CONST_MCP_CALL_ENV
 from devops_cli.core.usage_hints import reset_usage_hint_caches
 from devops_cli.lang import MESSAGES
 from devops_cli.telemetry.exporter import OtlpSignal
@@ -270,10 +270,16 @@ def test_a_help_query_and_a_dry_run_record_their_usage_error_once(
     assert (result.exit_code, ledger()) == (2, [_record("unknown_command", "gh", "prr", "pr")])
 
 
-def test_a_usage_error_of_an_mcp_tool_records_the_caller_mcp(ledger: Ledger) -> None:
-    code, _ = InProcessDispatcher().dispatch(["devops", "gh", "prr", "list"])
+def test_a_usage_error_of_an_mcp_tool_records_the_caller_mcp(
+    cli: Callable[..., Any], ledger: Ledger
+) -> None:
+    """The child process of a tool call carries the marker of the MCP caller."""
+    result = cli("gh", "prr", "list", env={CONST_MCP_CALL_ENV: "1"})
 
-    assert (code, ledger()) == (2, [_record("unknown_command", "gh", "prr", "pr", caller="mcp")])
+    assert (result.exit_code, ledger()) == (
+        2,
+        [_record("unknown_command", "gh", "prr", "pr", caller="mcp")],
+    )
 
 
 @pytest.mark.parametrize(
