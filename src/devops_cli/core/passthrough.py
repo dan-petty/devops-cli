@@ -225,6 +225,14 @@ _GH_ISSUE_REOPEN_MCP_ALLOWLIST: Final[dict[str, McpOptionRule]] = {
     "--repo": McpOptionRule(arity=1, max_length=200, description="Target OWNER/REPO."),
 }
 
+_GH_ISSUE_TRANSFER_OWNED: Final[dict[str, OwnedOption]] = {
+    "--repo": OwnedOption(flags=("-R", "--repo"), description="Target OWNER/REPO repository."),
+}
+
+_GH_ISSUE_TRANSFER_MCP_ALLOWLIST: Final[dict[str, McpOptionRule]] = {
+    "--repo": McpOptionRule(arity=1, max_length=200, description="Target OWNER/REPO."),
+}
+
 _GH_STATUS_OWNED: Final[dict[str, OwnedOption]] = {
     "--org": OwnedOption(
         flags=("-o", "--org"), description="Report status within an organization."
@@ -565,6 +573,17 @@ REGISTRY: Final[dict[str, PassthroughEntry]] = {
         owned_options=_GH_ISSUE_REOPEN_OWNED,
         refused_options=_WRITE_REFUSED_OPTIONS,
         mcp_allowlist=_GH_ISSUE_REOPEN_MCP_ALLOWLIST,
+        run_cost=1,
+        page_rule=_WRITE_PAGE_RULE,
+        timeout=DEFAULT_GH_SUBPROCESS_TIMEOUT_SECONDS,
+    ),
+    "gh issue transfer": PassthroughEntry(
+        devops_paths=("devops gh issue transfer",),
+        runner=run_gh,
+        mode="write",
+        owned_options=_GH_ISSUE_TRANSFER_OWNED,
+        refused_options=_WRITE_REFUSED_OPTIONS,
+        mcp_allowlist=_GH_ISSUE_TRANSFER_MCP_ALLOWLIST,
         run_cost=1,
         page_rule=_WRITE_PAGE_RULE,
         timeout=DEFAULT_GH_SUBPROCESS_TIMEOUT_SECONDS,

@@ -3342,6 +3342,7 @@ CONST_GH_GRAPHQL_PORCELAIN_COMMANDS: Final[frozenset[tuple[str, str]]] = frozens
         ("issue", "edit"),
         ("issue", "list"),
         ("issue", "reopen"),
+        ("issue", "transfer"),
         ("issue", "view"),
         ("pr", "checks"),
         ("pr", "close"),
