@@ -17,6 +17,7 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
+              namespace: devops
               job_name: openrouter-reconcile-29000000
             exp_annotations:
               summary: "OpenRouter spend reconciliation Job openrouter-reconcile-29000000 failed"
