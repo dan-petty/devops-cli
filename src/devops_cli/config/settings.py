@@ -1312,7 +1312,7 @@ _DEFAULT_CHILD_DATA_PATHS: tuple[tuple[str, Path, Path], ...] = (
 
 
 class GitHubAppConfig(BaseModel):
-    """The GitHub App that the roadmap Service and the cluster jobs act as (ADR 0015).
+    """The GitHub App that the roadmap Service and the cluster jobs act as (ADR 0059).
 
     Its private key is the managed credential `service.github_app.private_key`. A process acts as
     the App only when its environment holds that key, as Secret `devops/devops-cli` gives it to

@@ -51,7 +51,7 @@ _RECORD = {"Status": "New", "refine.next_step": "person"}
 # The token request of the App of APP_SETTINGS (installation 42).
 _MINT = "/app/installations/42/access_tokens"
 # What a token of the Service asks for outside the round: the roadmap jobs' set and the reads of
-# the metrics row (ADR 0015).
+# the metrics row (ADR 0059).
 _SERVICE_PERMISSIONS = {
     "actions": "read",
     "administration": "read",

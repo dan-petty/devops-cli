@@ -1662,14 +1662,14 @@ CONST_GH_LOGIN_ENV_VARS: Final[frozenset[str]] = frozenset(
     {"GH_CONFIG_DIR", "XDG_CONFIG_HOME", "DBUS_SESSION_BUS_ADDRESS"}
 )
 # The variable that holds a GitHub App's private key. A process whose environment holds it acts
-# as the App (ADR 0015), as Secret devops/devops-cli gives it to the cluster's pods.
+# as the App (ADR 0059), as Secret devops/devops-cli gives it to the cluster's pods.
 CONST_GITHUB_APP_PRIVATE_KEY_ENV: Final[str] = "DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY"
 # How an App installation names its quota ledger: one ledger for every token of the installation.
 CONST_GITHUB_APP_LEDGER_KEY: Final[str] = "app-installation-{installation_id}"
 # The setting that limits an installation token to one repository (#2667).
 CONST_GITHUB_APP_TOKEN_REPOSITORY_SETTING: Final[str] = "service.github_app.token_repository"
 # The permissions that each installation token of the App asks for: those the roadmap jobs use
-# (ADR 0015). The token carries only these, whatever the installation grants. GitHub refuses a
+# (ADR 0059). The token carries only these, whatever the installation grants. GitHub refuses a
 # token with HTTP 422 when the installation does not grant one of them (#2473).
 CONST_GITHUB_APP_TOKEN_PERMISSIONS: Final[dict[str, str]] = {
     "issues": "write",
@@ -3927,7 +3927,7 @@ CONST_ROADMAP_ALTERNATIVES_MAINTAINED_DAYS: Final[int] = 365
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384
 # The ADRs of a repository, as the check reads them (#3505, #5049): the directory that holds them,
 # and the most tokens of their titles and options that reach the model with an item.
-# The 38 ADRs in force of this repository hold 10542 tokens of options; the cap keeps at least a 1000-token margin.
+# The 38 ADRs in force of this repository hold 10477 tokens of options; the cap keeps at least a 1000-token margin.
 CONST_ROADMAP_ADR_DIRECTORY: Final[str] = "docs/adr"
 CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 11600
 # The class of error that the job records for a reply it refused (#2949): a refusal raises no

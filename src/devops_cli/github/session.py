@@ -3,7 +3,7 @@
 The identity is gh's login, whatever `gh auth token` prints, looked up once on the first GitHub
 call; that command applies GH_TOKEN, then GITHUB_TOKEN, then gh's stored login. A process whose
 environment holds a GitHub App's private key acts as that App instead, with an installation token
-it mints again before the token expires (ADR 0015). The lookup, the renewal and the pin that gives
+it mints again before the token expires (ADR 0059). The lookup, the renewal and the pin that gives
 every gh and git child the current token live in `core.process`, which does not import `github/`;
 an App's session reads the current token from there for each request. Its quota ledger and response
 cache are the identity's directory under the cache dir, named by the identity's key: gh's token,
