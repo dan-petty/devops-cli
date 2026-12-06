@@ -112,7 +112,7 @@ def extract_fields_json(line: str) -> dict[str, Any]:
     try:
         data = json.loads(line[start : end + 1])
         return data if isinstance(data, dict) else {}
-    except Exception:
+    except Exception:  # noqa: BLE001
         return {}
 
 

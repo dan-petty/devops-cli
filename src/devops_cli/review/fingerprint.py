@@ -18,7 +18,7 @@ def extract_enclosing_symbol(file_content: str, start_line: int) -> str:
     """Extract enclosing qualified symbol from Python AST, falling back to '<module>'."""
     try:
         tree = ast.parse(file_content)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return "<module>"
 
     matched: list[tuple[int, str]] = []

@@ -71,7 +71,7 @@ def _prune_single_item(
                 shutil.rmtree(item, ignore_errors=True)
             summary.pruned_dirs.append(rel_path)
             summary.freed_bytes += size
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.warning("Failed to prune cleanup candidate %s: %s", item, exc)
 
 

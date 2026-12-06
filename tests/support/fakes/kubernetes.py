@@ -685,7 +685,7 @@ class FakeCustomObjects(_FakeApi):
         name = (body.get("metadata") or {}).get("name")
         try:
             self._find(group, version, namespace, plural, str(name))
-        except Exception:
+        except Exception:  # noqa: BLE001
             created = _merge(
                 copy.deepcopy(body),
                 {"metadata": {"namespace": namespace, "resourceVersion": self._next_version()}},

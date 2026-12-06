@@ -695,7 +695,7 @@ class BaseSecurityScanner(ABC):
             except SandboxUnavailableError as refused:
                 # The tool did not run, in the sandbox or outside it (#2096).
                 return ScanOutcome("coverage_gap", [], refused.message)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 outcome = self._failed_run(f"Scanner execution failed: {exc}")
             if result is not None:
                 self._tool_executor.settle(result, success=outcome.status in _TOOL_SUCCEEDED)

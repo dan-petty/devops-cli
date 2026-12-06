@@ -96,7 +96,7 @@ def _mask_url_candidate(match: re.Match[str]) -> str:
     has_at = "@" in candidate
     try:
         parts = urlsplit(candidate)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return "<masked-url>" if has_at else candidate
 
     # The userinfo starts right after "://" and the parser gives its parts as written.

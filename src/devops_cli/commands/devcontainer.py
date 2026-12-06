@@ -475,7 +475,7 @@ def _extract_dc_mounts(dc_file: Path, workspace_dir: Path) -> list[tuple[Path, s
                 parsed = _parse_mount_spec(m, workspace_dir)
                 if parsed:
                     results.append(parsed)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Failed to extract mounts from %s: %s", dc_file, exc)
     return results
 
@@ -875,7 +875,7 @@ def _chmod_ssh_dir_and_keys(ssh_dir: Path) -> None:
                 key_path.chmod(0o644)
             else:
                 key_path.chmod(0o600)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Failed to set SSH permissions: %s", exc)
 
 
@@ -989,7 +989,7 @@ def _spawn_background_k8s_bootstrap(
                 start_new_session=True,
             )
         return f"Spawned background Minikube & Kubernetes bootstrap (log: {log_file})"
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Failed to spawn background k8s bootstrap: %s", exc)
         return f"Warning: Failed to spawn background Minikube bootstrap: {exc}"
 

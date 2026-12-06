@@ -143,7 +143,7 @@ def _parse_score_value(val: object, default: float = 0.0) -> float:
             m = re.search(r"[-+]?\d*\.?\d+", val)
             if m:
                 return float(m.group())
-    except Exception:
+    except Exception:  # noqa: BLE001, S110
         pass
     return default
 
@@ -331,7 +331,7 @@ class BenchmarkRunner:
                 rag_block = format_rag_investigation_for_prompt(
                     rag_ctx, "Architectural Grounding Context"
                 )
-            except Exception:
+            except Exception:  # noqa: BLE001, S110
                 pass
 
             user_prompt = f"{task.prompt}{rag_block}"
@@ -356,7 +356,7 @@ class BenchmarkRunner:
                 response=res_text,
                 duration_seconds=round(duration, 2),
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             duration = time.monotonic() - start_time
             logger.warning("Model %s failed on task %s: %s", model_name, task.id, exc)
             with self._print_lock:
@@ -666,7 +666,7 @@ class BenchmarkRunner:
                     weaknesses=list(data.get("weaknesses", [])),
                     feedback=str(data.get("feedback", "")),
                 )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             err_msg = str(exc)
             logger.warning("Peer evaluation failed: %s", exc)
 

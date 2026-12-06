@@ -133,7 +133,7 @@ def _resolve_prefix_from_settings() -> str | None:
             sanitized = _sanitize_prefix(settings.ssh.key_prefix)
             if sanitized:
                 return sanitized
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Failed resolving ssh.key_prefix from settings: %s", exc)
     return None
 

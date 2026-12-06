@@ -66,7 +66,7 @@ def _get_tiktoken_encoding(model: str = DEFAULT_TIKTOKEN_MODEL) -> Any:
                 return tiktoken.encoding_for_model(model)
             except KeyError, ValueError:
                 return tiktoken.get_encoding("cl100k_base")
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.warning(
             "Failed to load tiktoken encoding for model %s from cache directory %s (%s); "
             "the token count fails.",
@@ -119,7 +119,7 @@ def count_file_tokens(file_path: Path, model: str = DEFAULT_TIKTOKEN_MODEL) -> i
         return 0
     try:
         content = file_path.read_text(encoding="utf-8", errors="replace")
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Failed reading file %s for token counting: %s", file_path, exc)
         return 0
     return count_tokens(content, model=model)

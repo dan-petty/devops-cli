@@ -468,7 +468,7 @@ class SubAgentSlot(BaseSlot):
                 data={"symbol": symbol_name, "matches": matches, "files_scanned": len(py_files)},
                 duration_seconds=round(elapsed, 4),
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.warning("SubAgentSlot AST search failure: %s", exc)
             elapsed = time.perf_counter() - start_time
             return SubAgentResult(
@@ -516,7 +516,7 @@ class SubAgentSlot(BaseSlot):
                 data={"pattern": pattern, "files": matched_files, "files_scanned": files_scanned},
                 duration_seconds=round(elapsed, 4),
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             elapsed = time.perf_counter() - start_time
             return SubAgentResult(
                 subagent_id=self.subagent_id,
@@ -575,7 +575,7 @@ class SubAgentSlot(BaseSlot):
                 data={"symbols": catalog, "file_count": len(py_files)},
                 duration_seconds=round(elapsed, 4),
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             elapsed = time.perf_counter() - start_time
             return SubAgentResult(
                 subagent_id=self.subagent_id,

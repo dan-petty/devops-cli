@@ -59,7 +59,7 @@ def _compile(patterns: list[str]) -> Any | None:
     try:
         # "gitignore", not the deprecated "gitwildmatch" alias; identical semantics.
         return pathspec.PathSpec.from_lines(CONST_GITIGNORE_PATTERN_STYLE, patterns)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         # One malformed pattern must not make the whole directory unevaluable.
         logger.debug("Failed compiling ignore patterns: %s", exc)
         return None
@@ -208,7 +208,7 @@ def _match(
 
     try:
         result = spec.check_file(candidate)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Ignore match failed for '%s': %s", candidate, exc)
         return current
     return current if result.include is None else bool(result.include)

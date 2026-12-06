@@ -247,7 +247,7 @@ def _audit_file_calls(
     try:
         content = file_path.read_text(encoding="utf-8", errors="replace")
         tree = ast.parse(content, filename=str(file_path))
-    except Exception:
+    except Exception:  # noqa: BLE001
         return [], 0
 
     imported = _extract_imported_symbols(tree, contracts)
@@ -281,7 +281,7 @@ class LibraryDriftAuditor:
             try:
                 data = json.loads(f.read_text(encoding="utf-8"))
                 contracts[pkg_name] = LibraryContract.model_validate(data)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 logger.debug("Failed loading contract %s: %s", f, exc)
         return contracts
 

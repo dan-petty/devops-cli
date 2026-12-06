@@ -179,7 +179,7 @@ def _load_gateway_state(state_file: Path) -> tuple[bool, list[GatewayRoute] | No
         )
         routes = [failovers.get(route.virtual_model, route) for route in _build_default_routes()]
         return cb_active, routes
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.warning("Failed loading gateway state from '%s': %s", state_file, exc)
         return False, None
 
@@ -210,7 +210,7 @@ def _save_gateway_state(
             tmp_file.flush()
             os.fsync(tmp_file.fileno())
         os.replace(tmp_path, state_file)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.warning("Failed saving gateway state to '%s': %s", state_file, exc)
         if tmp_path and tmp_path.is_file():
             tmp_path.unlink(missing_ok=True)
@@ -340,7 +340,7 @@ def _query_model_info(
             return _fetch_endpoint_resp(client, gateway_url, headers)
         with http_client(level, timeout=httpx2.Timeout(2.0)) as ephemeral_client:
             return _fetch_endpoint_resp(ephemeral_client, gateway_url, headers)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Failed to query live models API at %s: %s", gateway_url, exc)
         return None
 

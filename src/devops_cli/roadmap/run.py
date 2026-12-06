@@ -2357,7 +2357,7 @@ def _execute_due_rows(
             failures.succeeded(repo, row.name)
             _count_job(repo, lane, row.name, CONST_SERVICE_JOB_RESULT_SUCCESS)
             _observe_row(repo, lane, row.name, started, CONST_SERVICE_JOB_RESULT_SUCCESS)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             failed_jobs.append(row.name)
             _count_job(repo, lane, row.name, _failed_result(exc))
             _observe_row(repo, lane, row.name, started, _failed_result(exc))

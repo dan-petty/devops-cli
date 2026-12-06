@@ -80,7 +80,7 @@ class RecordedGh:
                 for issue_key, issue_val in list(self.replies.items()):
                     if issue_key in command and isinstance(issue_val, dict):
                         self.replies[issue_key] = issue_val | patch_data
-            except Exception:
+            except Exception:  # noqa: BLE001, S110
                 pass
         key = next((key for key in self.replies if key in command), None)
         assert key is not None, f"no recorded reply for: {command}"

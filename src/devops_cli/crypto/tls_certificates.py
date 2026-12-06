@@ -497,6 +497,6 @@ def verify_certificate(
             )
             return True
         return False
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("TLS certificate verification failed: %s", exc)
         return False

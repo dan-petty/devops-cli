@@ -99,7 +99,7 @@ def parse_falco_alert(raw_line: str) -> FalcoAlert | None:
             data = json.loads(clean_line)
             if isinstance(data, dict):
                 return _parse_json_falco_alert(data)
-        except Exception:
+        except Exception:  # noqa: BLE001, S110
             pass
     return parse_text_falco_alert(clean_line)
 

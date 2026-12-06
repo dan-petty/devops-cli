@@ -241,7 +241,7 @@ def _ai_setting(name: str) -> str:
     default = str(setting_default(f"ai.{name}"))
     try:
         value = getattr(load_settings().ai, name)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return default
     return value.strip() if isinstance(value, str) and value.strip() else default
 
@@ -568,7 +568,7 @@ class SpendLedger:
                     cache_read_tokens=cache_read_tokens,
                     cache_write_tokens=cache_write_tokens,
                 )
-        except Exception:
+        except Exception:  # noqa: BLE001
             # Defensive logging: database failure must never crash user workflows
             return None
 
@@ -601,7 +601,7 @@ class SpendLedger:
             settings = load_settings()
             if settings.ai.hardware_cost_usd and settings.ai.hardware_cost_usd >= 0:
                 return float(settings.ai.hardware_cost_usd)
-        except Exception:
+        except Exception:  # noqa: BLE001, S110
             pass
         return 0.0
 
@@ -1061,7 +1061,7 @@ def track_request_spend(
             cache_read_tokens=cache_read_tokens,
             cache_write_tokens=cache_write_tokens,
         )
-    except Exception:
+    except Exception:  # noqa: BLE001
         rec = None
     _notify_call_observers(
         {

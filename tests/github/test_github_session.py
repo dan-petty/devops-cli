@@ -440,7 +440,7 @@ def test_closing_a_session_cancels_a_request_waiting_out_a_retry(
     def call() -> None:
         try:
             session.rest("GET", "/user")
-        except BaseException as error:
+        except BaseException as error:  # noqa: BLE001
             failures.append(error)
 
     caller = threading.Thread(target=call)
@@ -469,7 +469,7 @@ def test_closing_a_session_mid_flight_fails_each_request_with_a_typed_error(
         for _ in range(times):
             try:
                 outcomes.append(session.rest("GET", "/user")["login"])
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001
                 outcomes.append(type(error).__name__)
 
     callers = [threading.Thread(target=call, args=(15,)) for _ in range(4)]

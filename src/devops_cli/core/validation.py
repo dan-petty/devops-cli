@@ -293,7 +293,7 @@ def _check_numeric_metadata(host: str) -> bool | None:
         parsed_addr = parse_numeric_ip(h_parsed)
         if parsed_addr is not None:
             return _is_cloud_metadata_addr(parsed_addr)
-    except Exception:
+    except Exception:  # noqa: BLE001, S110
         pass
     return None
 

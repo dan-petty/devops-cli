@@ -64,7 +64,7 @@ class OllamaProviderMixin(BaseLLMProviderMixin):
                 timeout=self._request_timeout(),
             )
             return (url, res.status_code == 200)
-        except Exception:
+        except Exception:  # noqa: BLE001
             return (url, False)
 
     def _execute_preload_all(
@@ -87,7 +87,7 @@ class OllamaProviderMixin(BaseLLMProviderMixin):
         if on_complete is not None:
             try:
                 on_complete(results)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 logger.debug("Preload on_complete callback failed: %s", exc)
 
         return results

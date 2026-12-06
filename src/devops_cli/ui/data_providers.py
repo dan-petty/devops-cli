@@ -185,7 +185,7 @@ def _fetch_registries(client: Any) -> list[dict[str, str]]:
     registries: list[dict[str, str]] = []
     try:
         info = client.info()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Failed to query Docker info for registries: %s", exc)
         return registries
 
@@ -218,7 +218,7 @@ def _collect(label: str, loader: Any, formatter: Any) -> list[dict[str, str]]:
     """
     try:
         return [formatter(item) for item in loader()]
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Failed to list Docker %s: %s", label, exc)
         return []
 
@@ -233,7 +233,7 @@ def fetch_docker_status() -> DockerSummary:
 
     try:
         client = get_engine().client()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         return DockerSummary(connected=False, error_message=str(exc))
 
     # all=True: a stopped container is the one an operator is usually looking for, and
@@ -331,7 +331,7 @@ def _prometheus_base_url() -> str | None:
     """Resolve the configured Prometheus endpoint, if there is one."""
     try:
         settings = load_settings()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Failed loading settings for Prometheus endpoint: %s", exc)
         return None
     url = getattr(getattr(settings, "prometheus", None), "url", None)
@@ -402,7 +402,7 @@ def fetch_telemetry_status() -> TelemetrySummary:
         return _in_process_telemetry()
     try:
         return _fetch_prometheus_metrics(base_url)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Prometheus telemetry query failed: %s", exc)
         fallback = _in_process_telemetry()
         # Naming the endpoint that failed is what distinguishes "Prometheus is down" from
@@ -485,7 +485,7 @@ def fetch_review_status() -> ReviewSummary:
             severity_distribution=severities,
             findings=raw_findings,
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.warning("Failed to parse review summary from %s: %s", session_dir, exc)
         return ReviewSummary(has_session=True, session_name=session_dir.name)
 
@@ -511,7 +511,7 @@ def fetch_valkey_status() -> ValkeySummary:
 
         try:
             key_count = client.dbsize()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Failed to query Valkey dbsize: %s", exc)
             key_count = 0
 
@@ -526,7 +526,7 @@ def fetch_valkey_status() -> ValkeySummary:
             total_commands=int(info.get("total_commands_processed", 0)),
             key_count=key_count,
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Valkey server offline or unreachable: %s", exc)
         return ValkeySummary(
             connected=False, version="Offline", endpoint=endpoint, error_message=str(exc)

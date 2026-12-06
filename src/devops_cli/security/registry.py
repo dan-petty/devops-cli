@@ -93,7 +93,7 @@ class ScannerRegistry:
                 continue
             try:
                 results[name] = scanner.scan(target_path, timeout=timeout, **kwargs)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 logger.debug("Scanner '%s' failed: %s", name, exc)
                 results[name] = ScanOutcome("failed", [], str(exc))
         return results

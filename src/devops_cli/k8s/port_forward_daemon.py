@@ -130,7 +130,7 @@ class PortForwardDaemonManager:
         try:
             raw = json.loads(self.state_file.read_text(encoding="utf-8"))
             return [PortForwardInfo(**item) for item in raw]
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Failed reading port-forward state file: %s", exc)
             return []
 

@@ -28,7 +28,7 @@ def get_git_tracked_files(repo_root: Path) -> list[str]:
             text=True,
         )
         return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
-    except Exception:
+    except Exception:  # noqa: BLE001
         return []
 
 
@@ -71,7 +71,7 @@ def is_git_file_modified(repo_root: Path, rel_path: str) -> bool:
             capture_output=True,
         )
         return res.returncode != 0
-    except Exception:
+    except Exception:  # noqa: BLE001
         return True
 
 

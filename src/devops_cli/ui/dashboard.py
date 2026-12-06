@@ -264,7 +264,7 @@ class DashboardApp(App[None]):
         for panel in panels:
             try:
                 panel.apply(snapshot)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 # The fallback carries no data, so rendering it cannot fail the same way:
                 # retaining the payload that just broke the projection would only re-raise.
                 message = f"render failed: {type(exc).__name__}: {exc}"

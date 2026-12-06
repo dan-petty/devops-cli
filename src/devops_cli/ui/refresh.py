@@ -53,7 +53,7 @@ def refresh_domain(state: DashboardState, domain: str) -> DomainSnapshot | None:
         return None
     try:
         data = fetcher()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Dashboard refresh failed for domain %s: %s", domain, exc)
         return state.publish_error(domain, f"{type(exc).__name__}: {exc}")
     else:
