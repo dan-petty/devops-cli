@@ -3927,9 +3927,9 @@ CONST_ROADMAP_ALTERNATIVES_MAINTAINED_DAYS: Final[int] = 365
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384
 # The ADRs of a repository, as the check reads them (#3505, #5049): the directory that holds them,
 # and the most tokens of their titles and options that reach the model with an item.
-# The 37 ADRs in force of this repository hold 10446 tokens of options; the cap keeps at least a 1000-token margin.
+# The 40 ADRs in force of this repository hold 10960 tokens of options; the cap keeps at least a 1000-token margin.
 CONST_ROADMAP_ADR_DIRECTORY: Final[str] = "docs/adr"
-CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 11500
+CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 12000
 # The class of error that the job records for a reply it refused (#2949): a refusal raises no
 # exception, so it has no class of its own.
 CONST_ROADMAP_ALTERNATIVES_REFUSED_ERROR: Final[str] = "RefusedReply"
