@@ -2,12 +2,12 @@
 
 ## Purpose
 
-Shared composite smoke action (`.github/actions/image-smoke/action.yml`) used by both pull-request CI checks and release verification to run `smoke.Dockerfile` stages, container checks, and image size bounds consistently for `service`, `runner`, `mcp-server`, and `uv-seed`.
+Shared composite smoke action (`.github/actions/image-smoke/action.yml`) used by both pull-request CI checks and release verification to run `smoke.Dockerfile` stages, container checks, and image size bounds consistently for `service`, `runner`, and `mcp-server`.
 
 ## Requirements
 
 ### Requirement: Shared smoke action
-`.github/actions/image-smoke/action.yml` SHALL be a composite action that runs the `smoke.Dockerfile` stage and the `docker run` checks of one image, with one case for each of `service`, `runner`, `mcp-server`, and `uv-seed`.
+`.github/actions/image-smoke/action.yml` SHALL be a composite action that runs the `smoke.Dockerfile` stage and the `docker run` checks of one image, with one case for each of `service`, `runner`, and `mcp-server`.
 
 #### Scenario: The action passes actionlint and zizmor
 - **WHEN** `uv run pre-commit run actionlint --hook-stage manual --all-files && uv run pre-commit run zizmor --hook-stage manual --all-files` runs on the branch
