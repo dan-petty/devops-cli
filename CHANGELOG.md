@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.304.2](https://github.com/dan-petty/devops-cli/compare/v0.304.1...v0.304.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* **deps:** skip pydantic-ai 2.79.0 and harness 0.79.0 ([#8842](https://github.com/dan-petty/devops-cli/issues/8842)) ([8b9ddf8](https://github.com/dan-petty/devops-cli/commit/8b9ddf830cc51267b84764b4bb004ed971133a43))
+* **roadmap:** read any MADR 4 record of another repository ([#8829](https://github.com/dan-petty/devops-cli/issues/8829)) ([a124b3d](https://github.com/dan-petty/devops-cli/commit/a124b3d54bc8a19f09c71d7f476685d50743361b))
+
 ## [0.304.1](https://github.com/dan-petty/devops-cli/compare/v0.304.0...v0.304.1) (2026-12-06)
 
 
