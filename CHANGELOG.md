@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.305.0](https://github.com/dan-petty/devops-cli/compare/v0.304.3...v0.305.0) (2026-12-06)
+
+
+### Features
+
+* **adr:** refuse a proposed record with no active change ([#8825](https://github.com/dan-petty/devops-cli/issues/8825)) ([555f55b](https://github.com/dan-petty/devops-cli/commit/555f55b5b2f11bd884cab7ccf2a15041d77e4041))
+
+
+### Bug Fixes
+
+* **deps:** upgrade pydantic-ai to 2.79.0 and fastmcp to 4.2.5 ([#8852](https://github.com/dan-petty/devops-cli/issues/8852)) ([5b39973](https://github.com/dan-petty/devops-cli/commit/5b39973ee3c41dc4cab43297cc737651a54045df))
+
 ## [0.304.3](https://github.com/dan-petty/devops-cli/compare/v0.304.2...v0.304.3) (2026-12-06)
 
 
