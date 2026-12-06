@@ -49,7 +49,7 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol, cast, runtime_checkable
 
 from markdown_it import MarkdownIt
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
 from pydantic import ValidationError as MalformedRecordError
 
 from devops_cli.config.constants import (
@@ -841,6 +841,11 @@ class IssueRecord(BaseModel):
     blocked_by: int = 0
     job_record: JobRecord = Field(default_factory=dict)
     foreign_record: bool = False
+
+    @field_validator("job_record", mode="before")
+    @classmethod
+    def _decode_job_record(cls, value: Any) -> Any:
+        return decode_job_record(value) if isinstance(value, Mapping) else value
 
 
 class IssueComment(BaseModel):

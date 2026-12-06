@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+from typing import Any
 
 from typer.testing import CliRunner
 
@@ -88,3 +89,89 @@ def test_roadmap_group_help_names_pipeline() -> None:
         "plan and implement pipeline" in HELP.roadmap.app,
         "plan and implement pipeline" in result.stdout,
     ) == (0, True, True)
+
+
+def test_explain_cmd_opens_store_with_intake_listing(
+    tmp_path: Any,
+    monkeypatch: Any,
+) -> None:
+    """`explain_cmd` opens the store with `intake_listing()` via `_open_store` (#8449)."""
+    from devops_cli.roadmap.stores import store as roadmap_store
+    from devops_cli.roadmap.stores.listing_snapshot import IncrementalListing, intake_listing
+    from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+    from tests.support.roadmap_github_store import REPO
+
+    seen_listings: list[Any] = []
+    fake = InMemoryRoadmapStore(repo=REPO)
+
+    def _capture_store(repo: str, *, runner: Any = None, listing: Any = None) -> Any:
+        seen_listings.append(listing)
+        return fake
+
+    monkeypatch.setattr(roadmap_store, "get_roadmap_store", _capture_store)
+    monkeypatch.setattr("devops_cli.roadmap.explain.explain_item", lambda *a, **kw: object())
+    monkeypatch.setattr("devops_cli.roadmap.explain.render_explanation", lambda *_: "ok")
+    monkeypatch.setattr("devops_cli.roadmap.run.model_clone", lambda *_: tmp_path)
+
+    roadmap_items.explain_cmd(1, repo=REPO)
+
+    assert len(seen_listings) == 1
+    assert isinstance(seen_listings[0], IncrementalListing)
+    assert seen_listings[0] == intake_listing()
+
+
+def test_open_store_reuses_snapshot_on_second_run(
+    tmp_path: Any,
+    github_api: Any,
+    shared_valkey: Any,
+    monkeypatch: Any,
+) -> None:
+    """A second `_open_store` run with a saved snapshot requests only changed issues (#8449)."""
+    from datetime import UTC, datetime
+
+    import time_machine
+
+    from devops_cli.roadmap.stores import listing_snapshot
+    from devops_cli.roadmap.stores.listing_shared import reset_shared_snapshots
+    from devops_cli.roadmap.stores.listing_snapshot import reset_held_listings
+    from tests.support.fakes.github import github_json
+    from tests.support.gh_process import fresh_quota
+    from tests.support.roadmap_github_store import REPO, issue_payload
+
+    reset_held_listings()
+    reset_shared_snapshots()
+    monkeypatch.setattr(listing_snapshot, "snapshot_root", lambda *_a, **_kw: tmp_path)
+    monkeypatch.setattr(
+        "devops_cli.roadmap.stores.github_store.GitHubRoadmapStore.repository_is_private",
+        lambda *_a, **_kw: True,
+    )
+    with time_machine.travel(datetime(2026, 1, 1, 10, 0, tzinfo=UTC), tick=False):
+        fresh_quota()
+        github_api.route(
+            "GET",
+            f"/repos/{REPO}/issues?state=all&per_page=100",
+            github_json(
+                [
+                    issue_payload(
+                        1,
+                        updated_at="2026-01-01T09:00:00Z",
+                        repository_url=f"https://api.github.com/repos/{REPO}",
+                    )
+                ]
+            ),
+        )
+        _, store1 = roadmap_shared._open_store(REPO)
+        assert [i.number for i in store1.issues()] == [1]
+
+        reset_held_listings()
+        reset_shared_snapshots()
+        github_api.sent.clear()
+        github_api.route(
+            "GET",
+            f"/repos/{REPO}/issues?state=all&sort=updated&direction=desc&since=2026-01-01T08:59:00Z&per_page=100",
+            github_json([]),
+        )
+        _, store2 = roadmap_shared._open_store(REPO)
+        assert [i.number for i in store2.issues()] == [1]
+        assert len(github_api.sent) == 1
+        assert dict(github_api.sent[0].url.params)["since"] == "2026-01-01T08:59:00Z"
