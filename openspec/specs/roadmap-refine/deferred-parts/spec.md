@@ -6,11 +6,15 @@ The parts of an item that a refine proposal defers: the reply key, the filing of
 ## Requirements
 
 ### Requirement: The refine reply can defer a part of the item
-The refine reply SHALL accept the key `deferred`: a list of at most 3 parts, each with a non-empty `title`, `problem`, `why_deferred`, and non-empty `acceptance_criteria` list (`ReplyText`). The key SHALL default to an empty list. The reply SHALL be refused when a part has another key (including `body`), when any required field is empty, or when the list holds more than 3 parts.
+The refine reply SHALL accept the key `deferred`: a list of at most 3 parts, each with a non-empty `title`, `problem`, `why_deferred`, non-empty `acceptance_criteria` list (`ReplyText`), and an optional `repository` in `<owner>/<name>` form (empty means the item repository). The key SHALL default to an empty list. The reply SHALL be refused when a part has another key (including `body`), when any required field is empty, or when the list holds more than 3 parts.
 
 #### Scenario: A reply with two parts
 - **WHEN** a reply gives `deferred` with two parts, each with `title`, `problem`, `why_deferred`, and `acceptance_criteria`
 - **THEN** the proposal holds both parts in order
+
+#### Scenario: A reply with a repository
+- **WHEN** a reply gives a deferred part with `repository` in `<owner>/<name>` form or omitted
+- **THEN** `DeferredPart` validates with the repository or empty string
 
 #### Scenario: A reply with four parts
 - **WHEN** a reply gives `deferred` with four parts
@@ -36,11 +40,15 @@ Refine SHALL decide `is_ready` on the proposal without its deferred parts. `fits
 - **THEN** the next step is `split` and the item is not Ready
 
 ### Requirement: Refine files each deferred part through intake when it sets the item Ready
-When refine plans an item Ready with deferred parts, it SHALL build an intake plan per part with no `source`, and `--confirm` SHALL file the parts before writing the section or status. Each body SHALL hold `Split from #<issue>.`, `## Problem`, `## Why deferred`, and `## Acceptance criteria` headings with dash-prefixed criterion lines. Refine SHALL file no part unless Ready, SHALL set Status and Priority via intake only, and SHALL set no milestone.
+When refine plans an item Ready with deferred parts, it SHALL build an intake plan per part against its target repository, with no `source`, and `--confirm` SHALL file the parts before writing the section or status. Each body SHALL start with the link to the item (`Split from #<issue>.` or `Split from <owner>/<name>#<n>.`), followed by `## Problem`, `## Why deferred`, and `## Acceptance criteria` headings. Refine SHALL file no part unless Ready, and SHALL set no milestone.
 
 #### Scenario: Two parts on a Ready item
-- **WHEN** a round with `--confirm` refines a New item whose proposal is complete and holds two deferred parts, and intake places both
-- **THEN** two issues exist with the part titles, their bodies hold `Split from #<issue>.`, `## Problem`, `## Why deferred`, and `## Acceptance criteria` headings with dash-prefixed criterion lines, and the item is Ready
+- **WHEN** a round with `--confirm` refines a New item whose proposal is complete and holds two own-repository deferred parts, and intake places both
+- **THEN** two issues exist in the item repository with the part titles, their bodies hold `Split from #<issue>.`, `## Problem`, `## Why deferred`, and `## Acceptance criteria` headings with dash-prefixed criterion lines, and the item is Ready
+
+#### Scenario: Cross-repository target in `service.repos`
+- **WHEN** a deferred part names another repository held by `service.repos`
+- **THEN** `plan_intake` and `apply_intake` target that repository, the new issue starts with `Split from <source_repo>#<n>.`, and the item repository receives no issue
 
 #### Scenario: An item that stays New
 - **WHEN** the proposal holds an open question and one deferred part
@@ -51,21 +59,29 @@ When refine plans an item Ready with deferred parts, it SHALL build an intake pl
 - **THEN** the plan holds the intake plan of the part and the store holds no new issue
 
 ### Requirement: A deferred part is linked by a body line, a comment and a record
-Refine SHALL NOT link a deferred part as a sub-issue of the item. After it files the parts, refine SHALL name each new issue number under `### Moved to new items` in its section, SHALL post one event comment that names that part and no issue number, and SHALL record the numbers, comma separated, as `refine.deferred` in the job record.
+Refine SHALL NOT link a deferred part as a sub-issue. It SHALL list own-repo issues as `#<n>` and cross-repo issues as `<owner>/<name>#<n>` under `### Moved to new items`, record `<n>` or `<owner>/<name>#<n>` in `refine.deferred`, and read each target store in `_recorded_deferrals`.
 
 #### Scenario: The links of two parts
-- **WHEN** refine files two parts of item 7 as issues 21 and 22
-- **THEN** the refine section of item 7 holds `### Moved to new items` with `#21, #22`, its one refine comment names neither number, the job record of item 7 holds `refine.deferred` `21,22` and the hash of the new section, and item 7 has no sub-issue
+- **WHEN** refine files two own-repo parts of item 7 as issues 21 and 22
+- **THEN** item 7 holds `#21, #22` under `### Moved to new items`, `refine.deferred` holds `21,22`, and its event comment names neither number
+
+#### Scenario: Cross-repository record and reload
+- **WHEN** refine files a deferred part in `dan-petty/homelab`
+- **THEN** `refine.deferred` holds a `<owner>/<name>#<n>` token and a later round reads it from that repository without filing again
 
 ### Requirement: A part that intake cannot place keeps the item New
-When the intake plan of a deferred part has no placement, or the text of the part is refused as a secret, refine SHALL NOT set the item Ready, SHALL file no part of the item, and SHALL give the item the next step `person` with a detail that names the part.
+When a deferred part names a repository absent from `service.repos`, intake has no placement, or the text looks like a secret, refine SHALL NOT set the item Ready, SHALL file no issue, and SHALL set next step `person` with `refine_deferred_refused` naming the title and repository.
+
+#### Scenario: Unconfigured target repository
+- **WHEN** a deferred part names a repository absent from `service.repos`
+- **THEN** no intake call occurs and the `person` detail names the part title and repository
 
 #### Scenario: Intake skips a part
 - **WHEN** a complete proposal holds a deferred part and the intake model gives no usable proposal for it
 - **THEN** the item stays New, the next step is `person`, its detail names the part title, and no issue is filed
 
 ### Requirement: A deferred part is filed once
-The request to the proposal model SHALL carry `deferred_issues`: the number and title of each issue in the `refine.deferred` record of the item. Refine SHALL drop a deferred part whose title equals, with the white space joined, the title of a recorded issue. When a round files only some parts, refine SHALL record their numbers, SHALL write no section and no status, and SHALL log a warning that names the item.
+The request to the proposal model SHALL carry `deferred_issues`: the number, optional `repository` (for cross-repository parts), and title of each issue in the `refine.deferred` record of the item. Refine SHALL drop a deferred part whose title equals, with the white space joined, the title of a recorded issue in the same target repository. When a round files only some parts, refine SHALL record their references, SHALL write no section and no status, and SHALL log a warning that names the item.
 
 #### Scenario: A part filed in an earlier round
 - **WHEN** the job record holds `refine.deferred` `21` for an item, issue 21 has the title `Decide the storage` and the model defers a part with that title again
