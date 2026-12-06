@@ -67,3 +67,17 @@ The probe pod MUST use an image pinned by digest, and the command MUST refuse an
 #### Scenario: The image names a digest
 - **WHEN** The command builds the pod spec with the default image and with `--image`.
 - **THEN** Each image reference holds the digest marker `@sha256:`, and an `--image` value that holds no digest is refused before any kubectl call.
+
+### Requirement: The forward of a probe ends with terminate, wait and kill
+
+The forward that `forward_service` starts SHALL end when the block ends: the block SHALL send SIGTERM to the forward alone with `terminate`, SHALL wait `DEFAULT_CHILD_STOP_GRACE_SECONDS` for it, and SHALL send SIGKILL with `kill` when it still runs.
+
+#### Scenario: Forward that ends on SIGTERM
+
+- **WHEN** the block ends in a test and the forward ends on SIGTERM
+- **THEN** the forward records `terminate` and `wait`, and no signal goes to a process group
+
+#### Scenario: Forward that ignores SIGTERM
+
+- **WHEN** the block ends in a test and the forward ignores SIGTERM
+- **THEN** the forward records `terminate`, `wait`, `kill` and `wait`
