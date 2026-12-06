@@ -1,18 +1,16 @@
-"""The one registry of the tools of every roadmap job and MCP role (#3244).
+"""The one registry of the tools of every MCP job role (#3244).
 
-Two hosts choose the tools of a model that works on the project: the stage planner and the MCP
-role servers. `TOOLS` names each tool once, with its one-line purpose, its read-only flag and the
-holders that name it. A holder is one table of a host: the toolsets `stage`, `stage-extended` and
-`stage-research`, and the MCP job roles `planning`, `implementation` and `review`.
-`tool_names` gives the names of one holder in table order, and `check_tables` reports each name of
-any table that the registry lacks. The stage tools and the MCP role tables read their names here,
-so a name that leaves the table leaves every host, and a name that joins it joins the hosts that
-its holders name.
+The MCP role servers choose the read-only tools of a model that works on the project. `TOOLS` names
+each tool once, with its one-line purpose, its read-only flag and the holders that name it. A holder
+is one MCP job role: `planning`, `implementation` and `review`. `tool_names` gives the names of
+one holder in table order, and `check_tables` reports each name of any table that the registry
+lacks. The MCP role tables read their names here, so a name that leaves the table leaves every role,
+and a name that joins it joins the roles that its holders name.
 
-The table holds no function: the stage tools are methods of `StageTools`, and the role tools are
-generated from the commands of the CLI, so no single callable exists for each name. The table
-unifies the names, the purposes and the flags. The agent of the implement job takes the tools of
-the harness `Coder` as they are, so the table does not name them.
+The table holds no function: the role tools are generated from the commands of the CLI, so no
+single callable exists for each name. The table unifies the names, the purposes and the flags. The
+agent of the implement job takes the tools of the harness `Coder` as they are, so the table does not
+name them.
 """
 
 from __future__ import annotations
@@ -23,28 +21,17 @@ from typing import Final
 
 from devops_cli.exceptions.validation import ValidationError
 
-HOLDER_STAGE: Final = "stage"
-HOLDER_STAGE_EXTENDED: Final = "stage-extended"
-HOLDER_STAGE_RESEARCH: Final = "stage-research"
 HOLDER_PLANNING: Final = "planning"
 HOLDER_IMPLEMENTATION: Final = "implementation"
 HOLDER_REVIEW: Final = "review"
 
-# The tables that name tools: the three toolsets and the three MCP job roles.
+# The tables that name tools: the three MCP job roles.
 HOLDERS: Final[tuple[str, ...]] = (
-    HOLDER_STAGE,
-    HOLDER_STAGE_EXTENDED,
-    HOLDER_STAGE_RESEARCH,
     HOLDER_PLANNING,
     HOLDER_IMPLEMENTATION,
     HOLDER_REVIEW,
 )
 
-_STAGE: Final[frozenset[str]] = frozenset(
-    {HOLDER_STAGE, HOLDER_STAGE_EXTENDED, HOLDER_STAGE_RESEARCH}
-)
-_STAGE_EXTENDED: Final[frozenset[str]] = frozenset({HOLDER_STAGE_EXTENDED, HOLDER_STAGE_RESEARCH})
-_STAGE_RESEARCH: Final[frozenset[str]] = frozenset({HOLDER_STAGE_RESEARCH})
 _EVERY_JOB_ROLE: Final[frozenset[str]] = frozenset(
     {HOLDER_PLANNING, HOLDER_IMPLEMENTATION, HOLDER_REVIEW}
 )
@@ -69,54 +56,6 @@ def _read(purpose: str, holders: frozenset[str]) -> ToolEntry:
 
 
 TOOLS: Final[dict[str, ToolEntry]] = {
-    # The nine tools of the toolset `stage`, which `stage-extended` also holds (#3037).
-    "list_files": _read("Lists the files and directories under a directory.", _STAGE),
-    "read_file": _read("Reads the numbered lines of a file.", _STAGE),
-    "search_code": _read(
-        "Finds a text in the files of the staged commit and lists each match with its line.",
-        _STAGE,
-    ),
-    "git_log": _read("Lists the newest commits that changed a path of the staged commit.", _STAGE),
-    "git_show": _read("Shows the message and the diff of one commit of the history.", _STAGE),
-    "file_symbols": _read(
-        "Lists the classes, functions and methods of one source file, with their lines.", _STAGE
-    ),
-    "callers": _read("Lists the places that call a function, a method or a class.", _STAGE),
-    "repo_map": _read(
-        "Maps the Python files under a directory, with the names of their top-level symbols.",
-        _STAGE,
-    ),
-    "read_spec": _read("Reads a base spec of the project, or one requirement of it.", _STAGE),
-    # The tool that reads the comments of the item that a job holds, which each stage toolset has
-    # (#6167). It reads no repository and no host.
-    "read_comment": _read(
-        "Reads one comment of the item whole, page by page, or lists every comment.", _STAGE
-    ),
-    # The three tools that `stage-extended` adds (#3238).
-    "references": _read(
-        "Lists every file of the commit that holds a text, with the count of lines in each.",
-        _STAGE_EXTENDED,
-    ),
-    "read_issue": _read(
-        "Reads one issue or pull request of the repository on GitHub.", _STAGE_EXTENDED
-    ),
-    "find_issues": _read(
-        "Lists the open issues and pull requests of the repository that name some words.",
-        _STAGE_EXTENDED,
-    ),
-    "research_lookup": _read(
-        "Answers a question from the research index first, or searches and fetches.",
-        _STAGE_EXTENDED,
-    ),
-    "research_grep": _read(
-        "Finds an exact term or regular expression pattern in the research index.",
-        _STAGE_EXTENDED,
-    ),
-    # The one tool that `stage-research` adds (#3243).
-    "search_web": _read(
-        "Searches the web and returns titles, URLs and cut snippets.",
-        _STAGE_RESEARCH,
-    ),
     # The reads of GitHub, which every job role holds.
     "gh_issue_list": _read(
         "Lists the issues of the repository on GitHub, with their labels and milestone.",
@@ -214,9 +153,6 @@ __all__ = [
     "HOLDER_IMPLEMENTATION",
     "HOLDER_PLANNING",
     "HOLDER_REVIEW",
-    "HOLDER_STAGE",
-    "HOLDER_STAGE_EXTENDED",
-    "HOLDER_STAGE_RESEARCH",
     "TOOLS",
     "ToolEntry",
     "check_tables",
