@@ -49,11 +49,15 @@ _CRITERION = AcceptanceCriterion(
 )
 _STORAGE = DeferredPart(
     title="feat(roadmap): decide the storage",
-    body="The storage needs a decision of the owner. Criterion: the storage is named.",
+    problem="The storage backend is undecided.",
+    why_deferred="The storage needs a decision of the owner.",
+    acceptance_criteria=["The storage backend is named.", "Each option lists its cost."],
 )
 _EXPORT = DeferredPart(
     title="feat(roadmap): export the report",
-    body="The export waits on an upstream release. Ping @someone when it ships.",
+    problem="The export format depends on an upstream API.",
+    why_deferred="The export waits on an upstream release. Ping @someone when it ships.",
+    acceptance_criteria=["Export writes the report."],
 )
 _PROPOSAL = RefinementProposal(
     problem_statement="The item needs a design.",
@@ -225,9 +229,68 @@ def test_deferred_a_reply_with_two_parts_validates_in_order() -> None:
     ("parts", "error_type"),
     [
         pytest.param([_STORAGE.model_dump()] * 4, "too_long", id="four-parts"),
-        pytest.param([{"title": "", "body": "b"}], "string_too_short", id="empty-title"),
-        pytest.param([{"title": "t", "body": ""}], "string_too_short", id="empty-body"),
-        pytest.param([{"title": "t", "body": "b", "extra": 1}], "extra_forbidden", id="other-key"),
+        pytest.param(
+            [
+                {
+                    "title": "",
+                    "problem": "p",
+                    "why_deferred": "w",
+                    "acceptance_criteria": ["c"],
+                }
+            ],
+            "string_too_short",
+            id="empty-title",
+        ),
+        pytest.param(
+            [
+                {
+                    "title": "t",
+                    "problem": "",
+                    "why_deferred": "w",
+                    "acceptance_criteria": ["c"],
+                }
+            ],
+            "string_too_short",
+            id="empty-problem",
+        ),
+        pytest.param(
+            [
+                {
+                    "title": "t",
+                    "problem": "p",
+                    "why_deferred": "",
+                    "acceptance_criteria": ["c"],
+                }
+            ],
+            "string_too_short",
+            id="empty-why",
+        ),
+        pytest.param(
+            [
+                {
+                    "title": "t",
+                    "problem": "p",
+                    "why_deferred": "w",
+                    "acceptance_criteria": [],
+                }
+            ],
+            "too_short",
+            id="empty-criteria",
+        ),
+        pytest.param([{"title": "t", "body": "b"}], "extra_forbidden", id="old-body-key"),
+        pytest.param(
+            [
+                {
+                    "title": "t",
+                    "problem": "p",
+                    "why_deferred": "w",
+                    "acceptance_criteria": ["c"],
+                    "extra": 1,
+                }
+            ],
+            "extra_forbidden",
+            id="other-key",
+        ),
     ],
 )
 def test_deferred_a_reply_with_a_bad_part_fails_validation(
@@ -238,7 +301,66 @@ def test_deferred_a_reply_with_a_bad_part_fails_validation(
             {"problem_statement": "p", "existing_tool": "t", "deferred": parts}
         )
 
-    assert [error["type"] for error in raised.value.errors()] == [error_type]
+    assert error_type in [error["type"] for error in raised.value.errors()]
+
+
+def test_deferred_reply_refuses_legacy_body_key_at_deferred_0_body() -> None:
+    """Refuse `body` on a deferred part as `extra_forbidden` at `deferred.0.body` (#8475)."""
+    with pytest.raises(ValidationError) as raised:
+        RefinementProposal.model_validate(
+            {
+                "problem_statement": "p",
+                "existing_tool": "t",
+                "deferred": [{"title": "t", "body": "b"}],
+            }
+        )
+
+    assert [
+        (err["type"], err["loc"])
+        for err in raised.value.errors()
+        if err["type"] == "extra_forbidden"
+    ] == [("extra_forbidden", ("deferred", 0, "body"))]
+
+
+def test_deferred_candidate_body_has_headings_on_own_lines_with_blank_lines(
+    store: _Store, git_repo: Path
+) -> None:
+    """Each split body starts with `Split from #<n>.` and has headings separated by blank lines (#8475)."""
+    proposal = _PROPOSAL.model_copy(update={"deferred": [_STORAGE]})
+    intake = _Intake()
+
+    plan = _plan(store, git_repo, proposal, intake)
+
+    (refined,) = plan.refined_items
+    body = refined.deferred[0].plan.decisions[0].subject.body
+    lines = body.splitlines()
+    assert lines == [
+        "Split from #1.",
+        "",
+        "## Problem",
+        _STORAGE.problem,
+        "",
+        "## Why deferred",
+        _STORAGE.why_deferred,
+        "",
+        "## Acceptance criteria",
+        f"- {_STORAGE.acceptance_criteria[0]}",
+        f"- {_STORAGE.acceptance_criteria[1]}",
+    ]
+
+
+def test_deferred_prompt_and_guide_name_split_body_fields_and_headings() -> None:
+    """Reply prompt names the three new fields and spec/guide name the headings (#8475)."""
+    reply = Path("src/devops_cli/ai/tasks/roadmap_refine_reply.md").read_text(encoding="utf-8")
+    deferred_bullet = next(line for line in reply.splitlines() if line.startswith("- `deferred`"))
+    guide = Path("docs/roadmap/refine.md").read_text(encoding="utf-8")
+    assert all(
+        f"`{name}`" in deferred_bullet
+        for name in ("problem", "why_deferred", "acceptance_criteria")
+    )
+    assert all(
+        heading in guide for heading in ("## Problem", "## Why deferred", "## Acceptance criteria")
+    )
 
 
 # ── The plan ──────────────────────────────────────────────────────────────────
@@ -312,7 +434,9 @@ def test_deferred_a_part_whose_text_looks_like_a_secret_keeps_the_item_waiting(
 ) -> None:
     secret = DeferredPart(
         title="feat(roadmap): rotate the key",
-        body="The key ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8 must rotate.",
+        problem="The key must rotate.",
+        why_deferred="The key ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8 must rotate.",
+        acceptance_criteria=["The key is rotated."],
     )
     proposal = _PROPOSAL.model_copy(update={"deferred": [secret]})
 

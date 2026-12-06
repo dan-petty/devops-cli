@@ -79,3 +79,7 @@ Exit cost: the commands, their exit codes, `due_jobs` and the Valkey keys stay. 
 - [ADR 0008](0008-argo-workflows-run-the-roadmap-jobs-after-a-measured-go.md) and #1535: the first evaluation and the measured go.
 - [The roadmap jobs](../roadmap/jobs.md): the parts of a unit. [k8s/README.md](../../k8s/README.md#argo-workflows): the fields of controller v4 and the no-op measurement.
 - `k8s/argo-workflows/` of dan-petty/homelab: the chart values, the controller Role and the read-only server account.
+
+## Status History
+
+- 2026-12-06: Fact out of date: the `argo-lint` hook and the admission policy `workflowtemplate-required-fields` check the Argo objects (#8539).
