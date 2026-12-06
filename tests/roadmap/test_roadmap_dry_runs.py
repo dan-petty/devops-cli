@@ -109,14 +109,17 @@ def test_the_explain_dry_run_makes_no_request_and_lists_reads_only(
 
 
 @pytest.mark.parametrize("job", JOBS)
-def test_an_exported_dry_run_with_confirm_is_refused_and_makes_no_request(
+def test_an_exported_dry_run_with_confirm_runs_dry_run_and_makes_no_request(
     no_requests: None, job: str, cli: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`devops` turns an exported dry run into the `--dry-run` flag before the command runs, so
-    the command refuses `--confirm` as a second mode and makes no request."""
+    """An exported dry run wins over `--confirm`: the command runs its dry-run path, makes no
+    request and exits 0 (#8612)."""
     monkeypatch.setenv("DEVOPS_CLI_DRY_RUN", "1")
     result = cli(["roadmap", job, "--repo", REPO, "--confirm"])
-    assert (result.exit_code, "Pass one of" in result.output) == (1, True)
+    assert (result.exit_code, "Dry run: no request was made" in result.output) == (
+        0,
+        True,
+    ), result.output
 
 
 @pytest.mark.parametrize(

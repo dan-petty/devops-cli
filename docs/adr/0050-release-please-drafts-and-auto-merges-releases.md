@@ -61,3 +61,4 @@ Revisit when upgrading the reusable workflow beyond `release-please` `17.6.0` or
 
 - 2026-12-04: Supersedes [ADR 0013](0013-releases-use-release-please-as-it-ships-and-agents-stay-out.md) (#5249).
 - 2026-12-04: Fact out of date: the shared release workflow arms auto-merge on each release pull request, squash commits use `PR_TITLE` and `PR_BODY`, and Application `devops` follows release tags (#6851, #2266, dan-petty/homelab#505).
+- 2026-12-06: Fact out of date: the release workflow builds four container images with no seed image (#8451).

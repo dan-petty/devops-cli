@@ -75,10 +75,6 @@ class RecordingRunner:
         self.ws = ws
         self.exchanges: list[Exchange] = []
 
-    def prepare_cmd(self, cmd: Sequence[str]) -> list[str]:
-        """The command, unchanged."""
-        return list(cmd)
-
     def run(
         self,
         cmd: Sequence[str],
@@ -124,10 +120,6 @@ class RecordingRunner:
                 )
             )
         return done
-
-    async def run_async(self, cmd: Sequence[str], **_: Any) -> subprocess.CompletedProcess[str]:
-        """No scenario starts git asynchronously."""
-        raise NotImplementedError(f"a scenario started {cmd!r} asynchronously")
 
     def spawn_detached(self, cmd: Sequence[str], **_: Any) -> DetachedProcess:
         """No scenario starts git detached."""

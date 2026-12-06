@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import date as calendar_date
 from typing import Final
 
 from markdown_it import MarkdownIt
@@ -15,17 +16,28 @@ SIGNAL_KNOWN_FIELDS: Final[frozenset[str]] = frozenset(
     {"kind", "value", "job", "item", "version", "at", "source"}
 )
 SIGNAL_MAX_LINES: Final[int] = 20
+STUDY_LINE_VERSION: Final[int] = 1
+STUDY_KNOWN_FIELDS: Final[frozenset[str]] = frozenset({"v", "date", "topic", "decision"})
 
 _SIGNAL_OPENER: Final[str] = "<!-- devops-signal "
 _SIGNAL_BLOCK_RE: Final[re.Pattern[str]] = re.compile(
     r"<!--\s*devops-signal\s+(?P<payload>.*?)\s*-->", re.DOTALL
 )
+_STUDY_OPENER: Final[str] = "<!-- devops-study: "
+_STUDY_BLOCK_RE: Final[re.Pattern[str]] = re.compile(
+    r"<!--\s*devops-study:\s*(?P<payload>.*?)\s*-->", re.DOTALL
+)
+_STUDY_DATE_RE: Final[re.Pattern[str]] = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _LINE_BREAK: Final[re.Pattern[str]] = re.compile(r"\r\n|\r|\n")
 _BODY_MARKDOWN: Final[MarkdownIt] = MarkdownIt("commonmark").disable("inline")
 
 
 class SignallinkError(ValueError):
     """Raised when a `devops-signal` comment block breaks schema or line bounds."""
+
+
+class StudyLineError(SignallinkError):
+    """Raised when a `devops-study` comment block breaks schema, types, date, or line bounds."""
 
 
 class SignalLink(BaseModel):
@@ -42,16 +54,27 @@ class SignalLink(BaseModel):
     source: str | None = None
 
 
-def _block_spans(body: str) -> list[str]:
+class StudyLine(BaseModel):
+    """Design-study record stored in a hidden issue comment (#5222)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    v: int = STUDY_LINE_VERSION
+    date: str
+    topic: str
+    decision: str
+
+
+def _block_spans(body: str) -> list[tuple[int, str]]:
     starts = [0, *(found.end() for found in _LINE_BREAK.finditer(body))]
-    blocks: list[str] = []
+    blocks: list[tuple[int, str]] = []
     for token in _BODY_MARKDOWN.parse(body):
         if token.type != "html_block" or token.map is None:
             continue
         first, after = token.map
         start = starts[first]
         end = starts[after] if after < len(starts) else len(body)
-        blocks.append(body[start:end])
+        blocks.append((first + 1, body[start:end]))
     return blocks
 
 
@@ -84,6 +107,48 @@ def _validate_signal_payload(raw: str) -> SignalLink:
     )
 
 
+def _require_non_empty_str(parsed: dict[str, object], key: str, *, line: int) -> str:
+    value = parsed.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise StudyLineError(f"Line {line}: devops-study field `{key}` must be a non-empty string.")
+    return value
+
+
+def _validate_study_payload(raw: str, *, line: int) -> StudyLine:
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise StudyLineError(f"Line {line}: malformed devops-study JSON payload: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise StudyLineError(f"Line {line}: devops-study payload must be a JSON object.")
+    unknown = sorted(set(parsed) - STUDY_KNOWN_FIELDS)
+    if unknown:
+        raise StudyLineError(f"Line {line}: unknown devops-study fields: {', '.join(unknown)}")
+    missing = sorted(STUDY_KNOWN_FIELDS - set(parsed))
+    if missing:
+        raise StudyLineError(f"Line {line}: missing devops-study fields: {', '.join(missing)}")
+    version = parsed.get("v")
+    if isinstance(version, bool) or not isinstance(version, int) or version != STUDY_LINE_VERSION:
+        raise StudyLineError(
+            f"Line {line}: devops-study field `v` must be integer {STUDY_LINE_VERSION}."
+        )
+    raw_date = _require_non_empty_str(parsed, "date", line=line)
+    if _STUDY_DATE_RE.fullmatch(raw_date) is None:
+        raise StudyLineError(f"Line {line}: devops-study field `date` must match YYYY-MM-DD.")
+    try:
+        calendar_date.fromisoformat(raw_date)
+    except ValueError as exc:
+        raise StudyLineError(
+            f"Line {line}: invalid devops-study calendar date `{raw_date}`."
+        ) from exc
+    return StudyLine(
+        v=version,
+        date=raw_date,
+        topic=_require_non_empty_str(parsed, "topic", line=line),
+        decision=_require_non_empty_str(parsed, "decision", line=line),
+    )
+
+
 def format_signal_link(link: SignalLink) -> str:
     """Format `link` as one `<!-- devops-signal {...} -->` hidden HTML comment."""
     payload: dict[str, object] = {"kind": link.kind, "value": link.value}
@@ -94,10 +159,21 @@ def format_signal_link(link: SignalLink) -> str:
     return f"{_SIGNAL_OPENER}{json.dumps(payload, separators=(',', ':'))} -->"
 
 
+def format_study_link(study: StudyLine) -> str:
+    """Format `study` as one `<!-- devops-study: {...} -->` hidden HTML comment."""
+    payload: dict[str, object] = {
+        "v": study.v,
+        "date": study.date,
+        "topic": study.topic,
+        "decision": study.decision,
+    }
+    return f"{_STUDY_OPENER}{json.dumps(payload, separators=(',', ':'))} -->"
+
+
 def parse_signal_links(body: str) -> tuple[SignalLink, ...]:
     """Extract all valid `devops-signal` and `devops-job-grade` links from CommonMark blocks."""
     links: list[SignalLink] = []
-    for block in _block_spans(body):
+    for _, block in _block_spans(body):
         for match in _SIGNAL_BLOCK_RE.finditer(block):
             comment_text = match.group(0)
             if len(comment_text.splitlines()) > SIGNAL_MAX_LINES:
@@ -116,11 +192,32 @@ def parse_signal_links(body: str) -> tuple[SignalLink, ...]:
     return tuple(links)
 
 
+def parse_study_links(body: str) -> tuple[StudyLine, ...]:
+    """Extract all valid `devops-study` records from CommonMark HTML blocks."""
+    studies: list[StudyLine] = []
+    for block_start, block in _block_spans(body):
+        for match in _STUDY_BLOCK_RE.finditer(block):
+            line = block_start + block[: match.start()].count("\n")
+            comment_text = match.group(0)
+            if len(comment_text.splitlines()) > SIGNAL_MAX_LINES:
+                raise StudyLineError(
+                    f"Line {line}: devops-study block exceeds {SIGNAL_MAX_LINES} lines."
+                )
+            studies.append(_validate_study_payload(match.group("payload"), line=line))
+    return tuple(studies)
+
+
 __all__ = [
     "SIGNAL_KNOWN_FIELDS",
     "SIGNAL_MAX_LINES",
+    "STUDY_KNOWN_FIELDS",
+    "STUDY_LINE_VERSION",
     "SignalLink",
     "SignallinkError",
+    "StudyLine",
+    "StudyLineError",
     "format_signal_link",
+    "format_study_link",
     "parse_signal_links",
+    "parse_study_links",
 ]

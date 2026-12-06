@@ -2,6 +2,71 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.303.0](https://github.com/dan-petty/devops-cli/compare/v0.302.0...v0.303.0) (2026-12-06)
+
+
+### Features
+
+* **k8s:** add argo-lint hook and WorkflowTemplate policy ([#8539](https://github.com/dan-petty/devops-cli/issues/8539)) ([#8799](https://github.com/dan-petty/devops-cli/issues/8799)) ([3bc89f2](https://github.com/dan-petty/devops-cli/commit/3bc89f255c6c827739ca0239cfd10709b2cec205))
+
+
+### Bug Fixes
+
+* **adr:** guard moved ADR paths with Status History ([#8473](https://github.com/dan-petty/devops-cli/issues/8473)) ([#8794](https://github.com/dan-petty/devops-cli/issues/8794)) ([83486fa](https://github.com/dan-petty/devops-cli/commit/83486fa2fb770ec96bcc9795f1822bd150dfe454))
+* **docs:** generate exit status table from constants ([#8547](https://github.com/dan-petty/devops-cli/issues/8547)) ([#8804](https://github.com/dan-petty/devops-cli/issues/8804)) ([94cd4ef](https://github.com/dan-petty/devops-cli/commit/94cd4efb9d7e17f627872d019fb2dadccdcd7f64))
+* **github:** document GET retry on failed connect ([#8551](https://github.com/dan-petty/devops-cli/issues/8551)) ([#8806](https://github.com/dan-petty/devops-cli/issues/8806)) ([6a93698](https://github.com/dan-petty/devops-cli/commit/6a9369843367dee3a0c8ba2243fe2ad93b33dc14))
+* **k8s:** remove unused --interval option from pods ([#8561](https://github.com/dan-petty/devops-cli/issues/8561)) ([#8807](https://github.com/dan-petty/devops-cli/issues/8807)) ([ff41283](https://github.com/dan-petty/devops-cli/commit/ff412837741de150992f92ba19613d8a313ed956))
+* **roadmap:** delete the dead function recorded_check_in ([#8434](https://github.com/dan-petty/devops-cli/issues/8434)) ([#8761](https://github.com/dan-petty/devops-cli/issues/8761)) ([2a824e3](https://github.com/dan-petty/devops-cli/commit/2a824e30caefae6396ca365411eb85753f9257b8))
+* **roadmap:** ignore deferred until in adr rejects() ([#8529](https://github.com/dan-petty/devops-cli/issues/8529)) ([#8798](https://github.com/dan-petty/devops-cli/issues/8798)) ([e15ee4f](https://github.com/dan-petty/devops-cli/commit/e15ee4f53f7652183bfde8b8c921f126ff91d564))
+* **roadmap:** render split issue headings in refine ([#8475](https://github.com/dan-petty/devops-cli/issues/8475)) ([#8796](https://github.com/dan-petty/devops-cli/issues/8796)) ([0a0670b](https://github.com/dan-petty/devops-cli/commit/0a0670bca40eef4076da46cec28228a989b0cd66))
+
+
+### Code Refactoring
+
+* **cli:** delete async runner and uv preview glue ([#8521](https://github.com/dan-petty/devops-cli/issues/8521)) ([#8797](https://github.com/dan-petty/devops-cli/issues/8797)) ([fe24937](https://github.com/dan-petty/devops-cli/commit/fe249377ce13c57bacaf96bbdb165edae97d3ece))
+* **github:** keep the token and its reason apart ([#8729](https://github.com/dan-petty/devops-cli/issues/8729)) ([#8818](https://github.com/dan-petty/devops-cli/issues/8818)) ([30c92c6](https://github.com/dan-petty/devops-cli/commit/30c92c658ff8ae6d04109381fc46ce56d14ff49b))
+* **roadmap:** delete the Jev completeness check ([#8474](https://github.com/dan-petty/devops-cli/issues/8474)) ([#8795](https://github.com/dan-petty/devops-cli/issues/8795)) ([212d731](https://github.com/dan-petty/devops-cli/commit/212d731935e8a3de3dd824627c9f42a426af3abe))
+
+## [0.302.0](https://github.com/dan-petty/devops-cli/compare/v0.301.2...v0.302.0) (2026-12-06)
+
+
+### Features
+
+* **infra:** log infra_apply result and node status facts ([#8500](https://github.com/dan-petty/devops-cli/issues/8500)) ([#8820](https://github.com/dan-petty/devops-cli/issues/8820)) ([96c6088](https://github.com/dan-petty/devops-cli/commit/96c60885b19846123f4759f9f49badbfe0e16764))
+
+
+### Bug Fixes
+
+* **ci:** fail a PR on unparseable squash commit message ([#8724](https://github.com/dan-petty/devops-cli/issues/8724)) ([#8817](https://github.com/dan-petty/devops-cli/issues/8817)) ([6450e9c](https://github.com/dan-petty/devops-cli/commit/6450e9ce186e8f6218747696f84256429ff615d4))
+* **cli:** let exported dry-run override --confirm ([#8612](https://github.com/dan-petty/devops-cli/issues/8612)) ([#8813](https://github.com/dan-petty/devops-cli/issues/8813)) ([fdff73f](https://github.com/dan-petty/devops-cli/commit/fdff73f689485615d0063f8009bb5cca1fb2e08a))
+* **cli:** resolve k8s context once in trial start and end ([#8601](https://github.com/dan-petty/devops-cli/issues/8601)) ([#8812](https://github.com/dan-petty/devops-cli/issues/8812)) ([2a9fce5](https://github.com/dan-petty/devops-cli/commit/2a9fce5dec255d60c1b94d01d193a0aef0dad181))
+* **roadmap:** add timeout keyword to premise definition_lines ([#8715](https://github.com/dan-petty/devops-cli/issues/8715)) ([#8816](https://github.com/dan-petty/devops-cli/issues/8816)) ([1fefbcf](https://github.com/dan-petty/devops-cli/commit/1fefbcfb52a9c386b5ec9df1cedb7fe3b3fc3180))
+* **roadmap:** filter inventory tool constants and install lines ([#8427](https://github.com/dan-petty/devops-cli/issues/8427)) ([#8819](https://github.com/dan-petty/devops-cli/issues/8819)) ([79d85f3](https://github.com/dan-petty/devops-cli/commit/79d85f39f9ab217c4b7e513c037583273b9339a4))
+* **roadmap:** keep stage-plan PRs classified as plans ([#8570](https://github.com/dan-petty/devops-cli/issues/8570)) ([#8808](https://github.com/dan-petty/devops-cli/issues/8808)) ([07f2a94](https://github.com/dan-petty/devops-cli/commit/07f2a94e6681369f8ae0d607f3465c632cf8a1c5))
+* **telemetry:** emit JSON job lines with level and time ([#8573](https://github.com/dan-petty/devops-cli/issues/8573)) ([#8809](https://github.com/dan-petty/devops-cli/issues/8809)) ([82b9441](https://github.com/dan-petty/devops-cli/commit/82b9441e6bc12d257ad66187331267cb3f018a95))
+* **tests:** unset shell FORCE_COLOR via pytest-env ([#8584](https://github.com/dan-petty/devops-cli/issues/8584)) ([#8810](https://github.com/dan-petty/devops-cli/issues/8810)) ([399252f](https://github.com/dan-petty/devops-cli/commit/399252fba00fdf6edfbe52ee0847311267d34488))
+
+
+### Code Refactoring
+
+* **cloudflare:** share retry transport and Retry-After ([#8508](https://github.com/dan-petty/devops-cli/issues/8508)) ([#8821](https://github.com/dan-petty/devops-cli/issues/8821)) ([83e652c](https://github.com/dan-petty/devops-cli/commit/83e652cf8695c1c25611d288ee5249fb4e983b33))
+
+## [0.301.2](https://github.com/dan-petty/devops-cli/compare/v0.301.1...v0.301.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* **k8s:** let the grade-check Workflow reach Loki ([78bb16d](https://github.com/dan-petty/devops-cli/commit/78bb16dddbccf2fa4256972facc2b7d26153c1f5))
+* **k8s:** let the grade-check Workflow reach Loki ([#8580](https://github.com/dan-petty/devops-cli/issues/8580)) ([78bb16d](https://github.com/dan-petty/devops-cli/commit/78bb16dddbccf2fa4256972facc2b7d26153c1f5))
+* **roadmap:** inbox owner hint names devops gh with a body file ([#8739](https://github.com/dan-petty/devops-cli/issues/8739)) ([b002f49](https://github.com/dan-petty/devops-cli/commit/b002f4996c9e1afab27eb0efd76ed25197122548))
+* **telemetry:** pool workers and threads keep the trace context ([#8504](https://github.com/dan-petty/devops-cli/issues/8504)) ([#8732](https://github.com/dan-petty/devops-cli/issues/8732)) ([241bf02](https://github.com/dan-petty/devops-cli/commit/241bf02cfb896b557e5739777d079be18f4cc712))
+
+
+### Code Refactoring
+
+* **k8s:** run-job reads its Job and log through the client ([#8507](https://github.com/dan-petty/devops-cli/issues/8507)) ([#8736](https://github.com/dan-petty/devops-cli/issues/8736)) ([bdd222b](https://github.com/dan-petty/devops-cli/commit/bdd222bb78fe850a1ae218566f8d9f74884b747a))
+* **roadmap:** send one Jev decision per call ([#8506](https://github.com/dan-petty/devops-cli/issues/8506)) ([#8733](https://github.com/dan-petty/devops-cli/issues/8733)) ([3461748](https://github.com/dan-petty/devops-cli/commit/3461748dcf7737121140ea128ae0a406a2fc3675))
+
 ## [0.301.1](https://github.com/dan-petty/devops-cli/compare/v0.301.0...v0.301.1) (2026-12-05)
 
 

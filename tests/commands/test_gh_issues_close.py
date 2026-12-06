@@ -115,6 +115,21 @@ def test_reopen_with_comment_and_dry_run(cli: Callable[..., Any], gh_edge: Proce
     assert gh_argv(gh_edge) == [["issue", "reopen", "7", "-c", "Reopening.", "--repo", REPO]]
 
 
+def test_transfer_with_repo_and_dry_run(cli: Callable[..., Any], gh_edge: ProcessFake) -> None:
+    dry = cli("gh", "issue", "transfer", "7", "owner/dest", "-R", REPO, "--dry-run")
+    assert dry.exit_code == 0
+    assert gh_edge.calls == []
+    assert "gh issue transfer 7 owner/dest" in " ".join(dry.output.split())
+
+    gh_edge.answer(
+        ["gh", "issue", "transfer"],
+        ProcessAnswer(stdout="https://github.com/owner/dest/issues/1\n"),
+    )
+    transfer_res = cli("gh", "issue", "transfer", "7", "owner/dest", "-R", REPO)
+    assert transfer_res.exit_code == 0
+    assert gh_argv(gh_edge) == [["issue", "transfer", "7", "owner/dest", "--repo", REPO]]
+
+
 def test_store_already_closed_names_reopen() -> None:
     err = already_closed(7, {})
     assert "devops gh issue reopen 7" in str(err)

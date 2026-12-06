@@ -71,8 +71,8 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`gh_project_list`](#gh_project_list) | `true` | List available GitHub Projects v2 boards for user or organization. |
 | [`gh_project_status`](#gh_project_status) | `true` | Inspect the declarative GitHub Projects v2 template structure and views. |
 | [`gh_rate_limit`](#gh_rate_limit) | `true` | Display GitHub REST and GraphQL API rate limits, quotas, and reset countdowns. |
-| [`gh_run_list`](#gh_run_list) | `true` | List recent workflow runs for the repository or branch. |
-| [`gh_run_view`](#gh_run_view) | `true` | View details and failure logs of a specific workflow run. |
+| [`gh_run_list`](#gh_run_list) | `true` | List recent workflow runs for the repository or branch via gh run list. |
+| [`gh_run_view`](#gh_run_view) | `true` | View details and failure logs of a specific workflow run via gh run view. |
 | [`gh_secret_list`](#gh_secret_list) | `true` | List repository, environment, or organization secrets via gh secret list. |
 | [`gh_status`](#gh_status) | `true` | Show issues, pull requests, and notifications across subscribed repositories via gh status. |
 | [`gh_views_audit`](#gh_views_audit) | `true` | Audit remote project views against standardized template specifications. |
@@ -1163,7 +1163,7 @@ Display GitHub REST and GraphQL API rate limits, quotas, and reset countdowns.
 
 ### `gh_run_list`
 
-List recent workflow runs for the repository or branch.
+List recent workflow runs for the repository or branch via gh run list.
 
 **Annotations:** `readOnlyHint: true`
 
@@ -1171,15 +1171,18 @@ List recent workflow runs for the repository or branch.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `limit` | `integer` | No | `10` | Maximum number of items to return or display. |
+| `limit` | `integer` | No | - | Maximum number of workflow runs to fetch |
 | `branch` | `string` | No | - | Filter by branch |
+| `workflow` | `string` | No | - | Filter by workflow file or name |
+| `status` | `string` | No | - | Filter by execution status |
+| `json_fields` | `string` | No | - | Output JSON with the specified fields. |
+| `jq_expr` | `string` | No | - | Filter JSON output using a jq expression. |
 | `repo` | `string` | No | - | Target repository |
-| `output_format` | `string (table, json)` | No | `table` | Output format type (json, table, yaml, yml). |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `gh_run_view`
 
-View details and failure logs of a specific workflow run.
+View details and failure logs of a specific workflow run via gh run view.
 
 **Annotations:** `readOnlyHint: true`
 
@@ -1191,6 +1194,10 @@ View details and failure logs of a specific workflow run.
 | `log_failed` | `boolean` | No | `False` | Display logs for failed jobs or steps in the workflow run. |
 | `full_log` | `boolean` | No | `False` | Display full execution logs for the workflow run. |
 | `job` | `string` | No | - | Filter workflow run logs to a specific job ID. |
+| `json_fields` | `string` | No | - | Output JSON with the specified fields. |
+| `jq_expr` | `string` | No | - | Filter JSON output using a jq expression. |
+| `attempt` | `integer` | No | - | Attempt number of the workflow run. |
+| `exit_status` | `boolean` | No | `False` | Exit with non-zero status if run failed. |
 | `repo` | `string` | No | - | Target repository |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
@@ -1513,9 +1520,9 @@ Stream runtime security anomaly events from Kubernetes Falco eBPF probes.
 | `namespace` | `string` | No | `falco` | Kubernetes namespace. |
 | `label` | `string` | No | `app.kubernetes.io/name=falco` | Kubernetes label selector filter (e.g. app=frontend). |
 | `severity` | `string` | No | - | Minimum severity filter threshold (Notice, Warning, Error, Critical). |
-| `duration` | `integer` | No | `30` | Observation streaming window duration in seconds. |
-| `tail` | `integer` | No | `100` | Number of historical log lines to stream. |
-| `follow` | `boolean` | No | `False` | Continuously stream live log output. |
+| `duration` | `integer` | No | `30` | Observation window in seconds. It applies only with --follow. |
+| `tail` | `integer` | No | `100` | Number of log lines to read per pod. It applies only without --follow. |
+| `follow` | `boolean` | No | `False` | Wait the window, then read the lines of the window once. Without --follow the command reads the last --tail lines at once. |
 | `simulate` | `boolean` | No | `False` | Generate simulated kernel eBPF security anomalies for testing. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |

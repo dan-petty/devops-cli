@@ -18,23 +18,28 @@ from devops_cli.ai.context_budget import count_tokens
 from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config import constants
 from devops_cli.config.constants import CONST_ROADMAP_REFINE_CONTEXT_MAX_TOKENS
+from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.body_hash import extract_section_and_outside
 from devops_cli.roadmap.refine.refine import (
     AcceptanceCriterion,
     DeferredPart,
     DesignOption,
+    NextStep,
     QuestionAnswer,
     RefinementProposal,
     apply_refine,
     check_ready,
     inspect_checkout,
+    next_step_of,
     plan_refine,
     render_proposal_section,
     validate_proposal,
 )
 from devops_cli.roadmap.stores.store import (
     ItemField,
+    RefineRecordKey,
 )
+from tests.support.fakes.model import ModelFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_refine import (
     CRITERION,
@@ -359,3 +364,103 @@ def test_refine_proposal_caps_context_at_job_constant(
     req = json.loads(client.calls[0][1])
     ctx = req["context"]
     assert count_tokens(ctx) <= CONST_ROADMAP_REFINE_CONTEXT_MAX_TOKENS
+
+
+@pytest.mark.parametrize("split_offs", [[], ["Only one part."]], ids=["zero-parts", "one-part"])
+def test_split_with_fewer_than_two_parts_fails_validation_and_retries(
+    git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake, split_offs: list[str]
+) -> None:
+    """An empty or single-part split refuses validation and chat_structured retries (#8459)."""
+    with pytest.raises(ValidationError, match="split_offs"):
+        RefinementProposal(
+            problem_statement="Too big for one PR.",
+            existing_tool=NO_OPEN_TOOL,
+            fits_one_pr=False,
+            split_offs=split_offs,
+        )
+
+    store.seed_visibility(is_private=True)
+    num = store.seed_issue("Split item", body="Body", fields=PLACED)
+    store.set_field(require_item(store, num), ItemField.STATUS, "New")
+
+    bad_reply = json.dumps(
+        {
+            "problem_statement": "Too big for one PR.",
+            "acceptance_criteria": [CRITERION_JSON],
+            "existing_tool": NO_OPEN_TOOL,
+            "fits_one_pr": False,
+            "split_offs": split_offs,
+        }
+    )
+    good_reply = json.dumps(
+        {
+            "problem_statement": "Too big for one PR.",
+            "acceptance_criteria": [CRITERION_JSON],
+            "existing_tool": NO_OPEN_TOOL,
+            "fits_one_pr": False,
+            "split_offs": ["Part one.", "Part two."],
+        }
+    )
+    model_fake.answer(bad_reply, good_reply)
+
+    plan = plan_refine(
+        store,
+        repo=REPO,
+        source=git_repo,
+        item_number=num,
+        model=model_fake.checking_replies(),
+    )
+    apply_refine(store, plan)
+
+    assert len(model_fake.sent) == 2
+    assert plan.refined_items[0].next_step is NextStep.SPLIT
+
+    # If both attempts stay invalid, no record gets `refine.next_step: split`.
+    store2 = InMemoryRoadmapStore(repo=REPO, is_private=True)
+    num2 = store2.seed_issue("Still empty split", body="Body", fields=PLACED)
+    store2.set_field(require_item(store2, num2), ItemField.STATUS, "New")
+    fake2 = ModelFake()
+    fake2.answer(bad_reply)
+    failed_plan = plan_refine(
+        store2,
+        repo=REPO,
+        source=git_repo,
+        item_number=num2,
+        model=fake2.checking_replies(),
+    )
+    apply_refine(store2, failed_plan)
+    assert len(failed_plan.failed_items) == 1
+    assert require_item(store2, num2).job_record.get(RefineRecordKey.NEXT_STEP) != "split"
+
+
+def test_two_part_split_keeps_split_step_and_fit_shows_real_count() -> None:
+    proposal = RefinementProposal(
+        problem_statement="Too big for one PR.",
+        existing_tool=NO_OPEN_TOOL,
+        fits_one_pr=False,
+        split_offs=["Part one.", "Part two."],
+    )
+    step, details, _ = next_step_of(proposal, [], (), is_ready=False)
+    assert (step, details) == (NextStep.SPLIT, ("Part one.", "Part two."))
+
+    empty_fit = proposal.model_copy(update={"split_offs": []})
+    rendered = render_proposal_section(empty_fit, [], "abc123", set())
+    assert "Needs splitting into 0 items:" in rendered
+
+
+def test_split_prompt_docs_messages_and_spec_cover_minimum_and_refresh() -> None:
+    reply_prompt = load_task_prompt("roadmap_refine_reply.md")
+    assert "at least 2 lines" in reply_prompt
+
+    refine_doc = Path("docs/roadmap/refine.md").read_text(encoding="utf-8")
+    split_event = MESSAGES.roadmap.refine_event_steps["split"]
+    split_inbox = MESSAGES.roadmap.inbox_clears["split"]
+
+    for text in (refine_doc, split_event, split_inbox):
+        assert "devops roadmap refine --item" in text
+        assert "--confirm" in text
+        assert "fits_one_pr" in text
+
+    spec_text = Path("openspec/specs/roadmap-refine/proposal/spec.md").read_text(encoding="utf-8")
+    assert "split_offs" in spec_text
+    assert "fewer than 2" in spec_text

@@ -35,7 +35,7 @@ devops infra onboard [OPTIONS] <repo>
 
 ## `devops infra status`
 
-**Show each inventory host of an infra repo with the state of its Kubernetes node: Ready, cordoned, kernel, kubelet, memory capacity and allocatable memory, and GPUs. The hosts come from the head of the default branch at origin, and the nodes from the kube context of the entry. With --ping, also check SSH to each host in service and whether it waits for a reboot.**
+**Show each inventory host of an infra repo with the state of its Kubernetes node: Ready, cordoned, kernel, kubelet, memory capacity and allocatable memory, GPUs, CPU capacity and allocatable CPU, containerd version, GPU product, total VRAM, GPU architecture, and runtime handlers. The hosts come from the head of the default branch at origin, and the nodes from the kube context of the entry. With --ping, also check SSH to each host in service and whether it waits for a reboot.**
 
 ```bash
 devops infra status [OPTIONS] <repo>

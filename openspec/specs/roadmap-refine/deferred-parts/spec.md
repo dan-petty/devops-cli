@@ -6,15 +6,19 @@ The parts of an item that a refine proposal defers: the reply key, the filing of
 ## Requirements
 
 ### Requirement: The refine reply can defer a part of the item
-The refine reply SHALL accept the key `deferred`: a list of at most 3 parts, each with a non-empty `title` and a non-empty `body`. The key SHALL default to an empty list. The reply SHALL be refused when a part has another key, when a part has an empty `title` or `body`, or when the list holds more than 3 parts.
+The refine reply SHALL accept the key `deferred`: a list of at most 3 parts, each with a non-empty `title`, `problem`, `why_deferred`, and non-empty `acceptance_criteria` list (`ReplyText`). The key SHALL default to an empty list. The reply SHALL be refused when a part has another key (including `body`), when any required field is empty, or when the list holds more than 3 parts.
 
 #### Scenario: A reply with two parts
-- **WHEN** a reply gives `deferred` with two parts, each with a title and a body
+- **WHEN** a reply gives `deferred` with two parts, each with `title`, `problem`, `why_deferred`, and `acceptance_criteria`
 - **THEN** the proposal holds both parts in order
 
 #### Scenario: A reply with four parts
 - **WHEN** a reply gives `deferred` with four parts
 - **THEN** the reply fails validation
+
+#### Scenario: A reply with the legacy body key
+- **WHEN** a reply gives a deferred part holding `title` and `body`
+- **THEN** validation fails with `extra_forbidden` at `deferred.0.body`
 
 #### Scenario: A reply without the key
 - **WHEN** a reply gives no `deferred`
@@ -32,11 +36,11 @@ Refine SHALL decide `is_ready` on the proposal without its deferred parts. `fits
 - **THEN** the next step is `split` and the item is not Ready
 
 ### Requirement: Refine files each deferred part through intake when it sets the item Ready
-When refine plans an item Ready with deferred parts, it SHALL make one intake plan for each part, with a candidate that has no `source`, and `--confirm` SHALL file the parts through intake before refine writes the section or the status. The body of each new issue SHALL start with `Split from #<issue>.`. Refine SHALL file no part for an item that is not Ready. Refine SHALL set the Status of a new issue and its Priority through intake only, and SHALL set no milestone.
+When refine plans an item Ready with deferred parts, it SHALL build an intake plan per part with no `source`, and `--confirm` SHALL file the parts before writing the section or status. Each body SHALL hold `Split from #<issue>.`, `## Problem`, `## Why deferred`, and `## Acceptance criteria` headings with dash-prefixed criterion lines. Refine SHALL file no part unless Ready, SHALL set Status and Priority via intake only, and SHALL set no milestone.
 
 #### Scenario: Two parts on a Ready item
 - **WHEN** a round with `--confirm` refines a New item whose proposal is complete and holds two deferred parts, and intake places both
-- **THEN** two issues exist with the part titles, their bodies start with `Split from #<issue>.`, and the item is Ready
+- **THEN** two issues exist with the part titles, their bodies hold `Split from #<issue>.`, `## Problem`, `## Why deferred`, and `## Acceptance criteria` headings with dash-prefixed criterion lines, and the item is Ready
 
 #### Scenario: An item that stays New
 - **WHEN** the proposal holds an open question and one deferred part

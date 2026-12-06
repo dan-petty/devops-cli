@@ -32,6 +32,7 @@ def _saved(path: Path) -> list[tuple[str, str | None, str | None]]:
 
 
 def test_a_verdict_is_a_person_label_on_the_session_files_alone(
+    person_caller: None,
     cli: Callable[..., Any],
     tmp_path: Path,
     isolate_data_dir: Path,
@@ -39,6 +40,7 @@ def test_a_verdict_is_a_person_label_on_the_session_files_alone(
 ) -> None:
     """An INVALIDATED verdict marks the finding in findings.json and candidates.json as a
     person's, leaves review.md as it was, and writes no catalog or ledger anywhere."""
+    del person_caller
     session = write_review_session(
         isolate_data_dir / "reviews" / "20261009-090000",
         generated_at="2026-10-09T09:00:00+00:00",

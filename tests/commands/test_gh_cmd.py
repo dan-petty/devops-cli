@@ -734,15 +734,15 @@ def test_gh_rate_limit_invalid_format(gh_edge: ProcessFake) -> None:
 
 
 def test_gh_runs_list_json(gh_edge: ProcessFake) -> None:
-    """devops gh run list --format json outputs serialized json list."""
+    """devops gh run list --json forwards gh JSON fields and prints gh stdout."""
     mock_runs = json.dumps([{"databaseId": 1234, "name": "CI", "status": "completed"}])
-    answer_origin(gh_edge, "owner/repo")
     gh_edge.answer(["gh", "run", "list"], ProcessAnswer(stdout=mock_runs))
-    result = runner.invoke(app, ["run", "list", "--format", "json"])
+    result = runner.invoke(app, ["run", "list", "--json", "databaseId,name,status"])
     assert result.exit_code == 0
     parsed = json.loads(result.output)
     assert len(parsed) == 1
     assert parsed[0]["databaseId"] == 1234
+    assert gh_argv(gh_edge) == [["run", "list", "--json", "databaseId,name,status"]]
 
 
 def test_gh_runs_list_options(gh_edge: ProcessFake) -> None:
@@ -771,6 +771,106 @@ def test_gh_runs_view_full_log_and_job(gh_edge: ProcessFake) -> None:
     assert "build" in cmd
     assert "--repo" in cmd
     assert "custom/repo" in cmd
+
+
+def test_gh_run_list_passes_gh_flags_dry_run_and_forwards_exit_code(gh_edge: ProcessFake) -> None:
+    """`devops gh run list` forwards real gh filter/JSON flags unchanged and preserves gh output
+    and exit code while rejecting removed `-n` and `-f/--format` (#8468)."""
+    dry = runner.invoke(
+        app,
+        [
+            "run",
+            "list",
+            "-L",
+            "5",
+            "-w",
+            "ci.yml",
+            "-s",
+            "failure",
+            "--json",
+            "databaseId,status",
+            "--jq",
+            ".[0].status",
+            "--dry-run",
+        ],
+    )
+    assert dry.exit_code == 0, dry.output
+    assert gh_edge.calls == []
+    dry_text = " ".join(dry.output.split())
+    for expected in (
+        "gh run list",
+        "--limit 5",
+        "--workflow ci.yml",
+        "--status failure",
+        "--json databaseId,status",
+        "--jq '.[0].status'",
+    ):
+        assert expected in dry_text
+
+    gh_edge.answer(["gh", "run", "list"], ProcessAnswer(returncode=3, stdout="[]\n"))
+    live = runner.invoke(app, ["run", "list", "-L", "5"])
+    assert (live.exit_code, live.output, gh_argv(gh_edge)) == (
+        3,
+        "[]\n",
+        [["run", "list", "--limit", "5"]],
+    )
+
+    assert runner.invoke(app, ["run", "list", "-n", "5"]).exit_code == 2
+    assert runner.invoke(app, ["run", "list", "-f", "json"]).exit_code == 2
+
+
+def test_gh_run_view_accepts_json_jq_attempt_and_exit_status(gh_edge: ProcessFake) -> None:
+    """`devops gh run view` supports `--json`, `-q/--jq`, `-a/--attempt`, and `--exit-status` (#8468)."""
+    dry = runner.invoke(
+        app,
+        ["run", "view", "1", "--json", "status", "--attempt", "2", "--exit-status", "--dry-run"],
+    )
+    assert dry.exit_code == 0, dry.output
+    assert gh_edge.calls == []
+    dry_text = " ".join(dry.output.split())
+    for expected in ("gh run view 1", "--json status", "--attempt 2", "--exit-status"):
+        assert expected in dry_text
+
+    gh_edge.answer(["gh", "run", "view"], ProcessAnswer(stdout='"completed"\n'))
+    live = runner.invoke(app, ["run", "view", "1", "--json", "status", "-q", ".status"])
+    assert (live.exit_code, live.output, gh_argv(gh_edge)) == (
+        0,
+        '"completed"\n',
+        [["run", "view", "1", "--json", "status", "--jq", ".status"]],
+    )
+
+
+def test_gh_run_download_forwards_options_and_dry_run(gh_edge: ProcessFake) -> None:
+    """`devops gh run download` forwards `-n/--name`, `-p/--pattern`, and `-D/--dir` (#8468)."""
+    dry = runner.invoke(
+        app, ["run", "download", "1", "-n", "artifact", "-p", "*.log", "-D", "out", "--dry-run"]
+    )
+    assert dry.exit_code == 0, dry.output
+    assert gh_edge.calls == []
+    dry_text = " ".join(dry.output.split())
+    for expected in ("gh run download 1", "--name artifact", "--pattern '*.log'", "--dir out"):
+        assert expected in dry_text
+
+    gh_edge.answer(["gh", "run", "download"], ProcessAnswer(stdout=""))
+    live = runner.invoke(
+        app, ["run", "download", "1", "-n", "artifact", "-p", "*.log", "-D", "out", "-R", "o/r"]
+    )
+    assert live.exit_code == 0
+    assert gh_argv(gh_edge) == [
+        [
+            "run",
+            "download",
+            "1",
+            "--name",
+            "artifact",
+            "--pattern",
+            "*.log",
+            "--dir",
+            "out",
+            "--repo",
+            "o/r",
+        ]
+    ]
 
 
 def test_gh_api_basic(gh_edge: ProcessFake) -> None:

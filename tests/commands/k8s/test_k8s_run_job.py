@@ -86,6 +86,27 @@ def test_the_job_equals_the_template_but_for_args_name_and_label() -> None:
     )
 
 
+def test_two_run_jobs_carry_distinct_instance_ids(cluster_jobs: JobCluster) -> None:
+    """Two Jobs started by `devops k8s run-job` each set `OTEL_RESOURCE_ATTRIBUTES` to
+    `service.instance.id=<job-name>`, so concurrent Jobs keep separate metric streams (#8463)."""
+    first = _run("--", "--version")
+    second = _run("--", "--version")
+
+    assert (first.exit_code, second.exit_code, len(cluster_jobs.created)) == (0, 0, 2)
+    entries = [
+        next(
+            entry
+            for entry in job["spec"]["template"]["spec"]["containers"][0]["env"]
+            if entry["name"] == "OTEL_RESOURCE_ATTRIBUTES"
+        )
+        for job in cluster_jobs.created
+    ]
+    assert [("valueFrom" in entry, entry.get("value")) for entry in entries] == [
+        (False, f"service.instance.id={job['metadata']['name']}") for job in cluster_jobs.created
+    ]
+    assert entries[0]["value"] != entries[1]["value"]
+
+
 def test_a_template_without_the_devops_cli_container_is_refused() -> None:
     broken = copy.deepcopy(CRONJOB)
     broken["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]["name"] = "other"

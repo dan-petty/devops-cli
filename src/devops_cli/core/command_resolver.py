@@ -23,7 +23,7 @@ from enum import Enum, StrEnum
 from functools import cache
 from importlib import import_module
 from types import UnionType
-from typing import Any, Literal, Union, get_args, get_origin
+from typing import Any, Final, Literal, Union, get_args, get_origin
 
 import typer
 from pydantic import BaseModel, ConfigDict
@@ -470,10 +470,32 @@ def _command_declares_dry_run(cmd: Any) -> bool:
     )
 
 
+_MODE_FLAGS: Final[frozenset[str]] = frozenset({"--dry-run", "--plan", "--confirm"})
+
+
+def _has_active_mode_flag(leaf_cmd: Any, leaf_ctx: Any) -> bool:
+    """Whether parsed options already include `--dry-run`, `--plan`, or `--confirm`."""
+    for param in getattr(leaf_cmd, "params", ()):
+        opts = getattr(param, "opts", ())
+        if any(opt in _MODE_FLAGS for opt in opts) and bool(leaf_ctx.params.get(param.name)):
+            return True
+    return False
+
+
 def _build_forwarded_args(
-    initial_tokens: list[str], consumed: int, is_root_level: bool
+    initial_tokens: list[str],
+    consumed: int,
+    is_root_level: bool,
+    *,
+    has_mode_flag: bool | None = None,
 ) -> list[str]:
-    """Insert --dry-run directly after the command path in tokens."""
+    """Insert --dry-run after the command path unless a mode flag is already present (#8612)."""
+    if has_mode_flag is None:
+        tail = initial_tokens[consumed:]
+        own_tail = tail[: tail.index("--")] if "--" in tail else tail
+        has_mode_flag = any(token in _MODE_FLAGS for token in own_tail)
+    if has_mode_flag:
+        return initial_tokens[1:] if is_root_level else list(initial_tokens)
     inserted = [*initial_tokens[:consumed], "--dry-run", *initial_tokens[consumed:]]
     return inserted[1:] if is_root_level else inserted
 
@@ -555,4 +577,9 @@ def resolve_proxy_dry_run(
     if bool(leaf_ctx.params.get("dry_run", False)):
         return True, list(args)
 
-    return True, _build_forwarded_args(initial_tokens, consumed, is_root_level)
+    return True, _build_forwarded_args(
+        initial_tokens,
+        consumed,
+        is_root_level,
+        has_mode_flag=_has_active_mode_flag(leaf_cmd, leaf_ctx),
+    )

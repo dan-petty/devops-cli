@@ -734,7 +734,7 @@ def test_never_wrapped_is_read_at_call_time(
     assert before.rows[0].proposal_class == ProposalClass.PASSTHROUGH_CANDIDATE
 
     monkeypatch.setattr(
-        passthrough, "NEVER_WRAPPED", frozenset({*passthrough.NEVER_WRAPPED, "run list"})
+        passthrough, "NEVER_WRAPPED", frozenset({*passthrough.NEVER_WRAPPED, "run"})
     )
 
     report = build_usage_error_report(since=_WINDOW_SINCE, until=_WINDOW_UNTIL)

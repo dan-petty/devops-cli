@@ -584,3 +584,35 @@ def test_a_save_makes_no_text_of_the_json_and_the_file_loads_back(tmp_path: Path
     size = store.path(REPO).stat().st_size
     assert size > 2_000_000
     assert (peak < 3 * size, store.load(REPO) == snapshot) == (True, True), (peak, size)
+
+
+def test_local_snapshot_discards_unknown_job_record_key(tmp_path: Path) -> None:
+    """A saved snapshot holding a removed `job_record` key such as `stage.restage` loads and
+    drops the unknown key while keeping known keys (#8449)."""
+    import json
+
+    from devops_cli.roadmap.stores.store import RefineRecordKey
+
+    payload = {
+        "repo": REPO,
+        "schema_key": LISTING_SCHEMA_KEY,
+        "full_at": STARTED.isoformat(),
+        "watermark": STARTED.isoformat(),
+        "issues": [
+            {
+                "number": 1,
+                "title": "t",
+                "url": "https://example.com/1",
+                "job_record": {"stage.restage": "{}", "refine.next_step": "ready"},
+            }
+        ],
+    }
+    store = FileSnapshotStore(tmp_path)
+    path = store.path(REPO)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    loaded = store.load(REPO)
+
+    assert loaded is not None
+    assert loaded.issues[0].job_record == {RefineRecordKey.NEXT_STEP: "ready"}

@@ -141,7 +141,7 @@ jobs:
       && github.event.pull_request.head.repo.full_name == github.repository)
     permissions:
       contents: read
-    uses: dan-petty/github-workflows/.github/workflows/lint.yml@cbc396e848f03d0aa728a447d3f41d634d13ad97 # v0.8.18
+    uses: dan-petty/github-workflows/.github/workflows/lint.yml@fb53bcf67db31b03d4a22158972f8b9e52e84c47 # v0.8.19
 
   # The test row runs in six shards on six runners (#3050, #7550). On one runner the suite took 355 s
   # to 528 s for the same tests, depending on the speed of the runner that GitHub gave: more than
@@ -630,14 +630,6 @@ jobs:
             no-cache-filter = ["mcp-server"]
             cache-from = ["type=registry,ref=ghcr.io/${REPOSITORY}/mcp-server:buildcache"]
           }
-
-          target "uv-seed" {
-            context = "."
-            dockerfile = "Dockerfile"
-            target = "uv-seed"
-            tags = ["devops-cli-uv-seed:local"]
-            cache-from = ["type=registry,ref=ghcr.io/${REPOSITORY}/uv-seed:buildcache"]
-          }
           EOF
 
       - name: Build and Load Runner and MCP Server Images
@@ -650,7 +642,6 @@ jobs:
           targets: |
             runner
             mcp-server
-            uv-seed
           load: true
           push: false
 
@@ -661,7 +652,7 @@ jobs:
           target: mcp-server
           image-ref: devops-cli-mcp-server:local
 
-      # The three scans run in the background: each one overlaps the steps after it (#7236). A
+      # The two scans run in the background: each one overlaps the steps after it (#7236). A
       # failed gate scan fails the job at the wait step at the end of the job.
       - name: Scan MCP Server Image for Vulnerabilities
         id: scan_mcp_server
@@ -693,24 +684,6 @@ jobs:
           # binaries go to code scanning and stop no build (SECURITY.md, Dedicated Development
           # Resources and Sandboxes). The Service and MCP server scans keep the gate.
           exit-code: "0"
-
-      - name: Run UV Seed Image Smoke Checks
-        if: steps.image_changes.outputs.changed == 'true'
-        uses: ./.github/actions/image-smoke
-        with:
-          target: uv-seed
-          image-ref: devops-cli-uv-seed:local
-          runner-image-ref: devops-cli-runner:local
-
-      - name: Scan UV Seed Image for Vulnerabilities
-        id: scan_uv_seed
-        background: true
-        if: steps.image_changes.outputs.changed == 'true'
-        timeout-minutes: 4
-        uses: ./.github/actions/image-scan
-        with:
-          image-ref: devops-cli-uv-seed:local
-          category: trivy-image-uv-seed
 
       - name: Wait for the Image Scans
         wait-all:

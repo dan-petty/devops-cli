@@ -30,7 +30,9 @@ from devops_cli.roadmap.project_review.readers import (
     read_loki,
     read_prometheus,
     read_runs,
+    study_lines,
 )
+from devops_cli.roadmap.signal_link import StudyLine, format_study_link
 from devops_cli.roadmap.stores.listing_snapshot import (
     LISTING_SCHEMA_KEY,
     FileSnapshotStore,
@@ -816,3 +818,56 @@ def test_prometheus_and_loki_are_read_at_the_end_of_the_window(
         ("/loki/api/v1/query", "2026-11-11T14:51:23Z"),
     ]
     assert (reads.counts["prometheus"], reads.counts["loki"]) == (1, 1)
+
+
+def test_study_lines_reads_listing_snapshot_with_zero_github_requests(
+    web: WebFake,
+) -> None:
+    """`study_lines` reads `devops-study` records from `ListingSnapshot` with no GitHub call (#5222)."""
+
+    def fail_on_request(request: httpx2.Request) -> httpx2.Response:
+        raise AssertionError(f"Unexpected HTTP request during study_lines: {request.url}")
+
+    web.serve(fail_on_request)
+    first_study = StudyLine(
+        v=1,
+        date="2026-11-12",
+        topic="snapshot reader",
+        decision="hidden line",
+    )
+    second_study = StudyLine(
+        v=1,
+        date="2026-11-13",
+        topic="review cache",
+        decision="reuse listing",
+    )
+    snapshot = ListingSnapshot(
+        repo=REPO,
+        schema_key=LISTING_SCHEMA_KEY,
+        full_at=END,
+        watermark=END,
+        issues=(
+            IssueRecord(
+                number=10,
+                title="First study item",
+                url=f"https://github.com/{REPO}/issues/10",
+                body=f"Summary.\n\n{format_study_link(first_study)}\n",
+            ),
+            IssueRecord(
+                number=11,
+                title="Plain item without study",
+                url=f"https://github.com/{REPO}/issues/11",
+                body="No study marker here.\n",
+            ),
+            IssueRecord(
+                number=12,
+                title="Pull request ignored",
+                url=f"https://github.com/{REPO}/pull/12",
+                pull_request=True,
+                body=f"{format_study_link(second_study)}\n",
+            ),
+        ),
+    )
+
+    assert study_lines(snapshot) == {10: (first_study,)}
+    assert web.sent == []

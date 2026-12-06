@@ -33,10 +33,7 @@ from devops_cli.roadmap.job_result import LINE_PREFIX
 from devops_cli.roadmap.planned import PlannedChanges
 from devops_cli.roadmap.stage import stage_job
 from devops_cli.roadmap.stage.stage import parse_filters, select_stageable
-from devops_cli.roadmap.stage.stage_job import (
-    job_time_budget,
-    recorded_check_in,
-)
+from devops_cli.roadmap.stage.stage_job import job_time_budget
 from devops_cli.roadmap.stage.stage_left_out import LeftOutKind
 from devops_cli.roadmap.stage.stage_rejected import RejectedPlan
 from devops_cli.roadmap.stores.store import StageRecordKey
@@ -278,7 +275,12 @@ class CheckInAtLine(logging.Handler):
             return
         fields = dict(field.split("=", 1) for field in message.removeprefix(LINE_PREFIX).split())
         item = self.store.item(self.number)
-        self.lines.append((fields["result"], item is not None and bool(recorded_check_in(item))))
+        self.lines.append(
+            (
+                fields["result"],
+                item is not None and bool(item.job_record.get(StageRecordKey.JOB_RESULT)),
+            )
+        )
 
 
 @pytest.fixture
