@@ -51,14 +51,58 @@ def short_digest(digest: str) -> str:
     return f"{algorithm}:{value[:12]}" if value else digest
 
 
+@dataclass(frozen=True)
+class KustomizeImageSpec:
+    """One parsed `kustomize.images` override entry (`[<name>=]<newName>[:<newTag>][@<digest>]`)."""
+
+    name: str
+    new_name: str
+    new_tag: str
+    digest: str
+
+    @property
+    def reference(self) -> str:
+        """The target image name and optional tag before any `@digest`."""
+        return f"{self.new_name}:{self.new_tag}" if self.new_tag else self.new_name
+
+    def to_kustomize_dict(self) -> dict[str, str]:
+        """The `images` entry dictionary for a `kustomization.yaml` file."""
+        spec: dict[str, str] = {"name": self.name}
+        if self.new_name and self.new_name != self.name:
+            spec["newName"] = self.new_name
+        if self.new_tag:
+            spec["newTag"] = self.new_tag
+        if self.digest:
+            spec["digest"] = self.digest
+        return spec
+
+
+def parse_kustomize_image(entry: str) -> KustomizeImageSpec:
+    """Parse a kustomize image override string `[<name>=]<new name>[:<tag>][@<digest>]`."""
+    lhs, sep, rhs = entry.partition("=")
+    override = rhs if sep else lhs
+    reference, _, digest = override.partition("@")
+    repo_prefix, slash, tail = reference.rpartition("/")
+    if ":" in tail:
+        tag_name, _, tag = tail.partition(":")
+        new_name = f"{repo_prefix}{slash}{tag_name}" if slash else tag_name
+    else:
+        new_name, tag = reference, ""
+    return KustomizeImageSpec(
+        name=lhs if sep else new_name,
+        new_name=new_name,
+        new_tag=tag,
+        digest=digest,
+    )
+
+
 def _pin(entry: str) -> ImagePin | None:
     # A kustomize image override is `[<name>=]<new name>[:<tag>][@<digest>]`, and a tag is in the
     # last path component, after its `:`.
-    override = entry.rpartition("=")[2]
-    reference, _, digest = override.partition("@")
-    if not digest or ":" not in reference.rpartition("/")[2]:
+    spec = parse_kustomize_image(entry)
+    if not spec.digest or not spec.new_tag:
         return None
-    return ImagePin(image=reference, digest=digest)
+    return ImagePin(image=spec.reference, digest=spec.digest)
 
 
 def kustomize_image_pins(application: Mapping[str, Any]) -> list[ImagePin]:

@@ -88,3 +88,51 @@ def test_a_path_out_of_the_folder_of_its_repository_is_not_built(
         "../outside" in caught.value.message,
         [call.argv for call in process_fake.calls if call.argv[-1].endswith("outside")],
     ) == (True, [])
+
+
+def test_render_path_source_applies_kustomize_images(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """`render_path_source` passes a temporary overlay with `images` to `kubectl kustomize` (#8543)."""
+    from typing import Any
+
+    import yaml
+
+    recorded_argv: list[tuple[str, ...]] = []
+    recorded_kustomization: list[dict[str, Any]] = []
+
+    def _capture_kustomize(call: ProcessCall) -> ProcessAnswer:
+        kustomization = yaml.safe_load(
+            (Path(call.argv[2]) / "kustomization.yaml").read_text(encoding="utf-8")
+        )
+        recorded_argv.append(call.argv)
+        recorded_kustomization.append(kustomization)
+        return ProcessAnswer(stdout="built: overlay\n")
+
+    process_fake.answer(("kubectl", "kustomize"), _capture_kustomize)
+    repo = _local_repo(tmp_path)
+    trees = SourceTrees(repo, _ORIGIN, tmp_path / "work")
+    digest = "sha256:" + "a" * 64
+
+    result = render_path_source(
+        trees,
+        {
+            "repoURL": _ORIGIN,
+            "path": "k8s/web",
+            "kustomize": {"images": [f"example.com/app=example.com/app:v1@{digest}"]},
+        },
+    )
+
+    assert (
+        result,
+        recorded_argv[0][0:2],
+        recorded_argv[0][3:],
+        len(recorded_kustomization[0]["resources"]),
+        recorded_kustomization[0]["images"],
+    ) == (
+        "built: overlay\n",
+        ("kubectl", "kustomize"),
+        ("--load-restrictor", "LoadRestrictionsNone"),
+        1,
+        [{"name": "example.com/app", "newTag": "v1", "digest": digest}],
+    )
