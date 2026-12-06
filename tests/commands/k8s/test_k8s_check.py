@@ -195,3 +195,42 @@ def test_k8s_check_refuses_empty_environment_tree(
     assert result.exit_code != 0
     assert "monitoring/dashboards" in result.output
     assert "--k8s-dir" in result.output
+
+
+def test_k8s_check_exits_1_and_names_missing_product_alert_row(
+    tmp_path: Path, cli: Callable[..., Any]
+) -> None:
+    """Active product alerts absent from the `## Alerting` table fail `devops k8s check` (#7314)."""
+    tree = _write_clean_tree(tmp_path)
+    product_root = tmp_path / "product" / "devops"
+    (product_root / "monitoring").mkdir(parents=True)
+    (product_root / "monitoring" / "prometheus-rules-values.yaml").write_text(
+        "serverFiles:\n"
+        "  devops_cli_alerting_rules.yml:\n"
+        "    groups:\n"
+        "      - name: demo\n"
+        "        rules:\n"
+        "          - record: job:metric:total\n"
+        "            expr: vector(1)\n"
+        "          - alert: DemoDocumentedAlert\n"
+        "            expr: vector(1)\n"
+        "          - alert: DemoMissingAlert\n"
+        "            expr: vector(1)\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "product" / "README.md").write_text(
+        "# Cluster\n\n## Alerting\n\n"
+        "| Alert | Fires when | For | Severity | Do this |\n"
+        "| :--- | :--- | :--- | :--- | :--- |\n"
+        "| `DemoDocumentedAlert` | Fires. | — | warning | Fix it. |\n",
+        encoding="utf-8",
+    )
+
+    result = cli("k8s", "check", "--k8s-dir", str(tree), "--product-dir", str(product_root))
+
+    assert (
+        result.exit_code,
+        "DemoMissingAlert" in result.output,
+        "DemoDocumentedAlert" in result.output,
+        "README.md" in result.output,
+    ) == (1, True, False, True)

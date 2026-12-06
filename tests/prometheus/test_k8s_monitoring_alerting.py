@@ -194,15 +194,7 @@ RULE_GROUP_TESTS = (
     (SLO_LLM_GATEWAY_LATENCY_GROUP, SLO_LLM_GATEWAY_LATENCY_RULE_TESTS),
 )
 RULE_TEST_IDS = [rule_tests.stem for _, rule_tests in RULE_GROUP_TESTS]
-# The groups whose promtool unit tests `promtool test rules` runs on the product rules.
-PROMTOOL_UNIT_TESTS = (
-    (RESEARCH_GROUP, RESEARCH_RULE_TESTS),
-    (LLM_GATEWAY_GROUP, LLM_GATEWAY_RULE_TESTS),
-    (RAG_INGEST_GROUP, RAG_INGEST_RULE_TESTS),
-    (DEVOPS_CLI_COMMANDS_GROUP, DEVOPS_CLI_COMMANDS_RULE_TESTS),
-    # The roadmap Service case files run in the same gate (#3666): before this, no gate ran them.
-    *ROADMAP_SERVICE_GROUP_TESTS,
-)
+PROMTOOL_UNIT_TESTS = RULE_GROUP_TESTS
 # promtool evaluates the rules of a group once each `evaluation_interval` of a file, from 0 to
 # the last `eval_time` of a case. A case of 150 hours at 1 minute made 9,000 rounds of a group
 # of 4 rules and took 64 s on a CI runner (#4456). The longest case of the other files makes 390.
@@ -493,6 +485,7 @@ def test_promtool_accepts_every_alert_rule(tmp_path: Path) -> None:
     assert (len(paths) > 0, result.returncode) == (True, 0), result.stdout + result.stderr
 
     for group_name, rule_tests in PROMTOOL_UNIT_TESTS:
+        _assert_rule_fixture_has_cases(rule_tests)
         groups = [
             group
             for rules in rule_files.values()
@@ -825,3 +818,39 @@ def test_main_writes_the_render_of_a_folder_only_when_it_is_asked(tmp_path: Path
     assert yaml.safe_load(values.read_text(encoding="utf-8")) == {
         "groups": render_slo_groups(load_slo_specs(specs))
     }
+
+
+def _assert_rule_fixture_has_cases(rule_tests: Path) -> None:
+    """Fail naming `rule_tests` when the fixture has no `alert_rule_test` or `promql_expr_test`."""
+    unit_tests = yaml.safe_load(rule_tests.read_text(encoding="utf-8")) or {}
+    groups = unit_tests.get("tests") or []
+    has_case = any(
+        isinstance(group, dict)
+        and (bool(group.get("alert_rule_test")) or bool(group.get("promql_expr_test")))
+        for group in groups
+    )
+    assert has_case, f"{rule_tests}: rule fixture holds no alert_rule_test or promql_expr_test case"
+
+
+def test_rule_fixture_check_rejects_empty_fixture_with_path(tmp_path: Path) -> None:
+    """`promtool test rules` exits 0 on an empty fixture, so the fixture check must reject it
+    naming the fixture path (#7314)."""
+    empty_tests = tmp_path / "empty_tests.yaml"
+    empty_tests.write_text("rule_files: [rules.yml]\ntests: []\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match=r"empty_tests\.yaml"):
+        _assert_rule_fixture_has_cases(empty_tests)
+
+    no_cases = tmp_path / "no_cases_tests.yaml"
+    no_cases.write_text("rule_files: [rules.yml]\ntests:\n  - name: empty\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match=r"no_cases_tests\.yaml"):
+        _assert_rule_fixture_has_cases(no_cases)
+
+
+@pytest.mark.parametrize(
+    "rule_tests",
+    sorted((FIXTURES / "prometheus_rules").glob("*.yaml")),
+    ids=lambda path: path.stem,
+)
+def test_every_rule_fixture_holds_at_least_one_case(rule_tests: Path) -> None:
+    """Every rule fixture file in `tests/fixtures/prometheus_rules/` holds at least one case (#7314)."""
+    _assert_rule_fixture_has_cases(rule_tests)
