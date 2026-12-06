@@ -1001,7 +1001,7 @@ def publish_phase(
             # The Service reads the log of `publish`, so the reason is masked as each line of the
             # log of the runner is.
             line = MESSAGES.roadmap.implement_phase_left_out.format(item=item, reason=state.reason)
-            log_job_line(mask_secrets(line))
+            log_job_line(line)
             return _record_skip(store, item)
         recorded = _fresh(store, item).job_record.get(ImplementRecordKey.BRANCH)
         if recorded != state.branch:

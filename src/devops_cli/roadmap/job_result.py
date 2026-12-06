@@ -588,24 +588,24 @@ def log_job_result(
 
 
 def log_job_line(message: str, *, level: int = logging.INFO) -> None:
-    """Write a masked status or error message to the job result logger (#8573).
+    """Write a redacted status or error message to the job result logger (#8573).
 
     Inside `job_lines_to_stderr`, logs on `logger` (`devops_cli.roadmap.job_result`) so stderr
     receives single-line JSON with `level` and `time`. Outside a job log context, falls back to
     Rich output (`print_error` for `logging.ERROR` and above, `print_info` otherwise).
     """
-    from devops_cli.security.sanitizer import mask_secrets
+    from devops_cli.security.sanitizer import redact_text
 
-    safe_message = mask_secrets(message)
+    redacted = redact_text(message)
     if _JOB_LINES_ACTIVE.get():
-        logger.log(level, "%s", safe_message)
+        logger.log(level, "%s", redacted)
         return
     from devops_cli.output import print_error, print_info
 
     if level >= logging.ERROR:
-        print_error(safe_message, safe=True)
+        print_error(redacted, safe=True)
     else:
-        print_info(safe_message, safe=True)
+        print_info(redacted, safe=True)
 
 
 @contextmanager
