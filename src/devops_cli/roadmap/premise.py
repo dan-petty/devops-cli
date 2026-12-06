@@ -23,7 +23,11 @@ from typing import TYPE_CHECKING
 
 from devops_cli.ai.ast.engine import TreeSitterEngine, detect_language
 from devops_cli.config.constants import CONST_ROADMAP_DEFINITION_READ_FILES
-from devops_cli.roadmap.refine.refine import SYMBOL_PATHSPECS, git_result
+from devops_cli.roadmap.refine.refine import (
+    DEFAULT_GIT_RESULT_TIMEOUT_SECONDS,
+    SYMBOL_PATHSPECS,
+    git_result,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -58,20 +62,31 @@ def _grep_lines(out: str, sha: str) -> Iterator[tuple[str, int, str]]:
             yield fields[0].removeprefix(f"{sha}:"), int(fields[1]), fields[2]
 
 
-def _grep(source: Path, sha: str, git: GitResult, *args: str) -> Iterator[tuple[str, int, str]]:
+def _grep(
+    source: Path,
+    sha: str,
+    git: GitResult,
+    *args: str,
+    timeout: float = DEFAULT_GIT_RESULT_TIMEOUT_SECONDS,
+) -> Iterator[tuple[str, int, str]]:
     """The lines that one `git grep -n -z -I <args>` at `sha` prints, none when it finds none."""
-    code, out = git(source, "grep", "-n", "-z", "-I", *args)
+    code, out = git(source, "grep", "-n", "-z", "-I", *args, timeout=timeout)
     return _grep_lines(out, sha) if code == 0 and out else iter(())
 
 
 def _parsed_definitions(
-    source: Path, sha: str, name: str, named: _Named, git: GitResult
+    source: Path,
+    sha: str,
+    name: str,
+    named: _Named,
+    git: GitResult,
+    timeout: float = DEFAULT_GIT_RESULT_TIMEOUT_SECONDS,
 ) -> Iterator[str]:
     """The lines of `named` that hold a definition of `name` that tree-sitter confirms: the line
     of each symbol of that name that names it first. One `git grep` reads the files whole."""
     paths = [f":(literal){path}" for path in named]
     texts: dict[str, list[str]] = defaultdict(list)
-    for path, _, text in _grep(source, sha, git, "-e", "^", sha, "--", *paths):
+    for path, _, text in _grep(source, sha, git, "-e", "^", sha, "--", *paths, timeout=timeout):
         texts[path].append(text)
     engine = TreeSitterEngine()
     for path, lines in named.items():
@@ -93,19 +108,21 @@ def definition_lines(
     git: GitResult = git_result,
     *,
     commands: int = _FULL_CHECK_COMMANDS,
+    timeout: float = DEFAULT_GIT_RESULT_TIMEOUT_SECONDS,
 ) -> tuple[str, ...] | None:
     """The lines of the definitions of `name` at commit `sha` of the checkout `source`, as
     `<sha>:<path>:<line>:<text>`: those of the Python files when there are any, else those of the
     other source files, at most `CONST_ROADMAP_DEFINITION_READ_FILES` of them. Empty when the commit
-    defines no such name. `git` runs each command of a caller that keeps a budget of them, and
-    `commands` is the number of them the caller has left. None when the check is undecided: the
-    files of other languages name `name` and the budget leaves no command to read them, or more of
-    them name it than the bound lets the check read and none of those it reads defines it."""
+    defines no such name. `git` runs each command of a caller that keeps a budget of them, with
+    `timeout` seconds for each command, and `commands` is the number of them the caller has left.
+    None when the check is undecided: the files of other languages name `name` and the budget
+    leaves no command to read them, or more of them name it than the bound lets the check read and
+    none of those it reads defines it."""
     python = _python_definition(name)
     found: list[str] = []
     named: _Named = defaultdict(list)
     for path, number, text in _grep(
-        source, sha, git, "-F", "-w", "-e", name, sha, "--", *SYMBOL_PATHSPECS
+        source, sha, git, "-F", "-w", "-e", name, sha, "--", *SYMBOL_PATHSPECS, timeout=timeout
     ):
         if detect_language(path) != "python":
             named[path].append((number, text))
@@ -116,7 +133,9 @@ def definition_lines(
     if commands < _FULL_CHECK_COMMANDS:
         return None
     read = dict(islice(named.items(), CONST_ROADMAP_DEFINITION_READ_FILES))
-    parsed = tuple(dict.fromkeys(_parsed_definitions(source, sha, name, read, git)))
+    parsed = tuple(
+        dict.fromkeys(_parsed_definitions(source, sha, name, read, git, timeout=timeout))
+    )
     return parsed if parsed or len(read) == len(named) else None
 
 

@@ -208,3 +208,21 @@ def test_dry_run_sends_no_request(
     assert result.exit_code == 0, result.output
     assert (process_fake.calls, cluster.core.calls) == ([], [])
     assert result.output.replace(str(tmp_path), "<tmp>") == snapshot
+
+
+def test_status_help_names_each_new_column(cli: Callable[..., Any]) -> None:
+    """`devops infra status --help` names CPU, containerd, GPU product, VRAM, GPU architecture and
+    runtime handlers (#8500)."""
+    result = cli("infra", "status", "--help")
+
+    assert result.exit_code == 0, result.output
+    lowered = " ".join(result.output.lower().split())
+    for term in (
+        "cpu",
+        "containerd",
+        "gpu product",
+        "vram",
+        "gpu architecture",
+        "runtime handlers",
+    ):
+        assert term in lowered, result.output

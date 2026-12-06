@@ -335,7 +335,6 @@ class K8sCommandHelp:
     label_selector: str = "Kubernetes label selector filter (e.g. app=frontend)."
     all_namespaces: str = "Query pods across all namespaces."
     watch: str = "Stream pod events (added, modified, deleted) until you press Ctrl+C."
-    interval: str = "Auto-refresh polling interval in seconds."
     status: str = "Cluster health and resource utilization summary."
     doctor: str = (
         "Diagnose cluster deployment health, correlate failures, and recommend remediations."
@@ -854,10 +853,11 @@ class InfraCommandHelp:
     onboard_confirm: str = "Write the entry of the repo in infra.repos of the active config file."
     status: str = (
         "Show each inventory host of an infra repo with the state of its Kubernetes node: Ready, "
-        "cordoned, kernel, kubelet, memory capacity and allocatable memory, and GPUs. The hosts "
-        "come from the head of the default branch at origin, and the nodes from the kube "
-        "context of the entry. With --ping, also check SSH to each host in service and whether "
-        "it waits for a reboot."
+        "cordoned, kernel, kubelet, memory capacity and allocatable memory, GPUs, CPU capacity and "
+        "allocatable CPU, containerd version, GPU product, total VRAM, GPU architecture, and "
+        "runtime handlers. The hosts come from the head of the default branch at origin, and the "
+        "nodes from the kube context of the entry. With --ping, also check SSH to each host in "
+        "service and whether it waits for a reboot."
     )
     status_repo: str = (
         "The infra repo: owner/name, or the folder of a checkout, which its remote origin names."

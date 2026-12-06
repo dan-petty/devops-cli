@@ -915,13 +915,18 @@ def _reviews_options(qa: QuestionAnswer, sources: Sequence[str]) -> bool:
 # ── Git & Checkout Inspection ─────────────────────────────────────────────────
 
 
-def git_result(checkout: Path, *args: str) -> tuple[int, str]:
+DEFAULT_GIT_RESULT_TIMEOUT_SECONDS: Final[float] = 15
+
+
+def git_result(
+    checkout: Path, *args: str, timeout: float = DEFAULT_GIT_RESULT_TIMEOUT_SECONDS
+) -> tuple[int, str]:
     """The exit code of `git <args>` in `checkout` and its output, or its error text on failure."""
     try:
         proc = run_subprocess(
             [BIN_GIT, "-C", str(checkout), *args],
             env={"GIT_TERMINAL_PROMPT": "0"},
-            timeout=15,
+            timeout=timeout,
             quiet=True,
         )
         return proc.returncode, proc.stdout if proc.returncode == 0 else (proc.stderr or "").strip()

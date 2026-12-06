@@ -94,6 +94,7 @@ def test_each_workflow_and_repository_gets_one_row(web: WebFake) -> None:
         ("jev", None),
         ("code_review", None),
         ("grade_check", None),
+        ("infra_apply", None),
     ]
 
 

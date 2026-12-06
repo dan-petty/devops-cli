@@ -646,3 +646,121 @@ def test_trial_list_error_handling(monkeypatch: pytest.MonkeyPatch) -> None:
     res = runner.invoke(main_app, ["argo", "cd", "trial", "list"])
     assert res.exit_code == 1
     assert "list failed" in res.output
+
+
+def test_start_trial_resolves_configured_context_once_for_both_calls(
+    config: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`start_trial` resolves the context once and passes it to both Namespace and App (#8601)."""
+    from devops_cli.argo.trial import start_trial
+    from devops_cli.k8s.context import resolve_context as real_resolve_context
+
+    config(k8s={"context": "prod"})
+    monkeypatch.setattr(argo_trial, "check_gitea_branch_and_path", lambda *_, **__: None)
+    seen_resolves: list[str | None] = []
+
+    def spy_resolve(context: str | None = None) -> str | None:
+        seen_resolves.append(context)
+        return real_resolve_context(context)
+
+    monkeypatch.setattr(argo_trial, "resolve_context", spy_resolve)
+    seen_ns_contexts: list[str | None] = []
+    monkeypatch.setattr(
+        argo_trial,
+        "apply_trial_namespace",
+        lambda _name, context=None: seen_ns_contexts.append(context),
+    )
+    seen_crd_contexts: list[str | None] = []
+    stub_crd = RecordingCRDService()
+
+    def spy_crd(context: str | None = None) -> RecordingCRDService:
+        seen_crd_contexts.append(context)
+        return stub_crd
+
+    monkeypatch.setattr(argo_trial, "get_argo_crd_service", spy_crd)
+
+    start_trial(branch="try/smoke", path="k8s/trial-smoke")
+
+    assert (seen_resolves, seen_ns_contexts, seen_crd_contexts) == ([None], ["prod"], ["prod"])
+
+
+def test_end_trial_resolves_configured_context_once_for_both_deletes(
+    config: Callable[..., Any], process_fake: ProcessFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`end_trial` resolves the context once and passes it to Application and Namespace deletes
+    (#8601)."""
+    from devops_cli.argo.trial import end_trial
+    from devops_cli.k8s.context import resolve_context as real_resolve_context
+
+    config(k8s={"context": "prod"})
+    seen_resolves: list[str | None] = []
+
+    def spy_resolve(context: str | None = None) -> str | None:
+        seen_resolves.append(context)
+        return real_resolve_context(context)
+
+    monkeypatch.setattr(argo_trial, "resolve_context", spy_resolve)
+
+    end_trial("smoke")
+
+    calls = _kubectl_calls(process_fake)
+    assert seen_resolves == [None]
+    assert len(calls) == 2
+    assert all(call[1:3] == ["--context", "prod"] for call in calls)
+
+
+@pytest.mark.parametrize(
+    ("k8s_cfg", "flag", "expected"),
+    [({"context": "prod"}, "flag-context", "flag-context"), ({"context": ""}, None, None)],
+    ids=["explicit-flag-overrides-config", "unset-falls-back-to-kubeconfig"],
+)
+def test_start_and_end_trial_forward_explicit_flag_and_kubeconfig_fallback(
+    config: Callable[..., Any],
+    process_fake: ProcessFake,
+    monkeypatch: pytest.MonkeyPatch,
+    k8s_cfg: dict[str, Any],
+    flag: str | None,
+    expected: str | None,
+) -> None:
+    """Explicit `--context` wins over `k8s.context`; absence leaves `--context` omitted (#8601)."""
+    from devops_cli.argo.trial import end_trial, start_trial
+
+    config(k8s=k8s_cfg)
+    monkeypatch.setattr(argo_trial, "check_gitea_branch_and_path", lambda *_, **__: None)
+    seen_crd: list[str | None] = []
+    stub = RecordingCRDService()
+    monkeypatch.setattr(
+        argo_trial,
+        "get_argo_crd_service",
+        lambda context=None: seen_crd.append(context) or stub,
+    )
+
+    start_trial(branch="try/smoke", path="k8s/trial-smoke", context=flag)
+    end_trial("smoke", context=flag)
+
+    calls = _kubectl_calls(process_fake)
+    assert len(calls) == 3
+    if expected is None:
+        assert all("--context" not in call for call in calls)
+    else:
+        assert all(call[1:3] == ["--context", expected] for call in calls)
+    assert seen_crd == [expected]
+
+
+def test_trial_namespace_helpers_forward_context_without_resolving(
+    process_fake: ProcessFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Namespace helpers forward explicit `context` to `build_kubectl_cmd` without calling
+    `resolve_context` (#8601)."""
+    from devops_cli.argo.trial import apply_trial_namespace, delete_trial_namespace
+
+    def fail_resolve(*_: Any, **__: Any) -> Any:
+        raise AssertionError("resolve_context must not be called")
+
+    monkeypatch.setattr(argo_trial, "resolve_context", fail_resolve)
+
+    apply_trial_namespace("trial-test", context="prod")
+    delete_trial_namespace("trial-test", context="prod")
+
+    calls = _kubectl_calls(process_fake)
+    assert [call[1:3] for call in calls] == [["--context", "prod"], ["--context", "prod"]]
