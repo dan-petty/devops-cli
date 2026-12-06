@@ -4,18 +4,22 @@ from __future__ import annotations
 
 import json
 import logging
+import subprocess
 from collections.abc import Callable
 from typing import Any
 
 import pytest
 
 from devops_cli.exceptions.k8s import KubernetesLoggingError
+from devops_cli.k8s.cluster_plans import plan_k8s_security_stream
 from devops_cli.k8s.security_stream import (
+    _READ_TIMEOUT_SECONDS,
     generate_simulated_alerts,
     get_severity_color,
     matches_severity_filter,
     parse_falco_alert,
     parse_text_falco_alert,
+    security_stream_argv,
     stream_security_events,
     tally_severity_counts,
 )
@@ -24,6 +28,7 @@ from devops_cli.models.k8s import (
     SecurityStreamRequest,
     SecurityStreamResult,
 )
+from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 
 
@@ -176,25 +181,81 @@ def test_stream_security_events_reports_kubectl_error(
     ) == (True, True)
 
 
-def test_stream_security_events_timeout_graceful(process_fake: ProcessFake) -> None:
-    import subprocess
+def test_security_stream_argv_follow_reads_the_window() -> None:
+    """A follow read takes its window from the Falco log file, with no follower."""
+    argv = security_stream_argv("falco", "app=falco", tail=100, follow=True, duration=30)
+    assert "--since=50s" in argv
+    assert "--tail=-1" in argv
+    assert "-f" not in argv
+    plan = plan_k8s_security_stream("falco", "app=falco", tail=100, follow=True, duration=30)
+    assert plan[0].argv == tuple(argv)
 
+
+def test_security_stream_argv_without_follow_keeps_the_tail_lines() -> None:
+    """Without `--follow` the read takes the last lines that the user asks for."""
+    argv = security_stream_argv("falco", "app=falco", tail=50, follow=False, duration=30)
+    assert "--tail" in argv
+    assert "50" in argv
+    assert not any(argument.startswith("--since") for argument in argv)
+    assert "-f" not in argv
+
+
+def test_stream_security_events_follow_waits_then_reads_once(
+    process_fake: ProcessFake, clock: ClockFake
+) -> None:
+    """The wait is the window, and one plain read then takes the lines of the window."""
+    process_fake.answer(lambda _call: True, ProcessAnswer(returncode=0, stdout=""))
+
+    req = SecurityStreamRequest(namespace="falco", follow=True, duration_seconds=10)
+    stream_security_events(req, dry_run=False)
+
+    assert clock.waits == [10]
+    assert len(process_fake.calls) == 1
+    call = process_fake.calls[0]
+    assert call.timeout == _READ_TIMEOUT_SECONDS
+    assert "--since=30s" in call.argv
+    assert "--tail=-1" in call.argv
+    assert "-f" not in call.argv
+
+
+def test_stream_security_events_without_follow_reads_at_once(
+    process_fake: ProcessFake, clock: ClockFake
+) -> None:
+    """Without `--follow` the read happens at once and takes the tail lines."""
+    process_fake.answer(lambda _call: True, ProcessAnswer(returncode=0, stdout=""))
+
+    req = SecurityStreamRequest(namespace="falco", follow=False)
+    stream_security_events(req, dry_run=False)
+
+    assert clock.waits == []
+    assert len(process_fake.calls) == 1
+    assert process_fake.calls[0].timeout == _READ_TIMEOUT_SECONDS
+
+
+@pytest.mark.parametrize("follow", [True, False])
+def test_stream_security_events_read_timeout_is_a_logging_error(
+    process_fake: ProcessFake, clock: ClockFake, follow: bool
+) -> None:
+    """A partial read is not a window, so a read that passes its bound is an error (#8515).
+
+    The old block returned the partial output as a `SecurityStreamResult`, so a failed read
+    looked like a window that held alerts. This guard fails on the tree before the fix.
+    """
     process_fake.answer(
         lambda _call: True,
         ProcessAnswer(
             side_effect=subprocess.TimeoutExpired(
                 cmd=["kubectl", "logs"],
-                timeout=10,
+                timeout=_READ_TIMEOUT_SECONDS,
                 output="04:00:00: Warning Suspicious syscall\n",
             )
         ),
     )
 
-    req = SecurityStreamRequest(namespace="falco", follow=True, duration_seconds=10)
-    result = stream_security_events(req, dry_run=False)
-    assert isinstance(result, SecurityStreamResult)
-    assert result.total_alerts == 1
-    assert result.warning_count == 1
+    req = SecurityStreamRequest(namespace="falco", follow=follow, duration_seconds=10)
+    with pytest.raises(KubernetesLoggingError) as raised:
+        stream_security_events(req, dry_run=False)
+    assert str(_READ_TIMEOUT_SECONDS) in str(raised.value)
 
 
 def test_security_stream_cli_dry_run(cli: Callable[..., Any]) -> None:
@@ -296,6 +357,23 @@ def test_security_stream_cli_failure_exit(
     result = cli("k8s", "security-stream")
     assert result.exit_code == 1
     assert "Failed to stream security events from Falco" in result.output
+
+
+def test_security_stream_cli_reports_the_read_bound(
+    process_fake: ProcessFake, cli: Callable[..., Any]
+) -> None:
+    """A read that passes its bound prints the message of the error and exits 1."""
+    process_fake.answer(
+        lambda _call: True,
+        ProcessAnswer(
+            side_effect=subprocess.TimeoutExpired(
+                cmd=["kubectl", "logs"], timeout=_READ_TIMEOUT_SECONDS
+            )
+        ),
+    )
+    result = cli("k8s", "security-stream")
+    assert result.exit_code == 1
+    assert str(_READ_TIMEOUT_SECONDS) in result.output
 
 
 def test_render_security_alerts_escapes_markup(capsys: pytest.CaptureFixture[str]) -> None:

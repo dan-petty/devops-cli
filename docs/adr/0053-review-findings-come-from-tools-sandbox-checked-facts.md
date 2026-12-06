@@ -55,3 +55,7 @@ Chosen option: "Findings from tools and checked facts; models explain and plan",
 - [ADR 0005](0005-review-findings-come-from-tools-not-models.md): prior record superseded by this decision.
 - [ADR 0031](0031-review-scanners-run-in-the-runner-pod.md): direct scanner execution inside runner Job pods.
 - [Code review admission](../../src/devops_cli/review/admission.py) and [suppression](../../src/devops_cli/review/suppression.py).
+
+## Status History
+
+- 2026-12-06 (#8242): `devops review verify` records `verified_by="agent"` when `is_agent_caller()` is true and `verified_by="human"` when a person runs it. Review history (`ai/review/history.py`) and the feedback exporter (`ai/review/exporter.py`) count an agent verdict in neither tier: a second agent check does not promote it, and only a human verdict is ground truth.

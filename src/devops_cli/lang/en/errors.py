@@ -66,6 +66,12 @@ class GitErrorMessages:
         "The environment holds {key_env}, so this process acts as a GitHub App, but these "
         "settings are not set: {settings}. Set them with 'devops config set'."
     )
+    github_app_installation_ids_empty: str = (
+        "The environment holds {key_env}, so this process acts as a GitHub App, but "
+        "service.github_app.installation_ids is empty. Set it with 'devops config set "
+        "service.github_app.installation_ids'; in a cluster, the overrides file "
+        "DEVOPS_CLI_CONFIG_OVERRIDE (ConfigMap devops-cli-config-overrides) sets it."
+    )
     github_app_owner_missing: str = (
         "GitHub App {login} has no installation ID configured for repository owner {owner} in "
         "service.github_app.installation_ids. Set it with 'devops config set'."
@@ -487,6 +493,10 @@ class PrometheusErrorMessages:
     invalid_promql: str = "Invalid PromQL expression: {errors}"
     unexpected_content_type: str = "Unexpected Content-Type '{content_type}' from Prometheus API."
     query_failed: str = "Query failed: {error}"
+    invalid_time_option: str = (
+        "Invalid time '{value}'. Use a relative duration (such as 30m, 1h, 7d), "
+        "a Unix timestamp in seconds, or an RFC 3339 timestamp."
+    )
 
 
 @dataclass(frozen=True)

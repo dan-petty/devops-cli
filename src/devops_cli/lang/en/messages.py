@@ -2523,6 +2523,11 @@ class ServeMessages:
     github_app_unset: str = (
         "Configuration error: the Service acts as a GitHub App, so {settings} must be configured."
     )
+    github_app_installation_ids_empty: str = (
+        "Configuration error: service.github_app.installation_ids is empty. In a cluster, the "
+        "overrides file DEVOPS_CLI_CONFIG_OVERRIDE (ConfigMap devops-cli-config-overrides) sets it; "
+        "elsewhere, set it with 'devops config set service.github_app.installation_ids'."
+    )
     github_app_key_missing: str = (
         "Configuration error: the Service acts as GitHub App {login}, but the environment holds "
         "no {key_env}. Secret devops/devops-cli gives the key to the Service's pod."
@@ -2939,9 +2944,10 @@ class RoadmapMessages:
         default_factory=lambda: {
             "ready": "Next step: the stage job writes the plan of the item.",
             "split": (
-                "Next step: an agent files each proposed part with `devops roadmap intake`, at "
-                "most 20 in one run, and a second agent checks the split in one comment. A reply "
-                "or a body edit keeps one item."
+                "Next step: an agent runs `devops roadmap refine --item <n> --confirm` first, files "
+                "the parts of that round (or files no part when `fits_one_pr` is `true`) with "
+                "`devops roadmap intake`, at most 20 in one run, and a second agent checks the "
+                "split in one comment. A reply or a body edit keeps one item."
             ),
             "blocked": (
                 "Next step: the open items close, or a person replies in a comment or edits the "
@@ -4479,8 +4485,9 @@ class RoadmapMessages:
                 "Fix the failed check, then run `devops pr monitor {number} --repo {repo}`."
             ),
             "split": (
-                "Split it as refine proposed in a comment on #{number}, or edit its body to fit "
-                "one pull request."
+                "Run `devops roadmap refine --item {number} --confirm` first, file the parts of "
+                "that round with `devops roadmap intake` (or file no part when `fits_one_pr` is "
+                "`true`), or edit its body to fit one pull request."
             ),
             "alternatives": (
                 "Read the decision in the refine section of #{number}. A reply in a comment "

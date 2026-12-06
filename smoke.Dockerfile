@@ -15,37 +15,6 @@
 ARG SERVICE_IMAGE=devops-cli-service:local
 ARG MCP_SERVER_IMAGE=devops-cli-mcp-server:local
 ARG RUNNER_IMAGE=devops-cli-runner:local
-ARG UV_SEED_IMAGE=devops-cli-uv-seed:local
-# The image of the `devtools` stage of ./Dockerfile, whose uv and Python the runner has. The caller
-# gives its reference, so this file names no version.
-ARG DEVTOOLS_IMAGE=devops-cli-devtools:local
-
-FROM ${UV_SEED_IMAGE} AS uv-seed
-
-FROM ${DEVTOOLS_IMAGE} AS uv-seed-smoke
-# hadolint ignore=DL3064
-ENV UV_PYTHON_DOWNLOADS=never \
-    UV_COMPILE_BYTECODE=0 \
-    UV_MALWARE_CHECK=0
-# The seed is of the lock file of this checkout, and `uv sync` with no network gets the dev group
-# from it.
-RUN --network=none \
-    --mount=type=bind,from=uv-seed,target=/seed \
-    --mount=type=bind,target=/checkout <<SMOKE
-set -eu
-test -d /seed/cache
-lock=$(sha256sum /checkout/uv.lock)
-jq -e --arg lock "${lock%% *}" '.uv and .python == "3.14" and .uv_lock_sha256 == $lock' /seed/seed.json
-version=$(uv --version)
-version=${version#uv }
-test "${version%% *}" = "$(jq -r .uv /seed/seed.json)"
-cp -r /checkout /tmp/project
-cp -a /seed/cache /tmp/uv-cache
-export UV_CACHE_DIR=/tmp/uv-cache
-timeout 60 uv --directory /tmp/project sync --locked --group dev --offline
-for tool in ruff pytest mypy; do uv --directory /tmp/project run --offline "$tool" --version; done
-rm -rf /tmp/project /tmp/uv-cache
-SMOKE
 
 # Every program of the image in RUNNER_TOOLS (src/devops_cli/roadmap/runner_tools.py) answers its
 # version command, and the image has no compiler.

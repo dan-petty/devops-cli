@@ -145,6 +145,55 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
         ),
         "required": frozenset(),
     },
+    # Run read commands mirror `gh run list` and `gh run view` allowlists (#8468).
+    ("gh", "run", "list"): {
+        "allowed": frozenset(
+            {
+                "limit",
+                "branch",
+                "workflow",
+                "status",
+                "json_fields",
+                "jq_expr",
+                "repo",
+                "dry_run",
+            }
+        ),
+        "required": frozenset(),
+        "bounds": {
+            "limit": {"ge": 1, "le": DEFAULT_GH_REST_PER_PAGE},
+            "branch": {"max_length": 200},
+            "workflow": {"max_length": 200},
+            "status": {"max_length": 64},
+            "json_fields": {"max_length": 512},
+            "jq_expr": {"max_length": 512},
+            "repo": {"max_length": 200},
+        },
+    },
+    ("gh", "run", "view"): {
+        "allowed": frozenset(
+            {
+                "run_id",
+                "log_failed",
+                "full_log",
+                "job",
+                "json_fields",
+                "jq_expr",
+                "attempt",
+                "exit_status",
+                "repo",
+                "dry_run",
+            }
+        ),
+        "required": frozenset({"run_id"}),
+        "bounds": {
+            "job": {"max_length": 200},
+            "json_fields": {"max_length": 512},
+            "jq_expr": {"max_length": 512},
+            "attempt": {"ge": 1, "le": DEFAULT_GH_REST_PER_PAGE},
+            "repo": {"max_length": 200},
+        },
+    },
     # No `root`: the tools read the repository of the server's working directory.
     ("research", "advisories"): {"allowed": frozenset(), "required": frozenset()},
     ("research", "inventory"): {"allowed": frozenset(), "required": frozenset()},
@@ -267,6 +316,8 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
         "required": frozenset(),
     },
     # No `output`: the command prints the stream, so the model needs no file.
+    # A follow call waits `duration` and then reads for up to 20 s, so 30 s of wait plus the read
+    # stays under the 60 s budget of the row in `CONST_MCP_EXPOSURE_TABLE`. The CLI keeps 1 to 3600.
     ("k8s", "security-stream"): {
         "allowed": frozenset(
             {
@@ -283,6 +334,7 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
             }
         ),
         "required": frozenset(),
+        "bounds": {"duration": {"ge": 1, "le": 30}},
     },
     # No `cert_path` or `key_path`: the command reads the certificate from its configured store.
     ("k8s", "create-tls-secret"): {

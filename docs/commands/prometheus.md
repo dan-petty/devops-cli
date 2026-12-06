@@ -47,8 +47,8 @@ devops prometheus query-range [OPTIONS] <expr>
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--start`, `-s` | `string` | `1h` | Start: duration ago (e.g. 1h) or Unix ts. |
-| `--end`, `-e` | `string` | - | Query range end timestamp or relative duration. |
+| `--start`, `-s` | `string` | `1h` | Range start: relative duration (e.g. 1h), Unix timestamp (a plain number is seconds), or RFC 3339. |
+| `--end`, `-e` | `string` | - | Range end: relative duration (e.g. 1h), Unix timestamp (a plain number is seconds), or RFC 3339. |
 | `--step` | `string` | `60s` | Query resolution step interval. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -72,7 +72,7 @@ devops prometheus analyze [OPTIONS] <expr>
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--start`, `-s` | `string` | `1h` | Start: duration ago (e.g. 1h) or Unix ts. |
+| `--start`, `-s` | `string` | `1h` | Range start: relative duration (e.g. 1h), Unix timestamp (a plain number is seconds), or RFC 3339. |
 | `--step` | `string` | `60s` | Query resolution step interval. |
 | `--threshold`, `-t` | `float` | `3.0` | Z-score threshold before a sample is reported as anomalous. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |

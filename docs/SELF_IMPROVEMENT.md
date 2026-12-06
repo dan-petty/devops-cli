@@ -75,22 +75,22 @@ until a person judges it, and `--no-group-analysis` makes zero model calls.
 
 ### Verdicts
 
-`devops review verify` records a person's verdict and runs nothing (`commands/review.py:1162`). It
+`devops review verify` records a verdict from a person or an agent and runs nothing (`commands/review.py:1162`). It
 names one finding: `devops review verify --index` takes the number `devops review findings` shows, its place in
 `findings.json` whatever filter the list applied, and `devops review verify --candidate` the number
 `devops review findings --candidates` shows. A candidate given VERIFIED or MITIGATED moves into
 `findings.json`, and a verdict on either copy is recorded on both
-(`ai/review/adjudication.py:138-178`). Every verdict records `verified_by="human"`; no command or
-MCP tool takes an agent's verdict.
+(`ai/review/adjudication.py:138-178`). When `is_agent_caller()` is true, every non-reset verdict records `verified_by="agent"`; otherwise it records `verified_by="human"`.
 
 ### What a Verdict Teaches
 
 A verdict is a label on its session's files (`ai/review/adjudication.py:1-17`); it teaches later
 reviews nothing. It ranks its session in review history: of the sessions that reviewed one
-subject, history counts the one with the most of a person's verdicts, the machine's breaking a tie
-(`ai/review/history.py:133`). `devops review stats` (`commands/review.py:1332`) and the report's
-category baseline (`ai/review/category_metrics.py`) read that history; an agent's verdict that a
-session saved before #1150 holds counts in neither tier.
+subject, history counts the one with the most human verdicts, the machine's breaking a tie
+(`ai/review/history.py:133`). `devops review stats` (`commands/review.py:1332`), the report's
+category baseline (`ai/review/category_metrics.py`), and the feedback exporter (`ai/review/exporter.py`)
+read that history. An agent verdict counts in neither tier, a second agent check does not promote
+it, and only a human verdict is ground truth.
 
 A false positive that recurs is prevented by a commit: a `[[suppressions]]` entry in
 `.devops/review.toml` with a rule, a path, a reason and an expiry, the tool's own configuration or
@@ -466,6 +466,14 @@ other SARIF 2.1.0 name.
 ### Project Review Rules
 
 `.devops/review.toml` defines project-specific suppressions, path classes, and severity caps. Examples include an internal connector allowed to reach private networks or a path class that caps findings in tests and documentation.
+
+To link design studies to roadmap items without storing study files in the repository, each issue body that a study informed holds one hidden comment line (`roadmap/signal_link.py`):
+
+```markdown
+<!-- devops-study: {"v":1,"date":"YYYY-MM-DD","topic":"<short topic>","decision":"<chosen option>"} -->
+```
+
+The line holds four typed fields: `"v"` (integer `1`), `"date"` (`YYYY-MM-DD` string), `"topic"` (short string), and `"decision"` (chosen option string). It holds no `.data/` path and no study prose. The agent that files or changes an issue from a design study writes the `devops-study` line in the issue body, and `study_lines` in `roadmap/project_review/readers.py` reads the lines from `ListingSnapshot` with zero GitHub requests.
 
 ### Synthetic Defect Corpora
 

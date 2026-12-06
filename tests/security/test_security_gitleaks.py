@@ -488,3 +488,63 @@ def test_isolated_targets_empty_list_and_no_repo_root(tmp_path: Path) -> None:
     staged = scanner.isolated_targets([outside], workdir)
     assert isinstance(staged, MaterializedTargets)
     assert "outside.py" in staged.origins
+
+
+def test_scan_report_gitleaks_uses_tree_root_and_tree_config_when_present(
+    tmp_path: Path, cli: Callable[..., Any], scanner_fake: ScannerFake
+) -> None:
+    """`devops scan report` runs gitleaks from tree root with `.` and `<tree>/.gitleaks.toml` (#8072)."""
+    tree = (tmp_path / "repo").resolve()
+    (tree / "tests").mkdir(parents=True)
+    cfg = tree / ".gitleaks.toml"
+    cfg.write_text('title = "repo"\n[allowlist]\npaths = ["^tests/"]\n', encoding="utf-8")
+    (tree / "tests" / "test_tok.py").write_text("x = 'fake'\n", encoding="utf-8")
+    scanner_fake.script("gitleaks", ToolAnswer(stdout="[]"))
+
+    result = cli(
+        [
+            "scan",
+            "report",
+            str(tree),
+            "--scanner",
+            "gitleaks",
+            "--sarif",
+            str(tmp_path / "out.sarif"),
+        ]
+    )
+
+    assert result.exit_code == 0, result.output
+    gitleaks_reqs = [r for r in scanner_fake.requests if r.tool == "gitleaks"]
+    assert len(gitleaks_reqs) == 1
+    req = gitleaks_reqs[0]
+    assert (req.cwd, req.arguments[-1]) == (tree, ".")
+    assert "--config" in req.arguments
+    assert req.arguments[req.arguments.index("--config") + 1] == str(cfg)
+
+
+def test_scan_report_gitleaks_omits_config_when_absent(
+    tmp_path: Path, cli: Callable[..., Any], scanner_fake: ScannerFake
+) -> None:
+    """`devops scan report` omits `--config` when `<tree>/.gitleaks.toml` is absent (#8072)."""
+    tree = (tmp_path / "repo_no_cfg").resolve()
+    tree.mkdir(parents=True)
+    (tree / "app.py").write_text("x = 1\n", encoding="utf-8")
+    scanner_fake.script("gitleaks", ToolAnswer(stdout="[]"))
+
+    result = cli(
+        [
+            "scan",
+            "report",
+            str(tree),
+            "--scanner",
+            "gitleaks",
+            "--sarif",
+            str(tmp_path / "out.sarif"),
+        ]
+    )
+
+    assert result.exit_code == 0, result.output
+    gitleaks_reqs = [r for r in scanner_fake.requests if r.tool == "gitleaks"]
+    assert len(gitleaks_reqs) == 1
+    req = gitleaks_reqs[0]
+    assert (req.cwd, req.arguments[-1], "--config" in req.arguments) == (tree, ".", False)

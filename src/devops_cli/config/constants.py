@@ -3343,6 +3343,7 @@ CONST_GH_GRAPHQL_PORCELAIN_COMMANDS: Final[frozenset[tuple[str, str]]] = frozens
         ("issue", "edit"),
         ("issue", "list"),
         ("issue", "reopen"),
+        ("issue", "transfer"),
         ("issue", "view"),
         ("pr", "checks"),
         ("pr", "close"),
@@ -3785,7 +3786,7 @@ CONST_ROADMAP_REFINE_MIN_OPTIONS: Final[int] = 2
 # next step sets a later time in its pull request. This one gives the step `failed` its new round
 # (#8185), after the rule of the question resolver (#8248), so each open item that older rules left
 # failed gets one round, and so does each wait on a person that they set.
-CONST_ROADMAP_REFINE_RULES_SINCE: Final[datetime] = datetime(2026, 12, 3, 18, 0, 0, tzinfo=UTC)
+CONST_ROADMAP_REFINE_RULES_SINCE: Final[datetime] = datetime(2026, 12, 6, 7, 30, 0, tzinfo=UTC)
 # The budget of one item's investigation (#2398): its model requests and tool calls, the calls
 # one turn can make (the function tools go when fewer are left), and the lines and characters of
 # one tool answer, so the run stays inside the analysis context window. qwen3.8:27b made two
@@ -5173,8 +5174,8 @@ CONST_VERIFIED_BY_UNKNOWN: Final[str] = "unknown"
 # A verdict a person gave through `devops review verify`: the only ground truth, which review
 # history ranks above any number of machine verdicts.
 CONST_VERIFIED_BY_HUMAN: Final[str] = "human"
-# A verdict an agent gave, which sessions saved before #1150 hold: review history never counts it
-# as a person's.
+# A verdict an agent gave, which `devops review verify` records for an agent caller (and which
+# sessions saved before #1150 hold): review history never counts it as a person's.
 CONST_VERIFIED_BY_AGENT: Final[str] = "agent"
 # The prefix of a verdict a deterministic check gave (`deterministic:syntax_error`, ...). Such a
 # label is a machine's, not a person's, so `ai prompt-eval` leaves it out unless asked (#950).

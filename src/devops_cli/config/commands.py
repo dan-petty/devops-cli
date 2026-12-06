@@ -240,13 +240,19 @@ def build_openspec_cmd(*args: str) -> list[str]:
     return [BIN_OPENSPEC, *args]
 
 
-def build_gitleaks_cmd(target_path: Path | str, no_git: bool = True) -> list[str]:
+def build_gitleaks_cmd(
+    target_path: Path | str,
+    no_git: bool = True,
+    *,
+    config_path: Path | str | None = None,
+) -> list[str]:
     """Build a Gitleaks scan of the files at `target_path` (`dir`), or with `no_git` false of the
     history of its repository (`git`). Gitleaks writes its JSON report only to `--report-path`, so
     `-` sends it to stdout, and `--redact` keeps each secret out of the report (#1434)."""
     scan = "dir" if no_git else "git"
     report = ["--report-format", "json", "--report-path", "-", "--redact"]
-    return [BIN_GITLEAKS, scan, *report, str(target_path)]
+    config = ["--config", str(config_path)] if config_path is not None else []
+    return [BIN_GITLEAKS, scan, *report, *config, str(target_path)]
 
 
 def build_zizmor_cmd(*targets: Path | str) -> list[str]:

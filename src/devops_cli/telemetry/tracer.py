@@ -1154,16 +1154,15 @@ class OTelTelemetryClient:
                         _Gauge: AggregationTemporality.DELTA,
                     }
                 )
-                # Metrics identify their source by workload, not by process or host: every
-                # command is a short-lived process, and the collector adds up each series'
-                # deltas across them. The SDK's detector of the standard
-                # OTEL_RESOURCE_ATTRIBUTES and OTEL_SERVICE_NAME merges last, as in the SDK's
-                # Resource.create, so a workload whose host changes at each start, such as a pod,
-                # sets one service.instance.id there and keeps its series (#1629). The metric
-                # Resource keeps only the stable attributes: the collector keys a metric stream
-                # by every resource attribute, while Prometheus names a series by job and
-                # instance alone, so `host.name`, which is the pod name, would split the stream
-                # (#4697).
+                # Metrics identify their source by workload and process unless the environment
+                # specifies `service.instance.id`: concurrent processes on the same host get
+                # distinct `<host>-<pid>` streams so `delta_to_cumulative` drops no out-of-order
+                # deltas (#8463). The SDK's detector of OTEL_RESOURCE_ATTRIBUTES and
+                # OTEL_SERVICE_NAME merges last, as in Resource.create, so a Deployment or Job can
+                # still set one service.instance.id there (#1629). The metric Resource keeps only
+                # the stable attributes: the collector keys a metric stream by every resource
+                # attribute, while Prometheus names a series by job and instance alone, so
+                # `host.name`, which is the pod name, would split the stream (#4697).
                 sdk_attrs = {
                     k: v
                     for k, v in Resource.create({}).attributes.items()
@@ -1172,7 +1171,7 @@ class OTelTelemetryClient:
                 detected = Resource(
                     {
                         "service.name": self.service_name,
-                        "service.instance.id": self.host_name,
+                        "service.instance.id": f"{self.host_name}-{os.getpid()}",
                         "os.type": self.os_type,
                         **sdk_attrs,
                     }

@@ -78,7 +78,9 @@ def test_review_findings_list_command(tmp_path: Path, monkeypatch: pytest.Monkey
     assert "INVALIDATED" in res.output
 
 
-def test_review_verify_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_review_verify_command(
+    person_caller: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     reviews_dir = tmp_path / "reviews"
     session_dir = reviews_dir / "20260809-120000-test-repo"
     session_dir.mkdir(parents=True)
@@ -130,7 +132,7 @@ def test_review_verify_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_review_verify_keeps_the_session_subject(
-    isolate_data_dir: Path, write_review_session: Callable[..., Path]
+    person_caller: None, isolate_data_dir: Path, write_review_session: Callable[..., Path]
 ) -> None:
     """Verify `devops review verify` rewrites findings.json with the session's subject, so a
     session that holds human verdicts keeps its place in review history (#607)."""

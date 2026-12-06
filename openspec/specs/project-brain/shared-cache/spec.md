@@ -440,3 +440,14 @@ A removal whose `SCAN` or `UNLINK` command fails SHALL raise no error to the cal
 #### Scenario: The tier stops before the removal
 - **WHEN** A store of a new process with no ACL user reads an issue of a repository whose visibility read gives `isPrivate: true`, and the `valkey_server` fake has `connected = False` before the removal
 - **THEN** The read returns no entry and no error reaches the caller. The fake receives no `UNLINK`. `devops_cli_valkey_cache_errors_total{op="scan",error="connection"}` rises by one.
+
+### Requirement: Snapshot validation discards unknown job record keys
+`IssueRecord` SHALL discard unknown `job_record` keys through `decode_job_record` in a pre-validation hook (`mode="before"`) so both shared Valkey snapshots and local snapshot files remain readable when a release removes a record key.
+
+#### Scenario: Shared snapshot drops stage.restage
+- **WHEN** a shared snapshot record holds `job_record` key `stage.restage` alongside a known key
+- **THEN** the tiered snapshot store loads it as `BrainRead.SHARED` without `stage.restage` in `job_record`
+
+#### Scenario: Local snapshot file drops stage.restage
+- **WHEN** a local `FileSnapshotStore` file holds an `IssueRecord` with `stage.restage` in `job_record`
+- **THEN** `FileSnapshotStore.load` returns the snapshot with `stage.restage` omitted from `job_record`

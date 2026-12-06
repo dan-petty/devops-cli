@@ -172,8 +172,7 @@ data:
       # reaches the pods from Secret devops-cli, never from this ConfigMap.
       github_app:
         app_id: 1
-        installation_ids:
-          owner: 1
+        installation_ids: {}
         slug: devops-cli-service
     # The stage job of the Service (docs/CLUSTER.md, Roadmap service): it stages the Ready items
     # that this filter names, one stage Job for each free slot of `jobs` and `model_jobs`.

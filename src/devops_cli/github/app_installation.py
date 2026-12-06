@@ -230,6 +230,13 @@ def configured_app(
     )
     missing = [option for option, value in wanted if not value]
     if config.app_id is None or not config.installation_ids or config.slug is None:
+        if missing == ["service.github_app.installation_ids"]:
+            raise ConfigurationError(
+                ERRORS.git.github_app_installation_ids_empty.format(
+                    key_env=CONST_GITHUB_APP_PRIVATE_KEY_ENV
+                ),
+                key=missing[0],
+            )
         raise ConfigurationError(
             ERRORS.git.github_app_settings_missing.format(
                 key_env=CONST_GITHUB_APP_PRIVATE_KEY_ENV, settings=", ".join(missing)

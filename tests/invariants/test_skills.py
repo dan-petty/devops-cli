@@ -108,3 +108,12 @@ def test_ask_jev_skill_links_decision_models_page() -> None:
         assert (
             REPO_ROOT / "src/devops_cli/ai/knowledge_base/devops_cli/libraries/decision_models.md"
         ).name in text
+
+
+def test_devops_roadmap_skill_names_study_line_and_writer_rule() -> None:
+    """Each copy of `devops-roadmap/SKILL.md` names `devops-study` and the agent writer rule (#5222)."""
+    for root in SKILL_ROOTS:
+        text = (REPO_ROOT / root / "devops-roadmap/SKILL.md").read_text(encoding="utf-8")
+        lower = text.lower()
+        assert "devops-study" in text
+        assert "agent that files or changes an issue" in lower

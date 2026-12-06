@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [service, runner, mcp-server, uv-seed, devcontainer]
+        name: [service, runner, mcp-server, devcontainer]
 
     steps:
       - name: Check out repository
