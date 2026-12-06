@@ -1010,6 +1010,7 @@ dependencies = [
     { name = "tree-sitter-typescript" },
     { name = "tree-sitter-yaml" },
     { name = "typer" },
+    { name = "urllib3" },
     { name = "uvicorn" },
     { name = "valkey" },
 ]
@@ -1157,6 +1158,7 @@ requires-dist = [
     { name = "tree-sitter-typescript", specifier = "==0.23.2" },
     { name = "tree-sitter-yaml", specifier = "==0.7.2" },
     { name = "typer", specifier = "==0.29.3" },
+    { name = "urllib3", specifier = "==2.8.0" },
     { name = "uvicorn", specifier = "==0.55.0" },
     { name = "valkey", specifier = "==6.2.0" },
     { name = "vl-convert-python", marker = "extra == 'report'", specifier = "==1.9.0.post1" },
