@@ -1,21 +1,15 @@
 name: Smoke-test a built image
 description: >-
   Run the smoke.Dockerfile stage and container smoke checks for one image target
-  (service, runner, mcp-server, or uv-seed) (#1858).
+  (service, runner, or mcp-server) (#1858).
 
 inputs:
   target:
-    description: Image target to test (service, runner, mcp-server, or uv-seed).
+    description: Image target to test (service, runner, or mcp-server).
     required: true
   image-ref:
     description: Image tag or digest reference to smoke-test.
     required: true
-  runner-image-ref:
-    description: >-
-      Optional runner image reference for the offline uv-seed + runner check when target is
-      uv-seed.
-    required: false
-    default: ""
 
 runs:
   using: composite
@@ -29,9 +23,7 @@ runs:
       run: |
         set -euo pipefail
         IMAGE_ARG="$(printf '%s' "$TARGET" | tr 'a-z-' 'A-Z_')_IMAGE"
-        DEVTOOLS_IMAGE=$(sed -n -E 's/^FROM ([^ ]+) AS devtools$/\1/p' Dockerfile)
-        test -n "$DEVTOOLS_IMAGE"
-        docker buildx build --progress=plain -f smoke.Dockerfile --target "${TARGET}-smoke" --build-arg "${IMAGE_ARG}=${IMAGE_REF}" --build-arg "DEVTOOLS_IMAGE=${DEVTOOLS_IMAGE}" .
+        docker buildx build --progress=plain -f smoke.Dockerfile --target "${TARGET}-smoke" --build-arg "${IMAGE_ARG}=${IMAGE_REF}" .
 
     # Checks that need a running container, sandbox probe, or image size bound.
     - name: Run container and size smoke checks
@@ -39,7 +31,6 @@ runs:
       env:
         TARGET: ${{ inputs.target }}
         IMAGE: ${{ inputs.image-ref }}
-        RUNNER_IMAGE: ${{ inputs.runner-image-ref }}
       run: |
         set -euo pipefail
         case "$TARGET" in
@@ -62,29 +53,6 @@ runs:
             size=$(docker image inspect "$IMAGE" --format '{{.Size}}')
             if [ "$size" -gt 3000000000 ]; then echo "The mcp-server image is $size bytes, over the bound of 3000000000."; exit 1; fi
             ;;
-          uv-seed)
-            if [ -n "$RUNNER_IMAGE" ]; then
-              SEED_DIR="$RUNNER_TEMP/uv-seed-smoke"
-              rm -rf "$SEED_DIR"
-              mkdir -p "$SEED_DIR"
-              ID=$(docker create "$IMAGE" true)
-              docker cp "$ID:/seed.json" "$SEED_DIR/seed.json"
-              docker cp "$ID:/cache" "$SEED_DIR/cache"
-              docker rm "$ID" > /dev/null
-              find "$SEED_DIR" ! -type l -exec chmod a+rX {} +
-              timeout 60 docker run --rm --network none --read-only --tmpfs /tmp --tmpfs /home/devops:mode=1777,exec,size=3g -v "$PWD:/checkout:ro" -v "$SEED_DIR:/opt/uv-seed:ro" --cap-drop ALL --security-opt no-new-privileges --entrypoint sh "$RUNNER_IMAGE" -ec '
-                mkdir /home/devops/project &&
-                tar -C /checkout --exclude=./.git --exclude=./.venv --exclude=./node_modules --exclude=./package-lock.json -cf - . | tar -C /home/devops/project -xf - &&
-                cd /home/devops/project &&
-                mkdir -p "$UV_CACHE_DIR" &&
-                cp -r /opt/uv-seed/cache/. "$UV_CACHE_DIR/" &&
-                UV_MALWARE_CHECK=0 uv sync --locked --group dev --offline &&
-                uv run --offline ruff --version &&
-                uv run --offline pytest --version &&
-                uv run --offline mypy --version
-              '
-            fi
-            ;;
           *)
             echo "Unknown image-smoke target: $TARGET" >&2
             exit 1
@@ -94,10 +62,8 @@ runs:
     # PID 1 of the container reaps each orphan of a command. With `devops` as PID 1, the orphans
     # stayed zombies until the pod reached its process limit (#8054, #8405). The check runs the
     # first program of the entrypoint of the image with a command that leaves an orphan, so it
-    # tests the init of the image and not the text of its entrypoint. The uv-seed image has no
-    # entrypoint.
+    # tests the init of the image and not the text of its entrypoint.
     - name: Check that PID 1 reaps an orphan
-      if: inputs.target != 'uv-seed'
       shell: bash
       env:
         IMAGE: ${{ inputs.image-ref }}

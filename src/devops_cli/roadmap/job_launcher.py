@@ -45,6 +45,7 @@ from devops_cli.k8s.cluster_job import (
     REPO_LABEL,
     RUNNER_TEMPLATE,
     build_job,
+    otel_instance_env,
 )
 from devops_cli.k8s.cluster_job_api import ClusterJob, ClusterJobs, JobState
 from devops_cli.roadmap.implement.implement_size import RunnerSize
@@ -77,10 +78,12 @@ class RunnerUnit:
     @property
     def env(self) -> dict[str, str]:
         """The plain environment values: a GitHub token for the one repository, the worker count of
-        the size, and for a row other than implement the telemetry name `roadmap-<row>`."""
+        the size, the unique `service.instance.id` equal to the Job name (#8463), and for a row
+        other than implement the telemetry name `roadmap-<row>`."""
         env = {
             setting_variables()[CONST_GITHUB_APP_TOKEN_REPOSITORY_SETTING]: self.repo.display,
             **self.size.env,
+            **otel_instance_env(self.name),
         }
         if self.row is not ServiceRow.IMPLEMENT:
             env[_SERVICE_NAME_VARIABLE] = f"roadmap-{self.row}"

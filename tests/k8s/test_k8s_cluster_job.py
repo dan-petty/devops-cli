@@ -6,12 +6,12 @@ of a committed manifest.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 
-from devops_cli.github.repo_ref import RepoRef
+from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job import (
     PLANNER_TEMPLATE,
     RUNNER_TEMPLATE,
@@ -26,6 +26,8 @@ from devops_cli.k8s.cluster_job import (
     stage_job_name,
     template_container,
 )
+from devops_cli.roadmap.implement.implement_size import RUNNER_SIZES
+from devops_cli.roadmap.job_launcher import RunnerUnit, runner_job
 from tests.support.job_templates import (
     PHASE_RESOURCES,
     cronjob_template,
@@ -275,3 +277,41 @@ def test_two_stage_jobs_carry_distinct_plain_instance_ids() -> None:
         (False, f"service.instance.id={second['metadata']['name']}"),
     ]
     assert entries[0]["value"] != entries[1]["value"]
+
+
+def test_two_runner_jobs_carry_distinct_instance_ids_on_every_phase_container() -> None:
+    """Each runner Job sets `OTEL_RESOURCE_ATTRIBUTES` to `service.instance.id=<job-name>` on
+    every phase container, so concurrent Jobs do not write one collector stream (#8463)."""
+    template = phase_cronjob_template(RUNNER_TEMPLATE)
+    jobs = [
+        runner_job(
+            template,
+            RunnerUnit(
+                row=ServiceRow.FIX_CHECKS,
+                repo=REPO,
+                item=item,
+                args=("roadmap", "step", "fix-checks", "--item", str(item)),
+                size=RUNNER_SIZES[0],
+                name=f"devops-cli-fix-checks-project-{item}-000{item}",
+                deadline=timedelta(hours=1),
+                labels={},
+            ),
+        )
+        for item in (42, 43)
+    ]
+
+    ids_by_job = []
+    for job in jobs:
+        expected = f"service.instance.id={job['metadata']['name']}"
+        phase_values = [
+            next(entry for entry in container["env"] if entry["name"] == "OTEL_RESOURCE_ATTRIBUTES")
+            for container in _containers(job).values()
+        ]
+        assert [("valueFrom" in entry, entry.get("value")) for entry in phase_values] == [
+            (False, expected),
+            (False, expected),
+            (False, expected),
+        ]
+        ids_by_job.append(expected)
+
+    assert ids_by_job[0] != ids_by_job[1]

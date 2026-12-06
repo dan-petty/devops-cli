@@ -177,11 +177,24 @@ def test_plan_k8s_stream_logs_variations(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 def test_plan_k8s_security_stream_follow() -> None:
-    """plan_k8s_security_stream includes -f flag when follow is requested."""
+    """A follow plan reads the window with --since and --tail=-1, and sends no -f."""
     from devops_cli.k8s.cluster_plans import plan_k8s_security_stream
 
-    plan = plan_k8s_security_stream("falco", "app=falco", follow=True)
-    assert "-f" in plan[0].argv
+    plan = plan_k8s_security_stream("falco", "app=falco", follow=True, duration=30)
+    assert "--since=50s" in plan[0].argv
+    assert "--tail=-1" in plan[0].argv
+    assert "-f" not in plan[0].argv
+
+
+def test_plan_k8s_security_stream_is_the_argv_of_the_read() -> None:
+    """One builder gives the argument list of the dry-run plan and of the live read."""
+    from devops_cli.k8s.cluster_plans import plan_k8s_security_stream
+    from devops_cli.k8s.security_stream import security_stream_argv
+
+    plan = plan_k8s_security_stream("falco", "app=falco", tail=50, follow=False)
+    assert plan[0].argv == tuple(
+        security_stream_argv("falco", "app=falco", tail=50, follow=False, duration=30)
+    )
 
 
 def test_plan_k8s_service_url_variations() -> None:

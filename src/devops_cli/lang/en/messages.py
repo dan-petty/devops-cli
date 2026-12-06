@@ -1545,6 +1545,13 @@ class InfraMessages:
         "Kubelet",
         "Memory GiB",
         "GPU",
+        "CPU capacity",
+        "CPU allocatable",
+        "Containerd",
+        "GPU product",
+        "VRAM GiB",
+        "GPU architecture",
+        "Runtime handlers",
     )
     status_ping_columns: tuple[str, ...] = ("SSH", "Reboot")
     status_caption: str = "Memory GiB: capacity / allocatable. GPU: allocatable."
@@ -2932,9 +2939,10 @@ class RoadmapMessages:
         default_factory=lambda: {
             "ready": "Next step: the stage job writes the plan of the item.",
             "split": (
-                "Next step: an agent files each proposed part with `devops roadmap intake`, at "
-                "most 20 in one run, and a second agent checks the split in one comment. A reply "
-                "or a body edit keeps one item."
+                "Next step: an agent runs `devops roadmap refine --item <n> --confirm` first, files "
+                "the parts of that round (or files no part when `fits_one_pr` is `true`) with "
+                "`devops roadmap intake`, at most 20 in one run, and a second agent checks the "
+                "split in one comment. A reply or a body edit keeps one item."
             ),
             "blocked": (
                 "Next step: the open items close, or a person replies in a comment or edits the "
@@ -4169,38 +4177,6 @@ class RoadmapMessages:
     stage_round_log: str = (
         "stage row: repo=%s recovered=%s created=%s existed=%s deleted=%s running=%d"
     )
-    jev_completeness_question_plan: str = (
-        "Does the plan in the state deliver this acceptance criterion of the issue, with a task "
-        "or a requirement that verifies it? Criterion: {criterion}"
-    )
-    jev_completeness_question_change: str = (
-        "Does the diff in the state deliver this acceptance criterion of the issue? "
-        "Criterion: {criterion}"
-    )
-    jev_completeness_tests_plan: str = (
-        "Do the tests that the plan in the state asks for assert the new behavior?"
-    )
-    jev_completeness_tests_change: str = (
-        "Do the tests in the diff in the state assert the new behavior?"
-    )
-    jev_completeness_skip_no_criteria: str = "the issue lists no acceptance criterion"
-    jev_completeness_skip_criteria: str = (
-        "the issue lists {count} acceptance criteria, and the limit is {limit}"
-    )
-    jev_completeness_skip_diff: str = "the diff holds {tokens} tokens, and the limit is {limit}"
-    jev_completeness_note: str = (
-        "The Jev completeness check leaves pull request #{pull} a draft. It doubts that the draft "
-        "delivers the points below. Fix the draft, or mark it ready with `devops pr ready` when "
-        "a second agent finds the doubt wrong.\n\n{doubts}"
-    )
-    jev_completeness_note_doubt: str = "- {criterion} (Jev: {percent}% that the draft delivers it)"
-    jev_completeness_note_tests: str = (
-        "- The tests assert little of the new behavior (Jev: {score} of 3)"
-    )
-    jev_completeness_note_error: str = (
-        "The Jev completeness check leaves pull request #{pull} a draft. Jev gave no answer: "
-        "{reason}. The check asks Jev again in the next round."
-    )
     release_comment_released: str = "Released in {tag}: {url}"
     release_comment_live: str = "Live since {time}"
     release_ledger_unreadable: str = (
@@ -4504,8 +4480,9 @@ class RoadmapMessages:
                 "Fix the failed check, then run `devops pr monitor {number} --repo {repo}`."
             ),
             "split": (
-                "Split it as refine proposed in a comment on #{number}, or edit its body to fit "
-                "one pull request."
+                "Run `devops roadmap refine --item {number} --confirm` first, file the parts of "
+                "that round with `devops roadmap intake` (or file no part when `fits_one_pr` is "
+                "`true`), or edit its body to fit one pull request."
             ),
             "alternatives": (
                 "Read the decision in the refine section of #{number}. A reply in a comment "
@@ -5117,46 +5094,6 @@ class RoadmapMessages:
     jev_compare_spent: str = (
         "Spent: {triage} triage call(s) and {jev} Jev call(s), and {github} GitHub request(s)."
     )
-    # `devops roadmap eval completeness` (#4308).
-    jev_eval_title: str = (
-        "# Jev completeness check on the labelled set: {cases} case(s), the model {model} at "
-        "{gateway}"
-    )
-    jev_eval_recall: str = (
-        "Recall of incomplete drafts (held): {held} of {total} ({rate}), at the configured "
-        "thresholds."
-    )
-    jev_eval_false_holds: str = (
-        "False holds (complete drafts held): {held} of {total} ({rate}), at the configured "
-        "thresholds."
-    )
-    jev_eval_sweep_header: str = "Threshold of a criterion (tests ignored)  Recall  False holds"
-    jev_eval_sweep_row: str = "{threshold:>38.2f}  {recall:>6}  {false:>11}"
-    jev_eval_unanswered: str = (
-        "Cases with no answer of Jev, left out of the rates ({count}): {cases}."
-    )
-    jev_eval_cost: str = "Spend: {usd:.4f} USD at the input price of Jev."
-    jev_eval_reason_small: str = (
-        "The set is too small to say: {answered} answered case(s), and the least is {minimum} "
-        "case(s) with {per_label} of each label."
-    )
-    jev_eval_reason_false_holds: str = "The false holds are {rate}, and the limit is {limit}."
-    jev_eval_decision_off: str = (
-        "Decision: the switch roadmap.stage.jev_completeness stays off. {reasons}"
-    )
-    jev_eval_decision_ok: str = (
-        "Decision: the false holds are within the limit on a set that is large enough. A person "
-        "decides if the switch roadmap.stage.jev_completeness goes on."
-    )
-    jev_eval_dry_run: str = (
-        "Dry run: no request was made. A run asks Jev about {cases} case(s) with the model "
-        "at {gateway}, one request for each case:"
-    )
-    jev_eval_dry_run_case: str = "completeness of the case {name}"
-    jev_eval_dry_run_repeat: str = (
-        "one request: a Noul question for each criterion and a Score question"
-    )
-    jev_eval_stored: str = "Stored the report in {path}."
     # `devops roadmap eval grades` (#5165).
     grades_title: str = (
         "Job grades of the {window} window, {repo}, from the result lines in Loki at {url}. A "

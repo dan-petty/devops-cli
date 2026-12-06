@@ -8,15 +8,13 @@ the three disagree, `add` makes a branch that the hook then refuses.
 
 from __future__ import annotations
 
+import re
+
 import pytest
+import yaml
 
-from devops_cli.config.constants import CONST_BRANCH_SLUG_PATTERN
 from devops_cli.git.branch_form import parse_branch, slug_from_title
-
-# The second form that the `branch-name` hook accepts: the branch that GitHub gives the Copilot
-# cloud agent, which the agent cannot rename (#5136). No module of `src/` reads it, so it lives
-# here and in the hook (CONTRIBUTING.md, Naming).
-COPILOT_BRANCH_FORM = f"copilot/{CONST_BRANCH_SLUG_PATTERN}"
+from tests.support.paths import REPO_ROOT
 
 
 def test_a_branch_gives_its_type_issue_and_slug() -> None:
@@ -45,3 +43,16 @@ def test_slug_from_title_fails_on_empty_or_non_ascii_summary() -> None:
         slug_from_title("feat:")
     with pytest.raises(ValueError, match="Cannot derive a valid slug"):
         slug_from_title("::: ???")
+
+
+def test_branch_name_hook_refuses_copilot_and_accepts_project_forms() -> None:
+    """The `branch-name` pre-commit hook refuses Copilot branches and accepts `<type>/<issue>-<slug>`
+    and `ci/repository-template` (#8453)."""
+    config = yaml.safe_load((REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
+    hooks = [hook for repo in config["repos"] for hook in repo["hooks"]]
+    branch_hook = next(hook for hook in hooks if hook.get("alias") == "branch-name")
+    pattern = re.compile(branch_hook["args"][1])
+    copilot_branch = "copilot" + "/fix-login"
+    assert pattern.match(copilot_branch) is not None
+    assert pattern.match("fix/123-login") is None
+    assert pattern.match("ci/repository-template") is None

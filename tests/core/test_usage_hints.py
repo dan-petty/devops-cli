@@ -288,3 +288,10 @@ def test_plain_usage_error_parser_reads_hint_without_rich_box(
     assert result.exit_code == 2
     assert not any(ch in "╭╮╰╯│─" for ch in result.output)
     assert "devops roadmap inbox" in _hint_after_box(result.output)
+
+
+def test_gh_run_list_old_flag_hints() -> None:
+    """Removed `gh run list` options `-n` and `--format` point to `-L` and `--json` (#8468)."""
+    by_pair = {(row.command_path, row.typed): row.hint for row in load_usage_hints()}
+    assert "-L" in by_pair[("gh run list", "-n")]
+    assert "--json" in by_pair[("gh run list", "--format")]

@@ -68,7 +68,6 @@ The repository has immutable releases, which `devops repos onboard` turns on: a 
 | `Publish / Service Image / Build`, `Publish / Service Image / Verify`, `Publish / Service Image / Attest & Tag` | `ghcr.io/dan-petty/devops-cli/service`, tagged with the release tag and `latest` |
 | `Publish / Runner Image / Build`, `Publish / Runner Image / Verify`, `Publish / Runner Image / Attest & Tag` | `ghcr.io/dan-petty/devops-cli/runner`, the image of the implement Job, tagged with the release tag and `latest` |
 | `Publish / MCP Server Image / Build`, `Publish / MCP Server Image / Verify`, `Publish / MCP Server Image / Attest & Tag` | `ghcr.io/dan-petty/devops-cli/mcp-server`, the image of Deployment `mcp-server`, tagged with the release tag and `latest` |
-| `Publish / UV Seed Image / Build`, `Publish / UV Seed Image / Verify`, `Publish / UV Seed Image / Attest & Tag` | `ghcr.io/dan-petty/devops-cli/uv-seed`, the uv cache of the checkouts of the runner Jobs, tagged with the release tag and `latest` |
 | `Publish / Upload Release Assets` | The wheel, the sdist and `SHA256SUMS.txt`, attached to the draft release, and then the release itself |
 
 The `Build` job of an image builds the image one time and pushes it by digest, with no tag. The `Verify` job pulls that digest, runs [`.github/actions/image-smoke`](.github/actions/image-smoke/action.yml) (the same smoke definition that `ci.yml` runs on [`smoke.Dockerfile`](smoke.Dockerfile) and container checks), and scans it. The `Attest & Tag` job attests the digest, puts the release tag and `latest` on it, and checks that each tag names that digest. It also copies the OCI index annotations onto the attestation referrers index `sha256-<digest>` so the GHCR package page shows them. Each image goes through its own three jobs of [`release-image.yml`](.github/workflows/release-image.yml), so a failed job of one image stops no job of another image. But a failed job of any image stops the publication: the release stays a draft ([A Release That Stays a Draft](#a-release-that-stays-a-draft)). A digest that fails `Verify` gets no tag, and Image Updater reads only `latest`, so that digest reaches no cluster.
@@ -82,7 +81,7 @@ The build provenance of each image names the workflow of this repository that si
 | Image | Signer workflow |
 | :--- | :--- |
 | `devcontainer` | `.github/workflows/publish.yml` |
-| `service`, `runner`, `mcp-server`, `uv-seed` | `.github/workflows/release-image.yml` |
+| `service`, `runner`, `mcp-server` | `.github/workflows/release-image.yml` |
 
 A `devcontainer` image of a release from before #7980 has the signer `.github/workflows/release.yml`.
 

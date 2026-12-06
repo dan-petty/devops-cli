@@ -46,3 +46,10 @@ The command SHALL print a table under a title and the commit that it read with `
 #### Scenario: A dry run of the SSH check
 - **WHEN** an agent runs the command with `--ping --dry-run` on a repo at `none`
 - **THEN** the command exits 0, makes no Kubernetes call, starts no process and lists the requests in order
+
+### Requirement: Show CPU, containerd, GPU labels, and runtime handlers in status
+`devops infra status` SHALL show CPU capacity, allocatable CPU, containerd version, GPU product, total VRAM, GPU architecture, and runtime handlers in `status_table` (using the empty mark when absent) and name those columns in `--help` (#8500).
+
+#### Scenario: Node with or without GPU labels and runtime handlers
+- **WHEN** `status_table` formats nodes with populated values or missing GPU labels
+- **THEN** populated values appear in the seven new columns and missing fields show `""`

@@ -1,0 +1,42 @@
+# roadmap-incident Specification
+
+## Purpose
+
+How `devops_cli.roadmap.incident` evaluates Alertmanager v2 alerts and SRE triggers to file and deduplicate P0 incident issues with safe allowlisted public text.
+
+## Requirements
+
+### Requirement: CI job-time alert files one P0 issue
+The incident job SHALL file one P0 issue for a firing `CIJobTimeOverBudget` alert from Alertmanager API v2, using labels `type/bug`, `scope/ci`, `status/new`, and `priority/p0-critical`, and a title starting with `fix(ci):` containing the job name.
+
+#### Scenario: First firing alert
+- **WHEN** `run_incident_job` receives an active `CIJobTimeOverBudget` alert with labels `ci_workflow`, `ci_job`, and `ci_branch` and annotations `mean_seconds` and `limit_seconds` when no open issue holds its key
+- **THEN** GitHub issue creation is called once with a `fix(ci):` title holding `ci_job` and labels `type/bug`, `scope/ci`, `status/new`, and `priority/p0-critical`
+
+### Requirement: One issue for each CI job-time key
+The incident job MUST keep one open issue for each `(ci_workflow, ci_job, ci_branch)` key of a `CIJobTimeOverBudget` alert and post one comment on repeats.
+
+#### Scenario: Repeated firing alert
+- **WHEN** `run_incident_job` sees a repeating `CIJobTimeOverBudget` alert while an open issue already holds its marker
+- **THEN** GitHub comment creation is called once and issue creation is called zero times
+
+### Requirement: One alert files one issue
+The incident job MUST file no second issue for a `CIJobTimeOverBudget` alert that also satisfies `critical_alert`.
+
+#### Scenario: Critical severity on the CI alert
+- **WHEN** `run_incident_job` receives a firing `CIJobTimeOverBudget` alert with `severity` `critical` older than `critical_alert_minutes`
+- **THEN** GitHub issue creation is called once
+
+### Requirement: Silenced alert files no issue
+The incident job MUST file no issue and post no comment when a `CIJobTimeOverBudget` alert matches an active Alertmanager silence.
+
+#### Scenario: Silenced alert
+- **WHEN** `run_incident_job` receives a `CIJobTimeOverBudget` alert matched by an active silence
+- **THEN** issue creation and comment creation are each called zero times
+
+### Requirement: Allowed alert labels
+`ALLOWED_ALERT_LABELS` SHALL include `ci_workflow`, `ci_job`, and `ci_branch`, and public incident bodies SHALL omit alert labels outside `ALLOWED_ALERT_LABELS`.
+
+#### Scenario: Public text
+- **WHEN** `run_incident_job` files an issue for a `CIJobTimeOverBudget` alert with `ci_workflow`, `ci_job`, `ci_branch`, and an extra unlisted label
+- **THEN** the issue body includes `ci_workflow`, `ci_job`, and `ci_branch`, excludes the extra label, and the title holds the job name

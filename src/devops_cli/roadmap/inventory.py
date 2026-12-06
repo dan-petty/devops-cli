@@ -223,6 +223,8 @@ _INSTALL_COMMANDS = (
     "yarn add",
 )
 _INSTALL_LINE = re.compile(rf"(?:{'|'.join(_INSTALL_COMMANDS)})\b([^\n;&|]*)", re.IGNORECASE)
+_LINE_CONTINUATION = re.compile(r"\\\r?\n\s*")
+_PACKAGE_VERSION_SEP = re.compile(r"[<>=!~]")
 
 
 def _package_name(token: str) -> str | None:
@@ -230,14 +232,16 @@ def _package_name(token: str) -> str | None:
     version."""
     if token.startswith("-"):
         return None
-    name = token.strip("\"'`,").removeprefix("@").split("@")[0].split("=")[0]
+    base = token.strip("\"'`,").removeprefix("@").split("@")[0]
+    name = _PACKAGE_VERSION_SEP.split(base, maxsplit=1)[0]
     return name.casefold() or None
 
 
 def _install_packages(text: str) -> frozenset[str]:
     """The package names that the install lines of `text` name, in lower case."""
+    joined = _LINE_CONTINUATION.sub(" ", text)
     names: set[str] = set()
-    for match in _INSTALL_LINE.finditer(text):
+    for match in _INSTALL_LINE.finditer(joined):
         for token in match.group(1).split():
             if name := _package_name(token):
                 names.add(name)
@@ -266,10 +270,15 @@ def _value_tools(value: ast.expr | None) -> Iterator[str]:
             yield name
 
 
+def _is_program_constant(name: str) -> bool:
+    """Whether an assignment target names a program constant (`BIN_*` or `*_COMMAND`)."""
+    return name.isupper() and (name.startswith("BIN_") or name.endswith("_COMMAND"))
+
+
 def _statement_tools(node: ast.stmt) -> Iterator[str]:
     """The program names that one module-level statement of a deployed source module holds: the
-    string of an assignment to an upper-case name, and the first string argument of a call. A
-    docstring and a dict key name no program (#6442)."""
+    string of a `BIN_*` or `*_COMMAND` upper-case constant, and the first string argument of a
+    call. A docstring, a key name and a dict key name no program (#6442, #8427)."""
     if isinstance(node, ast.Expr):
         yield from _value_tools(node.value)
         return
@@ -282,7 +291,9 @@ def _statement_tools(node: ast.stmt) -> Iterator[str]:
     else:
         return
     if isinstance(value, ast.Constant) and isinstance(value.value, str):
-        if any(isinstance(target, ast.Name) and target.id.isupper() for target in targets):
+        if any(
+            isinstance(target, ast.Name) and _is_program_constant(target.id) for target in targets
+        ):
             yield value.value
     else:
         yield from _value_tools(value)

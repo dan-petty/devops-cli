@@ -133,6 +133,8 @@ Refine reads the result from the block, and the evidence from the latest comment
 
 A check that posts a comment adds a new one. It never changes the comment of an earlier check.
 
+A person's reply to a `covers` question stays an answer after a new alternatives comment when every later alternatives comment and the current check name the same tool. When a later comment or the current check names another tool or no prior tool, the earlier reply is no answer. A comment from a roadmap job, a bot, or the Service actor is never an answer.
+
 In mode `on` of the reference step, the job record holds the links of the check in `alternatives.refs`, with a space between them. A check whose step ran to its end and found no link clears the key. A change of the links alone is no change of the result, so it posts no comment: the head commit of a repository moves, and the links move with it.
 
 The same write records the brain entries that the digest of the check used in `alternatives.brain_used` ([The brain digest](#the-brain-digest)).

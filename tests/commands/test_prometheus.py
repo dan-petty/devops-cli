@@ -375,3 +375,100 @@ def test_a_refused_prometheus_address_ends_the_query_with_the_refusal(
         "the loopback egress level refuses" in result.output,
         recorder.dialled,
     ) == (2, SystemExit, True, [])
+
+
+def test_query_range_relative_end_and_dry_run_match(cli: Callable[..., Any], web: WebFake) -> None:
+    """`query-range --start 2h --end 1h` sends Unix timestamps and matches `--dry-run` (#8457)."""
+    import time_machine
+
+    _serve(web, "/api/v1/query_range", httpx2.Response(200, json=MATRIX))
+    with time_machine.travel(1796342400.0, tick=False):
+        dry = cli("prometheus", "query-range", "up", "--start", "2h", "--end", "1h", "--dry-run")
+        real = cli(
+            "prometheus", "query-range", "up", "--start", "2h", "--end", "1h", env=PROMETHEUS_ENV
+        )
+
+    [params] = [dict(request.url.params) for request in web.sent]
+    assert (dry.exit_code, real.exit_code) == (0, 0)
+    assert "1796335200" in dry.output
+    assert "1796338800" in dry.output
+    assert (params["start"], params["end"]) == ("1796335200", "1796338800")
+
+
+def test_query_range_and_analyze_accept_unix_and_rfc3339(
+    cli: Callable[..., Any], web: WebFake
+) -> None:
+    """Plain numbers stay Unix seconds and RFC 3339 texts convert to Unix seconds (#8457)."""
+    _serve(web, "/api/v1/query_range", httpx2.Response(200, json=MATRIX))
+
+    r1 = cli(
+        "prometheus",
+        "query-range",
+        "up",
+        "--start",
+        "1764806400",
+        "--end",
+        "2026-12-04T00:00:00Z",
+        env=PROMETHEUS_ENV,
+    )
+    r2 = cli(
+        "prometheus",
+        "analyze",
+        "up",
+        "--start",
+        "1764806400",
+        env=PROMETHEUS_ENV,
+    )
+
+    assert (r1.exit_code, r2.exit_code) == (0, 0)
+    assert [dict(r.url.params)["start"] for r in web.sent] == ["1764806400", "1764806400"]
+    assert dict(web.sent[0].url.params)["end"] == "1796342400"
+
+
+def test_query_range_omitted_end_plans_now_timestamp(cli: Callable[..., Any], web: WebFake) -> None:
+    """Omitting `--end` sends current Unix seconds in both `--dry-run` and live requests (#8457)."""
+    import time_machine
+
+    _serve(web, "/api/v1/query_range", httpx2.Response(200, json=MATRIX))
+    with time_machine.travel(1796342400.0, tick=False):
+        dry = cli("prometheus", "query-range", "up", "--start", "2h", "--dry-run")
+        real = cli("prometheus", "query-range", "up", "--start", "2h", env=PROMETHEUS_ENV)
+
+    [params] = [dict(request.url.params) for request in web.sent]
+    assert (dry.exit_code, real.exit_code) == (0, 0)
+    assert "end=now" not in dry.output
+    assert "1796342400" in dry.output
+    assert params["end"] == "1796342400"
+
+
+@pytest.mark.parametrize(
+    ("cmd", "flag", "bad_value"),
+    [
+        ("query-range", "--start", "not-a-time"),
+        ("query-range", "--start", "-3600"),
+        ("query-range", "--start", "1e3"),
+        ("query-range", "--end", "bad-end"),
+        ("analyze", "--start", "not-a-time"),
+    ],
+)
+def test_invalid_time_option_stops_before_request(
+    cli: Callable[..., Any], web: WebFake, cmd: str, flag: str, bad_value: str
+) -> None:
+    """Unrecognized time options exit 2 before any HTTP request (#8457)."""
+    result = cli("prometheus", cmd, "up", flag, bad_value, env=PROMETHEUS_ENV)
+
+    assert result.exit_code == 2
+    assert bad_value in result.output
+    assert web.recorded == []
+
+
+def test_prometheus_help_texts_name_time_forms() -> None:
+    """`--start` and `--end` help texts name duration, Unix ts, and RFC 3339 (#8457)."""
+    from devops_cli.lang import HELP
+
+    for text in (HELP.prometheus.start_time, HELP.prometheus.end_time):
+        lower = text.lower()
+        assert "duration" in lower
+        assert "unix" in lower
+        assert "rfc 3339" in lower or "rfc3339" in lower
+        assert "plain number" in lower

@@ -20,10 +20,10 @@ from devops_cli.cloudflare.client import (
     _extract_policy_include_rule,
     _is_uuid,
     _normalize_ip_cidr,
-    _parse_retry_after,
 )
 from devops_cli.exceptions.cloudflare import CloudflareAPIError, CloudflareAuthError
 from devops_cli.models.cloudflare import AccessNames
+from tests.support.fakes.clock import ClockFake
 
 ACCESS_NAMES = AccessNames(
     application="Example Ingress",
@@ -758,7 +758,7 @@ def test_sync_access_application() -> None:
     assert result["bypass_ips"] == ["192.0.2.0/24"]
 
 
-def test_http_transport_network_error_wrapping() -> None:
+def test_http_transport_network_error_wrapping(clock: ClockFake) -> None:
     """Underlying httpx2.HTTPError is wrapped into CloudflareAPIError."""
 
     def handle_request(request: httpx2.Request) -> httpx2.Response:
@@ -872,7 +872,111 @@ def test_helpers_edge_cases() -> None:
         == "Dict message error"
     )
 
-    # _parse_retry_after
-    assert _parse_retry_after(None) is None
-    assert _parse_retry_after("not-a-number") is None
-    assert _parse_retry_after("15") == 15.0
+
+def test_cloudflare_client_does_not_retry_post_on_503(clock: ClockFake) -> None:
+    """`POST` creates resources and is not idempotent, so a 503 reply is sent once."""
+    calls: list[httpx2.Request] = []
+
+    def handle_request(request: httpx2.Request) -> httpx2.Response:
+        calls.append(request)
+        return httpx2.Response(503, json={"success": False, "errors": [{"message": "Unavailable"}]})
+
+    client = CloudflareClient(
+        token="test-token",
+        account_id="acc-123",
+        transport=httpx2.MockTransport(handle_request),
+    )
+
+    with pytest.raises(CloudflareAPIError, match="Unavailable"):
+        client.create_access_application(name="App", domain="app.example.com")
+
+    assert len(calls) == 1
+    assert clock.waits == []
+
+
+def test_cloudflare_client_does_not_retry_get_on_500(clock: ClockFake) -> None:
+    """`GET` does not retry a 500 internal server error."""
+    calls: list[httpx2.Request] = []
+
+    def handle_request(request: httpx2.Request) -> httpx2.Response:
+        calls.append(request)
+        return httpx2.Response(
+            500, json={"success": False, "errors": [{"message": "Internal error"}]}
+        )
+
+    client = CloudflareClient(
+        token="test-token",
+        transport=httpx2.MockTransport(handle_request),
+    )
+
+    with pytest.raises(CloudflareAPIError, match="Internal error"):
+        client.verify_token()
+
+    assert len(calls) == 1
+    assert clock.waits == []
+
+
+def test_cloudflare_client_retries_get_and_put_on_503(clock: ClockFake) -> None:
+    """`GET` and `PUT` are idempotent and retry a transient 503 using `ReadRetryTransport`."""
+    get_replies = iter(
+        [
+            httpx2.Response(503, headers={"retry-after": "2"}, json={"success": False}),
+            httpx2.Response(
+                200, json={"success": True, "result": {"id": "t1", "status": "active"}}
+            ),
+        ]
+    )
+    get_calls: list[httpx2.Request] = []
+
+    def handle_get(request: httpx2.Request) -> httpx2.Response:
+        get_calls.append(request)
+        return next(get_replies)
+
+    get_client = CloudflareClient(
+        token="test-token",
+        transport=httpx2.MockTransport(handle_get),
+    )
+    token_status = get_client.verify_token()
+    assert token_status.id == "t1"
+    assert len(get_calls) == 2
+    assert clock.waits == [2.0]
+
+    clock.waits.clear()
+    put_replies = iter(
+        [
+            httpx2.Response(503, headers={"retry-after": "3"}, json={"success": False}),
+            httpx2.Response(
+                200,
+                json={
+                    "success": True,
+                    "result": {
+                        "id": "rec-1",
+                        "type": "CNAME",
+                        "name": "app.example.com",
+                        "content": "target.example.com",
+                        "proxied": True,
+                        "ttl": 1,
+                    },
+                },
+            ),
+        ]
+    )
+    put_calls: list[httpx2.Request] = []
+
+    def handle_put(request: httpx2.Request) -> httpx2.Response:
+        put_calls.append(request)
+        return next(put_replies)
+
+    put_client = CloudflareClient(
+        token="test-token",
+        zone_id="zone-456",
+        transport=httpx2.MockTransport(handle_put),
+    )
+    updated = put_client.update_dns_record(
+        "rec-1",
+        name="app.example.com",
+        content="target.example.com",
+    )
+    assert updated.id == "rec-1"
+    assert len(put_calls) == 2
+    assert clock.waits == [3.0]

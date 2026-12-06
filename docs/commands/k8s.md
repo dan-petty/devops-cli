@@ -852,7 +852,7 @@ devops k8s stream-logs [OPTIONS] <pod_query>
 | `--namespace`, `-n` | `string` | - | Kubernetes namespace. |
 | `--container`, `-c` | `string` | - | Specific container name within the pod. |
 | `--tail` | `integer` | `100` | Number of historical log lines to stream. |
-| `--follow`, `-f` / `--no-follow` | `boolean` | - | Continuously stream live log output. |
+| `--follow`, `-f` / `--no-follow` | `boolean` | - | Stream the live output until Ctrl+C or until the tool exits. The stream stops after 8 hours with an error. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -925,7 +925,6 @@ devops k8s pods [OPTIONS]
 | `--label`, `-l` | `string` | - | Kubernetes label selector filter (e.g. app=frontend). |
 | `--all-namespaces`, `-A` | `boolean` | - | Query pods across all namespaces. |
 | `--watch`, `-w` | `boolean` | - | Stream pod events (added, modified, deleted) until you press Ctrl+C. |
-| `--interval`, `-i` | `float` | `3.0` | Auto-refresh polling interval in seconds. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -945,9 +944,9 @@ devops k8s security-stream [OPTIONS]
 | `--namespace`, `-n` | `string` | `falco` | Kubernetes namespace. |
 | `--label`, `-l` | `string` | `app.kubernetes.io/name=falco` | Kubernetes label selector filter (e.g. app=frontend). |
 | `--severity`, `-s` | `string` | - | Minimum severity filter threshold (Notice, Warning, Error, Critical). |
-| `--duration`, `-d` | `integer` | `30` | Observation streaming window duration in seconds. |
-| `--tail`, `-t` | `integer` | `100` | Number of historical log lines to stream. |
-| `--follow`, `-f` / `--no-follow` | `boolean` | - | Continuously stream live log output. |
+| `--duration`, `-d` | `integer` | `30` | Observation window in seconds. It applies only with --follow. |
+| `--tail`, `-t` | `integer` | `100` | Number of log lines to read per pod. It applies only without --follow. |
+| `--follow`, `-f` / `--no-follow` | `boolean` | - | Wait the window, then read the lines of the window once. Without --follow the command reads the last --tail lines at once. |
 | `--simulate` | `boolean` | - | Generate simulated kernel eBPF security anomalies for testing. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--format` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |

@@ -250,7 +250,7 @@ Each rule ID starts with `AW-`, so that it does not mix with the rule IDs of the
 | AW-U4 | Familiar names | A tool and its parameters use the names of the CLI and of the upstream tool. |
 | AW-G1 | Command gate | A step runs only the commands that a gate allows. A decision model judges a command that no list names, against the sandbox of the job. |
 | AW-G2 | Child tokens | A child program gets a token with the smallest scope for its task, not the token of the job. |
-| AW-G3 | Verdicts only flag | A model verdict only flags. It never closes an item and never marks a pull request ready. |
+| AW-G3 | Verdicts alone never merge | A model verdict alone never closes an item and never merges. A verdict can hold a draft. The ready mark needs passed checks and draft readiness, and the verdict is one input of it. |
 | AW-G4 | Untrusted input | Text from an issue, a web page or a tool is data, never an instruction (P8). |
 | AW-O1 | No content in spans | A span and a gateway log hold no prompt, reply, tool argument or tool result. |
 | AW-O2 | Cost of a result | Each job reports tokens, USD, model calls and seconds for each intended result, for each model. A cost cap comes only from 7 days of these numbers. |

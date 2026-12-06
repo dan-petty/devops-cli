@@ -16,6 +16,7 @@ from devops_cli.roadmap.job_result import (
     SUCCESS_RESULTS,
     CodeReviewResult,
     GradeCheckResult,
+    InfraApplyResult,
     JevResult,
     RoadmapJob,
     job_lines_to_stderr,
@@ -140,6 +141,7 @@ def test_each_intended_result_is_a_result_of_its_job() -> None:
         RoadmapJob.JEV: {result.value for result in JevResult},
         RoadmapJob.CODE_REVIEW: {result.value for result in CodeReviewResult},
         RoadmapJob.GRADE_CHECK: {result.value for result in GradeCheckResult},
+        RoadmapJob.INFRA_APPLY: {result.value for result in InfraApplyResult},
     }
     if RetitleResult is not None and hasattr(RoadmapJob, "RETITLE"):
         results[RoadmapJob.RETITLE] = {result.value for result in RetitleResult}
@@ -147,6 +149,12 @@ def test_each_intended_result_is_a_result_of_its_job() -> None:
     assert {job: SUCCESS_RESULTS[job] <= results[job] for job in RoadmapJob} == dict.fromkeys(
         RoadmapJob, True
     )
+
+
+def test_infra_apply_result_enum_holds_applied_and_failed() -> None:
+    """`RoadmapJob.INFRA_APPLY` and `InfraApplyResult` hold the infra apply outcomes (#8500)."""
+    assert RoadmapJob.INFRA_APPLY.value == "infra_apply"
+    assert {result.value for result in InfraApplyResult} == {"applied", "failed"}
 
 
 # The next steps of refine that are no wait: the job failed (`retry`, `failed`), or refine changes
@@ -365,3 +373,24 @@ def test_a_job_writes_its_lines_to_stderr_as_json_with_a_time_and_a_level(
         record["logger"],
         record["message"].startswith("roadmap job result: job=stage repo=owner/repo item=#12"),
     ) == ("INFO", True, "devops_cli.roadmap.job_result", True)
+
+
+def test_log_job_line_inside_job_lines_to_stderr_writes_json_with_level_and_time(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Plain status or error messages sent through `log_job_line` become single-line JSON (#8573)."""
+    import logging
+
+    from devops_cli.roadmap.job_result import log_job_line
+
+    with job_lines_to_stderr():
+        log_job_line("Skipped item #1", level=logging.WARNING)
+
+    (line,) = capsys.readouterr().err.splitlines()
+    record = json.loads(line)
+    assert (record["level"], bool(record["time"]), record["logger"], record["message"]) == (
+        "WARNING",
+        True,
+        "devops_cli.roadmap.job_result",
+        "Skipped item #1",
+    )

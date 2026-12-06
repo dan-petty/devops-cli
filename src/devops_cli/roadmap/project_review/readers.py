@@ -37,6 +37,7 @@ from devops_cli.http.egress import EgressLevel
 from devops_cli.lang import MESSAGES
 from devops_cli.models.prometheus import PrometheusQueryResult
 from devops_cli.roadmap.project_review.catalog import ReaderKind, utc_text
+from devops_cli.roadmap.signal_link import StudyLine, parse_study_links
 from devops_cli.roadmap.stores.listing_snapshot import (
     LISTING_SCHEMA_KEY,
     ListingSnapshot,
@@ -307,3 +308,15 @@ def read_loki(loki_url: str, query: str, at: datetime, reads: Reads) -> Promethe
     reads.add(ReaderKind.LOKI)
     [result] = query_loki_metrics([query], loki_url, at=utc_text(at))
     return result
+
+
+def study_lines(snapshot: ListingSnapshot) -> dict[int, tuple[StudyLine, ...]]:
+    """Return `devops-study` records held by issues in `snapshot` with zero GitHub requests (#5222)."""
+    recorded: dict[int, tuple[StudyLine, ...]] = {}
+    for issue in snapshot.issues:
+        if issue.pull_request:
+            continue
+        parsed = parse_study_links(issue.body)
+        if parsed:
+            recorded[issue.number] = parsed
+    return recorded

@@ -1,0 +1,46 @@
+# Require activeDeadlineSeconds, podGC, and ttlStrategy on every WorkflowTemplate in devops (#8539).
+# Uses standard CEL so the policy runs inside the API server with no webhook.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: workflowtemplate-required-fields
+  labels:
+    app.kubernetes.io/part-of: devops-cli-stack
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["argoproj.io"]
+        apiVersions: ["v1alpha1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["workflowtemplates"]
+  validations:
+    - expression: has(object.spec.activeDeadlineSeconds) && object.spec.activeDeadlineSeconds > 0
+      message: WorkflowTemplate spec.activeDeadlineSeconds must be a positive integer.
+      reason: Invalid
+    - expression: has(object.spec.podGC) && has(object.spec.podGC.strategy)
+      message: WorkflowTemplate spec.podGC.strategy must be set.
+      reason: Invalid
+    - expression: >-
+        has(object.spec.ttlStrategy) &&
+        (has(object.spec.ttlStrategy.secondsAfterCompletion) ||
+        has(object.spec.ttlStrategy.secondsAfterSuccess) ||
+        has(object.spec.ttlStrategy.secondsAfterFailure))
+      message: WorkflowTemplate spec.ttlStrategy must set a retention seconds field.
+      reason: Invalid
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: workflowtemplate-required-fields
+  labels:
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  policyName: workflowtemplate-required-fields
+  validationActions: ["Deny", "Audit"]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: devops

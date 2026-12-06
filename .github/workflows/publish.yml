@@ -352,7 +352,7 @@ jobs:
           sarif_file: trivy-image-devcontainer.sarif
           category: trivy-image-devcontainer
 
-  # The service, runner, mcp-server and uv-seed images of the release, one call of
+  # The service, runner and mcp-server images of the release, one call of
   # release-image.yml for each (#6407). A call builds its image one time and pushes it by digest,
   # then smoke-tests and scans that digest, and only then attests it and tags it with the release
   # tag and latest. Image Updater rolls the cluster onto the digest of latest (#1486, #2667, #4324).
@@ -389,14 +389,6 @@ jobs:
             description: DevOps CLI MCP server that serves role-scoped tool sets to cluster jobs
             no-cache-filters: mcp-server
             category: trivy-image-mcp-server
-            scan-exit-code: "1"
-          # Pre-populated uv cache seed for runner Job checkouts (#4814); FROM scratch holds no
-          # devtools binaries.
-          - image: uv-seed
-            title: UV Seed
-            description: Pre-populated uv cache seed for runner Job checkouts
-            no-cache-filters: ""
-            category: trivy-image-uv-seed
             scan-exit-code: "1"
     # A called workflow can only keep or lower these permissions; each of its jobs asks for less.
     permissions:

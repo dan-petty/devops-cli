@@ -43,11 +43,21 @@ ALLOWED_ALERT_LABELS: Final[frozenset[str]] = frozenset(
         "component",
         "env",
         "tier",
+        "ci_workflow",
+        "ci_job",
+        "ci_branch",
     }
 )
+CI_JOB_TIME_ALERT_NAME: Final[str] = "CIJobTimeOverBudget"
 _INCIDENT_LABELS: Final[tuple[str, ...]] = (
     "type/bug",
     "scope/monitoring",
+    "status/new",
+    "priority/p0-critical",
+)
+_CI_INCIDENT_LABELS: Final[tuple[str, ...]] = (
+    "type/bug",
+    "scope/ci",
     "status/new",
     "priority/p0-critical",
 )
@@ -112,6 +122,7 @@ class IncidentSignal:
     summary: str
     details: str
     occurred_at: str
+    labels: tuple[str, ...] = _INCIDENT_LABELS
 
 
 @dataclass(frozen=True)
@@ -246,6 +257,38 @@ def _alert_duration_minutes(alert: Mapping[str, Any], now: datetime) -> float:
     return max(0.0, (now - started).total_seconds() / 60.0)
 
 
+def _ci_job_time_signal(
+    alert: Mapping[str, Any],
+    safe_labels: Mapping[str, str],
+    occurred: str,
+) -> IncidentSignal:
+    """Build the single CI job-time `IncidentSignal` for a `CIJobTimeOverBudget` alert (#7513)."""
+    ci_workflow = safe_labels.get("ci_workflow") or "unknown"
+    ci_job = safe_labels.get("ci_job") or "unknown"
+    ci_branch = safe_labels.get("ci_branch") or "unknown"
+    raw_annotations = alert.get("annotations")
+    annotations: Mapping[str, Any] = raw_annotations if isinstance(raw_annotations, Mapping) else {}
+    mean_seconds = sanitize_public_text(str(annotations.get("mean_seconds") or "").strip())
+    limit_seconds = sanitize_public_text(str(annotations.get("limit_seconds") or "").strip())
+    timing = (
+        f" (mean_seconds={mean_seconds}, limit_seconds={limit_seconds})"
+        if mean_seconds or limit_seconds
+        else ""
+    )
+    return IncidentSignal(
+        incident_class="ci_job_time",
+        class_key=f"ci-job-time:{ci_workflow}:{ci_job}:{ci_branch}",
+        title=sanitize_public_text(f"fix(ci): job {ci_job} exceeds duration budget"),
+        summary=sanitize_public_text(
+            f"CI job `{ci_job}` in workflow `{ci_workflow}` on `{ci_branch}` exceeded its "
+            f"duration budget{timing}."
+        ),
+        details=f"Labels: {dict(safe_labels)}",
+        occurred_at=occurred,
+        labels=_CI_INCIDENT_LABELS,
+    )
+
+
 def _evaluate_single_alert(
     alert: Mapping[str, Any],
     triggers: RoadmapIncidentJobTriggersConfig,
@@ -260,6 +303,9 @@ def _evaluate_single_alert(
     severity = str(labels.get("severity", "")).lower()
     active_minutes = _alert_duration_minutes(alert, now)
     occurred = str(alert.get("startsAt") or now.isoformat())
+
+    if alertname == CI_JOB_TIME_ALERT_NAME:
+        return _ci_job_time_signal(alert, safe_labels, occurred)
 
     burn_rate = _parse_float(labels.get("burn_rate"))
     events = _parse_float(labels.get("events"))
@@ -563,7 +609,7 @@ def run_incident_job(
             title=signal.title,
             body=body,
             repeat_comment=repeat_comment,
-            labels=_INCIDENT_LABELS,
+            labels=signal.labels,
         )
         if alarm.filed:
             opened.append(alarm.number)
