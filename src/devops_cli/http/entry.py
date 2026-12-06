@@ -54,6 +54,23 @@ if TYPE_CHECKING:
 _POOL_FIXES = "A pooled client fixes its timeout, protocol, limits and transport"
 
 
+def _retries_pool_key(retries: int | ReadRetryPolicy | ConnectRetryPolicy) -> str:
+    """Deterministic pool key fragment for a retry option, invariant to frozenset order."""
+    from devops_cli.http.retry import ReadRetryPolicy
+
+    if isinstance(retries, ReadRetryPolicy):
+        return (
+            f"ReadRetryPolicy(attempts={retries.attempts},"
+            f"first_wait_seconds={retries.first_wait_seconds},"
+            f"max_wait_seconds={retries.max_wait_seconds},"
+            f"jitter_seconds={retries.jitter_seconds},"
+            f"budget_seconds={retries.budget_seconds},"
+            f"methods={sorted(retries.methods)},"
+            f"statuses={sorted(retries.statuses)})"
+        )
+    return repr(retries)
+
+
 def http_client(
     level: EgressLevel,
     *,
@@ -95,7 +112,9 @@ def http_client(
             raise ValidationTypeError(f"{_POOL_FIXES}; build an unpooled client to set one")
         options.setdefault("follow_redirects", True)
         return pooled_client(
-            f"{level}:{key}" if retries is None else f"{level}:{key}:retries={retries!r}",
+            f"{level}:{key}"
+            if retries is None
+            else f"{level}:{key}:retries={_retries_pool_key(retries)}",
             lambda: _build_client(
                 level,
                 timeout=request_timeout(),

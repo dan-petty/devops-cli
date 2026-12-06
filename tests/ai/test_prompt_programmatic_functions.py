@@ -6,6 +6,7 @@ from devops_cli.ai.review_schema import (
     Finding,
     ReviewResult,
     canonicalize_finding_location,
+    canonicalize_model_finding_location,
     derive_recommendation,
     sanitize_finding_text,
     strip_outer_markdown_bold,
@@ -73,7 +74,7 @@ class TestTextAndLocationSanitization:
         )
         assert canonicalize_finding_location("uv.lock:jinja2") == "uv.lock:jinja2"
         assert (
-            canonicalize_finding_location(
+            canonicalize_model_finding_location(
                 "In file `src/devops_cli/commands/vault.py:10-25` we found"
             )
             == "src/devops_cli/commands/vault.py:10-25"

@@ -976,8 +976,6 @@
   "tests/roadmap/test_brain_sync.py": 2.1,
   "tests/roadmap/test_finding_issues.py": 0.7,
   "tests/roadmap/test_grounding.py": 0.3,
-  "tests/roadmap/test_jev_completeness.py": 0.4,
-  "tests/roadmap/test_jev_completeness_eval.py": 0.7,
   "tests/roadmap/test_jev_job_result.py": 1.1,
   "tests/roadmap/test_job_funnel.py": 1.4,
   "tests/roadmap/test_job_grade.py": 3.4,

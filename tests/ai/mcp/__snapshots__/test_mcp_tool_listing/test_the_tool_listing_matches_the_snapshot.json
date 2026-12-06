@@ -3064,13 +3064,14 @@
     }
   },
   "gh_run_list": {
-    "description": "List recent workflow runs for the repository or branch.",
+    "description": "List recent workflow runs for the repository or branch via gh run list.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
         "branch": {
           "anyOf": [
             {
+              "maxLength": 200,
               "type": "string"
             },
             {
@@ -3085,23 +3086,50 @@
           "description": "Preview execution plan without mutating external state.",
           "type": "boolean"
         },
-        "limit": {
-          "default": 10,
-          "description": "Maximum number of items to return or display.",
-          "type": "integer"
-        },
-        "output_format": {
-          "default": "table",
-          "description": "Output format type (json, table, yaml, yml).",
-          "enum": [
-            "table",
-            "json"
+        "jq_expr": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
           ],
-          "type": "string"
+          "default": null,
+          "description": "Filter JSON output using a jq expression."
+        },
+        "json_fields": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Output JSON with the specified fields."
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Maximum number of workflow runs to fetch"
         },
         "repo": {
           "anyOf": [
             {
+              "maxLength": 200,
               "type": "string"
             },
             {
@@ -3110,19 +3138,64 @@
           ],
           "default": null,
           "description": "Target repository"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Filter by execution status"
+        },
+        "workflow": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Filter by workflow file or name"
         }
       },
       "type": "object"
     }
   },
   "gh_run_view": {
-    "description": "View details and failure logs of a specific workflow run.",
+    "description": "View details and failure logs of a specific workflow run via gh run view.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
+        "attempt": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Attempt number of the workflow run."
+        },
         "dry_run": {
           "default": false,
           "description": "Preview execution plan without mutating external state.",
+          "type": "boolean"
+        },
+        "exit_status": {
+          "default": false,
+          "description": "Exit with non-zero status if run failed.",
           "type": "boolean"
         },
         "full_log": {
@@ -3133,6 +3206,7 @@
         "job": {
           "anyOf": [
             {
+              "maxLength": 200,
               "type": "string"
             },
             {
@@ -3142,6 +3216,32 @@
           "default": null,
           "description": "Filter workflow run logs to a specific job ID."
         },
+        "jq_expr": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Filter JSON output using a jq expression."
+        },
+        "json_fields": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Output JSON with the specified fields."
+        },
         "log_failed": {
           "default": false,
           "description": "Display logs for failed jobs or steps in the workflow run.",
@@ -3150,6 +3250,7 @@
         "repo": {
           "anyOf": [
             {
+              "maxLength": 200,
               "type": "string"
             },
             {

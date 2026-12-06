@@ -29,10 +29,8 @@ few modules outside this one still match gh's text of their own; the table's com
 
 from __future__ import annotations
 
-import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from email.utils import parsedate_to_datetime
 from http import HTTPStatus
 from typing import Any, Final
 from urllib.request import parse_http_list
@@ -57,6 +55,7 @@ from devops_cli.config.constants import (
     CONST_MAX_ERROR_DETAIL_LENGTH,
 )
 from devops_cli.config.defaults import DEFAULT_GH_RESOURCE
+from devops_cli.core.retry_after import parse_retry_after as parse_retry_after
 from devops_cli.exceptions.git import (
     GitHubNotFoundError,
     GitHubOperationError,
@@ -69,23 +68,6 @@ from devops_cli.github.request_classifier import GitHubRequest, is_write_request
 
 _OPERATION: Final[str] = "github_request"
 _GH_OPERATION: Final[str] = "gh_command"
-
-
-def parse_retry_after(value: str, default: float | None = None) -> float | None:
-    """A Retry-After value as seconds: its delay-seconds, or the time until its HTTP-date."""
-    try:
-        return float(value.strip())
-    except ValueError:
-        return _seconds_until(value, default)
-
-
-def _seconds_until(http_date: str, default: float | None) -> float | None:
-    """The seconds until an HTTP-date, none if it has passed, or `default` for no date."""
-    try:
-        delay = parsedate_to_datetime(http_date.strip()).timestamp() - time.time()
-    except ValueError, TypeError:
-        return default
-    return max(0.0, delay)
 
 
 @dataclass(frozen=True, slots=True)

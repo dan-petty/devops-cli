@@ -363,3 +363,25 @@ def test_the_agent_phase_runs_only_with_no_app_key_and_no_github_token(
         reason = str(exc)
 
     assert (bool(reason), all(name in reason for name in held)) == (refused, True)
+
+
+def test_fix_checks_command_error_writes_json_log_line(
+    cli: Cli, github_api: GitHubApiFake, roadmap_store: InMemoryRoadmapStore
+) -> None:
+    """An unhandled error of `fix-checks` logs as JSON to stderr with level and time (#8573)."""
+    github_api.route(
+        "GET",
+        "/repos/example/project/pulls/42",
+        github_json({"message": "Server error"}, status=500),
+    )
+
+    result = cli("roadmap", "step", "fix-checks", "--repo", "example/project", "--pull", "42")
+
+    assert result.exit_code == 1
+    records = [json.loads(line) for line in result.stderr.splitlines() if line.startswith("{")]
+    assert any(
+        r["level"] == "ERROR"
+        and bool(r["time"])
+        and "Could not fix checks on PR #42" in r["message"]
+        for r in records
+    )

@@ -8,6 +8,7 @@ from collections.abc import Iterator
 import pytest
 
 from devops_cli.core import process
+from devops_cli.exceptions.git import GitHubUnauthenticatedError
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 
 TOKEN_COMMAND = ["gh", "auth", "token"]
@@ -32,7 +33,7 @@ def test_a_lookup_returns_the_token_of_its_second_attempt(process_fake: ProcessF
     process_fake.answer(TOKEN_COMMAND, ProcessAnswer(side_effect=answer))
 
     assert (process._lookup_github_token(), len(process_fake.calls)) == (
-        ("gh-token", ""),
+        "gh-token",
         2,
     )
 
@@ -42,25 +43,28 @@ def test_every_attempt_that_times_out_reports_the_limit(process_fake: ProcessFak
         TOKEN_COMMAND, ProcessAnswer(side_effect=subprocess.TimeoutExpired(TOKEN_COMMAND, 5.0))
     )
 
-    token, why = process._lookup_github_token()
+    with pytest.raises(GitHubUnauthenticatedError, match="no answer within 5 s"):
+        process._lookup_github_token()
 
-    assert (token, "no answer within 5 s" in why, len(process_fake.calls)) == ("", True, 2)
+    assert len(process_fake.calls) == 2
 
 
 def test_a_missing_gh_is_not_retried(process_fake: ProcessFake) -> None:
     process_fake.answer(TOKEN_COMMAND, ProcessAnswer(side_effect=FileNotFoundError()))
 
-    token, why = process._lookup_github_token()
+    with pytest.raises(GitHubUnauthenticatedError, match="FileNotFoundError"):
+        process._lookup_github_token()
 
-    assert (token, "FileNotFoundError" in why, len(process_fake.calls)) == ("", True, 1)
+    assert len(process_fake.calls) == 1
 
 
 def test_a_failed_gh_call_is_not_retried(process_fake: ProcessFake) -> None:
     process_fake.answer(TOKEN_COMMAND, ProcessAnswer(returncode=1))
 
-    token, why = process._lookup_github_token()
+    with pytest.raises(GitHubUnauthenticatedError) as raised:
+        process._lookup_github_token()
 
-    assert (token, bool(why), len(process_fake.calls)) == ("", True, 1)
+    assert (bool(raised.value.message), len(process_fake.calls)) == (True, 1)
 
 
 def test_the_process_keeps_the_token_that_a_retry_found(process_fake: ProcessFake) -> None:

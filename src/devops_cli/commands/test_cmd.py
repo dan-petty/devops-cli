@@ -27,7 +27,7 @@ from devops_cli.config.defaults import (
     DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
 )
 from devops_cli.core.cli import new_typer
-from devops_cli.core.process import prepare_tool_cmd, run_subprocess
+from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import find_worktree_root
 from devops_cli.core.test_selection import directory_modules, select_tests_for_sources
 from devops_cli.dry_run import is_dry_run
@@ -197,9 +197,7 @@ def run_test_cmd(
     )
 
     if dry_run or is_dry_run():
-        request = PlannedRequest(
-            method="uv", target="run pytest", argv=tuple(prepare_tool_cmd(cmd))
-        )
+        request = PlannedRequest(method="uv", target="run pytest", argv=tuple(cmd))
         render_request_plan(MESSAGES.test.run_dry_run_heading, [request])
         return
 
