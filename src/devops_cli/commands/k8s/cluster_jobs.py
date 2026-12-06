@@ -10,13 +10,18 @@ is created while another of that repository has not ended (#2913). A stage Job c
 of its repository and its item (ADR 0022), names itself and the end of its deadline in its
 environment, and none is created while another of the item has not ended. `start_job` is the body
 of the command; `devops roadmap implement --item` calls it too.
-`--dry-run` makes no request: it prints the kubectl requests a run would make, in order.
+
+The command makes every call through the Kubernetes client (`ClusterJobs`, #8507), so it needs no
+kubectl on PATH. The start wait, the container wait and the exit code read use `core.polling.poll`.
+The follow reads the log of the newest pod of the Job as a stream, and its read bound is the
+deadline of the CronJob and a margin, so a Job that runs to its deadline is not cut.
+`--dry-run` makes no request: it prints the API calls a run would make, in order.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
-import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -34,11 +39,9 @@ from devops_cli.config.constants import (
     CONST_RUNNER_PHASE_PUBLISH,
     CONST_RUNNER_PHASE_RUN_DIR,
 )
-from devops_cli.config.defaults import DEFAULT_SUBPROCESS_TIMEOUT_SECONDS
 from devops_cli.config.env import setting_variables
 from devops_cli.config.settings import GitHubAppConfig
-from devops_cli.core import clock
-from devops_cli.core.process import run_subprocess
+from devops_cli.core.polling import poll
 from devops_cli.dry_run import PlannedRequest, dry_run_class, is_dry_run, render_request_plan
 from devops_cli.exceptions.k8s import ClusterJobError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
@@ -49,7 +52,6 @@ from devops_cli.k8s.cluster_job import (
     JOB_NAME_LABEL,
     JOB_NAME_LABEL_VALUE,
     JOB_NAMESPACE,
-    JOB_POD_SELECTOR_LABEL,
     MANAGED_BY_LABEL,
     MANAGED_BY_LABEL_VALUE,
     OWNER_LABEL,
@@ -61,7 +63,6 @@ from devops_cli.k8s.cluster_job import (
     STAGE_TEMPLATE,
     JobTemplate,
     TemplateName,
-    build_job,
     job_name,
     phase_containers,
     repository_label,
@@ -69,27 +70,27 @@ from devops_cli.k8s.cluster_job import (
     stage_job_env,
     stage_job_labels,
 )
-from devops_cli.k8s.cluster_job_api import JobState, job_state
+from devops_cli.k8s.cluster_job_api import (
+    ClusterJobs,
+    JobState,
+    container_exit_code,
+    container_started,
+)
 from devops_cli.lang import HELP, MESSAGES
-from devops_cli.output import print_error, print_info
+from devops_cli.output import print_error, print_info, write_stdout
 
 DEFAULT_JOB_START_TIMEOUT_SECONDS = 120.0
 _POLL_SECONDS = 2.0
 _EXIT_CODE_ATTEMPTS = 10
-# The CronJob's activeDeadlineSeconds, and a margin for the log stream to drain.
-_LOG_STREAM_TIMEOUT_SECONDS = 7200.0 + 300.0
-
-
-_CREATE_ARGS = ["create", "-f", "-", "-o", "name"]
-_PHASE_PATH = ".status.phase"
-# The status lists of a pod: its init containers run first, one after the other (#3700).
-_INIT_STATUSES = "initContainerStatuses"
-_APP_STATUSES = "containerStatuses"
-# The containers of a runner Job on the phases and the status list of each, as a run follows them.
-_PHASE_STATUSES = (
-    (CONST_RUNNER_PHASE_PREPARE, _INIT_STATUSES),
-    (CONST_RUNNER_PHASE_AGENT, _INIT_STATUSES),
-    (CONST_RUNNER_PHASE_PUBLISH, _APP_STATUSES),
+# The deadline of a template that sets none, and the margin that the log stream needs to drain
+# after the Job controller stops the pod at the deadline.
+_DEFAULT_DEADLINE_SECONDS = 7200.0
+_LOG_DRAIN_SECONDS = 300.0
+# The containers of a runner Job on the phases, in the order that a run follows them.
+_PHASE_CONTAINERS = (
+    CONST_RUNNER_PHASE_PREPARE,
+    CONST_RUNNER_PHASE_AGENT,
+    CONST_RUNNER_PHASE_PUBLISH,
 )
 
 
@@ -106,18 +107,6 @@ def _name_placeholder(template: JobTemplate, item: int | None = None) -> str:
     return f"<{template.cronjob}-yyyymmdd-hhmmss-xxxx>"
 
 
-def _cronjob_args(template: JobTemplate) -> list[str]:
-    return ["get", "cronjob", template.cronjob, "--ignore-not-found", "-o", "json"]
-
-
-def _exit_code_path(container: str, statuses: str = _APP_STATUSES) -> str:
-    return f'.status.{statuses}[?(@.name=="{container}")].state.terminated.exitCode'
-
-
-def _started_path(container: str, statuses: str) -> str:
-    return f'.status.{statuses}[?(@.name=="{container}")].state.running.startedAt'
-
-
 @dataclass(frozen=True)
 class JobRun:
     """What run-job returns: the Job's name and, when followed, its container's exit code.
@@ -130,11 +119,6 @@ class JobRun:
     exit_code: int | None = None
     requests: tuple[PlannedRequest, ...] = ()
     dry_run: bool = False
-
-
-def _kubectl_argv(args: Sequence[str], context: str | None) -> list[str]:
-    """The kubectl argv run-job runs in namespace devops, the dry run's list included."""
-    return ["kubectl", "-n", JOB_NAMESPACE, *args, *(["--context", context] if context else [])]
 
 
 def _repo_labels(
@@ -171,123 +155,87 @@ def _stage_env(
     return stage_job_env(RepoRef(repo), name, datetime.now(UTC) + timedelta(seconds=seconds))
 
 
-def _running_args(labels: Mapping[str, str]) -> list[str]:
-    selector = ",".join(f"{key}={value}" for key, value in labels.items())
-    return ["get", "jobs", "-l", selector, "-o", "json"]
+def _selector(labels: Mapping[str, str]) -> str:
+    return ",".join(f"{key}={value}" for key, value in labels.items())
 
 
-def _pod_field_args(name: str, path: str) -> list[str]:
-    selector = f"{JOB_POD_SELECTOR_LABEL}={name}"
-    return ["get", "pods", "-l", selector, "-o", f"jsonpath={{.items[*]{path}}}"]
-
-
-def _logs_args(name: str, container: str | None = None) -> list[str]:
-    return ["logs", "-f", f"job/{name}", *(["-c", container] if container else [])]
-
-
-def _kubectl(args: Sequence[str], context: str | None, *, stdin: str | None = None) -> str:
-    """Run kubectl in namespace devops and return its stdout, raising when it fails."""
-    result = run_subprocess(
-        _kubectl_argv(args, context),
-        input=stdin,
-        quiet=True,
-        timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-    )
-    if result.returncode != 0:
-        raise ClusterJobError(
-            f"`kubectl {' '.join(args[:2])}` failed: {(result.stderr or '').strip()[:256]}"
-        )
-    return result.stdout or ""
-
-
-def _read_cronjob(context: str | None, template: JobTemplate) -> dict[str, Any] | None:
-    """The template's CronJob, or None when it is not applied."""
-    raw = _kubectl(_cronjob_args(template), context)
-    return json.loads(raw) if raw.strip() else None
-
-
-def _running_jobs(context: str | None, labels: Mapping[str, str]) -> list[str]:
+def _running_jobs(jobs: ClusterJobs, labels: Mapping[str, str]) -> list[str]:
     """The names of the Jobs that carry `labels` and have not ended."""
-    raw = _kubectl(_running_args(labels), context)
-    listed = json.loads(raw).get("items", []) if raw.strip() else []
-    return [job["metadata"]["name"] for job in listed if job_state(job) is JobState.RUNNING]
+    return [job.name for job in jobs.list_jobs(labels) if job.state is JobState.RUNNING]
 
 
-def _pod_field(name: str, context: str | None, path: str) -> str:
-    """One field of the Job's pod, empty while there is no pod."""
-    return _kubectl(_pod_field_args(name, path), context).strip()
+def _wait_for_container(jobs: ClusterJobs, name: str, container: str, timeout: float) -> Any | None:
+    """The newest pod of the Job once `container` runs or ended, or None when it did not within
+    the timeout. The pod of a Job on the phases stays Pending while its init containers run, so
+    run-job waits for each container and not for the phase of the pod."""
 
+    def read() -> Any | None:
+        pod = jobs.newest_pod(name)
+        return pod if pod is not None and container_started(pod, container) else None
 
-def _wait_until_started(name: str, context: str | None, timeout: float) -> bool:
-    """Whether the Job's pod left Pending within the timeout."""
-    deadline = time.monotonic() + timeout
-    # ast-grep-ignore: clock-seam-deadline
-    while True:
-        phase = _pod_field(name, context, _PHASE_PATH)
-        if phase and phase != "Pending":
-            return True
-        if time.monotonic() >= deadline:
-            return False
-        clock.sleep(_POLL_SECONDS)
-
-
-def _stream_logs(name: str, context: str | None, container: str | None = None) -> None:
-    """Stream the log of the Job's container, or of `container`, to the terminal until it
-    exits."""
-    run_subprocess(
-        _kubectl_argv(_logs_args(name, container), context),
-        capture_output=False,
-        quiet=True,
-        timeout=_LOG_STREAM_TIMEOUT_SECONDS,
+    return poll(
+        read,
+        lambda pod: pod is not None,
+        interval=_POLL_SECONDS,
+        timeout=timeout,
+        on_timeout=lambda last: last,
     )
 
 
-def _exit_code(name: str, context: str | None, path: str) -> int | None:
-    """The `state.terminated.exitCode` at `path`, waiting briefly for the status to land."""
-    for attempt in range(_EXIT_CODE_ATTEMPTS):
-        code = _pod_field(name, context, path)
-        if code:
-            return int(code.split()[0])
-        if attempt + 1 < _EXIT_CODE_ATTEMPTS:
-            clock.sleep(_POLL_SECONDS)
-    return None
+def _stream_logs(jobs: ClusterJobs, pod: str, container: str, deadline: float) -> None:
+    """Write the log of `container` to the terminal line by line, masked, until it ends. The read
+    bound is the deadline of the CronJob and a margin: the API server ends the stream when the
+    container ends, and the Job controller stops a container at the deadline."""
+    with contextlib.closing(
+        jobs.follow_log(pod, container, timeout=deadline + _LOG_DRAIN_SECONDS)
+    ) as lines:
+        for line in lines:
+            write_stdout(f"{line}\n")
 
 
-def _followed(cronjob: dict[str, Any]) -> tuple[tuple[str, str], ...]:
-    """The containers of a Job on the phases (#3700) that run-job follows in turn, each with the
-    status list that holds it. Empty for a template with one container."""
+def _exit_code(jobs: ClusterJobs, name: str, pod_name: str, container: str) -> int | None:
+    """The exit code of `container` in pod `pod_name`, the pod that run-job streamed, waiting briefly
+    for the status to land. The Job controller may make a newer pod after the stream ended, and
+    that pod has no code yet."""
+
+    def read() -> int | None:
+        pod = jobs.named_pod(name, pod_name)
+        return container_exit_code(pod, container) if pod is not None else None
+
+    return poll(
+        read,
+        lambda code: code is not None,
+        interval=_POLL_SECONDS,
+        attempts=_EXIT_CODE_ATTEMPTS,
+        on_timeout=lambda last: last,
+    )
+
+
+def _followed(cronjob: Mapping[str, Any], template: JobTemplate) -> tuple[str, ...]:
+    """The containers that run-job follows in turn: those of a Job on the phases (#3700), else the
+    one container of the template."""
     pod_spec = cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]
-    inits = {container.get("name") for container in pod_spec.get("initContainers", [])}
-    return tuple(
-        (phase, _INIT_STATUSES if phase in inits else _APP_STATUSES)
-        for phase in phase_containers(pod_spec)
-    )
+    return tuple(phase_containers(pod_spec)) or (template.container,)
 
 
-def _container_started(
-    name: str, context: str | None, container: str, statuses: str, timeout: float
-) -> bool:
-    """Whether `container` of the Job's pod runs or ended within the timeout. The pod of a Job on
-    the phases stays Pending while its init containers run, so run-job waits for each container."""
-    deadline = time.monotonic() + timeout
-    # ast-grep-ignore: clock-seam-deadline
-    while True:
-        if _pod_field(name, context, _started_path(container, statuses)) or _pod_field(
-            name, context, _exit_code_path(container, statuses)
-        ):
-            return True
-        if time.monotonic() >= deadline:
-            return False
-        clock.sleep(_POLL_SECONDS)
+def _deadline(cronjob: Mapping[str, Any]) -> float:
+    """The `activeDeadlineSeconds` of the CronJob's Job, as `_stage_env` reads it."""
+    seconds = cronjob["spec"]["jobTemplate"]["spec"].get("activeDeadlineSeconds")
+    return float(seconds) if seconds else _DEFAULT_DEADLINE_SECONDS
 
 
-def _follow_phases(
-    name: str, context: str | None, start_timeout: float, followed: tuple[tuple[str, str], ...]
+def _follow(
+    jobs: ClusterJobs,
+    name: str,
+    start_timeout: float,
+    containers: tuple[str, ...],
+    deadline: float,
 ) -> int:
-    """Follow each container of a Job on the phases in turn, and return the first exit code that
-    is not 0, else 0. A container after one that failed does not start."""
-    for container, statuses in followed:
-        if not _container_started(name, context, container, statuses, start_timeout):
+    """Follow each container in turn and return the first exit code that is not 0, else 0. A
+    container after one that failed does not start."""
+    for container in containers:
+        pod = _wait_for_container(jobs, name, container, start_timeout)
+        if pod is None:
             print_error(
                 MESSAGES.k8s.job_container_not_started.format(
                     name=name, container=container, seconds=start_timeout
@@ -296,40 +244,15 @@ def _follow_phases(
                 safe=True,
             )
             return 1
-        _stream_logs(name, context, container)
-        code = _exit_code(name, context, _exit_code_path(container, statuses))
+        streamed = pod.metadata.name
+        _stream_logs(jobs, streamed, container, deadline)
+        code = _exit_code(jobs, name, streamed, container)
         if code is None:
             print_error(MESSAGES.k8s.job_no_exit_code.format(name=name), prefix=False, safe=True)
             return 1
         if code != 0:
             return code
     return 0
-
-
-def _follow(
-    name: str,
-    context: str | None,
-    start_timeout: float,
-    template: JobTemplate,
-    followed: tuple[tuple[str, str], ...] = (),
-) -> int:
-    """Wait for the pod, stream its log and return the container's exit code. A Job on the phases
-    follows each of its containers in turn (`_follow_phases`)."""
-    if followed:
-        return _follow_phases(name, context, start_timeout, followed)
-    if not _wait_until_started(name, context, start_timeout):
-        print_error(
-            MESSAGES.k8s.job_not_started.format(name=name, seconds=start_timeout),
-            prefix=False,
-            safe=True,
-        )
-        return 1
-    _stream_logs(name, context)
-    code = _exit_code(name, context, _exit_code_path(template.container))
-    if code is None:
-        print_error(MESSAGES.k8s.job_no_exit_code.format(name=name), prefix=False, safe=True)
-        return 1
-    return code
 
 
 def _env_entries(env: Mapping[str, str] | None) -> list[dict[str, str]]:
@@ -426,6 +349,12 @@ def _job_preview(
     return json.dumps(job, indent=2)
 
 
+def _planned(method: str, what: str, context: str | None, **extra: Any) -> PlannedRequest:
+    """One API call of the plan. The context goes after the target, so the plan shows which
+    cluster a run would reach."""
+    return PlannedRequest(method, f"{what} (context {context})" if context else what, **extra)
+
+
 def dry_run_job(
     args: Sequence[str],
     context: str | None,
@@ -438,75 +367,67 @@ def dry_run_job(
     repo: str | None = None,
     item: int | None = None,
 ) -> JobRun:
-    """The requests a run would make, in order, making none: not even the CronJob is read."""
+    """The API calls a run would make, in order, making none: not even the CronJob is read."""
     name = _name_placeholder(template, item)
     repo_labels = _repo_labels(repo, template, item)
     job_labels = {**repo_labels, **(labels or {})}
 
-    def kubectl(command: Sequence[str], target: str, **extra: Any) -> PlannedRequest:
-        method = f"kubectl {command[0]}"
-        return PlannedRequest(method, target, tuple(_kubectl_argv(command, context)), **extra)
-
     requests = [
-        kubectl(_cronjob_args(template), f"cronjob {JOB_NAMESPACE}/{template.cronjob}"),
+        _planned("GET", f"cronjob {JOB_NAMESPACE}/{template.cronjob}", context),
         *(
-            [kubectl(_running_args(repo_labels), f"jobs of {repo} that have not ended")]
+            [
+                _planned(
+                    "GET",
+                    f"jobs in {JOB_NAMESPACE} with the labels {_selector(repo_labels)}",
+                    context,
+                )
+            ]
             if repo_labels
             else []
         ),
     ]
     # The dry run reads no CronJob. The runner template in git holds the containers of the
     # phases (#3700), so the dry run shows the create of those containers.
-    phases = tuple(phase for phase, _ in _PHASE_STATUSES) if template == RUNNER_TEMPLATE else ()
+    phases = _PHASE_CONTAINERS if template == RUNNER_TEMPLATE else ()
     requests.append(
-        kubectl(
-            _CREATE_ARGS,
+        _planned(
+            "POST",
             f"job {JOB_NAMESPACE}/{name}",
+            context,
             stdin=_job_preview(
                 args, template, env, job_labels, repo=repo, item=item, phases=phases
             ),
             condition=f"CronJob {JOB_NAMESPACE}/{template.cronjob} exists",
         )
     )
-    if wait and not phases:
-        requests += [
-            kubectl(
-                _pod_field_args(name, _PHASE_PATH),
-                f"pods of job {name}",
-                repeat=(
-                    f"every {_POLL_SECONDS:g} s while the pod is Pending, "
-                    f"for up to {start_timeout:g} s"
-                ),
-            ),
-            kubectl(_logs_args(name), f"job {name}", condition="the pod left Pending"),
-            kubectl(
-                _pod_field_args(name, _exit_code_path(template.container)),
-                f"pods of job {name}",
-                condition="the pod left Pending",
-                repeat=(
-                    f"every {_POLL_SECONDS:g} s until the exit code is set, "
-                    f"up to {_EXIT_CODE_ATTEMPTS} times"
-                ),
-            ),
-        ]
-    if wait and phases:
-        # A run follows each container of the phases in turn (#3700, #6690).
-        for container, statuses in _PHASE_STATUSES:
+    if wait:
+        # A run follows each container in turn: one container, or the phases (#3700, #6690).
+        for container in phases or (template.container,):
             requests += [
-                kubectl(
-                    _pod_field_args(name, _started_path(container, statuses)),
+                _planned(
+                    "GET",
                     f"pods of job {name}",
-                    repeat=f"every {_POLL_SECONDS:g} s until {container} starts",
+                    context,
+                    repeat=(
+                        f"every {_POLL_SECONDS:g} s until {container} starts, "
+                        f"for up to {start_timeout:g} s"
+                    ),
                 ),
-                kubectl(
-                    _logs_args(name, container),
-                    f"job {name}",
-                    condition=f"after {container} started",
+                _planned(
+                    "GET",
+                    f"log of container {container} of the newest pod of job {name}",
+                    context,
+                    condition=f"{container} started",
                 ),
-                kubectl(
-                    _pod_field_args(name, _exit_code_path(container, statuses)),
+                _planned(
+                    "GET",
                     f"pods of job {name}",
-                    repeat=f"until the exit code is set, up to {_EXIT_CODE_ATTEMPTS} times",
+                    context,
+                    condition=f"{container} started",
+                    repeat=(
+                        f"every {_POLL_SECONDS:g} s until the exit code is set, "
+                        f"up to {_EXIT_CODE_ATTEMPTS} times"
+                    ),
                 ),
             ]
     return JobRun(name, requests=tuple(requests), dry_run=True)
@@ -532,33 +453,38 @@ def execute_job(
     further labels of the Job and of its pod, such as the `browser-client` label of the browser
     check (#8122), and they take no part in the running-Job guard.
 
-    Raises ClusterJobError when the CronJob is missing, a Job of the repository has not ended, or
-    kubectl fails.
+    Raises ClusterJobError when the CronJob is missing, a Job of the repository has not ended, a
+    call of the Kubernetes API fails, or the stream of the log breaks.
     """
-    cronjob = _read_cronjob(context, template)
-    if cronjob is None:
-        raise ClusterJobError(MESSAGES.k8s.job_cronjob_missing.format(cronjob=template.cronjob))
+    jobs = ClusterJobs(context=context)
+    cronjob = jobs.cronjob(template)
     repo_labels = _repo_labels(repo, template, item)
-    if repo_labels and (running := _running_jobs(context, repo_labels)):
+    if repo_labels and (running := _running_jobs(jobs, repo_labels)):
         raise ClusterJobError(
             MESSAGES.k8s.job_runner_running.format(repo=repo, names=", ".join(running))
         )
     name = _new_name(template, repo, item)
     env = {**(env or {}), **_stage_env(template, repo, name, cronjob)}
-    job = build_job(
-        cronjob,
+    jobs.create(
         list(args),
-        name,
         template=template,
         env=env,
         labels={**repo_labels, **(labels or {})},
+        name=name,
+        cronjob=cronjob,
         repo=repo,
         item=item,
     )
-    _kubectl(_CREATE_ARGS, context, stdin=json.dumps(job))
     if not wait:
         return JobRun(name)
-    exit_code = _follow(name, context, start_timeout, template, _followed(cronjob))
+    try:
+        exit_code = _follow(
+            jobs, name, start_timeout, _followed(cronjob, template), _deadline(cronjob)
+        )
+    except (ClusterJobError, OSError) as error:
+        raise ClusterJobError(
+            MESSAGES.k8s.job_follow_failed.format(name=name, error=error)
+        ) from error
     return JobRun(name, exit_code=exit_code)
 
 

@@ -6,15 +6,19 @@ runner template (`tests.support.job_templates`), not the values of a committed m
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from urllib3.exceptions import ProtocolError, ReadTimeoutError
 
 from devops_cli.exceptions.k8s import ClusterJobError
 from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE
 from devops_cli.k8s.cluster_job_api import ClusterJobs, JobState, PodEnd, job_state
+from devops_cli.k8s.service import KubernetesService
 from tests.support.fakes.kubernetes import (
+    NOW,
     FakeCluster,
     api_exception,
     pod,
@@ -691,3 +695,184 @@ def test_the_end_of_a_phase_pod_reads_the_init_containers_first(
     kube.core.answers["list_namespaced_pod"] = [_phase_pod(*states)]
 
     assert ClusterJobs().pod_end("job-x") == end
+
+
+# ── The calls of the command run-job (#8507) ──────────────────────────────────────────────
+
+_READ_BOUND = (5.0, 10.0)
+
+
+def test_the_jobs_connect_to_the_context_that_the_caller_names() -> None:
+    fake = FakeCluster(contexts=("fake", "other"))
+    fake.custom_objects.objects[CRONJOBS] = [cronjob_template(RUNNER_TEMPLATE)]
+
+    ClusterJobs(KubernetesService(fake), context="other").cronjob(RUNNER_TEMPLATE)
+
+    assert fake.connects == ["other"]
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        pytest.param(lambda jobs: jobs.cronjob(RUNNER_TEMPLATE), id="cronjob"),
+        pytest.param(lambda jobs: jobs.list_jobs({"implement-repo": "aaaa"}), id="list-jobs"),
+        pytest.param(
+            lambda jobs: jobs.create(["roadmap"], template=RUNNER_TEMPLATE, name="job-y"),
+            id="create",
+        ),
+        pytest.param(lambda jobs: jobs.patch_job("job-x", deadline=60), id="patch"),
+        pytest.param(lambda jobs: jobs.delete_job("job-x"), id="delete"),
+        pytest.param(lambda jobs: jobs.log_tail("job-x", 10), id="log-tail"),
+        pytest.param(lambda jobs: jobs.pod_end("job-x"), id="pod-end"),
+        pytest.param(lambda jobs: jobs.newest_pod("job-x"), id="newest-pod"),
+        pytest.param(lambda jobs: jobs.template_digest(RUNNER_TEMPLATE), id="template-digest"),
+    ],
+)
+def test_each_call_of_the_jobs_has_a_connect_and_a_read_bound(kube: FakeCluster, call: Any) -> None:
+    kube.core.answers["list_namespaced_pod"] = [pod("job-x-1", namespace="devops")]
+    kube.custom_objects.objects[JOBS] = [_job("job-x")]
+
+    call(ClusterJobs())
+
+    calls = [*kube.core.calls, *kube.custom_objects.calls]
+    assert calls
+    assert all(c[1].get("_request_timeout") == _READ_BOUND for c in calls)
+
+
+def test_the_newest_pod_of_a_job_is_the_pod_that_was_created_last(kube: FakeCluster) -> None:
+    kube.core.answers["list_namespaced_pod"] = [
+        pod("job-x-old", namespace="devops", creation_timestamp=NOW),
+        pod("job-x-new", namespace="devops", creation_timestamp=NOW + timedelta(minutes=5)),
+        pod("job-x-mid", namespace="devops", creation_timestamp=NOW + timedelta(minutes=1)),
+    ]
+
+    newest = ClusterJobs().newest_pod("job-x")
+
+    (call,) = kube.core.calls
+    assert (newest.metadata.name, call[1]["label_selector"], call[1]["namespace"]) == (
+        "job-x-new",
+        "batch.kubernetes.io/job-name=job-x",
+        "devops",
+    )
+
+
+def test_a_job_with_no_pod_has_no_newest_pod(kube: FakeCluster) -> None:
+    assert ClusterJobs().newest_pod("job-x") is None
+
+
+def test_the_follow_reads_the_whole_log_of_the_container_and_yields_its_lines(
+    kube: FakeCluster,
+) -> None:
+    kube.core.answers["read_namespaced_pod_log"] = b"one\ntwo\n"
+
+    lines = list(ClusterJobs().follow_log("job-x-1", "agent", timeout=900.0))
+
+    (call,) = kube.core.calls
+    assert (lines, call[1]) == (
+        ["one", "two"],
+        {
+            "name": "job-x-1",
+            "namespace": "devops",
+            "container": "agent",
+            "follow": True,
+            "_preload_content": False,
+            "_request_timeout": (5.0, 900.0),
+        },
+    )
+
+
+def test_a_follow_of_a_log_that_breaks_raises_a_cluster_job_error_with_the_cause(
+    kube: FakeCluster,
+) -> None:
+    kube.core.answers["read_namespaced_pod_log"] = [b"one\n", ProtocolError("Connection broken")]
+
+    with pytest.raises(ClusterJobError, match="Connection broken") as raised:
+        list(ClusterJobs().follow_log("job-x-1", None, timeout=900.0))
+
+    assert isinstance(raised.value.__cause__, ProtocolError)
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        pytest.param(lambda jobs: jobs.list_jobs({"implement-repo": "aaaa"}), id="list_jobs"),
+        pytest.param(lambda jobs: jobs.cronjob(RUNNER_TEMPLATE), id="cronjob"),
+        pytest.param(lambda jobs: jobs.create(["roadmap"], template=RUNNER_TEMPLATE), id="create"),
+        pytest.param(lambda jobs: jobs.patch_job("job-x", deadline=60), id="patch_job"),
+        pytest.param(lambda jobs: jobs.delete_job("job-x"), id="delete_job"),
+    ],
+)
+def test_a_silent_api_server_raises_a_cluster_job_error_with_the_cause(
+    kube: FakeCluster, call: Callable[[ClusterJobs], object]
+) -> None:
+    """The client has a read bound, so a silent API server raises urllib3's error. A caller of
+    `ClusterJobs` catches one type."""
+    timeout = ReadTimeoutError(None, "/apis/batch/v1", "Read timed out.")  # type: ignore[arg-type]
+    for method in (
+        "list_namespaced_custom_object",
+        "get_namespaced_custom_object",
+        "create_namespaced_custom_object",
+        "patch_namespaced_custom_object",
+        "delete_namespaced_custom_object",
+    ):
+        kube.custom_objects.fail(method, timeout)
+
+    with pytest.raises(ClusterJobError, match="Read timed out") as raised:
+        call(ClusterJobs())
+
+    assert raised.value.__cause__ is timeout
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        pytest.param(lambda jobs: jobs.log_tail("job-x", 10), id="log_tail"),
+        pytest.param(lambda jobs: jobs.pod_end("job-x"), id="pod_end"),
+        pytest.param(lambda jobs: jobs.newest_pod("job-x"), id="newest_pod"),
+    ],
+)
+def test_a_silent_api_server_raises_a_cluster_job_error_on_the_pod_reads(
+    kube: FakeCluster, call: Callable[[ClusterJobs], object]
+) -> None:
+    timeout = ReadTimeoutError(None, "/api/v1/pods", "Read timed out.")  # type: ignore[arg-type]
+    kube.core.fail("list_namespaced_pod", timeout)
+
+    with pytest.raises(ClusterJobError, match="Read timed out") as raised:
+        call(ClusterJobs())
+
+    assert raised.value.__cause__ is timeout
+
+
+def test_a_refused_follow_is_an_error_that_names_the_action_and_the_status(
+    kube: FakeCluster,
+) -> None:
+    kube.core.fail("read_namespaced_pod_log", api_exception(403, "Forbidden"))
+
+    with pytest.raises(
+        ClusterJobError, match="read the log of a Job pod in namespace devops: HTTP 403"
+    ):
+        ClusterJobs().follow_log("job-x-1", None, timeout=900.0)
+
+
+def test_a_refusal_shows_the_status_message_of_the_api_server(kube: FakeCluster) -> None:
+    """An admission denial or a quota refusal says why in the message of the `Status`."""
+    kube.custom_objects.fail(
+        "create_namespaced_custom_object",
+        api_exception(403, "Forbidden", 'denied by policy "roadmap-service-jobs": no command'),
+    )
+
+    with pytest.raises(ClusterJobError) as raised:
+        ClusterJobs().create(["roadmap"], template=RUNNER_TEMPLATE)
+
+    assert str(raised.value).endswith(
+        'HTTP 403 Forbidden. The API server says: denied by policy "roadmap-service-jobs": no command'
+    )
+
+
+def test_a_refusal_with_no_status_body_has_no_message(kube: FakeCluster) -> None:
+    kube.custom_objects.fail("list_namespaced_custom_object", api_exception(500, "Server Error"))
+
+    with pytest.raises(ClusterJobError) as raised:
+        ClusterJobs().list_jobs({"implement-repo": "aaaa"})
+
+    assert "The API server says" not in str(raised.value)

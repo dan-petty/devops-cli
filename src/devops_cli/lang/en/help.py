@@ -433,9 +433,9 @@ class K8sCommandHelp:
     run_job_wait: str = (
         "Follow the Job's log and exit with its exit code; --no-wait prints the Job's name."
     )
-    run_job_start_timeout: str = "Seconds to wait for the Job's pod to leave Pending."
+    run_job_start_timeout: str = "Seconds to wait for each followed container of the Job to start."
     run_job_dry_run: str = (
-        "Make no request, not even the CronJob read: print the kubectl requests a run would "
+        "Make no request, not even the CronJob read: print the Kubernetes API calls a run would "
         "make, in order, with the Job's template parts as placeholders."
     )
     teardown_stack: str = "Teardown deployed application stacks."
