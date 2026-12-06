@@ -948,7 +948,7 @@ def test_a_staged_delivery_draft_gets_the_ready_mark_only_in_mode_on(
     from devops_cli.roadmap import watch_row
     from devops_cli.roadmap.implement.implement_pull import Answer
 
-    config(roadmap={"fix_checks": {"mode": mode}, "stage": {"jev_completeness": False}})
+    config(roadmap={"fix_checks": {"mode": mode}})
     issue, pr_num = _drafted_delivery(store, staged=True)
     marks: list[int] = []
     monkeypatch.setattr(watch_row, "read_ready_draft", lambda repo, pull, **kwargs: pull)
@@ -1504,15 +1504,12 @@ def test_watch_row_graphql_pagination_and_non_roadmap_pr(
     assert pr_num in res.marked_ready
 
 
-def test_watch_row_jev_completeness_and_needs_fix(
+def test_watch_row_needs_fix_skips_ready(
     store: InMemoryRoadmapStore,
     github_api: GitHubApiFake,
     tmp_path: Path,
-    config: Any,
 ) -> None:
-    """Jev completeness holds a green plan draft, and clears on ok; needs-fix skips ready."""
-    from devops_cli.roadmap.jev_completeness import CompletenessOutcome
-
+    """The needs-fix mark holds a green plan draft, and clearing it marks the draft ready."""
     issue_num = store.seed_issue(
         "Plan Issue",
         body="## Acceptance Criteria\n- criterion 1",
@@ -1537,25 +1534,14 @@ def test_watch_row_jev_completeness_and_needs_fix(
     _route_graphql(github_api, [node])
     _route_draft(github_api, pr_num, f"feat/{issue_num}-test")
 
-    # Case 1: needs-fix mark on item
     store.set_marks(item, {StageRecordKey.NEEDS_FIX: str(pr_num)})
     ledger_path = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
     res1 = watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW)
     assert pr_num not in res1.marked_ready
+
     store.set_marks(item, {StageRecordKey.NEEDS_FIX: None})
-
-    # Case 2: jev_completeness is True and item has JEV held mark
-    config(roadmap={"stage": {"jev_completeness": True}})
-    store.set_marks(item, {StageRecordKey.JEV: f"{HEAD_PASS}:{CompletenessOutcome.HELD}"})
-
     res2 = watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW)
-    assert pr_num not in res2.marked_ready
-
-    # Case 3: jev_completeness is False (default) and mark cleared, marks ready
-    config(roadmap={"stage": {"jev_completeness": False}})
-    store.set_marks(item, {StageRecordKey.JEV: None})
-    res3 = watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW)
-    assert pr_num in res3.marked_ready
+    assert pr_num in res2.marked_ready
 
 
 def test_watch_row_rest_fallback_and_closed_stage_plans(

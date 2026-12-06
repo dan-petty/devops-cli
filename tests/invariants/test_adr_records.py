@@ -26,6 +26,28 @@ def test_the_index_of_the_readme_is_the_generated_index() -> None:
     assert sync_index(page, read_record_texts(ADR_DIRECTORY)) == page
 
 
+def test_readme_names_adr_path_history_at_status_history_rule() -> None:
+    page = README.read_text(encoding="utf-8")
+    _, _, tail = page.partition("## Status History\n")
+    paragraph = next(part for part in tail.split("\n\n") if part.strip())
+    assert "adr-path-history" in paragraph
+
+
+def test_census_records_note_moved_or_removed_paths() -> None:
+    texts = read_record_texts(ADR_DIRECTORY)
+    expected = {
+        "0007": "tests/core/test_process_contract.py",
+        "0009": "tests/test_k8s_roadmap_service.py",
+        "0023": "openspec/specs/roadmap-stage/spec.md",
+        "0028": "3877-investigate-a-web-research-agent-with/",
+        "0042": "clear-status.yml",
+    }
+    by_num = {name[:4]: text for name, text in texts.items()}
+    for num, token in expected.items():
+        _, _, history = by_num[num].partition("## Status History")
+        assert token in history, f"ADR {num} Status History lacks {token!r}"
+
+
 def test_the_readme_lists_the_kind_key_and_the_three_facts_of_a_tool_record() -> None:
     page = README.read_text(encoding="utf-8")
 

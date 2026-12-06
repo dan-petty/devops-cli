@@ -1,0 +1,212 @@
+"""Fail a change that breaks an accepted ADR's code-span path without a Status History line (#8473)."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
+from pathlib import Path
+from typing import Final
+
+from markdown_it import MarkdownIt
+from mdit_py_plugins.front_matter import front_matter_plugin
+
+from devops_cli.config.constants import CONST_GIT_CLI, CONST_ROADMAP_ADR_DIRECTORY
+from devops_cli.core.process import run_subprocess
+from devops_cli.core.repo import find_repo_root
+from devops_cli.docs.path_collector import (
+    TrackedTree,
+    inline_code_spans,
+    missing_path_for_span,
+    tracked_tree_from_files,
+)
+from devops_cli.roadmap.adr import AdrStatus, adr_of, number_of
+
+_FRONT_MATTER_TYPE: Final = "front_matter"
+_HISTORY_TITLE: Final = "status history"
+_MARKDOWN: Final = MarkdownIt("commonmark").use(front_matter_plugin)
+
+
+def _run_git(root: Path, *args: str) -> str:
+    proc = run_subprocess(
+        [CONST_GIT_CLI, "-C", str(root), *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        quiet=True,
+    )
+    return proc.stdout
+
+
+def _rev_exists(root: Path, ref: str) -> bool:
+    try:
+        _run_git(root, "rev-parse", "--verify", f"{ref}^{{commit}}")
+    except subprocess.CalledProcessError:
+        return False
+    return True
+
+
+def _merge_base(root: Path, base: str) -> str:
+    return _run_git(root, "merge-base", base, "HEAD").strip()
+
+
+def _resolve_base_rev(root: Path, base: str | None, env: Mapping[str, str]) -> str | None:
+    if base is not None:
+        return _merge_base(root, base)
+    base_ref = env.get("GITHUB_BASE_REF", "").strip()
+    if not base_ref:
+        return None
+    candidate = base_ref if base_ref.startswith("origin/") else f"origin/{base_ref}"
+    resolved = candidate if _rev_exists(root, candidate) else base_ref
+    return _merge_base(root, resolved)
+
+
+def _has_deleted_paths(root: Path, base_rev: str | None) -> bool:
+    args = (
+        ["diff", "--no-renames", "--diff-filter=D", "--name-only", "-z", f"{base_rev}..HEAD"]
+        if base_rev is not None
+        else ["diff", "--cached", "--no-renames", "--diff-filter=D", "--name-only", "-z"]
+    )
+    return bool(_run_git(root, *args))
+
+
+def _files_at(root: Path, rev: str | None) -> list[str]:
+    out = (
+        _run_git(root, "ls-files", "-z")
+        if rev is None
+        else _run_git(root, "ls-tree", "-r", "--name-only", "-z", rev)
+    )
+    return [path for path in out.split("\0") if path]
+
+
+def _read_at(root: Path, spec: str) -> str:
+    try:
+        return _run_git(root, "show", spec)
+    except subprocess.CalledProcessError:
+        return ""
+
+
+def _split_adr_sections(text: str) -> tuple[str, list[str]]:
+    """Return `(body_text, history_lines)` excluding front matter and `## Status History`."""
+    lines = text.splitlines()
+    tokens = _MARKDOWN.parse(text)
+    body_start = (
+        tokens[0].map[1] if tokens and tokens[0].type == _FRONT_MATTER_TYPE and tokens[0].map else 0
+    )
+    history_start, history_end = _history_span(tokens, len(lines))
+    body_lines = [
+        line if index < history_start or index >= history_end else ""
+        for index, line in enumerate(lines)
+        if index >= body_start
+    ]
+    history_lines = [line.strip() for line in lines[history_start:history_end] if line.strip()]
+    return "\n".join(body_lines), history_lines
+
+
+def _history_span(tokens: Sequence[object], total_lines: int) -> tuple[int, int]:
+    history_level: int | None = None
+    start = total_lines
+    end = total_lines
+    for index, token in enumerate(tokens):
+        if getattr(token, "type", "") != "heading_open" or getattr(token, "level", -1) != 0:
+            continue
+        tag = str(getattr(token, "tag", "h9"))
+        level = int(tag[1:])
+        token_map = getattr(token, "map", None)
+        line_no = int(token_map[0]) if token_map else total_lines
+        if history_level is not None and level <= history_level:
+            end = line_no
+            break
+        if history_level is None and index + 1 < len(tokens):
+            title = str(getattr(tokens[index + 1], "content", "")).strip().casefold()
+            if title == _HISTORY_TITLE:
+                history_level = level
+                start = int(token_map[1]) if token_map else line_no + 1
+    return start, end
+
+
+def _broken_paths(body_text: str, base_tree: TrackedTree, after_tree: TrackedTree) -> list[str]:
+    broken: set[str] = set()
+    for _, span, is_marked in inline_code_spans(body_text):
+        after_missing = missing_path_for_span(after_tree, span, is_marked)
+        if after_missing is None:
+            continue
+        if missing_path_for_span(base_tree, span, is_marked) is None:
+            broken.add(after_missing)
+    return sorted(broken)
+
+
+def adr_path_history_problems(
+    root: Path | None = None,
+    *,
+    base: str | None = None,
+    env: Mapping[str, str] | None = None,
+) -> list[str]:
+    """Return one problem per accepted ADR whose body names a moved/deleted path with no added
+    line under `## Status History`."""
+    resolved_root = find_repo_root(root)
+    if not _rev_exists(resolved_root, "HEAD"):
+        return []
+    active_env = os.environ if env is None else env
+    base_rev = _resolve_base_rev(resolved_root, base, active_env)
+    if not _has_deleted_paths(resolved_root, base_rev):
+        return []
+
+    base_ref = base_rev or "HEAD"
+    base_tree = tracked_tree_from_files(_files_at(resolved_root, base_ref))
+    after_files = _files_at(resolved_root, "HEAD" if base_rev is not None else None)
+    raw_after_tree = tracked_tree_from_files(after_files)
+    after_tree = replace(
+        raw_after_tree,
+        top_entries=raw_after_tree.top_entries | base_tree.top_entries,
+        known_extensions=raw_after_tree.known_extensions | base_tree.known_extensions,
+    )
+
+    adr_prefix = f"{CONST_ROADMAP_ADR_DIRECTORY}/"
+    adr_paths = sorted(
+        path for path in after_files if path.startswith(adr_prefix) and number_of(path) is not None
+    )
+    problems: list[str] = []
+    for rel_path in adr_paths:
+        after_spec = f"HEAD:{rel_path}" if base_rev is not None else f":{rel_path}"
+        after_text = _read_at(resolved_root, after_spec)
+        adr = adr_of(rel_path, after_text)
+        if adr is None or adr.front_matter.status is not AdrStatus.ACCEPTED:
+            continue
+        body_text, after_history = _split_adr_sections(after_text)
+        broken = _broken_paths(body_text, base_tree, after_tree)
+        if not broken:
+            continue
+        _, base_history = _split_adr_sections(_read_at(resolved_root, f"{base_ref}:{rel_path}"))
+        if Counter(after_history) - Counter(base_history):
+            continue
+        problems.append(
+            f"{rel_path}: broken code-span path(s) without Status History line: {', '.join(broken)}"
+        )
+    return problems
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=None, help="Repository root directory.")
+    parser.add_argument("--base", default=None, help="Base revision to compare against HEAD.")
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the ADR path history check and write problems to stderr."""
+    args = _build_parser().parse_args(argv)
+    problems = adr_path_history_problems(args.root, base=args.base)
+    for problem in problems:
+        sys.stderr.write(f"{problem}\n")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
+__all__ = ["adr_path_history_problems", "main"]

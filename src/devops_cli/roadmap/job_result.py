@@ -60,14 +60,15 @@ _LINE_LOGGERS: Final[tuple[str, ...]] = (
     "devops_cli.roadmap.round_log",
     __name__,
 )
+_JOB_LINES_ACTIVE: ContextVar[bool] = ContextVar("job_lines_active", default=False)
 
 # A name that a line may hold: an enum value, a class name or a count name of the job.
 _NAME: Final = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 NAME_CHARSET_PATTERN: Final = _NAME.pattern
 JOB_RESULTS_MARKER: Final = "JOB_RESULTS"
-# Served model and gateway route names may contain `:` or `/` up to 128 chars (#5176).
+# Served model, gateway route, and playbook names may contain `:` or `/` up to 128 chars (#5176, #8500).
 _MODEL_NAME: Final = re.compile(r"[A-Za-z0-9_.:/-]{1,128}")
-_MODEL_NAME_FIELDS: Final[frozenset[str]] = frozenset({"model", "route"})
+_MODEL_NAME_FIELDS: Final[frozenset[str]] = frozenset({"model", "route", "playbook"})
 # A repository name as GitHub gives it.
 _REPO: Final = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
 _OTHER: Final = "other"
@@ -97,6 +98,14 @@ class RoadmapJob(StrEnum):
     JEV = "jev"
     CODE_REVIEW = "code_review"
     GRADE_CHECK = "grade_check"
+    INFRA_APPLY = "infra_apply"
+
+
+class InfraApplyResult(StrEnum):
+    """Outcomes written on the `infra_apply` result line (#8500)."""
+
+    APPLIED = "applied"
+    FAILED = "failed"
 
 
 class GradeCheckResult(StrEnum):
@@ -153,6 +162,7 @@ SUCCESS_RESULTS: Final[Mapping[RoadmapJob, frozenset[str]]] = MappingProxyType(
         RoadmapJob.JEV: frozenset({JevResult.DECIDED.value}),
         RoadmapJob.CODE_REVIEW: frozenset({CodeReviewResult.COMPLETED.value}),
         RoadmapJob.GRADE_CHECK: frozenset({GradeCheckResult.CHECKED.value}),
+        RoadmapJob.INFRA_APPLY: frozenset({InfraApplyResult.APPLIED.value}),
     }
 )
 
@@ -185,6 +195,7 @@ FIRST_PASS: Final[Mapping[RoadmapJob, tuple[CountLimit, ...]]] = MappingProxyTyp
         RoadmapJob.FIX_CONFLICT: (CountLimit("attempt", 1),),
         RoadmapJob.JEV: (CountLimit("retries", 0),),
         RoadmapJob.CODE_REVIEW: (CountLimit("chunk_retries", 0), CountLimit("fallbacks", 0)),
+        RoadmapJob.INFRA_APPLY: (CountLimit("retries", 0),),
     }
 )
 
@@ -198,6 +209,7 @@ FIRST_PASS_LIMITS: Final[Mapping[RoadmapJob, tuple[CountLimit, ...]]] = MappingP
         RoadmapJob.IMPLEMENT: (CountLimit("repair_rounds", 0),),
         RoadmapJob.JEV: (CountLimit("retries", 0),),
         RoadmapJob.CODE_REVIEW: (CountLimit("chunk_retries", 0), CountLimit("fallbacks", 0)),
+        RoadmapJob.INFRA_APPLY: (CountLimit("retries", 0),),
     }
 )
 
@@ -586,11 +598,33 @@ def log_job_result(
     logger.info("%s %s", LINE_PREFIX, " ".join(fields), extra=extra)
 
 
+def log_job_line(message: str, *, level: int = logging.INFO) -> None:
+    """Write a redacted status or error message to the job result logger (#8573).
+
+    Inside `job_lines_to_stderr`, logs on `logger` (`devops_cli.roadmap.job_result`) so stderr
+    receives single-line JSON with `level` and `time`. Outside a job log context, falls back to
+    Rich output (`print_error` for `logging.ERROR` and above, `print_info` otherwise).
+    """
+    from devops_cli.security.sanitizer import redact_text
+
+    redacted = redact_text(message)
+    if _JOB_LINES_ACTIVE.get():
+        logger.log(level, "%s", redacted)
+        return
+    from devops_cli.output import print_error, print_info
+
+    if level >= logging.ERROR:
+        print_error(redacted, safe=True)
+    else:
+        print_info(redacted, safe=True)
+
+
 @contextmanager
 def job_lines_to_stderr() -> Iterator[None]:
-    """Write the `INFO` lines of the round log and the result lines to stderr as JSON, in the form
-    of the Service lines, while the block runs: each line has its time and its level (#8410). The
-    lines hold counts and names, and no text of a model or of an issue."""
+    """Write the `INFO` lines of the round log, `log_job_line` messages, and the result lines to
+    stderr as JSON, in the form of the Service lines, while the block runs: each line has its time
+    and its level (#8410, #8573). Also routes `logging.lastResort` through `JsonLogFormatter`
+    while active so telemetry fallback warnings carry a level and a time."""
     from devops_cli.server.json_logs import JsonLogFormatter
     from devops_cli.telemetry.logging_bridge import TraceCorrelationFilter
     from devops_cli.telemetry.repo_context import RepoContextFilter
@@ -599,14 +633,24 @@ def job_lines_to_stderr() -> Iterator[None]:
     handler.setFormatter(JsonLogFormatter())
     handler.addFilter(TraceCorrelationFilter())
     handler.addFilter(RepoContextFilter())
+    last_resort = logging.StreamHandler(sys.stderr)
+    last_resort.setLevel(logging.WARNING)
+    last_resort.setFormatter(JsonLogFormatter())
+    last_resort.addFilter(TraceCorrelationFilter())
+    last_resort.addFilter(RepoContextFilter())
+    previous_last_resort = logging.lastResort
+    logging.lastResort = last_resort
     loggers = [logging.getLogger(name) for name in _LINE_LOGGERS]
     levels = [each.level for each in loggers]
     for each in loggers:
         each.addHandler(handler)
         each.setLevel(logging.INFO)
+    token = _JOB_LINES_ACTIVE.set(True)
     try:
         yield
     finally:
+        _JOB_LINES_ACTIVE.reset(token)
+        logging.lastResort = previous_last_resort
         for each, level in zip(loggers, levels, strict=True):
             each.removeHandler(handler)
             each.setLevel(level)
@@ -704,6 +748,12 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
         results="`checked`, `failed`",
         counts_and_names="none",
     ),
+    JobResultContract(
+        job=RoadmapJob.INFRA_APPLY,
+        source="Each apply run of `devops infra apply`.",
+        results="`applied`, `failed`",
+        counts_and_names="`hosts`, `changed`, `retries`, `seconds`, `playbook`",
+    ),
 )
 
 
@@ -773,6 +823,7 @@ __all__ = [
     "CodeReviewResult",
     "CountLimit",
     "GradeCheckResult",
+    "InfraApplyResult",
     "JevResult",
     "JobResultContract",
     "RoadmapJob",
@@ -780,6 +831,7 @@ __all__ = [
     "is_first_pass",
     "item_effort",
     "job_lines_to_stderr",
+    "log_job_line",
     "log_job_result",
     "record_attempt_ai",
     "record_attempt_gh",

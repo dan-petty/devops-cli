@@ -38,8 +38,8 @@ from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.roadmap import run as run_module
 from devops_cli.roadmap.attempt_kill import AttemptKill, AttemptKilled
 from devops_cli.roadmap.phases.files import RunFolders
-from devops_cli.roadmap.stage import stage_job_phases
-from devops_cli.roadmap.stage.stage_job import StageJobExit, recorded_check_in
+from devops_cli.roadmap.stage import stage_job, stage_job_phases
+from devops_cli.roadmap.stage.stage_job import JobCheckIn, StageJobExit
 from devops_cli.roadmap.stage.stage_job_phases import StageState, prepare_stage_job
 from devops_cli.roadmap.stores.store import ItemField, StageRecordKey
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -201,12 +201,15 @@ def test_a_job_with_no_time_left_before_its_deadline_ends_143_with_one_result_li
 
     item = store.item(number)
     assert item is not None
-    check_in = recorded_check_in(item)
-    assert (run.exit_code, run.result, check_in is not None) == (
+    raw_check_in = item.job_record.get(StageRecordKey.JOB_RESULT)
+    assert (run.exit_code, run.result, bool(raw_check_in)) == (
         StageJobExit.DEADLINE,
         "deadline",
         service_job,
     )
+    if service_job:
+        assert raw_check_in is not None
+        assert JobCheckIn.model_validate_json(raw_check_in).result == "deadline"
     assert _line(caplog) == [("failed", "false", "timeout", "false")]
     state = _state(folders)
     assert (state.ended, state.end) == (True, StageJobExit.DEADLINE)
@@ -247,8 +250,7 @@ def test_sigterm_after_the_budget_exits_143_records_the_deadline_and_checks_in(
 
     item = store.item(number)
     assert item is not None
-    check_in = recorded_check_in(item)
-    assert check_in is not None
+    check_in = JobCheckIn.model_validate_json(item.job_record[StageRecordKey.JOB_RESULT])
     record = _record(store, number)
     assert (
         run.exit_code,
@@ -280,8 +282,7 @@ def test_a_spent_time_budget_ends_143_with_the_class_timeout_and_no_kill(
 
     item = store.item(number)
     assert item is not None
-    check_in = recorded_check_in(item)
-    assert check_in is not None
+    check_in = JobCheckIn.model_validate_json(item.job_record[StageRecordKey.JOB_RESULT])
     assert (run.exit_code, run.kill, check_in.result, _marks(store, number)) == (
         StageJobExit.DEADLINE,
         None,
@@ -371,8 +372,7 @@ def test_an_error_that_no_retry_helps_exits_1_and_checks_in_the_failure(
 
     item = store.item(number)
     assert item is not None
-    check_in = recorded_check_in(item)
-    assert check_in is not None
+    check_in = JobCheckIn.model_validate_json(item.job_record[StageRecordKey.JOB_RESULT])
     assert (run.exit_code, check_in.result, _marks(store, number)) == (
         StageJobExit.FAILURE,
         "failed",
@@ -527,7 +527,7 @@ def test_a_failure_of_the_item_checks_in_and_then_logs_one_result_line(
     class AtLine(logging.Handler):
         def emit(self, record: logging.LogRecord) -> None:
             item = store.item(number)
-            held = item is not None and recorded_check_in(item) is not None
+            held = item is not None and bool(item.job_record.get(StageRecordKey.JOB_RESULT))
             seen.append(("result=failed" in record.getMessage(), held))
 
     handler = AtLine(logging.INFO)
@@ -652,21 +652,12 @@ def test_an_end_of_a_job_whose_draft_exists_is_a_success_with_no_failure_marks(
 
     held = store.item(number)
     assert held is not None
-    check_in = recorded_check_in(held)
-    assert check_in is not None
+    check_in = JobCheckIn.model_validate_json(held.job_record[StageRecordKey.JOB_RESULT])
     assert (check_in.result, "stage.failed_at" in _record(store, number)) == ("succeeded", False)
 
 
-def test_a_job_result_that_is_no_check_in_reads_as_none(caplog: pytest.LogCaptureFixture) -> None:
-    store = InMemoryRoadmapStore(repo=STAGE_REPO)
-    number = seed_stageable(store)
-    item = store.item(number)
-    assert item is not None
-    store.set_marks(item, {StageRecordKey.JOB_RESULT: "not json"})
-    held = store.item(number)
-    assert held is not None
-
-    with caplog.at_level(logging.WARNING):
-        assert recorded_check_in(held) is None
-
-    assert "is not a check-in" in caplog.text
+def test_stage_job_exports_only_live_check_in_surface() -> None:
+    """Dead check-in reader is absent from `stage_job` and its `__all__` surface (#8434)."""
+    dead = "_".join(("recorded", "check", "in"))
+    assert not hasattr(stage_job, dead)
+    assert dead not in stage_job.__all__

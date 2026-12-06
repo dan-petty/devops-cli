@@ -5,7 +5,7 @@ from __future__ import annotations
 import fnmatch
 import re
 from collections import defaultdict
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from types import UnionType
@@ -87,22 +87,15 @@ class TrackedTree:
     by_basename: Mapping[str, tuple[str, ...]]
 
 
-def _tracked_tree(root: Path) -> TrackedTree:
-    """Build a `TrackedTree` using one `git ls-files -z` call under `root`."""
-    proc = run_subprocess(
-        [CONST_GIT_CLI, "-C", str(root), "ls-files", "-z"],
-        check=True,
-        capture_output=True,
-        text=True,
-        quiet=True,
-    )
-    files = sorted(path for path in proc.stdout.split("\0") if path)
+def tracked_tree_from_files(files: Iterable[str]) -> TrackedTree:
+    """Build a `TrackedTree` from an iterable of repository-relative file paths."""
+    sorted_files = sorted(path for path in files if path)
     dirs: set[str] = set()
     pkg_exts: dict[str, set[str]] = defaultdict(set)
     known_extensions: set[str] = set()
     basenames: dict[str, list[str]] = defaultdict(list)
 
-    for rel in files:
+    for rel in sorted_files:
         posix = PurePosixPath(rel)
         if posix.suffix:
             known_extensions.add(posix.suffix)
@@ -119,13 +112,25 @@ def _tracked_tree(root: Path) -> TrackedTree:
                 pkg_exts[pkg] = set()
 
     return TrackedTree(
-        files=frozenset(files),
+        files=frozenset(sorted_files),
         dirs=frozenset(dirs),
-        top_entries=frozenset(rel.split("/", 1)[0] for rel in files),
+        top_entries=frozenset(rel.split("/", 1)[0] for rel in sorted_files),
         package_suffixes={pkg: frozenset(exts) for pkg, exts in pkg_exts.items()},
         known_extensions=frozenset(known_extensions),
         by_basename={name: tuple(paths) for name, paths in basenames.items()},
     )
+
+
+def _tracked_tree(root: Path) -> TrackedTree:
+    """Build a `TrackedTree` using one `git ls-files -z` call under `root`."""
+    proc = run_subprocess(
+        [CONST_GIT_CLI, "-C", str(root), "ls-files", "-z"],
+        check=True,
+        capture_output=True,
+        text=True,
+        quiet=True,
+    )
+    return tracked_tree_from_files(proc.stdout.split("\0"))
 
 
 def _inline_code_spans(content: str) -> Iterator[tuple[int, str, bool]]:
@@ -586,11 +591,15 @@ def check_documented_flags(root_dir: Path | None = None) -> list[str]:
 
 
 inline_code_spans = _inline_code_spans
+missing_path_for_span = _missing_path_for_span
 
 __all__ = [
+    "TrackedTree",
     "check_documented_env_vars",
     "check_documented_flags",
     "check_documented_paths",
     "check_documented_settings",
     "inline_code_spans",
+    "missing_path_for_span",
+    "tracked_tree_from_files",
 ]

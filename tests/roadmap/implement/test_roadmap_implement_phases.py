@@ -540,3 +540,42 @@ def test_implement_agent_settles_source_conflict_and_stops_on_unsettled(
     assert outcome_stop.kind is phases.OutcomeKind.STOPPED
     assert outcome_stop.stop is not None
     assert outcome_stop.stop.failure_class is FailureClass.CONFLICT
+
+
+def test_prepare_and_stop_do_not_write_implement_pr_for_open_stage_plan_pull(
+    job_world: JobWorld, tmp_path: Path
+) -> None:
+    """`prepare_implement`, `RunReport.stop`, and `RunReport.end_drafted` keep `implement.pr`
+    empty on a pull request carrying a plan title (#8570)."""
+    from devops_cli.roadmap.implement.implement_report import RunReport, StopFacts
+    from devops_cli.roadmap.stores.store import StageRecordKey
+    from tests.support.roadmap_implement import PULL, route_pull_status
+
+    item = job_world.store.item(1)
+    assert item is not None
+    job_world.store.set_marks(item, {StageRecordKey.PR: str(PULL), ImplementRecordKey.PR: "99"})
+    route_pull_status(
+        job_world.api,
+        {
+            "state": "open",
+            "draft": True,
+            "merged": False,
+            "title": "docs(spec): plan #1 add the plan",
+            "head": {"ref": BRANCH, "sha": ""},
+            "base": {"ref": "main", "sha": ""},
+            "labels": [],
+        },
+        pull=PULL,
+    )
+    target = ImplementTarget(item=job_world.store.item(1) or item, branch=BRANCH, pull=PULL)
+
+    folders = RunFolders(tmp_path / "run-plan-pr")
+    _prepare(job_world, folders, target)
+    assert _record(job_world).get("implement.pr") is None
+
+    report = RunReport(job_world.store, STAGE_REPO, target, PULL)
+    report.stop(StopFacts(step="push", reason="blocked by unmerged plan workflows"))
+    assert _record(job_world).get("implement.pr") is None
+
+    report.end_drafted(PULL, "abc123")
+    assert _record(job_world).get("implement.pr") is None

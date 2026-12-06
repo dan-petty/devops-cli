@@ -1253,3 +1253,12 @@ def test_a_write_that_fails_connect_is_sent_once(github_api: GitHubApiFake) -> N
         1,
         [],
     )
+
+
+def test_session_transport_docstring_lists_connect_retries() -> None:
+    """The module docstring names ConnectError and ConnectTimeout as retried GETs (#8551)."""
+    doc = session_transport.__doc__ or ""
+
+    assert "httpx2.ConnectError" in doc
+    assert "httpx2.ConnectTimeout" in doc
+    assert "does not retry a refused connect" not in doc
