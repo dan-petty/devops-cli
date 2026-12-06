@@ -18,7 +18,7 @@ from devops_cli.ai.review_schema import (
     Finding,
     ReviewResult,
     _parse_location,
-    canonicalize_finding_location,
+    canonicalize_model_finding_location,
     reset_verification_state,
 )
 from devops_cli.config.settings import AIConfig
@@ -177,9 +177,9 @@ def test_parse_location_preserves_path_case() -> None:
 
 def test_location_canonicalization_drops_surrounding_prose() -> None:
     """Surrounding conversational prose is stripped from canonical locations."""
-    loc1 = canonicalize_finding_location("src/app.py:42 in get_user")
-    loc2 = canonicalize_finding_location("See src/app.py:42")
-    loc3 = canonicalize_finding_location("src/app.py:10-20 (auth check)")
+    loc1 = canonicalize_model_finding_location("src/app.py:42 in get_user")
+    loc2 = canonicalize_model_finding_location("See src/app.py:42")
+    loc3 = canonicalize_model_finding_location("src/app.py:10-20 (auth check)")
     assert (loc1, loc2, loc3) == ("src/app.py:42", "src/app.py:42", "src/app.py:10-20")
 
 
