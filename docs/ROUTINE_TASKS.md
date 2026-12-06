@@ -301,6 +301,22 @@ Executed on workspace initialization (DevContainer startup) or on-demand.
   devops roadmap step docs-audit --repo <owner/name> --dry-run
   ```
 
+#### 7. Renovate Lockfile Conflict Resolution
+- **Frequency**: On demand when a pull request of `dan-petty-renovate[bot]` fails `renovate/artifacts` or `uv sync --locked` on `uv.lock`.
+- **Methodology**:
+  1. Do not push commits to a `renovate/*` branch and do not downgrade a runtime pin on `main` to satisfy an upstream cap, unless a security fix or critical bug requires that downgrade.
+  2. Read the `uv lock` cause in the Renovate comment or check run, then probe the update on a temporary copy of `pyproject.toml` and `uv.lock` to classify the conflict:
+     - **Missing co-update or prerelease tag**: Group the coupled packages in `.github/renovate.json` (`groupName`), and set `"ignoreUnstable": false` on `0.x` beta packages that move with `1.x` releases.
+     - **Upstream cap against a newer pin or coupled consumer**: Group the conflicting packages in `.github/renovate.json` so they do not block unrelated updates, and skip only the exact incompatible releases with comma-separated `!=<version>` clauses in `allowedVersions`. Do not use an open range cap such as `<X.Y.Z` for a release-specific cap, because later upstream releases must stay eligible automatically.
+     - **Transitive tool or library cap**: Add a scoped `packageRules` constraint (`allowedVersions`, or `enabled: false` with `matchCurrentVersion`) that cites the tracking issue.
+  3. File a separate issue with `devops roadmap intake`, scaffold its OpenSpec change with `devops openspec new`, update `.github/renovate.json` and `openspec/specs/renovate-service/spec.md`, validate the rules, archive the change, and deliver the fix in its own pull request targeting `main`.
+  4. Leave the failing Renovate pull request open (or let Renovate close or recreate it after the `.github/renovate.json` fix merges).
+- **Commands**:
+  ```bash
+  npx --yes --package renovate@44.239.2 -- renovate-config-validator --strict --no-global .github/renovate.json
+  uv lock --check
+  ```
+
 ---
 
 ## 4. Failure Recovery & Troubleshooting Matrix
@@ -316,3 +332,4 @@ Executed on workspace initialization (DevContainer startup) or on-demand.
 | `osv-scanner` reports vulnerability | A package in the root `package-lock.json` has a known security advisory | Bump the devDependency in `package.json` and run `npm install --package-lock-only --ignore-scripts`. When no release holds the fix, add an entry to `osv-scanner.toml` ([A Finding with No Fix](../SECURITY.md#a-finding-with-no-fix)). |
 | Hook `uv-audit` or `osv-scanner` says an audit could not run | The registry is unreachable, network failed or binary missing; uv exits 2, osv-scanner exits with non-zero status other than 1 | Read the output above the verdict, restore the network or tool installation and re-run. |
 | Agent PR targeting error | Topic PR opened against a base other than `main` | Update PR base branch via `devops pr edit <id> --base main`. |
+| Renovate PR fails `renovate/artifacts` on `uv.lock` | Coupled package cap, missing prerelease co-update, or incompatible pin against `main` | Follow [Renovate Lockfile Conflict Resolution](#7-renovate-lockfile-conflict-resolution): isolate and skip or group in `.github/renovate.json` via a separate issue and PR. |
