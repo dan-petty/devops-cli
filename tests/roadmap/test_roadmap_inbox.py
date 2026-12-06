@@ -10,9 +10,14 @@ from typing import Any
 
 import pytest
 
-from devops_cli.config.constants import CONST_ROADMAP_LABELS_PATH
+from devops_cli.config.constants import (
+    CONST_ROADMAP_LABELS_PATH,
+    CONST_ROADMAP_REFINE_END_MARKER,
+    CONST_ROADMAP_REFINE_START_MARKER,
+)
 from devops_cli.exceptions.git import GitHubFileNotFoundError
 from devops_cli.lang import MESSAGES
+from devops_cli.roadmap.body_hash import hash_text
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.inbox import Inbox, InboxKind, InboxLine, read_inbox, render_inbox
 from devops_cli.roadmap.intake.intake_flag import DuplicateFlag
@@ -62,12 +67,13 @@ def _item(
     fields: Mapping[ItemField, str] | None = None,
     updated_at: datetime | None = None,
     state: GitHubState = GitHubState.OPEN,
+    body: str = "",
 ) -> int:
     """An item of the roadmap whose job record holds `marks`."""
     block = encode_job_record({}, marks or {}) if marks else None
     return store.seed_issue(
         title,
-        body=with_record("", block),
+        body=with_record(body, block),
         fields={ItemField.PRIORITY: "P2-Medium", **(fields or {})},
         updated_at=updated_at,
         state=state,
@@ -466,6 +472,35 @@ def test_an_item_that_waits_on_nothing_in_refine_has_no_refine_line(
     _item(store, fields=fields, marks=marks, state=state)
 
     assert _lines(_read(store), InboxKind.REFINE) == []
+
+
+def test_an_item_whose_section_refine_has_not_read_has_no_refine_line(
+    store: InMemoryRoadmapStore,
+) -> None:
+    """An open New item whose refine section does not hash as `refine.section_hash` gets a round,
+    so the inbox lists no line that a reply or a body edit cannot end; an item whose section hashes
+    as the record keeps its line (#8478)."""
+    section = "## Proposed design\nOld."
+    body = (
+        f"Body\n\n{CONST_ROADMAP_REFINE_START_MARKER}\n{section}\n{CONST_ROADMAP_REFINE_END_MARKER}"
+    )
+    marks = {RefineRecordKey.NEXT_STEP: "person"}
+    _item(
+        store,
+        "changed",
+        fields={ItemField.STATUS: "New"},
+        marks={**marks, RefineRecordKey.SECTION_HASH: hash_text("## Proposed design\nNew.")},
+        body=body,
+    )
+    kept = _item(
+        store,
+        "kept",
+        fields={ItemField.STATUS: "New"},
+        marks={**marks, RefineRecordKey.SECTION_HASH: hash_text(section)},
+        body=body,
+    )
+
+    assert [line.number for line in _lines(_read(store), InboxKind.REFINE)] == [kept]
 
 
 def test_the_report_names_the_refine_section() -> None:

@@ -16,7 +16,7 @@ The lines come in this order of classes:
 2. Ready implementation pull requests of the jobs (G2), class `implement`.
 3. The open release pull request (G3), class `release`.
 4. Items in `status/blocked`, with their cause, class `blocked`.
-5. New items that are not trackers and wait on a person in refine, one line for each, class `refine`. The line comes from the job record: the last refine round left a question for a person, or the stage job returned the item twice on the same body. A reply shows in the list until the next refine round. `devops roadmap explain <number>` gives the cause.
+5. New items that are not trackers and wait on a person in refine, one line for each, class `refine`. The line comes from the job record: the last refine round left a question for a person, or the stage job returned the item twice on the same body. An item whose refine section does not hash as `refine.section_hash` has no line, because the next round reads that section (#8478). A reply shows in the list until the next refine round. `devops roadmap explain <number>` gives the cause.
 6. New items that are not trackers and hold a split that no person has applied, one line for each, class `split`. Refine proposed the split under Fit in its section of the body.
 7. New items that are not trackers and whose refine round put a covering tool to a person, one line for each, class `alternatives`. The line names the tool.
 8. New items that are not trackers and whose refine job failed as often as the limit allows, one line for each, class `failed`. The line names the failed checks, the count of tries and the last error, and asks no question. An item that refine will try again has no line. A body edit makes refine try again.

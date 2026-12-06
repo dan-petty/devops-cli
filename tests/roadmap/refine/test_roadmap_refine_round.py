@@ -19,13 +19,18 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from devops_cli.config.constants import (
+    CONST_ROADMAP_REFINE_END_MARKER,
+    CONST_ROADMAP_REFINE_START_MARKER,
+)
 from devops_cli.exceptions import RoadmapRefineError, ServiceStoppingError
 from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.exceptions.roadmap import RoadmapItemChangedError
-from devops_cli.roadmap.refine.refine import plan_refine
+from devops_cli.roadmap.body_hash import body_hashes
+from devops_cli.roadmap.refine.refine import apply_refine, plan_refine
 from devops_cli.roadmap.run import _run_refine_adapter
 from devops_cli.roadmap.service_stop import begin_service_stop, reset_service_stop
-from devops_cli.roadmap.stores.store import ItemField
+from devops_cli.roadmap.stores.store import ItemField, RefineRecordKey
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_job_result import result_fields
 from tests.support.roadmap_refine import require_item
@@ -355,3 +360,40 @@ def test_an_item_whose_body_a_person_edits_during_the_round_is_skipped_not_writt
         [],
         f"Refine round for {REPO} ended: taken=3, written=2, failed=0.",
     )
+
+
+def test_a_section_that_changes_during_the_round_is_not_written(
+    git_repo: Path, model_fake: ModelFake
+) -> None:
+    """A person changes one word between the markers of the refine section while the model works
+    on the item. The round writes nothing for it, so its body keeps the section of the person, and
+    the next round takes the item with that section (#8478)."""
+    store = InMemoryRoadmapStore(repo=REPO)
+    store.seed_visibility(is_private=True)
+    body = (
+        f"Body\n\n{CONST_ROADMAP_REFINE_START_MARKER}\n## Proposed design\nOld.\n"
+        f"{CONST_ROADMAP_REFINE_END_MARKER}"
+    )
+    number = store.seed_issue(
+        "Item", body=body, fields={ItemField.STATUS: "New", ItemField.PRIORITY: "P1-High"}
+    )
+    store.set_marks(
+        require_item(store, number),
+        {
+            RefineRecordKey.BODY_HASH: body_hashes(body)[0],
+            RefineRecordKey.SECTION_HASH: body_hashes(body)[1],
+        },
+    )
+    model_fake.answer(_READY)
+    plan = plan_refine(store, repo=REPO, source=git_repo)
+    person_body = body.replace("Old.", "New.")
+    store.as_actor("alice").write_issue_body(number, person_body)
+    writes_before = store.job_writes()
+
+    applied = apply_refine(store, plan)
+
+    assert (
+        store.read_issue_body(number),
+        applied.changed_count,
+        store.job_writes() == writes_before,
+    ) == (person_body, 1, True)

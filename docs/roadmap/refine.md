@@ -15,7 +15,7 @@ An item that refine cannot set to Ready gets a next step. The step is one of the
 - The open items that this item waits on.
 - A dependency cycle (`person`): an agent removes one edge of the cycle so that its items do not wait on each other (#6449). It compares the edges of the cycle against the bodies of the items, removes 1 edge for each cycle, and a second agent checks that the next round ends the wait ([Agent Steps](../../SECURITY.md#agent-steps)).
 
-The section `Proposed design` of the body holds the whole result of a round: the design, the open questions (`Open questions`), the split (`Fit`), the suspected block, the dependencies, the files whose change ends a wait (`Watched files`, sorted) and the new issues of deferred parts (`Moved to new items`). The labels hold the Status, and the `checked-at` line of the section holds the commit.
+The section `Proposed design` of the body holds the whole result of a round: the design, the open questions (`Open questions`), the split (`Fit`), the suspected block, the dependencies, the files whose change ends a wait (`Watched files`, sorted) and the new issues of deferred parts (`Moved to new items`). The labels hold the Status, and the `checked-at` line of the section holds the commit. A section that does not hash as `refine.section_hash` is input for the next round: refine reads it with the body, plans the item again, writes a new section and records its hash (#8478). A round that finds the section changed after its read writes nothing, and the next round takes the item with the section of the person.
 
 The comment of refine is one event line. It names the next step and the parts of the section that hold it, for example `Next step: the open items close, or a person replies in a comment or edits the body. See Dependencies in the section Proposed design of the body.` It holds no line of the section, no commit and no Status sentence (#6196). Refine posts it only when the result changed since the round before: the next step, the section without its `checked-at` line, or the item that holds the owner-question frame. A round that files a deferred part also posts it. Every written non-failed round records the time at which it read the comments (`refine.read_at`, #6371) and writes no `refine.repeated_at`.
 
@@ -170,7 +170,7 @@ The command [`devops roadmap repair`](repair.md) sets back the items that a plac
 
 | Topic | Spec |
 | :--- | :--- |
-| The limit, the cap of comments, the items of an account without write access | [roadmap-refine/selection](../../openspec/specs/roadmap-refine/selection/spec.md) |
+| The limit, the cap of comments, the items of an account without write access, the section that does not hash as `refine.section_hash` | [roadmap-refine/selection](../../openspec/specs/roadmap-refine/selection/spec.md) |
 | The authors that the jobs trust, the review of a bot item, the replies that the model reads | [roadmap-author-trust](../../openspec/specs/roadmap-author-trust/spec.md) |
 | The proposal, the options of a decision, the investigation, web search | [roadmap-refine/proposal](../../openspec/specs/roadmap-refine/proposal/spec.md), [roadmap-refine/investigation](../../openspec/specs/roadmap-refine/investigation/spec.md) |
 | The check for alternatives, the review of a proposal | [roadmap-refine/alternatives](../../openspec/specs/roadmap-refine/alternatives/spec.md), [roadmap-refine/review](../../openspec/specs/roadmap-refine/review/spec.md) |

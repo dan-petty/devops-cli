@@ -22,12 +22,11 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_REFINE_START_MARKER,
     CONST_ROADMAP_STATUS_READY,
 )
-from devops_cli.roadmap.body_hash import extract_section_and_outside, hash_text
+from devops_cli.roadmap.body_hash import body_hashes, extract_section_and_outside, hash_text
 from devops_cli.roadmap.owner_question import frame_hash
 from devops_cli.roadmap.refine.refine import (
     RefinementProposal,
     apply_refine,
-    check_person_edits,
     plan_refine,
     select_candidates,
 )
@@ -49,6 +48,7 @@ from tests.support.roadmap_refine import (
     BodyReadCountingStore,
     MockLLMClient,
     comment_bodies,
+    refine_round,
     require_item,
     seed_item,
     seed_new_items,
@@ -200,74 +200,61 @@ def test_a_ready_item_refine_finds_not_ready_goes_back_to_new_and_then_waits_on_
     )
 
 
-def test_an_item_refine_would_skip_for_a_person_edit_takes_no_place(
-    store: InMemoryRoadmapStore,
-) -> None:
-    """A New backlog P1 whose section's hash differs from the record, as an item holding a section
-    from before #1470 has once refine adds its own, waits on a body edit at selection, and the
-    New item behind it gets the round's one place (#1515, #1758)."""
-    stuck = seed_item(store, "New", "P1-High")
-    store.write_issue_body(
-        stuck,
-        f"Body\n\n{CONST_ROADMAP_REFINE_START_MARKER}\n## Proposed design\nOld.\n[end-marker]\n\n"
-        f"{CONST_ROADMAP_REFINE_START_MARKER}\n## Proposed design\nNew.\n"
-        f"{CONST_ROADMAP_REFINE_END_MARKER}",
+def _changed_section_item(store: InMemoryRoadmapStore) -> int:
+    """A New backlog P1 whose refine section hashes as its record, which a person then edits."""
+    body = (
+        f"Body\n\n{CONST_ROADMAP_REFINE_START_MARKER}\n## Proposed design\nOld.\n"
+        f"{CONST_ROADMAP_REFINE_END_MARKER}"
     )
+    number = seed_item(store, "New", "P1-High", body=body)
     store.set_marks(
-        require_item(store, stuck),
+        require_item(store, number),
         {
-            RefineRecordKey.BODY_HASH: "body",
-            RefineRecordKey.SECTION_HASH: hash_text("## Proposed design\nNew."),
+            RefineRecordKey.BODY_HASH: body_hashes(body)[0],
+            RefineRecordKey.SECTION_HASH: body_hashes(body)[1],
         },
     )
-    fresh = seed_item(store, "New", "P1-High")
-    selected, waiting = select_candidates(store, limit=1)
+    store.as_actor("alice").write_issue_body(number, body.replace("Old.", "New."))
+    return number
+
+
+def test_a_changed_section_takes_a_round_and_records_its_hash(
+    git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake
+) -> None:
+    """A section that does not hash as `refine.section_hash` is input for the next round: the round
+    reads it, plans the item again, writes a new section and records its hash (#8478)."""
+    store.seed_visibility(is_private=True)
+    number = _changed_section_item(store)
+    model_fake.answer(_SPLIT_PROPOSAL)
+
+    refine_round(store, git_repo)
+
+    body = store.read_issue_body(number)
+    _, section = extract_section_and_outside(body)
     assert (
-        [it.number for it in selected],
-        [(w.item.number, w.step, w.details) for w in waiting],
-    ) == (
-        [fresh],
-        [(stuck, "edit", ("the section's hash differs from the one refine last recorded",))],
-    )
+        model_fake.call_count,
+        section is not None and "New." not in section,
+        require_item(store, number).job_record.get(RefineRecordKey.SECTION_HASH),
+    ) == (1, True, body_hashes(body)[1])
 
 
-def test_person_edits_guards(store: InMemoryRoadmapStore) -> None:
-    num = store.seed_issue("Item", body="Body text", fields=PLACED)
-    item = require_item(store, num)
-
-    # 1. Section exists but no recorded hash
-    body_with_untracked_section = (
-        f"Body\n{CONST_ROADMAP_REFINE_START_MARKER}\nSection\n{CONST_ROADMAP_REFINE_END_MARKER}"
-    )
-    store.write_issue_body(num, body_with_untracked_section)
-    err1 = check_person_edits(item, body_with_untracked_section)
-    assert err1 == "the body holds a section refine has no record of"
-
-    # 2. Section hash differs from recorded
-    store.set_marks(item, {RefineRecordKey.SECTION_HASH: "different-hash"})
-    item = require_item(store, num)
-    err2 = check_person_edits(item, body_with_untracked_section)
-    assert err2 == "the section's hash differs from the one refine last recorded"
-
-
-def test_an_item_a_person_edited_waits_on_a_body_edit_with_no_model_call(
+def test_a_changed_section_under_item_takes_a_round(
     git_repo: Path, store: InMemoryRoadmapStore
 ) -> None:
-    """`--item` refines an item whose section refine has no record of to the edit step, with an
-    empty proposal and no call to the model (#1849 made the proposal's existing-tool answer a
-    required key)."""
-    body = f"Body\n{CONST_ROADMAP_REFINE_START_MARKER}\nSection\n{CONST_ROADMAP_REFINE_END_MARKER}"
-    num = store.seed_issue("Item", body=body, fields=PLACED)
+    """`--item` refines an item whose section does not hash as the record: it makes one model call
+    and plans a new section, in place of the edit step that it took before (#8478)."""
+    number = _changed_section_item(store)
     llm = MockLLMClient()
 
-    plan = plan_refine(store, repo=REPO, source=git_repo, item_number=num, model=llm)
+    plan = plan_refine(store, repo=REPO, source=git_repo, item_number=number, model=llm)
     refined = plan.refined_items[0]
-    assert (
-        refined.next_step.value,
-        refined.skip_reason,
-        refined.proposal.existing_tool,
-        llm.calls,
-    ) == ("edit", "the body holds a section refine has no record of", "", [])
+    _, section = extract_section_and_outside(refined.new_body)
+
+    assert (len(llm.calls), refined.skip_reason, section is not None and "New." not in section) == (
+        1,
+        None,
+        True,
+    )
 
 
 # ── The hourly round: no Ready count stops it, and no model call when nothing changed ──

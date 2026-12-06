@@ -14,16 +14,18 @@ Two jobs once took placeholder text from a model as a real result:
 holds the same Status, and no agent or person owns it and no runner Job holds it. The record names
 the cause, and the newest comment of the job that made the block confirms it. A comment after it
 that holds no marker of a roadmap job is a reply, and the item is a person's. A comment of another
-job, such as the alternatives check, is no reply (#4799). A refine section that a person edited
-does not hash as recorded, and its item is a person's too.
+job, such as the alternatives check, is no reply (#4799). A refine section that does not hash as
+`refine.section_hash` is input for the next round, so the pass leaves its item: the write of the
+pass removes a section that refine has not read (#8478).
 
 **Cost.** One listing of the open issues. An item whose record names the next step `ready` or
 `person` costs one more request, the listing of its comments. The pass calls no model.
 
 **What it writes.** Only with `--confirm`, and only after it reads each item again: an item that
 changed since the listing is left for the next run. An item that fails does not stop the others;
-a rate limit stops the pass. The write of a stub block goes in two steps, the body first: a body
-without a section reads as a new item, but a section with no recorded hash reads as a person edit.
+a rate limit stops the pass. The write of a stub block goes in two steps, the body first, because
+the store writes the body and the record apart. Either order is safe: a body with no section and a
+section with no recorded hash are input for the next round (#8478).
 """
 
 from __future__ import annotations

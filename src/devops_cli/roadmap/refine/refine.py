@@ -13,15 +13,14 @@ started, items that an account that the jobs do not trust opened (GitHub's
 `service.github_app.bot_login` nor `github-actions[bot]`), which wait on a person (#2478, #3502),
 items whose title type `CONST_BRANCH_TYPES` does not list, which wait for `devops roadmap
 retitle` or a person to write a listed type, because the stage job cannot take them (#4508),
-items whose section a person edited (`check_person_edits`), items unchanged since their last
-round that still wait on their next step, and items on which refine wrote
-`CONST_ROADMAP_REFINE_MAX_COMMENTS_PER_ITEM` comments in the last 24 hours, which wait on a person
-(#2475), so none of them takes one of the `--limit` places. Selection judges an item by the body
-and the author its listing carried, so an item nothing changed costs no body read and no model
-call (#1539). The cap reads the comments of each item that the selection would take, once for
-the selection. Apply records, logs and counts once each comment that the cap stops: the comment
-that would answer the item's newest comment. `--item` refines the item it names whenever it is
-open, New or Ready, whoever opened it and however many comments refine wrote on it, since a
+items unchanged since their last round that still wait on their next step, and items on which
+refine wrote `CONST_ROADMAP_REFINE_MAX_COMMENTS_PER_ITEM` comments in the last 24 hours, which
+wait on a person (#2475), so none of them takes one of the `--limit` places. Selection judges an
+item by the body and the author its listing carried, so an item nothing changed costs no body read
+and no model call (#1539). The cap reads the comments of each item that the selection would take,
+once for the selection. Apply records, logs and counts once each comment that the cap stops: the
+comment that would answer the item's newest comment. `--item` refines the item it names whenever it
+is open, New or Ready, whoever opened it and however many comments refine wrote on it, since a
 person asked for it. It does not refine a tracker or an item whose title type is not listed.
 
 A Ready proposal for an item that one of the two bots opened goes through a review before the item
@@ -550,16 +549,17 @@ class RefinedItem:
     body without the alternatives job's block and refine's section, which the check for an
     unchanged item compares. For a written body it is the hash of `new_body`, so the close of an
     open block that the write adds before the section is no change on the next round (#6627).
-    `read_hash` is the hash of the body without the section alone, which the check before a write
-    compares, so a block written since the read is not lost. `alternatives_asked` is the URL of
-    the covering tool that the round asked the model about (#2652). `deferred` holds the parts that
-    apply files as new issues before it sets the item Ready (#2423). `after_stage_return` is set
-    when the round looked again at the same body after the stage job returned the item, which
-    apply records, so a second return waits on a person (#3483). `judge` is the verdict of the
-    review of the proposal for an item that a bot opened, which apply records, and None for the
-    item of a person (#3502). `failure` is set when the job failed: apply records it with the
-    count of `tries` on this body. With `record_only` apply writes nothing else (#3632); a
-    refusal of the review also writes the body and the Status, and no comment (#4798).
+    `read_body_hash` is the hash of the whole body that the round read, which the check before a
+    write compares, so a block or a section written since the read is not lost.
+    `alternatives_asked` is the URL of the covering tool that the round asked the model about
+    (#2652). `deferred` holds the parts that apply files as new issues before it sets the item
+    Ready (#2423). `after_stage_return` is set when the round looked again at the same body after
+    the stage job returned the item, which apply records, so a second return waits on a person
+    (#3483). `judge` is the verdict of the review of the proposal for an item that a bot opened,
+    which apply records, and None for the item of a person (#3502). `failure` is set when the job
+    failed: apply records it with the count of `tries` on this body. With `record_only` apply
+    writes nothing else (#3632); a refusal of the review also writes the body and the Status, and
+    no comment (#4798).
     `owner_question` is the one owner question that the round asked, which apply records with the
     hash of its frame (#3077), and `owner_answer` is the answer that a trusted person gave to the
     frame of the question the record holds, which the request of the item carries and apply
@@ -583,7 +583,7 @@ class RefinedItem:
     blocked_by: tuple[int, ...] = ()
     block_paths: tuple[str, ...] = ()
     alternatives_asked: str | None = None
-    read_hash: str = ""
+    read_body_hash: str = ""
     skip_reason: str | None = None
     record_only: bool = False
     deferred: tuple[PlannedDeferral, ...] = ()
@@ -3968,8 +3968,9 @@ class _Selection:
     def consider(self, item: Item) -> None:
         """Take `item` unless it is a tracker (#3703), an account that the jobs do not trust opened
         it (#2478), its title type is not listed (#4508), its model call failed less than the wait
-        of the failure class ago (#4061), its wait is not over, a person edited its section
-        (#1515), or refine wrote its cap of comments on it in the last 24 hours (#2475)."""
+        of the failure class ago (#4061), its wait is not over, or refine wrote its cap of comments
+        on it in the last 24 hours (#2475). A section that does not hash as `refine.section_hash`
+        is input for the round (#8478)."""
         if item.is_tracker:
             self.waiting.append(
                 WaitingItem(item, NextStep.NONE, (MESSAGES.roadmap.refine_left_tracker,))
@@ -4011,10 +4012,6 @@ class _Selection:
             if waits is not None:
                 self.waiting.append(waits)
                 return
-        edit_problem = check_person_edits(item, item.body)
-        if edit_problem:
-            self.waiting.append(WaitingItem(item, NextStep.EDIT, (edit_problem,)))
-            return
         capped = _comment_cap(item, self.comments_on(item.number))
         if capped is not None:
             self.waiting.append(capped)
@@ -4268,18 +4265,6 @@ def _select_round(
 
 
 # ── Refine Engine ─────────────────────────────────────────────────────────────
-
-
-def check_person_edits(item: Item, current_body: str) -> str | None:
-    """Verifies that no manual edit was made to the refine section or body without record."""
-    _, inside = extract_section_and_outside(current_body)
-    stored_section_hash = item.job_record.get(RefineRecordKey.SECTION_HASH)
-    if inside is not None:
-        if stored_section_hash is None:
-            return "the body holds a section refine has no record of"
-        if hash_text(inside) != stored_section_hash:
-            return "the section's hash differs from the one refine last recorded"
-    return None
 
 
 def _printable_line(text: str) -> str:
@@ -4622,7 +4607,6 @@ def _cannot_build_refined(
 ) -> RefinedItem:
     """Build a `RefinedItem` for a cannot-build verdict without writing any proposal (#7266)."""
     seen_body_hash, seen_section_hash = body_hashes(current_body)
-    outside, _ = extract_section_and_outside(current_body)
     clean_reason = sanitize_text(_joined(cannot_build.reason), allowed_urls)
     clean_evidence = sanitize_text(_joined(cannot_build.evidence), allowed_urls)
     comment = MESSAGES.roadmap.refine_cannot_build_comment.format(
@@ -4642,7 +4626,7 @@ def _cannot_build_refined(
         section_hash=seen_section_hash,
         next_step=NextStep.PERSON,
         step_details=(clean_reason, clean_evidence),
-        read_hash=hash_text(outside),
+        read_body_hash=hash_text(current_body),
         read_at=read_at,
         context_before=getattr(ctx, "before", 0),
         context_after=getattr(ctx, "after", 0),
@@ -4909,24 +4893,6 @@ def refine_one_item(
     item back, and which is read here when the caller gives none (#6449)."""
     web = web or WebSearch()
     current_body = store.read_issue_body(item.number)
-
-    # Person edits check
-    edit_problem = check_person_edits(item, current_body)
-    if edit_problem:
-        return RefinedItem(
-            item=item,
-            proposal=RefinementProposal(problem_statement="", existing_tool=""),
-            open_questions=[],
-            is_ready=False,
-            needs_split=False,
-            reason_comment=None,
-            new_body=current_body,
-            body_hash="",
-            section_hash="",
-            next_step=NextStep.EDIT,
-            step_details=(edit_problem,),
-            skip_reason=edit_problem,
-        )
 
     # Step 1: Context minimization
     ctx = collect_context(source, sha, current_body, max_tokens=max_context_tokens)
@@ -5218,7 +5184,7 @@ def refine_one_item(
         blocked_by=blocked_by,
         block_paths=block_paths,
         alternatives_asked=check.tool if check and check.verdict is Verdict.COVERS else None,
-        read_hash=hash_text(outside),
+        read_body_hash=hash_text(current_body),
         deferred=deferred,
         after_stage_return=returned is not None and is_unchanged(item, current_body),
         judge=judge,
@@ -5762,24 +5728,21 @@ def _body_unchanged_since_read(store: RoadmapStore, number: int, body_hash: str)
     return False
 
 
-def _outside_unchanged_since_read(
+def _whole_body_unchanged_since_read(
     store: RoadmapStore,
     number: int,
-    read_hash: str,
+    read_body_hash: str,
     *,
     closed_fallback: str | None = None,
 ) -> bool:
-    """Whether issue `number` still holds the body outside its section that `read_hash` hashes,
-    the job's block included: a write of the new body would replace anything the job or a person
-    wrote since the read."""
-    fresh_outside, _ = extract_section_and_outside(store.read_issue_body(number))
-    fresh_hash = hash_text(fresh_outside)
-    if fresh_hash == read_hash:
+    """Whether issue `number` still holds the body that `read_body_hash` hashes, the refine section
+    and the job's block included: a write of the new body would replace anything the job or a
+    person wrote since the read, in the section too (#8478)."""
+    fresh_hash = hash_text(store.read_issue_body(number))
+    if fresh_hash == read_body_hash:
         return True
-    if closed_fallback is not None:
-        closed_outside, _ = extract_section_and_outside(closed_body(closed_fallback))
-        if fresh_hash == hash_text(closed_outside):
-            return True
+    if closed_fallback is not None and fresh_hash == hash_text(closed_body(closed_fallback)):
+        return True
     logger.warning("Skipping #%d: the body changed between the read and the write.", number)
     return False
 
@@ -6087,10 +6050,10 @@ def _apply_refined(
         return RefineApplied()
 
     # Race condition check: ensure body did not change between read and write
-    if not _outside_unchanged_since_read(
+    if not _whole_body_unchanged_since_read(
         store,
         r.item.number,
-        r.read_hash,
+        r.read_body_hash,
         closed_fallback=r.item.body if unit is not None else None,
     ):
         if unit is not None:
@@ -6512,7 +6475,6 @@ __all__ = [
     "apply_refine",
     "body_dependencies",
     "body_questions",
-    "check_person_edits",
     "check_ready",
     "collect_context",
     "comments_without_jobs",
