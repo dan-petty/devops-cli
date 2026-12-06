@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from devops_cli.ai.rag.embeddings import install_embedder
 from devops_cli.roadmap.failure import StepName
 from devops_cli.roadmap.intake.intake import apply_intake, plan_intake
 from devops_cli.roadmap.intake.intake_model import ModelProposal, ProposalRequest
@@ -220,15 +221,84 @@ def test_intake_timing_command_renders_table_and_medians(
 
     result = cli("roadmap", "intake-timing", str(log))
     lines = [line for line in result.stdout.splitlines() if line.startswith("|")]
-    # header + separator + 5 runs + median = 8 Markdown table rows
+    # header + separator + 5 runs + median + low sample = 9 Markdown table rows
     assert result.exit_code == 0
-    assert len(lines) == 8
+    assert len(lines) == 9
     header = lines[0].lower()
     for col in ("read", "parse", "embed", "neighbour", "model", "write", "other", "total"):
         assert col in header
-    median_row = lines[-1]
+    median_row = lines[-2]
     assert "3 s" in median_row
     assert "13 s" in median_row
+    low_sample_row = lines[-1]
+    assert "low sample (n=5)" in low_sample_row
+    assert [cell.strip() for cell in low_sample_row.strip("|").split("|")][1:] == [""] * 8
+
+
+def test_timing_json_written_when_propose_hits_total_budget(
+    opened: Roadmap,
+    fake_model: FakeModel,
+    run_intake: Callable[..., str],
+    clock: ClockFake,
+    tmp_path: Path,
+) -> None:
+    """An intake run stopped by `RoadmapTimeBudgetError` still writes `--timing-json` (#8395)."""
+
+    class _SlowEmbedder:
+        def embed_texts(self, texts: list[str], *, is_query: bool = False) -> list[list[float]]:
+            clock.shift(120.0)
+            return fake_model.embed(texts)
+
+    opened.finished("feat: existing item")
+    opened.issue("feat: slow candidate")
+    install_embedder(_SlowEmbedder())
+    timing_file = tmp_path / "failed-timing.jsonl"
+
+    output = run_intake("--timing-json", str(timing_file), "--confirm", exit_code=1)
+    assert "roadmap.intake.total_timeout_s" in output
+
+    lines = timing_file.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 1
+    entry = json.loads(lines[0])
+    assert entry["phases"]["embed"] >= 120.0
+    assert entry["total"] >= 120.0
+
+
+def test_intake_timing_renders_p95_row_and_window_for_twenty_runs(
+    cli: Callable[..., Any], tmp_path: Path
+) -> None:
+    """Twenty recorded runs render `p95 (n=20)` with `total == 19 s` and `started_at` window (#8395)."""
+    log = tmp_path / "twenty.jsonl"
+    base = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
+    timestamps = [(base + timedelta(minutes=i)).isoformat() for i in range(20)]
+    for idx, ts in enumerate(timestamps, start=1):
+        append_timing_record(
+            log,
+            TimingRecord(
+                phases={
+                    "read": float(idx),
+                    "parse": 0.0,
+                    "embed": 0.0,
+                    "neighbour": 0.0,
+                    "model": 0.0,
+                    "write": 0.0,
+                },
+                total=float(idx),
+                model="test-model",
+                host="test-host",
+                started_at=ts,
+            ),
+        )
+
+    result = cli("roadmap", "intake-timing", str(log))
+    assert result.exit_code == 0, result.output
+    table_lines = [line for line in result.stdout.splitlines() if line.startswith("|")]
+    p95_row = table_lines[-1]
+    assert "p95 (n=20)" in p95_row
+    cells = [cell.strip() for cell in p95_row.strip("|").split("|")]
+    assert cells[-1] == "19 s"
+    assert timestamps[0] in result.stdout
+    assert timestamps[-1] in result.stdout
 
 
 def test_render_timing_report_dry_run_and_help_page(cli: Callable[..., Any]) -> None:

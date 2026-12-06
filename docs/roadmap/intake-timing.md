@@ -22,4 +22,4 @@ uv run devops roadmap intake --timing-json .data/agent/intake-timing.jsonl
 uv run devops roadmap intake-timing .data/agent/intake-timing.jsonl
 ```
 
-The report prints one row per recorded run with `other` (unattributed elapsed time) and `total`, followed by a `median` row across all recorded runs. Without `--timing-json`, `devops roadmap intake` writes no timing file and prints no timing line.
+The report prints one row per recorded run with `other` (unattributed elapsed time) and `total`, followed by a `median` row across all recorded runs. When 20 or more runs are present, it prints a nearest-rank `p95 (n=<N>)` row and the `started_at` window; below 20 runs, the p95 row shows `low sample (n=<N>)`. Failed `devops roadmap intake --timing-json` runs still append their completed phase durations before exiting. Without `--timing-json`, `devops roadmap intake` writes no timing file and prints no timing line.

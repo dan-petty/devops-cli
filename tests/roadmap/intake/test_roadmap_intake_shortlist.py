@@ -53,7 +53,7 @@ class _Proposer:
     """The `analysis` model: the same proposal for each candidate."""
 
     def chat_structured(
-        self, system: str, prompt: str, schema: type[ModelProposal]
+        self, system: str, prompt: str, schema: type[ModelProposal], **_: object
     ) -> ModelProposal:
         return schema.model_validate(DEFAULT_PROPOSAL)
 
