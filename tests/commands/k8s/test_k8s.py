@@ -1127,6 +1127,29 @@ def test_teardown_dry_run_lists_the_builds_in_the_order_of_the_deletes(
     )
 
 
+def test_teardown_stack_keeps_the_prometheus_operator_crds(
+    cluster: FakeCluster, process_fake: ProcessFake
+) -> None:
+    """teardown-stack uninstalls every other infra release but never the CRD release, whose
+    uninstall would delete every ServiceMonitor in the cluster (#819)."""
+    from devops_cli.commands.k8s.stack_lifecycle import HELM_RELEASES_BY_STACK
+
+    infra_names = [r["name"] for r in HELM_RELEASES_BY_STACK["infra"]]
+
+    result = runner.invoke(app, ["teardown-stack", "--stack", "infra"])
+
+    uninstalled = [argv[2] for argv in calls_starting(process_fake, "helm", "uninstall")]
+    assert (
+        result.exit_code,
+        "prometheus-operator-crds" in infra_names,
+        uninstalled,
+    ) == (
+        0,
+        True,
+        [name for name in reversed(infra_names) if name != "prometheus-operator-crds"],
+    )
+
+
 @pytest.mark.parametrize("failure", ["refused build", "missing Application"])
 def test_teardown_stack_stops_before_the_cluster_when_a_build_fails(
     cli: Callable[..., Any],
