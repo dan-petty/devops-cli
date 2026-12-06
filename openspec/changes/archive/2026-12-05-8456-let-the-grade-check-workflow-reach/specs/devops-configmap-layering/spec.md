@@ -8,5 +8,5 @@ ConfigMap `devops-cli-config` and its credential-free copy `devops-cli-config-sa
 - **THEN** the `devops-cli.yaml` of ConfigMap `devops-cli-config` and of ConfigMap `devops-cli-config-sandbox` each holds `loki.url` with the value `http://loki.logging.svc.cluster.local:3100`, beside `grafana.url`
 
 #### Scenario: The base passes the manifest check
-- **WHEN** `uv run devops ci --check --only kube-linter` runs on the base that holds the key
-- **THEN** the row exits 0
+- **WHEN** `uv run pre-commit run kube-linter --hook-stage manual --all-files` runs on the base that holds the key
+- **THEN** the hook exits 0
