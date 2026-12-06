@@ -131,6 +131,7 @@ class ApplyRequest:
     playbook: str
     limit: str | None = None
     tags: str | None = None
+    item: int | None = None
 
 
 @dataclass(frozen=True)
@@ -346,6 +347,8 @@ class _Progress:
     hosts: list[HostApply] = field(default_factory=list)
     changing: bool = False
     left_out_alerts: list[str] = field(default_factory=list)
+    changed: int = 0
+    retries: int = 0
 
     def leave_out(self, line: str) -> None:
         """Keep the line of an alert that the health gate left out, once: each read of the gate
@@ -417,34 +420,52 @@ def apply_saved_plan(
             folder=str(progress.folder) if progress.folder else None,
         )
 
-    try:
-        entry = apply_entry(target, settings)
-        plan = read_plan(target.repo, request)
-        progress.plan = plan
-        check_plan(
-            plan,
-            request,
-            target.repo,
-            max_age_hours=settings.infra.plan_max_age_hours,
-            now=datetime.now(UTC),
+    from contextlib import nullcontext
+
+    from devops_cli.roadmap import job_result
+
+    attempt_scope = (
+        job_result.attempt_context() if job_result._ATTEMPT_CONTEXT.get() is None else nullcontext()
+    )
+    with attempt_scope:
+        try:
+            entry = apply_entry(target, settings)
+            plan = read_plan(target.repo, request)
+            progress.plan = plan
+            check_plan(
+                plan,
+                request,
+                target.repo,
+                max_age_hours=settings.infra.plan_max_age_hours,
+                now=datetime.now(UTC),
+            )
+            require_agent_level(
+                entry.agent_access,
+                apply_level(plan.hosts),
+                action=APPLY_ACTION,
+                repo=target.repo.display,
+            )
+            if not approve(plan):
+                raise _refused(ERRORS.infra.apply_not_approved.format(id=plan.id))
+            result = _apply(target, entry, settings, plan, caller, apply_id, progress)
+        except BaseException as exc:
+            kind = ApplyResult.STOPPED if progress.changing else ApplyResult.REFUSED
+            reason = exc.message if isinstance(exc, DevOpsCLIError) else mask_secrets(repr(exc))
+            record_apply(
+                report(kind, reason),
+                item=request.item,
+                changed=progress.changed,
+                retries=progress.retries,
+            )
+            raise
+        done = report(*result)
+        record_apply(
+            done,
+            item=request.item,
+            changed=progress.changed,
+            retries=progress.retries,
         )
-        require_agent_level(
-            entry.agent_access,
-            apply_level(plan.hosts),
-            action=APPLY_ACTION,
-            repo=target.repo.display,
-        )
-        if not approve(plan):
-            raise _refused(ERRORS.infra.apply_not_approved.format(id=plan.id))
-        result = _apply(target, entry, settings, plan, caller, apply_id, progress)
-    except BaseException as exc:
-        kind = ApplyResult.STOPPED if progress.changing else ApplyResult.REFUSED
-        reason = exc.message if isinstance(exc, DevOpsCLIError) else mask_secrets(repr(exc))
-        record_apply(report(kind, reason))
-        raise
-    done = report(*result)
-    record_apply(done)
-    return done
+        return done
 
 
 def _apply(
@@ -540,12 +561,16 @@ def _apply_hosts(context: _Context, progress: _Progress) -> tuple[ApplyResult, s
     alone = [host for host in plan.hosts if host.disruptive]
     progress.changing = True
     if together:
-        progress.hosts += _apply_together(context, together)
+        hosts_together, changed_together = _apply_together(context, together)
+        progress.hosts += hosts_together
+        progress.changed += changed_together
     for planned in alone:
         if any(host.outcome is HostOutcome.STOPPED for host in progress.hosts):
             progress.hosts.append(_not_run(context, planned))
             continue
-        progress.hosts.append(_apply_alone(context, planned))
+        host_result, host_changed = _apply_alone(context, planned)
+        progress.hosts.append(host_result)
+        progress.changed += host_changed
     stopped = next((h for h in progress.hosts if h.outcome is HostOutcome.STOPPED), None)
     if stopped is None:
         return ApplyResult.OK, None
@@ -563,15 +588,18 @@ def _not_run(context: _Context, planned: HostPlan) -> HostApply:
     )
 
 
-def _apply_together(context: _Context, hosts: list[HostPlan]) -> list[HostApply]:
+def _apply_together(context: _Context, hosts: list[HostPlan]) -> tuple[list[HostApply], int]:
     """One run of the hosts that have no disruptive class; each host applies when the run did
     not fail on it and changed only what its plan shows."""
     names = ",".join(host.host for host in hosts)
     outcome = context.run.run(host_pattern(names, context.offline_group), check_mode=False)
     results = []
+    changed = 0
     for planned in hosts:
         problem = _run_problem(outcome, planned.host)
         ran = _host(outcome, planned.host)
+        if ran is not None:
+            changed += len(ran.changed)
         unplanned = unplanned_changes(planned, ran) if ran is not None else ()
         if unplanned and problem is None:
             problem = MESSAGES.infra.apply_unplanned.format(names=_names(unplanned))
@@ -586,7 +614,7 @@ def _apply_together(context: _Context, hosts: list[HostPlan]) -> list[HostApply]
                 unplanned=unplanned,
             )
         )
-    return results
+    return results, changed
 
 
 @dataclass
@@ -601,6 +629,7 @@ class _HostRun:
     down: tuple[str, ...] = ()
     down_window: tuple[str, ...] = ()
     cnpg_clusters: tuple[CnpgCluster, ...] = ()
+    changed: int = 0
 
     def result(
         self,
@@ -629,7 +658,7 @@ class _HostRun:
 _Stop = tuple[ApplyStep, str]
 
 
-def _apply_alone(context: _Context, planned: HostPlan) -> HostApply:
+def _apply_alone(context: _Context, planned: HostPlan) -> tuple[HostApply, int]:
     """Apply one disruptive host: read its node, cordon or drain it, change it, and let it settle.
     The first step that stops gives the result, with the node as the step left it. A host whose
     disruptive classes are all no-drain restarts cordons its node and runs neither the drain check
@@ -646,25 +675,31 @@ def _apply_alone(context: _Context, planned: HostPlan) -> HostApply:
             reason = MESSAGES.infra.apply_stop_cluster_node.format(
                 host=planned.host, node=work.node, role=MESSAGES.infra.apply_role_own_node
             )
-            return work.result(HostOutcome.STOPPED, step=first, reason=reason)
+            return work.result(HostOutcome.STOPPED, step=first, reason=reason), work.changed
         if not nodrain and cluster.is_control_plane(work.node):
             reason = MESSAGES.infra.apply_stop_cluster_node.format(
                 host=planned.host, node=work.node, role=MESSAGES.infra.apply_role_control_plane
             )
-            return work.result(HostOutcome.STOPPED, step=first, reason=reason)
+            return work.result(HostOutcome.STOPPED, step=first, reason=reason), work.changed
     read = cluster.node(work.node)
     if read.problem is not None or not read.document:
         reason = read.problem or MESSAGES.infra.apply_no_node.format(node=work.node)
-        return work.result(HostOutcome.STOPPED, step=first, reason=reason)
+        return work.result(HostOutcome.STOPPED, step=first, reason=reason), work.changed
     work.before = parse_node(read.document)
     steps = (_cordon, _change, _settle) if nodrain else (_drain, _change, _settle)
     for step in steps:
         stopped = step(context, work)
         if stopped is not None:
-            return work.result(
-                HostOutcome.STOPPED, after=_after(context, work), step=stopped[0], reason=stopped[1]
+            return (
+                work.result(
+                    HostOutcome.STOPPED,
+                    after=_after(context, work),
+                    step=stopped[0],
+                    reason=stopped[1],
+                ),
+                work.changed,
             )
-    return work.result(HostOutcome.APPLIED, after=_after(context, work))
+    return work.result(HostOutcome.APPLIED, after=_after(context, work)), work.changed
 
 
 def _after(context: _Context, work: _HostRun) -> NodeState | None:
@@ -722,9 +757,12 @@ def _change(context: _Context, work: _HostRun) -> _Stop | None:
         return ApplyStep.FRESH_CHECK, "; ".join(differences)
     ran = context.run.run(pattern, check_mode=False)
     work.idents.append(ran.ident)
+    ran_host = _host(ran, planned.host)
+    if ran_host is not None:
+        work.changed += len(ran_host.changed)
     if (problem := _run_problem(ran, planned.host)) is not None:
         return ApplyStep.RUN, problem
-    work.unplanned = unplanned_changes(planned, _host(ran, planned.host) or planned)
+    work.unplanned = unplanned_changes(planned, ran_host or planned)
     if work.unplanned:
         return ApplyStep.RUN, MESSAGES.infra.apply_unplanned.format(names=_names(work.unplanned))
     return None
@@ -793,9 +831,13 @@ def audit_details(report: ApplyReport) -> dict[str, Any]:
     }
 
 
-def record_apply(report: ApplyReport) -> None:
-    """Write the audit record of an apply and add it to `devops_cli_infra_runs_total`."""
+def record_apply(
+    report: ApplyReport, *, item: int | None = None, changed: int = 0, retries: int = 0
+) -> None:
+    """Write the audit record of an apply, increment `devops_cli_infra_runs_total`, and log the
+    `infra_apply` job result line (#5125, #8500)."""
     from devops_cli.core.audit import record_audit_event
+    from devops_cli.roadmap import job_result
     from devops_cli.telemetry.instruments import INFRA_RUNS_TOTAL, bounded_label, emit
 
     record_audit_event(
@@ -808,6 +850,19 @@ def record_apply(report: ApplyReport) -> None:
         INFRA_RUNS_TOTAL,
         1.0,
         {"repo": bounded_label(report.repo), "command": "apply", "result": report.result.value},
+    )
+    outcome = (
+        job_result.InfraApplyResult.APPLIED.value
+        if report.result is ApplyResult.OK
+        else job_result.InfraApplyResult.FAILED.value
+    )
+    job_result.log_job_result(
+        job_result.RoadmapJob.INFRA_APPLY,
+        report.repo,
+        item,
+        outcome,
+        counts={"hosts": len(report.hosts), "changed": changed, "retries": retries},
+        names={"playbook": report.playbook},
     )
 
 
