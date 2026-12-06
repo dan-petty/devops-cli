@@ -49,7 +49,7 @@ def _manager(repos: list[str], lanes: dict[str, list[str]] | None = None) -> Ser
     test counted is not read here."""
     GLOBAL_METRICS.reset()
     config = ServiceConfig(
-        repos=repos, github_app=GitHubAppConfig(bot_login="test-bot[bot]"), lanes=lanes or {}
+        repos=repos, github_app=GitHubAppConfig(slug="test-bot"), lanes=lanes or {}
     )
     now = datetime(2026, 11, 5, 12, 0, 0, tzinfo=UTC)
     return ServiceManager(
