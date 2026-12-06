@@ -36,6 +36,7 @@ def test_first_pass_table_and_boundary_values() -> None:
     expected_jobs.add(roadmap_job.FIX_CONFLICT)
     expected_jobs.add(roadmap_job.JEV)
     expected_jobs.add(roadmap_job.CODE_REVIEW)
+    expected_jobs.add(roadmap_job.INFRA_APPLY)
 
     assert set(first_pass_table.keys()) == expected_jobs
 
@@ -101,6 +102,11 @@ def test_first_pass_table_and_boundary_values() -> None:
     assert is_fp(roadmap_job.FIX_CHECKS, "ready", {"attempt": 1}) is True
     assert is_fp(roadmap_job.FIX_CHECKS, "repaired", {"attempt": 2}) is False
     assert is_fp(roadmap_job.FIX_CHECKS, "planned", {"attempt": 1}) is False
+
+    # 9. infra_apply: applied with retries = 0 (#8500)
+    assert is_fp(roadmap_job.INFRA_APPLY, "applied", {"retries": 0}) is True
+    assert is_fp(roadmap_job.INFRA_APPLY, "applied", {"retries": 1}) is False
+    assert is_fp(roadmap_job.INFRA_APPLY, "failed", {"retries": 0}) is False
 
 
 def test_attempt_context_tallies_model_calls_tokens_cost_and_gh_requests() -> None:

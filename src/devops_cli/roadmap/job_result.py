@@ -66,9 +66,9 @@ _JOB_LINES_ACTIVE: ContextVar[bool] = ContextVar("job_lines_active", default=Fal
 _NAME: Final = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 NAME_CHARSET_PATTERN: Final = _NAME.pattern
 JOB_RESULTS_MARKER: Final = "JOB_RESULTS"
-# Served model and gateway route names may contain `:` or `/` up to 128 chars (#5176).
+# Served model, gateway route, and playbook names may contain `:` or `/` up to 128 chars (#5176, #8500).
 _MODEL_NAME: Final = re.compile(r"[A-Za-z0-9_.:/-]{1,128}")
-_MODEL_NAME_FIELDS: Final[frozenset[str]] = frozenset({"model", "route"})
+_MODEL_NAME_FIELDS: Final[frozenset[str]] = frozenset({"model", "route", "playbook"})
 # A repository name as GitHub gives it.
 _REPO: Final = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
 _OTHER: Final = "other"
@@ -98,6 +98,14 @@ class RoadmapJob(StrEnum):
     JEV = "jev"
     CODE_REVIEW = "code_review"
     GRADE_CHECK = "grade_check"
+    INFRA_APPLY = "infra_apply"
+
+
+class InfraApplyResult(StrEnum):
+    """Outcomes written on the `infra_apply` result line (#8500)."""
+
+    APPLIED = "applied"
+    FAILED = "failed"
 
 
 class GradeCheckResult(StrEnum):
@@ -154,6 +162,7 @@ SUCCESS_RESULTS: Final[Mapping[RoadmapJob, frozenset[str]]] = MappingProxyType(
         RoadmapJob.JEV: frozenset({JevResult.DECIDED.value}),
         RoadmapJob.CODE_REVIEW: frozenset({CodeReviewResult.COMPLETED.value}),
         RoadmapJob.GRADE_CHECK: frozenset({GradeCheckResult.CHECKED.value}),
+        RoadmapJob.INFRA_APPLY: frozenset({InfraApplyResult.APPLIED.value}),
     }
 )
 
@@ -186,6 +195,7 @@ FIRST_PASS: Final[Mapping[RoadmapJob, tuple[CountLimit, ...]]] = MappingProxyTyp
         RoadmapJob.FIX_CONFLICT: (CountLimit("attempt", 1),),
         RoadmapJob.JEV: (CountLimit("retries", 0),),
         RoadmapJob.CODE_REVIEW: (CountLimit("chunk_retries", 0), CountLimit("fallbacks", 0)),
+        RoadmapJob.INFRA_APPLY: (CountLimit("retries", 0),),
     }
 )
 
@@ -199,6 +209,7 @@ FIRST_PASS_LIMITS: Final[Mapping[RoadmapJob, tuple[CountLimit, ...]]] = MappingP
         RoadmapJob.IMPLEMENT: (CountLimit("repair_rounds", 0),),
         RoadmapJob.JEV: (CountLimit("retries", 0),),
         RoadmapJob.CODE_REVIEW: (CountLimit("chunk_retries", 0), CountLimit("fallbacks", 0)),
+        RoadmapJob.INFRA_APPLY: (CountLimit("retries", 0),),
     }
 )
 
@@ -737,6 +748,12 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
         results="`checked`, `failed`",
         counts_and_names="none",
     ),
+    JobResultContract(
+        job=RoadmapJob.INFRA_APPLY,
+        source="Each apply run of `devops infra apply`.",
+        results="`applied`, `failed`",
+        counts_and_names="`hosts`, `changed`, `retries`, `seconds`, `playbook`",
+    ),
 )
 
 
@@ -806,6 +823,7 @@ __all__ = [
     "CodeReviewResult",
     "CountLimit",
     "GradeCheckResult",
+    "InfraApplyResult",
     "JevResult",
     "JobResultContract",
     "RoadmapJob",
