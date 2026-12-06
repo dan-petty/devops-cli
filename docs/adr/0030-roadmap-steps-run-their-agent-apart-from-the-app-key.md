@@ -1,10 +1,11 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-21
 decision-makers: [owner]
 issue: 6601
 tracker: 3702
 amended-by: ["0036"]
+body-hash: 515da2cd48e9d2554ef7e4c784e16f659184c0e53016398b2d84cdc533a56c85
 ---
 
 # Roadmap steps run their agent apart from the App key

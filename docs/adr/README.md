@@ -1,6 +1,6 @@
 # Architecture decision records
 
-This folder holds the architecture decision records of devops-cli. Each record holds one decision in the [MADR 4](https://adr.github.io/madr/) form. The alternatives check of the roadmap reads the records in force (`src/devops_cli/roadmap/adr.py`). `tests/invariants/test_adr_records.py` fails when a record breaks a rule of this page.
+This folder holds the architecture decision records of devops-cli. Each record holds one decision in the [MADR 4](https://adr.github.io/madr/) form. The alternatives check of the roadmap reads the records in force (`src/devops_cli/roadmap/adr.py`). `tests/invariants/test_adr_records.py` fails when a record breaks a rule of the front matter, of a link, of the body hash, of the length or of the section of a tool record. It does not hold every rule of this page: it reads no form of a `Status History` line, no ending of an option, no `Confirmation` section and no heading of the template. `tests/docs/test_docs_adr_records.py` holds the hash and the index, `tests/invariants/test_adr_superseded_citations.py` holds the citation, and the `rumdl-adr-template` hook holds the headings of the template.
 
 ## When to write a record
 
@@ -20,10 +20,10 @@ Each record starts with a YAML front matter. MADR 4 defines `status`, `date`, `d
 
 | Key | Value |
 | :--- | :--- |
-| `status` | `proposed`, `accepted`, `rejected`, `deprecated` or `superseded`. |
+| `status` | `proposed`, `accepted`, `rejected`, `deprecated` or `superseded`. A `proposed` record has the active change of its issue. |
 | `date` | The date of the decision, as `YYYY-MM-DD`. |
 | `decision-makers` | Roles only, such as `[owner]`. Never the name of a person. |
-| `issue` | The number of the issue that asked for the decision. |
+| `issue` | The number of the issue of the pull request that writes the record. A pull request that writes several records names its own issue in each one. The More Information section names the issue that asked for the decision. |
 | `tracker` | The number of the tracker issue of the items that build the decision. |
 | `supersedes`, `superseded-by` | The numbers of other records, each as a quoted string of four digits: `["0017"]`. |
 | `amends`, `amended-by` | The numbers of other records, in the same form. |
@@ -36,16 +36,18 @@ The alternatives check reads only the records in force: a record with `status: a
 
 ## Approval
 
-1. An agent writes a new record with `status: proposed` and `decision-makers: [owner]`, in a draft pull request.
+1. An agent writes a new record with `status: proposed` and `decision-makers: [owner]`, in a draft pull request. The record names in `issue` the issue of that pull request, so the folder `openspec/changes/<issue>-<slug>/` is active while the record is proposed.
 2. When the checks pass, the agent sets `status: accepted` and `body-hash`, and marks the pull request ready. `uv run pytest -n 0 tests/invariants/test_adr_records.py` gives the hash of the body when the front matter has none.
 3. The merge by the owner accepts the record. Only a person merges, so each accepted record on `main` has the approval of the owner. When the owner refuses the record, the pull request closes with no merge.
+
+The pull request that archives the change of a record sets `status: accepted` or `status: rejected` and `body-hash` in the same pull request. `tests/invariants/test_adr_records.py` fails on a record with `status: proposed` whose `issue` has no active change folder, so no record outlives its change.
 
 ## An accepted record does not change
 
 The body of a record is its text after the front matter, with no `Status History` section. After acceptance, a pull request changes an accepted or a superseded record only in these ways:
 
 - It changes a status key of the front matter: `status`, `superseded-by` or `amended-by`.
-- It adds one dated line at the end of the `Status History` section.
+- It adds one dated line for each fact that became out of date, at the end of the `Status History` section. One pull request can add several lines.
 - It fixes the target of a broken link.
 
 The test calculates the hash of the body again, with no link target, and fails when it is not `body-hash`. So an edit of the body in place fails. An agent never edits the body of an accepted record.
@@ -57,6 +59,7 @@ The test calculates the hash of the body again, with no link target, and fails w
 - `YYYY-MM-DD: Amended by ADR NNNN, section S.`
 - `YYYY-MM-DD: Amended by the owner decision in #N, section S.`
 - `YYYY-MM-DD: Superseded by ADR NNNN.`
+- `YYYY-MM-DD: Supersedes ADR NNNN (#N).`
 - `YYYY-MM-DD: Fact out of date: <what> (#N).`
 - `YYYY-MM-DD: Living detail moved to <path> (#N).`
 
@@ -67,7 +70,9 @@ The notes and the Status sections that the records held before 2026-11-12 are in
 - The new record sets `supersedes`. The same pull request sets `status: superseded` and `superseded-by` on the old record, and adds its `Superseded by` line. The test fails on a link that goes in one direction only, and on a link to a record that does not exist.
 - The alternatives check does not read a superseded record. So the new record writes again each rule and each rejected option of the old record that stays in force.
 - Do not amend a superseded record.
-- After the third amendment of a record, or when its body contradicts the code, the next change supersedes the record.
+- After the third amendment of a record, the next change supersedes the record.
+- When the body of a record contradicts the code, the next change supersedes the record.
+- A count, a path or a command in the body of a record that is out of date gets a `Status History` line of the form `YYYY-MM-DD: Fact out of date: <what> (#N).` The body stays as it is.
 - Code, tests and workflows cite the record in force. The pull request that supersedes a record moves the citations of the old record in `src/`, `tests/` and `.github/`. The archived OpenSpec changes and `CHANGELOG.md` are history, and they keep their citations.
 - A sweep that renames a term does not change `docs/adr/`.
 
@@ -94,8 +99,9 @@ A record has one `Considered Options` section. Each option is a bullet that ends
 - `chosen.`
 - `rejected, because <reason>.`
 - `deferred until <condition>.`
+- `adopted.`
 
-The alternatives check reads this section. It reads an option that says `rejected` as a tool that the project refused. An option that says `deferred` refuses no tool, so the check stops a refusal when the premise changes.
+The alternatives check reads this section. It reads each option that names a tool and does not say `chosen` or `adopted` as a tool that the project refused. So an option that says `rejected` and an option that says `deferred` both refuse the tool that they name, and the check stops a refusal when the premise changes.
 
 A record has a `Confirmation` section. It names the test, the hook or the metric that shows that the code keeps the decision.
 
@@ -159,6 +165,8 @@ Exit cost: What a replacement changes.
 The links to the OpenSpec change, the spec, the settings and the issue.
 ```
 
+The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings with MD043 for each record after ADR 0055, with the configuration `.rumdl-adr.toml`. It requires the title, then `## Context and Problem Statement`, `## Decision Drivers`, `## Considered Options`, `## Decision Outcome`, `### Consequences`, `### Confirmation` and `## More Information`, in this order. It allows other headings between `### Confirmation` and `## More Information`, such as `## Leaving the Tool`, and after `## More Information`, such as `## Status History`.
+
 ## Index
 
 `uv run devops docs generate` writes this table from the front matter of each record, and `uv run devops docs check` fails when the table is out of date.
@@ -193,16 +201,16 @@ The links to the OpenSpec change, the spec, the settings and the issue.
 | [0024](0024-the-project-owns-its-design-tokens-in-the-dtcg-format-and-style-dictionary-builds-them.md) | The project owns its design tokens in the DTCG format, and Style Dictionary builds them | accepted | 2026-11-12 |  |
 | [0025](0025-generated-documents-stay-in-git-and-the-project-brain-cites-them.md) | Generated documents stay in git, and the project brain cites them | accepted | 2026-11-11 | amends 0012, 0023; amended by 0048 |
 | [0026](0026-github-settings-are-opentofu-code-the-owner-applies.md) | GitHub settings are OpenTofu code the owner applies | accepted | 2026-11-15 | amended by 0032, 0035, 0041 |
-| [0027](0027-dependency-updates-come-from-self-hosted-renovate.md) | Dependency updates come from self-hosted Renovate | proposed | 2026-11-16 | amended by 0032 |
+| [0027](0027-dependency-updates-come-from-self-hosted-renovate.md) | Dependency updates come from self-hosted Renovate | accepted | 2026-11-16 | amended by 0032 |
 | [0028](0028-a-research-agent-composes-open-tools-and-a-research-index.md) | A research agent composes open tools and a research index | accepted | 2026-11-17 | amended by 0045 |
 | [0029](0029-the-roadmap-service-serves-a-read-only-api.md) | The roadmap Service serves a read-only API | accepted | 2026-11-17 |  |
-| [0030](0030-roadmap-steps-run-their-agent-apart-from-the-app-key.md) | Roadmap steps run their agent apart from the App key | proposed | 2026-11-21 | amended by 0036 |
+| [0030](0030-roadmap-steps-run-their-agent-apart-from-the-app-key.md) | Roadmap steps run their agent apart from the App key | accepted | 2026-11-21 | amended by 0036 |
 | [0031](0031-review-scanners-run-in-the-runner-pod.md) | Review scanners run in the runner pod | accepted | 2026-11-21 |  |
 | [0032](0032-infrastructure-templates-live-in-four-homes.md) | Infrastructure templates live in four homes | accepted | 2026-11-21 | amends 0026, 0027; amended by 0041 |
 | [0033](0033-service-secrets-come-from-external-secrets-operator.md) | Service Secrets come from External Secrets Operator | accepted | 2026-11-21 |  |
 | [0034](0034-the-object-store-is-seaweedfs-with-its-operator.md) | The object store is SeaweedFS with its operator | accepted | 2026-11-21 |  |
 | [0035](0035-the-onboard-command-owns-the-repository-settings.md) | The onboard command owns the repository settings | accepted | 2026-11-22 | amends 0026 |
-| [0036](0036-the-stage-agent-runs-stock-coder-and-publish-checks.md) | The stage agent runs stock Coder, and publish checks | proposed | 2026-11-23 | amends 0030 |
+| [0036](0036-the-stage-agent-runs-stock-coder-and-publish-checks.md) | The stage agent runs stock Coder, and publish checks | accepted | 2026-11-23 | amends 0030 |
 | [0037](0037-tool-commands-mirror-and-pass-through-options.md) | Tool commands mirror and pass through options | accepted | 2026-11-12 |  |
 | [0038](0038-owner-decisions-on-what-agents-may-do.md) | Owner decisions on what agents may do | accepted | 2026-11-05 |  |
 | [0039](0039-homepage-is-the-cluster-start-page.md) | Homepage is the cluster start page | accepted | 2026-11-25 |  |

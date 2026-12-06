@@ -1,0 +1,20 @@
+# The heading structure of an ADR record (docs/adr/README.md, Template). MD043 reads the heading
+# list of the template: `?` matches the title, each other entry holds the marks of its heading, and
+# `*` allows the optional sections. The `rumdl-adr-template` hook of `.pre-commit-config.yaml`
+# reads this file for each record after ADR 0055 (#8476).
+[global]
+enable = ["MD043"]
+
+[MD043]
+headings = [
+  "?",
+  "## Context and Problem Statement",
+  "## Decision Drivers",
+  "## Considered Options",
+  "## Decision Outcome",
+  "### Consequences",
+  "### Confirmation",
+  "*",
+  "## More Information",
+  "*",
+]

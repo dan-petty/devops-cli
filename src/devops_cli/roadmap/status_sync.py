@@ -20,8 +20,8 @@ that. The writer holds no guard of its own: each caller decides whether the item
 
 **What the sweep writes.** `sync_status` writes the derived Status only for an open item that holds
 Ready or Planned, and only when the label equals the Status that a job last recorded. A label that a
-person set, or added next to the recorded one, has another value than the record, so it stays (ADR
-0016). The sweep works from the cached listing of its round, which may be minutes old. So
+person set, or added next to the recorded one, has another value than the record, so it stays
+(ADR 0042). The sweep works from the cached listing of its round, which may be minutes old. So
 `sync_status` reads the issue again just before it writes, and skips an item that changed or closed
 since the cached read: the next round decides again. An item that is New, In Progress, In Review or
 Blocked is never written by the sweep: a person, the runner Job or the tools of a pull request set

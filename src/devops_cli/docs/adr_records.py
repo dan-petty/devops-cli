@@ -8,11 +8,14 @@ changes the hash of that body too.
 
 `render_index` gives the index table of the README from the front matter of each record, and
 `sync_index` puts it between the markers of the README for `devops docs generate`.
-`record_problems` gives each break of a rule, for the invariant test of the repository.
+`record_problems` gives each break of a rule, for the invariant test of the repository. A record
+with `status: proposed` names the issue of the pull request that writes it, and
+`active_change_issues` gives the issue of each change folder of the checkout (#8476).
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator, Mapping, Sequence
 from itertools import pairwise
 from pathlib import Path
@@ -20,6 +23,7 @@ from typing import Final
 
 from markdown_it.token import Token
 
+from devops_cli.config.constants import CONST_OPENSPEC_CHANGE_NAME_RE, CONST_OPENSPEC_CHANGES_DIR
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.roadmap.adr import Adr, AdrStatus, adr_of, body_tokens, number_of
 from devops_cli.roadmap.body_hash import hash_text
@@ -49,6 +53,8 @@ _INDEX_HEAD: Final = (
     "| Record | Title | Status | Date | Links |",
     "| :--- | :--- | :--- | :--- | :--- |",
 )
+# The name of an active change folder, `<issue>-<slug>`, which `openspec/changes/` holds.
+_CHANGE_NAME: Final = re.compile(CONST_OPENSPEC_CHANGE_NAME_RE)
 
 
 def read_record_texts(directory: Path) -> dict[str, str]:
@@ -58,6 +64,21 @@ def read_record_texts(directory: Path) -> dict[str, str]:
         for path in sorted(directory.glob("*.md"))
         if number_of(path.name) is not None
     }
+
+
+def active_change_issues(root: Path) -> frozenset[int]:
+    """The issue of each active change folder of the checkout `root`: a folder directly under
+    `openspec/changes/` whose name is `<issue>-<slug>`. The folder `archive` and each file are no
+    change folder, so they give no issue."""
+    directory = root / CONST_OPENSPEC_CHANGES_DIR
+    if not directory.is_dir():
+        return frozenset()
+    issues: set[int] = set()
+    for path in directory.iterdir():
+        match = _CHANGE_NAME.fullmatch(path.name)
+        if path.is_dir() and match is not None:
+            issues.add(int(match["issue"]))
+    return frozenset(issues)
 
 
 def _canonical(tokens: Sequence[Token]) -> Iterator[str]:
@@ -228,19 +249,38 @@ def _kind_problems(name: str, adr: Adr, text: str) -> Iterator[str]:
             )
 
 
-def _record_problems(name: str, adr: Adr, text: str, numbers: Mapping[str, Adr]) -> Iterator[str]:
+def _active_change_problems(name: str, adr: Adr, active_issues: frozenset[int]) -> Iterator[str]:
+    """A problem when a proposed record names no issue, or an issue with no active change."""
+    if adr.front_matter.status is not AdrStatus.PROPOSED:
+        return
+    issue = adr.front_matter.issue
+    if issue is None:
+        yield f"{name}: the status is proposed, and the front matter names no issue."
+    elif issue not in active_issues:
+        yield f"{name}: the status is proposed, and issue {issue} has no active change folder."
+
+
+def _record_problems(
+    name: str,
+    adr: Adr,
+    text: str,
+    numbers: Mapping[str, Adr],
+    active_issues: frozenset[int],
+) -> Iterator[str]:
     """Each rule of `docs/adr/README.md` that the record `adr` in the file `name` breaks."""
     yield from _key_problems(name, adr)
     yield from _link_problems(name, adr, numbers)
+    yield from _active_change_problems(name, adr, active_issues)
     yield from _hash_problems(name, adr, text)
     yield from _kind_problems(name, adr, text)
     if adr.number > _LAST_RECORD_BEFORE_RULES:
         yield from _length_problems(name, adr, text)
 
 
-def record_problems(texts: Mapping[str, str]) -> list[str]:
+def record_problems(texts: Mapping[str, str], *, active_issues: frozenset[int]) -> list[str]:
     """Each rule of `docs/adr/README.md` that a record of `texts` (file name to text) breaks, as one
-    line that names the file. No line means that every record keeps the rules."""
+    line that names the file. `active_issues` holds the issue of each active change folder, which a
+    proposed record needs. No line means that every record keeps the rules."""
     problems: list[str] = []
     records: list[tuple[str, Adr]] = []
     for name, text in sorted(texts.items()):
@@ -255,7 +295,7 @@ def record_problems(texts: Mapping[str, str]) -> list[str]:
         records.append((name, adr))
     numbers = {f"{adr.number:04d}": adr for _, adr in records}
     for name, adr in records:
-        problems.extend(_record_problems(name, adr, texts[name], numbers))
+        problems.extend(_record_problems(name, adr, texts[name], numbers, active_issues))
     return problems
 
 
@@ -263,6 +303,7 @@ __all__ = [
     "ADR_INDEX_END",
     "ADR_INDEX_PAGE",
     "ADR_INDEX_START",
+    "active_change_issues",
     "body_hash",
     "read_record_texts",
     "record_problems",
