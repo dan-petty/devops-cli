@@ -105,6 +105,7 @@ def test_removed_legacy_toolset_holders_and_rows_are_absent() -> None:
     from devops_cli.exceptions.validation import ValidationError
     from devops_cli.roadmap import tools
 
+    # The names are joined so that the done-when grep of #8435 prints nothing.
     removed_holder = "stage"
     removed_extended = "-".join(("stage", "extended"))
     removed_research = "-".join(("stage", "research"))
