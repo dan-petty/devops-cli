@@ -26,7 +26,8 @@ The lines come in this order of classes:
 12. Claims with no activity for 7 days, class `claim`.
 13. Workflow labels of the package and labels of `.github/labels.yml` that the repository lacks or holds with another color or description, class `labels`.
 14. The state of the Planned queue, when the count of Planned items is at `roadmap.stage.planned_limit`, class `queue`. The stage job then plans only items with the priority `P0-Critical` or `P1-High`, and a refine round still takes New items. The line has no number and no age.
-15. The image digests that Argo CD has not rolled, class `digest` ([below](#the-image-digest)).
+15. Active change folders under `openspec/changes/` of the default branch whose issue is not an open item, class `stale_change`. The line names the folder and the issue, and it has no age. It names the read of the issue with `devops gh issue view`, the archive of the change with `devops openspec archive` for an issue that closed as completed, and the delete of the folder in a pull request for any other issue that is not open.
+16. The image digests that Argo CD has not rolled, class `digest` ([below](#the-image-digest)).
 
 A second list holds open owner questions on items that are not trackers (class `owner`). Each line lists the item number, age, question, and the clear command `devops gh issue comment <number> --repo <owner/name> --body-file <file>`. The command names the repository of the item and reads the answer from a file, so the shell keeps each backtick of the answer as text. It also holds the other open pull requests of people and agents, class `person`. It marks the drafts.
 
@@ -51,7 +52,7 @@ The option `--kind <class>` keeps the lines of one class, for example `--kind sp
 
 ## What the inbox reads
 
-The command reads, for each repository it lists, the open issues, the open pull requests, the labels of the repository, and the labels file. It reads the newest commit of the labels file only when the labels differ. It reads the check runs of the head commit of each open draft of a job, one read for each draft. It reads no closed issue. It calls no model and writes nothing to GitHub or to git. It sends the gauge of the counts, as [the telemetry section](#the-counts-as-telemetry) says.
+The command reads, for each repository it lists, the open issues, the open pull requests, the labels of the repository, the labels file, and the entries of `openspec/changes/` of the default branch. It reads the newest commit of the labels file only when the labels differ. It reads the check runs of the head commit of each open draft of a job, one read for each draft. It reads no closed issue. It calls no model and writes nothing to GitHub or to git. It sends the gauge of the counts, as [the telemetry section](#the-counts-as-telemetry) says.
 
 A run sends these requests for each repository:
 
@@ -61,6 +62,7 @@ A run sends these requests for each repository:
 | The open pull requests | One for each 100 |
 | The labels of the repository | One for each 100 |
 | `.github/labels.yml` on the default branch | One |
+| The folders under `openspec/changes/` of the default branch | One |
 | The newest commit that changed `.github/labels.yml` | One, only when the labels differ |
 | The check runs of the head commit of each open draft of a job | One for each draft |
 
