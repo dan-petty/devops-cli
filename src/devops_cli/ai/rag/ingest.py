@@ -28,6 +28,7 @@ from devops_cli.telemetry.instruments import (
     emit,
 )
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
+from devops_cli.telemetry.repo_context import repo_scope
 from devops_cli.telemetry.tracer import trace_span
 
 logger = logging.getLogger(__name__)
@@ -346,11 +347,15 @@ def run_ingest_pass(
     cleanup_removed_repos(rag_dir, set(configured_repos), indexer)
 
     results: list[IngestResult] = []
-    failed_repos: list[str] = []
+    failures: list[str] = []
 
     for repo in targets:
         remote_url = remote_urls.get(repo) if remote_urls else None
-        with trace_span("ai.rag.ingest", attributes={"rag.repo": repo, "repo": repo}):
+        # The scope lets a GitHub App with several owners pick the installation of this repo.
+        with (
+            repo_scope(repo),
+            trace_span("ai.rag.ingest", attributes={"rag.repo": repo, "repo": repo}),
+        ):
             try:
                 res = ingest_repository(
                     repo,
@@ -382,9 +387,10 @@ def run_ingest_pass(
                     logger.error("Repository '%s' failed: %s", repo, exc)  # noqa: TRY400
                 else:
                     logger.error("Repository '%s' failed: %s", repo, exc, exc_info=True)
-                failed_repos.append(repo)
+                failures.append(f"{repo}: {exc}")
 
-    if failed_repos:
-        raise RagIngestError(f"RAG ingestion failed for repositories: {', '.join(failed_repos)}")
+    if failures:
+        # The pod prints only this message: the log records go to the telemetry export.
+        raise RagIngestError(f"RAG ingestion failed for repositories: {'; '.join(failures)}")
 
     return results
