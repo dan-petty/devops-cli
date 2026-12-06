@@ -252,7 +252,13 @@ def _validate_fallback_query(raw_query: str) -> tuple[dict[str, str], list[str]]
 
 
 def _build_kubectl_logs_cmd(
-    ns: str, selectors: dict[str, str], limit: int, since: str | None
+    ns: str,
+    selectors: dict[str, str],
+    limit: int,
+    since: str | None,
+    *,
+    has_filter: bool = False,
+    raw_query: str | None = None,
 ) -> list[str]:
     """Construct argument list for kubectl logs execution."""
     cmd = ["kubectl", "logs", "-n", ns]
@@ -263,13 +269,30 @@ def _build_kubectl_logs_cmd(
         cmd.append(pod)
     else:
         label_parts = [f"{k}={v}" for k, v in selectors.items() if k != "namespace"]
-        if label_parts:
-            cmd.extend(["-l", ",".join(label_parts)])
+        if not label_parts:
+            raise KubernetesLoggingError(
+                "kubectl fallback requires a pod or pod label selector; set `loki.url` or pass `--loki-url`.",
+                query=raw_query,
+            )
+        cmd.extend(["-l", ",".join(label_parts)])
 
-    cmd.append(f"--tail={limit}")
+    tail_value = -1 if has_filter else limit
+    cmd.append(f"--tail={tail_value}")
     if since:
         cmd.append(f"--since={since}")
     return cmd
+
+
+def _kubectl_failure_error(query: str, stderr: str, returncode: int) -> KubernetesLoggingError:
+    """Build KubernetesLoggingError with masked, bounded stderr in details and message."""
+    err = KubernetesLoggingError(
+        "kubectl logs failed",
+        query=query,
+        details={"stderr": stderr, "returncode": returncode},
+    )
+    bound_stderr = err.details.get("stderr") or f"exit code {returncode}"
+    err.message = f"kubectl logs failed: {bound_stderr}"
+    return err
 
 
 def execute_kubectl_logql(
@@ -284,9 +307,19 @@ def execute_kubectl_logql(
     if not is_valid_k8s_name(ns, namespace=True):
         raise ValidationError(f"Invalid Kubernetes namespace identifier: '{ns}'")
 
-    cmd = _build_kubectl_logs_cmd(ns, selectors, limit, since)
+    cmd = _build_kubectl_logs_cmd(
+        ns,
+        selectors,
+        limit,
+        since,
+        has_filter=bool(substring_filters),
+        raw_query=query.raw_query,
+    )
     proc = run_subprocess(cmd, check=False)
-    if proc.returncode != 0 or not proc.stdout.strip():
+    stderr_text = proc.stderr.strip()
+    if proc.returncode != 0 or (not proc.stdout.strip() and stderr_text):
+        raise _kubectl_failure_error(query.raw_query, stderr_text, proc.returncode)
+    if not proc.stdout.strip():
         return LogQueryResult(
             query=query,
             entries=[],
@@ -308,12 +341,12 @@ def execute_kubectl_logql(
                 trace_id=extract_trace_id(stripped),
             )
         )
-        if len(all_entries) >= limit:
-            break
+
+    bounded_entries = all_entries[-limit:] if limit > 0 else []
 
     return LogQueryResult(
         query=query,
-        entries=all_entries,
+        entries=bounded_entries,
         source="k8s_fallback",
         duration_ms=0.0,
     )
