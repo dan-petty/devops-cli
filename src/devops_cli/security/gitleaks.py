@@ -159,9 +159,17 @@ class GitleaksScanner(BaseSecurityScanner):
                 timeout=timeout,
                 isolated=True,
                 tree=tree,
+                _isolated=True,
                 **kwargs,
             )
-        return super().scan(target_path, timeout=timeout, isolated=isolated, tree=tree, **kwargs)
+        return super().scan(
+            target_path,
+            timeout=timeout,
+            isolated=isolated,
+            tree=tree,
+            _isolated=isolated,
+            **kwargs,
+        )
 
     def isolated_targets(
         self,
@@ -190,17 +198,25 @@ class GitleaksScanner(BaseSecurityScanner):
         target_path: Path | list[Path] | MaterializedTargets,
         no_git: bool = True,
         cwd: Path | None = None,
+        _isolated: bool = False,
         **kwargs: Any,
     ) -> list[str]:
         """Build argument command list for invoking Gitleaks."""
         cmd_target: Path | str
+        config_path: Path | None = None
         if isinstance(target_path, MaterializedTargets):
             cmd_target = cwd if cwd is not None else "."
         elif isinstance(target_path, list):
             cmd_target = cwd if cwd is not None else (target_path[0] if target_path else ".")
+        elif not _isolated and isinstance(target_path, Path) and target_path.is_dir():
+            tree_root = cwd if cwd is not None else target_path
+            cmd_target = "."
+            candidate = tree_root / ".gitleaks.toml"
+            if candidate.is_file():
+                config_path = candidate
         else:
             cmd_target = target_path
-        return build_gitleaks_cmd(cmd_target, no_git=no_git)
+        return build_gitleaks_cmd(cmd_target, no_git=no_git, config_path=config_path)
 
     def parse_output(
         self, data: Any, target_path: Path | list[Path] | MaterializedTargets
