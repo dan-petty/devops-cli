@@ -13,6 +13,7 @@ within its cap (`sigterm_raises`).
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 
@@ -76,16 +77,18 @@ def fix_checks_cmd(
     if dry_run or is_dry_run():
         return
     from devops_cli.roadmap.attempt_kill import AttemptKill, AttemptKilled, sigterm_raises
+    from devops_cli.roadmap.job_result import job_lines_to_stderr, log_job_line
 
-    try:
-        with sigterm_raises():
-            report = _run(repo, pull, head, check, confirm, phase, work)
-    except DevOpsCLIError as exc:
-        print_error(f"Could not fix checks on PR #{pull}: {exc}", safe=True)
-        raise typer.Exit(1) from exc
-    except AttemptKilled:
-        print_error(MESSAGES.roadmap.fix_checks_sigterm)
-        raise typer.Exit(AttemptKilled(AttemptKill.EVICTED).exit_status) from None
+    with job_lines_to_stderr():
+        try:
+            with sigterm_raises():
+                report = _run(repo, pull, head, check, confirm, phase, work)
+        except DevOpsCLIError as exc:
+            log_job_line(f"Could not fix checks on PR #{pull}: {exc}", level=logging.ERROR)
+            raise typer.Exit(1) from exc
+        except AttemptKilled:
+            log_job_line(MESSAGES.roadmap.fix_checks_sigterm, level=logging.ERROR)
+            raise typer.Exit(AttemptKilled(AttemptKill.EVICTED).exit_status) from None
     if report is not None:
         write_stdout(report.to_json() + "\n")
 

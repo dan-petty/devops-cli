@@ -547,8 +547,9 @@ def test_an_unapplied_split_has_one_line_with_its_step(store: InMemoryRoadmapSto
         (split, "big: refine proposed a split, not applied")
     ]
     assert lines[0].clear == (
-        f"Split it as refine proposed in a comment on #{split}, or edit its body to fit one "
-        "pull request."
+        f"Run `devops roadmap refine --item {split} --confirm` first, file the parts of that "
+        "round with `devops roadmap intake` (or file no part when `fits_one_pr` is `true`), or "
+        "edit its body to fit one pull request."
     )
 
 

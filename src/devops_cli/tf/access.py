@@ -15,6 +15,7 @@ from devops_cli.config.constants import (
 from devops_cli.config.defaults import DEFAULT_TF_GITHUB_CORE_BUDGET_FLOOR
 from devops_cli.core.caller import is_agent_caller
 from devops_cli.exceptions import ConfigurationError
+from devops_cli.exceptions.git import GitHubUnauthenticatedError
 from devops_cli.exceptions.tf import TFAccessRefusedError, TFBudgetError
 from devops_cli.lang import ERRORS
 
@@ -141,12 +142,13 @@ def reader_github_env(settings: Settings | None = None) -> dict[str, str]:
         permissions=CONST_GITHUB_APP_READ_TOKEN_PERMISSIONS,
         key_source=TF_GITHUB_READER_PRIVATE_KEY_KEY,
     )
-    token, reason, _expires_at = mint_installation_token(app)
-    if not token:
+    try:
+        token, _expires_at = mint_installation_token(app)
+    except GitHubUnauthenticatedError as exc:
         raise TFAccessRefusedError(
-            ERRORS.tf.reader_token_failed.format(reason=reason),
+            ERRORS.tf.reader_token_failed.format(reason=exc.message),
             key=TF_GITHUB_READER_PRIVATE_KEY_KEY,
-        )
+        ) from exc
     return {"GITHUB_TOKEN": token}
 
 

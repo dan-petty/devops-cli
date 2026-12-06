@@ -20,16 +20,6 @@ def test_run_refuses_denied_environment(process_fake: ProcessFake) -> None:
         process_fake.run(["cmd"], env={"PYTEST_ADDOPTS": "-n 2"})
 
 
-@pytest.mark.asyncio
-async def test_run_async_refuses_denied_environment(process_fake: ProcessFake) -> None:
-    """ProcessFake.run_async refuses a denied key with SecurityError."""
-    with pytest.raises(
-        SecurityError,
-        match="Prohibited dangerous environment variable override: 'PYTEST_ADDOPTS'",
-    ):
-        await process_fake.run_async(["cmd"], env={"PYTEST_ADDOPTS": "-n 2"})
-
-
 def test_spawn_detached_refuses_denied_environment(process_fake: ProcessFake) -> None:
     """ProcessFake.spawn_detached accepts env and refuses a denied key with SecurityError."""
     with pytest.raises(
@@ -39,11 +29,10 @@ def test_spawn_detached_refuses_denied_environment(process_fake: ProcessFake) ->
         process_fake.spawn_detached(["cmd"], env={"PYTEST_ADDOPTS": "-n 2"})
 
 
-@pytest.mark.asyncio
-async def test_flags_are_forwarded_and_recorded_on_all_entry_points(
+def test_flags_are_forwarded_and_recorded_on_all_entry_points(
     process_fake: ProcessFake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """run, run_async, and spawn_detached forward isolate_env and extra_allowed_env and record them."""
+    """run and spawn_detached forward isolate_env and extra_allowed_env and record them."""
     recorded_spy_calls: list[dict[str, Any]] = []
     real_build = process_module.build_subprocess_env
 
@@ -70,12 +59,6 @@ async def test_flags_are_forwarded_and_recorded_on_all_entry_points(
         isolate_env=False,
         extra_allowed_env={"FOO"},
     )
-    await process_fake.run_async(
-        ["cmd"],
-        env={"PATH": "/usr/bin"},
-        isolate_env=False,
-        extra_allowed_env={"FOO"},
-    )
     process_fake.spawn_detached(
         ["cmd"],
         env={"PATH": "/usr/bin"},
@@ -86,12 +69,10 @@ async def test_flags_are_forwarded_and_recorded_on_all_entry_points(
     assert recorded_spy_calls == [
         {"env": {"PATH": "/usr/bin"}, "isolate_env": False, "extra_allowed_keys": {"FOO"}},
         {"env": {"PATH": "/usr/bin"}, "isolate_env": False, "extra_allowed_keys": {"FOO"}},
-        {"env": {"PATH": "/usr/bin"}, "isolate_env": False, "extra_allowed_keys": {"FOO"}},
     ]
     assert [
         (call.isolate_env, call.extra_allowed_env, call.env) for call in process_fake.calls
     ] == [
-        (False, frozenset({"FOO"}), {"PATH": "/usr/bin"}),
         (False, frozenset({"FOO"}), {"PATH": "/usr/bin"}),
         (False, frozenset({"FOO"}), {"PATH": "/usr/bin"}),
     ]

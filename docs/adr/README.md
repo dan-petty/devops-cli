@@ -52,7 +52,7 @@ The test calculates the hash of the body again, with no link target, and fails w
 
 ## Status History
 
-`## Status History` is the last section of a record. A record gets it with its first line. When a pull request makes a fact of a record wrong, the same pull request adds the line (AGENTS.md rule 8). Each line has 30 words or fewer after its date, in one of these forms:
+`## Status History` is the last section of a record. A record gets it with its first line. When a pull request makes a fact of a record wrong, the same pull request adds the line (AGENTS.md rule 8), and the `adr-path-history` hook checks for it when a change moves or deletes a path named in an accepted record. Each line has 30 words or fewer after its date, in one of these forms:
 
 - `YYYY-MM-DD: Amended by ADR NNNN, section S.`
 - `YYYY-MM-DD: Amended by the owner decision in #N, section S.`
