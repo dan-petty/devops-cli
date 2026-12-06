@@ -74,6 +74,13 @@ def folders_by_issue(listing: str, pattern: re.Pattern[str]) -> dict[int, str]:
     return found
 
 
+def active_folders(paths: Iterable[str]) -> dict[int, str]:
+    """The active change folder of each issue number, from the paths of the folders under
+    `openspec/changes/` of the default branch (#8471). The inbox reads the folder names of the
+    default branch from GitHub, so it uses the one grammar of a change folder."""
+    return folders_by_issue("\n".join(paths), _ACTIVE)
+
+
 def planned_changes_at(source: Path, rev: str, default: str, *, operation: str) -> PlannedChanges:
     """The plans at commit `rev` of the clone at `source`, named for the default branch `default`
     (#3498). One `git ls-tree` reads the folders of both directories. A failed command raises

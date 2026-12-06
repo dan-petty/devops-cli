@@ -25,6 +25,7 @@ class InboxKind(StrEnum):
     CLAIM = "claim"
     LABELS = "labels"
     QUEUE = "queue"
+    STALE_CHANGE = "stale_change"
     DIGEST = "digest"
     PERSON = "person"
     OWNER = "owner"

@@ -88,6 +88,45 @@ def test_a_missing_directory_raises_not_found_and_another_failure_raises_as_a_fa
     assert type(failed.value) is GitHubOperationError
 
 
+def test_repository_directories_lists_the_folders_of_a_directory_through_the_contents_request() -> (
+    None
+):
+    listing = json.dumps(
+        [
+            {"name": "2-b", "path": "openspec/changes/2-b", "type": "dir"},
+            {"name": "README.md", "path": "openspec/changes/README.md", "type": "file"},
+            {"name": "1-a", "path": "openspec/changes/1-a", "type": "dir"},
+        ]
+    )
+    store, runner = recorded_store({"contents/openspec/changes": listing})
+
+    paths = store.repository_directories("openspec/changes", ref="feat/topic")
+
+    assert (paths, [args for args, _ in runner.calls]) == (
+        ["openspec/changes/1-a", "openspec/changes/2-b"],
+        [
+            [
+                "api",
+                "-H",
+                "Accept: application/vnd.github.raw+json",
+                f"repos/{REPO}/contents/openspec/changes?ref=feat%2Ftopic",
+            ]
+        ],
+    )
+
+
+def test_a_missing_directory_of_folders_raises_not_found_and_another_failure_raises_as_a_read() -> (
+    None
+):
+    missing, _ = recorded_store({"contents/": (1, "gh: Not Found (HTTP 404)")})
+    broken, _ = recorded_store({"contents/": (1, "gh: Server Error (HTTP 502)")})
+    with pytest.raises(GitHubFileNotFoundError, match=r"has no openspec/changes at main"):
+        missing.repository_directories("openspec/changes", ref="main")
+    with pytest.raises(GitHubOperationError, match=r"Could not read openspec/changes") as failed:
+        broken.repository_directories("openspec/changes", ref="main")
+    assert type(failed.value) is GitHubOperationError
+
+
 def test_a_path_that_is_a_file_is_no_directory_listing() -> None:
     store, _ = recorded_store({"contents/": "text of a file\n"})
 

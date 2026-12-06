@@ -1714,6 +1714,11 @@ class RoadmapStore(Protocol):
         """The sorted paths of the files directly in `directory` on `ref` (the default branch when
         None), raising `GitHubFileNotFoundError` when the repository has no such directory."""
 
+    def repository_directories(self, directory: str, *, ref: str | None = None) -> list[str]:
+        """The sorted paths of the folders directly in `directory` on `ref` (the default branch
+        when None), raising `GitHubFileNotFoundError` when the repository has no such
+        directory."""
+
     def repository_is_private(self) -> bool:
         """Whether the repository is private."""
 

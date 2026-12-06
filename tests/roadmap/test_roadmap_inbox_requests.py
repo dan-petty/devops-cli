@@ -10,11 +10,14 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
+import pytest
+
 from devops_cli.config.constants import (
     CONST_ROADMAP_IMPLEMENT_RETRY_COMMENT,
     CONST_ROADMAP_LABELS_PATH,
 )
 from devops_cli.lang import MESSAGES
+from devops_cli.roadmap import inbox as inbox_module
 from devops_cli.roadmap.inbox import Inbox, InboxKind, InboxLine, read_inbox
 from devops_cli.roadmap.request_plan import StoreRequests, inbox_requests
 from devops_cli.roadmap.stores.github_store import (
@@ -32,6 +35,7 @@ from devops_cli.roadmap.stores.store import (
 from devops_cli.roadmap.workflow_labels import WORKFLOW_LABELS
 from tests.support.fakes.github import API
 from tests.support.fakes.github_repository import GitHubFake
+from tests.support.fakes.model import ModelFake
 from tests.support.roadmap_github_store import REPO as STORE_REPO
 from tests.support.roadmap_github_store import fake_store
 
@@ -79,8 +83,9 @@ def test_the_commit_of_the_labels_file_is_read_only_when_the_labels_differ() -> 
 
 def test_a_run_reads_three_listings_a_file_and_a_commit_that_differing_labels_make() -> None:
     """The page `docs/roadmap/inbox.md` states these reads: three listings that repeat for each
-    page, one read of the labels file, one commit read that only differing labels make, and one
-    check-run read for each open draft of a job."""
+    page, one read of the labels file, one commit read that only differing labels make, one read
+    of the change folders of the default branch, and one check-run read for each open draft of a
+    job."""
     reads, _ = inbox_requests(REPO)
     page = MESSAGES.roadmap.plan_repeat_page
     differ = MESSAGES.roadmap.plan_conditions["labels_differ"]
@@ -89,6 +94,7 @@ def test_a_run_reads_three_listings_a_file_and_a_commit_that_differing_labels_ma
         (page, ""),
         (page, ""),
         (page, ""),
+        ("", ""),
         ("", ""),
         ("", differ),
         (MESSAGES.roadmap.plan_repeat_draft, MESSAGES.roadmap.plan_conditions["job_drafts"]),
@@ -191,3 +197,27 @@ def test_the_inbox_sends_the_same_requests_for_a_stopped_item_as_for_an_item_wit
     assert "`wait`" not in running_line.clear
     assert [_path(args) for args in stopped.calls] == [_path(args) for args in running.calls]
     assert not [path for path in map(_path, stopped.calls) if "/issues/" in path]
+
+
+# ── The change folders of the default branch (#8471) ─────────────────────────────
+
+
+def test_the_read_of_the_change_folders_adds_one_request_and_calls_no_model(
+    monkeypatch: pytest.MonkeyPatch, model_fake: ModelFake
+) -> None:
+    """The class `stale_change` reads the entries of `openspec/changes` of the default branch, so
+    one run with it sends one request more than a run without it, and it calls no model."""
+    github = _repository({})
+    _inbox(github)
+    with_read = [_path(args) for args in github.calls]
+
+    monkeypatch.setattr(inbox_module, "_stale_change_lines", lambda *args, **kwargs: [])
+    _inbox(github)
+
+    without = [_path(args) for args in github.calls[len(with_read) :]]
+    assert len(with_read) - len(without) == 1
+    assert [path for path in with_read if path not in without] == [
+        f"repos/{STORE_REPO}/contents/openspec/changes"
+    ]
+    assert not [path for path in without if "contents/openspec/changes" in path]
+    assert (model_fake.calls, model_fake.factory_calls) == ([], [])

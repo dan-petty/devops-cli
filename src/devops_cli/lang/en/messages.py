@@ -4413,6 +4413,7 @@ class RoadmapMessages:
             "claim": "Claims with no activity for {days} days",
             "labels": "Repository state that a person owns",
             "queue": "The stage job waits for deliveries",
+            "stale_change": "Active change folders whose issue is not an open item",
             "digest": "Image digests that Argo CD has not rolled",
             "person": "Pull requests of people and agents",
             "owner": "Open owner questions",
@@ -4452,6 +4453,7 @@ class RoadmapMessages:
                 "{limit}. The stage job plans only items with the priority {priorities}. A refine "
                 "round still takes New items."
             ),
+            "stale_change": "{folder}: the folder is active, and #{issue} is not an open item",
             "owner": "{title}: the owner question waits: {question}",
             "digest_moved": (
                 "{image} runs the digest {pinned}, and its tag names the digest {current} now"
@@ -4525,6 +4527,12 @@ class RoadmapMessages:
                 "Deliver Planned items with `devops roadmap implement --repo {repo}`, "
                 "or raise roadmap.stage.planned_limit."
             ),
+            "stale_change": (
+                "Read the issue with `devops gh issue view {issue} --repo {repo}`. When it closed "
+                "as completed, archive the change with `devops openspec archive {folder}`. When it "
+                "closed as not planned, delete the folder in a pull request. When it is open, keep "
+                "the folder."
+            ),
             "owner": (
                 "Answer it in a comment on #{number}: `devops gh issue comment {number} "
                 "--repo {repo} --body-file <file>`"
@@ -4594,6 +4602,7 @@ class RoadmapMessages:
     plan_targets: dict[str, str] = field(
         default_factory=lambda: {
             "file": "{path} at {ref}",
+            "directories": "the folders of {path} on the default branch",
             "milestones": "every milestone",
             "check_runs": "the check runs of the head commit of an open draft of a job",
             "delivery_pull": "the pull request of `implement.pr`, whose draft state gives the phase",
