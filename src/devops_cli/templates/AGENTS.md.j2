@@ -10,7 +10,7 @@ It uses {% for language, version in toolchains %}{{ language }}{% if version %} 
 
 ## Rules for every task
 
-1. **One issue, one pull request.** Work on a topic branch from the default branch.{% if plan_system == "openspec" %} Plan it as the OpenSpec change `openspec/changes/<issue>-<slug>/`.{% endif %}
+1. **One pull request for each issue, or for related issues that edit the same files.** Name each issue with its own closing keyword. Work on a topic branch from the default branch.{% if plan_system == "openspec" %} Plan each as its own OpenSpec change `openspec/changes/<issue>-<slug>/`.{% endif %}
 
 2. **Check the premise first.** Confirm it in docs, source or command output. Never return a tracker: work its open sub-issues or related ones. Close replaced items as not planned. If a leaf item cannot be built as written, write no compensating code: return it with evidence and stop.
 3. **Use an open tool before you build.** Name the tool or library that covers the need.

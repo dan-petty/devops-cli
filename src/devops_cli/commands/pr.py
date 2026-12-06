@@ -2032,10 +2032,10 @@ def check_readiness(
     and draft readiness.
 
     Grounding applies where the base holds openspec/changes/. The PR targets the default branch.
-    It closes exactly one issue, an open issue of its own repository that holds a priority/*
-    label: a roadmap item. GitHub closes that issue when the PR merges. The PR
+    It closes one or more open issues of its own repository that each hold a priority/*
+    label: roadmap items. GitHub closes those issues when the PR merges. The PR
     adds openspec/changes/archive/<date>-<issue>-<slug>/, which uv run devops openspec archive
-    writes for that issue's change. Only that archive writes openspec/specs/ and
+    writes for each issue's change. Only those archives write openspec/specs/ and
     openspec/changes/archive/. An implement pull request must have every task group ticked.
     """
     if dry_run or is_dry_run():

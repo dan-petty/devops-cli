@@ -363,7 +363,7 @@ def test_the_openspec_text_renders_only_where_openspec_is_set_up(tmp_path: Path)
     unplanned = tmp_path / "unplanned"
     unplanned.mkdir()
 
-    rule = "Plan it as the OpenSpec change `openspec/changes/<issue>-<slug>/`"
+    rule = "Plan each as its own OpenSpec change `openspec/changes/<issue>-<slug>/`"
     assert (
         parse_project_metadata(planned).plan_system,
         rule in generate_agents_md(parse_project_metadata(planned)),

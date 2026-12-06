@@ -12,6 +12,7 @@ from collections.abc import Callable
 import pytest
 
 from devops_cli.github.client import PullRequestFile
+from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.grounding import (
     ChangedFilesRead,
     ClosingIssue,
@@ -23,7 +24,7 @@ from devops_cli.roadmap.grounding import (
     closes_an_issue_of_its_repository,
     closes_an_item,
     closes_an_open_issue,
-    closes_one_issue,
+    closes_at_least_one_issue,
     closing_issues_were_read,
     grounding_blockers,
     targets_the_default_branch,
@@ -39,6 +40,7 @@ def _file(filename: str, status: str = "modified") -> PullRequestFile:
 
 
 _ARCHIVE_704 = _file(f"{_ARCHIVE}/2026-10-23-704-x/proposal.md", "added")
+_ARCHIVE_705 = _file(f"{_ARCHIVE}/2026-10-23-705-y/proposal.md", "added")
 
 
 def _issue(
@@ -129,17 +131,23 @@ _Rule = Callable[[Grounding], str | None]
             "PR #335 is not grounded: the issues it closes could not be read "
             "(gh: Server Error (HTTP 500)).",
         ),
-        (closes_one_issue, _grounding(), None),
+        (closes_at_least_one_issue, _grounding(), None),
         (
-            closes_one_issue,
+            closes_at_least_one_issue,
             _grounding(closing=_closing()),
             "PR #335 is not grounded: it closes no issue. Put Closes #<issue> in its body for "
-            "the one issue it delivers.",
+            "each issue it delivers.",
         ),
         (
-            closes_one_issue,
+            closes_at_least_one_issue,
+            _grounding(closing=_closing(_issue(704), _issue(705))),
+            None,
+        ),
+        (
+            closing_issues_were_read,
             _grounding(closing=_closing(_issue(1), _issue(2), total=12)),
-            "PR #335 is not grounded: it closes 12 issues (#1, #2), and a PR delivers exactly one.",
+            "PR #335 is not grounded: the issues it closes could not be read "
+            "(read 2 of 12 closing issues).",
         ),
         (closes_an_issue_of_its_repository, _grounding(), None),
         (
@@ -203,8 +211,9 @@ _Rule = Callable[[Grounding], str | None]
         "no-default-branch",
         "closing-read",
         "closing-unread",
-        "one-issue",
+        "at-least-one-issue",
         "no-issue",
+        "several-issues",
         "more-issues-than-one-page",
         "own-repository",
         "another-repository",
@@ -315,7 +324,7 @@ def test_a_pr_that_does_not_archive_its_change_names_the_folder(
     "grounding",
     [
         _grounding(closing=_closing()),
-        _grounding(closing=_closing(_issue(1), _issue(2))),
+        _grounding(closing=_closing(_issue(1), _issue(2), total=12)),
         _grounding(closing=_closing(_issue(repo="other/project"))),
         _grounding(closing=_closing(_issue(state="CLOSED"))),
         _grounding(closing=_closing(_issue(labels=("type/feature",)))),
@@ -328,7 +337,7 @@ def test_a_pr_that_does_not_archive_its_change_names_the_folder(
     ],
     ids=[
         "no-closing-reference",
-        "two-issues",
+        "closing-issues-partially-read",
         "issue-of-another-repository",
         "closed-issue",
         "issue-with-no-priority-label",
@@ -342,3 +351,62 @@ def test_each_way_a_pr_is_ungrounded_is_exactly_one_blocker(grounding: Grounding
     """A rule that needs what an earlier one found missing names nothing, so each failure is one
     blocker."""
     assert len(grounding_blockers(grounding)) == 1
+
+
+def test_a_pr_that_closes_two_open_items_and_archives_both_is_grounded() -> None:
+    """A PR that closes two open items of its repository and archives both changes passes (#8310)."""
+    g = _grounding(
+        [_ARCHIVE_704, _ARCHIVE_705, _file("openspec/specs/pr-grounding/spec.md")],
+        closing=_closing(_issue(704), _issue(705)),
+    )
+    assert grounding_blockers(g) == []
+
+
+def test_multi_item_pr_checks_each_closed_issue_and_archive() -> None:
+    """Each item rule checks every closed issue and refuses unarchived or third records (#8310)."""
+    assert "705" in (
+        archives_its_change(_grounding([_ARCHIVE_704], closing=_closing(_issue(704), _issue(705))))
+        or ""
+    )
+    assert "#705" in (
+        closes_an_open_issue(
+            _grounding(
+                [_ARCHIVE_704, _ARCHIVE_705],
+                closing=_closing(_issue(704), _issue(705, state="CLOSED")),
+            )
+        )
+        or ""
+    )
+    assert "other/project#705" in (
+        closes_an_issue_of_its_repository(
+            _grounding(
+                [_ARCHIVE_704, _ARCHIVE_705],
+                closing=_closing(_issue(704), _issue(705, repo="other/project")),
+            )
+        )
+        or ""
+    )
+    assert "#705" in (
+        closes_an_item(
+            _grounding(
+                [_ARCHIVE_704, _ARCHIVE_705],
+                closing=_closing(_issue(704), _issue(705, labels=("type/bug",))),
+            )
+        )
+        or ""
+    )
+    third = f"{_ARCHIVE}/2026-10-23-706-z/proposal.md"
+    assert third in (
+        writes_only_its_own_record(
+            _grounding(
+                [_ARCHIVE_704, _ARCHIVE_705, _file(third, "added")],
+                closing=_closing(_issue(704), _issue(705)),
+            )
+        )
+        or ""
+    )
+
+
+def test_closes_several_issues_message_is_removed() -> None:
+    """The obsolete `grounding_closes_several_issues` message is removed (#8310)."""
+    assert not hasattr(MESSAGES.pr, "grounding_closes_several_issues")

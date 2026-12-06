@@ -5080,7 +5080,7 @@ CONST_PR_FILE_ADDED_STATUSES: Final[frozenset[str]] = frozenset({"added", "renam
 # The `pulls/{n}/files` status of a file that the pull request deletes from its head.
 CONST_PR_FILE_REMOVED_STATUS: Final[str] = "removed"
 # GitHub's `closingIssuesReferences` page sizes for one readiness read: the issues a pull request
-# closes, where more than one is already a blocker, and the labels of each, GraphQL's page
+# closes, where all references must fit in one page, and the labels of each, GraphQL's page
 # maximum of 100.
 CONST_PR_CLOSING_ISSUES_PAGE: Final[int] = 10
 CONST_PR_CLOSING_ISSUE_LABELS_PAGE: Final[int] = 100

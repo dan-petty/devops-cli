@@ -2031,11 +2031,7 @@ class PRMessages:
     )
     grounding_closes_no_issue: str = (
         "PR #{number} is not grounded: it closes no issue. Put Closes #<issue> in its body for "
-        "the one issue it delivers."
-    )
-    grounding_closes_several_issues: str = (
-        "PR #{number} is not grounded: it closes {count} issues ({issues}), and a PR delivers "
-        "exactly one."
+        "each issue it delivers."
     )
     grounding_closes_foreign_issue: str = (
         "PR #{number} is not grounded: it closes {issue}, which is not an issue of {repo}."

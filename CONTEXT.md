@@ -9,7 +9,7 @@ The items, the milestones that agents plan them into, and the backlog, taken tog
 _Avoid_: plan, board
 
 **Item**:
-One unit of planned work on the roadmap, tracked as exactly one issue and delivered by exactly one pull request that delivers nothing else. An open issue becomes an item when intake places it on the roadmap: an item is an issue with a `priority/*` label. One label family holds each of its Status, Priority, Value and Effort.
+One unit of planned work on the roadmap, tracked as one issue and delivered by one pull request that closes it and any related items that edit the same files. An open issue becomes an item when intake places it on the roadmap: an item is an issue with a `priority/*` label. One label family holds each of its Status, Priority, Value and Effort.
 _Avoid_: task, deliverable, card, ticket, work item, tracking issue
 
 **Change**:
