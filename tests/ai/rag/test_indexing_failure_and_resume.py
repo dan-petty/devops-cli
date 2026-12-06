@@ -166,9 +166,9 @@ def test_indexing_text_the_model_cannot_embed_raises_and_stores_nothing(
     indexer = WorkspaceIndexer(qdrant=qdrant, embedder=engine, cache_dir=cache_dir)
 
     with pytest.raises(EmbeddingsError) as raised:
-        indexer.index_workspace(tmp_path, include_kb=False, visibility="public")
+        indexer.index_workspace(tmp_path, visibility="public")
     retry = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=cache_dir).index_workspace(
-        tmp_path, include_kb=False, visibility="public"
+        tmp_path, visibility="public"
     )
 
     assert raised.value.details["model"] == engine.model
@@ -188,11 +188,11 @@ def test_a_batch_that_fails_each_try_is_skipped_and_the_run_exits_1_naming_its_f
     indexer = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=cache_dir)
 
     with pytest.raises(EmbeddingsError) as exc_info:
-        indexer.index_workspace(tmp_path, include_kb=False, visibility="public")
+        indexer.index_workspace(tmp_path, visibility="public")
     stored_after_failure = _code_files(qdrant)
     embedder.before_embed = None
     resumed = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=cache_dir)
-    result = resumed.index_workspace(tmp_path, include_kb=False, force=False, visibility="public")
+    result = resumed.index_workspace(tmp_path, force=False, visibility="public")
 
     error = exc_info.value
     assert (error.exit_code, len(tries), len(_retry_waits(clock))) == (CONST_EXIT_FAILURE, 2, 1)
@@ -218,7 +218,7 @@ def test_a_batch_whose_input_the_endpoint_refuses_is_skipped_with_no_retry(
     indexer = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=tmp_path / ".cache")
 
     with pytest.raises(EmbeddingsError) as exc_info:
-        indexer.index_workspace(tmp_path, include_kb=False, visibility="public")
+        indexer.index_workspace(tmp_path, visibility="public")
 
     refused = f"file_{'abc'[number - 1]}.py"
     error = exc_info.value
@@ -241,7 +241,7 @@ def test_two_refused_batches_before_an_embedded_batch_end_the_run(
     indexer = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=tmp_path / ".cache")
 
     with pytest.raises(EmbeddingsError) as exc_info:
-        indexer.index_workspace(tmp_path, include_kb=False, visibility="public")
+        indexer.index_workspace(tmp_path, visibility="public")
 
     assert (len(requests), _retry_waits(clock), _code_files(qdrant)) == (2, [], set())
     assert (exc_info.value.exit_code, exc_info.value.status) == (CONST_EXIT_FAILURE, 400)
@@ -256,7 +256,7 @@ def test_a_batch_that_the_retry_embeds_is_indexed(
     tries = _fail_on_batch(embedder, 2, failures=1)
     indexer = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=tmp_path / ".cache")
 
-    result = indexer.index_workspace(tmp_path, include_kb=False, visibility="public")
+    result = indexer.index_workspace(tmp_path, visibility="public")
 
     assert (result["indexed_files"], len(tries), len(_retry_waits(clock))) == (3, 2, 1)
     assert _code_files(qdrant) == {"file_a.py", "file_b.py", "file_c.py"}
@@ -274,7 +274,7 @@ def test_a_skipped_code_batch_does_not_stop_the_docs_collection(
     indexer = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=tmp_path / ".cache")
 
     with pytest.raises(EmbeddingsError) as exc_info:
-        indexer.index_workspace(tmp_path, include_kb=False, visibility="public")
+        indexer.index_workspace(tmp_path, visibility="public")
 
     docs = {
         p["payload"]["file_path"]
@@ -300,7 +300,7 @@ def test_a_transient_failure_of_the_first_batch_ends_the_run(
     indexer = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=tmp_path / ".cache")
 
     with pytest.raises(EmbeddingsError) as exc_info:
-        indexer.index_workspace(tmp_path, include_kb=False, visibility="public")
+        indexer.index_workspace(tmp_path, visibility="public")
 
     error = exc_info.value
     assert (error.exit_code, len(requests), len(_retry_waits(clock))) == (CONST_EXIT_FAILURE, 2, 1)
@@ -319,7 +319,7 @@ def test_three_batches_in_a_row_that_fail_end_the_run(
     indexer = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=tmp_path / ".cache")
 
     with pytest.raises(EmbeddingsError) as exc_info:
-        indexer.index_workspace(tmp_path, include_kb=False, visibility="public")
+        indexer.index_workspace(tmp_path, visibility="public")
 
     error = exc_info.value
     assert (error.exit_code, len(requests), len(_retry_waits(clock))) == (CONST_EXIT_FAILURE, 6, 3)
@@ -342,7 +342,7 @@ def test_a_batch_that_the_endpoint_answers_sets_the_count_of_failed_batches_to_0
     indexer = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=tmp_path / ".cache")
 
     with pytest.raises(EmbeddingsError) as exc_info:
-        indexer.index_workspace(tmp_path, include_kb=False, visibility="public")
+        indexer.index_workspace(tmp_path, visibility="public")
 
     skipped = sorted(f"{name}.py" for name in errors)
     assert exc_info.value.details["skipped_files"] == skipped
@@ -363,7 +363,7 @@ def test_a_permanent_failure_ends_the_run_with_no_retry(
     indexer = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=tmp_path / ".cache")
 
     with pytest.raises(EmbeddingsError) as exc_info:
-        indexer.index_workspace(tmp_path, include_kb=False, visibility="public")
+        indexer.index_workspace(tmp_path, visibility="public")
 
     assert (len(requests), _retry_waits(clock), exc_info.value.exit_code) == (
         1,
@@ -390,7 +390,7 @@ def _interrupted_index(tmp_path: Path, qdrant: Any, embedder: Any) -> tuple[Path
     cache_dir = tmp_path / ".cache"
     indexer = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=cache_dir)
     with pytest.raises(EmbeddingsError) as raised:
-        indexer.index_workspace(tmp_path, project="p", include_kb=False, visibility="public")
+        indexer.index_workspace(tmp_path, project="p", visibility="public")
     assert raised.value.error_code == "EMBEDDINGS_ERROR"
     embedder.before_embed = None
     return big, cache_dir
@@ -398,7 +398,7 @@ def _interrupted_index(tmp_path: Path, qdrant: Any, embedder: Any) -> tuple[Path
 
 def _resume(tmp_path: Path, qdrant: Any, embedder: Any, cache_dir: Path) -> WorkspaceIndexer:
     resumed = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=cache_dir)
-    resumed.index_workspace(tmp_path, project="p", include_kb=False, visibility="public")
+    resumed.index_workspace(tmp_path, project="p", visibility="public")
     return resumed
 
 

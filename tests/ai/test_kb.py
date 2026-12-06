@@ -8,7 +8,6 @@ import importlib.util
 import textwrap
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock
 
 import pytest
 import tree_sitter
@@ -25,7 +24,6 @@ from devops_cli.ai.kb import (
     parse_manual_front_matter,
     reset_uv_lock_cache,
 )
-from devops_cli.ai.rag.indexer import WorkspaceIndexer
 
 
 def test_get_knowledge_base_dir() -> None:
@@ -43,27 +41,6 @@ def test_load_kb_article_missing_or_invalid() -> None:
     assert load_kb_article("nonexistent/article.md") is None
     # Path traversal protection
     assert load_kb_article("../../outside.md") is None
-
-
-def test_workspace_indexer_index_knowledge_base(tmp_path: Path) -> None:
-    mock_qdrant = MagicMock()
-    mock_qdrant.search_points.return_value = []
-    mock_embedder = MagicMock()
-    mock_embedder.embed_query.return_value = [0.1] * 768
-    mock_embedder.embed_batch.return_value = [[0.1] * 768]
-
-    indexer = WorkspaceIndexer(
-        qdrant=mock_qdrant,
-        embedder=mock_embedder,
-        code_collection="test_code",
-        docs_collection="test_docs",
-        cache_dir=tmp_path,
-    )
-
-    results = indexer.index_knowledge_base(force=True)
-    assert results["indexed_files"] == 0
-    assert results["total_chunks"] == 0
-    assert "test_docs" in results["collections"]
 
 
 def test_kb_missing_directory_and_invalid_category(tmp_path: Path, monkeypatch) -> None:

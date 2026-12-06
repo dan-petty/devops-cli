@@ -23,7 +23,6 @@ from devops_cli.ai.ai_plans import (
     plan_ai_rag_clear,
     plan_ai_rag_drift,
     plan_ai_rag_index,
-    plan_ai_rag_index_kb,
     plan_ai_rag_ingest,
     plan_ai_rag_query,
     plan_ai_rag_status,
@@ -137,7 +136,6 @@ def test_rag_plans_take_configured_collection_names_and_query_route(
             plan_ai_rag_drift(),
             plan_ai_rag_ingest(),
             plan_ai_rag_index(),
-            plan_ai_rag_index_kb(),
             plan_ai_rag_query("find helper"),
         )
         for req in requests

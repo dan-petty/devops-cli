@@ -63,7 +63,7 @@ def test_a_search_finds_what_was_indexed(tmp_path: Path, qdrant: Any, embedder: 
     assert (context.has_results, "<rag_context>" in context.formatted_text) == (True, True)
 
 
-def test_indexing_the_workspace_and_the_knowledge_base_do_not_purge_each_other(
+def test_indexing_the_workspace_and_reindexing_keep_existing_points(
     tmp_path: Path, qdrant: Any, embedder: Any
 ) -> None:
     workspace = tmp_path / "workspace"
@@ -75,13 +75,11 @@ def test_indexing_the_workspace_and_the_knowledge_base_do_not_purge_each_other(
         workspace, project="my-workspace", visibility="public"
     )
     code_points = len(qdrant.collections[indexer.code_collection])
-    kb_stats = indexer.index_knowledge_base()
     workspace_again = indexer.index_workspace(
         workspace, project="my-workspace", visibility="public"
     )
 
     assert workspace_stats["indexed_files"] == 1
-    assert (kb_stats["indexed_files"], kb_stats["removed_files"]) == (0, 0)
     assert len(qdrant.collections[indexer.code_collection]) == code_points
     assert workspace_again["removed_files"] == 0
 
@@ -107,9 +105,7 @@ def test_indexing_skips_ignored_lock_and_hidden_files(
     (tmp_path / "build").mkdir()
     (tmp_path / "build" / "out.py").write_text("print('built')", encoding="utf-8")
 
-    _indexer(tmp_path, qdrant, embedder).index_workspace(
-        tmp_path, include_kb=False, visibility="public"
-    )
+    _indexer(tmp_path, qdrant, embedder).index_workspace(tmp_path, visibility="public")
 
     assert _indexed_files(qdrant) == set(kept)
 
@@ -133,9 +129,7 @@ def test_indexing_skips_vendored_files_and_keeps_generated_ones(
         "# devops ai rag index\n\nIndex the workspace.\n", encoding="utf-8"
     )
 
-    _indexer(tmp_path, qdrant, embedder).index_workspace(
-        tmp_path, include_kb=False, visibility="public"
-    )
+    _indexer(tmp_path, qdrant, embedder).index_workspace(tmp_path, visibility="public")
 
     assert _indexed_files(qdrant) == {"main.py", "kept.py", "reference.md"}
 
@@ -200,7 +194,7 @@ def test_the_stats_count_the_vectors_of_each_collection(
 ) -> None:
     (tmp_path / "main.py").write_text("print('hi')", encoding="utf-8")
     indexer = _indexer(tmp_path, qdrant, embedder)
-    indexer.index_workspace(tmp_path, include_kb=False, visibility="public")
+    indexer.index_workspace(tmp_path, visibility="public")
 
     stats = {stat.collection_name: stat for stat in indexer.get_stats()}
 

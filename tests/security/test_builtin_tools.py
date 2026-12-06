@@ -44,7 +44,7 @@ from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.embeddings import FakeEmbedder
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
-from tests.support.fakes.qdrant import FakeQdrantClient, seed_knowledge_base
+from tests.support.fakes.qdrant import FakeQdrantClient
 from tests.support.fakes.scanners import ScannerFake
 from tests.support.fakes.tool_executor import ToolAnswer
 from tests.support.registry_cache import CACHED_RULESET_FILE_NAME
@@ -449,8 +449,7 @@ def test_scan_osv_reports_a_failed_lookup_instead_of_a_clean_package(web: WebFak
 
 def _index_chunk(qdrant: FakeQdrantClient, embedder: FakeEmbedder, query: str) -> None:
     """Hold one code chunk in the store whose vector is the embedding of `query`, so a search
-    for `query` finds it, and hold the knowledge base, so the search rebuilds nothing."""
-    seed_knowledge_base(qdrant)
+    for `query` finds it."""
     qdrant.upsert_points(
         "devops_code",
         [
@@ -504,7 +503,6 @@ def test_rag_search_passes_the_language_and_the_limit_to_the_store(
     """Two chunks match the query equally. The `language` filter keeps the chunk in that language,
     and `top_k` caps the count of chunks."""
     query = "where is the retry policy"
-    seed_knowledge_base(qdrant)
     for chunk_id, file_path, language in (
         ("py", "src/retry.py", "python"),
         ("go", "src/retry.go", "go"),
@@ -542,8 +540,6 @@ def test_rag_search_reports_an_empty_result(
     qdrant: FakeQdrantClient, embedder: FakeEmbedder
 ) -> None:
     """A store with no chunk near the query gives the reply that names the query."""
-    seed_knowledge_base(qdrant)
-
     assert rag_search("test query") == "No semantic matches found in vector store for: test query"
 
 
@@ -564,7 +560,6 @@ def test_rag_search_names_an_embedding_failure(
 ) -> None:
     """A query the embedding model cannot embed returns the failure, as an unreachable store
     does."""
-    seed_knowledge_base(qdrant)
     embedder.fail(
         "Embedding model bge-m3:latest produced no embeddings: "
         "https://example.com/v1/embeddings answered HTTP 400: model not loaded"

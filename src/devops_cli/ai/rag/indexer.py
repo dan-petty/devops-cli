@@ -32,7 +32,6 @@ from devops_cli.ai.rag.models import CodeChunk, IndexStats
 if TYPE_CHECKING:
     from devops_cli.ai.rag.qdrant import QdrantClient
     from devops_cli.config.settings import Settings
-from devops_cli.ai.kb import knowledge_base_digest
 from devops_cli.config.constants import (
     CONST_DOCS_CLASS_GENERATED,
     CONST_EXIT_FAILURE,
@@ -41,7 +40,6 @@ from devops_cli.config.constants import (
     CONST_INDEX_COUNTS_FILENAME,
     CONST_RAG_DEFAULT_EXCLUDED_PREFIXES,
     CONST_RAG_INCOMPLETE_FILE_MARKER,
-    CONST_RAG_KB_PROJECT,
     CONST_RAG_SKIPPED_LOCKFILES,
     CONST_ROADMAP_ADR_DIRECTORY,
 )
@@ -245,14 +243,6 @@ def _without_marked_files(root: Path, files: list[Path]) -> list[Path]:
         root, (p.relative_to(root).as_posix() for p in files), _SKIPPED_ATTRIBUTES
     )
     return [p for p in files if p.relative_to(root).as_posix() not in marked]
-
-
-def _collect_all_indexing_files(
-    collector: Callable[[Path], list[Path]], root_dir: Path, include_kb: bool
-) -> list[Path]:
-    """Collect workspace files from the tree copy only (#3917, #4921)."""
-    del include_kb
-    return collector(root_dir)
 
 
 def _update_incremental_cache(
@@ -496,7 +486,6 @@ def _build_chunk_point(
     vector: list[float],
     *,
     embedding_model: str | None = None,
-    kb_digest: str | None = None,
     file_hash: str = "",
     file_chunks: int = 0,
 ) -> dict[str, Any]:
@@ -537,8 +526,6 @@ def _build_chunk_point(
         payload["generated_from"] = chunk.generated_from
     if chunk.adr_status:
         payload["adr_status"] = chunk.adr_status
-    if chunk.project_name == CONST_RAG_KB_PROJECT:
-        payload["kb_digest"] = kb_digest or ""
     from qdrant_client.models import Document
 
     return {
@@ -1204,24 +1191,6 @@ class WorkspaceIndexer:
 
         return _without_marked_files(root, sorted(indexable_files))
 
-    def index_knowledge_base(
-        self,
-        *,
-        force: bool = False,
-        progress_callback: Callable[[str, int, int], None] | None = None,
-    ) -> dict[str, Any]:
-        """Retain CLI/API compatibility; KB files live in and index from the repository tree (#4921)."""
-        del force, progress_callback
-        return {
-            "indexed_files": 0,
-            "total_chunks": 0,
-            "code_chunks": 0,
-            "doc_chunks": 0,
-            "removed_files": 0,
-            "skipped_files": 0,
-            "collections": [self.docs_collection],
-        }
-
     def _ensure_collections(self) -> None:
         """Ensure collections exist and have payload schema indexes."""
         for coll_name in {self.code_collection, self.docs_collection}:
@@ -1374,7 +1343,6 @@ class WorkspaceIndexer:
         *,
         project: str | None = None,
         force: bool = False,
-        include_kb: bool = False,
         visibility: str | None = None,
         commit: str | None = None,
         progress_callback: Callable[[str, int, int], None] | None = None,
@@ -1388,10 +1356,9 @@ class WorkspaceIndexer:
                 "rag.root_dir": str(root_dir),
                 "rag.project": project or "auto",
                 "rag.force": force,
-                "rag.include_kb": include_kb,
             },
         ) as root_span:
-            files = _collect_all_indexing_files(self.collect_files, root_dir, include_kb)
+            files = self.collect_files(root_dir)
             resolved_commit = _resolve_index_commit(root_dir, commit)
             generated_map = _load_generated_from_map()
             scanned_projects = self._resolve_scanned_projects(files, root_dir, project)
@@ -1418,11 +1385,8 @@ class WorkspaceIndexer:
             )
             read_store = stored_files.merge_into(cache)
             for c in all_chunks:
-                if not c.visibility:
-                    if c.project_name == CONST_RAG_KB_PROJECT:
-                        c.visibility = "public"
-                    elif visibility:
-                        c.visibility = visibility
+                if not c.visibility and visibility:
+                    c.visibility = visibility
 
             # Purge files deleted from disk since last index (scoped to scanned projects not forced)
             removed_files_count = 0
@@ -1524,8 +1488,6 @@ class WorkspaceIndexer:
         base_batch = getattr(self.embedder, "batch_size", 32)
         effective_batch_size = _calc_effective_batch_size(self.embedder, base_batch)
 
-        has_kb = any(c.project_name == CONST_RAG_KB_PROJECT for c in chunks)
-        kb_digest = knowledge_base_digest() if has_kb else ""
         embedding_model = getattr(self.embedder, "model", "")
 
         for i in range(0, total, effective_batch_size):
@@ -1546,7 +1508,6 @@ class WorkspaceIndexer:
                             chunk,
                             vec,
                             embedding_model=embedding_model,
-                            kb_digest=kb_digest,
                             file_hash=file_hashes.get(
                                 f"{chunk.project_name}:{chunk.file_path}", ""
                             ),

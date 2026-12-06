@@ -489,7 +489,6 @@ def plan_ai_rag_index(
     path: Path | str = ".",
     project: str | None = None,
     force: bool = False,
-    include_kb: bool = True,
     collection: str | None = None,
     **kwargs: Any,
 ) -> list[PlannedRequest]:
@@ -500,27 +499,6 @@ def plan_ai_rag_index(
             method="POST",
             target=_get_llm_embedding_target(),
             stdin='{"input": "<workspace-chunks-batch>"}',
-        ),
-        PlannedRequest(
-            method="PUT",
-            target=_get_qdrant_target(f"/collections/{col}/points"),
-            stdin='{"points": "<vector-points-batch>"}',
-        ),
-    ]
-
-
-def plan_ai_rag_index_kb(
-    force: bool = False,
-    collection: str | None = None,
-    **kwargs: Any,
-) -> list[PlannedRequest]:
-    """Plan knowledge base indexing requests into Qdrant."""
-    col = collection or _rag_collection_names()[1]
-    return [
-        PlannedRequest(
-            method="POST",
-            target=_get_llm_embedding_target(),
-            stdin='{"input": "<knowledge-base-chunks>"}',
         ),
         PlannedRequest(
             method="PUT",

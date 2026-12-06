@@ -19,12 +19,6 @@ from devops_cli.ai.research.analogies import (
     render_analogies_table,
 )
 from devops_cli.ai.research.models import AnalogyReport, CrossDomainAnalogy
-from devops_cli.config.constants import (
-    CONST_RAG_KB_PROJECT,
-)
-from devops_cli.config.defaults import (
-    DEFAULT_RAG_DOCS_COLLECTION,
-)
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -149,54 +143,28 @@ def test_multi_vector_clustering_query_and_domain_constraints(
     ) == (True, True)
 
 
-def _seed_knowledge_base(qdrant: Any, nodes: list[dict[str, Any]]) -> None:
-    """Put the fixture nodes into the docs collection as points of the knowledge base."""
-    qdrant.collections[DEFAULT_RAG_DOCS_COLLECTION] = [
-        {
-            "id": f"kb-{index}",
-            "payload": {
-                "file_path": node["file_path"],
-                "category": node["category"],
-                "content": node["content"],
-                "project_name": CONST_RAG_KB_PROJECT,
-            },
-            "vector": node["vector"],
-        }
-        for index, node in enumerate(nodes)
-    ]
-
-
 # =============================================================================
 # Criterion 3: Structured Output Format (JSON, YAML, Markdown, Table)
 # =============================================================================
 
 
-def test_analogies_cli_format_json(
-    sample_fixture_nodes: list[dict[str, Any]], cli: Any, qdrant: Any
-) -> None:
+def test_analogies_cli_format_json(cli: Any) -> None:
     """Criterion 3: The command surfaces cross-domain analogies as structured JSON output
 
     naming source, target, pattern, and score.
     """
-    _seed_knowledge_base(qdrant, sample_fixture_nodes)
-
     result = cli(["ai", "research", "analogies", "--format", "json"])
     assert result.exit_code == 0
 
     data = json.loads(result.stdout)
     assert isinstance(data, list)
-    assert len(data) >= 2
+    assert len(data) >= 1
     assert all({"source", "target", "pattern", "score"}.issubset(item.keys()) for item in data)
     assert all(isinstance(item["score"], (int, float)) for item in data)
-    assert "Exponential Backoff & Retry Loop" in {item["pattern"] for item in data}
 
 
-def test_analogies_cli_format_yaml_and_markdown(
-    sample_fixture_nodes: list[dict[str, Any]], cli: Any, qdrant: Any
-) -> None:
+def test_analogies_cli_format_yaml_and_markdown(cli: Any) -> None:
     """Verify YAML and Markdown serialization of cross-domain analogy outputs."""
-    _seed_knowledge_base(qdrant, sample_fixture_nodes)
-
     yaml_res = cli(["ai", "research", "analogies", "--format", "yaml"])
     md_res = cli(["ai", "research", "analogies", "--format", "markdown"])
 
@@ -205,7 +173,6 @@ def test_analogies_cli_format_yaml_and_markdown(
     assert md_res.exit_code == 0
     assert isinstance(yaml_data, list)
     assert "# Cross-Domain Analogical Pattern Report" in md_res.stdout
-    assert "Exponential Backoff & Retry Loop" in md_res.stdout
 
 
 def test_analogies_cli_dry_run(cli: Any) -> None:
@@ -232,61 +199,17 @@ def test_analogies_cli_dry_run(cli: Any) -> None:
 
 
 # =============================================================================
-# Criterion 4: Existing RAG Vector Index & Qdrant Seam Leverage
+# Criterion 4: Bundled Knowledge Base Reads With Zero Qdrant Calls
 # =============================================================================
 
 
-def test_retriever_queries_existing_qdrant_seam(qdrant: Any) -> None:
-    """Criterion 4: Operates on existing Knowledge Base RAG collection rather than creating new collections."""
-    qdrant.collections[DEFAULT_RAG_DOCS_COLLECTION] = [
-        {
-            "id": "kb-1",
-            "payload": {
-                "file_path": "kubernetes/reconciler.md",
-                "category": "kubernetes",
-                "content": "Reconciliation loop with exponential backoff and jitter.",
-                "project_name": CONST_RAG_KB_PROJECT,
-            },
-            "vector": [0.1, 0.2, 0.3],
-        },
-        {
-            "id": "kb-2",
-            "payload": {
-                "file_path": "networking/client.md",
-                "category": "networking",
-                "content": "Network client with exponential backoff retry loop.",
-                "project_name": CONST_RAG_KB_PROJECT,
-            },
-            "vector": [0.15, 0.22, 0.28],
-        },
-    ]
-
-    retriever = AnalogicalPatternRetriever(
-        qdrant=qdrant, docs_collection=DEFAULT_RAG_DOCS_COLLECTION
-    )
-    analogies = retriever.retrieve_analogies(min_score=0.3)
-
-    scrolls = [(args, kwargs) for name, args, kwargs in qdrant.calls if name == "scroll_points"]
-    assert len(scrolls) == 1
-    scroll_args, scroll_kwargs = scrolls[0]
-    assert (
-        scroll_args[0],
-        scroll_kwargs.get("filter_payload"),
-        len(analogies) == 1,
-        analogies[0].pattern,
-    ) == (
-        DEFAULT_RAG_DOCS_COLLECTION,
-        {"project_name": CONST_RAG_KB_PROJECT},
-        True,
-        "Exponential Backoff & Retry Loop",
-    )
-
-
-def test_retriever_empty_or_offline_fallback(qdrant: Any) -> None:
-    """Verify graceful fallback to bundled knowledge base articles when Qdrant is empty."""
-    retriever = AnalogicalPatternRetriever(qdrant=qdrant)
+def test_retriever_uses_bundled_articles_without_qdrant(qdrant: Any) -> None:
+    """Criterion 4: Operates on bundled knowledge base articles with zero Qdrant queries."""
+    retriever = AnalogicalPatternRetriever()
     analogies = retriever.retrieve_analogies(min_score=0.5, limit=5)
 
+    scrolls = [(args, kwargs) for name, args, kwargs in qdrant.calls if name == "scroll_points"]
+    assert scrolls == []
     assert isinstance(analogies, list)
     assert len(analogies) > 0
     assert all(isinstance(a, CrossDomainAnalogy) for a in analogies)
@@ -410,3 +333,14 @@ def test_render_table_and_markdown() -> None:
         True,
         True,
     )
+
+
+def test_analogies_cli_reads_bundled_articles_without_qdrant(cli: Any, qdrant: Any) -> None:
+    """`devops ai research analogies` reads bundled articles and skips Qdrant (#8438)."""
+    qdrant.fail_operation("scroll_points")
+
+    result = cli(["ai", "research", "analogies", "--format", "json"])
+    payload = json.loads(result.output) if result.exit_code == 0 else []
+
+    assert (result.exit_code, len(payload) > 0) == (0, True)
+    assert [call for call in qdrant.calls if call[0] == "scroll_points"] == []

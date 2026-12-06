@@ -3101,9 +3101,6 @@ CONST_RAG_CIRCUIT_BREAKER_FAILURES: Final[int] = 3
 # Duration in seconds to pause RAG lookups when circuit breaker opens
 CONST_RAG_CIRCUIT_BREAKER_PAUSE_SECONDS: Final[float] = 60.0
 
-# Project identifier used for bundled DevOps CLI Knowledge Base chunks in Qdrant
-CONST_RAG_KB_PROJECT: Final[str] = "devops-cli-kb"
-
 # Repository path prefixes excluded from default RAG search (#4921).
 CONST_RAG_DEFAULT_EXCLUDED_PREFIXES: Final[tuple[str, ...]] = (
     "openspec/changes/",

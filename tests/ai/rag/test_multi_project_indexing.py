@@ -9,7 +9,6 @@ import pytest
 
 from devops_cli.ai.rag.chunker import SemanticChunker
 from devops_cli.ai.rag.indexer import WorkspaceIndexer, detect_project_name
-from devops_cli.config.constants import CONST_RAG_KB_PROJECT
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -79,11 +78,11 @@ def test_a_readme_of_the_tree_and_knowledge_base_stay_in_the_tree_project(
     )
     (kb / "guide.md").write_text("# KB Guide\nTree copy knowledge base.\n", encoding="utf-8")
 
-    _indexer(tmp_path, qdrant, embedder).index_workspace(repo, include_kb=True, visibility="public")
+    _indexer(tmp_path, qdrant, embedder).index_workspace(repo, visibility="public")
 
     projects = _projects(qdrant, "test_docs")
     assert "repo" in projects
-    assert CONST_RAG_KB_PROJECT not in projects
+    assert "devops-cli-kb" not in projects
 
 
 def test_two_projects_with_one_readme_keep_their_points_when_one_is_deleted(
