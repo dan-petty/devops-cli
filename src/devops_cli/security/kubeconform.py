@@ -36,7 +36,7 @@ def _parse_documents(f: Path) -> list[Any] | None:
 
     try:
         return list(yaml.safe_load_all(f.read_text(encoding="utf-8", errors="replace")))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Could not parse YAML in %s: %s", f, exc)
         return None
 
@@ -72,7 +72,7 @@ def is_kubernetes_manifest(path: Path | str) -> bool:
             return _is_manifest_document(data)
         documents = _parse_documents(p)
         return bool(documents and any(_is_manifest_document(doc) for doc in documents))
-    except Exception:
+    except Exception:  # noqa: BLE001
         return False
 
 

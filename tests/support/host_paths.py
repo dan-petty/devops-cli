@@ -90,7 +90,7 @@ def allowed_host_roots(repo_root: Path) -> tuple[Path, ...]:
     for path_name in ("stdlib", "purelib", "platlib", "data"):
         try:
             allowed_roots.append(Path(sysconfig.get_path(path_name)).resolve())
-        except Exception:
+        except Exception:  # noqa: BLE001, S110
             pass
     return tuple(dict.fromkeys(allowed_roots))
 
@@ -110,7 +110,7 @@ def is_allowed_host_path(raw_path: str, unique_roots: tuple[Path, ...]) -> bool:
 
     try:
         resolved = Path(raw_path).resolve()
-    except Exception:
+    except Exception:  # noqa: BLE001
         resolved = Path(os.path.abspath(raw_path))
 
     for root in unique_roots:

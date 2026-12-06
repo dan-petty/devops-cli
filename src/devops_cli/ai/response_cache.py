@@ -413,7 +413,7 @@ class LLMResponseCache:
             temp_file = cdir / f"{entry.key}.tmp"
             temp_file.write_text(entry.model_dump_json(indent=2), encoding="utf-8")
             temp_file.replace(target_file)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Failed to write LLM response cache to disk: %s", exc)
 
     def _load_from_disk(self, key: str) -> CachedLLMResponse | None:
@@ -430,7 +430,7 @@ class LLMResponseCache:
                 self._delete_disk_file(key)
                 return None
             return entry
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Failed to load LLM response cache file for key '%s': %s", key, exc)
             return None
 
@@ -454,7 +454,7 @@ class LLMResponseCache:
                     continue
                 if not item.is_expired(self.ttl_seconds):
                     entries.append(item)
-            except Exception:
+            except Exception:  # noqa: BLE001, S110
                 pass
         return entries
 

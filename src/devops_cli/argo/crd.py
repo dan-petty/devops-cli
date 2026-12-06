@@ -241,7 +241,7 @@ class ArgoCRDService:
                 plural=plural,
                 body=manifest,
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Argo %s '%s' create rejected (%s); patching in place", plural, name, exc)
             return self.patch_resource(plural, name, manifest, namespace=namespace)
         return dict(created or {})

@@ -238,7 +238,7 @@ class WorkloadSandboxEngine:
                 from devops_cli.config.settings import load_settings, setting_default
 
                 self.exclude_home_dir = load_settings().sandbox.exclude_home_dir
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 logger.debug("Failed loading settings for sandbox.exclude_home_dir: %s", exc)
                 self.exclude_home_dir = setting_default("sandbox.exclude_home_dir")
 
@@ -457,7 +457,7 @@ class WorkloadSandboxEngine:
                     uptime_seconds=inst.uptime_seconds,
                 )
                 inst.status = new_status
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Failed polling container %s status: %s", inst.container_id, exc)
 
     def stop(

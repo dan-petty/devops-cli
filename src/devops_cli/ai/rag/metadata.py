@@ -83,7 +83,7 @@ def _extract_python_imports(content: str) -> list[str]:
             elif isinstance(node, ast.ImportFrom) and node.module:
                 imports.append(node.module)
         return sorted(set(imports))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Failed extracting Python imports: %s", exc)
         return []
 
@@ -122,7 +122,7 @@ def extract_declarations(content: str, language: str) -> list[str]:
                 if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
                     declarations.append(node.name)
             return sorted(set(declarations))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Failed extracting Python declarations: %s", exc)
 
     # Regex fallbacks for polyglot languages

@@ -207,7 +207,7 @@ def _check_hcl(content: str) -> CheckResult:
             status=SweepStatus.NOT_RUN,
             error="python-hcl2 not installed",
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         return CheckResult(checker="python-hcl2", status=SweepStatus.FAIL, error=str(exc)[:256])
 
 
@@ -221,7 +221,7 @@ def _check_yaml(content: str) -> CheckResult:
         return CheckResult(
             checker="PyYAML", status=SweepStatus.NOT_RUN, error="PyYAML not installed"
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         return CheckResult(checker="PyYAML", status=SweepStatus.FAIL, error=str(exc)[:256])
 
 
@@ -245,7 +245,7 @@ def _check_tree_sitter(content: str, lang: str) -> CheckResult:
                 error="tree-sitter syntax error",
             )
         return CheckResult(checker="tree-sitter", status=SweepStatus.PASS)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         return CheckResult(checker="tree-sitter", status=SweepStatus.FAIL, error=str(exc)[:256])
 
 
@@ -454,7 +454,7 @@ def _process_file_sites(
             continue
         try:
             sites = finder(lines)
-        except Exception:
+        except Exception:  # noqa: BLE001, S112
             continue
         for site in sites:
             verifications.append(_verify_site(site, template, sample, file_path, rel, lines))

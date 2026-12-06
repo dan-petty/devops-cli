@@ -664,7 +664,7 @@ def _call_ignoring_errors(call: Callable[[], Any]) -> None:
     """Run a caller up to its connect; whatever it makes of the stopped connect is not the point."""
     try:
         call()
-    except Exception:
+    except Exception:  # noqa: BLE001
         return
 
 
@@ -1231,7 +1231,7 @@ def test_kept_pre_flight_callers_resolve_at_their_level(
         try:
             call()
             admitted.append(True)
-        except Exception:
+        except Exception:  # noqa: BLE001
             admitted.append(False)
 
     expected = _kept_pre_flight_levels(flag)[caller]

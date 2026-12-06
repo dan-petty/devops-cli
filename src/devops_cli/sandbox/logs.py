@@ -171,7 +171,7 @@ def _create_incident_record(
     if archive:
         try:
             archive_incident(incident, base_dir=base_dir)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             incident.archive_error = str(exc)[:256]
             logger.warning("Failed to archive incident %s: %s", inc_id, exc)
     return incident

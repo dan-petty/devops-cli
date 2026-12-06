@@ -573,7 +573,7 @@ class EmbeddingBenchmarkRunner:
                 m_name, srv_name = future_to_run[future]
                 try:
                     res = future.result()
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001
                     res = self._failed_result(m_name, srv_name, [], exc)
                 results.append(res)
 

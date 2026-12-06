@@ -58,7 +58,7 @@ def _backend_names(path: Path) -> list[str]:
         # python-hcl2 raises the parse errors of lark, a library of its own that this project does
         # not import.
         document = json.loads(text) if path.suffix == ".json" else hcl2.loads(text)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Skipped %s: it cannot be parsed here: %s", path, exc)
         return []
     names: list[str] = []

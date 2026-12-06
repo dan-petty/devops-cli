@@ -389,7 +389,7 @@ def get_ci_workflow_metrics(
     endpoint = f"/repos/{quote(repo, safe='/')}/actions/runs?per_page={min(limit, 100)}"
     try:
         data = active_session.rest("GET", endpoint)
-    except Exception as err:
+    except Exception as err:  # noqa: BLE001
         logger.warning("Failed to query GitHub Actions runs for %s: %s", repo, err)
         return []
 
@@ -459,7 +459,7 @@ def get_milestone_metrics(
     endpoint = f"/repos/{quote(repo, safe='/')}/milestones?state=all&per_page=100"
     try:
         payload = active_session.rest("GET", endpoint)
-    except Exception as err:
+    except Exception as err:  # noqa: BLE001
         logger.warning("Failed to query milestones for %s: %s", repo, err)
         return []
 
@@ -845,7 +845,7 @@ def _read_json(client: GhCliClient, path: str, what: str) -> Any | None:
         return None
     try:
         return json.loads(client.api(path))
-    except Exception as err:
+    except Exception as err:  # noqa: BLE001
         if _is_integration_refusal(err):
             _refused_paths.add(path)
         else:

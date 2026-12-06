@@ -341,13 +341,13 @@ def load_and_increment_rr_index(n: int) -> int:
         try:
             if state_file.exists():
                 idx = int(state_file.read_text(encoding="utf-8").strip())
-        except Exception:
+        except Exception:  # noqa: BLE001, S110
             pass
         next_idx = (idx + 1) % n
         global_ollama_url_index = next_idx
         try:
             state_file.write_text(str(next_idx), encoding="utf-8")
-        except Exception:
+        except Exception:  # noqa: BLE001, S110
             pass
         return idx % n
 

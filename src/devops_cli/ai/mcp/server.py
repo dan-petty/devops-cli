@@ -521,7 +521,7 @@ def _notify_tool_list_changed(ctx: Context | None) -> None:
         except RuntimeError:
             try:
                 asyncio.run(ctx.session.send_tool_list_changed())
-            except Exception:
+            except Exception:  # noqa: BLE001, S110
                 pass
 
 

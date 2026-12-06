@@ -507,7 +507,7 @@ class QdrantClient:
                 from devops_cli.config.settings import get_qdrant_api_key, load_settings
 
                 self.api_key = get_qdrant_api_key(load_settings())
-            except Exception as err:
+            except Exception as err:  # noqa: BLE001
                 logger.debug(
                     "Failed to resolve Qdrant API key from settings: %s", type(err).__name__
                 )
@@ -626,7 +626,7 @@ class QdrantClient:
             client.get_collections()
             self._last_alive = (now, True)
             return True
-        except Exception:
+        except Exception:  # noqa: BLE001
             self._last_alive = (now, False)
             return False
 
@@ -1237,7 +1237,7 @@ class QdrantClient:
                             delete_alias=qmodels.DeleteAlias(alias_name=alias_name)
                         )
                     )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 logger.debug("Could not inspect existing Qdrant aliases: %s", _error_text(exc))
             ops.append(
                 qmodels.CreateAliasOperation(

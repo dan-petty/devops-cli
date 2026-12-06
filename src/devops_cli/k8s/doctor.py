@@ -981,7 +981,7 @@ def collect(
             if raw_log:
                 masked = [mask_secrets(line) for line in raw_log.splitlines() if line.strip()]
                 logs[(pod_ns, pod_name)] = masked[-tail:]
-        except Exception:
+        except Exception:  # noqa: BLE001, S110
             pass
 
     orphaned_workloads, konmon_error = collect_konmon_orphans(

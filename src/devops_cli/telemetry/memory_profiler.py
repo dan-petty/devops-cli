@@ -74,7 +74,7 @@ def count_open_sockets() -> int:
         fd_dir = Path("/proc/self/fd")
         if fd_dir.exists():
             return _count_proc_sockets(fd_dir)
-    except Exception:
+    except Exception:  # noqa: BLE001, S110
         pass
 
     return _count_gc_sockets()
@@ -101,7 +101,7 @@ def _count_gc_sockets() -> int:
             try:
                 if obj.fileno() != -1:
                     open_count += 1
-            except Exception:
+            except Exception:  # noqa: BLE001, S110
                 pass
     return open_count
 

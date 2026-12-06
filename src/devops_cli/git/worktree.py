@@ -43,7 +43,7 @@ def add_detached_worktree(repo_dir: Path, commit_ish: str, dest_dir: Path) -> bo
         if proc.returncode == 0:
             return True
         logger.debug("git worktree add failed (%s): %s", proc.returncode, proc.stderr)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Failed adding worktree at %s for %s: %s", dest_dir, commit_ish, exc)
     return False
 
@@ -56,7 +56,7 @@ def remove_worktree(repo_dir: Path, dest_dir: Path) -> None:
             quiet=True,
             timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("git worktree remove failed for %s: %s", dest_dir, exc)
 
     try:
@@ -65,7 +65,7 @@ def remove_worktree(repo_dir: Path, dest_dir: Path) -> None:
             quiet=True,
             timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("git worktree prune failed: %s", exc)
 
     if dest_dir.exists():
@@ -88,7 +88,7 @@ def fetch_pr_head(repo_dir: Path, pr_number: int, remote: str = "origin") -> str
                 return rev_proc.stdout.strip()
             return "FETCH_HEAD"
         logger.debug("Fetching %s failed (%s): %s", ref_spec, proc.returncode, proc.stderr)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Failed fetching %s: %s", ref_spec, exc)
     return None
 

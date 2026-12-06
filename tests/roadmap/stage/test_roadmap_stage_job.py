@@ -180,7 +180,7 @@ def test_three_rounds_that_fail_outside_any_item_suspend_the_row(
                 failures=ledger,
             )
             outcomes.append("ok")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             outcomes.append(type(exc).__name__)
 
     assert outcomes == ["RoadmapRunError"] * 3

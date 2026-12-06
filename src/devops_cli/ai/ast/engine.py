@@ -594,7 +594,7 @@ class TreeSitterEngine:
                 self._parsers[lang] = parser
                 self._languages[lang] = ts_lang
                 return parser, ts_lang
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 logger.debug("Native tree-sitter load error for %s: %s", lang, exc)
                 return None
 
@@ -687,7 +687,7 @@ class TreeSitterEngine:
         parser, _ = pair
         try:
             tree = parser.parse(bytes(code, "utf-8"))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Native parse failed for %s: %s", lang, exc)
             return []
         return self._extract_native_symbols(tree, code, lang)

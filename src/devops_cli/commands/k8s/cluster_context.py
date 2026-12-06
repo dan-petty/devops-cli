@@ -75,7 +75,7 @@ def _sync_configured_k8s_context(name: str) -> None:
         if settings.k8s.context != name:
             settings.k8s.context = name
             save_settings(settings)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         from devops_cli.security.sanitizer import mask_secrets
 
         clean_err = mask_secrets(str(exc))[:256]
@@ -389,7 +389,7 @@ def _stream_native_pod_logs(
             tail_lines=bounded_tail,
             follow=follow,
         )
-    except Exception:
+    except Exception:  # noqa: BLE001
         return False
 
     for line in log_stream:

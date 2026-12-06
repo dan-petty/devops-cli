@@ -106,14 +106,14 @@ def parse_file_symbols(file_path: Path, relative_to: Path) -> FileMapNode | None
             )
             return None
         content = file_path.read_text(encoding="utf-8", errors="replace")
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.warning("Failed to read file %s for repomap: %s", file_path, exc)
         return None
 
     line_count = len(content.splitlines())
     try:
         tree = ast.parse(content, filename=str(file_path))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Failed to parse AST for %s in repomap: %s", file_path, exc)
         return None
 

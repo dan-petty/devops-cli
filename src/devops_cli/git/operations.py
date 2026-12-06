@@ -467,7 +467,7 @@ def is_git_clean(repo_dir: Path) -> bool:
             ["git", "status", "--porcelain"], cwd=repo_dir, quiet=True, local_read=True
         )
         return proc.returncode == 0 and not bool(proc.stdout.strip())
-    except Exception:
+    except Exception:  # noqa: BLE001
         return False
 
 
@@ -482,7 +482,7 @@ def get_latest_git_tag(repo_dir: Path) -> str | None:
         )
         if proc.returncode == 0 and proc.stdout:
             return str(proc.stdout).strip()
-    except Exception:
+    except Exception:  # noqa: BLE001, S110
         pass
     return None
 
@@ -554,7 +554,7 @@ def read_file_at_revision(repo_dir: Path, revision: str, rel_path: str) -> str |
         if (object_id := _regular_file_object(repo_dir, revision, rel_path)) is None:
             return None
         proc = run_subprocess(cat_file_argv(object_id), cwd=repo_dir, quiet=True, local_read=True)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Could not read %s at %s: %s", rel_path, revision, exc)
         return None
     return proc.stdout if proc.returncode == 0 else None
@@ -587,7 +587,7 @@ def resolve_merge_base(repo_dir: Path, base: str, head: str = "HEAD") -> str | N
         proc = run_subprocess(
             merge_base_argv(base, head), cwd=repo_dir, quiet=True, local_read=True
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Could not resolve the merge base of %s and %s: %s", base, head, exc)
         return base
     return proc.stdout.strip() if proc.returncode == 0 and proc.stdout.strip() else base
@@ -610,7 +610,7 @@ def list_changed_files(repo_dir: Path, base: str, head: str | None = None) -> li
         if proc.returncode != 0 and head is not None:
             fallback_cmd = diff_name_status_argv(base, head, fallback=True)
             proc = run_subprocess(fallback_cmd, cwd=repo_dir, quiet=True, local_read=True)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Could not list the files changed since %s: %s", base, exc)
         return []
     return _parse_name_status(proc.stdout) if proc.returncode == 0 else []
@@ -671,6 +671,6 @@ def git_show_toplevel(path: Path) -> Path | None:
         )
         if proc.returncode == 0 and proc.stdout.strip():
             return Path(proc.stdout.strip()).resolve()
-    except Exception:
+    except Exception:  # noqa: BLE001, S110
         pass
     return None

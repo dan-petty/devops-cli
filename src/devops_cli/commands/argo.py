@@ -229,7 +229,7 @@ def cd_apps_list(
                 )
             data = resp.json()
             items = (data.get("items") or []) if isinstance(data, dict) else []
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             rows.append([f"[status.error]Error: {exc}[/status.error]", "—", "—", "—", "—"])
             return format_argo_apps_table(rows)
         for item in items:
@@ -345,7 +345,7 @@ def cd_apps_status(
                 )
             item = resp.json()
             app_info = ArgoCDApp.from_api_item(item)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             panel = format_argo_app_status_panel(
                 name=name, sync_status="", health_status="", revision="", error=str(exc)
             )

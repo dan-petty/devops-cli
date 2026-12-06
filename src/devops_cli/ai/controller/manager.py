@@ -76,7 +76,7 @@ def _read_snapshot_file(file_path: Path) -> QuiesceSnapshot | None:
         raw_text = file_path.read_text(encoding="utf-8")
         data = json.loads(raw_text)
         return QuiesceSnapshot.model_validate(data)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.warning("Failed reading quiesce snapshot at '%s': %s", file_path, exc)
         return None
 

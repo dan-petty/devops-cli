@@ -307,7 +307,7 @@ def _printed_declared_controls(response: Any) -> dict[str, Any]:
                     return data["declared_controls"]
                 if "details" in data and "declared_controls" in data["details"]:
                     return data["details"]["declared_controls"]
-            except Exception:
+            except Exception:  # noqa: BLE001, S112
                 continue
     if "Command response:\n" in response.output:
         printed: dict[str, Any] = json.loads(response.output.split("Command response:\n")[1])

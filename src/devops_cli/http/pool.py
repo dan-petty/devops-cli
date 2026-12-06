@@ -74,7 +74,7 @@ def close_shared_clients() -> None:
         for client in _CLIENTS.values():
             try:
                 client.close()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 logger.debug("Failed closing shared HTTP client: %s", exc)
         _CLIENTS.clear()
         # Async clients need a running loop to close cleanly. At interpreter exit there is
@@ -92,7 +92,7 @@ async def aclose_shared_clients() -> None:
         try:
             if not client.is_closed:
                 await client.aclose()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Failed closing shared async HTTP client: %s", exc)
 
 
@@ -127,7 +127,7 @@ def _purge_connection_if_expired(conn: Any, connections: list[Any], closing: lis
             if conn in connections:
                 connections.remove(conn)
             closing.append(conn)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Failed evaluating connection expiration: %s", exc)
 
 
@@ -139,12 +139,12 @@ def _close_connection_list(pool: Any, closing: list[Any]) -> None:
         try:
             pool._close_connections(closing)
             return
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Pool failed closing connections: %s", exc)
     for conn in closing:
         try:
             conn.close()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Failed closing expired connection: %s", exc)
 
 

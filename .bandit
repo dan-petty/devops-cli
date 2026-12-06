@@ -9,9 +9,9 @@
 # - B404 (import of subprocess) and B603 (a process started from a list, without a shell): a CLI
 #   that runs tools starts processes by design, through the process seam in core/process.py.
 # - B110 (try, except, pass) and B112 (try, except, continue): Ruff's S110 and S112 are the same
-#   rules, and the `ruff-check` hook applies them with the `per-file-ignores` of pyproject.toml
-#   (#8409). Bandit skips a rule only in all files or on one line (`# nosec`), so without these
-#   skips it reports each site that those entries permit.
+#   rules, and the `ruff-check` hook applies them with a `# noqa` on each site that the rule
+#   predates (#8409, #8416). Bandit reads no `# noqa`, and it skips a rule only in all files or on
+#   one line (`# nosec`), so without these skips it reports the 37 sites of `src/`.
 [bandit]
 targets = src,tests
 recursive = true

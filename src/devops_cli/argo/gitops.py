@@ -214,7 +214,7 @@ def _resolve_valid_drift_paths(paths: Sequence[Path | str]) -> list[str]:
         try:
             validate_no_path_traversal(p, label="Manifest drift path")
             resolved_paths.append(str(Path(p).resolve()))
-        except Exception:
+        except Exception:  # noqa: BLE001, S112
             continue
     return resolved_paths
 
@@ -240,7 +240,7 @@ def parse_drift_event(
             fpath = (repo_root / path_obj).resolve()
         else:
             fpath = path_obj.resolve()
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
     if not is_manifest_file(fpath):
@@ -413,7 +413,7 @@ def trigger_argocd_sync(
                 timestamp=now,
                 success=True,
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             duration = round(time.monotonic() - start, 3)
             sanitized_error = mask_secrets(str(exc))[:256]
             GLOBAL_METRICS.increment_counter(

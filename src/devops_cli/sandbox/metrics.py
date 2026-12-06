@@ -386,7 +386,7 @@ def scrape_prometheus_metrics(
                 )
             metrics = parse_prometheus_exposition(resp.text)
             return PrometheusScrapeResult(metrics, error=None)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         err_msg = redact_text(str(exc))
         return PrometheusScrapeResult(
             [],
