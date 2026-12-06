@@ -2,6 +2,31 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.303.0](https://github.com/dan-petty/devops-cli/compare/v0.302.0...v0.303.0) (2026-12-06)
+
+
+### Features
+
+* **k8s:** add argo-lint hook and WorkflowTemplate policy ([#8539](https://github.com/dan-petty/devops-cli/issues/8539)) ([#8799](https://github.com/dan-petty/devops-cli/issues/8799)) ([3bc89f2](https://github.com/dan-petty/devops-cli/commit/3bc89f255c6c827739ca0239cfd10709b2cec205))
+
+
+### Bug Fixes
+
+* **adr:** guard moved ADR paths with Status History ([#8473](https://github.com/dan-petty/devops-cli/issues/8473)) ([#8794](https://github.com/dan-petty/devops-cli/issues/8794)) ([83486fa](https://github.com/dan-petty/devops-cli/commit/83486fa2fb770ec96bcc9795f1822bd150dfe454))
+* **docs:** generate exit status table from constants ([#8547](https://github.com/dan-petty/devops-cli/issues/8547)) ([#8804](https://github.com/dan-petty/devops-cli/issues/8804)) ([94cd4ef](https://github.com/dan-petty/devops-cli/commit/94cd4efb9d7e17f627872d019fb2dadccdcd7f64))
+* **github:** document GET retry on failed connect ([#8551](https://github.com/dan-petty/devops-cli/issues/8551)) ([#8806](https://github.com/dan-petty/devops-cli/issues/8806)) ([6a93698](https://github.com/dan-petty/devops-cli/commit/6a9369843367dee3a0c8ba2243fe2ad93b33dc14))
+* **k8s:** remove unused --interval option from pods ([#8561](https://github.com/dan-petty/devops-cli/issues/8561)) ([#8807](https://github.com/dan-petty/devops-cli/issues/8807)) ([ff41283](https://github.com/dan-petty/devops-cli/commit/ff412837741de150992f92ba19613d8a313ed956))
+* **roadmap:** delete the dead function recorded_check_in ([#8434](https://github.com/dan-petty/devops-cli/issues/8434)) ([#8761](https://github.com/dan-petty/devops-cli/issues/8761)) ([2a824e3](https://github.com/dan-petty/devops-cli/commit/2a824e30caefae6396ca365411eb85753f9257b8))
+* **roadmap:** ignore deferred until in adr rejects() ([#8529](https://github.com/dan-petty/devops-cli/issues/8529)) ([#8798](https://github.com/dan-petty/devops-cli/issues/8798)) ([e15ee4f](https://github.com/dan-petty/devops-cli/commit/e15ee4f53f7652183bfde8b8c921f126ff91d564))
+* **roadmap:** render split issue headings in refine ([#8475](https://github.com/dan-petty/devops-cli/issues/8475)) ([#8796](https://github.com/dan-petty/devops-cli/issues/8796)) ([0a0670b](https://github.com/dan-petty/devops-cli/commit/0a0670bca40eef4076da46cec28228a989b0cd66))
+
+
+### Code Refactoring
+
+* **cli:** delete async runner and uv preview glue ([#8521](https://github.com/dan-petty/devops-cli/issues/8521)) ([#8797](https://github.com/dan-petty/devops-cli/issues/8797)) ([fe24937](https://github.com/dan-petty/devops-cli/commit/fe249377ce13c57bacaf96bbdb165edae97d3ece))
+* **github:** keep the token and its reason apart ([#8729](https://github.com/dan-petty/devops-cli/issues/8729)) ([#8818](https://github.com/dan-petty/devops-cli/issues/8818)) ([30c92c6](https://github.com/dan-petty/devops-cli/commit/30c92c658ff8ae6d04109381fc46ce56d14ff49b))
+* **roadmap:** delete the Jev completeness check ([#8474](https://github.com/dan-petty/devops-cli/issues/8474)) ([#8795](https://github.com/dan-petty/devops-cli/issues/8795)) ([212d731](https://github.com/dan-petty/devops-cli/commit/212d731935e8a3de3dd824627c9f42a426af3abe))
+
 ## [0.302.0](https://github.com/dan-petty/devops-cli/compare/v0.301.2...v0.302.0) (2026-12-06)
 
 
