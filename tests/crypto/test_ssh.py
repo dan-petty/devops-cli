@@ -9,6 +9,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import httpx2
 import pytest
 
 from devops_cli.config.commands import BIN_GIT
@@ -20,6 +21,8 @@ from devops_cli.crypto.ssh_keys import (
     list_managed_keys,
     parse_key_date,
 )
+from devops_cli.http.egress import EgressLevel
+from devops_cli.http.entry import http_client
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.git import GitFake
 from tests.support.fakes.github import GitHubApiFake, github_json
@@ -530,7 +533,7 @@ def test_ssh_register_honors_prefix_setting_and_option(
     monkeypatch.chdir(tmp_path)  # not a repository, so signing changes only the global config
 
     def last_title() -> str:
-        return str(json.loads(github_api.sent[-1].content)["title"])
+        return str(json.loads(_key_requests(github_api)[-1].content)["title"])
 
     # 1. Register with key_prefix setting (no --key-file or --title)
     res = cli(["ssh", "register"])
@@ -864,9 +867,20 @@ def test_list_with_all_of_a_directory_with_no_managed_key_names_the_expected_fil
     ) == (0, True)
 
 
+_KEY_ENDPOINTS = ("/user/keys", "/user/ssh_signing_keys")
+
+
+def _key_requests(github_api: GitHubApiFake) -> list[httpx2.Request]:
+    """The requests of the two endpoints that hold a key, in the order the record holds them.
+
+    The record holds each request that the installed transport receives, a request of another
+    test's thread among them. A test reads the requests of the paths that it routes."""
+    return [sent for sent in github_api.sent if sent.url.path in _KEY_ENDPOINTS]
+
+
 def _accept_keys(github_api: GitHubApiFake) -> None:
     """Make the GitHub fake accept a key at both endpoints that `register` and `rotate` use."""
-    for endpoint in ("/user/keys", "/user/ssh_signing_keys"):
+    for endpoint in _KEY_ENDPOINTS:
         github_api.route("POST", endpoint, github_json({"id": 1}, status=201))
 
 
@@ -884,7 +898,7 @@ def test_register_adds_the_key_of_the_project_to_github(
     signing_config = global_git_config.read_text(encoding="utf-8")
     assert (
         result.exit_code,
-        [json.loads(sent.content)["key"] for sent in github_api.sent],
+        [json.loads(sent.content)["key"] for sent in _key_requests(github_api)],
         [str(key_dir_of_three_projects / name) in signing_config for name in _ALL_KEY_NAMES],
     ) == (0, [project_line, project_line], [True, False, False])
 
@@ -915,10 +929,35 @@ def test_register_titles_a_key_with_its_own_prefix_or_with_the_prefix_of_the_pro
         _write_key_pair(key_dir_of_three_projects, key_name)
         key_options = ["--key-file", str(key_dir_of_three_projects / key_name)]
     result = cli("ssh", "register", *key_options)
-    assert (result.exit_code, [json.loads(sent.content)["title"] for sent in github_api.sent]) == (
-        0,
-        [expected_title, expected_title],
-    )
+    assert (
+        result.exit_code,
+        [json.loads(sent.content)["title"] for sent in _key_requests(github_api)],
+    ) == (0, [expected_title, expected_title])
+
+
+def test_register_reads_no_body_of_a_request_to_another_endpoint(
+    key_dir_of_three_projects: Path,
+    cli: Callable[..., Any],
+    github_api: GitHubApiFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The record of the fake holds each request the installed transport receives, a request of
+    another test's thread among them, so the test reads the titles of its own key requests only."""
+    monkeypatch.chdir(key_dir_of_three_projects)
+    _accept_keys(github_api)
+    with http_client(EgressLevel.PRIVATE) as client:
+        client.post(
+            "https://collector.example.com/v1/traces",
+            content=b"\x0a\x8f\x01",
+            headers={"Content-Type": "application/x-protobuf"},
+        )
+
+    result = cli("ssh", "register")
+
+    assert (
+        result.exit_code,
+        [json.loads(sent.content)["title"] for sent in _key_requests(github_api)],
+    ) == (0, [_PROJECT_KEY, _PROJECT_KEY])
 
 
 def test_register_of_a_project_with_no_key_sends_nothing_and_points_to_generate(
@@ -1019,7 +1058,7 @@ def test_rotate_of_the_project_prefix_registers_and_signs(
     signing_config = global_git_config.read_text(encoding="utf-8")
     assert (
         result.exit_code,
-        [(sent.method, json.loads(sent.content)["key"]) for sent in github_api.sent],
+        [(sent.method, json.loads(sent.content)["key"]) for sent in _key_requests(github_api)],
     ) == (0, [("POST", public_line.strip()), ("POST", public_line.strip())])
     assert str(new_key) in signing_config
 
@@ -1297,7 +1336,7 @@ def test_ssh_register_runs_the_requests_of_its_plan(
 
     assert result.exit_code == 0, result.output
     unconditional = [line for line in lines if "[only if" not in line]
-    assert [f"{sent.method} {sent.url.path}" for sent in github_api.sent] == [
+    assert [f"{sent.method} {sent.url.path}" for sent in _key_requests(github_api)] == [
         line for line in unconditional if not line.startswith("git ")
     ]
     assert [" ".join(call.argv) for call in git_fake.calls] == [
