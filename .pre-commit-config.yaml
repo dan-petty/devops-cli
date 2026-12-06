@@ -266,6 +266,15 @@ repos:
         require_serial: true
         stages: [manual]
 
+      - id: adr-path-history
+        name: check Status History when an accepted ADR's path moves (#8473)
+        entry: timeout 10 env UV_MALWARE_CHECK=0 uv run --no-sync python -m devops_cli.docs.adr_path_history
+        language: unsupported
+        pass_filenames: false
+        always_run: true
+        require_serial: true
+        stages: [pre-commit, manual]
+
       - id: devcontainer-validate
         name: devops devcontainer validate
         entry: env UV_MALWARE_CHECK=0 uv run --no-sync devops devcontainer validate --workspace .
