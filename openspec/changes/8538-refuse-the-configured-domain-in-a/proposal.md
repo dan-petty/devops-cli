@@ -23,10 +23,10 @@ No check refuses a commit that names the configured domain of the cluster. #8127
 
 ## Impact
 
-- `.pre-commit-config.yaml`: the hook `gitleaks-domain` of 18 lines after the hook `gitleaks` (`:108-112`).
+- `.pre-commit-config.yaml`: the hook `gitleaks-domain` of 18 lines after the hook `gitleaks` (`:107-111`).
 - `.github/workflows/ci.yml`: the step of 18 lines after the step "Run gitleaks on pull request range" (`:94-100`).
 - `SECURITY.md`: the sentence of rule 8 that says no check holds the rule (`:29`).
-- `docs/SDLC.md`: the node `P2b` of the diagram (`:167`), which names a check of the stage `pre-push` that no hook runs, and the list "Pre-Commit Hardening" (`:193-202`).
+- `docs/SDLC.md`: the node `P2b` of the diagram (`:167`), which names a check of the stage `pre-push` that no hook runs, and the list "Pre-Commit Hardening" (`:193-203`).
 - `docs/adr/0032-infrastructure-templates-live-in-four-homes.md`: one line under `## Status History` (`:95-100`).
 - No file under `src/` and no test changes. The programs of the new hook, `sh` and `gitleaks`, are already in `RUNNER_TOOLS` (`src/devops_cli/roadmap/runner_tools.py:147`, `:167`), so the runner pod needs no change.
 - One repository secret and one local file, both outside git, and both a step of a person.
@@ -34,7 +34,7 @@ No check refuses a commit that names the configured domain of the cluster. #8127
 
 ## Feasibility
 
-- The tool is gitleaks 8.30.1 on the host of the plan (`gitleaks version` prints `8.30.1`), the version that the code names (`src/devops_cli/config/constants.py:5505`).
+- The tool is gitleaks 8.30.1 on the host of the plan (`gitleaks version` prints `8.30.1`), the version that the code names (`src/devops_cli/config/constants.py:5504`).
 - The private config with one rule and no `[extend]` refuses both paths. In a scratch clone with `b.txt` and `tests/a.txt` that hold `example.com` and a config whose one rule is `regex = '''example\.com'''`, `gitleaks git --pre-commit --redact --staged --verbose --config ../domain.toml` printed `File: tests/a.txt`, `File: b.txt`, `WRN leaks found: 2` and exited 1. Each `Secret:` line printed `REDACTED`, and the output held no `example.com`.
 - A config that extends `.gitleaks.toml` misses `tests/`: the same command with `[extend] path = ".gitleaks.toml"` printed `File: b.txt`, `WRN leaks found: 1`, because the allowlist of `.gitleaks.toml:6-13` holds 4 paths and one of them is `^tests/`.
 - The hook definition works under pre-commit. The scratch clone held the hook `gitleaks-domain` with the entry `sh -c` and the script of the design: `pre-commit run --config ../pc.yaml gitleaks-domain` exited 1 and named `tests/a.txt` and `b.txt`, and exited 0 for a staged `c.txt` that holds `example.org`. With `GITLEAKS_DOMAIN_CONFIG` unset, and with it set to an empty file, the hook exited 0. Its warning printed only with `verbose: true` on the hook: without that key pre-commit printed `Passed` and no line of the script.
@@ -47,6 +47,6 @@ No check refuses a commit that names the configured domain of the cluster. #8127
 
 ## Existing Tool Considered
 
-gitleaks 8.30.1 (MIT, `https://github.com/gitleaks/gitleaks`) covers the need, and the repository already runs it: the hook `gitleaks` (`.pre-commit-config.yaml:108-112`) and the step "Run gitleaks on pull request range" (`.github/workflows/ci.yml:94-100`). Its README and `gitleaks --help` give the custom rules, the config source order, `--redact` and the range scan that this change uses, and the alternatives check of the issue records the verdict `in-use`. It covers a custom rule that finds the configured domain in any path, `--redact` that hides the match in the log, `gitleaks git --log-opts` over the range of a pull request, and the config path from `--config` or `GITLEAKS_CONFIG` and the content from `GITLEAKS_CONFIG_TOML`. It lacks a domain rule that ships, so the project writes the private rule; a config source that falls back to `.gitleaks.toml` and passes silently, so each run checks its config first; and a repository secret for a pull request from a fork, so that run warns. Only the provisioning of the private config stays outside the tool, and it is a step of a person.
+gitleaks 8.30.1 (MIT, `https://github.com/gitleaks/gitleaks`) covers the need, and the repository already runs it: the hook `gitleaks` (`.pre-commit-config.yaml:107-111`) and the step "Run gitleaks on pull request range" (`.github/workflows/ci.yml:94-100`). Its README and `gitleaks --help` give the custom rules, the config source order, `--redact` and the range scan that this change uses, and the alternatives check of the issue records the verdict `in-use`. It covers a custom rule that finds the configured domain in any path, `--redact` that hides the match in the log, `gitleaks git --log-opts` over the range of a pull request, and the config path from `--config` or `GITLEAKS_CONFIG` and the content from `GITLEAKS_CONFIG_TOML`. It lacks a domain rule that ships, so the project writes the private rule; a config source that falls back to `.gitleaks.toml` and passes silently, so each run checks its config first; and a repository secret for a pull request from a fork, so that run warns. Only the provisioning of the private config stays outside the tool, and it is a step of a person.
 
 No internal code is deleted: the change adds no code. The `domain` row of `devops ci` and `tests/gate/` went with #8127 and #8042, and `src/devops_cli/` holds no part of the check.

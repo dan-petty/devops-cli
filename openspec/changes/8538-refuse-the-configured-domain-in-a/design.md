@@ -6,7 +6,7 @@
 - **Each new run checks that its config is present before it starts gitleaks.** With no config source, and with an empty `GITLEAKS_CONFIG_TOML`, gitleaks reads `.gitleaks.toml` of the target and exits 0 with no domain rule: the probe printed `INF no leaks found` and exit 0. A run that skipped this check would pass silently.
 - **A missing or empty config warns and exits 0.** The runner pod and a fresh clone hold no private config, and a person writes it after the merge. A fail would block the implement job and each clone that a person has not provisioned yet. The warning names the variable and the path, so the gap stays visible on each run.
 - **The hook sets `verbose: true`.** pre-commit hides the output of a hook that passes. Without the key, `pre-commit run --config ../pc.yaml gitleaks-domain` printed `Passed` and no line of the script, so the warning was invisible. With the key, it printed the warning under `Passed`. The cost is the banner of gitleaks on each commit.
-- **The hook runs at the stage `pre-commit` only, with no `stages` key, like the hook `gitleaks` (`.pre-commit-config.yaml:108-112`).** `default_stages` is `[pre-commit]` (`.pre-commit-config.yaml:3`). The stage `manual`, which `make lint` and the job `static` run, therefore needs no private config, and the CI step alone checks the pull request range.
+- **The hook runs at the stage `pre-commit` only, with no `stages` key, like the hook `gitleaks` (`.pre-commit-config.yaml:107-111`).** `default_stages` is `[pre-commit]` (`.pre-commit-config.yaml:3`). The stage `manual`, which `make lint` and the job `static` run, therefore needs no private config, and the CI step alone checks the pull request range.
 - **The local config path is `.data/gitleaks/domain.toml`, and the variable `GITLEAKS_DOMAIN_CONFIG` names it.** `.gitignore:74` holds `.data/*`, so git never tracks the file, and AGENTS.md rule 12 puts a local file of an agent under `.data/`. The variable lets a git worktree, which holds its own `.data/`, name the copy of the main checkout.
 - **The CI step reads the repository secret `GITLEAKS_DOMAIN_CONFIG_TOML` through the variable `GITLEAKS_CONFIG_TOML`, and gives no `--config`.** A repository secret keeps the domain out of git, and gitleaks reads the content of the variable. `--config` outranks the variable, so the step gives none. The present step keeps `--config .gitleaks.toml` and its behavior is unchanged: with `GITLEAKS_CONFIG_TOML` set beside `--config .gitleaks.toml`, the run printed `INF no leaks found` and exited 0.
 - **The step sits in the job `static` of `.github/workflows/ci.yml`, after the step "Run gitleaks on pull request range" (`:94-100`).** The job is the required check `Static Analysis`, so a failure of the step blocks the merge. The job checks out with `fetch-depth: 0` (`:54-58`), so the range of the base and the head resolves.
@@ -15,7 +15,7 @@
 
 ## The hook
 
-The hook joins `.pre-commit-config.yaml` after the hook `gitleaks` (`:108-112`):
+The hook joins `.pre-commit-config.yaml` after the hook `gitleaks` (`:107-111`):
 
 ```yaml
       # The domain of the cluster is a value of the local config and of a repository secret, and of
