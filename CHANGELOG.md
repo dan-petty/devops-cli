@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.301.2](https://github.com/dan-petty/devops-cli/compare/v0.301.1...v0.301.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* **k8s:** let the grade-check Workflow reach Loki ([78bb16d](https://github.com/dan-petty/devops-cli/commit/78bb16dddbccf2fa4256972facc2b7d26153c1f5))
+* **k8s:** let the grade-check Workflow reach Loki ([#8580](https://github.com/dan-petty/devops-cli/issues/8580)) ([78bb16d](https://github.com/dan-petty/devops-cli/commit/78bb16dddbccf2fa4256972facc2b7d26153c1f5))
+* **roadmap:** inbox owner hint names devops gh with a body file ([#8739](https://github.com/dan-petty/devops-cli/issues/8739)) ([b002f49](https://github.com/dan-petty/devops-cli/commit/b002f4996c9e1afab27eb0efd76ed25197122548))
+* **telemetry:** pool workers and threads keep the trace context ([#8504](https://github.com/dan-petty/devops-cli/issues/8504)) ([#8732](https://github.com/dan-petty/devops-cli/issues/8732)) ([241bf02](https://github.com/dan-petty/devops-cli/commit/241bf02cfb896b557e5739777d079be18f4cc712))
+
+
+### Code Refactoring
+
+* **k8s:** run-job reads its Job and log through the client ([#8507](https://github.com/dan-petty/devops-cli/issues/8507)) ([#8736](https://github.com/dan-petty/devops-cli/issues/8736)) ([bdd222b](https://github.com/dan-petty/devops-cli/commit/bdd222bb78fe850a1ae218566f8d9f74884b747a))
+* **roadmap:** send one Jev decision per call ([#8506](https://github.com/dan-petty/devops-cli/issues/8506)) ([#8733](https://github.com/dan-petty/devops-cli/issues/8733)) ([3461748](https://github.com/dan-petty/devops-cli/commit/3461748dcf7737121140ea128ae0a406a2fc3675))
+
 ## [0.301.1](https://github.com/dan-petty/devops-cli/compare/v0.301.0...v0.301.1) (2026-12-05)
 
 
