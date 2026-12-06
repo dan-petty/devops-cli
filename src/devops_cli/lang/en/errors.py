@@ -311,6 +311,11 @@ class K8sErrorMessages:
         "The value '{value}' of --timeout is not a Go duration of more than zero, such as 90s, "
         "10m or 1h30m"
     )
+    product_base_not_kustomization: str = (
+        "The product base at {path} holds no kustomization.yaml, and deploy-stack builds it with "
+        "Kustomize, as Argo CD builds it. Give {option} with the folder of the base that holds "
+        "its kustomization."
+    )
 
 
 @dataclass(frozen=True)

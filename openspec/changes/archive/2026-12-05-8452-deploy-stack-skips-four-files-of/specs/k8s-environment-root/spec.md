@@ -68,7 +68,7 @@
 - **THEN** the module holds neither `PRODUCT_MANIFESTS_BY_STACK` nor `PRODUCT_POST_HELM_BY_STACK`
 
 ### Requirement: The documents name the build of the product base
-`k8s/README.md` and `docs/CLUSTER.md` SHALL name `k8s/devops/kustomization.yaml` as the source of the product base and the Kustomize build that `deploy-stack` makes of it. `k8s/README.md` SHALL name the build of the product base as the one build that a dry run makes with the normal environment. Neither document SHALL name `PRODUCT_MANIFESTS_BY_STACK` or `PRODUCT_POST_HELM_BY_STACK`.
+`k8s/README.md` and `docs/CLUSTER.md` SHALL name `k8s/devops/kustomization.yaml` as the source of the product base and the Kustomize build that `deploy-stack` makes of it. Neither document SHALL name `PRODUCT_MANIFESTS_BY_STACK` or `PRODUCT_POST_HELM_BY_STACK`.
 
 #### Scenario: The registration rule of the product base
 - **WHEN** `git grep -n "PRODUCT_MANIFESTS_BY_STACK\|PRODUCT_POST_HELM_BY_STACK" k8s/README.md docs/CLUSTER.md` runs
@@ -81,3 +81,10 @@
 #### Scenario: The docs check passes
 - **WHEN** `uv run devops docs check` runs
 - **THEN** it exits 0, because each path that the two sentences name in a code span is one that the repository tracks
+
+### Requirement: The documents name the dry run of a remote product base
+`k8s/README.md` SHALL say that the dry run of a product base that names a remote base lists the failure and no object, because a dry run sends no request. It SHALL name `uv run devops kustomize build k8s/devops` as the build that gives the objects of the real base.
+
+#### Scenario: The note of the dry run
+- **WHEN** `grep -n "product_base_failure" k8s/README.md` runs
+- **THEN** it prints a line of `k8s/README.md`

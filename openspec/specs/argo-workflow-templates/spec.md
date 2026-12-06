@@ -32,11 +32,11 @@ The `k8s/devops/kustomization.yaml` kustomization SHALL list `artifact-repositor
 - **THEN** The command exits 0 and its output holds ConfigMap `artifact-repositories` of namespace `devops` and WorkflowTemplate `argo-artifacts-test`.
 
 ### Requirement: The devops stack applies both files after the charts
-The `devops` entry of `PRODUCT_POST_HELM_BY_STACK` SHALL name `artifact-repositories.yaml` and `workflowtemplate-argo-artifacts-test.yaml`.
+ConfigMap `artifact-repositories` and WorkflowTemplate `argo-artifacts-test` SHALL be resources of `k8s/devops/kustomization.yaml`. `devops k8s deploy-stack` SHALL apply ConfigMap `artifact-repositories` before the Helm step, because its kind is not one that a chart provides, and WorkflowTemplate `argo-artifacts-test` after the Helm step, because its kind comes from the chart `argo-workflows`.
 
 #### Scenario: The deploy-stack dry run lists both files
-- **WHEN** `uv run devops k8s deploy-stack --stack devops --dry-run` runs on the change.
-- **THEN** The command exits 0 and `details.post_helm` names `artifact-repositories.yaml` and `workflowtemplate-argo-artifacts-test.yaml`.
+- **WHEN** `uv run devops kustomize build k8s/devops` runs on the change, in a checkout with access to github.com
+- **THEN** the command exits 0 and the build holds ConfigMap `artifact-repositories` and WorkflowTemplate `argo-artifacts-test`, and the kind rule of the requirement "The objects of a chart kind go after the Helm step" of `k8s-environment-root` puts the first before the Helm step and the second after it
 
 ### Requirement: The default entry names the store and the Secret
 The `default` entry of ConfigMap `artifact-repositories` MUST hold the annotation `workflows.argoproj.io/default-artifact-repository: default`, bucket `argo-artifacts` at the S3 gateway Service of namespace `object-store` on port 8333, `s3ForcePathStyle: true`, `insecure: true`, `region: us-east-1`, a `keyFormat`, `archiveLogs: false`, and both keys of Secret `object-store-argo` through `accessKeySecret` and `secretKeySecret`.
