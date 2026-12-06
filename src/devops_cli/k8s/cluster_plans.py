@@ -5,20 +5,19 @@ A dry run makes zero external requests and returns the ordered PlannedRequest it
 
 from __future__ import annotations
 
-import shutil
 from collections.abc import Sequence
 from pathlib import Path
 
 from devops_cli.config.commands import (
     BIN_KUBECTL,
-    BIN_STERN,
-    build_kubectl_cmd,
     build_polaris_cmd,
-    build_stern_cmd,
 )
+from devops_cli.config.defaults import DEFAULT_SECURITY_STREAM_DURATION_SECONDS
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions.k8s import KubernetesLoggingError
 from devops_cli.k8s.logql import resolve_loki_url
+from devops_cli.k8s.logs import stream_logs_argv
+from devops_cli.k8s.security_stream import security_stream_argv
 
 
 def plan_k8s_audit(
@@ -151,34 +150,18 @@ def plan_k8s_stream_logs(
     follow: bool = False,
 ) -> list[PlannedRequest]:
     """Plan parallel pod log streaming via Stern or kubectl."""
-    if shutil.which(BIN_STERN):
-        cmd = build_stern_cmd(
-            pod_query=pod_query,
-            namespace=namespace,
-            container=container,
-            tail_lines=tail,
-            follow=follow,
-        )
-        return [
-            PlannedRequest(
-                method="stern",
-                target="logs",
-                argv=tuple(cmd),
-            )
-        ]
-    k_args = ["logs", "-l", f"app={pod_query}", f"--tail={tail}"]
-    if namespace:
-        k_args.extend(["-n", namespace])
-    if container:
-        k_args.extend(["-c", container])
-    if follow:
-        k_args.append("-f")
-    cmd = build_kubectl_cmd(k_args)
+    argv = stream_logs_argv(
+        pod_query=pod_query,
+        namespace=namespace,
+        container=container,
+        tail=tail,
+        follow=follow,
+    )
     return [
         PlannedRequest(
-            method="kubectl",
+            method=argv[0],
             target="logs",
-            argv=tuple(cmd),
+            argv=tuple(argv),
         )
     ]
 
@@ -188,16 +171,21 @@ def plan_k8s_security_stream(
     label: str,
     tail: int = 100,
     follow: bool = False,
+    duration: int = DEFAULT_SECURITY_STREAM_DURATION_SECONDS,
 ) -> list[PlannedRequest]:
     """Plan Falco probe security event streaming via kubectl."""
-    cmd = ["kubectl", "logs", "-n", namespace, "-l", label, "--tail", str(tail)]
-    if follow:
-        cmd.append("-f")
+    argv = security_stream_argv(
+        namespace=namespace,
+        label=label,
+        tail=tail,
+        follow=follow,
+        duration=duration,
+    )
     return [
         PlannedRequest(
             method="kubectl",
             target="logs",
-            argv=tuple(cmd),
+            argv=tuple(argv),
         )
     ]
 

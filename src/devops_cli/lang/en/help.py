@@ -568,7 +568,10 @@ class K8sCommandHelp:
     policy_engine: str = "Policy evaluation engine (kyverno, opa)."
     pod_query: str = "Regex pattern or query to match pod names."
     tail_lines: str = "Number of historical log lines to stream."
-    follow_logs: str = "Continuously stream live log output."
+    follow_logs: str = (
+        "Stream the live output until Ctrl+C or until the tool exits. "
+        "The stream stops after 8 hours with an error."
+    )
     helm_release: str = "Name of deployed Helm release."
     helm_chart: str = "Path to local Helm chart directory or packaged archive."
     helm_values: str = "Values YAML files to override release defaults."
@@ -577,7 +580,12 @@ class K8sCommandHelp:
     chaos_duration: str = "Reconciliation monitoring window in seconds."
     security_stream: str = "Stream runtime security anomaly events from Falco eBPF probes."
     security_severity: str = "Minimum severity filter threshold (Notice, Warning, Error, Critical)."
-    security_duration: str = "Observation streaming window duration in seconds."
+    security_duration: str = "Observation window in seconds. It applies only with --follow."
+    security_follow: str = (
+        "Wait the window, then read the lines of the window once. "
+        "Without --follow the command reads the last --tail lines at once."
+    )
+    security_tail: str = "Number of log lines to read per pod. It applies only without --follow."
     security_simulate: str = "Generate simulated kernel eBPF security anomalies for testing."
     volume_app: str = (
         "Move a local-path claim to a volume on another node, and reclaim orphaned "

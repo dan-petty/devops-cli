@@ -72,6 +72,7 @@ async def test_a_coerced_argument_is_refused_before_the_handler_runs(
         ("review_pr", {"number": "7"}, "number", "TYPE_MISMATCH"),
         ("review_pr", {"number": 7.0}, "number", "TYPE_MISMATCH"),
         ("roadmap_intake", {"filed_by": "everything"}, "filed_by", "INVALID_CHOICE"),
+        ("k8s_security_stream", {"duration": 31}, "duration", "OUT_OF_RANGE"),
     ],
 )
 async def test_each_violation_is_numbered_with_its_parameter_and_kind(
