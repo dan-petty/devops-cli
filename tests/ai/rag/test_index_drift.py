@@ -13,14 +13,12 @@ from devops_cli.ai.rag.drift import RAGDriftDetector, RAGDriftReport
 from devops_cli.ai.rag.indexer import WorkspaceIndexer
 from devops_cli.config.defaults import DEFAULT_MAX_AST_FILE_SIZE_BYTES
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
-from tests.support.fakes.qdrant import seed_knowledge_base
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
 
 @pytest.fixture
 def indexer(tmp_path: Path, qdrant: Any, embedder: Any) -> WorkspaceIndexer:
-    seed_knowledge_base(qdrant, embedding_model=embedder.model)
     return WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=tmp_path / ".cache")
 
 
@@ -59,7 +57,7 @@ def test_a_workspace_that_was_indexed_has_no_drift(
 ) -> None:
     workspace = _workspace(tmp_path)
     (workspace / "main.py").write_text("def hello(): pass\n", encoding="utf-8")
-    indexer.index_workspace(workspace, include_kb=False, visibility="public")
+    indexer.index_workspace(workspace, visibility="public")
 
     report = _detector(workspace, indexer).detect_drift(
         last_indexed_commit="commit_123", current_commit="commit_123"
@@ -90,7 +88,7 @@ def test_a_file_changed_after_it_was_indexed_is_stale(
     workspace = _workspace(tmp_path)
     service = workspace / "service.py"
     service.write_text("class Service: pass\n", encoding="utf-8")
-    indexer.index_workspace(workspace, include_kb=False, visibility="public")
+    indexer.index_workspace(workspace, visibility="public")
     service.write_text("class Service:\n    changed = True\n", encoding="utf-8")
 
     report = _detector(workspace, indexer).detect_drift()
@@ -105,7 +103,7 @@ def test_a_file_deleted_after_it_was_indexed_is_reported_deleted(
     (workspace / "keep.py").write_text("x = 1\n", encoding="utf-8")
     missing = workspace / "missing_file.py"
     missing.write_text("y = 2\n", encoding="utf-8")
-    indexer.index_workspace(workspace, include_kb=False, visibility="public")
+    indexer.index_workspace(workspace, visibility="public")
     missing.unlink()
 
     report = _detector(workspace, indexer).detect_drift()
@@ -132,7 +130,7 @@ def test_a_store_that_holds_no_point_of_the_project_makes_every_file_stale(
 ) -> None:
     workspace = _workspace(tmp_path)
     (workspace / "main.py").write_text("def hello(): pass\n", encoding="utf-8")
-    indexer.index_workspace(workspace, include_kb=False, visibility="public")
+    indexer.index_workspace(workspace, visibility="public")
     qdrant.collections["devops_rag"] = []
 
     report = _detector(workspace, indexer).detect_drift()
@@ -241,3 +239,65 @@ def test_drift_has_no_head_commit_when_git_runs_out_of_time(
     )
 
     assert report.current_head_commit is None
+
+
+def test_drift_checks_tree_only_with_no_kb_fields_or_qdrant_kb_scroll(
+    tmp_path: Path, indexer: WorkspaceIndexer, qdrant: Any, otlp: Any
+) -> None:
+    """Drift reads only the workspace tree, cache, and git head without devops-cli-kb (#8438)."""
+    from devops_cli.telemetry.instruments import RAG_DRIFT_DETECTED
+
+    workspace = _workspace(tmp_path)
+    (workspace / "app.py").write_text("def run(): return 1\n", encoding="utf-8")
+    qdrant.collections.clear()
+    indexer.index_workspace(workspace, visibility="public")
+    qdrant.calls.clear()
+    otlp.clear()
+
+    report = _detector(workspace, indexer).detect_drift(
+        last_indexed_commit="abc123", current_commit="abc123"
+    )
+
+    assert (
+        hasattr(report, "kb_drift"),
+        hasattr(report, "installed_kb_digest"),
+        hasattr(report, "recorded_kb_digest"),
+        report.drift_score,
+        report.git_commit_drift,
+        report.stale_files,
+        report.new_files,
+    ) == (False, False, False, 0.0, False, [], [])
+    assert not any(
+        call[0] == "scroll_points"
+        and (call[2].get("filter_payload") or {}).get("project_name") == "devops-cli-kb"
+        for call in qdrant.calls
+    )
+    assert [val for _attrs, val in otlp.points(RAG_DRIFT_DETECTED.name)] == [0.0]
+
+
+def test_an_unreachable_store_leaves_the_stale_files_to_the_cache_scan(
+    tmp_path: Path, indexer: WorkspaceIndexer, qdrant: Any
+) -> None:
+    workspace = _workspace(tmp_path)
+    (workspace / "main.py").write_text("def hello(): pass\n", encoding="utf-8")
+    indexer.index_workspace(workspace, visibility="public")
+    qdrant.collections["devops_rag"] = []
+    qdrant.refusing = True
+
+    report = _detector(workspace, indexer).detect_drift()
+
+    assert (report.stale_files, report.drift_score) == ([], 0.0)
+
+
+def test_an_indexer_without_a_liveness_probe_leaves_the_stale_files_to_the_cache_scan(
+    tmp_path: Path, indexer: WorkspaceIndexer, qdrant: Any
+) -> None:
+    workspace = _workspace(tmp_path)
+    (workspace / "main.py").write_text("def hello(): pass\n", encoding="utf-8")
+    indexer.index_workspace(workspace, visibility="public")
+    qdrant.collections["devops_rag"] = []
+    indexer.qdrant = object()  # type: ignore[assignment]
+
+    report = _detector(workspace, indexer).detect_drift()
+
+    assert (report.stale_files, report.drift_score) == ([], 0.0)

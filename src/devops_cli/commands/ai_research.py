@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated
 
 import typer
 import yaml
@@ -725,16 +725,6 @@ def model_cmd(
     _emit_mental_model(updated_model, format.lower())
 
 
-def _resolve_qdrant_client() -> Any | None:
-    """Safely resolve configured Qdrant client without failing if unconfigured or offline."""
-    try:
-        from devops_cli.ai.rag.indexer import resolve_qdrant_client
-
-        return resolve_qdrant_client()
-    except DevOpsCLIError, OSError, RuntimeError, ValueError:
-        return None
-
-
 def _emit_analogies_result(analogies: list[CrossDomainAnalogy], fmt: str) -> None:
     """Format and write analogy retrieval results to stdout."""
     clean_fmt = fmt.strip().lower()
@@ -830,8 +820,7 @@ def analogies_cmd(
         )
         return
 
-    qdrant = _resolve_qdrant_client()
-    retriever = AnalogicalPatternRetriever(qdrant=qdrant)
+    retriever = AnalogicalPatternRetriever()
     try:
         analogies = retriever.retrieve_analogies(
             query=query,

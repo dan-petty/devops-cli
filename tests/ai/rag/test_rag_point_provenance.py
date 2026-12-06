@@ -15,7 +15,6 @@ from devops_cli.ai import kb as kb_mod
 from devops_cli.ai.rag.indexer import WorkspaceIndexer
 from devops_cli.ai.rag.ingest import ingest_repository
 from devops_cli.ai.rag.retriever import SemanticRetriever
-from devops_cli.config.constants import CONST_RAG_KB_PROJECT
 from devops_cli.docs.inventory import document_class
 from tests.support.fakes.qdrant import FakeQdrantClient
 
@@ -227,14 +226,10 @@ def test_knowledge_base_indexed_only_from_tree_copy(
         embedder=embedder,
         cache_dir=tmp_path / ".cache",
     )
-    indexer.index_workspace(
-        tree_dir, project="owner/tree-repo", include_kb=True, visibility="public", force=True
-    )
-    kb_stats = indexer.index_knowledge_base(force=True)
+    indexer.index_workspace(tree_dir, project="owner/tree-repo", visibility="public", force=True)
 
-    assert kb_stats["indexed_files"] == 0
     docs_points = qdrant.collections.get("devops_rag", [])
     projects = {p["payload"]["project_name"] for p in docs_points}
     assert projects == {"owner/tree-repo"}
-    assert CONST_RAG_KB_PROJECT not in projects
+    assert "devops-cli-kb" not in projects
     assert len(docs_points) == 1

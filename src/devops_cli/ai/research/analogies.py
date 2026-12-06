@@ -9,16 +9,13 @@ from typing import Any
 
 from devops_cli.ai.research.models import CrossDomainAnalogy
 from devops_cli.config.constants import (
-    CONST_RAG_KB_PROJECT,
     CONST_STRUCTURAL_PATTERN_DEFINITIONS,
     CONST_STRUCTURAL_PATTERNS,
 )
 from devops_cli.config.defaults import (
     DEFAULT_AI_ANALOGIES_LIMIT,
     DEFAULT_AI_ANALOGIES_MIN_SCORE,
-    DEFAULT_RAG_DOCS_COLLECTION,
 )
-from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.output import Table
 
 logger = logging.getLogger(__name__)
@@ -254,28 +251,6 @@ def multi_vector_clustering(
     return analogies[:limit]
 
 
-def _fetch_kb_points_from_qdrant(
-    qdrant: Any,
-    collection_name: str = DEFAULT_RAG_DOCS_COLLECTION,
-    limit: int = 250,
-) -> list[dict[str, Any]]:
-    """Query existing Knowledge Base RAG collection points via Qdrant query seam."""
-    if not hasattr(qdrant, "scroll_points"):
-        return []
-    try:
-        points = qdrant.scroll_points(
-            collection_name,
-            filter_payload={"project_name": CONST_RAG_KB_PROJECT},
-            limit=limit,
-            with_payload=True,
-            with_vectors=True,
-        )
-        return points if isinstance(points, list) else []
-    except (DevOpsCLIError, OSError, RuntimeError, ValueError) as exc:
-        logger.debug("Failed querying Qdrant for KB points: %s", exc)
-        return []
-
-
 def _load_bundled_knowledge_base_nodes() -> list[dict[str, Any]]:
     """Fallback: load bundled Knowledge Base markdown articles when vector store is empty."""
     from devops_cli.ai.kb import list_knowledge_base_articles
@@ -300,16 +275,6 @@ def _load_bundled_knowledge_base_nodes() -> list[dict[str, Any]]:
 class AnalogicalPatternRetriever:
     """Surfaces cross-domain analogies via multi-vector topological clustering over the Knowledge Base."""
 
-    def __init__(
-        self,
-        qdrant: Any | None = None,
-        embedder: Any | None = None,
-        docs_collection: str = DEFAULT_RAG_DOCS_COLLECTION,
-    ) -> None:
-        self.qdrant = qdrant
-        self.embedder = embedder
-        self.docs_collection = docs_collection
-
     def retrieve_analogies(
         self,
         query: str | None = None,
@@ -320,22 +285,7 @@ class AnalogicalPatternRetriever:
         fixture_nodes: list[dict[str, Any]] | None = None,
     ) -> list[CrossDomainAnalogy]:
         """Retrieve cross-domain analogies matching pattern isomorphisms."""
-        if fixture_nodes is not None:
-            nodes = fixture_nodes
-        else:
-            qdrant_points = _fetch_kb_points_from_qdrant(self.qdrant, self.docs_collection)
-            if qdrant_points:
-                nodes = [
-                    {
-                        "file_path": pt.get("payload", {}).get("file_path", str(pt.get("id"))),
-                        "content": pt.get("payload", {}).get("content", ""),
-                        "category": pt.get("payload", {}).get("category", ""),
-                        "vector": pt.get("vector"),
-                    }
-                    for pt in qdrant_points
-                ]
-            else:
-                nodes = _load_bundled_knowledge_base_nodes()
+        nodes = fixture_nodes if fixture_nodes is not None else _load_bundled_knowledge_base_nodes()
 
         return multi_vector_clustering(
             nodes,

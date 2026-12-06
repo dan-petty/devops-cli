@@ -19,12 +19,8 @@ import pytest
 from devops_cli.ai.kb import knowledge_base_digest
 from devops_cli.ai.rag.drift import RAGDriftDetector
 from devops_cli.ai.rag.indexer import WorkspaceIndexer
-from devops_cli.ai.rag.kb_sync import (
-    ensure_knowledge_base_ready,
-    is_kb_rebuild_needed,
-)
+from devops_cli.ai.rag.kb_sync import ensure_knowledge_base_ready
 from devops_cli.ai.rag.qdrant import QdrantClientError, install_qdrant_client, reset_qdrant_client
-from devops_cli.config.constants import CONST_RAG_KB_PROJECT
 from devops_cli.config.defaults import DEFAULT_RAG_RESEARCH_COLLECTION
 from devops_cli.telemetry.instruments import RAG_POINTS
 from tests.support.fakes.qdrant import FakeQdrantClient
@@ -50,7 +46,7 @@ def test_knowledge_base_digest_is_deterministic(tmp_path: Path) -> None:
 
 
 def test_chunk_point_records_metadata(tmp_path: Path, qdrant: Any, embedder: Any) -> None:
-    """KB chunk points must record embedding_model, kb_digest, and indexed_at."""
+    """Chunk points record embedding_model and indexed_at without kb_digest."""
     indexer = WorkspaceIndexer(
         qdrant=cast(Any, qdrant), embedder=cast(Any, embedder), cache_dir=tmp_path / "cache"
     )
@@ -60,8 +56,9 @@ def test_chunk_point_records_metadata(tmp_path: Path, qdrant: Any, embedder: Any
 
     stats = indexer.index_workspace(
         tmp_path,
-        project=CONST_RAG_KB_PROJECT,
+        project="owner/sample-repo",
         force=True,
+        visibility="public",
     )
     assert stats["total_chunks"] > 0
 
@@ -71,37 +68,9 @@ def test_chunk_point_records_metadata(tmp_path: Path, qdrant: Any, embedder: Any
     assert (
         payload.get("project_name"),
         payload.get("embedding_model"),
-        bool(payload.get("kb_digest")),
+        "kb_digest" in payload,
         bool(payload.get("indexed_at")),
-    ) == (CONST_RAG_KB_PROJECT, embedder.model, True, True)
-
-
-def test_is_kb_rebuild_needed_empty_and_mismatch(qdrant: Any) -> None:
-    """Verify is_kb_rebuild_needed returns True when empty or when digest differs."""
-    qdrant.ensure_collection("devops_docs", vector_size=4)
-    installed_digest = "abc1234567890def"
-
-    # Empty collection -> needs rebuild
-    assert is_kb_rebuild_needed(qdrant, "devops_docs", installed_digest) is True
-
-    # Matching digest -> no rebuild needed
-    qdrant.upsert_points(
-        "devops_docs",
-        [
-            {
-                "id": "1",
-                "vector": [0.1] * 384,
-                "payload": {
-                    "project_name": CONST_RAG_KB_PROJECT,
-                    "kb_digest": installed_digest,
-                },
-            }
-        ],
-    )
-    assert is_kb_rebuild_needed(qdrant, "devops_docs", installed_digest) is False
-
-    # Differing digest -> needs rebuild
-    assert is_kb_rebuild_needed(qdrant, "devops_docs", "different_digest_999") is True
+    ) == ("owner/sample-repo", embedder.model, False, True)
 
 
 def test_ensure_knowledge_base_ready_rebuilds_and_emits_telemetry(
@@ -150,39 +119,10 @@ def test_rag_drift_detects_wiped_qdrant_collection_with_intact_cache(
     assert (wiped_report.drift_score > 0.0, "app.py" in wiped_report.stale_files) == (True, True)
 
 
-def test_rag_drift_detects_kb_digest_drift(tmp_path: Path, qdrant: Any, embedder: Any) -> None:
-    """Verify that rag drift flags kb_drift when recorded digest differs from installed digest."""
-    qdrant.upsert_points(
-        "devops_rag",
-        [
-            {
-                "id": "1",
-                "vector": [0.1] * 4,
-                "payload": {
-                    "project_name": CONST_RAG_KB_PROJECT,
-                    "kb_digest": "outdated_digest_123",
-                },
-            }
-        ],
-    )
-    indexer = WorkspaceIndexer(
-        qdrant=cast(Any, qdrant), embedder=cast(Any, embedder), cache_dir=tmp_path / "cache"
-    )
-    detector = RAGDriftDetector(root_dir=tmp_path, indexer=indexer, cache_dir=tmp_path / "cache")
-
-    report = detector.detect_drift()
-
-    assert (
-        report.kb_drift,
-        report.installed_kb_digest,
-        report.recorded_kb_digest,
-    ) == (True, knowledge_base_digest(), "outdated_digest_123")
-
-
 def test_rag_status_table_displays_collection_metadata(
     cli: Any, qdrant: Any, embedder: Any, config: Any
 ) -> None:
-    """Verify rag status displays points, embedding model, dimension, KB digest, and last index time."""
+    """Verify rag status displays points, embedding model, dimension, and last index time."""
     config(qdrant={"url": "http://example.com:6333"})
     qdrant.ensure_collection("devops_docs", vector_size=384)
     qdrant.vector_sizes["devops_docs"] = 384
@@ -192,8 +132,6 @@ def test_rag_status_table_displays_collection_metadata(
         "payload": {
             "embedding_model": "bge-small-en-v1.5",
             "indexed_at": "2026-10-11T12:00:00Z",
-            "kb_digest": "abcdef0123456789fedcba9876543210",
-            "project_name": CONST_RAG_KB_PROJECT,
         },
     }
     qdrant.collections["devops_docs"] = [
@@ -209,20 +147,17 @@ def test_rag_status_table_displays_collection_metadata(
     assert "100" in output
     assert "bge-small-en-v1.5" in output
     assert "384" in output
-    assert "abcdef0123456789" in output
     assert "2026-10-11 12:00:00" in output
 
 
 def _docs_point(point_id: str, indexed_at: str) -> dict[str, Any]:
-    """A KB point of `devops_docs` that an index run wrote at `indexed_at`."""
+    """A point of `devops_docs` that an index run wrote at `indexed_at`."""
     return {
         "id": point_id,
         "vector": [0.1] * 4,
         "payload": {
             "embedding_model": "bge-small-en-v1.5",
             "indexed_at": indexed_at,
-            "kb_digest": "abcdef0123456789fedcba9876543210",
-            "project_name": CONST_RAG_KB_PROJECT,
         },
     }
 
@@ -251,7 +186,6 @@ def test_rag_status_shows_the_time_of_the_newest_point(
             "2",
             "bge-small-en-v1.5",
             "4",
-            "abcdef0123456789",
             "2026-11-22",
             "14:31:05",
             "ok",
@@ -283,7 +217,7 @@ def test_rag_status_shows_no_index_time_when_qdrant_refuses_the_order(
 
     assert (result.exit_code, _collection_row(result.output, "devops_docs")) == (
         0,
-        ["devops_docs", "1", "bge-small-en-v1.5", "4", "abcdef0123456789", "—", "ok"],
+        ["devops_docs", "1", "bge-small-en-v1.5", "4", "—", "ok"],
     )
 
 
