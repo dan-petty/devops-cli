@@ -133,3 +133,61 @@ tests:
       - eval_time: 15m
         alertname: RoadmapServiceWebhookDeliveriesFailed
         exp_alerts: []
+
+  # RoadmapServiceWebhookEventMissing (#8441). Fires when no non-rejected `issues` delivery
+  # arrives in 6 hours or when no matching `issues` series exists.
+  - name: Six hours of only check_suite deliveries fire RoadmapServiceWebhookEventMissing
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_webhook_deliveries_total{job="roadmap-service", provider="github", event="issues", outcome="accepted"}'
+        values: '0x366'
+      - series: 'devops_cli_service_webhook_deliveries_total{job="roadmap-service", provider="github", event="issues", outcome="rejected"}'
+        values: '0+1x366'
+      - series: 'devops_cli_service_webhook_deliveries_total{job="roadmap-service", provider="github", event="check_suite", outcome="accepted"}'
+        values: '0+1x366'
+    alert_rule_test:
+      - eval_time: 365m
+        alertname: RoadmapServiceWebhookEventMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "The roadmap Service got no issues webhook delivery in the last 6 hours"
+              description: "No issues webhook delivery with an outcome other than rejected reached the roadmap Service in the last 6 hours, or no matching series exists. Check the event subscriptions of the GitHub App (#7944) and check the /metrics scrape of the Service (docs/CLUSTER.md, Roadmap service)."
+
+  - name: A missing non-rejected issues series fires RoadmapServiceWebhookEventMissing
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_webhook_deliveries_total{job="roadmap-service", provider="github", event="check_suite", outcome="accepted"}'
+        values: '0+1x366'
+    alert_rule_test:
+      - eval_time: 365m
+        alertname: RoadmapServiceWebhookEventMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: roadmap-service
+              event: issues
+            exp_annotations:
+              summary: "The roadmap Service got no issues webhook delivery in the last 6 hours"
+              description: "No issues webhook delivery with an outcome other than rejected reached the roadmap Service in the last 6 hours, or no matching series exists. Check the event subscriptions of the GitHub App (#7944) and check the /metrics scrape of the Service (docs/CLUSTER.md, Roadmap service)."
+
+  - name: One issues delivery each hour keeps RoadmapServiceWebhookEventMissing quiet
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_webhook_deliveries_total{job="roadmap-service", provider="github", event="issues", outcome="accepted"}'
+        values: '0x60 1x60 2x60 3x60 4x60 5x66'
+    alert_rule_test:
+      - eval_time: 365m
+        alertname: RoadmapServiceWebhookEventMissing
+        exp_alerts: []
+
+  - name: A counter reset 1 hour before evaluation keeps RoadmapServiceWebhookEventMissing quiet
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_webhook_deliveries_total{job="roadmap-service", provider="github", event="issues", outcome="accepted"}'
+        values: '1+1x299 0x66'
+    alert_rule_test:
+      - eval_time: 365m
+        alertname: RoadmapServiceWebhookEventMissing
+        exp_alerts: []

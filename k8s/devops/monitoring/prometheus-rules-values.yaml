@@ -317,6 +317,20 @@ serverFiles:
             annotations:
               summary: 'GitHub could not deliver {{ printf "%.0f" $value }} webhook deliveries of {{ $labels.repo }} since the last read'
               description: "More than 5 deliveries of the hooks of {{ $labels.repo }} got no 2xx answer since the last read of the metrics row, as GitHub records them. GitHub does not send a failed delivery again. A 403 with the header Server: cloudflare comes from the Cloudflare edge, which RoadmapServiceWebhooksRejected cannot see. Read the failed deliveries of each hook (docs/CLUSTER.md, Roadmap service)."
+          # Missing subscribed events on the GitHub App or a stopped /metrics scrape (#8441).
+          # The route initializes each event/outcome label set at zero (#3495), so increase()
+          # catches a flat zero series while preserving pre-restart increases across resets, and
+          # absent() catches a missing series.
+          - alert: RoadmapServiceWebhookEventMissing
+            expr: >-
+              sum(increase(devops_cli_service_webhook_deliveries_total{job="roadmap-service", event="issues", outcome!="rejected"}[6h])) == 0
+              or absent(devops_cli_service_webhook_deliveries_total{job="roadmap-service", event="issues", outcome!="rejected"})
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: "The roadmap Service got no issues webhook delivery in the last 6 hours"
+              description: "No issues webhook delivery with an outcome other than rejected reached the roadmap Service in the last 6 hours, or no matching series exists. Check the event subscriptions of the GitHub App (#7944) and check the /metrics scrape of the Service (docs/CLUSTER.md, Roadmap service)."
       # What the roadmap Service writes, the deliveries of its own writes, and its web search
       # (#2475): a burst of comments or label writes, an echo loop with another bot or workflow,
       # and a search provider that refuses for want of credits or at its rate limit. Each count of the last hour
