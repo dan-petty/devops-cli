@@ -19,9 +19,6 @@ The `base` value contains the baseline tools of the job.
 
 A holder is one tool list of a host:
 
-- `stage`: the nine read-only tools that inspect the staged commit.
-- `stage-extended`: the stage base tools plus GitHub issue reads and references.
-- `stage-research`: the extended tools plus web search.
 - `planning`: the MCP tools of the planning role.
 - `implementation`: the MCP tools of the implementation role.
 - `review`: the MCP tools of the review role.

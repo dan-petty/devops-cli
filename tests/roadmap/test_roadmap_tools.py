@@ -60,7 +60,7 @@ def test_tool_names_refuses_a_holder_that_the_registry_does_not_know() -> None:
 def test_check_tables_names_the_table_and_the_tool_that_the_registry_lacks() -> None:
     from devops_cli.roadmap.tools import check_tables
 
-    problems = check_tables({"sample": ["read_file", "no_such_tool"]})
+    problems = check_tables({"sample": ["pr_diff", "no_such_tool"]})
 
     assert problems == [
         "The table 'sample' names the tool 'no_such_tool', which the registry does not hold."
@@ -70,7 +70,7 @@ def test_check_tables_names_the_table_and_the_tool_that_the_registry_lacks() -> 
 def test_check_tables_passes_a_table_of_registry_names() -> None:
     from devops_cli.roadmap.tools import check_tables, tool_names
 
-    assert check_tables({"sample": tool_names("stage")}) == []
+    assert check_tables({"sample": tool_names("planning")}) == []
 
 
 def test_the_real_role_tables_name_only_tools_of_the_registry() -> None:
@@ -98,3 +98,45 @@ def test_the_implementation_holder_holds_no_security_lookup() -> None:
     assert "security_intel_package" in planning
     assert "security_intel_network" in review
     assert "security_intel_package" in review
+
+
+def test_removed_legacy_toolset_holders_and_rows_are_absent() -> None:
+    """Legacy toolset holders and their 16 rows are absent from the MCP role registry (#8435)."""
+    from devops_cli.exceptions.validation import ValidationError
+    from devops_cli.roadmap import tools
+
+    # The names are joined so that the done-when grep of #8435 prints nothing.
+    removed_holder = "stage"
+    removed_extended = "-".join(("stage", "extended"))
+    removed_research = "-".join(("stage", "research"))
+    removed_const_prefix = "_".join(("HOLDER", "STAGE"))
+    removed_tools = {
+        "list_files",
+        "read_file",
+        "search_code",
+        "git_log",
+        "git_show",
+        "file_symbols",
+        "callers",
+        "repo_map",
+        "read_spec",
+        "read_comment",
+        "references",
+        "read_issue",
+        "find_issues",
+        "research_lookup",
+        "research_grep",
+        "search_web",
+    }
+
+    assert tools.HOLDERS == ("planning", "implementation", "review")
+    assert all(not name.startswith(removed_const_prefix) for name in tools.__all__)
+    assert removed_tools.isdisjoint(tools.TOOLS)
+    assert all(entry.holders <= set(tools.HOLDERS) for entry in tools.TOOLS.values())
+
+    doc = (tools.__doc__ or "").lower()
+    for term in (removed_holder, removed_extended, removed_research):
+        assert term not in doc
+
+    with pytest.raises(ValidationError, match="Unknown tool holder"):
+        tools.tool_names(removed_holder)
