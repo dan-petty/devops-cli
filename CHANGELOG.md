@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.304.3](https://github.com/dan-petty/devops-cli/compare/v0.304.2...v0.304.3) (2026-12-06)
+
+
+### Bug Fixes
+
+* **deps:** group opentelemetry with logfire and skip 1.46 ([#8845](https://github.com/dan-petty/devops-cli/issues/8845)) ([ed435b2](https://github.com/dan-petty/devops-cli/commit/ed435b239548ac1d025890bc80445cdb591f2b35))
+
 ## [0.304.2](https://github.com/dan-petty/devops-cli/compare/v0.304.1...v0.304.2) (2026-12-06)
 
 
