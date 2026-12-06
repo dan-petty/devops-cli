@@ -711,7 +711,7 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
         stack="devops",
         entries=(
             # The GitHub App's private key: a pod whose environment holds it acts as the App
-            # (ADR 0015). A person stores it with `devops config set --from-file`.
+            # (ADR 0059). A person stores it with `devops config set --from-file`.
             SecretEntry(
                 CONST_GITHUB_APP_PRIVATE_KEY_ENV,
                 KeyringSource.for_credential("service.github_app.private_key", multi_line=True),

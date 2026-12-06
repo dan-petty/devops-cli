@@ -301,7 +301,7 @@ def _validate_subprocess_cwd(cwd: Path | str | None) -> None:
 # permission set that it asks for: empty until a lookup finds a token. gh's token is kept for the
 # life of the process, under the key None. A GitHub App's installation token keeps when it
 # expires, and the next call after it comes within DEFAULT_GITHUB_APP_TOKEN_RENEW_SECONDS of that
-# time mints a new one (ADR 0015). Each phase scope keeps its own token, so the lanes of the
+# time mints a new one (ADR 0059). Each phase scope keeps its own token, so the lanes of the
 # Service, which are threads with their own scopes, mint no token when another lane changes its
 # scope (#7785). A lookup that finds none is not kept, so the next gh call looks again (#6671). A
 # git child of a person keeps that failed lookup (`_git_lookup_failed`), so a process with no login
