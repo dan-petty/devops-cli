@@ -29,10 +29,6 @@ if TYPE_CHECKING:
     from devops_cli.ai.review.pipeline import (
         ReviewPipelineOrchestrator,
     )
-    from devops_cli.ai.review.pool import (
-        ReviewWorkerPool,
-        TokenBucketRateLimiter,
-    )
     from devops_cli.ai.review.review_environment import (
         validate_criteria_command,
     )
@@ -73,9 +69,7 @@ __all__ = [
     "ReviewResult",
     "ReviewSessionPayload",
     "ReviewStageFlags",
-    "ReviewWorkerPool",
     "SavedFinding",
-    "TokenBucketRateLimiter",
     "VerificationCriterion",
     "VerifiedBy",
     "apply_verdict",
@@ -109,9 +103,7 @@ _ATTR_MAP: dict[str, tuple[str, str]] = {
     "ReviewResult": ("devops_cli.ai.review_schema", "ReviewResult"),
     "ReviewSessionPayload": ("devops_cli.ai.review_schema", "ReviewSessionPayload"),
     "ReviewStageFlags": ("devops_cli.ai.review.flags", "ReviewStageFlags"),
-    "ReviewWorkerPool": ("devops_cli.ai.review.pool", "ReviewWorkerPool"),
     "SavedFinding": ("devops_cli.ai.review_schema", "SavedFinding"),
-    "TokenBucketRateLimiter": ("devops_cli.ai.review.pool", "TokenBucketRateLimiter"),
     "VerificationCriterion": ("devops_cli.ai.review_schema", "VerificationCriterion"),
     "VerifiedBy": ("devops_cli.ai.review.verdicts", "VerifiedBy"),
     "apply_verdict": ("devops_cli.ai.review.verdicts", "apply_verdict"),

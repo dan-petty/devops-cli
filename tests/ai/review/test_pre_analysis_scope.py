@@ -7,7 +7,6 @@ of the rate limit for model calls.
 
 from __future__ import annotations
 
-import asyncio
 from pathlib import Path
 from typing import Literal
 
@@ -15,7 +14,6 @@ import pytest
 
 from devops_cli.ai.analyze import load_cached_analysis, save_analysis_metadata
 from devops_cli.ai.review.pipeline import ReviewPipelineOrchestrator
-from devops_cli.config.defaults import DEFAULT_REVIEW_RATE_CAPACITY
 
 _REVIEWED = ["src/app.py", "src/util.py"]
 
@@ -80,30 +78,6 @@ def test_pre_analysis_says_how_many_files_it_analyzed_and_how_many_it_reused(
         ["✓ Pre-analysis metadata for 2 file(s): 2 analyzed, 0 reused from the cache"],
         ["✓ Pre-analysis metadata for 2 file(s): 0 analyzed, 2 reused from the cache"],
     )
-
-
-def test_pre_analysis_does_not_wait_for_the_model_call_rate_limit(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Verify pre-analysis of more files than the model-call rate limit lets start at once
-    analyzes all of them and never waits. The limiter waits through `asyncio.sleep`, which the
-    `clock` fixture leaves to the event loop, so this spy records each wait and then waits."""
-    files = int(DEFAULT_REVIEW_RATE_CAPACITY) + 5
-    root = _project(tmp_path / "app", modules=files)
-    reviewed = sorted(str(path.relative_to(root)) for path in (root / "src").glob("*.py"))
-    waits: list[float] = []
-    real_sleep = asyncio.sleep
-
-    async def recording_sleep(delay: float, result: object = None) -> object:
-        if delay > 0:
-            waits.append(delay)
-        return await real_sleep(delay, result)
-
-    monkeypatch.setattr(asyncio, "sleep", recording_sleep)
-
-    returned = _pre_analysis(root, reviewed)
-
-    assert (len(returned), waits) == (files, [])
 
 
 @pytest.mark.parametrize(

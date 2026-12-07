@@ -121,27 +121,6 @@ class HarnessValidationError(DevOpsCLIError, ValueError):
         super().__init__(message, exit_code=exit_code, details=err_details)
 
 
-class ReviewPoolError(DevOpsCLIError, RuntimeError):
-    """Raised when an error occurs during parallel review worker pool execution."""
-
-    error_code = "REVIEW_POOL_ERROR"
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        errors: list[Exception] | None = None,
-        exit_code: int | None = None,
-        details: dict[str, Any] | None = None,
-    ) -> None:
-        err_details = details or {}
-        if errors:
-            err_details["error_count"] = len(errors)
-            err_details["errors"] = [str(e) for e in errors]
-        super().__init__(message, exit_code=exit_code, details=err_details)
-        self.errors = errors or []
-
-
 class ReviewSessionExistsError(DevOpsCLIError):
     """Raised when a review is published under the name of a session that is already published."""
 
@@ -310,7 +289,6 @@ __all__ = [
     "ModelRetry",
     "PageTextError",
     "RagIngestError",
-    "ReviewPoolError",
     "ReviewScannerMissingError",
     "SearchFailed",
     "SearchQueryRefused",

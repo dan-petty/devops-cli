@@ -5697,7 +5697,7 @@
         },
         "parallel": {
           "default": true,
-          "description": "Execute multi-file review stages concurrently using async worker pool.",
+          "description": "Execute multi-file review stages concurrently.",
           "type": "boolean"
         },
         "pre_analysis_only": {
@@ -5941,7 +5941,7 @@
         },
         "parallel": {
           "default": true,
-          "description": "Execute multi-file review stages concurrently using async worker pool.",
+          "description": "Execute multi-file review stages concurrently.",
           "type": "boolean"
         },
         "pattern": {
@@ -6079,7 +6079,7 @@
         },
         "parallel": {
           "default": true,
-          "description": "Execute multi-file review stages concurrently using async worker pool.",
+          "description": "Execute multi-file review stages concurrently.",
           "type": "boolean"
         },
         "post_comment": {

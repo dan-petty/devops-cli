@@ -37,7 +37,6 @@ from devops_cli.ai.review.ast_imports import (
     extract_imports_from_source,
     group_imports_by_package,
 )
-from devops_cli.ai.review.pool import ReviewWorkerPool
 from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.commands import BIN_RUFF
 from devops_cli.config.constants import (
@@ -72,6 +71,7 @@ from devops_cli.review.fingerprint import extract_enclosing_symbol
 from devops_cli.review.rules_pack import discover_pack_rules
 from devops_cli.review.state import FindingState
 from devops_cli.security.sanitizer import mask_secrets
+from devops_cli.telemetry import ContextPropagatingThreadPoolExecutor
 
 GroupKind = Literal["region", "kubernetes", "advisory"]
 RelationKind = Literal["caller", "callee", "same-symbol", "same-rule", "same-root-cause"]
@@ -1555,21 +1555,30 @@ def run_group_analysis(
 
     if llm_client is not None and jobs:
         system_prompt = load_task_prompt(CONST_ANALYSIS_PROMPT_FILENAME)
-        pool = ReviewWorkerPool.create(concurrency=capped_concurrency)
-        outcomes = pool.run_sync_all(
-            lambda job: _execute_single_group_job(
-                job,
-                llm_client=llm_client,
-                system_prompt=system_prompt,
-                sampling=eff_sampling,
-                admitted_ids=admitted_ids,
-                file_contents=contents,
-                python_block_checker=python_block_checker,
-                correlation_table=correlation_table,
-            ),
-            jobs,
-            return_exceptions=True,
+        run_job = functools.partial(
+            _execute_single_group_job,
+            llm_client=llm_client,
+            system_prompt=system_prompt,
+            sampling=eff_sampling,
+            admitted_ids=admitted_ids,
+            file_contents=contents,
+            python_block_checker=python_block_checker,
+            correlation_table=correlation_table,
         )
+        pool = ContextPropagatingThreadPoolExecutor(
+            max_workers=min(len(jobs), capped_concurrency),
+            thread_name_prefix="review-group",
+        )
+        try:
+            futures = [pool.submit(run_job, job) for job in jobs]
+            outcomes: list[Any] = []
+            for future in futures:
+                try:
+                    outcomes.append(future.result())
+                except Exception as exc:  # noqa: BLE001
+                    outcomes.append(exc)
+        finally:
+            pool.shutdown(wait=True, cancel_futures=True)
         records, rejections, dispatched, replayed, failed = _process_group_job_outcomes(
             jobs, outcomes, eff_sampling
         )
