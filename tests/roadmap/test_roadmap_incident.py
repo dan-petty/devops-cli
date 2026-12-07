@@ -325,7 +325,7 @@ def test_critical_alert_and_node_not_ready_open_one_incident_issue(web: WebFake)
         burn_rate="",
         events="",
         minutes_ago=45,
-        extra_labels={"node": "hawk", "namespace": "kube-system"},
+        extra_labels={"node": "worker-1", "namespace": "kube-system"},
     )
     _setup_alertmanager(web, [alert])
     _setup_github_base(web)
@@ -335,7 +335,7 @@ def test_critical_alert_and_node_not_ready_open_one_incident_issue(web: WebFake)
     created = _created_issues(web)
     assert result.opened == [501]
     assert "NodeNotReady" in created[0]["title"]
-    assert "hawk" in created[0]["body"]
+    assert "worker-1" in created[0]["body"]
 
 
 def test_red_required_check_on_main_opens_one_incident_issue(web: WebFake) -> None:

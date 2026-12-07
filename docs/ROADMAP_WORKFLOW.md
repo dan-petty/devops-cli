@@ -395,7 +395,6 @@ A rule with no row applies as the guideline says.
 | AW-J3 | [CONTEXT.md](../CONTEXT.md), Roadmap step |
 | AW-J4 | [ARCHITECTURE.md](../ARCHITECTURE.md#6-sre-reliability-observability--quality-gates), section 6 (Nested Time Limits) |
 | AW-J5 | [CONTEXT.md](../CONTEXT.md), Branch run. #5533 adds more branch runs and a judge. |
-| AW-J6 | A change of a plan step or a fix step runs first on the recorded heads of real plan pull requests of the Service (`tests/fixtures/roadmap/plan_heads/`) |
 | AW-M1 to AW-M3 | [The success of the roadmap jobs](roadmap/job-success.md) |
 | AW-M4 | #5494: the funnel of each item cohort |
 | AW-T1 to AW-T4 | The settings `roadmap.implement.*` and `roadmap.stage.*` ([docs/CONFIGURATION.md](CONFIGURATION.md)). A trial record goes in a comment on the grade issue that `devops roadmap step grade-check` opens for the job (#5173), or on tracker #5164 when no grade issue is open. |
