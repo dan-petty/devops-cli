@@ -5666,6 +5666,25 @@ class GhMetricsMessages:
 
 
 @dataclass(frozen=True)
+class GhAppSuspensionMessages:
+    """Messages of `devops gh app-suspend` and `devops gh app-unsuspend` (#9004)."""
+
+    suspended: str = (
+        "Suspended GitHub App {login} for owner {owner} (installation {installation_id})."
+    )
+    unsuspended: str = (
+        "Unsuspended GitHub App {login} for owner {owner} (installation {installation_id})."
+    )
+    plan_suspend_title: str = "Plan for suspending GitHub App {login}"
+    plan_unsuspend_title: str = "Plan for unsuspending GitHub App {login}"
+    plan_signed: str = "Each request carries a JWT of App {app_id}, which {key} signs."
+    not_found: str = (
+        "Could not {action} GitHub App {login} for owner {owner} "
+        "(installation {installation_id}): HTTP 404."
+    )
+
+
+@dataclass(frozen=True)
 class GhAppTokenMessages:
     """Messages of `devops gh app-token` (#4897)."""
 
@@ -5897,6 +5916,7 @@ class LanguageCatalog:
     roadmap: RoadmapMessages = field(default_factory=RoadmapMessages)
     project: ProjectMessages = field(default_factory=ProjectMessages)
     gh_metrics: GhMetricsMessages = field(default_factory=GhMetricsMessages)
+    gh_app_suspension: GhAppSuspensionMessages = field(default_factory=GhAppSuspensionMessages)
     gh_app_token: GhAppTokenMessages = field(default_factory=GhAppTokenMessages)
     gh_secret: GhSecretMessages = field(default_factory=GhSecretMessages)
 

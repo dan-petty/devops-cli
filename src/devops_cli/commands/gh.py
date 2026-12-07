@@ -2138,6 +2138,53 @@ def app_token_cmd(
     )
 
 
+def _run_app_suspension(*, owner: str | None, dry_run: bool, suspend: bool) -> None:
+    """Plan or run `app-suspend` / `app-unsuspend` against configured Service App installations."""
+    from devops_cli.github.app_suspension import app_suspension_plan, suspend_service_app
+
+    if dry_run or is_dry_run():
+        title, planned, notes = app_suspension_plan(owner=owner, suspend=suspend)
+        render_request_plan(title, planned, notes)
+        return
+    texts = MESSAGES.gh_app_suspension
+    template = texts.suspended if suspend else texts.unsuspended
+    for entry in suspend_service_app(owner=owner, suspend=suspend):
+        print_success(
+            template.format(
+                login=entry.login,
+                owner=entry.owner,
+                installation_id=entry.installation_id,
+            ),
+            safe=True,
+        )
+
+
+@app.command("app-suspend", help=HELP.gh.app_suspend)
+@dry_run_class("request-plan")
+def app_suspend_cmd(
+    owner: Annotated[str | None, typer.Option("--owner", help=HELP.gh.app_suspend_owner)] = None,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help=HELP.options.dry_run),
+    ] = False,
+) -> None:
+    """Suspend configured Service GitHub App installations (#9004)."""
+    _run_app_suspension(owner=owner, dry_run=dry_run, suspend=True)
+
+
+@app.command("app-unsuspend", help=HELP.gh.app_unsuspend)
+@dry_run_class("request-plan")
+def app_unsuspend_cmd(
+    owner: Annotated[str | None, typer.Option("--owner", help=HELP.gh.app_suspend_owner)] = None,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help=HELP.options.dry_run),
+    ] = False,
+) -> None:
+    """Unsuspend configured Service GitHub App installations (#9004)."""
+    _run_app_suspension(owner=owner, dry_run=dry_run, suspend=False)
+
+
 # =============================================================================
 # Secrets Subcommands
 # =============================================================================

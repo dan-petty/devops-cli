@@ -1485,6 +1485,17 @@ class GHCommandHelp:
     app_token_write: str = (
         "The file that gets the token. The command replaces it, and the new file has mode 0600."
     )
+    app_suspend: str = (
+        "Suspend the Service GitHub App installations using an App JWT from "
+        "service.github_app.private_key. Prints the owner and installation ID only."
+    )
+    app_unsuspend: str = (
+        "Unsuspend the Service GitHub App installations using an App JWT from "
+        "service.github_app.private_key. Prints the owner and installation ID only."
+    )
+    app_suspend_owner: str = (
+        "GitHub owner login from service.github_app.installation_ids to target."
+    )
     secret_app: str = (
         "Seal GitHub Actions secrets into a repository or one of its environments, "
         "and list the repository secrets."
