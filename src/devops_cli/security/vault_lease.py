@@ -37,8 +37,6 @@ logger = logging.getLogger(__name__)
 
 # The Vault path a lease was issued for when its caller names none.
 _NO_VAULT_PATH = ""
-# The Vault path of a token login, the auth backend behind an authentication lease.
-_VAULT_AUTH_LOGIN_PATH = "auth/token"
 
 
 def _post(

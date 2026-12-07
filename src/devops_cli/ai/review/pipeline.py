@@ -697,11 +697,6 @@ def _scan_lockfiles(
     return []
 
 
-_VERSION_RANGE_MARKERS = (">", "<", "~", "^", "!=", "*", ",", "|", " - ")
-# An npm-style wildcard component: 1.x, 2.X.0
-_VERSION_WILDCARD = re.compile(r"(?:^|\.)[xX](?:\.|$)")
-
-
 def _build_vulnerability_finding(
     fpath: str,
     dep: DependencySpec,

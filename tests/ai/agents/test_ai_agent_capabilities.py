@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -70,35 +69,6 @@ def test_abstract_custom_toolset() -> None:
     assert ts.get_instructions() == ["Query metrics using the metric_ prefix tools."]
 
 
-def test_embedding_cost_of_a_local_model_is_zero_whatever_its_custom_price(tmp_path: Path) -> None:
-    """A local embedding model costs nothing, also when a custom price names it, because its
-    tokens count in local savings (#1631)."""
-    from datetime import UTC, datetime
-
-    from pydantic_ai.usage import RequestUsage
-
-    from devops_cli.ai.rag.embeddings import EmbeddingCost, EmbeddingResult
-    from devops_cli.ai.spend.pricing import get_pricing_registry
-
-    pricing = get_pricing_registry(data_dir=tmp_path)
-    result = EmbeddingResult(
-        embeddings=[[0.1, 0.2]],
-        inputs=["test text"],
-        model_name="local-embed",
-        provider_name="ollama",
-        usage=RequestUsage(input_tokens=100_000),
-        timestamp=datetime(2026, 10, 11, 12, 0, 0, tzinfo=UTC),
-    )
-    unpriced_cost = result.cost()
-    pricing.set_custom_pricing("local-embed", 1.5, 0.0)
-    custom_priced_cost = result.cost()
-
-    assert (unpriced_cost, custom_priced_cost) == (
-        EmbeddingCost(total_price=0.0),
-        EmbeddingCost(total_price=0.0),
-    )
-
-
 def test_agent_override_swaps_the_model(model_fake: ModelFake) -> None:
     """`Agent.override` answers from the given model for its block."""
     from pydantic_ai import Agent
@@ -110,18 +80,3 @@ def test_agent_override_swaps_the_model(model_fake: ModelFake) -> None:
     with agent.override(model=model_fake):
         res = agent.run_sync("What is the k8s status?")
     assert res.output == "Mocked Agent Response"
-
-
-def test_embedding_result_invalid_index_type_and_empty_first() -> None:
-    """`EmbeddingResult` raises `ValidationTypeError` on invalid index type and `ValidationError` on empty `.first()` (#1877)."""
-    from devops_cli.ai.rag.embeddings import EmbeddingResult
-    from devops_cli.exceptions.validation import ValidationError as DevOpsValidationError
-    from devops_cli.exceptions.validation import ValidationTypeError
-
-    empty = EmbeddingResult(
-        embeddings=[], inputs=[], model_name="local-embed", provider_name="ollama"
-    )
-    with pytest.raises(ValidationTypeError, match="integers or strings"):
-        _ = empty[1.5]  # type: ignore[index]
-    with pytest.raises(DevOpsValidationError, match="no vectors"):
-        empty.first()

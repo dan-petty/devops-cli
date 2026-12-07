@@ -696,9 +696,6 @@ DEFAULT_CHAT_INVARIANTS: tuple[str, ...] = (
     "Never lower, relax, bypass, or disable a security standard, quality threshold, or compliance check unless explicitly instructed by the user.",
     "Never push with --no-verify or before the pre-push hook passes. Never commit or push directly to main.",
 )
-DEFAULT_EMBEDDING_PROVIDER_NAME: str = "devops-cli"
-DEFAULT_EMBEDDING_INPUT_TYPE: Literal["query", "document"] = "query"
-DEFAULT_EMBEDDING_CURRENCY: str = "USD"
 
 # ── Valkey Defaults ─────────────────────────────────────────────────────────
 DEFAULT_VALKEY_TIMEOUT_SECONDS: float = 2.0

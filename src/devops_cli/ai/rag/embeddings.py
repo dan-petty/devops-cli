@@ -12,7 +12,6 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import as_completed
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
 from http import HTTPStatus
@@ -20,7 +19,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, runtime_checkab
 
 import httpx2
 from cachetools import LRUCache
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 from pydantic_ai.embeddings import (
     EmbeddingModel,
     EmbeddingSettings,
@@ -47,9 +46,6 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.defaults import (
     DEFAULT_DRY_RUN_EMBEDDING_DIMENSION,
-    DEFAULT_EMBEDDING_CURRENCY,
-    DEFAULT_EMBEDDING_INPUT_TYPE,
-    DEFAULT_EMBEDDING_PROVIDER_NAME,
     DEFAULT_MAX_RETRIES,
     DEFAULT_OLLAMA_CLUSTER_URL,
     DEFAULT_RAG_EMBEDDING_BACKOFF_BASE_SECONDS,
@@ -68,8 +64,6 @@ from devops_cli.config.settings import AIConfig, setting_default
 from devops_cli.core import clock
 from devops_cli.exceptions.base import DevOpsCLIError
 from devops_cli.exceptions.config import ConfigurationError
-from devops_cli.exceptions.validation import ValidationError as DevOpsValidationError
-from devops_cli.exceptions.validation import ValidationTypeError
 from devops_cli.http.egress import configured_level
 from devops_cli.http.entry import http_client
 from devops_cli.lang import ERRORS
@@ -1429,115 +1423,3 @@ class OllamaEmbeddingModel(EmbeddingModel):
             timestamp=datetime.now(UTC),
             usage=RequestUsage(input_tokens=input_tokens),
         )
-
-
-class EmbeddingCost(BaseModel):
-    """Cost breakdown for an embedding generation request."""
-
-    total_price: float = 0.0
-    currency: str = DEFAULT_EMBEDDING_CURRENCY
-
-
-@dataclass
-class EmbeddingResult(PydanticEmbeddingResult):
-    """Result container for generated vector embeddings, extending Pydantic AI EmbeddingResult."""
-
-    def __init__(
-        self,
-        embeddings: Sequence[Sequence[float]],
-        *,
-        inputs: Sequence[str] | None = None,
-        texts: Sequence[str] | None = None,
-        input_type: Literal["query", "document"] = DEFAULT_EMBEDDING_INPUT_TYPE,
-        model_name: str | None = None,
-        model: str | None = None,
-        provider_name: str = DEFAULT_EMBEDDING_PROVIDER_NAME,
-        timestamp: datetime | None = None,
-        usage: RequestUsage | None = None,
-        provider_details: dict[str, Any] | None = None,
-        provider_response_id: str | None = None,
-    ) -> None:
-        resolved_inputs = inputs if inputs is not None else (texts or [])
-        resolved_model = model_name if model_name is not None else (model or "")
-        super().__init__(
-            embeddings,
-            inputs=resolved_inputs,
-            input_type=input_type,
-            model_name=resolved_model,
-            provider_name=provider_name,
-            timestamp=timestamp or datetime.now(UTC),
-            usage=usage or RequestUsage(),
-            provider_details=provider_details,
-            provider_response_id=provider_response_id,
-        )
-
-    def __len__(self) -> int:
-        return len(self.embeddings)
-
-    @property
-    def texts(self) -> Sequence[str]:
-        """Convenience property referencing input texts."""
-        return self.inputs
-
-    @property
-    def model(self) -> str:
-        """Convenience property referencing model name."""
-        return self.model_name
-
-    @property
-    def count(self) -> int:
-        return len(self.embeddings)
-
-    @property
-    def dimension(self) -> int:
-        return len(self.embeddings[0]) if self.embeddings else 0
-
-    def __getitem__(self, item: int | slice | str) -> Any:
-        """Access embedding by integer index, slice, or source text match."""
-        if isinstance(item, (int, slice)):
-            return self.embeddings[item]
-        if isinstance(item, str):
-            try:
-                return super().__getitem__(item)
-            except ValueError, IndexError:
-                for idx, text in enumerate(self.inputs):
-                    if text.strip() == item.strip():
-                        return self.embeddings[idx]
-                raise KeyError(f"Text '{item}' not found in embedding result inputs.") from None
-        raise ValidationTypeError(
-            f"EmbeddingResult indices must be integers or strings, not {type(item).__name__}"
-        )
-
-    def cost(self) -> Any:
-        """Calculate approximate cost using Pydantic AI native pricing, with fallback for local models."""
-        try:
-            return super().cost()
-        except LookupError, ValueError, AssertionError:
-            from devops_cli.ai.spend import get_pricing_registry
-
-            calc = get_pricing_registry().calculate_request_cost(
-                self.model_name,
-                self.usage.input_tokens or 0,
-                0,
-                provider=self.provider_name,
-                request_timestamp=self.timestamp,
-            )
-            return EmbeddingCost(total_price=calc.cost_usd)
-
-    def first(self) -> list[float]:
-        if not self.embeddings:
-            msg = "EmbeddingResult contains no vectors."
-            raise DevOpsValidationError(msg)
-        return list(self.embeddings[0])
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "embeddings": [list(v) for v in self.embeddings],
-            "inputs": list(self.inputs),
-            "model_name": self.model_name,
-            "provider_name": self.provider_name,
-            "input_type": self.input_type,
-            "timestamp": self.timestamp.isoformat(),
-            "dimension": self.dimension,
-            "cost": self.cost().model_dump() if hasattr(self.cost(), "model_dump") else self.cost(),
-        }

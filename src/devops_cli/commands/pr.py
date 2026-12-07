@@ -150,17 +150,6 @@ def _require_gh_cli() -> None:
         raise typer.Exit(1)
 
 
-def _run_gh_pr_command(subcommand: str, number: int, repo: str | None = None) -> None:
-    """Execute a GitHub PR subcommand (e.g. view, checks) for a PR number."""
-    _require_gh_cli()
-    cmd = [CONST_GH_CLI, "pr", subcommand, str(number)]
-    if repo:
-        cmd.extend(["--repo", repo])
-    res = run_gh(cmd, check=False)
-    if res.returncode != 0:
-        raise typer.Exit(res.returncode)
-
-
 # =============================================================================
 # Command: devops pr list
 # =============================================================================
@@ -418,15 +407,6 @@ def _render_pr_view_fallback(number: int, repo: str | None = None) -> bool:
 
         write_stream(f"\nDescription:\n{mask_secrets(body)}\n\n")
     return True
-
-
-def _resolve_pr_head_sha(number: int, repo: str | None = None) -> str:
-    """Retrieve the head commit SHA for a pull request."""
-    pr = _shown_pr(number, repo)
-    if not pr:
-        return ""
-    head_data = pr.get("head", {})
-    return head_data.get("sha", "") if isinstance(head_data, dict) else ""
 
 
 def _format_bucket_badge(bucket: Any) -> str:
