@@ -90,6 +90,40 @@ devops gh app-token [OPTIONS]
 
 ---
 
+## `devops gh app-suspend`
+
+**Suspend the Service GitHub App installations using an App JWT from service.github_app.private_key. Prints the owner and installation ID only.**
+
+```bash
+devops gh app-suspend [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--owner` | `string` | - | GitHub owner login from service.github_app.installation_ids to target. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+---
+
+## `devops gh app-unsuspend`
+
+**Unsuspend the Service GitHub App installations using an App JWT from service.github_app.private_key. Prints the owner and installation ID only.**
+
+```bash
+devops gh app-unsuspend [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--owner` | `string` | - | GitHub owner login from service.github_app.installation_ids to target. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+---
+
 ## `devops gh metrics`
 
 **Display comprehensive project metrics including release frequency, PRs, commits, CI pass rates, milestones, and roadmap Items.**

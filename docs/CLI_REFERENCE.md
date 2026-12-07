@@ -348,6 +348,8 @@ and draft readiness. |
 |  | `devops gh rate-limit [OPTIONS]` | Display GitHub REST and GraphQL API rate limits, quotas, and reset countdowns. |
 |  | `devops gh status [OPTIONS]` | Show issues, pull requests, and notifications across subscribed repositories via gh status. |
 |  | `devops gh app-token [OPTIONS]` | Write an installation token of a GitHub App to a file with mode 0600, and print where and when GitHub ends it, never the token. GitHub ends the token after 1 hour, so run the command again before each run that uses it. --app renovate reads renovate.github_app_id (the App ID or the Client ID), renovate.github_app_installation_id and renovate.github_app_private_key. |
+|  | `devops gh app-suspend [OPTIONS]` | Suspend the Service GitHub App installations using an App JWT from service.github_app.private_key. Prints the owner and installation ID only. |
+|  | `devops gh app-unsuspend [OPTIONS]` | Unsuspend the Service GitHub App installations using an App JWT from service.github_app.private_key. Prints the owner and installation ID only. |
 |  | `devops gh metrics [OPTIONS]` | Display comprehensive project metrics including release frequency, PRs, commits, CI pass rates, milestones, and roadmap Items. |
 |  | `devops gh label COMMAND [ARGS]...` | Manage declarative repository labels and audit PR taxonomy. |
 |  | `devops gh milestones COMMAND [ARGS]...` | Manage the roadmap's milestones, the planning buckets, and track their progress. |

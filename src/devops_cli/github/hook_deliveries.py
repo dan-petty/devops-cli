@@ -93,7 +93,7 @@ def _next_endpoint(next_url: str | None, repo: RepoRef) -> str | None:
     return url.raw_path.decode().lstrip("/")
 
 
-def _service_app(owner: str | None = None) -> GitHubApp:
+def service_app(owner: str | None = None) -> GitHubApp:
     """Configured Service App with private key from environment or keyring."""
     from dataclasses import replace
 
@@ -103,6 +103,9 @@ def _service_app(owner: str | None = None) -> GitHubApp:
     if app.private_key:
         return app
     return replace(app, private_key=get_service_github_app_private_key(load_settings()) or "")
+
+
+_service_app = service_app
 
 
 def _read_listing(app: GitHubApp, repo: RepoRef, since: datetime, now: datetime) -> _Listing:
