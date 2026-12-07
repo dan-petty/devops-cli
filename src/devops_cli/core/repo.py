@@ -10,7 +10,7 @@ import stat
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 if TYPE_CHECKING:
     import pathspec
@@ -448,7 +448,36 @@ def user_data_root() -> Path:
     return Path(env_root).resolve() if env_root else CONST_USER_DATA_ROOT
 
 
-def resolve_data_path(path: Path, start_path: Path | str | None = None) -> Path:
+_DATA_GITIGNORE_TEXT: Final[str] = "# Automatically created by devops-cli.\n*\n"
+
+
+@functools.cache
+def _ensure_data_gitignore_cached(resolved_root: Path) -> None:
+    gitignore = resolved_root / ".gitignore"
+    try:
+        resolved_root.mkdir(parents=True, exist_ok=True)
+        with gitignore.open("x", encoding="utf-8") as handle:
+            handle.write(_DATA_GITIGNORE_TEXT)
+    except FileExistsError:
+        return
+    except OSError as exc:
+        logger.warning("Could not write %s: %s", gitignore, exc)
+
+
+def ensure_data_gitignore(data_root: Path) -> Path:
+    """Create `<data_root>/.gitignore` with `*` when missing so git ignores data files (#8966).
+
+    Existing `.gitignore` files stay unchanged, each resolved root is checked once per process,
+    and unexpected `OSError` failures log a warning and return the path.
+    """
+    resolved = data_root.resolve()
+    _ensure_data_gitignore_cached(resolved)
+    return resolved
+
+
+def resolve_data_path(
+    path: Path, start_path: Path | str | None = None, *, create: bool = True
+) -> Path:
     """A configured data path: as given when absolute, else under the main worktree.
 
     Every worktree of a repository shares one data directory, so removing a worktree keeps the
@@ -459,11 +488,23 @@ def resolve_data_path(path: Path, start_path: Path | str | None = None) -> Path:
     under the user-level data root instead (`reads_untrusted_trees`, #972). The repository the
     command starts in may be the tree under review, and its `.data` holds whatever that tree's
     author committed: review history, contracts and cached replies. An absolute path is one the user named, and stands.
+    When `create` is True, ensures `<data_root>/.gitignore` exists for a relative `data.dir`.
     """
     if path.is_absolute():
         return path
-    base = user_data_root() if reads_untrusted_trees() else main_worktree_root(start_path)
-    return (base / path).resolve()
+    if reads_untrusted_trees():
+        return (user_data_root() / path).resolve()
+    from devops_cli.config.settings import load_settings
+
+    base = main_worktree_root(start_path)
+    resolved = (base / path).resolve()
+    if create:
+        configured_dir = load_settings().data.dir
+        if not configured_dir.is_absolute():
+            data_root = (base / configured_dir).resolve()
+            if resolved == data_root or resolved.is_relative_to(data_root):
+                ensure_data_gitignore(data_root)
+    return resolved
 
 
 def review_data_root() -> Path:
@@ -706,6 +747,7 @@ def get_repo_origin_name(repo_root: Path) -> str | None:
 def reset_repo_caches() -> None:
     """Clear all cached repository root, origin, and pathspec lookups."""
     _get_pathspec_for_repo.cache_clear()
+    _ensure_data_gitignore_cached.cache_clear()
     _imported_source_dir.cache_clear()
     _source_repository.cache_clear()
     _repository_at.cache_clear()

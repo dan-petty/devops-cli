@@ -2614,7 +2614,7 @@ class DataConfig(BaseModel):
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
     dir: Annotated[Path, Variable()] = Field(
-        description="Root data directory for local reviews, cache, logs, and artifacts (default: ./.data; outside devops-cli's own repository, ~/.local/share/devops-cli/.data for review data and a `devops review` command)",
+        description="Root data directory for local reviews, cache, logs, and artifacts (default: ./.data, ignored with .data/.gitignore when relative; outside devops-cli's own repository, ~/.local/share/devops-cli/.data for review data and a `devops review` command)",
         default_factory=lambda: DEFAULT_DATA_DIR,
     )
     analysis_dir: Annotated[Path, Variable()] = Field(

@@ -1068,8 +1068,10 @@ class DocGenerator:
             "any worktree of it, reads its project configuration and keeps all data under its "
             "main worktree's `.data`, as every other command does. A clone nested in that "
             "checkout is another repository, and an installed devops-cli trusts no repository "
-            "this way. An absolute `DEVOPS_CLI_DATA_DIR` or `data.dir` names the data directory "
-            "every command uses.",
+            "this way. When devops-cli creates a relative data folder under a checkout, it writes "
+            "`.data/.gitignore` with `*` so git ignores that folder and keeps any existing "
+            "`.gitignore` file unchanged. An absolute `DEVOPS_CLI_DATA_DIR` or `data.dir` names "
+            "the data directory every command uses and gets no generated `.gitignore`.",
             "",
             "A command that saves settings, such as `devops config set`, writes the file "
             "`DEVOPS_CLI_CONFIG` names, else the project configuration it finds, else the global "

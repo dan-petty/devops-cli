@@ -453,3 +453,18 @@ def test_a_source_conflict_left_unsettled_stops_with_class_conflict(
     assert report.result is FixChecksResult.STOPPED
     assert report.failure is FailureClass.CONFLICT
     assert repo.origin_git("rev-parse", BRANCH) == head
+
+
+def test_fix_checks_writes_data_gitignore_in_clone_scratch(draft: Draft) -> None:
+    """`open_checkout` writes `.data/.gitignore` before creating `.data/agent/scratch` (#8966)."""
+    _repo, store, _head = draft
+    seen: list[str] = []
+
+    def check_scratch(checkout: Path) -> None:
+        seen.append((checkout / ".data" / ".gitignore").read_text(encoding="utf-8"))
+        _commit_fix(checkout)
+
+    result, _ = _run(store, _repair([], work=check_scratch))
+
+    assert result is FixChecksResult.REPAIRED
+    assert seen == ["# Automatically created by devops-cli.\n*\n"]

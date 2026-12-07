@@ -579,3 +579,14 @@ def test_prepare_and_stop_do_not_write_implement_pr_for_open_stage_plan_pull(
 
     report.end_drafted(PULL, "abc123")
     assert _record(job_world).get("implement.pr") is None
+
+
+def test_prepare_implement_writes_data_gitignore_in_clone_scratch(
+    job_world: JobWorld, tmp_path: Path
+) -> None:
+    """`prepare_implement` writes `.data/.gitignore` before creating `.data/agent/scratch` (#8966)."""
+    folders = RunFolders(tmp_path / "run-gitignore")
+    _prepare(job_world, folders)
+
+    gitignore = _clone(folders) / ".data" / ".gitignore"
+    assert gitignore.read_text(encoding="utf-8") == "# Automatically created by devops-cli.\n*\n"

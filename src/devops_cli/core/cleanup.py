@@ -235,7 +235,7 @@ def cleanup_data_directory(repo_root: Path = Path(".")) -> Path:
             through a link, in another workspace around the linked worktree `repo_root` is in.
     """
     configured = validate_no_path_traversal(load_settings().data.dir, label="data directory")
-    data_dir = resolve_data_path(configured, repo_root).resolve()
+    data_dir = resolve_data_path(configured, repo_root, create=False).resolve()
     main_root = main_worktree_root(repo_root)
     current_root = find_worktree_root(repo_root)
     written = configured if configured.is_absolute() else main_root / configured

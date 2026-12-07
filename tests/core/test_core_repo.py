@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+import pytest
 import time_machine
 
+from devops_cli.config.settings import reset_settings_cache
 from devops_cli.core.repo import (
     _own_source_dir,
     create_store_file,
@@ -14,8 +18,13 @@ from devops_cli.core.repo import (
     own_source_state,
     reset_own_source_dir,
     reset_repo_caches,
+    resolve_data_path,
 )
+from devops_cli.core.untrusted_trees import reading_untrusted_trees
 from tests.support.fakes.git import GitFake
+
+if TYPE_CHECKING:
+    pass
 
 
 def test_own_source_state_changes_with_each_edit_and_commit(
@@ -68,3 +77,73 @@ def test_two_store_files_of_one_second_are_two_files(isolate_data_dir: Path) -> 
     assert first.parent == second.parent == isolate_data_dir / "roadmap_eval" / "verify"
     assert all(path.name.startswith("20261111T033213Z-") for path in (first, second))
     assert all(path.suffix == ".json" and path.is_file() for path in (first, second))
+
+
+def test_resolve_data_path_writes_self_ignoring_gitignore_for_relative_data_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Relative `data.dir` writes `<data root>/.gitignore` so git ignores untracked cache files
+    (#8966)."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, capture_output=True)
+    monkeypatch.delenv("DEVOPS_CLI_DATA_DIR", raising=False)
+    reset_settings_cache()
+
+    cache_dir = resolve_data_path(Path(".data/cache"), start_path=repo)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    (cache_dir / "entry.json").write_text("{}", encoding="utf-8")
+
+    gitignore = repo / ".data" / ".gitignore"
+    assert gitignore.read_text(encoding="utf-8") == "# Automatically created by devops-cli.\n*\n"
+    status = subprocess.run(
+        ["git", "-C", str(repo), "status", "--porcelain", "--untracked-files=all"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    assert status == ""
+
+
+def test_resolve_data_path_preserves_existing_data_gitignore(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An existing `.data/.gitignore` keeps its exact bytes (#8966)."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, capture_output=True)
+    custom = b"*.tmp\n!keep.json\n"
+    existing = repo / ".data" / ".gitignore"
+    existing.parent.mkdir(parents=True, exist_ok=True)
+    existing.write_bytes(custom)
+
+    monkeypatch.delenv("DEVOPS_CLI_DATA_DIR", raising=False)
+    reset_settings_cache()
+
+    resolve_data_path(Path(".data/cache"), start_path=repo)
+
+    assert existing.read_bytes() == custom
+
+
+def test_resolve_data_path_skips_gitignore_when_data_dir_is_absolute_or_user_root(
+    tmp_path: Path, isolate_user_data_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Absolute `DEVOPS_CLI_DATA_DIR` and untrusted review user data roots create no `.gitignore`
+    (#8966)."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, capture_output=True)
+
+    abs_data = tmp_path / "abs-data"
+    abs_data.mkdir()
+    monkeypatch.setenv("DEVOPS_CLI_DATA_DIR", str(abs_data))
+    reset_settings_cache()
+    resolve_data_path(Path(".data/cache"), start_path=repo)
+    assert not (abs_data / ".gitignore").exists()
+    assert not (repo / ".data" / ".gitignore").exists()
+
+    monkeypatch.delenv("DEVOPS_CLI_DATA_DIR", raising=False)
+    reset_settings_cache()
+    with reading_untrusted_trees():
+        resolve_data_path(Path(".data/cache"), start_path=repo)
+    assert not (isolate_user_data_root / ".data" / ".gitignore").exists()
