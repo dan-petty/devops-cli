@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.308.0](https://github.com/dan-petty/devops-cli/compare/v0.307.0...v0.308.0) (2026-12-07)
+
+
+### Features
+
+* **k8s:** read embedding route order from gpu-thresholds ([#8918](https://github.com/dan-petty/devops-cli/issues/8918)) ([e7caa39](https://github.com/dan-petty/devops-cli/commit/e7caa398c91604d1a67f672973479b4eca3f6cc0))
+* **monitoring:** add Loki job result recording rules ([#8917](https://github.com/dan-petty/devops-cli/issues/8917)) ([bdc5675](https://github.com/dan-petty/devops-cli/commit/bdc567534c3fba62457fe460969930a8c1a490e7))
+* **terraform:** allow vulnerability alerts in converge ([#8922](https://github.com/dan-petty/devops-cli/issues/8922)) ([9e86aec](https://github.com/dan-petty/devops-cli/commit/9e86aec18a7209aefa50f16c0553437994b66186)), closes [#8899](https://github.com/dan-petty/devops-cli/issues/8899)
+
+
+### Bug Fixes
+
+* **service:** hold the metrics row traffic reads for an hour ([#8921](https://github.com/dan-petty/devops-cli/issues/8921)) ([4809fcc](https://github.com/dan-petty/devops-cli/commit/4809fcc1f25940e7936e283b8b07aca49214e3ca))
+
 ## [0.307.0](https://github.com/dan-petty/devops-cli/compare/v0.306.0...v0.307.0) (2026-12-07)
 
 
