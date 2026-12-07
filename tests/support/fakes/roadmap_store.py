@@ -774,6 +774,7 @@ class InMemoryRoadmapStore(RoadmapStore):
         from devops_cli.roadmap.stores.job_comments import write_job_comment
 
         def create_fn(rendered: str) -> str | None:
+            self._refuse_a_body_repeat(target.number, rendered)
             self._attempt(
                 "comment",
                 target.number,
@@ -792,6 +793,18 @@ class InMemoryRoadmapStore(RoadmapStore):
             make_result=lambda url, posted: _Posted(url, posted=posted),
         )
         return result  # type: ignore[no-any-return]
+
+    def _refuse_a_body_repeat(self, number: int, rendered: str) -> None:
+        """Fail a test whose job comment holds a content line of the body of its issue (#6193).
+        The owner rule of 2026-11-17: a job posts nothing to a comment that the body holds. A
+        content line is a line of text that is no blank, no hidden marker, no heading and no table
+        rule. A person comment and an old comment are not looked at."""
+        issue = self._roadmap.issues.get(number)
+        if issue is None:
+            return
+        body_lines = {line.strip() for line in _content_lines(issue.body or "")}
+        repeated = [line for line in _content_lines(rendered) if line.strip() in body_lines]
+        assert not repeated, f"The job comment on #{number} repeats the body: {repeated[0]!r}"
 
     def person_comment(self, number: int, body: str) -> _Posted:
         """Post an unmarked person-authored comment (#6200)."""
@@ -1407,3 +1420,15 @@ class InMemoryRoadmapStore(RoadmapStore):
 
 
 __all__ = ["InMemoryRoadmapStore", "JobWrite"]
+
+
+def _content_lines(text: str) -> list[str]:
+    """The lines of `text` that are content: not blank, not a hidden marker or an HTML tag, not a
+    heading, not a table rule, and not a fence (#6193)."""
+    kept = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith(("<", "#", "```")) or set(stripped) <= set("|-: "):
+            continue
+        kept.append(line)
+    return kept

@@ -777,6 +777,60 @@ def test_ci_job_time_alert_repeat_comments_without_opening_second_issue(web: Web
     assert len(_posted_comments(web)) == 1
 
 
+def test_an_alarm_that_stays_active_for_three_runs_posts_one_comment_without_the_summary(
+    web: WebFake,
+) -> None:
+    """The repeat comment holds the class key only, no summary and no run time: the body of the
+    issue holds the summary, and a text that changes on each run would post a new comment every 11
+    minutes while the alarm stays active (#6193)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg = RoadmapIncidentConfig.model_validate(
+        {"mode": "on", "alertmanager_url": _AM_URL, "env_tree_repo": _ENV_REPO}
+    )
+    _setup_alertmanager(web, [_ci_job_time_alert()])
+    held: list[dict[str, Any]] = []
+    _setup_github_base(web, search_items=lambda _req: held)
+    _gh_answer(
+        web,
+        "POST",
+        f"/repos/{_REPO}/issues",
+        lambda req: (
+            held.append(
+                {"number": 702, "state": "open", **json.loads(req.content.decode("utf-8") or "{}")}
+            ),
+            {"number": 702},
+        )[1],
+        status=201,
+    )
+    _gh_answer(web, "POST", f"/repos/{_REPO}/issues/702/comments", {"id": 88}, status=201)
+    _gh_answer(
+        web,
+        "GET",
+        f"/repos/{_REPO}/issues/702/comments?per_page=100",
+        lambda _req: [
+            {"id": 88 + n, "body": posted["body"], "user": {"login": "bot"}}
+            for n, posted in enumerate(_posted_comments(web))
+        ],
+    )
+
+    runs = [
+        run_incident_job(_REPO, config=cfg, now=_now() + timedelta(minutes=11 * n))
+        for n in range(3)
+    ]
+
+    (comment,) = _posted_comments(web)
+    text = comment["body"]
+    summary = held[0]["body"].split("\n\n")[1]
+    assert (
+        [run.opened for run in runs],
+        summary in text,
+        _now().isoformat()[:10] in text,
+        "remains active." in text,
+    ) == ([[702], [], []], False, False, True)
+
+
 def test_ci_job_time_alert_with_critical_severity_opens_only_one_issue(web: WebFake) -> None:
     """CIJobTimeOverBudget with severity=critical past critical_alert_minutes files one issue,
     not a duplicate critical alert (#7513)."""

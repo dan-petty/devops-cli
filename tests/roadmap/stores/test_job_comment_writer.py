@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+import pytest
+
 from devops_cli.config.constants import (
     CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER,
     CONST_ROADMAP_JOB_COMMENT_MARKERS,
@@ -257,3 +259,29 @@ def test_implement_stop_and_clear_keyed_by_job_and_retry_runs_once(
     comments = store.comments_on(num)
     assert retry_asked(comments) is False
     assert job_name in comments[-1].body.splitlines()[-1]
+
+
+def test_a_job_comment_that_holds_a_content_line_of_the_body_fails_the_test() -> None:
+    """The owner rule of 2026-11-17: a job posts nothing to a comment that its issue body holds.
+    The store fake fails a test whose job comment repeats a content line of the body, and lets a
+    blank line, a heading, a table rule, a hidden marker and an HTML tag pass (#6193)."""
+    store = InMemoryRoadmapStore(clock=lambda: NOW)
+    shared = "| :--- | :--- |\n\n### Result\n\n<details>\n\n</details>\n"
+    issue = store.seed_issue("an issue", body=f"The scan covers each file.\n\n{shared}")
+
+    posted = store.job_comment(
+        CommentTarget.issue(issue),
+        JobComment(job=CommentJob.STAGE, key="a", kind=CommentKind.EVENT, body=shared),
+    )
+    with pytest.raises(AssertionError, match=r"repeats the body: 'The scan covers each file\.'"):
+        store.job_comment(
+            CommentTarget.issue(issue),
+            JobComment(
+                job=CommentJob.STAGE,
+                key="b",
+                kind=CommentKind.EVENT,
+                body="The change.\n\nThe scan covers each file.",
+            ),
+        )
+
+    assert posted.posted is True
