@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.312.0](https://github.com/dan-petty/devops-cli/compare/v0.311.0...v0.312.0) (2026-12-07)
+
+
+### Features
+
+* **roadmap:** add a refine wait that ends on a date ([#8936](https://github.com/dan-petty/devops-cli/issues/8936)) ([#9026](https://github.com/dan-petty/devops-cli/issues/9026)) ([a46d56d](https://github.com/dan-petty/devops-cli/commit/a46d56d4388745532a5513bf97df0aad220ed9d6))
+
 ## [0.311.0](https://github.com/dan-petty/devops-cli/compare/v0.310.1...v0.311.0) (2026-12-07)
 
 
