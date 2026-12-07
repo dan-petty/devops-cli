@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from devops_cli.config.constants import CONST_GITHUB_APP_PRIVATE_KEY_ENV
+from devops_cli.config.defaults import DEFAULT_GITHUB_TRAFFIC_CACHE_MINUTES
 from devops_cli.exceptions.base import DevOpsCLIError
 from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.github.item_label_times import (
@@ -51,6 +52,7 @@ from devops_cli.github.metrics import (
     get_repository_traffic_metrics,
     parse_tag_datetime,
     reset_refused_paths,
+    reset_traffic_reads,
 )
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
 from devops_cli.roadmap.stores.store import (
@@ -77,9 +79,10 @@ from devops_cli.telemetry.instruments import (
     ROADMAP_ITEM_AGE,
     ROADMAP_OLDEST_ITEM,
 )
+from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.git import GitFake
 from tests.support.fakes.github import GitHubApiFake, RunnerSession, github_json
-from tests.support.fakes.github_repository import GitHubFake
+from tests.support.fakes.github_repository import REPOSITORY_ID, GitHubFake
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -1025,8 +1028,9 @@ def test_get_repository_traffic_metrics_falls_back_when_not_permitted(
         1,
     )
 
-    # Test fallback on API error
+    # Test fallback on API error, as a new process
     reset_refused_paths()
+    reset_traffic_reads()
     process_fake.answer(
         ["gh", "api"],
         ProcessAnswer(returncode=1, stderr="API rate limited"),
@@ -1264,9 +1268,77 @@ def test_a_new_process_asks_a_refused_path_again(monkeypatch: pytest.MonkeyPatch
     get_repository_traffic_metrics("example/repo")
 
     reset_refused_paths()
+    reset_traffic_reads()
     get_repository_traffic_metrics("example/repo")
 
     assert github.traffic_calls() == _traffic_paths("example/repo") * 2
+
+
+def _repository_reads(github: GitHubFake, repo: str) -> int:
+    """How many requests of `repos/<repo>` itself the fake got."""
+    return sum(1 for args in github.calls if args[1:2] == [f"repos/{repo}"])
+
+
+def test_two_rounds_in_one_hour_read_the_repository_and_its_traffic_once(
+    monkeypatch: pytest.MonkeyPatch, clock: ClockFake
+) -> None:
+    """The metrics row runs about 4 rounds an hour. GitHub keeps traffic for 14 days, so one read
+    an hour loses no data: the second round sends the values of the first (#4118)."""
+    github = _github(monkeypatch)
+
+    first = get_repository_traffic_metrics("example/repo")
+    clock.sleep(13 * 60)
+    second = get_repository_traffic_metrics("example/repo")
+
+    assert (
+        _repository_reads(github, "example/repo"),
+        github.traffic_calls(),
+        second == first,
+        first.repo_id,
+    ) == (1, _traffic_paths("example/repo"), True, REPOSITORY_ID)
+
+
+def test_a_round_after_the_hour_reads_again(
+    monkeypatch: pytest.MonkeyPatch, clock: ClockFake
+) -> None:
+    """The hold ends after 1 hour, so the panels follow the traffic of GitHub."""
+    github = _github(monkeypatch)
+
+    get_repository_traffic_metrics("example/repo")
+    clock.sleep(DEFAULT_GITHUB_TRAFFIC_CACHE_MINUTES * 60 + 1)
+    get_repository_traffic_metrics("example/repo")
+
+    assert (
+        _repository_reads(github, "example/repo"),
+        github.traffic_calls(),
+    ) == (2, _traffic_paths("example/repo") * 2)
+
+
+def test_the_hold_of_one_repository_serves_no_other(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The hold keys on the repository."""
+    github = _github(monkeypatch)
+
+    get_repository_traffic_metrics("example/one")
+    get_repository_traffic_metrics("example/two")
+
+    assert github.traffic_calls() == _traffic_paths("example/one") + _traffic_paths("example/two")
+
+
+def test_a_failed_read_of_the_repository_is_not_held(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A read of the repository that gives no answer is asked again in the next round, and the
+    report says that the id is unknown."""
+    github = _github(monkeypatch)
+    github.repository_answer = (1, "gh: Bad Gateway (HTTP 502)")
+
+    first = get_repository_traffic_metrics("example/repo")
+    github.repository_answer = None
+    second = get_repository_traffic_metrics("example/repo")
+
+    assert (first.repo_id, second.repo_id, _repository_reads(github, "example/repo")) == (
+        0,
+        REPOSITORY_ID,
+        2,
+    )
 
 
 def test_the_command_prints_that_the_traffic_was_not_collected(

@@ -1,26 +1,30 @@
-"""App webhook deliveries that got no 2xx answer, as GitHub records them (#5017, #4417)."""
+"""App webhook deliveries that got no 2xx answer, as GitHub records them (#5017, #4417, #4118)."""
 
 from __future__ import annotations
 
 import logging
+import threading
 from collections import Counter
-from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from http import HTTPStatus
-from typing import Any
 
 import httpx2
-from pydantic import BaseModel, Field, TypeAdapter
+from cachetools import TTLCache
+from pydantic import BaseModel, TypeAdapter
 
 from devops_cli.config.constants import (
+    CONST_SERVICE_HOOK_DELIVERY_CACHE_SIZE,
     CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES,
     CONST_URL_GITHUB_API_BASE,
 )
 from devops_cli.config.defaults import (
+    DEFAULT_SERVICE_HOOK_DELIVERY_CACHE_MINUTES,
     DEFAULT_SERVICE_HOOK_DELIVERY_MAX_PAGES,
     DEFAULT_SERVICE_HOOK_DELIVERY_PAGE_SIZE,
     DEFAULT_SERVICE_HOOK_DELIVERY_WINDOW_MINUTES,
 )
+from devops_cli.core import clock
 from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.github.app_installation import GitHubApp, app_get_page, configured_app
 from devops_cli.github.repo_ref import RepoRef
@@ -32,39 +36,47 @@ _API_ORIGIN = httpx2.URL(CONST_URL_GITHUB_API_BASE).origin
 
 
 class HookDelivery(BaseModel):
-    """One delivery of the App webhook, as `GET /app/hook/deliveries` lists it."""
+    """One delivery of the App webhook, as `GET /app/hook/deliveries` lists it. `repository_id` is
+    the id of the repository of the event, or None for an event that has none, such as `ping`."""
 
     id: int
     delivered_at: datetime
     status_code: int
-
-
-class _DeliveryRepository(BaseModel):
-    full_name: str | None = None
-
-
-class _DeliveryPayload(BaseModel):
-    repository: _DeliveryRepository | None = None
-
-
-class _DeliveryRequest(BaseModel):
-    payload: _DeliveryPayload = Field(default_factory=_DeliveryPayload)
-
-
-class _DeliveryDetail(BaseModel):
-    request: _DeliveryRequest = Field(default_factory=_DeliveryRequest)
+    repository_id: int | None = None
 
 
 _DELIVERIES: TypeAdapter[list[HookDelivery]] = TypeAdapter(list[HookDelivery])
 
+
+@dataclass(frozen=True)
+class _Listing:
+    """The deliveries that one read of the App-wide list got, newest first. The list holds each
+    delivery from `since` on, so it serves any repository that asks from `since` or later."""
+
+    deliveries: tuple[HookDelivery, ...]
+    since: datetime
+    read_at: datetime
+
+
 _set_codes: dict[str, set[str]] = {}
 _read_at: dict[str, datetime] = {}
+_listings: TTLCache[str, _Listing] = TTLCache(
+    maxsize=CONST_SERVICE_HOOK_DELIVERY_CACHE_SIZE,
+    ttl=DEFAULT_SERVICE_HOOK_DELIVERY_CACHE_MINUTES * 60,
+    timer=lambda: clock.monotonic(),
+)
+"""The last read of the App-wide delivery list, by the App. The list is the same for each watched
+repository, so the repositories of a round share one read (#4118)."""
+_listings_lock = threading.Lock()
 
 
 def reset_set_codes() -> None:
-    """Forget the codes set and the time of each read, as a new process has made no read."""
+    """Forget the codes set, the time of each read and the held list, as a new process has made no
+    read."""
     _set_codes.clear()
     _read_at.clear()
+    with _listings_lock:
+        _listings.clear()
 
 
 def _next_endpoint(next_url: str | None, repo: RepoRef) -> str | None:
@@ -93,60 +105,89 @@ def _service_app(owner: str | None = None) -> GitHubApp:
     return replace(app, private_key=get_service_github_app_private_key(load_settings()) or "")
 
 
-def _pages(app: GitHubApp, repo: RepoRef) -> Iterator[list[HookDelivery]]:
-    """Pages of App webhook deliveries, newest first, up to the configured page cap."""
+def _read_listing(app: GitHubApp, repo: RepoRef, since: datetime, now: datetime) -> _Listing:
+    """Read the pages of the list, newest first, until a delivery precedes `since`, the list ends
+    or the configured page cap stops the read. A cut read holds each delivery from its oldest one
+    on, so the list serves only a repository that asks from that time on."""
+    kept: list[HookDelivery] = []
     endpoint: str | None = f"app/hook/deliveries?per_page={DEFAULT_SERVICE_HOOK_DELIVERY_PAGE_SIZE}"
     for _ in range(DEFAULT_SERVICE_HOOK_DELIVERY_MAX_PAGES):
         if endpoint is None:
-            return
+            break
         data, next_url = app_get_page(app, f"/{endpoint}")
-        yield _DELIVERIES.validate_python(data)
-        endpoint = _next_endpoint(next_url, repo)
-    if endpoint is not None:
-        logger.warning(
-            "The read of the failed deliveries of %s stopped after %d pages: older "
-            "failed deliveries are not counted.",
-            repo.display,
-            DEFAULT_SERVICE_HOOK_DELIVERY_MAX_PAGES,
-        )
-
-
-def _delivery_belongs_to(app: GitHubApp, delivery_id: int, repo: RepoRef) -> bool:
-    """Whether `GET /app/hook/deliveries/{delivery_id}` belongs to `repo`."""
-    raw: Any
-    raw, _ = app_get_page(app, f"/app/hook/deliveries/{delivery_id}")
-    detail = _DeliveryDetail.model_validate(raw)
-    owner_repo = detail.request.payload.repository
-    return owner_repo is not None and owner_repo.full_name == repo.display
-
-
-def read_delivery_failures(repo: RepoRef, since: datetime) -> Counter[str]:
-    """Failed App deliveries belonging to `repo` at `since` or later, keyed by HTTP status."""
-    app = _service_app(repo.display.partition("/")[0])
-    failed: Counter[str] = Counter()
-    for page in _pages(app, repo):
-        for delivery in page:
+        for delivery in _DELIVERIES.validate_python(data):
             if delivery.delivered_at < since:
-                return failed
-            if not HTTPStatus.OK <= delivery.status_code < HTTPStatus.MULTIPLE_CHOICES:
-                if _delivery_belongs_to(app, delivery.id, repo):
-                    failed[str(delivery.status_code)] += 1
+                return _Listing(tuple(kept), since, now)
+            kept.append(delivery)
+        endpoint = _next_endpoint(next_url, repo)
+    if endpoint is None:
+        return _Listing(tuple(kept), since, now)
+    logger.warning(
+        "The read of the failed deliveries of %s stopped after %d pages: older "
+        "failed deliveries are not counted.",
+        repo.display,
+        DEFAULT_SERVICE_HOOK_DELIVERY_MAX_PAGES,
+    )
+    return _Listing(tuple(kept), kept[-1].delivered_at if kept else since, now)
+
+
+def _listing(app: GitHubApp, repo: RepoRef, since: datetime, now: datetime) -> _Listing:
+    """The App-wide list from `since` on: the held read when it reaches back to `since`, else a
+    new read (#4118)."""
+    key = str(app.app_id)
+    with _listings_lock:
+        held = _listings.get(key)
+    if held is not None and held.since <= since:
+        return held
+    read = _read_listing(app, repo, since, now)
+    with _listings_lock:
+        _listings[key] = read
+    return read
+
+
+def _failures_of(listing: _Listing, repo_id: int, since: datetime) -> Counter[str]:
+    """Failed deliveries of the repository `repo_id` at `since` or later, keyed by HTTP status."""
+    failed: Counter[str] = Counter()
+    for delivery in listing.deliveries:
+        if delivery.delivered_at < since:
+            break
+        if delivery.repository_id != repo_id:
+            continue
+        if not HTTPStatus.OK <= delivery.status_code < HTTPStatus.MULTIPLE_CHOICES:
+            failed[str(delivery.status_code)] += 1
     return failed
 
 
-def report_delivery_failures(repo: str, now: datetime) -> Counter[str]:
-    """Read failed App deliveries of `repo` since the last good read (or window), update gauges."""
+def report_delivery_failures(repo: str, now: datetime, repo_id: int) -> Counter[str]:
+    """Read failed App deliveries of `repo` since the last good read (or window), update gauges.
+
+    `repo_id` is the id that GitHub gives `repo`: the list names the repository of a delivery by
+    that id, so the read sends no request for the detail of a delivery (#4118). The rounds of the
+    repositories of one Service share one read of the list for the interval of the row, and a
+    repository counts from the time of the read that served it, so a delivery that the shared read
+    did not see is counted by the next read.
+    """
     ref = RepoRef(repo)
+    if repo_id <= 0:
+        raise GitHubOperationError(
+            f"GitHub gave no id for {ref.display}, so its failed deliveries cannot be told "
+            "from those of another repository.",
+            operation="gh_api",
+            details={"repo": ref.display},
+        )
     since = now - timedelta(minutes=DEFAULT_SERVICE_HOOK_DELIVERY_WINDOW_MINUTES)
     last = _read_at.get(ref.key)
-    failed = read_delivery_failures(ref, since if last is None else min(since, last))
+    start = since if last is None else min(since, last)
+    app = _service_app(ref.display.partition("/")[0])
+    listing = _listing(app, ref, start, now)
+    failed = _failures_of(listing, repo_id, start)
     gone = _set_codes.get(ref.key, set()) - failed.keys()
     for code in sorted(gone):
         _set_gauge(ref, code, 0.0)
     for code, count in sorted(failed.items()):
         _set_gauge(ref, code, float(count))
     _set_codes[ref.key] = set(failed)
-    _read_at[ref.key] = now
+    _read_at[ref.key] = listing.read_at
     return failed
 
 
@@ -160,7 +201,6 @@ def _set_gauge(repo: RepoRef, code: str, value: float) -> None:
 
 __all__ = [
     "HookDelivery",
-    "read_delivery_failures",
     "report_delivery_failures",
     "reset_set_codes",
 ]

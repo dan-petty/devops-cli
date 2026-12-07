@@ -825,6 +825,9 @@ DEFAULT_ARGO_FLEET_NAME: str = "default-fleet"
 DEFAULT_ARGO_FLEET_CONCURRENCY: int = 3
 # `gh label list` stops at 30 unless asked for more; .github/labels.yml alone holds 31.
 DEFAULT_GH_LABEL_LIST_LIMIT: int = 1000
+# The minutes that a process holds the repository read and the four traffic reads of one repository
+# (#4118). GitHub keeps traffic for 14 days, so one read an hour loses no data.
+DEFAULT_GITHUB_TRAFFIC_CACHE_MINUTES: int = 60
 # The releases that `devops gh metrics` reads. `--emit-telemetry` refuses another value, so the
 # project series holds the same releases as the snapshots of the metrics row (#4690).
 DEFAULT_PROJECT_METRICS_RELEASE_LIMIT: int = 10
@@ -983,6 +986,10 @@ DEFAULT_SERVICE_HOOK_DELIVERY_MAX_AGE_DAYS: int = 3
 # failed deliveries (#5017). A read counts from its last good read when that is earlier, because
 # the time between two reads is the interval of the row and the wait for the next trigger (#6012).
 DEFAULT_SERVICE_HOOK_DELIVERY_WINDOW_MINUTES: int = 15
+# The minutes that the metrics row holds one read of the App webhook delivery list, which is
+# App-wide: one read serves each watched repository of a round (#4118). It is the interval of the
+# row, so a hold never ends a round later than the gauge window of 15 minutes allows.
+DEFAULT_SERVICE_HOOK_DELIVERY_CACHE_MINUTES: int = 13
 # The deliveries of one hook in one page of a read of the metrics row: the most GitHub gives.
 DEFAULT_SERVICE_HOOK_DELIVERY_PAGE_SIZE: int = 100
 # The most pages of deliveries of one hook that one read of the metrics row reads (#6012): 1000
