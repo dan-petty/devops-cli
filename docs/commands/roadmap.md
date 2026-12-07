@@ -767,7 +767,7 @@ devops roadmap step fix-checks [OPTIONS]
 
 ### `devops roadmap step fix-conflict`
 
-**Settle merge conflicts on a bot pull request with the default branch (#5019). Tier 1 settles archive, generated document and lockfile conflicts with no model: it runs devops docs generate or uv lock, which run code of the pull request. So tier 1 and the push run only with --confirm in a runner Job. Without --confirm, the step prints its plan, runs no code of the pull request and writes nothing.**
+**Settle merge conflicts on a bot pull request with the default branch (#5019). With tier1_mode on, tier 1 settles archive, generated document and lockfile conflicts with no model (it runs uv lock for lockfile conflicts, which runs code of the pull request), and the model conflict step settles remaining paths. So confirm and push run only in a runner Job. Without --confirm, the step prints its plan, runs no code of the pull request and writes nothing.**
 
 ```bash
 devops roadmap step fix-conflict [OPTIONS]
@@ -781,7 +781,7 @@ devops roadmap step fix-conflict [OPTIONS]
 | `--pull`, `-p` | `integer` | - | The pull request number to settle merge conflicts for. |
 | `--head` | `string` | - | Expected head SHA of the pull request. Refuses to run if remote head moved. |
 | `--confirm` | `boolean` | - | Settle and push in a runner Job. Without it, the step prints its plan and writes nothing. |
-| `--phase` | `choice (prepare|agent|publish|all)` | `all` | The phase of the round, with --confirm: prepare (the GitHub reads, the bounds, the clone and the conflicts, with no code of the pull request), agent (the rebase and tier 1, with no GitHub call), publish (the push with a lease and the record), or all, the three in one process. Without --confirm, prepare and all print the plan, and agent and publish do nothing. |
+| `--phase` | `choice (prepare|agent|publish|all)` | `all` | The phase of the round, with --confirm: prepare (the GitHub reads, the bounds, the clone and the conflicts, with no code of the pull request), agent (the rebase, tier 1 and the model conflict step, with no GitHub call), publish (the push with a lease and the record), or all, the three in one process. Without --confirm, prepare and all print the plan, and agent and publish do nothing. |
 | `--work` | `path` | - | The run folder of a phase other than all: state/ for prepare and publish, work/ for the clone and the inputs of the agent, and out/ for its outputs. |
 | `--dry-run` | `boolean` | - | Make no external requests: display planned actions. |
 

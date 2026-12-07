@@ -108,11 +108,15 @@ In the agent phase, the step SHALL settle each stop of the rebase with the share
 - **THEN** the step takes the base branch version, runs `uv lock`, and no git call of the step sets an environment variable
 
 ### Requirement: The plan names what a confirmed round does
-Without `--confirm`, the reason of the plan SHALL sort the conflicted paths with the classification that the round uses. It SHALL name a stop when `roadmap.fix_conflict.tier1_mode` is not `on`, when `release_conflict` holds, or when a path is no generated document and no lockfile.
+Without `--confirm`, the reason of the plan SHALL sort the conflicted paths with `is_rule_path`. It SHALL name a stop when `roadmap.fix_conflict.tier1_mode` is not `on` or `release_conflict` holds, name taking the default branch when every path passes `is_rule_path`, and name tier 1 rules plus the model conflict step when any path does not pass `is_rule_path`.
 
 #### Scenario: The plan of a conflict that tier 1 does not settle
-- **WHEN** the step runs without `--confirm` on a conflict of a source file
-- **THEN** the reason starts `Plan: stop, because tier 1 settles only`
+- **WHEN** the step runs without `--confirm` on a conflict of a source file with `tier1_mode` `on`
+- **THEN** the reason does not start `Plan: stop` and names the model conflict step
+
+#### Scenario: The plan of an archive conflict
+- **WHEN** the step runs without `--confirm` on a conflict of an OpenSpec archive file (`openspec/changes/archive/x/tasks.md`) with `tier1_mode` `on`
+- **THEN** the reason starts `Plan: take the default branch for these files`
 
 ### Requirement: A round counts and gives back the judged head
 `prepare` SHALL add one to the rounds of the record when it gives a round to the agent phase, so a round counts also when the agent phase writes no outcome. `publish` SHALL write the result, a refusal too, and add no round. A round that does not end `resolved`, also on an error, SHALL abort the rebase, reset the clone to the judged head, and push nothing. A failed git call or program of tier 1 is a stop; any other error goes on after the cleanup.
