@@ -1885,6 +1885,8 @@ Execute an instant PromQL query.
 |---|---|---|---|---|
 | `expr` | `string` | Yes | - | PromQL expression. |
 | `at` | `string` | No | - | Evaluation timestamp for instant vector query. |
+| `output_format` | `string (json, table, yaml, yml)` | No | `table` | Output format type (json, table, yaml, yml). |
+| `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `repos_list`
