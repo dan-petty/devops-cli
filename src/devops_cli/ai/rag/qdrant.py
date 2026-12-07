@@ -12,6 +12,13 @@ from http import HTTPStatus
 from typing import Any, Final, Protocol, runtime_checkable
 
 import httpx2
+from tenacity import (
+    RetryCallState,
+    Retrying,
+    retry_if_exception,
+    stop_after_attempt,
+    wait_incrementing,
+)
 
 from devops_cli.ai.rag.embeddings import EmbeddingsError
 from devops_cli.config.defaults import (
@@ -79,16 +86,18 @@ _RETRY_STATUSES: Final[frozenset[HTTPStatus]] = frozenset(
 )
 
 
-def _is_transient_qdrant_error(exc: Exception) -> bool:
+def _is_transient_qdrant_error(exc: BaseException) -> bool:
     """Check if an exception is a transient connection, timeout, server disconnect or gateway error.
 
     For an answer with an error status (`UnexpectedResponse`) the status alone decides (#6757):
-    the words of the answer, such as "Timeout" in the reason phrase of a 408, do not.
+    the words of the answer, such as "Timeout" in the reason phrase of a 408, do not. A 429
+    with a Retry-After header (`ResourceExhaustedResponse`) is transient and obeys Retry-After.
     """
     try:
+        from qdrant_client.common.client_exceptions import ResourceExhaustedResponse
         from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
 
-        if isinstance(exc, ResponseHandlingException):
+        if isinstance(exc, (ResourceExhaustedResponse, ResponseHandlingException)):
             return True
         if isinstance(exc, UnexpectedResponse):
             return exc.status_code in _RETRY_STATUSES
@@ -206,30 +215,42 @@ def _format_query_hits(points: list[Any]) -> list[dict[str, Any]]:
     return [{"id": hit.id, "score": hit.score, "payload": hit.payload or {}} for hit in points]
 
 
+_DEFAULT_RETRY_WAIT = wait_incrementing(start=0.5, increment=0.5)
+
+
+def _qdrant_wait(state: RetryCallState) -> float:
+    """Wait `retry_after_s` for HTTP 429 `ResourceExhaustedResponse`, else 0.5 * attempt."""
+    exc = state.outcome.exception() if state.outcome is not None else None
+    if exc is not None:
+        from qdrant_client.common.client_exceptions import ResourceExhaustedResponse
+
+        if isinstance(exc, ResourceExhaustedResponse):
+            return float(max(0, exc.retry_after_s))
+    return float(_DEFAULT_RETRY_WAIT(state))
+
+
 def _record_retry(
     operation: str,
     target: str,
-    attempt: int,
-    max_attempts: int,
-    exc: Exception,
-    *,
-    sleep: Callable[[float], None] = clock_seam.sleep,
+    state: RetryCallState,
 ) -> None:
-    """Log and count a transient Qdrant error, then back off before the next attempt.
+    """Log and count a transient Qdrant error before tenacity sleeps for the next attempt.
 
     The retry counts by operation and error type, not by target, so no collection or file
     name becomes a metric label (#975). qdrant_client raises every transport error as a
     `ResponseHandlingException`, so the type is the error it wraps: a dropped keep-alive
     connection (`RemoteProtocolError`), retried at once, and a read that waited out the
     timeout (`ReadTimeout`) would otherwise share one label. A 429, 502, 503 or 504 answer is
-    not wrapped, so it counts as `UnexpectedResponse`.
+    not wrapped, so it counts as `UnexpectedResponse` or `ResourceExhaustedResponse`.
     """
+    if state.outcome is None or (exc := state.outcome.exception()) is None:
+        return
     logger.info(
         "Transient error in Qdrant %s(%s) (attempt %d/%d): %s. Reconnecting...",
         operation,
         target,
-        attempt,
-        max_attempts,
+        state.attempt_number,
+        DEFAULT_MAX_RETRIES,
         _error_text(exc),
     )
     try:
@@ -240,7 +261,6 @@ def _record_retry(
         is_rhe = False
     cause = getattr(exc, "source", exc) if is_rhe else exc
     emit(QDRANT_RETRIES_TOTAL, 1, {"operation": operation, "error_type": type(cause).__name__})
-    sleep(0.5 * attempt)
 
 
 def _build_quantization_config(enabled: bool) -> Any:
@@ -590,24 +610,28 @@ class QdrantClient:
         fn: Callable[[NativeQdrantClient], Any],
         operation: str,
         target: str = "",
-        max_attempts: int = DEFAULT_MAX_RETRIES,
-        *,
-        sleep: Callable[[float], None] = clock_seam.sleep,
     ) -> Any:
-        """Execute a Qdrant client operation with automatic reconnect and exponential backoff.
+        """Execute a Qdrant client operation with automatic reconnect via tenacity.Retrying.
 
         `operation` names the client method for the retry counter, and `target` what it acts
         on, for the log only.
         """
-        for attempt in range(1, max_attempts + 1):
-            try:
-                client = self._get_client(force_refresh=(attempt > 1))
-                return fn(client)
-            except Exception as exc:
-                if attempt < max_attempts and _is_transient_qdrant_error(exc):
-                    _record_retry(operation, target, attempt, max_attempts, exc, sleep=sleep)
-                    continue
-                raise
+        retrying = Retrying(
+            stop=stop_after_attempt(DEFAULT_MAX_RETRIES),
+            wait=_qdrant_wait,
+            retry=retry_if_exception(_is_transient_qdrant_error),
+            before_sleep=lambda state: _record_retry(operation, target, state),
+            sleep=clock_seam.sleep,
+            reraise=True,
+        )
+        attempt_no = 0
+
+        def _call() -> Any:
+            nonlocal attempt_no
+            attempt_no += 1
+            return fn(self._get_client(force_refresh=(attempt_no > 1)))
+
+        return retrying(_call)
 
     def is_alive(self, *, force_check: bool = False) -> bool:
         """Check if Qdrant server is reachable and responsive (cached for 15s)."""
