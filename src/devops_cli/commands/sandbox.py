@@ -10,7 +10,7 @@ import typer
 import yaml
 
 from devops_cli.config.constants import CONST_OUTPUT_FORMAT_TABLE
-from devops_cli.config.defaults import DEFAULT_SANDBOX_NETWORK
+from devops_cli.config.defaults import DEFAULT_SANDBOX_NETWORK, default_python_image
 from devops_cli.core.cli import new_typer
 from devops_cli.dry_run.decorator import dry_run_class
 from devops_cli.dry_run.models import CommandDryRunResult
@@ -118,7 +118,7 @@ def deploy(
     command: Annotated[list[str] | None, typer.Argument(help="Optional container command")] = None,
     image: Annotated[
         str, typer.Option("--image", "-i", help=HELP.sandbox.image)
-    ] = "python:3.14-slim",
+    ] = default_python_image(),
     name: Annotated[str | None, typer.Option("--name", "-n", help=HELP.sandbox.name)] = None,
     ports: Annotated[list[int] | None, typer.Option("--port", "-p", help=HELP.sandbox.port)] = None,
     workspace: Annotated[

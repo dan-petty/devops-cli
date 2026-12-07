@@ -53,6 +53,7 @@ from devops_cli.config.constants import (
     CONST_TOOL_DIGEST_UNAVAILABLE,
     CONST_TOOL_VERSION_UNKNOWN,
 )
+from devops_cli.config.metadata import get_project_python_version, get_python_floor
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.security.sarif import SarifError, from_sarif
 
@@ -517,7 +518,7 @@ def _ruff_canary_arguments(_workdir: Path, lang_ver: str) -> list[str]:
     target_ver = (
         lang_ver
         if lang_ver.startswith("py")
-        else (parse_requires_python_target_version(lang_ver) or "py314")
+        else (parse_requires_python_target_version(lang_ver) or get_python_floor())
     )
     # No cache: Ruff keys its entries by the package of each file, and the canary file is in a
     # new scratch directory in each run, so an entry would never be read again (#2096).
@@ -537,7 +538,7 @@ def _bandit_canary_arguments(_workdir: Path, _lang_ver: str) -> list[str]:
 
 
 def _mypy_canary_arguments(_workdir: Path, lang_ver: str) -> list[str]:
-    py_ver = lang_ver.removeprefix("py") if lang_ver else "3.14"
+    py_ver = lang_ver.removeprefix("py") if lang_ver else get_project_python_version()
     if "." not in py_ver and len(py_ver) >= 2:
         py_ver = f"{py_ver[0]}.{py_ver[1:]}"
     return ["-I", "-m", "mypy", f"--python-version={py_ver}", "--no-error-summary", "canary.py"]
