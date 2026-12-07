@@ -38,7 +38,7 @@ def context_window(model_name: str = CONST_AI_JEV_MODEL) -> int:
     """The context window that genai-prices gives for `model_name` (#5209).
 
     The constant is the fallback for a model that the data does not name, so a change of the model
-    data changes the window and the diff cap of the completeness check with it.
+    data changes the window with it.
     """
     from genai_prices.data_snapshot import get_snapshot
 

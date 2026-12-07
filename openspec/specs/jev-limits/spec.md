@@ -1,7 +1,7 @@
 # jev-limits Specification
 
 ## Purpose
-The context window of the Jev decision model and the diff cap of the roadmap completeness check, both read from the model data of genai-prices rather than a fixed constant.
+The context window of the Jev decision model, read from the model data of genai-prices rather than a fixed constant.
 
 ## Requirements
 
