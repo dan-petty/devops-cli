@@ -2197,14 +2197,20 @@ def _result_metadata(
 
 
 def emit_stage_results(
-    plan: StagePlan, applied: StageApplied, repo: str = "", *, attempt_lines: bool = True
+    plan: StagePlan,
+    applied: StageApplied,
+    repo: str = "",
+    *,
+    attempt_lines: bool = True,
+    unit: str | None = None,
 ) -> None:
     """Add 1 to `devops_cli_roadmap_stage_total` for each item of a run that wrote, by repository,
     result, reason kind, `size_bucket` and `item_class` (#2659, #3069, #4521, #4815), and log the
     reason of a skipped item when its kind changes. A plan with no write counts nothing. Each item
     that the round tried, all but the skipped ones, logs one result line with its counts (#4845).
     With `attempt_lines` False, the caller logs these lines later with `log_stage_attempts`, as the
-    stage Job does after its check-in (#5556)."""
+    stage Job does after its check-in (#5556). `unit` is the name of the Job that ran the attempts,
+    for the field `unit` of their lines (#6260)."""
     results = stage_results(plan, applied)
     reasons = skipped_reasons(plan, applied)
     titles, staged_buckets = _result_metadata(plan, applied)
@@ -2228,16 +2234,23 @@ def emit_stage_results(
         )
     log_left_out(repo, reasons, results)
     if attempt_lines:
-        _log_attempts(plan, applied, results, repo)
+        _log_attempts(plan, applied, results, repo, unit)
 
 
-def log_stage_attempts(plan: StagePlan, applied: StageApplied, repo: str = "") -> None:
-    """Log the result line of each item that the run tried, all but the skipped ones (#4845)."""
-    _log_attempts(plan, applied, stage_results(plan, applied), repo)
+def log_stage_attempts(
+    plan: StagePlan, applied: StageApplied, repo: str = "", unit: str | None = None
+) -> None:
+    """Log the result line of each item that the run tried, all but the skipped ones (#4845). With
+    `unit`, each line names the Job that ran the attempts (#6260)."""
+    _log_attempts(plan, applied, stage_results(plan, applied), repo, unit)
 
 
 def _log_attempts(
-    plan: StagePlan, applied: StageApplied, results: Mapping[int, StageResult], repo: str
+    plan: StagePlan,
+    applied: StageApplied,
+    results: Mapping[int, StageResult],
+    repo: str,
+    unit: str | None = None,
 ) -> None:
     """Log the result line of each item that the round tried, by item number. The class
     is the class of the failure of the item; an item staged with an open finding has a defect of
@@ -2265,6 +2278,7 @@ def _log_attempts(
             counts=counts,
             effort=attempt.effort if attempt.effort is not None else efforts.get(number),
             engine=attempt.engine,
+            unit=unit,
         )
         _maybe_evaluate_stage_attempt(
             repo=repo,

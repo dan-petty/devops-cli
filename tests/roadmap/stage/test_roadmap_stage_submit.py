@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -46,6 +47,7 @@ from tests.support.fakes.github import github_json
 from tests.support.fakes.kubernetes import api_exception, pod
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.paths import REPO_ROOT
+from tests.support.roadmap_job_result import result_fields
 from tests.support.roadmap_stage import STAGE_NAME, STAGE_REPO, StageRepo, seed_stageable
 
 if TYPE_CHECKING:
@@ -895,6 +897,28 @@ def test_a_job_that_runs_past_its_recorded_deadline_is_deleted_and_records_deadl
         (_name(store), "deadline"),
         "timeout",
     )
+
+
+def test_the_result_line_of_a_job_that_left_none_names_the_job(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    kube: FakeCluster,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The Service writes the result line of a stage Job that failed with no check-in, and the
+    field `unit` holds the name of the Job (#6260)."""
+    seed_stageable(store)
+    _check_out(store, 1, _name(store))
+    message = (
+        f"Container stage for pod devops/{_name(store)}-x failed with exit code 137 matching"
+        " FailJob rule at index 1"
+    )
+    _hold(kube, _listed(_name(store), 1, "Failed", reason="PodFailurePolicy", message=message))
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        _poll(store)
+
+    assert [fields["unit"] for fields in result_fields(caplog)] == [_name(store)]
 
 
 def test_a_job_failed_by_its_pod_failure_policy_with_no_check_in_is_failed_by_its_exit_code(

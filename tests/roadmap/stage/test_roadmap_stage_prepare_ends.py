@@ -211,6 +211,7 @@ def test_a_job_with_no_time_left_before_its_deadline_ends_143_with_one_result_li
         assert raw_check_in is not None
         assert JobCheckIn.model_validate_json(raw_check_in).result == "deadline"
     assert _line(caplog) == [("failed", "false", "timeout", "false")]
+    assert [fields["unit"] for fields in result_fields(caplog)] == [JOB]
     state = _state(folders)
     assert (state.ended, state.end) == (True, StageJobExit.DEADLINE)
     assert not (folders.work / CONST_ROADMAP_PHASE_INPUT_FILE).exists()

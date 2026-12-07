@@ -550,6 +550,7 @@ def _log_reported_job(
         failure=entry.failure,
         counts=counts,
         names={"end": job.reason or job.state.value},
+        unit=job.name,
     )
 
 

@@ -2645,9 +2645,11 @@ def test_report_writes_job_state_before_result_line_and_no_second_line_on_repeat
         len(result_lines),
         store.logs_when_job_state_written,
         "tokens=1200" in result_lines[0],
+        "unit=runner-job-5476" in result_lines[0],
     ) == (
         1,
         [0],
+        True,
         True,
     )
 

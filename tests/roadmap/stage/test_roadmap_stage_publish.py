@@ -397,10 +397,11 @@ def test_an_agent_run_with_many_requests_is_one_plan_call_and_a_first_pass(
 
     assert run.exit_code is StageJobExit.RESULT
     (fields,) = result_fields(caplog)
-    assert [fields[key] for key in ("result", "first_pass", "plan_calls")] == [
+    assert [fields[key] for key in ("result", "first_pass", "plan_calls", "unit")] == [
         "staged",
         "true",
         "1",
+        JOB,
     ]
     # The line holds no count of a group, a finding or a trace.
     assert not {"returns", "verify_rounds", "groups", "findings", "trace"} & set(fields)

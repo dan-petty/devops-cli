@@ -512,6 +512,7 @@ def _report(
         counts=counts,
         names=tool_names or None,
         effort=item_effort(item),
+        unit=name,
     )
 
 

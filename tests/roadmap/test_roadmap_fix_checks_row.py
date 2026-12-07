@@ -476,10 +476,11 @@ def test_the_line_of_an_ended_job_holds_the_class_of_its_result_line(
         _round()
 
     (fields,) = result_fields(caplog)
-    assert (fields["result"], fields["class"], fields["infra"]) == (
+    assert (fields["result"], fields["class"], fields["infra"], fields["unit"]) == (
         printed["result"],
         klass,
         infra,
+        job["metadata"]["name"],
     )
 
 

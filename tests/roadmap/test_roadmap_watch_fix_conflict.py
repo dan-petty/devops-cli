@@ -339,5 +339,6 @@ def test_a_dry_run_of_fix_conflict_writes_no_result_line(
     assert (
         reported,
         [line["result"] for line in result_fields(caplog) if line["job"] == "fix_conflict"],
+        [line["unit"] for line in result_fields(caplog) if line["job"] == "fix_conflict"],
         held["metadata"]["annotations"][OUTCOME_ANNOTATION],
-    ) == ({name: result.value}, lines, result.value)
+    ) == ({name: result.value}, lines, [name] * len(lines), result.value)
