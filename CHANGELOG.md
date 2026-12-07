@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.305.4](https://github.com/dan-petty/devops-cli/compare/v0.305.3...v0.305.4) (2026-12-07)
+
+
+### Bug Fixes
+
+* **deps:** lock file maintenance ([#8908](https://github.com/dan-petty/devops-cli/issues/8908)) ([f461aa9](https://github.com/dan-petty/devops-cli/commit/f461aa9811cfdfb15b7ad597bff9cbe106a1982e))
+* **roadmap:** keep a person's title after job comments ([#8906](https://github.com/dan-petty/devops-cli/issues/8906)) ([06805ec](https://github.com/dan-petty/devops-cli/commit/06805ecd3da4739811b5bdfb71f4b2bb8174f842))
+
 ## [0.305.3](https://github.com/dan-petty/devops-cli/compare/v0.305.2...v0.305.3) (2026-12-06)
 
 
