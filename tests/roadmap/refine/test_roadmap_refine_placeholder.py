@@ -171,6 +171,53 @@ def test_a_placeholder_in_any_free_text_field_fails_the_schema(
     assert _violations(reply) == [(field, PLACEHOLDER_ERROR_TYPE)]
 
 
+CUT_PROBLEM = "It reports no group for band `review`... (truncated)"
+DEFERRED_CUT = {
+    "title": "feat(x): part",
+    "problem": CUT_PROBLEM,
+    "why_deferred": "A real reason.",
+    "acceptance_criteria": ["A real criterion."],
+}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        CUT_PROBLEM,
+        "The reply stops here ...[truncated due to context budget]",
+        "The reply stops here … (Truncated)",
+        "The reply stops here [truncated at 4000 chars]",
+        "The reply stops here (truncated)  ",
+    ],
+)
+def test_a_text_that_ends_in_a_cut_marker_fails_the_schema(text: str) -> None:
+    """A model can write the marker of a cut itself, and the item then loses the rest of the text
+    (#8953)."""
+    assert _violations(VALID | {"problem_statement": text}) == [
+        ("problem_statement", PLACEHOLDER_ERROR_TYPE)
+    ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'The summary ends in "(truncated)" today, and this change keeps it whole.',
+        "A [truncated] marker in the middle of a line stays valid, and the text goes on.",
+        "The text names truncated output of a command.",
+    ],
+)
+def test_a_text_that_names_the_marker_before_its_end_stays_valid(text: str) -> None:
+    reply = RefinementProposal.model_validate(VALID | {"problem_statement": text})
+
+    assert reply.problem_statement == text
+
+
+def test_a_cut_text_in_a_deferred_part_fails_the_schema() -> None:
+    assert _violations(VALID | {"deferred": [DEFERRED_CUT]}) == [
+        ("deferred", PLACEHOLDER_ERROR_TYPE)
+    ]
+
+
 def test_a_real_reply_passes_and_none_is_a_valid_suspected_block() -> None:
     reply = RefinementProposal.model_validate(VALID | {"suspected_block": "none"})
 
@@ -210,6 +257,22 @@ def test_two_placeholder_replies_write_nothing_and_ask_no_person(
     assert (plan.refined_items, plan.has_writes, len(model_fake.sent)) == ([], False, 2)
     assert (applied.refined_count, store.job_writes(), store.comments_on(1)) == (0, [], [])
     assert (store.item(1), store.read_issue_body(1)) == (before, "Make a report.")
+
+
+def test_two_replies_with_a_cut_deferred_part_file_no_issue_and_write_nothing(
+    store: InMemoryRoadmapStore, git_repo: Path, model_fake: ModelFake
+) -> None:
+    """The cut text goes back to the model once, and a second cut reply files no new issue and
+    writes nothing to the item (#8953)."""
+    model_fake.answer(json.dumps(VALID | {"deferred": [DEFERRED_CUT]}))
+    before = store.item(1)
+
+    plan = _plan(store, git_repo, model_fake)
+    applied = apply_refine(store, plan)
+
+    (failure,) = plan.failed_items
+    assert (failure.placeholder, len(model_fake.sent), applied.refined_count) == (True, 2, 0)
+    assert (store.item(1), store.job_writes(), store.comments_on(1)) == (before, [], [])
 
 
 def test_a_placeholder_with_another_violation_is_a_normal_failure_of_the_item(

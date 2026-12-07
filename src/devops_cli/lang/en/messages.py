@@ -4372,6 +4372,7 @@ class RoadmapMessages:
     )
     # A free-text field of a model reply that holds a placeholder (#3478).
     reply_placeholder: str = "The text is a placeholder. Write the real text."
+    reply_cut: str = "The text is cut and ends in a marker of the cut. Write the full text."
     cleanup_round: str = (
         "The cleanup row of {repo} deleted {deleted} branch(es), kept {kept}, found {young} orphan "
         "mark(s) too young and judged {rejected} closed plan(s)."
