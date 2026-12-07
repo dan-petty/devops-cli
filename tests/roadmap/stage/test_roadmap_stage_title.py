@@ -182,11 +182,11 @@ def test_a_summary_of_the_most_characters_that_the_title_holds_fits_the_first_li
 @pytest.mark.parametrize(
     "spare",
     [
-        lambda full: full + " ",
-        lambda full: full + "\n",
-        lambda full: "  " + full,
-        lambda full: full[:20] + " " * 10 + full[21:],
-        lambda full: full[:1] + "\t" * 12 + full[2:],
+        pytest.param(lambda full: full + " ", id="trailing-space"),
+        pytest.param(lambda full: full + "\n", id="trailing-newline"),
+        pytest.param(lambda full: "  " + full, id="leading-spaces"),
+        pytest.param(lambda full: full[:20] + " " * 10 + full[21:], id="middle-spaces"),
+        pytest.param(lambda full: full[:1] + "\t" * 12 + full[2:], id="middle-tabs"),
     ],
 )
 def test_the_title_measures_the_summary_as_it_shows_it_so_spare_whitespace_costs_nothing(

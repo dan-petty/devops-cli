@@ -158,27 +158,11 @@ COVERED_API_COMMANDS: tuple[CoveredApiCommand, ...] = (
         sample_ids=frozenset({"demo"}),
     ),
     CoveredApiCommand(
-        group=("ai", "gateway"),
-        cli_path=("ai", "gateway", "model", "info"),
-        dry_run_argv=("ai", "gateway", "model", "info", "--dry-run"),
-        plan_factory=lambda: plan_ai_gateway_model_info("https://gateway.example.com"),
-        sample_ids=frozenset({"demo"}),
-        expected_path="devops ai gateway model info",
-    ),
-    CoveredApiCommand(
         group=("argo", "cd"),
         cli_path=("argo", "cd", "applications", "get"),
         dry_run_argv=("argo", "cd", "applications", "get", "demo", "--dry-run"),
         plan_factory=lambda: plan_argocd_apps_status("demo"),
         sample_ids=frozenset({"demo"}),
-    ),
-    CoveredApiCommand(
-        group=("ai", "gateway"),
-        cli_path=("ai", "gateway", "model", "info"),
-        dry_run_argv=("ai", "gateway", "model", "info", "--dry-run"),
-        plan_factory=lambda: plan_ai_gateway_model_info("https://gateway.example.com"),
-        sample_ids=frozenset({"demo"}),
-        expected_path="devops ai gateway model info",
     ),
     CoveredApiCommand(
         group=("argo", "cd"),

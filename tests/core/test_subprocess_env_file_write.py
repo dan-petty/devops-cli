@@ -40,9 +40,13 @@ REFUSED_FILE_WRITE_KEYS: tuple[str, ...] = (
     "npm_config_logs-dir",
 )
 
-ALL_CASES: tuple[str, ...] = (
-    *REFUSED_FILE_WRITE_KEYS,
-    *(k.lower() for k in REFUSED_FILE_WRITE_KEYS),
+ALL_CASES: tuple[str, ...] = tuple(
+    dict.fromkeys(
+        (
+            *REFUSED_FILE_WRITE_KEYS,
+            *(k.lower() for k in REFUSED_FILE_WRITE_KEYS),
+        )
+    )
 )
 
 

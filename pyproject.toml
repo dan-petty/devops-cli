@@ -326,6 +326,8 @@ filterwarnings = [
 ]
 # Unset FORCE_COLOR from the shell before pytest collects or builds Rich consoles (#8584).
 env = ["U:FORCE_COLOR"]
+# Fail test collection when a parametrized test assigns duplicate IDs (#8960).
+strict_parametrization_ids = true
 
 
 [tool.coverage.run]
