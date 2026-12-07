@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.310.1](https://github.com/dan-petty/devops-cli/compare/v0.310.0...v0.310.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* add model_calls to the stage line and restore two job rules ([#8975](https://github.com/dan-petty/devops-cli/issues/8975)) ([4843a76](https://github.com/dan-petty/devops-cli/commit/4843a761a1213d8bbc3a55f64e197c95054c11d8))
+* **monitoring:** give each dashboard its own ConfigMap ([#8956](https://github.com/dan-petty/devops-cli/issues/8956)) ([#9016](https://github.com/dan-petty/devops-cli/issues/9016)) ([798de1f](https://github.com/dan-petty/devops-cli/commit/798de1f666c799c92b22933f6648c0c77456601d))
+* **monitoring:** print dashboards get JSON on stdout ([#9015](https://github.com/dan-petty/devops-cli/issues/9015)) ([a25c57f](https://github.com/dan-petty/devops-cli/commit/a25c57fe99782dc50634b4ae1bfa6f43c0840522))
+* **roadmap:** keep owner-only post-merge steps with person ([#8988](https://github.com/dan-petty/devops-cli/issues/8988)) ([#9014](https://github.com/dan-petty/devops-cli/issues/9014)) ([7e10f5b](https://github.com/dan-petty/devops-cli/commit/7e10f5be1b4f7a132e46991f9c88692fccf70fd4))
+
 ## [0.310.0](https://github.com/dan-petty/devops-cli/compare/v0.309.0...v0.310.0) (2026-12-07)
 
 
