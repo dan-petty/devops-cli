@@ -110,6 +110,7 @@ OPENROUTER_RECONCILE_RULE_TESTS = FIXTURES / "prometheus_rules" / "openrouter_re
 LLM_GATEWAY_RULE_TESTS = FIXTURES / "prometheus_rules" / "llm_gateway_tests.yaml"
 RAG_INGEST_RULE_TESTS = FIXTURES / "prometheus_rules" / "rag_ingest_tests.yaml"
 ROADMAP_PERSON_CAUSE_RULE_TESTS = FIXTURES / "prometheus_rules" / "roadmap_person_cause_tests.yaml"
+ARGO_WORKFLOWS_RULE_TESTS = FIXTURES / "prometheus_rules" / "argo_workflows_tests.yaml"
 DEVOPS_CLI_COMMANDS_RULE_TESTS = FIXTURES / "prometheus_rules" / "devops_cli_commands_tests.yaml"
 # The SLO groups of #4709: the render of the Sloth specs of k8s/devops/monitoring/slos/, one case
 # file for each.
@@ -176,6 +177,8 @@ LLM_GATEWAY_GROUP = "llm-gateway"
 RAG_INGEST_GROUP = "rag-ingest"
 # The alert on the inflow of the person causes of the roadmap (#2968, #8970).
 ROADMAP_PERSON_CAUSE_GROUP = "roadmap-person-cause"
+# The rules over the failed and the Pending Workflows of the Argo Workflows controller (#6595).
+ARGO_WORKFLOWS_GROUP = "argo-workflows"
 # The rule over the commands that fail in a loop, of each command group and job (#8408).
 DEVOPS_CLI_COMMANDS_GROUP = "devops-cli-commands"
 # The four SLO groups of #4709, one for each Sloth spec of k8s/devops/monitoring/slos/: the row
@@ -197,6 +200,7 @@ RULE_GROUP_TESTS = (
     (LLM_GATEWAY_GROUP, LLM_GATEWAY_RULE_TESTS),
     (RAG_INGEST_GROUP, RAG_INGEST_RULE_TESTS),
     (ROADMAP_PERSON_CAUSE_GROUP, ROADMAP_PERSON_CAUSE_RULE_TESTS),
+    (ARGO_WORKFLOWS_GROUP, ARGO_WORKFLOWS_RULE_TESTS),
     (DEVOPS_CLI_COMMANDS_GROUP, DEVOPS_CLI_COMMANDS_RULE_TESTS),
     (SLO_ROADMAP_SERVICE_ROUNDS_GROUP, SLO_ROADMAP_SERVICE_ROUNDS_RULE_TESTS),
     (SLO_RUNNER_JOBS_DURATION_GROUP, SLO_RUNNER_JOBS_DURATION_RULE_TESTS),
@@ -228,9 +232,11 @@ COVERED_ROW_WORK_SELECTORS = (
 # group records it.
 RECORDED_ROW_WORK_SERIES = tuple(record for _, record in COVERED_ROW_WORK_SELECTORS)
 
-# The gauge of the Argo Workflows controller, scraped through the ServiceMonitor
-# `argo-workflows-workflow-controller`, and the series that records its Pending sum (#4606).
+# The gauge and the run counter of the Argo Workflows controller, scraped through the
+# ServiceMonitor `argo-workflows-workflow-controller`, and the series that records the Pending sum
+# of the gauge (#4606, #6595).
 ARGO_WORKFLOWS_GAUGE = "argo_workflows_gauge"
+ARGO_WORKFLOWS_TEMPLATE_RUNS = "argo_workflows_workflowtemplate_triggered_total"
 ROADMAP_PENDING_WORK_RECORD = "devops_cli:roadmap_pending_work:sum"
 
 # Every series an alert rule may select, by what serves it.
@@ -398,6 +404,7 @@ SERVED_SERIES = frozenset(
         ARGO_WORKFLOWS_GAUGE,
         # The items that a typed person cause adds to the roadmap (#8970).
         "devops_cli_roadmap_person_cause_inflow_total",
+        ARGO_WORKFLOWS_TEMPLATE_RUNS,
         ROADMAP_PENDING_WORK_RECORD,
         # The five series of the four SLO groups of #4709: the start and the end of each runner Job
         # of the runner image, and the requests and the latency of the LLM gateway.
