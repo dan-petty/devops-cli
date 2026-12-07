@@ -178,7 +178,7 @@ def test_an_item_whose_job_was_reported_is_not_held(store: InMemoryRoadmapStore)
     assert (synced.changed, _status(store, number)) == ((), "Planned")
 
 
-@pytest.mark.parametrize("status", ["New", "In Progress", "In Review", "Blocked"])
+@pytest.mark.parametrize("status", ["New", "Blocked"])
 def test_an_item_in_another_status_is_never_written(
     store: InMemoryRoadmapStore, status: str
 ) -> None:
@@ -691,3 +691,30 @@ def test_clear_closed_issues_keeps_labels_when_fresh_read_says_open(
 
     assert fresh_flags == [True]
     assert _unlabels(store) == []
+
+
+@pytest.mark.parametrize("status", ["In Progress", "In Review"])
+def test_sync_statuses_frees_unowned_delivery_status_with_no_open_pr(
+    store: InMemoryRoadmapStore, status: str
+) -> None:
+    ready = _job_item(store, status)
+    planned = _job_item(store, status)
+    with_pull = _job_item(store, status)
+    store.seed_pull("open work", head_ref=f"feat/{with_pull}-open-work")
+    with_owner = _job_item(store, status)
+    store.add_label(with_owner, "owner/agent")
+    with_job = _job_item(store, status, implement_job="runner-1")
+    manual = store.seed_issue("manual", fields={ItemField.PRIORITY: "P2-Medium"})
+    store.add_label(manual, f"status/{status.lower().replace(' ', '-')}")
+
+    synced = sync_statuses(store, repo=STAGE_REPO, planned=_plans(planned))
+
+    assert set(synced.changed) == {ready, planned}
+    assert (
+        _status(store, ready),
+        _status(store, planned),
+        _status(store, with_pull),
+        _status(store, with_owner),
+        _status(store, with_job),
+        _status(store, manual),
+    ) == ("Ready", "Planned", status, status, status, status)

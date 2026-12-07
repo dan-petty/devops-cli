@@ -614,6 +614,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "maximum shortlists accepted by consolidate to prevent timeout (#4856)",
     ),
+    "CONST_ROADMAP_RECOVER_MAX_CLAIM_RELEASES": (
+        "kept",
+        "maximum idle agent claims released in one recover run (#8937)",
+    ),
     "DEFAULT_ROADMAP_INTAKE_EXCERPT_CHARS": (
         "kept",
         "the excerpt of a candidate that the model reads",

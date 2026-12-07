@@ -489,6 +489,7 @@ def test_a_job_that_finished_its_item_is_recorded_with_no_second_report(
     name = _jobs(kube)[0]["metadata"]["name"]
     item = store.item(number)
     assert item is not None
+    store.seed_pull("delivery draft", head_ref=f"feat/{number}-delivery", draft=True)
     store.set_field(
         item,
         ItemField.STATUS,
@@ -616,6 +617,7 @@ def test_a_record_naming_another_items_job_is_skipped_and_reads_no_log(
     name_b = _jobs(kube)[0]["metadata"]["name"]
     item_b = store.item(number_b)
     assert item_b is not None
+    store.seed_pull("delivery", head_ref=f"feat/{number_b}-delivery")
     store.set_field(item_b, ItemField.STATUS, "In Review")
     _end(kube, "Complete")
     kube.core.answers["list_namespaced_pod"] = [pod(f"{name_b}-x1", namespace="devops")]
@@ -1742,6 +1744,7 @@ def test_the_round_that_reports_the_job_releases_the_item(
     _round(store, staged_repo)
     item = store.item(number)
     assert item is not None
+    store.seed_pull("delivery", head_ref=f"feat/{number}-delivery")
     store.set_field(item, ItemField.STATUS, "In Review")
     _end(kube, "Complete")
 

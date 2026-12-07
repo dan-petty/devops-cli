@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -44,6 +45,9 @@ from pydantic import ValidationError as MalformedRecordError
 
 from devops_cli.config.constants import (
     CONST_FAIL_TO_PASS_CHECK_NAME,
+    CONST_OPENSPEC_ARCHIVE_DIR,
+    CONST_OPENSPEC_ARCHIVED_DIR_RE,
+    CONST_OPENSPEC_CHANGES_DIR,
     CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER,
 )
 from devops_cli.config.defaults import (
@@ -53,6 +57,7 @@ from devops_cli.config.settings import load_settings
 from devops_cli.exceptions import (
     ConfigurationError,
     DevOpsCLIError,
+    GitHubFileNotFoundError,
     GitHubNotAnIssueError,
     GitHubNotFoundError,
     GitHubOperationError,
@@ -60,6 +65,7 @@ from devops_cli.exceptions import (
     RoadmapRunError,
 )
 from devops_cli.exceptions.k8s import KubernetesError
+from devops_cli.git.branch_form import issue_of_branch
 from devops_cli.github.check_verdict import (
     CheckBucket,
     CheckVerdictSummary,
@@ -94,12 +100,14 @@ from devops_cli.roadmap.fix_checks_row import (
 from devops_cli.roadmap.grounding import ChangedFilesRead
 from devops_cli.roadmap.implement.implement_pull import Answer, Readiness
 from devops_cli.roadmap.job_result import WATCH_STOP, RoadmapJob, item_effort, log_job_result
+from devops_cli.roadmap.planned import active_folders, folders_by_issue
 from devops_cli.roadmap.pre_merge import read_pre_merge
 from devops_cli.roadmap.release_feed import closing_numbers
 from devops_cli.roadmap.status_sync import (
     StatusFacts,
     facts_of,
     job_holds,
+    owns_sync_status,
     sync_status,
     write_status,
 )
@@ -908,6 +916,34 @@ def _draft_bot_pull(ctx: _WatchContext, item: Item, pull: int, head: str) -> boo
     return True
 
 
+_ARCHIVED_PLAN_DIR = re.compile(CONST_OPENSPEC_ARCHIVED_DIR_RE)
+
+
+def _delivery_plan_merged(store: RoadmapStore, item: Item) -> bool:
+    """Whether `item`'s plan is already merged onto the default branch (#8937)."""
+    if bool(item.job_record.get(StageRecordKey.READY)):
+        return True
+    try:
+        active = active_folders(store.repository_directories(CONST_OPENSPEC_CHANGES_DIR))
+    except GitHubFileNotFoundError, GitHubOperationError, OSError:
+        active = {}
+    if item.number in active:
+        return True
+    try:
+        archived = folders_by_issue(
+            "\n".join(store.repository_directories(CONST_OPENSPEC_ARCHIVE_DIR)),
+            _ARCHIVED_PLAN_DIR,
+        )
+    except GitHubFileNotFoundError, GitHubOperationError, OSError:
+        archived = {}
+    return item.number in archived
+
+
+def _has_open_pull(store: RoadmapStore, item_number: int) -> bool:
+    """Whether any open pull request on a branch names `item_number`."""
+    return any(issue_of_branch(pull.head_ref) == item_number for pull in store.open_pulls())
+
+
 def _apply_ready_step(
     ctx: _WatchContext,
     *,
@@ -987,7 +1023,9 @@ def _apply_due_steps(
         ctx.commented_conflicts.append(pr_number)
 
     if DueStep.STATUS_SYNC in steps:
-        sync_status(ctx.store, item, facts_of(item, plan_merged=is_plan))
+        pull_open = _has_open_pull(ctx.store, item.number)
+        merged = is_plan or _delivery_plan_merged(ctx.store, item)
+        sync_status(ctx.store, item, facts_of(item, plan_merged=merged, pull_open=pull_open))
         ctx.recorded_pulls.pop(pr_number, None)
 
 
@@ -1205,6 +1243,34 @@ def _record_closed_plan_rest(
         ctx.recorded_pulls.pop(pr_number, None)
 
 
+def _sync_closed_delivery_rest(
+    ctx: _WatchContext,
+    pr_number: int,
+    pull_status: PullStatus,
+    default_branch: str,
+) -> None:
+    """Sync Status for an unmerged closed delivery pull request during REST handling (#8937)."""
+    if pull_status.merged:
+        return
+    delivery_item = _delivers_an_item(
+        ctx.store, pull_status.body, pull_status.base_ref, default_branch
+    )
+    if delivery_item is None or not owns_sync_status(delivery_item):
+        ctx.recorded_pulls.pop(pr_number, None)
+        return
+    try:
+        pull_open = _has_open_pull(ctx.store, delivery_item.number)
+        merged = _delivery_plan_merged(ctx.store, delivery_item)
+        sync_status(
+            ctx.store,
+            delivery_item,
+            facts_of(delivery_item, plan_merged=merged, pull_open=pull_open),
+        )
+    except GitHubNotAnIssueError as gone:
+        gone.require_issue(delivery_item.number)
+    ctx.recorded_pulls.pop(pr_number, None)
+
+
 def _process_rest_pulls(
     ctx: _WatchContext, default_branch: str, pull_numbers: tuple[int, ...] = ()
 ) -> None:
@@ -1220,8 +1286,11 @@ def _process_rest_pulls(
         # request proves that it is the plan of that item (#7347).
         if known_item is not None and not _is_plan_of(known_item, pr_number, pull_status.head_ref):
             known_item, is_plan_hint = None, False
-        if not pull_status.is_open_draft and not pull_status.draft and pull_status.state != "open":
-            _record_closed_plan_rest(ctx, pr_number, pull_status, known_item, is_plan_hint)
+        if pull_status.state != "open":
+            if known_item is not None and is_plan_hint:
+                _record_closed_plan_rest(ctx, pr_number, pull_status, known_item, is_plan_hint)
+            else:
+                _sync_closed_delivery_rest(ctx, pr_number, pull_status, default_branch)
             continue
 
         resolved = _resolve_rest_item(

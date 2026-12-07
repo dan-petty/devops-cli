@@ -57,6 +57,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.exceptions import GitHubRateLimitError
 from devops_cli.exceptions.roadmap import RoadmapStatusLostError
+from devops_cli.git.branch_form import issue_of_branch
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.stores.store import (
     GitHubState,
@@ -76,6 +77,9 @@ logger = logging.getLogger(__name__)
 
 # The Statuses that the Service writes from: no other Status is ever replaced.
 _WRITTEN_FROM = frozenset({CONST_ROADMAP_STATUS_READY, CONST_ROADMAP_STATUS_PLANNED})
+# Delivery Statuses synced back when an unowned PR closed unmerged and no open PR or Job holds
+# the Item (#8937). Kept separate from `_WRITTEN_FROM` / `owns_status` so refine stays unchanged.
+_DELIVERY_STATUSES = frozenset({CONST_ROADMAP_STATUS_IN_PROGRESS, CONST_ROADMAP_STATUS_IN_REVIEW})
 # The label families that a closed issue does not hold (ADR 0042).
 _CLOSED_CLEARS: Final[tuple[str, ...]] = (
     family_prefix(ItemField.STATUS),
@@ -203,28 +207,53 @@ def owns_status(item: Item) -> bool:
     )
 
 
-def facts_of(item: Item, *, plan_merged: bool) -> StatusFacts:
+def owns_sync_status(item: Item) -> bool:
+    """Whether a Status sync (`watch` row or `sync_statuses`) may write the Status of `item`:
+    either `owns_status` holds, or `item` is open in In Progress or In Review with a job-recorded
+    Status, no owner claim, and no running Job (#8937)."""
+    if owns_status(item):
+        return True
+    return (
+        item.state is GitHubState.OPEN
+        and item.status in _DELIVERY_STATUSES
+        and item.job_record.get(ItemField.STATUS) == item.status
+        and item.owner is None
+        and not job_holds(item)
+    )
+
+
+def facts_of(item: Item, *, plan_merged: bool, pull_open: bool = False) -> StatusFacts:
     """The facts of `item`. `plan_merged` comes from the caller, which knows the default branch or
-    the stage pull request. A stop is on record while `implement.stopped` holds a step."""
+    the stage pull request. A stop is on record while `implement.stopped` holds a step (ignored
+    when recovering an unowned delivery status, which moves strictly to Ready or Planned)."""
+    stopped = (
+        False
+        if item.status in _DELIVERY_STATUSES
+        else bool(item.job_record.get(ImplementRecordKey.STOPPED))
+    )
     return StatusFacts(
         plan_merged=plan_merged,
         job_active=job_holds(item),
-        stopped=bool(item.job_record.get(ImplementRecordKey.STOPPED)),
+        stopped=stopped,
+        pull_open=pull_open,
     )
 
 
 def sync_status(store: RoadmapStore, item: Item, facts: StatusFacts) -> str | None:
-    """Write the Status that `facts` give, when the Service owns the Status of `item` and the
-    derived Status differs. The issue is read again first: an item that a person or another lane
-    changed, or that closed, since `item` was read is left for the next round. The Status written,
-    or None when nothing was written."""
-    if not owns_status(item):
+    """Write the Status that `facts` give, when the Service owns the sync Status of `item` and the
+    derived Status differs. An item in In Progress or In Review with an open pull request keeps
+    its label. The issue is read again first: an item that a person or another lane changed, or that
+    closed, since `item` was read is left for the next round. The Status written, or None when
+    nothing was written."""
+    if not owns_sync_status(item):
+        return None
+    if item.status in _DELIVERY_STATUSES and facts.pull_open:
         return None
     status = derive_status(facts)
     if status == item.status:
         return None
     current = store.item(item.number, fresh=True)
-    if current is None or current.status != item.status or not owns_status(current):
+    if current is None or current.status != item.status or not owns_sync_status(current):
         return None
     return write_status(store, current, facts).status
 
@@ -237,27 +266,52 @@ class StatusSynced:
     failed: tuple[StageFailure, ...] = ()
 
 
-def _sync_one(store: RoadmapStore, item: Item, merged: bool, written: dict[int, str]) -> None:
-    status = sync_status(store, item, facts_of(item, plan_merged=merged))
+def _sync_one(
+    store: RoadmapStore,
+    item: Item,
+    merged: bool,
+    written: dict[int, str],
+    *,
+    pull_open: bool = False,
+) -> None:
+    status = sync_status(store, item, facts_of(item, plan_merged=merged, pull_open=pull_open))
     if status is not None:
         written[item.number] = status
 
 
 def sync_statuses(store: RoadmapStore, *, repo: str, planned: PlannedChanges) -> StatusSynced:
-    """Set the Status of each item of `repo` that the Service owns, from the plans on the default
-    branch and the record. An item that fails does not stop the others; a rate limit, rejected
-    credentials and the stop of the Service stop the sweep. A sweep reads and writes only for an
-    item whose Status it changes."""
+    """Set the Status of each item of `repo` that the sync owns, from the plans on the default
+    branch, open pull requests, and the record. An item that fails does not stop the others; a
+    rate limit, rejected credentials and the stop of the Service stop the sweep. A sweep reads and
+    writes only for an item whose Status it changes."""
     # `stage.py` imports this module for its Status writes, so the loop of its writes is imported
     # only when a sweep runs: an import at the top would make a cycle.
     from devops_cli.roadmap.stage.stage import write_each
 
     written: dict[int, str] = {}
     failed: list[StageFailure] = []
+    candidates = [item for item in store.items() if owns_sync_status(item)]
+    open_pull_issues: set[int] = set()
+    if any(item.status in _DELIVERY_STATUSES for item in candidates):
+        open_pull_issues = {
+            issue
+            for pull in store.open_pulls()
+            if (issue := issue_of_branch(pull.head_ref)) is not None
+        }
     writes = [
-        (item, partial(_sync_one, store, item, plan_merged(item, planned), written))
-        for item in store.items()
-        if owns_status(item)
+        (
+            item,
+            partial(
+                _sync_one,
+                store,
+                item,
+                plan_merged(item, planned),
+                written,
+                pull_open=item.number in open_pull_issues,
+            ),
+        )
+        for item in candidates
+        if not (item.status in _DELIVERY_STATUSES and item.number in open_pull_issues)
     ]
     write_each(writes, [], failed, also_stop=(GitHubRateLimitError,))
     logger.info(
@@ -329,6 +383,7 @@ __all__ = [
     "facts_of",
     "job_holds",
     "owns_status",
+    "owns_sync_status",
     "plan_merged",
     "sync_status",
     "sync_statuses",

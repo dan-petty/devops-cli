@@ -201,6 +201,25 @@ class _Posted:
         return self.posted
 
 
+@dataclass(frozen=True)
+class _ClosedPull:
+    """In-memory closed pull request value matching `ClosedPull` without importing new names."""
+
+    number: int
+    head_ref: str
+    head_sha: str = ""
+    closed_at: datetime | None = None
+    merged_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class _BranchHead:
+    """In-memory branch head value matching `BranchHead` without importing new names."""
+
+    name: str
+    head_sha: str = ""
+
+
 @dataclass
 class _Roadmap:
     """The state every view of one in-memory roadmap shares. Each issue's body is held as
@@ -228,6 +247,8 @@ class _Roadmap:
     # The head branch and draft state of each pull request `seed_pull` made, by number.
     pulls: dict[int, tuple[str, bool]] = field(default_factory=dict)
     branches: set[str] = field(default_factory=set)
+    branch_heads: dict[str, str] = field(default_factory=dict)
+    commit_times: dict[str, datetime] = field(default_factory=dict)
     heads: dict[int, str] = field(default_factory=dict)
     pull_paths: dict[int, tuple[str, ...]] = field(default_factory=dict)
     failing: set[str] = field(default_factory=set)
@@ -466,6 +487,8 @@ class InMemoryRoadmapStore(RoadmapStore):
         draft: bool = False,
         state: GitHubState = GitHubState.OPEN,
         updated_at: datetime | None = None,
+        closed_at: datetime | None = None,
+        merged_at: datetime | None = None,
         head_sha: str = "",
         checks_failed: bool = False,
         labels: Iterable[str] = (),
@@ -478,6 +501,8 @@ class InMemoryRoadmapStore(RoadmapStore):
             state=state,
             pull_request=True,
             updated_at=updated_at,
+            closed_at=closed_at,
+            merged_at=merged_at,
             labels=labels,
         )
         self._roadmap.pulls[number] = (head_ref, draft)
@@ -490,9 +515,19 @@ class InMemoryRoadmapStore(RoadmapStore):
         """Record the paths that pull request `number` changed, as GitHub lists them."""
         self._roadmap.pull_paths[number] = paths
 
-    def seed_branch(self, name: str) -> None:
+    def seed_branch(
+        self,
+        name: str,
+        *,
+        head_sha: str = "",
+        committed_at: datetime | None = None,
+    ) -> None:
         """Record a repository branch named `name` (#8345)."""
         self._roadmap.branches.add(name)
+        if head_sha:
+            self._roadmap.branch_heads[name] = head_sha
+            if committed_at is not None:
+                self._roadmap.commit_times[head_sha] = as_utc(committed_at)
 
     def seed_label(self, name: str, color: str, description: str = "") -> None:
         """Add a label to the repository, as a person does on GitHub."""
@@ -1117,6 +1152,39 @@ class InMemoryRoadmapStore(RoadmapStore):
     def branch_names(self) -> set[str]:
         """The branch names that `seed_branch` recorded (#8345)."""
         return set(self._roadmap.branches)
+
+    def closed_pulls(self) -> list[Any]:
+        """The closed pull requests that `seed_pull` made (#8937)."""
+        return [
+            _ClosedPull(
+                number=issue.number,
+                head_ref=head_ref,
+                head_sha=self._roadmap.heads.get(issue.number, ""),
+                closed_at=issue.closed_at,
+                merged_at=issue.merged_at,
+            )
+            for number, (head_ref, _draft) in self._roadmap.pulls.items()
+            if (issue := self._roadmap.issues.get(number)) is not None
+            and issue.state is GitHubState.CLOSED
+        ]
+
+    def branch_heads(self) -> list[Any]:
+        """The branch names and head commit SHAs recorded by `seed_branch` (#8937)."""
+        return [
+            _BranchHead(name=name, head_sha=self._roadmap.branch_heads.get(name, ""))
+            for name in sorted(self._roadmap.branches)
+        ]
+
+    def commit_at(self, sha: str) -> datetime | None:
+        """When commit `sha` was committed, or None when unknown (#8937)."""
+        return self._roadmap.commit_times.get(sha)
+
+    @_write
+    def delete_branch(self, name: str) -> None:
+        """Delete a seeded branch by name (#8937)."""
+        self._roadmap.branches.discard(name)
+        self._roadmap.branch_heads.pop(name, None)
+        self._log("delete_branch", value=name)
 
     def labelled_pulls(self, label: str) -> list[int]:
         """The open pull requests that `seed_issue` made with `label`, lowest number first."""

@@ -2859,6 +2859,12 @@ class RoadmapMessages:
     claim_released: str = "Item #{number} has no owner."
     claim_unchanged: str = "Item #{number} has the owner {owner} already. Nothing was written."
     claim_release_unchanged: str = "Item #{number} has no owner. Nothing was written."
+    idle_claim_released_comment: str = (
+        "Released the idle `owner/agent` claim after more than {days} days.\n\n"
+        "- Claim time: {claim_at}\n"
+        "- Last pull request: {last_pull}\n"
+        "{branches}"
+    )
     item_left_claimed: str = "It is claimed by {owner}."
     # The reasons that both jobs and `devops roadmap explain` give (#2911).
     item_left_not_item: str = (
@@ -4653,6 +4659,10 @@ class RoadmapMessages:
             "commit": "the commit {subject} cites",
             "path_change": "the newest commit on the default branch that changed {subject}",
             "open_pulls": "the open pull requests",
+            "closed_pulls": "the closed pull requests",
+            "branches": "the branches of the repository",
+            "branch_commit": "the head commit of {subject}",
+            "label_changes": "the label changes of {subject}",
             "plan_branch_pull": "the plan pull request {subject}",
             "plan_branch_issue": "the body of the plan pull request {subject}",
             "plan_branch_item": "the issue of the plan, for its body",
@@ -4773,6 +4783,13 @@ class RoadmapMessages:
             "consolidate_cited": "the model cites a path with a line",
             "consolidate_embed": "an open item has a text that the cache of vectors lacks",
             "claim_made": "the claim of the agent is made",
+            "claimed_agent": "at least one open item holds owner/agent",
+            "claim_at_missing": "an agent claim lacks claim.at in its job record",
+            "idle_claim_candidate": (
+                "an open item has an agent claim past the age limit with no open pull request and "
+                "no running Job"
+            ),
+            "claim_branch": "a branch names an idle-claim candidate item",
             "behind": "the item is New, Ready or Planned, or has no Status",
             "plan_branch_rewritten": (
                 "the rewrite changes the plan of the branch and the run confirms the push"
@@ -4825,6 +4842,8 @@ class RoadmapMessages:
             "plan_branch_rewritten": "for each open plan branch whose rewrite changes a file",
             "spec_file": "for each spec file of the default branch",
             "implement_item": "for each item the run implements, up to the limit",
+            "claim": "for each open agent-claimed item without claim.at",
+            "branch": "for each branch naming an idle-claim candidate item",
         }
     )
     # `devops roadmap repair` (#3478).

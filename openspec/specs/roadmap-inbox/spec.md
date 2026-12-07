@@ -38,7 +38,7 @@ Each line SHALL show the number of its issue or pull request (`-` when it has no
 - **THEN** its line shows `group 2` as the cause and the retry comment as the step
 
 ### Requirement: Old claims are shown, never removed
-A claim SHALL be old when its issue and every open pull request whose head branch names the issue (`<type>/<issue>-<slug>`) have not changed for `CONST_ROADMAP_INBOX_CLAIM_DAYS` days. The inbox SHALL write nothing, so no claim is released.
+A claim SHALL be old when its issue and every open pull request whose head branch names the issue (`<type>/<issue>-<slug>`) have not changed for `CONST_ROADMAP_INBOX_CLAIM_DAYS` days. The inbox SHALL write nothing, so the inbox command itself removes no claim (idle `owner/agent` claim release is performed separately by the `recover` step).
 
 #### Scenario: A pull request keeps a claim young
 - **WHEN** an item holds `owner/agent` and its issue is 10 days old, and the pull request `feat/7-x` changed 1 day ago

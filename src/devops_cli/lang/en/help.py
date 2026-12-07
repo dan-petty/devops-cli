@@ -2251,8 +2251,9 @@ class RoadmapCommandHelp:
     halt_confirm: str = "Make the delete in Valkey: rounds of the installation start again."
     halt_dry_run: str = "Print the Valkey command of the run without contacting Valkey."
     release: str = (
-        "Release an item: remove its owner/* label, whoever holds it. No job removes the claim "
-        "of an agent or a person."
+        "Release an item: remove its owner/* label, whoever holds it. The recover step also "
+        "releases an idle agent claim after the claim age limit when no job, open pull request, "
+        "or newer branch commit holds the item."
     )
     release_arg: str = "The issue or item number to release."
     release_confirm: str = "Make the write to GitHub: remove the owner label."

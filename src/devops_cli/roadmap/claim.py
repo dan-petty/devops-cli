@@ -4,7 +4,8 @@ One label of the family `owner/service`, `owner/agent`, `owner/human` claims an 
 Item has at most one. Any actor may claim a free Item. A claim of an Item that another owner
 holds is refused, except that a person's claim takes an Item from the Service: a person's claim
 beats the Service's. The Service takes no Item that an agent or a person holds. A release
-clears the label, whoever holds it. No job releases the claim of an agent or a person.
+clears the label, whoever holds it. No job releases a person's claim; `recover` releases an
+idle `owner/agent` claim past the claim age limit (#8937).
 
 The label is the Owner field of the store, so a claim is a field write: it replaces the family,
 the job record names the owner it set, and the write raises `RoadmapItemChangedError` when
@@ -20,6 +21,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, Final
 
@@ -28,6 +30,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_OWNER_HUMAN,
     CONST_ROADMAP_OWNER_SERVICE,
     CONST_ROADMAP_STATUS_IN_PROGRESS,
+    CONST_ROADMAP_STATUS_NEW,
     CONST_ROADMAP_STATUS_PLANNED,
 )
 from devops_cli.dry_run.requests import PlannedRequest
@@ -171,16 +174,20 @@ def released_facts(store: RoadmapStore, item: Item) -> StatusFacts | None:
         return None
     if item.job_record.get(ItemField.STATUS) != CONST_ROADMAP_STATUS_IN_PROGRESS:
         return None
-    plan_merged = (
-        item.job_record.get(roadmap_store.ClaimRecordKey.REPLACED_STATUS)
-        == CONST_ROADMAP_STATUS_PLANNED
-    )
+    replaced = item.job_record.get(roadmap_store.ClaimRecordKey.REPLACED_STATUS)
+    plan_merged = replaced == CONST_ROADMAP_STATUS_PLANNED
     job_active = job_holds(item)
     pull_open = any(issue_of_branch(pull.head_ref) == item.number for pull in store.open_pulls())
-    return StatusFacts(plan_merged=plan_merged, job_active=job_active, pull_open=pull_open)
+    needs_refine = replaced == CONST_ROADMAP_STATUS_NEW and not job_active and not pull_open
+    return StatusFacts(
+        plan_merged=plan_merged,
+        job_active=job_active,
+        pull_open=pull_open,
+        needs_refine=needs_refine,
+    )
 
 
-def apply_claim(store: RoadmapStore, plan: ClaimPlan) -> bool:
+def apply_claim(store: RoadmapStore, plan: ClaimPlan, *, now: datetime | None = None) -> bool:
     """Write the plan. The Item is read again and judged again, so a claim made after the plan is
     refused and never reverted. True when a label was written, False when the Item had the owner
     already."""
@@ -189,7 +196,16 @@ def apply_claim(store: RoadmapStore, plan: ClaimPlan) -> bool:
     if item.owner == plan.target:
         return False
     was_agent = item.owner == CONST_ROADMAP_OWNER_AGENT
-    store.set_field(item, ItemField.OWNER, plan.target)
+    marks: dict[roadmap_store.ClaimRecordKey, str | None] | None = None
+    if plan.target == CONST_ROADMAP_OWNER_AGENT:
+        marks = {roadmap_store.ClaimRecordKey.AT: (now or datetime.now(UTC)).isoformat()}
+    elif (
+        was_agent
+        and plan.target is None
+        and roadmap_store.ClaimRecordKey.AT.value in item.job_record
+    ):
+        marks = {roadmap_store.ClaimRecordKey.AT: None}
+    store.set_field(item, ItemField.OWNER, plan.target, marks=marks)
     if was_agent and plan.target is None:
         fresh = _item(store, plan.number)
         facts = released_facts(store, fresh)

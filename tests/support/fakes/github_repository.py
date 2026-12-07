@@ -106,6 +106,8 @@ class GitHubFake:
         self.repo_id = REPOSITORY_ID
         self.pulls: dict[int, dict[str, Any]] = {}
         self.branches: set[str] = set()
+        self.branch_heads: dict[str, str] = {}
+        self.commit_times: dict[str, datetime] = {}
         self.label_catalog: list[dict[str, Any]] = []
         self.comments: dict[int, list[str]] = {}
         self.blockers: dict[int, list[int]] = {}
@@ -259,6 +261,8 @@ class GitHubFake:
         draft: bool = False,
         state: str = "open",
         updated_at: datetime | None = None,
+        closed_at: datetime | None = None,
+        merged_at: datetime | None = None,
         head_sha: str = "0" * 40,
     ) -> None:
         """Pull request `number` on branch `head_ref`: its issue, and its entry in the pull
@@ -272,7 +276,24 @@ class GitHubFake:
             "draft": draft,
             "head": {"ref": head_ref, "sha": head_sha},
             "updated_at": self.issues[number]["updated_at"],
+            "closed_at": None if closed_at is None else _wire(closed_at),
+            "merged_at": None if merged_at is None else _wire(merged_at),
         }
+
+    def seed_branch(
+        self,
+        name: str,
+        *,
+        head_sha: str = "",
+        committed_at: datetime | None = None,
+    ) -> None:
+        """Seed branch `name` with optional head commit SHA and commit time (#8937)."""
+        self.branches.add(name)
+        if head_sha:
+            self.branch_heads[name] = head_sha
+            self.commits.add(head_sha)
+            if committed_at is not None:
+                self.commit_times[head_sha] = committed_at
 
     def seed_release(
         self,
@@ -550,7 +571,26 @@ class GitHubFake:
         if parts[-1:] == ["check-runs"]:
             runs = self.check_runs.get(parts[1], [])
             return {"total_count": len(runs), "check_runs": runs}
-        return {"sha": parts[1]} if parts[1] in self.commits else (1, "HTTP 422")
+        if parts[1] not in self.commits:
+            return (1, "HTTP 422")
+        payload: dict[str, Any] = {"sha": parts[1]}
+        if parts[1] in self.commit_times:
+            payload["commit"] = {"committer": {"date": _wire(self.commit_times[parts[1]])}}
+        return payload
+
+    def _delete_branch_ref(self, method: str, parts: list[str]) -> Any:
+        if method != "DELETE" or parts[:3] != ["git", "refs", "heads"]:
+            return (1, "gh: Not Found (HTTP 404)")
+        branch = "/".join(parts[3:])
+        if branch not in self.branches:
+            return (1, "gh: Not Found (HTTP 404)")
+        self.branches.discard(branch)
+        self.branch_heads.pop(branch, None)
+        return ""
+
+    def _contents_route(self, parts: list[str]) -> Any:
+        name = unquote("/".join(parts[1:]))
+        return self.files[name] if name in self.files else (1, "gh: Not Found (HTTP 404)")
 
     def _route(
         self,
@@ -562,24 +602,23 @@ class GitHubFake:
         stdin: str | None,
     ) -> Any:
         page = int(query.get("page", "1"))
-        if parts[0] == "contents":
-            name = unquote("/".join(parts[1:]))
-            return self.files[name] if name in self.files else (1, "gh: Not Found (HTTP 404)")
-        if parts[0] == "commits":
-            return self._commit_route(parts)
+        if parts == ["actions", "runs"]:
+            return {"total_count": 0, "workflow_runs": []}
         if "/".join(parts) == "issues/events":
             size = int(query.get("per_page", "100"))
             return self.events[(page - 1) * size : page * size]
-        if parts == ["actions", "runs"]:
-            return {"total_count": 0, "workflow_runs": []}
-        if parts[0] == "traffic":
-            return self._traffic_route(parts)
-        if parts[0] == "milestones":
-            return self.milestones if page == 1 else []
-        if parts[0] == "hooks":
-            return self._hooks_route(parts, query)
         if parts[0] in ("pulls", "labels", "releases", "branches"):
             return self._catalog(parts[0], query, page)
+        handlers = {
+            "git": lambda: self._delete_branch_ref(method, parts),
+            "contents": lambda: self._contents_route(parts),
+            "commits": lambda: self._commit_route(parts),
+            "traffic": lambda: self._traffic_route(parts),
+            "milestones": lambda: self.milestones if page == 1 else [],
+            "hooks": lambda: self._hooks_route(parts, query),
+        }
+        if (handler := handlers.get(parts[0])) is not None:
+            return handler()
         if parts == ["issues"]:
             labels = [arg.split("=", 1)[1] for arg in args if arg.startswith("labels[]=")]
             return self._issues(method, query, fields | {"labels": json.dumps(labels)}, page)
@@ -641,7 +680,10 @@ class GitHubFake:
         """A page of the pull request listing, the open ones by default, of the labels, or of the
         releases, newest first."""
         if kind == "branches":
-            listed = [{"name": name} for name in sorted(self.branches)]
+            listed = [
+                {"name": name, "commit": {"sha": self.branch_heads.get(name, "")}}
+                for name in sorted(self.branches)
+            ]
         elif kind == "releases":
             listed = sorted(
                 self.releases,

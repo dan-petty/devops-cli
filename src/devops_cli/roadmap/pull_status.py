@@ -18,6 +18,7 @@ same forward rule applies, but every Blocked item stays Blocked: a claim is no f
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Final
 
 from devops_cli.config.constants import (
@@ -83,17 +84,22 @@ def set_delivered_status(repo: str, pull: int, status: str) -> int | None:
     return linked
 
 
-def set_claimed_status(store: roadmap_store.RoadmapStore, number: int) -> bool:
+def set_claimed_status(
+    store: roadmap_store.RoadmapStore,
+    number: int,
+    *,
+    now: datetime | None = None,
+) -> bool:
     """Set In Progress on Item `number` of `store` after an agent claimed it (#4685), when the
     Status moves forward: from no Status, New, Ready or Planned. True when the label was written.
     A write that fails raises the error of the store or of `write_status`."""
     item = store.item(number)
     if item is None or item.status not in _REPLACES[CONST_ROADMAP_STATUS_IN_PROGRESS]:
         return False
-    marks = (
-        {roadmap_store.ClaimRecordKey.REPLACED_STATUS: item.status}
-        if item.status is not None
-        else None
-    )
+    marks: dict[roadmap_store.ClaimRecordKey, str] = {
+        roadmap_store.ClaimRecordKey.AT: (now or datetime.now(UTC)).isoformat()
+    }
+    if item.status is not None:
+        marks[roadmap_store.ClaimRecordKey.REPLACED_STATUS] = item.status
     write_status(store, item, StatusFacts(agent_claimed=True), marks=marks)
     return True
