@@ -805,18 +805,20 @@ def dry_run_grade_check(
 ) -> GradeCheckStepResult:
     """Return planned `grade-check` Loki, Prometheus, and GitHub requests without network calls."""
     active_mode: RowMode = mode or load_settings().roadmap.grade_check.mode
-    resolved_loki = loki_url or "http://loki.example.invalid:3100"
+    resolved_loki = (
+        str(loki_url or load_settings().loki.url or "http://loki.example.invalid:3100")
+        .strip()
+        .rstrip("/")
+    )
     if active_mode == "off":
         return GradeCheckStepResult(
             repo=repo, mode=active_mode, loki_url=resolved_loki, dry_run=True
         )
 
     query_q = f'"{GRADE_ISSUE_MARKER}" in:body is:issue repo:{repo}'
+    loki_target = f"{resolved_loki}/loki/api/v1/query?{urlencode({'query': 'counts_7d'})}"
     reads: list[PlannedRequest] = [
-        planned_session_read(
-            f"/loki/api/v1/query?query={urlencode({'q': 'counts_7d'})}",
-            "loki/query (14 daily 7-day result line checks)",
-        ),
+        PlannedRequest(method="GET", target=loki_target),
     ]
     resolved_prom = prometheus_url or load_settings().prometheus.url
     if resolved_prom:
@@ -955,32 +957,31 @@ def run_grade_check(
             repo, mode=active_mode, loki_url=loki_url, prometheus_url=prometheus_url
         )
 
-    resolved_loki = loki_url or resolve_loki_url()
-    gh_client: GitHubClient = (session or get_github_session()).client
     try:
+        resolved_loki = loki_url or resolve_loki_url()
+        gh_client: GitHubClient = (session or get_github_session()).client
         workflow_histories = (
             tuple(histories)
             if histories is not None
             else fetch_grade_histories(repo, resolved_loki, prometheus_url=prometheus_url, now=now)
         )
         hits = gh_client.search_issue_bodies(repo, GRADE_ISSUE_MARKER)
+        creates, edits, closes = _plan_workflow_actions(
+            workflow_histories, _index_open_grade_issues(hits), stable_100_days=stable_100_days
+        )
+        signals = _collect_workflow_signals(workflow_histories)
+        _log_planned_actions(creates, edits, closes, signals)
+
+        filed: tuple[tuple[str, int], ...] = ()
+        edited: tuple[int, ...] = ()
+        closed: tuple[int, ...] = ()
+        if active_mode == "on" and confirm:
+            filed, edited, closed = _apply_grade_actions(
+                repo, gh_client, creates=creates, edits=edits, closes=closes, filer=filer
+            )
     except DevOpsCLIError:
         log_job_result(RoadmapJob.GRADE_CHECK, repo, None, GradeCheckResult.FAILED.value)
         raise
-
-    creates, edits, closes = _plan_workflow_actions(
-        workflow_histories, _index_open_grade_issues(hits), stable_100_days=stable_100_days
-    )
-    signals = _collect_workflow_signals(workflow_histories)
-    _log_planned_actions(creates, edits, closes, signals)
-
-    filed: tuple[tuple[str, int], ...] = ()
-    edited: tuple[int, ...] = ()
-    closed: tuple[int, ...] = ()
-    if active_mode == "on" and confirm:
-        filed, edited, closed = _apply_grade_actions(
-            repo, gh_client, creates=creates, edits=edits, closes=closes, filer=filer
-        )
 
     log_job_result(RoadmapJob.GRADE_CHECK, repo, None, GradeCheckResult.CHECKED.value)
     return GradeCheckStepResult(

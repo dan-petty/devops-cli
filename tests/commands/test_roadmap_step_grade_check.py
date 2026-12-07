@@ -98,3 +98,24 @@ def test_grade_check_cli_all_flag_and_error_handling(
     )
     assert failed.exit_code == 1
     assert "Could not run grade-check" in failed.output
+
+
+def test_grade_check_cli_dry_run_prints_loki_url_directly(
+    cli: Cli, github_api: GitHubApiFake
+) -> None:
+    """`--dry-run --loki-url` prints the direct Loki endpoint instead of `api.github.com` (#8865)."""
+    result = cli(
+        "roadmap",
+        "step",
+        "grade-check",
+        "-R",
+        "dan-petty/devops-cli",
+        "--loki-url",
+        "http://loki.example.invalid:3100",
+        "--dry-run",
+    )
+
+    assert result.exit_code == 0
+    assert github_api.requested == []
+    assert "http://loki.example.invalid:3100/loki/api/v1/query" in result.output
+    assert "api.github.com/loki" not in result.output
