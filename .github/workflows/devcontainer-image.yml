@@ -27,7 +27,7 @@ on:
       - ".github/actions/image-scan/**"
       - ".github/workflows/devcontainer-image.yml"
   schedule:
-    # Daily at 04:15 UTC, after the 04:00 UTC cleanup of the devcontainer images and before the
+    # Daily at 04:15 UTC, after the 04:00 UTC GHCR retention run (`ghcr-retention.yml`) and before the
     # 04:30 UTC Service Image Tests.
     - cron: "15 4 * * *"
   workflow_dispatch:
