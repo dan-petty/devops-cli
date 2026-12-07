@@ -5,12 +5,15 @@ from __future__ import annotations
 import signal
 import subprocess
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from devops_cli.core import clock
 from devops_cli.core.process import run_subprocess
+from devops_cli.telemetry import ContextPropagatingThreadPoolExecutor
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import EndedProcess
 from tests.support.github_identity import faked_children
@@ -479,6 +482,108 @@ def test_a_ctrl_c_sends_sigint_to_the_group_first_and_then_stops_each_descendant
         assert (interrupted.type, wait_until(watch.stopped)) == (KeyboardInterrupt, True)
         records = _records(log)
         assert (records[:1], set(records)) == (["int"], {"int", "term"})
+
+
+LATE_START_SECONDS = 0.5
+"""How long the start of a child returns late, so a Ctrl+C lands in the start (#8955)."""
+
+
+def _press_ctrl_c_when_started(watch: HungChildWatch) -> threading.Thread:
+    """Press Ctrl+C in the main thread once the hung child has written its pids."""
+
+    def press() -> None:
+        if wait_until(watch.started):
+            signal.pthread_kill(threading.main_thread().ident or 0, signal.SIGINT)
+
+    presser = threading.Thread(target=press, daemon=True)
+    presser.start()
+    return presser
+
+
+def _late_exec(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the start of a child return `LATE_START_SECONDS` after the exec of the child."""
+    start = subprocess.Popen._execute_child  # type: ignore[attr-defined]
+
+    def late(self: Any, *args: Any, **kwargs: Any) -> None:
+        start(self, *args, **kwargs)
+        clock.sleep(LATE_START_SECONDS)
+
+    monkeypatch.setattr(subprocess.Popen, "_execute_child", late)
+
+
+def _late_record(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the record of a started child return `LATE_START_SECONDS` late."""
+    from devops_cli.core import process
+
+    record = process._record_child
+
+    def late(child: Any) -> None:
+        clock.sleep(LATE_START_SECONDS)
+        record(child)
+
+    monkeypatch.setattr(process, "_record_child", late)
+
+
+@pytest.mark.process_table
+@pytest.mark.real_sleep
+@pytest.mark.live("sh", "setsid", "sleep")
+@pytest.mark.parametrize("late", [_late_exec, _late_record], ids=["exec", "record"])
+def test_a_ctrl_c_while_the_child_starts_still_stops_the_child_tree(
+    pin_github_session: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    late: Callable[[pytest.MonkeyPatch], None],
+) -> None:
+    """A Ctrl+C that comes after the exec of the child and before `_run_child` holds the child
+    stops the child tree like a Ctrl+C later does. Python can raise `KeyboardInterrupt` after any
+    bytecode, so `_run_child` holds the signal during the start and re-sends it once the child is
+    recorded (#8955)."""
+    assert threading.current_thread() is threading.main_thread()
+    log = tmp_path / "signals.log"
+    with watching(tmp_path / "pids", escapes=True) as watch:
+        git = _escaped_git(tmp_path, watch, records_stop_signals(log, ESCAPED_GRANDCHILD))
+        late(monkeypatch)
+        presser = _press_ctrl_c_when_started(watch)
+        with pytest.raises(KeyboardInterrupt) as interrupted:
+            run_subprocess([str(git), "fetch", "origin"], timeout=60)
+        presser.join(THREAD_HANDOFF_BOUND_SECONDS)
+
+        assert (interrupted.type, wait_until(watch.stopped)) == (KeyboardInterrupt, True)
+        records = _records(log)
+        assert (records[:1], set(records)) == (["int"], {"int", "term"})
+
+
+@pytest.mark.real_sleep
+@pytest.mark.live("sh", "sleep")
+def test_the_sigint_handler_is_the_same_after_a_normal_run_and_after_a_ctrl_c(
+    pin_github_session: str, tmp_path: Path
+) -> None:
+    """The hold of the signal restores the handler that was in place, for a run that ends and for
+    one that a Ctrl+C stops (#8955)."""
+    before = signal.getsignal(signal.SIGINT)
+    with watching(tmp_path / "pids") as watch:
+        run_subprocess(["sleep", "0"], timeout=STARTED_RUN_TIMEOUT_SECONDS)
+        after_a_run = signal.getsignal(signal.SIGINT)
+        git = fake_program(tmp_path / "bin" / "git", watch.pid_file)
+        presser = _press_ctrl_c_when_started(watch)
+        with pytest.raises(KeyboardInterrupt) as interrupted:
+            run_subprocess([str(git), "fetch", "origin"], timeout=60)
+        presser.join(THREAD_HANDOFF_BOUND_SECONDS)
+        after_a_ctrl_c = signal.getsignal(signal.SIGINT)
+
+    assert (interrupted.type, after_a_run, after_a_ctrl_c) == (KeyboardInterrupt, before, before)
+
+
+@pytest.mark.live("sleep")
+def test_a_child_runs_from_a_worker_thread_with_no_handler_change() -> None:
+    """Python runs signal handlers in the main thread only, and `signal.signal` raises
+    `ValueError` in another thread, so a worker thread holds nothing (#8955)."""
+    with ContextPropagatingThreadPoolExecutor(max_workers=1) as pool:
+        done = pool.submit(
+            run_subprocess, ["sleep", "0"], timeout=STARTED_RUN_TIMEOUT_SECONDS
+        ).result()
+
+    assert done.returncode == 0
 
 
 @pytest.mark.process_table
