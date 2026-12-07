@@ -412,6 +412,8 @@ def test_free_text_masking_finishes_100_kb_inputs_that_make_a_scan_backtrack() -
     } == dict.fromkeys(outcomes, True)
 
 
+# Reads checkout git tracking (not available in mutmut mutants/).
+@pytest.mark.mutation_skip
 def test_no_forbidden_constructs_remain() -> None:
     """Verify architectural invariants: forbidden regex patterns and legacy shims are gone."""
     # 1. Check forbidden regexes and constructs

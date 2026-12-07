@@ -413,6 +413,8 @@ def test_devops_review_pr_post_dry_run_skips_comment(
     )
 
 
+# Empty diff review check queries git tracking.
+@pytest.mark.mutation_skip
 def test_devops_review_pr_post_empty_diff_makes_zero_model_calls(
     cli: Callable[..., Any],
     github_api: GitHubApiFake,

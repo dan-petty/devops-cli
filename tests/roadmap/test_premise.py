@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pytest
+
 from devops_cli.config.constants import CONST_ROADMAP_DEFINITION_READ_FILES
 from devops_cli.roadmap.premise import definition_lines
 from devops_cli.roadmap.refine.refine import git_result
@@ -16,6 +18,8 @@ if TYPE_CHECKING:
     from tests.support.roadmap_stage import StageRepo
 
 
+# Reads definition lines at HEAD commit of the checkout.
+@pytest.mark.mutation_skip
 def test_the_definition_lines_of_an_identifier_come_from_the_commit() -> None:
     lines = definition_lines(REPO_ROOT, "HEAD", "definition_lines", timeout=120) or ()
 

@@ -297,6 +297,8 @@ def test_a_working_tree_review_reads_head(review_repo: Path, process_fake: Proce
     )
 
 
+# Review pre-analysis reads base revision tracking.
+@pytest.mark.mutation_skip
 def test_a_review_hands_its_base_to_pre_analysis_and_its_diff_to_persona_review(
     tmp_path: Path,
 ) -> None:

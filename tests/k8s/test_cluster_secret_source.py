@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import subprocess
 
+import pytest
+
 from tests.support.paths import REPO_ROOT
 
 
@@ -19,6 +21,8 @@ def test_no_moved_stack_rows_remain() -> None:
     assert res.stdout == ""
 
 
+# Reads checkout git tracking (not available in mutmut mutants/).
+@pytest.mark.mutation_skip
 def test_only_product_valkey_rows_remain() -> None:
     """The only Valkey rows in cluster_secrets.py are the rows of the product: valkey-devops-auth
     and valkey-runs-auth of namespace llm, and valkey-roadmap-auth of the product base (#7294)."""

@@ -78,6 +78,8 @@ class TestValkeyClientDestination:
             0,
         )
 
+    # mutmut trampolines wrap methods and fail runtime protocol checks.
+    @pytest.mark.mutation_skip
     def test_valkey_protocol_is_satisfied_by_valkey_client(
         self, valkey_client: ValkeyClient, keyring_store: Any
     ) -> None:

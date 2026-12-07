@@ -315,6 +315,8 @@ def test_the_split_row_declares_the_clone_it_reads() -> None:
     assert row.needs_clone is True
 
 
+# Reads checkout git tracking (not available in mutmut mutants/).
+@pytest.mark.mutation_skip
 def test_split_row_due_predicate_in_due_table_and_docs(
     store: InMemoryRoadmapStore, cli: Any
 ) -> None:

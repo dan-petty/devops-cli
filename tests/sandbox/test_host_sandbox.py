@@ -401,6 +401,8 @@ def test_host_sandbox_linked_worktree_runs_git(tmp_path: Path) -> None:
     ) == (True, 0, True)
 
 
+# Requires the checkout .venv (absent in mutmut mutants/).
+@pytest.mark.mutation_skip
 @pytest.mark.live("jq")
 def test_every_allowlisted_criteria_binary_resolves_inside_the_sandbox_mounts(
     tmp_path: Path,

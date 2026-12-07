@@ -459,6 +459,8 @@ def test_resolve_telemetry_settings_fallback(monkeypatch: pytest.MonkeyPatch) ->
     assert _resolve_telemetry_settings() == TelemetryConfig(enabled=False)
 
 
+# The caller it records is mutmut's trampoline, generated code between the test and the span.
+@pytest.mark.mutation_skip
 def test_span_caller_location_and_runtime_attributes(
     loopback_client: Callable[[], OTelTelemetryClient],
 ) -> None:

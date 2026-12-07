@@ -226,6 +226,8 @@ def _hook_config() -> dict[str, Any]:
     return yaml.safe_load((REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
 
 
+# Runs bandit on this repository with .bandit.
+@pytest.mark.mutation_skip
 def test_the_scan_report_runs_bandit_on_this_repository_with_the_gate_s_config(
     tmp_path: Path, scanner_fake: ScannerFake
 ) -> None:

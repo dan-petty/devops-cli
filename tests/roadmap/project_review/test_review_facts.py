@@ -56,6 +56,8 @@ def _facts(checkout: Path, version: str) -> dict[str, Fact]:
     return {fact.id: fact for fact in review_facts(checkout, window, tags)}
 
 
+# Replays review_window scenario which reads git tracking of a multi-commit history.
+@pytest.mark.mutation_skip
 def test_the_facts_of_a_version_window(checkout: Path) -> None:
     facts = _facts(checkout, "v1.0.0..v1.1.1")
 

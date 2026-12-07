@@ -111,6 +111,8 @@ version = "3.12.3"
     assert aio_facts[0]["file"] == "uv.lock"
 
 
+# Parses ASTs of all mutated source files in src/ (475 MB) and reads git HEAD.
+@pytest.mark.mutation_skip
 def test_the_digest_lists_each_module_each_import_edge_and_each_decision_record() -> None:
     arch = architecture_facts(REPO_ROOT)
 
@@ -148,6 +150,8 @@ def test_the_digest_lists_each_module_each_import_edge_and_each_decision_record(
         assert decision_map[path]["status"] == expected_status
 
 
+# Inspects src files directly (sees mutmut mutants in mutants/).
+@pytest.mark.mutation_skip
 def test_the_digest_hashes_its_sections_and_names_the_commit_it_was_given(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -203,6 +207,8 @@ def test_the_digest_hashes_its_sections_and_names_the_commit_it_was_given(
     assert head_commit(REPO_ROOT) == expected_sha
 
 
+# Inspects src files directly (sees mutmut mutants in mutants/).
+@pytest.mark.mutation_skip
 def test_the_project_digest_tool_and_the_index_section_name_the_same_sections() -> None:
     res = project_digest()
     assert isinstance(res, dict)

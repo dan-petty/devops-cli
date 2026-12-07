@@ -673,6 +673,8 @@ def test_format_repo_map_text() -> None:
     assert "# Helper doc" in rendered
 
 
+# Inspects src files directly (sees mutmut mutants in mutants/).
+@pytest.mark.mutation_skip
 def test_rich_imports_confined_to_output_submodule(
     parsed_source_trees: dict[Path, ast.Module],
 ) -> None:
@@ -1248,6 +1250,8 @@ def _call_prefix_violation(
     return None
 
 
+# Parses source files under src to verify leveled print prefixes.
+@pytest.mark.mutation_skip
 def test_leveled_print_calls_do_not_duplicate_level_prefixes(
     parsed_source_trees: dict[Path, ast.Module],
 ) -> None:
