@@ -6,6 +6,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import time_machine
+
 from devops_cli.ai.page_text import PageText
 from devops_cli.ai.web_search import SearchHit
 from devops_cli.roadmap.ask_index import ResearchIndex
@@ -18,22 +20,24 @@ from devops_cli.roadmap.research_measure import (
     recorded_questions,
 )
 
+_NOW = datetime(2026, 11, 7, 12, 0, tzinfo=UTC)
 
+
+@time_machine.travel(_NOW, tick=False)
 def test_recorded_questions_extracts_up_to_10_recent_questions() -> None:
-    now = datetime(2026, 11, 7, 12, 0, tzinfo=UTC)
-    comments = [(f"How to test feature {i}?", now - timedelta(days=i)) for i in range(15)]
+    comments = [(f"How to test feature {i}?", _NOW - timedelta(days=i)) for i in range(15)]
     # Comments older than 30 days should be excluded
-    comments.append(("Too old question?", now - timedelta(days=35)))
+    comments.append(("Too old question?", _NOW - timedelta(days=35)))
 
-    questions = recorded_questions(comments, now=now)
+    questions = recorded_questions(comments, now=_NOW)
     assert len(questions) <= 10
     assert all(isinstance(q, ResearchQuestion) for q in questions)
-    assert all(q.date >= now - timedelta(days=30) for q in questions)
+    assert all(q.date >= _NOW - timedelta(days=30) for q in questions)
     assert not any(q.question == "Too old question?" for q in questions)
 
 
+@time_machine.travel(_NOW, tick=False)
 def test_measure_research_evaluates_candidate_and_baseline(tmp_path: Path) -> None:
-    now = datetime(2026, 11, 7, 12, 0, tzinfo=UTC)
     index = ResearchIndex(tmp_path / "index.sqlite3")
     pages = PageFetch("stage")
 
@@ -41,7 +45,7 @@ def test_measure_research_evaluates_candidate_and_baseline(tmp_path: Path) -> No
     page1 = PageText(
         text="Cached answer",
         source_url="https://example.com/cached",
-        fetched_at=now,
+        fetched_at=_NOW,
         truncated=False,
     )
     index.store("What is Q1?", page1)
@@ -52,7 +56,7 @@ def test_measure_research_evaluates_candidate_and_baseline(tmp_path: Path) -> No
     fresh_page = PageText(
         text="Fresh fetched page",
         source_url="https://example.com/live",
-        fetched_at=now,
+        fetched_at=_NOW,
         truncated=False,
     )
     setattr(pages, "page_of", MagicMock(return_value=fresh_page))
@@ -65,8 +69,8 @@ def test_measure_research_evaluates_candidate_and_baseline(tmp_path: Path) -> No
     fake_web_search = MagicMock(return_value=fake_hits)
 
     questions = [
-        ResearchQuestion(question="What is Q1?", date=now),
-        ResearchQuestion(question="What is Q2?", date=now),
+        ResearchQuestion(question="What is Q1?", date=_NOW),
+        ResearchQuestion(question="What is Q2?", date=_NOW),
     ]
 
     measure = measure_research(questions, ask=ask, search_fn=fake_web_search)

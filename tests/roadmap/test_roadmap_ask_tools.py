@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+import time_machine
 from pydantic_ai.messages import ToolReturn
 
 from devops_cli.ai.page_text import PageText
@@ -15,21 +16,23 @@ from devops_cli.roadmap.ask_index import ResearchIndex
 from devops_cli.roadmap.ask_tools import ResearchAsk, ResearchToolset, research_ask
 from devops_cli.roadmap.page_fetch import PageFetch
 
+_NOW = datetime(2026, 11, 7, 12, 0, tzinfo=UTC)
+
 
 @pytest.fixture
 def fake_pages() -> PageFetch:
     return PageFetch("refine")
 
 
+@time_machine.travel(_NOW, tick=False)
 def test_a_fresh_record_answers_the_lookup_with_zero_web_calls(
     tmp_path: Path, fake_pages: PageFetch
 ) -> None:
     index = ResearchIndex(tmp_path / "index.sqlite3")
-    now = datetime(2026, 11, 7, 12, 0, tzinfo=UTC)
     page = PageText(
         text="Cached answer text",
         source_url="https://example.com/cached",
-        fetched_at=now,
+        fetched_at=_NOW,
         truncated=False,
     )
     index.store("What is caching?", page, expiry_days=30)
@@ -44,6 +47,7 @@ def test_a_fresh_record_answers_the_lookup_with_zero_web_calls(
         mock_search.assert_not_called()
 
 
+@time_machine.travel(_NOW, tick=False)
 def test_an_expired_record_causes_one_web_call_and_updates_store(
     tmp_path: Path, fake_pages: PageFetch
 ) -> None:
@@ -58,11 +62,10 @@ def test_an_expired_record_causes_one_web_call_and_updates_store(
     # Stored with 1 day expiry, so it is expired today
     index.store("What is stale?", old_page, expiry_days=1)
 
-    new_now = datetime(2026, 11, 7, 12, 0, tzinfo=UTC)
     new_page = PageText(
         text="Refreshed fresh text",
         source_url="https://example.com/fresh",
-        fetched_at=new_now,
+        fetched_at=_NOW,
         truncated=False,
     )
 
@@ -105,21 +108,21 @@ def test_a_query_with_a_private_address_is_refused(tmp_path: Path, fake_pages: P
         mock_search.assert_not_called()
 
 
+@time_machine.travel(_NOW, tick=False)
 def test_research_grep_regular_expression_over_stored_text(
     tmp_path: Path, fake_pages: PageFetch
 ) -> None:
     index = ResearchIndex(tmp_path / "index.sqlite3")
-    now = datetime(2026, 11, 7, 12, 0, tzinfo=UTC)
     page1 = PageText(
         text="Package foo version 1.2.3 released",
         source_url="https://example.com/pkg-foo",
-        fetched_at=now,
+        fetched_at=_NOW,
         truncated=False,
     )
     page2 = PageText(
         text="Package bar version 2.0.0 released",
         source_url="https://example.com/pkg-bar",
-        fetched_at=now,
+        fetched_at=_NOW,
         truncated=False,
     )
     index.store("q1", page1)
@@ -133,13 +136,13 @@ def test_research_grep_regular_expression_over_stored_text(
     assert "https://example.com/pkg-bar" not in text
 
 
+@time_machine.travel(_NOW, tick=False)
 def test_the_limit_stops_a_run(tmp_path: Path, fake_pages: PageFetch) -> None:
     index = ResearchIndex(tmp_path / "index.sqlite3")
-    now = datetime(2026, 11, 7, 12, 0, tzinfo=UTC)
     page = PageText(
         text="Some text",
         source_url="https://example.com/page",
-        fetched_at=now,
+        fetched_at=_NOW,
         truncated=False,
     )
     index.store("q", page)
