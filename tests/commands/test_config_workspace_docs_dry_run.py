@@ -101,7 +101,14 @@ COMMANDS_TO_CLASSIFY = [
 ]
 
 
-@pytest.mark.parametrize("callback,expected_class", COMMANDS_TO_CLASSIFY)
+@pytest.mark.parametrize(
+    "callback,expected_class",
+    COMMANDS_TO_CLASSIFY,
+    ids=[
+        f"{callback.__module__.rsplit('.', 1)[-1]}.{callback.__name__}"
+        for callback, _ in COMMANDS_TO_CLASSIFY
+    ],
+)
 def test_dry_run_classifications(callback: Any, expected_class: str) -> None:
     """Verify each command callback has the expected dry-run classification."""
     actual_class = get_dry_run_class(callback)
