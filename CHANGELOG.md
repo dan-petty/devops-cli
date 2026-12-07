@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.313.0](https://github.com/dan-petty/devops-cli/compare/v0.312.0...v0.313.0) (2026-12-07)
+
+
+### Features
+
+* **gh:** take gh options on pr and issue list, refuse other hosts ([#9037](https://github.com/dan-petty/devops-cli/issues/9037)) ([d363278](https://github.com/dan-petty/devops-cli/commit/d363278d21573911255f499d3687a295f50a45d6))
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.10.13 ([#9039](https://github.com/dan-petty/devops-cli/issues/9039)) ([55f1942](https://github.com/dan-petty/devops-cli/commit/55f19429243308398b30f875df13479dcca53024))
+* **roadmap:** check refine facts and decisions before writing ([#8934](https://github.com/dan-petty/devops-cli/issues/8934)) ([#9032](https://github.com/dan-petty/devops-cli/issues/9032)) ([a80dd04](https://github.com/dan-petty/devops-cli/commit/a80dd04a430df5084ab62b8e0f934fb9ccab094d))
+* **roadmap:** keep finding-issue caps hard and in settings ([#8890](https://github.com/dan-petty/devops-cli/issues/8890)) ([#9038](https://github.com/dan-petty/devops-cli/issues/9038)) ([3013010](https://github.com/dan-petty/devops-cli/commit/30130107bf244d86c2ed6de6360983d6cec48e6d))
+* **roadmap:** record spend for stage agent requests ([#8894](https://github.com/dan-petty/devops-cli/issues/8894)) ([#9034](https://github.com/dan-petty/devops-cli/issues/9034)) ([70a6db6](https://github.com/dan-petty/devops-cli/commit/70a6db6697d4458e7534a41794632d4b46f85576))
+
 ## [0.312.0](https://github.com/dan-petty/devops-cli/compare/v0.311.0...v0.312.0) (2026-12-07)
 
 
