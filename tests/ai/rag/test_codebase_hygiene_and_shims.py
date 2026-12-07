@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import importlib
 import re
 from collections import Counter
 from pathlib import Path
+
+import pytest
 
 from devops_cli.ai.rag.chunker import SemanticChunker
 from devops_cli.ai.rag.indexer import WorkspaceIndexer
@@ -88,3 +91,39 @@ def test_security_module_private_functions_all_have_callers() -> None:
         if sum(len(re.findall(rf"\b{name}\b", text)) for text in sources if name in text) < 2
     ]
     assert uncalled == []
+
+
+@pytest.mark.parametrize(
+    ("module", "names"),
+    [
+        (
+            "devops_cli.ai.review.pipeline",
+            ("_VERSION_RANGE_MARKERS", "_VERSION_WILDCARD"),
+        ),
+        ("devops_cli.security.vault_lease", ("_VAULT_AUTH_LOGIN_PATH",)),
+        ("devops_cli.ai.rag.embeddings", ("EmbeddingCost", "EmbeddingResult")),
+        (
+            "devops_cli.config.defaults",
+            (
+                "DEFAULT_EMBEDDING_PROVIDER_NAME",
+                "DEFAULT_EMBEDDING_INPUT_TYPE",
+                "DEFAULT_EMBEDDING_CURRENCY",
+            ),
+        ),
+        ("devops_cli.commands.pr", ("_run_gh_pr_command", "_resolve_pr_head_sha")),
+    ],
+)
+def test_names_with_no_caller_stay_deleted(module: str, names: tuple[str, ...]) -> None:
+    """Ten names had no live caller and were deleted (#6493). A module that defines one again has
+    a caller to show for it."""
+    loaded = importlib.import_module(module)
+
+    assert [name for name in names if hasattr(loaded, name)] == []
+
+
+def test_the_embeddings_module_keeps_the_pydantic_ai_result_class() -> None:
+    """The Ollama model builds the Pydantic AI `EmbeddingResult`, which the module keeps under the
+    name `PydanticEmbeddingResult` (#6493)."""
+    from devops_cli.ai.rag import embeddings
+
+    assert hasattr(embeddings, "PydanticEmbeddingResult")
