@@ -11,7 +11,12 @@ import json
 from hypothesis import given
 from hypothesis import strategies as st
 
-from devops_cli.security.sanitizer import mask_secrets, mask_uri_credentials
+from devops_cli.security.sanitizer import (
+    find_secret,
+    mask_secrets,
+    mask_uri_credentials,
+    redact_text,
+)
 
 _ALPHANUMERIC = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 
@@ -103,3 +108,30 @@ def test_masking_a_secret_in_a_json_string_keeps_the_text_valid_json(
     masked_reply = json.loads(mask_secrets(reply, syntax=syntax))
 
     assert masked_reply["type"] == "file"
+
+
+@given(
+    text=st.one_of(
+        st.text(max_size=120),
+        st.builds(
+            lambda a, secret, b: f"{a} {secret} {b}",
+            prose,
+            st.one_of(
+                github_tokens,
+                st.just("password=examplepass123"),
+                st.just("https://user:pass@example.com/path"),
+            ),
+            prose,
+        ),
+    ),
+    syntax=syntaxes,
+)
+def test_find_secret_returns_none_iff_redact_text_leaves_text_unchanged(
+    text: str, syntax: str
+) -> None:
+    """`find_secret` reports a finding iff `redact_text` changes the text (#8947)."""
+    finding = find_secret(text, syntax=syntax)
+    assert (finding is None) is (redact_text(text, syntax=syntax) == text)
+    if finding is not None:
+        assert finding.line >= 1
+        assert finding.label.startswith("<masked-")
