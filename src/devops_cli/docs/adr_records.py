@@ -16,6 +16,7 @@ with `status: proposed` names the issue of the pull request that writes it, and
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from itertools import pairwise
 from pathlib import Path
@@ -293,6 +294,13 @@ def record_problems(texts: Mapping[str, str], *, active_issues: frozenset[int]) 
             problems.append(f"{name}: the file has the name of a record and no title.")
             continue
         records.append((name, adr))
+    counts = Counter(f"{adr.number:04d}" for _, adr in records)
+    for num, count in sorted(counts.items()):
+        if count > 1:
+            files = [name for name, adr in records if f"{adr.number:04d}" == num]
+            problems.append(
+                f"{files[-1]}: the number {num} is also the number of {', '.join(files[:-1])}."
+            )
     numbers = {f"{adr.number:04d}": adr for _, adr in records}
     for name, adr in records:
         problems.extend(_record_problems(name, adr, texts[name], numbers, active_issues))

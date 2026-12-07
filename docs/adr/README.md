@@ -42,6 +42,8 @@ The alternatives check reads only the records in force: a record with `status: a
 
 The pull request that archives the change of a record sets `status: accepted` or `status: rejected` and `body-hash` in the same pull request. `tests/invariants/test_adr_records.py` fails on a record with `status: proposed` whose `issue` has no active change folder, so no record outlives its change.
 
+Each record has its own number. Take the next free number of `origin/main` at each rebase. The test refuses a second record with the same number.
+
 ## An accepted record does not change
 
 The body of a record is its text after the front matter, with no `Status History` section. After acceptance, a pull request changes an accepted or a superseded record only in these ways:
