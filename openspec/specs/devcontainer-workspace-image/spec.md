@@ -29,3 +29,12 @@ The devcontainer of this repository: it uses the published image, mounts no cach
 - **WHEN** a person runs `findmnt -rn -o TARGET,SOURCE` in the workspace container
 - **THEN** `.data` of the workspace, `/home/vscode`, `/tmp` and `/home/vscode/.ssh` are mount targets
 - **AND** the sources of the first three name the volumes `devops-cli-data`, `global-devcontainer-home` and `devops-cli-tmp`, and the source of `/home/vscode/.ssh` is the `.ssh` folder of the host
+
+### Requirement: The workspace devcontainer sets no Ollama cluster endpoint
+`.devcontainer/devcontainer.json` SHALL hold the extension `Ollama.ollama` in `customizations.vscode` and in `customizations.antigravity`, and SHALL hold neither `ollama.endpoint` nor `ollama.model`.
+
+#### Scenario: The workspace manifest holds no Ollama endpoint
+- **WHEN** a person runs `! grep -nE '"ollama\.(endpoint|model)"' .devcontainer/devcontainer.json` in the repository root
+- **THEN** the command exits 0 and prints no matching line
+- **AND** `jq empty .devcontainer/devcontainer.json` exits 0
+- **AND** `grep -c '"Ollama.ollama"' .devcontainer/devcontainer.json` prints `2`
