@@ -148,7 +148,7 @@ The step SHALL render each permalink with `render_permalink` and SHALL keep it o
 - **THEN** the permalink starts at line 2
 
 ### Requirement: The references setting holds off, plan and on
-The setting `roadmap.alternatives.references` SHALL hold `off`, `plan` or `on`, and SHALL default to `plan`. Mode `off` SHALL run no step. Mode `plan` SHALL write the verified links to the log and add the counter points only, and SHALL change no issue text and no job record. Mode `on` SHALL write the verified links in the block and in the comment, and SHALL record them in `alternatives.refs` of the job record.
+The setting `roadmap.alternatives.references` SHALL hold `off`, `plan` or `on`, and SHALL default to `plan`. Mode `off` SHALL run no step. Mode `plan` SHALL write the verified links to the log and add the counter points only, and SHALL change no issue text and no job record. Mode `on` SHALL write the verified links in the block of the body, and SHALL record them in `alternatives.refs` of the job record. The comment of the check SHALL hold none of the links, because the block holds them (#6193).
 
 #### Scenario: The default setting
 - **WHEN** the setting is not set
@@ -160,7 +160,11 @@ The setting `roadmap.alternatives.references` SHALL hold `off`, `plan` or `on`, 
 
 #### Scenario: Three verified permalinks
 - **WHEN** the setting is `on` and the step verifies 3 permalinks
-- **THEN** the block, the comment and `alternatives.refs` hold the 3 permalinks of the form `https://github.com/<owner>/<repo>/blob/<sha>/<path>#L<a>-L<b>`
+- **THEN** the block and `alternatives.refs` hold the 3 permalinks of the form `https://github.com/<owner>/<repo>/blob/<sha>/<path>#L<a>-L<b>`, and the comment holds none of them and no line `Reference implementations:`
+
+#### Scenario: A source that the block lists
+- **WHEN** a source of the check is listed in the block as a link of official documentation
+- **THEN** the folded list of sources in the comment leaves it out
 
 ### Requirement: Official documentation comes from the allowlist
 The step SHALL accept a documentation hit only when its host is on `CONST_ROADMAP_ALTERNATIVES_REFERENCE_DOC_DOMAINS`, its URL is `https`, and one request of its page through the HTTP entry at the public egress level answers 200. The request SHALL be for the URL as its source gave it, and SHALL follow no redirect. The step SHALL keep at most 3 documentation links, beside the at most 3 permalinks, and SHALL read at most 3 pages for an item.
