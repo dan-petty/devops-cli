@@ -2,6 +2,30 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.314.0](https://github.com/dan-petty/devops-cli/compare/v0.313.0...v0.314.0) (2026-12-07)
+
+
+### Features
+
+* **monitoring:** let a service table leave out the latency panel ([#9044](https://github.com/dan-petty/devops-cli/issues/9044)) ([4da50e4](https://github.com/dan-petty/devops-cli/commit/4da50e4e4049f4d0b8f1afd59d4c14edb5d9f2a8))
+* **roadmap:** cite docs and add checkout fallback ([#8888](https://github.com/dan-petty/devops-cli/issues/8888)) ([#9041](https://github.com/dan-petty/devops-cli/issues/9041)) ([50c87c6](https://github.com/dan-petty/devops-cli/commit/50c87c6dcbd6bf6ed773f70fc7c77e0b41d2ee9b))
+* **roadmap:** file CLI usage-error proposals as finding issues ([#9043](https://github.com/dan-petty/devops-cli/issues/9043)) ([a766e4b](https://github.com/dan-petty/devops-cli/commit/a766e4b33fad9db1822929edb698ba3399e8b017))
+* **security:** exit 1 when a scanner ignore entry has ended ([#9046](https://github.com/dan-petty/devops-cli/issues/9046)) ([7dddc8e](https://github.com/dan-petty/devops-cli/commit/7dddc8e8cba5c924a4f09dccbda8b219f74a435d))
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.10.14 ([#9048](https://github.com/dan-petty/devops-cli/issues/9048)) ([fb36b8e](https://github.com/dan-petty/devops-cli/commit/fb36b8eb831dffd10f0e24b78d4625f2951c3d99))
+* **monitoring:** check the colors of Grafana value mappings ([#9042](https://github.com/dan-petty/devops-cli/issues/9042)) ([d84b5ae](https://github.com/dan-petty/devops-cli/commit/d84b5aef750c2eea6016f80697f77cd69a7c3a55))
+* **roadmap:** grade-check logs a failed setup and plans the Loki URL ([#9045](https://github.com/dan-petty/devops-cli/issues/9045)) ([67c8a32](https://github.com/dan-petty/devops-cli/commit/67c8a32b8f41f06e968a62d5e3a39573348177a6))
+
+
+### Code Refactoring
+
+* **adr:** supersede ADRs 0027 and 0040 with Renovate record ([#9051](https://github.com/dan-petty/devops-cli/issues/9051)) ([f156fe4](https://github.com/dan-petty/devops-cli/commit/f156fe4348740d1407e1cba45bbd9b7658c6426b))
+* **rag:** embedding and Qdrant retries use shared transport ([#9049](https://github.com/dan-petty/devops-cli/issues/9049)) ([988dfcd](https://github.com/dan-petty/devops-cli/commit/988dfcdda49a3dbf801c2fc37f88a34a009da18f))
+* **review:** run review groups on the context thread pool ([#9050](https://github.com/dan-petty/devops-cli/issues/9050)) ([6c47dc9](https://github.com/dan-petty/devops-cli/commit/6c47dc93b6a67517df8dd359fcfc069c9d8bddfe))
+
 ## [0.313.0](https://github.com/dan-petty/devops-cli/compare/v0.312.0...v0.313.0) (2026-12-07)
 
 
