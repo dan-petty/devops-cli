@@ -985,6 +985,7 @@ class _Publish:
             # One agent run is one plan call, however many model requests it sent: the first-pass
             # rule allows one plan call (#8205).
             plan_calls=1,
+            model_calls=outcome.requests,
             tokens=outcome.input_tokens + outcome.output_tokens,
             seconds=outcome.seconds,
             effort=item_effort(self.target.item),

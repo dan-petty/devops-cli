@@ -672,7 +672,14 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
         job=RoadmapJob.STAGE,
         source="Each item tried by a stage Job or round; check-in writer or recovered failed end.",
         results="`staged`, `needs_split`, `failed`, `degenerate`",
-        counts_and_names="`plan_calls`, `tokens`, `seconds`, `plan` (pull number on `staged`)",
+        counts_and_names=(
+            "`plan_calls`, `model_calls`, `tokens`, `seconds`, `plan` (pull number on `staged`). "
+            "`model_calls` is the count of the model requests of the agent run, and an attempt "
+            "with no such count leaves it out (#8205). The agent run of the three-container Job "
+            "is one plan call, whatever its count of model requests, so a staged attempt with no "
+            "fix round is a first pass. An attempt that starts from a kept plan has no "
+            "`plan_calls` (#5166)."
+        ),
     ),
     JobResultContract(
         job=RoadmapJob.IMPLEMENT,
@@ -709,7 +716,16 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
         job=RoadmapJob.FIX_CHECKS,
         source="Each finished fix-checks Job reported by the watch row.",
         results="`repaired`, `rebased`, `ready`, `stopped`, `skipped`, `wait`, `failed`, `none`, `error`, `deadline`",
-        counts_and_names="`attempt`, `seconds`, `end`",
+        counts_and_names=(
+            "`attempt`, `seconds`, `end` (the reason of the condition of the Job, or its state). "
+            "The class of a failure is the key `class` of the result line of the step: "
+            "`provider` for an agent run that a model call error ended, `limit_reached` for an "
+            "agent run that used its limit, `conflict` for a rebase that stopped on a conflict "
+            "and else `ci_infra`, and `ci_infra` for `wait`. The watch row gives no class for a "
+            "key `class` that names no value of `FailureClass`. A Job with no result line gets "
+            "the class of its end: `timeout` for `deadline`, no class for `error`, and the class "
+            "of its pod end for `none`, as for `implement` (#8188)."
+        ),
     ),
     JobResultContract(
         job=RoadmapJob.FIX_CONFLICT,

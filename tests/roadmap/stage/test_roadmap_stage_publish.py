@@ -397,14 +397,39 @@ def test_an_agent_run_with_many_requests_is_one_plan_call_and_a_first_pass(
 
     assert run.exit_code is StageJobExit.RESULT
     (fields,) = result_fields(caplog)
-    assert [fields[key] for key in ("result", "first_pass", "plan_calls", "unit")] == [
+    assert [
+        fields[key] for key in ("result", "first_pass", "plan_calls", "unit", "model_calls")
+    ] == [
         "staged",
         "true",
         "1",
         JOB,
+        "154",
     ]
     # The line holds no count of a group, a finding or a trace.
     assert not {"returns", "verify_rounds", "groups", "findings", "trace"} & set(fields)
+
+
+def test_an_outcome_file_that_publish_refuses_gives_no_model_calls(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    tmp_path: Path,
+    config: Callable[..., Path],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A line with no count of model requests leaves `model_calls` out and does not write 0, as it
+    does for `plan_calls` (#8205, #5166)."""
+    config(roadmap={"stage": {"job": JOB}})
+    now = datetime.now(UTC)
+    folders, number = prepare_run(store, gate_repo, tmp_path, now=now)
+    _check_out(store, number, now)
+    hand_over(folders, plan_files(now.date()), outcome={"end": "ended", "requests": -1})
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        publish_stage_job(store, folders, repo=STAGE_REPO, item=number, now=now)
+
+    (fields,) = result_fields(caplog)
+    assert (fields["result"], "model_calls" in fields) == ("failed", False)
 
 
 def _write_plan(folders: RunFolders, files: dict[str, str]) -> None:
