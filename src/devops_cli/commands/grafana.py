@@ -184,17 +184,16 @@ def dashboards_get(
             prefix=False,
         )
         raise typer.Exit(1)
-    to_stdout = output is None or str(output) == "-"
-    if not to_stdout:
-        assert output is not None
+    target = None if output is None or str(output) == "-" else output
+    if target is not None:
         try:
             from devops_cli.core.paths import validate_no_path_traversal
 
-            validate_no_path_traversal(output, label="Dashboard export output path")
+            validate_no_path_traversal(target, label="Dashboard export output path")
         except Exception as exc:
             print_error(ERRORS.grafana.invalid_output_path, prefix=False)
             raise typer.Exit(1) from exc
-        resolved = output.resolve()
+        resolved = target.resolve()
         if not resolved.is_relative_to(Path.cwd().resolve()):
             print_error(ERRORS.grafana.invalid_output_path, prefix=False)
             raise typer.Exit(1)
@@ -204,12 +203,11 @@ def dashboards_get(
     with _client(settings, base, headers) as grafana:
         stored = grafana.dashboard(uid)
 
-    if to_stdout:
+    if target is None:
         emit_serialized(stored, "json")
         return
-    assert output is not None
-    write_json_file(output, stored)
-    print_success(MESSAGES.grafana.exported_success.format(dest=output))
+    write_json_file(target, stored)
+    print_success(MESSAGES.grafana.exported_success.format(dest=target))
 
 
 # =============================================================================
