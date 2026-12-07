@@ -108,6 +108,7 @@ AI_SPEND_RULE_TESTS = FIXTURES / "prometheus_rules" / "ai_spend_tests.yaml"
 OPENROUTER_RECONCILE_RULE_TESTS = FIXTURES / "prometheus_rules" / "openrouter_reconcile_tests.yaml"
 LLM_GATEWAY_RULE_TESTS = FIXTURES / "prometheus_rules" / "llm_gateway_tests.yaml"
 RAG_INGEST_RULE_TESTS = FIXTURES / "prometheus_rules" / "rag_ingest_tests.yaml"
+ROADMAP_PERSON_CAUSE_RULE_TESTS = FIXTURES / "prometheus_rules" / "roadmap_person_cause_tests.yaml"
 DEVOPS_CLI_COMMANDS_RULE_TESTS = FIXTURES / "prometheus_rules" / "devops_cli_commands_tests.yaml"
 # The SLO groups of #4709: the render of the Sloth specs of k8s/devops/monitoring/slos/, one case
 # file for each.
@@ -172,6 +173,8 @@ OPENROUTER_RECONCILE_GROUP = "openrouter-reconcile"
 LLM_GATEWAY_GROUP = "llm-gateway"
 # The rule over the freshness of the RAG index, which fires on a missing series too (#4566).
 RAG_INGEST_GROUP = "rag-ingest"
+# The alert on the inflow of the person causes of the roadmap (#2968, #8970).
+ROADMAP_PERSON_CAUSE_GROUP = "roadmap-person-cause"
 # The rule over the commands that fail in a loop, of each command group and job (#8408).
 DEVOPS_CLI_COMMANDS_GROUP = "devops-cli-commands"
 # The four SLO groups of #4709, one for each Sloth spec of k8s/devops/monitoring/slos/: the row
@@ -192,6 +195,7 @@ RULE_GROUP_TESTS = (
     (OPENROUTER_RECONCILE_GROUP, OPENROUTER_RECONCILE_RULE_TESTS),
     (LLM_GATEWAY_GROUP, LLM_GATEWAY_RULE_TESTS),
     (RAG_INGEST_GROUP, RAG_INGEST_RULE_TESTS),
+    (ROADMAP_PERSON_CAUSE_GROUP, ROADMAP_PERSON_CAUSE_RULE_TESTS),
     (DEVOPS_CLI_COMMANDS_GROUP, DEVOPS_CLI_COMMANDS_RULE_TESTS),
     (SLO_ROADMAP_SERVICE_ROUNDS_GROUP, SLO_ROADMAP_SERVICE_ROUNDS_RULE_TESTS),
     (SLO_RUNNER_JOBS_DURATION_GROUP, SLO_RUNNER_JOBS_DURATION_RULE_TESTS),
@@ -389,6 +393,8 @@ SERVED_SERIES = frozenset(
         # The Workflows that wait, from the Argo Workflows controller, and the series that records
         # their sum (#4606).
         ARGO_WORKFLOWS_GAUGE,
+        # The items that a typed person cause adds to the roadmap (#8970).
+        "devops_cli_roadmap_person_cause_inflow_total",
         ROADMAP_PENDING_WORK_RECORD,
         # The five series of the four SLO groups of #4709: the start and the end of each runner Job
         # of the runner image, and the requests and the latency of the LLM gateway.

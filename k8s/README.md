@@ -216,6 +216,7 @@ The product rules, the groups that select a `devops_cli_*` series, are in `devop
 | Alert | Fires when | For | Severity | Do this |
 | :--- | :--- | :--- | :--- | :--- |
 | `RagIngestBehind` | No RAG ingestion run succeeded for repository `{{ $labels.repo }}` in the last two schedule periods (360s), or Prometheus has no series `devops_cli_rag_ingest_last_success_timestamp_seconds` | — | warning | Read the status and logs of CronWorkflow `rag-ingest` in namespace `devops` (`kubectl -n devops logs -l app.kubernetes.io/name=rag-ingest`) and confirm Qdrant is reachable on TCP 6333. |
+| `RoadmapPersonCauseInflowHigh` | The typed person causes added more than 24 items to the roadmap in the last day, over the daily cap of one item an hour. | 0m | warning | Read the inbox with `devops roadmap inbox`, answer the oldest items first, and check that one cause does not add the items in a loop (docs/ROADMAP_WORKFLOW.md, Inbox). |
 | `DevopsCommandFailuresHigh` | More than 1000 commands of one command group fail in one hour in one job, for 15 minutes: a command fails in a loop (#8408). The rule reads `devops_cli_command_total{status="error"}` by `job` and `command`. A loop of `devops gh api rate_limit` failed about 6000 times each hour. In the other hours of 15 days, one group of one job failed at most 480 times. | 15m | warning | Find the commands and the class of their error in the Loki records of the job on the logger `devops_cli.command_result`, with the field `cli_command` of the group ([TELEMETRY.md](../docs/TELEMETRY.md), Failed-Command Record). Stop the process that runs the loop, and record the cause in an issue. |
 | `ResearchCriticalFindings` | The last `devops research sweep` of the last 7 days found a critical advisory that affects a pin of the project (#3899). The sweep sets zero for a severity with no finding, so a clean sweep ends the alert. A sweep with a lookup that got no answer sets no value. | — | critical | Read the candidates that the sweep filed, or run `devops research advisories`, and update the pin. Run the sweep again. |
 | `ResearchSweepNotRunning` | CronJob `research-sweep` (`k8s/devops/cronjob-research-sweep.yaml`, schedule `0 */6 * * *`) sent a sample of `devops_cli_research_open_findings` in the last 7 days but none in the last day. | — | warning | Read the status and the log of its last Job with `kubectl -n devops get jobs -l app.kubernetes.io/name=research-sweep`. |
@@ -624,8 +625,6 @@ k8s/
 │   ├── networkpolicy-rag-ingest.yaml # Lets the rag-ingest pods reach Qdrant on TCP 6333
 │   ├── networkpolicy-openrouter-reconcile.yaml # Lets openrouter-reconcile pods reach Prometheus on TCP 9090
 │   ├── networkpolicy-research.yaml # Lets the roadmap Service reach SearXNG and the browser server, stage Jobs reach SearXNG, and the browser-check Jobs reach the browser server in namespace research
-│   ├── alerts/
-│   │   └── inbox.yaml        # PrometheusRule of the person causes of the roadmap
 │   ├── dashboards/           # The product dashboards. The environment takes this folder as a remote base, so the kustomization above does not list it
 │   │   ├── kustomization.yaml # configMapGenerator: ConfigMaps grafana-devops-cli-dashboards and grafana-devops-cli-dashboards-2 in namespace monitoring
 │   │   ├── devops-cli.json   # devops-cli commands, reviews, RAG, spend and the roadmap Service
