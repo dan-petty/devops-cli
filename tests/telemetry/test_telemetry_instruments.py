@@ -51,6 +51,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.settings import AIConfig
 from devops_cli.models.ai import ChatMessage
+from devops_cli.prometheus.slo_rules import SLO_RECORD_NAMES
 from devops_cli.telemetry import instruments as instruments_module
 from devops_cli.telemetry import tracer as tracer_module
 from devops_cli.telemetry.exporter import OtlpSignal
@@ -160,6 +161,9 @@ _GATEWAY_SERIES_DASHBOARDS: frozenset[str] = frozenset(
     {"ai-spend.json", "devops-ai-rag.json", "roadmap-pipeline.json"}
 )
 GATEWAY_SERIES_NAME = re.compile(r"\blitellm_[a-z0-9_]+")
+# The pipeline dashboard also reads the SLO series that the Sloth rule groups record (#5918).
+_SLO_SERIES_DASHBOARDS: frozenset[str] = frozenset({"roadmap-pipeline.json"})
+SLO_SERIES_NAME = re.compile(r"\bslo:[a-z_]+:[a-z0-9_]+")
 # A reference line, such as a limit, is a constant query (docs/DESIGN.md C14).
 REFERENCE_LINE = re.compile(r"vector\(\s*[0-9.]+\s*\)")
 
@@ -171,6 +175,7 @@ def test_every_dashboard_query_names_a_metric_devops_cli_sends(dashboard: Path) 
     gateway. A constant reference line, such as a limit, reads no series."""
     queries = _queries(dashboard)
     reads_gateway = dashboard.name in _GATEWAY_SERIES_DASHBOARDS
+    reads_slo = dashboard.name in _SLO_SERIES_DASHBOARDS
 
     unsent = {name for query in queries for name in SERIES_NAME.findall(query)} - SENT_SERIES
     unnamed = [
@@ -179,9 +184,12 @@ def test_every_dashboard_query_names_a_metric_devops_cli_sends(dashboard: Path) 
         if not SERIES_NAME.search(q)
         and not REFERENCE_LINE.fullmatch(q.strip())
         and not (reads_gateway and GATEWAY_SERIES_NAME.search(q))
+        and not (reads_slo and SLO_SERIES_NAME.search(q))
     ]
+    slo_read = {name for query in queries for name in SLO_SERIES_NAME.findall(query)}
+    unrecorded = slo_read - set(SLO_RECORD_NAMES) if reads_slo else slo_read
 
-    assert (len(queries) > 0, sorted(unsent), unnamed) == (True, [], [])
+    assert (len(queries) > 0, sorted(unsent), unnamed, sorted(unrecorded)) == (True, [], [], [])
 
 
 def test_a_counter_name_ends_in_total_and_no_other_name_does() -> None:
