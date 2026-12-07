@@ -199,20 +199,6 @@ FIRST_PASS: Final[Mapping[RoadmapJob, tuple[CountLimit, ...]]] = MappingProxyTyp
     }
 )
 
-# A first-pass attempt is a success with no fix round (owner rule 2026-11-12, #5165). These jobs
-# write the counts of their fix rounds on the line, so a count over its limit is a fix round. The
-# other jobs get their rule when their line gets the counts (#5168); until then their first pass is
-# unknown, and the job grade `100` needs it.
-FIRST_PASS_LIMITS: Final[Mapping[RoadmapJob, tuple[CountLimit, ...]]] = MappingProxyType(
-    {
-        RoadmapJob.STAGE: (CountLimit("plan_calls", 1),),
-        RoadmapJob.IMPLEMENT: (CountLimit("repair_rounds", 0),),
-        RoadmapJob.JEV: (CountLimit("retries", 0),),
-        RoadmapJob.CODE_REVIEW: (CountLimit("chunk_retries", 0), CountLimit("fallbacks", 0)),
-        RoadmapJob.INFRA_APPLY: (CountLimit("retries", 0),),
-    }
-)
-
 
 def is_first_pass(job: RoadmapJob, result: str, counts: Mapping[str, int]) -> bool:
     """Whether an attempt succeeded with no fix round (owner rule 2026-11-12, #5165, #5168)."""
@@ -826,7 +812,6 @@ def render_job_results_block() -> str:
 __all__ = [
     "EFFORT_JOBS",
     "FIRST_PASS",
-    "FIRST_PASS_LIMITS",
     "INFRA_CLASSES",
     "JOB_RESULTS",
     "JOB_RESULTS_MARKER",

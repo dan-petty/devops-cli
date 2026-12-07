@@ -641,3 +641,33 @@ def test_grade_check_edge_branches_off_mode_loki_error_and_seconds_jump(
     assert len(res.creates) == 1
     assert res.creates[0].trigger == "seconds"
     assert res.creates[0].candidate.title.startswith("perf(roadmap): cut the stage seconds")
+
+
+def test_snapshot_from_loki_counts_refine_first_passes(
+    github_api: GitHubApiFake,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """`_snapshot_from_loki` counts `refine` first passes from `first_pass=\"true\"` (#8945)."""
+    from devops_cli.github.repo_ref import RepoRef
+    from devops_cli.roadmap.job_result import RoadmapJob, log_job_result
+    from devops_cli.server.json_logs import JsonLogFormatter
+    from tests.support.fakes.loki import LokiFake
+    from tests.support.roadmap_job_grades import SERVICE_STREAM
+
+    caplog.set_level(logging.INFO, logger="devops_cli.roadmap.job_result")
+    for item in range(1, 4):
+        log_job_result(
+            RoadmapJob.REFINE,
+            REPO,
+            item,
+            "ready",
+            counts={"tries": 1},
+        )
+    loki = LokiFake()
+    for record in caplog.records:
+        if record.getMessage().startswith("roadmap job result:"):
+            loki.push(SERVICE_STREAM, JsonLogFormatter().format(record))
+    loki.serve(github_api)
+
+    snap = grade_check_module._snapshot_from_loki(REPO, LOKI_URL, NOW, RepoRef(REPO))
+    assert snap["refine"] == (3, 3, 3)

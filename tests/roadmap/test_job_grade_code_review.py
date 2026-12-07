@@ -46,8 +46,7 @@ def test_the_grade_report_lists_one_code_review_session() -> None:
                 {
                     "roadmap_job": RoadmapJob.CODE_REVIEW.value,
                     "repo": "none",
-                    "chunk_retries": "0",
-                    "fallbacks": "0",
+                    "first_pass": "true",
                 }
             )
 

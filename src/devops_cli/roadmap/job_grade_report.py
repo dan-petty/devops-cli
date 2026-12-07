@@ -71,10 +71,8 @@ from devops_cli.roadmap.job_grade import (
 )
 from devops_cli.roadmap.job_result import (
     FIRST_PASS,
-    FIRST_PASS_LIMITS,
     LINE_PREFIX,
     WATCH_STOP,
-    CountLimit,
     RoadmapJob,
 )
 from devops_cli.roadmap.judge_verdict import (
@@ -356,11 +354,8 @@ _EFFICIENCY: Final[Mapping[GradeQueryKind, tuple[str, str]]] = {
     GradeQueryKind.SECONDS_MAX: ("seconds", "max_over_time({lines} [{window}]) by ({key})"),
     GradeQueryKind.SECONDS_SUM: ("seconds", "sum by ({key}) (sum_over_time({lines} [{window}]))"),
 }
-_FIRST_PASS_COUNTS: Final = tuple(
-    sorted({limit.count for limits in FIRST_PASS_LIMITS.values() for limit in limits})
-)
-_FIRST_PASS_KEEP: Final = f"{_KEY}, {', '.join(_FIRST_PASS_COUNTS)}"
-_DRAFTED_KEEP: Final = "repo, item, pull, repair_rounds"
+_FIRST_PASS_KEEP: Final = f"{_KEY}, first_pass"
+_DRAFTED_KEEP: Final = "repo, item, pull, first_pass"
 # The `stopped` lines of implement that the watch row wrote (#8183), by their pull request.
 _WATCH_STOP_KEEP: Final = "repo, item, pull"
 _WATCH_STOP_FILTER: Final = " ".join(f"{name}={value}" for name, value in WATCH_STOP.items())
@@ -841,7 +836,9 @@ def _query_expr(kind: GradeQueryKind, duration: str, repo: RepoRef | None) -> st
                 f"sum by ({_DRAFTED_KEEP}) (count_over_time("
                 f'{_lines(repo, _ITEM_FIELDS)} | roadmap_job="{RoadmapJob.IMPLEMENT}" '
                 f'| result="drafted" '
-                f'| infra="false" {_count_label("repair_rounds")} {_count_label("pull")} '
+                f'| infra="false" '
+                r"| regexp ` first_pass=(?P<first_pass>\S+) ` "
+                f"{_count_label('pull')} "
                 f"| keep {_DRAFTED_KEEP} [{duration}]))"
             )
         case GradeQueryKind.WATCH_STOPS:
@@ -852,10 +849,10 @@ def _query_expr(kind: GradeQueryKind, duration: str, repo: RepoRef | None) -> st
                 f"| keep {_WATCH_STOP_KEEP} [{duration}]))"
             )
         case GradeQueryKind.FIRST_PASSES:
-            counts = " ".join(_count_label(count) for count in _FIRST_PASS_COUNTS)
             return (
                 f"sum by ({_FIRST_PASS_KEEP}) (count_over_time("
-                f'{lines} | success="true" | infra="false" {counts} '
+                f'{lines} | success="true" | infra="false" '
+                r'| regexp ` first_pass=(?P<first_pass>\S+) ` | first_pass="true" '
                 f"| keep {_FIRST_PASS_KEEP} [{duration}]))"
             )
         case GradeQueryKind.TOOL_CALLS:
@@ -958,11 +955,11 @@ def _engine_query_expr(kind: EngineQueryKind, duration: str, repo: RepoRef | Non
             keep = f"{engine_key}, success, infra"
             return f"sum by ({keep}) (count_over_time({elines} | keep {keep} [{duration}]))"
         case EngineQueryKind.FIRST_PASSES:
-            counts = " ".join(_count_label(count) for count in _FIRST_PASS_COUNTS)
-            keep = f"{engine_key}, {', '.join(_FIRST_PASS_COUNTS)}"
+            keep = f"{engine_key}, first_pass"
             return (
                 f"sum by ({keep}) (count_over_time("
-                f'{elines} | success="true" | infra="false" {counts} '
+                f'{elines} | success="true" | infra="false" '
+                r'| regexp ` first_pass=(?P<first_pass>\S+) ` | first_pass="true" '
                 f"| keep {keep} [{duration}]))"
             )
         case EngineQueryKind.TOKENS_SUM:
@@ -1100,23 +1097,11 @@ def _failed_checks(answer: PrometheusQueryResult) -> dict[_Key, list[FailedCheck
     }
 
 
-def _first_pass_limits(job: str) -> tuple[CountLimit, ...] | None:
-    """The first-pass rule of `job`; None for a job with no rule or a name that is no job."""
-    return FIRST_PASS_LIMITS.get(RoadmapJob(job)) if job in RoadmapJob else None
-
-
-def _is_first_pass(labels: Mapping[str, str], limits: tuple[CountLimit, ...]) -> bool:
-    return all(
-        labels.get(limit.count, "").isdigit() and int(labels[limit.count]) <= limit.most
-        for limit in limits
-    )
-
-
 def _first_passes(answer: PrometheusQueryResult) -> Counter[_Key]:
     passes: Counter[_Key] = Counter()
     for series in answer.series:
-        limits = _first_pass_limits(series.labels.get("roadmap_job", ""))
-        if limits and _is_first_pass(series.labels, limits):
+        job = series.labels.get("roadmap_job", "")
+        if _has_model_first_pass_rule(job) and series.labels.get("first_pass") == "true":
             passes[_key(series.labels)] += round(_number(series.value))
     return passes
 
@@ -1279,13 +1264,12 @@ def _evaluation_causes(answer: PrometheusQueryResult) -> dict[_Key, list[CauseSh
 
 
 def _drafted(answer: PrometheusQueryResult) -> list[_Drafted]:
-    limits = _first_pass_limits(RoadmapJob.IMPLEMENT) or ()
     return [
         _Drafted(
             repo=series.labels.get("repo", ""),
             item=int(series.labels["item"]),
             lines=round(_number(series.value)),
-            first_pass=_is_first_pass(series.labels, limits),
+            first_pass=series.labels.get("first_pass") == "true",
             pull=int(series.labels["pull"]) if series.labels.get("pull", "").isdigit() else None,
         )
         for series in answer.series
@@ -1544,7 +1528,7 @@ def _workflow(
 ) -> WorkflowGrade:
     job, repo = key
     counts = parsed.counts[parsed.window].get(key, _Counts())
-    first_pass = parsed.first_passes[key] if _first_pass_limits(job) else None
+    first_pass = parsed.first_passes[key] if _has_model_first_pass_rule(job) else None
     pending: int | None = None
     judge_summary: JudgeVerdictSummary | None = None
     if job == RoadmapJob.IMPLEMENT and verdicts is not None:
@@ -1888,8 +1872,8 @@ def _engine_first_passes(answer: PrometheusQueryResult) -> dict[_Key, Counter[st
     passes: dict[_Key, Counter[str]] = defaultdict(Counter)
     for series in answer.series:
         engine = (series.labels.get("engine") or "").strip().casefold()
-        limits = _first_pass_limits(series.labels.get("roadmap_job", ""))
-        if engine and limits and _is_first_pass(series.labels, limits):
+        job = series.labels.get("roadmap_job", "")
+        if engine and _has_model_first_pass_rule(job) and series.labels.get("first_pass") == "true":
             passes[_key(series.labels)][engine] += round(_number(series.value))
     return passes
 

@@ -110,12 +110,12 @@ def test_the_refine_row_equals_the_hand_count(web: WebFake) -> None:
     assert _row(report, "refine", "example/app") == WorkflowGrade(
         job="refine",
         repo="example/app",
-        measure=measure_grade(attempts=25, successes=22, first_pass=None),
+        measure=measure_grade(attempts=25, successes=22, first_pass=22),
         all_attempts=26,
         all_ratio=0.8462,
         infra_attempts=1,
         infra_share=0.0385,
-        first_pass_ratio=None,
+        first_pass_ratio=0.88,
         top_classes=[
             ClassCount(failure_class="none", attempts=2),
             ClassCount(failure_class="head_moved", attempts=1),
@@ -160,12 +160,12 @@ def test_the_intake_row_gets_a_grade_and_the_broken_signal(web: WebFake) -> None
     assert _row(report, "intake", "example/app") == WorkflowGrade(
         job="intake",
         repo="example/app",
-        measure=measure_grade(attempts=41, successes=25, first_pass=None),
+        measure=measure_grade(attempts=41, successes=25, first_pass=25),
         all_attempts=41,
         all_ratio=0.6098,
         infra_attempts=0,
         infra_share=0.0,
-        first_pass_ratio=None,
+        first_pass_ratio=0.6098,
         top_classes=[
             ClassCount(failure_class="head_moved", attempts=12),
             ClassCount(failure_class="concurrency", attempts=2),
@@ -288,7 +288,7 @@ def test_a_job_with_no_line_has_no_ratio(web: WebFake) -> None:
     assert row == WorkflowGrade(
         job="refine_judge",
         repo=None,
-        measure=measure_grade(attempts=0, successes=0, first_pass=None),
+        measure=measure_grade(attempts=0, successes=0, first_pass=0),
         all_attempts=0,
         all_ratio=None,
         infra_attempts=0,
@@ -760,12 +760,8 @@ def test_each_planned_query_keeps_only_its_used_labels() -> None:
     """Every grade query drops unused stream and extracted labels via `keep` before range
     aggregation, and before `unwrap` for efficiency queries (#7064)."""
     from devops_cli.roadmap.job_grade_report import GradeQueryKind
-    from devops_cli.roadmap.job_result import FIRST_PASS_LIMITS
 
     by_key = {query.key: query.expr for query in plan_grade_queries(GradeWindow.D7)}
-    first_pass_counts = ", ".join(
-        sorted({limit.count for limits in FIRST_PASS_LIMITS.values() for limit in limits})
-    )
 
     assert (
         "| keep roadmap_job, repo, version, success, infra [7d]"
@@ -784,7 +780,7 @@ def test_each_planned_query_keeps_only_its_used_labels() -> None:
 
     drafted_expr = by_key[f"{GradeQueryKind.DRAFTED}@{GradeWindow.D7}"]
     assert '| roadmap_job="implement" | result="drafted" | infra="false"' in drafted_expr
-    assert "| keep repo, item, pull, repair_rounds [7d]" in drafted_expr
+    assert "| keep repo, item, pull, first_pass [7d]" in drafted_expr
 
     stops_expr = by_key[f"{GradeQueryKind.WATCH_STOPS}@{GradeWindow.D7}"]
     assert '| roadmap_job="implement" | result="stopped" |= " row=watch "' in stops_expr
@@ -792,7 +788,8 @@ def test_each_planned_query_keeps_only_its_used_labels() -> None:
 
     fp_expr = by_key[f"{GradeQueryKind.FIRST_PASSES}@{GradeWindow.D7}"]
     assert '| success="true" | infra="false"' in fp_expr
-    assert f"| keep roadmap_job, repo, {first_pass_counts} [7d]" in fp_expr
+    assert 'first_pass="true"' in fp_expr
+    assert "| keep roadmap_job, repo, first_pass [7d]" in fp_expr
 
     for kind in (
         GradeQueryKind.TOKENS_P50,
@@ -1456,3 +1453,89 @@ def test_the_refine_row_counts_failed_checks_and_keeps_classes_and_fields(
     expr = panel["targets"][0]["expr"]
     assert RESULT_LINES in expr
     assert "failed_1" in expr
+
+
+def test_refine_workflow_and_model_rows_share_first_pass_grade_100(
+    web: WebFake,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """30 `refine` attempts with `first_pass=true` give grade `100` matching model rows (#8945)."""
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        for item in range(1, 31):
+            log_job_result(
+                RoadmapJob.REFINE,
+                GRADES_REPO,
+                item,
+                "ready",
+                counts={"tries": 1},
+                names={"model": "fake-model", "route": "local/fake"},
+            )
+    loki = LokiFake()
+    for record in caplog.records:
+        if record.getMessage().startswith(LINE_PREFIX):
+            loki.push(SERVICE_STREAM, JsonLogFormatter().format(record))
+    web.serve(
+        lambda request: (
+            httpx2.Response(
+                200, json={"status": "success", "data": {"resultType": "streams", "result": []}}
+            )
+            if request.url.path == "/loki/api/v1/query_range"
+            else None
+        )
+    )
+    loki.serve(web)
+
+    report = grade_report(GradeWindow.D7, None, LOKI_URL, by_model=True)
+    row = _row(report, "refine", GRADES_REPO)
+    model_row = next(m for m in report.models if m.job == "refine" and m.model == "fake-model")
+
+    assert row.first_pass_ratio == 1.0
+    assert row.measure.grade is JobGrade.CHECK_MEASURE
+    assert row.measure.first_pass == 30
+    assert row.measure.first_pass == model_row.measure.first_pass
+
+
+def test_retitle_success_with_first_pass_true_has_no_first_pass_ratio(
+    web: WebFake,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A job outside `FIRST_PASS` keeps `first_pass_ratio=None` even with `first_pass=true` (#8945)."""
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        log_job_result(RoadmapJob.RETITLE, GRADES_REPO, 1, "clear")
+    loki = LokiFake()
+    for record in caplog.records:
+        if record.getMessage().startswith(LINE_PREFIX):
+            loki.push(SERVICE_STREAM, JsonLogFormatter().format(record))
+    loki.serve(web)
+
+    report = grade_report(GradeWindow.D7, None, LOKI_URL)
+    row = _row(report, "retitle", GRADES_REPO)
+
+    assert row.measure.successes == 1
+    assert row.measure.first_pass is None
+    assert row.first_pass_ratio is None
+
+
+def test_drafted_line_with_first_pass_false_is_not_first_pass() -> None:
+    """`_drafted` reads `first_pass` from the line rather than `repair_rounds` (#8945)."""
+    from devops_cli.models.prometheus import PrometheusQueryResult, PrometheusSeries
+    from devops_cli.roadmap.job_grade_report import _drafted
+
+    result = PrometheusQueryResult(
+        status="success",
+        result_type="vector",
+        series=[
+            PrometheusSeries(
+                labels={"repo": GRADES_REPO, "item": "1", "pull": "10", "first_pass": "false"},
+                value="1",
+            ),
+            PrometheusSeries(
+                labels={"repo": GRADES_REPO, "item": "2", "pull": "11", "first_pass": "true"},
+                value="1",
+            ),
+        ],
+    )
+    drafted = _drafted(result)
+    assert [(entry.item, entry.first_pass) for entry in drafted] == [(1, False), (2, True)]

@@ -21,7 +21,7 @@ Records one `roadmap job result:` log line for every Jev model request from `Res
 - **THEN** the captured result line omits question text and records the closed option label (or `none` on failure)
 
 ### Requirement: Grade report includes Jev job
-`devops roadmap eval grades` SHALL include a row for `jev` scored from its result lines using `SUCCESS_RESULTS` and `FIRST_PASS_LIMITS` (`retries <= 0`).
+`devops roadmap eval grades` SHALL include a row for `jev` scored from its result lines using `SUCCESS_RESULTS` and the `first_pass` field of lines for jobs in `FIRST_PASS`.
 
 #### Scenario: Grade report includes Jev row
 - **WHEN** `build_grade_report` renders from Loki data containing a `jev` result line
