@@ -1252,13 +1252,24 @@ def _run_incident_adapter(
     now: datetime | None = None,
     **_: Any,
 ) -> JobOutcome:
-    """Run the Service SRE incident detection pass in `roadmap.incident.mode` (`plan` by default, #5477)."""
+    """Run the Service SRE incident detection pass in `roadmap.incident.mode` (`plan` by default, #5477).
+    Cluster-wide triggers (Alertmanager alerts and SLO budgets) evaluate only in the first
+    repository of `service.repos`, matching `_run_redeliver_adapter` (#8897)."""
     from devops_cli.roadmap.incident import run_incident_job
 
     settings = load_settings()
     if not repo:
         return JobOutcome()
-    run_incident_job(repo, config=settings.roadmap.incident, now=now)
+    repos = settings.service.repos
+    if not repos or repo == repos[0]:
+        run_incident_job(repo, config=settings.roadmap.incident, now=now)
+    else:
+        run_incident_job(
+            repo,
+            config=settings.roadmap.incident,
+            now=now,
+            include_global_triggers=False,
+        )
     return JobOutcome()
 
 
