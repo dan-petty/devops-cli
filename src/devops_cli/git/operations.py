@@ -245,16 +245,17 @@ def _remote_error(
     )
 
 
-def clone_argv(url: str, dest: Path) -> list[str]:
+def clone_argv(url: str, dest: Path, *, depth: int | None = None) -> list[str]:
     """The command that clones `url`, normalized, to `dest`, as `clone_repo` runs it."""
-    return ["git", "clone", "--", _normalize_clone_url(url), str(dest)]
+    depth_args = ["--depth", str(depth)] if depth is not None else []
+    return ["git", "clone", *depth_args, "--", _normalize_clone_url(url), str(dest)]
 
 
-def clone_repo(url: str, dest: Path) -> None:
-    """Clone a repository to *dest*."""
+def clone_repo(url: str, dest: Path, *, depth: int | None = None) -> None:
+    """Clone a repository to *dest*, optionally shallow with `depth`."""
     _validate_clone_dest(dest)
     normalized_url = _prepare_clone_url(url)
-    proc = run_subprocess(clone_argv(normalized_url, dest), quiet=True)
+    proc = run_subprocess(clone_argv(normalized_url, dest, depth=depth), quiet=True)
     if proc.returncode != 0:
         raise GitOperationError(_reason(proc))
 

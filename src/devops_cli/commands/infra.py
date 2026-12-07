@@ -261,6 +261,10 @@ def drift(
         str, typer.Option("--playbook", help=HELP.infra.drift_playbook)
     ] = "site.yaml",
     path: Annotated[Path | None, typer.Option("--path", help=HELP.infra.onboard_path)] = None,
+    detailed_exitcode: Annotated[
+        bool,
+        typer.Option("--detailed-exitcode", help=HELP.infra.drift_detailed_exitcode),
+    ] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """Report drift of an infra repo against in-service hosts."""
@@ -278,19 +282,17 @@ def drift(
         exit_code, lines = run_drift_all(
             settings, playbook=playbook, dry_run=dry_run or is_dry_run()
         )
-        write_stdout("\n".join(lines) + "\n")
-        if exit_code != 0:
-            raise typer.Exit(exit_code)
-        return
-
-    if repo is None:
-        raise typer.BadParameter(MESSAGES.infra.drift_target_needed)
-    target = resolve_target(repo, path=path, settings=settings)
-    entry = drift_entry(target, settings)
-    exit_code, lines = run_drift(
-        target, entry, settings, playbook=playbook, dry_run=dry_run or is_dry_run()
-    )
+    else:
+        if repo is None:
+            raise typer.BadParameter(MESSAGES.infra.drift_target_needed)
+        target = resolve_target(repo, path=path, settings=settings)
+        entry = drift_entry(target, settings)
+        exit_code, lines = run_drift(
+            target, entry, settings, playbook=playbook, dry_run=dry_run or is_dry_run()
+        )
     write_stdout("\n".join(lines) + "\n")
+    if exit_code == 2 and not detailed_exitcode:
+        return
     if exit_code != 0:
         raise typer.Exit(exit_code)
 

@@ -912,6 +912,10 @@ class InfraCommandHelp:
         "Check the drift of each repo in infra.repos whose agent access level is plan or higher."
     )
     drift_playbook: str = "The playbook, as a path from the repo root. Default: site.yaml."
+    drift_detailed_exitcode: str = (
+        "Exit 2 when at least one host drifts, 0 when none drifts, and 1 when a plan or clone "
+        "fails."
+    )
     apply: str = (
         "Apply a saved plan of devops infra plan to the hosts of an infra repo. The apply needs the "
         "plan id and the playbook, limit and tags of the plan, a plan not older than "

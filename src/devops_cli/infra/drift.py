@@ -13,6 +13,9 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Final
 
 from devops_cli.config.settings import InfraRepoConfig, Settings
+from devops_cli.exceptions import DevOpsCLIError
+from devops_cli.exceptions.infra import InfraRepoNotFoundError
+from devops_cli.github.repo_ref import RepoRef
 from devops_cli.github.session import get_github_session
 from devops_cli.infra.access import AgentAccess, require_agent_level
 from devops_cli.infra.onboard import OnboardTarget
@@ -25,6 +28,7 @@ from devops_cli.telemetry.instruments import (
     bounded_label,
     emit,
 )
+from devops_cli.telemetry.repo_context import repo_scope
 
 if TYPE_CHECKING:
     from devops_cli.github.client import GitHubClient
@@ -245,6 +249,34 @@ def run_drift(
     return exit_code, report_lines
 
 
+def _resolve_or_clone_target(
+    entry: InfraRepoConfig,
+    settings: Settings,
+    *,
+    dry_run: bool,
+) -> OnboardTarget:
+    """Resolve `entry` to its checkout, shallow-cloning `origin` when missing (#8938)."""
+    from devops_cli.git.operations import clone_repo
+    from devops_cli.infra.onboard import default_checkout, resolve_target
+
+    try:
+        return resolve_target(entry.repo, path=entry.path, settings=settings)
+    except InfraRepoNotFoundError:
+        if dry_run:
+            raise
+        repo_ref = RepoRef(entry.repo)
+        chosen = entry.path if entry.path is not None else default_checkout(repo_ref, settings)
+        dest = chosen.expanduser().resolve()
+        clone_repo(f"https://github.com/{repo_ref.display}.git", dest, depth=1)
+        return OnboardTarget(repo_ref, dest, default_checkout(repo_ref, settings))
+
+
+def _append_report(all_lines: list[str], lines: Sequence[str]) -> None:
+    if all_lines:
+        all_lines.append("")
+    all_lines.extend(lines)
+
+
 def run_drift_all(
     settings: Settings,
     *,
@@ -257,7 +289,6 @@ def run_drift_all(
     Returns exit code (1 if any failure or no eligible repo, 2 if any drift, 0 if all clean) and report lines.
     """
     from devops_cli.infra.access import _ORDER
-    from devops_cli.infra.onboard import resolve_target
 
     eligible = [
         entry
@@ -272,13 +303,23 @@ def run_drift_all(
     all_lines: list[str] = []
 
     for entry in eligible:
-        target = resolve_target(entry.repo, path=entry.path, settings=settings)
-        code, lines = run_drift(
-            target, entry, settings, playbook=playbook, dry_run=dry_run, client=client
-        )
-        if all_lines:
-            all_lines.append("")
-        all_lines.extend(lines)
+        with repo_scope(entry.repo):
+            try:
+                target = _resolve_or_clone_target(entry, settings, dry_run=dry_run)
+            except DevOpsCLIError as exc:
+                any_failure = True
+                _append_report(
+                    all_lines,
+                    [
+                        MESSAGES.infra.drift_title.format(repo=entry.repo, playbook=playbook),
+                        str(exc),
+                    ],
+                )
+                continue
+            code, lines = run_drift(
+                target, entry, settings, playbook=playbook, dry_run=dry_run, client=client
+            )
+        _append_report(all_lines, lines)
         if code == 1:
             any_failure = True
         elif code == 2:

@@ -107,6 +107,7 @@ devops infra drift [OPTIONS] <repo>
 | `--all` | `boolean` | - | Check the drift of each repo in infra.repos whose agent access level is plan or higher. |
 | `--playbook` | `string` | `site.yaml` | The playbook, as a path from the repo root. Default: site.yaml. |
 | `--path` | `path` | - | The folder of the checkout. Default: the path of the entry, else <repos.base_dir>/\<owner\>/\<name\>. |
+| `--detailed-exitcode` | `boolean` | - | Exit 2 when at least one host drifts, 0 when none drifts, and 1 when a plan or clone fails. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---

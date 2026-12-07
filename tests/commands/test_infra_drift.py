@@ -124,7 +124,7 @@ def _answer_no_drift(fake: ProcessFake, bin_dir: Path, host: str = "node-3.examp
     fake.answer([str(bin_dir / "ansible-runner"), "run"], answer)
 
 
-def test_drift_exits_2_when_one_host_drifts(
+def test_drift_exits_0_by_default_and_2_with_detailed_exitcode(
     cli: Callable[..., Any],
     ready: Callable[..., Path],
     ansible_installed: Path,
@@ -132,16 +132,18 @@ def test_drift_exits_2_when_one_host_drifts(
     github_api: GitHubApiFake,
     person_caller: None,
 ) -> None:
-    """When a host drifts, the command exits 2 and prints the host name and changed task."""
+    """When a host drifts, drift exits 0 by default and 2 with --detailed-exitcode (#8938)."""
     answer_runner(process_fake, ansible_installed, "agent")
     _route_search(github_api, REPO)
     github_api.route("POST", f"/repos/{REPO}/issues", github_json({"number": 10}, status=201))
 
-    result = cli("infra", "drift", REPO)
+    default_result = cli("infra", "drift", REPO)
+    assert default_result.exit_code == 0, default_result.output
+    assert "Host node-3.example.com:" in default_result.output.splitlines()
+    assert "Deploy K3s agent configuration file" in default_result.output
 
-    assert result.exit_code == 2, result.output
-    assert "node-3.example.com" in result.output
-    assert "Deploy K3s agent configuration file" in result.output
+    detailed_result = cli("infra", "drift", REPO, "--detailed-exitcode")
+    assert detailed_result.exit_code == 2, detailed_result.output
 
 
 def test_drift_host_gauge_and_counter_samples(
@@ -159,7 +161,7 @@ def test_drift_host_gauge_and_counter_samples(
     _route_search(github_api, REPO)
     github_api.route("POST", f"/repos/{REPO}/issues", github_json({"number": 10}, status=201))
 
-    res1 = cli("infra", "drift", REPO)
+    res1 = cli("infra", "drift", REPO, "--detailed-exitcode")
     assert res1.exit_code == 2
 
     gauge_points = otlp.points(INFRA_DRIFT_HOSTS.name)
@@ -205,7 +207,7 @@ def test_drift_issue_first_run_creates_issue(
     _route_search(github_api, REPO)
     github_api.route("POST", f"/repos/{REPO}/issues", github_json({"number": 55}, status=201))
 
-    result = cli("infra", "drift", REPO)
+    result = cli("infra", "drift", REPO, "--detailed-exitcode")
     assert result.exit_code == 2
 
     posts = [req for req in github_api.sent if req.method == "POST"]
@@ -230,7 +232,7 @@ def test_drift_second_run_with_same_plan_id_sends_no_write(
     """A run whose plan id matches the existing marker issue sends no write request."""
     answer_runner(process_fake, ansible_installed, "agent")
     # First get plan id from a dry run
-    dr_result = cli("infra", "drift", REPO, "--dry-run")
+    dr_result = cli("infra", "drift", REPO, "--dry-run", "--detailed-exitcode")
     assert dr_result.exit_code == 2
     plan_line = next(line for line in dr_result.output.splitlines() if line.startswith("Plan ID: "))
     plan_id = plan_line.split("Plan ID: ")[1].strip()
@@ -244,7 +246,7 @@ def test_drift_second_run_with_same_plan_id_sends_no_write(
     }
     _route_search(github_api, REPO, existing_issue)
 
-    result = cli("infra", "drift", REPO)
+    result = cli("infra", "drift", REPO, "--detailed-exitcode")
     assert result.exit_code == 2
 
     # HTTP requests sent: only the search GET, no POST or PATCH
@@ -315,7 +317,7 @@ def test_drift_dry_run_sends_no_http_requests(
     """With --dry-run, zero HTTP requests are sent and exit code is 2 when drift exists."""
     answer_runner(process_fake, ansible_installed, "agent")
 
-    result = cli("infra", "drift", REPO, "--dry-run")
+    result = cli("infra", "drift", REPO, "--dry-run", "--detailed-exitcode")
     assert result.exit_code == 2
 
     assert github_api.sent == []
@@ -351,7 +353,7 @@ def test_drift_agent_at_plan_may_run(
     _route_search(github_api, REPO)
     github_api.route("POST", f"/repos/{REPO}/issues", github_json({"number": 12}, status=201))
 
-    result = cli("infra", "drift", REPO)
+    result = cli("infra", "drift", REPO, "--detailed-exitcode")
     assert result.exit_code == 2
 
 
@@ -368,7 +370,9 @@ def test_drift_explicit_playbook_option(
     _route_search(github_api, REPO)
     github_api.route("POST", f"/repos/{REPO}/issues", github_json({"number": 15}, status=201))
 
-    result = cli("infra", "drift", REPO, "--playbook", "ansible/playbooks/site.yaml")
+    result = cli(
+        "infra", "drift", REPO, "--playbook", "ansible/playbooks/site.yaml", "--detailed-exitcode"
+    )
     assert result.exit_code == 2
 
     calls = [c for c in process_fake.calls if c.argv[0].endswith(f"/{_RUNNER}")]
