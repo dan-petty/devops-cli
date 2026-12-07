@@ -4471,6 +4471,7 @@ CONST_ROADMAP_LABELS_PATH: Final[str] = ".github/labels.yml"
 # release-please gives (`release-please--branches--<branch>`). The line of the labels names this
 # many labels, then counts the rest.
 CONST_ROADMAP_INBOX_CLAIM_DAYS: Final[int] = 7
+CONST_ROADMAP_RECOVER_MAX_CLAIM_RELEASES: Final[int] = 20
 CONST_ROADMAP_RELEASE_BRANCH_PREFIX: Final[str] = "release-please--branches--"
 CONST_ROADMAP_INBOX_LABEL_NAMES: Final[int] = 5
 # The Argo CD Application whose image pins the digest class of the inbox reads (#4832).

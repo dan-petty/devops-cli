@@ -152,6 +152,7 @@ def test_the_label_follows_the_item_from_staging_to_the_close(
     seen["job running"] = _labels(store, number)
 
     # The Job marks its pull request ready and sets In Review, then ends.
+    store.seed_pull("delivery", head_ref=f"feat/{number}-delivery")
     store.set_field(
         _held(store, number),
         ItemField.STATUS,

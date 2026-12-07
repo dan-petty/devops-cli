@@ -202,6 +202,19 @@ class StoreRequests:
         """The listing of the open pull requests (#2915)."""
         return self.listing(gh.pulls_endpoint(self.repo), "open_pulls")
 
+    def closed_pulls(self) -> Requests:
+        """The listing of the closed pull requests (#8937)."""
+        return self.listing(gh.closed_pulls_endpoint(self.repo), "closed_pulls")
+
+    def branch_heads(self) -> Requests:
+        """The listing of repository branches and head commits (#8937)."""
+        return self.listing(gh.branches_endpoint(self.repo), "branches")
+
+    def label_changes(self, subject: str) -> Requests:
+        """The label change events of issue `subject` (#8937)."""
+        endpoint = gh.issue_events_endpoint(self.repo, _number(subject))
+        return self.listing(endpoint, "label_changes", subject=subject)
+
     def check_runs(self) -> Requests:
         """The check runs of the head commit of each open draft of a job, one read for each
         draft (#3494). The commit is a placeholder, since the run learns it from the listing."""
@@ -1416,6 +1429,28 @@ def repair_requests(
         repeat=each,
     )
     return tuple(reads), tuple(writes)
+
+
+def recover_requests(repo: str) -> tuple[PlannedRequest, ...]:
+    """What `devops roadmap step recover` reads, including the idle-claim pass (#5524, #8937)."""
+    store = StoreRequests(repo)
+    texts = MESSAGES.roadmap
+    target = _p("item")
+    cond = texts.plan_conditions
+    rep = texts.plan_repeat
+    reads: list[PlannedRequest] = [
+        *store.items(),
+        *within(store.open_pulls(), cond["claimed_agent"]),
+        *within(store.label_changes(target), cond["claim_at_missing"], repeat=rep["claim"]),
+        *within(store.branch_heads(), cond["idle_claim_candidate"]),
+        *within(store.closed_pulls(), cond["idle_claim_candidate"]),
+        *within(
+            [store.gh(gh.commit_args(repo, _p("head")), "branch_commit", subject=_p("branch"))],
+            cond["claim_branch"],
+            repeat=rep["branch"],
+        ),
+    ]
+    return tuple(reads)
 
 
 def render_dry_run(

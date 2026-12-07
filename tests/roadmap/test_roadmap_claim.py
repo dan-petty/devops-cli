@@ -460,3 +460,32 @@ def test_claim_held_refusal_names_agent_and_person(world: World) -> None:
     assert "Only a person can take an item from the Service" not in text
     assert "agent" in text.lower()
     assert "person" in text.lower()
+
+
+def test_a_release_restores_new_when_claim_replaced_new(world: World) -> None:
+    new_item = world.seed(*ITEM, "status/new")
+    assert claim(world, new_item, Claimant.AGENT) is True
+    assert set_claimed_status(world.store, new_item) is True
+    assert (read(world, new_item).owner, status_labels(world, new_item)) == (
+        "Agent",
+        ["status/in-progress"],
+    )
+    assert claim(world, new_item, None) is True
+    assert (read(world, new_item).owner, status_labels(world, new_item)) == (
+        None,
+        ["status/new"],
+    )
+
+    with_pull = world.seed(*ITEM, "status/new")
+    world.seed_pull(with_pull, "open-work")
+    assert claim(world, with_pull, Claimant.AGENT) is True
+    assert set_claimed_status(world.store, with_pull) is True
+    assert claim(world, with_pull, None) is True
+    assert status_labels(world, with_pull) == ["status/in-progress"]
+
+    with_job = world.seed(*ITEM, "status/new")
+    assert claim(world, with_job, Claimant.AGENT) is True
+    assert set_claimed_status(world.store, with_job) is True
+    world.store.set_marks(read(world, with_job), {ImplementRecordKey.JOB: "runner-1"})
+    assert claim(world, with_job, None) is True
+    assert status_labels(world, with_job) == ["status/in-progress"]

@@ -107,9 +107,11 @@ from devops_cli.roadmap.stores.comment_repeat import refused_repeat
 from devops_cli.roadmap.stores.job_comments import write_job_comment
 from devops_cli.roadmap.stores.listing_snapshot import FULL_LISTING, ListingRead
 from devops_cli.roadmap.stores.store import (
+    BranchHead,
     Candidate,
     Change,
     ChangeKind,
+    ClosedPull,
     CloseReason,
     Closure,
     CodeSearchHit,
@@ -340,6 +342,23 @@ class _PullPayload(BaseModel):
             head_sha=self.head_sha,
             draft=self.draft,
             updated_at=self.updated_at,
+        )
+
+
+class _ClosedPullPayload(BaseModel):
+    number: int
+    head_ref: str = Field(validation_alias=AliasPath("head", "ref"))
+    head_sha: str = Field(default="", validation_alias=AliasPath("head", "sha"))
+    closed_at: datetime | None = None
+    merged_at: datetime | None = None
+
+    def closed_pull(self) -> ClosedPull:
+        return ClosedPull(
+            number=self.number,
+            head_ref=self.head_ref,
+            head_sha=self.head_sha,
+            closed_at=self.closed_at,
+            merged_at=self.merged_at,
         )
 
 
@@ -611,14 +630,27 @@ class _SbomPayload(BaseModel):
     packages: list[_SbomPackagePayload] = Field(validation_alias=AliasPath("sbom", "packages"))
 
 
+class _BranchCommitPayload(BaseModel):
+    sha: str = ""
+
+
 class _BranchPayload(BaseModel):
     name: str
+    commit: _BranchCommitPayload = Field(default_factory=_BranchCommitPayload)
+
+
+class _CommitDetailPayload(BaseModel):
+    committed_at: datetime | None = Field(
+        default=None, validation_alias=AliasPath("commit", "committer", "date")
+    )
 
 
 _MILESTONE = TypeAdapter(_MilestonePayload)
 _ISSUE = TypeAdapter(_IssuePayload)
 _PULL = TypeAdapter(_PullPayload)
+_CLOSED_PULL = TypeAdapter(_ClosedPullPayload)
 _BRANCH = TypeAdapter(_BranchPayload)
+_COMMIT_DETAIL = TypeAdapter(_CommitDetailPayload)
 _LABEL = TypeAdapter(_LabelPayload)
 _EVENT = TypeAdapter(_EventPayload)
 _ISSUE_EVENT = TypeAdapter(_IssueEventPayload)
@@ -730,6 +762,16 @@ def pulls_endpoint(repo: str) -> str:
     return f"repos/{repo}/pulls?state=open"
 
 
+def closed_pulls_endpoint(repo: str) -> str:
+    """The REST listing of the closed pull requests of `repo`."""
+    return f"repos/{repo}/pulls?state=closed"
+
+
+def branches_endpoint(repo: str) -> str:
+    """The REST listing of the branches of `repo`."""
+    return f"repos/{repo}/branches"
+
+
 def labels_endpoint(repo: str) -> str:
     """The REST listing of the labels of `repo`."""
     return f"repos/{repo}/labels"
@@ -819,7 +861,7 @@ def blocked_by_endpoint(repo: str, number: int) -> str:
     return f"repos/{repo}/issues/{number}/dependencies/blocked_by"
 
 
-def issue_events_endpoint(repo: str, number: int) -> str:
+def issue_events_endpoint(repo: str, number: Number) -> str:
     """The REST listing of the events of issue `number` of `repo`, oldest first (#2919)."""
     return f"repos/{repo}/issues/{number}/events"
 
@@ -913,6 +955,12 @@ def label_args(repo: str, number: Number, label: str) -> list[str]:
 
 def unlabel_args(repo: str, number: Number, label: str) -> list[str]:
     return ["api", "-X", "DELETE", f"repos/{repo}/issues/{number}/labels/{_segment(label)}"]
+
+
+def delete_branch_args(repo: str, name: str) -> list[str]:
+    """The `gh` arguments that delete remote branch `name` from `repo` (#8937)."""
+    encoded = name if name.startswith("<") and name.endswith(">") else quote(name, safe="/")
+    return ["api", "-X", "DELETE", f"repos/{repo}/git/refs/heads/{encoded}"]
 
 
 def advisory_args(value: str) -> list[str]:
@@ -1194,10 +1242,43 @@ class GitHubRoadmapStore(RoadmapStore):
         listing = self._listing(pulls_endpoint(self._repo), _PULL, "pull requests")
         return [pull.pull() for pull in listing]
 
+    def closed_pulls(self) -> list[ClosedPull]:
+        """The closed pull requests, one page for each 100 (#8937)."""
+        listing = self._listing(
+            closed_pulls_endpoint(self._repo), _CLOSED_PULL, "closed pull requests"
+        )
+        return [pull.closed_pull() for pull in listing]
+
     def branch_names(self) -> set[str]:
         """The branch names of the repository, one page for each 100 (#8345)."""
-        listing = self._listing(f"repos/{self._repo}/branches", _BRANCH, "branches")
+        listing = self._listing(branches_endpoint(self._repo), _BRANCH, "branches")
         return {branch.name for branch in listing}
+
+    def branch_heads(self) -> list[BranchHead]:
+        """The repository branches and their head commit SHAs, one page for each 100 (#8937)."""
+        listing = self._listing(branches_endpoint(self._repo), _BRANCH, "branches")
+        return [BranchHead(name=branch.name, head_sha=branch.commit.sha) for branch in listing]
+
+    def commit_at(self, sha: str) -> datetime | None:
+        """When commit `sha` was committed, or None when unavailable (#8937)."""
+        if not sha:
+            return None
+        try:
+            detail = self._read(commit_args(self._repo, sha), _COMMIT_DETAIL, f"commit {sha}")
+        except GitHubFileNotFoundError:
+            return None
+        return detail.committed_at
+
+    def delete_branch(self, name: str) -> None:
+        """Delete remote branch `name` (#8937)."""
+        try:
+            self._write(
+                delete_branch_args(self._repo, name),
+                f"delete branch {name}",
+                permission="contents: write",
+            )
+        except GitHubFileNotFoundError:
+            return
 
     def labelled_pulls(self, label: str) -> list[int]:
         """The numbers of the open pull requests that hold `label`, lowest first, from the listing
@@ -2232,12 +2313,15 @@ __all__ = [
     "add_blocked_by_args",
     "add_sub_issue_args",
     "advisory_args",
+    "branches_endpoint",
+    "closed_pulls_endpoint",
     "closures_args",
     "comment_args",
     "comment_edit_args",
     "comments_endpoint",
     "commit_args",
     "create_issue_args",
+    "delete_branch_args",
     "is_private_args",
     "issue_args",
     "issue_edit",

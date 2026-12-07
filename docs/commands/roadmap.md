@@ -457,7 +457,7 @@ devops roadmap claim [OPTIONS] <item>
 
 ## `devops roadmap release`
 
-**Release an item: remove its owner/* label, whoever holds it. No job removes the claim of an agent or a person.**
+**Release an item: remove its owner/* label, whoever holds it. The recover step also releases an idle agent claim after the claim age limit when no job, open pull request, or newer branch commit holds the item.**
 
 ```bash
 devops roadmap release [OPTIONS] <item>

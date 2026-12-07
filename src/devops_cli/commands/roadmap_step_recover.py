@@ -13,7 +13,7 @@ from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.lang import HELP
 from devops_cli.output import print_error, write_stdout
-from devops_cli.roadmap.request_plan import StoreRequests
+from devops_cli.roadmap.request_plan import recover_requests
 
 
 def _repository(repo: str | None) -> str:
@@ -38,7 +38,7 @@ def recover_cmd(
     """Free stale item check-outs against Kubernetes Job and pod status (#5524)."""
     target = _repository(repo)
     if dry_run or is_dry_run() or not confirm:
-        requests = [req.line() for req in StoreRequests(target).items()]
+        requests = [req.line() for req in recover_requests(target)]
         write_stdout(json.dumps({"dry_run": True, "repo": target, "requests": requests}) + "\n")
         return
 

@@ -550,9 +550,11 @@ class FixConflictRecordKey(StrEnum):
 
 class ClaimRecordKey(StrEnum):
     """What the claim of an Item records in its job record (#5118): the Status that the claim
-    replaced, restored when an agent claim is released."""
+    replaced, restored when an agent claim is released, and when an agent claimed the Item
+    (#8937)."""
 
     REPLACED_STATUS = "claim.replaced_status"
+    AT = "claim.at"
 
 
 class ResolveRecordKey(StrEnum):
@@ -959,6 +961,27 @@ class OpenPull(BaseModel):
     draft: bool = False
     head_sha: str = ""
     updated_at: datetime
+
+
+class ClosedPull(BaseModel):
+    """A closed pull request of this repository, as the pull request listing gives it (#8937)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    number: int
+    head_ref: str
+    head_sha: str = ""
+    closed_at: datetime | None = None
+    merged_at: datetime | None = None
+
+
+class BranchHead(BaseModel):
+    """A repository branch name and its head commit SHA (#8937)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    head_sha: str = ""
 
 
 class RepositoryLabel(BaseModel):
@@ -1608,8 +1631,20 @@ class RoadmapStore(Protocol):
     def open_pulls(self) -> list[OpenPull]:
         """The open pull requests, with their branches and draft state (#2915)."""
 
+    def closed_pulls(self) -> list[ClosedPull]:
+        """The closed pull requests, with their branches, head SHAs, and timestamps (#8937)."""
+
     def branch_names(self) -> set[str]:
         """The branch names of the repository (#8345)."""
+
+    def branch_heads(self) -> list[BranchHead]:
+        """The branches of the repository with their head commit SHAs (#8937)."""
+
+    def commit_at(self, sha: str) -> datetime | None:
+        """When commit `sha` was committed, or None when unknown (#8937)."""
+
+    def delete_branch(self, name: str) -> None:
+        """Delete remote branch `name` (#8937)."""
 
     def labelled_pulls(self, label: str) -> list[int]:
         """The numbers of the open pull requests that hold `label`, lowest first, from the listing
@@ -1882,11 +1917,13 @@ __all__ = [
     "STAGE_PLAN_KEYS",
     "STAGE_REMOVAL_KEYS",
     "AlternativesRecordKey",
+    "BranchHead",
     "Candidate",
     "Change",
     "ChangeKind",
     "ClaimRecordKey",
     "CloseReason",
+    "ClosedPull",
     "Closure",
     "CodeSearchHit",
     "CommentJob",

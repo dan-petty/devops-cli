@@ -15,21 +15,39 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict
 from devops_cli.config.constants import (
     CONST_K8S_REASON_EVICTED,
     CONST_K8S_REASON_OOM_KILLED,
+    CONST_ROADMAP_INBOX_CLAIM_DAYS,
+    CONST_ROADMAP_OWNER_AGENT,
+    CONST_ROADMAP_RECOVER_MAX_CLAIM_RELEASES,
 )
 from devops_cli.exceptions import GitHubNotAnIssueError
+from devops_cli.git.branch_form import issue_of_branch
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job import ITEM_LABEL, REPO_LABEL
 from devops_cli.k8s.cluster_job_api import ClusterJob, ClusterJobs, JobPodSnapshot, JobState
-from devops_cli.roadmap.claim import claimed_by, service_release
+from devops_cli.lang import MESSAGES
+from devops_cli.roadmap.claim import ClaimPlan, apply_claim, claimed_by, service_release
 from devops_cli.roadmap.job_result import RoadmapJob, log_job_result
+from devops_cli.roadmap.status_sync import job_holds
 from devops_cli.roadmap.stores.store import (
     AlternativesRecordKey,
+    BranchHead,
+    ChangeKind,
+    ClaimRecordKey,
+    ClosedPull,
+    CommentJob,
+    CommentKind,
+    CommentTarget,
+    GitHubState,
     ImplementRecordKey,
     IntakeRecordKey,
     Item,
+    ItemField,
+    JobComment,
     RefineRecordKey,
     RoadmapStore,
     StageRecordKey,
+    as_utc,
+    field_label,
     item_of,
 )
 
@@ -410,26 +428,215 @@ def recover_checkouts(
     now: datetime | None = None,
     dry_run: bool = False,
 ) -> tuple[RecoveredCheckout, ...]:
-    """Inspect active item check-outs against Kubernetes state and free stale or ended units."""
+    """Inspect active item check-outs against Kubernetes state and free stale or ended units, then
+    release idle agent claims (#5524, #8937)."""
     if dry_run:
         return ()
     at = (now or datetime.now(UTC)).astimezone(UTC)
+    issues = store.issues()
     candidates = [
         (item, ck_job, unit, deadline)
-        for issue in store.issues()
+        for issue in issues
         if claimed_by(item := item_of(issue)) is None
         for ck_job, unit, deadline in active_checkouts(item)
     ]
-    if not candidates:
-        return ()
-    api = jobs or ClusterJobs()
-    held_jobs = {job.name: job for job in api.list_jobs({REPO_LABEL: RepoRef(repo).repo_label})}
-    recovered = [
-        entry
-        for cand in candidates
-        if (entry := _free_stale_unit(store, api, repo, cand, held_jobs, at)) is not None
-    ]
+    recovered: list[RecoveredCheckout] = []
+    if candidates:
+        api = jobs or ClusterJobs()
+        held_jobs = {job.name: job for job in api.list_jobs({REPO_LABEL: RepoRef(repo).repo_label})}
+        recovered = [
+            entry
+            for cand in candidates
+            if (entry := _free_stale_unit(store, api, repo, cand, held_jobs, at)) is not None
+        ]
+    recover_idle_claims(store, repo=repo, items=[item_of(issue) for issue in issues], now=at)
     return tuple(recovered)
+
+
+def _parse_claim_at(raw: str | None) -> datetime | None:
+    """Parse an ISO timestamp from `claim.at`, returning UTC datetime or None."""
+    if not raw:
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return as_utc(parsed)
+
+
+def _agent_claim_at(store: RoadmapStore, item: Item) -> datetime | None:
+    """When `owner/agent` was recorded on `item`, from `claim.at` or its newest label event."""
+    recorded = _parse_claim_at(item.job_record.get(ClaimRecordKey.AT))
+    if recorded is not None:
+        return recorded
+    agent_label = field_label(ItemField.OWNER, CONST_ROADMAP_OWNER_AGENT)
+    labeled = [
+        as_utc(change.at)
+        for change in store.label_changes(item.number)
+        if change.kind is ChangeKind.LABELED and change.label == agent_label
+    ]
+    return max(labeled) if labeled else None
+
+
+def _last_closed_pull(pulls: list[ClosedPull]) -> ClosedPull | None:
+    """The newest closed pull request in `pulls` by close time then number."""
+    epoch = datetime.min.replace(tzinfo=UTC)
+    return max(
+        pulls,
+        key=lambda pull: (as_utc(pull.closed_at) if pull.closed_at else epoch, pull.number),
+        default=None,
+    )
+
+
+def _idle_claim_comment(
+    claim_at: datetime,
+    last_pull: ClosedPull | None,
+    branch_notes: list[str],
+) -> str:
+    """Format the explanatory comment posted when releasing an idle agent claim (#8937)."""
+    if last_pull is None:
+        pull_text = "none"
+    else:
+        closed_text = as_utc(last_pull.closed_at).isoformat() if last_pull.closed_at else "unknown"
+        pull_text = f"#{last_pull.number} (closed {closed_text})"
+    branches_text = (
+        "- Branches:\n" + "\n".join(branch_notes) if branch_notes else "- Branches: none"
+    )
+    return MESSAGES.roadmap.idle_claim_released_comment.format(
+        days=CONST_ROADMAP_INBOX_CLAIM_DAYS,
+        claim_at=claim_at.isoformat(),
+        last_pull=pull_text,
+        branches=branches_text,
+    )
+
+
+def _release_one_idle_claim(
+    store: RoadmapStore,
+    repo: str,
+    item: Item,
+    claim_at: datetime,
+    branches: list[tuple[BranchHead, datetime | None]],
+    closed_pulls: list[ClosedPull],
+    unmerged_shas: frozenset[str],
+    now: datetime,
+) -> bool:
+    """Release `item`'s idle `owner/agent` claim, delete stale unmerged PR branches, and comment."""
+    plan = ClaimPlan(item.number, item.title, repo, item.owner, None)
+    if not apply_claim(store, plan, now=now):
+        return False
+    branch_notes: list[str] = []
+    for branch, commit_time in sorted(branches, key=lambda pair: pair[0].name):
+        time_text = as_utc(commit_time).isoformat() if commit_time is not None else "unknown"
+        if branch.head_sha and branch.head_sha in unmerged_shas:
+            store.delete_branch(branch.name)
+            action = "deleted (head matches closed unmerged pull request)"
+        else:
+            action = "kept"
+        branch_notes.append(f"  - `{branch.name}` (last commit {time_text}; {action})")
+    note = _idle_claim_comment(claim_at, _last_closed_pull(closed_pulls), branch_notes)
+    store.job_comment(
+        CommentTarget.issue(item.number),
+        JobComment(
+            job=CommentJob.RELEASE,
+            key=f"idle-claim:{claim_at.isoformat()}",
+            kind=CommentKind.EVENT,
+            body=note,
+        ),
+    )
+    return True
+
+
+def _aged_agent_claims(
+    store: RoadmapStore,
+    all_items: list[Item],
+    at: datetime,
+    max_age: timedelta,
+) -> list[tuple[Item, datetime]]:
+    """Open `owner/agent` items past `max_age` with no open pull request or active Job."""
+    candidates = sorted(
+        (
+            item
+            for item in all_items
+            if item.state is GitHubState.OPEN
+            and item.owner == CONST_ROADMAP_OWNER_AGENT
+            and not job_holds(item)
+        ),
+        key=lambda item: item.number,
+    )
+    if not candidates:
+        return []
+    open_pull_issues = {
+        issue
+        for pull in store.open_pulls()
+        if (issue := issue_of_branch(pull.head_ref)) is not None
+    }
+    aged: list[tuple[Item, datetime]] = []
+    for item in candidates:
+        if item.number in open_pull_issues:
+            continue
+        claim_at = _agent_claim_at(store, item)
+        if claim_at is not None and (at - claim_at) > max_age:
+            aged.append((item, claim_at))
+    return aged
+
+
+def recover_idle_claims(
+    store: RoadmapStore,
+    *,
+    repo: str,
+    items: list[Item] | None = None,
+    now: datetime | None = None,
+    limit: int = CONST_ROADMAP_RECOVER_MAX_CLAIM_RELEASES,
+) -> tuple[int, ...]:
+    """Release up to `limit` idle `owner/agent` claims past `CONST_ROADMAP_INBOX_CLAIM_DAYS`."""
+    at = (now or datetime.now(UTC)).astimezone(UTC)
+    max_age = timedelta(days=CONST_ROADMAP_INBOX_CLAIM_DAYS)
+    all_items = items if items is not None else store.open_items()
+    aged = _aged_agent_claims(store, all_items, at, max_age)
+    if not aged:
+        return ()
+
+    by_issue_branches: dict[int, list[BranchHead]] = {}
+    for branch in store.branch_heads():
+        if (num := issue_of_branch(branch.name)) is not None:
+            by_issue_branches.setdefault(num, []).append(branch)
+
+    closed_all = store.closed_pulls()
+    closed_by_issue: dict[int, list[ClosedPull]] = {}
+    for pull in closed_all:
+        if (num := issue_of_branch(pull.head_ref)) is not None:
+            closed_by_issue.setdefault(num, []).append(pull)
+    unmerged_shas = frozenset(
+        pull.head_sha for pull in closed_all if pull.merged_at is None and pull.head_sha
+    )
+
+    released: list[int] = []
+    for item, claim_at in aged:
+        if len(released) >= limit:
+            break
+        item_branches = [
+            (branch, store.commit_at(branch.head_sha))
+            for branch in by_issue_branches.get(item.number, ())
+        ]
+        if any(
+            commit_time is not None and (at - as_utc(commit_time)) <= max_age
+            for _, commit_time in item_branches
+        ):
+            continue
+        if _release_one_idle_claim(
+            store,
+            repo,
+            item,
+            claim_at,
+            item_branches,
+            closed_by_issue.get(item.number, []),
+            unmerged_shas,
+            at,
+        ):
+            released.append(item.number)
+    return tuple(released)
 
 
 __all__ = [
@@ -443,4 +650,5 @@ __all__ = [
     "check_out",
     "new_unit_name",
     "recover_checkouts",
+    "recover_idle_claims",
 ]
