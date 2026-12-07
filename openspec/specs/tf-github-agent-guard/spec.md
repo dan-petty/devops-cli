@@ -77,7 +77,7 @@ The move SHALL create `quality` before it edits `main`, save the old `main` unde
 - **THEN** each command refuses as before
 
 ### Requirement: Converge command applies only a checked plan with allowed resource types
-The command SHALL run in order: the move of `code_quality` and `code_coverage` to the ruleset `quality` of each repository, `tofu init`, `tofu plan -out` of a file that this run makes, a check of the plan, `tofu apply` of that file, and a drift check. The apply SHALL start only after the check passed: 0 deletes, 0 replaces, and only `create` or `update` changes on resource types in `CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES` (`github_repository` and `github_repository_ruleset`).
+The command SHALL run in order: rule move to `quality`, `tofu init`, `tofu plan -out`, counts check, `tofu apply`, and drift check. Apply SHALL start only with 0 deletes, 0 replaces, and `create`/`update` only on `CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES` (`github_repository`, `github_repository_ruleset`, `github_repository_vulnerability_alerts`).
 
 #### Scenario: An agent converges the root from a clean main
 - **WHEN** an agent runs `devops tf converge tf/github/dan-petty` on a clean checkout of `main` at `origin/main`, and the plan holds only imports
@@ -90,6 +90,10 @@ The command SHALL run in order: the move of `code_quality` and `code_coverage` t
 #### Scenario: Plan with one repository create
 - **WHEN** the saved plan holds one `create` change on a `github_repository` resource and no other change
 - **THEN** the command runs `tofu apply` with the saved plan file and prints no refusal
+
+#### Scenario: Plan with a vulnerability alerts update
+- **WHEN** the saved plan holds one `update` or `create` change on a `github_repository_vulnerability_alerts` resource and no disallowed change
+- **THEN** `refused_resources` returns no refusal, and a `delete` on `github_repository_vulnerability_alerts` remains refused
 
 #### Scenario: The plan holds a delete, a replace, or another resource type
 - **WHEN** the plan holds a `delete` action, a replace (`["delete", "create"]`), or a `create` or `update` change on a resource type outside `CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES`
