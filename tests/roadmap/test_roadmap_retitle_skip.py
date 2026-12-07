@@ -38,13 +38,9 @@ class CountingStore(InMemoryRoadmapStore):
         super().__init__(repo=REPO, clock=Clock())
         self.decision_reads: list[str] = []
 
-    def comments_on(self, number: int) -> Any:
-        self.decision_reads.append("comments_on")
-        return super().comments_on(number)
-
-    def last_renamed_at(self, number: int) -> Any:
-        self.decision_reads.append("last_renamed_at")
-        return super().last_renamed_at(number)
+    def last_title_rename(self, number: int) -> Any:
+        self.decision_reads.append("last_title_rename")
+        return super().last_title_rename(number)
 
 
 @pytest.fixture
@@ -139,7 +135,7 @@ def test_repeat_round_costs_no_comment_or_rename_reads(store: CountingStore) -> 
     store.decision_reads.clear()
     run_retitle_step(store, repo=REPO)
     reads = list(store.decision_reads)
-    assert reads == ["comments_on", "last_renamed_at"]
+    assert reads == ["last_title_rename"]
 
     run_retitle_step(store, repo=REPO)
     assert store.decision_reads == reads

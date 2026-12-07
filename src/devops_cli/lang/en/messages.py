@@ -3283,9 +3283,6 @@ class RoadmapMessages:
         "{count} more item(s) have a long title or an unlisted type. Run again to examine them."
     )
     retitle_applied: str = "Changed {count} title(s)."
-    retitle_reason_person_edit: str = (
-        "A person changed the title after the last job comment. The job keeps it."
-    )
     retitle_reason_no_pull: str = "The job record of this Planned item names no plan pull request."
     retitle_reason_pull_title: str = (
         "The title of plan pull request #{pull} gives no valid summary: {problems}"

@@ -837,13 +837,13 @@ def test_retitle_row_skips_item_that_left_and_continues(
     gone_comments = store.seed_issue(long_title, fields={ItemField.PRIORITY: "P1-High"})
     gone_marks = store.seed_issue(long_title, fields={ItemField.PRIORITY: "P1-High"})
     stay = store.seed_issue(long_title, fields={ItemField.PRIORITY: "P1-High"})
-    orig_comments = store.comments_on
+    orig_rename = store.last_title_rename
     orig_set_marks = store.set_marks
 
-    def _leave_on_comments(number: int) -> list[Any]:
+    def _leave_on_rename(number: int) -> Any:
         if number == gone_comments:
             store.leave(gone_comments)
-        return orig_comments(number)
+        return orig_rename(number)
 
     def _leave_on_set_marks(item: Any, marks: Any, **kwargs: Any) -> Any:
         if item.number == gone_marks:
@@ -851,7 +851,7 @@ def test_retitle_row_skips_item_that_left_and_continues(
         return orig_set_marks(item, marks, **kwargs)
 
     with monkeypatch.context() as m:
-        m.setattr(store, "comments_on", _leave_on_comments)
+        m.setattr(store, "last_title_rename", _leave_on_rename)
         m.setattr(store, "set_marks", _leave_on_set_marks)
         report = run_retitle_step(store, repo=REPO)
 
@@ -934,7 +934,7 @@ def test_github_store_closures_drops_left_issue_and_raises_not_an_issue(
     with caplog.at_level(logging.WARNING), pytest.raises(GitHubNotAnIssueError) as err:
         store.closures(7)
     with caplog.at_level(logging.WARNING), pytest.raises(GitHubNotAnIssueError) as err_rename:
-        store.last_renamed_at(7)
+        store.last_title_rename(7)
 
     assert err.value.number == 7
     assert err_rename.value.number == 7

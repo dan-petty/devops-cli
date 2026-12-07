@@ -14,9 +14,12 @@ from devops_cli.roadmap.item_comments import held_comments
 from devops_cli.roadmap.refine.refine import comments_without_jobs
 from devops_cli.roadmap.repair import _unanswered
 from devops_cli.roadmap.resolve import read_owner_decisions
-from devops_cli.roadmap.retitle import _is_job_comment
 from devops_cli.roadmap.stage.stage_rejected import reason_comment
-from devops_cli.roadmap.stores.comment_registry import CommentJob, classify_comment_job
+from devops_cli.roadmap.stores.comment_registry import (
+    CommentJob,
+    classify_comment_job,
+    is_registered_job_comment,
+)
 from devops_cli.roadmap.stores.comment_repeat import COMMENT_JOBS, comment_job
 from devops_cli.roadmap.stores.store import (
     CommentKind,
@@ -172,7 +175,7 @@ def test_readers_treat_marker_prose_in_person_comment_as_person() -> None:
     assert is_person_comment(prose, actor="service[bot]") is True
     assert comments_without_jobs(comments) == [prose]
     assert reason_comment(comments, service_login="service[bot]") == prose
-    assert _is_job_comment(prose) is False
+    assert is_registered_job_comment(prose.body) is False
     assert _unanswered(comments, CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER) == ""
     decisions = read_owner_decisions(
         comments=[

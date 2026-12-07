@@ -4,21 +4,16 @@ Provides:
 - `RetitleResult`: result enum (`fault`, `clear`, `skipped`) for `RoadmapJob.RETITLE`
 - `skip_hash`: hash of title, body, and `stage.pr` mark for idempotent skip/check tracking
 - `_is_skipped`, `_needs_retitle`, `retitle_items`: title rule selection helpers
-- `person_changed_title`, `_is_job_comment`: person-edit preservation (#4620)
 """
 
 from __future__ import annotations
 
-from datetime import datetime
 from enum import StrEnum
 
-from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.body_hash import hash_text
 from devops_cli.roadmap.commit_title import commit_summary, commit_type, unlisted_type
 from devops_cli.roadmap.pull_form import SUMMARY_MAX_CHARS, summary_length
-from devops_cli.roadmap.stores.comment_registry import is_registered_job_comment
 from devops_cli.roadmap.stores.store import (
-    IssueComment,
     Item,
     RetitleRecordKey,
     RoadmapStore,
@@ -69,32 +64,8 @@ def retitle_items(store: RoadmapStore, item_number: int | None = None) -> list[I
     return sorted(found, key=lambda item: item.number)
 
 
-def _is_job_comment(comment: IssueComment) -> bool:
-    return is_registered_job_comment(comment.body)
-
-
-def person_changed_title(comments: list[IssueComment], renamed_at: datetime | None) -> bool:
-    """Whether someone changed the title after the last comment of a job, or changed it when no
-    job commented. The job's own change always comes before its comment.
-
-    The skip comment for a person's unlisted title does not bound the rename (#4620).
-    """
-    if renamed_at is None:
-        return False
-    last = max(
-        (
-            c.created_at
-            for c in comments
-            if _is_job_comment(c) and MESSAGES.roadmap.retitle_reason_person_edit not in c.body
-        ),
-        default=None,
-    )
-    return last is None or renamed_at > last
-
-
 __all__ = [
     "RetitleResult",
-    "person_changed_title",
     "retitle_items",
     "skip_hash",
 ]

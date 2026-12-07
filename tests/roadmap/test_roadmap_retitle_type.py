@@ -131,6 +131,40 @@ def test_intake_keeps_a_new_candidate_with_an_unlisted_title_type(title: str) ->
     assert NewCandidate(title=title, body="Body.").refuse_long_summary() is None
 
 
+REFINE_NEXT_STEP = "<!-- devops roadmap refine: next step -->\nNext step: the open items close."
+
+
+def test_a_refine_comment_and_a_body_edit_after_a_person_rename_keep_the_title(
+    store: InMemoryRoadmapStore,
+) -> None:
+    """A job comment after a person's rename does not make the rename a bot's (#5627)."""
+    number = _item(store, "fix(ssh): verify node host keys")
+    store.rename_by_hand(number, SHORT)
+    store.comment(number, REFINE_NEXT_STEP)
+    store.edit_body_by_hand(number, "It asks for one more change.")
+
+    run_retitle_step(store, repo=REPO)
+
+    assert _title(store, number) == SHORT
+    item = store.item(number)
+    assert item is not None
+    assert item.job_record.get(RetitleRecordKey.FAULT) is None
+    assert item.job_record.get(RetitleRecordKey.SKIPPED) is not None
+
+
+def test_a_rename_by_the_app_is_no_person_edit(store: InMemoryRoadmapStore) -> None:
+    """The App's own rename of a title with an unlisted type gets the fault, not a skip (#5627)."""
+    number = _item(store, "fix(ssh): verify node host keys")
+    store.set_title(number, SHORT)
+
+    run_retitle_step(store, repo=REPO)
+
+    item = store.item(number)
+    assert item is not None
+    assert item.job_record.get(RetitleRecordKey.FAULT) == RULE_UNLISTED_TYPE
+    assert item.job_record.get(RetitleRecordKey.SKIPPED) is None
+
+
 def test_a_person_title_survives_a_body_edit(store: InMemoryRoadmapStore) -> None:
     """A person-edited unlisted title stays skipped across subsequent body edits (#4620)."""
     number = _item(store, "fix(ssh): verify node host keys")
