@@ -1948,6 +1948,32 @@ def test_the_phase_count_and_stalled_gauges_are_sent(
     assert stalled.get("ready") == 0.0
 
 
+def test_a_tracker_is_no_stalled_item(
+    otlp: FakeCollector,
+    tmp_path: Path,
+    git_fake: GitFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An old open tracker with no claim and no other item adds nothing to the stalled gauge of
+    its phase, and an old item that is no tracker does (#6478)."""
+    from devops_cli.telemetry.instruments import ROADMAP_STALLED_ITEMS
+
+    clock = AgesClock()
+    store = InMemoryRoadmapStore(clock=clock)
+    tracker = store.seed_issue(
+        "a tracker", labels=("type/epic",), fields={ItemField.PRIORITY: "P2-Medium"}
+    )
+    _write_field(store, tracker, ItemField.STATUS, "Ready")
+    clock.at(3600 * 30)
+    report = _collect(
+        tmp_path, git_fake, monkeypatch, GitHubFake(REPO), store, clock, item_ages=True
+    )
+    emit_project_metrics_telemetry(report)
+
+    stalled = {attrs["phase"]: value for attrs, value in otlp.points(ROADMAP_STALLED_ITEMS.name)}
+    assert stalled.get("ready") == 0.0
+
+
 def test_a_phase_that_empties_sends_zero_once(
     otlp: FakeCollector,
     tmp_path: Path,

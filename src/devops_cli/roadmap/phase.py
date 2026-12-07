@@ -295,8 +295,12 @@ def is_stalled(
     - Its phase age is over the setting roadmap.stall.hours * 3600 (default 24h).
     - No unit of the item runs.
     - It has no person cause, and no owner/agent or owner/human claim.
+
+    A tracker is never stalled: its sub-issues deliver it, so no job of its own moves its phase,
+    and each open sub-issue keeps its own check (#6478). A parent whose sub-issues are all closed
+    is no tracker (#8226), so its check is unchanged.
     """
-    if item.state is GitHubState.CLOSED:
+    if item.state is GitHubState.CLOSED or item.is_tracker:
         return False
     moment = now or datetime.now(UTC)
     age = phase_age(item, times=times, pulls=pulls, now=moment)
