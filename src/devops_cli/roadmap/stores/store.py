@@ -200,6 +200,7 @@ class RefineRecordKey(StrEnum):
     COMMENTS_SEEN = "refine.comments_seen"
     COMMENTED_AT = "refine.commented_at"
     WAIT_REFS = "refine.wait_refs"
+    WAIT_UNTIL = "refine.wait_until"
     READ_AT = "refine.read_at"
     REPEATED_AT = "refine.repeated_at"
     FAILED_AT = "refine.failed_at"

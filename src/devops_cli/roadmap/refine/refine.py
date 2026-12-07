@@ -154,7 +154,7 @@ from urllib.parse import urlsplit
 
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 
 from devops_cli.ai.ast.engine import EXT_TO_LANG
@@ -450,6 +450,7 @@ class RefinementProposal(BaseModel):
     # `none` is a value of the text that CONST_ROADMAP_REFINE_NO_BLOCK_TEXTS holds, so it is no
     # placeholder.
     suspected_block: str | None = None
+    wait_until: AwareDatetime | None = None
     dependencies: list[int] = Field(default_factory=list)
     block_paths: list[str] = Field(default_factory=list)
     deferred: list[DeferredPart] = Field(default_factory=list, max_length=_MAX_DEFERRED_PARTS)
@@ -531,6 +532,7 @@ class NextStep(StrEnum):
     AGENT = "agent"
     SPLIT = "split"
     BLOCKED = "blocked"
+    DATE = "date"
     ALTERNATIVES = "alternatives"
     EDIT = "edit"
     RETRY = "retry"
@@ -643,6 +645,7 @@ class RefinedItem:
     stop_reason: str | None = None
     resolve_answers_hash: str | None = None
     release_tag: str | None = None
+    wait_until: AwareDatetime | None = None
 
 
 @dataclass(frozen=True)
@@ -2316,16 +2319,20 @@ def check_ready(
     blockers: Sequence[int],
     *,
     cycle: Sequence[int] | None,
+    now: datetime | None = None,
 ) -> bool:
     """Deterministic check: no failed form check (`form_checks`), no open questions, fits one PR,
-    no open dependency (`blockers`, #3500), no dependency cycle (`cycle`, #6449) and no suspected
-    block.
+    no open dependency (`blockers`, #3500), no dependency cycle (`cycle`, #6449), no active
+    `wait_until` deadline (#8936), and no suspected block.
     """
     if cycle is not None:
         return False
     if form_checks(proposal) or open_questions:
         return False
     if not proposal.fits_one_pr or blockers:
+        return False
+    at = (now or datetime.now(UTC)).astimezone(UTC)
+    if proposal.wait_until is not None and proposal.wait_until.astimezone(UTC) > at:
         return False
     return _suspected_block(proposal) is None
 
@@ -2359,14 +2366,15 @@ def next_step_of(
     is_ready: bool,
     waiting_for_alternatives: bool = False,
     cycle: Sequence[int] | None = None,
+    now: datetime | None = None,
 ) -> tuple[NextStep, tuple[str, ...], tuple[int, ...]]:
     """The next step a validated proposal gives its item, with its details and the open items
     that block it, which are `blockers` (#1758): an item that a dependency leads back to waits for
     an agent to remove one edge of the cycle (`cycle`, #6449), else an item whose proposal is
     ready waits on the alternatives check when it holds no verdict (#2951), else the open
-    questions go to a person first, then the split, then the open dependencies, then a suspected
-    block, and last a proposal that fails a form check, which is a job failure that a later round
-    tries again (#3632)."""
+    questions go to a person first, then the split, then the open dependencies, then an active
+    `wait_until` date wait (#8936), then a suspected block, and last a proposal that fails a form
+    check, which is a job failure that a later round tries again (#3632)."""
     if cycle is not None:
         return (
             NextStep.PERSON,
@@ -2383,6 +2391,9 @@ def next_step_of(
         return NextStep.SPLIT, tuple(proposal.split_offs), ()
     if blockers:
         return NextStep.BLOCKED, tuple(f"#{dep}" for dep in blockers), blockers
+    at = (now or datetime.now(UTC)).astimezone(UTC)
+    if proposal.wait_until is not None and proposal.wait_until.astimezone(UTC) > at:
+        return NextStep.DATE, (proposal.wait_until.astimezone(UTC).isoformat(),), ()
     block = _suspected_block(proposal)
     if block is None:
         return NextStep.RETRY, (), ()
@@ -2589,6 +2600,8 @@ def section_parts(
             parts = (_PART_FIT,)
         case NextStep.BLOCKED:
             parts = (_PART_DEPENDENCIES,)
+        case NextStep.DATE:
+            parts = (_PART_SUSPECTED_BLOCK,)
         case NextStep.READY:
             return (_PART_MOVED,) if moved else ()
         case _:
@@ -2644,9 +2657,12 @@ def step_comment(
         if holder is None:
             return question.render(asked=_frame_place(parts))
         return question.link_comment(frame_item=holder.number, frame_url=holder.url)
+    step_text = texts.refine_event_steps[step.value]
+    if step is NextStep.DATE and details:
+        step_text = step_text.format(until=details[0])
     return texts.refine_event_comment.format(
         marker=CONST_ROADMAP_REFINE_COMMENT_MARKER,
-        step=texts.refine_event_steps[step.value],
+        step=step_text,
         place=_section_place(parts),
     )
 
@@ -3868,6 +3884,69 @@ def _person_release_wait_ended(
     return bool(live) and not waiting
 
 
+def _recorded_wait_until(item: Item) -> datetime | None:
+    """The recorded `refine.wait_until` UTC datetime, or None when absent or invalid (#8936)."""
+    raw = item.job_record.get(RefineRecordKey.WAIT_UNTIL)
+    if not raw:
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    return parsed.astimezone(UTC) if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def _date_wait_still_on(
+    store: RoadmapStore,
+    item: Item,
+    comments_on: Callable[[int], list[IssueComment]],
+    at: datetime,
+) -> WaitingItem | None:
+    """Keep a `date` wait while `at < wait_until`, unless interrupted by a reply, rule change,
+    or cited file change; read zero comments unless `comments_seen` moved (#8936)."""
+    until = _recorded_wait_until(item)
+    if until is None or at >= until:
+        return None
+    since = _read_at(item)
+    if _set_by_older_rules(item, since if since is not None else at):
+        return None
+    if since is not None and _cited_code_changed(store, item, since):
+        return None
+    seen = item.job_record.get(RefineRecordKey.COMMENTS_SEEN)
+    if seen is None or str(item.comments) != seen:
+        replies = _without_other_jobs_comments(_since_wait_start(item, comments_on(item.number)))
+        if replies:
+            return None
+        return WaitingItem(
+            item,
+            NextStep.DATE,
+            (until.isoformat(),),
+            marks={RefineRecordKey.COMMENTS_SEEN: str(item.comments)},
+        )
+    return WaitingItem(item, NextStep.DATE, (until.isoformat(),))
+
+
+def _early_step_wait(
+    store: RoadmapStore,
+    item: Item,
+    step: NextStep | None,
+    comments_on: Callable[[int], list[IssueComment]],
+    now: datetime | None,
+) -> tuple[bool, WaitingItem | None]:
+    """Handle terminal/date/alternatives wait checks that short-circuit `_still_waiting` (#8936)."""
+    if (settled := _settled_step_wait(item, step)) is not None:
+        return True, settled
+    if step is NextStep.DATE:
+        return True, _date_wait_still_on(
+            store, item, comments_on, (now or datetime.now(UTC)).astimezone(UTC)
+        )
+    if step is NextStep.ALTERNATIVES:
+        return True, (
+            None if recorded_check(item, item.body) is not None else _settled_wait(item, step)
+        )
+    return False, None
+
+
 def _still_waiting(
     store: RoadmapStore,
     item: Item,
@@ -3881,6 +3960,7 @@ def _still_waiting(
     raw_comments_on: Callable[[int], list[IssueComment]] | None = None,
     service_repos: Collection[str] | None = None,
     repo_stores: dict[str, RoadmapStore] | None = None,
+    now: datetime | None = None,
 ) -> WaitingItem | None:
     """The next step an item nothing changed since its last round still waits on, or None when
     the wait is over and refine looks at it again (#1758): the round recorded no step, a blocker
@@ -3910,8 +3990,9 @@ def _still_waiting(
     that the commit of the round tracks, which keeps a value that is no path out of the references
     of the wait (#6444)."""
     step = _recorded_step(item)
-    if (settled := _settled_step_wait(item, step)) is not None:
-        return settled
+    handled, early = _early_step_wait(store, item, step, comments_on, now)
+    if handled:
+        return early
     details: tuple[str, ...] = ()
     names_cause = step is NextStep.PERSON
     comments: list[IssueComment] | None = None
@@ -3936,12 +4017,6 @@ def _still_waiting(
                 store, item, repo=repo, comments_of=release_comments
             ):
                 return None
-        case NextStep.ALTERNATIVES:
-            # A recorded verdict ends the wait (#2951): the check writes its block and its record,
-            # and the next round sets the item Ready.
-            return (
-                None if recorded_check(item, item.body) is not None else _settled_wait(item, step)
-            )
         case NextStep.READY:
             # A New item refine set Ready: the stage job or a person returned it.
             comments = comments_on(item.number)
@@ -5063,6 +5138,7 @@ def _resolve_release_block(
     repo: str,
     comments_of: Callable[[int], Sequence[IssueComment]],
     body_live_releases: Sequence[_ReleaseLiveState],
+    now: datetime | None = None,
 ) -> tuple[RefinementProposal, tuple[int, ...], str | None]:
     """Resolve any own-repository release wait in `proposal.suspected_block` (#8454)."""
     if open_questions or not proposal.fits_one_pr or blockers or cycle is not None:
@@ -5082,7 +5158,13 @@ def _resolve_release_block(
     )
     if waiting_rel:
         return proposal, tuple(waiting_rel), None
-    updated = proposal.model_copy(update={"suspected_block": None}) if live_releases else proposal
+    at = (now or datetime.now(UTC)).astimezone(UTC)
+    wait_active = proposal.wait_until is not None and proposal.wait_until.astimezone(UTC) > at
+    updated = (
+        proposal.model_copy(update={"suspected_block": None})
+        if (live_releases and not wait_active)
+        else proposal
+    )
     resolved_states: Sequence[_ReleaseLiveState] = live_releases or body_live_releases
     tag = ",".join(dict.fromkeys(state.tag for state in resolved_states)) or None
     return updated, blockers, tag
@@ -5427,6 +5509,7 @@ def refine_one_item(
         tool_calls=tool_tuples,
         resolve_answers_hash=resolve_hash,
         release_tag=release_tag,
+        wait_until=proposal.wait_until if step is NextStep.DATE else None,
     )
 
 
@@ -6401,6 +6484,10 @@ def _refine_marks(
     marks.update(_cannot_build_marks(r))
     if r.release_tag is not None or RefineRecordKey.RELEASE_TAG in r.item.job_record:
         marks[RefineRecordKey.RELEASE_TAG] = r.release_tag
+    if r.wait_until is not None or RefineRecordKey.WAIT_UNTIL in r.item.job_record:
+        marks[RefineRecordKey.WAIT_UNTIL] = (
+            r.wait_until.astimezone(UTC).isoformat() if r.wait_until is not None else None
+        )
     if deferred:
         marks[RefineRecordKey.DEFERRED] = _deferrals_text(deferred)
     return marks

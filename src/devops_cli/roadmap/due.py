@@ -14,8 +14,9 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Final
+from typing import Any, Final
 
 from devops_cli.config.constants import CONST_ROADMAP_OWNER_SERVICE
 from devops_cli.github.client import PullStatus
@@ -69,7 +70,7 @@ _DUE_STEP_TO_JOB: Final[dict[DueStep, Job]] = {
 
 @dataclass(frozen=True)
 class DueSubject:
-    """Pure input bundle for `due_jobs`: item, PR facts, running units, and watch states."""
+    """Pure input bundle for `due_jobs`: item, PR facts, running units, watch states, and check time."""
 
     item: Item
     pulls: Mapping[int, PullStatus] = field(default_factory=dict)
@@ -77,6 +78,7 @@ class DueSubject:
     watch_states: Sequence[WatchState] = ()
     effort_passes: bool = True
     outside_hash: str | None = None
+    now: datetime | None = None
 
 
 def _is_skipped(subject: DueSubject) -> bool:
@@ -117,9 +119,35 @@ def _needs_intake(item: Item, current_phase: Phase) -> bool:
     return not any(lbl.startswith(("status/", "priority/", "type/")) for lbl in item.labels)
 
 
-def _new_or_judged_jobs(item: Item, current_phase: Phase, outside: str) -> set[Job]:
+def _parse_iso(value: str | None) -> datetime | None:
+    """Parse an ISO timestamp string into UTC, or None when absent or invalid."""
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return dt.astimezone(UTC) if dt.tzinfo else dt.replace(tzinfo=UTC)
+
+
+def _date_wait_active(record: Mapping[Any, Any], outside: str, at: datetime) -> bool:
+    """Whether `record` holds an active `date` wait whose `refine.wait_until` has not passed (#8936)."""
+    if record.get(RefineRecordKey.NEXT_STEP) != "date":
+        return False
+    if record.get(RefineRecordKey.BODY_HASH) != outside:
+        return False
+    if record.get(AlternativesRecordKey.VERDICT) is not None:
+        return False
+    wait_until = _parse_iso(record.get(RefineRecordKey.WAIT_UNTIL))
+    return wait_until is not None and at < wait_until
+
+
+def _new_or_judged_jobs(
+    item: Item, current_phase: Phase, outside: str, *, now: datetime | None = None
+) -> set[Job]:
     """Jobs due in `NEW`, `JUDGED`, or `RESEARCHED` phases."""
     record = item.job_record
+    at = (now or datetime.now(UTC)).astimezone(UTC)
     due: set[Job] = set()
     if _needs_intake(item, current_phase):
         due.add(Job.INTAKE)
@@ -129,10 +157,15 @@ def _new_or_judged_jobs(item: Item, current_phase: Phase, outside: str) -> set[J
         due.add(Job.RETITLE)
     if record.get(AlternativesRecordKey.BODY_HASH) != outside:
         due.add(Job.ALTERNATIVES)
-    if record.get(RefineRecordKey.NEXT_STEP) != "ready" and (
-        current_phase is Phase.NEW
-        or record.get(RefineRecordKey.BODY_HASH) != outside
-        or record.get(AlternativesRecordKey.VERDICT) is not None
+    if (
+        record.get(RefineRecordKey.NEXT_STEP) != "ready"
+        and not _date_wait_active(record, outside, at)
+        and (
+            current_phase is Phase.NEW
+            or record.get(RefineRecordKey.NEXT_STEP) == "date"
+            or record.get(RefineRecordKey.BODY_HASH) != outside
+            or record.get(AlternativesRecordKey.VERDICT) is not None
+        )
     ):
         due.add(Job.REFINE)
     return due
@@ -180,7 +213,7 @@ def due_jobs(subject: DueSubject | Item) -> frozenset[Job]:
     outside = _outside_hash(normalized)
     due = set(watch)
     if current_phase in (Phase.NEW, Phase.JUDGED, Phase.RESEARCHED):
-        due.update(_new_or_judged_jobs(item, current_phase, outside))
+        due.update(_new_or_judged_jobs(item, current_phase, outside, now=normalized.now))
     elif current_phase is Phase.READY:
         due.update(_ready_jobs(item, outside))
     elif current_phase is Phase.PLANNED and not watch:

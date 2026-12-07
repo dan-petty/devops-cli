@@ -2963,6 +2963,7 @@ class RoadmapMessages:
                 "Next step: the open items close, or a person replies in a comment or edits the "
                 "body."
             ),
+            "date": "Next step: wait until {until}.",
             "alternatives": "Next step: the alternatives check records a verdict.",
         }
     )
@@ -3102,6 +3103,7 @@ class RoadmapMessages:
             "agent": "The item waits on an agent. {details}",
             "split": "The item waits for an agent to split it. {details}",
             "blocked": "The item waits for {details} to close.",
+            "date": "The item waits until {details}.",
             "edit": "The item waits for a body edit. {details}",
             "retry": "The refine round failed. The next round tries again. {details}",
             "failed": "The refine job failed. A body edit makes refine try again. {details}",
@@ -3185,6 +3187,7 @@ class RoadmapMessages:
             "agent": "## Waiting on an agent",
             "split": "## Split proposed",
             "blocked": "## Blocked by open items",
+            "date": "## Waiting until a date",
             "edit": "## Waiting on a body edit",
             "retry": "## Job failed, the next round tries again",
             "failed": "## Job failed, waiting on a body edit",
