@@ -1068,7 +1068,7 @@ def test_incident_row_keeps_per_repo_triggers_for_second_repo(
     # SLO-budget triggers are also suppressed when include_global_triggers=False.
     cfg = RoadmapIncidentConfig.model_validate({"mode": "on"})
     slo_only = run_incident_job(
-        _SECOND_REPO,
+        _REPO,
         config=cfg,
         now=_now(),
         slo_budget_states=[{"slo": "slo-1", "budget_used_percent": 75.0, "events": 25}],
