@@ -42,6 +42,8 @@ the limit.
 heading, each with the family it misses (`StageFilter.mismatch`). `devops roadmap explain` gives the
 reason of one issue for this job and for the stage job (#2911).
 
+**Stale plans.** When the recorded `stage.text_hash` differs from the current text hash and no `review.text` equals the current hash (`plan_older_than_text`), the plan marks `plan_older=True` so `agent` revises the change folder to match the current text before implementing (#8959).
+
 **Retry.** A person clears a stop with the comment `implement: retry`, made after the comment
 of the job that told of the stop. Only a comment of the owner, a member or a collaborator counts
 (`retry_asked`). The row `implement` of the Service reads it for an item that it set Blocked
@@ -88,6 +90,7 @@ from devops_cli.github.client import PullStatus
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.openspec.tool import isolated_openspec, output_of
+from devops_cli.roadmap.body_hash import plan_older_than_text
 from devops_cli.roadmap.claim import claimed_by
 from devops_cli.roadmap.clone_git import branch_authors, git
 from devops_cli.roadmap.commit_title import commit_type, unlisted_type_reason
@@ -178,6 +181,7 @@ class ImplementTarget:
     branch: str
     pull: int | None
     retry: bool = False
+    plan_older: bool = False
 
     @property
     def planned(self) -> bool:
@@ -353,14 +357,19 @@ class _Judge:
         if stopped and not retry_asked_on(self._store, item):
             return texts.implement_left_stopped.format(stopped=stopped)
         retry = bool(stopped)
+        plan_older = plan_older_than_text(item)
         if isinstance(route, _Planned):
-            return self._planned_target(item, route.folder, retry=retry)
+            return self._planned_target(item, route.folder, retry=retry, plan_older=plan_older)
         why = (
             self._branch_reason(item, route.branch)
             or self._plan_reason(item, f"origin/{route.branch}")
             or self._pull_reason(item, route.pull, route.branch)
         )
-        return why if why is not None else ImplementTarget(item, route.branch, route.pull, retry)
+        return (
+            why
+            if why is not None
+            else ImplementTarget(item, route.branch, route.pull, retry, plan_older=plan_older)
+        )
 
     @cached_property
     def _items(self) -> list[Item]:
@@ -393,7 +402,9 @@ class _Judge:
             return texts.stage_left_archived.format(branch=self._planned.default, folder=folder)
         return texts.implement_left_not_staged.format(branch=self._planned.default)
 
-    def _planned_target(self, item: Item, folder: str, *, retry: bool) -> ImplementTarget | str:
+    def _planned_target(
+        self, item: Item, folder: str, *, retry: bool, plan_older: bool = False
+    ) -> ImplementTarget | str:
         """The new branch of a Planned item, or the reason the job leaves it out. The slug of the
         branch is the slug of the folder, whatever the title says."""
         texts = MESSAGES.roadmap
@@ -418,7 +429,7 @@ class _Judge:
             return texts.implement_left_all_ticked.format(folder=folder)
         if (problem := self._plan_reason(item, self._default_rev)) is not None:
             return problem
-        return ImplementTarget(item, branch, None, retry)
+        return ImplementTarget(item, branch, None, retry, plan_older=plan_older)
 
     @cached_property
     def _default_files(self) -> tuple[str, ...]:
@@ -701,6 +712,7 @@ def render_implement_plan(plan: ImplementPlan) -> str:
             branch=t.branch,
             pull=t.pull,
             retry=texts.implement_job_retry_note if t.retry else "",
+            revise=texts.implement_job_revise_note if t.plan_older else "",
         )
         for t in plan.selected
     ]

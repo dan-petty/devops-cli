@@ -92,6 +92,7 @@ from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.openspec.project import uses_openspec
 from devops_cli.roadmap.agent_run import ensure_agent_run_context
+from devops_cli.roadmap.body_hash import body_hashes, plan_older_than_text
 from devops_cli.roadmap.claim import claimed_by
 from devops_cli.roadmap.commit_title import commit_type, scopeless_title
 from devops_cli.roadmap.failure import FailureAction, FailureClass, StepName
@@ -139,7 +140,13 @@ from devops_cli.roadmap.stage.stage_change import (
 from devops_cli.roadmap.status_sync import StatusFacts, job_holds, write_status
 from devops_cli.roadmap.step_files import section_text
 from devops_cli.roadmap.step_metrics import observe_implement
-from devops_cli.roadmap.stores.store import ImplementRecordKey, ImplementResult, Item, RoadmapStore
+from devops_cli.roadmap.stores.store import (
+    ImplementRecordKey,
+    ImplementResult,
+    Item,
+    RoadmapStore,
+    StageRecordKey,
+)
 from devops_cli.roadmap.title_labels import declared_label_names, title_labels
 from devops_cli.security.sanitizer import mask_secrets
 
@@ -177,6 +184,8 @@ class ImplementState(_Model):
     default: str = ""
     plan_summary: str | None = None
     archive_required: bool = False
+    plan_older: bool = False
+    text_hash: str = ""
     ended: bool = False
     reason: str = ""
 
@@ -196,6 +205,7 @@ class AgentInput(_Model):
     title: str
     body: str = ""
     comments: str = ""
+    plan_older: bool = False
 
 
 class ImplementOutcome(_Model):
@@ -427,11 +437,14 @@ def prepare_implement(
             )
             return ImplementResult.STOPPED
         base = clone.lease if clone.lease and not rebase else clone.base
+        current = _fresh(store, number)
+        plan_older = plan_older_than_text(current)
+        text_hash = body_hashes(current.body)[0]
         summary = record.get(ImplementRecordKey.PLAN_SUMMARY) or plan_summary(
             subject.strip(), number
         )
         if summary and not record.get(ImplementRecordKey.PLAN_SUMMARY):
-            store.set_marks(_fresh(store, number), {ImplementRecordKey.PLAN_SUMMARY: summary})
+            store.set_marks(current, {ImplementRecordKey.PLAN_SUMMARY: summary})
         state = ImplementState(
             repo=repo,
             item=number,
@@ -442,6 +455,8 @@ def prepare_implement(
             default=clone.default,
             plan_summary=summary,
             archive_required=archive,
+            plan_older=plan_older,
+            text_hash=text_hash,
         )
         write_json(folders.state / CONST_ROADMAP_PHASE_STATE_FILE, state)
         inputs = AgentInput(
@@ -452,9 +467,10 @@ def prepare_implement(
             rebase=rebase,
             default=clone.default,
             item=number,
-            title=target.item.title,
-            body=mask_secrets(target.item.body),
+            title=current.title,
+            body=mask_secrets(current.body),
             comments=comments,
+            plan_older=plan_older,
         )
         write_json(folders.work / CONST_ROADMAP_PHASE_INPUT_FILE, inputs)
         return state
@@ -493,6 +509,8 @@ def _task(inputs: AgentInput, taken: tuple[str, ...]) -> str:
             default=inputs.default,
         )
     ]
+    if inputs.plan_older:
+        parts.append(texts.agent_task_revise_plan)
     if taken:
         parts.append(texts.agent_task_taken.format(files=", ".join(f"`{name}`" for name in taken)))
     parts.append(texts.agent_task_item.format(title=inputs.title, body=inputs.body))
@@ -731,8 +749,18 @@ def _describe(store: RoadmapStore, state: ImplementState, item: Item, tree: NewT
     """The facts of the new tree: the change, the title, the body and the tasks."""
     found = _change(tree, state.item)
     proposal = tree.text(f"{found[0]}/proposal.md") if found else None
-    summary = proposal_summary(proposal, "summary") or state.plan_summary
-    summary = summary or proposal_summary(proposal, "changes")
+    if state.plan_older:
+        summary = (
+            proposal_summary(proposal, "summary")
+            or proposal_summary(proposal, "changes")
+            or state.plan_summary
+        )
+    else:
+        summary = (
+            proposal_summary(proposal, "summary")
+            or state.plan_summary
+            or proposal_summary(proposal, "changes")
+        )
     # The title of a draft that exists is a write of the pull request; a new branch gets it at
     # its first push.
     step = MESSAGES.roadmap.implement_step_names["pull_request" if state.pull else "push"]
@@ -904,9 +932,10 @@ def _publish_done(
                 )
             )
         # The pushed tree passed the hooks of the repository (#4070).
-        store.set_marks(
-            _fresh(store, state.item), {ImplementRecordKey.CHECKED_SHA: published.commit}
-        )
+        done_marks: dict[Any, str | None] = {ImplementRecordKey.CHECKED_SHA: published.commit}
+        if state.plan_older and state.text_hash:
+            done_marks[StageRecordKey.TEXT_HASH] = state.text_hash
+        store.set_marks(_fresh(store, state.item), done_marks)
         pull = state.pull
         if pull is None:
             pull = _open_draft(store, state, published, facts.title)

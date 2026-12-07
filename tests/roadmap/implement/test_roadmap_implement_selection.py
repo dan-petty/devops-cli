@@ -11,8 +11,13 @@ from pydantic import ValidationError as SettingsValidationError
 
 from devops_cli.config import settings
 from devops_cli.config.constants import CONST_ROADMAP_ACTIONS_BOT_LOGIN
-from devops_cli.github.check_verdict import CheckBucket, CheckVerdictSummary, PRCheckItem
+from devops_cli.github.check_verdict import (
+    CheckBucket,
+    CheckVerdictSummary,
+    PRCheckItem,
+)
 from devops_cli.lang import MESSAGES
+from devops_cli.roadmap.body_hash import body_hashes
 from devops_cli.roadmap.implement.implement import (
     ImplementPlan,
     ImplementTarget,
@@ -26,6 +31,7 @@ from devops_cli.roadmap.stores.store import (
     GitHubState,
     ImplementRecordKey,
     RefineRecordKey,
+    ReviewRecordKey,
     StageRecordKey,
 )
 from tests.support.call_counts import calls_of
@@ -39,6 +45,7 @@ from tests.support.roadmap_implement import (
     PROPOSAL,
     PULL,
     branch_of,
+    merge_plan,
     push_staged_branch,
     route_pull_status,
     seed_staged,
@@ -86,7 +93,10 @@ def _reasons(plan: ImplementPlan) -> dict[int, str]:
 
 
 def test_the_default_filter_names_the_ready_and_planned_items() -> None:
-    assert settings.RoadmapImplementConfig().filter == ["status=ready", "status=planned"]
+    assert settings.RoadmapImplementConfig().filter == [
+        "status=ready",
+        "status=planned",
+    ]
 
 
 def test_a_filter_entry_of_the_setting_that_names_no_family_is_refused() -> None:
@@ -268,7 +278,10 @@ def test_the_filter_setting_takes_a_type_that_it_names_and_leaves_another_type(
 
     plan = _plan(store, staged_repo)
 
-    assert ([target.item.number for target in plan.selected], plan.left_out) == ([wanted], ())
+    assert ([target.item.number for target in plan.selected], plan.left_out) == (
+        [wanted],
+        (),
+    )
 
 
 def test_an_item_that_the_filter_does_not_name_is_not_in_the_plan(
@@ -415,7 +428,10 @@ def test_a_retry_comment_of_the_app_leaves_the_item_out(
     assert item is not None
     store.set_marks(item, {ImplementRecordKey.STOPPED: "group 2"})
     store.seed_comment(
-        number, "implement: retry", author_association="CONTRIBUTOR", author_login=STAGE_NAME
+        number,
+        "implement: retry",
+        author_association="CONTRIBUTOR",
+        author_login=STAGE_NAME,
     )
 
     plan = _plan(store, staged_repo)
@@ -467,7 +483,10 @@ def test_an_approved_item_of_a_trusted_bot_is_selected(
 
     plan = _plan(store, staged_repo)
 
-    assert ([target.item.number for target in plan.selected], plan.left_out) == ([number], ())
+    assert ([target.item.number for target in plan.selected], plan.left_out) == (
+        [number],
+        (),
+    )
 
 
 @pytest.mark.parametrize("login", [STAGE_NAME, CONST_ROADMAP_ACTIONS_BOT_LOGIN])
@@ -501,7 +520,10 @@ def test_an_item_of_a_trusted_bot_whose_body_changed_after_the_review_is_left_ou
 
 @pytest.mark.parametrize("login", ["dependabot[bot]", f"{STAGE_NAME}x", "devops-roadmap", None])
 def test_an_item_of_another_bot_or_of_a_login_that_resembles_the_app_is_left_out_though_approved(
-    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, login: str | None
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    login: str | None,
 ) -> None:
     number = _bot_item(store, login, approved=True)
 
@@ -543,7 +565,10 @@ def test_a_clean_merge_of_the_default_branch_by_a_person_leaves_the_branch_taken
 
     plan = _plan(store, stage_repo)
 
-    assert (_reasons(plan), [target.item.number for target in plan.selected]) == ({}, [number])
+    assert (_reasons(plan), [target.item.number for target in plan.selected]) == (
+        {},
+        [number],
+    )
 
 
 def test_a_person_merge_that_changes_a_file_leaves_the_branch_out_and_names_the_author(
@@ -700,10 +725,17 @@ def test_a_dry_run_lists_the_requests_of_a_run_and_makes_none(
 
 @pytest.mark.parametrize(
     ("owner", "reason"),
-    [("owner/human", "It is claimed by human."), ("owner/agent", "It is claimed by agent.")],
+    [
+        ("owner/human", "It is claimed by human."),
+        ("owner/agent", "It is claimed by agent."),
+    ],
 )
 def test_an_item_that_an_agent_or_a_person_claimed_is_left_out(
-    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, owner: str, reason: str
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    owner: str,
+    reason: str,
 ) -> None:
     number = seed_staged(store, labels=("type/bug", "effort/low", owner))
 
@@ -774,7 +806,10 @@ def test_a_low_effort_item_is_taken_before_a_medium_effort_item_of_a_higher_prio
 
     plan = _plan(store, staged_repo)
 
-    assert ([target.item.number for target in plan.selected], plan.left_out) == ([low], ())
+    assert ([target.item.number for target in plan.selected], plan.left_out) == (
+        [low],
+        (),
+    )
 
 
 def test_a_medium_effort_item_is_taken_when_no_low_effort_item_is_selectable(
@@ -824,7 +859,10 @@ def test_an_explicit_effort_filter_replaces_the_effort_set(
 
 
 def test_a_set_of_one_effort_value_takes_no_medium_effort_item(
-    one_effort_value: None, store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake
+    one_effort_value: None,
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
 ) -> None:
     seed_staged(store, labels=("type/bug", "effort/medium"))
 
@@ -857,7 +895,11 @@ def test_a_run_that_takes_a_low_effort_item_names_the_first_pass(
     plan = _plan(store, staged_repo)
     report = render_implement_plan(plan)
 
-    assert (plan.effort, plan.fallback, "Effort pass: low." in report) == ("low", False, True)
+    assert (plan.effort, plan.fallback, "Effort pass: low." in report) == (
+        "low",
+        False,
+        True,
+    )
     assert "fallback pass" not in report
 
 
@@ -869,7 +911,11 @@ def test_a_run_of_an_explicit_effort_filter_names_its_pass_and_no_fallback(
     plan = _plan(store, staged_repo, "effort=high")
     report = render_implement_plan(plan)
 
-    assert (plan.effort, plan.fallback, "Effort pass: high." in report) == ("high", False, True)
+    assert (plan.effort, plan.fallback, "Effort pass: high." in report) == (
+        "high",
+        False,
+        True,
+    )
     assert "fallback pass" not in report
 
 
@@ -885,8 +931,14 @@ def _with_head(api: GitHubApiFake, *, head: str = "head-sha") -> None:
     ("bucket", "reason"),
     [
         (CheckBucket.FAIL, "The check Static Analysis failed."),
-        (CheckBucket.CANCEL, "The check Static Analysis of its plan pull request was cancelled."),
-        (CheckBucket.PENDING, "The check Static Analysis of its plan pull request still runs."),
+        (
+            CheckBucket.CANCEL,
+            "The check Static Analysis of its plan pull request was cancelled.",
+        ),
+        (
+            CheckBucket.PENDING,
+            "The check Static Analysis of its plan pull request still runs.",
+        ),
     ],
 )
 def test_a_check_of_the_plan_pull_request_that_did_not_pass_leaves_the_item_out(
@@ -957,3 +1009,54 @@ def test_a_draft_whose_head_branch_is_not_the_branch_of_the_item_is_not_its_draf
         (),
         {number: f"Its pull request #{PULL} is not an open draft."},
     )
+
+
+def test_judge_marks_planned_and_staged_targets_when_plan_is_older_than_text(
+    store: InMemoryRoadmapStore, stage_repo: StageRepo, github_api: GitHubApiFake
+) -> None:
+    """Both Staged and Planned targets are marked when stage.text_hash differs from the current
+    body outside refine and review.text does not match the current hash (#8959)."""
+    route_pull_status(github_api)
+    staged_num = seed_staged(store)
+    staged_item = store.item(staged_num)
+    assert staged_item is not None
+    push_staged_branch(stage_repo, number=staged_num)
+    store.set_marks(staged_item, {StageRecordKey.TEXT_HASH: "stale-hash"})
+
+    plan = _plan(store, stage_repo, item=staged_num)
+    assert len(plan.selected) == 1
+    assert getattr(plan.selected[0], "plan_older", False) is True
+    assert "revis" in render_implement_plan(plan).lower()
+
+    # Equal hash -> not marked
+    current_hash = body_hashes(staged_item.body)[0]
+    store.set_marks(staged_item, {StageRecordKey.TEXT_HASH: current_hash})
+    assert (
+        getattr(_plan(store, stage_repo, item=staged_num).selected[0], "plan_older", None) is False
+    )
+
+    # Missing hash -> not marked
+    store.set_marks(staged_item, {StageRecordKey.TEXT_HASH: None})
+    assert (
+        getattr(_plan(store, stage_repo, item=staged_num).selected[0], "plan_older", None) is False
+    )
+
+    # Stale stage.text_hash answered by matching review.text -> not marked
+    store.set_marks(
+        staged_item,
+        {StageRecordKey.TEXT_HASH: "stale-hash", ReviewRecordKey.TEXT: current_hash},
+    )
+    assert (
+        getattr(_plan(store, stage_repo, item=staged_num).selected[0], "plan_older", None) is False
+    )
+
+    # Planned item with stale stage.text_hash -> marked
+    planned_num = seed_staged(store, record=False)
+    planned_item = store.item(planned_num)
+    assert planned_item is not None
+    merge_plan(stage_repo, number=planned_num)
+    store.set_marks(planned_item, {StageRecordKey.TEXT_HASH: "stale-hash"})
+    planned_plan = _plan(store, stage_repo, item=planned_num)
+    assert len(planned_plan.selected) == 1
+    assert getattr(planned_plan.selected[0], "plan_older", False) is True
+    assert "revis" in render_implement_plan(planned_plan).lower()
