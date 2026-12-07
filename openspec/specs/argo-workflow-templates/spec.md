@@ -21,8 +21,8 @@ WorkflowTemplate `devops-cli-noop` in namespace `devops` MUST set `automountServ
 - **THEN** the render holds WorkflowTemplate `devops-cli-noop` with `automountServiceAccountToken: false`, `executor.serviceAccountName: argo-executor` and the item mutex, and `argo lint --offline` accepts it
 
 #### Scenario: Pending a person after the merge
-- **WHEN** Argo CD syncs Application `devops`, and a person submits `devops-cli-noop` once and then two Workflows of one item with a `hold` on the first
-- **THEN** a comment on #4566 gives the Workflow names and times, the 401 or 403 answer of the API server to the main container, if the mutex wait counts toward the deadline, if the wait keeps its place across a controller restart, and the template spec that a queued Workflow starts
+- **WHEN** Argo CD syncs Application `devops`, and an agent runs the measurement of `k8s/README.md` with `repo=<owner>.<name>` casefolded
+- **THEN** the Measurement section of `k8s/README.md` records the run date and controller version, the Workflow names and times, the 401 or 403 answer of the API server to the main container, if the mutex wait counts toward the deadline, if the wait keeps its place across a controller restart, and the template parameter behavior under `templateReferencing: Strict`
 
 ### Requirement: Artifact repository files render in the devops base
 The `k8s/devops/kustomization.yaml` kustomization SHALL list `artifact-repositories.yaml` and `workflowtemplate-argo-artifacts-test.yaml` in its resources.
