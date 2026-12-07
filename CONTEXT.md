@@ -17,7 +17,7 @@ The in-repo plan and record of one item: the OpenSpec folder `openspec/changes/<
 _Avoid_: task file, change request, plan file
 
 **Spec**:
-The living specification of one capability, `openspec/specs/<capability>/spec.md`. Only `openspec archive` writes it, from the spec deltas of the change that it archives.
+The living specification of one capability, `openspec/specs/<capability>/spec.md`. Only `openspec archive` writes it, from the spec deltas of the change that it archives. The pull request that archives a change can also edit the Purpose of a living spec by hand, because `openspec archive` keeps an existing Purpose.
 _Avoid_: requirements document, spec file
 
 **Changelog line**:

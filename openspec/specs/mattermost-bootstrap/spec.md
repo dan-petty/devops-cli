@@ -1,7 +1,7 @@
 # mattermost-bootstrap Specification
 
 ## Purpose
-The automated bootstrapping and onboarding of Mattermost in Kubernetes clusters, configuring primary teams, notification channels, locked webhooks, slash commands, OS keyring credentials, and cluster secrets.
+The automated bootstrapping and onboarding of Mattermost in Kubernetes clusters, configuring primary teams, notification channels, locked webhooks, OS keyring credentials, and cluster secrets.
 
 ## Requirements
 

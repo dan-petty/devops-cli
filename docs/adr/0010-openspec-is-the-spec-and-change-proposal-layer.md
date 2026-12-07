@@ -210,3 +210,4 @@ Two decisions the sequence depends on, confirmed by merging this ADR and reversi
 - 2026-11-20: Fact out of date: the root package.json and package-lock.json pin OpenSpec, and tools.lock holds no OpenSpec entry (#6409).
 - 2026-12-05: Fact out of date: `devops ci` and its `audit` and `openspec` rows are gone; pre-commit hooks and make targets run the checks (#8042).
 - 2026-12-06: Fact out of date: the Copilot setup workflow is deleted (#8453).
+- 2026-12-07: Fact out of date: the pull request that archives a change can also edit an existing Purpose by hand, because openspec archive keeps it (#8025).
