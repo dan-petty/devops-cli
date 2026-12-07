@@ -620,6 +620,25 @@ serverFiles:
             annotations:
               summary: "RAG index{{ with $labels.repo }} for repository {{ . }}{{ end }} is behind"
               description: "{{ with $labels.repo }}No RAG ingestion run succeeded for repository {{ . }} in the last two schedule periods{{ else }}Prometheus has no series devops_cli_rag_ingest_last_success_timestamp_seconds, so no RAG ingestion run reported a success{{ end }} (k8s/README.md, Alerting)."
+      # The person causes of the roadmap (#2968, #8970): the items that a typed person cause adds
+      # to the roadmap, as the counter devops_cli_roadmap_person_cause_inflow_total of the roadmap
+      # Service counts them. A day that brings more than 24 items to a person is over the daily
+      # cap, one item an hour, the pace at which a person reads and answers the inbox of a
+      # repository: the person cannot read, decide and answer them, so the inbox grows and the
+      # older items wait longer. The collector starts a stream again from zero after an hour with
+      # no sample, so the increase over a day is a lower bound of that day's inflow, and the rule
+      # never counts a sample twice. The job matcher is that of the recording rules, so the rule
+      # holds when the row work runs in roadmap-<row> pods.
+      - name: roadmap-person-cause
+        rules:
+          - alert: RoadmapPersonCauseInflowHigh
+            expr: sum(increase(devops_cli_roadmap_person_cause_inflow_total{job=~"roadmap-service|roadmap-.+"}[24h])) > 24
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: "The person causes added more than 24 items to the roadmap in the last day"
+              description: "The typed person causes of the roadmap added {{ printf \"%.0f\" $value }} items in the last day, over the daily cap of 24. The inbox waits for a person, and each item that waits delays the next (docs/ROADMAP_WORKFLOW.md, Inbox)."
       # The commands of each devops process that fail in a loop (#8408). devops_cli_command_total
       # counts each command of a workstation (job devops-cli), of the Service and of its Jobs, by
       # command group and status. The loop of `devops gh api rate_limit` (#8401) failed about 6000

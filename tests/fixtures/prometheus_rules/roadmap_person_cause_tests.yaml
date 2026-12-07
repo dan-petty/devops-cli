@@ -1,0 +1,58 @@
+# promtool rule unit tests of the alert group roadmap-person-cause in
+# k8s/devops/monitoring/prometheus-rules-values.yaml (#8970). RoadmapPersonCauseInflowHigh fires
+# when the typed person causes add more than 24 items to the roadmap in 24 hours, for the sum of
+# all repositories and causes of the roadmap Service pods.
+rule_files:
+  - roadmap_person_cause.rules.yaml
+
+evaluation_interval: 1h
+
+tests:
+  - name: 25 items in 24 hours fire the alert, 24 items and a series of another job do not
+    interval: 1h
+    input_series:
+      - series: 'devops_cli_roadmap_person_cause_inflow_total{job="roadmap-service", repo="example/app", cause="question"}'
+        values: '0+1x24'
+      - series: 'devops_cli_roadmap_person_cause_inflow_total{job="roadmap-service", repo="example/two", cause="decision"}'
+        values: '0x24'
+      - series: 'devops_cli_roadmap_person_cause_inflow_total{job="devops-cli", repo="example/workstation", cause="question"}'
+        values: '0+5x24'
+    alert_rule_test:
+      - eval_time: 12h
+        alertname: RoadmapPersonCauseInflowHigh
+        exp_alerts: []
+      - eval_time: 24h
+        alertname: RoadmapPersonCauseInflowHigh
+        exp_alerts: []
+
+  - name: more than 24 items add up across repositories and causes and fire the alert
+    interval: 1h
+    input_series:
+      - series: 'devops_cli_roadmap_person_cause_inflow_total{job="roadmap-service", repo="example/app", cause="question"}'
+        values: '0+1x24'
+      - series: 'devops_cli_roadmap_person_cause_inflow_total{job="roadmap-service", repo="example/two", cause="decision"}'
+        values: '0+1x24'
+    alert_rule_test:
+      - eval_time: 24h
+        alertname: RoadmapPersonCauseInflowHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "The person causes added more than 24 items to the roadmap in the last day"
+              description: "The typed person causes of the roadmap added 48 items in the last day, over the daily cap of 24. The inbox waits for a person, and each item that waits delays the next (docs/ROADMAP_WORKFLOW.md, Inbox)."
+
+  - name: a row pod of the roadmap-row form counts like the Service pods
+    interval: 1h
+    input_series:
+      - series: 'devops_cli_roadmap_person_cause_inflow_total{job="roadmap-refine", repo="example/app", cause="question"}'
+        values: '0+2x24'
+    alert_rule_test:
+      - eval_time: 24h
+        alertname: RoadmapPersonCauseInflowHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "The person causes added more than 24 items to the roadmap in the last day"
+              description: "The typed person causes of the roadmap added 48 items in the last day, over the daily cap of 24. The inbox waits for a person, and each item that waits delays the next (docs/ROADMAP_WORKFLOW.md, Inbox)."

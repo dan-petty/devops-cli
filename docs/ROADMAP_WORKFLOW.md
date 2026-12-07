@@ -292,7 +292,7 @@ When a ready pull request authored by the App bot (`service.github_app.bot_login
 
 The command `devops roadmap inbox` lists what waits for a person: the pull requests at the three gates, the blocked items, the items that wait in refine, the stage retries, the drafts, the old claims and the state of the labels. [The inbox page](roadmap/inbox.md) tells each class and the reads of a run.
 
-The counts of the lines are the gauge `devops_cli_roadmap_inbox_items`, with the repository as `repo` and the kind as `kind`. The metrics row of the Service sends the gauge at each round, and the command sends it when it runs. The panel `Inbox Items by Kind` of the project dashboard shows the count of each kind of each repository. The alert `RoadmapPersonCauseInflowHigh` (`k8s/devops/alerts/inbox.yaml`) fires when the typed person causes add more than 24 items in a day.
+The counts of the lines are the gauge `devops_cli_roadmap_inbox_items`, with the repository as `repo` and the kind as `kind`. The metrics row of the Service sends the gauge at each round, and the command sends it when it runs. The panel `Inbox Items by Kind` of the project dashboard shows the count of each kind of each repository. The alert `RoadmapPersonCauseInflowHigh` (the group `roadmap-person-cause` of `k8s/devops/monitoring/prometheus-rules-values.yaml`) fires when the typed person causes add more than 24 items in a day.
 
 A person reads the panel, and not the issue. So the gauge proves itself with live values: a comment on #2968 records the values of the gauge of 7 days after the merge, as [the live proof](guidelines/agentic-jobs.md#other-measures) of the guideline asks.
 
