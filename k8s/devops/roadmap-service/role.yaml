@@ -9,7 +9,10 @@
 # `roadmap-service-job-deletes` admits the delete of a stage Job and of a suspended fix-checks
 # Job, and of no other Job. A Job can take Secret `devops-cli`, which the Service pod holds
 # already, so the Role gives no secret that the Service does not have. It reads no Secret and
-# creates nothing but Jobs and the Lease of the rows.
+# creates nothing but Jobs, Workflows and the Lease of the rows. The rule for `workflows` lets the
+# Service make the unit of a roadmap job as an Argo Workflow and delete a failed one (#6592, ADR
+# 0049). It grants no `patch` or `update`, and no rule for `workflowtemplates`; the policy
+# `roadmap-service-workflows` limits the spec of each Workflow it makes.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -33,6 +36,13 @@ rules:
     resources: ["deployments"]
     resourceNames: ["roadmap-service"]
     verbs: ["get"]
+  # The Service makes the unit of a job as a Workflow of a roadmap-* WorkflowTemplate (#6592). The
+  # input sets the name of a unit, so a second create gets 409 and the sweep deletes a failed unit
+  # (ADR 0049). RBAC cannot limit `create` to a name, so the policy `roadmap-service-workflows`
+  # limits the spec.
+  - apiGroups: ["argoproj.io"]
+    resources: ["workflows"]
+    verbs: ["create", "delete", "get", "list"]
   # The Job controller gives a pod a random name, so the Service lists the pods to find the one
   # whose log it reads.
   - apiGroups: [""]

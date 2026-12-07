@@ -1,4 +1,5 @@
-# Concurrency limits shared by the steward roadmap Workflows (#4809, ADR 0049).
+# Concurrency limits of the roadmap Workflows, one semaphore key for each lane (#4809, #6592, ADR
+# 0049): `agent` runs 2 Workflows at one time, and `research`, `triage` and `steward` run 1.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -7,4 +8,7 @@ metadata:
   labels:
     app.kubernetes.io/part-of: devops-cli-stack
 data:
+  agent: "2"
+  research: "1"
   steward: "1"
+  triage: "1"

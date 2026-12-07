@@ -599,7 +599,7 @@ k8s/
 │   ├── configmap.yaml        # Checked-in parameterized devops-cli defaults ConfigMap
 │   ├── configmap-sandbox.yaml # Credential-free copy of configmap.yaml for the planner run Job
 │   ├── configmap-overrides.yaml # Empty override ConfigMap patched by homelab (mounted via DEVOPS_CLI_CONFIG_OVERRIDE)
-│   ├── configmap-roadmap-limits.yaml # Concurrency limits ConfigMap (steward) for scheduled roadmap Workflows
+│   ├── configmap-roadmap-limits.yaml # Concurrency limits ConfigMap (agent, research, steward, triage) for roadmap Workflows
 │   ├── cronjob.yaml          # Suspended CronJob devops-cli, the template of every cluster job
 │   ├── cronjob-runner.yaml   # Suspended CronJob devops-cli-runner, the template of the implement job's runner Job
 │   ├── cronjob-stage.yaml    # Suspended CronJob, the template of the stage Job
