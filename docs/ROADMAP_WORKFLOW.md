@@ -95,6 +95,7 @@ Each row is one change of the Status label of an Item. A job never reverts a lab
 | `status/blocked`, with `implement.stopped` | An account with write access (the owner, a member or a collaborator) comments `implement: retry` after the stop comment. An agent comments it through the login of the owner | `status/ready`, or `status/planned` when the plan is on the default branch. The same round of row `implement` takes the Item, then it is `status/in-progress` | Agentic coder or person, then Service job |
 | `status/blocked`, with `implement.stopped` as `job` | The class in `implement.failure` has the action `retry`, and `implement.continuations` is less than `roadmap.implement.continuations_per_item` | `status/ready`, or `status/planned` when the plan is on the default branch, and `implement.continuations` goes up by 1. The same round of row `implement` takes the Item | Service job |
 | `status/in-review` | A person merges the pull request (G2) and the issue closes | Closed, with no `status/*` label | Person, then the row `implement` of the Service |
+| Closed | An agent or a person reopens the issue | `status/new` | The row `intake` of the Service |
 | Closed | The release pull request merges (G3) | Released | Scheduled merge or person, then release-please |
 | Any state | An agent or a person sets a `status/*` label manually | That label | Agentic coder or person |
 
@@ -313,6 +314,7 @@ stateDiagram-v2
     in_progress --> blocked: stop
     blocked --> ready: implement retry, a continuation of a Job with no result, or a new runner image for a retry class within the limits
     in_review --> closed: G2 merge, 7 Review and merge
+    closed --> new: Reopen
     closed --> released: G3 release pull request, 8 Release and learn
     released --> [*]
     new: status/new

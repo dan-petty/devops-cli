@@ -29,6 +29,8 @@ For each candidate, intake sets these fields on GitHub:
 
 Existing labels stay. Intake sets no milestone, and an existing milestone on an issue stays. Assign milestones with `devops gh issue edit`.
 
+For an open Item that already has a `priority/*` label, no `status/*` label, and no `owner/*` label (such as a reopened Item), the intake row writes `status/new` and the record Status `New` through `write_status` without calling a model (#8980).
+
 A new candidate has a source, which is the link that its caller gives. Intake writes the line `Source: <source>` under a `## Source` heading after the body (#6451). The heading ends a Dependencies section of level 2 or lower, and the line opens with a word, so the source names no dependency, also when it names an issue as `#N` under a level-1 Dependencies heading. A retry of a run that stopped after it filed the issue also finds an issue of the form from before #6451, which ends with the `Source:` line and no heading.
 
 ### Priority criteria
