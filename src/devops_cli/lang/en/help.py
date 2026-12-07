@@ -2591,6 +2591,7 @@ class TelemetryCommandHelp:
     usage_errors_caller: str = "Filter records by caller: agent, person, ci, mcp, or all."
     usage_errors_source: str = "Read records from the local JSONL ledger or Loki."
     usage_errors_limit: str = "Maximum number of ranked groups to print."
+    usage_errors_loki_url: str = "The Loki to query. Without it, the loki.url setting."
 
 
 @dataclass(frozen=True)

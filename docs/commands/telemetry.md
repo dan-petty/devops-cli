@@ -128,6 +128,7 @@ devops telemetry usage-errors [OPTIONS]
 | `--caller` | `choice (all|agent|person|ci|mcp)` | `all` | Filter records by caller: agent, person, ci, mcp, or all. |
 | `--source` | `choice (ledger|loki)` | `ledger` | Read records from the local JSONL ledger or Loki. |
 | `--limit` | `integer` | `30` | Maximum number of ranked groups to print. |
+| `--loki-url` | `string` | - | The Loki to query. Without it, the loki.url setting. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |

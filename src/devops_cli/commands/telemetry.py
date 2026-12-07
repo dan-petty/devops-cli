@@ -551,6 +551,10 @@ def telemetry_usage_errors_cmd(
         int,
         typer.Option("--limit", min=0, help=HELP.telemetry.usage_errors_limit),
     ] = DEFAULT_USAGE_ERRORS_LIMIT,
+    loki_url: Annotated[
+        str | None,
+        typer.Option("--loki-url", help=HELP.telemetry.usage_errors_loki_url),
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -580,6 +584,7 @@ def telemetry_usage_errors_cmd(
                 source=source.value,
                 since=loki_since,
                 limit=max(limit, DEFAULT_USAGE_ERRORS_LOKI_LIMIT),
+                loki_url=loki_url,
             ),
         )
         return
@@ -591,6 +596,7 @@ def telemetry_usage_errors_cmd(
         caller=caller,
         source=source,
         limit=limit,
+        loki_url=loki_url,
         loki_limit=max(limit, DEFAULT_USAGE_ERRORS_LOKI_LIMIT),
     )
 

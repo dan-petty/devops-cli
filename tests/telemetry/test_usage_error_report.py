@@ -784,3 +784,25 @@ def test_passthrough_candidate_below_threshold_sets_is_proposal_false(
     row = report.rows[0]
     assert row.proposal_class == ProposalClass.PASSTHROUGH_CANDIDATE
     assert row.is_proposal is False
+
+
+def test_the_loki_url_option_gives_the_address_of_one_call(
+    cli: CliRunnerFn, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The error of an empty `loki.url` names `--loki-url`, so the command takes it (#8943)."""
+    monkeypatch.setenv("DEVOPS_CLI_USER_DATA_ROOT", str(tmp_path))
+    monkeypatch.delenv("DEVOPS_CLI_LOKI_URL", raising=False)
+
+    refused = cli("telemetry", "usage-errors", "--source", "loki", "--dry-run")
+    given = cli(
+        "telemetry",
+        "usage-errors",
+        "--source",
+        "loki",
+        "--loki-url",
+        "http://192.0.2.10:3100",
+        "--dry-run",
+    )
+
+    assert (refused.exit_code, given.exit_code) == (1, 0)
+    assert "http://192.0.2.10:3100/loki/api/v1/query_range" in given.output
