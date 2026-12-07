@@ -475,7 +475,9 @@ def ensure_data_gitignore(data_root: Path) -> Path:
     return resolved
 
 
-def resolve_data_path(path: Path, start_path: Path | str | None = None) -> Path:
+def resolve_data_path(
+    path: Path, start_path: Path | str | None = None, *, create: bool = True
+) -> Path:
     """A configured data path: as given when absolute, else under the main worktree.
 
     Every worktree of a repository shares one data directory, so removing a worktree keeps the
@@ -486,6 +488,7 @@ def resolve_data_path(path: Path, start_path: Path | str | None = None) -> Path:
     under the user-level data root instead (`reads_untrusted_trees`, #972). The repository the
     command starts in may be the tree under review, and its `.data` holds whatever that tree's
     author committed: review history, contracts and cached replies. An absolute path is one the user named, and stands.
+    When `create` is True, ensures `<data_root>/.gitignore` exists for a relative `data.dir`.
     """
     if path.is_absolute():
         return path
@@ -495,11 +498,12 @@ def resolve_data_path(path: Path, start_path: Path | str | None = None) -> Path:
 
     base = main_worktree_root(start_path)
     resolved = (base / path).resolve()
-    configured_dir = load_settings().data.dir
-    if not configured_dir.is_absolute():
-        data_root = (base / configured_dir).resolve()
-        if resolved == data_root or resolved.is_relative_to(data_root):
-            ensure_data_gitignore(data_root)
+    if create:
+        configured_dir = load_settings().data.dir
+        if not configured_dir.is_absolute():
+            data_root = (base / configured_dir).resolve()
+            if resolved == data_root or resolved.is_relative_to(data_root):
+                ensure_data_gitignore(data_root)
     return resolved
 
 
