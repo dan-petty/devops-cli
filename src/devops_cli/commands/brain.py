@@ -46,11 +46,13 @@ app = new_typer(help=HELP.brain.app, no_args_is_help=True)
 
 
 def _entry_line(record: BrainRecord) -> str:
-    """The one line of `record`: its number, its verdict, the date of its check and its tool."""
+    """The one line of `record`: index check summary or cited source snippet."""
+    if record.source != "index":
+        return f"[{record.source}] {record.text}"
     tool = record.tool_name or record.tool_id or "-"
-    return (
-        f"{record.number}  {record.verdict.value}  {record.checked_at.date().isoformat()}  {tool}"
-    )
+    verdict = record.verdict.value if record.verdict is not None else "-"
+    checked_date = record.checked_at.date().isoformat() if record.checked_at is not None else "-"
+    return f"{record.number}  {verdict}  {checked_date}  {tool}"
 
 
 @dry_run_class("request-plan")
@@ -65,9 +67,9 @@ def search_cmd(
     if dry_run or is_dry_run():
         render_dry_run_result(
             command="brain search",
-            action="read the brain index of valkey-roadmap",
+            action="read project brain via digest, Qdrant docs (embedding + Qdrant), valkey-roadmap, and checkout",
             target=target,
-            details={"text": text},
+            details={"text": text, "requests": ["valkey-roadmap", "embedding", "qdrant"]},
         )
         return
     found = search_brain(text, target)
@@ -79,13 +81,13 @@ def search_cmd(
 
 def _print_search(found: BrainSearch, target: str) -> None:
     """Print the entries of a search, each with its sources, and the tier that answered."""
-    if found.tier == "unavailable":
-        write_stdout(_TIER_UNAVAILABLE + "\n")
-        return
     for record in found.records:
         write_stdout(_entry_line(record) + "\n")
         for source in record.sources:
             write_stdout(f"  {source}\n")
+    if found.tier == "unavailable":
+        write_stdout(_TIER_UNAVAILABLE + "\n")
+        return
     if not found.records:
         write_stdout(_NO_ENTRY.format(repo=target) + "\n")
     if found.tier == "local":

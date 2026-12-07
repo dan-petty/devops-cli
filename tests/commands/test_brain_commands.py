@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -395,3 +396,78 @@ def test_brain_search_show_and_update_dry_run_print_requests() -> None:
         _json(show_res)["command"],
         _json(update_res)["command"],
     ) == ("brain search", "brain show", "brain update")
+
+
+def test_brain_search_dry_run_names_valkey_embedding_and_qdrant() -> None:
+    """`devops brain search --dry-run` names `valkey-roadmap`, `embedding`, and `qdrant` (#8888)."""
+    res = CliRunner().invoke(
+        app, ["brain", "search", "token budget", "--dry-run", "--json", "--repo", REPO]
+    )
+    assert res.exit_code == 0, res.output
+    lowered = res.output.lower()
+    for term in ("valkey-roadmap", "embedding", "qdrant"):
+        assert term in lowered
+
+
+def test_brain_search_checkout_fallback_with_stores_down_and_exclusions(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    valkey_server: FakeServer,
+) -> None:
+    """When Qdrant and `valkey-roadmap` are down in a git checkout, `checkout` matches allowed docs only (#8888)."""
+    import subprocess
+
+    def _git(*args: str) -> str:
+        proc = subprocess.run(
+            ["git", *args], cwd=tmp_path, check=True, capture_output=True, text=True
+        )
+        return proc.stdout.strip()
+
+    _git("init", "-q")
+    _git("config", "user.email", "ci@example.com")
+    _git("config", "user.name", "CI")
+    _git("remote", "add", "origin", "https://github.com/octo/temp-repo.git")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "guide.md").write_text(
+        "Line 1\ncanary_checkout_phrase here\n", encoding="utf-8"
+    )
+    (tmp_path / "openspec" / "changes" / "c1").mkdir(parents=True)
+    (tmp_path / "openspec" / "changes" / "c1" / "proposal.md").write_text(
+        "canary_checkout_phrase ignored\n", encoding="utf-8"
+    )
+    (tmp_path / "src" / "devops_cli" / "ai" / "tasks").mkdir(parents=True)
+    (tmp_path / "src" / "devops_cli" / "ai" / "tasks" / "p.md").write_text(
+        "canary_checkout_phrase prompt ignored\n", encoding="utf-8"
+    )
+    _git("add", ".")
+    _git("commit", "-q", "-m", "init")
+    sha = _git("rev-parse", "HEAD")
+
+    monkeypatch.chdir(tmp_path)
+    valkey_server.connected = False
+    try:
+        res = CliRunner().invoke(
+            app, ["brain", "search", "canary_checkout_phrase", "--json", "--repo", "octo/temp-repo"]
+        )
+    finally:
+        valkey_server.connected = True
+
+    assert res.exit_code == 0, res.output
+    payload = json.loads(res.stdout)
+    assert payload["tier"] == "unavailable"
+    checkout_recs = [r for r in payload["records"] if r.get("source") == "checkout"]
+    assert len(checkout_recs) == 1
+    assert checkout_recs[0]["citation"]["path"] == "docs/guide.md"
+    assert checkout_recs[0]["citation"]["line"] == 2
+    assert checkout_recs[0]["citation"]["commit"] == sha
+    assert any("docs/guide.md:2" in src for src in checkout_recs[0]["sources"])
+
+    valkey_server.connected = False
+    try:
+        plain = CliRunner().invoke(
+            app, ["brain", "search", "canary_checkout_phrase", "--repo", "octo/temp-repo"]
+        )
+    finally:
+        valkey_server.connected = True
+    assert plain.exit_code == 0
+    assert "[checkout]" in plain.stdout

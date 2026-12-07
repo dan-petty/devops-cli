@@ -30,8 +30,19 @@ from collections import OrderedDict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Final
 
+from devops_cli.citation import StructuredCitation, render_permalink, span_hash
+from devops_cli.config.constants import (
+    CONST_DOCS_CLASS_GENERATED,
+    CONST_DOCS_CLASS_HAND_WRITTEN,
+    CONST_DOCS_CLASS_RECORD,
+    CONST_RAG_DEFAULT_EXCLUDED_PREFIXES,
+)
+from devops_cli.core.process import run_subprocess
+from devops_cli.core.repo import _repo_root_candidates, get_repo_origin_name
+from devops_cli.docs.inventory import document_class
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.brain_index import BrainIndex, HeldEntry, item_entry_id
 from devops_cli.roadmap.stores.store import GitHubState, Verdict
@@ -42,6 +53,18 @@ from devops_cli.valkey.cache import roadmap_state_tier
 _TIER_SHARED: Final[str] = "shared"
 _TIER_LOCAL: Final[str] = "local"
 _TIER_UNAVAILABLE: Final[str] = "unavailable"
+_SOURCE_DIGEST: Final[str] = "digest"
+_SOURCE_DOCS: Final[str] = "docs"
+_SOURCE_INDEX: Final[str] = "index"
+_SOURCE_CHECKOUT: Final[str] = "checkout"
+_ALLOWED_DOC_CLASSES: Final[frozenset[str]] = frozenset(
+    {
+        CONST_DOCS_CLASS_GENERATED,
+        CONST_DOCS_CLASS_HAND_WRITTEN,
+        CONST_DOCS_CLASS_RECORD,
+    }
+)
+_CHECKOUT_MAX_HITS: Final[int] = 10
 # How well an entry names the text of a search: its tool, a reference URL, and its verdict.
 _SCORE_TOOL: Final[int] = 3
 _SCORE_REFERENCE: Final[int] = 2
@@ -54,38 +77,49 @@ _WORD: Final[re.Pattern[str]] = re.compile(r"[a-z0-9]+")
 
 # The local tier of the process: the last result of each search of each repository.
 _LOCAL_SEARCHES: OrderedDict[tuple[str, str], BrainSearch] = OrderedDict()
+_DIGEST_CACHE: dict[tuple[str, str], Any] = {}
 _LOCAL_LOCK = threading.Lock()
 
 
 @dataclass(frozen=True)
 class BrainRecord:
-    """One brain entry as a reader takes it: the check of an item with its verdict, its time and
-    the state of the item, the tool that the check found with its canonical id, its name and its
-    URL (each empty for a check with no tool), the URL of each reference repository, and the
-    entries that the check used."""
+    """One brain entry as a reader takes it: an index check entry or a cited fact/passage."""
 
-    number: int
-    verdict: Verdict
-    checked_at: datetime
-    state: GitHubState
-    tool_id: str
-    tool_name: str
-    tool_url: str
-    refs: tuple[str, ...]
-    uses: tuple[str, ...]
+    number: int | None = None
+    verdict: Verdict | None = None
+    checked_at: datetime | None = None
+    state: GitHubState | None = None
+    tool_id: str = ""
+    tool_name: str = ""
+    tool_url: str = ""
+    refs: tuple[str, ...] = ()
+    uses: tuple[str, ...] = ()
+    source: str = _SOURCE_INDEX
+    text: str = ""
+    citation: dict[str, Any] | None = None
 
     @property
     def sources(self) -> tuple[str, ...]:
-        """The URL of the tool and of each reference repository: where the entry comes from."""
+        """Where the record comes from: tool/reference URLs for index or cited links otherwise."""
+        if self.source != _SOURCE_INDEX:
+            return tuple(dict.fromkeys(src for src in self.refs if src))
         return tuple(dict.fromkeys(url for url in (self.tool_url, *self.refs) if url))
 
     def value(self) -> dict[str, Any]:
         """The entry as the JSON of a command holds it."""
+        if self.source != _SOURCE_INDEX:
+            return {
+                "source": self.source,
+                "text": self.text,
+                "citation": self.citation,
+                "sources": list(self.sources),
+            }
         return {
+            "source": self.source,
             "number": self.number,
-            "verdict": self.verdict.value,
-            "checked_at": self.checked_at.isoformat(),
-            "state": self.state.value,
+            "verdict": self.verdict.value if self.verdict is not None else "",
+            "checked_at": self.checked_at.isoformat() if self.checked_at is not None else "",
+            "state": self.state.value if self.state is not None else "",
             "tool": {"id": self.tool_id, "name": self.tool_name, "url": self.tool_url},
             "sources": list(self.sources),
             "uses": list(self.uses),
@@ -157,7 +191,7 @@ def _score(text: str, record: BrainRecord) -> int:
     for score, values in (
         (_SCORE_TOOL, (record.tool_id, record.tool_name, record.tool_url)),
         (_SCORE_REFERENCE, record.refs),
-        (_SCORE_VERDICT, (record.verdict.value,)),
+        (_SCORE_VERDICT, (record.verdict.value if record.verdict is not None else "",)),
     ):
         if text in _normalized(" ".join(values)):
             return score
@@ -170,7 +204,13 @@ def _ranked(text: str, records: Iterable[BrainRecord]) -> list[BrainRecord]:
     An entry that names none of them is left out."""
     query = _normalized(text)
     scored = [(score, record) for record in records if (score := _score(query, record)) > 0]
-    scored.sort(key=lambda pair: (-pair[0], -pair[1].checked_at.timestamp(), pair[1].number))
+    scored.sort(
+        key=lambda pair: (
+            -pair[0],
+            -(pair[1].checked_at.timestamp() if pair[1].checked_at is not None else 0.0),
+            pair[1].number or 0,
+        )
+    )
     return [record for _, record in scored]
 
 
@@ -218,11 +258,242 @@ def _local_search(key: tuple[str, str]) -> BrainSearch:
         return BrainSearch(cached.records, _TIER_LOCAL)
 
 
-def search_brain(text: str, repo: str) -> BrainSearch:
-    """The entries of `repo` that name `text`, in rank order and with their sources, from the
-    shared tier of `valkey-roadmap`. While the store does not answer, the last result of the same
-    search of this process answers, marked `local`; with no such result the search gives no entry
-    and marks the brain index `unavailable`."""
+def _checkout_root(repo: str) -> Path | None:
+    """Return the local git root when the working directory sits in a checkout of `repo`."""
+    want = repo.casefold()
+    for candidate in _repo_root_candidates(Path.cwd()):
+        if not (candidate / ".git").exists():
+            continue
+        origin = get_repo_origin_name(candidate)
+        if origin and origin.casefold() == want:
+            return candidate
+    return None
+
+
+def _cached_digest(root: Path, commit: str) -> Any:
+    """Load or build the cached project digest for `(root, commit)`."""
+    from devops_cli.ai.project_digest import build_project_digest
+
+    key = (str(root), commit)
+    cached = _DIGEST_CACHE.get(key)
+    if cached is None:
+        cached = build_project_digest(root, commit)
+        _DIGEST_CACHE[key] = cached
+    return cached
+
+
+def _digest_record(repo: str, commit: str, path: str, text: str) -> BrainRecord:
+    citation = {"path": path, "commit": commit, "source": _SOURCE_DIGEST}
+    ref = f"{path}@{commit}"
+    return BrainRecord(source=_SOURCE_DIGEST, text=text, citation=citation, refs=(ref,))
+
+
+def _setting_field_info(query: str) -> Any:
+    """Resolve `query` to a dotted `Settings` field definition, or None when absent."""
+    from devops_cli.config.settings import _key_field
+
+    try:
+        return _key_field(query)
+    except KeyError, AttributeError:
+        return None
+
+
+def _match_digest_settings(query: str, digest: Any, repo: str, commit: str) -> list[BrainRecord]:
+    records: list[BrainRecord] = []
+    seen: set[str] = set()
+    for entries in digest.settings.values():
+        for entry in entries:
+            name = str(entry.get("name", ""))
+            lowered = name.lower()
+            if not name:
+                continue
+            if lowered == query or (len(query) >= 4 and query in lowered):
+                summary = (
+                    f"Setting `{name}` ({entry.get('annotation', '')}, "
+                    f"default={entry.get('default')})"
+                )
+                seen.add(lowered)
+                records.append(
+                    _digest_record(repo, commit, "src/devops_cli/config/settings.py", summary)
+                )
+            elif query.startswith(f"{lowered}.") and query not in seen:
+                field_info = _setting_field_info(query)
+                if field_info is None:
+                    continue
+                seen.add(query)
+                summary = (
+                    f"Setting `{query}` ({field_info.annotation}, default={field_info.default})"
+                )
+                records.append(
+                    _digest_record(repo, commit, "src/devops_cli/config/settings.py", summary)
+                )
+    return records
+
+
+def _match_digest_commands_pins_adrs(
+    query: str, digest: Any, repo: str, commit: str
+) -> list[BrainRecord]:
+    records: list[BrainRecord] = []
+    cmd_query = query.removeprefix("devops ").strip()
+    if len(cmd_query) >= 4:
+        for cmd in digest.commands:
+            full = f"{cmd.get('group', '')} {cmd.get('command', '')}".strip().lower()
+            if cmd_query == full or cmd_query in full:
+                summary = f"Command `devops {full}`: {cmd.get('help', '')}".strip()
+                group = str(cmd.get("group", "")).split()[0] or "main"
+                path = f"src/devops_cli/commands/{group}.py"
+                records.append(_digest_record(repo, commit, path, summary))
+    for pin in digest.pins:
+        name = str(pin.get("name", ""))
+        if name and (name.lower() == query or (len(query) >= 4 and query in name.lower())):
+            summary = f"Pinned `{name}` ({pin.get('version', '')})"
+            records.append(_digest_record(repo, commit, str(pin.get("file", "")), summary))
+    for adr in digest.decisions:
+        path = str(adr.get("path", ""))
+        title = str(adr.get("title", ""))
+        if query in path.lower() or (len(query) >= 4 and query in title.lower()):
+            summary = f"ADR `{title}` ({adr.get('status', '')})"
+            records.append(_digest_record(repo, commit, path, summary))
+    return records
+
+
+def _digest_records(text: str, repo: str, root: Path | None) -> tuple[BrainRecord, ...]:
+    """Match commands, settings, pins, or ADRs in the project digest of this checkout."""
+    query = text.strip().lower()
+    if not query or root is None or not (root / "src" / "devops_cli").is_dir():
+        return ()
+    from devops_cli.ai.project_digest import head_commit
+
+    commit = head_commit(root)
+    if not commit:
+        return ()
+    digest = _cached_digest(root, commit)
+    hits = [
+        *_match_digest_settings(query, digest, repo, commit),
+        *_match_digest_commands_pins_adrs(query, digest, repo, commit),
+    ]
+    return tuple(hits[:_CHECKOUT_MAX_HITS])
+
+
+def _is_allowed_doc(path: str, doc_class: str) -> bool:
+    if not path or path.startswith(CONST_RAG_DEFAULT_EXCLUDED_PREFIXES):
+        return False
+    return doc_class in _ALLOWED_DOC_CLASSES
+
+
+def _docs_records(
+    text: str, repo: str, retriever: Any | None
+) -> tuple[tuple[BrainRecord, ...], bool]:
+    """Query the RAG docs collection; return `(records, answered)`."""
+    if not text.strip():
+        return (), True
+    try:
+        if retriever is None:
+            from devops_cli.ai.rag.investigator import _get_or_create_retriever
+            from devops_cli.config.settings import load_settings
+
+            st = load_settings()
+            if not st.ai.rag.enabled:
+                return (), False
+            retriever = _get_or_create_retriever(st, top_k=None, score_threshold=None)
+        if retriever is None:
+            return (), False
+        raw = retriever.search(text, project=repo, category="docs")
+    except Exception:  # noqa: BLE001
+        return (), False
+
+    records: list[BrainRecord] = []
+    for item in raw:
+        chunk = item.chunk
+        if chunk.default_excluded:
+            continue
+        doc_class = chunk.doc_class or document_class(chunk.file_path)
+        if not _is_allowed_doc(chunk.file_path, doc_class):
+            continue
+        commit = chunk.commit or ""
+        lines = (chunk.start_line, chunk.end_line)
+        cit = StructuredCitation(
+            path=chunk.file_path,
+            commit=commit,
+            lines=lines,
+            span_hash=(chunk.content_hash or span_hash(chunk.content))[:16],
+            doc_class=doc_class,
+            generated_from=chunk.generated_from,
+            adr_status=chunk.adr_status,
+        )
+        link = render_permalink(repo, commit, cit.path, lines) if commit else cit.path
+        citation_dict: dict[str, Any] = {
+            "path": cit.path,
+            "lines": [lines[0], lines[1]],
+            "commit": cit.commit,
+            "doc_class": cit.doc_class,
+            "permalink": link,
+        }
+        records.append(
+            BrainRecord(
+                source=_SOURCE_DOCS,
+                text=chunk.content,
+                citation=citation_dict,
+                refs=(link,),
+            )
+        )
+    return tuple(records), True
+
+
+def _checkout_records(text: str, repo: str, root: Path | None) -> tuple[BrainRecord, ...]:
+    """Fallback `git grep` search over tracked Markdown in the matching git checkout."""
+    if root is None or not text.strip() or "\x00" in text:
+        return ()
+    from devops_cli.ai.project_digest import head_commit
+
+    commit = head_commit(root)
+    if not commit:
+        return ()
+    res = run_subprocess(
+        ["git", "-C", str(root), "grep", "-n", "-I", "-i", "-F", "-e", text, "HEAD", "--", "*.md"],
+        env={"GIT_TERMINAL_PROMPT": "0"},
+        check=False,
+        local_read=True,
+    )
+    if res.returncode != 0 or not res.stdout:
+        return ()
+    records: list[BrainRecord] = []
+    for raw_line in res.stdout.splitlines():
+        rel_and_rest = raw_line.removeprefix("HEAD:")
+        parts = rel_and_rest.split(":", 2)
+        if len(parts) != 3 or not parts[1].isdigit():
+            continue
+        path, line_str, snippet = parts
+        doc_class = document_class(path)
+        if not _is_allowed_doc(path, doc_class):
+            continue
+        line_num = int(line_str)
+        link = render_permalink(repo, commit, path, (line_num, line_num))
+        ref = f"{path}:{line_num}"
+        citation = {
+            "path": path,
+            "line": line_num,
+            "lines": [line_num, line_num],
+            "commit": commit,
+            "doc_class": doc_class,
+            "ref": ref,
+            "permalink": link,
+        }
+        records.append(
+            BrainRecord(
+                source=_SOURCE_CHECKOUT,
+                text=snippet.strip(),
+                citation=citation,
+                refs=(ref, link),
+            )
+        )
+        if len(records) >= _CHECKOUT_MAX_HITS:
+            break
+    return tuple(records)
+
+
+def _index_search(text: str, repo: str) -> BrainSearch:
+    """Search `valkey-roadmap` index or process-local fallback, updating local cache on hit."""
     key = (repo, _normalized(text))
     records = _shared_records(repo)
     if records is None:
@@ -230,6 +501,17 @@ def search_brain(text: str, repo: str) -> BrainSearch:
     found = BrainSearch(tuple(_ranked(text, records)), _TIER_SHARED)
     _remember(key, found)
     return found
+
+
+def search_brain(text: str, repo: str, *, retriever: Any | None = None) -> BrainSearch:
+    """Merge digest, docs collection, brain index, and git checkout fallback in fixed order (#8888)."""
+    root = _checkout_root(repo)
+    digest_recs = _digest_records(text, repo, root)
+    docs_recs, docs_ok = _docs_records(text, repo, retriever)
+    index_found = _index_search(text, repo)
+    checkout_recs = () if docs_ok else _checkout_records(text, repo, root)
+    merged = (*digest_recs, *docs_recs, *index_found.records, *checkout_recs)
+    return BrainSearch(merged, index_found.tier)
 
 
 def read_brain_entry(entry_id: str, repo: str) -> BrainRecord | None:
