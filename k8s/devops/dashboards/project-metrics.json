@@ -1567,17 +1567,17 @@
             {
               "options": {
                 "0": {
-                  "color": "green",
+                  "color": "text",
                   "index": 0,
                   "text": "Operational"
                 },
                 "1": {
-                  "color": "yellow",
+                  "color": "semi-dark-orange",
                   "index": 1,
                   "text": "Minor Incident"
                 },
                 "2": {
-                  "color": "orange",
+                  "color": "red",
                   "index": 2,
                   "text": "Major Outage"
                 },
@@ -1666,17 +1666,17 @@
             {
               "options": {
                 "0": {
-                  "color": "green",
+                  "color": "text",
                   "index": 0,
                   "text": "Operational"
                 },
                 "1": {
-                  "color": "yellow",
+                  "color": "semi-dark-orange",
                   "index": 1,
                   "text": "Minor Incident"
                 },
                 "2": {
-                  "color": "orange",
+                  "color": "red",
                   "index": 2,
                   "text": "Major Outage"
                 },

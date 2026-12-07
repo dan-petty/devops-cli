@@ -101,6 +101,7 @@ class FieldDefaults(BaseModel):
 
     color: dict[str, Any] = Field(default_factory=lambda: {"mode": "fixed", "fixedColor": "text"})
     custom: dict[str, Any] = Field(default_factory=dict)
+    mappings: list[dict[str, Any]] = Field(default_factory=list)
     thresholds: dict[str, Any] | None = Field(default=None)
     unit: str | None = Field(default=None)
 
