@@ -455,6 +455,39 @@ def test_counts_rule_allows_github_repository_create(
     assert len(host.tofu("apply")) == 1
 
 
+def test_counts_rule_allows_vulnerability_alerts_update_and_create_but_refuses_delete() -> None:
+    """`github_repository_vulnerability_alerts` permits create/update while deletes stay refused (#8899)."""
+    address = 'module.repository["github-workflows"].github_repository_vulnerability_alerts.this'
+    assert "github_repository_vulnerability_alerts" in CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES
+    assert (
+        refused_resources(
+            parse_plan_counts(
+                _plan_json(
+                    (address, ["update"], False, {"type": "github_repository_vulnerability_alerts"})
+                )
+            )
+        )
+        == []
+    )
+    assert (
+        refused_resources(
+            parse_plan_counts(
+                _plan_json(
+                    (address, ["create"], False, {"type": "github_repository_vulnerability_alerts"})
+                )
+            )
+        )
+        == []
+    )
+    assert refused_resources(
+        parse_plan_counts(
+            _plan_json(
+                (address, ["delete"], False, {"type": "github_repository_vulnerability_alerts"})
+            )
+        )
+    ) == [f"destroy {address}"]
+
+
 def test_counts_rule_reads_allowed_types_from_constant(
     host: Host,
     rulesets: RulesetApi,
@@ -480,9 +513,13 @@ def test_counts_rule_reads_allowed_types_from_constant(
     assert host.tofu("apply") == []
 
 
-def test_the_allowlist_holds_only_repository_and_ruleset_types() -> None:
+def test_the_allowlist_holds_only_allowed_resource_types() -> None:
     assert CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES == frozenset(
-        {"github_repository", "github_repository_ruleset"}
+        {
+            "github_repository",
+            "github_repository_ruleset",
+            "github_repository_vulnerability_alerts",
+        }
     )
     assert not hasattr(constants, "CONST_TF_CONVERGE_ALLOWED_CHANGES")
 
