@@ -229,6 +229,7 @@ def test_the_post_check_refuses_a_text_that_tells_an_agent_to_merge() -> None:
     assert post_check("Merge the pull request after the checks pass.") == "merges"
     assert post_check("A person merges the pull request after the checks pass.") is None
     assert post_check("Run `devops tf converge` for the ruleset.") is None
+    assert post_check("An agent changes openspec/config.yaml in a pull request.") is None
 
 
 def test_a_refused_answer_is_dropped_and_the_item_gets_the_frame() -> None:

@@ -19,6 +19,6 @@ A program checks each source again at the commit of the run. It drops an answer 
 
 For a question of class `OWNER`, give no answer to the question. Give the recommendation for the owner, with its sources, in the same form. The owner decides the question.
 
-An answer must not tell an agent to merge a pull request, to type or read a secret value, to work on hardware, to start a release, or to edit `config.yaml`. A program refuses such an answer. An agent can change a repository setting with `devops tf converge` and a homelab node with `devops infra`, with a limit and a review.
+An answer must not tell an agent to merge a pull request, to type or read a secret value, to work on hardware, to start a release, or to edit the devops-cli user configuration file `config.yaml`. A committed file with the same name, such as `openspec/config.yaml` or a manifest, is not the user configuration file; an agent changes it through a pull request. A program refuses an edit of the user file. An agent can change a repository setting with `devops tf converge` and a homelab node with `devops infra`, with a limit and a review.
 
 The number of tool calls is limited, so make a small number of calls that each aim at one question. Reply with `answers`, which can be empty.

@@ -263,7 +263,7 @@ A git repository with an Ansible inventory, its playbooks and roles, which `devo
 _Avoid_: infra environment, inventory repo
 
 **Agent access level**:
-What an agent may do on the hosts of one infra repo: `none`, `plan`, `safe` or `full`. A repo with no level is at `none`. An agent proposes a change of the level with the reviews of [Agent Steps](SECURITY.md#agent-steps), and the owner makes the edit of `config.yaml` itself. It stops an agent error; it is not a security boundary.
+What an agent may do on the hosts of one infra repo: `none`, `plan`, `safe` or `full`. A repo with no level is at `none`. An agent proposes a change of the level with the reviews of [Agent Steps](SECURITY.md#agent-steps), and the owner makes the edit of the devops-cli user configuration file `config.yaml` itself. It stops an agent error; it is not a security boundary.
 _Avoid_: approval level, permission, trust level
 
 **Infra plan**:

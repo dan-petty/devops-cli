@@ -2971,8 +2971,8 @@ class RoadmapMessages:
     )
     refine_owner_question_recommendation: str = (
         "Decide the question when it needs a secret value, hardware, a release or an edit of "
-        "config.yaml. Else leave it to the job: an agent decides it with at least 2 options and "
-        "a source."
+        "the devops-cli user configuration file config.yaml. Else leave it to the job: an agent "
+        "decides it with at least 2 options and a source."
     )
     refine_owner_question_evidence: str = "The item and its cited evidence: {url}"
     # The answer step of `devops roadmap resolve` (#4808): its owner frame, its comment, its
@@ -2990,7 +2990,8 @@ class RoadmapMessages:
     )
     resolve_owner_question_recommendation: str = (
         "Decide the question when it needs a merge, a secret value that an agent would see, "
-        "hardware, a release or an edit of config.yaml. Else leave it to an agent."
+        "hardware, a release or an edit of the devops-cli user configuration file config.yaml. "
+        "Else leave it to an agent."
     )
     resolve_owner_question_evidence: str = "The item and its open questions: {url}"
     resolve_summary_heading: str = "Question resolution summary for #{number}:"

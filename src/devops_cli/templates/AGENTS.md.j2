@@ -24,7 +24,7 @@ It uses {% for language, version in toolchains %}{{ language }}{% if version %} 
 10. **Keep your own files out of git.** Put scratch files in a gitignored folder. Back up files before edits.
 11. **Keep tool output small.** Search first and read needed lines. Request compact output. Keep errors, `file:line` and failed test IDs.
 
-Only a person does: the merge of a pull request outside homelab, seeing a secret value, work on hardware, a release, the rotation of an exposed credential (printed, pasted, committed or leaked) or one that needs a provider login, a risk accepted past the 14-day limit, and any edit of `config.yaml`. Agents do each other step a command can do, verify it with a second agent in a separate session, and retry at most 1 time (Agent Steps in SECURITY.md).
+Only a person does: the merge of a pull request outside homelab, seeing a secret value, work on hardware, a release, the rotation of an exposed credential (printed, pasted, committed or leaked) or one that needs a provider login, a risk accepted past the 14-day limit, and any edit of the user `config.yaml`. Agents do each other step a command can do, verify it with a second agent in a separate session, and retry at most 1 time (Agent Steps in SECURITY.md).
 
 {% if routes or guidelines_link %}
 ## Where to look

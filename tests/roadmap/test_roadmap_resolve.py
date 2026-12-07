@@ -25,6 +25,7 @@ from devops_cli.roadmap.resolve import (
     QuestionClass,
     classify_question,
     extract_questions,
+    owner_class_of,
     read_owner_decisions,
     resolve_input_hash,
     run_resolve,
@@ -487,6 +488,23 @@ def test_a_step_that_stays_with_a_person_is_an_owner_question(question: str, kin
     classified = classify_question(question, source="key_questions")
 
     assert (classified.question_class, classified.owner_class) == (QuestionClass.OWNER, kind)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Edit openspec/config.yaml in a pull request.", None),
+        ("Change k8s/app/config.yaml in a pull request.", None),
+        ("Who adds the new setting to config.yaml?", "config edits"),
+        ("Set a key in ~/.config/devops-cli/config.yaml.", "config edits"),
+    ],
+)
+def test_config_edits_owner_class_matches_only_user_config_file(
+    text: str, expected: str | None
+) -> None:
+    """`owner_class_of` matches bare `config.yaml` and `~/.config/devops-cli/config.yaml` and
+    ignores committed paths like `openspec/config.yaml` (#8968)."""
+    assert owner_class_of(text) == expected
 
 
 def test_the_resolve_marker_is_a_job_comment_marker_of_the_resolve_row() -> None:
