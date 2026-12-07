@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.309.0](https://github.com/dan-petty/devops-cli/compare/v0.308.0...v0.309.0) (2026-12-07)
+
+
+### Features
+
+* **monitoring:** record the roadmap pending work ([#8924](https://github.com/dan-petty/devops-cli/issues/8924)) ([620123c](https://github.com/dan-petty/devops-cli/commit/620123c7482269a0bed5651685d93ba989aacb26))
+
 ## [0.308.0](https://github.com/dan-petty/devops-cli/compare/v0.307.0...v0.308.0) (2026-12-07)
 
 
