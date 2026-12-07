@@ -1043,11 +1043,19 @@ def test_pr_diff_forwards_gh_options_and_refuses_escape_sequences(
     cli: Any, gh_edge: ProcessFake
 ) -> None:
     """`devops gh pr diff` forwards `--name-only`, `--patch`, `-e` and refuses `--allow-escape-sequences` (#8891)."""
+    from devops_cli.github.pr_plans import pr_diff_args
+
     dry = cli("gh", "pr", "diff", "1", "--name-only", "-e", "*.lock", "--dry-run")
     assert dry.exit_code == 0, dry.output
     assert "gh pr diff 1 --name-only" in dry.output
     assert "--exclude" in dry.output
     assert "*.lock" in dry.output
+
+    patch_dry = cli("gh", "pr", "diff", "1", "--patch", "--color", "always", "--dry-run")
+    assert patch_dry.exit_code == 0, patch_dry.output
+    assert "--patch" in patch_dry.output
+    assert "--color" in patch_dry.output
+    assert pr_diff_args(1, exclude="*.lock") == ["gh", "pr", "diff", "1", "--exclude", "*.lock"]
 
     bad = cli("gh", "pr", "diff", "1", "--allow-escape-sequences")
     assert bad.exit_code == 2
@@ -1074,10 +1082,20 @@ def test_pr_checks_forwards_query_options_and_redirects_watch(
     for token in ("gh pr checks 1", "--required", "--json", "name,state", "--jq", ".[].state"):
         assert token in dry.output
 
+    answer_gh(gh_edge, "pr", "checks", stdout='"pass"\n')
+    raw_ok = cli("gh", "pr", "checks", "1", "--json", "name,state", "-q", ".[].bucket")
+    assert raw_ok.exit_code == 0, raw_ok.output
+    assert '"pass"' in raw_ok.output
+
+    answer_gh(gh_edge, "pr", "checks", returncode=1, stderr="no checks reported")
+    raw_err = cli("gh", "pr", "checks", "1", "--json", "name")
+    assert raw_err.exit_code == 1
+    assert "no checks reported" in raw_err.output
+
     watch = cli("gh", "pr", "checks", "1", "--watch")
     assert watch.exit_code == 2
     assert "devops pr monitor 1" in watch.output
-    assert gh_edge.calls == []
+    assert gh_argv(gh_edge)[-1] == ["pr", "checks", "1", "--json", "name"]
 
 
 def test_pr_create_accepts_draft_option(cli: Any, gh_edge: ProcessFake) -> None:
