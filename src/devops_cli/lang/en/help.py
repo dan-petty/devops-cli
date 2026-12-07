@@ -1173,6 +1173,7 @@ class GrafanaCommandHelp:
     alert_rules: str = "Inspect Grafana alert rules."
     alerts: str = "List alert rules (Grafana 9+ unified alerting)."
     uid: str = "Dashboard UID."
+    get_output: str = "Write the dashboard JSON to this file in the current folder. Default: print it on stdout, and `-` does the same."
     file: str = "Dashboard JSON file."
     dir: str = "Directory containing dashboard JSON files."
     query: str = "Search query."

@@ -131,6 +131,26 @@ def test_sync_skips_a_dashboard_grafana_holds_as_provisioned(
     )
 
 
+@pytest.mark.parametrize("output", [[], ["--output", "-"]], ids=["no-output", "dash"])
+def test_dashboards_get_prints_the_json_on_stdout_and_writes_no_file(
+    cli: Callable[..., Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    web: WebFake,
+    output: list[str],
+) -> None:
+    """A read command prints on stdout: with no `--output`, or with `-`, it writes no file into the
+    work tree (#8942)."""
+    monkeypatch.chdir(tmp_path)
+    document = {"dashboard": {"title": "Exported"}, "meta": {}}
+    web.serve(lambda request: httpx2.Response(200, json=document))
+
+    result = cli("grafana", "dashboards", "get", "cluster-overview", *output, env=GRAFANA_ENV)
+
+    written = [p.name for p in tmp_path.iterdir() if not p.name.startswith(".")]
+    assert (result.exit_code, json.loads(result.output), written) == (0, document, [])
+
+
 def test_each_read_command_prints_what_grafana_holds_and_import_saves_a_dashboard(
     cli: Callable[..., Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, web: WebFake
 ) -> None:
