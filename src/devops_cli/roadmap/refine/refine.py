@@ -92,7 +92,7 @@ a fact or a decision has no verified source, or a body question no answer names,
 (`refine_investigation`, #2398) runs one pydantic-ai agent with read-only tools on the pinned
 commit, and with web search when the repository is public and a search provider is configured; its
 revised proposal is validated the same way. A decision names the options it compared, a question
-that only a person can answer (a secret value, hardware, a release or an edit of `config.yaml`,
+that only a person can answer (a secret value, hardware, a release or an edit of the devops-cli user configuration file `config.yaml`,
 `SECURITY.md` Agent Steps) waits on a person, and the Ready check sets Status New → Ready only when
 complete. The plan says when web search is off, and why.
 A person waits only for a decision: a question marked `(a person decides)`. Every other failure of

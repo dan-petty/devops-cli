@@ -456,7 +456,7 @@ _PERSON_EXCEPTIONS: Final[tuple[tuple[str, str, str], ...]] = (
         "accepts a risk past the 14-day limit",
         "a risk accepted past the 14-day",
     ),
-    ("config.yaml", "edits `config.yaml`", "any edit of `config.yaml`"),
+    ("config.yaml", "edits the user `config.yaml`", "any edit of the user `config.yaml`"),
 )
 
 

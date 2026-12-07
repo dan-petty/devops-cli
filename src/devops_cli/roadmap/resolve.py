@@ -21,6 +21,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from devops_cli.config.constants import (
+    CONST_APP_NAME,
+    CONST_PROJECT_CONFIG_FILENAME,
     CONST_ROADMAP_CRITICAL_PRIORITY,
     CONST_ROADMAP_OWNER_AGENT,
     CONST_ROADMAP_P0_PRIORITY,
@@ -138,11 +140,12 @@ OWNER_ONLY_CLASSES: Final[tuple[OwnerOnlyClass, ...]] = (
     ),
     OwnerOnlyClass(
         kind="config edits",
-        description="Editing the user configuration file config.yaml.",
+        description="Editing the devops-cli user configuration file config.yaml.",
         source_path="CONTRIBUTING.md",
         quote=(
             "Ask the owner only a question that only the owner can answer: "
-            "a merge, a secret value, hardware, a release or an edit of `config.yaml`."
+            "a merge, a secret value, hardware, a release or an edit of the devops-cli user "
+            "configuration file `config.yaml`."
         ),
     ),
     OwnerOnlyClass(
@@ -174,6 +177,7 @@ OWNER_ONLY_CLASSES: Final[tuple[OwnerOnlyClass, ...]] = (
     ),
 )
 
+_USER_CONFIG_HOME_DIR: Final[str] = f".config/{CONST_APP_NAME}"
 _OWNER_PATTERNS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
     (
         "thresholds",
@@ -235,7 +239,9 @@ _OWNER_PATTERNS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
     (
         "config edits",
         re.compile(
-            r"\b(?:add|adds|change|changes|edit|edits|set|sets)\b[^.?!]*\bconfig\.yaml\b",
+            rf"\b(?:add|adds|change|changes|edit|edits|set|sets)\b[^.?!]*"
+            rf"(?<![\w/\\.-])(?:(?:~/)?{re.escape(_USER_CONFIG_HOME_DIR)}/)?"
+            rf"{re.escape(CONST_PROJECT_CONFIG_FILENAME)}\b",
             re.IGNORECASE,
         ),
     ),
