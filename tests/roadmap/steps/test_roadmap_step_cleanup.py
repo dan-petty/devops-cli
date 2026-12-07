@@ -9,13 +9,16 @@ one time. The stage row only plans.
 from __future__ import annotations
 
 import json
+import logging
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import pytest
 from typer.testing import CliRunner
 
+from devops_cli.exceptions import GitOperationError
 from devops_cli.main import app
+from devops_cli.roadmap.stage import stage as stage_module
 from devops_cli.roadmap.steps import cleanup as cleanup_module
 from devops_cli.roadmap.steps.cleanup import CleanupAction, run_cleanup
 from devops_cli.roadmap.stores.store import GitHubState, ItemField, StageRecordKey
@@ -176,6 +179,64 @@ def test_the_app_only_branch_of_a_closed_item_goes_and_a_branch_with_a_person_st
         [OTHER_BRANCH, "main"],
         [("deleted", BRANCH)],
     )
+
+
+def test_a_branch_that_leaves_origin_mid_round_is_skipped(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """When a candidate branch is deleted from origin between read_cleanup_round and _app_only,
+    the round finishes done, logs the cleanup_round record, and writes no line for it (#8895)."""
+    _closed(store, "fix(roadmap): a")
+    _closed(store, "fix(roadmap): b")
+    stage_repo.push_branch(BRANCH, author=STAGE_NAME)
+    stage_repo.push_branch(OTHER_BRANCH, author=STAGE_NAME)
+    read = cleanup_module.read_cleanup_round
+
+    def read_then_delete(*args: object, **kwargs: object) -> object:
+        found = read(*args, **kwargs)  # type: ignore[arg-type]
+        stage_repo.git("push", "-q", "origin", f":{BRANCH}")
+        return found
+
+    monkeypatch.setattr(cleanup_module, "read_cleanup_round", read_then_delete)
+
+    with caplog.at_level(logging.INFO, logger=cleanup_module.__name__):
+        result = _run(store, stage_repo)
+
+    assert result.status == "done"
+    assert (_branches(stage_repo), _actions(result)) == (
+        ["main"],
+        [("deleted", OTHER_BRANCH)],
+    )
+    assert any("The cleanup row of " in r.message for r in caplog.records)
+
+
+def test_a_fetch_failure_for_a_branch_that_origin_holds_fails_the_round(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """When branch_authors fails for a branch that origin still holds, run_cleanup fails the
+    round and logs no cleanup_round record (#8895)."""
+    _closed(store, "fix(roadmap): a")
+    stage_repo.push_branch(BRANCH, author=STAGE_NAME)
+
+    def _boom(*_args: object, **_kwargs: object) -> list[str]:
+        raise GitOperationError("transport failure", operation="stage")
+
+    monkeypatch.setattr(stage_module, "branch_authors", _boom)
+
+    with (
+        caplog.at_level(logging.INFO, logger=cleanup_module.__name__),
+        pytest.raises(GitOperationError, match="transport failure"),
+    ):
+        _run(store, stage_repo)
+
+    assert _branches(stage_repo) == [BRANCH, "main"]
+    assert not any("The cleanup row of " in r.message for r in caplog.records)
 
 
 def test_a_branch_with_an_open_pull_request_stays(

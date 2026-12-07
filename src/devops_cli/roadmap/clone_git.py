@@ -37,6 +37,35 @@ def default_branch(source: Path, *, operation: str) -> str:
     return ref.removeprefix("origin/")
 
 
+def remote_head_exists(source: Path, branch: str, *, operation: str) -> bool:
+    """Whether `refs/heads/<branch>` exists on `origin`. Exit status 2 means no matching ref."""
+    proc = run_subprocess(
+        [
+            CONST_GIT_CLI,
+            "-C",
+            str(source),
+            "ls-remote",
+            "--exit-code",
+            "--heads",
+            "origin",
+            f"refs/heads/{branch}",
+        ],
+        check=False,
+        quiet=True,
+    )
+    if proc.returncode == 0:
+        return True
+    if proc.returncode == 2:
+        return False
+    raise GitOperationError(
+        MESSAGES.roadmap.git_failed.format(
+            command=f"ls-remote --exit-code --heads origin refs/heads/{branch}",
+            reason=mask_secrets(git_message(proc)),
+        ),
+        operation=operation,
+    )
+
+
 def branch_authors(source: Path, branch: str, *, operation: str) -> list[str]:
     """The author name of each commit that `origin/<branch>` holds past the default branch, after
     a fetch of the branch, except a clean merge (#3392). The name is what `worktrees add` reads

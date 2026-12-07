@@ -39,10 +39,11 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_STAGE_ORPHAN_AGE_SECONDS,
     CONST_ROADMAP_STATUS_READY,
 )
+from devops_cli.exceptions import GitOperationError
 from devops_cli.git.branch_form import parse_branch
 from devops_cli.git.worktree_add import read_remote_heads, remote_tips
 from devops_cli.lang import MESSAGES
-from devops_cli.roadmap.clone_git import git
+from devops_cli.roadmap.clone_git import git, remote_head_exists
 from devops_cli.roadmap.planned import read_planned_changes
 from devops_cli.roadmap.refine.refine import inspect_checkout
 from devops_cli.roadmap.stage.stage import (
@@ -171,6 +172,16 @@ def _young_marks(items: list[Item], tips: dict[str, str], now: datetime) -> list
     return lines
 
 
+def _is_app_only_branch(source: Path, branch: str) -> bool:
+    """Whether `origin/<branch>` holds only the clone identity's commits; False if gone (#8895)."""
+    try:
+        return foreign_commits(source, branch) == 0
+    except GitOperationError:
+        if not remote_head_exists(source, branch, operation=_OPERATION):
+            return False
+        raise
+
+
 def _app_only(
     store: RoadmapStore,
     source: Path,
@@ -195,7 +206,7 @@ def _app_only(
     drafts = {pull.head_ref for pull in store.open_pulls()}
     removals: list[Removal] = []
     for item, branch in candidates:
-        if branch in drafts or foreign_commits(source, branch) != 0:
+        if branch in drafts or not _is_app_only_branch(source, branch):
             continue
         if item.state is GitHubState.CLOSED:
             removals.append(Removal(item, branch, None, tip=tips[branch]))
