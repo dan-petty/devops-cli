@@ -224,6 +224,11 @@ FROM_THE_JOB = [
         id="check-name-tests",
     ),
     pytest.param(
+        FailureEvidence(text="The check Fail-to-Pass Check failed.", check="Fail-to-Pass Check"),
+        FailureClass.TEST,
+        id="check-name-fail-to-pass",
+    ),
+    pytest.param(
         FailureEvidence(text="The check Test Job Duration failed.", check="Test Job Duration"),
         FailureClass.CI_INFRA,
         id="check-name-duration-is-no-test",

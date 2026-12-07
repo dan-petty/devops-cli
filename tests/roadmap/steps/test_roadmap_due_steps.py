@@ -400,6 +400,22 @@ def test_the_fix_unit_takes_the_failed_shard_and_no_cancelled_check() -> None:
     )
 
 
+def test_the_fix_unit_takes_a_failed_fail_to_pass_check() -> None:
+    """`Fail-to-Pass Check` has class `test`, so `fix_checks_check` selects it for repair (#8958)."""
+    state = WatchState(
+        pull=106,
+        head_sha="f" * 40,
+        checks=[PRCheckItem(name="Fail-to-Pass Check", bucket=CheckBucket.FAIL, state="failure")],
+        is_bot=True,
+        draft=True,
+    )
+
+    assert (fix_checks_check(state), due_steps(state)) == (
+        "Fail-to-Pass Check",
+        (DueStep.FIX_CHECKS,),
+    )
+
+
 @pytest.mark.parametrize(
     ("labels", "expected_steps"),
     [

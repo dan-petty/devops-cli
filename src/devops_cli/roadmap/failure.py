@@ -60,7 +60,11 @@ from devops_cli.ai.client.models import (
     AIKeySpendLimitError,
     StructuredOutputValidationError,
 )
-from devops_cli.config.constants import CONST_K8S_REASON_EVICTED, CONST_K8S_REASON_OOM_KILLED
+from devops_cli.config.constants import (
+    CONST_FAIL_TO_PASS_CHECK_NAME,
+    CONST_K8S_REASON_EVICTED,
+    CONST_K8S_REASON_OOM_KILLED,
+)
 from devops_cli.exceptions import (
     DevOpsCLIError,
     GitHubOperationError,
@@ -375,7 +379,7 @@ _PLAN = re.compile(r"of tasks\.md are not ticked|open finding", _FLAGS)
 _CHECK_NAMES: Final[tuple[tuple[FailureClass, re.Pattern[str]], ...]] = (
     _rule(FailureClass.CI_INFRA, r"image|duration|devcontainer|build|setup|install"),
     _rule(FailureClass.TYPES, r"type|mypy"),
-    _rule(FailureClass.TEST, r"test|coverage|pytest"),
+    _rule(FailureClass.TEST, rf"test|coverage|pytest|{re.escape(CONST_FAIL_TO_PASS_CHECK_NAME)}"),
     _rule(
         FailureClass.LINT,
         r"lint|ruff|format|static|bandit|security|pre-push|pre-commit|actionlint|openspec|docs",
