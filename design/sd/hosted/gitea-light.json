@@ -15,7 +15,7 @@
           "destination": "tokens-gitea-light.css",
           "format": "css/variables",
           "options": {
-            "selector": ":root",
+            "selector": "html[data-theme=\"gitea-light\"], html[data-theme=\"gitea-auto\"]",
             "outputReferences": true
           }
         }

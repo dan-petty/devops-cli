@@ -17,7 +17,7 @@
           "options": {
             "selector": [
               "@media (prefers-color-scheme: dark)",
-              ":root"
+              "html[data-theme=\"gitea-auto\"]"
             ],
             "outputReferences": true
           }
@@ -26,7 +26,7 @@
           "destination": "tokens-gitea-dark-explicit.css",
           "format": "css/variables",
           "options": {
-            "selector": ":root",
+            "selector": "html[data-theme=\"gitea-dark\"]",
             "outputReferences": true
           }
         }

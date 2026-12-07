@@ -13,7 +13,7 @@ type HostedThemeMode = Literal["light", "dark", "auto"]
 HOSTED_UIS: Final[tuple[HostedService, ...]] = ("argocd", "gitea", "homepage")
 _HOSTED_SERVICE_MODES: Final[dict[HostedService, tuple[HostedThemeMode, ...]]] = {
     "argocd": ("light", "dark", "auto"),
-    "gitea": ("light", "dark", "auto"),
+    "gitea": ("auto",),
     "homepage": ("auto",),
 }
 
