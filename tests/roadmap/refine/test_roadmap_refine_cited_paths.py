@@ -4,6 +4,7 @@ item a new look (#1335), one for each change (#4793).
 
 from __future__ import annotations
 
+import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -16,6 +17,10 @@ import time_machine
 from devops_cli.roadmap.body_hash import extract_section_and_outside
 from devops_cli.roadmap.refine.refine import (
     RefinementProposal,
+    _block_paths,
+    _collect_cited_files,
+    _is_valid_source,
+    cited_paths,
     plan_refine,
 )
 from devops_cli.roadmap.step_files import section_text
@@ -156,3 +161,56 @@ def test_a_proposal_that_names_no_block_records_no_cited_path(
         require_item(store, number).job_record.get(RefineRecordKey.BLOCK_PATHS),
         [CITED_PATH in comment.body for comment in store.comments_on(number)],
     ) == (None, [False])
+
+
+def _seed_commit_repo(root: Path, files: dict[str, str]) -> tuple[Path, str]:
+    root.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-b", "main"], cwd=root, check=True, capture_output=True)
+    for key, val in (("user.email", "ci@example.com"), ("user.name", "CI")):
+        subprocess.run(["git", "config", key, val], cwd=root, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "config", "commit.gpgsign", "false"],
+        cwd=root,
+        check=True,
+        capture_output=True,
+    )
+    for rel, text in files.items():
+        target = root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=root, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "seed"], cwd=root, check=True, capture_output=True)
+    sha = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    return root, sha
+
+
+def test_cited_paths_sources_blocks_and_files_with_no_extension(tmp_path: Path) -> None:
+    """`cited_paths`, `_is_valid_source`, `_collect_cited_files`, and `_block_paths` support files
+    with no extension while rejecting directories as file content sources (#8985)."""
+    repo, sha = _seed_commit_repo(
+        tmp_path / "repo",
+        {
+            "Dockerfile": "FROM python:3.14-slim\nRUN true\n",
+            "Makefile": "test:\n\techo ok\n",
+            "src/app.py": "VALUE = 1\n",
+        },
+    )
+    empty_repo, empty_sha = _seed_commit_repo(
+        tmp_path / "empty-repo",
+        {"README.md": "# Empty\n"},
+    )
+
+    assert cited_paths("Read `Makefile:3`.") == ["Makefile"]
+    assert _is_valid_source("Dockerfile:2", set(), repo, sha) is True
+    assert _is_valid_source("Dockerfile:2", set(), empty_repo, empty_sha) is False
+    assert _is_valid_source("src", set(), repo, sha) is False
+    assert _block_paths(["Makefile"], repo, sha) == ["Makefile"]
+    assert _collect_cited_files(repo, sha, "Check `Makefile` and `src`.") == {
+        "Makefile": "test:\n\techo ok\n"
+    }

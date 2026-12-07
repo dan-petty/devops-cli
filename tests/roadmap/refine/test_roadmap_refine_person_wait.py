@@ -256,6 +256,26 @@ def test_a_directory_of_the_tree_is_a_path() -> None:
     ]
 
 
+def test_text_paths_accepts_no_extension_files_only_in_code_spans_or_with_directory() -> None:
+    """Files with no extension count when cited in backticks or with a slash, and still obey the
+    tracked-tree filter; bare single words do not count (#8985)."""
+    text = "See `Dockerfile`, `Makefile`, and `.devcontainer/Dockerfile`."
+    full_tree = frozenset({"Dockerfile", "Makefile", ".devcontainer/Dockerfile"})
+
+    assert text_paths(text, tracked_paths=full_tree) == [
+        "Dockerfile",
+        "Makefile",
+        ".devcontainer/Dockerfile",
+    ]
+    assert text_paths(
+        text, tracked_paths=frozenset({"Dockerfile", ".devcontainer/Dockerfile"})
+    ) == ["Dockerfile", ".devcontainer/Dockerfile"]
+    assert text_paths("the Makefile target", tracked_paths=frozenset({"Makefile"})) == []
+    assert text_paths("see docs/roadmap", tracked_paths=frozenset({"docs/roadmap/refine.md"})) == [
+        "docs/roadmap"
+    ]
+
+
 def test_a_false_path_of_a_wait_text_reads_no_commits(git_repo: Path) -> None:
     """A value that the tree does not hold never reaches the read of the commits of a path."""
     store = _PathReads(repo=REPO)
