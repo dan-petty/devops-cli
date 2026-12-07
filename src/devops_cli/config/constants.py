@@ -1498,9 +1498,6 @@ CONST_REVIEW_FILED_FINDING_MARKER: Final[str] = "devops-review-finding"
 CONST_RESEARCH_FINDING_MARKER: Final[str] = "research-finding"
 # The phrase of the marker that an issue filed by `devops roadmap finding-issues` carries (#5153).
 CONST_ROADMAP_FINDING_ISSUE_MARKER: Final[str] = "devops-finding-issue"
-CONST_ROADMAP_FINDING_ISSUE_RUN_CAP: Final[int] = 3
-CONST_ROADMAP_FINDING_ISSUE_WEEKLY_CAP: Final[int] = 10
-CONST_ROADMAP_FINDING_ISSUE_MAX_FINDINGS: Final[int] = 20
 CONST_ROADMAP_FINDING_ISSUE_CLOSE_WINDOW_DAYS: Final[int] = 30
 CONST_ROADMAP_FINDING_ISSUE_WEEKLY_DAYS: Final[int] = 7
 # GitHub's `state_reason` of a closed issue that still settles the review finding it carries, so

@@ -23,6 +23,9 @@ OLD_VALUES: dict[str, int] = {
     "roadmap.stage.plan_defect_limit": 3,
     "roadmap.implement.max_requests": 500,
     "roadmap.implement.max_tool_calls": 1500,
+    "roadmap.finding_issues.issue_limit": 3,
+    "roadmap.finding_issues.weekly_issue_limit": 10,
+    "roadmap.finding_issues.findings_limit": 20,
 }
 # The highest value of each setting: 4 times its default.
 CEILINGS: dict[str, int] = {
