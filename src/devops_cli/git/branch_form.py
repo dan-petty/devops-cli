@@ -1,7 +1,7 @@
 """The branch form `<type>/<issue>-<slug>` and the issue that a branch names (#2337).
 
 CONTRIBUTING.md (Naming) gives the form, and the `branch-name` pre-commit hook refuses a commit on
-a branch that breaks it.
+a branch that breaks it, except `ci/repository-template`, which the hook accepts as the second form.
 """
 
 from __future__ import annotations
