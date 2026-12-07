@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
 
 _REPO = "octocat/Hello-World"
+_SECOND_REPO = "octocat/Spoon-Knife"
 _ENV_REPO = "octocat/homelab"
 _AM_URL = "http://alertmanager.example.com:9093"
 _GH_API = "https://api.github.com"
@@ -123,27 +124,25 @@ def _setup_alertmanager(
     )
 
 
-def _setup_github_base(
+def _setup_github_repo_base(
     web: WebFake,
+    repo: str,
     *,
     required_checks: list[str] | None = None,
     check_runs: list[dict[str, Any]] | None = None,
     commits: list[dict[str, Any]] | None = None,
-    k8s_commits: list[dict[str, Any]] | None = None,
     releases: list[dict[str, Any]] | None = None,
-    search_items: Any = None,
 ) -> None:
-    limiter = get_github_rate_limiter()
-    reset_epoch = time.time() + 600.0
-    for resource in ("core", "search", "graphql"):
-        limiter.update_quota(resource, remaining=5000, limit=5000, reset_epoch=reset_epoch)
     _gh_answer(
-        web, "GET", f"/repos/{_REPO}/branches/main", {"name": "main", "commit": {"sha": "abc1234"}}
+        web,
+        "GET",
+        f"/repos/{repo}/branches/main",
+        {"name": "main", "commit": {"sha": "abc1234"}},
     )
     _gh_answer(
         web,
         "GET",
-        f"/repos/{_REPO}/rules/branches/main?per_page=100",
+        f"/repos/{repo}/rules/branches/main?per_page=100",
         [
             {
                 "type": "required_status_checks",
@@ -158,11 +157,35 @@ def _setup_github_base(
     _gh_answer(
         web,
         "GET",
-        f"/repos/{_REPO}/commits/abc1234/check-runs?per_page=100",
+        f"/repos/{repo}/commits/abc1234/check-runs?per_page=100",
         {"check_runs": check_runs or []},
     )
-    _gh_answer(web, "GET", f"/repos/{_REPO}/commits?sha=main&per_page=20", commits or [])
-    _gh_answer(web, "GET", f"/repos/{_REPO}/releases?per_page=5", releases or [])
+    _gh_answer(web, "GET", f"/repos/{repo}/commits?sha=main&per_page=20", commits or [])
+    _gh_answer(web, "GET", f"/repos/{repo}/releases?per_page=5", releases or [])
+
+
+def _setup_github_base(
+    web: WebFake,
+    *,
+    required_checks: list[str] | None = None,
+    check_runs: list[dict[str, Any]] | None = None,
+    commits: list[dict[str, Any]] | None = None,
+    k8s_commits: list[dict[str, Any]] | None = None,
+    releases: list[dict[str, Any]] | None = None,
+    search_items: Any = None,
+) -> None:
+    limiter = get_github_rate_limiter()
+    reset_epoch = time.time() + 600.0
+    for resource in ("core", "search", "graphql"):
+        limiter.update_quota(resource, remaining=5000, limit=5000, reset_epoch=reset_epoch)
+    _setup_github_repo_base(
+        web,
+        _REPO,
+        required_checks=required_checks,
+        check_runs=check_runs,
+        commits=commits,
+        releases=releases,
+    )
     _gh_answer(web, "GET", f"/repos/{_ENV_REPO}/commits?path=k8s&per_page=5", k8s_commits or [])
     web.serve(
         lambda req: (
@@ -207,7 +230,11 @@ def test_first_slo_burn_crossing_opens_one_incident_issue(web: WebFake) -> None:
         {"mode": "on", "alertmanager_url": _AM_URL, "env_tree_repo": _ENV_REPO}
     )
     alert = _alert(
-        alertname="SloBurnHigh", slo="slo-3", burn_rate="16.2", events="28", minutes_ago=75
+        alertname="SloBurnHigh",
+        slo="slo-3",
+        burn_rate="16.2",
+        events="28",
+        minutes_ago=75,
     )
     _setup_alertmanager(web, [alert])
     _setup_github_base(web)
@@ -252,7 +279,11 @@ def test_silenced_slo_burn_alert_opens_no_issue(web: WebFake) -> None:
         {"mode": "on", "alertmanager_url": _AM_URL, "env_tree_repo": _ENV_REPO}
     )
     alert = _alert(
-        alertname="SloBurnHigh", slo="slo-3", burn_rate="20.0", events="30", minutes_ago=90
+        alertname="SloBurnHigh",
+        slo="slo-3",
+        burn_rate="20.0",
+        events="30",
+        minutes_ago=90,
     )
     active_silence = {
         "id": "sil-1",
@@ -267,7 +298,9 @@ def test_silenced_slo_burn_alert_opens_no_issue(web: WebFake) -> None:
     assert _created_issues(web) == []
 
 
-def test_repeated_trigger_keeps_one_open_issue_and_posts_one_comment(web: WebFake) -> None:
+def test_repeated_trigger_keeps_one_open_issue_and_posts_one_comment(
+    web: WebFake,
+) -> None:
     """When the same trigger stays active on a second run, it adds one comment and opens no duplicate (#5477)."""
     from devops_cli.config.settings import RoadmapIncidentConfig
     from devops_cli.roadmap.incident import run_incident_job
@@ -276,7 +309,11 @@ def test_repeated_trigger_keeps_one_open_issue_and_posts_one_comment(web: WebFak
         {"mode": "on", "alertmanager_url": _AM_URL, "env_tree_repo": _ENV_REPO}
     )
     alert = _alert(
-        alertname="SloBurnHigh", slo="slo-3", burn_rate="16.2", events="28", minutes_ago=75
+        alertname="SloBurnHigh",
+        slo="slo-3",
+        burn_rate="16.2",
+        events="28",
+        minutes_ago=75,
     )
     _setup_alertmanager(web, [alert])
 
@@ -310,7 +347,9 @@ def test_repeated_trigger_keeps_one_open_issue_and_posts_one_comment(web: WebFak
     assert len(_posted_comments(web)) == 1
 
 
-def test_critical_alert_and_node_not_ready_open_one_incident_issue(web: WebFake) -> None:
+def test_critical_alert_and_node_not_ready_open_one_incident_issue(
+    web: WebFake,
+) -> None:
     """Unsilenced NodeNotReady active >= 30 min opens one incident issue with rule and labels (#5477)."""
     from devops_cli.config.settings import RoadmapIncidentConfig
     from devops_cli.roadmap.incident import run_incident_job
@@ -367,7 +406,11 @@ def test_red_non_required_check_on_main_opens_no_issue(web: WebFake) -> None:
         web,
         required_checks=["Tests & Coverage"],
         check_runs=[
-            {"name": "Tests & Coverage", "status": "completed", "conclusion": "success"},
+            {
+                "name": "Tests & Coverage",
+                "status": "completed",
+                "conclusion": "success",
+            },
             {"name": "Optional Lint", "status": "completed", "conclusion": "failure"},
         ],
     )
@@ -481,7 +524,11 @@ def test_incident_job_makes_no_mitigation_calls(web: WebFake) -> None:
         {"mode": "on", "alertmanager_url": _AM_URL, "env_tree_repo": _ENV_REPO}
     )
     alert = _alert(
-        alertname="SloBurnHigh", slo="slo-3", burn_rate="16.2", events="28", minutes_ago=75
+        alertname="SloBurnHigh",
+        slo="slo-3",
+        burn_rate="16.2",
+        events="28",
+        minutes_ago=75,
     )
     _setup_alertmanager(web, [alert])
     _setup_github_base(web)
@@ -505,7 +552,11 @@ def test_incident_row_defaults_to_mode_plan_and_writes_no_issue(web: WebFake) ->
     assert cfg.mode == "plan"
 
     alert = _alert(
-        alertname="SloBurnHigh", slo="slo-3", burn_rate="16.2", events="28", minutes_ago=75
+        alertname="SloBurnHigh",
+        slo="slo-3",
+        burn_rate="16.2",
+        events="28",
+        minutes_ago=75,
     )
     _setup_alertmanager(web, [alert])
     _setup_github_base(web)
@@ -518,7 +569,10 @@ def test_incident_row_defaults_to_mode_plan_and_writes_no_issue(web: WebFake) ->
 
 def test_incident_edge_branches_and_github_error_fallbacks() -> None:
     """Cover sanitization, silence/duration/SLO edge branches, mode='off', and GitHub error fallbacks (#5477)."""
-    from devops_cli.config.settings import RoadmapIncidentConfig, RoadmapIncidentJobTriggersConfig
+    from devops_cli.config.settings import (
+        RoadmapIncidentConfig,
+        RoadmapIncidentJobTriggersConfig,
+    )
     from devops_cli.exceptions import GitHubOperationError
     from devops_cli.roadmap.incident import (
         build_incident_timeline,
@@ -645,7 +699,11 @@ def test_raise_incident_alarm_files_one_issue_and_comments_on_a_repeat(
             phrase = query.split('"', 2)[1] if '"' in query else ""
             matched = [item for item in stored.values() if not phrase or phrase in item["body"]]
             return github_json(
-                {"total_count": len(matched), "incomplete_results": False, "items": matched}
+                {
+                    "total_count": len(matched),
+                    "incomplete_results": False,
+                    "items": matched,
+                }
             )
         if req.method == "POST" and path.endswith("/comments"):
             comments.append(json.loads(req.content.decode("utf-8") or "{}")["body"])
@@ -671,7 +729,12 @@ def test_raise_incident_alarm_files_one_issue_and_comments_on_a_repeat(
 
     from devops_cli.roadmap.stores.comment_registry import parse_key_line
 
-    assert (first.filed, first.number, second.filed, second.number) == (True, 10, False, 10)
+    assert (first.filed, first.number, second.filed, second.number) == (
+        True,
+        10,
+        False,
+        10,
+    )
     assert len(comments) == 1
     assert parse_key_line(comments[0]) is not None
     assert (
@@ -709,7 +772,9 @@ def _ci_job_time_alert(
     }
 
 
-def test_ci_job_time_alert_opens_one_p0_ci_issue_with_allowlisted_labels(web: WebFake) -> None:
+def test_ci_job_time_alert_opens_one_p0_ci_issue_with_allowlisted_labels(
+    web: WebFake,
+) -> None:
     """Firing CIJobTimeOverBudget alert opens one P0 scope/ci issue filtering labels via
     ALLOWED_ALERT_LABELS (#7513)."""
     from devops_cli.config.settings import RoadmapIncidentConfig
@@ -731,14 +796,29 @@ def test_ci_job_time_alert_opens_one_p0_ci_issue_with_allowlisted_labels(web: We
     assert len(created) == 1
     assert created[0]["title"].startswith("fix(ci):")
     assert "test-shard-1" in created[0]["title"]
-    assert created[0]["labels"] == ["type/bug", "scope/ci", "status/new", "priority/p0-critical"]
+    assert created[0]["labels"] == [
+        "type/bug",
+        "scope/ci",
+        "status/new",
+        "priority/p0-critical",
+    ]
     body = created[0]["body"]
-    assert ("ci_workflow" in body, "ci_job" in body, "ci_branch" in body) == (True, True, True)
-    assert ("CI Quality Gate" in body, "410" in body, "360" in body) == (True, True, True)
+    assert ("ci_workflow" in body, "ci_job" in body, "ci_branch" in body) == (
+        True,
+        True,
+        True,
+    )
+    assert ("CI Quality Gate" in body, "410" in body, "360" in body) == (
+        True,
+        True,
+        True,
+    )
     assert ("unlisted_tag" in body, "drop-me-value" in body) == (False, False)
 
 
-def test_ci_job_time_alert_repeat_comments_without_opening_second_issue(web: WebFake) -> None:
+def test_ci_job_time_alert_repeat_comments_without_opening_second_issue(
+    web: WebFake,
+) -> None:
     """Repeated CIJobTimeOverBudget alerts comment once on the open issue and open no second
     issue (#7513)."""
     from devops_cli.config.settings import RoadmapIncidentConfig
@@ -855,7 +935,9 @@ def test_ci_job_time_alert_with_critical_severity_opens_only_one_issue(web: WebF
     assert "scope/monitoring" not in created[0]["labels"]
 
 
-def test_silenced_ci_job_time_alert_opens_no_issue_and_posts_no_comment(web: WebFake) -> None:
+def test_silenced_ci_job_time_alert_opens_no_issue_and_posts_no_comment(
+    web: WebFake,
+) -> None:
     """A silenced CIJobTimeOverBudget alert files no issue and posts no comment (#7513)."""
     from devops_cli.config.settings import RoadmapIncidentConfig
     from devops_cli.roadmap.incident import run_incident_job
@@ -868,7 +950,12 @@ def test_silenced_ci_job_time_alert_opens_no_issue_and_posts_no_comment(web: Web
         "id": "sil-ci-1",
         "status": {"state": "active"},
         "matchers": [
-            {"name": "alertname", "value": "CIJobTimeOverBudget", "isRegex": False, "isEqual": True}
+            {
+                "name": "alertname",
+                "value": "CIJobTimeOverBudget",
+                "isRegex": False,
+                "isEqual": True,
+            }
         ],
     }
     _setup_alertmanager(web, [alert], [silence])
@@ -880,3 +967,111 @@ def test_silenced_ci_job_time_alert_opens_no_issue_and_posts_no_comment(web: Web
     assert result.commented == []
     assert _created_issues(web) == []
     assert _posted_comments(web) == []
+
+
+def test_incident_row_files_alertmanager_alert_only_in_first_repo(
+    web: WebFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With two repos in `service.repos`, the `incident` row files an active `CIJobTimeOverBudget`
+    alert only in the first repo and skips global triggers in the second (#8897)."""
+    from devops_cli.config.settings import Settings
+    from devops_cli.roadmap import run as run_mod
+    from devops_cli.roadmap.run import NO_MODEL_ROWS
+
+    settings = Settings.model_validate(
+        {
+            "service": {"repos": [_REPO, _SECOND_REPO]},
+            "roadmap": {
+                "incident": {
+                    "mode": "on",
+                    "alertmanager_url": _AM_URL,
+                    "env_tree_repo": _ENV_REPO,
+                }
+            },
+        }
+    )
+    monkeypatch.setattr(run_mod, "load_settings", lambda: settings)
+
+    _setup_alertmanager(web, [_ci_job_time_alert()])
+    _setup_github_base(web)
+    _setup_github_repo_base(web, _SECOND_REPO)
+    _gh_answer(web, "POST", f"/repos/{_REPO}/issues", {"number": 704}, status=201)
+    _gh_answer(web, "POST", f"/repos/{_SECOND_REPO}/issues", {"number": 705}, status=201)
+
+    incident_row = next(row for row in NO_MODEL_ROWS if row.name == "incident")
+    incident_row.runner(repo=_REPO, now=_now())
+    incident_row.runner(repo=_SECOND_REPO, now=_now())
+
+    issue_posts = [
+        req for req in web.recorded if req.method == "POST" and req.url.endswith("/issues")
+    ]
+    assert [req.url for req in issue_posts] == [f"{_GH_API}/repos/{_REPO}/issues"]
+
+
+def test_incident_row_keeps_per_repo_triggers_for_second_repo(
+    web: WebFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Secondary repositories still evaluate per-repo triggers (`revert_on_main`) while ignoring
+    global triggers (`evaluate_alertmanager_triggers`, `evaluate_slo_budget_triggers`) (#8897)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig, Settings
+    from devops_cli.roadmap import run as run_mod
+    from devops_cli.roadmap.incident import run_incident_job
+    from devops_cli.roadmap.run import NO_MODEL_ROWS
+
+    settings = Settings.model_validate(
+        {
+            "service": {"repos": [_REPO, _SECOND_REPO]},
+            "roadmap": {
+                "incident": {
+                    "mode": "on",
+                    "alertmanager_url": _AM_URL,
+                    "env_tree_repo": _ENV_REPO,
+                }
+            },
+        }
+    )
+    monkeypatch.setattr(run_mod, "load_settings", lambda: settings)
+
+    _setup_alertmanager(web, [_ci_job_time_alert()])
+    _setup_github_base(web)
+    _setup_github_repo_base(
+        web,
+        _SECOND_REPO,
+        commits=[
+            {
+                "sha": "deadbeef1234",
+                "commit": {
+                    "message": 'Revert "feat: break build"',
+                    "committer": {"date": _now().isoformat()},
+                },
+            }
+        ],
+    )
+    _gh_answer(web, "POST", f"/repos/{_REPO}/issues", {"number": 706}, status=201)
+    _gh_answer(web, "POST", f"/repos/{_SECOND_REPO}/issues", {"number": 707}, status=201)
+
+    incident_row = next(row for row in NO_MODEL_ROWS if row.name == "incident")
+    incident_row.runner(repo=_REPO, now=_now())
+    incident_row.runner(repo=_SECOND_REPO, now=_now())
+
+    issue_posts = [
+        req for req in web.recorded if req.method == "POST" and req.url.endswith("/issues")
+    ]
+    assert [req.url for req in issue_posts] == [
+        f"{_GH_API}/repos/{_REPO}/issues",
+        f"{_GH_API}/repos/{_SECOND_REPO}/issues",
+    ]
+    assert issue_posts[1].json["title"].startswith("fix(ci): incident on revert commit")
+
+    # SLO-budget triggers are also suppressed when include_global_triggers=False.
+    cfg = RoadmapIncidentConfig.model_validate({"mode": "on"})
+    slo_only = run_incident_job(
+        _SECOND_REPO,
+        config=cfg,
+        now=_now(),
+        slo_budget_states=[{"slo": "slo-1", "budget_used_percent": 75.0, "events": 25}],
+        include_global_triggers=False,
+    )
+    assert slo_only.opened == []

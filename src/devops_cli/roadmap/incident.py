@@ -572,8 +572,9 @@ def run_incident_job(
     now: datetime | None = None,
     slo_budget_states: Sequence[Mapping[str, Any]] = (),
     client: GitHubClient | None = None,
+    include_global_triggers: bool = True,
 ) -> IncidentRunResult:
-    """Evaluate all five incident trigger classes for `repo` and file/comment only in mode `on` (#5477)."""
+    """Evaluate incident triggers for `repo` and file/comment only in mode `on` (#5477, #8897)."""
     if config.mode == "off":
         return IncidentRunResult(mode=config.mode)
 
@@ -583,15 +584,23 @@ def run_incident_job(
 
     alerts: list[dict[str, Any]] = []
     silences: list[dict[str, Any]] = []
-    if config.alertmanager_url:
-        alerts, silences = fetch_alertmanager_state(config.alertmanager_url)
+    signals: list[IncidentSignal] = []
+    if include_global_triggers:
+        if config.alertmanager_url:
+            alerts, silences = fetch_alertmanager_state(config.alertmanager_url)
+        signals.extend(
+            evaluate_alertmanager_triggers(alerts, silences, config.triggers, now=current_time)
+        )
+        signals.extend(
+            evaluate_slo_budget_triggers(slo_budget_states, config.triggers, now=current_time)
+        )
 
-    signals: list[IncidentSignal] = [
-        *evaluate_alertmanager_triggers(alerts, silences, config.triggers, now=current_time),
-        *evaluate_slo_budget_triggers(slo_budget_states, config.triggers, now=current_time),
-        *evaluate_required_check_triggers(session, repo, config.triggers, now=current_time),
-        *evaluate_revert_commit_triggers(session, repo, config.triggers, now=current_time),
-    ]
+    signals.extend(
+        evaluate_required_check_triggers(session, repo, config.triggers, now=current_time)
+    )
+    signals.extend(
+        evaluate_revert_commit_triggers(session, repo, config.triggers, now=current_time)
+    )
     if config.mode != "on" or not signals:
         return IncidentRunResult(mode=config.mode, planned_signals=tuple(signals))
 
