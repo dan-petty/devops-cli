@@ -374,14 +374,34 @@ def read_required_check_names(
     return frozenset(names)
 
 
-def pr_checks_args(number: int | str, repo: str | None = None) -> list[str]:
-    """The `gh pr checks` command that reads pull request `number`'s check runs as JSON."""
-    cmd = [CONST_GH_CLI, "pr", "checks", str(number), "--json", "name,state,bucket,workflow,link"]
+def pr_checks_args(
+    number: int | str,
+    repo: str | None = None,
+    *,
+    json_fields: str | None = None,
+    jq_expr: str | None = None,
+    template: str | None = None,
+    required: bool = False,
+) -> list[str]:
+    """The `gh pr checks` command that reads pull request `number`'s check runs."""
+    from devops_cli.core.passthrough import gh_output_flags
+
+    cmd = [CONST_GH_CLI, "pr", "checks", str(number)]
+    if required:
+        cmd.append("--required")
+    if json_fields is not None or jq_expr is not None or template is not None:
+        cmd.extend(gh_output_flags(json_fields=json_fields, jq_expr=jq_expr, template=template))
+    else:
+        cmd.extend(["--json", "name,state,bucket,workflow,link"])
     return [*cmd, "--repo", repo] if repo else cmd
 
 
 def read_pr_checks(
-    number: int, repo: str | None = None, *, runner: Any = run_gh
+    number: int,
+    repo: str | None = None,
+    *,
+    required: bool = False,
+    runner: Any = run_gh,
 ) -> CheckVerdictSummary:
     """Read and classify the checks of pull request `number` with `gh pr checks`, failing closed.
 
@@ -392,7 +412,7 @@ def read_pr_checks(
     text; it reads as the pending stand-in, since a check can still start. Each other failed
     read, and output that is no list of checks, leaves no items and the reason.
     """
-    res = runner(pr_checks_args(number, repo), check=False, quiet=True)
+    res = runner(pr_checks_args(number, repo, required=required), check=False, quiet=True)
     error = (res.stderr or "").strip()
     if res.returncode != 0:
         if error.startswith(_NO_CHECKS_REPORTED):

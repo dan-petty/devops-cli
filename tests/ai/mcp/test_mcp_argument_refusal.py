@@ -255,3 +255,13 @@ def test_fastmcp_k8s_security_stream_validation(mcp_dispatcher: DispatcherFake) 
         k8s_security_stream(tail=0)
 
     assert mcp_dispatcher.last.sub_args[:2] == ("k8s", "security-stream")
+
+
+async def test_mcp_refuses_host_qualified_repo_and_pr_list_over_limit(handler_runner) -> None:
+    """`gh_run_list` refuses a host-qualified `repo` and `pr_list` refuses `limit=500` (#8891)."""
+    repo_err, repo_reply = await call_tool("gh_run_list", {"repo": "evil.example.com/o/r"})
+    assert (repo_err, handler_runner.call_count) == (True, 0)
+    assert "repo" in repo_reply.lower() or "owner/repo" in repo_reply.lower()
+
+    limit_err, _ = await call_tool("pr_list", {"limit": 500})
+    assert (limit_err, handler_runner.call_count) == (True, 0)

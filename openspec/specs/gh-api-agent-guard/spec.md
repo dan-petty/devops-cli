@@ -61,3 +61,14 @@ The guard and `devops gh api` SHALL refuse `POST repos/{owner}/{repo}/actions/ru
 #### Scenario: Agent reviews a pending deployment or custom protection rule
 - **WHEN** an agent caller invokes `require_gh_api_access` or `devops gh api -X POST` with `repos/dan-petty/infra/actions/runs/241/pending_deployments`, `repos/dan-petty/infra/actions/runs/999999/pending_deployments`, or `repos/dan-petty/infra/actions/runs/241/deployment_protection_rule`
 - **THEN** the call raises `GitHubApiAccessRefusedError` (or exits 1) with `details["route_class"] == "deployment review"` and sends no request, while a person caller succeeds
+
+### Requirement: gh api refuses non-github.com hosts and --hostname
+`devops gh api` SHALL refuse `--hostname` and any URL endpoint whose host (`urllib.parse.urlsplit`) is not `api.github.com` with exit code 2 before `--dry-run` planning or external requests, while permitting `https://api.github.com/...` URLs and relative endpoints.
+
+#### Scenario: Disallowed host and --hostname exit 2 before requests
+- **WHEN** tests run `devops gh api --hostname example.com user` and `devops gh api https://evil.example.com/x`
+- **THEN** both exit 2 and start zero external processes
+
+#### Scenario: api.github.com URL exits 0 under dry-run
+- **WHEN** a test runs `devops gh api https://api.github.com/user --dry-run`
+- **THEN** it exits 0 and prints the planned request

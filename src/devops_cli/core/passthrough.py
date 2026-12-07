@@ -11,6 +11,9 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, Literal
+from urllib.parse import urlsplit
+
+import typer
 
 from devops_cli.config.constants import CONST_ROADMAP_CONSOLIDATE_MAX_LIMIT
 from devops_cli.config.defaults import (
@@ -23,6 +26,7 @@ from devops_cli.core.caller import is_agent_caller
 from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.github.rate_limiter import run_gh
+from devops_cli.github.repo_ref import is_repository_name
 from devops_cli.lang import ERRORS
 from devops_cli.openspec.tool import OpenSpecTool
 
@@ -1171,6 +1175,136 @@ REGISTRY: Final[dict[str, PassthroughEntry]] = {
         },
         page_rule=_LIMIT_PAGE_RULE,
     ),
+    "gh pr list": _gh_entry(
+        "devops gh pr list",
+        mode="read",
+        owned_options={
+            "--state": OwnedOption(flags=("-s", "--state"), description="Filter by PR state."),
+            "--limit": OwnedOption(flags=("-L", "--limit"), description="Maximum PRs to list."),
+            "--author": OwnedOption(flags=("-A", "--author"), description="Filter by author."),
+            "--assignee": OwnedOption(
+                flags=("-a", "--assignee"), description="Filter by assignee."
+            ),
+            "--label": OwnedOption(flags=("-l", "--label"), description="Filter by label."),
+            "--draft": OwnedOption(flags=("-d", "--draft"), description="Filter by draft state."),
+            "--app": OwnedOption(flags=("--app",), description="Filter by GitHub App author."),
+            "--search": OwnedOption(flags=("-S", "--search"), description="Search query."),
+            "--head": OwnedOption(flags=("-H", "--head"), description="Filter by head branch."),
+            "--base": OwnedOption(flags=("-B", "--base"), description="Filter by base branch."),
+            **_OUTPUT_OWNED,
+            **_REPO_OWNED,
+        },
+        mcp_allowlist={
+            "--state": McpOptionRule(arity=1, max_length=32, description="PR state."),
+            "--limit": McpOptionRule(
+                arity=1, max_value=DEFAULT_GH_REST_PER_PAGE, description="Max pull requests."
+            ),
+            "--author": McpOptionRule(arity=1, max_length=200, description="PR author login."),
+            "--assignee": McpOptionRule(arity=1, max_length=200, description="PR assignee login."),
+            "--label": McpOptionRule(arity=1, max_length=200, description="Label filter."),
+            "--draft": McpOptionRule(arity=0, max_value=1, description="Draft filter."),
+            "--app": McpOptionRule(arity=1, max_length=200, description="GitHub App slug."),
+            "--search": McpOptionRule(arity=1, max_length=512, description="Search query."),
+            "--head": McpOptionRule(arity=1, max_length=200, description="Head branch name."),
+            "--base": McpOptionRule(arity=1, max_length=200, description="Base branch name."),
+            **_OUTPUT_MCP,
+            **_REPO_MCP,
+        },
+        page_rule=_LIMIT_PAGE_RULE,
+    ),
+    "gh pr diff": _gh_entry(
+        "devops gh pr diff",
+        mode="read",
+        owned_options={
+            "--color": OwnedOption(flags=("--color",), description="Use color in diff output."),
+            "--name-only": OwnedOption(
+                flags=("--name-only",), description="Display only names of changed files."
+            ),
+            "--patch": OwnedOption(flags=("--patch",), description="Display diff in patch format."),
+            "--exclude": OwnedOption(
+                flags=("-e", "--exclude"), description="Exclude files matching glob patterns."
+            ),
+            **_REPO_OWNED,
+        },
+        refused_options={
+            **_READ_REFUSED_OPTIONS,
+            "--allow-escape-sequences": (
+                "Terminal escape sequences are refused in agent diff output."
+            ),
+        },
+        mcp_allowlist={
+            "--color": McpOptionRule(arity=1, max_length=32, description="Color mode."),
+            "--name-only": McpOptionRule(arity=0, max_value=1, description="Names only."),
+            "--patch": McpOptionRule(arity=0, max_value=1, description="Patch format."),
+            "--exclude": McpOptionRule(
+                arity=1, max_length=200, description="Exclude glob pattern."
+            ),
+            **_REPO_MCP,
+        },
+    ),
+    "gh pr checks": _gh_entry(
+        "devops gh pr checks",
+        mode="read",
+        owned_options={
+            "--required": OwnedOption(
+                flags=("--required",), description="Only show checks that are required."
+            ),
+            **_OUTPUT_OWNED,
+            **_REPO_OWNED,
+        },
+        refused_options={
+            **_READ_REFUSED_OPTIONS,
+            "--watch": "Use `devops pr monitor <number>` to wait for checks to finish.",
+            "--fail-fast": "Use `devops pr monitor <number>` to wait for checks to finish.",
+            "--interval": "Use `devops pr monitor <number>` to wait for checks to finish.",
+        },
+        mcp_allowlist={
+            "--required": McpOptionRule(arity=0, max_value=1, description="Only required checks."),
+            **_OUTPUT_MCP,
+            **_REPO_MCP,
+        },
+    ),
+    "gh issue list": _gh_entry(
+        "devops gh issue list",
+        mode="read",
+        owned_options={
+            "--state": OwnedOption(flags=("-s", "--state"), description="Filter by issue state."),
+            "--author": OwnedOption(flags=("-A", "--author"), description="Filter by author."),
+            "--assignee": OwnedOption(
+                flags=("-a", "--assignee"), description="Filter by assignee."
+            ),
+            "--mention": OwnedOption(flags=("--mention",), description="Filter by mentioned user."),
+            "--app": OwnedOption(flags=("--app",), description="Filter by GitHub App author."),
+            "--type": OwnedOption(flags=("--type",), description="Filter by issue type."),
+            "--milestone": OwnedOption(
+                flags=("-m", "--milestone"), description="Filter by milestone."
+            ),
+            "--label": OwnedOption(flags=("-l", "--label"), description="Filter by label."),
+            "--search": OwnedOption(flags=("-S", "--search"), description="Search query."),
+            "--limit": OwnedOption(flags=("-L", "--limit"), description="Maximum issues to list."),
+            **_OUTPUT_OWNED,
+            **_REPO_OWNED,
+        },
+        mcp_allowlist={
+            "--state": McpOptionRule(arity=1, max_length=32, description="Issue state."),
+            "--author": McpOptionRule(arity=1, max_length=200, description="Issue author login."),
+            "--assignee": McpOptionRule(
+                arity=1, max_length=200, description="Issue assignee login."
+            ),
+            "--mention": McpOptionRule(arity=1, max_length=200, description="Mentioned login."),
+            "--app": McpOptionRule(arity=1, max_length=200, description="GitHub App slug."),
+            "--type": McpOptionRule(arity=1, max_length=200, description="Issue type."),
+            "--milestone": McpOptionRule(arity=1, max_length=200, description="Milestone name."),
+            "--label": McpOptionRule(arity=1, max_length=200, description="Label filter."),
+            "--search": McpOptionRule(arity=1, max_length=512, description="Search query."),
+            "--limit": McpOptionRule(
+                arity=1, max_value=DEFAULT_GH_REST_PER_PAGE, description="Max issues."
+            ),
+            **_OUTPUT_MCP,
+            **_REPO_MCP,
+        },
+        page_rule=_LIMIT_PAGE_RULE,
+    ),
 }
 
 
@@ -1189,6 +1323,51 @@ def gh_output_flags(
     if template:
         flags.extend(["--template", template])
     return flags
+
+
+def validate_owner_repo(value: str) -> str:
+    """Validate that `value` is `OWNER/REPO` with no scheme or host (#8891)."""
+    owner = value.partition("/")[0]
+    if not is_repository_name(value) or "." in owner:
+        raise ValidationError(
+            "Target repository must be in OWNER/REPO format (no host or URL scheme).",
+            field="repo",
+        )
+    return value
+
+
+def owner_repo_option_callback(
+    _ctx: typer.Context | None,
+    _param: Any,
+    value: str | None,
+) -> str | None:
+    """Typer callback refusing host-qualified or URL `-R/--repo` values with exit 2 (#8891)."""
+    if value is None:
+        return None
+    try:
+        return validate_owner_repo(value)
+    except ValidationError as exc:
+        raise typer.BadParameter(str(exc), param_hint="'--repo' / '-R'") from exc
+
+
+def validate_gh_api_request(endpoint: str, extra_args: tuple[str, ...] | list[str]) -> None:
+    """Refuse `gh api --hostname` or URL endpoints targeting any host except `api.github.com` (#8891)."""
+    for arg in (endpoint, *extra_args):
+        if arg == "--hostname" or arg.startswith("--hostname="):
+            raise typer.BadParameter(
+                "Custom GitHub hosts via --hostname are refused.",
+                param_hint="'--hostname'",
+            )
+        split = urlsplit(arg.strip())
+        if split.scheme or split.netloc:
+            if (
+                split.scheme.lower() != "https"
+                or (split.hostname or "").lower() != "api.github.com"
+            ):
+                raise typer.BadParameter(
+                    "Only api.github.com endpoints are allowed.",
+                    param_hint="'endpoint'",
+                )
 
 
 def get_passthrough_entry(tool_path: str) -> PassthroughEntry:
@@ -1308,8 +1487,11 @@ __all__ = [
     "get_passthrough_entry",
     "gh_output_flags",
     "intake_run_context",
+    "owner_repo_option_callback",
     "record_duplicate_close",
     "record_intake_flagged_issue",
     "require_duplicate_close_slot",
     "require_passthrough_write_access",
+    "validate_gh_api_request",
+    "validate_owner_repo",
 ]

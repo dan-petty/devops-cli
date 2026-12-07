@@ -948,8 +948,13 @@ List repository issues with search, JSON, jq, and limit options.
 |---|---|---|---|---|
 | `repo` | `string` | No | - | Target repository |
 | `state` | `string` | No | `open` | Issue state: open, closed, all |
+| `author` | `string` | No | - | Filter by author login |
+| `assignee` | `string` | No | - | Filter by assignee login |
+| `mention` | `string` | No | - | Filter by mentioned user |
+| `app` | `string` | No | - | Filter by GitHub App author |
+| `issue_type` | `string` | No | - | Filter by issue type |
 | `milestone` | `string` | No | - | Filter by milestone |
-| `label` | `string` | No | - | Filter by label |
+| `label` | `array[string]` | No | - | Filter by label |
 | `search` | `string` | No | - | Search issues with query |
 | `json_fields` | `string` | No | - | Output JSON with the specified fields |
 | `jq_expr` | `string` | No | - | Filter JSON output using a jq expression |
@@ -1659,6 +1664,10 @@ Check remote CI quality gate status on a pull request.
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `number` | `integer` | Yes | - | Pull request number. |
+| `json_fields` | `string` | No | - | Output JSON with the specified fields (comma-separated). |
+| `jq_expr` | `string` | No | - | Filter JSON output using a jq expression. |
+| `template` | `string` | No | - | Format JSON output using a Go template. |
+| `required` | `boolean` | No | `False` | Only show checks that are required. |
 | `repo` | `string` | No | - | Target repository in OWNER/REPO format. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
@@ -1724,6 +1733,9 @@ View diff of a pull request.
 | `number` | `integer` | Yes | - | Pull request number. |
 | `repo` | `string` | No | - | Target repository in OWNER/REPO format. |
 | `color` | `string` | No | `auto` | Whether to colorize diff (always, never, auto). |
+| `name_only` | `boolean` | No | `False` | Display only names of changed files. |
+| `patch` | `boolean` | No | `False` | Display diff in patch format. |
+| `exclude` | `array[string]` | No | - | Exclude files matching glob patterns. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `pr_edit`
@@ -1757,11 +1769,17 @@ List pull requests with base targeting and review status.
 |---|---|---|---|---|
 | `state` | `string` | No | `open` | Filter by state (open, closed, merged, all). |
 | `limit` | `integer` | No | `30` | Maximum number of items to return or display. |
+| `author` | `string` | No | - | Filter pull requests by author login. |
+| `assignee` | `string` | No | - | Filter pull requests by assignee login. |
+| `label` | `array[string]` | No | - | Filter pull requests by label. |
+| `draft` | `boolean` | No | `False` | Filter by draft pull requests. |
+| `app` | `string` | No | - | Filter pull requests by GitHub App author. |
 | `search` | `string` | No | - | Filter pull requests with search query. |
 | `head` | `string` | No | - | Filter pull requests by head branch. |
 | `base` | `string` | No | - | Filter pull requests by base branch. |
 | `json_fields` | `string` | No | - | Output JSON with the specified fields (comma-separated). |
 | `jq_expr` | `string` | No | - | Filter JSON output using a jq expression. |
+| `template` | `string` | No | - | Format JSON output using a Go template. |
 | `repo` | `string` | No | - | Target repository in OWNER/REPO format. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 

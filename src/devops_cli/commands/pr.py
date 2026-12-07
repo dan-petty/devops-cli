@@ -33,6 +33,7 @@ from devops_cli.config.defaults import (
 from devops_cli.core import clock
 from devops_cli.core.binaries import check_binary
 from devops_cli.core.cli import new_typer
+from devops_cli.core.passthrough import owner_repo_option_callback
 from devops_cli.core.polling import poll
 from devops_cli.core.process import run_subprocess
 from devops_cli.dry_run import dry_run_class
@@ -267,8 +268,28 @@ def list_prs(
     ] = DEFAULT_PR_STATE,
     limit: Annotated[
         int,
-        typer.Option("--limit", "-n", help=HELP.options.limit),
+        typer.Option("--limit", "-L", min=1, help=HELP.options.limit),
     ] = DEFAULT_PR_LIMIT,
+    author: Annotated[
+        str | None,
+        typer.Option("--author", "-A", help="Filter pull requests by author login."),
+    ] = None,
+    assignee: Annotated[
+        str | None,
+        typer.Option("--assignee", "-a", help="Filter pull requests by assignee login."),
+    ] = None,
+    label: Annotated[
+        list[str] | None,
+        typer.Option("--label", "-l", help="Filter pull requests by label."),
+    ] = None,
+    draft: Annotated[
+        bool,
+        typer.Option("--draft", "-d", help="Filter by draft pull requests."),
+    ] = False,
+    app: Annotated[
+        str | None,
+        typer.Option("--app", help="Filter pull requests by GitHub App author."),
+    ] = None,
     search: Annotated[
         str | None,
         typer.Option("--search", "-S", help=HELP.pr.list_search),
@@ -289,9 +310,13 @@ def list_prs(
         str | None,
         typer.Option("--jq", "-q", help=HELP.pr.jq_filter),
     ] = None,
+    template: Annotated[
+        str | None,
+        typer.Option("--template", "-t", help="Format JSON output using a Go template."),
+    ] = None,
     repo: Annotated[
         str | None,
-        typer.Option("--repo", "-R", help=HELP.pr.target_repo),
+        typer.Option("--repo", "-R", help=HELP.pr.target_repo, callback=owner_repo_option_callback),
     ] = None,
     dry_run: Annotated[
         bool,
@@ -304,11 +329,17 @@ def list_prs(
             state,
             limit,
             repo,
+            author=author,
+            assignee=assignee,
+            label=label,
+            draft=draft,
+            app=app,
             search=search,
             head=head,
             base=base,
             json_fields=json_fields,
             jq_expr=jq_expr,
+            template=template,
         )
         render_request_plan("Planned requests for devops pr list:", plan)
         return
@@ -317,15 +348,21 @@ def list_prs(
         state,
         limit,
         repo,
+        author=author,
+        assignee=assignee,
+        label=label,
+        draft=draft,
+        app=app,
         search=search,
         head=head,
         base=base,
         json_fields=json_fields,
         jq_expr=jq_expr,
+        template=template,
     )
 
     res = run_gh(cmd, check=False)
-    raw_output = json_fields is not None or jq_expr is not None
+    raw_output = json_fields is not None or jq_expr is not None or template is not None
     if res.returncode != 0:
         if raw_output:
             if res.stderr:
@@ -476,7 +513,7 @@ def view_pr(
     ] = None,
     repo: Annotated[
         str | None,
-        typer.Option("--repo", "-R", help=HELP.pr.target_repo),
+        typer.Option("--repo", "-R", help=HELP.pr.target_repo, callback=owner_repo_option_callback),
     ] = None,
     dry_run: Annotated[
         bool,
@@ -527,7 +564,7 @@ def status_pr(
     ] = None,
     repo: Annotated[
         str | None,
-        typer.Option("--repo", "-R", help=HELP.pr.target_repo),
+        typer.Option("--repo", "-R", help=HELP.pr.target_repo, callback=owner_repo_option_callback),
     ] = None,
     dry_run: Annotated[
         bool,
@@ -559,9 +596,25 @@ def status_pr(
 @dry_run_class("request-plan")
 def pr_checks(
     number: Annotated[int, typer.Argument(help=HELP.pr.number)],
+    json_fields: Annotated[
+        str | None,
+        typer.Option("--json", help=HELP.pr.json_fields),
+    ] = None,
+    jq_expr: Annotated[
+        str | None,
+        typer.Option("--jq", "-q", help=HELP.pr.jq_filter),
+    ] = None,
+    template: Annotated[
+        str | None,
+        typer.Option("--template", "-t", help="Format JSON output using a Go template."),
+    ] = None,
+    required: Annotated[
+        bool,
+        typer.Option("--required", help="Only show checks that are required."),
+    ] = False,
     repo: Annotated[
         str | None,
-        typer.Option("--repo", "-R", help=HELP.pr.target_repo),
+        typer.Option("--repo", "-R", help=HELP.pr.target_repo, callback=owner_repo_option_callback),
     ] = None,
     dry_run: Annotated[
         bool,
@@ -570,13 +623,39 @@ def pr_checks(
 ) -> None:
     """Check remote CI quality gate status on a pull request."""
     if dry_run or is_dry_run():
-        plan = plan_pr_checks(number, repo)
+        plan = plan_pr_checks(
+            number,
+            repo,
+            json_fields=json_fields,
+            jq_expr=jq_expr,
+            template=template,
+            required=required,
+        )
         render_request_plan("Planned requests for devops pr checks:", plan)
         return
     _require_gh_cli()
+    if json_fields is not None or jq_expr is not None or template is not None:
+        from devops_cli.github.check_verdict import pr_checks_args
+
+        cmd = pr_checks_args(
+            number,
+            repo,
+            json_fields=json_fields,
+            jq_expr=jq_expr,
+            template=template,
+            required=required,
+        )
+        res = run_gh(cmd, check=False)
+        if res.returncode != 0:
+            if res.stderr:
+                _echo_masked(res.stderr, err=True)
+            raise typer.Exit(res.returncode)
+        if res.stdout:
+            _echo_masked(res.stdout)
+        return
     from devops_cli.github.check_verdict import read_pr_checks
 
-    verdict = read_pr_checks(number, repo, runner=run_gh)
+    verdict = read_pr_checks(number, repo, required=required, runner=run_gh)
     _render_check_verdict_table(number, verdict)
     if verdict.exit_code != 0:
         raise typer.Exit(verdict.exit_code)
@@ -594,7 +673,10 @@ def evidence_pr(
     attribution: Annotated[
         list[str] | None, typer.Option("--attribution", help=HELP.pr.evidence_attribution)
     ] = None,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help=HELP.pr.target_repo)] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help=HELP.pr.target_repo, callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """Write the check results of the head commit of a pull request as its one evidence comment.
@@ -881,7 +963,7 @@ def monitor_pr_command(
     ] = MonitorFormat.TABLE,
     repo: Annotated[
         str | None,
-        typer.Option("--repo", "-R", help=HELP.pr.target_repo),
+        typer.Option("--repo", "-R", help=HELP.pr.target_repo, callback=owner_repo_option_callback),
     ] = None,
     dry_run: Annotated[
         bool,
@@ -1050,7 +1132,7 @@ def edit_pr(
     ] = None,
     repo: Annotated[
         str | None,
-        typer.Option("--repo", "-R", help=HELP.pr.target_repo),
+        typer.Option("--repo", "-R", help=HELP.pr.target_repo, callback=owner_repo_option_callback),
     ] = None,
     milestone: Annotated[
         str | None,
@@ -1429,7 +1511,10 @@ def describe_pr(
     attribution: Annotated[
         list[str] | None, typer.Option("--attribution", help=HELP.pr.describe_attribution)
     ] = None,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help=HELP.pr.target_repo)] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help=HELP.pr.target_repo, callback=owner_repo_option_callback),
+    ] = None,
     output_format: Annotated[
         DescribeFormat,
         typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
@@ -1491,12 +1576,16 @@ def create_pr(
     ] = None,
     repo: Annotated[
         str | None,
-        typer.Option("--repo", "-R", help=HELP.pr.target_repo),
+        typer.Option("--repo", "-R", help=HELP.pr.target_repo, callback=owner_repo_option_callback),
     ] = None,
     head: Annotated[
         str | None,
         typer.Option("--head", "-H", help=HELP.pr.create_head),
     ] = None,
+    draft: Annotated[
+        bool,
+        typer.Option("--draft", "-d", help="Mark pull request as a draft (always enabled)."),
+    ] = False,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -1649,7 +1738,7 @@ def ready_pr(
     number: Annotated[int, typer.Argument(help=HELP.pr.number)],
     repo: Annotated[
         str | None,
-        typer.Option("--repo", "-R", help=HELP.pr.target_repo),
+        typer.Option("--repo", "-R", help=HELP.pr.target_repo, callback=owner_repo_option_callback),
     ] = None,
     monitor: Annotated[
         bool,
@@ -1720,12 +1809,24 @@ def diff_pr(
     number: Annotated[int, typer.Argument(help=HELP.pr.number)],
     repo: Annotated[
         str | None,
-        typer.Option("--repo", "-R", help=HELP.pr.target_repo),
+        typer.Option("--repo", "-R", help=HELP.pr.target_repo, callback=owner_repo_option_callback),
     ] = None,
     color: Annotated[
         str,
         typer.Option("--color", help="Whether to colorize diff (always, never, auto)."),
     ] = "auto",
+    name_only: Annotated[
+        bool,
+        typer.Option("--name-only", help="Display only names of changed files."),
+    ] = False,
+    patch: Annotated[
+        bool,
+        typer.Option("--patch", help="Display diff in patch format."),
+    ] = False,
+    exclude: Annotated[
+        list[str] | None,
+        typer.Option("--exclude", "-e", help="Exclude files matching glob patterns."),
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -1733,11 +1834,25 @@ def diff_pr(
 ) -> None:
     """View diff of a pull request."""
     if dry_run or is_dry_run():
-        plan = plan_pr_diff(number, color=color, repo=repo)
+        plan = plan_pr_diff(
+            number,
+            color=color,
+            repo=repo,
+            name_only=name_only,
+            patch=patch,
+            exclude=exclude,
+        )
         render_request_plan("Planned requests for devops pr diff:", plan)
         return
     _require_gh_cli()
-    cmd = pr_diff_args(number, color, repo)
+    cmd = pr_diff_args(
+        number,
+        color,
+        repo,
+        name_only=name_only,
+        patch=patch,
+        exclude=exclude,
+    )
     res = run_gh(cmd, check=False)
     if res.returncode != 0:
         from devops_cli.security.sanitizer import mask_secrets
@@ -1771,7 +1886,7 @@ def close_pr(
     ] = False,
     repo: Annotated[
         str | None,
-        typer.Option("--repo", "-R", help=HELP.pr.target_repo),
+        typer.Option("--repo", "-R", help=HELP.pr.target_repo, callback=owner_repo_option_callback),
     ] = None,
     dry_run: Annotated[
         bool,
@@ -1850,7 +1965,10 @@ def comment_pr(
     body_file: Annotated[
         str | None, typer.Option("--body-file", "-F", help=HELP.pr.comment_body_file)
     ] = None,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help=HELP.pr.target_repo)] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help=HELP.pr.target_repo, callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """Post a comment on a pull request."""
@@ -2001,7 +2119,7 @@ def check_readiness(
     ] = False,
     repo: Annotated[
         str | None,
-        typer.Option("--repo", "-R", help=HELP.pr.target_repo),
+        typer.Option("--repo", "-R", help=HELP.pr.target_repo, callback=owner_repo_option_callback),
     ] = None,
     dry_run: Annotated[
         bool,
@@ -2229,7 +2347,7 @@ def update_pr(
     ],
     repo: Annotated[
         str | None,
-        typer.Option("--repo", "-R", help=HELP.pr.target_repo),
+        typer.Option("--repo", "-R", help=HELP.pr.target_repo, callback=owner_repo_option_callback),
     ] = None,
     expected_head_sha: Annotated[
         str | None,
@@ -2448,7 +2566,10 @@ def hardening_report_cmd(
     fail_on_missing: Annotated[
         bool, typer.Option("--fail-on-missing", help=HELP.pr.hardening_report_fail_on_missing)
     ] = False,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help=HELP.pr.target_repo)] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help=HELP.pr.target_repo, callback=owner_repo_option_callback),
+    ] = None,
     limit: Annotated[
         int, typer.Option("--limit", "-n", min=1, help="Maximum number of merged PRs to inspect")
     ] = 100,
@@ -2501,7 +2622,10 @@ app.add_typer(threads_app, name="threads")
 @dry_run_class("request-plan")
 def list_threads(
     number: Annotated[int, typer.Argument(help=HELP.pr.number)],
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help=HELP.pr.target_repo)] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help=HELP.pr.target_repo, callback=owner_repo_option_callback),
+    ] = None,
     unresolved_only: Annotated[
         bool,
         typer.Option("--unresolved-only", "-u", help=HELP.pr.unresolved_only),
@@ -2671,7 +2795,10 @@ def resolve_all_threads_cmd(
         bool,
         typer.Option("--only-replied/--all", help=HELP.pr.threads_only_replied),
     ] = True,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help=HELP.pr.target_repo)] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help=HELP.pr.target_repo, callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),

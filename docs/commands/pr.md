@@ -19,12 +19,18 @@ devops pr list [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--state`, `-s` | `string` | `open` | Filter by state (open, closed, merged, all). |
-| `--limit`, `-n` | `integer` | `30` | Maximum number of items to return or display. |
+| `--limit`, `-L` | `integer` | `30` | Maximum number of items to return or display. |
+| `--author`, `-A` | `string` | - | Filter pull requests by author login. |
+| `--assignee`, `-a` | `string` | - | Filter pull requests by assignee login. |
+| `--label`, `-l` | `string` | - | Filter pull requests by label. |
+| `--draft`, `-d` | `boolean` | - | Filter by draft pull requests. |
+| `--app` | `string` | - | Filter pull requests by GitHub App author. |
 | `--search`, `-S` | `string` | - | Filter pull requests with search query. |
 | `--head`, `-H` | `string` | - | Filter pull requests by head branch. |
 | `--base`, `-B` | `string` | - | Filter pull requests by base branch. |
 | `--json` | `string` | - | Output JSON with the specified fields (comma-separated). |
 | `--jq`, `-q` | `string` | - | Filter JSON output using a jq expression. |
+| `--template`, `-t` | `string` | - | Format JSON output using a Go template. |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -93,6 +99,10 @@ devops pr checks [OPTIONS] <number>
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
+| `--json` | `string` | - | Output JSON with the specified fields (comma-separated). |
+| `--jq`, `-q` | `string` | - | Filter JSON output using a jq expression. |
+| `--template`, `-t` | `string` | - | Format JSON output using a Go template. |
+| `--required` | `boolean` | - | Only show checks that are required. |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -244,6 +254,7 @@ devops pr create [OPTIONS]
 | `--base`, `-B` | `string` | - | Base branch of the pull request; the repository's default branch when omitted. |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--head`, `-H` | `string` | - | Branch that holds the commits of the pull request; the branch of the checkout when omitted. Give it with --repo to open a pull request in another repository. |
+| `--draft`, `-d` | `boolean` | - | Mark pull request as a draft (always enabled). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -302,6 +313,9 @@ devops pr diff [OPTIONS] <number>
 |---|---|---|---|
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--color` | `string` | `auto` | Whether to colorize diff (always, never, auto). |
+| `--name-only` | `boolean` | - | Display only names of changed files. |
+| `--patch` | `boolean` | - | Display diff in patch format. |
+| `--exclude`, `-e` | `string` | - | Exclude files matching glob patterns. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---

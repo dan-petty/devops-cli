@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from devops_cli.config.constants import (
     CONST_GH_CLI,
     CONST_PR_EVIDENCE_MARKER,
@@ -21,16 +23,34 @@ from devops_cli.roadmap.stores.github_store import label_args, repository_file_a
 from devops_cli.roadmap.title_labels import requested_labels
 
 
+def _extend_repeated_flag(cmd: list[str], flag: str, values: Sequence[str] | str | None) -> None:
+    """Append repeated `flag` pairs when given a string or sequence."""
+    if not values:
+        return
+    if isinstance(values, str):
+        cmd.extend([flag, values])
+        return
+    for item in values:
+        if item:
+            cmd.extend([flag, item])
+
+
 def pr_list_args(
     state: str,
     limit: int,
     repo: str | None = None,
     *,
+    author: str | None = None,
+    assignee: str | None = None,
+    label: Sequence[str] | str | None = None,
+    draft: bool = False,
+    app: str | None = None,
     search: str | None = None,
     head: str | None = None,
     base: str | None = None,
     json_fields: str | None = None,
     jq_expr: str | None = None,
+    template: str | None = None,
 ) -> list[str]:
     """CLI arguments for gh pr list."""
     fields = json_fields or "number,title,state,headRefName,baseRefName,author,updatedAt,url"
@@ -45,16 +65,22 @@ def pr_list_args(
         "--json",
         fields,
     ]
-    if jq_expr:
-        cmd.extend(["--jq", jq_expr])
-    if search:
-        cmd.extend(["--search", search])
-    if head:
-        cmd.extend(["--head", head])
-    if base:
-        cmd.extend(["--base", base])
-    if repo:
-        cmd.extend(["--repo", repo])
+    _extend_repeated_flag(cmd, "--label", label)
+    if draft:
+        cmd.append("--draft")
+    for flag, value in (
+        ("--author", author),
+        ("--assignee", assignee),
+        ("--app", app),
+        ("--jq", jq_expr),
+        ("--template", template),
+        ("--search", search),
+        ("--head", head),
+        ("--base", base),
+        ("--repo", repo),
+    ):
+        if value:
+            cmd.extend([flag, value])
     return cmd
 
 
@@ -63,11 +89,17 @@ def plan_pr_list(
     limit: int,
     repo: str | None = None,
     *,
+    author: str | None = None,
+    assignee: str | None = None,
+    label: Sequence[str] | str | None = None,
+    draft: bool = False,
+    app: str | None = None,
     search: str | None = None,
     head: str | None = None,
     base: str | None = None,
     json_fields: str | None = None,
     jq_expr: str | None = None,
+    template: str | None = None,
 ) -> list[PlannedRequest]:
     """Generate planned requests for devops pr list."""
     target_repo = repo or ":owner/:repo"
@@ -80,11 +112,17 @@ def plan_pr_list(
                     state,
                     limit,
                     repo,
+                    author=author,
+                    assignee=assignee,
+                    label=label,
+                    draft=draft,
+                    app=app,
                     search=search,
                     head=head,
                     base=base,
                     json_fields=json_fields,
                     jq_expr=jq_expr,
+                    template=template,
                 )
             ),
         )
@@ -176,6 +214,11 @@ def plan_pr_status(
 def plan_pr_checks(
     number: int | str,
     repo: str | None = None,
+    *,
+    json_fields: str | None = None,
+    jq_expr: str | None = None,
+    template: str | None = None,
+    required: bool = False,
 ) -> list[PlannedRequest]:
     """Generate planned requests for devops pr checks."""
     target_repo = repo or ":owner/:repo"
@@ -183,7 +226,16 @@ def plan_pr_checks(
         PlannedRequest(
             method="GET",
             target=f"repos/{target_repo}/pulls/{number}/checks",
-            argv=tuple(pr_checks_args(number, repo)),
+            argv=tuple(
+                pr_checks_args(
+                    number,
+                    repo,
+                    json_fields=json_fields,
+                    jq_expr=jq_expr,
+                    template=template,
+                    required=required,
+                )
+            ),
         )
     ]
 
@@ -343,9 +395,22 @@ def pr_diff_args(
     number: int | str,
     color: str = "auto",
     repo: str | None = None,
+    *,
+    name_only: bool = False,
+    patch: bool = False,
+    exclude: Sequence[str] | str | None = None,
 ) -> list[str]:
     """CLI arguments for gh pr diff."""
-    cmd = [CONST_GH_CLI, "pr", "diff", str(number), "--color", color]
+    cmd = [CONST_GH_CLI, "pr", "diff", str(number)]
+    if name_only:
+        cmd.append("--name-only")
+    if patch:
+        cmd.append("--patch")
+    _extend_repeated_flag(cmd, "--exclude", exclude)
+    if color != "auto":
+        cmd.extend(["--color", color])
+    elif not name_only and not patch and not exclude:
+        cmd.extend(["--color", color])
     if repo:
         cmd.extend(["--repo", repo])
     return cmd
@@ -355,6 +420,10 @@ def plan_pr_diff(
     number: int | str,
     color: str = "auto",
     repo: str | None = None,
+    *,
+    name_only: bool = False,
+    patch: bool = False,
+    exclude: Sequence[str] | str | None = None,
 ) -> list[PlannedRequest]:
     """Generate planned requests for devops pr diff."""
     target_repo = repo or ":owner/:repo"
@@ -362,7 +431,16 @@ def plan_pr_diff(
         PlannedRequest(
             method="GET",
             target=f"repos/{target_repo}/pulls/{number}",
-            argv=tuple(pr_diff_args(number, color, repo)),
+            argv=tuple(
+                pr_diff_args(
+                    number,
+                    color,
+                    repo,
+                    name_only=name_only,
+                    patch=patch,
+                    exclude=exclude,
+                )
+            ),
         )
     ]
 
