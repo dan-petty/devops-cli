@@ -289,8 +289,9 @@ spec:
         (variables.stage ||
         !("app.kubernetes.io/component" in object.spec.template.metadata.labels) ||
         (object.spec.template.metadata.labels["app.kubernetes.io/component"] != "project-review" &&
-        object.spec.template.metadata.labels["app.kubernetes.io/component"] != "grade-check"))))
-      message: The pod label app.kubernetes.io/name must be devops-cli-job, or devops-cli-planner-run for a planner run Job with no component label, and the pod label app.kubernetes.io/component is roadmap-stage on the pod of a stage Job and on no other pod, and is never project-review or grade-check.
+        object.spec.template.metadata.labels["app.kubernetes.io/component"] != "grade-check" &&
+        object.spec.template.metadata.labels["app.kubernetes.io/component"] != "roadmap-usage-errors"))))
+      message: The pod label app.kubernetes.io/name must be devops-cli-job, or devops-cli-planner-run for a planner run Job with no component label, and the pod label app.kubernetes.io/component is roadmap-stage on the pod of a stage Job and on no other pod, and is never project-review, grade-check, or roadmap-usage-errors.
       reason: Forbidden
     # `argo-workflow-egress` allows pods with `workflows.argoproj.io/workflow` to reach TCP 6443
     # and namespace `object-store` (#7364, #7412), so no Service Job pod may carry that key.

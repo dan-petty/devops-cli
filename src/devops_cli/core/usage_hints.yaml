@@ -158,6 +158,19 @@ hints:
     reason: by_design
     hint: "Use `devops pr monitor <number>` with `--interval` to wait for checks to finish."
 
+  - command_path: ""
+    typed: ci
+    reason: by_design
+    hint: "The top-level ci command was removed (#8578); use make lint, make test, or `devops pr checks <number>`."
+  - command_path: pr
+    typed: wait
+    reason: by_design
+    hint: "Use `devops pr monitor <number>` to wait for checks to finish."
+  - command_path: gh pr
+    typed: wait
+    reason: by_design
+    hint: "Use `devops pr monitor <number>` to wait for checks to finish."
+
   - command_path: cloudflare
     typed: service-status
     reason: other_name

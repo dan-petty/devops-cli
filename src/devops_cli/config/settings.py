@@ -225,6 +225,7 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_STAGE_STEP_TOKENS,
     DEFAULT_ROADMAP_STAGE_TIME_BUDGET_SECONDS,
     DEFAULT_ROADMAP_STALL_HOURS,
+    DEFAULT_ROADMAP_USAGE_ERRORS_MODE,
     DEFAULT_ROADMAP_VERDICT_PARTIAL_SCORE,
     DEFAULT_RUNS_DATA_DIR,
     DEFAULT_SAMPLES_DATA_DIR,
@@ -2368,6 +2369,21 @@ class RoadmapDocsAuditConfig(BaseModel):
     )
 
 
+class RoadmapUsageErrorsConfig(BaseModel):
+    """What the scheduled step `usage-errors` does (#8887)."""
+
+    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+
+    mode: Annotated[RowMode, Variable()] = Field(
+        description=(
+            "Mode of `devops roadmap step usage-errors` (`off`, `plan`, or `on`). "
+            "`off` sends no request; `plan` ranks Loki usage errors without writing; "
+            "`on` reconciles finding issues when `--confirm` is passed"
+        ),
+        default=DEFAULT_ROADMAP_USAGE_ERRORS_MODE,
+    )
+
+
 class RoadmapFindingIssuesConfig(BaseModel):
     """Hard per-repository caps for `devops roadmap finding-issues` (ADR 0048, #8890)."""
 
@@ -2556,6 +2572,7 @@ class RoadmapConfig(BaseModel):
     open: RoadmapOpenConfig = Field(default_factory=RoadmapOpenConfig)
     pages_health: RoadmapPagesHealthConfig = Field(default_factory=RoadmapPagesHealthConfig)
     docs_audit: RoadmapDocsAuditConfig = Field(default_factory=RoadmapDocsAuditConfig)
+    usage_errors: RoadmapUsageErrorsConfig = Field(default_factory=RoadmapUsageErrorsConfig)
     finding_issues: RoadmapFindingIssuesConfig = Field(default_factory=RoadmapFindingIssuesConfig)
     grade_check: RoadmapGradeCheckConfig = Field(default_factory=RoadmapGradeCheckConfig)
     premise: RoadmapPremiseConfig = Field(default_factory=RoadmapPremiseConfig)

@@ -980,6 +980,23 @@ devops roadmap step review [OPTIONS]
 | `--confirm` | `boolean` | - | Write the verdict and take its next action in a runner Job, in the mode on of roadmap.review.mode. Without it, the step prints the verdict and writes nothing. |
 | `--dry-run` | `boolean` | - | Make no network request and change nothing. |
 
+### `devops roadmap step usage-errors`
+
+**Reconcile ranked CLI usage-error proposals from Loki into finding issues (#8887).**
+
+```bash
+devops roadmap step usage-errors [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--loki-url` | `string` | - | Override the Loki base URL used to query CLI usage-error records. |
+| `--confirm` | `boolean` | - | Reconcile finding issues when roadmap.usage_errors.mode is on. Without it, the step prints its plan and writes nothing. |
+| `--dry-run` | `boolean` | - | Make no network request and write nothing. |
+
 ### `devops roadmap step watch`
 
 **Read the state and the checks of a pull request once and print the verdict (#5021).**

@@ -53,6 +53,7 @@ resources:
 - networkpolicy-openrouter-reconcile.yaml
 - networkpolicy-research.yaml
 - networkpolicy-grade-check.yaml
+- networkpolicy-roadmap-usage-errors.yaml
 - workflowtemplate-rag-ingest.yaml
 - cronworkflow-rag-ingest.yaml
 - workflowtemplate-infra-drift.yaml
@@ -64,6 +65,8 @@ resources:
 - workflowtemplate-roadmap-docs.yaml
 - cronworkflow-roadmap-pages-health.yaml
 - cronworkflow-roadmap-docs-audit.yaml
+- workflowtemplate-roadmap-usage-errors.yaml
+- cronworkflow-roadmap-usage-errors.yaml
 - workflowtemplate-roadmap-brain.yaml
 - cronworkflow-brain-daily.yaml
 - workflowtemplate-grade-check.yaml

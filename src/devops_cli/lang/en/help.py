@@ -1800,6 +1800,14 @@ class RoadmapCommandHelp:
     step_docs_audit: str = "Audit repository documentation links, lint, style, stale pages, and undocumented code (#5155)."
     step_docs_audit_confirm: str = "Reconcile finding issues when roadmap.docs_audit.mode is on. Without it, the step prints its plan and writes nothing."
     step_docs_audit_dry_run: str = "Make no request, clone nothing, and write nothing."
+    step_usage_errors: str = (
+        "Reconcile ranked CLI usage-error proposals from Loki into finding issues (#8887)."
+    )
+    step_usage_errors_loki_url: str = (
+        "Override the Loki base URL used to query CLI usage-error records."
+    )
+    step_usage_errors_confirm: str = "Reconcile finding issues when roadmap.usage_errors.mode is on. Without it, the step prints its plan and writes nothing."
+    step_usage_errors_dry_run: str = "Make no network request and write nothing."
     step_grade_check: str = "Evaluate daily held grades and manage one issue per workflow (#5173)."
     step_grade_check_all: str = "Run grade-check for each repository listed in service.repos."
     step_grade_check_loki_url: str = "Override the Loki base URL used to query job result lines."
