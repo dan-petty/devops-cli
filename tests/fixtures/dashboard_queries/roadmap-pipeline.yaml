@@ -133,3 +133,138 @@ tests:
         exp_samples:
           - labels: '{}'
             value: 0.75
+
+
+# The two groups below hold the recorded SLO series of the two pipeline SLOs (#5918). Each one
+# gives its error budget the value 0.25 and its ratios powers of 2, so the expected values are
+# exact. The 1-hour series of the first group holds NaN for the hours that a row had no run, as
+# the rule records 0/0. The `[28d:1h]` subquery stays under the 10,000 samples that promtool loads.
+
+
+  - name: "rounds: the worst row of the selected repositories sets the tiles and charts"
+    shape: snapshot_gauge
+    interval: 1h
+    input_series:
+      - series: 'slo:sli_error:ratio_rate1h{service="roadmap-service", slo="rounds", repo="dan-petty/devops-cli", row="implement"}'
+        values: "0.0625x672"
+      - series: 'slo:sli_error:ratio_rate6h{service="roadmap-service", slo="rounds", repo="dan-petty/devops-cli", row="implement"}'
+        values: "0.03125x672"
+      - series: 'slo:sli_error:ratio_rate1h{service="roadmap-service", slo="rounds", repo="dan-petty/devops-cli", row="refine"}'
+        values: "NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN 0.125x504"
+      - series: 'slo:sli_error:ratio_rate6h{service="roadmap-service", slo="rounds", repo="dan-petty/devops-cli", row="refine"}'
+        values: "NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN 0.0625x504"
+      - series: 'slo:sli_error:ratio_rate1h{service="roadmap-service", slo="rounds", repo="other/repo", row="implement"}'
+        values: "0.5x672"
+      - series: 'slo:sli_error:ratio_rate6h{service="roadmap-service", slo="rounds", repo="other/repo", row="implement"}'
+        values: "0.5x672"
+      - series: 'slo:error_budget:ratio{service="roadmap-service", slo="rounds"}'
+        values: "0.25x672"
+    promql_expr_test:
+      - panel: "Rounds SLI: runs that end well"
+        ref_id: A
+        variables: { repo: dan-petty/devops-cli }
+        expr: '1 - max(avg_over_time((slo:sli_error:ratio_rate1h{service="roadmap-service", slo="rounds", repo=~"$repo"} == slo:sli_error:ratio_rate1h{service="roadmap-service", slo="rounds", repo=~"$repo"})[28d:1h]))'
+        eval_time: 28d
+        exp_samples:
+          - labels: '{}'
+            value: 0.875
+      - panel: "Rounds error budget: left over 28 days"
+        ref_id: A
+        variables: { repo: dan-petty/devops-cli }
+        expr: '1 - max(avg_over_time((slo:sli_error:ratio_rate1h{service="roadmap-service", slo="rounds", repo=~"$repo"} == slo:sli_error:ratio_rate1h{service="roadmap-service", slo="rounds", repo=~"$repo"})[28d:1h])) / max(slo:error_budget:ratio{service="roadmap-service", slo="rounds"})'
+        eval_time: 28d
+        exp_samples:
+          - labels: '{}'
+            value: 0.5
+      - panel: "Rounds burn rate: last hour"
+        ref_id: A
+        variables: { repo: dan-petty/devops-cli }
+        expr: 'max(slo:sli_error:ratio_rate1h{service="roadmap-service", slo="rounds", repo=~"$repo"} == slo:sli_error:ratio_rate1h{service="roadmap-service", slo="rounds", repo=~"$repo"}) / max(slo:error_budget:ratio{service="roadmap-service", slo="rounds"})'
+        eval_time: 28d
+        exp_samples:
+          - labels: '{}'
+            value: 0.5
+      - panel: "Rounds burn rate: 1 h and 6 h windows"
+        ref_id: A
+        variables: { repo: dan-petty/devops-cli }
+        expr: 'max(slo:sli_error:ratio_rate1h{service="roadmap-service", slo="rounds", repo=~"$repo"} == slo:sli_error:ratio_rate1h{service="roadmap-service", slo="rounds", repo=~"$repo"}) / max(slo:error_budget:ratio{service="roadmap-service", slo="rounds"})'
+        eval_time: 28d
+        exp_samples:
+          - labels: '{}'
+            value: 0.5
+      - panel: "Rounds burn rate: 1 h and 6 h windows"
+        ref_id: B
+        variables: { repo: dan-petty/devops-cli }
+        expr: 'max(slo:sli_error:ratio_rate6h{service="roadmap-service", slo="rounds", repo=~"$repo"} == slo:sli_error:ratio_rate6h{service="roadmap-service", slo="rounds", repo=~"$repo"}) / max(slo:error_budget:ratio{service="roadmap-service", slo="rounds"})'
+        eval_time: 28d
+        exp_samples:
+          - labels: '{}'
+            value: 0.25
+      - panel: "Rounds error budget: left over the rolling 28 days"
+        ref_id: A
+        variables: { repo: dan-petty/devops-cli }
+        expr: '1 - max(avg_over_time((slo:sli_error:ratio_rate1h{service="roadmap-service", slo="rounds", repo=~"$repo"} == slo:sli_error:ratio_rate1h{service="roadmap-service", slo="rounds", repo=~"$repo"})[28d:1h])) / max(slo:error_budget:ratio{service="roadmap-service", slo="rounds"})'
+        eval_time: 28d
+        exp_samples:
+          - labels: '{}'
+            value: 0.5
+
+  - name: "runner Jobs: the tiles and charts read the series of the one runner Jobs SLO"
+    shape: snapshot_gauge
+    interval: 1h
+    input_series:
+      - series: 'slo:sli_error:ratio_rate1h{service="runner-jobs", slo="duration"}'
+        values: "0.0625x672"
+      - series: 'slo:sli_error:ratio_rate6h{service="runner-jobs", slo="duration"}'
+        values: "0.03125x672"
+      - series: 'slo:error_budget:ratio{service="runner-jobs", slo="duration"}'
+        values: "0.25x672"
+    promql_expr_test:
+      - panel: "Runner Jobs SLI: Jobs that end in time"
+        ref_id: A
+        variables: {}
+        expr: '1 - max(avg_over_time((slo:sli_error:ratio_rate1h{service="runner-jobs", slo="duration"} == slo:sli_error:ratio_rate1h{service="runner-jobs", slo="duration"})[28d:1h]))'
+        eval_time: 28d
+        exp_samples:
+          - labels: '{}'
+            value: 0.9375
+      - panel: "Runner Jobs error budget: left over 28 days"
+        ref_id: A
+        variables: {}
+        expr: '1 - max(avg_over_time((slo:sli_error:ratio_rate1h{service="runner-jobs", slo="duration"} == slo:sli_error:ratio_rate1h{service="runner-jobs", slo="duration"})[28d:1h])) / max(slo:error_budget:ratio{service="runner-jobs", slo="duration"})'
+        eval_time: 28d
+        exp_samples:
+          - labels: '{}'
+            value: 0.75
+      - panel: "Runner Jobs burn rate: last hour"
+        ref_id: A
+        variables: {}
+        expr: 'max(slo:sli_error:ratio_rate1h{service="runner-jobs", slo="duration"} == slo:sli_error:ratio_rate1h{service="runner-jobs", slo="duration"}) / max(slo:error_budget:ratio{service="runner-jobs", slo="duration"})'
+        eval_time: 28d
+        exp_samples:
+          - labels: '{}'
+            value: 0.25
+      - panel: "Runner Jobs burn rate: 1 h and 6 h windows"
+        ref_id: A
+        variables: {}
+        expr: 'max(slo:sli_error:ratio_rate1h{service="runner-jobs", slo="duration"} == slo:sli_error:ratio_rate1h{service="runner-jobs", slo="duration"}) / max(slo:error_budget:ratio{service="runner-jobs", slo="duration"})'
+        eval_time: 28d
+        exp_samples:
+          - labels: '{}'
+            value: 0.25
+      - panel: "Runner Jobs burn rate: 1 h and 6 h windows"
+        ref_id: B
+        variables: {}
+        expr: 'max(slo:sli_error:ratio_rate6h{service="runner-jobs", slo="duration"} == slo:sli_error:ratio_rate6h{service="runner-jobs", slo="duration"}) / max(slo:error_budget:ratio{service="runner-jobs", slo="duration"})'
+        eval_time: 28d
+        exp_samples:
+          - labels: '{}'
+            value: 0.125
+      - panel: "Runner Jobs error budget: left over the rolling 28 days"
+        ref_id: A
+        variables: {}
+        expr: '1 - max(avg_over_time((slo:sli_error:ratio_rate1h{service="runner-jobs", slo="duration"} == slo:sli_error:ratio_rate1h{service="runner-jobs", slo="duration"})[28d:1h])) / max(slo:error_budget:ratio{service="runner-jobs", slo="duration"})'
+        eval_time: 28d
+        exp_samples:
+          - labels: '{}'
+            value: 0.75
