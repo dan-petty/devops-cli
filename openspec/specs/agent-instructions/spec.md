@@ -129,7 +129,7 @@ A test SHALL compare the rule titles of the template, rendered for devops-cli, w
 - **THEN** the output holds each of the six texts
 
 ### Requirement: Agent instructions allow routine label, milestone, duplicate, and evaluation-verdict tasks
-`AGENTS.md` and the routed instructions SHALL limit person-only constraints to merging pull requests (with Renovate exceptions), seeing a secret value, work on hardware, lowering security or quality thresholds, release steps and edits of `config.yaml`, and SHALL NOT reserve managing issue or pull request labels, planning milestones, closing duplicates, or running evaluation verdicts via `devops review verify` solely for a person.
+`AGENTS.md` and the routed instructions SHALL limit person-only constraints to merging pull requests (with Renovate exceptions), seeing a secret value, work on hardware, lowering security or quality thresholds, release steps and editing the user `config.yaml`, and SHALL NOT reserve managing labels, planning milestones, closing duplicates, or running evaluation verdicts solely for a person.
 
 #### Scenario: Retired person-only phrases stay out of AGENTS.md and routed guides
 - **WHEN** the agent instruction invariant check inspects `AGENTS.md`, `CONTRIBUTING.md`, `docs/SDLC.md`, `docs/ROUTINE_TASKS.md`, `docs/SELF_IMPROVEMENT.md`, and the knowledge base task guides

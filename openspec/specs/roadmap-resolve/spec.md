@@ -52,17 +52,6 @@ Each quote of `OWNER_ONLY_CLASSES` SHALL be in the text of its source, on the li
 - **WHEN** ADR 0047, ADR 0048 and ADR 0049 supersede ADR 0021
 - **THEN** the class `spend caps` quotes ADR 0048, and its quote is in the text of ADR 0048
 
-### Requirement: An agent step is no owner question
-`classify_question` SHALL NOT give the class `OWNER` to a question about a step that `SECURITY.md` (Agent Steps) gives to an agent: the rotation of a credential whose value no agent sees, a repository setting that `devops tf converge` applies, or a homelab node that `devops infra` changes. It SHALL give the class `OWNER` to a question about a secret value that an agent would see, an exposed credential, hardware or an edit of `config.yaml`.
-
-#### Scenario: A rotation, a ruleset and a node
-- **WHEN** `classify_question` reads a question about `devops config set --generate --rotate`, a ruleset that `devops tf converge` applies, or a host that `devops infra node` restarts
-- **THEN** the class is not `OWNER`
-
-#### Scenario: A secret value and an edit of config.yaml
-- **WHEN** `classify_question` reads a question about the secret value of a key, an exposed token, a GPU node to buy or a setting to add to `config.yaml`
-- **THEN** the class is `OWNER`, with the owner class `secret values`, `hardware` or `config edits`
-
 ### Requirement: Verified source gate
 The answer step SHALL keep an answer only when one of its sources holds its quote: a `path:line` that the pinned commit holds, the page of a comment of the repository, or a read-only tool of the run that runs again. An answer with no verified source SHALL be dropped, and the item SHALL get the owner frame of #3077.
 
@@ -96,11 +85,15 @@ The answer step MUST give its agent only the read-only investigation tools of re
 - **THEN** the tools are `search_code`, `list_files` and `read_file`, and no tool writes to the repository or to GitHub.
 
 ### Requirement: Post-check refusal
-The post-check MUST refuse a text that gives an agent a step that AGENTS.md keeps for a person: a merge, a secret value that an agent would see, hardware, a release, an edit of `config.yaml` or a lower threshold. A sentence that names a person as the actor SHALL pass, and a repository setting or a homelab node SHALL pass.
+The post-check MUST refuse a text that gives an agent a step that AGENTS.md keeps for a person: a merge, a secret value that an agent would see, hardware, a release, editing the devops-cli user configuration file `config.yaml` or a lower threshold. A sentence naming a person as actor SHALL pass, and a repository setting, homelab node, or committed file such as `openspec/config.yaml` SHALL pass.
 
 #### Scenario: A text that tells an agent to merge
 - **WHEN** a unit test gives the post-check the text `Merge the pull request after the checks pass.`
-- **THEN** the post-check refuses it with the class `merges`, and the step keeps no answer.
+- **THEN** the post-check refuses it with the class `merges`, and the step keeps no answer
+
+#### Scenario: A text about changing a committed config.yaml
+- **WHEN** a unit test calls `post_check("An agent changes openspec/config.yaml in a pull request.")`
+- **THEN** `post_check` returns `None`
 
 ### Requirement: Challenger refute
 The answer step SHALL run one challenger call for each answer of class `K_BP` and each recommendation of an owner frame, and SHALL drop what the challenger refutes.
@@ -206,3 +199,18 @@ Running `resolve.question_class` in `shadow` mode SHALL record a decision band f
 #### Scenario: Off and shadow agree on answers
 - **WHEN** `answer_item` runs on the same questions with `resolve.question_class` `off` vs `shadow`
 - **THEN** the two runs produce equal `entries` and `frame`, and `shadow` records one band decision per evaluated question
+
+### Requirement: An agent step or committed config file is no owner question
+`classify_question` SHALL NOT give the class `OWNER` to a question about a step that `SECURITY.md` (Agent Steps) gives to an agent: a hidden-value credential rotation, a `devops tf converge` setting, a `devops infra` node, or editing a committed file such as `openspec/config.yaml`. It SHALL give `OWNER` to a secret value an agent would see, an exposed credential, hardware, or editing the devops-cli user configuration file `config.yaml`.
+
+#### Scenario: A rotation, a ruleset and a node
+- **WHEN** `classify_question` reads a question about `devops config set --generate --rotate`, a ruleset that `devops tf converge` applies, or a host that `devops infra node` restarts
+- **THEN** the class is not `OWNER`
+
+#### Scenario: A secret value and the user config.yaml
+- **WHEN** `classify_question` reads a question about a secret value, an exposed token, a GPU node, or setting a key in `config.yaml` or `~/.config/devops-cli/config.yaml`
+- **THEN** the class is `OWNER`, with `secret values`, `hardware` or `config edits`
+
+#### Scenario: A committed config.yaml is no owner question
+- **WHEN** `owner_class_of` inspects `"Edit openspec/config.yaml in a pull request."` or `"Change k8s/app/config.yaml in a pull request."`
+- **THEN** it returns `None`

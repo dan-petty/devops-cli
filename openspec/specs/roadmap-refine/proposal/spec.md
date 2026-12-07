@@ -248,7 +248,7 @@ The refine reply prompt `src/devops_cli/ai/tasks/roadmap_refine_reply.md` SHALL 
 - **THEN** `validate_proposal` returns no open question, adds one criterion named `Pending a person after the merge`, `check_ready` returns true, and `next_step_of` returns `ready`
 
 ### Requirement: Pre-build person questions still wait
-`validate_proposal` MUST keep a `person` question open when its answer changes the pre-build plan, including a secret value, hardware or an edit of `config.yaml`, also when the question mentions merging.
+`validate_proposal` MUST keep a `person` question open when its answer changes the pre-build plan, including a secret value, hardware or an edit of the devops-cli user configuration file `config.yaml`, also when the question mentions merging.
 
 #### Scenario: Pre-build person questions hold the item
 - **WHEN** a proposal asks "Which value does the owner type for the deploy key?", "Which config.yaml setting enables the merge?", and "Which disk does the owner put in the node before the deploy?" as `person` questions
