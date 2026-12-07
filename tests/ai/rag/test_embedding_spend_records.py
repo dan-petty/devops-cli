@@ -109,12 +109,18 @@ def test_a_hosted_gateway_embedding_is_priced_at_the_deployment_model_that_it_na
 def test_a_batch_retried_after_http_429_records_one_row(
     clock: ClockFake, spend_ledger: SpendLedger, web: WebFake
 ) -> None:
-    """A batch the gateway refuses once and then answers is one request in the ledger."""
+    """A batch an OpenAI-compatible API refuses once and then answers is one request in the ledger."""
     sent = serve(web, rate_limited, gateway_reply)
+    ai_cfg = AIConfig(
+        provider="openai", api_base_url="http://example.com:4000/v1", allow_private_network=True
+    )
+    ai_cfg.tasks.embedding.model = "bge-m3:latest"
+    engine = EmbeddingsEngine(ai_cfg, api_key="sk-openai", valkey_client=None)
 
-    gateway_engine().embed_texts(["rate limited chunk"])
+    engine.embed_texts(["rate limited chunk"])
 
-    assert (len(sent), _ledger_rows(spend_ledger)) == (2, [_GATEWAY_ROW])
+    expected_row = ("openai", *_GATEWAY_ROW[1:])
+    assert (len(sent), _ledger_rows(spend_ledger)) == (2, [expected_row])
 
 
 def test_batches_sent_in_parallel_record_one_row_each(

@@ -70,8 +70,8 @@ _SKIPPED_ATTRIBUTES: Final = ("linguist-vendored",)
 
 # A batch that fails with a transient error gets one more attempt after a jittered wait. The new
 # `embed_texts` call splits the texts at the batch size that the embedder lowered after a timeout.
-# The embedder tries each request 3 times with a batch timeout of up to 120 s, so a third attempt
-# could hold the run for about 18 min on one batch (#6717).
+# The batch transport retries only network errors within a 30 s budget, and gateway status replies
+# fail after one request, so this retry stays the single backoff layer for Ollama and status errors.
 _BATCH_ATTEMPTS: Final = 2
 _BATCH_RETRY_WAIT_SECONDS: Final = 10.0
 _BATCH_RETRY_MAX_WAIT_SECONDS: Final = 60.0

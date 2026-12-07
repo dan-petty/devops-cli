@@ -7,7 +7,6 @@ import hashlib
 import json
 import logging
 import os
-import secrets
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -45,17 +44,15 @@ from devops_cli.config.constants import (
     CONST_VALKEY_EMBEDDING_PREFIX,
 )
 from devops_cli.config.defaults import (
+    DEFAULT_AI_MAX_RETRIES,
     DEFAULT_DRY_RUN_EMBEDDING_DIMENSION,
-    DEFAULT_MAX_RETRIES,
     DEFAULT_OLLAMA_CLUSTER_URL,
-    DEFAULT_RAG_EMBEDDING_BACKOFF_BASE_SECONDS,
     DEFAULT_RAG_EMBEDDING_BATCH_SIZE,
     DEFAULT_RAG_EMBEDDING_BATCH_TIMEOUT,
     DEFAULT_RAG_EMBEDDING_CACHE_SIZE,
     DEFAULT_RAG_EMBEDDING_INCREASE_COOLDOWN_SECONDS,
     DEFAULT_RAG_EMBEDDING_INCREASE_LATENCY_RATIO,
     DEFAULT_RAG_EMBEDDING_LATENCY_THRESHOLD_SECONDS,
-    DEFAULT_RAG_EMBEDDING_MAX_BACKOFF_SECONDS,
     DEFAULT_RAG_EMBEDDING_MIN_BATCH_SIZE,
     DEFAULT_RAG_EMBEDDING_TIMEOUT,
     DEFAULT_VALKEY_EMBEDDING_TTL_SECONDS,
@@ -66,6 +63,7 @@ from devops_cli.exceptions.base import DevOpsCLIError
 from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.http.egress import configured_level
 from devops_cli.http.entry import http_client
+from devops_cli.http.retry import ReadRetryPolicy
 from devops_cli.lang import ERRORS
 from devops_cli.telemetry import (
     ContextPropagatingThreadPoolExecutor as ThreadPoolExecutor,
@@ -84,9 +82,6 @@ if TYPE_CHECKING:
     from devops_cli.ai.rag.embedding_disk_cache import EmbeddingDiskCache
 
 logger = logging.getLogger(__name__)
-# Retry jitter, drawn from the operating system's source: it guards nothing, and no seed is shared
-# with other draws (#1538).
-_JITTER = secrets.SystemRandom()
 
 _DEFAULT_VALKEY: object = object()
 
@@ -95,17 +90,6 @@ _DEFAULT_VALKEY: object = object()
 _INPUT_REFUSED_STATUSES: Final = frozenset(
     {HTTPStatus.BAD_REQUEST, HTTPStatus.CONTENT_TOO_LARGE, HTTPStatus.UNPROCESSABLE_CONTENT}
 )
-
-
-def _calculate_backoff_delay(
-    attempt: int,
-    base: float = DEFAULT_RAG_EMBEDDING_BACKOFF_BASE_SECONDS,
-    max_delay: float = DEFAULT_RAG_EMBEDDING_MAX_BACKOFF_SECONDS,
-) -> float:
-    """Compute exponential backoff delay with bounded jitter."""
-    exp_delay = min(max_delay, base * (2**attempt))
-    jitter = _JITTER.uniform(0.0, 0.1 * exp_delay)
-    return float(round(exp_delay + jitter, 4))
 
 
 # Shared in-memory cache for resolved (provider, model) -> dimension
@@ -382,16 +366,6 @@ def _common_status(errors: Sequence[BaseException]) -> int | None:
     return statuses.pop() if len(statuses) == 1 else None
 
 
-def _compute_retry_delay(attempt: int, res: httpx2.Response | None = None) -> float:
-    """Calculate exponential backoff delay with jitter, respecting Retry-After headers."""
-    if res is not None and res.status_code == 429:
-        retry_after = res.headers.get("retry-after")
-        if retry_after and retry_after.isdigit():
-            return min(30.0, float(retry_after))
-    base = min(10.0, 0.5 * (2 ** (attempt - 1)))
-    return float(base + _JITTER.uniform(0.1, 0.5))
-
-
 def _probe_ollama_show_dimension(client: httpx2.Client, base_url: str, model: str) -> int | None:
     show_res = client.post(f"{base_url}/api/show", json={"model": model})
     if show_res.status_code != 200:
@@ -542,7 +516,9 @@ class EmbeddingsEngine:
         self._http_client: httpx2.Client | None = None
         self._http_lock = threading.Lock()
 
-    def _make_http_client(self, timeout: httpx2.Timeout) -> httpx2.Client:
+    def _make_http_client(
+        self, timeout: httpx2.Timeout, *, retries: ReadRetryPolicy | None = None
+    ) -> httpx2.Client:
         """A client at the configured level of the engine's AI configuration.
 
         The URLs come from that configuration: loopback, or private when `ai.allow_private_network`
@@ -551,8 +527,36 @@ class EmbeddingsEngine:
         """
         level = configured_level(self.ai_config)
         if self._is_gateway_provider():
-            return http_client(level, timeout=timeout, headers=gateway_caller_headers())
-        return http_client(level, timeout=timeout)
+            return http_client(
+                level, retries=retries, timeout=timeout, headers=gateway_caller_headers()
+            )
+        return http_client(level, retries=retries, timeout=timeout)
+
+    def _batch_retry_policy(self) -> ReadRetryPolicy:
+        """Retry policy for OpenAI-compatible and gateway embedding POST batches."""
+        raw_retries = getattr(self.ai_config, "max_retries", None)
+        retries = DEFAULT_AI_MAX_RETRIES if raw_retries is None else max(0, int(raw_retries))
+        statuses: frozenset[int] = (
+            frozenset()
+            if self._is_gateway_provider()
+            else frozenset(
+                {
+                    HTTPStatus.TOO_MANY_REQUESTS,
+                    HTTPStatus.BAD_GATEWAY,
+                    HTTPStatus.SERVICE_UNAVAILABLE,
+                    HTTPStatus.GATEWAY_TIMEOUT,
+                }
+            )
+        )
+        return ReadRetryPolicy(
+            attempts=retries + 1,
+            first_wait_seconds=0.5,
+            max_wait_seconds=10.0,
+            jitter_seconds=0.5,
+            budget_seconds=30.0,
+            methods=frozenset({"POST"}),
+            statuses=statuses,
+        )
 
     def _get_http_client(self) -> httpx2.Client:
         """The one HTTP client of the engine's batches, made at the first request.
@@ -564,7 +568,9 @@ class EmbeddingsEngine:
         with self._http_lock:
             if self._http_client is None:
                 client_timeout = httpx2.Timeout(self.batch_timeout, connect=2.0)
-                self._http_client = self._make_http_client(client_timeout)
+                self._http_client = self._make_http_client(
+                    client_timeout, retries=self._batch_retry_policy()
+                )
             return self._http_client
 
     def close(self) -> None:
@@ -1106,31 +1112,18 @@ class EmbeddingsEngine:
             self._record_dimension(len(embs[0]))
             return embs
 
-    def _try_single_candidate(
-        self, base_url: str, batch_texts: list[str], attempt: int
-    ) -> list[list[float]]:
-        """Embed a batch on one node, backing off and halving the batch size after a timeout."""
-        try:
-            return self._query_ollama_node_batch(base_url.rstrip("/"), batch_texts)
-        except (httpx2.TimeoutException, TimeoutError) as exc:
-            self._apply_aimd_decrease(len(batch_texts))
-            delay = _calculate_backoff_delay(attempt)
-            logger.debug(
-                "Ollama timeout on %s, backoff %.2fs: %s", _endpoint_text(base_url), delay, exc
-            )
-            clock.sleep(delay)
-            raise
-
     def _try_query_candidate_nodes(
         self, urls: list[str], batch_texts: list[str]
     ) -> list[list[float]]:
         """Embed a batch on the first node that answers; raise naming each node's failure."""
         failures: list[str] = []
         errors: list[Exception] = []
-        for attempt, base_url in enumerate(urls):
+        for base_url in urls:
             try:
-                return self._try_single_candidate(base_url, batch_texts, attempt)
+                return self._query_ollama_node_batch(base_url.rstrip("/"), batch_texts)
             except Exception as exc:  # noqa: BLE001
+                if isinstance(exc, (httpx2.TimeoutException, TimeoutError)):
+                    self._apply_aimd_decrease(len(batch_texts))
                 logger.debug("Ollama embedding on %s failed: %s", _endpoint_text(base_url), exc)
                 failures.append(_endpoint_failure(_ollama_embed_endpoint(base_url), exc))
                 errors.append(exc)
@@ -1233,64 +1226,18 @@ class EmbeddingsEngine:
             return "text-embedding-3-small"
         return model
 
-    def _post_openai_batch_with_retry(
-        self, endpoint: str, headers: dict[str, str], model: str, batch: list[str]
-    ) -> tuple[httpx2.Response, float]:
-        """Send one embedding batch request with exponential backoff on transient network errors.
-
-        Returns the last reply and the seconds its request took, without the earlier attempts.
-        """
-        max_retries = max(
-            1, getattr(self.ai_config, "max_retries", DEFAULT_MAX_RETRIES) or DEFAULT_MAX_RETRIES
-        )
-        last_exc: Exception | None = None
-
-        for attempt in range(1, max_retries + 1):
-            client = self._get_http_client()
-            try:
-                started = time.monotonic()
-                res = client.post(endpoint, headers=headers, json={"model": model, "input": batch})
-                if res.status_code in (429, 502, 503, 504) and attempt < max_retries:
-                    delay = _compute_retry_delay(attempt, res)
-                    logger.info(
-                        "Transient HTTP %d from %s (attempt %d/%d). Retrying in %.2fs...",
-                        res.status_code,
-                        _endpoint_text(endpoint),
-                        attempt,
-                        max_retries,
-                        delay,
-                    )
-                    clock.sleep(delay)
-                    continue
-                return res, time.monotonic() - started
-            except Exception as exc:
-                last_exc = exc
-                if not is_transient_embedding_error(exc) or attempt >= max_retries:
-                    raise
-                # The pool closed the connection that failed, and the retry gets a new one. The
-                # client stays open for the batches in parallel with this one.
-                if isinstance(exc, (httpx2.TimeoutException, TimeoutError)):
-                    self._apply_aimd_decrease(len(batch))
-                delay = _compute_retry_delay(attempt)
-                logger.info(
-                    "Transient network error in embedding %s (attempt %d/%d): %s. Retrying in %.2fs...",
-                    _endpoint_text(endpoint),
-                    attempt,
-                    max_retries,
-                    exc,
-                    delay,
-                )
-                clock.sleep(delay)
-
-        if last_exc:
-            raise last_exc
-        raise EmbeddingsError(f"Failed to post embedding request to {_endpoint_text(endpoint)}")
-
     def _embed_single_openai_batch(
         self, endpoint: str, headers: dict[str, str], model: str, batch: list[str]
     ) -> list[list[float]]:
         """Embed one batch; a batch the endpoint answers is recorded once, after any retry."""
-        res, seconds = self._post_openai_batch_with_retry(endpoint, headers, model, batch)
+        client = self._get_http_client()
+        started = clock.monotonic()
+        try:
+            res = client.post(endpoint, headers=headers, json={"model": model, "input": batch})
+        except httpx2.TimeoutException, TimeoutError:
+            self._apply_aimd_decrease(len(batch))
+            raise
+        seconds = clock.monotonic() - started
         vectors = _reply_vectors(res, endpoint, len(batch), _openai_reply_vectors)
         self._record_embedding_request(
             res, endpoint, model, batch, _openai_reply_input_tokens, seconds

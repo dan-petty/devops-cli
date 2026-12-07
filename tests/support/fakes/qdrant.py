@@ -562,6 +562,7 @@ class ServedQdrant:
     points: list[dict[str, Any]] = field(default_factory=list)
     drop_connections: int = 0
     error_statuses: list[int] = field(default_factory=list)
+    retry_after: str | None = None
     collection_info: dict[str, Any] | None = None
     aliases: dict[str, str] = field(default_factory=dict)
     requests: list[tuple[str, str, dict[str, str]]] = field(default_factory=list)
@@ -613,6 +614,21 @@ def _served_result(served: ServedQdrant, prefix: str, method: str, path: str) ->
     return None
 
 
+def _build_served_response(
+    served: ServedQdrant, prefix: str, method: str, path: str
+) -> tuple[int, str, bytes]:
+    """Compute `(status, content_type, body)` for a `serving_qdrant` request."""
+    result = _served_result(served, prefix, method, path)
+    if served.error_statuses:
+        status = served.error_statuses.pop(0)
+        page = f"<html><body><h1>{status} {HTTPStatus(status).phrase}</h1></body></html>"
+        return status, "text/html", page.encode()
+    if result is None:
+        return 404, "application/json", b"{}"
+    body = json.dumps({"result": result, "status": "ok", "time": 0.0}).encode()
+    return 200, "application/json", body
+
+
 @contextmanager
 def serving_qdrant(
     *, prefix: str = "", collections: Sequence[str] = (), points: Sequence[dict[str, Any]] = ()
@@ -645,18 +661,12 @@ def serving_qdrant(
                 served.drop_connections -= 1
                 self.close_connection = True
                 return
-            result = _served_result(served, prefix, method, self.path.split("?")[0])
-            content_type = "application/json"
-            if served.error_statuses:
-                status = served.error_statuses.pop(0)
-                page = f"<html><body><h1>{status} {HTTPStatus(status).phrase}</h1></body></html>"
-                body, content_type = page.encode(), "text/html"
-            elif result is None:
-                body, status = b"{}", 404
-            else:
-                body = json.dumps({"result": result, "status": "ok", "time": 0.0}).encode()
-                status = 200
+            status, content_type, body = _build_served_response(
+                served, prefix, method, self.path.split("?")[0]
+            )
             self.send_response(status)
+            if status >= 400 and served.retry_after is not None:
+                self.send_header("Retry-After", served.retry_after)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()

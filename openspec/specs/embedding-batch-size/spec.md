@@ -24,8 +24,8 @@ The engine SHALL NOT halve the batch size for a slow or timed-out batch that hol
 - **THEN** the engine sends each batch again as two batches of 2 texts, and the next call sends batches of 2 texts
 
 #### Scenario: Parallel gateway batches that time out halve the size once
-- **WHEN** the batch size at the gateway is 4 texts, one call embeds 8 texts in two parallel batches, and the first request of each batch times out
-- **THEN** the second request of each batch gets its reply, and the next call sends batches of 2 texts
+- **WHEN** the batch size at the gateway is 4 texts, one call embeds 8 texts in two parallel batches, and each timed-out request reaches the engine after the batch timeout
+- **THEN** the call raises a transient `EmbeddingsError`, and the next call sends batches of 2 texts
 
 ### Requirement: Only a batch within the margin below the threshold counts as fast
 A batch to a direct Ollama node SHALL count as fast only when it takes at most `DEFAULT_RAG_EMBEDDING_INCREASE_LATENCY_RATIO` of the latency threshold. A batch that is slower than that, but not slower than the threshold, SHALL stop the run of fast batches.

@@ -165,7 +165,7 @@ def test_ollama_parallel_batches_raise_when_one_fails_everywhere(
         (
             httpx2.ConnectError("connection refused"),
             "failed: ConnectError: connection refused",
-            3,
+            4,
         ),
     ],
     ids=["http-400", "no-data", "not-json", "unreachable"],
@@ -201,6 +201,17 @@ def test_gateway_failures_raise_naming_model_endpoint_and_error(
         "bge-m3:latest",
         waits,
     )
+
+
+def test_gateway_503_is_not_retried_by_engine(clock: ClockFake, web: WebFake) -> None:
+    """The gateway owns status retries; a gateway 503 fails after one POST and no wait."""
+    sent = serve(web, lambda _req: httpx2.Response(503, text="service unavailable"))
+    engine = gateway_engine()
+
+    with pytest.raises(EmbeddingsError) as raised:
+        engine.embed_texts(["chunk"])
+
+    assert (raised.value.is_transient, len(sent), clock.waits) == (True, 1, [])
 
 
 def test_openai_embeddings_does_not_retry_http_400(web: WebFake) -> None:
@@ -328,10 +339,13 @@ def _retry_levels(caplog: pytest.LogCaptureFixture, logger_name: str) -> list[st
 
 
 @pytest.mark.parametrize(
-    "first",
+    ("provider", "first"),
     [
-        lambda request: httpx2.Response(503, text="busy"),
-        lambda request: (_ for _ in ()).throw(httpx2.ReadTimeout("slow", request=request)),
+        ("openai", lambda request: httpx2.Response(503, text="busy")),
+        (
+            "gateway",
+            lambda request: (_ for _ in ()).throw(httpx2.ReadTimeout("slow", request=request)),
+        ),
     ],
     ids=["transient-status", "transient-network-error"],
 )
@@ -339,6 +353,7 @@ def test_a_retry_that_the_next_attempt_can_fix_logs_at_info(
     web: WebFake,
     clock: ClockFake,
     caplog: pytest.LogCaptureFixture,
+    provider: str,
     first: Any,
 ) -> None:
     """A retry is an event of the run, not a degraded state: a warning is for the last failure
@@ -348,11 +363,21 @@ def test_a_retry_that_the_next_attempt_can_fix_logs_at_info(
     from tests.support.embedding_replies import gateway_reply
 
     serve(web, first, gateway_reply)
+    if provider == "openai":
+        ai_cfg = AIConfig(
+            provider="openai",
+            api_base_url="http://example.com:4000/v1",
+            allow_private_network=True,
+        )
+        ai_cfg.tasks.embedding.model = "bge-m3:latest"
+        engine = EmbeddingsEngine(ai_cfg, api_key="sk-test", valkey_client=None)
+    else:
+        engine = gateway_engine()
 
-    with caplog.at_level(logging.DEBUG, logger="devops_cli.ai.rag.embeddings"):
-        vectors = gateway_engine().embed_texts(["one"])
+    with caplog.at_level(logging.DEBUG, logger="devops_cli.http.retry"):
+        vectors = engine.embed_texts(["one"])
 
-    assert (vectors, _retry_levels(caplog, "devops_cli.ai.rag.embeddings")) == (
+    assert (vectors, _retry_levels(caplog, "devops_cli.http.retry")) == (
         [[0.5] * 4],
         ["INFO"],
     )

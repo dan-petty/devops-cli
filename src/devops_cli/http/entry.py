@@ -96,9 +96,9 @@ def http_client(
     retry transport for that many attempts. That transport turns every 4xx and 5xx response into
     `httpx2.HTTPStatusError` and retries 429, 5xx and connect failures, so only a caller built for
     those semantics, as the AI clients are, passes it. A `ReadRetryPolicy` (`devops_cli.http.retry`)
-    wraps it in `ReadRetryTransport`, which sends an idempotent read of a cluster service again
-    after 429, 502, 503, 504 or a failed connect or read, and gives the last reply or error as one
-    attempt does. A `ConnectRetryPolicy` puts the same tenacity transport on it, which sends a
+    wraps it in `ReadRetryTransport`, which sends an allowed method (such as a cluster read or an
+    embedding POST batch) again after configured failed statuses (429, 502, 503, 504 by default) or
+    a failed connect or read, and gives the last reply or error as one attempt does. A `ConnectRetryPolicy` puts the same tenacity transport on it, which sends a
     request again only after a failed connect or a full pool, for a server that retries every
     other failure itself. A refusal (`SSRFBlockedError`) is not an httpx2 error and is never
     retried. A pooled client keys on its `retries` too, so callers with different retry options

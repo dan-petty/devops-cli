@@ -55,34 +55,21 @@ def test_a_node_that_times_out_fails_over_to_the_next_one(clock: ClockFake, web:
     assert (vectors, [request.url.port for request in sent], len(clock.waits)) == (
         [[0.5] * 4],
         [11434, 11435],
-        1,
+        0,
     )
 
 
-def test_each_node_that_times_out_waits_longer_before_the_next_one(
-    clock: ClockFake, web: WebFake
-) -> None:
-    """The wait doubles with each node, up to a cap, with up to a tenth of jitter."""
-    serve(web, lambda request: (_ for _ in ()).throw(httpx2.ReadTimeout("slow", request=request)))
+def test_all_ollama_nodes_time_out_once_with_no_wait(clock: ClockFake, web: WebFake) -> None:
+    """When all three Ollama nodes time out, each node is tried once with no wait."""
+    sent = serve(
+        web, lambda request: (_ for _ in ()).throw(httpx2.ReadTimeout("slow", request=request))
+    )
     engine = ollama_engine([f"http://example.com:{11434 + n}" for n in range(3)])
 
     with pytest.raises(EmbeddingsError, match="ReadTimeout"):
         engine.embed_texts(["test chunk"])
 
-    first, second, third = clock.waits
-    assert (0.5 <= first <= 0.55, 1.0 <= second <= 1.1, 2.0 <= third <= 2.2) == (True, True, True)
-
-
-def test_the_wait_between_nodes_stops_growing_at_the_cap(clock: ClockFake, web: WebFake) -> None:
-    """With more nodes than doublings to the cap, no wait is longer than the cap and its jitter."""
-    serve(web, lambda request: (_ for _ in ()).throw(httpx2.ReadTimeout("slow", request=request)))
-    engine = ollama_engine([f"http://example.com:{11434 + n}" for n in range(6)])
-
-    with pytest.raises(EmbeddingsError, match="ReadTimeout"):
-        engine.embed_texts(["test chunk"])
-
-    cap = defaults.DEFAULT_RAG_EMBEDDING_MAX_BACKOFF_SECONDS
-    assert (len(clock.waits), max(clock.waits) <= cap * 1.1) == (6, True)
+    assert ([req.url.port for req in sent], clock.waits) == ([11434, 11435, 11436], [])
 
 
 def test_a_batch_that_times_out_is_cut_into_smaller_ones(clock: ClockFake, web: WebFake) -> None:
@@ -111,9 +98,9 @@ def test_a_batch_that_times_out_leaves_the_parallel_batches_their_connections(
 
     Four batches of one text go out in parallel. The gateway keeps the first batch without a
     reply until all four batches are sent, and then the read of that batch times out. The gateway
-    replies to the other three batches only after the engine sends the first batch again. Each of
-    the three batches reads its reply on its own connection. Thus the gateway gets five requests,
-    and no reply comes to a closed connection.
+    replies to the other three batches only after the transport sends the first batch again. Each
+    of the three batches reads its reply on its own connection. Thus the gateway gets five
+    requests, and no reply comes to a closed connection.
     """
     names = [f"batch {index}" for index in range(4)]
     every_batch_sent = threading.Event()
@@ -241,9 +228,8 @@ def test_parallel_batches_that_time_out_on_an_ollama_node_halve_the_batch_size_o
 ) -> None:
     """Two batches of four texts time out in parallel on the one node, and the size halves once.
 
-    The two batches wait their backoff at the same time, so both timeouts come before a reply.
-    Then the engine sends each batch again as two halves, and the node replies at once. These
-    replies come in the cooldown, so the size stays at two texts for the next call.
+    No node failover sleep runs; the engine sends each timed-out batch as two halves and the
+    cooldown keeps the size at two texts for the next call.
     """
 
     def reply(request: httpx2.Request) -> httpx2.Response:
@@ -255,8 +241,7 @@ def test_parallel_batches_that_time_out_on_an_ollama_node_halve_the_batch_size_o
     sent = serve(web, reply)
     engine = EmbeddingsEngine(ollama_config(), valkey_client=None, batch_size=4)
 
-    with clock.concurrent_sleeps(2):
-        first_call = _batch_sizes(engine, sent, 0, 8)
+    first_call = _batch_sizes(engine, sent, 0, 8)
     second_call = _batch_sizes(engine, sent, 1, 8)
 
     assert [first_call, second_call] == [[4, 4, 2, 2, 2, 2], [2, 2, 2, 2]]
@@ -265,10 +250,10 @@ def test_parallel_batches_that_time_out_on_an_ollama_node_halve_the_batch_size_o
 def test_parallel_gateway_batches_that_time_out_halve_the_batch_size_once(
     clock: ClockFake, web: WebFake
 ) -> None:
-    """Two gateway batches of four texts time out in parallel, and the size halves once.
+    """Two gateway batches of four texts time out past the budget, halving the batch size once.
 
-    The first request of each batch times out, the two batches wait their backoff at the same
-    time, and the second request of each batch gets its reply. The next call cuts its texts into
+    Each timed-out request exceeds the transport budget on the ClockFake so the engine receives
+    the timeout, halves the batch size once, and raises a transient error; the next call sends
     batches of two texts.
     """
     timed_out: set[str] = set()
@@ -280,17 +265,23 @@ def test_parallel_gateway_batches_that_time_out_halve_the_batch_size_once(
             first_request = first_text not in timed_out
             timed_out.add(first_text)
         if first_request and first_text.startswith("call 0 "):
+            clock.shift(defaults.DEFAULT_RAG_EMBEDDING_BATCH_TIMEOUT)
             raise httpx2.ReadTimeout("timed out", request=request)
         return gateway_reply(request)
 
     sent = serve(web, reply)
     engine = gateway_engine(batch_size=4)
 
-    with clock.concurrent_sleeps(2):
-        first_call = _batch_sizes(engine, sent, 0, 8)
+    with pytest.raises(EmbeddingsError) as exc_info:
+        _batch_sizes(engine, sent, 0, 8)
+    first_sent = [len(inputs(req)) for req in sent]
     second_call = _batch_sizes(engine, sent, 1, 8)
 
-    assert [first_call, second_call] == [[4, 4, 4, 4], [2, 2, 2, 2]]
+    assert (exc_info.value.is_transient, first_sent, second_call) == (
+        True,
+        [4, 4],
+        [2, 2, 2, 2],
+    )
 
 
 def test_fast_batches_grow_the_batch_size_once_per_cooldown_up_to_the_configured_size(

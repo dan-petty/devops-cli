@@ -6,7 +6,7 @@ Which failed requests of the Qdrant client get a retry. A transport error and an
 ## Requirements
 
 ### Requirement: A gateway or rate-limit answer gets a retry
-A Qdrant operation whose request gets an answer with the HTTP status 429, 502, 503 or 504 SHALL send the request again after the backoff of the retry, up to `DEFAULT_MAX_RETRIES` attempts. The operation SHALL return the result of the first attempt that succeeds.
+A Qdrant operation whose request raises `ResourceExhaustedResponse` or gets 429, 502, 503 or 504 SHALL retry via `tenacity.Retrying` (`reraise=True`, up to `DEFAULT_MAX_RETRIES` attempts), waiting `retry_after_s` for `ResourceExhaustedResponse` or `wait_incrementing(start=0.5, increment=0.5)` otherwise, and SHALL raise the Qdrant error without wrapping it in `RetryError`.
 
 #### Scenario: A proxy answers 502 one time
 - **WHEN** the server in front of Qdrant answers the upsert of a batch with 502 and an HTML body, and the next upsert with success
@@ -16,6 +16,14 @@ A Qdrant operation whose request gets an answer with the HTTP status 429, 502, 5
 #### Scenario: A rate limit or a gateway answer
 - **WHEN** the server answers the upsert of a batch with 429, 503 or 504, and the next upsert with success
 - **THEN** `upsert_points` returns the count of the points after one wait of 0.5 s
+
+#### Scenario: A Qdrant 429 with Retry-After waits that duration
+- **WHEN** `serving_qdrant` answers with status 429 and a `Retry-After` header
+- **THEN** the client waits that `Retry-After` duration on the clock seam and sends the request again
+
+#### Scenario: Qdrant 503 on every attempt raises QdrantClientError
+- **WHEN** `serving_qdrant` answers with 503 on all `DEFAULT_MAX_RETRIES` attempts
+- **THEN** the caller gets `QdrantClientError` naming `'Unexpected Response: 503'` and not `RetryError`
 
 ### Requirement: Each other error status ends the operation at once
 A Qdrant operation whose request gets an answer with any other error status, such as 400, 401, 403, 404, 408 or 500, SHALL raise its error after one attempt, with no wait. The status alone SHALL decide: a word in the answer, such as "Timeout" in the reason phrase of a 408, SHALL NOT make the answer transient.
@@ -30,7 +38,7 @@ A Qdrant operation whose request gets an answer with any other error status, suc
 - **THEN** `upsert_points` raises `QdrantClientError` after one attempt and no wait
 
 ### Requirement: qdrant-retry-wait-uses-clock-seam
-The Qdrant retry loop SHALL wait between attempts through the `sleep` parameter supplied by the clock seam (`clock_seam.sleep`), and SHALL NOT call `time.sleep` directly.
+`_execute_with_retry` SHALL pass `sleep=clock_seam.sleep` to `tenacity.Retrying` and SHALL NOT call `time.sleep` directly.
 
 #### Scenario: retry records waits on the clock fixture
 - **WHEN** a Qdrant operation fails and `_execute_with_retry` runs on the clock fixture
