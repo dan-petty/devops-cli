@@ -8,7 +8,6 @@ The tests fake the process edge and the HTTP edge, and none skips on the state o
 from __future__ import annotations
 
 import json
-import signal
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -18,7 +17,10 @@ import httpx2
 import pytest
 
 from devops_cli.commands.k8s import searxng_check as command
-from devops_cli.config.defaults import DEFAULT_SEARXNG_CATEGORIES
+from devops_cli.config.defaults import (
+    DEFAULT_SEARXNG_CATEGORIES,
+    DEFAULT_SHELL_STOP_GRACE_SECONDS,
+)
 from devops_cli.k8s import service_probe
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.http import RecordedRequest, WebFake
@@ -248,13 +250,20 @@ def test_the_forward_goes_to_service_searxng_and_stops_when_the_command_ends(
     _check(cli)
 
     forward = next(call for call in cluster.calls if call.argv[:2] == ("kubectl", "port-forward"))
+    forward_child = cluster.children[-1]
     assert (
         forward.argv[:2],
         "svc/searxng" in forward.argv,
         f"{_PORT}:8080" in forward.argv,
         namespace_of(forward.argv),
-        cluster.terminated_pids,
-    ) == (("kubectl", "port-forward"), True, True, "research", [(-1, signal.SIGTERM)])
+        forward_child.calls,
+    ) == (
+        ("kubectl", "port-forward"),
+        True,
+        True,
+        "research",
+        [("terminate", None), ("wait", DEFAULT_SHELL_STOP_GRACE_SECONDS)],
+    )
     assert next(r.url for r in web.recorded) == f"{_BASE}/healthz"
 
 
@@ -554,11 +563,34 @@ def test_a_service_that_does_not_answer_health_stops_the_command_and_stops_the_f
     web.refuse(f"{_BASE}/healthz")
 
     result = _check(cli)
+    forward_child = cluster.children[-1]
 
-    assert (result.exit_code, _searches(web), cluster.terminated_pids) == (
+    assert (result.exit_code, _searches(web), forward_child.calls) == (
         1,
         [],
-        [(-1, signal.SIGTERM)],
+        [("terminate", None), ("wait", DEFAULT_SHELL_STOP_GRACE_SECONDS)],
+    )
+
+
+def test_a_forward_that_ignores_terminate_is_killed_after_grace(
+    cli: Callable[..., Any], cluster: ProcessFake, web: WebFake
+) -> None:
+    forward_child = RunningForward(hang_on_wait=True)
+    cluster.answer(
+        lambda call: call.argv[:2] == ("kubectl", "port-forward"),
+        ProcessAnswer(process=forward_child),
+    )
+
+    result = _check(cli)
+
+    assert (result.exit_code, forward_child.calls) == (
+        0,
+        [
+            ("terminate", None),
+            ("wait", DEFAULT_SHELL_STOP_GRACE_SECONDS),
+            ("kill", None),
+            ("wait", None),
+        ],
     )
 
 

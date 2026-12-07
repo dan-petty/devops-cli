@@ -29,8 +29,11 @@ from devops_cli.ai.gateway_tune import (
 from devops_cli.ai.run_store import Mechanism, load_runs, new_run
 from devops_cli.ai.spend.models import BackendSpendSummary
 from devops_cli.commands.ai_gateway import app as gateway_cli_app
+from devops_cli.config.constants import CONST_EXIT_COMMAND_NOT_FOUND
 from devops_cli.config.defaults import DEFAULT_GATEWAY_TUNE_IMAGE
 from devops_cli.config.settings import AIConfig
+from tests.support.fakes.clock import ClockFake
+from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 
 runner = CliRunner()
 
@@ -332,12 +335,13 @@ class TestTune:
         ) == (896.0, 936.0, 900.0, 432.0, None)
 
     def test_backend_pods_resolve_pod_and_service_addresses(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, process_fake: ProcessFake
     ) -> None:
         """Verify a per-pod address names its pod, and a Service address its running pods."""
         calls: list[list[str]] = []
 
-        def fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        def fake_run(call: ProcessCall) -> subprocess.CompletedProcess[str]:
+            cmd = list(call.argv)
             calls.append(cmd)
             out = (
                 json.dumps({"spec": {"selector": {"app": "ollama-16gib"}}})
@@ -346,7 +350,7 @@ class TestTune:
             )
             return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
 
-        monkeypatch.setattr("devops_cli.ai.gateway_tune.subprocess.run", fake_run)
+        process_fake.answer("kubectl", ProcessAnswer(side_effect=fake_run))
 
         assert (
             backend_pods(OLLAMA_0, None),
@@ -360,13 +364,26 @@ class TestTune:
             [["get", "svc", "ollama-16gib"], ["get", "pods", "-n"]],
         )
 
-    def test_gpu_inventory_parses_nvidia_smi(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Verify each GPU visible to the backend pod is listed with memory and bandwidth."""
-        monkeypatch.setattr(
-            "devops_cli.ai.gateway_tune.subprocess.run",
-            lambda cmd, **kw: subprocess.CompletedProcess(
-                cmd, 0, stdout="Quadro P6000, 24576\nNVIDIA GeForce GTX 1050 Ti, 4096\n", stderr=""
+    def test_backend_pods_raises_loudly_when_kubectl_is_missing(
+        self, process_fake: ProcessFake
+    ) -> None:
+        """Missing kubectl (exit 127) must fail loudly instead of returning empty pods (#8510)."""
+        process_fake.answer(
+            "kubectl",
+            ProcessAnswer(
+                returncode=CONST_EXIT_COMMAND_NOT_FOUND,
+                stderr="Executable 'kubectl' not found in PATH",
             ),
+        )
+
+        with pytest.raises(GatewayTuneError, match="not found"):
+            backend_pods("http://ollama-16gib.ollama.svc.cluster.local:11434", "lab")
+
+    def test_gpu_inventory_parses_nvidia_smi(self, process_fake: ProcessFake) -> None:
+        """Verify each GPU visible to the backend pod is listed with memory and bandwidth."""
+        process_fake.answer(
+            "kubectl",
+            ProcessAnswer(stdout="Quadro P6000, 24576\nNVIDIA GeForce GTX 1050 Ti, 4096\n"),
         )
 
         assert [g.model_dump() for g in gpu_inventory("llm", "ollama-0", None)] == [
@@ -387,12 +404,14 @@ class TestTune:
         assert json.loads(printed[-1]) == []
 
     def test_sweep_runs_in_an_ephemeral_container_on_a_running_gateway_pod(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, process_fake: ProcessFake, clock: ClockFake
     ) -> None:
         """Verify the sweep attaches to a gateway pod and pipes script to exec."""
         kubectl = _FakeKubectl(exit_code=0, logs='noise\n[{"deployment_id": "a"}]')
-        monkeypatch.setattr("devops_cli.ai.gateway_tune.subprocess.run", kubectl)
-        monkeypatch.setattr("devops_cli.ai.gateway_tune.time.sleep", lambda _s: None)
+        process_fake.answer(
+            "kubectl",
+            ProcessAnswer(side_effect=lambda call: kubectl(list(call.argv), input=call.stdin)),
+        )
 
         result = measure_in_gateway_pod(
             {"deployments": []},
@@ -434,7 +453,7 @@ class TestTune:
         )
 
     def test_sweep_delivers_prompt_exceeding_argv_limit(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, process_fake: ProcessFake, clock: ClockFake
     ) -> None:
         """Verify prompts exceeding Linux 131,072-byte argv limit are delivered via stdin."""
         large_prompt = "x" * 150_000
@@ -446,8 +465,10 @@ class TestTune:
             "max_tokens": 10,
         }
         kubectl = _FakeKubectl(exit_code=0, logs='[{"deployment_id": "a"}]')
-        monkeypatch.setattr("devops_cli.ai.gateway_tune.subprocess.run", kubectl)
-        monkeypatch.setattr("devops_cli.ai.gateway_tune.time.sleep", lambda _s: None)
+        process_fake.answer(
+            "kubectl",
+            ProcessAnswer(side_effect=lambda call: kubectl(list(call.argv), input=call.stdin)),
+        )
 
         result = measure_in_gateway_pod(
             spec,
@@ -471,7 +492,9 @@ class TestTune:
             ["--", "python", "-"],
         )
 
-    def test_unreachable_api_server_is_retried(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_unreachable_api_server_is_retried(
+        self, process_fake: ProcessFake, clock: ClockFake
+    ) -> None:
         """Verify kubectl calls that never reached the API server are retried, others are not."""
         replies = iter(
             [
@@ -485,31 +508,73 @@ class TestTune:
         )
         calls: list[list[str]] = []
 
-        def fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        def fake_run(call: ProcessCall) -> subprocess.CompletedProcess[str]:
+            cmd = list(call.argv)
             calls.append(cmd)
             code, text = next(replies)
             return subprocess.CompletedProcess(
                 cmd, code, stdout=text if code == 0 else "", stderr="" if code == 0 else text
             )
 
-        monkeypatch.setattr("devops_cli.ai.gateway_tune.subprocess.run", fake_run)
-        monkeypatch.setattr("devops_cli.ai.gateway_tune.time.sleep", lambda _s: None)
+        process_fake.answer("kubectl", ProcessAnswer(side_effect=fake_run))
 
         gpus = gpu_inventory("llm", "ollama-0", None)
         with pytest.raises(GatewayTuneError, match="NotFound"):
             gpu_inventory("llm", "gone", None)
 
-        assert ([g.name for g in gpus], len(calls)) == (["Quadro P6000"], 3)
+        assert ([g.name for g in gpus], len(calls), clock.waits) == (["Quadro P6000"], 3, [1.0])
+
+    def test_exhausted_retries_and_subprocess_errors_raise_gateway_tune_error(
+        self, process_fake: ProcessFake, clock: ClockFake
+    ) -> None:
+        """Exhausting kubectl retries or raising SubprocessError reports GatewayTuneError (#8510)."""
+        process_fake.answer(
+            "kubectl",
+            ProcessAnswer(returncode=1, stderr="Unable to connect to the server: down"),
+        )
+        with pytest.raises(GatewayTuneError, match="Unable to connect"):
+            gpu_inventory("llm", "ollama-0", None)
+
+        process_fake.answer(
+            "kubectl",
+            ProcessAnswer(side_effect=subprocess.TimeoutExpired(["kubectl"], 60.0)),
+        )
+        with pytest.raises(GatewayTuneError, match="failed"):
+            gpu_inventory("llm", "ollama-0", None)
+        assert len(clock.waits) == 2
+
+    def test_wait_for_running_times_out_when_container_never_starts(
+        self, process_fake: ProcessFake, clock: ClockFake
+    ) -> None:
+        """Polling container status raises GatewayTuneError once the clock deadline passes (#8510)."""
+        kubectl = _FakeKubectl(exit_code=0, logs="[]")
+
+        # Override _FakeKubectl debug so container never enters `running` state.
+        def reply(call: ProcessCall) -> subprocess.CompletedProcess[str]:
+            cmd = list(call.argv)
+            if "debug" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+            return kubectl(cmd, input=call.stdin)
+
+        process_fake.answer("kubectl", ProcessAnswer(side_effect=reply))
+
+        with pytest.raises(GatewayTuneError, match="did not start"):
+            measure_in_gateway_pod(
+                {"deployments": []},
+                namespace="llm",
+                deployment="llm-gateway",
+                container="gateway-tune-0a1b2c",
+                lifetime_seconds=60.0,
+            )
+        assert len(clock.waits) > 0
 
     def test_missing_gateway_deployment_reports_kubectl_error(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, process_fake: ProcessFake
     ) -> None:
         """Verify a missing gateway deployment raises with kubectl's message."""
-        monkeypatch.setattr(
-            "devops_cli.ai.gateway_tune.subprocess.run",
-            lambda cmd, **kw: subprocess.CompletedProcess(
-                cmd, 1, stdout="", stderr='deployments.apps "llm-gateway" not found'
-            ),
+        process_fake.answer(
+            "kubectl",
+            ProcessAnswer(returncode=1, stderr='deployments.apps "llm-gateway" not found'),
         )
 
         with pytest.raises(GatewayTuneError, match="llm-gateway"):
@@ -521,11 +586,15 @@ class TestTune:
                 lifetime_seconds=600.0,
             )
 
-    def test_failed_sweep_reports_the_container_logs(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_failed_sweep_reports_the_container_logs(
+        self, process_fake: ProcessFake, clock: ClockFake
+    ) -> None:
         """Verify a non-zero exit raises with the sweep container's output."""
         kubectl = _FakeKubectl(exit_code=1, logs="SyntaxError: invalid syntax")
-        monkeypatch.setattr("devops_cli.ai.gateway_tune.subprocess.run", kubectl)
-        monkeypatch.setattr("devops_cli.ai.gateway_tune.time.sleep", lambda _s: None)
+        process_fake.answer(
+            "kubectl",
+            ProcessAnswer(side_effect=lambda call: kubectl(list(call.argv), input=call.stdin)),
+        )
 
         with pytest.raises(GatewayTuneError, match="SyntaxError"):
             measure_in_gateway_pod(
@@ -537,7 +606,7 @@ class TestTune:
             )
 
     def test_a_run_attaches_one_sweep_container_that_outlives_every_deployment(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: pytest.MonkeyPatch, process_fake: ProcessFake, clock: ClockFake
     ) -> None:
         """Verify every deployment of a run is swept in one container that lasts the run.
 
@@ -548,7 +617,7 @@ class TestTune:
             exit_code=0, logs=_SWEEP_REPLY, containers={"gateway-tune-0a1b2c": {"running": {}}}
         )
 
-        _tune_both_deployments(monkeypatch, kubectl, request_timeout=10.2)
+        _tune_both_deployments(monkeypatch, process_fake, kubectl, request_timeout=10.2)
 
         debugs = kubectl.all_called("debug")
         (run_container,) = kubectl.containers.keys() - {"gateway-tune-0a1b2c"}
@@ -563,13 +632,13 @@ class TestTune:
         )
 
     def test_a_sweep_container_that_exits_mid_run_stops_the_run(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: pytest.MonkeyPatch, process_fake: ProcessFake, clock: ClockFake
     ) -> None:
         """Verify a run whose container exited fails naming it, rather than attaching another."""
         kubectl = _FakeKubectl(exit_code=0, logs=_SWEEP_REPLY, expire_after_execs=1)
 
         with pytest.raises(GatewayTuneError, match="exited before the run finished") as raised:
-            _tune_both_deployments(monkeypatch, kubectl, request_timeout=10.0)
+            _tune_both_deployments(monkeypatch, process_fake, kubectl, request_timeout=10.0)
 
         (run_container,) = kubectl.containers
         assert (
@@ -654,7 +723,11 @@ _SWEEP_REPLY = json.dumps(
 
 
 def _tune_both_deployments(
-    monkeypatch: pytest.MonkeyPatch, kubectl: _FakeKubectl, *, request_timeout: float
+    monkeypatch: pytest.MonkeyPatch,
+    process_fake: ProcessFake,
+    kubectl: _FakeKubectl,
+    *,
+    request_timeout: float,
 ) -> None:
     """Run `tune_pool` over the two `devops-review` deployments with only kubectl faked."""
     monkeypatch.setattr(
@@ -664,8 +737,10 @@ def _tune_both_deployments(
         "devops_cli.ai.gateway_tune.deployment_gpus",
         lambda api_base, context: [GpuInfo(name="RTX 3090", memory_mib=24576)],
     )
-    monkeypatch.setattr("devops_cli.ai.gateway_tune.subprocess.run", kubectl)
-    monkeypatch.setattr("devops_cli.ai.gateway_tune.time.sleep", lambda _s: None)
+    process_fake.answer(
+        "kubectl",
+        ProcessAnswer(side_effect=lambda call: kubectl(list(call.argv), input=call.stdin)),
+    )
 
     tune_pool(
         gateway_url=REMOTE_OPENAI,

@@ -9,6 +9,7 @@ import pytest
 
 from devops_cli.core import process
 from devops_cli.exceptions.git import GitHubUnauthenticatedError
+from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 
 TOKEN_COMMAND = ["gh", "auth", "token"]
@@ -21,7 +22,9 @@ def _clean_token() -> Iterator[None]:
     process.reset_github_token()
 
 
-def test_a_lookup_returns_the_token_of_its_second_attempt(process_fake: ProcessFake) -> None:
+def test_a_lookup_returns_the_token_of_its_second_attempt(
+    process_fake: ProcessFake, clock: ClockFake
+) -> None:
     calls: list[ProcessCall] = []
 
     def answer(call: ProcessCall) -> subprocess.CompletedProcess[str]:
@@ -32,9 +35,10 @@ def test_a_lookup_returns_the_token_of_its_second_attempt(process_fake: ProcessF
 
     process_fake.answer(TOKEN_COMMAND, ProcessAnswer(side_effect=answer))
 
-    assert (process._lookup_github_token(), len(process_fake.calls)) == (
+    assert (process._lookup_github_token(), len(process_fake.calls), clock.waits) == (
         "gh-token",
         2,
+        [0.0],
     )
 
 

@@ -1065,10 +1065,10 @@ def _launch_port_forwards(
     The state file stays locked from its read to its save, so a run started at the same
     time records its forwards after these instead of over them.
     """
+    from devops_cli.core.process import process_start_ticks
     from devops_cli.k8s.port_forward_daemon import (
         PortForwardInfo,
         get_daemon_manager,
-        process_start_ticks,
     )
 
     daemon_mgr = get_daemon_manager()

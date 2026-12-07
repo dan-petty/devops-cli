@@ -18,12 +18,13 @@ import inspect
 import json
 import math
 import subprocess
-import time
 import uuid
 from collections.abc import Callable
-from typing import Any
+from concurrent.futures import Future
+from typing import Any, cast
 from urllib.parse import urlparse
 
+import tenacity
 from pydantic import BaseModel, Field
 
 from devops_cli.ai import gateway, gateway_bench
@@ -36,11 +37,16 @@ from devops_cli.ai.gateway_probes import (
 from devops_cli.ai.run_store import Mechanism, RunRecord, load_runs
 from devops_cli.ai.spend.ledger import SpendLedger, get_spend_ledger
 from devops_cli.config.constants import (
+    CONST_EXIT_COMMAND_NOT_FOUND,
     CONST_GPU_MEMORY_BANDWIDTH_GBPS,
     CONST_REVIEW_CHARS_PER_TOKEN,
 )
-from devops_cli.config.defaults import DEFAULT_GATEWAY_TUNE_IMAGE
+from devops_cli.config.defaults import (
+    DEFAULT_GATEWAY_TUNE_IMAGE,
+    DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
+)
 from devops_cli.core import clock
+from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions import DevOpsCLIError
 
 _INSTRUCTION = "List up to five concrete defects in this code, one line each.\n\n"
@@ -283,6 +289,11 @@ _UNREACHABLE = "Unable to connect to the server"
 _KUBECTL_ATTEMPTS = 3
 
 
+def _last_kubectl_outcome(state: tenacity.RetryCallState) -> subprocess.CompletedProcess[str]:
+    """Return the last failed kubectl result after retries are exhausted."""
+    return cast("Future[subprocess.CompletedProcess[str]]", state.outcome).result()
+
+
 def _kubectl(
     args: list[str],
     *,
@@ -296,22 +307,28 @@ def _kubectl(
     of calls, so one transient connection failure would otherwise abort it.
     """
     cmd = ["kubectl", *(["--context", context] if context else []), *args]
-    for attempt in range(1, _KUBECTL_ATTEMPTS + 1):
-        try:
-            proc = subprocess.run(
-                cmd,
-                input=input_data,
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                check=False,
-            )
-        except (subprocess.SubprocessError, OSError) as exc:
-            raise GatewayTuneError(f"kubectl {args[0]} failed: {exc}") from exc
-        if proc.returncode == 0 or _UNREACHABLE not in (proc.stderr or ""):
-            return proc
-        if attempt < _KUBECTL_ATTEMPTS:
-            clock.sleep(attempt)
+    bounded_timeout = DEFAULT_SUBPROCESS_TIMEOUT_SECONDS if timeout is None else timeout
+    retrying = tenacity.Retrying(
+        stop=tenacity.stop_after_attempt(_KUBECTL_ATTEMPTS),
+        retry=tenacity.retry_if_result(
+            lambda proc: proc.returncode != 0 and _UNREACHABLE in (proc.stderr or "")
+        ),
+        wait=tenacity.wait_incrementing(start=1.0, increment=1.0),
+        sleep=clock.sleep,
+        retry_error_callback=_last_kubectl_outcome,
+    )
+    try:
+        proc = retrying(
+            run_subprocess,
+            cmd,
+            input=input_data,
+            timeout=bounded_timeout,
+            check=False,
+        )
+    except (subprocess.SubprocessError, OSError) as exc:
+        raise GatewayTuneError(f"kubectl {args[0]} failed: {exc}") from exc
+    if proc.returncode == CONST_EXIT_COMMAND_NOT_FOUND:
+        raise GatewayTuneError(f"kubectl {args[0]} failed: {_detail(proc)}")
     return proc
 
 
@@ -364,8 +381,7 @@ def _wait_for_running(
     pod: str, container: str, namespace: str, context: str | None, timeout: float, poll: float
 ) -> None:
     """Poll the ephemeral container until it is running."""
-    deadline = time.monotonic() + timeout
-    # ast-grep-ignore: clock-seam-deadline
+    deadline = clock.monotonic() + timeout
     while True:
         state = _container_state(pod, container, namespace, context)
         if "running" in state:
@@ -377,7 +393,7 @@ def _wait_for_running(
         waiting = state.get("waiting") or {}
         if waiting.get("reason") in _IMAGE_PULL_FAILURES:
             raise GatewayTuneError(f"Cannot start the sweep container: {waiting.get('message')}")
-        if time.monotonic() > deadline:
+        if clock.monotonic() > deadline:
             raise GatewayTuneError(
                 f"The sweep container in {namespace}/{pod} did not start in {timeout:.0f} s."
             )

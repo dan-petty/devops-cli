@@ -125,6 +125,31 @@ class RecordingRunner:
         """No scenario starts git detached."""
         raise NotImplementedError(f"a scenario started {cmd!r} detached")
 
+    def spawn_sandbox(self, cmd: Sequence[str]) -> Any:
+        """No scenario starts a sandbox."""
+        raise NotImplementedError(f"a scenario started {cmd!r} in a sandbox")
+
+    def spawn_attached(self, cmd: Sequence[str], **_: Any) -> Any:
+        """No scenario starts an attached child."""
+        raise NotImplementedError(f"a scenario started {cmd!r} attached")
+
+    def stop_children(self, sig: int = 15) -> None:
+        """No recorded child runs after `run`."""
+
+    def process_start_ticks(self, pid: int) -> int | None:
+        """No scenario reads process start ticks."""
+        return None
+
+    def process_is_running(self, pid: int, start_ticks: int | None) -> bool:
+        """No scenario queries process liveness."""
+        return False
+
+    def terminate_process_group(
+        self, pid: int, sig: int = 15, *, start_ticks: int | None = None
+    ) -> bool:
+        """No scenario signals a process group."""
+        return False
+
 
 def host_data_in(text: str) -> list[str]:
     """What in `text` only one host has: a host path, a user name, the name of the host, or an

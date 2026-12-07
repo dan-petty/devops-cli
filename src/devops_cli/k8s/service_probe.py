@@ -42,7 +42,7 @@ import ipaddress
 import json
 import logging
 import secrets
-import signal
+import subprocess
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -61,9 +61,10 @@ from devops_cli.config.defaults import (
     DEFAULT_PROBE_WAIT_SECONDS,
     DEFAULT_SERVICE_FORWARD_POLL_SECONDS,
     DEFAULT_SERVICE_FORWARD_WAIT_SECONDS,
+    DEFAULT_SHELL_STOP_GRACE_SECONDS,
 )
 from devops_cli.core import clock
-from devops_cli.core.process import run_subprocess, spawn_attached, terminate_process_group
+from devops_cli.core.process import run_subprocess, spawn_attached
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions.k8s import ServiceProbeError
 from devops_cli.exceptions.validation import ValidationError
@@ -770,4 +771,9 @@ def forward_service(
         yield base_url
     finally:
         if process.poll() is None:
-            terminate_process_group(process.pid, signal.SIGTERM)
+            process.terminate()
+            try:
+                process.wait(timeout=DEFAULT_SHELL_STOP_GRACE_SECONDS)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()

@@ -22,16 +22,14 @@ from devops_cli.config.defaults import DEFAULT_K8S_TUNNEL_PORT
 from devops_cli.core import clock
 from devops_cli.core.process import (
     DetachedProcess,
+    process_is_running,
+    process_start_ticks,
     run_subprocess,
     spawn_detached,
     terminate_process_group,
 )
 from devops_cli.exceptions.k8s import KubernetesTunnelError
-from devops_cli.k8s.port_forward_daemon import (
-    process_is_running,
-    process_start_ticks,
-    state_file_lock,
-)
+from devops_cli.k8s.port_forward_daemon import state_file_lock
 from devops_cli.lang import ERRORS
 from devops_cli.output.file_writer import write_json_file
 
@@ -210,7 +208,7 @@ def _wait_until_listening(
                 )
             )
         clock.sleep(_POLL_SECONDS)
-    terminate_process_group(record.pid)
+    terminate_process_group(record.pid, start_ticks=record.start_ticks)
     _forget(state_file)
     raise KubernetesTunnelError(
         ERRORS.k8s.tunnel_not_listening.format(
@@ -297,7 +295,11 @@ def stop_tunnel(state_file: Path) -> TunnelRecord | None:
         return None
     with state_file_lock(state_file):
         record = load_tunnel(state_file)
-        stopped = record is not None and record.is_alive and terminate_process_group(record.pid)
+        stopped = (
+            record is not None
+            and record.is_alive
+            and terminate_process_group(record.pid, start_ticks=record.start_ticks)
+        )
         _forget(state_file)
     return record if stopped else None
 
