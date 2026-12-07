@@ -1,14 +1,15 @@
 """What the GPU architecture thresholds make of an Ollama tier: its manifests and gateway routes.
 
-`llm/profiles/gpu-thresholds.yaml` of the environment tree names two architectures, and each
-template in `llm/profiles/tier-templates/` there is one tier. A tier at or below `embedding_only`
-serves embedding models alone, and the gateway tries it first. A tier above it is a chat tier: it
-loads one model, and the gateway sends it no embedding batch (#3567). A tier at or below `per_gpu`
-runs one Ollama instance per GPU, each with its own Service and gateway deployment. A rendered tier
-is named for what it is: `ollama-<VRAM of one instance>gib-<embed or speed tier>`, with `-gpu<n>`
-for each instance. The output
-goes between two marker lines in each manifest, so the rest of the file stays as a person wrote it
-(#3501).
+`llm/profiles/gpu-thresholds.yaml` of the environment tree names two architectures and an
+optional positive integer `embedding_order` (default 1, #8900). Each template in
+`llm/profiles/tier-templates/` there is one tier. A tier at or below `embedding_only` serves
+embedding models alone at gateway deployment `order: embedding_order` (LiteLLM tries the lowest
+order first). A tier above it is a chat tier: it loads one model, and the gateway sends it no
+embedding batch (#3567). A tier at or below `per_gpu` runs one Ollama instance per GPU, each with
+its own Service and gateway deployment. A rendered tier is named for what it is:
+`ollama-<VRAM of one instance>gib-<embed or speed tier>`, with `-gpu<n>` for each instance. The
+output goes between two marker lines in each manifest, so the rest of the file stays as a person
+wrote it (#3501).
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from typing import Any, Final
 from urllib.parse import urlsplit
 
 import yaml
-from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, field_validator
 
 from devops_cli.config.constants import (
     CONST_K8S_GPU_ARCHITECTURE_LABEL,
@@ -53,8 +54,6 @@ _EMBEDDING_ONLY_SPEED: Final[str] = "embed"
 # The most GPUs a node has for the gpu.count requirement of a later instance. The operator is In,
 # the one operator that the GPU placement check reads.
 _MOST_GPUS_ON_A_NODE: Final[int] = 8
-# LiteLLM tries the lowest order first. The tiers that the config writes by hand are at order 2.
-_EMBEDDING_ONLY_ORDER: Final[int] = 1
 # An embedding-only tier needs no memory for a chat model. Peak memory of an instance was 890 MiB
 # under load. With LLAMA_ARG_THREADS at 1, an instance uses 1.2 CPU cores under load.
 _EMBEDDING_ONLY_RESOURCES: Final[dict[str, dict[str, str]]] = {
@@ -70,6 +69,7 @@ class GpuThresholds(BaseModel):
 
     embedding_only: str
     per_gpu: str
+    embedding_order: StrictInt = Field(default=1, ge=1)
 
     @field_validator("embedding_only", "per_gpu")
     @classmethod
@@ -361,7 +361,7 @@ def render_tier_manifests(
         if embedding_only:
             model = template["metadata"]["annotations"][_EMBEDDING_MODEL_ANNOTATION]
             routes += [
-                _embedding_route(daemonset, model, order=_EMBEDDING_ONLY_ORDER)
+                _embedding_route(daemonset, model, order=thresholds.embedding_order)
                 for daemonset in tier
             ]
             names = {str(d["metadata"]["name"]) for d in tier}

@@ -20,6 +20,7 @@ from devops_cli.k8s.gpu_thresholds import (
     GpuThresholds,
     TierManifests,
     _newest_architecture,
+    load_gpu_thresholds,
     render_tier_manifests,
 )
 
@@ -438,3 +439,31 @@ def test_newest_architecture_prefers_architecture_over_family_when_both_are_pres
     expressions.append({"key": CONST_K8S_GPU_FAMILY_LABEL, "operator": "In", "values": ["hopper"]})
 
     assert _newest_architecture(template) == "pascal"
+
+
+def test_embedding_order_defaults_to_one_and_uses_configured_value() -> None:
+    """Embedding routes default to order 1 and honor `embedding_order` when set (#8900)."""
+    default_rendered = _render("pascal", "pascal")
+    custom_rendered = render_tier_manifests(
+        _inputs(),
+        GpuThresholds(embedding_only="pascal", per_gpu="pascal", embedding_order=2),
+        [yaml.safe_load(_TEMPLATE)],
+    )
+
+    assert [order for _name, _base, order in _routes(default_rendered)] == [1, 1]
+    assert [order for _name, _base, order in _routes(custom_rendered)] == [2, 2]
+
+
+@pytest.mark.parametrize("bad_order", [0, -1, True])
+def test_embedding_order_rejects_non_positive_values(tmp_path: Path, bad_order: Any) -> None:
+    """`embedding_order` must be a positive integer (`>= 1`) (#8900)."""
+    path = tmp_path / "gpu-thresholds.yaml"
+    path.write_text(
+        yaml.safe_dump(
+            {"embedding_only": "pascal", "per_gpu": "pascal", "embedding_order": bad_order}
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(KubernetesDeployError, match="embedding_order"):
+        load_gpu_thresholds(path)
