@@ -4,7 +4,7 @@ commitizen checks each pull request title (#8045), so this module holds no rule 
 the body of a delivery (`build_body`) and builds and checks the body of a plan
 (`build_plan_body`, `plan_body_problems`). It also holds the rules of the summary of an issue title
 (`summary_problems`, `summary_length`) and the placeholder rule of a model reply
-(`is_placeholder`, `ReplyText`).
+(`is_placeholder`, `ends_cut`, `ReplyText`).
 
 The squash commit takes the body of a pull request as its message (CONTRIBUTING.md, section 4).
 The module never cuts a text. A text that breaks a rule is refused, and the caller writes a
@@ -128,6 +128,20 @@ _PLACEHOLDER_LEAD: Final[str] = "not yet:"
 PLACEHOLDER_ERROR_TYPE: Final[str] = "placeholder_text"
 
 
+# The end of a text that a model cut by choice: `(truncated)`, or `[truncated` and any text up to
+# `]`, with an optional ellipsis before it, in any case. Only the end counts, so a text that names
+# the marker in a sentence stays valid (#8953).
+_CUT_END: Final[re.Pattern[str]] = re.compile(
+    r"(?:\.{3}|\u2026)?\s*(?:\(truncated\)|\[truncated[^\]]*\])\s*$", re.IGNORECASE
+)
+
+
+def ends_cut(text: str) -> bool:
+    """Whether `text` ends in the marker of a cut, such as ``... (truncated)`` or
+    `[truncated at 4000 chars]`: the model wrote part of the text and marked the rest as cut."""
+    return _CUT_END.search(text) is not None
+
+
 def is_placeholder(text: str) -> bool:
     """Whether `text` is a text that stands in for the real text, such as `x`, `placeholder` or
     "Not yet: I need to inspect the repository first."."""
@@ -136,10 +150,13 @@ def is_placeholder(text: str) -> bool:
 
 
 def _reply_text(text: str) -> str:
-    """The text of a free-text field of a model reply, refused when it is a placeholder. A blank
-    text stays: a field that must hold text says so in its own constraint."""
+    """The text of a free-text field of a model reply, refused when it is a placeholder or ends in
+    the marker of a cut (#8953). A blank text stays: a field that must hold text says so in its own
+    constraint."""
     if is_placeholder(text):
         raise PydanticCustomError(PLACEHOLDER_ERROR_TYPE, MESSAGES.roadmap.reply_placeholder)
+    if ends_cut(text):
+        raise PydanticCustomError(PLACEHOLDER_ERROR_TYPE, MESSAGES.roadmap.reply_cut)
     return text
 
 
