@@ -25,10 +25,14 @@ from devops_cli.roadmap.intake.intake_model import (
 from devops_cli.roadmap.run import (
     build_stub_table,
     run_due_jobs,
+    run_scoped_update,
 )
+from devops_cli.roadmap.status_sync import clear_closed_issues
 from devops_cli.roadmap.stores.store import (
+    CloseReason,
     Evidence,
     EvidenceKind,
+    ItemField,
 )
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_run import (
@@ -45,6 +49,7 @@ from tests.support.roadmap_run import (
     recorded,
     run_intake_adapter,
     stamp_successes,
+    webhook_delivery,
 )
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
@@ -385,3 +390,102 @@ def test_cross_lane_refine_becomes_due_at_next_model_lane_round_via_stamp(
     )
     assert ran_again == ()
     assert model_ran == []
+
+
+def test_intake_row_restores_status_new_on_reopened_item_with_no_model_call(
+    tmp_path: Path,
+) -> None:
+    """An open Item with Priority, no Status and no Owner gets Status New via `write_status` on
+    reopen with zero model calls (#8980)."""
+    clock = Clock()
+    store = InMemoryRoadmapStore(clock=clock)
+    number = store.seed_issue(
+        "fix(cli): reopened without status",
+        fields={ItemField.PRIORITY: "P1-High", ItemField.STATUS: "In Review"},
+    )
+    store.close_by_hand(number, CloseReason.COMPLETED)
+    clear_closed_issues(store, repo=REPO)
+    clock.now = NOW - timedelta(minutes=2)
+    store.reopen_issue(number)
+
+    model = IntakeModel()
+    ran: list[str] = []
+    stamp_successes(tmp_path, intake=NOW - timedelta(minutes=30))
+    poll_round(store, tmp_path, table=intake_table(model, ran))
+    after = store.item(number)
+
+    assert (
+        ran,
+        model.asked,
+        "set_field" in store.writes,
+        after is not None and after.status,
+        after is not None and after.job_record.get(ItemField.STATUS),
+        after is not None and "status/new" in after.labels,
+    ) == (["intake"], [], True, "New", "New", True)
+
+    scoped_num = store.seed_issue(
+        "fix(cli): scoped reopen without status",
+        fields={ItemField.PRIORITY: "P1-High"},
+    )
+    run_scoped_update(
+        webhook_delivery("reopened", scoped_num),
+        store,
+        data_dir=tmp_path,
+        now=NOW,
+        model=model,
+    )
+    scoped_after = store.item(scoped_num)
+    assert (
+        model.asked,
+        scoped_after is not None and scoped_after.status,
+        scoped_after is not None and scoped_after.job_record.get(ItemField.STATUS),
+    ) == ([], "New", "New")
+
+
+def test_intake_row_restores_status_new_on_reopen_state_even_with_no_reopen_change(
+    tmp_path: Path,
+) -> None:
+    """The intake row restores Status New from the label state even in a round with no reopen
+    change, so lost deliveries and pre-release reopens recover (#8980)."""
+    store = InMemoryRoadmapStore(clock=Clock())
+    number = store.seed_issue(
+        "fix(cli): reopened before release",
+        fields={ItemField.PRIORITY: "P0-Critical"},
+    )
+    model = IntakeModel()
+    ran: list[str] = []
+    stamp_successes(tmp_path, intake=NOW - timedelta(minutes=61))
+
+    poll_round(store, tmp_path, table=intake_table(model, ran))
+    after = store.item(number)
+
+    assert (
+        ran,
+        model.asked,
+        after is not None and after.status,
+        after is not None and after.job_record.get(ItemField.STATUS),
+    ) == (["intake"], [], "New", "New")
+
+
+@pytest.mark.parametrize("owner", ["Agent", "Human"])
+def test_intake_row_skips_reopened_item_with_owner_claim(tmp_path: Path, owner: str) -> None:
+    """An open Item with no Status and an `owner/*` claim gets no Status label from the intake row
+    (#8980)."""
+    store = InMemoryRoadmapStore(clock=Clock())
+    number = store.seed_issue(
+        "fix(cli): claimed item with no status",
+        fields={ItemField.PRIORITY: "P1-High", ItemField.OWNER: owner},
+    )
+    model = IntakeModel()
+    ran: list[str] = []
+    stamp_successes(tmp_path, intake=NOW - timedelta(minutes=61))
+
+    poll_round(store, tmp_path, table=intake_table(model, ran))
+    after = store.item(number)
+
+    assert (
+        ran,
+        model.asked,
+        store.job_writes(),
+        after is not None and after.status,
+    ) == (["intake"], [], [], None)

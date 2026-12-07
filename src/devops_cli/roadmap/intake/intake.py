@@ -495,6 +495,7 @@ class IntakePlan:
     writes: tuple[PlannedRequest, ...] = ()
     timing: IntakeTiming | None = field(default=None, compare=False)
     title_fixes: tuple[TitleFix, ...] = ()
+    reopened: tuple[Item, ...] = ()
     now: datetime | None = field(default=None, compare=False)
 
     @property
@@ -1658,6 +1659,22 @@ def plan_intake(
         if limit is not None:
             placed_with_faults = placed_with_faults[: max(0, limit - len(queue.decided))]
     title_fixes = planner.fix_placed_titles(placed_with_faults)
+    reopened: tuple[Item, ...] = ()
+    if new is None:
+        reopened = tuple(
+            sorted(
+                (
+                    item
+                    for item in run.items.values()
+                    if item.state is GitHubState.OPEN
+                    and item.status is None
+                    and item.owner is None
+                    and (not issues or item.number in issues)
+                    and item.number not in held
+                ),
+                key=lambda item: item.number,
+            )
+        )
     return IntakePlan(
         decisions=decisions,
         missing=missing,
@@ -1668,6 +1685,7 @@ def plan_intake(
         held=held,
         timing=active_timing,
         title_fixes=title_fixes,
+        reopened=reopened,
         now=at,
     )
 

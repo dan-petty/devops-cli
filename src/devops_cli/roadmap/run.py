@@ -174,6 +174,7 @@ from devops_cli.roadmap.split.split import run_split
 # reason (#2659).
 from devops_cli.roadmap.stage.stage import raise_for_failed
 from devops_cli.roadmap.stage.stage_submit import run_stage_round
+from devops_cli.roadmap.status_sync import StatusFacts, write_status
 from devops_cli.roadmap.steps.cleanup import run_cleanup
 from devops_cli.roadmap.steps.inherit import run_inherit
 from devops_cli.roadmap.steps.retitle import run_retitle_step
@@ -183,7 +184,7 @@ from devops_cli.roadmap.stores.listing_snapshot import (
     lane_listing,
     lane_snapshot_dirs,
 )
-from devops_cli.roadmap.stores.store import Change, ChangeKind, RoadmapStore
+from devops_cli.roadmap.stores.store import Change, ChangeKind, GitHubState, Item, RoadmapStore
 from devops_cli.roadmap.trust import is_person_comment
 from devops_cli.roadmap.watch_row import watch_round
 from devops_cli.security.sanitizer import mask_secrets
@@ -633,6 +634,14 @@ def _apply_round(
     return JobOutcome(placed_critical_or_p0=placed_p0)
 
 
+def _restore_reopened_statuses(store: RoadmapStore, items: Sequence[Item]) -> None:
+    """Write Status New through `write_status` for each open Item that has a Priority label, no
+    `status/*` label, and no `owner/*` label (#8980)."""
+    for item in items:
+        if item.state is GitHubState.OPEN and item.status is None and item.owner is None:
+            write_status(store, item, StatusFacts(needs_refine=True))
+
+
 def _run_intake_adapter(
     store: RoadmapStore,
     *,
@@ -673,6 +682,7 @@ def _run_intake_adapter(
     outcome = _apply_round(
         store, plan, record=after, record_path=record_path, repo=repo, repo_dir=repo_dir, now=now
     )
+    _restore_reopened_statuses(store, plan.reopened)
     premise_mode = load_settings().roadmap.premise.mode
     if premise_mode != "off":
         run_premise(store, repo=repo, mode=premise_mode, limit=CONST_ROADMAP_PREMISE_CAP, now=now)
@@ -730,7 +740,7 @@ def _intake_one(
     merged = record.merged(plan, now)
     if merged != record:
         _write_intake_record(record_path, merged)
-    return _apply_round(
+    outcome = _apply_round(
         store,
         plan,
         record=merged,
@@ -739,6 +749,9 @@ def _intake_one(
         repo_dir=repo_dir,
         now=now,
     )
+    if delivery.action == "reopened":
+        _restore_reopened_statuses(store, plan.reopened)
+    return outcome
 
 
 def _watch_one(
