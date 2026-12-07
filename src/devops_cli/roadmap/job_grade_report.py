@@ -316,7 +316,8 @@ RESULT_LINE_SELECTOR: Final = '{namespace="devops", container=~"service|stage|pr
 # message. The fallback keeps an old plain line readable: it gets an error label, which `drop`
 # removes so that Loki does not refuse the query. `line_format` then gives the message, or the
 # full line, and the filter keeps only a line that starts with the prefix: a line that the field
-# parse does not match still counts.
+# parse does not match still counts. The Loki recording rules in
+# `k8s/devops/monitoring/loki-rules-values.yaml` use the same pipeline (#8901).
 RESULT_LINES: Final = (
     f'{RESULT_LINE_SELECTOR} |= "{LINE_PREFIX}" | json message '
     "| drop __error__, __error_details__ "

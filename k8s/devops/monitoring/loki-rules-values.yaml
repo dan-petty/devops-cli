@@ -1,0 +1,35 @@
+# Loki recording rules for roadmap job result lines (#8901).
+# Chart: grafana-community/loki (21.6.6). Defines ConfigMap loki-rules-devops-cli via extraObjects
+# because the chart renders ruler.directories ConfigMaps only in Distributed mode. Consumed by
+# k8s/devops/monitoring/prometheus-rules-values.yaml (group roadmap-job-grades).
+extraObjects:
+  loki-rules-devops-cli:
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: loki-rules-devops-cli
+      namespace: '{{ include "loki.namespace" $ }}'
+    data:
+      devops-cli.yaml: |
+        groups:
+          - name: roadmap-job-results
+            interval: 1m
+            rules:
+              - record: devops_cli:job_attempts:count1m
+                expr: >-
+                  sum by (roadmap_job, repo, infra, success, first_pass) (count_over_time({namespace="devops", container=~"service|stage|prepare|publish"} |= "roadmap job result:" | json message | drop __error__, __error_details__ | line_format "{{ "{{ or .message __line__ }}" }}" |~ "^roadmap job result: " | regexp `^roadmap job result: job=(?P<roadmap_job>\S+) repo=(?P<repo>\S+) item=\S+ result=\S+ success=(?P<success>\S+) class=\S+ infra=(?P<infra>\S+)` | regexp ` first_pass=(?P<first_pass>\S+)` | keep roadmap_job, repo, infra, success, first_pass [1m]))
+              - record: devops_cli:job_tokens:sum1m
+                expr: >-
+                  sum by (roadmap_job, repo, infra, success, first_pass) (sum_over_time({namespace="devops", container=~"service|stage|prepare|publish"} |= "roadmap job result:" | json message | drop __error__, __error_details__ | line_format "{{ "{{ or .message __line__ }}" }}" |~ "^roadmap job result: " | regexp `^roadmap job result: job=(?P<roadmap_job>\S+) repo=(?P<repo>\S+) item=\S+ result=\S+ success=(?P<success>\S+) class=\S+ infra=(?P<infra>\S+)` | regexp ` first_pass=(?P<first_pass>\S+)` |~ " tokens=[0-9]+ " | regexp ` tokens=(?P<tokens>[0-9]+) ` | keep roadmap_job, repo, infra, success, first_pass, tokens | unwrap tokens [1m]))
+              - record: devops_cli:job_seconds:sum1m
+                expr: >-
+                  sum by (roadmap_job, repo, infra, success, first_pass) (sum_over_time({namespace="devops", container=~"service|stage|prepare|publish"} |= "roadmap job result:" | json message | drop __error__, __error_details__ | line_format "{{ "{{ or .message __line__ }}" }}" |~ "^roadmap job result: " | regexp `^roadmap job result: job=(?P<roadmap_job>\S+) repo=(?P<repo>\S+) item=\S+ result=\S+ success=(?P<success>\S+) class=\S+ infra=(?P<infra>\S+)` | regexp ` first_pass=(?P<first_pass>\S+)` |~ " seconds=[0-9]+ " | regexp ` seconds=(?P<seconds>[0-9]+) ` | keep roadmap_job, repo, infra, success, first_pass, seconds | unwrap seconds [1m]))
+              - record: devops_cli:job_cost_usd_micros:sum1m
+                expr: >-
+                  sum by (roadmap_job, repo, infra, success, first_pass) (sum_over_time({namespace="devops", container=~"service|stage|prepare|publish"} |= "roadmap job result:" | json message | drop __error__, __error_details__ | line_format "{{ "{{ or .message __line__ }}" }}" |~ "^roadmap job result: " | regexp `^roadmap job result: job=(?P<roadmap_job>\S+) repo=(?P<repo>\S+) item=\S+ result=\S+ success=(?P<success>\S+) class=\S+ infra=(?P<infra>\S+)` | regexp ` first_pass=(?P<first_pass>\S+)` |~ " cost_usd_micros=[0-9]+ " | regexp ` cost_usd_micros=(?P<cost_usd_micros>[0-9]+) ` | keep roadmap_job, repo, infra, success, first_pass, cost_usd_micros | unwrap cost_usd_micros [1m]))
+              - record: devops_cli:job_model_calls:sum1m
+                expr: >-
+                  sum by (roadmap_job, repo, infra, success, first_pass) (sum_over_time({namespace="devops", container=~"service|stage|prepare|publish"} |= "roadmap job result:" | json message | drop __error__, __error_details__ | line_format "{{ "{{ or .message __line__ }}" }}" |~ "^roadmap job result: " | regexp `^roadmap job result: job=(?P<roadmap_job>\S+) repo=(?P<repo>\S+) item=\S+ result=\S+ success=(?P<success>\S+) class=\S+ infra=(?P<infra>\S+)` | regexp ` first_pass=(?P<first_pass>\S+)` |~ " model_calls=[0-9]+ " | regexp ` model_calls=(?P<model_calls>[0-9]+) ` | keep roadmap_job, repo, infra, success, first_pass, model_calls | unwrap model_calls [1m]))
+              - record: devops_cli:job_gh_requests:sum1m
+                expr: >-
+                  sum by (roadmap_job, repo, infra, success, first_pass) (sum_over_time({namespace="devops", container=~"service|stage|prepare|publish"} |= "roadmap job result:" | json message | drop __error__, __error_details__ | line_format "{{ "{{ or .message __line__ }}" }}" |~ "^roadmap job result: " | regexp `^roadmap job result: job=(?P<roadmap_job>\S+) repo=(?P<repo>\S+) item=\S+ result=\S+ success=(?P<success>\S+) class=\S+ infra=(?P<infra>\S+)` | regexp ` first_pass=(?P<first_pass>\S+)` |~ " gh_requests=[0-9]+ " | regexp ` gh_requests=(?P<gh_requests>[0-9]+) ` | keep roadmap_job, repo, infra, success, first_pass, gh_requests | unwrap gh_requests [1m]))
