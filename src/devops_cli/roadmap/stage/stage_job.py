@@ -107,7 +107,7 @@ from devops_cli.roadmap.stores.store import Item, RoadmapStore, StageRecordKey
 from devops_cli.server.service import RequestBudget
 
 if TYPE_CHECKING:
-    pass
+    from devops_cli.roadmap.attempt_evaluation import RunFacts
 
 BUDGET_SETTING: Final[str] = "roadmap.stage.time_budget_seconds"
 # The result of the check-in of a Job that the deadline ended.
@@ -237,6 +237,7 @@ def check_in(
     marks: dict[StageRecordKey, str | None] | None = None,
     log_line: bool = True,
     engine: str | None = None,
+    facts: RunFacts | None = None,
 ) -> CheckedIn | None:
     """Write the check-in of the Job `job` on item `number`: its result and `marks`, with the
     check-out cleared and the claim of the Service released, in one write, and return what it
@@ -303,7 +304,7 @@ def check_in(
             effort=item_effort(item),
             engine=resolved_engine,
         )
-        _maybe_evaluate_stage_failure(repo=repo, item=number)
+        _maybe_evaluate_stage_failure(repo=repo, item=number, facts=facts)
     return CheckedIn(result, failure)
 
 
@@ -353,6 +354,7 @@ def deadline_end(
     now: datetime | None,
     *,
     known: bool,
+    facts: RunFacts | None = None,
 ) -> StageJobRun:
     """Check in with the failure of a Job that the deadline ended. The end counts. A Job that
     the Service does not know (`known` False) has no check-in, so it logs its result line."""
@@ -365,6 +367,7 @@ def deadline_end(
         result=DEADLINE_RESULT,
         now=at,
         failure=FailureClass.TIMEOUT,
+        facts=facts,
     )
     if written is None and not known:
         stage_cfg = load_settings().roadmap.stage
@@ -382,7 +385,7 @@ def deadline_end(
                 engine_share=stage_cfg.engine_share,
             ).value,
         )
-        _maybe_evaluate_stage_failure(repo=repo, item=number)
+        _maybe_evaluate_stage_failure(repo=repo, item=number, facts=facts)
     return StageJobRun(StageJobExit.DEADLINE, DEADLINE_RESULT, budget, kill=kill)
 
 
@@ -445,7 +448,7 @@ def stage_error_end(
     raise
 
 
-def _maybe_evaluate_stage_failure(*, repo: str, item: int) -> None:
+def _maybe_evaluate_stage_failure(*, repo: str, item: int, facts: RunFacts | None = None) -> None:
     """Run optional post-attempt evaluation when a stage job logs a direct failure (#5525)."""
     from devops_cli.config.defaults import EvaluateMode
     from devops_cli.config.settings import load_settings
@@ -462,7 +465,7 @@ def _maybe_evaluate_stage_failure(*, repo: str, item: int) -> None:
         success=False,
         mode=stage_cfg.evaluate,
         sample_share=stage_cfg.evaluate_sample,
-        facts=build_run_facts(),
+        facts=facts if facts is not None else build_run_facts(phases=()),
     )
 
 
