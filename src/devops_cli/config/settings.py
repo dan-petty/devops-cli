@@ -142,6 +142,9 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_DOCS_AUDIT_MODE,
     DEFAULT_ROADMAP_EVALUATE,
     DEFAULT_ROADMAP_EVALUATE_SAMPLE,
+    DEFAULT_ROADMAP_FINDING_ISSUES_FINDINGS_LIMIT,
+    DEFAULT_ROADMAP_FINDING_ISSUES_ISSUE_LIMIT,
+    DEFAULT_ROADMAP_FINDING_ISSUES_WEEKLY_ISSUE_LIMIT,
     DEFAULT_ROADMAP_FIX_CHECKS_MAX_WAIT_MINUTES,
     DEFAULT_ROADMAP_FIX_CHECKS_MODE,
     DEFAULT_ROADMAP_FIX_CONFLICT_HARD_CAP,
@@ -2365,6 +2368,40 @@ class RoadmapDocsAuditConfig(BaseModel):
     )
 
 
+class RoadmapFindingIssuesConfig(BaseModel):
+    """Hard per-repository caps for `devops roadmap finding-issues` (ADR 0048, #8890)."""
+
+    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+
+    issue_limit: Annotated[int, Variable()] = Field(
+        description=(
+            "The most new finding issues one run files per repository, with no bonus for "
+            "completed issues. The settings load refuses a value above 4 times the default"
+        ),
+        default=DEFAULT_ROADMAP_FINDING_ISSUES_ISSUE_LIMIT,
+        ge=1,
+        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_FINDING_ISSUES_ISSUE_LIMIT,
+    )
+    weekly_issue_limit: Annotated[int, Variable()] = Field(
+        description=(
+            "The most new finding issues filed in a repository over 7 days across all finding "
+            "jobs. The settings load refuses a value above 4 times the default"
+        ),
+        default=DEFAULT_ROADMAP_FINDING_ISSUES_WEEKLY_ISSUE_LIMIT,
+        ge=1,
+        le=(CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_FINDING_ISSUES_WEEKLY_ISSUE_LIMIT),
+    )
+    findings_limit: Annotated[int, Variable()] = Field(
+        description=(
+            "The most findings written into one finding issue body. The settings load refuses "
+            "a value above 4 times the default"
+        ),
+        default=DEFAULT_ROADMAP_FINDING_ISSUES_FINDINGS_LIMIT,
+        ge=1,
+        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_FINDING_ISSUES_FINDINGS_LIMIT,
+    )
+
+
 class RoadmapGradeCheckConfig(BaseModel):
     """What the daily step `grade-check` does (#5173)."""
 
@@ -2519,6 +2556,7 @@ class RoadmapConfig(BaseModel):
     open: RoadmapOpenConfig = Field(default_factory=RoadmapOpenConfig)
     pages_health: RoadmapPagesHealthConfig = Field(default_factory=RoadmapPagesHealthConfig)
     docs_audit: RoadmapDocsAuditConfig = Field(default_factory=RoadmapDocsAuditConfig)
+    finding_issues: RoadmapFindingIssuesConfig = Field(default_factory=RoadmapFindingIssuesConfig)
     grade_check: RoadmapGradeCheckConfig = Field(default_factory=RoadmapGradeCheckConfig)
     premise: RoadmapPremiseConfig = Field(default_factory=RoadmapPremiseConfig)
     review: RoadmapReviewConfig = Field(default_factory=RoadmapReviewConfig)

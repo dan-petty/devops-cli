@@ -90,6 +90,10 @@ REMOVED: Final[tuple[str, ...]] = (
     "CONST_ROADMAP_STAGE_ISSUE_COMMENT_CHARS",
     # Removed when `retitle` moved to a status-lane sweep step (#5507).
     "DEFAULT_ROADMAP_RETITLE_INTERVAL_MINUTES",
+    # Moved to `roadmap.finding_issues` settings without completed-issue bonus (#8890).
+    "CONST_ROADMAP_FINDING_ISSUE_RUN_CAP",
+    "CONST_ROADMAP_FINDING_ISSUE_WEEKLY_CAP",
+    "CONST_ROADMAP_FINDING_ISSUE_MAX_FINDINGS",
 )
 
 LIMITS: Final[dict[str, tuple[str, str]]] = {
@@ -817,17 +821,17 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "30-day closed-issue search window for not-planned and completed finding checks (#5153)",
     ),
-    "CONST_ROADMAP_FINDING_ISSUE_MAX_FINDINGS": (
-        "kept",
-        "ADR 0025 lane cap of 20 findings per filed finding issue (#5153)",
+    "DEFAULT_ROADMAP_FINDING_ISSUES_FINDINGS_LIMIT": (
+        "setting",
+        "ADR 0048 hard cap of 20 findings per filed finding issue (#8890)",
     ),
-    "CONST_ROADMAP_FINDING_ISSUE_RUN_CAP": (
-        "kept",
-        "ADR 0025 per-repository run cap of 3 new finding issues (#5153)",
+    "DEFAULT_ROADMAP_FINDING_ISSUES_ISSUE_LIMIT": (
+        "setting",
+        "ADR 0048 hard per-repository run cap of 3 new finding issues (#8890)",
     ),
-    "CONST_ROADMAP_FINDING_ISSUE_WEEKLY_CAP": (
-        "kept",
-        "rolling 7-day ceiling of 10 new finding issues per repository (#5153)",
+    "DEFAULT_ROADMAP_FINDING_ISSUES_WEEKLY_ISSUE_LIMIT": (
+        "setting",
+        "ADR 0048 hard rolling 7-day cap of 10 new finding issues per repository (#8890)",
     ),
     "CONST_ROADMAP_FINDING_ISSUE_WEEKLY_DAYS": (
         "kept",

@@ -1016,6 +1016,10 @@ DEFAULT_SERVICE_HOOK_REDELIVER_MAX_PAGES: int = 12
 DEFAULT_ROADMAP_REFINE_LIMIT: int = 7
 # The most candidates one Service round of intake decides, one model call each (#1360).
 DEFAULT_ROADMAP_INTAKE_LIMIT: int = 5
+# Hard per-repository limits of `devops roadmap finding-issues` (ADR 0048, #8890).
+DEFAULT_ROADMAP_FINDING_ISSUES_ISSUE_LIMIT: int = 3
+DEFAULT_ROADMAP_FINDING_ISSUES_WEEKLY_ISSUE_LIMIT: int = 10
+DEFAULT_ROADMAP_FINDING_ISSUES_FINDINGS_LIMIT: int = 20
 # `devops roadmap retitle` (#3486): the most items one run examines. A run asks the model once for
 # each item that has no plan, so the cap bounds its spend.
 DEFAULT_ROADMAP_RETITLE_LIMIT: int = 25
