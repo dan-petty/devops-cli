@@ -303,6 +303,7 @@ def check_in(
             failure=failure,
             effort=item_effort(item),
             engine=resolved_engine,
+            unit=job,
         )
         _maybe_evaluate_stage_failure(repo=repo, item=number, facts=facts)
     return CheckedIn(result, failure)
@@ -384,6 +385,7 @@ def deadline_end(
                 engine=stage_cfg.engine,
                 engine_share=stage_cfg.engine_share,
             ).value,
+            unit=job,
         )
         _maybe_evaluate_stage_failure(repo=repo, item=number, facts=facts)
     return StageJobRun(StageJobExit.DEADLINE, DEADLINE_RESULT, budget, kill=kill)
@@ -441,6 +443,7 @@ def stage_error_end(
                 engine=stage_cfg.engine,
                 engine_share=stage_cfg.engine_share,
             ).value,
+            unit=job,
         )
         _maybe_evaluate_stage_failure(repo=repo, item=item)
     if _retries(failure):
@@ -490,12 +493,12 @@ def finish_stage_job(
     failure_class = _attempt_failure(plan, applied, item)
     if _retries(failure_class):
         if not known or known_job(store, item, job):
-            log_stage_attempts(plan, applied, repo=repo)
+            log_stage_attempts(plan, applied, repo=repo, unit=job)
         return StageJobRun(StageJobExit.EVICTED, result.value, budget, plan=plan, applied=applied)
     at = now or datetime.now(UTC)
     written = check_in(store, item, repo=repo, job=job, result=result.value, now=at)
     if written is not None or not known:
-        log_stage_attempts(plan, applied, repo=repo)
+        log_stage_attempts(plan, applied, repo=repo, unit=job)
     exit_code = StageJobExit.FAILURE if result in _FAILED else StageJobExit.RESULT
     return StageJobRun(exit_code, result.value, budget, plan=plan, applied=applied)
 
