@@ -47,6 +47,14 @@ serverFiles:
               sum(devops_cli_service_budget_spent_requests{job=~"roadmap-service|roadmap-.+"})
               /
               sum(devops_cli_service_budget_limit_requests{job=~"roadmap-service|roadmap-.+"})
+          # The Workflows that wait, for each repository and row together (#4606). The row work
+          # runs as Argo Workflows, and the controller gauge counts those that wait for a lock or
+          # a semaphore slot (ADR 0049). The gauge carries only the label phase, so a bare sum
+          # drops it. It counts each Pending Workflow of the controller, also infra-drift and
+          # rag-ingest.
+          - record: devops_cli:roadmap_pending_work:sum
+            expr: >-
+              sum(argo_workflows_gauge{phase="Pending"})
       # The roadmap Service (#2472). Two paths send its series, and both give them
       # job="roadmap-service": k8s-monitoring's annotation autodiscovery scrapes its /metrics and
       # names the job after the pod's app.kubernetes.io/name, and the OpenTelemetry collector
