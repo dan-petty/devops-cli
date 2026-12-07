@@ -86,7 +86,7 @@ def test_a_job_that_the_kernel_killed_logs_a_stopped_attempt_with_its_class_and_
     kube: FakeCluster,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    number, _ = _ended_job(store, staged_repo, kube, "Failed")
+    number, name = _ended_job(store, staged_repo, kube, "Failed")
     store.set_field(_held(store, number), ItemField.STATUS, "In Progress")
     kube.core.answers["read_namespaced_pod_log"] = "MemoryError: Cannot allocate memory\n"
 
@@ -108,7 +108,7 @@ def test_a_job_that_the_kernel_killed_logs_a_stopped_attempt_with_its_class_and_
             "tokens": "0",
             "seconds": "1200",
             "pipeline": "1",
-            "unit": "-",
+            "unit": name,
         }
     ]
 
@@ -158,7 +158,7 @@ def test_a_killed_job_of_an_item_that_closed_during_its_run_logs_the_class_of_it
             "tokens": "0",
             "seconds": "1200",
             "pipeline": "1",
-            "unit": "-",
+            "unit": name,
         }
     ]
     assert _held(store, number).job_record.get(ImplementRecordKey.STOPPED) is None
@@ -205,7 +205,7 @@ def test_a_job_whose_runner_ended_at_the_draft_logs_a_success(
     """The line of a Job that ended at the draft names the draft (`pull`), so the job grade scores
     the lines of one pull request by that pull request (#6559). It holds the counts of the tool
     calls that the runner recorded with its result (#5179)."""
-    number, _ = _ended_job(store, staged_repo, kube, "Complete")
+    number, name = _ended_job(store, staged_repo, kube, "Complete")
     store.set_field(
         _held(store, number),
         ItemField.STATUS,
@@ -243,7 +243,7 @@ def test_a_job_whose_runner_ended_at_the_draft_logs_a_success(
             "tool_error_top": "shell",
             "tool_error_class": "exit_nonzero",
             "pipeline": "1",
-            "unit": "-",
+            "unit": name,
         }
     ]
 
