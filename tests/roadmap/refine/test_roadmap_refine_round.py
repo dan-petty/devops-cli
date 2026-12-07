@@ -33,7 +33,7 @@ from devops_cli.roadmap.service_stop import begin_service_stop, reset_service_st
 from devops_cli.roadmap.stores.store import ItemField, RefineRecordKey
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_job_result import result_fields
-from tests.support.roadmap_refine import require_item
+from tests.support.roadmap_refine import proposal_calls, require_item
 from tests.support.service_stop import stop_error
 
 if TYPE_CHECKING:
@@ -137,13 +137,13 @@ def test_a_round_that_stops_in_item_three_keeps_items_one_and_two_and_the_next_r
             _run_refine_adapter(store, repo=REPO, clone_path=git_repo)
     after_stop = _statuses(store, [first, second, third])
     store.stopped = 0
-    asked = model_fake.call_count
+    asked = len(proposal_calls(model_fake))
     _run_refine_adapter(store, repo=REPO, clone_path=git_repo)
 
     assert (
         stopped.value.error_code,
         after_stop,
-        [json.loads(call.prompt)["number"] for call in model_fake.calls[asked:]],
+        [json.loads(call.prompt)["number"] for call in proposal_calls(model_fake)[asked:]],
         _statuses(store, [first, second, third]),
         _round_lines(caplog)[:2],
     ) == (
@@ -175,14 +175,14 @@ def test_a_stop_during_item_one_writes_item_one_and_the_next_round_takes_the_oth
         _run_refine_adapter(store, repo=REPO, clone_path=git_repo)
     after_stop = _statuses(store, [first, second, third])
     reset_service_stop()
-    asked = model_fake.call_count
+    asked = len(proposal_calls(model_fake))
     model_fake.answer(_READY)
     _run_refine_adapter(store, repo=REPO, clone_path=git_repo)
 
     assert (
         stopped.value.error_code,
         after_stop,
-        [json.loads(call.prompt)["number"] for call in model_fake.calls[asked:]],
+        [json.loads(call.prompt)["number"] for call in proposal_calls(model_fake)[asked:]],
     ) == ("SERVICE_STOPPING", ["Ready", "New", "New"], [second, third])
 
 
@@ -233,7 +233,7 @@ def _lines_of(caplog: pytest.LogCaptureFixture, number: int) -> list[dict[str, s
     return [
         {key: fields[key] for key in ("result", "success", "class")}
         for fields in result_fields(caplog)
-        if fields["item"] == f"#{number}"
+        if fields["item"] == f"#{number}" and fields["job"] == "refine"
     ]
 
 
@@ -312,7 +312,7 @@ def test_an_item_that_a_person_changes_during_the_round_is_skipped_and_read_agai
     ]
     person.remove_label(second, "status/blocked")
     person.add_label(second, "status/new")
-    asked = model_fake.call_count
+    asked = len(proposal_calls(model_fake))
     model_fake.answer(_READY)
     _run_refine_adapter(store, repo=REPO, clone_path=git_repo)
 
@@ -320,7 +320,7 @@ def test_an_item_that_a_person_changes_during_the_round_is_skipped_and_read_agai
         _statuses(store, [first, third]),
         levels,
         _round_lines(caplog),
-        [json.loads(call.prompt)["number"] for call in model_fake.calls[asked:]],
+        [json.loads(call.prompt)["number"] for call in proposal_calls(model_fake)[asked:]],
     ) == (
         ["Ready", "Ready"],
         [logging.INFO],

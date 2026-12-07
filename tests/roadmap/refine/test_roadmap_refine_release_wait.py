@@ -28,6 +28,7 @@ from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_refine import (
     READY,
     REPO,
+    proposal_calls,
     refine_round,
     require_item,
     seed_item,
@@ -151,7 +152,7 @@ def test_later_live_comment_ends_release_wait_and_passes_fact_to_model(
     assert updated.job_record.get(OwnerQuestionRecordKey.HASH) is None
     assert updated.job_record.get(RefineRecordKey.RELEASE_TAG) == "v0.250.0"
     assert updated.job_record.get(RefineRecordKey.NEXT_STEP) == "ready"
-    request_payload = json.loads(model_fake.calls[-1].user)
+    request_payload = json.loads(proposal_calls(model_fake)[-1].user)
     assert request_payload["release_states"] == [
         {"issue": named, "tag": "v0.250.0", "live_since": "2026-12-01 10:55 UTC"}
     ]

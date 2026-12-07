@@ -194,7 +194,7 @@ def test_an_item_whose_refined_body_is_too_big_is_selected_once_and_its_body_nev
     ) == (
         True,
         (
-            3,
+            6,
             "Body P1-High",
             [
                 JobWrite("set_mark", first, RefineRecordKey.BODY_HASH.value, _FIRST_BODY_HASH),
@@ -202,7 +202,7 @@ def test_an_item_whose_refined_body_is_too_big_is_selected_once_and_its_body_nev
                 JobWrite("set_mark", first, RefineRecordKey.NEXT_STEP.value, "edit"),
             ],
         ),
-        (3, [], [(first, "edit")]),
+        (6, [], [(first, "edit")]),
         [first],
     )
 
@@ -239,9 +239,9 @@ def test_two_replies_that_never_validate_on_the_same_body_settle_the_item(
         after_third,
         [failure.item.number for failure in edited.failed_items],
     ) == (
-        (4, (None, None, _FIRST_BODY_HASH)),
-        (6, (_FIRST_BODY_HASH, None, None)),
-        (6, [], [(first, "edit")]),
+        (6, (None, None, _FIRST_BODY_HASH)),
+        (8, (_FIRST_BODY_HASH, None, None)),
+        (8, [], [(first, "edit")]),
         [first],
     )
 

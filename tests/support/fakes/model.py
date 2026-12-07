@@ -192,6 +192,7 @@ class ModelFake(Model):
         self._queue: list[AnswerType] = []
         self._last_answer: AnswerType | None = None
         self._routes: list[tuple[Callable[[str], bool], AnswerType]] = []
+        self._fallback_routes: list[tuple[Callable[[str], bool], AnswerType]] = []
         self.sent: list[ModelCall] = []
         self.delay: float = 0.0
         self._preload_results: dict[str, bool] | None = None
@@ -282,6 +283,10 @@ class ModelFake(Model):
         predicate = self._make_predicate(pattern)
         self._routes.append((predicate, answer))
 
+    def fallback_route(self, pattern: RoutePattern, answer: AnswerType) -> None:
+        """Route prompts matching `pattern` only when explicit routes and queue are empty."""
+        self._fallback_routes.append((self._make_predicate(pattern), answer))
+
     def route_error(self, pattern: RoutePattern, exc: Exception | type[Exception]) -> None:
         """Convenience method to route matching prompts to an exception."""
         self.route(pattern, exc)
@@ -292,6 +297,7 @@ class ModelFake(Model):
         self._queue.clear()
         self._last_answer = None
         self._routes.clear()
+        self._fallback_routes.clear()
         self._preload_calls.clear()
         self._factory_calls.clear()
         self._preload_results = None
@@ -597,6 +603,10 @@ class ModelFake(Model):
             candidate = self._queue.pop(0)
             self._last_answer = candidate
             return self._materialize_answer(candidate, prompt)
+
+        for predicate, candidate in self._fallback_routes:
+            if predicate(prompt):
+                return self._materialize_answer(candidate, prompt)
 
         if self._last_answer is not None:
             return self._materialize_answer(self._last_answer, prompt)

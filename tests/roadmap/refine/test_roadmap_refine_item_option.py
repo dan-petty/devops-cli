@@ -23,7 +23,14 @@ from devops_cli.roadmap.stores.store import (
     CloseReason,
 )
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.roadmap_refine import QUESTION, READY, REPO, require_item, seed_item
+from tests.support.roadmap_refine import (
+    QUESTION,
+    READY,
+    REPO,
+    proposal_calls,
+    require_item,
+    seed_item,
+)
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -56,7 +63,7 @@ def test_an_item_named_with_item_is_refined_though_nothing_changed_since_its_las
 
     assert (
         [r.item.number for r in again.refined_items],
-        model_fake.call_count,
+        len(proposal_calls(model_fake)),
         require_item(store, number).status,
     ) == ([number], 2, status)
 

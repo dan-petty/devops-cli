@@ -51,6 +51,7 @@ from tests.support.roadmap_refine import (
     BodyReadCountingStore,
     MockLLMClient,
     comment_bodies,
+    proposal_calls,
     refine_round,
     require_item,
     seed_item,
@@ -327,8 +328,8 @@ def test_the_planned_limit_does_not_stop_a_round_from_setting_a_new_item_ready(
     apply_refine(store, plan_refine(store, repo=REPO, source=git_repo, limit=1))
 
     assert (
-        model_fake.call_count,
-        [json.loads(call.prompt)["number"] for call in model_fake.calls],
+        len(proposal_calls(model_fake)),
+        [json.loads(call.prompt)["number"] for call in proposal_calls(model_fake)],
         require_item(store, number).status,
     ) == (1, [number], CONST_ROADMAP_STATUS_READY)
 
