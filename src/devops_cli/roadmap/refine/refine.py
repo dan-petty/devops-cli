@@ -215,6 +215,11 @@ from devops_cli.config.defaults import DEFAULT_ROADMAP_REFINE_LIMIT
 from devops_cli.config.settings import load_settings
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import get_repo_origin_name
+from devops_cli.docs.path_collector import (
+    missing_paths_in_entries,
+    missing_paths_in_text,
+    tracked_tree_from_files,
+)
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions.base import DevOpsCLIError
 from devops_cli.exceptions.git import (
@@ -336,7 +341,6 @@ from devops_cli.roadmap.stores.store import (
 )
 from devops_cli.roadmap.trust import (
     is_approved,
-    is_bot_filed,
     is_person_comment,
     is_trusted,
     trusted_replies,
@@ -558,6 +562,7 @@ class JobCheck(StrEnum):
     UNANSWERED_QUESTION = "unanswered_question"
     INVESTIGATION_STOPPED = "investigation_stopped"
     JUDGE_REFUSED = "judge_refused"
+    UNKNOWN_PATH = "unknown_path"
 
 
 @dataclass(frozen=True)
@@ -2264,41 +2269,83 @@ def _complete(criterion: AcceptanceCriterion) -> bool:
     return all(part.strip() for part in criterion.model_dump().values())
 
 
+def _unknown_path_errors(
+    proposal: RefinementProposal,
+    tracked_paths: Collection[str],
+    *,
+    raw_block_paths: Sequence[str] | None = None,
+) -> list[str]:
+    """Paths in criterion WHEN/THEN or `block_paths` absent from `tracked_paths` (#8934)."""
+    tree = tracked_tree_from_files(tracked_paths)
+    errors: list[str] = []
+    for index, criterion in enumerate(proposal.acceptance_criteria):
+        for part in ("when", "then"):
+            missing = missing_paths_in_text(tree, str(getattr(criterion, part)))
+            if missing:
+                errors.append(
+                    f"{JobCheck.ACCEPTANCE_CRITERIA.value}[{index}].{part}: {', '.join(missing)}"
+                )
+    bp_entries = proposal.block_paths if raw_block_paths is None else raw_block_paths
+    missing_bp = missing_paths_in_entries(tree, bp_entries)
+    if missing_bp:
+        errors.append(f"block_paths: {', '.join(missing_bp)}")
+    return errors
+
+
+def _cannot_build_path_failure(
+    cannot_build: CannotBuild, tracked_paths: Collection[str]
+) -> JobFailure | None:
+    """Fail with `unknown_path` if `cannot_build.evidence` names a path absent from `tracked_paths`."""
+    missing = missing_paths_in_text(tracked_tree_from_files(tracked_paths), cannot_build.evidence)
+    if not missing:
+        return None
+    detail = f"evidence: {', '.join(missing)}"
+    return JobFailure(
+        (JobCheck.UNKNOWN_PATH,),
+        MESSAGES.roadmap.refine_failure_unknown_path.format(parts=detail),
+    )
+
+
 def form_check_details(
-    proposal: RefinementProposal, *, allow_empty_criteria: bool = False
+    proposal: RefinementProposal,
+    *,
+    allow_empty_criteria: bool = False,
+    tracked_paths: Collection[str] | None = None,
+    raw_block_paths: Sequence[str] | None = None,
 ) -> tuple[str, ...]:
     """The parts of `proposal` that fail a form check (`form_checks`), named for the model and a
-    person (#6327): the field of the proposal that holds no text, `acceptance_criteria` when a
-    proposal that fits one pull request holds no criterion, or the index and the part of each
-    criterion whose requirement block holds an empty part, such as `acceptance_criteria[0].then`.
-    """
+    person (#6327, #8934)."""
     details: list[str] = []
     if not proposal.problem_statement.strip():
         details.append(JobCheck.PROBLEM_STATEMENT.value)
     if not proposal.existing_tool.strip():
         details.append(JobCheck.EXISTING_TOOL.value)
-    if not proposal.fits_one_pr:
-        return tuple(details)
-    if not proposal.acceptance_criteria:
-        if not allow_empty_criteria:
-            details.append(JobCheck.ACCEPTANCE_CRITERIA.value)
-        return tuple(details)
-    for index, criterion in enumerate(proposal.acceptance_criteria):
+    if proposal.fits_one_pr:
+        if not proposal.acceptance_criteria:
+            if not allow_empty_criteria:
+                details.append(JobCheck.ACCEPTANCE_CRITERIA.value)
+        else:
+            for index, criterion in enumerate(proposal.acceptance_criteria):
+                details.extend(
+                    f"{JobCheck.ACCEPTANCE_CRITERIA.value}[{index}].{part}"
+                    for part, text in criterion.model_dump().items()
+                    if not str(text).strip()
+                )
+    if tracked_paths is not None:
         details.extend(
-            f"{JobCheck.ACCEPTANCE_CRITERIA.value}[{index}].{part}"
-            for part, text in criterion.model_dump().items()
-            if not str(text).strip()
+            _unknown_path_errors(proposal, tracked_paths, raw_block_paths=raw_block_paths)
         )
     return tuple(details)
 
 
 def form_checks(
-    proposal: RefinementProposal, *, allow_empty_criteria: bool = False
+    proposal: RefinementProposal,
+    *,
+    allow_empty_criteria: bool = False,
+    tracked_paths: Collection[str] | None = None,
+    raw_block_paths: Sequence[str] | None = None,
 ) -> list[JobCheck]:
-    """The form checks that `proposal` fails (#3632): a problem statement, an answer to the
-    existing-tool question (#1849), and, for a proposal that fits one pull request, 1+ criterion
-    with every part of its requirement block. A proposal that needs a split has no criterion to
-    check: an agent splits it."""
+    """The form checks that `proposal` fails (#3632, #8934)."""
     failed: list[JobCheck] = []
     if not proposal.problem_statement.strip():
         failed.append(JobCheck.PROBLEM_STATEMENT)
@@ -2310,6 +2357,10 @@ def form_checks(
             failed.append(JobCheck.ACCEPTANCE_CRITERIA)
         elif criteria and not all(_complete(c) for c in criteria):
             failed.append(JobCheck.ACCEPTANCE_CRITERIA)
+    if tracked_paths is not None and _unknown_path_errors(
+        proposal, tracked_paths, raw_block_paths=raw_block_paths
+    ):
+        failed.append(JobCheck.UNKNOWN_PATH)
     return failed
 
 
@@ -4563,16 +4614,11 @@ def _job_failure(
     stopped: InvestigationStopped | None,
     searched: Sequence[str],
     unmatched: Sequence[str] = (),
+    *,
+    tracked_paths: Collection[str] | None = None,
+    raw_block_paths: Sequence[str] | None = None,
 ) -> JobFailure | None:
-    """The job failure of a round, or None when the round has none (#3632). A person has a decision
-    to make only for a question marked `(a person decides)`. So the round failed when the proposal
-    fails a form check, when the body names a dependency by a title that names no single issue
-    (`DEPENDENCIES`, `unmatched`, #4803), or when another open question stays open after the
-    investigation: the tools found no source (`MISSING_SOURCE`), the proposal left a question of
-    the body without an answer (`UNANSWERED_QUESTION`), or the investigation ended with no
-    proposal (`INVESTIGATION_STOPPED`). The error names the empty part of a form check
-    (`form_check_details`), the title and its `#N`, or the open question, the stop and the calls of
-    the tools, so a person sees what they searched."""
+    """The job failure of a round, or None when the round has none (#3632, #8934)."""
     texts = MESSAGES.roadmap
     has_person_question = any(question.endswith(_A_PERSON_DECIDES) for question in open_questions)
     allow_empty = has_person_question and not proposal.acceptance_criteria
@@ -4581,6 +4627,11 @@ def _job_failure(
     details = form_check_details(proposal, allow_empty_criteria=allow_empty)
     if details:
         parts.append(texts.refine_failure_form_parts.format(parts=", ".join(details)))
+    if tracked_paths is not None:
+        path_errors = _unknown_path_errors(proposal, tracked_paths, raw_block_paths=raw_block_paths)
+        if path_errors:
+            checks.append(JobCheck.UNKNOWN_PATH)
+            parts.append(texts.refine_failure_unknown_path.format(parts="; ".join(path_errors)))
     if unmatched:
         checks.append(JobCheck.DEPENDENCIES)
         parts.append(texts.refine_failure_dependency.format(title=unmatched[0]))
@@ -4893,6 +4944,7 @@ def _cannot_build_refined(
     read_at: datetime,
     ctx: Any,
     tool_tuples: tuple[tuple[int, tuple[tuple[str, int], ...]], ...],
+    judge: JudgeVerdict | None = None,
 ) -> RefinedItem:
     """Build a `RefinedItem` for a cannot-build verdict without writing any proposal (#7266)."""
     seen_body_hash, seen_section_hash = body_hashes(current_body)
@@ -4930,10 +4982,93 @@ def _cannot_build_refined(
         step_details=details,
         read_body_hash=hash_text(current_body),
         read_at=read_at,
+        judge=judge,
         context_before=getattr(ctx, "before", 0),
         context_after=getattr(ctx, "after", 0),
         tool_calls=tool_tuples,
         cannot_build=cannot_build,
+    )
+
+
+def _handle_cannot_build(
+    verifier: Callable[[], StageClient],
+    item: Item,
+    cannot_build: CannotBuild,
+    current_body: str,
+    source: Path,
+    *,
+    sha: str,
+    repo: str,
+    tracked_paths: Collection[str],
+    allowed_urls: set[str],
+    read_at: datetime,
+    ctx: Any,
+    tool_tuples: tuple[tuple[int, tuple[tuple[str, int], ...]], ...],
+    alert: CodeScanningAlert | None,
+    replies: Sequence[IssueComment],
+    begin_work: Callable[[int], str | None] | None,
+    stop_reason: str | None = None,
+) -> RefinedItem:
+    """Validate `cannot_build` evidence paths and run the review before writing (#8934)."""
+    path_failure = _cannot_build_path_failure(cannot_build, tracked_paths)
+    if path_failure is not None:
+        empty = RefinementProposal(problem_statement="", existing_tool="")
+        return replace(
+            _failed_round(item, empty, [], current_body, path_failure),
+            tool_calls=tool_tuples,
+            stop_reason=stop_reason,
+        )
+    verdict, findings = _review_proposal(
+        verifier,
+        item,
+        current_body,
+        None,
+        source,
+        repo=repo,
+        sha=sha,
+        cannot_build=cannot_build,
+        alert=alert,
+        replies=replies,
+        begin_work=begin_work,
+    )
+    if findings:
+        raw_refusal = _refusal(findings)
+        seen_body_hash, seen_section_hash = body_hashes(current_body)
+        tries, step, maybe_refusal = _resolve_tries(item, seen_body_hash, raw_refusal)
+        refusal = maybe_refusal if maybe_refusal is not None else raw_refusal
+        line = _failure_line(refusal, tries, extended=step is NextStep.RETRY)
+        return RefinedItem(
+            item=item,
+            proposal=RefinementProposal(problem_statement="", existing_tool=""),
+            open_questions=[],
+            is_ready=False,
+            needs_split=False,
+            reason_comment=None,
+            new_body=current_body,
+            body_hash=seen_body_hash,
+            section_hash=seen_section_hash,
+            next_step=step,
+            step_details=(line,),
+            judge=verdict,
+            failure=refusal,
+            tries=tries,
+            read_body_hash=hash_text(current_body),
+            record_only=True,
+            read_at=read_at,
+            context_before=getattr(ctx, "before", 0),
+            context_after=getattr(ctx, "after", 0),
+            tool_calls=tool_tuples,
+            stop_reason=stop_reason,
+        )
+    return _cannot_build_refined(
+        item,
+        cannot_build,
+        current_body,
+        allowed_urls=allowed_urls,
+        read_at=read_at,
+        ctx=ctx,
+        tool_tuples=tool_tuples,
+        judge=verdict,
     )
 
 
@@ -4994,6 +5129,7 @@ def _validate_and_investigate(
     tuple[tuple[int, tuple[tuple[str, int], ...]], ...],
     InvestigationTools,
     str | None,
+    tuple[str, ...],
 ]:
     """Validate `raw_proposal` and run `_investigate` when needed (#2398, #7266)."""
     from devops_cli.roadmap.agent_run import tool_counts_by_run
@@ -5006,6 +5142,7 @@ def _validate_and_investigate(
     _fetch_cited_body_urls(
         raw_proposal, body_pages, allowed_urls, source, sha, attempted=attempted_body_urls
     )
+    raw_block_paths = tuple(raw_proposal.block_paths)
     proposal, open_questions = validate_proposal(
         raw_proposal,
         current_body,
@@ -5053,6 +5190,7 @@ def _validate_and_investigate(
             _fetch_cited_body_urls(
                 revised, body_pages, allowed_urls, source, sha, attempted=attempted_body_urls
             )
+            raw_block_paths = tuple(revised.block_paths)
             proposal, open_questions = validate_proposal(
                 revised,
                 current_body,
@@ -5078,22 +5216,25 @@ def _validate_and_investigate(
         tool_tuples,
         tools,
         _stop_reason_name(stopped, traces),
+        raw_block_paths,
     )
 
 
-def _review_bot_proposal(
+def _review_proposal(
     verifier: Callable[[], StageClient],
     item: Item,
     current_body: str,
-    proposal: RefinementProposal,
+    proposal: RefinementProposal | None,
     source: Path,
     *,
     repo: str,
+    sha: str,
+    cannot_build: CannotBuild | None = None,
     alert: CodeScanningAlert | None,
     replies: Sequence[IssueComment],
     begin_work: Callable[[int], str | None] | None,
 ) -> tuple[JudgeVerdict, tuple[str, ...]]:
-    """Run `refine_judge` under refine check-out for a bot-opened Ready proposal."""
+    """Run `refine_judge` under refine check-out for a Ready proposal or `cannot_build` (#8934)."""
     from devops_cli.roadmap.refine.refine_judge import judge as review
     from devops_cli.roadmap.stage.stage_pull_files import session_pull_reads
 
@@ -5107,6 +5248,9 @@ def _review_bot_proposal(
         source,
         unchanged=is_unchanged(item, current_body),
         repo=repo,
+        sha=sha,
+        adr_index=_collect_adr_index(source, sha),
+        cannot_build=cannot_build,
         alert=alert,
         replies=replies,
         pull_reads=None if not repo else session_pull_reads,
@@ -5189,6 +5333,7 @@ def refine_one_item(
     open_numbers: Collection[int] | None = None,
     begin_work: Callable[[int], str | None] | None = None,
     all_comments: dict[int, list[IssueComment]] | None = None,
+    tracked_paths: Collection[str] | None = None,
 ) -> RefinedItem:
     """Refines one item through context collection, proposal, validation and, when a question
     stays open, the investigation with `web`'s search and the `investigator` model (#2398). A
@@ -5266,6 +5411,15 @@ def refine_one_item(
         resolved_hashes=answered_hashes,
         release_states=body_live_releases,
     )
+    if tracked_paths is None:
+        from devops_cli.roadmap.plan_read import tree_files
+
+        effective_paths: Collection[str] = frozenset(
+            tree_files(source, sha, operation=_TREE_OPERATION)
+        )
+    else:
+        effective_paths = tracked_paths
+
     with ensure_agent_run_context("refine", item.number, 1):
         alert_urls = _alert_urls(alert, repo)
         outcome = _reply_outcome(
@@ -5277,14 +5431,22 @@ def refine_one_item(
             )
         )
         if isinstance(outcome, CannotBuild):
-            return _cannot_build_refined(
+            return _handle_cannot_build(
+                verifier,
                 item,
                 outcome,
                 current_body,
+                source,
+                sha=sha,
+                repo=repo,
+                tracked_paths=effective_paths,
                 allowed_urls=set(alert_urls),
                 read_at=read_at,
                 ctx=ctx,
                 tool_tuples=(),
+                alert=alert,
+                replies=comments,
+                begin_work=begin_work,
             )
         raw_proposal = _ensure_alert_key_question(outcome, alert, repo)
 
@@ -5298,6 +5460,7 @@ def refine_one_item(
             tool_tuples,
             tools,
             stop_reason,
+            raw_block_paths,
         ) = _validate_and_investigate(
             item,
             repo,
@@ -5316,17 +5479,34 @@ def refine_one_item(
             answered_hashes=answered_hashes,
         )
         if revised_cannot_build is not None:
-            return _cannot_build_refined(
+            return _handle_cannot_build(
+                verifier,
                 item,
                 revised_cannot_build,
                 current_body,
+                source,
+                sha=sha,
+                repo=repo,
+                tracked_paths=effective_paths,
                 allowed_urls=tools.allowed_urls | alert_urls,
                 read_at=read_at,
                 ctx=ctx,
                 tool_tuples=tool_tuples,
+                alert=alert,
+                replies=comments,
+                begin_work=begin_work,
+                stop_reason=stop_reason,
             )
         unmatched = title_dependencies(current_body, store.items()).unmatched
-        failure = _job_failure(proposal, open_questions, stopped, tools.searched, unmatched)
+        failure = _job_failure(
+            proposal,
+            open_questions,
+            stopped,
+            tools.searched,
+            unmatched,
+            tracked_paths=effective_paths,
+            raw_block_paths=raw_block_paths,
+        )
         if failure is not None:
             return replace(
                 _failed_round(item, proposal, open_questions, current_body, failure),
@@ -5364,14 +5544,15 @@ def refine_one_item(
         waiting_for_alternatives = proposal_ready and not gate
         judge: JudgeVerdict | None = None
         findings: tuple[str, ...] = ()
-        if is_ready and is_bot_filed(item):
-            judge, findings = _review_bot_proposal(
+        if is_ready:
+            judge, findings = _review_proposal(
                 verifier,
                 item,
                 current_body,
                 proposal,
                 source,
                 repo=repo,
+                sha=sha,
                 alert=alert,
                 replies=comments,
                 begin_work=begin_work,
@@ -5906,7 +6087,7 @@ def plan_refine(
     max_tokens = min(CONST_ROADMAP_REFINE_CONTEXT_MAX_TOKENS, window // _WINDOW_SHARE_CONTEXT)
     web = web_search_of(store)
     verifier_of: Callable[[], StageClient] = (
-        cache(partial(get_llm_client, task="refine_review", settings=settings))
+        cache(partial(get_task_model, "refine_review", settings=settings))
         if verifier is None
         else lambda: verifier
     )
@@ -5929,6 +6110,7 @@ def plan_refine(
         open_numbers=open_numbers,
         writer=writer,
         all_comments=cached_comments,
+        tracked_paths=tracked_paths,
     )
 
     has_writes = (
@@ -5967,6 +6149,7 @@ def _refine_selected_candidates(
     open_numbers: frozenset[int],
     writer: RefineWriter | None,
     all_comments: dict[int, list[IssueComment]] | None = None,
+    tracked_paths: Collection[str] | None = None,
 ) -> tuple[list[RefinedItem], list[RefineFailure]]:
     """Run per-candidate refinement, settling writes and skipping items that left (#7363)."""
     refined: list[RefinedItem] = []
@@ -5992,6 +6175,7 @@ def _refine_selected_candidates(
                 open_numbers=open_numbers,
                 writer=writer,
                 all_comments=all_comments,
+                tracked_paths=tracked_paths,
             )
             if exc is not None:
                 failure = _failed_item(cand, repo, exc)
@@ -6032,6 +6216,7 @@ def _refine_candidate_safe(
     open_numbers: frozenset[int],
     writer: RefineWriter | None,
     all_comments: dict[int, list[IssueComment]] | None = None,
+    tracked_paths: Collection[str] | None = None,
 ) -> tuple[RefinedItem | None, AIClientError | None]:
     """Run `refine_one_item` for one candidate inside `attempt_context` and handle gone/client errors."""
     try:
@@ -6053,6 +6238,7 @@ def _refine_candidate_safe(
             open_numbers=open_numbers,
             begin_work=writer.begin_item if writer is not None else None,
             all_comments=all_comments,
+            tracked_paths=tracked_paths,
         )
     except AICredentialsError as refused:
         # A refused key says nothing about the item, so the round writes nothing to it.

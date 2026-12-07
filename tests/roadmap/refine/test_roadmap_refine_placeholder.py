@@ -36,6 +36,7 @@ from devops_cli.roadmap.refine.refine import (
 from devops_cli.roadmap.run import FailureLedger, _count_failure, _run_refine_adapter
 from devops_cli.roadmap.stores.store import ItemField, RefineRecordKey
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.roadmap_refine import proposal_calls
 
 if TYPE_CHECKING:
     from tests.support.fakes.model import ModelFake
@@ -235,7 +236,11 @@ def test_a_placeholder_reply_goes_back_once_and_the_second_reply_is_used(
     plan = _plan(store, git_repo, model_fake)
 
     (refined,) = plan.refined_items
-    assert (refined.proposal.problem_statement, plan.failed_items, len(model_fake.sent)) == (
+    assert (
+        refined.proposal.problem_statement,
+        plan.failed_items,
+        len(proposal_calls(model_fake)),
+    ) == (
         "The item needs a design.",
         [],
         2,

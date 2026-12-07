@@ -22,11 +22,22 @@ import re
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import urlsplit
 
+from pydantic_ai import UsageLimits
+from pydantic_ai.messages import ToolReturnPart
+from pydantic_ai.models import Model
+
+from devops_cli.ai.client.factory import build_agent
+from devops_cli.config.constants import (
+    CONST_ROADMAP_REFINE_INVESTIGATION_MAX_REQUESTS,
+    CONST_ROADMAP_REFINE_INVESTIGATION_MAX_TOOL_CALLS,
+    CONST_ROADMAP_REFINE_INVESTIGATION_RETRIES,
+)
 from devops_cli.roadmap.body_hash import extract_section_and_outside, hash_text
 from devops_cli.roadmap.job_result import RoadmapJob, attempt_context, log_job_result
+from devops_cli.roadmap.refine.refine_investigation import InvestigationTools
 from devops_cli.roadmap.stage.stage_eval_cases import DefectType
 from devops_cli.roadmap.stage.stage_pull_files import (
     PullReads,
@@ -34,6 +45,8 @@ from devops_cli.roadmap.stage.stage_pull_files import (
     pull_request_files,
 )
 from devops_cli.roadmap.stage.stage_verify import (
+    Finding,
+    Verification,
     VerificationInput,
     cited_files,
     finding_line,
@@ -43,7 +56,7 @@ from devops_cli.roadmap.stage.stage_verify import (
 from devops_cli.roadmap.stores.store import IssueComment, Item, JudgeVerdict, RefineRecordKey
 
 if TYPE_CHECKING:
-    from devops_cli.roadmap.refine.refine import RefinementProposal
+    from devops_cli.roadmap.refine.refine import CannotBuild, RefinementProposal
     from devops_cli.roadmap.stage.stage import StageClient
     from devops_cli.security.code_scanning import CodeScanningAlert
 
@@ -58,10 +71,18 @@ JUDGE_OPEN_TYPES: Final[frozenset[DefectType]] = frozenset(
     }
 )
 _LINE_RANGE_RE: Final[re.Pattern[str]] = re.compile(r":\d+(?:-\d+)?$")
+_REFINE_REVIEW_EXTRA_RULES: Final[str] = """
+Refine review additions:
+- You have `search_code` and `read_file` tools to inspect the repository at the round's commit. Use them to verify claims in `plan` (`key_questions`, `block_paths`, acceptance criteria) and `cannot_build` (`reason`, `evidence`) even when `files` shows only the start of a file or leaves a file out.
+- When `plan` includes a decision in `key_questions` that rejects an option stated in the issue body or required by an ADR in force (listed under `ADRs in force`), and that decision names neither the body line nor the ADR with a reason, report an open `false_premise` finding (`where`: `part="proposal"`, `section="key_questions"`).
+- When `plan` is a `cannot_build` verdict (`cannot_build: true`), check `reason` and `evidence` against the issue and repository with `search_code` and `read_file`; report any claim contradicted by repository contents or existing code as an open `false_premise` or `ignores_existing_code` finding (`where`: `part="proposal"`, `section="reason"` or `"evidence"`).
+""".strip()
 
 
-def _cited_proposal_names(proposal: RefinementProposal) -> list[str]:
+def _cited_proposal_names(proposal: RefinementProposal | None) -> list[str]:
     """Return unique repository file paths cited by `block_paths` and `key_questions` sources."""
+    if proposal is None:
+        return []
     raw_entries = [
         *proposal.block_paths,
         *(src for answer in proposal.key_questions for src in answer.sources),
@@ -75,6 +96,40 @@ def _cited_proposal_names(proposal: RefinementProposal) -> list[str]:
         if path:
             names.setdefault(path, None)
     return list(names)
+
+
+def _run_review_with_tools(
+    model: Model,
+    given: VerificationInput,
+    source: Path,
+    *,
+    sha: str,
+) -> tuple[list[Finding], tuple[str, ...]]:
+    """Run the refine review as a pydantic-ai Agent with repository read tools (#8934)."""
+    tools = InvestigationTools(source=source, sha=sha, web=False)
+    instructions = f"{given.system()}\n\n{_REFINE_REVIEW_EXTRA_RULES}"
+    agent = build_agent(
+        model,
+        output_type=Verification,
+        instructions=instructions,
+        tools=[tools.search_code, tools.read_file],
+        retries={"tools": CONST_ROADMAP_REFINE_INVESTIGATION_RETRIES, "output": 1},
+        request_type="judge",
+        stage="refine",
+    )
+    result = agent.run_sync(
+        given.text(),
+        usage_limits=UsageLimits(
+            request_limit=CONST_ROADMAP_REFINE_INVESTIGATION_MAX_REQUESTS,
+            tool_calls_limit=CONST_ROADMAP_REFINE_INVESTIGATION_MAX_TOOL_CALLS,
+        ),
+    )
+    reads: list[str] = []
+    for msg in result.new_messages():
+        for part in getattr(msg, "parts", ()):
+            if isinstance(part, ToolReturnPart):
+                reads.append(str(part.content))
+    return list(result.output.findings), tuple(reads)
 
 
 def proposal_body_hash(proposal_body: str) -> str:
@@ -103,30 +158,27 @@ def log_judge_result(
 
 
 def judge(
-    client_of: Callable[[], StageClient],
+    client_of: Callable[[], StageClient | Any],
     item: Item,
     body: str,
-    proposal: RefinementProposal,
+    proposal: RefinementProposal | None,
     source: Path,
     *,
     unchanged: bool,
     repo: str,
+    sha: str | None = None,
+    adr_index: str | None = None,
+    cannot_build: CannotBuild | None = None,
     alert: CodeScanningAlert | None = None,
     replies: Sequence[IssueComment] = (),
     pull_reads: Callable[[], PullReads] | None = None,
 ) -> tuple[JudgeVerdict, tuple[str, ...]]:
-    """The verdict on `proposal` for `item`, and the lines of the open findings that refuse it.
-
-    `body` is the body that refine read. An item that the review approved before, and whose body is
-    `unchanged` since, keeps its approval with no model call: the review looks again only after the
-    body changes. `client_of` makes the client of the verification task, only when a call is made.
-    `alert` is the code scanning alert that `item` names, when it names one (#5258).
-    `replies` holds trusted comments read for `item`, and `pull_reads` supplies a lazy GitHub
-    client for pull requests named in the body, replies, or proposal (#8182).
-    Each review that calls the model logs one result line for `repo` with its verdict and the count
-    of its open findings (#4845).
-    """
-    if unchanged and item.job_record.get(RefineRecordKey.JUDGE) == JudgeVerdict.APPROVED.value:
+    """The verdict on `proposal` or `cannot_build` for `item`, and open findings (#3502, #8934)."""
+    if (
+        cannot_build is None
+        and unchanged
+        and item.job_record.get(RefineRecordKey.JUDGE) == JudgeVerdict.APPROVED.value
+    ):
         return JudgeVerdict.APPROVED, ()
     outside_body = extract_section_and_outside(body)[0]
     if alert is not None and alert.rule_description and alert.rule_description not in outside_body:
@@ -145,8 +197,24 @@ def judge(
         f"\n\n### Trusted reply\n\n{reply.body}" for reply in replies if reply.body
     )
     judge_body = f"{judge_body}{reply_sections}"
+    if adr_index is None:
+        from devops_cli.roadmap.refine.refine import _collect_adr_index
 
-    plan_data = proposal.model_dump(mode="json")
+        adr_index = _collect_adr_index(source, sha or "HEAD")
+    if adr_index:
+        judge_body = f"{judge_body}\n\n{adr_index}"
+
+    if cannot_build is not None:
+        plan_data: dict[str, Any] = {
+            "cannot_build": True,
+            "reason": cannot_build.reason,
+            "evidence": cannot_build.evidence,
+            **({"agent_command": cannot_build.agent_command} if cannot_build.agent_command else {}),
+        }
+    elif proposal is not None:
+        plan_data = proposal.model_dump(mode="json")
+    else:
+        plan_data = {}
     numbers = named_pull_requests((judge_body, json.dumps(plan_data, sort_keys=True)))
     pulls = (
         pull_request_files(source, repo, numbers, pull_reads, operation="roadmap.refine.judge")
@@ -167,7 +235,14 @@ def judge(
     if files:
         given = replace(given, files=files)
     with attempt_context():
-        findings = open_findings(verify(client_of(), given), given, types=JUDGE_OPEN_TYPES)
+        client = client_of()
+        if isinstance(client, Model):
+            raw_findings, reads = _run_review_with_tools(client, given, source, sha=sha or "HEAD")
+            if reads:
+                given = given.with_reads((*given.reads, *reads))
+        else:
+            raw_findings = verify(client, given)
+        findings = open_findings(raw_findings, given, types=JUDGE_OPEN_TYPES)
         verdict = JudgeVerdict.REFUSED if findings else JudgeVerdict.APPROVED
         prior = item.job_record.get(RefineRecordKey.TRIES) or ""
         round_num = (int(prior) if prior.isdecimal() else 0) + 1

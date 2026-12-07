@@ -108,7 +108,7 @@ def test_a_proposal_that_never_fits_the_schema_skips_only_its_item(
     ) == (
         [(first, "StructuredOutputValidationError", 3)],
         [second, third],
-        {first: 2, second: 1, third: 1},
+        {first: 2, second: 2, third: 2},
         [second, third],
         ("Body P1-High", "New"),
         True,
@@ -203,7 +203,7 @@ def test_a_gateway_timeout_on_candidate_2_still_applies_candidate_1(
     ) == (
         [(second, "AIClientError", 0)],
         # A gateway 504 is sent once: the gateway retried it already (#5965).
-        {first: 1, second: 1, third: 1},
+        {first: 2, second: 1, third: 2},
         True,
         CONST_ROADMAP_STATUS_READY,
         [first, third],

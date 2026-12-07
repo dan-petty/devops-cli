@@ -57,7 +57,7 @@ from tests.support.job_templates import cronjob_template
 from tests.support.roadmap_implement import merge_plan, seed_staged
 from tests.support.roadmap_intake import FakeModel as FakeIntakeModel
 from tests.support.roadmap_intake import Roadmap as IntakeRoadmap
-from tests.support.roadmap_refine import PLACED, READY
+from tests.support.roadmap_refine import PLACED, READY, ApprovingVerifier
 from tests.support.roadmap_stage import (
     STAGE_REPO,
     StageRepo,
@@ -809,6 +809,7 @@ def test_refine_row_skips_item_that_left_and_continues(
                 source=stage_repo.clone,
                 limit=5,
                 writer=writer,
+                verifier=ApprovingVerifier(),
             )
         store.leave(gone_settle)
         writer.settle(RefineFailure.of(gs_item, AIClientError("boom")))

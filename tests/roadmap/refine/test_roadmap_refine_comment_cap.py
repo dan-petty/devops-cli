@@ -26,6 +26,7 @@ from tests.support.roadmap_refine import (
     READY,
     REPO,
     BodyReadCountingStore,
+    proposal_calls,
     refine_round,
     require_item,
     seed_item,
@@ -101,7 +102,7 @@ def test_refine_leaves_an_item_it_commented_on_up_to_its_cap_in_24_hours_alone(
     model_fake.answer(READY)
     _echo_loop(store, number)
     when[0] = datetime.now(UTC)
-    calls = model_fake.call_count
+    calls = len(proposal_calls(model_fake))
 
     with caplog.at_level(logging.WARNING, logger="devops_cli.roadmap.refine.refine"):
         plan = refine_round(store, git_repo)
@@ -118,7 +119,7 @@ def test_refine_leaves_an_item_it_commented_on_up_to_its_cap_in_24_hours_alone(
     assert (
         [(r.item.number, r.next_step) for r in plan.refined_items],
         [(w.item.number, w.step, w.details) for w in plan.waiting_items],
-        model_fake.call_count - calls,
+        len(proposal_calls(model_fake)) - calls,
         len(store.comments_on(number)),
         otlp.points(ROADMAP_REFINE_COMMENTS_CAPPED_TOTAL.name),
         _refine_warnings(caplog),
@@ -144,7 +145,7 @@ def test_items_at_the_comment_cap_take_no_place_under_the_limit(
     assert (
         [r.item.number for r in plan.refined_items],
         [(w.item.number, w.step) for w in plan.waiting_items],
-        model_fake.call_count,
+        len(proposal_calls(model_fake)),
     ) == ([other], [(number, "person") for number in capped], 1)
 
 

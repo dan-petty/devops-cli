@@ -30,6 +30,7 @@ from tests.support.roadmap_refine import (
     READY,
     REPO,
     blocked_by_issue,
+    proposal_calls,
     refine_round,
     require_item,
     seed_item,
@@ -120,7 +121,7 @@ def test_a_blocked_item_reaches_ready_in_the_round_after_its_last_blocker_closes
     model_fake.answer(READY.model_copy(update={"dependencies": [first, second]}))
     refine_round(store, git_repo)
     blocked = require_item(store, number)
-    calls = model_fake.call_count
+    calls = len(proposal_calls(model_fake))
 
     store.as_actor("alice").close_by_hand(first, CloseReason.COMPLETED)
     waiting = plan_refine(store, repo=REPO, source=git_repo)
@@ -130,7 +131,7 @@ def test_a_blocked_item_reaches_ready_in_the_round_after_its_last_blocker_closes
     assert (
         (blocked.status, blocked.job_record.get(RefineRecordKey.BLOCKED_BY)),
         [(w.item.number, w.step, w.details) for w in waiting.waiting_items],
-        model_fake.call_count - calls,
+        len(proposal_calls(model_fake)) - calls,
         [(r.item.number, r.next_step) for r in after.refined_items],
         require_item(store, number).status,
     ) == (
@@ -263,7 +264,7 @@ def test_a_recorded_wait_on_another_tracker_names_its_open_sub_issues(
     blocked = f"#{first}, #{second}"
     assert (
         [(w.step, w.details) for w in plan.waiting_items if w.item.number == number],
-        model_fake.call_count - calls,
+        len(proposal_calls(model_fake)) - calls,
         refine_left_out(store, require_item(store, number)),
     ) == (
         [("blocked", (f"#{first}", f"#{second}"))],

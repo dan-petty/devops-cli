@@ -32,7 +32,13 @@ from devops_cli.roadmap.body_hash import body_hashes, extract_section_and_outsid
 from devops_cli.roadmap.refine.refine import RefinementProposal
 from devops_cli.roadmap.stores.store import RefineRecordKey
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.roadmap_refine import READY, refine_round, require_item, seed_with_body
+from tests.support.roadmap_refine import (
+    READY,
+    proposal_calls,
+    refine_round,
+    require_item,
+    seed_with_body,
+)
 
 if TYPE_CHECKING:
     from tests.support.fakes.model import ModelFake
@@ -109,7 +115,7 @@ def test_an_open_block_leaves_one_section_and_an_unchanged_item_over_three_round
     first = bodies[0]
     assert (
         seen,
-        len(model_fake.calls),
+        len(proposal_calls(model_fake)),
         first[: first.find(CONST_ROADMAP_REFINE_START_MARKER)],
         bodies[1:],
     ) == ([(1, True, True)] * 3, 1, head, [first, first])
@@ -179,7 +185,7 @@ def test_an_open_comment_above_the_section_leaves_one_section_over_three_rounds(
     first = bodies[0]
     assert (
         seen,
-        len(model_fake.calls),
+        len(proposal_calls(model_fake)),
         first[: first.find(CONST_ROADMAP_REFINE_START_MARKER)],
         "An old design." in first,
         bodies[1:],
@@ -224,7 +230,7 @@ def test_a_block_that_a_person_opens_above_the_section_leaves_one_section_over_t
     first = bodies[0]
     assert (
         seen,
-        len(model_fake.calls),
+        len(proposal_calls(model_fake)),
         first[: first.find(CONST_ROADMAP_REFINE_START_MARKER)],
         "An old design." in first,
         bodies[1:],
@@ -268,7 +274,7 @@ def test_a_block_that_a_person_opens_on_github_above_the_section_keeps_the_recor
     first = bodies[0]
     assert (
         seen,
-        len(model_fake.calls),
+        len(proposal_calls(model_fake)),
         first[: first.find(CONST_ROADMAP_REFINE_START_MARKER)],
         "An old design." in first,
         bodies[1:],
@@ -315,7 +321,7 @@ def test_a_person_removes_the_blank_line_above_the_section_and_rounds_leave_one_
     first = bodies[0]
     assert (
         seen,
-        len(model_fake.calls),
+        len(proposal_calls(model_fake)),
         first[: first.find(CONST_ROADMAP_REFINE_START_MARKER)],
         "An old design." in first,
         bodies[1:],
@@ -346,7 +352,7 @@ def test_a_start_marker_in_a_details_block_of_a_person_stays_their_text_over_thr
     first = bodies[0]
     assert (
         seen,
-        len(model_fake.calls),
+        len(proposal_calls(model_fake)),
         first[: first.rfind(CONST_ROADMAP_REFINE_START_MARKER)],
         "An old design." in first,
         bodies[1:],
@@ -369,7 +375,7 @@ def test_a_marker_that_a_person_quotes_in_an_open_fence_stays_their_text(
     first = bodies[0]
     assert (
         seen,
-        len(model_fake.calls),
+        len(proposal_calls(model_fake)),
         first[: first.rfind(CONST_ROADMAP_REFINE_START_MARKER)],
         bodies[1:],
     ) == ([(2, True, True)] * 3, 1, f"{body}\n```\n\n", [first, first])
@@ -398,7 +404,7 @@ def test_a_write_closes_a_block_that_a_person_opens_above_the_block_of_another_j
     first = bodies[0]
     assert (
         seen,
-        len(model_fake.calls),
+        len(proposal_calls(model_fake)),
         first[: first.find(CONST_ROADMAP_REFINE_START_MARKER)],
         extract_section_and_outside(
             first, CONST_ROADMAP_ALTERNATIVES_START_MARKER, CONST_ROADMAP_ALTERNATIVES_END_MARKER

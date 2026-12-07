@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import fnmatch
 import re
+import shlex
 from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from types import UnionType
 from typing import Any, Union, get_args, get_origin
+from urllib.parse import urlsplit
 
 import yaml
 from pydantic import BaseModel
@@ -248,6 +250,72 @@ def _format_finding(rel_doc: str, line_no: int, missing: str, tree: TrackedTree)
             f"(probable new path: {', '.join(hints)})"
         )
     return f"{rel_doc}:{line_no}: code-span path '{missing}' does not exist in git"
+
+
+def _strip_token_punctuation(token: str) -> str:
+    """Trim sentence delimiters around a token while keeping a trailing directory slash."""
+    return token.strip().lstrip("([{\"'").rstrip(",;.)]}\"'")
+
+
+def _split_span_tokens(span: str) -> list[str]:
+    """Split a command span into tokens, falling back to whitespace if quotes are unbalanced."""
+    try:
+        return shlex.split(span)
+    except ValueError:
+        return span.split()
+
+
+def _plain_tokens(text: str) -> Iterator[tuple[str, bool]]:
+    """Yield `(token, is_marked)` for non-code-span words in `text`, skipping target/example."""
+    cleaned = _INLINE_CODE_RE.sub(lambda m: " " * len(m.group(0)), text)
+    for match in re.finditer(r"\S+", cleaned):
+        after = cleaned[match.end() :].lstrip()
+        marked = bool(_TARGET_MARK_RE.match(after) or _EXAMPLE_MARK_RE.match(after))
+        yield match.group(0), marked
+
+
+def _check_path_token(tree: TrackedTree, raw_token: str, *, is_marked: bool) -> str | None:
+    """Return missing path from `raw_token`, skipping URLs and marked target/example tokens."""
+    token = _strip_token_punctuation(raw_token)
+    if not token or urlsplit(token).scheme in {"http", "https"}:
+        return None
+    return _missing_path_for_span(tree, token, is_marked)
+
+
+def missing_paths_in_text(tree: TrackedTree, text: str) -> list[str]:
+    """Return unique repository-like paths in `text` absent from `tree` (#8934)."""
+    missing: list[str] = []
+    seen: set[str] = set()
+
+    def _record(found: str | None) -> None:
+        if found is not None and found not in seen:
+            seen.add(found)
+            missing.append(found)
+
+    for _line_no, span, is_marked in _inline_code_spans(text):
+        if is_marked:
+            continue
+        if any(ch.isspace() for ch in span):
+            for word in _split_span_tokens(span):
+                _record(_check_path_token(tree, word, is_marked=False))
+        else:
+            _record(_check_path_token(tree, span, is_marked=False))
+
+    for word, marked in _plain_tokens(text):
+        _record(_check_path_token(tree, word, is_marked=marked))
+    return missing
+
+
+def missing_paths_in_entries(tree: TrackedTree, entries: Sequence[str]) -> list[str]:
+    """Return unique repository-like paths in `entries` (such as `block_paths`) absent from `tree`."""
+    missing: list[str] = []
+    seen: set[str] = set()
+    for entry in entries:
+        found = _check_path_token(tree, entry, is_marked=False)
+        if found is not None and found not in seen:
+            seen.add(found)
+            missing.append(found)
+    return missing
 
 
 def check_documented_paths(root_dir: Path | None = None) -> list[str]:

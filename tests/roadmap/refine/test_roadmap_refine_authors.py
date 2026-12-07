@@ -23,7 +23,7 @@ from devops_cli.roadmap.stores.store import (
     ItemField,
 )
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.roadmap_refine import READY, REPO, require_item
+from tests.support.roadmap_refine import READY, REPO, proposal_calls, require_item
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -77,7 +77,7 @@ def test_a_round_leaves_an_item_from_an_outside_account_waiting_on_a_person_and_
     model_fake.answer(READY)
 
     round_plan = plan_refine(store, repo=REPO, source=git_repo, limit=1)
-    calls_in_round = model_fake.call_count
+    calls_in_round = len(proposal_calls(model_fake))
     asked = plan_refine(store, repo=REPO, source=git_repo, item_number=outside)
     apply_refine(store, asked)
 

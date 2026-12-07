@@ -194,6 +194,8 @@ def _plan(
     proposal: RefinementProposal = _PROPOSAL,
     intake: _Intake | None = None,
 ) -> Any:
+    from tests.support.roadmap_refine import ApprovingVerifier
+
     return plan_refine(
         store,
         repo=REPO,
@@ -201,6 +203,7 @@ def _plan(
         item_number=1,
         model=_Proposer(proposal),
         intake_model=intake or _Intake(),
+        verifier=ApprovingVerifier(),
     )
 
 
@@ -572,6 +575,8 @@ def test_deferred_a_later_round_files_only_the_parts_that_no_round_filed(
     proposer_intake = _Intake()
     proposer = _Proposer(_PROPOSAL)
 
+    from tests.support.roadmap_refine import ApprovingVerifier
+
     plan = plan_refine(
         store,
         repo=REPO,
@@ -579,6 +584,7 @@ def test_deferred_a_later_round_files_only_the_parts_that_no_round_filed(
         item_number=1,
         model=proposer,
         intake_model=proposer_intake,
+        verifier=ApprovingVerifier(),
     )
     apply_refine(store, plan)
 
@@ -698,6 +704,8 @@ def test_deferred_part_in_configured_target_repo_files_there_and_reads_back(
         recorded_list = refine_module._recorded_deferrals(store, item, repo=REPO)
         second_intake = _Intake()
         second_proposer = _Proposer(proposal)
+        from tests.support.roadmap_refine import ApprovingVerifier
+
         second_plan = plan_refine(
             store,
             repo=REPO,
@@ -705,6 +713,7 @@ def test_deferred_part_in_configured_target_repo_files_there_and_reads_back(
             item_number=1,
             model=second_proposer,
             intake_model=second_intake,
+            verifier=ApprovingVerifier(),
         )
         assert (
             len(recorded_list),

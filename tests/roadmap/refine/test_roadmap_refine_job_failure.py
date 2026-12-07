@@ -138,12 +138,15 @@ def _round(
     client: _Client | None = None,
 ) -> RefinePlan:
     """One round of `devops roadmap refine --confirm`, planned and then applied."""
+    from tests.support.roadmap_refine import ApprovingVerifier
+
     plan = plan_refine(
         store,
         repo=REPO,
         source=git_repo,
         model=client or _Client(proposals),
         investigator=script.model() if script is not None else None,
+        verifier=ApprovingVerifier(),
     )
     apply_refine(store, plan)
     return plan
@@ -561,11 +564,14 @@ def test_the_report_counts_the_items_that_go_on_without_a_person(
     ready = _seed(store, "Ready item")
     asks = _seed(store, "Person item")
     retry = _seed(store, "Retry item")
+    from tests.support.roadmap_refine import ApprovingVerifier
+
     plan = plan_refine(
         store,
         repo=REPO,
         source=git_repo,
         model=_Client({ready: _WHOLE, asks: _PERSON_WAIT, retry: _NO_CRITERION}),
+        verifier=ApprovingVerifier(),
     )
 
     report = render_refine_plan(plan).splitlines()
@@ -632,7 +638,7 @@ def test_cannot_build_reply_posts_reason_and_evidence_and_waits_for_body_edit(
     second = plan_refine(store, repo=REPO, source=git_repo)
     apply_refine(store, second)
 
-    assert len(model_fake.sent) == 1
+    assert len(model_fake.sent) == 2
     assert second.refined_items == []
     assert len(store.comments_on(number)) == 2
     assert [(w.item.number, w.step) for w in second.waiting_items] == [(number, NextStep.PERSON)]
@@ -643,7 +649,7 @@ def test_cannot_build_reply_posts_reason_and_evidence_and_waits_for_body_edit(
     third = plan_refine(store, repo=REPO, source=git_repo)
     apply_refine(store, third)
 
-    assert len(model_fake.sent) == 2
+    assert len(model_fake.sent) == 4
     assert third.refined_items[0].next_step is NextStep.READY
     assert _item(store, number).job_record.get(RefineRecordKey.CANNOT_BUILD) is None
 
@@ -658,7 +664,7 @@ def test_investigation_cannot_build_posts_reason_and_evidence(
     number = _seed(store)
     verdict = CannotBuild(
         reason="Target module was deleted.",
-        evidence="src/missing.py does not exist in git.",
+        evidence="src/sample.py has no matching function.",
     )
     script = Script(call("read_file", path="src/sample.py"), verdict)
 
@@ -669,7 +675,7 @@ def test_investigation_cannot_build_posts_reason_and_evidence(
     assert store.read_issue_body(number) == "Body"
     assert len(comments) == 1
     assert "Target module was deleted." in comments[0].body
-    assert "src/missing.py does not exist in git." in comments[0].body
+    assert "src/sample.py has no matching function." in comments[0].body
 
 
 def test_cannot_build_with_agent_command_records_agent_next_step_and_command(
