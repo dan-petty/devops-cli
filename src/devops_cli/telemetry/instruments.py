@@ -571,7 +571,8 @@ ROADMAP_STALLED_ITEMS = Instrument(
     InstrumentKind.GAUGE,
     "1",
     "Stalled open roadmap items counted by repo and phase. An item is stalled when its phase "
-    "age is over the stall limit, no unit runs, it has no person cause and no claim",
+    "age is over the stall limit, no unit runs, it has no person cause and no claim. A tracker "
+    "is never stalled",
 )
 ROADMAP_ISSUE_BRANCHES = Instrument(
     "devops_cli_roadmap_issue_branches",

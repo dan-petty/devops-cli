@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 
@@ -29,6 +30,7 @@ def _item(
     owner: str | None = None,
     state: GitHubState = GitHubState.OPEN,
     sub_issues: int = 0,
+    sub_issues_completed: int = 0,
     job_record: dict[str, str] | None = None,
     updated_at: datetime | None = None,
 ) -> Item:
@@ -46,6 +48,7 @@ def _item(
         status=status,
         owner=owner,
         sub_issues=sub_issues,
+        sub_issues_completed=sub_issues_completed,
         job_record=job_record or {},
         updated_at=updated_at or datetime(2026, 11, 15, 0, 0, tzinfo=UTC),
     )
@@ -204,6 +207,54 @@ def test_phase_age_measures_elapsed_time() -> None:
     ready_item = _item(2, status="Ready")
     times = {2: {"status/ready": two_hours_ago}}
     assert phase_age(ready_item, times=times, now=now) == pytest.approx(7200.0, rel=1e-3)
+
+
+@pytest.mark.parametrize(
+    ("record", "kind"),
+    [
+        ({RefineRecordKey.NEXT_STEP: "person"}, "with-refine-wait"),
+        ({}, "no-record"),
+    ],
+    ids=["refine-wait", "no-record"],
+)
+@pytest.mark.parametrize(
+    "tracker",
+    [
+        {"labels": ("type/epic",)},
+        {"sub_issues": 2, "sub_issues_completed": 1},
+    ],
+    ids=["epic-label", "open-sub-issue"],
+)
+def test_a_tracker_is_never_stalled(
+    tracker: dict[str, Any], record: dict[str, str], kind: str
+) -> None:
+    """A tracker with no claim, no running unit and a phase age over the limit is not stalled,
+    with or without a refine wait: its sub-issues deliver it (#6478)."""
+    from devops_cli.roadmap.phase import is_stalled
+
+    now = datetime(2026, 11, 15, 12, 0, tzinfo=UTC)
+    old = now - timedelta(hours=30)
+    item = _item(1, status="New", updated_at=old, job_record=dict(record), **tracker)
+    assert item.is_tracker is True
+    times = {1: {"status/new": old}}
+
+    assert is_stalled(item, running_units=set(), stall_hours=24, times=times, now=now) is False, (
+        kind
+    )
+
+
+def test_a_parent_with_only_closed_sub_issues_keeps_its_stall_check() -> None:
+    """A parent whose sub-issues are all closed is no tracker, so it stalls like any item (#8226,
+    #6478)."""
+    from devops_cli.roadmap.phase import is_stalled
+
+    now = datetime(2026, 11, 15, 12, 0, tzinfo=UTC)
+    old = now - timedelta(hours=30)
+    parent = _item(1, status="New", updated_at=old, sub_issues=2, sub_issues_completed=2)
+    assert parent.is_tracker is False
+    times = {1: {"status/new": old}}
+
+    assert is_stalled(parent, running_units=set(), stall_hours=24, times=times, now=now) is True
 
 
 def test_an_item_with_a_running_unit_person_cause_or_claim_is_not_stalled() -> None:
