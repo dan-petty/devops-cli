@@ -2,6 +2,52 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.310.0](https://github.com/dan-petty/devops-cli/compare/v0.309.0...v0.310.0) (2026-12-07)
+
+
+### Features
+
+* **gh:** suspend the Service App installation by command ([#9006](https://github.com/dan-petty/devops-cli/issues/9006)) ([1a911c2](https://github.com/dan-petty/devops-cli/commit/1a911c2c744754527269993f383d31a4dfce440b))
+* **k8s:** let the roadmap Service create Argo Workflows ([#8969](https://github.com/dan-petty/devops-cli/issues/8969)) ([8b9e4eb](https://github.com/dan-petty/devops-cli/commit/8b9e4ebff86803990484e3cbc2f805e45a1def53))
+* **monitoring:** alert on failed and stuck Argo Workflows ([#8965](https://github.com/dan-petty/devops-cli/issues/8965)) ([c365483](https://github.com/dan-petty/devops-cli/commit/c365483e5da678eeb38f6eb2d450ea9cbe6e3010))
+* **roadmap:** add SLO panels to the pipeline dashboard ([#8957](https://github.com/dan-petty/devops-cli/issues/8957)) ([2b4296c](https://github.com/dan-petty/devops-cli/commit/2b4296cb03051197e702d7061fec2b4bcc64cf4e))
+* **roadmap:** alert on three implement failures of one class ([#8928](https://github.com/dan-petty/devops-cli/issues/8928)) ([724cf45](https://github.com/dan-petty/devops-cli/commit/724cf45fe44f14d6b0c67cdcb3a079e2ac587b3f))
+* **roadmap:** turn on incident row in one repository ([#8923](https://github.com/dan-petty/devops-cli/issues/8923)) ([1b19da9](https://github.com/dan-petty/devops-cli/commit/1b19da905524fafb500270c617a342fa8a5c18f8)), closes [#8897](https://github.com/dan-petty/devops-cli/issues/8897)
+
+
+### Bug Fixes
+
+* **cli:** ignore the data folder when devops-cli creates it ([#9005](https://github.com/dan-petty/devops-cli/issues/9005)) ([565332e](https://github.com/dan-petty/devops-cli/commit/565332eb570447c5f99016f2d2f16a18aa25c324))
+* **cli:** stop the child tree at a Ctrl+C during the child start ([#8986](https://github.com/dan-petty/devops-cli/issues/8986)) ([1a07738](https://github.com/dan-petty/devops-cli/commit/1a077386d6930c7830f34cc06a7d97467428bdec))
+* **infra:** clone missing repos and gate drift exit 2 ([#8946](https://github.com/dan-petty/devops-cli/issues/8946)) ([71dbf56](https://github.com/dan-petty/devops-cli/commit/71dbf56287a613701b9d76cba249a7d0f48304f2)), closes [#8938](https://github.com/dan-petty/devops-cli/issues/8938)
+* **monitoring:** load the person cause inflow alert rule ([#8993](https://github.com/dan-petty/devops-cli/issues/8993)) ([d9284f4](https://github.com/dan-petty/devops-cli/commit/d9284f441c4ae5a11f3c0c3b20bf2be66a5c6cee))
+* **pr:** accept BREAKING CHANGE in a plan pull request body ([#8971](https://github.com/dan-petty/devops-cli/issues/8971)) ([695f841](https://github.com/dan-petty/devops-cli/commit/695f841feb39f8cc9cf2d571314abb05cb269df7))
+* **roadmap:** build the stage evaluation facts from the agent run ([#9000](https://github.com/dan-petty/devops-cli/issues/9000)) ([7799052](https://github.com/dan-petty/devops-cli/commit/77990527dfef8fbd5a7d9e537dbc2a3b8cf5ba55))
+* **roadmap:** count no tracker as a stalled item ([#8941](https://github.com/dan-petty/devops-cli/issues/8941)) ([f6c14b8](https://github.com/dan-petty/devops-cli/commit/f6c14b8cba02715c12ca7f59a4cbb45bbfa4bd9a))
+* **roadmap:** give a reopened item the Status New ([#9002](https://github.com/dan-petty/devops-cli/issues/9002)) ([b753872](https://github.com/dan-petty/devops-cli/commit/b75387255abcea98c482f75e03f060110448bbaa))
+* **roadmap:** give the Fail-to-Pass Check the class test ([#9008](https://github.com/dan-petty/devops-cli/issues/9008)) ([e8df980](https://github.com/dan-petty/devops-cli/commit/e8df9805294964bf116b33d44a1b1df8a9d15b4e))
+* **roadmap:** keep suffixless prose files out of reference links ([#8962](https://github.com/dan-petty/devops-cli/issues/8962)) ([553420a](https://github.com/dan-petty/devops-cli/commit/553420a799fd148a17a6cde48469741e78773ba0))
+* **roadmap:** let refine cite and watch files with no extension ([#9001](https://github.com/dan-petty/devops-cli/issues/9001)) ([96996db](https://github.com/dan-petty/devops-cli/commit/96996db55e6e7e95fc3069e75e90c350556f0b7e))
+* **roadmap:** limit the config.yaml person step to the user file ([#8972](https://github.com/dan-petty/devops-cli/issues/8972)) ([0079ae9](https://github.com/dan-petty/devops-cli/commit/0079ae9226f6c26b5061d5610c9976b585285eaa)), closes [#8968](https://github.com/dan-petty/devops-cli/issues/8968)
+* **roadmap:** name the model step in the fix-conflict plan log ([#8983](https://github.com/dan-petty/devops-cli/issues/8983)) ([053a1e0](https://github.com/dan-petty/devops-cli/commit/053a1e06984c67cac6acae31068545a40e5e5730)), closes [#8976](https://github.com/dan-petty/devops-cli/issues/8976)
+* **roadmap:** no job comment repeats a line of the issue body ([#8984](https://github.com/dan-petty/devops-cli/issues/8984)) ([ae58978](https://github.com/dan-petty/devops-cli/commit/ae58978a4d7ec7f275a86cb41a31ea5823a87fff))
+* **roadmap:** refine, alternatives and resolve take no claimed item ([#8967](https://github.com/dan-petty/devops-cli/issues/8967)) ([60a90dc](https://github.com/dan-petty/devops-cli/commit/60a90dcfd235f8e51424826438937a7d2d230c2b)), closes [#8961](https://github.com/dan-petty/devops-cli/issues/8961)
+* **roadmap:** refuse a model reply text that ends in a cut marker ([#8991](https://github.com/dan-petty/devops-cli/issues/8991)) ([9194a9d](https://github.com/dan-petty/devops-cli/commit/9194a9d999ccc33c4281998bf4c5edd7e57e3599))
+* **roadmap:** revise stale implement plans when text changes ([#8963](https://github.com/dan-petty/devops-cli/issues/8963)) ([571f1e0](https://github.com/dan-petty/devops-cli/commit/571f1e039f1cc2c48a561e00912ce767f6b73a67)), closes [#8959](https://github.com/dan-petty/devops-cli/issues/8959)
+* **roadmap:** skip vanished origin branches in cleanup ([#8933](https://github.com/dan-petty/devops-cli/issues/8933)) ([91cfdb8](https://github.com/dan-petty/devops-cli/commit/91cfdb884c79cb9cd40f5779ce39710f1d2bf74a)), closes [#8895](https://github.com/dan-petty/devops-cli/issues/8895)
+* **roadmap:** write the Job name of a pod attempt in unit ([#8931](https://github.com/dan-petty/devops-cli/issues/8931)) ([b795e60](https://github.com/dan-petty/devops-cli/commit/b795e60b923164f953fc5bb070ddbbd2da283217))
+* **tests:** pin clock in ask_tools cache expiry tests ([#9010](https://github.com/dan-petty/devops-cli/issues/9010)) ([a255798](https://github.com/dan-petty/devops-cli/commit/a2557987a928a7f4ddb5a827dd81e1863616af2e))
+
+
+### Code Refactoring
+
+* **ai:** remove the deleted completeness check wording ([#8995](https://github.com/dan-petty/devops-cli/issues/8995)) ([775393f](https://github.com/dan-petty/devops-cli/commit/775393f82669edfc29223955ed7ce19dac4341aa))
+* **config:** read the Python minor from the package metadata ([#8964](https://github.com/dan-petty/devops-cli/issues/8964)) ([8a601a6](https://github.com/dan-petty/devops-cli/commit/8a601a6ef3d37cbcd1bdfbd48954667ee41a17e6))
+* delete ten names in src that have no caller ([#8948](https://github.com/dan-petty/devops-cli/issues/8948)) ([9aa96ea](https://github.com/dan-petty/devops-cli/commit/9aa96eabdaab85a4b3efc1edac8bf37c2e122a17))
+* **git:** name both accepted branch forms in the texts ([#8927](https://github.com/dan-petty/devops-cli/issues/8927)) ([892828b](https://github.com/dan-petty/devops-cli/commit/892828bd8d364330d8af17721f28f4ff6c02f471))
+* **telemetry:** correct the help counter and step seconds text ([#8994](https://github.com/dan-petty/devops-cli/issues/8994)) ([7091999](https://github.com/dan-petty/devops-cli/commit/7091999345df73042112fa714c5487e33466bddc))
+* **tests:** delete the unused plan head fixtures and a node name ([#8998](https://github.com/dan-petty/devops-cli/issues/8998)) ([421a7fe](https://github.com/dan-petty/devops-cli/commit/421a7fe0a87f8bd34e616752dfb85cf02e371a13))
+
 ## [0.309.0](https://github.com/dan-petty/devops-cli/compare/v0.308.0...v0.309.0) (2026-12-07)
 
 
