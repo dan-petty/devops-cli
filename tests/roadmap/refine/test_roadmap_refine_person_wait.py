@@ -849,3 +849,92 @@ def test_a_post_release_live_proof_with_timing_is_an_agent_step() -> None:
     kind = post_merge_step_kind("Who runs the live proof after the release?")
 
     assert kind is PostMergeStepKind.AGENT
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        (
+            "Pending a person after the merge: run `devops infra onboard example --agent-access full --confirm`.",
+            "",
+        ),
+        (
+            "Pending a person after the merge: create the GitHub release with `devops gh release create`.",
+            "",
+        ),
+        (
+            "Pending a person after the merge: accept the risk past the 14-day limit with `devops gh issue comment 1`.",
+            "",
+        ),
+        (
+            "Who publishes the GitHub release?",
+            "The owner runs `devops gh release create` after the merge.",
+        ),
+    ],
+    ids=["infra-onboard-confirm", "gh-release-create", "risk-past-14-day-limit", "release-qa"],
+)
+def test_owner_only_post_merge_steps_stay_with_a_person(question: str, answer: str) -> None:
+    """Owner-only steps remain `PERSON` even when they name a `devops` command (#8988)."""
+    assert post_merge_step_kind(question, answer) is PostMergeStepKind.PERSON
+
+
+@pytest.mark.parametrize(
+    ("question", "answer", "expected"),
+    [
+        (
+            "Who checks live logs?",
+            "Run `devops k8s logs` after the release.",
+            PostMergeStepKind.AGENT,
+        ),
+        (
+            "Who checks traces?",
+            "Run `devops telemetry profile` after the release.",
+            PostMergeStepKind.AGENT,
+        ),
+        (
+            "Who checks metrics?",
+            "Run `devops prometheus query` after the release.",
+            PostMergeStepKind.AGENT,
+        ),
+        ("Should we lower the coverage threshold to 80 percent?", "", None),
+        ("Do you approve the spend cap of 50 USD per run?", "", None),
+    ],
+    ids=["live-logs", "live-profile", "live-prometheus", "prebuild-threshold", "prebuild-spend"],
+)
+def test_live_proofs_and_prebuild_questions_keep_existing_post_merge_kind(
+    question: str, answer: str, expected: PostMergeStepKind | None
+) -> None:
+    """Live proofs keep `AGENT` and pre-build questions keep `None` (#8988)."""
+    assert post_merge_step_kind(question, answer) is expected
+
+
+def test_owner_only_key_question_adds_person_criterion_and_no_agent_criterion(
+    git_repo: Path,
+    store: InMemoryRoadmapStore,
+    model_fake: ModelFake,
+) -> None:
+    """An owner-only `person` key question naming a `devops` command gets `Pending a person` (#8988)."""
+    store.seed_visibility(is_private=True)
+    number = seed_item(store, "New", "P1-High")
+    item = require_item(store, number)
+    qa = QuestionAnswer(
+        question="Who runs `devops infra onboard example --agent-access full --confirm` after the merge?",
+        answer="The owner runs `devops infra onboard example --agent-access full --confirm` after the merge.",
+        kind="person",
+        sources=[],
+        options=[],
+    )
+    proposal = READY.model_copy(update={"key_questions": [qa]})
+    validated, open_questions = validate_proposal(
+        proposal, item.body, set(), git_repo, REFINE_HEAD_SHA, store
+    )
+    model_fake.answer(proposal)
+    refine_round(store, git_repo)
+    body = store.read_issue_body(number)
+
+    assert open_questions == []
+    assert "### Requirement: Pending a person after the merge" in body
+    assert "### Requirement: Pending an agent after the release" not in body
+    assert "Pending an agent after the release" not in [
+        c.name for c in validated.acceptance_criteria
+    ]

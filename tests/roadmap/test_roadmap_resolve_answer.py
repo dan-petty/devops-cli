@@ -225,6 +225,21 @@ def test_a_live_proof_step_becomes_a_pending_agent_criterion() -> None:
     assert post_check(entry.answer) is None
 
 
+def test_owner_only_p_step_becomes_a_pending_person_criterion() -> None:
+    """Owner-only `P_STEP` text keeps `Pending a person after the merge:` despite the command (#8988)."""
+    question = _question(
+        "Pending a person after the merge: run `devops infra onboard example --agent-access full --confirm`.",
+        QuestionClass.P_STEP,
+    )
+
+    answers = answer_item(_item(), (question,), answerer=_Answerer(), reader=_Reader())
+
+    (entry,) = answers.entries
+    assert entry.result is AnswerResult.CRITERION
+    assert entry.answer is not None
+    assert entry.answer.startswith("Pending a person after the merge:")
+
+
 def test_the_post_check_refuses_a_text_that_tells_an_agent_to_merge() -> None:
     assert post_check("Merge the pull request after the checks pass.") == "merges"
     assert post_check("A person merges the pull request after the checks pass.") is None
