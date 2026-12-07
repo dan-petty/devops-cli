@@ -223,6 +223,11 @@ COVERED_ROW_WORK_SELECTORS = (
 # group records it.
 RECORDED_ROW_WORK_SERIES = tuple(record for _, record in COVERED_ROW_WORK_SELECTORS)
 
+# The gauge of the Argo Workflows controller, scraped through the ServiceMonitor
+# `argo-workflows-workflow-controller`, and the series that records its Pending sum (#4606).
+ARGO_WORKFLOWS_GAUGE = "argo_workflows_gauge"
+ROADMAP_PENDING_WORK_RECORD = "devops_cli:roadmap_pending_work:sum"
+
 # Every series an alert rule may select, by what serves it.
 SERVED_SERIES = frozenset(
     {
@@ -381,6 +386,10 @@ SERVED_SERIES = frozenset(
         # The recorded row work series of the roadmap Service (#4562): the failed jobs of the
         # last hour, the budget used ratio and the suspended rows.
         *RECORDED_ROW_WORK_SERIES,
+        # The Workflows that wait, from the Argo Workflows controller, and the series that records
+        # their sum (#4606).
+        ARGO_WORKFLOWS_GAUGE,
+        ROADMAP_PENDING_WORK_RECORD,
         # The five series of the four SLO groups of #4709: the start and the end of each runner Job
         # of the runner image, and the requests and the latency of the LLM gateway.
         "kube_job_status_start_time",
@@ -436,6 +445,12 @@ def test_the_served_series_check_rejects_what_nothing_serves(
 ) -> None:
     """Pin the check on literal expressions: an unknown series, and a selector with no name."""
     assert len(_unserved(expression)) == unserved
+
+
+def test_the_pending_work_series_are_served() -> None:
+    """The controller gauge and the record of its Pending sum are series that the server serves
+    (#4606)."""
+    assert {ARGO_WORKFLOWS_GAUGE, ROADMAP_PENDING_WORK_RECORD} <= SERVED_SERIES
 
 
 @cache

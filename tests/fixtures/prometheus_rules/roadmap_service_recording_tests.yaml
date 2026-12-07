@@ -73,3 +73,19 @@ tests:
         exp_samples:
           - labels: 'repo_lane_row:devops_cli_service_jobs_total:increase1h{repo="example/app", lane="model", row="refine", result="error"}'
             value: 60
+
+  # The controller gauge has no job in the case, because no row pod sends it. A Workflow that runs
+  # is no pending work: one bare sum of the phase Pending gives 2, and the record carries no label.
+  - name: The pending Workflows of the controller feed devops_cli:roadmap_pending_work:sum
+    interval: 1m
+    input_series:
+      - series: 'argo_workflows_gauge{phase="Pending"}'
+        values: '2x10'
+      - series: 'argo_workflows_gauge{phase="Running"}'
+        values: '1x10'
+    promql_expr_test:
+      - expr: devops_cli:roadmap_pending_work:sum
+        eval_time: 5m
+        exp_samples:
+          - labels: 'devops_cli:roadmap_pending_work:sum'
+            value: 2
