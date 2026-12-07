@@ -2,7 +2,8 @@
 release-please hold (#2337).
 
 `devops repos worktrees add` builds a branch name and reads the issue out of one. The hook refuses
-a commit on a branch that breaks the form, and `release-please-config.json` lists the types. When
+a commit on a branch that breaks the form, except `ci/repository-template`, and
+`release-please-config.json` lists the types. When
 the three disagree, `add` makes a branch that the hook then refuses.
 """
 

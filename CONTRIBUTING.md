@@ -181,7 +181,7 @@ In bash, `${=F}`, `${(f)...}` and `print -r --` fail. The forms `printf '%s'`, `
 
 ## 4. Git Hygiene & Branch Management
 
-- **Branch Naming**: [Section 5](#5-naming) gives the accepted forms of a branch name. The `no-commit-to-branch` pre-commit hook refuses a commit on a branch that breaks either form.
+- **Branch Naming**: [Section 5](#5-naming) gives the accepted forms of a branch name. The `no-commit-to-branch` pre-commit hook refuses a commit on a branch that fits neither accepted form.
 - **Branch Targeting**: Every topic branch targets `main`. A maintainer squash-merges the pull request.
 - **Drafts First**: See [Pull Request Life Cycle](#pull-request-life-cycle) below.
   - `devops pr create` checks no title and no body of a delivery: CI checks the title ([The Title Is the Changelog Line](#pull-request-life-cycle)). It refuses only a plan pull request whose body breaks the plan form, where the base branch holds `openspec/config.yaml`. `devops pr describe <issue> --summary "<summary>"` builds a title and a body: the type and the scope come from the issue, the "why" from the proposal of the change folder, and it cuts no text. In a repository other than this one, `--repo` with `--head` opens the pull request from a checkout of devops-cli.
