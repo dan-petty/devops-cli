@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.306.0](https://github.com/dan-petty/devops-cli/compare/v0.305.4...v0.306.0) (2026-12-07)
+
+
+### Features
+
+* **k8s:** alert when the MCP server has no replica ([#8911](https://github.com/dan-petty/devops-cli/issues/8911)) ([fbda1f2](https://github.com/dan-petty/devops-cli/commit/fbda1f240df99821e7b41979083c62045548e9c9))
+
+
+### Bug Fixes
+
+* **k8s:** drop the placeholder values from the base ([#8881](https://github.com/dan-petty/devops-cli/issues/8881)) ([a1dd508](https://github.com/dan-petty/devops-cli/commit/a1dd50868218ec7a8c319277dee91fc7f2982e57))
+* **k8s:** drop the placeholder values from the base ConfigMaps ([a1dd508](https://github.com/dan-petty/devops-cli/commit/a1dd50868218ec7a8c319277dee91fc7f2982e57))
+
 ## [0.305.4](https://github.com/dan-petty/devops-cli/compare/v0.305.3...v0.305.4) (2026-12-07)
 
 
