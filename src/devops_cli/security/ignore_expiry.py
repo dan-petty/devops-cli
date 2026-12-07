@@ -37,8 +37,8 @@ class IgnoreExpiryEntry:
 
     @property
     def is_urgent(self) -> bool:
-        """Whether the entry ends within one UTC day and has not yet ended."""
-        return 0 <= self.days_left <= _URGENT_DAYS
+        """Whether the entry ends within one UTC day or has already ended."""
+        return self.days_left <= _URGENT_DAYS
 
     def format_line(self) -> str:
         """Format one summary line holding finding ID, end date, and tracking issue."""
@@ -69,7 +69,7 @@ class IgnoreExpiryReport:
 
     @property
     def exit_code(self) -> int:
-        """Exit 1 when any entry ends within one UTC day without having ended yet."""
+        """Exit 1 when any entry ends within one UTC day or has ended."""
         return 1 if any(entry.is_urgent for entry in self.entries) else 0
 
 

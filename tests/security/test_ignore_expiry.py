@@ -63,7 +63,7 @@ def test_exits_1_when_entry_ends_within_1_day_and_has_not_ended(tmp_path: Path) 
     assert tomorrow in report.lines[0]
 
 
-def test_lists_ended_entry_with_exit_0(tmp_path: Path) -> None:
+def test_exits_1_when_entry_has_ended(tmp_path: Path) -> None:
     from devops_cli.security.ignore_expiry import evaluate_ignore_expiry
 
     yesterday = (TODAY - timedelta(days=1)).isoformat()
@@ -77,7 +77,7 @@ def test_lists_ended_entry_with_exit_0(tmp_path: Path) -> None:
 
     report = evaluate_ignore_expiry(tmp_path, scanners={"trivy"}, today=TODAY)
 
-    assert report.exit_code == 0
+    assert report.exit_code == 1
     assert len(report.lines) == 1
     assert "KSV-0013" in report.lines[0]
     assert yesterday in report.lines[0]
