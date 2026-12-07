@@ -139,7 +139,7 @@ def test_drift_exits_0_by_default_and_2_with_detailed_exitcode(
 
     default_result = cli("infra", "drift", REPO)
     assert default_result.exit_code == 0, default_result.output
-    assert "node-3.example.com" in default_result.output
+    assert "Host node-3.example.com:" in default_result.output.splitlines()
     assert "Deploy K3s agent configuration file" in default_result.output
 
     detailed_result = cli("infra", "drift", REPO, "--detailed-exitcode")
