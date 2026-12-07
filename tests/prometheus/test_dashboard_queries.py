@@ -232,7 +232,7 @@ def test_promtool_gives_the_expected_samples_of_each_case(cases: Path, tmp_path:
 def test_dashboard_query_helpers_reject_invalid_durations_derived_vars_and_missing_targets() -> (
     None
 ):
-    """Query helpers raise `ValidationError` on non-positive durations, derived keys, missing `__interval`, missing targets, or unfilled vars (#1877)."""
+    """Query helpers raise `ValidationError` on non-positive durations, derived keys, missing `__interval`, missing targets, unfilled vars, or a case that is not the query of its target (#1877, #5085)."""
     from devops_cli.exceptions.validation import ValidationError
 
     with pytest.raises(ValidationError, match="not a positive duration"):
@@ -279,8 +279,39 @@ def test_dashboard_query_helpers_reject_invalid_durations_derived_vars_and_missi
     }
     dash = {
         "panels": [
-            {"title": "Panel", "targets": [{"refId": "A", "datasource": {"uid": "prometheus"}}]}
+            {
+                "title": "Panel",
+                "targets": [
+                    {
+                        "refId": "A",
+                        "expr": 'up{job="$missing"}',
+                        "datasource": {"uid": "prometheus"},
+                    }
+                ],
+            }
         ]
     }
     with pytest.raises(ValidationError, match="unfilled"):
         promtool_file_for_dashboard("sample", unfilled, dash)
+
+    drifted = {
+        "constants": {},
+        "tests": [
+            {
+                "eval_time": "1h",
+                "promql_expr_test": [
+                    {
+                        "panel": "Panel",
+                        "ref_id": "A",
+                        "expr": "up",
+                        "exp_samples": [],
+                    }
+                ],
+            }
+        ],
+    }
+    with pytest.raises(
+        ValidationError,
+        match=r"sample\.json panel 'Panel' refId A: expr 'up' is not the query of its target",
+    ):
+        promtool_file_for_dashboard("sample", drifted, dash)

@@ -53,6 +53,7 @@ from devops_cli.k8s.context import resolve_context
 from devops_cli.k8s.node_port import NodePortSpec, ServiceNotReachableError, node_port_address
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import (
+    format_bytes,
     print_error,
     print_info,
     print_section,
@@ -711,10 +712,16 @@ def _render_pool_load(load: PoolLoad) -> None:
                 ("GPU", "right"),
                 ("Model", "accent"),
                 ("Mean Utilisation", "right"),
-                ("Peak Memory (MiB)", "right"),
+                ("Peak Memory", "right"),
             ],
             rows=[
-                [g.host, g.gpu, g.model, f"{g.mean_utilisation:.0f}%", f"{g.peak_memory_mib:.0f}"]
+                [
+                    g.host,
+                    g.gpu,
+                    g.model,
+                    f"{g.mean_utilisation:.0%}",
+                    format_bytes(g.peak_memory_bytes),
+                ]
                 for g in load.gpus
             ],
         )

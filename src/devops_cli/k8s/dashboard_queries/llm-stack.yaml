@@ -3,23 +3,24 @@
 # sample each `interval`.
 tests:
   # The DCGM exporter serves one gauge sample of each profiling field for each GPU of a node, and
-  # a card without DCGM profiling support serves no sample of them at all (#2407).
+  # a card without DCGM profiling support serves no sample of them at all (#2407). The fields carry
+  # the DCGM 4.7 names of dcgm-exporter 4.9.0, a 0-1 ratio each (#5085).
   - name: the DCGM exporter writes a profiling ratio for each GPU that supports profiling
     shape: snapshot_gauge
     interval: 15m
     input_series:
-      - series: 'DCGM_FI_PROF_SM_ACTIVE{hostname="gpu-tesla", gpu="0", modelName="Tesla PG500-216"}'
+      - series: 'DCGM_FI_PROF_SM_UTIL_RATIO{hostname="gpu-tesla", gpu="0", modelName="Tesla PG500-216"}'
         values: '0.20 0.35 0.42 0.38 0.31x4'
-      - series: 'DCGM_FI_PROF_SM_ACTIVE{hostname="gpu-rtx", gpu="0", modelName="GeForce RTX 5070 Ti"}'
+      - series: 'DCGM_FI_PROF_SM_UTIL_RATIO{hostname="gpu-rtx", gpu="0", modelName="GeForce RTX 5070 Ti"}'
         values: '0.55 0.62 0.70 0.66 0.60x4'
-      - series: 'DCGM_FI_PROF_SM_OCCUPANCY{hostname="gpu-tesla", gpu="0", modelName="Tesla PG500-216"}'
+      - series: 'DCGM_FI_PROF_SM_OCCUPANCY_RATIO{hostname="gpu-tesla", gpu="0", modelName="Tesla PG500-216"}'
         values: '0.35 0.48 0.52 0.47 0.44x4'
-      - series: 'DCGM_FI_PROF_SM_OCCUPANCY{hostname="gpu-rtx", gpu="0", modelName="GeForce RTX 5070 Ti"}'
+      - series: 'DCGM_FI_PROF_SM_OCCUPANCY_RATIO{hostname="gpu-rtx", gpu="0", modelName="GeForce RTX 5070 Ti"}'
         values: '0.68 0.74 0.81 0.77 0.72x4'
     promql_expr_test:
       - panel: GPU SM Activity and Occupancy
         ref_id: A
-        expr: 'avg by (hostname, gpu, modelName) (DCGM_FI_PROF_SM_ACTIVE)'
+        expr: 'avg by (hostname, gpu, modelName) (DCGM_FI_PROF_SM_UTIL_RATIO)'
         eval_time: 1h
         exp_samples:
           - labels: '{gpu="0", hostname="gpu-rtx", modelName="GeForce RTX 5070 Ti"}'
@@ -28,7 +29,7 @@ tests:
             value: 0.31
       - panel: GPU SM Activity and Occupancy
         ref_id: B
-        expr: 'avg by (hostname, gpu, modelName) (DCGM_FI_PROF_SM_OCCUPANCY)'
+        expr: 'avg by (hostname, gpu, modelName) (DCGM_FI_PROF_SM_OCCUPANCY_RATIO)'
         eval_time: 1h
         exp_samples:
           - labels: '{gpu="0", hostname="gpu-rtx", modelName="GeForce RTX 5070 Ti"}'
