@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.307.0](https://github.com/dan-petty/devops-cli/compare/v0.306.0...v0.307.0) (2026-12-07)
+
+
+### Features
+
+* **terraform:** let an agent converge the private homelab root ([#8916](https://github.com/dan-petty/devops-cli/issues/8916)) ([9d48c68](https://github.com/dan-petty/devops-cli/commit/9d48c68be96efe5f2d494be58f7c89416e01499d))
+
+
+### Bug Fixes
+
+* **design:** build Gitea override and Homepage stylesheets ([#8914](https://github.com/dan-petty/devops-cli/issues/8914)) ([6e2e86d](https://github.com/dan-petty/devops-cli/commit/6e2e86d008c8b7c8b4c81ccf5ca40286d556a3b9))
+
 ## [0.306.0](https://github.com/dan-petty/devops-cli/compare/v0.305.4...v0.306.0) (2026-12-07)
 
 
