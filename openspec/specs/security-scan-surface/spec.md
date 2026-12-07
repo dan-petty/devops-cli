@@ -62,13 +62,6 @@ The user documentation and the CLI reference SHALL not name `devops scan fix` or
 - **WHEN** a test calls `evaluate_ignore_expiry` with the scanner set `trivy` and a temporary directory holding `.trivyignore.yaml` with `expired_at` set to the UTC date 1 day from today
 - **THEN** `evaluate_ignore_expiry` returns exit status 1 and a line with the finding ID and the end date
 
-### Requirement: Ended entry is listed without a failing status
-`devops scan report` SHALL list an ignore entry that has ended and SHALL exit 0 when no entry ends within 1 day.
-
-#### Scenario: An entry ended yesterday
-- **WHEN** a test calls `evaluate_ignore_expiry` with a temporary directory holding `.trivyignore.yaml` with `expired_at` set to the UTC date 1 day before today
-- **THEN** `evaluate_ignore_expiry` returns a line with the finding ID and the end date, and exit status 0
-
 ### Requirement: The row reads all ignore sources
 `devops scan report` SHALL read `.trivyignore.yaml` for `trivy`, `osv-scanner.toml` for `osv-scanner` and `<name>-ignore.yaml` for the scanner `<name>`, and SHALL read no ignore file of a scanner that the report does not run.
 
@@ -104,3 +97,14 @@ The user documentation and the CLI reference SHALL not name `devops scan fix` or
 #### Scenario: The documentation check finds the command and no manual search
 - **WHEN** checks search `SECURITY.md` and `docs/ROUTINE_TASKS.md` for `devops scan report`, `expired_at:`, and `effectiveUntil`
 - **THEN** `devops scan report` matches in both files, and neither `expired_at:` nor `effectiveUntil` matches in either file
+
+### Requirement: Ended entry is listed with a failing status
+`devops scan report` SHALL list any active scanner ignore entry whose expiry date has passed (`days_left < 0`) or falls within 1 UTC day and SHALL exit `1`, while entries 2 or more UTC days away SHALL exit `0`.
+
+#### Scenario: An entry ended yesterday exits 1
+- **WHEN** `evaluate_ignore_expiry` runs with scanner `trivy` on a directory holding `.trivyignore.yaml` with `expired_at` set to 1 UTC day before today
+- **THEN** `evaluate_ignore_expiry` returns a line with the finding ID and end date and exit status `1`
+
+#### Scenario: An entry ending in 2 days exits 0
+- **WHEN** `evaluate_ignore_expiry` runs with `expired_at` set to 2 UTC days from today
+- **THEN** `evaluate_ignore_expiry` lists the entry and returns exit status `0`
