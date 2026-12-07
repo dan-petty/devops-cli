@@ -137,6 +137,18 @@ serverFiles:
             annotations:
               summary: "A fix-checks Job of {{ $labels.repo }} ended with no result line in the last hour"
               description: "The pod of the Job wrote no result line. After an eviction, a drain or a kill (result none) the watch row starts the next attempt within roadmap.implement.continuations_per_item; after an exit 1 (result error) or the end by its deadline (result deadline) it starts none. Read the Job with kubectl get jobs -n devops -l app.kubernetes.io/component=roadmap-fix-checks (docs/CLUSTER.md, Roadmap service)."
+          # One failure class stops the implement job of one repository 3 times in a row (#6039).
+          # The gauge counts the stops of the same class in a row and is 0 after a stop of another
+          # class or a delivered item (#3069), so the count is the delay and the rule waits no
+          # longer. It selects no pod or instance, so a new pod keeps the same series of the alert.
+          - alert: RoadmapServiceImplementConsecutiveFailures
+            expr: max by (repo, class) (devops_cli_service_implement_consecutive_failures{job="roadmap-service"}) >= 3
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: "The implement job of {{ $labels.repo }} stopped {{ $value }} times in a row with the failure class {{ $labels.class }}"
+              description: "The implement job of {{ $labels.repo }} left a stop of the class {{ $labels.class }} 3 times or more in a row. The gauge devops_cli_service_implement_consecutive_failures holds the count, and a stop of another class or a delivered item sets it to 0. Read the failed implement Jobs of the repository for that class, find the cause and fix it (docs/CLUSTER.md, Roadmap service)."
           # Each poll starts a round on every lane, every 5 minutes by default. A worker sets the
           # job start of its lane when it starts, so a lane of a new pod that starts no job also
           # fires (#2505). A replica that is not available starts no job, and

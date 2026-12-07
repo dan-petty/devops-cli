@@ -34,6 +34,7 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_BUDGET_SPENT,
     CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
     CONST_SERVICE_METRIC_IDENTITY_REFUSED,
+    CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES,
     CONST_SERVICE_METRIC_IMPLEMENT_FAILURES,
     CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS,
     CONST_SERVICE_METRIC_JOB_START_TIMESTAMP,
@@ -341,6 +342,8 @@ SERVED_SERIES = frozenset(
         # The stage Jobs that the stage row reports and the implement failures by class (#6821).
         CONST_SERVICE_METRIC_STAGE_JOBS,
         CONST_SERVICE_METRIC_IMPLEMENT_FAILURES,
+        # The stops of one failure class in a row, by repository and class (#6039).
+        CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES,
         # The suspended rows and the seconds before each runs again (#4065).
         CONST_SERVICE_METRIC_JOB_SUSPENDED,
         CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS,

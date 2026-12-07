@@ -904,3 +904,44 @@ tests:
       - eval_time: 60m
         alertname: RoadmapServiceRoundsFailing
         exp_alerts: []
+
+  # The count of stops of one failure class in a row (#6039). Three or more fire at once for the
+  # repository and the class, a count of 2 and of 0 stay quiet, a series that moves to a new pod
+  # with the same value keeps firing, and the series of a workstation does not count.
+  - name: Three consecutive implement failures of one class fire; two, zero and a workstation do not
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_implement_consecutive_failures{job="roadmap-service", repo="example/app", class="plan_defect", pod="roadmap-service-a"}'
+        values: '0 1 2 3 3 3 _ _ _ _'
+      - series: 'devops_cli_service_implement_consecutive_failures{job="roadmap-service", repo="example/app", class="plan_defect", pod="roadmap-service-b"}'
+        values: '_ _ _ _ _ _ 3 3 3 3'
+      - series: 'devops_cli_service_implement_consecutive_failures{job="roadmap-service", repo="example/two", class="test", pod="roadmap-service-a"}'
+        values: '2x10'
+      - series: 'devops_cli_service_implement_consecutive_failures{job="roadmap-service", repo="example/zero", class="lint", pod="roadmap-service-a"}'
+        values: '0x10'
+      - series: 'devops_cli_service_implement_consecutive_failures{job="devops-cli", repo="example/workstation", class="test"}'
+        values: '5x10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: RoadmapServiceImplementConsecutiveFailures
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: RoadmapServiceImplementConsecutiveFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example/app
+              class: plan_defect
+            exp_annotations:
+              summary: "The implement job of example/app stopped 3 times in a row with the failure class plan_defect"
+              description: "The implement job of example/app left a stop of the class plan_defect 3 times or more in a row. The gauge devops_cli_service_implement_consecutive_failures holds the count, and a stop of another class or a delivered item sets it to 0. Read the failed implement Jobs of the repository for that class, find the cause and fix it (docs/CLUSTER.md, Roadmap service)."
+      - eval_time: 8m
+        alertname: RoadmapServiceImplementConsecutiveFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example/app
+              class: plan_defect
+            exp_annotations:
+              summary: "The implement job of example/app stopped 3 times in a row with the failure class plan_defect"
+              description: "The implement job of example/app left a stop of the class plan_defect 3 times or more in a row. The gauge devops_cli_service_implement_consecutive_failures holds the count, and a stop of another class or a delivered item sets it to 0. Read the failed implement Jobs of the repository for that class, find the cause and fix it (docs/CLUSTER.md, Roadmap service)."
