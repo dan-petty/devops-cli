@@ -651,6 +651,39 @@ serverFiles:
             annotations:
               summary: "The person causes added more than 24 items to the roadmap in the last day"
               description: "The typed person causes of the roadmap added {{ printf \"%.0f\" $value }} items in the last day, over the daily cap of 24. The inbox waits for a person, and each item that waits delays the next (docs/ROADMAP_WORKFLOW.md, Inbox)."
+      # The Workflows that the Argo Workflows controller runs in devops (#6595). The controller
+      # counts each run of a WorkflowTemplate by its phase in
+      # argo_workflows_workflowtemplate_triggered_total (labels name, namespace, cluster_scope,
+      # phase). It starts a series at 1, and increase() does not count the first sample, so the
+      # second branch finds the first failure of a template: a series with no sample an hour
+      # ago. The scrape renames the metric label `namespace` to `exported_namespace`, so no rule
+      # reads either. The controller runs with --managed-namespace devops, so the gauge
+      # argo_workflows_gauge counts the Workflows of devops only. The controller-down case is
+      # the rule TargetDown, and the run records of the roadmap jobs read the Job series.
+      - name: argo-workflows
+        rules:
+          - alert: ArgoWorkflowFailed
+            expr: >-
+              sum by (name) (increase(argo_workflows_workflowtemplate_triggered_total{phase=~"Failed|Error"}[1h])) > 0
+              or
+              sum by (name) (
+                argo_workflows_workflowtemplate_triggered_total{phase=~"Failed|Error"}
+                unless argo_workflows_workflowtemplate_triggered_total{phase=~"Failed|Error"} offset 1h
+              ) > 0
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: "A run of the Argo WorkflowTemplate {{ $labels.name }} failed in the last hour"
+              description: "A Workflow of the WorkflowTemplate {{ $labels.name }} ended in the phase Failed or Error in the last hour. List the Workflows and the CronWorkflows that use the template with `kubectl -n devops get workflows,cronworkflows`, then read the logs of the failed Workflow in Loki (k8s/README.md, Alerting)."
+          - alert: ArgoWorkflowPendingTooLong
+            expr: sum(argo_workflows_gauge{phase="Pending"}) > 0
+            for: 15m
+            labels:
+              severity: warning
+            annotations:
+              summary: "{{ $value }} Argo Workflows in devops stayed Pending for 15 minutes"
+              description: "At least one Workflow of devops waited in the phase Pending for 15 minutes: a lock or a semaphore slot stays held, or the controller does not start it. List the Workflows with `kubectl -n devops get workflows`, then read the logs of the Pending Workflow in Loki (k8s/README.md, Alerting)."
       # The commands of each devops process that fail in a loop (#8408). devops_cli_command_total
       # counts each command of a workstation (job devops-cli), of the Service and of its Jobs, by
       # command group and status. The loop of `devops gh api rate_limit` (#8401) failed about 6000

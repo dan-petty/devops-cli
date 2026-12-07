@@ -1,0 +1,94 @@
+# promtool rule unit tests of the alert group argo-workflows in
+# k8s/devops/monitoring/prometheus-rules-values.yaml (#6595). ArgoWorkflowFailed fires for the
+# WorkflowTemplate with a run that entered the phase Failed or Error in the last hour, also the
+# first failure of a template, which the controller counts as a series that starts at 1.
+# ArgoWorkflowPendingTooLong fires when a Workflow stays Pending for 15 minutes.
+rule_files:
+  - argo_workflows.rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: A Failed counter that rises in the last hour fires ArgoWorkflowFailed for its template
+    interval: 1m
+    input_series:
+      - series: 'argo_workflows_workflowtemplate_triggered_total{name="example", phase="Failed", exported_namespace="devops"}'
+        values: '3x30 4x30'
+      - series: 'argo_workflows_workflowtemplate_triggered_total{name="example", phase="Succeeded", exported_namespace="devops"}'
+        values: '9x30 10x30'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: ArgoWorkflowFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              name: example
+            exp_annotations:
+              summary: "A run of the Argo WorkflowTemplate example failed in the last hour"
+              description: "A Workflow of the WorkflowTemplate example ended in the phase Failed or Error in the last hour. List the Workflows and the CronWorkflows that use the template with `kubectl -n devops get workflows,cronworkflows`, then read the logs of the failed Workflow in Loki (k8s/README.md, Alerting)."
+
+  - name: The first failure of a template, a series that starts at 1, fires ArgoWorkflowFailed
+    interval: 1m
+    input_series:
+      - series: 'argo_workflows_workflowtemplate_triggered_total{name="fresh", phase="Error", exported_namespace="devops"}'
+        values: '_x20 1x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ArgoWorkflowFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              name: fresh
+            exp_annotations:
+              summary: "A run of the Argo WorkflowTemplate fresh failed in the last hour"
+              description: "A Workflow of the WorkflowTemplate fresh ended in the phase Failed or Error in the last hour. List the Workflows and the CronWorkflows that use the template with `kubectl -n devops get workflows,cronworkflows`, then read the logs of the failed Workflow in Loki (k8s/README.md, Alerting)."
+
+  - name: A template with only Succeeded runs in the last hour does not fire ArgoWorkflowFailed
+    interval: 1m
+    input_series:
+      - series: 'argo_workflows_workflowtemplate_triggered_total{name="healthy", phase="Succeeded", exported_namespace="devops"}'
+        values: '5 6 7x50'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ArgoWorkflowFailed
+        exp_alerts: []
+
+  - name: A failure that is older than one hour does not fire ArgoWorkflowFailed
+    interval: 1m
+    input_series:
+      - series: 'argo_workflows_workflowtemplate_triggered_total{name="old", phase="Failed", exported_namespace="devops"}'
+        values: '1x200'
+    alert_rule_test:
+      - eval_time: 180m
+        alertname: ArgoWorkflowFailed
+        exp_alerts: []
+
+  - name: A Pending count above 0 for 15 minutes fires ArgoWorkflowPendingTooLong
+    interval: 1m
+    input_series:
+      - series: 'argo_workflows_gauge{phase="Pending"}'
+        values: '0x5 2x30'
+      - series: 'argo_workflows_gauge{phase="Running"}'
+        values: '1x35'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: ArgoWorkflowPendingTooLong
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: ArgoWorkflowPendingTooLong
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "2 Argo Workflows in devops stayed Pending for 15 minutes"
+              description: "At least one Workflow of devops waited in the phase Pending for 15 minutes: a lock or a semaphore slot stays held, or the controller does not start it. List the Workflows with `kubectl -n devops get workflows`, then read the logs of the Pending Workflow in Loki (k8s/README.md, Alerting)."
+
+  - name: A Pending count that falls to 0 within 15 minutes does not fire ArgoWorkflowPendingTooLong
+    interval: 1m
+    input_series:
+      - series: 'argo_workflows_gauge{phase="Pending"}'
+        values: '0x2 1x10 0x20'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ArgoWorkflowPendingTooLong
+        exp_alerts: []
