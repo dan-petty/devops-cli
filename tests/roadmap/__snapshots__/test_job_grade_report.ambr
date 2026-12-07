@@ -7,10 +7,10 @@
   stage         example/app    3   2   0.67  [0.21, 0.94]  too few  60     <60–90  0.33        0.00   0/0       0/0
   stage         example/infra  0   0   -     -             too few  -      -       -           1.00   0/0       0/0
   implement     example/app    1   0   0.00  [0.00, 0.79]  too few  <60    <60–70  0.00        0.00   0/0       0/0
-  refine        example/app    25  22  0.88  [0.70, 0.96]  too few  80     70–90   -           0.04   6/7       0/0
+  refine        example/app    25  22  0.88  [0.70, 0.96]  too few  80     70–90   0.88        0.04   6/7       0/0
   refine_judge  -              0   0   -     -             too few  -      -       -           -      0/0       0/0
   alternatives  -              0   0   -     -             too few  -      -       -           -      0/0       0/0
-  intake        example/app    41  25  0.61  [0.46, 0.74]  60       60     <60–70  -           0.00   0/0       0/5
+  intake        example/app    41  25  0.61  [0.46, 0.74]  60       60     <60–70  0.61        0.00   0/0       0/5
   fix_checks    -              0   0   -     -             too few  -      -       -           -      0/0       0/0
   fix_conflict  -              0   0   -     -             too few  -      -       -           -      0/0       0/0
   retitle       -              0   0   -     -             too few  -      -       -           -      0/0       0/0

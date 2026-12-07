@@ -30,7 +30,6 @@ from devops_cli.roadmap.job_grade_report import (
 )
 from devops_cli.roadmap.job_result import (
     FIRST_PASS,
-    FIRST_PASS_LIMITS,
     SUCCESS_RESULTS,
     CountLimit,
     JevResult,
@@ -89,10 +88,9 @@ def _chain(directory: Path, jev: JevFake, *, model: Any = None) -> ResolverChain
 
 
 def test_jev_job_registered_in_first_pass_tables() -> None:
-    """`RoadmapJob.JEV` defines `decided` success and `retries <= 0` in both first-pass maps."""
+    """`RoadmapJob.JEV` defines `decided` success and `retries <= 0` in `FIRST_PASS`."""
     assert SUCCESS_RESULTS[RoadmapJob.JEV] == frozenset({JevResult.DECIDED})
     assert FIRST_PASS[RoadmapJob.JEV] == (CountLimit("retries", 0),)
-    assert FIRST_PASS_LIMITS[RoadmapJob.JEV] == (CountLimit("retries", 0),)
 
 
 def test_decided_decision_point_logs_jev_result_line(
@@ -340,7 +338,7 @@ def test_grade_report_includes_jev_row() -> None:
             answers[query.key] = _vector(
                 [
                     (
-                        {"roadmap_job": RoadmapJob.JEV.value, "repo": "none", "retries": "0"},
+                        {"roadmap_job": RoadmapJob.JEV.value, "repo": "none", "first_pass": "true"},
                         1,
                     )
                 ]

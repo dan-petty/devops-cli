@@ -23,10 +23,9 @@
     {"metric": {"roadmap_job": "implement", "repo": "example/app", "failure_class": "types"}, "value": [1794528000, "1"]}
   ],
   "first_passes@7d": [
-    {"metric": {"roadmap_job": "stage", "repo": "example/app", "plan_calls": "1", "gate_returns": "0", "verify_rounds": "1"}, "value": [1794528000, "1"]},
-    {"metric": {"roadmap_job": "stage", "repo": "example/app", "plan_calls": "4", "gate_returns": "1", "verify_rounds": "3"}, "value": [1794528000, "1"]},
-    {"metric": {"roadmap_job": "intake", "repo": "example/app"}, "value": [1794528000, "25"]},
-    {"metric": {"roadmap_job": "refine", "repo": "example/app"}, "value": [1794528000, "22"]}
+    {"metric": {"roadmap_job": "stage", "repo": "example/app", "first_pass": "true"}, "value": [1794528000, "1"]},
+    {"metric": {"roadmap_job": "intake", "repo": "example/app", "first_pass": "true"}, "value": [1794528000, "25"]},
+    {"metric": {"roadmap_job": "refine", "repo": "example/app", "first_pass": "true"}, "value": [1794528000, "22"]}
   ],
   "tokens_p50@7d": [
     {"metric": {"roadmap_job": "stage", "repo": "example/app"}, "value": [1794528000, "70000"]},

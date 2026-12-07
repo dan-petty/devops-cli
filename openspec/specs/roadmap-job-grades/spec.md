@@ -171,18 +171,18 @@ The `CLASSES` grade query SHALL include `success="false"` and `infra="false"` fi
 - **THEN** the expression keeps `success="false"` and `infra="false"` filters and ends the log pipeline with `| keep roadmap_job, repo, failure_class, success, infra`
 
 ### Requirement: Drafted query label set
-The `DRAFTED` grade query SHALL keep `roadmap_job`, `result`, and `infra` filters and include a `keep` stage whose labels equal `repo, item, pull, repair_rounds`.
+The `DRAFTED` grade query SHALL keep `roadmap_job`, `result`, and `infra` filters and include a `keep` stage whose labels equal `repo, item, pull, first_pass`.
 
 #### Scenario: Seven-day drafted query
 - **WHEN** `plan_grade_queries(GradeWindow.D7)` builds the `DRAFTED` query
-- **THEN** the expression keeps the implement drafted and infra filters and includes `| keep repo, item, pull, repair_rounds [7d]`
+- **THEN** the expression keeps the implement drafted and infra filters and includes `| keep repo, item, pull, first_pass [7d]`
 
 ### Requirement: First-passes query label set
-The `FIRST_PASSES` grade query SHALL keep `success="true"` and `infra="false"` filters and include a `keep` stage whose labels equal its `sum by` labels.
+The `FIRST_PASSES` grade query SHALL keep `success="true"`, `infra="false"`, and `first_pass="true"` filters and include a `keep` stage retaining `roadmap_job, repo, first_pass`.
 
 #### Scenario: Seven-day first-passes query
 - **WHEN** `plan_grade_queries(GradeWindow.D7)` builds the `FIRST_PASSES` query
-- **THEN** the expression keeps `success="true"` and `infra="false"` filters and includes `| keep roadmap_job, repo, ...` with `_FIRST_PASS_COUNTS`
+- **THEN** the expression keeps `success="true"`, `infra="false"`, and `first_pass="true"` filters and includes `| keep roadmap_job, repo, first_pass [7d]`
 
 ### Requirement: Efficiency query label set
 Each efficiency grade query SHALL include a `keep` stage retaining `roadmap_job, repo` and its unwrapped count label before `| unwrap`.
