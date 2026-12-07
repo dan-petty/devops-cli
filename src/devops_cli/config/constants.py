@@ -2768,7 +2768,11 @@ CONST_TF_CONVERGE_MAIN_RULESET: Final[str] = "main"
 # The Terraform resource types whose `create` and `update` changes `devops tf converge` may
 # apply after a merge (ADR 0046). Any delete, replace, or other resource type stops the run.
 CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES: Final[frozenset[str]] = frozenset(
-    {"github_repository", "github_repository_ruleset"}
+    {
+        "github_repository",
+        "github_repository_ruleset",
+        "github_repository_vulnerability_alerts",
+    }
 )
 # The only host of the origin of a checkout, over https or ssh. A clone of another host, or a local
 # path, can hold other code under the name dan-petty/infra.
