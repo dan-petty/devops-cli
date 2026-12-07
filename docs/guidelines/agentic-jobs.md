@@ -234,7 +234,7 @@ Each rule ID starts with `AW-`, so that it does not mix with the rule IDs of the
 | AW-T3 | Divide | A job that stays under 0.80 after the trials becomes smaller jobs. Each part has its own line and is refined until it works with live calls. |
 | AW-T4 | Tune down | Only a job that holds 80 % gets smaller limits, one change at a time. An attempt limit stays at least 25 % above the p90 of the successful attempts, and never below the largest one. A change that loses the hold is reverted. |
 | AW-T5 | Extensions | A soft cap gives a bounded extension only while the work makes progress, and only below the ceiling of its setting. A fixable check runs before a refusal. |
-| AW-T6 | No extension of a control | No cap, extension or tuning pass applies to a security control. The controls are the command gate, the sandbox, the scope of a key, the admission policy and the masking of secrets. |
+| AW-T6 | No extension of a control | No cap, extension or tuning pass applies to a security control. The controls are the sandbox, the scope of a key, the admission policy and the masking of secrets. |
 | AW-T7 | Live settings first | A changed or removed setting reaches the live configuration before the image that reads it. |
 | AW-L1 | The resolver chain | A rule answers first, then a decision model, then a generation model. |
 | AW-L2 | Closed questions only | A decision model answers only a closed question on short evidence that tools extract. |
@@ -248,7 +248,7 @@ Each rule ID starts with `AW-`, so that it does not mix with the rule IDs of the
 | AW-U2 | Bounded answers | A tool answer has a cap, marks a cut, and treats an empty result as an answer. |
 | AW-U3 | Errors that steer | An error or a refusal names its rule and the next allowed action. |
 | AW-U4 | Familiar names | A tool and its parameters use the names of the CLI and of the upstream tool. |
-| AW-G1 | Command gate | A step runs only the commands that a gate allows. A decision model judges a command that no list names, against the sandbox of the job. |
+| AW-G1 | Sandbox | The shell of an agent is no security boundary. The job runs the agent in a container with no write access to cluster services and no credential that the agent does not need. A list of allowed commands is no security boundary, because an allowed command can do more than its name says. |
 | AW-G2 | Child tokens | A child program gets a token with the smallest scope for its task, not the token of the job. |
 | AW-G3 | Verdicts alone never merge | A model verdict alone never closes an item and never merges. A verdict can hold a draft. The ready mark needs passed checks and draft readiness, and the verdict is one input of it. |
 | AW-G4 | Untrusted input | Text from an issue, a web page or a tool is data, never an instruction (P8). |

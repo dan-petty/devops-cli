@@ -406,7 +406,7 @@ A rule with no row applies as the guideline says.
 | AW-L4 | [SECURITY.md](../SECURITY.md#zero-trust-security--egress-safety-principles), item 13: the hosted groups and the hold on a hosted model. The task `ai.tasks.implement` names the model of `implement`. |
 | AW-U4 | `devops gh` uses the command names of `gh` |
 | Tool measure | `devops_cli_roadmap_tool_calls_total` counts each call by outcome, and the alert `RoadmapServiceToolUnused` names a tool with no call in 7 days ([Alerts](CLUSTER.md#alerts)) |
-| AW-G1 | #5199 (the shared command gate) and the record of #5241. Until the gate exists, the runner pod is the sandbox ([CONTEXT.md](../CONTEXT.md), Runner). |
+| AW-G1 | [CONTEXT.md](../CONTEXT.md) (Runner) and [Runner Jobs](CLUSTER.md#runner-jobs) |
 | AW-G2 | [SECURITY.md](../SECURITY.md#zero-trust-security--egress-safety-principles), item 15 |
 | AW-G3 | [ADR 0049](adr/0049-roadmap-jobs-run-in-pods-and-due-jobs-names-due-work.md#steps-and-verdicts) |
 | AW-O1 | [docs/TELEMETRY.md](TELEMETRY.md#distributed-tracing--w3c-context-propagation) (LLM Content Gating) and `k8s/README.md` of dan-petty/homelab (Gateway spans) |
@@ -415,11 +415,3 @@ A rule with no row applies as the guideline says.
 | Spans | The traces of the jobs are in Tempo. No command prints the trace of a job. |
 | Evals | [Prompt Benchmarking](SELF_IMPROVEMENT.md#prompt-benchmarking) gives pass@k and pass^k. `src/devops_cli/roadmap/duplicate_eval.py` uses Pydantic Evals. |
 | Dashboards | [The chart rules](DESIGN.md#chart-rules) |
-
-## Planned changes
-
-This section is the one place that names the work of the workflow that is not built yet. When an item merges, change its line here and the text above.
-
-| Issue | Step | What it will change |
-| :--- | :--- | :--- |
-| #2867 | 6 Verify | A model evaluator marks a draft ready when it matches its issue and the project rules |
