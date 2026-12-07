@@ -758,7 +758,8 @@ serverFiles:
               description: "Median time to first token for hosted model group {{ $labels.model }} stayed above 30s for 15 minutes. Read the latency panels of the LLM stack dashboard and check upstream provider health (k8s/README.md, Alerting)."
       # Job grades, Wilson 95% confidence bounds, infrastructure cut share, and per-success
       # resources across 6h, 24h, and 7d windows (#5172). Consumes the 1-minute remote-write
-      # series produced by the homelab Loki ruler (dan-petty/homelab#293).
+      # series produced by `k8s/devops/monitoring/loki-rules-values.yaml` (#8901) on the homelab
+      # Loki ruler (dan-petty/homelab#293).
       - name: roadmap-job-grades
         rules:
           # 6h window measures
