@@ -65,7 +65,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.settings import load_settings
 from devops_cli.core.process import token_permissions_scope
-from devops_cli.core.repo import resolve_data_path
+from devops_cli.core.repo import ensure_data_gitignore, resolve_data_path
 from devops_cli.exceptions import GitOperationError
 from devops_cli.exceptions.roadmap import (
     HeadMovedError,
@@ -258,6 +258,7 @@ def open_checkout(repo: str, status: PullStatus, item: int, work: Path) -> PullC
         if clone.lease:
             raise HeadMovedError(message)
         raise RoadmapImplementError(message)
+    ensure_data_gitignore(clone.path / ".data")
     (clone.path / CONST_ROADMAP_IMPLEMENT_SCRATCH_DIR).mkdir(parents=True, exist_ok=True)
     return PullCheckout(clone.path, clone.base)
 

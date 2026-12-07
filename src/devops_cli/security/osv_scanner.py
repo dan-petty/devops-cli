@@ -300,10 +300,21 @@ class OsvScanner(BaseSecurityScanner):
         self, snapshot_digest: str | None = None, tool_executor: ToolExecutor | None = None
     ) -> None:
         super().__init__(tool_executor)
-        self.snapshot_digest = snapshot_digest or get_or_compute_snapshot_digest()
+        self._snapshot_digest = snapshot_digest
         self.last_cyclonedx: dict[str, Any] = {}
         self.last_locked_packages: dict[str, list[str]] = {}
         self.last_ecosystems: list[str] = []
+
+    @property
+    def snapshot_digest(self) -> str:
+        """Lazy OSV offline database digest so instantiating the registry avoids eager disk I/O (#8966)."""
+        if not self._snapshot_digest:
+            self._snapshot_digest = get_or_compute_snapshot_digest()
+        return self._snapshot_digest
+
+    @snapshot_digest.setter
+    def snapshot_digest(self, value: str | None) -> None:
+        self._snapshot_digest = value
 
     def data_dirs(self) -> tuple[ToolDataDir, ...]:
         """The offline database of osv-scanner (#2096). The scan runs with

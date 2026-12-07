@@ -75,7 +75,7 @@ from devops_cli.config.constants import (
 from devops_cli.config.settings import load_settings
 from devops_cli.core.process import token_permissions_scope
 from devops_cli.core.process_hardening import deny_environment_reads
-from devops_cli.core.repo import resolve_data_path
+from devops_cli.core.repo import ensure_data_gitignore, resolve_data_path
 from devops_cli.exceptions import (
     DevOpsCLIError,
     GitHubUnauthenticatedError,
@@ -377,6 +377,7 @@ def prepare_implement(
             issue=number,
             branch=target.branch,
         )
+        ensure_data_gitignore(clone.path / ".data")
         (clone.path / CONST_ROADMAP_IMPLEMENT_SCRATCH_DIR).mkdir(parents=True, exist_ok=True)
         implement_pr: str | None = None
         if target.pull is not None and not is_stage_plan_pull(
