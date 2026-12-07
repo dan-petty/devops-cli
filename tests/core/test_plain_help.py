@@ -135,6 +135,23 @@ def test_help_request_increments_counter_with_command_path_and_caller(
     ]
 
 
+def test_the_help_of_a_group_is_not_counted(
+    cli: Callable[..., Any],
+    agent_caller: None,
+    otlp: FakeCollector,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The help of a group keeps a start with no telemetry, so `devops gh -h` adds no point to the
+    counter, as #5450 chose (#8944)."""
+    del agent_caller
+    monkeypatch.delenv("TYPER_USE_RICH", raising=False)
+
+    result = cli("gh", "-h")
+
+    assert result.exit_code == 0
+    assert metric_points(otlp.received(OtlpSignal.METRICS), "devops_cli_help_requests_total") == []
+
+
 @pytest.mark.parametrize(
     ("given", "kept"),
     [
