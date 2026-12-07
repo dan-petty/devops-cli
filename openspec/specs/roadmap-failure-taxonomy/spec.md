@@ -35,6 +35,10 @@ The failure taxonomy SHALL have these 24 classes: `provider`, `parser`, `test`, 
 - **WHEN** the text is "The check Test Job Duration failed." and the check is `Test Job Duration`
 - **THEN** the class is `ci_infra`
 
+#### Scenario: Fail-to-Pass Check name
+- **WHEN** the check is `Fail-to-Pass Check` and no earlier rule matches
+- **THEN** the class is `test`
+
 #### Scenario: The log of a check
 - **WHEN** the text is empty and the log of the check holds `ruff-check....Failed`
 - **THEN** the class is `lint`
