@@ -4038,7 +4038,7 @@ class RoadmapMessages:
     stage_validate_unreadable: str = (
         "OpenSpec exited with 0 and printed no report that the stage job can read."
     )
-    stage_secret: str = "The reply has text that looks like a secret, in {path}."
+    stage_secret: str = "The reply has text that looks like a secret ({label}), in {path}:{line}."
     stage_violations: str = "{count} schema violation(s)"
     # The failure line of a plan run that broke its schema (#4269): the stop reason and the first
     # violations, each as `loc (type): message`. The texts are masked and cut where they are made.

@@ -1048,3 +1048,33 @@ def test_drop_credential_keys_removes_each_credential_key_at_any_depth() -> None
     assert dropped["roadmap"]["review"]["token_budget"] == 16000000
     assert dropped["ai"]["max_tokens"] == 4096
     assert dropped["ai"]["use_token"] is True
+
+
+def test_find_secret_reports_private_key_block_line_and_label() -> None:
+    """`find_secret` returns the start line and `<masked-private-key>` for a multi-line key (#8947)."""
+    from devops_cli.security.sanitizer import SecretMatch, find_secret
+
+    text = (
+        "# header\n"
+        "second line\n"
+        "third line\n"
+        "-----BEGIN " + "PRIVATE KEY-----\n"
+        "MIIBVQIBADANBgkqhkiG9w0BAQEFAASCAT8wggE7AgEAAkEA\n"
+        "-----END " + "PRIVATE KEY-----\n"
+    )
+    assert find_secret(text) == SecretMatch(line=4, label="<masked-private-key>")
+
+
+def test_find_secret_reports_multiline_gcp_service_account_line_and_label() -> None:
+    """`find_secret` keeps line 2 when `google` ends line 2 and `service account` starts line 3 (#8947)."""
+    from devops_cli.security.sanitizer import SecretMatch, find_secret
+
+    text = "# header\nuse google\nservice account credentials\n"
+    assert find_secret(text) == SecretMatch(line=2, label="<masked-gcp-service-account>")
+
+
+def test_find_secret_returns_none_for_clean_text() -> None:
+    """`find_secret` returns `None` when `redact_text` leaves text unchanged (#8947)."""
+    from devops_cli.security.sanitizer import find_secret
+
+    assert find_secret("plain prose on\ntwo clean lines\n") is None

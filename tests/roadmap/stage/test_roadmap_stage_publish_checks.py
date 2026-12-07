@@ -187,6 +187,13 @@ def test_a_secret_in_a_plan_file_is_a_plan_defect(
     run, number = _publish(store, gate_repo, tmp_path, files)
 
     assert _end(run, store, gate_repo, number) == REFUSED
+    item = store.item(number)
+    assert item is not None
+    detail = item.job_record.get(StageRecordKey.FAILED_DETAIL) or ""
+    assert f"{PHASE_ROOT}/proposal.md" in detail
+    assert ":7" in detail
+    assert "<masked-github-token>" in detail
+    assert SECRET not in detail
 
 
 def test_another_date_of_the_change_is_a_plan_defect(

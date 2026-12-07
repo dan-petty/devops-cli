@@ -147,7 +147,7 @@ from devops_cli.roadmap.stage.stage_rejected import reasons_of
 from devops_cli.roadmap.stage.stage_validate import validate_change
 from devops_cli.roadmap.stores.store import PremiseRecordKey, RoadmapStore, StageRecordKey
 from devops_cli.roadmap.time_budget import TimeBudget
-from devops_cli.security.sanitizer import mask_secrets, redact_text
+from devops_cli.security.sanitizer import find_secret, mask_secrets
 from devops_cli.server.service import RequestBudget
 
 _GIT_OPERATION: Final[str] = "roadmap.stage.phases"
@@ -1138,8 +1138,10 @@ class _Publish:
         """Refuse a secret and a date of the change other than the date of `prepare`."""
         texts = MESSAGES.roadmap
         for path, text in files.items():
-            if redact_text(text) != text:
-                raise RoadmapStageError(texts.stage_secret.format(path=path))
+            if finding := find_secret(text):
+                raise RoadmapStageError(
+                    texts.stage_secret.format(path=path, line=finding.line, label=finding.label)
+                )
         meta = files.get(f"{self.root}/.openspec.yaml")
         found = _CREATED.search(meta or "")
         created = self.state.created.isoformat() if self.state.created is not None else ""

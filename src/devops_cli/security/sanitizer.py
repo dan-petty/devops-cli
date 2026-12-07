@@ -26,7 +26,8 @@ from __future__ import annotations
 import ipaddress
 import re
 from collections.abc import Callable
-from typing import Any, Literal
+from dataclasses import dataclass
+from typing import Any, Final, Literal
 from urllib.parse import urlsplit
 
 import httpx2
@@ -463,6 +464,38 @@ def redact_text(text: str, syntax: Literal["code", "data"] | str = "data") -> st
     for pattern, replacement in patterns:
         result = pattern.sub(replacement, result)
     return result
+
+
+@dataclass(frozen=True)
+class SecretMatch:
+    """First 1-based line and mask label where `redact_text` changes a text (#8947)."""
+
+    line: int
+    label: str
+
+
+_MASKED_LABEL_RE: Final[re.Pattern[str]] = re.compile(r"<masked-[a-z0-9-]+>")
+
+
+def find_secret(text: str, syntax: Literal["code", "data"] | str = "data") -> SecretMatch | None:
+    """Return the line and `<masked-...>` label of the first change by `redact_text`, or `None`."""
+    redacted = redact_text(text, syntax=syntax)
+    if redacted == text:
+        return None
+    idx = next(
+        (i for i, (a, b) in enumerate(zip(text, redacted, strict=False)) if a != b),
+        min(len(text), len(redacted)),
+    )
+    line = text[:idx].count("\n") + 1
+    matches = list(_MASKED_LABEL_RE.finditer(redacted))
+    label = next(
+        (match.group(0) for match in matches if match.end() > idx),
+        next(
+            (match.group(0) for match in matches if match.end() == idx),
+            "<masked-secret>",
+        ),
+    )
+    return SecretMatch(line=line, label=label)
 
 
 def mask_secrets(text: str, syntax: Literal["code", "data"] | str = "data") -> str:
