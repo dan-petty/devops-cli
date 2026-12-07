@@ -824,27 +824,44 @@ def tf_drift(
 @dry_run_class("request-plan")
 def tf_converge(
     directory: Annotated[Path, typer.Argument(help=HELP.tf.converge_root)],
+    plan_file: Annotated[
+        Path | None, typer.Option("--plan-file", help=HELP.tf.converge_plan_file)
+    ] = None,
+    reviewed_sha256: Annotated[
+        str | None, typer.Option("--reviewed-sha256", help=HELP.tf.converge_reviewed_sha256)
+    ] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """Converge an allowed GitHub settings root: move the rules, plan, check, apply, check drift.
 
-    Runs on tf/github/dan-petty only, from a clean checkout of main at origin/main of
-    dan-petty/infra. An agent may run it: the owner merges the change, and the merge is the
-    approval (ADR 0046). The ruleset writes of the move, the plan file and the apply stay inside
-    this command. It stops before the apply on any plan count that is not allowed. A dry run
-    checks the checkout and prints the requests of a run, and makes none of them.
+    Runs on allowed roots (tf/github/dan-petty in dan-petty/infra, and
+    tf/github/dan-petty-private in dan-petty/homelab) from a clean checkout of main at
+    origin/main. An agent may run it: for dan-petty/infra, the owner merge is the approval
+    (ADR 0046); for dan-petty-private, a first run writes a saved plan outside the checkout and
+    stops, and a second run applies that saved plan only when --reviewed-sha256 matches the
+    reviewed file. A dry run checks the checkout and prints the requests of a run, and makes
+    none of them.
     """
-    from devops_cli.tf.converge import converge, plan_converge, preflight_local
+    from devops_cli.tf.converge import (
+        converge,
+        plan_converge,
+        preflight_local,
+        verify_reviewed_plan,
+    )
 
     target = validate_dir(directory)
     if dry_run or is_dry_run():
+        context = preflight_local(target, fetch=False)
+        verified_plan, _ = verify_reviewed_plan(
+            context, plan_file, reviewed_sha256, check_file=False
+        )
         render_request_plan(
             f"Plan for converging {target}",
-            plan_converge(preflight_local(target, fetch=False)),
+            plan_converge(context, plan_file=verified_plan),
             notes=[MESSAGES.tf.converge_dry_run_note],
         )
         return
-    converge(target)
+    converge(target, plan_file=plan_file, reviewed_sha256=reviewed_sha256)
 
 
 # =============================================================================

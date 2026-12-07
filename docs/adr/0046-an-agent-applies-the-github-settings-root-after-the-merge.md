@@ -64,3 +64,4 @@ This replaces the last bullet of section 5 of ADR 0041 for one root. The CI appl
 ## Status History
 
 2026-12-03: Fact out of date: AGENTS.md and SECURITY.md give each setting that a command can change to an agent, not one exception (#8243).
+2026-12-07: Fact out of date: `tf/github/dan-petty-private` (dan-petty/homelab) converges in two runs gated by second-agent saved-plan SHA-256 review (#8902).

@@ -25,6 +25,7 @@ The guard of `devops gh api` for an agent stays as it is, and `devops tf apply` 
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import tempfile
@@ -42,8 +43,10 @@ from devops_cli.config.constants import (
     CONST_TF_CONVERGE_HOST,
     CONST_TF_CONVERGE_MAIN_RULESET,
     CONST_TF_CONVERGE_MOVED_RULES,
+    CONST_TF_CONVERGE_PLAN_DIR,
     CONST_TF_CONVERGE_QUALITY_RULESET,
     CONST_TF_CONVERGE_REMOTE,
+    CONST_TF_CONVERGE_REVIEW_REQUIRED_ROOTS,
     CONST_TF_CONVERGE_ROOTS,
     CONST_TF_CONVERGE_STATE_NAMESPACE,
 )
@@ -130,6 +133,8 @@ class ConvergeContext:
     owner: str
     repositories: tuple[str, ...]
     env: Mapping[str, str] = field(default_factory=dict)
+    relative_root: str = ""
+    requires_plan_review: bool = False
 
 
 @dataclass(frozen=True)
@@ -138,6 +143,9 @@ class ConvergeResult:
 
     moves: tuple[RepoMove, ...]
     counts: PlanCounts
+    plan_file: Path | None = None
+    plan_sha256: str = ""
+    applied: bool = True
 
 
 # =============================================================================
@@ -533,7 +541,12 @@ def preflight_local(root: Path, *, fetch: bool) -> ConvergeContext:
     require_checkout(checkout, relative, fetch=fetch)
     owner = CONST_TF_CONVERGE_ROOTS[relative].split("/", 1)[0]
     return ConvergeContext(
-        root=checkout / relative, checkout=checkout, owner=owner, repositories=repositories_of(root)
+        root=checkout / relative,
+        checkout=checkout,
+        owner=owner,
+        repositories=repositories_of(root),
+        relative_root=relative,
+        requires_plan_review=relative in CONST_TF_CONVERGE_REVIEW_REQUIRED_ROOTS,
     )
 
 
@@ -561,10 +574,21 @@ def _tofu(
     return result.stdout if capture else ""
 
 
-def check_plan(context: ConvergeContext, plan_file: Path) -> CheckedPlan:
+def check_plan(
+    context: ConvergeContext, plan_file: Path, *, announce_apply: bool = True
+) -> CheckedPlan:
     """Plan into `plan_file`, count the plan and stop on a count that is not allowed. The command
     makes the file in this run, so the plan that the apply reads is never an old one."""
+    plan_file.parent.mkdir(parents=True, exist_ok=True)
     _tofu(context, "plan", build_tf_plan_cmd(_BINARY, out=plan_file, extra_args=_NO_PROMPT))
+    counts = _show_and_check_counts(context, plan_file)
+    if announce_apply:
+        print_info(MESSAGES.tf.converge_counts_ok, prefix=False)
+    return CheckedPlan(file=plan_file, counts=counts)
+
+
+def _show_and_check_counts(context: ConvergeContext, plan_file: Path) -> PlanCounts:
+    """Read `tofu show -json`, print the plan summary, and enforce allowed counts."""
     shown = _tofu(context, "show", [_BINARY, "show", "-json", str(plan_file)], capture=True)
     counts = parse_plan_counts(shown)
     print_info(
@@ -574,8 +598,77 @@ def check_plan(context: ConvergeContext, plan_file: Path) -> CheckedPlan:
         prefix=False,
     )
     require_allowed_counts(counts)
-    print_info(MESSAGES.tf.converge_counts_ok, prefix=False)
-    return CheckedPlan(file=plan_file, counts=counts)
+    return counts
+
+
+def _print_planned_changes(counts: PlanCounts) -> None:
+    """Print each resource change and import of a checked plan for second-agent review."""
+    destroyed = set(counts.destroyed)
+    changed = set(counts.changed)
+    added = set(counts.added)
+    for address in counts.details:
+        if address in destroyed and address in added:
+            action = "replace"
+        elif address in destroyed:
+            action = "destroy"
+        elif address in added:
+            action = "create"
+        elif address in changed:
+            action = "update"
+        else:
+            action = "import"
+        print_info(
+            MESSAGES.tf.converge_plan_change.format(action=action, address=address), prefix=False
+        )
+
+
+def plan_folder() -> Path:
+    """Folder under the user data root where saved plans live outside every checkout."""
+    return user_data_root() / CONST_TF_CONVERGE_PLAN_DIR
+
+
+def saved_plan_path(relative_root: str, plan_dir: Path | None = None) -> Path:
+    """Return the saved `.tfplan` path for `relative_root` outside the checkout."""
+    return (plan_dir or plan_folder()) / f"{relative_root.replace('/', '-')}.tfplan"
+
+
+def _file_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def verify_reviewed_plan(
+    context: ConvergeContext,
+    plan_file: Path | None,
+    reviewed_sha256: str | None,
+    *,
+    check_file: bool = True,
+) -> tuple[Path | None, str]:
+    """Validate `--plan-file` and `--reviewed-sha256` against the root policy and file digest."""
+    if plan_file is None and reviewed_sha256 is None:
+        return None, ""
+    if not context.requires_plan_review:
+        raise TFConvergeError(
+            ERRORS.tf.converge_plan_review_unsupported.format(root=context.relative_root),
+            step="review",
+        )
+    if plan_file is None or reviewed_sha256 is None:
+        raise TFConvergeError(ERRORS.tf.converge_plan_review_args, step="review")
+    expected = reviewed_sha256.removeprefix("sha256:").strip().lower()
+    if not check_file:
+        return plan_file, expected
+    if not plan_file.is_file():
+        raise TFConvergeError(
+            ERRORS.tf.converge_plan_file_missing.format(plan_file=plan_file), step="review"
+        )
+    actual = _file_sha256(plan_file)
+    if actual != expected:
+        raise TFConvergeError(
+            ERRORS.tf.converge_plan_sha_mismatch.format(
+                plan_file=plan_file, actual=actual, expected=expected
+            ),
+            step="review",
+        )
+    return plan_file, actual
 
 
 def apply_checked_plan(context: ConvergeContext, plan: CheckedPlan) -> None:
@@ -609,15 +702,34 @@ def backup_folder() -> Path:
     return user_data_root() / CONST_TF_CONVERGE_BACKUP_DIR
 
 
+def _apply_reviewed_plan(
+    context: ConvergeContext, verified_plan: Path, actual_sha: str
+) -> ConvergeResult:
+    """Init, re-verify counts, apply `verified_plan`, and confirm zero remaining drift."""
+    _tofu(context, "init", build_tf_init_cmd(_BINARY, extra_args=_NO_PROMPT))
+    counts = _show_and_check_counts(context, verified_plan)
+    print_info(MESSAGES.tf.converge_counts_ok, prefix=False)
+    apply_checked_plan(context, CheckedPlan(file=verified_plan, counts=counts))
+    require_no_drift(context)
+    print_success(MESSAGES.tf.converge_done.format(root=context.root))
+    return ConvergeResult(
+        moves=(), counts=counts, plan_file=verified_plan, plan_sha256=actual_sha, applied=True
+    )
+
+
 def converge(
     directory: Path,
     *,
     session_factory: Callable[[], GitHubSession] | None = None,
     backup_dir: Path | None = None,
+    plan_dir: Path | None = None,
+    plan_file: Path | None = None,
+    reviewed_sha256: str | None = None,
 ) -> ConvergeResult:
     """Run every step in order on `directory`, which must be an allowed root, and return what it
     did. Any step that fails stops the run, and the apply never starts before the counts check."""
     context = preflight_local(directory, fetch=True)
+    verified_plan, actual_sha = verify_reviewed_plan(context, plan_file, reviewed_sha256)
     if session_factory is None:
         from devops_cli.github.session import get_github_session
 
@@ -631,13 +743,35 @@ def converge(
         owner=context.owner,
         repositories=context.repositories,
         env=env,
+        relative_root=context.relative_root,
+        requires_plan_review=context.requires_plan_review,
     )
     print_info(MESSAGES.tf.converge_header.format(root=context.root), prefix=False)
+    if verified_plan is not None:
+        return _apply_reviewed_plan(context, verified_plan, actual_sha)
     folder = backup_dir or backup_folder()
     moves = tuple(
         _report(move_rules(session, context.owner, repo, folder)) for repo in context.repositories
     )
     _tofu(context, "init", build_tf_init_cmd(_BINARY, extra_args=_NO_PROMPT))
+    if context.requires_plan_review:
+        out_plan = saved_plan_path(context.relative_root, plan_dir)
+        plan = check_plan(context, out_plan, announce_apply=False)
+        digest = _file_sha256(out_plan)
+        _print_planned_changes(plan.counts)
+        print_info(
+            MESSAGES.tf.converge_counts_pending_review.format(root=context.relative_root),
+            prefix=False,
+        )
+        print_info(
+            MESSAGES.tf.converge_plan_saved.format(
+                plan_file=out_plan, sha256=digest, root=context.relative_root
+            ),
+            prefix=False,
+        )
+        return ConvergeResult(
+            moves=moves, counts=plan.counts, plan_file=out_plan, plan_sha256=digest, applied=False
+        )
     with tempfile.TemporaryDirectory(prefix="converge-") as scratch:
         plan = check_plan(context, Path(scratch) / "converge.tfplan")
         apply_checked_plan(context, plan)
@@ -670,11 +804,13 @@ def _report(move: RepoMove) -> RepoMove:
 # =============================================================================
 
 
-def plan_converge(context: ConvergeContext) -> list[PlannedRequest]:
+def plan_converge(
+    context: ConvergeContext, *, plan_file: Path | None = None
+) -> list[PlannedRequest]:
     """The requests of a run, in order, with no value that a read gives. A dry run prints these
     and makes none of them."""
     base = f"/repos/{context.owner}/<repo>/rulesets"
-    return [
+    preflight_requests = [
         PlannedRequest(
             "EXEC",
             "git fetch",
@@ -695,6 +831,28 @@ def plan_converge(context: ConvergeContext) -> list[PlannedRequest]:
                 CONST_TF_CONVERGE_STATE_NAMESPACE,
             ),
         ),
+    ]
+    init_request = PlannedRequest(
+        "EXEC", "tofu init", tuple(build_tf_init_cmd(_BINARY, extra_args=_NO_PROMPT))
+    )
+    if plan_file is not None:
+        return [
+            *preflight_requests,
+            init_request,
+            PlannedRequest("EXEC", "tofu show", (_BINARY, "show", "-json", str(plan_file))),
+            PlannedRequest(
+                "EXEC",
+                "tofu apply",
+                (_BINARY, "apply", str(plan_file)),
+                condition="the saved plan SHA-256 matches --reviewed-sha256 and counts pass",
+            ),
+            PlannedRequest(
+                "EXEC",
+                "tofu plan -refresh-only",
+                (_BINARY, "plan", "-refresh-only", "-detailed-exitcode", "-lock=false"),
+            ),
+        ]
+    move_requests = [
         PlannedRequest(
             "GET",
             base,
@@ -713,19 +871,31 @@ def plan_converge(context: ConvergeContext) -> list[PlannedRequest]:
             stdin='{"name": "main", "rules": <rules of main without the moved rules>}',
             condition="main holds code_quality or code_coverage; the old main is saved first",
         ),
-        PlannedRequest(
-            "EXEC", "tofu init", tuple(build_tf_init_cmd(_BINARY, extra_args=_NO_PROMPT))
-        ),
+    ]
+    plan_target = (
+        str(saved_plan_path(context.relative_root))
+        if context.requires_plan_review
+        else "<plan file of this run>"
+    )
+    plan_and_show = [
+        init_request,
         PlannedRequest(
             "EXEC",
             "tofu plan",
-            tuple(build_tf_plan_cmd(_BINARY, out="<plan file of this run>", extra_args=_NO_PROMPT)),
+            tuple(build_tf_plan_cmd(_BINARY, out=plan_target, extra_args=_NO_PROMPT)),
         ),
-        PlannedRequest("EXEC", "tofu show", (_BINARY, "show", "-json", "<plan file of this run>")),
+        PlannedRequest("EXEC", "tofu show", (_BINARY, "show", "-json", plan_target)),
+    ]
+    if context.requires_plan_review:
+        return [*preflight_requests, *move_requests, *plan_and_show]
+    return [
+        *preflight_requests,
+        *move_requests,
+        *plan_and_show,
         PlannedRequest(
             "EXEC",
             "tofu apply",
-            (_BINARY, "apply", "<plan file of this run>"),
+            (_BINARY, "apply", plan_target),
             condition="the plan holds 0 to add, 0 to destroy, and no change outside the allowed list",
         ),
         PlannedRequest(

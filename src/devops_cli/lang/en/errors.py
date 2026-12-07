@@ -618,6 +618,17 @@ class TfErrorMessages:
     converge_drift_remains: str = (
         "The apply is done, but the drift check still reports a difference: {detail}"
     )
+    converge_plan_review_args: str = (
+        "Pass both --plan-file and --reviewed-sha256 together to apply a reviewed plan."
+    )
+    converge_plan_review_unsupported: str = (
+        "The root {root} runs in one command and accepts no --plan-file or --reviewed-sha256."
+    )
+    converge_plan_file_missing: str = "The saved plan file {plan_file} does not exist."
+    converge_plan_sha_mismatch: str = (
+        "The saved plan {plan_file} has SHA-256 {actual}, which differs from the reviewed digest "
+        "{expected}."
+    )
 
 
 @dataclass(frozen=True)
