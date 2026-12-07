@@ -17,6 +17,7 @@ import logging
 import math
 import re
 import subprocess
+import threading
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping
 from pathlib import Path
@@ -26,16 +27,20 @@ from urllib.parse import quote
 if TYPE_CHECKING:
     from devops_cli.dry_run.requests import PlannedRequest
 
+from cachetools import TTLCache
 from pydantic import BaseModel, Field
 
 from devops_cli.config.commands import BIN_GIT
 from devops_cli.config.constants import (
+    CONST_GITHUB_TRAFFIC_CACHE_SIZE,
     CONST_ROADMAP_TYPE_LABEL_PREFIX,
 )
 from devops_cli.config.defaults import (
+    DEFAULT_GITHUB_TRAFFIC_CACHE_MINUTES,
     DEFAULT_PROJECT_METRICS_RELEASE_LIMIT,
 )
 from devops_cli.config.settings import load_settings, setting_default
+from devops_cli.core import clock
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import find_worktree_root, get_repo_origin_name
 from devops_cli.exceptions.git import GitHubNotAnIssueError, GitHubOperationError
@@ -186,7 +191,8 @@ class TrafficSummaryMetric(BaseModel):
 
     `traffic_collected` is false when the process did not ask for the views, clones, referrers
     and paths, because its token cannot read them: the totals then hold 0 and mean "unknown"
-    (#2752)."""
+    (#2752). `repo_id` is the id that GitHub gives the repository, which names it in the list of
+    App webhook deliveries, or 0 when the read of the repository gave no answer (#4118)."""
 
     traffic_collected: bool = True
     views_count: int = 0
@@ -196,6 +202,7 @@ class TrafficSummaryMetric(BaseModel):
     stars: int = 0
     forks: int = 0
     open_issues: int = 0
+    repo_id: int = 0
     referrers: list[TrafficReferrerMetric] = Field(default_factory=list)
     paths: list[TrafficPathMetric] = Field(default_factory=list)
 
@@ -853,29 +860,31 @@ def _read_json(client: GhCliClient, path: str, what: str) -> Any | None:
     return None
 
 
-def _fetch_traffic_views(client: GhCliClient, repo: str) -> tuple[int, int]:
-    """Fetch total 14-day pageviews count and unique visitors from GitHub traffic API."""
+def _fetch_traffic_views(client: GhCliClient, repo: str) -> tuple[int, int] | None:
+    """Fetch total 14-day pageviews count and unique visitors from GitHub traffic API, or None
+    when the read gave no answer."""
     data = _read_json(client, f"repos/{repo}/traffic/views", f"traffic views for {repo}")
     if isinstance(data, dict):
         return int(data.get("count", 0)), int(data.get("uniques", 0))
-    return 0, 0
+    return None
 
 
-def _fetch_traffic_clones(client: GhCliClient, repo: str) -> tuple[int, int]:
-    """Fetch total 14-day git clones count and unique cloners from GitHub traffic API."""
+def _fetch_traffic_clones(client: GhCliClient, repo: str) -> tuple[int, int] | None:
+    """Fetch total 14-day git clones count and unique cloners from GitHub traffic API, or None
+    when the read gave no answer."""
     data = _read_json(client, f"repos/{repo}/traffic/clones", f"traffic clones for {repo}")
     if isinstance(data, dict):
         return int(data.get("count", 0)), int(data.get("uniques", 0))
-    return 0, 0
+    return None
 
 
-def _fetch_traffic_referrers(client: GhCliClient, repo: str) -> list[TrafficReferrerMetric]:
-    """Fetch top referral domains from GitHub traffic API."""
+def _fetch_traffic_referrers(client: GhCliClient, repo: str) -> list[TrafficReferrerMetric] | None:
+    """Fetch top referral domains from GitHub traffic API, or None when the read gave no answer."""
     data = _read_json(
         client, f"repos/{repo}/traffic/popular/referrers", f"traffic referrers for {repo}"
     )
     if not isinstance(data, list):
-        return []
+        return None
     return [
         TrafficReferrerMetric(
             referrer=str(item.get("referrer", "")),
@@ -887,11 +896,11 @@ def _fetch_traffic_referrers(client: GhCliClient, repo: str) -> list[TrafficRefe
     ]
 
 
-def _fetch_traffic_paths(client: GhCliClient, repo: str) -> list[TrafficPathMetric]:
-    """Fetch top viewed paths from GitHub traffic API."""
+def _fetch_traffic_paths(client: GhCliClient, repo: str) -> list[TrafficPathMetric] | None:
+    """Fetch top viewed paths from GitHub traffic API, or None when the read gave no answer."""
     data = _read_json(client, f"repos/{repo}/traffic/popular/paths", f"popular paths for {repo}")
     if not isinstance(data, list):
-        return []
+        return None
     return [
         TrafficPathMetric(
             path=str(item.get("path", "")),
@@ -904,16 +913,34 @@ def _fetch_traffic_paths(client: GhCliClient, repo: str) -> list[TrafficPathMetr
     ]
 
 
-def _fetch_repo_metadata(client: GhCliClient, repo: str) -> tuple[int, int, int]:
-    """Fetch repository stars, forks, and open issues count."""
+def _fetch_repo_metadata(client: GhCliClient, repo: str) -> tuple[int, int, int, int] | None:
+    """Fetch the stars, forks, open issues count and id of a repository, or None when the read
+    gave no answer."""
     data = _read_json(client, f"repos/{repo}", f"repo metadata for {repo}")
     if isinstance(data, dict):
         return (
             int(data.get("stargazers_count", 0)),
             int(data.get("forks_count", 0)),
             int(data.get("open_issues_count", 0)),
+            int(data.get("id", 0)),
         )
-    return 0, 0, 0
+    return None
+
+
+_traffic_reads: TTLCache[str, TrafficSummaryMetric] = TTLCache(
+    maxsize=CONST_GITHUB_TRAFFIC_CACHE_SIZE,
+    ttl=DEFAULT_GITHUB_TRAFFIC_CACHE_MINUTES * 60,
+    timer=lambda: clock.monotonic(),
+)
+"""The last complete read of the repository and its traffic, by the name of the repository. A
+round inside the hold sends these values again, and sends no GitHub request for them (#4118)."""
+_traffic_reads_lock = threading.Lock()
+
+
+def reset_traffic_reads() -> None:
+    """Forget the held reads of the traffic, as a new process holds none (#4118)."""
+    with _traffic_reads_lock:
+        _traffic_reads.clear()
 
 
 def get_repository_traffic_metrics(repo: str) -> TrafficSummaryMetric:
@@ -923,15 +950,41 @@ def get_repository_traffic_metrics(repo: str) -> TrafficSummaryMetric:
     Service asks for (#4757). When GitHub refuses them, one warning names the repository and the
     permission, and the process asks for that traffic no more (#2752). The report then has
     `traffic_collected` false, and only the stars, forks and open issues.
+
+    The process reads the repository and its traffic at most 1 time an hour, and a call inside
+    that hour gives the values of the last read (#4118). A read that failed in part is not held,
+    so the next call asks again.
     """
+    with _traffic_reads_lock:
+        held = _traffic_reads.get(repo)
+    if held is not None:
+        return held
+    summary, complete = _read_repository_traffic(repo)
+    if complete:
+        with _traffic_reads_lock:
+            _traffic_reads[repo] = summary
+    return summary
+
+
+def _read_repository_traffic(repo: str) -> tuple[TrafficSummaryMetric, bool]:
+    """The traffic summary of `repo` from GitHub, and whether every read gave an answer or a
+    refusal by the token, so that the summary can be held."""
     client = GhCliClient()
-    stars, forks, open_issues = _fetch_repo_metadata(client, repo)
+    metadata = _fetch_repo_metadata(client, repo)
+    stars, forks, open_issues, repo_id = metadata or (0, 0, 0, 0)
     if repo in _refused_integration_repos:
-        return TrafficSummaryMetric(
-            traffic_collected=False, stars=stars, forks=forks, open_issues=open_issues
+        return (
+            TrafficSummaryMetric(
+                traffic_collected=False,
+                stars=stars,
+                forks=forks,
+                open_issues=open_issues,
+                repo_id=repo_id,
+            ),
+            metadata is not None,
         )
-    views_count, views_uniques = _fetch_traffic_views(client, repo)
-    clones_count, clones_uniques = _fetch_traffic_clones(client, repo)
+    views = _fetch_traffic_views(client, repo)
+    clones = _fetch_traffic_clones(client, repo)
     referrers = _fetch_traffic_referrers(client, repo)
     paths = _fetch_traffic_paths(client, repo)
 
@@ -949,11 +1002,20 @@ def get_repository_traffic_metrics(repo: str) -> TrafficSummaryMetric:
             repo,
             _TRAFFIC_PERMISSION,
         )
-        return TrafficSummaryMetric(
-            traffic_collected=False, stars=stars, forks=forks, open_issues=open_issues
+        return (
+            TrafficSummaryMetric(
+                traffic_collected=False,
+                stars=stars,
+                forks=forks,
+                open_issues=open_issues,
+                repo_id=repo_id,
+            ),
+            metadata is not None,
         )
 
-    return TrafficSummaryMetric(
+    views_count, views_uniques = views or (0, 0)
+    clones_count, clones_uniques = clones or (0, 0)
+    summary = TrafficSummaryMetric(
         views_count=views_count,
         views_uniques=views_uniques,
         clones_count=clones_count,
@@ -961,9 +1023,12 @@ def get_repository_traffic_metrics(repo: str) -> TrafficSummaryMetric:
         stars=stars,
         forks=forks,
         open_issues=open_issues,
-        referrers=referrers,
-        paths=paths,
+        repo_id=repo_id,
+        referrers=referrers or [],
+        paths=paths or [],
     )
+    complete = None not in (metadata, views, clones, referrers, paths)
+    return summary, complete
 
 
 def collect_project_metrics_report(
@@ -1207,4 +1272,5 @@ __all__ = [
     "reset_refused_paths",
     "reset_sent_item_series",
     "reset_sent_phase_series",
+    "reset_traffic_reads",
 ]

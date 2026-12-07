@@ -43,7 +43,7 @@ from devops_cli.telemetry.instruments import (
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from tests.support.fakes.git import GitFake
 from tests.support.fakes.github import API, RunnerSession
-from tests.support.fakes.github_repository import GitHubFake
+from tests.support.fakes.github_repository import REPOSITORY_ID, GitHubFake
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import ProcessFake
@@ -354,6 +354,7 @@ def test_the_metrics_row_counts_the_failed_deliveries_of_the_hooks_of_its_reposi
             "id": idx + 1,
             "delivered_at": (NOW - timedelta(minutes=minutes)).isoformat(),
             "status_code": code,
+            "repository_id": REPOSITORY_ID,
         }
         for idx, (minutes, code) in enumerate(((1, 403), (2, 202), (4, 403), (30, 403)))
     ]
@@ -363,13 +364,6 @@ def test_the_metrics_row_counts_the_failed_deliveries_of_the_hooks_of_its_reposi
         200,
         deliveries,
     )
-    for item in deliveries:
-        web.respond(
-            "GET",
-            f"{API}/app/hook/deliveries/{item['id']}",
-            200,
-            {"id": item["id"], "request": {"payload": {"repository": {"full_name": REPO}}}},
-        )
     config(
         service={
             "github_app": {

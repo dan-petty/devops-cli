@@ -1123,7 +1123,9 @@ def _run_metrics_adapter(
     directory that holds its `schedule.json`, so a new pod sends no label-event request for an
     Item whose `updated_at` the file holds, and it reads the label events of at most 20 Items a
     round (#3634). Then read the deliveries of the hooks of the repository that got no 2xx answer
-    since its last read, into the Service's gauge (#5017, #6012). A failed collection, a failed
+    since its last read, into the Service's gauge (#5017, #6012). The repository and its traffic
+    are read once an hour, and the list of deliveries once an interval for all repositories, and
+    the list names the repository of a delivery by its id (#4118). A failed collection, a failed
     read of the hooks and a missing clone fail the row (#4052); the status pages have rows of
     their own. The inbox of the repository gives one gauge for each counted kind, and a failed
     read of it sends none this round (#2968)."""
@@ -1149,7 +1151,7 @@ def _run_metrics_adapter(
 
     emit_project_metrics_telemetry(report)
     if configured_service_app(load_settings(), owner=report.repo.partition("/")[0]) is not None:
-        report_delivery_failures(report.repo, at)
+        report_delivery_failures(report.repo, at, report.traffic.repo_id)
     _emit_inbox_gauges(store, report.repo, at)
     return JobOutcome()
 

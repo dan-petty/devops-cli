@@ -1821,6 +1821,10 @@ CONST_GH_WEBHOOK_EVENT_HEADER: Final[str] = "X-GitHub-Event"
 CONST_GH_WEBHOOK_DELIVERY_HEADER: Final[str] = "X-GitHub-Delivery"
 CONST_SERVICE_MAX_BODY_BYTES: Final[int] = 25 * 1024 * 1024
 CONST_SERVICE_DELIVERY_LRU_CAPACITY: Final[int] = 10_000
+# The most repositories whose traffic read a process holds (#4118).
+CONST_GITHUB_TRAFFIC_CACHE_SIZE: Final[int] = 256
+# The most App webhook delivery lists that a process holds, one for each App (#4118).
+CONST_SERVICE_HOOK_DELIVERY_CACHE_SIZE: Final[int] = 16
 CONST_SERVICE_SOURCE_WEBHOOK: Final[str] = "webhook"
 CONST_SERVICE_SOURCE_POLL: Final[str] = "poll"
 CONST_SERVICE_PING_EVENT: Final[str] = "ping"

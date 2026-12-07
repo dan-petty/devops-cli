@@ -34,6 +34,9 @@ from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake,
 if TYPE_CHECKING:
     from tests.support.fakes.http import WebFake
 
+REPOSITORY_ID = 4242
+"""The id that the fake gives its repository in `repos/<repo>`."""
+
 PROJECT_WORDS = ("projectV2", "ProjectV2", "roadmap.toml")
 """What a GraphQL request that reads or writes a project board, or a read of the old roadmap
 file, names; a `gh project` command is one too."""
@@ -75,6 +78,8 @@ class GitHubFake:
         self.repo = repo
         self.login = login
         self.traffic_answer = traffic_answer
+        # The `(exit code, output)` that `gh` gives for `repos/<repo>`, such as a 502, while set.
+        self.repository_answer: tuple[int, str] | None = None
         self.hooks_answer: tuple[int, str] | None = None
         self.hooks: dict[int, tuple[bool, list[dict[str, Any]]]] = {}
         # The answers that the first reads of the deliveries of a hook get, in turn, before the
@@ -97,6 +102,8 @@ class GitHubFake:
         self.deleted: set[int] = set()
         # The name that GitHub gives the repository now (`rename_repository`).
         self.full_name = repo
+        # The id that GitHub gives the repository, which the App deliveries name it by (#4118).
+        self.repo_id = REPOSITORY_ID
         self.pulls: dict[int, dict[str, Any]] = {}
         self.branches: set[str] = set()
         self.label_catalog: list[dict[str, Any]] = []
@@ -480,8 +487,11 @@ class GitHubFake:
         if other is not None:
             return other
         if url.path == f"repos/{self.repo}":
+            if self.repository_answer is not None:
+                return self.repository_answer
             open_issues = sum(issue["state"] == "open" for issue in self.issues.values())
             return {
+                "id": self.repo_id,
                 "full_name": self.full_name,
                 "stargazers_count": 0,
                 "forks_count": 0,

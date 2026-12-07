@@ -15,18 +15,23 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES,
 )
 from devops_cli.config.defaults import (
+    DEFAULT_SERVICE_HOOK_DELIVERY_CACHE_MINUTES,
     DEFAULT_SERVICE_HOOK_DELIVERY_MAX_PAGES,
     DEFAULT_SERVICE_HOOK_DELIVERY_PAGE_SIZE,
 )
 from devops_cli.exceptions import GitHubOperationError
 from devops_cli.github.hook_deliveries import report_delivery_failures, reset_set_codes
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
+from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.github import API, GitHubApiFake, github_json
 from tests.support.roadmap_run import NOW, REPO
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
-OTHER_REPO = "example-org/other"
+OTHER_REPO = "example/other"
+REPO_ID = 101
+OTHER_REPO_ID = 102
+REPO_IDS = {REPO: REPO_ID, OTHER_REPO: OTHER_REPO_ID}
 
 
 @pytest.fixture(autouse=True)
@@ -60,7 +65,9 @@ class _AppHookDeliveriesFake:
         self.requested: list[str] = []
 
     def seed(self, *deliveries: tuple[int, float, int, str | None]) -> None:
-        """Seed `(delivery_id, minutes_ago, status_code, repo_full_name)` entries, newest first."""
+        """Seed `(delivery_id, minutes_ago, status_code, repo_full_name)` entries, newest first.
+        The list names the repository of a delivery by its id, and a delivery with no repository
+        has none."""
         self.items = [
             (
                 {
@@ -69,6 +76,7 @@ class _AppHookDeliveriesFake:
                     .isoformat(timespec="milliseconds")
                     .replace("+00:00", "Z"),
                     "status_code": code,
+                    "repository_id": None if repo is None else REPO_IDS[repo],
                 },
                 repo,
             )
@@ -95,11 +103,6 @@ class _AppHookDeliveriesFake:
                 nxt = f"{API}/app/hook/deliveries?per_page={size}&cursor=v1_{start + size}"
                 headers["Link"] = f'<{nxt}>; rel="next"'
             return httpx2.Response(200, json=page, headers=headers)
-        did = int(path.rsplit("/", 1)[-1])
-        for item, repo in self.items:
-            if item["id"] == did:
-                payload = {"repository": {"full_name": repo}} if repo is not None else {}
-                return github_json({"id": did, "request": {"payload": payload}})
         return github_json({"message": "Not Found"}, status=404)
 
 
@@ -108,6 +111,11 @@ def app_deliveries(github_api: GitHubApiFake) -> _AppHookDeliveriesFake:
     fake = _AppHookDeliveriesFake()
     github_api.serve(fake.answer)
     return fake
+
+
+def _hold_ends(clock: ClockFake) -> None:
+    """Let the hold of the delivery list end, as the interval of the row does between 2 rounds."""
+    clock.sleep(DEFAULT_SERVICE_HOOK_DELIVERY_CACHE_MINUTES * 60)
 
 
 def _failures(code: str) -> float:
@@ -120,7 +128,8 @@ def test_app_deliveries_filter_to_repository_and_ignore_repository_routes(
     app_deliveries: _AppHookDeliveriesFake,
     github_api: GitHubApiFake,
 ) -> None:
-    """Reads GET /app/hook/deliveries and per-delivery details only, counting failures for REPO."""
+    """Reads GET /app/hook/deliveries only, counting the failures that name the id of REPO, and
+    sends no request for the detail of a delivery (#4118)."""
     app_deliveries.seed(
         (1, 1, 403, REPO),
         (2, 2, 202, REPO),
@@ -130,7 +139,7 @@ def test_app_deliveries_filter_to_repository_and_ignore_repository_routes(
         (6, 20, 403, REPO),
     )
 
-    failed = report_delivery_failures(REPO, NOW)
+    failed = report_delivery_failures(REPO, NOW, REPO_ID)
 
     assert dict(failed) == {"403": 2}
     assert _failures("403") == 2.0
@@ -141,34 +150,40 @@ def test_app_deliveries_filter_to_repository_and_ignore_repository_routes(
         f"/app/hook/deliveries?per_page={DEFAULT_SERVICE_HOOK_DELIVERY_PAGE_SIZE}"
         in app_deliveries.requested
     )
-    assert "/app/hook/deliveries/2" not in app_deliveries.requested
+    assert app_deliveries.requested == [
+        f"/app/hook/deliveries?per_page={DEFAULT_SERVICE_HOOK_DELIVERY_PAGE_SIZE}"
+    ]
 
 
 def test_a_code_that_the_next_read_does_not_find_is_set_to_0(
     app_deliveries: _AppHookDeliveriesFake,
+    clock: ClockFake,
 ) -> None:
     """Cleared failure codes reset their gauge series to 0 on the next good read."""
     app_deliveries.seed((1, 1, 403, REPO), (2, 2, 403, REPO))
-    report_delivery_failures(REPO, NOW)
+    report_delivery_failures(REPO, NOW, REPO_ID)
     before = _failures("403")
+    _hold_ends(clock)
 
     app_deliveries.seed((3, -12, 202, REPO), (4, 3, 202, REPO))
-    failed = report_delivery_failures(REPO, NOW + timedelta(minutes=13))
+    failed = report_delivery_failures(REPO, NOW + timedelta(minutes=13), REPO_ID)
 
     assert (before, dict(failed), _failures("403")) == (2.0, {}, 0.0)
 
 
 def test_a_read_counts_across_pages_since_last_good_read(
     app_deliveries: _AppHookDeliveriesFake,
+    clock: ClockFake,
 ) -> None:
     """Pagination follows rel=next links until a delivery precedes the last good read."""
     burst = [(1000 + i, i / 10, 403, REPO) for i in range(100)]
     older = [(2001, 22, 502, REPO), (2002, 29, 403, REPO), (2003, 31, 403, REPO)]
     app_deliveries.seed(*burst, (1999, 21, 202, REPO), *older)
     app_deliveries.list_override = [github_json([])]
-    report_delivery_failures(REPO, NOW - timedelta(minutes=30))
+    report_delivery_failures(REPO, NOW - timedelta(minutes=30), REPO_ID)
+    _hold_ends(clock)
 
-    failed = report_delivery_failures(REPO, NOW)
+    failed = report_delivery_failures(REPO, NOW, REPO_ID)
 
     assert dict(failed) == {"403": 101, "502": 1}
     assert any("cursor=v1_100" in req for req in app_deliveries.requested)
@@ -177,6 +192,7 @@ def test_a_read_counts_across_pages_since_last_good_read(
 def test_a_failed_read_keeps_last_good_timestamp_and_untrusted_origin_raises(
     app_deliveries: _AppHookDeliveriesFake,
     caplog: pytest.LogCaptureFixture,
+    clock: ClockFake,
 ) -> None:
     """Failed reads keep the previous window start, cap pages, and reject non-GitHub Link origins."""
     app_deliveries.seed((1, 1, 202, REPO), (2, 25, 403, REPO), (3, 45, 403, REPO))
@@ -184,23 +200,96 @@ def test_a_failed_read_keeps_last_good_timestamp_and_untrusted_origin_raises(
         github_json([]),
         github_json({"message": "Forbidden"}, status=403),
     ]
-    report_delivery_failures(REPO, NOW - timedelta(minutes=40))
+    report_delivery_failures(REPO, NOW - timedelta(minutes=40), REPO_ID)
+    _hold_ends(clock)
     with pytest.raises(GitHubOperationError, match=r"403|Forbidden"):
-        report_delivery_failures(REPO, NOW - timedelta(minutes=20))
+        report_delivery_failures(REPO, NOW - timedelta(minutes=20), REPO_ID)
 
-    failed = report_delivery_failures(REPO, NOW)
+    failed = report_delivery_failures(REPO, NOW, REPO_ID)
     assert dict(failed) == {"403": 1}
 
     reset_set_codes()
     app_deliveries.seed((10, 1, 403, REPO))
     app_deliveries.next_link_override = "https://example.com/app/hook/deliveries?cursor=v1_1"
     with pytest.raises(GitHubOperationError, match="another origin"):
-        report_delivery_failures(REPO, NOW)
+        report_delivery_failures(REPO, NOW, REPO_ID)
 
     app_deliveries.next_link_override = None
     pages = DEFAULT_SERVICE_HOOK_DELIVERY_MAX_PAGES
     size = DEFAULT_SERVICE_HOOK_DELIVERY_PAGE_SIZE
     app_deliveries.seed(*[(100 + i, 1 + i / 100, 202, REPO) for i in range(size * (pages + 1))])
     with caplog.at_level(logging.WARNING):
-        report_delivery_failures(REPO, NOW)
+        report_delivery_failures(REPO, NOW, REPO_ID)
     assert any(f"stopped after {pages} pages" in rec.getMessage() for rec in caplog.records)
+
+
+def _gauge(repo: str, code: str) -> float:
+    return GLOBAL_METRICS.get_gauge_value(
+        CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES, labels={"repo": repo, "code": code}
+    )
+
+
+def test_two_repositories_in_one_interval_share_one_read_of_the_list(
+    app_deliveries: _AppHookDeliveriesFake,
+) -> None:
+    """The list is App-wide, so the second repository of a round reads no list, and each gauge
+    holds the failures with the id of its repository by status code (#4118)."""
+    app_deliveries.seed(
+        (1, 1, 403, REPO),
+        (2, 2, 502, REPO),
+        (3, 3, 403, OTHER_REPO),
+        (4, 4, 202, OTHER_REPO),
+        (5, 5, 500, None),
+    )
+
+    report_delivery_failures(REPO, NOW, REPO_ID)
+    report_delivery_failures(OTHER_REPO, NOW + timedelta(minutes=1), OTHER_REPO_ID)
+
+    assert (
+        app_deliveries.requested,
+        [(_gauge(r, c)) for r, c in ((REPO, "403"), (REPO, "502"), (OTHER_REPO, "403"))],
+        _gauge(OTHER_REPO, "502"),
+    ) == (
+        [f"/app/hook/deliveries?per_page={DEFAULT_SERVICE_HOOK_DELIVERY_PAGE_SIZE}"],
+        [1.0, 1.0, 1.0],
+        0.0,
+    )
+
+
+def test_the_list_is_read_again_when_the_hold_ends(
+    app_deliveries: _AppHookDeliveriesFake,
+    clock: ClockFake,
+) -> None:
+    """A round after the interval of the row reads the list again and counts a new failure."""
+    app_deliveries.seed((1, 1, 403, REPO))
+    report_delivery_failures(REPO, NOW, REPO_ID)
+    _hold_ends(clock)
+    app_deliveries.seed((2, -12, 403, REPO), (1, 1, 403, REPO))
+
+    failed = report_delivery_failures(REPO, NOW + timedelta(minutes=13), REPO_ID)
+
+    assert (len(app_deliveries.requested), dict(failed)) == (2, {"403": 2})
+
+
+def test_a_round_that_asks_for_an_older_start_reads_the_list_again(
+    app_deliveries: _AppHookDeliveriesFake,
+) -> None:
+    """A held list holds the deliveries from its start on. A repository that counts from an earlier
+    time, as a repository after a stop of its row, gets a read that reaches back to it."""
+    app_deliveries.seed((1, 1, 403, REPO), (2, 20, 403, OTHER_REPO), (3, 40, 403, OTHER_REPO))
+    report_delivery_failures(REPO, NOW, REPO_ID)
+    report_delivery_failures(OTHER_REPO, NOW - timedelta(minutes=30), OTHER_REPO_ID)
+
+    assert (len(app_deliveries.requested), _gauge(OTHER_REPO, "403")) == (2, 2.0)
+
+
+def test_a_repository_with_no_id_is_refused_before_any_read(
+    app_deliveries: _AppHookDeliveriesFake,
+) -> None:
+    """With no id, a failure could not be told from that of another repository: the row fails."""
+    app_deliveries.seed((1, 1, 403, REPO))
+
+    with pytest.raises(GitHubOperationError, match="gave no id"):
+        report_delivery_failures(REPO, NOW, 0)
+
+    assert app_deliveries.requested == []
