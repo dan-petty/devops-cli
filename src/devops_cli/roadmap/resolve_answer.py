@@ -44,12 +44,12 @@ from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.agent_run import ToolOutcome
 from devops_cli.roadmap.body_hash import hash_text
 from devops_cli.roadmap.owner_question import OwnerQuestion, QuestionOption
+from devops_cli.roadmap.owner_steps import owner_class_of
 from devops_cli.roadmap.post_merge_step import post_merge_criterion_text
 from devops_cli.roadmap.refine.refine_investigation import InvestigationTools
 from devops_cli.roadmap.resolve import (
     ClassifiedQuestion,
     QuestionClass,
-    owner_class_of,
     read_owner_decisions,
 )
 from devops_cli.telemetry.instruments import ROADMAP_RESOLVE_ANSWERS_TOTAL, emit

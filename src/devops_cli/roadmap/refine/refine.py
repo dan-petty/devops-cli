@@ -1940,11 +1940,6 @@ def _marked(
     return qa.model_copy(update={"answer": f"{answer} {marker}".strip()})
 
 
-def _is_post_merge_person_question(question: str, answer: str = "") -> bool:
-    """Whether a `person` question converts into a post-merge/post-release criterion (#6445, #8455)."""
-    return post_merge_step_kind(question, answer) is not None
-
-
 def _verified_resolve_quote(
     entry: ResolvedAnswerEntry | None,
     qa_sources: Sequence[str],

@@ -515,6 +515,14 @@ def test_a_step_that_stays_with_a_person_is_an_owner_question(question: str, kin
     assert (classified.question_class, classified.owner_class) == (QuestionClass.OWNER, kind)
 
 
+def test_owner_class_of_matches_release_and_risk_acceptance_not_live_proofs() -> None:
+    """`owner_class_of` matches release creation and risk acceptance past 14 days, not live proofs (#8988)."""
+    assert owner_class_of("create the GitHub release with `devops gh release create`") == "releases"
+    assert owner_class_of("accept the risk past the 14-day limit") == "risk acceptance"
+    assert owner_class_of("Run `devops k8s logs` after the release.") is None
+    assert owner_class_of("Which GitHub release of trivy do we pin?") is None
+
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [

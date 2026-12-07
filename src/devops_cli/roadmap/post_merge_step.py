@@ -11,6 +11,8 @@ import re
 from enum import StrEnum
 from typing import Final
 
+from devops_cli.roadmap.owner_steps import owner_class_of
+
 POST_MERGE_PERSON_CRITERION: Final[str] = "Pending a person after the merge"
 POST_RELEASE_AGENT_CRITERION: Final[str] = "Pending an agent after the release"
 
@@ -75,6 +77,8 @@ def post_merge_step_kind(question: str, answer: str = "") -> PostMergeStepKind |
     if (is_live_proof or has_command) and (
         _POST_RELEASE_TIMING.search(combined) or is_resolved_step
     ):
+        if owner_class_of(question) is not None or owner_class_of(answer) is not None:
+            return PostMergeStepKind.PERSON
         return PostMergeStepKind.AGENT
     return None
 
