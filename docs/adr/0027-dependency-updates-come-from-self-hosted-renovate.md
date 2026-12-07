@@ -1,10 +1,11 @@
 ---
-status: accepted
+status: superseded
 date: 2026-11-16
 decision-makers: [owner]
 issue: 4905
 tracker: 4893
 amended-by: ["0032"]
+superseded-by: ["0060"]
 body-hash: 3a6ff9a4df02d1d3de22efa47f3111c458ab83b1e5c8588bf1dda7f20c41fb3f
 ---
 
@@ -74,3 +75,4 @@ The pod runs under Pod Security `restricted` with a read-only root. Its NetworkP
 ## Status History
 
 2026-11-21: Amended by ADR 0032, section 8.
+- 2026-12-07: Superseded by ADR 0060.

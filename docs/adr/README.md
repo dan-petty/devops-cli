@@ -203,7 +203,7 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0024](0024-the-project-owns-its-design-tokens-in-the-dtcg-format-and-style-dictionary-builds-them.md) | The project owns its design tokens in the DTCG format, and Style Dictionary builds them | accepted | 2026-11-12 |  |
 | [0025](0025-generated-documents-stay-in-git-and-the-project-brain-cites-them.md) | Generated documents stay in git, and the project brain cites them | accepted | 2026-11-11 | amends 0012, 0023; amended by 0048 |
 | [0026](0026-github-settings-are-opentofu-code-the-owner-applies.md) | GitHub settings are OpenTofu code the owner applies | accepted | 2026-11-15 | amended by 0032, 0035, 0041 |
-| [0027](0027-dependency-updates-come-from-self-hosted-renovate.md) | Dependency updates come from self-hosted Renovate | accepted | 2026-11-16 | amended by 0032 |
+| [0027](0027-dependency-updates-come-from-self-hosted-renovate.md) | Dependency updates come from self-hosted Renovate | superseded | 2026-11-16 | superseded by 0060; amended by 0032 |
 | [0028](0028-a-research-agent-composes-open-tools-and-a-research-index.md) | A research agent composes open tools and a research index | accepted | 2026-11-17 | amended by 0045 |
 | [0029](0029-the-roadmap-service-serves-a-read-only-api.md) | The roadmap Service serves a read-only API | accepted | 2026-11-17 |  |
 | [0030](0030-roadmap-steps-run-their-agent-apart-from-the-app-key.md) | Roadmap steps run their agent apart from the App key | accepted | 2026-11-21 | amended by 0036 |
@@ -216,7 +216,7 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0037](0037-tool-commands-mirror-and-pass-through-options.md) | Tool commands mirror and pass through options | accepted | 2026-11-12 |  |
 | [0038](0038-owner-decisions-on-what-agents-may-do.md) | Owner decisions on what agents may do | accepted | 2026-11-05 |  |
 | [0039](0039-homepage-is-the-cluster-start-page.md) | Homepage is the cluster start page | accepted | 2026-11-25 |  |
-| [0040](0040-renovate-pins-product-refs-to-release-tags.md) | Renovate pins product refs to release tags after cutover | accepted | 2026-11-25 | amends 0013 |
+| [0040](0040-renovate-pins-product-refs-to-release-tags.md) | Renovate pins product refs to release tags after cutover | superseded | 2026-11-25 | superseded by 0060; amends 0013 |
 | [0041](0041-opentofu-holds-the-repository-settings.md) | OpenTofu holds the repository settings that the provider can hold | proposed | 2026-11-28 | amends 0026, 0032; amended by 0046 |
 | [0042](0042-issues-labels-and-body-records-hold-roadmap-state.md) | Issues, labels, and body records hold roadmap state | accepted | 2026-11-29 | supersedes 0001, 0016 |
 | [0043](0043-required-checks-and-main-ruleset-gate-merges.md) | Required checks and main ruleset gate merges | accepted | 2026-11-29 | supersedes 0004, 0014 |
@@ -236,5 +236,6 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0057](0057-ready-mark-uses-checks-draft-readiness-and-verdict.md) | Ready mark needs passed checks and draft readiness | accepted | 2026-12-06 | amends 0049 |
 | [0058](0058-related-items-share-one-pull-request.md) | Related items share one pull request | accepted | 2026-12-06 |  |
 | [0059](0059-github-app-token-sets-and-write-guards.md) | GitHub App token sets and write guards | accepted | 2026-12-06 | supersedes 0015 |
+| [0060](0060-self-hosted-renovate-updates-each-pin-in-its-manifest.md) | Self-hosted Renovate updates each pin in its manifest | accepted | 2026-12-04 | supersedes 0027, 0040 |
 
 <!-- ADR_INDEX_END -->
