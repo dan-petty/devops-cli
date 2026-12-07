@@ -1054,3 +1054,41 @@ def test_the_job_key_rule_names_the_panel_and_a_key_that_the_service_does_not_se
     }
 
     assert _job_key_problems(broken) == [f"{JOBS_TABLE}: {secret} is not exported"]
+
+
+def test_latency_panel_false_omits_latency_panel_and_queries() -> None:
+    """`latency_panel=False` leaves out the Latency panel and latency queries, and passes lint (#8873)."""
+    from devops_cli.grafana.linter import lint_dashboard, load_dashboard
+
+    dashboard = service_dashboard(_spec(latency_panel=False))
+    panels = list(_panels(dashboard["panels"]))
+    titles = [panel["title"] for panel in panels]
+    exprs = [
+        target.get("expr", "")
+        for panel in panels
+        for target in panel.get("targets", [])
+        if isinstance(target, dict)
+    ]
+
+    assert not any("Latency" in title for title in titles)
+    assert not any(
+        "duration_seconds_bucket" in expr or "histogram_quantile" in expr for expr in exprs
+    )
+    assert any(title.startswith("Traffic:") for title in titles)
+    assert any(title.startswith("Errors:") for title in titles)
+    assert any(title.startswith("Saturation:") for title in titles)
+    assert lint_dashboard(load_dashboard(dashboard)).errors == []
+
+
+def test_latency_panel_omitted_matches_true_and_passes_lint() -> None:
+    """Omitting `latency_panel` gives identical output to `latency_panel=True` and passes lint (#8873)."""
+    from devops_cli.grafana.linter import lint_dashboard, load_dashboard
+
+    default_dashboard = service_dashboard(_spec())
+    explicit_dashboard = service_dashboard(_spec(latency_panel=True))
+
+    assert default_dashboard == explicit_dashboard
+    assert any(
+        panel["title"].startswith("Latency:") for panel in _panels(default_dashboard["panels"])
+    )
+    assert lint_dashboard(load_dashboard(default_dashboard)).errors == []
