@@ -35,7 +35,7 @@ The Scorecard workflow SHALL publish its results to the Scorecard API, and a pub
 - **THEN** the run ends green, and its log shows `Publication enabled: true` and holds no `Unable to POST scorecard results to webapp`
 
 ### Requirement: Top-level permissions on the Scorecard-checked workflows
-Each of `ci.yml` and `cleanup-devcontainer.yml` MUST declare `permissions: {}` at the top level, so a new job gets no token scope.
+Each of `ci.yml` and `ghcr-retention.yml` MUST declare `permissions: {}` at the top level, so a new job gets no token scope.
 
 #### Scenario: No default write scope on the workflows
 - **WHEN** `uv run pre-commit run actionlint --hook-stage manual --all-files && uv run pre-commit run zizmor --hook-stage manual --all-files` runs on the change
