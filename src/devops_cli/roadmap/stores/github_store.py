@@ -130,6 +130,7 @@ from devops_cli.roadmap.stores.store import (
     RepositoryFacts,
     RepositoryLabel,
     RoadmapStore,
+    TitleRename,
     already_closed,
     as_utc,
     closed_body,
@@ -458,10 +459,11 @@ class _Posted:
 
 
 class _TimelineNodePayload(BaseModel):
-    """A `ClosedEvent` or `ReopenedEvent` as `_CLOSURES_QUERY` selects it."""
+    """A `ClosedEvent`, `ReopenedEvent` or `RenamedTitleEvent` as the timeline queries select it."""
 
     typename: str = Field(alias="__typename")
     created_at: datetime = Field(alias="createdAt")
+    actor_type: str | None = Field(default=None, validation_alias=AliasPath("actor", "__typename"))
     state_reason: str | None = Field(default=None, alias="stateReason")
     duplicate_of: int | None = Field(
         default=None, validation_alias=AliasPath("duplicateOf", "number")
@@ -702,7 +704,7 @@ _RENAMES_QUERY = _REPOSITORY.format(
     selection=(
         "issue(number: $number) { timelineItems(first: $first, "
         "itemTypes: [RENAMED_TITLE_EVENT]) { totalCount nodes { __typename "
-        "... on RenamedTitleEvent { createdAt } } } }"
+        "... on RenamedTitleEvent { createdAt actor { __typename } } } } }"
     ),
 )
 
@@ -1619,13 +1621,17 @@ class GitHubRoadmapStore(RoadmapStore):
         found = self._read_issue(number, f"pull request #{number}")
         return found.title if found is not None and found.pull_request is not None else None
 
-    def last_renamed_at(self, number: int) -> datetime | None:
-        """When the title of issue `number` last changed, from its timeline, or None."""
+    def last_title_rename(self, number: int) -> TitleRename | None:
+        """The newest change of the title of issue `number` from its timeline, and whether a
+        person made it: its actor is a `User`, not an App or another bot (#5627)."""
         timeline = self._read_timeline(
             renames_args(self._repo, number), number, f"#{number} timeline"
         )
         self._require_whole(len(timeline.nodes), timeline.total_count, f"#{number} renames")
-        return max((node.created_at for node in timeline.nodes), default=None)
+        newest = max(timeline.nodes, key=lambda node: node.created_at, default=None)
+        if newest is None:
+            return None
+        return TitleRename(at=newest.created_at, by_person=newest.actor_type == "User")
 
     def label_issue(self, number: int, label: str) -> None:
         """Add `label` to issue or pull request `number`; GitHub keeps its other labels."""

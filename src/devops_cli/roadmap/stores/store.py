@@ -887,6 +887,15 @@ class Closure(BaseModel):
     duplicate_of: int | None = None
 
 
+class TitleRename(NamedTuple):
+    """The newest change of an issue title on its timeline: when it was made, and whether a person
+    made it. The actor of a change that a person made is a `User`; an App or another bot is not
+    (#5627)."""
+
+    at: datetime
+    by_person: bool
+
+
 class RepositoryFacts(BaseModel):
     """What GitHub says of a repository that an item might use as a tool (#2650): its license,
     when it was last pushed to, whether it is archived, its stars, and its latest release."""
@@ -1780,9 +1789,9 @@ class RoadmapStore(Protocol):
         """The title of pull request `number`, open, closed or merged, or None when `number` is no
         pull request of this repository."""
 
-    def last_renamed_at(self, number: int) -> datetime | None:
-        """When someone last changed the title of issue `number`, from its timeline, or None when
-        the title never changed."""
+    def last_title_rename(self, number: int) -> TitleRename | None:
+        """The newest change of the title of issue `number` on its timeline, with whether a person
+        made it, or None when the title never changed (#5627)."""
 
     def evidence_holds(self, evidence: Evidence) -> bool:
         """Whether GitHub confirms the evidence: the advisory exists, the run of this repository

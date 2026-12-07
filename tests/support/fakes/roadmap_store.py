@@ -64,6 +64,7 @@ from devops_cli.roadmap.stores.store import (
     RepositoryFacts,
     RepositoryLabel,
     RoadmapStore,
+    TitleRename,
     already_closed,
     as_utc,
     decode_job_record,
@@ -218,7 +219,7 @@ class _Roadmap:
     commits: dict[str, list[datetime]] = field(default_factory=dict)
     closures: dict[int, list[Closure]] = field(default_factory=dict)
     # When the title of each issue changed, by number (#3486).
-    renames: dict[int, list[datetime]] = field(default_factory=dict)
+    renames: dict[int, list[TitleRename]] = field(default_factory=dict)
     evidence: set[Evidence] = field(default_factory=set)
     job_writes: list[JobWrite] = field(default_factory=list)
     is_private: bool = False
@@ -595,7 +596,7 @@ class InMemoryRoadmapStore(RoadmapStore):
     def rename_by_hand(self, number: int, title: str) -> None:
         """Write `title` as the title of issue `number`, as a person does, which the timeline
         records as a rename."""
-        self._rename(self._require_issue(number, "roadmap.issue.rename"), title)
+        self._rename(self._require_issue(number, "roadmap.issue.rename"), title, by_person=True)
 
     def seed_evidence(self, evidence: Evidence) -> None:
         """Make `evidence` one GitHub confirms: the advisory, failed run or commit exists."""
@@ -700,7 +701,7 @@ class InMemoryRoadmapStore(RoadmapStore):
 
     def set_title(self, number: int, title: str) -> None:
         """Write `title` as the title of issue `number`, raising if it is not an issue."""
-        self._rename(self._require_issue(number, "roadmap.issue.set_title"), title)
+        self._rename(self._require_issue(number, "roadmap.issue.set_title"), title, by_person=False)
         self._log("set_title", number, value=title)
 
     def pull_title(self, number: int) -> str | None:
@@ -729,11 +730,12 @@ class InMemoryRoadmapStore(RoadmapStore):
             )
         return was_left
 
-    def last_renamed_at(self, number: int) -> datetime | None:
-        """When the title of issue `number` last changed, or None."""
+    def last_title_rename(self, number: int) -> TitleRename | None:
+        """The newest change of the title of issue `number`, with whether a person made it, or
+        None."""
         if self._drop_left(number):
             raise _not_an_issue(self._roadmap.repo, number, "roadmap.read")
-        return max(self._roadmap.renames.get(number, []), default=None)
+        return max(self._roadmap.renames.get(number, []), key=lambda r: r.at, default=None)
 
     def closures(self, number: int) -> list[Closure]:
         """Every close and reopen of issue `number`, oldest first."""
@@ -1333,10 +1335,12 @@ class InMemoryRoadmapStore(RoadmapStore):
             update=update
         )
 
-    def _rename(self, issue: IssueRecord, title: str) -> None:
-        """Change the title and record the rename on the timeline."""
+    def _rename(self, issue: IssueRecord, title: str, *, by_person: bool) -> None:
+        """Change the title and record the rename on the timeline, with its actor: a person, or
+        the App that writes titles (#5627)."""
         self._update_issue(issue, title=title)
-        self._roadmap.renames.setdefault(issue.number, []).append(self._roadmap.clock())
+        renamed = TitleRename(at=self._roadmap.clock(), by_person=by_person)
+        self._roadmap.renames.setdefault(issue.number, []).append(renamed)
 
     def _closure(self, number: int, kind: ChangeKind, reason: str | None = None) -> None:
         closure = Closure(kind=kind, at=self._roadmap.clock(), reason=reason)

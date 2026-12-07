@@ -176,6 +176,7 @@ from devops_cli.roadmap.intake.timing import IntakeTiming
 from devops_cli.roadmap.job_result import RoadmapJob, attempt_context, log_job_result
 from devops_cli.roadmap.nearest import embedding_text, nearest
 from devops_cli.roadmap.pull_form import SUMMARY_MAX_CHARS, summary_length
+from devops_cli.roadmap.retitle import skip_hash
 from devops_cli.roadmap.status_sync import StatusFacts, derive_status
 from devops_cli.roadmap.steps.retitle import (
     RULE_TITLE_LENGTH,
@@ -1130,6 +1131,15 @@ def _subject_retitle_fault(item: Item | None) -> str:
     return str(value) if isinstance(value, str) else ""
 
 
+def _current_retitle_fault(item: Item) -> str:
+    """The `retitle.fault` of a placed item, when its `retitle.checked` mark is the hash of the
+    item's current title, body and `stage.pr` mark. A mark for an older title waits for the next
+    retitle pass, so a person's new title is not rewritten (#5627)."""
+    if item.job_record.get(RetitleRecordKey.CHECKED) != skip_hash(item):
+        return ""
+    return _subject_retitle_fault(item)
+
+
 def _rewritten_title(current_title: str, raw_summary: str, fault_str: str) -> str | None:
     """Compute a valid Conventional Commit title from `fault_str` and `raw_summary`, or None."""
     if not has_title_fault(fault_str):
@@ -1459,7 +1469,7 @@ class _IntakePlanner:
         """Plan title rewrites for open placed items that carry a title-rule `retitle.fault`."""
         fixes: list[TitleFix] = []
         for item in placed_items:
-            fault_str = _subject_retitle_fault(item)
+            fault_str = _current_retitle_fault(item)
             if not has_title_fault(fault_str):
                 continue
             request = ProposalRequest(
@@ -1639,7 +1649,7 @@ def plan_intake(
                 item
                 for item in run.items.values()
                 if item.state is GitHubState.OPEN
-                and has_title_fault(_subject_retitle_fault(item))
+                and has_title_fault(_current_retitle_fault(item))
                 and (not issues or item.number in issues)
                 and item.number not in held
             ),

@@ -14,6 +14,7 @@ from devops_cli.exceptions.git import (
 )
 from devops_cli.roadmap.stores.store import (
     ChangeKind,
+    TitleRename,
 )
 from tests.support.roadmap_github_store import MILESTONES, issue_payload, recorded_store
 
@@ -50,22 +51,64 @@ def test_closures_past_the_connection_limit_raise() -> None:
         store.closures(950)
 
 
-def test_last_renamed_at_reads_the_newest_title_change_of_the_timeline() -> None:
+def test_last_title_rename_reads_the_newest_title_change_of_the_timeline() -> None:
     nodes: list[dict[str, Any]] = [
         {"__typename": "RenamedTitleEvent", "createdAt": "2026-10-01T10:00:00Z"},
         {"__typename": "RenamedTitleEvent", "createdAt": "2026-10-02T09:00:00Z"},
     ]
     store, runner = recorded_store({"timelineItems": _timeline(nodes)})
 
-    renamed = store.last_renamed_at(950)
+    renamed = store.last_title_rename(950)
 
-    assert renamed == datetime(2026, 10, 2, 9, tzinfo=UTC)
+    assert renamed == TitleRename(at=datetime(2026, 10, 2, 9, tzinfo=UTC), by_person=False)
     assert "RENAMED_TITLE_EVENT" in " ".join(runner.calls[0][0])
 
 
-def test_last_renamed_at_is_none_for_a_title_that_never_changed() -> None:
+def test_last_title_rename_flags_a_person_as_the_actor_of_the_newest_change() -> None:
+    nodes: list[dict[str, Any]] = [
+        {
+            "__typename": "RenamedTitleEvent",
+            "createdAt": "2026-10-01T10:00:00Z",
+            "actor": {"__typename": "Bot"},
+        },
+        {
+            "__typename": "RenamedTitleEvent",
+            "createdAt": "2026-10-02T09:00:00Z",
+            "actor": {"__typename": "User"},
+        },
+    ]
+    store, runner = recorded_store({"timelineItems": _timeline(nodes)})
+
+    renamed = store.last_title_rename(950)
+
+    assert renamed == TitleRename(at=datetime(2026, 10, 2, 9, tzinfo=UTC), by_person=True)
+    assert "actor" in " ".join(runner.calls[0][0])
+
+
+def test_last_title_rename_is_not_a_person_when_the_app_made_the_newest_change() -> None:
+    nodes: list[dict[str, Any]] = [
+        {
+            "__typename": "RenamedTitleEvent",
+            "createdAt": "2026-10-01T10:00:00Z",
+            "actor": {"__typename": "User"},
+        },
+        {
+            "__typename": "RenamedTitleEvent",
+            "createdAt": "2026-10-02T09:00:00Z",
+            "actor": {"__typename": "Bot"},
+        },
+    ]
+    store, _ = recorded_store({"timelineItems": _timeline(nodes)})
+
+    renamed = store.last_title_rename(950)
+
+    assert renamed is not None
+    assert renamed.by_person is False
+
+
+def test_last_title_rename_is_none_for_a_title_that_never_changed() -> None:
     store, _ = recorded_store({"timelineItems": _timeline([])})
-    assert store.last_renamed_at(950) is None
+    assert store.last_title_rename(950) is None
 
 
 def test_pull_title_reads_a_pull_request_through_the_issues_endpoint() -> None:

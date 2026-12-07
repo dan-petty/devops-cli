@@ -33,7 +33,7 @@ from devops_cli.exceptions.git import (
 from devops_cli.roadmap.commit_title import commit_summary, commit_type, unlisted_type
 from devops_cli.roadmap.job_result import RoadmapJob, attempt_context, log_job_result
 from devops_cli.roadmap.pull_form import SUMMARY_MAX_CHARS, summary_length
-from devops_cli.roadmap.retitle import RetitleResult, person_changed_title, skip_hash
+from devops_cli.roadmap.retitle import RetitleResult, skip_hash
 from devops_cli.roadmap.stores.store import (
     GitHubState,
     Item,
@@ -241,9 +241,8 @@ def _evaluate_item(
     digest = skip_hash(item)
     t_faults = _title_faults(item.title)
     if t_faults:
-        comments = store.comments_on(item.number)
-        renamed_at = store.last_renamed_at(item.number)
-        if person_changed_title(comments, renamed_at):
+        rename = store.last_title_rename(item.number)
+        if rename is not None and rename.by_person:
             store.set_marks(
                 item,
                 {

@@ -121,7 +121,7 @@ def test_retitle_step_person_edit_writes_skipped_no_fault(
     clock_time[0] = now - timedelta(hours=2)
     store.comment(num, JOB_COMMENT)
     clock_time[0] = now - timedelta(minutes=30)
-    store.set_title(num, "custom(ssh): edited by person")
+    store.rename_by_hand(num, "custom(ssh): edited by person")
 
     with caplog.at_level(logging.INFO):
         run_retitle_step(store, repo=REPO)
