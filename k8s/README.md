@@ -629,7 +629,7 @@ k8s/
 │   ├── networkpolicy-openrouter-reconcile.yaml # Lets openrouter-reconcile pods reach Prometheus on TCP 9090
 │   ├── networkpolicy-research.yaml # Lets the roadmap Service reach SearXNG and the browser server, stage Jobs reach SearXNG, and the browser-check Jobs reach the browser server in namespace research
 │   ├── dashboards/           # The product dashboards. The environment takes this folder as a remote base, so the kustomization above does not list it
-│   │   ├── kustomization.yaml # configMapGenerator: ConfigMaps grafana-devops-cli-dashboards and grafana-devops-cli-dashboards-2 in namespace monitoring
+│   │   ├── kustomization.yaml # configMapGenerator: one ConfigMap grafana-devops-cli-<file stem> per dashboard in namespace monitoring
 │   │   ├── devops-cli.json   # devops-cli commands, reviews, RAG, spend and the roadmap Service
 │   │   ├── devops-ai-rag.json # AI and RAG metrics
 │   │   ├── ai-spend.json     # AI spend and LLM usage

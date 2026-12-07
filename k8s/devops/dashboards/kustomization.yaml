@@ -10,6 +10,9 @@
 #
 # The options are those of that kustomization: no content hash, so a re-apply updates the
 # ConfigMaps in place, and the label that the Grafana dashboard sidecar loads.
+# Give each dashboard JSON file its own configMapGenerator entry named
+# grafana-devops-cli-<file stem> so no ConfigMap grows with other dashboards or approaches the
+# Kubernetes 256 KiB last-applied-configuration annotation limit.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
@@ -25,13 +28,21 @@ generatorOptions:
     grafana_folder: "dan-petty/devops-cli"
 
 configMapGenerator:
-  - name: grafana-devops-cli-dashboards
-    files:
-      - devops-cli.json
-      - roadmap-pipeline.json
-      - roadmap-service-telemetry.json
-  - name: grafana-devops-cli-dashboards-2
+  - name: grafana-devops-cli-ai-spend
     files:
       - ai-spend.json
+  - name: grafana-devops-cli-devops-ai-rag
+    files:
       - devops-ai-rag.json
+  - name: grafana-devops-cli-devops-cli
+    files:
+      - devops-cli.json
+  - name: grafana-devops-cli-project-metrics
+    files:
       - project-metrics.json
+  - name: grafana-devops-cli-roadmap-pipeline
+    files:
+      - roadmap-pipeline.json
+  - name: grafana-devops-cli-roadmap-service-telemetry
+    files:
+      - roadmap-service-telemetry.json

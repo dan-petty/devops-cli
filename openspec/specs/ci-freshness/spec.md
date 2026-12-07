@@ -67,7 +67,7 @@ The Grafana dashboard `k8s/devops/dashboards/devops-cli.json` MUST hold a panel 
 
 #### Scenario: Dashboard validator
 - **WHEN** `uv run devops grafana dashboards lint k8s/devops/dashboards` and `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` run after the dashboard change.
-- **THEN** Both commands pass, and the rendered `grafana-devops-cli-dashboards` ConfigMap holds a panel whose PromQL query uses `last_over_time(devops_cli_dependencies_outdated` with `{job=~"$job"}` and `by (repository, manager)`.
+- **THEN** Both commands pass, and the rendered `grafana-devops-cli-devops-cli` ConfigMap holds a panel whose PromQL query uses `last_over_time(devops_cli_dependencies_outdated` with `{job=~"$job"}` and `by (repository, manager)`.
 
 ### Requirement: Telemetry documentation
 `docs/TELEMETRY.md` MUST list the four new gauges with their kind, unit and labels, and the hook `docs-check` MUST pass.
