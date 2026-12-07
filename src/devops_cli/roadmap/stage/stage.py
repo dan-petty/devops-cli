@@ -801,10 +801,12 @@ class StageAttempt:
     """The counts of one item that a round tried (#4845): the plan calls that the attempt made to
     the model, the input and output tokens of the runs, and the seconds of the plan. An attempt
     that starts from a kept plan has no count of plan calls (None): the line leaves `plan_calls`
-    out and does not write 0 (#5166)."""
+    out and does not write 0 (#5166). `model_calls` is the count of the model requests that the
+    agent run sent; an attempt with no such count (None) leaves it out of the line too (#8205)."""
 
     number: int
     plan_calls: int | None = 0
+    model_calls: int | None = None
     tokens: int = 0
     seconds: int = 0
     effort: str | None = None
@@ -814,10 +816,13 @@ class StageAttempt:
     facts: RunFacts | None = field(default=None, compare=False, repr=False)
 
     def counts(self) -> dict[str, int]:
-        """The counts of the result line, in its order, with no `plan_calls` when it is None."""
+        """The counts of the result line, in its order, with no `plan_calls` or `model_calls` when
+        it is None."""
         plan_calls = {} if self.plan_calls is None else {"plan_calls": self.plan_calls}
+        model_calls = {} if self.model_calls is None else {"model_calls": self.model_calls}
         return {
             **plan_calls,
+            **model_calls,
             "tokens": self.tokens,
             "seconds": self.seconds,
         }
