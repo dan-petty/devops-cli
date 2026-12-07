@@ -296,6 +296,36 @@ def test_a_hit_of_this_repository_a_linked_repository_or_a_prose_file_costs_no_r
 
 
 @pytest.mark.parametrize(
+    "path",
+    ["NEWS", "README", "CHANGELOG", "LICENSE", "AUTHORS", "COPYING", "NOTICE", "docs/NEWS"],
+)
+def test_a_prose_file_with_no_suffix_costs_no_read(store: InMemoryRoadmapStore, path: str) -> None:
+    """A file with no suffix that `identify` reads as plain text is prose, as `NEWS` of three
+    repositories was linked as code (#6588)."""
+    store.seed_code_search(QUERY, _candidate(store, "example/agent", path))
+
+    found = _step(store).run(store, _request())
+
+    assert (found, store.reference_reads) == (References(), [])
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["Dockerfile", "README.c", "src/README.c", "HISTORY", "TODO", "configure", "Jenkinsfile"],
+)
+def test_a_file_with_no_suffix_that_is_no_plain_text_stays_a_code_hit(
+    store: InMemoryRoadmapStore, web: WebFake, path: str
+) -> None:
+    """A name that `identify` does not read as plain text, or a file with a suffix, stays code
+    (#6588)."""
+    store.seed_code_search(QUERY, _candidate(store, "example/agent", path))
+
+    found = _step(store).run(store, _request())
+
+    assert found.permalinks == (_link("example/agent", path=path),)
+
+
+@pytest.mark.parametrize(
     "path", ["src/agent.c", "include/agent.h", "bin/run.pl", "run.bat", "run.ksh", "Makefile"]
 )
 def test_a_source_file_that_a_media_type_table_reads_as_plain_text_is_a_code_hit(
