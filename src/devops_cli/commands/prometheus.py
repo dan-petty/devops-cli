@@ -128,6 +128,11 @@ def _time_option(value: str, now: float) -> str:
 def query(
     expr: Annotated[str, typer.Argument(help=HELP.prometheus.expr)],
     at: Annotated[str | None, typer.Option("--time", "-t", help=HELP.prometheus.time_at)] = None,
+    output_format: Annotated[
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
+    json_output: Annotated[bool, typer.Option("--json", help=HELP.options.json_output)] = False,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -153,14 +158,26 @@ def query(
         print_error(f"Query failed: {result.error or 'unknown'}", prefix=False)
         raise typer.Exit(1)
 
+    resolved = resolve_format(output_format, json_output=json_output)
+    if resolved != CONST_OUTPUT_FORMAT_TABLE:
+        emit_serialized(
+            {
+                "query": expr,
+                "status": result.status,
+                "series": [{"labels": s.labels, "value": s.value} for s in result.series],
+            },
+            resolved,
+        )
+        return
+
     if not result.series:
         print_warning(MESSAGES.prometheus.no_results, prefix=False)
         return
 
-    rows = [[series.label_str or "(no labels)", series.value] for series in result.series]
+    rows = [[series.series_str, series.value] for series in result.series]
     print_table(
         title=expr[:80],
-        columns=[("Labels", "muted"), ("Value", "accent")],
+        columns=[("Series", "muted"), ("Value", "accent")],
         rows=rows,
     )
 
@@ -181,6 +198,11 @@ def query_range(
     step: Annotated[
         str, typer.Option("--step", help=HELP.prometheus.step)
     ] = DEFAULT_PROMETHEUS_QUERY_RANGE_STEP,
+    output_format: Annotated[
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
+    json_output: Annotated[bool, typer.Option("--json", help=HELP.options.json_output)] = False,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -210,6 +232,18 @@ def query_range(
         print_error(f"Query failed: {result.error or 'unknown'}", prefix=False)
         raise typer.Exit(1)
 
+    resolved = resolve_format(output_format, json_output=json_output)
+    if resolved != CONST_OUTPUT_FORMAT_TABLE:
+        emit_serialized(
+            {
+                "query": expr,
+                "status": result.status,
+                "series": [{"labels": s.labels, "values": s.values} for s in result.series],
+            },
+            resolved,
+        )
+        return
+
     total_points = sum(len(s.values) for s in result.series)
     print_info(f"[bold]{expr[:80]}[/bold]", prefix=False)
     print_info(
@@ -218,7 +252,7 @@ def query_range(
     )
     for series in result.series:
         print_info(
-            f"  [accent]{series.label_str or '(no labels)'}[/accent]: {len(series.values)} points",
+            f"  [accent]{series.series_str}[/accent]: {len(series.values)} points",
             prefix=False,
         )
 

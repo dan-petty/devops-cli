@@ -71,3 +71,23 @@ def test_prometheus_error_response_parsing() -> None:
     assert res.status == "error"
     assert res.error == "parse error: unexpected identifier"
     assert res.series == []
+
+
+def test_prometheus_series_series_str() -> None:
+    """Verify `series_str` formats metric names and labels in PromQL selector form (#8940)."""
+    assert (
+        PrometheusSeries(labels={"__name__": "up", "job": "prometheus"}, value="1").series_str
+        == 'up{job="prometheus"}'
+    )
+    assert (
+        PrometheusSeries(labels={"__name__": "http_requests_total"}, value="42").series_str
+        == "http_requests_total"
+    )
+    assert (
+        PrometheusSeries(
+            labels={"job": "prometheus", "instance": "localhost:9090"},
+            value="1",
+        ).series_str
+        == '{job="prometheus", instance="localhost:9090"}'
+    )
+    assert PrometheusSeries(labels={}, value="5").series_str == "{}"

@@ -5274,6 +5274,22 @@
         "expr": {
           "description": "PromQL expression.",
           "type": "string"
+        },
+        "json_output": {
+          "default": false,
+          "description": "Output findings or metrics as JSON.",
+          "type": "boolean"
+        },
+        "output_format": {
+          "default": "table",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "json",
+            "table",
+            "yaml",
+            "yml"
+          ],
+          "type": "string"
         }
       },
       "required": [
