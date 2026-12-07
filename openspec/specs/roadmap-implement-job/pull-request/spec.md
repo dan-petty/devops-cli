@@ -245,3 +245,10 @@ The job SHALL set the delivery title with the type of the changed paths, the sco
 #### Scenario: A special scope
 - **WHEN** `_title` reads an item title with the scope `spec` and the label names of a `.github/labels.yml` that declares no `scope/spec`
 - **THEN** the title keeps the scope `spec`
+
+### Requirement: Marked runs take title from revised proposal first
+When `ImplementState.plan_older` is true, `_describe` SHALL resolve the PR title summary from `## Summary`, then `## What Changes`, using `implement.plan_summary` only when neither section yields one.
+
+#### Scenario: Revised proposal with What Changes and no Summary
+- **WHEN** `_describe` runs on a marked item whose proposal has `## What Changes` and no `## Summary`
+- **THEN** the PR title uses `## What Changes` instead of `implement.plan_summary`
