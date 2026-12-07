@@ -61,7 +61,10 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from functools import cache, cached_property, partial
 from pathlib import Path
-from typing import Final, NamedTuple, Protocol
+from typing import TYPE_CHECKING, Final, NamedTuple, Protocol
+
+if TYPE_CHECKING:
+    from devops_cli.roadmap.attempt_evaluation import RunFacts
 
 from pydantic import BaseModel
 
@@ -806,8 +809,9 @@ class StageAttempt:
     seconds: int = 0
     effort: str | None = None
     engine: str | None = None
-    open_findings: int = field(default=0, compare=False, repr=False)
+    open_findings: int | None = field(default=None, compare=False, repr=False)
     phase_seconds: Mapping[str, float] = field(default_factory=dict, compare=False, repr=False)
+    facts: RunFacts | None = field(default=None, compare=False, repr=False)
 
     def counts(self) -> dict[str, int]:
         """The counts of the result line, in its order, with no `plan_calls` when it is None."""
@@ -2267,7 +2271,7 @@ def _log_attempts(
             number=number,
             success=result is StageResult.STAGED,
             attempt_data=attempt,
-            context_tokens=counts.get("context_before", 0),
+            context_tokens=counts.get("context_before"),
         )
 
 
@@ -2277,7 +2281,7 @@ def _maybe_evaluate_stage_attempt(
     number: int,
     success: bool,
     attempt_data: StageAttempt,
-    context_tokens: int,
+    context_tokens: int | None,
 ) -> None:
     """Run optional post-attempt evaluation for a stage attempt when configured (#5525)."""
     from devops_cli.config.defaults import EvaluateMode
@@ -2291,11 +2295,16 @@ def _maybe_evaluate_stage_attempt(
         PhaseFact(name=name, seconds=float(seconds))
         for name, seconds in attempt_data.phase_seconds.items()
     ]
-    facts = build_run_facts(
-        phases=phases,
-        context_tokens=context_tokens or attempt_data.tokens,
-        open_findings=attempt_data.open_findings,
-    )
+    if attempt_data.facts is not None:
+        facts = attempt_data.facts
+        if not facts.phases and phases:
+            facts = facts.model_copy(update={"phases": phases})
+    else:
+        facts = build_run_facts(
+            phases=phases,
+            context_tokens=context_tokens,
+            open_findings=attempt_data.open_findings,
+        )
     evaluate_attempt(
         job=RoadmapJob.STAGE,
         repo=repo,

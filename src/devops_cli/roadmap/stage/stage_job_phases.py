@@ -41,6 +41,8 @@ from pydantic_ai.exceptions import (
 )
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.usage import UsageLimits
+from pydantic_ai_harness.coder import FILE_TOOL_NAMES
+from pydantic_ai_harness.shell import SHELL_TOOL_NAMES
 
 from devops_cli.ai.client.models import AIClientError, AICredentialsError, spend_limit_error
 from devops_cli.ai.task_loader import load_task_prompt
@@ -73,7 +75,8 @@ from devops_cli.exceptions.roadmap import PhaseOutputError, PublishRefusedError
 from devops_cli.exceptions.tools import DependencyError, ToolExecutionError
 from devops_cli.lang import MESSAGES
 from devops_cli.output import print_muted
-from devops_cli.roadmap.agent_run import ensure_agent_run_context
+from devops_cli.roadmap.agent_run import RunTrace, ensure_agent_run_context
+from devops_cli.roadmap.attempt_evaluation import PhaseFact, RunFacts, build_run_facts
 from devops_cli.roadmap.attempt_kill import AttemptKill, AttemptKilled, kill_of, sigterm_raises
 from devops_cli.roadmap.body_hash import body_hashes
 from devops_cli.roadmap.clone_git import git
@@ -548,6 +551,9 @@ def prepare_stage_job(
         return None if run is None else ended(run)
 
 
+_CODER_TOOL_NAMES: Final[frozenset[str]] = frozenset({*FILE_TOOL_NAMES, *SHELL_TOOL_NAMES})
+
+
 class StageOutcome(_Model):
     """`out/outcome.json` of the agent phase (#6705): the end and fixed counts of the run. It
     holds no text of the model."""
@@ -558,6 +564,7 @@ class StageOutcome(_Model):
     input_tokens: NonNegativeInt = 0
     output_tokens: NonNegativeInt = 0
     seconds: NonNegativeInt = 0
+    facts: RunFacts | None = None
 
 
 def _refuse_credentials() -> None:
@@ -775,12 +782,20 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
     _hand_over(folders, clone, inputs)
     counts = kilo_counts if kilo_counts is not None else _counts(messages)
     elapsed_seconds = round(clock.monotonic() - started)
+    facts: RunFacts | None = None
+    if ready and inputs.engine is StageEngine.CODER and messages:
+        trace = RunTrace(row="stage")
+        trace.absorb(messages, tools=_CODER_TOOL_NAMES)
+        facts = build_run_facts(
+            traces=[trace],
+            phases=[PhaseFact(name="agent", seconds=float(elapsed_seconds))],
+        )
     if inputs.engine is StageEngine.KILO:
         write_json(
             folders.out / CONST_ROADMAP_PHASE_SUMMARY_FILE,
             AgentSummary(counts={**counts, "seconds": elapsed_seconds}),
         )
-    outcome = StageOutcome(end=end, seconds=elapsed_seconds, **counts)
+    outcome = StageOutcome(end=end, seconds=elapsed_seconds, facts=facts, **counts)
     write_json(folders.out / CONST_ROADMAP_PHASE_OUTCOME_FILE, outcome)
     return outcome
 
@@ -974,6 +989,8 @@ class _Publish:
             seconds=outcome.seconds,
             effort=item_effort(self.target.item),
             engine=self.state.engine.value,
+            phase_seconds={"agent": float(outcome.seconds)},
+            facts=outcome.facts,
         )
         at = self.now or datetime.now(UTC)
         end = outcome.end
@@ -988,15 +1005,18 @@ class _Publish:
                 None,
                 self.now,
                 known=self.state.known,
+                facts=outcome.facts,
             )
         reason = texts.stage_publish_agent_end.format(end=end.value)
         if end in (StageEnd.PROVIDER, StageEnd.SPEND_LIMIT):
             return self.refuse(self.failure(FailureClass(end.value), reason))
         if end in (StageEnd.CI_INFRA, StageEnd.SETUP):
-            return self.agent_ci_infra(at, counts=end is StageEnd.CI_INFRA)
+            return self.agent_ci_infra(at, counts=end is StageEnd.CI_INFRA, facts=outcome.facts)
         return self.stage()
 
-    def agent_ci_infra(self, at: datetime, *, counts: bool = True) -> StageJobRun:
+    def agent_ci_infra(
+        self, at: datetime, *, counts: bool = True, facts: RunFacts | None = None
+    ) -> StageJobRun:
         """Record a `ci_infra` end of the agent. It counts toward the split limit, in the marks
         of the check-in: the end that reaches the limit is `plan_defect`, which returns the item
         for a split (#6705). A `setup` end (`counts` false) counts nothing: a fault of the
@@ -1015,6 +1035,7 @@ class _Publish:
             if at_limit or not counts
             else {StageRecordKey.PLAN_DEFECTS: str(count), StageRecordKey.PLAN_DEFECTS_BODY: body},
             engine=self.state.engine.value,
+            facts=facts,
         )
         return StageJobRun(StageJobExit.FAILURE, StageEnd.CI_INFRA.value, self.budget)
 

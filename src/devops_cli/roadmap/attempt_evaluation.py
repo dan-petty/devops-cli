@@ -27,7 +27,9 @@ EVALUATION_LINE_PREFIX: Final = "roadmap job evaluation:"
 _SAFE_NAME_RE: Final = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 _FINDING_LINE_RE: Final = re.compile(r"^\s*-\s+\*\*[A-Za-z0-9_-]+\*\*")
 _READ_TOOLS: Final = frozenset({"ai_read", "read_file", "view_file"})
-_SEARCH_TOOLS: Final = frozenset({"find_by_name", "grep_search", "rg", "search_files"})
+_SEARCH_TOOLS: Final = frozenset(
+    {"find_by_name", "grep", "grep_search", "list_files", "rg", "search_files"}
+)
 
 
 class PhaseFact(BaseModel):
@@ -42,11 +44,11 @@ class RunFacts(BaseModel):
     """Deterministic digest extracted from an attempt's tool traces and phases."""
 
     tool_calls: dict[str, int] = Field(default_factory=dict)
-    repeat_reads: int = 0
-    repeat_searches: int = 0
-    tool_errors: int = 0
-    context_tokens: int = 0
-    open_findings: int = 0
+    repeat_reads: int | None = None
+    repeat_searches: int | None = None
+    tool_errors: int | None = None
+    context_tokens: int | None = None
+    open_findings: int | None = None
     phases: list[PhaseFact] = Field(default_factory=list)
 
 
@@ -117,7 +119,11 @@ def build_run_facts(
     open_findings: int | None = None,
 ) -> RunFacts:
     """Build deterministic run facts from agent traces, phases, and plan state."""
-    tool_calls, repeat_reads, repeat_searches, tool_errors = _collect_trace_stats(traces)
+    has_traces = bool(traces)
+    tool_calls, trace_repeats, trace_searches, trace_errors = _collect_trace_stats(traces)
+    repeat_reads: int | None = trace_repeats if has_traces else None
+    repeat_searches: int | None = trace_searches if has_traces else None
+    tool_errors: int | None = trace_errors if has_traces else None
 
     resolved_tokens = context_tokens
     if resolved_tokens is None:
@@ -127,15 +133,25 @@ def build_run_facts(
                 for trace in traces
                 if trace.first_request_input_tokens > 0
             ),
-            0,
+            None,
         )
-    if resolved_tokens == 0 and attempt_context is not None and attempt_context.input_token_samples:
+    if (
+        resolved_tokens is None
+        and attempt_context is not None
+        and attempt_context.input_token_samples
+    ):
         resolved_tokens = attempt_context.input_token_samples[0]
-    if tool_errors == 0 and attempt_context is not None and attempt_context.tool_errors:
+    if (
+        (tool_errors is None or tool_errors == 0)
+        and attempt_context is not None
+        and attempt_context.tool_errors
+    ):
         tool_errors = attempt_context.tool_errors
 
-    resolved_findings = (
-        open_findings if open_findings is not None else count_open_findings(plan_state_text)
+    resolved_findings: int | None = (
+        open_findings
+        if open_findings is not None
+        else (count_open_findings(plan_state_text) if plan_state_text is not None else None)
     )
     return RunFacts(
         tool_calls=tool_calls,
@@ -272,6 +288,10 @@ def ask_decision_model(
     return out
 
 
+def _format_count(value: int | None) -> str:
+    return "unknown" if value is None else str(value)
+
+
 def format_evaluation_line(
     *,
     job: RoadmapJob | str,
@@ -291,11 +311,11 @@ def format_evaluation_line(
         f"item=#{item}",
         f"attempt={attempt}",
         f"outcome={sanitize_name(outcome)}",
-        f"repeat_reads={facts.repeat_reads}",
-        f"repeat_searches={facts.repeat_searches}",
-        f"tool_errors={facts.tool_errors}",
-        f"context_tokens={facts.context_tokens}",
-        f"open_findings={facts.open_findings}",
+        f"repeat_reads={_format_count(facts.repeat_reads)}",
+        f"repeat_searches={_format_count(facts.repeat_searches)}",
+        f"tool_errors={_format_count(facts.tool_errors)}",
+        f"context_tokens={_format_count(facts.context_tokens)}",
+        f"open_findings={_format_count(facts.open_findings)}",
     ]
     for answer in answers:
         q_name = sanitize_name(answer.question)

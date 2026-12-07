@@ -2,19 +2,29 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import re
-from datetime import UTC, datetime
+import time
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from pydantic import ValidationError
 
+from devops_cli.config.constants import CONST_ROADMAP_PHASE_OUTCOME_FILE
 from devops_cli.config.settings import RoadmapStageConfig, load_settings
 from devops_cli.exceptions.config import ConfigurationError
+from devops_cli.exceptions.git import GitOperationError
+from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.roadmap import attempt_evaluation as eval_mod
-from devops_cli.roadmap.agent_run import RunTrace, ToolCallRecord, ToolErrorClass, ToolOutcome
+from devops_cli.roadmap.agent_run import (
+    RunTrace,
+    ToolCallRecord,
+    ToolErrorClass,
+    ToolOutcome,
+)
 from devops_cli.roadmap.attempt_evaluation import (
     EVALUATION_LINE_PREFIX,
     EvaluateMode,
@@ -28,8 +38,13 @@ from devops_cli.roadmap.attempt_evaluation import (
     should_evaluate,
 )
 from devops_cli.roadmap.failure import FailureClass, StepName
-from devops_cli.roadmap.job_grade_report import GradeWindow, grade_report, render_grade_report
+from devops_cli.roadmap.job_grade_report import (
+    GradeWindow,
+    grade_report,
+    render_grade_report,
+)
 from devops_cli.roadmap.job_result import LINE_PREFIX, AttemptContext, RoadmapJob
+from devops_cli.roadmap.phases.files import RunFolders
 from devops_cli.roadmap.stage.stage import (
     StageApplied,
     StageAttempt,
@@ -37,23 +52,40 @@ from devops_cli.roadmap.stage.stage import (
     StagePlan,
     log_stage_attempts,
 )
-from devops_cli.roadmap.stage.stage_job import StageJobExit, finish_stage_job
+from devops_cli.roadmap.stage.stage_job import (
+    StageJobExit,
+    finish_stage_job,
+    stage_error_end,
+)
+from devops_cli.roadmap.stage.stage_job_phases import (
+    StageEnd,
+    StageOutcome,
+    prepare_stage_job,
+    publish_stage_job,
+    run_stage_agent,
+)
 from devops_cli.roadmap.stores.store import ItemField, StageRecordKey
 from devops_cli.server.json_logs import JsonLogFormatter
 from devops_cli.server.service import RequestBudget
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.loki import LokiFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.github_identity import fail_the_github_lookup
+from tests.support.model_script import ModelScript, say, tool_call
 from tests.support.roadmap_job_grades import (
     GRADES_REPO,
     LOKI_URL,
     SERVICE_STREAM,
     STAGE_STREAM,
 )
+from tests.support.roadmap_stage import STAGE_REPO, StageRepo, seed_stageable
+from tests.support.roadmap_stage_phases import hand_over, plan_files, prepare_run
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
+
+    from tests.support.fakes.github import GitHubApiFake
 
 REPO = GRADES_REPO
 NOW = datetime(2026, 12, 5, 12, 0, tzinfo=UTC)
@@ -291,7 +323,11 @@ def test_stage_evaluation_off_failures_all_and_model_error(
         return {
             "cause": {"unclear_issue": 0.7, "missing_context": 0.3},
             "repeated_common_info": {"yes": 0.2, "no": 0.8},
-            "open_findings_scope": {"plan_defect": 0.9, "outside_issue": 0.1, "none": 0.0},
+            "open_findings_scope": {
+                "plan_defect": 0.9,
+                "outside_issue": 0.1,
+                "none": 0.0,
+            },
         }
 
     exit_fail, res_fail, eval_fail, _ = _run_stage_with_eval(
@@ -446,3 +482,249 @@ def test_eval_grades_prints_cause_shares_only_with_five_or_more(
     # implement has only 4 evaluated attempts (< 5), so no cause share for implement
     assert "implement: tool_error" not in rendered
     assert "tool_error 1.0" not in rendered
+
+
+def _stub_decision_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stub `ask_decision_model` dependencies with a deterministic response."""
+    fake_result = SimpleNamespace(
+        response=SimpleNamespace(
+            provider_details={"probabilities": {"cause": {"tool_error": 0.9, "other": 0.1}}}
+        ),
+        output=SimpleNamespace(
+            cause="tool_error",
+            repeated_common_info="yes",
+            open_findings_scope="none",
+        ),
+    )
+
+    class _FakeAgent:
+        def run_sync(self, _prompt: str) -> SimpleNamespace:
+            return fake_result
+
+    monkeypatch.setattr(eval_mod, "create_jev_model", lambda **_kw: object())
+    monkeypatch.setattr(eval_mod, "build_agent", lambda *_a, **_kw: _FakeAgent())
+
+
+def _write_outcome(folders: RunFolders, outcome: StageOutcome) -> None:
+    folders.out.mkdir(mode=0o700, exist_ok=True)
+    (folders.out / CONST_ROADMAP_PHASE_OUTCOME_FILE).write_text(
+        outcome.model_dump_json(), encoding="utf-8"
+    )
+
+
+@pytest.mark.usefixtures("keyring_store", "stage_pre_commit")
+def test_stage_agent_phase_records_trace_facts_in_outcome(
+    stage_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Coder agent phase builds `outcome.facts` from captured messages: repeated reads,
+    repeated `grep` searches, tool errors, per-tool counts, and first-request input tokens (#8987)."""
+    import pydantic_ai_harness.file_system._toolset as fs_toolset
+
+    _ = github_api
+
+    async def _no_rg_subprocess(_scope: Any) -> bool:
+        return False
+
+    monkeypatch.setattr(fs_toolset, "_searches_in_workspace", _no_rg_subprocess)
+    get_github_rate_limiter().update_quota(
+        "graphql", remaining=5000, limit=5000, reset_epoch=time.time() + 600.0
+    )
+    store = InMemoryRoadmapStore(repo=STAGE_REPO)
+    folders = RunFolders(tmp_path / "run").make()
+    number = seed_stageable(store)
+    current = datetime.now(UTC)
+    assert (
+        prepare_stage_job(
+            store,
+            folders,
+            repo=STAGE_REPO,
+            item=number,
+            source=stage_repo.clone,
+            now=current,
+        )
+        is None
+    )
+
+    def _write_plan() -> None:
+        target = (
+            folders.work
+            / "model-clone"
+            / "openspec"
+            / "changes"
+            / "1-the-job-drops-a-comment"
+            / "design.md"
+        )
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("# Design\n", encoding="utf-8")
+
+    script = ModelScript(
+        tool_call("read_file", path="README.md"),
+        tool_call("read_file", path="README.md"),
+        tool_call("grep", pattern="schema", path="openspec"),
+        tool_call("grep", pattern="schema", path="openspec"),
+        tool_call("read_file", path="README.md", offset=0),
+        say("done"),
+        cached=100,
+        effects={6: _write_plan},
+    )
+    with pytest.MonkeyPatch.context() as patch:
+        fail_the_github_lookup(patch)
+        outcome = run_stage_agent(folders, model=script.model())
+
+    assert outcome is not None
+    raw = json.loads((folders.out / CONST_ROADMAP_PHASE_OUTCOME_FILE).read_text(encoding="utf-8"))
+    facts = raw.get("facts")
+    assert facts is not None
+    assert facts["repeat_reads"] == 1
+    assert facts["repeat_searches"] == 1
+    assert facts["tool_errors"] == 1
+    assert facts["tool_calls"] == {"grep": 2, "read_file": 3}
+    assert facts["context_tokens"] > 0
+    assert facts["context_tokens"] < outcome.input_tokens
+    assert outcome.facts is not None
+    assert outcome.facts.context_tokens == facts["context_tokens"]
+
+
+@pytest.mark.parametrize("end", [StageEnd.PROVIDER, StageEnd.CI_INFRA, StageEnd.TIMEOUT])
+@pytest.mark.usefixtures("keyring_store", "stage_pre_commit")
+def test_publish_phase_evaluates_provider_ci_infra_and_timeout_with_trace_facts(
+    stage_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    config: Callable[..., Any],
+    end: StageEnd,
+) -> None:
+    """`publish` forwards `outcome.facts` to evaluation on `provider`, `ci_infra`, and `timeout`
+    ends, with `open_findings=unknown` (#8987)."""
+    _ = github_api
+    _stub_decision_model(monkeypatch)
+    config(roadmap={"stage": {"evaluate": "failures", "job": "stage-job-1"}})
+    get_github_rate_limiter().update_quota(
+        "graphql", remaining=5000, limit=5000, reset_epoch=time.time() + 600.0
+    )
+    store = InMemoryRoadmapStore(repo=STAGE_REPO)
+    current = datetime.now(UTC)
+    run_at = current - timedelta(hours=4) if end is StageEnd.TIMEOUT else current
+    folders, number = prepare_run(store, stage_repo, tmp_path, now=run_at)
+    item = store.item(number)
+    assert item is not None
+    store.set_marks(
+        item,
+        {
+            StageRecordKey.JOB: "stage-job-1",
+            StageRecordKey.JOB_AT: run_at.isoformat(),
+            StageRecordKey.JOB_DEADLINE: (run_at + timedelta(hours=3)).isoformat(),
+        },
+    )
+    hand_over(folders, plan_files(current.date()))
+    trace_facts = eval_mod.RunFacts(
+        tool_calls={"grep": 2, "read_file": 3},
+        repeat_reads=1,
+        repeat_searches=1,
+        tool_errors=1,
+        context_tokens=150,
+    )
+    outcome = StageOutcome(
+        end=end,
+        requests=5,
+        tool_calls=5,
+        input_tokens=900,
+        output_tokens=120,
+        seconds=12,
+        facts=trace_facts,
+    )
+    _write_outcome(folders, outcome)
+
+    caplog.clear()
+    with caplog.at_level(logging.INFO):
+        publish_stage_job(store, folders, repo=STAGE_REPO, item=number, now=current)
+
+    eval_lines = [
+        r.getMessage() for r in caplog.records if r.getMessage().startswith(EVALUATION_LINE_PREFIX)
+    ]
+    assert len(eval_lines) == 1
+    assert "repeat_reads=1" in eval_lines[0]
+    assert "repeat_searches=1" in eval_lines[0]
+    assert "tool_errors=1" in eval_lines[0]
+    assert "context_tokens=150" in eval_lines[0]
+    assert "open_findings=unknown" in eval_lines[0]
+
+
+@pytest.mark.usefixtures("keyring_store", "stage_pre_commit")
+def test_kilo_outcome_and_stage_error_end_emit_unknown_trace_facts(
+    stage_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    config: Callable[..., Any],
+) -> None:
+    """A Kilo outcome (no `facts`) and a pre-agent `stage_error_end` log `unknown` for missing
+    trace counts instead of fabricated zeros (#8987)."""
+    _ = github_api
+    _stub_decision_model(monkeypatch)
+    config(roadmap={"stage": {"evaluate": "failures", "job": "stage-job-1"}})
+    get_github_rate_limiter().update_quota(
+        "graphql", remaining=5000, limit=5000, reset_epoch=time.time() + 600.0
+    )
+    store = InMemoryRoadmapStore(repo=STAGE_REPO)
+    current = datetime.now(UTC)
+    folders, number = prepare_run(store, stage_repo, tmp_path, now=current)
+    item = store.item(number)
+    assert item is not None
+    store.set_marks(
+        item,
+        {
+            StageRecordKey.JOB: "stage-job-1",
+            StageRecordKey.JOB_AT: current.isoformat(),
+            StageRecordKey.JOB_DEADLINE: (current + timedelta(hours=3)).isoformat(),
+        },
+    )
+    hand_over(folders, plan_files(current.date()))
+    _write_outcome(
+        folders,
+        StageOutcome(end=StageEnd.PROVIDER, input_tokens=700, output_tokens=80, seconds=9),
+    )
+
+    caplog.clear()
+    with caplog.at_level(logging.INFO):
+        publish_stage_job(store, folders, repo=STAGE_REPO, item=number, now=current)
+    kilo_lines = [
+        r.getMessage() for r in caplog.records if r.getMessage().startswith(EVALUATION_LINE_PREFIX)
+    ]
+    assert len(kilo_lines) == 1
+    for token in (
+        "repeat_reads=unknown",
+        "repeat_searches=unknown",
+        "tool_errors=unknown",
+        "context_tokens=unknown",
+        "open_findings=unknown",
+    ):
+        assert token in kilo_lines[0]
+
+    caplog.clear()
+    with caplog.at_level(logging.INFO):
+        stage_error_end(
+            GitOperationError("git failed"),
+            store,
+            STAGE_REPO,
+            number,
+            None,
+            RequestBudget(lambda: current, 1000),
+            known=False,
+        )
+    err_lines = [
+        r.getMessage() for r in caplog.records if r.getMessage().startswith(EVALUATION_LINE_PREFIX)
+    ]
+    assert len(err_lines) == 1
+    for token in (
+        "repeat_reads=unknown",
+        "repeat_searches=unknown",
+        "tool_errors=unknown",
+    ):
+        assert token in err_lines[0]
