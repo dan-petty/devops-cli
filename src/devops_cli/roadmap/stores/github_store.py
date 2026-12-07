@@ -861,6 +861,20 @@ def blocked_by_endpoint(repo: str, number: int) -> str:
     return f"repos/{repo}/issues/{number}/dependencies/blocked_by"
 
 
+def repository_of(url: str) -> str | None:
+    """The `owner/name` repository of an API URL such as
+    `https://api.github.com/repos/dan-petty/infra`, or None when the URL names no repository
+    (#6519). The two path segments after `/repos/` give the name, so a GitHub Enterprise host
+    works the same way."""
+    _, mark, after = url.partition("/repos/")
+    if not mark:
+        return None
+    parts = after.split("/")
+    if len(parts) < 2 or not parts[0] or not parts[1]:
+        return None
+    return f"{parts[0]}/{parts[1]}"
+
+
 def issue_events_endpoint(repo: str, number: Number) -> str:
     """The REST listing of the events of issue `number` of `repo`, oldest first (#2919)."""
     return f"repos/{repo}/issues/{number}/events"
@@ -1489,19 +1503,33 @@ class GitHubRoadmapStore(RoadmapStore):
                 return self._kept(found)
         raise self._failure(proc, args, action, "roadmap.write")
 
-    def blocked_by(self, number: int) -> list[int]:
-        """The numbers of the issues of this repository that block issue `number`, from its
-        listing of blockers (#1127). A blocker of another repository is left out: its number
-        names another issue."""
+    def blocked_by(
+        self, number: int, *, service_repos: Collection[str] | None = None
+    ) -> list[int | str]:
+        """The blockers of issue `number` from its listing of blockers (#1127, #6519): the number
+        of each issue of this repository, and `owner/name#<n>` for a blocker of another
+        `service.repos` repository, in the spelling that `service.repos` gives. A blocker of a
+        repository outside `service.repos` is left out, because the round cannot read its state.
+        The repository of a blocker comes from the two path segments after `/repos/` of its
+        `repository_url`, so a GitHub Enterprise host works the same way."""
+        from devops_cli.roadmap.refine.refine import _allowed_wait_repos
+
         listing = self._listing_below(
             number, blocked_by_endpoint(self._repo, number), _BLOCKER, f"the blockers of #{number}"
         )
         here = f"/repos/{self._repo}"
-        return [
-            blocker.number
-            for blocker in listing
-            if blocker.repository_url is None or blocker.repository_url.endswith(here)
-        ]
+        allowed = _allowed_wait_repos(service_repos)
+        found: list[int | str] = []
+        for blocker in listing:
+            url = blocker.repository_url
+            if url is None or url.endswith(here):
+                found.append(blocker.number)
+                continue
+            repo = repository_of(url)
+            canonical = None if repo is None else allowed.get(repo.casefold())
+            if canonical is not None:
+                found.append(f"{canonical}#{blocker.number}")
+        return found
 
     def add_sub_issue(self, parent: int, child: int) -> None:
         """Add issue `child` as a sub-issue of issue `parent`."""

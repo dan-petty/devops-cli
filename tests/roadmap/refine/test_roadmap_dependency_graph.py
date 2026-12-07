@@ -7,6 +7,8 @@ from __future__ import annotations
 from itertools import pairwise
 from typing import TYPE_CHECKING
 
+import pytest
+
 if TYPE_CHECKING:
     from devops_cli.roadmap.refine.refine import DependencyGraph
 
@@ -211,3 +213,34 @@ def test_an_edge_to_another_tracker_leads_through_its_open_sub_issues() -> None:
     )
 
     assert graph.cycle_of(1) == (1, 3, 1)
+
+
+# ── A blocker of another `service.repos` repository gives no edge (#6519) ─────────────────
+
+
+def test_a_blocker_of_another_repository_gives_no_edge_and_sends_no_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Dependencies section names the open `dan-petty/infra#7`, which is in `service.repos`:
+    the graph holds no edge of the item, the item gets no path, and the round sends no store
+    request for `dan-petty/infra` (#6519)."""
+    from typing import Any
+
+    from devops_cli.roadmap.refine.refine import DependencyGraph
+    from devops_cli.roadmap.stores.store import install_roadmap_store, reset_roadmap_store
+
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", '["example/roadmap", "dan-petty/infra"]')
+    opened: list[str] = []
+
+    def fake_store(repo_name: str, **_kwargs: Any) -> Any:
+        opened.append(repo_name)
+        raise AssertionError(f"unexpected store access for {repo_name}")
+
+    install_roadmap_store(fake_store)
+    item = _item(1, body="## Dependencies\n\n- dan-petty/infra#7\n")
+    try:
+        graph = DependencyGraph.of([item])
+    finally:
+        reset_roadmap_store()
+
+    assert (graph.cycle_of(1), opened) == (None, [])

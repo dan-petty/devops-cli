@@ -47,7 +47,7 @@ A round that refines an unchanged item after a stage return SHALL record its bod
 - **THEN** the next round refines the item and clears `refine.returned_body_hash`
 
 ### Requirement: A wait on a person ends when a cause that its text names ends
-Without `--item`, `devops roadmap refine` SHALL re-evaluate a person-waiting item when an own issue, a `service.repos` qualified `owner/name#<n>` issue (recorded in `refine.wait_refs`), or a tracked file ends after wait start. `CONST_ROADMAP_REFINE_MAX_WAIT_CHECKS` SHALL count own and cross-repo issues together. Prior closes, non-`service.repos` refs (with zero store reads), cross-repo link bare numbers, and the item itself SHALL end no wait. `Dependencies` cross-repo refs name no blocker.
+Without `--item`, `devops roadmap refine` SHALL re-evaluate a person-waiting item when an own issue, a `service.repos` qualified `owner/name#<n>` issue (recorded in `refine.wait_refs`), or a tracked file ends after wait start. `CONST_ROADMAP_REFINE_MAX_WAIT_CHECKS` SHALL count own and cross-repo issues together. Prior closes, non-`service.repos` refs (with zero store reads), cross-repo link bare numbers, and the item itself SHALL end no wait.
 
 #### Scenario: A named issue closes after the comment
 - **WHEN** an item waits on a person, an open question of its refine section asks about #12, and #12 closes after refine's last comment
@@ -451,6 +451,7 @@ When `cannot_build` provides a non-empty `agent_command`, refine SHALL record `r
 - **WHEN** refine evaluates a `person` key question whose step names an owner-only class (`releases`, `risk acceptance`, or `config edits` including `devops infra onboard ... --confirm`) and a `devops` command
 - **THEN** `post_merge_step_kind` returns `PostMergeStepKind.PERSON` and refine adds `Pending a person after the merge` with no `Pending an agent after the release`.
 
+<<<<<<< HEAD
 ### Requirement: Date-based waits end at wait_until without asking a person
 When a proposal sets `wait_until` (`AwareDatetime`, refusing naive timestamps) after the round time with no open question, split, blocker, or cycle, refine SHALL record `NextStep.DATE` (`date`) and `refine.wait_until`, keep `suspected_block` while `wait_until` is future, post no owner question, end `_still_waiting` at `refine.wait_until` without reading comments, wake `due_jobs` at `refine.wait_until`, show the date in `explain`, and omit it from person waits in `inbox`.
 
@@ -465,3 +466,40 @@ When a proposal sets `wait_until` (`AwareDatetime`, refusing naive timestamps) a
 #### Scenario: Naive wait_until rejected and explain/inbox/due_jobs reflect wait_until
 - **WHEN** `RefinementProposal` validates a naive `wait_until` datetime, or `due_jobs`, `explain_item`, and `read_inbox` inspect an item in a `date` wait
 - **THEN** `RefinementProposal` raises `ValidationError`, `due_jobs` excludes `Job.REFINE` 1 second before `refine.wait_until` and includes it at `refine.wait_until`, `explain` prints the end time, and `inbox` does not list the item as a person wait
+
+### Requirement: A qualified reference under Dependencies names a blocker of another service repository
+The reader of the Dependencies section SHALL return a qualified `owner/name#<n>` reference as a blocker of the item, in the form `owner/name#<n>` and in the order of the section, when `owner/name` is in `service.repos`. A bare `#<n>` SHALL stay the number of an issue of this repository. A reference to a repository outside `service.repos` SHALL name no blocker, and the round SHALL send no request for it.
+
+#### Scenario: A reference to a service repository
+- **WHEN** a unit test gives the Dependencies reader a section that holds `dan-petty/infra#7`, and `dan-petty/infra` is in `service.repos`
+- **THEN** the result holds `dan-petty/infra#7` and no bare `7`
+
+#### Scenario: A reference to a repository outside service.repos
+- **WHEN** the section holds `acme/other#9`, `acme/other` is absent from `service.repos`, and the round runs against a fake store that counts its calls
+- **THEN** the result holds no blocker, and the fake store records no call for `acme/other`
+
+#### Scenario: A bare reference stays an issue of this repository
+- **WHEN** the section holds `#12`
+- **THEN** the result holds the number `12` and no qualified reference
+
+### Requirement: Refine gives an item with an open cross-repository blocker the blocked step
+`devops roadmap refine` SHALL give an item the next step `blocked` when the Dependencies section of its body names an open issue of a `service.repos` repository, and SHALL NOT give it `person` for that blocker. It SHALL record that blocker in `refine.blocked_by` as `owner/name#<n>`, and a blocker of this repository SHALL stay a bare number in the record.
+
+#### Scenario: An open blocker of another service repository
+- **WHEN** a unit test refines an item whose body names `dan-petty/infra#7` under Dependencies, `dan-petty/infra` is in `service.repos`, and a fake store shows that issue open
+- **THEN** the next step is `blocked`, `refine.blocked_by` holds `dan-petty/infra#7`, and no step is `person`
+
+#### Scenario: An own-repository blocker stays a number
+- **WHEN** the Dependencies section names the open issue `#12` of this repository
+- **THEN** `refine.blocked_by` holds `12`
+
+### Requirement: A recorded cross-repository blocker ends the block when it closes
+A round SHALL keep an item blocked while a recorded `owner/name#<n>` blocker of a `service.repos` repository is open, and SHALL refine the item again after that issue closes. The round SHALL read the state of that blocker from the store of its repository. A recorded reference to a repository outside `service.repos` SHALL hold the item back never and SHALL send no request.
+
+#### Scenario: The recorded cross-repository blocker closes
+- **WHEN** an item waits with `refine.blocked_by` holding `dan-petty/infra#7`, the fake store of `dan-petty/infra` shows that issue open, and then that issue closes
+- **THEN** the round before the close leaves the item waiting with no model call, and the round after the close refines the item again
+
+#### Scenario: A recorded repository outside service.repos
+- **WHEN** `refine.blocked_by` holds `acme/other#9`, and `acme/other` is absent from `service.repos`
+- **THEN** the round counts no blocker, keeps no wait on it, and sends no request to `acme/other`

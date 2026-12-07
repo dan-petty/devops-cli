@@ -30,6 +30,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_P2_PRIORITY,
     CONST_ROADMAP_P3_PRIORITY,
 )
+from devops_cli.roadmap.refine.refine import own_blockers
 from devops_cli.roadmap.stores.comment_registry import (
     CommentJob,
     CommentKind,
@@ -152,7 +153,7 @@ def _build_inverse_graph(
             or rec.number not in items_by_num
         ):
             continue
-        for blocker in store.blocked_by(rec.number):
+        for blocker in own_blockers(store.blocked_by(rec.number, service_repos=())):
             if blocker in items_by_num:
                 blocks[blocker].add(rec.number)
     return blocks

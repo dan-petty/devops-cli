@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import ValidationError as SettingsValidationError
@@ -28,11 +29,15 @@ from devops_cli.roadmap.implement.implement import (
 )
 from devops_cli.roadmap.refine.refine import DependencyGraph
 from devops_cli.roadmap.stores.store import (
+    CloseReason,
     GitHubState,
     ImplementRecordKey,
+    ItemField,
     RefineRecordKey,
     ReviewRecordKey,
     StageRecordKey,
+    install_roadmap_store,
+    reset_roadmap_store,
 )
 from tests.support.call_counts import calls_of
 from tests.support.fakes.github import GitHubApiFake
@@ -131,6 +136,38 @@ def test_an_item_with_an_open_body_dependency_is_left_out(
         issues=f"#{blocker}"
     )
     assert number not in [target.item.number for target in plan.selected]
+
+
+def test_an_item_with_an_open_blocker_of_another_repository_is_left_out(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    api: GitHubApiFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The body names `dan-petty/infra#7` under Dependencies while that issue is open, so the job
+    leaves the item out with the open-issue reason; the round after the close takes it (#6519)."""
+    infra = "dan-petty/infra"
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", f'["{STAGE_REPO}", "{infra}"]')
+    other = InMemoryRoadmapStore(repo=infra)
+    other.seed_visibility(is_private=True)
+    other.seed_issue("The cluster needs the node", fields={ItemField.PRIORITY: "P2-Medium"})
+
+    def fake_store(repo_name: str, **_kwargs: Any) -> Any:
+        assert repo_name == infra
+        return other
+
+    number = seed_staged(store, body=f"## Dependencies\n\n{infra}#1\n")
+    push_staged_branch(stage_repo, number=number)
+    install_roadmap_store(fake_store)
+    try:
+        while_open = _reasons(_plan(store, stage_repo)).get(number)
+        other.as_actor("alice").close_by_hand(1, CloseReason.COMPLETED)
+        after_close = [target.item.number for target in _plan(store, stage_repo).selected]
+    finally:
+        reset_roadmap_store()
+
+    assert while_open == MESSAGES.roadmap.stage_left_dependency.format(issues=f"{infra}#1")
+    assert after_close == [number]
 
 
 def test_a_dependency_cycle_names_the_cycle_in_the_reason(

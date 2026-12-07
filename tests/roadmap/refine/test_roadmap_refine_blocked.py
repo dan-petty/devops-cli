@@ -4,11 +4,10 @@ closes (#1335).
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-if TYPE_CHECKING:
-    from tests.support.fakes.model import ModelFake
 import pytest
 
 from devops_cli.config.constants import (
@@ -23,7 +22,10 @@ from devops_cli.roadmap.refine.refine import (
 )
 from devops_cli.roadmap.stores.store import (
     CloseReason,
+    ItemField,
     RefineRecordKey,
+    install_roadmap_store,
+    reset_roadmap_store,
 )
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_refine import (
@@ -35,6 +37,9 @@ from tests.support.roadmap_refine import (
     require_item,
     seed_item,
 )
+
+if TYPE_CHECKING:
+    from tests.support.fakes.model import ModelFake
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -302,3 +307,72 @@ def test_an_issue_that_the_body_names_by_its_quoted_title_is_a_dependency(
         [(r.next_step, r.blocked_by) for r in plan.refined_items],
         f"### Dependencies\n#{dependency}" in section,
     ) == ([(step, () if closed else (dependency,))], True)
+
+
+# ── A blocker of another `service.repos` repository blocks the item (#6519) ────────────────
+
+INFRA = "dan-petty/infra"
+
+
+@pytest.fixture
+def infra_store(monkeypatch: pytest.MonkeyPatch) -> Iterator[InMemoryRoadmapStore]:
+    """A store of `dan-petty/infra` with the open item `dan-petty/infra#7`, which each store
+    request of the round answers (#6519)."""
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", f'["{REPO}", "{INFRA}"]')
+    other = InMemoryRoadmapStore(repo=INFRA)
+    other.seed_visibility(is_private=True)
+    for _ in range(6):
+        other.seed_issue("Another item of the other repository")
+    other.seed_issue("The cluster needs the node", fields={ItemField.PRIORITY: "P2-Medium"})
+
+    def fake_store(repo_name: str, **_kwargs: Any) -> Any:
+        assert repo_name == INFRA
+        return other
+
+    install_roadmap_store(fake_store)
+    yield other
+    reset_roadmap_store()
+
+
+def test_a_complete_proposal_whose_body_names_an_open_blocker_of_another_repository_is_blocked(
+    git_repo: Path,
+    store: InMemoryRoadmapStore,
+    model_fake: ModelFake,
+    infra_store: InMemoryRoadmapStore,
+) -> None:
+    """The proposal names no dependency and the body names `dan-petty/infra#7` under Dependencies:
+    the next step is `blocked` and not `person`, and the record holds `dan-petty/infra#7`. The
+    round before that issue closes keeps the item waiting with no model call, and the round after
+    it closes refines the item again (#6519)."""
+    number = store.seed_issue(
+        "fix(roadmap): hold the item",
+        body=f"### Dependencies\n\n{INFRA}#7\n",
+        fields={ItemField.STATUS: "New", ItemField.PRIORITY: "P1-High"},
+    )
+    model_fake.answer(READY)
+    plan = refine_round(store, git_repo)
+
+    refined = next(r for r in plan.refined_items if r.item.number == number)
+    item = require_item(store, number)
+    while_open = (
+        refined.next_step,
+        refined.blocked_by,
+        item.job_record.get(RefineRecordKey.NEXT_STEP),
+        item.job_record.get(RefineRecordKey.BLOCKED_BY),
+    )
+    calls = model_fake.call_count
+    waiting = plan_refine(store, repo=REPO, source=git_repo)
+    waiting_calls = model_fake.call_count - calls
+
+    infra_store.as_actor("alice").close_by_hand(7, CloseReason.COMPLETED)
+    model_fake.answer(READY)
+    resumed = plan_refine(store, repo=REPO, source=git_repo)
+
+    assert while_open == ("blocked", (f"{INFRA}#7",), "blocked", f"{INFRA}#7")
+    # The details are the report's text, and the sanitizer shows a path-like token as code.
+    assert refined.step_details == (f"`{INFRA}#7`",)
+    assert (
+        [(w.item.number, w.step, w.details) for w in waiting.waiting_items],
+        waiting_calls,
+        [r.item.number for r in resumed.refined_items],
+    ) == ([(number, "blocked", (f"{INFRA}#7",))], 0, [number])

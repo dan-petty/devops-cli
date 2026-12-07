@@ -94,7 +94,7 @@ from devops_cli.roadmap.body_hash import plan_older_than_text
 from devops_cli.roadmap.claim import claimed_by
 from devops_cli.roadmap.clone_git import branch_authors, git
 from devops_cli.roadmap.commit_title import commit_type, unlisted_type_reason
-from devops_cli.roadmap.dependencies import open_dependency, open_issue_dependencies
+from devops_cli.roadmap.dependencies import BlockerReads, open_dependency, open_issue_dependencies
 from devops_cli.roadmap.plan_read import change_root, files_at, tree_files
 from devops_cli.roadmap.planned import (
     PlannedChanges,
@@ -382,10 +382,19 @@ class _Judge:
         has an open dependency (#6516)."""
         return DependencyGraph.of(self._items)
 
+    @cached_property
+    def _reads(self) -> BlockerReads:
+        """The state of each blocker of another `service.repos` repository, read once for the
+        selection (#6519)."""
+        return BlockerReads()
+
     def _dependency(self, item: Item) -> str | None:
         """An open issue that the Dependencies section of the body names as a blocker `#N` (#2654,
-        #6451) or by its quoted title (#4803), from the shared check (#4009)."""
-        return open_dependency(item, self._store, self._items, graph=lambda: self._graph)
+        #6451), as `owner/name#N` of another `service.repos` repository (#6519), or by its quoted
+        title (#4803), from the shared check (#4009)."""
+        return open_dependency(
+            item, self._store, self._items, graph=lambda: self._graph, reads=self._reads
+        )
 
     def _route(self, item: Item) -> RecordedBranch | _Planned | None:
         """A Staged item keeps its branch while the branch is on `origin`, or while no plan is on
