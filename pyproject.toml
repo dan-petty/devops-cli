@@ -32,6 +32,7 @@ dependencies = [
     "jsonschema==4.26.0",
     "tldextract==5.4.0",
     "pathspec==1.1.1",
+    "identify==2.6.20",
     "python-hcl2==8.2.0",
     "packaging==26.4",
     "platformdirs==4.14.9",

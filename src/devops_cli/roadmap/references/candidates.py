@@ -23,6 +23,8 @@ from enum import StrEnum
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final
 
+from identify import identify
+
 from devops_cli.config.constants import CONST_ROADMAP_ALTERNATIVES_MAINTAINED_DAYS
 from devops_cli.github.repo_ref import is_repository_name
 from devops_cli.roadmap.inventory import project_of
@@ -81,6 +83,8 @@ _GNU_SUFFIXES: Final[tuple[str, ...]] = ("-only", "-or-later")
 _PROSE_SUFFIXES: Final[frozenset[str]] = frozenset(
     {".adoc", ".htm", ".html", ".markdown", ".md", ".mdx", ".rst", ".txt"}
 )
+# The tag of `identify` for a file of plain text, such as `NEWS` or `COPYING`.
+_PLAIN_TEXT_TAG: Final = "plain-text"
 # The segments that a path of a file in a repository does not hold: an empty one, and the two
 # that name a directory and its parent.
 _NO_SEGMENTS: Final[frozenset[str]] = frozenset({"", ".", ".."})
@@ -115,7 +119,18 @@ def _is_code(hit: Hit) -> bool:
         return False
     path = PurePosixPath(hit.path)
     whole = bool(hit.path) and not _NO_SEGMENTS.intersection(hit.path.split("/"))
-    return whole and path.suffix.lower() not in _PROSE_SUFFIXES
+    return whole and not _is_prose(path)
+
+
+def _is_prose(path: PurePosixPath) -> bool:
+    """Whether the file at `path` is prose: it has a prose suffix, or it has no suffix and
+    `identify` reads its name as plain text, as `NEWS`, `README` and `COPYING` (#6588). A name that
+    `identify` does not know, such as `HISTORY` or `configure`, and a name with a suffix, such as
+    `README.c`, are no prose by this test."""
+    suffix = path.suffix.lower()
+    if suffix:
+        return suffix in _PROSE_SUFFIXES
+    return _PLAIN_TEXT_TAG in identify.tags_from_filename(path.name)
 
 
 def hit_gate(hit: Hit, *, own: str, linked: Collection[str]) -> Gate | None:
