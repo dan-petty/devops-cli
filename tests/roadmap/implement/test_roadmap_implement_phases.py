@@ -217,7 +217,10 @@ def test_publish_refuses_an_unknown_key_of_the_outcome_and_shows_no_secret_of_it
     folders = RunFolders(tmp_path / "run")
     _prepare(job_world, folders)
     _agent(folders, ModelScript(say("Stuck.")))
-    _rewrite(folders.out / "outcome.json", lambda outcome: outcome["report"].update({SECRET: 1}))
+    _rewrite(
+        folders.out / "outcome.json",
+        lambda outcome: outcome["report"].update({SECRET: 1}),
+    )
 
     with pytest.raises(PhaseOutputError) as refused:
         _publish(job_world, folders)
@@ -327,7 +330,10 @@ def test_publish_writes_nothing_to_an_open_pull_request_of_a_person(
 
 @pytest.mark.parametrize(
     "plan_subject",
-    ["docs(spec): plan #1 Fixes #4 in the job", "docs(openspec): plan #1 Fixes #4 in the job"],
+    [
+        "docs(spec): plan #1 Fixes #4 in the job",
+        "docs(openspec): plan #1 Fixes #4 in the job",
+    ],
 )
 def test_a_title_with_a_closing_keyword_gives_way_to_the_title_of_the_issue(
     job_world: JobWorld,
@@ -499,7 +505,14 @@ def test_implement_agent_settles_source_conflict_and_stops_on_unsettled(
     (repo.clone / "src").mkdir(parents=True, exist_ok=True)
     (repo.clone / "src/conflict.py").write_text("VALUE = 2\n", encoding="utf-8")
     repo.git("add", "src/conflict.py")
-    repo.git("-c", f"user.name={STAGE_NAME}", "commit", "-q", "-m", "feat: branch conflict file")
+    repo.git(
+        "-c",
+        f"user.name={STAGE_NAME}",
+        "commit",
+        "-q",
+        "-m",
+        "feat: branch conflict file",
+    )
     repo.git("push", "-q", "origin", BRANCH)
     repo.git("switch", "-q", "main")
     adv_dir = tmp_path / "adv"
@@ -590,3 +603,121 @@ def test_prepare_implement_writes_data_gitignore_in_clone_scratch(
 
     gitignore = _clone(folders) / ".data" / ".gitignore"
     assert gitignore.read_text(encoding="utf-8") == "# Automatically created by devops-cli.\n*\n"
+
+
+def test_task_includes_revise_line_only_when_plan_older(tmp_path: Path) -> None:
+    """`_task` prepends the plan-revision instruction only when `plan_older` is true (#8959)."""
+    change = tmp_path / "openspec" / "changes" / "1-sample"
+    change.mkdir(parents=True)
+    common = {
+        "repo": STAGE_REPO,
+        "checkout": str(tmp_path),
+        "base": "0" * 40,
+        "onto": "0" * 40,
+        "default": "main",
+        "item": 1,
+        "title": "fix(roadmap): sample",
+        "body": "Body",
+    }
+    unmarked = phases.AgentInput.model_validate(common)
+    marked = phases.AgentInput.model_validate({**common, "plan_older": True})
+
+    unmarked_task = phases._task(unmarked, ())
+    marked_task = phases._task(marked, ())
+
+    assert getattr(marked, "plan_older", False) is True
+    assert "item text changed after the plan" in marked_task.lower()
+    assert "update the change folder" in marked_task.lower()
+    assert "item text changed after the plan" not in unmarked_task.lower()
+
+
+def test_marked_run_title_uses_what_changes_ahead_of_recorded_plan_summary(
+    planned_world: JobWorld,
+) -> None:
+    """For a marked run whose revised proposal has `## What Changes` and no `## Summary`,
+    the PR title uses `## What Changes` instead of the stale `implement.plan_summary` (#8959)."""
+    from devops_cli.roadmap.stores.store import StageRecordKey
+
+    item = planned_world.store.item(1)
+    assert item is not None
+    planned_world.store.set_marks(
+        item,
+        {
+            StageRecordKey.TEXT_HASH: "stale-hash",
+            ImplementRecordKey.PLAN_SUMMARY: "keep rejected design summary",
+        },
+    )
+
+    def deliver_revised_without_summary() -> None:
+        planned_world.delivery()()
+        (proposal,) = run_clone().glob("openspec/changes/archive/*/proposal.md")
+        proposal.write_text(
+            "# Proposal: #1\n\n## Why\n\nKeep it clean.\n\n"
+            "## What Changes\n\n- use the revised change summary\n",
+            encoding="utf-8",
+        )
+        git(run_clone(), "commit", "-q", "-am", "docs: revise proposal")
+
+    applied = planned_world.run(
+        ModelScript(say("Done."), effects={1: deliver_revised_without_summary})
+    )
+
+    assert applied.drafted == (1,)
+    opened = planned_world.sent("POST", "pulls")
+    assert len(opened) == 1
+    assert opened[0]["title"] == "fix(roadmap): use the revised change summary"
+
+
+def test_marked_run_publish_records_stage_text_hash_for_review(
+    job_world: JobWorld,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Publishing a marked run records `stage.text_hash` of the text it read so `review_facts`
+    sees `text_changed=False` for that body and `text_changed=True` after another edit (#8959)."""
+    from devops_cli.github.check_verdict import CheckVerdictSummary
+    from devops_cli.github.client import PullStatus
+    from devops_cli.roadmap.body_hash import body_hashes
+    from devops_cli.roadmap.steps import review_facts
+    from devops_cli.roadmap.stores.store import StageRecordKey
+
+    item = job_world.store.item(1)
+    assert item is not None
+    expected_hash = body_hashes(item.body)[0]
+    job_world.store.set_marks(item, {StageRecordKey.TEXT_HASH: "stale-hash"})
+
+    applied = job_world.run(job_world.delivers())
+    assert applied.drafted == (1,)
+    refreshed = job_world.store.item(1)
+    assert refreshed is not None
+    assert refreshed.job_record.get(StageRecordKey.TEXT_HASH) == expected_hash
+
+    monkeypatch.setattr(review_facts, "read_check_runs", lambda *_a, **_k: CheckVerdictSummary())
+    monkeypatch.setattr(
+        review_facts,
+        "_read_graph",
+        lambda *_a, **_k: review_facts._Graph((), False, (), None),
+    )
+    job_world.api.route(
+        "GET",
+        f"/repos/{STAGE_REPO}/compare/main...headsha?per_page=1",
+        github_json({"merge_base_commit": {"sha": "basesha"}, "files": []}),
+    )
+    pull_status = PullStatus(
+        number=PULL,
+        state="open",
+        is_draft=True,
+        merged=False,
+        title="fix(roadmap): the job drops a comment",
+        base_ref="main",
+        head_ref=BRANCH,
+        head_sha="headsha",
+    )
+
+    same_facts = review_facts.read_facts(job_world.store, STAGE_REPO, PULL, pull_status, refreshed)
+    assert same_facts.text_changed is False
+
+    job_world.store.as_actor("alice").write_issue_body(1, refreshed.body + "\nEdited again.")
+    edited = job_world.store.item(1)
+    assert edited is not None
+    edited_facts = review_facts.read_facts(job_world.store, STAGE_REPO, PULL, pull_status, edited)
+    assert edited_facts.text_changed is True

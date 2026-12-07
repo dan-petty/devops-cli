@@ -790,3 +790,21 @@ def test_explain_names_the_new_comment_of_a_ready_item(job_world: JobWorld) -> N
 
     assert explained.refine.takes is True
     assert "comment" in refine_line.lower()
+
+
+def test_explain_names_text_change_for_marked_implement_item(job_world: JobWorld) -> None:
+    """`devops roadmap explain` notes when `stage.text_hash` is older than the item text (#8959)."""
+    item = job_world.store.item(job_world.number)
+    assert item is not None
+    job_world.store.set_marks(item, {StageRecordKey.TEXT_HASH: "stale-hash"})
+
+    explained = _explain(job_world, job_world.number)
+    implement_line = next(
+        line
+        for line in render_explanation(explained).splitlines()
+        if line.startswith("Implement job:")
+    )
+
+    assert explained.implement.takes is True
+    assert "text" in explained.implement.reason.lower()
+    assert "text" in implement_line.lower()

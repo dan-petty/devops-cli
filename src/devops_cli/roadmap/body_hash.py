@@ -51,7 +51,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_REFINE_END_MARKER,
     CONST_ROADMAP_REFINE_START_MARKER,
 )
-from devops_cli.roadmap.stores.store import Item, RefineRecordKey
+from devops_cli.roadmap.stores.store import Item, RefineRecordKey, ReviewRecordKey, StageRecordKey
 
 # The start and the end marker of the block of each job that writes a block in the body.
 _JOB_BLOCKS: Final[tuple[tuple[str, str], ...]] = (
@@ -455,6 +455,18 @@ def is_unchanged(item: Item, body: str) -> bool:
         item.job_record.get(RefineRecordKey.SECTION_HASH),
     )
     return body_hashes(body) == recorded
+
+
+def plan_older_than_text(item: Item) -> bool:
+    """Whether `stage.text_hash` differs from the item body outside its refine block and
+    `review.text` does not equal the current hash (#6024, #8959)."""
+    recorded = item.job_record.get(StageRecordKey.TEXT_HASH)
+    if not recorded:
+        return False
+    text = body_hashes(item.body)[0]
+    if recorded == text:
+        return False
+    return item.job_record.get(ReviewRecordKey.TEXT) != text
 
 
 # An issue number in text: not part of a word, a path or the reference of another repository, which

@@ -194,6 +194,10 @@ def _implement_verdict(
         planned=reads.planned,
     )
     verdict = _verdict(item.number, plan.left_out, plan.beyond, limit)
+    if verdict.takes:
+        target = next((t for t in plan.selected if t.item.number == item.number), None)
+        if target is not None and target.plan_older:
+            verdict = JobVerdict(True, MESSAGES.roadmap.implement_explain_plan_older)
     return verdict, _implement_effort_line(plan, item, efforts, filters)
 
 

@@ -3464,6 +3464,10 @@ class RoadmapMessages:
         "Implement the OpenSpec change `{change}` of issue #{number} of {repo}. The default "
         "branch is `origin/{default}`."
     )
+    agent_task_revise_plan: str = (
+        "The item text changed after the plan. First update the change folder to match the current "
+        "item text. Then implement it. Say in your final message what the update changed."
+    )
     agent_task_archived: str = (
         "The OpenSpec change of issue #{number} of {repo} is archived on this branch. Finish what "
         "remains of the work of the issue. The default branch is `origin/{default}`."
@@ -3554,12 +3558,16 @@ class RoadmapMessages:
     implement_job_heading_ready: str = "## To implement"
     implement_job_heading_left: str = "## Left out"
     implement_job_ready_line: str = (
-        "- #{number} {title}: branch `{branch}`, pull request #{pull}{retry}"
+        "- #{number} {title}: branch `{branch}`, pull request #{pull}{retry}{revise}"
     )
     implement_job_planned_line: str = (
-        "- #{number} {title}: Planned, new branch `{branch}` and a new pull request{retry}"
+        "- #{number} {title}: Planned, new branch `{branch}` and a new pull request{retry}{revise}"
     )
     implement_job_retry_note: str = " (a retry: the stop on record is cleared first)"
+    implement_job_revise_note: str = " (plan older than item text: revises change)"
+    implement_explain_plan_older: str = (
+        "The item text changed after the plan; the run revises the change folder first."
+    )
     implement_job_effort_pass: str = "Effort pass: {effort}."
     implement_job_effort_fallback: str = "This run uses the fallback pass."
     implement_job_effort_later: str = (

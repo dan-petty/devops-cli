@@ -36,7 +36,7 @@ from devops_cli.github.check_verdict import CheckVerdictSummary, read_check_runs
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
-from devops_cli.roadmap.body_hash import body_hashes
+from devops_cli.roadmap.body_hash import plan_older_than_text
 from devops_cli.roadmap.implement.implement_pull import Answer, ChangeFacts, Draft, DraftKind
 from devops_cli.roadmap.pr_verdict import PullKind, pull_kind
 from devops_cli.roadmap.stage.plan_state import plan_comment_of
@@ -47,7 +47,6 @@ from devops_cli.roadmap.stores.store import (
     GitHubState,
     ImplementRecordKey,
     Item,
-    ReviewRecordKey,
     RoadmapStore,
     StageRecordKey,
 )
@@ -469,10 +468,6 @@ def read_facts(
     files = tuple(changed.filename for changed in compared.files)
     graph = _read_graph(client, ref, pull, status.base_ref, compared.merge_base, set(files))
     folder = _change_folder(files, item.number)
-    recorded = item.job_record.get(StageRecordKey.TEXT_HASH)
-    text = body_hashes(item.body)[0]
-    # An Issue changed verdict answered this text already, so the updated work is judged (#6024).
-    answered = item.job_record.get(ReviewRecordKey.TEXT) == text
     return ReviewFacts(
         pull=pull,
         kind=kind,
@@ -483,7 +478,7 @@ def read_facts(
         mergeable_state=status.mergeable_state,
         checks=checks,
         item_open=item.state is GitHubState.OPEN,
-        text_changed=bool(recorded) and recorded != text and not answered,
+        text_changed=plan_older_than_text(item),
         own_plan=record_number(item, StageRecordKey.PR),
         files=files,
         folder=folder[0],
