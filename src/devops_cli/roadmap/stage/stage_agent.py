@@ -35,6 +35,7 @@ from pydantic_ai_harness.require_verification import (
     RequireVerification,
 )
 
+from devops_cli.ai.client.factory import spend_capability
 from devops_cli.exceptions import RoadmapTimeBudgetError
 from devops_cli.lang import MESSAGES
 from devops_cli.output import print_muted
@@ -113,6 +114,7 @@ def build_stage_agent(
                 exempt_paths=(),
             ),
             _hooks(log, deadline),
+            spend_capability("agent_run", "stage"),
         ],
     )
 

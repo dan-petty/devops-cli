@@ -196,7 +196,7 @@ def task_model_for_item(
         _TRIAL_ITEM.reset(token)
 
 
-def _spend_capability(request_type: str, stage: str | None) -> Any:
+def spend_capability(request_type: str, stage: str | None) -> Any:
     """The pydantic-ai hooks that write one spend record for each model request. The before hook
     keeps the monotonic start time of the request in a context variable, and the after hook
     writes the seconds since then (#4504). A request that raises runs no after hook, so it writes
@@ -332,7 +332,7 @@ def build_agent(
 
             model = resolve_pydantic_ai_model(model, settings=settings)
 
-    all_capabilities = [_spend_capability(request_type, stage), *(capabilities or ())]
+    all_capabilities = [spend_capability(request_type, stage), *(capabilities or ())]
 
     agent_kwargs: dict[str, Any] = {
         "output_type": output_type,
