@@ -1,0 +1,59 @@
+# What a Workflow of the roadmap Service may be (#6592). Kubernetes RBAC cannot limit `create` on
+# `workflows` to a name or to a spec, so the Role `roadmap-service-jobs` alone would let the Service
+# make a Workflow with its own templates, a pod patch, any volume or any ServiceAccount of the
+# namespace. This policy admits a Workflow of the Service only when its `spec` holds a
+# `workflowTemplateRef` with a `name` that starts with `roadmap-` and no other key, and optionally
+# `arguments`, and no other key of the `spec`. It lists the keys that it allows and does not deny
+# some keys, so a new Argo field or `podSpecPatch`, `volumes` and `serviceAccountName` stay out.
+# The count of keys of `workflowTemplateRef` also refuses `clusterScope`. The controller setting
+# `templateReferencing: Strict` applies to every submitter (ADR 0052). It matches no other user:
+# the CronWorkflows, Argo CD and persons are never evaluated. It uses only standard CEL, so any CEL
+# runner can evaluate the same expressions.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: roadmap-service-workflows
+  labels:
+    app.kubernetes.io/name: roadmap-service
+    app.kubernetes.io/part-of: devops-cli-stack
+  annotations:
+    # Argo CD applies the policy and its binding before the Role gives the Service the verb.
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  # The policy runs in the API server, not behind a webhook, so no outage can block a request.
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["argoproj.io"]
+        apiVersions: ["v1alpha1"]
+        operations: ["CREATE"]
+        resources: ["workflows"]
+  matchConditions:
+    - name: made-by-the-roadmap-service
+      expression: request.userInfo.username == "system:serviceaccount:devops:roadmap-service"
+  validations:
+    - expression: >-
+        has(object.spec.workflowTemplateRef) && has(object.spec.workflowTemplateRef.name) &&
+        object.spec.workflowTemplateRef.name.startsWith("roadmap-") &&
+        size(object.spec.workflowTemplateRef) == 1 &&
+        size(object.spec) == (has(object.spec.arguments) ? 2 : 1)
+      message: A Workflow of the roadmap Service must run a WorkflowTemplate whose name starts with roadmap-, and its spec may hold only workflowTemplateRef with a name, and arguments.
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: roadmap-service-workflows
+  labels:
+    app.kubernetes.io/name: roadmap-service
+    app.kubernetes.io/part-of: devops-cli-stack
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  policyName: roadmap-service-workflows
+  # `Audit` writes each refusal to the audit log of the API server.
+  validationActions: ["Deny", "Audit"]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: devops
