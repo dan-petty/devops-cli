@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.311.0](https://github.com/dan-petty/devops-cli/compare/v0.310.1...v0.311.0) (2026-12-07)
+
+
+### Features
+
+* **adr:** refuse two records with one number ([#8939](https://github.com/dan-petty/devops-cli/issues/8939)) ([#9024](https://github.com/dan-petty/devops-cli/issues/9024)) ([4cbb6aa](https://github.com/dan-petty/devops-cli/commit/4cbb6aaa5802d56dbb9cbbb043ba733b0e85bd59))
+
+
+### Bug Fixes
+
+* **monitoring:** show metric name in prometheus query output ([#8940](https://github.com/dan-petty/devops-cli/issues/8940)) ([#9022](https://github.com/dan-petty/devops-cli/issues/9022)) ([5e2f8c3](https://github.com/dan-petty/devops-cli/commit/5e2f8c3cd992e678cf87aa313dd2b57eb2a12fec))
+* **roadmap:** free items held by idle claims or closed PRs ([#8937](https://github.com/dan-petty/devops-cli/issues/8937)) ([#9025](https://github.com/dan-petty/devops-cli/issues/9025)) ([6f11dfc](https://github.com/dan-petty/devops-cli/commit/6f11dfce71a0c4e207a149a1ed7f38cab73d871f))
+* **roadmap:** job grade reads first_pass from each line ([#8945](https://github.com/dan-petty/devops-cli/issues/8945)) ([#9020](https://github.com/dan-petty/devops-cli/issues/9020)) ([95f1f5d](https://github.com/dan-petty/devops-cli/commit/95f1f5d624080c8f14ba149b950845cf1cc58b96))
+* **roadmap:** name line and label when stage refuses a secret ([#8947](https://github.com/dan-petty/devops-cli/issues/8947)) ([#9019](https://github.com/dan-petty/devops-cli/issues/9019)) ([d9697ce](https://github.com/dan-petty/devops-cli/commit/d9697ce6eb984fd7da78bcf672e671bc4f409451))
+
 ## [0.310.1](https://github.com/dan-petty/devops-cli/compare/v0.310.0...v0.310.1) (2026-12-07)
 
 
