@@ -22,12 +22,15 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_REFINE_START_MARKER,
     CONST_ROADMAP_STATUS_READY,
 )
+from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.body_hash import body_hashes, extract_section_and_outside, hash_text
 from devops_cli.roadmap.owner_question import frame_hash
 from devops_cli.roadmap.refine.refine import (
+    NextStep,
     RefinementProposal,
     apply_refine,
     plan_refine,
+    refine_left_out,
     select_candidates,
 )
 from devops_cli.roadmap.stores.store import (
@@ -380,3 +383,35 @@ def test_editing_one_settled_items_body_selects_only_it_with_one_body_read_and_o
         len(sent) - requests_before,
         store.job_writes() == writes_before,
     ) == ([second], [(first, "split"), (third, "split")], [second], 1, True)
+
+
+def test_select_candidates_leaves_out_human_and_agent_claims_and_keeps_service(
+    store: InMemoryRoadmapStore,
+) -> None:
+    """`select_candidates`, `--item`, and `refine_left_out` leave out items claimed by a person or
+    an agent, while `owner/service` remains selectable (#8961)."""
+    human = seed_item(store, "New", "P1-High", labels=("owner/human",))
+    agent = seed_item(store, "New", "P1-High", labels=("owner/agent",))
+    service = seed_item(store, "New", "P2-Medium", labels=("owner/service",))
+
+    selected, waiting = select_candidates(store)
+    waiting_map = {w.item.number: (w.step, w.details) for w in waiting}
+
+    assert [it.number for it in selected] == [service]
+    assert waiting_map[human] == (
+        NextStep.NONE,
+        (MESSAGES.roadmap.item_left_claimed.format(owner="human"),),
+    )
+    assert waiting_map[agent] == (
+        NextStep.NONE,
+        (MESSAGES.roadmap.item_left_claimed.format(owner="agent"),),
+    )
+
+    one_selected, one_waiting = select_candidates(store, item_number=human)
+    assert one_selected == []
+    assert [(w.item.number, w.step, w.details) for w in one_waiting] == [
+        (human, NextStep.NONE, (MESSAGES.roadmap.item_left_claimed.format(owner="human"),))
+    ]
+    assert refine_left_out(store, require_item(store, human)) == (
+        MESSAGES.roadmap.item_left_claimed.format(owner="human")
+    )

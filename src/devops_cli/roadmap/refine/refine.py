@@ -245,6 +245,7 @@ from devops_cli.roadmap.body_hash import (
     hash_text,
     is_unchanged,
 )
+from devops_cli.roadmap.claim import claimed_by
 from devops_cli.roadmap.commit_title import commit_type, corrected_title, unlisted_type_reason
 from devops_cli.roadmap.failure import FailureClass, StepName, failure_class_of, retry_after
 from devops_cli.roadmap.intake.intake import (
@@ -3082,9 +3083,9 @@ def _priority_rank(priority: str | None) -> int:
 def _select_single_candidate(
     store: RoadmapStore, item_number: int
 ) -> tuple[list[Item], list[WaitingItem]]:
-    """The item `--item` names: refined whenever it is open, New or Ready, since a person asked
-    for it, however little changed since its last round (#1758). An item whose title type is not
-    listed waits (#4508): the stage job could not take it."""
+    """The item `--item` names: refined whenever it is open, New or Ready, free of another owner
+    (`owner/agent` or `owner/human`), not a tracker, and of a listed title type (#1758, #4508,
+    #8961). A person who wants refine on a claimed item releases the claim first."""
     item = store.item(item_number)
     if item is None:
         return [], []
@@ -3094,6 +3095,10 @@ def _select_single_candidate(
     if item.status in CONST_ROADMAP_REFINE_HELD_STATUSES:
         held = texts.refine_held_status.format(status=item.status)
         return [], [WaitingItem(item, NextStep.NONE, (held,))]
+    if (owner := claimed_by(item)) is not None:
+        return [], [
+            WaitingItem(item, NextStep.NONE, (texts.item_left_claimed.format(owner=owner),))
+        ]
     if item.is_tracker:
         return [], [WaitingItem(item, NextStep.NONE, (texts.refine_left_tracker,))]
     title_wait = _title_type_wait(item)
@@ -4153,11 +4158,18 @@ class _Selection:
         return {it.number for it in self._get_open_items()}
 
     def consider(self, item: Item) -> None:
-        """Take `item` unless it is a tracker (#3703), an account that the jobs do not trust opened
-        it (#2478), its title type is not listed (#4508), its model call failed less than the wait
-        of the failure class ago (#4061), its wait is not over, or refine wrote its cap of comments
-        on it in the last 24 hours (#2475). A section that does not hash as `refine.section_hash`
-        is input for the round (#8478)."""
+        """Take `item` unless another owner claims it (#8961), it is a tracker (#3703), an
+        account that the jobs do not trust opened it (#2478), its title type is not listed
+        (#4508), its model call failed less than the wait of the failure class ago (#4061), its
+        wait is not over, or refine wrote its cap of comments on it in the last 24 hours (#2475).
+        A section that does not hash as `refine.section_hash` is input for the round (#8478)."""
+        if (owner := claimed_by(item)) is not None:
+            self.waiting.append(
+                WaitingItem(
+                    item, NextStep.NONE, (MESSAGES.roadmap.item_left_claimed.format(owner=owner),)
+                )
+            )
+            return
         if item.is_tracker:
             self.waiting.append(
                 WaitingItem(item, NextStep.NONE, (MESSAGES.roadmap.refine_left_tracker,))

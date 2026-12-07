@@ -22,7 +22,6 @@ from typing import TYPE_CHECKING, Final
 
 from devops_cli.config.constants import (
     CONST_ROADMAP_CRITICAL_PRIORITY,
-    CONST_ROADMAP_OWNER_AGENT,
     CONST_ROADMAP_P0_PRIORITY,
     CONST_ROADMAP_P1_PRIORITY,
     CONST_ROADMAP_P2_PRIORITY,
@@ -35,6 +34,7 @@ from devops_cli.core.repo import find_repo_root
 from devops_cli.dry_run import PlannedRequest
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.body_hash import extract_section_and_outside
+from devops_cli.roadmap.claim import claimed_by
 from devops_cli.roadmap.consolidate_apply import CONSOLIDATE_SECTION_START
 from devops_cli.roadmap.refine.refine import body_questions
 from devops_cli.roadmap.request_plan import resolve_requests
@@ -389,7 +389,7 @@ def _is_eligible_item(item: Item, comments: Sequence[IssueComment], now: datetim
         return False
     if item.status in {CONST_ROADMAP_STATUS_BLOCKED, CONST_ROADMAP_STATUS_IN_PROGRESS}:
         return False
-    if item.owner == CONST_ROADMAP_OWNER_AGENT or "owner/agent" in item.labels:
+    if claimed_by(item) is not None:
         return False
     if not is_trusted(item) or item.is_tracker:
         return False

@@ -431,6 +431,25 @@ def test_an_item_whose_text_changed_is_checked_again_and_the_jobs_own_text_chang
     ) == ([edited], [own])
 
 
+def test_select_items_leaves_out_human_and_agent_claims_but_keeps_service(
+    store: InMemoryRoadmapStore,
+) -> None:
+    """`alternatives.select_items` skips items claimed by `owner/human` or `owner/agent` while
+    keeping `owner/service` (#8961)."""
+    human = _item(store, "Human claimed")
+    agent = _item(store, "Agent claimed")
+    service = _item(store, "Service claimed")
+    store.add_label(human, "owner/human")
+    store.add_label(agent, "owner/agent")
+    store.add_label(service, "owner/service")
+
+    selection = select_items(
+        store, item_number=None, limit=5, recheck_days=30, retry_days=3, now=NOW
+    )
+
+    assert [item.number for item in selection.selected] == [service]
+
+
 def test_started_blocked_closed_and_untrusted_items_are_left_out(
     store: InMemoryRoadmapStore,
 ) -> None:

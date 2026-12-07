@@ -23,6 +23,7 @@ from devops_cli.roadmap.resolve import (
     OWNER_ONLY_CLASSES,
     OwnerOnlyClass,
     QuestionClass,
+    _is_eligible_item,
     classify_question,
     extract_questions,
     read_owner_decisions,
@@ -254,6 +255,30 @@ def test_selection_filters_skip_all_excluded_items() -> None:
     selected = select_resolve_candidates(store, now=NOW)
 
     assert {item.number for item in selected} == {eligible_a.number, eligible_b.number}
+
+
+def test_is_eligible_item_skips_human_and_agent_claims_and_keeps_service() -> None:
+    """`resolve._is_eligible_item` returns False for `owner/human` and `owner/agent` claims and
+    True for free or `owner/service` items (#8961)."""
+    store = InMemoryRoadmapStore(clock=lambda: NOW - timedelta(days=5))
+    marks = {RefineRecordKey.NEXT_STEP: "person"}
+    body = "### Key questions\n\n- Which timeout applies?\n"
+
+    free = _seed_trusted_item(store, "fix(a): free", body=body, marks=marks)
+    service = _seed_trusted_item(
+        store, "fix(a): service", body=body, labels=("status/new", "owner/service"), marks=marks
+    )
+    human = _seed_trusted_item(
+        store, "fix(a): human", body=body, labels=("status/new", "owner/human"), marks=marks
+    )
+    agent = _seed_trusted_item(
+        store, "fix(a): agent", body=body, labels=("status/new", "owner/agent"), marks=marks
+    )
+
+    assert _is_eligible_item(free, (), NOW) is True
+    assert _is_eligible_item(service, (), NOW) is True
+    assert _is_eligible_item(human, (), NOW) is False
+    assert _is_eligible_item(agent, (), NOW) is False
 
 
 def test_selection_orders_by_priority_then_blocked_count_then_wait_age() -> None:

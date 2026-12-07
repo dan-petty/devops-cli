@@ -168,6 +168,7 @@ from devops_cli.roadmap.brain_digest import (
     read_digest,
 )
 from devops_cli.roadmap.brain_index import BrainIndex
+from devops_cli.roadmap.claim import claimed_by
 from devops_cli.roadmap.commit_title import commit_type
 from devops_cli.roadmap.decision_point import Mode, ResolverChain, chain_of
 from devops_cli.roadmap.decision_step import Band
@@ -873,6 +874,7 @@ def _is_eligible(item: Item) -> bool:
     return (
         item.state is GitHubState.OPEN
         and item.status in {CONST_ROADMAP_STATUS_NEW, CONST_ROADMAP_STATUS_READY}
+        and claimed_by(item) is None
         and is_trusted(item)
         and not item.is_tracker
         and not is_brain_tracker_issue(item)

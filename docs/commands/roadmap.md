@@ -432,7 +432,7 @@ devops roadmap return [OPTIONS] <item>
 
 ## `devops roadmap claim`
 
-**Claim an item for an agent or a person with the label owner/agent or owner/human. An item has one owner. A person can take an item from the Service, and an agent can take one when it has no open pull request, branch, or passed publish job. The jobs stage and implement take no item that an agent or a person claimed.**
+**Claim an item for an agent or a person with the label owner/agent or owner/human. An item has one owner. A person can take an item from the Service, and an agent can take one when it has no open pull request, branch, or passed publish job. The Service takes no item that an agent or a person claimed.**
 
 ```bash
 devops roadmap claim [OPTIONS] <item>
