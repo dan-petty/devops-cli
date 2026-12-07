@@ -49,21 +49,29 @@ The categorical colors of each theme SHALL be 12 or more apart (CIEDE2000) under
 - **THEN** each returned `Theme` matches the corresponding token palette
 
 ### Requirement: Hosted service UI token stylesheets
-`make design-tokens` SHALL build light (`:root`), explicit dark (`:root`), and system-following (`@media (prefers-color-scheme: dark)` over light `:root`) stylesheets for `argocd` and `gitea` under `src/devops_cli/design/hosted/` using Style Dictionary configs in `design/sd/hosted/` and token-only maps in `src/devops_cli/design/css/hosted/`. `devops_cli.design.hosted_css(service, mode="auto")` SHALL return the bundled CSS for `"argocd"` or `"gitea"` and `"light"`, `"dark"`, or `"auto"`.
+`make design-tokens` SHALL build light (`:root`), dark (`:root`), and auto (`@media`) bundles for `argocd`, one override bundle for `gitea` scoped to `gitea-light`, `gitea-dark`, and `gitea-auto`, and one `:root`/`html.dark` bundle for `homepage`, under `src/devops_cli/design/hosted/`. `devops_cli.design.hosted_css(service, mode="auto")` SHALL return the bundle (`"light"`, `"dark"`, `"auto"` for `argocd`; `"auto"` only for `gitea` and `homepage`, raising `ValidationError` otherwise).
 
 #### Scenario: Bundled stylesheets include token layers and service maps
-- **WHEN** a caller calls `hosted_css("argocd", "auto")` and `hosted_css("gitea", "auto")`
-- **THEN** each returned stylesheet contains the base and light `:root` token variables, the `@media (prefers-color-scheme: dark)` dark token overrides, and the service variable map
+- **WHEN** a caller calls `hosted_css("argocd", "auto")`, `hosted_css("gitea", "auto")`, and `hosted_css("homepage", "auto")`
+- **THEN** `argocd` contains base/light `:root` tokens, `@media (prefers-color-scheme: dark)` overrides, and its map; `gitea` contains base tokens, light/dark/auto `html[data-theme=...]` token rules, and its scoped map with no `@import` or `--is-dark-theme`; and `homepage` contains base/light `:root` tokens, `html.dark` tokens, and its map
 
 #### Scenario: Standalone light and dark stylesheets are built
 - **WHEN** `make design-tokens` runs
-- **THEN** `src/devops_cli/design/hosted/` contains matching `-light.css`, `-dark.css`, and `.css` stylesheets for `argocd` and `gitea`, with `--is-dark-theme: true` set for dark Gitea themes
+- **THEN** `src/devops_cli/design/hosted/` contains `-light.css`, `-dark.css`, and `.css` for `argocd`, only `gitea.css` for `gitea` (no `gitea-light.css` or `gitea-dark.css`), and only `homepage.css` for `homepage`
+
+#### Scenario: Homepage rejects non-auto theme modes
+- **WHEN** a caller invokes `hosted_css("homepage", "light")` or `hosted_css("homepage", "dark")`
+- **THEN** `hosted_css` raises `ValidationError`
+
+#### Scenario: Gitea rejects non-auto theme modes
+- **WHEN** a caller invokes `hosted_css("gitea", "light")` or `hosted_css("gitea", "dark")`
+- **THEN** `hosted_css` raises `ValidationError`
 
 ### Requirement: Contrast and token-only maps for hosted service UIs
 Every hand-written hosted UI map in `src/devops_cli/design/css/hosted/` MUST read only CSS custom properties (`var(--...)`) with zero color literals (`css-color-literal`). Every mapped text, muted-text, link, and status foreground/background pair declared by those maps SHALL achieve WCAG 2.2 AA contrast (>= 4.5:1) and border/focus pairs >= 3.0:1 in both `light` and `dark` themes.
 
 #### Scenario: Hosted UI color pairs pass contrast in both themes
-- **WHEN** `tests/design/test_contrast.py` checks every mapped foreground/background pair parsed from `src/devops_cli/design/css/hosted/argocd.css` and `gitea.css`
+- **WHEN** `tests/design/test_contrast.py` checks every mapped foreground/background pair parsed from `src/devops_cli/design/css/hosted/argocd.css`, `gitea.css`, and `homepage.css`
 - **THEN** every pair passes WCAG 2.2 AA in both `light` and `dark` themes with zero failures
 
 #### Scenario: Hosted UI CSS maps contain no color literals

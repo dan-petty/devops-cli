@@ -3,7 +3,7 @@
  */
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  html[data-theme="gitea-auto"] {
     --color-bg: #151514; /** Page and chart background. */
     --color-surface: #1f1f1d; /** Code blocks, callouts, table header band. */
     --color-border: #3b3b37; /** Decorative rules and gridlines only (no 3:1 need). */

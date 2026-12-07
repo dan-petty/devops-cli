@@ -2,7 +2,7 @@
  * Do not edit directly, this file was auto-generated.
  */
 
-:root {
+html[data-theme="gitea-light"], html[data-theme="gitea-auto"] {
   --color-bg: #ffffff; /** Page and chart background. */
   --color-surface: #f6f6f3; /** Code blocks, callouts, table header band. */
   --color-border: #dcdcd6; /** Decorative rules and gridlines only (no 3:1 need). */

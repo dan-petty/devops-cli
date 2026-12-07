@@ -1,6 +1,0 @@
-/* Gitea explicit dark theme indicator (#5186). */
-
-:root {
-  color-scheme: dark;
-  --is-dark-theme: true;
-}
