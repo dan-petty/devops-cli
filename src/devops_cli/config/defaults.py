@@ -502,7 +502,6 @@ DEFAULT_CRITERIA_EXECUTION_TIMEOUT_SECONDS: Final[float] = 5.0
 DEFAULT_CRITERIA_MAX_OUTPUT_BYTES: Final[int] = 4096
 DEFAULT_HOST_SANDBOX_BINARY: Final[str] = "/usr/bin/bwrap"
 DEFAULT_PRE_ANALYSIS_WORKERS: int = 4
-DEFAULT_REVIEW_CONCURRENCY: int = 4
 DEFAULT_GATEWAY_REVIEW_SLOTS: dict[str, int] = {
     "http://ollama-48gib-fast.ollama.svc.cluster.local:11434": 1,
     "http://ollama-64gib-standard.ollama.svc.cluster.local:11434": 1,
@@ -511,8 +510,6 @@ DEFAULT_GATEWAY_REVIEW_CONCURRENCY: int = sum(DEFAULT_GATEWAY_REVIEW_SLOTS.value
 # The longest a gateway chat request waits for one of those slots, as long as an Ollama lease.
 DEFAULT_GATEWAY_SLOT_TIMEOUT_SECONDS: float = 900.0
 DEFAULT_REVIEW_MAX_CONCURRENCY: int = 32
-DEFAULT_REVIEW_RATE_LIMIT: float = 10.0
-DEFAULT_REVIEW_RATE_CAPACITY: float = 10.0
 DEFAULT_BANDIT_SEVERITY: str = "medium"
 # How many of the last runs of the test job the job-time premise of the stage job covers (#2699).
 # The issue #3050 states the mean over 20 runs of `main`.

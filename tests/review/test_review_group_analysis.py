@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sys
+import threading
 from pathlib import Path
 from typing import Any, Final
 
@@ -46,9 +48,11 @@ from devops_cli.review.finding import Finding
 from devops_cli.review.score import score_sessions
 from devops_cli.review.session import ReviewSession, ReviewSessionStore
 from devops_cli.review.state import FindingState
+from devops_cli.telemetry import trace_span
 from tests.support.fakes.git import GitFake
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.model import ModelAnswer, ModelFake
+from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import ProcessAnswer, ProcessCall
 from tests.support.fakes.scanners import ScannerFake
 from tests.support.fakes.tool_executor import ToolAnswer
@@ -590,7 +594,7 @@ def test_dispatch_runs_one_job_per_group_via_pool_capped_at_slots_and_records_sa
     tmp_path: Path,
     model_fake: ModelFake,
 ) -> None:
-    """Dispatch uses ReviewWorkerPool capped at DEFAULT_GATEWAY_REVIEW_CONCURRENCY and records sampling."""
+    """Dispatch uses ContextPropagatingThreadPoolExecutor capped at DEFAULT_GATEWAY_REVIEW_CONCURRENCY and records sampling."""
     from devops_cli.review.analysis import EnvironmentFacts, run_group_analysis
 
     source = "def a():\n    return 1\n\ndef b():\n    return 2\n"
@@ -2252,3 +2256,129 @@ def test_group_analysis_two_run_cache_and_no_cache(web: WebFake, tmp_path: Path)
         analysis_3["replayed"],
         analysis_3["failed"],
     ) == (2, 1, 0, 1, 0, 0)
+
+
+def test_group_job_spans_keep_caller_trace_under_running_loop(
+    otlp: FakeCollector, web: WebFake
+) -> None:
+    """Group LLM spans stay inside the caller's trace when run_group_analysis runs in an active loop."""
+    client, _ = _group_client([_group_reply(_group_payload())], web)
+
+    async def _run_in_loop() -> Any:
+        with trace_span("review.caller"):
+            return _analyze_group(client)
+
+    asyncio.run(_run_in_loop())
+
+    caller = next(s for s in otlp.spans if s.name == "review.caller")
+    chat_spans = [s for s in otlp.spans if s.name == "ai.llm.chat"]
+    assert chat_spans
+    assert all(s.trace_id == caller.trace_id and bool(s.parent_span_id) for s in chat_spans)
+
+
+def test_group_job_spans_keep_caller_trace_without_running_loop(
+    otlp: FakeCollector, web: WebFake
+) -> None:
+    """Group LLM spans keep the caller's trace when run_group_analysis runs synchronously."""
+    client, _ = _group_client([_group_reply(_group_payload())], web)
+
+    with trace_span("review.caller"):
+        _analyze_group(client)
+
+    caller = next(s for s in otlp.spans if s.name == "review.caller")
+    chat_spans = [s for s in otlp.spans if s.name == "ai.llm.chat"]
+    assert chat_spans
+    assert all(s.trace_id == caller.trace_id and bool(s.parent_span_id) for s in chat_spans)
+
+
+def test_concurrent_group_jobs_peak_at_capped_concurrency(model_fake: ModelFake) -> None:
+    """At most capped_concurrency group jobs execute at once (peak of 2 for default gateway slots)."""
+    from devops_cli.review.analysis import run_group_analysis
+
+    source = "\n".join(
+        f"def fn_{name}():\n    return {idx}\n" for idx, name in enumerate(("a", "b", "c", "d"), 1)
+    )
+    findings = [
+        _make_region_finding(
+            rule_id="F401", path="src/app.py", line=idx * 3 - 1, fingerprint=f"fp-{name}"
+        )
+        for idx, name in enumerate(("a", "b", "c", "d"), 1)
+    ]
+    barrier = threading.Barrier(2, timeout=5.0)
+    lock = threading.Lock()
+    active = 0
+    peak = 0
+
+    def _answer(prompt: str) -> str:
+        nonlocal active, peak
+        with lock:
+            active += 1
+            peak = max(peak, active)
+        try:
+            barrier.wait()
+        finally:
+            with lock:
+                active -= 1
+        for name in ("a", "b", "c", "d"):
+            if f"fn_{name}" in prompt:
+                return _group_payload(f"fp-{name}")
+        return _group_payload("fp-a")
+
+    model_fake.answer(_answer)
+
+    report = run_group_analysis(
+        findings,
+        llm_client=model_fake,
+        file_contents={"src/app.py": source},
+        rule_docs=_GROUP_DOCS,
+    )
+
+    assert (peak, report.failed, len(report.groups)) == (2, 0, 4)
+
+
+def test_group_job_exception_keeps_order_and_marks_only_failed_group(
+    model_fake: ModelFake,
+) -> None:
+    """One failing group job records one failed group in job order while the other jobs succeed."""
+    from devops_cli.review.analysis import run_group_analysis
+
+    source = "\n".join(
+        f"def fn_{name}():\n    return {idx}\n" for idx, name in enumerate(("a", "b", "c"), 1)
+    )
+    findings = [
+        _make_region_finding(
+            rule_id="F401", path="src/app.py", line=idx * 3 - 1, fingerprint=f"fp-{name}"
+        )
+        for idx, name in enumerate(("a", "b", "c"), 1)
+    ]
+
+    def _answer(prompt: str) -> str:
+        if "region:src/app.py:fn_b" in prompt:
+            raise ValueError("boom")
+        for name in ("a", "c"):
+            if f"region:src/app.py:fn_{name}" in prompt:
+                return _group_payload(f"fp-{name}")
+        return _group_payload("fp-a")
+
+    model_fake.answer(_answer)
+
+    report = run_group_analysis(
+        findings,
+        llm_client=model_fake,
+        file_contents={"src/app.py": source},
+        rule_docs=_GROUP_DOCS,
+    )
+
+    assert (
+        report.dispatched,
+        report.failed,
+        [(g.group_id, g.status) for g in report.groups],
+    ) == (
+        2,
+        1,
+        [
+            ("region:src/app.py:fn_a", "verified"),
+            ("region:src/app.py:fn_b", "rejected"),
+            ("region:src/app.py:fn_c", "verified"),
+        ],
+    )

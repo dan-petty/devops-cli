@@ -71,7 +71,7 @@ class OptionHelp:
     prompt: str = "Prompt text or workload payload to evaluate."
     quiesce_reason: str = "Reason recorded with the constellation quiesce flag."
     concurrency: str = "Maximum number of concurrent review workers."
-    parallel: str = "Execute multi-file review stages concurrently using async worker pool."
+    parallel: str = "Execute multi-file review stages concurrently."
 
 
 @dataclass(frozen=True)
@@ -2467,7 +2467,7 @@ class ReviewCommandHelp:
         "Max concurrent workers for parallel review. Through the gateway it is capped at the "
         "gateway's backend slots."
     )
-    parallel: str = "Execute multi-file review stages concurrently using async worker pool."
+    parallel: str = "Execute multi-file review stages concurrently."
     logfire: str = (
         "Turn the local Logfire SDK on or off for the agent spans. Its spans go to the "
         "collector, never to Logfire's cloud."
