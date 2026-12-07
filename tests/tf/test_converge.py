@@ -4,6 +4,7 @@ the plan and the order of the steps (#8160, ADR 0041)."""
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import re
 from collections.abc import Callable
@@ -69,7 +70,10 @@ def _ruleset_fields(checks: list[dict[str, Any]] | None) -> dict[str, Any]:
 
 
 EMPTY_CHECK = {"required_check": [], "strict_required_status_checks_policy": False}
-REAL_CHECK = {"required_check": [{"context": "ci"}], "strict_required_status_checks_policy": False}
+REAL_CHECK = {
+    "required_check": [{"context": "ci"}],
+    "strict_required_status_checks_policy": False,
+}
 
 
 def _removal(**after: Any) -> dict[str, Any]:
@@ -161,7 +165,12 @@ class RulesetApi:
         return self._write(request.method, repo, ident, body, held)
 
     def _write(
-        self, method: str, repo: str, ident: str | None, body: dict[str, Any], held: dict[int, Any]
+        self,
+        method: str,
+        repo: str,
+        ident: str | None,
+        body: dict[str, Any],
+        held: dict[int, Any],
     ) -> httpx2.Response | None:
         if self.before_write is not None:
             self.before_write()
@@ -341,7 +350,8 @@ def test_counts_of_a_plan_with_no_changes_are_zero(text: str) -> None:
 def test_counts_rule_allows_imports_and_the_one_known_change() -> None:
     counts = parse_plan_counts(
         _plan_json(
-            ("x.imported", ["no-op"], True), (EMPTY_RULE_ADDRESS, ["update"], True, _removal())
+            ("x.imported", ["no-op"], True),
+            (EMPTY_RULE_ADDRESS, ["update"], True, _removal()),
         )
     )
 
@@ -359,15 +369,36 @@ def test_counts_rule_allows_imports_and_the_one_known_change() -> None:
         ([("x.swap", ["delete", "create"], False)], "add x.swap"),
         ([("x.other", ["update"], False)], "change x.other"),
         (
-            [("github_actions_secret.token", ["create"], False, {"type": "github_actions_secret"})],
+            [
+                (
+                    "github_actions_secret.token",
+                    ["create"],
+                    False,
+                    {"type": "github_actions_secret"},
+                )
+            ],
             "add github_actions_secret.token",
         ),
         (
-            [("github_actions_secret.token", ["update"], False, {"type": "github_actions_secret"})],
+            [
+                (
+                    "github_actions_secret.token",
+                    ["update"],
+                    False,
+                    {"type": "github_actions_secret"},
+                )
+            ],
             "change github_actions_secret.token",
         ),
         (
-            [(EMPTY_RULE_ADDRESS, ["delete"], False, {"type": "github_repository_ruleset"})],
+            [
+                (
+                    EMPTY_RULE_ADDRESS,
+                    ["delete"],
+                    False,
+                    {"type": "github_repository_ruleset"},
+                )
+            ],
             f"destroy {EMPTY_RULE_ADDRESS}",
         ),
         (
@@ -398,7 +429,12 @@ def test_counts_rule_allows_update_on_second_repository_ruleset(
 ) -> None:
     address = 'module.repository["github-workflows"].github_repository_ruleset.main'
     host.plan = _plan_json(
-        (address, ["update"], False, {"type": "github_repository_ruleset", **_removal()})
+        (
+            address,
+            ["update"],
+            False,
+            {"type": "github_repository_ruleset", **_removal()},
+        )
     )
 
     result = run()
@@ -429,7 +465,12 @@ def test_counts_rule_reads_allowed_types_from_constant(
 
     monkeypatch.setattr(converge_mod, "CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES", ())
     host.plan = _plan_json(
-        (EMPTY_RULE_ADDRESS, ["update"], True, {"type": "github_repository_ruleset", **_removal()})
+        (
+            EMPTY_RULE_ADDRESS,
+            ["update"],
+            True,
+            {"type": "github_repository_ruleset", **_removal()},
+        )
     )
 
     with pytest.raises(TFConvergeError) as caught:
@@ -726,7 +767,11 @@ def test_an_existing_quality_with_other_parameters_stops_before_any_write(
     ],
 )
 def test_an_existing_quality_that_is_not_in_force_for_the_same_branches_stops_before_any_write(
-    host: Host, rulesets: RulesetApi, run: Callable[[], Any], fields: dict[str, Any], word: str
+    host: Host,
+    rulesets: RulesetApi,
+    run: Callable[[], Any],
+    fields: dict[str, Any],
+    word: str,
 ) -> None:
     rulesets.add("devops-cli", "quality", [CODE_QUALITY, CODE_COVERAGE], **fields)
 
@@ -806,7 +851,11 @@ def test_each_spelling_of_the_origin_of_the_repository_passes(
     ],
 )
 def test_an_origin_on_another_host_scheme_or_path_is_refused_with_no_secret_in_the_message(
-    agent_caller: None, host: Host, rulesets: RulesetApi, run: Callable[[], Any], origin: str
+    agent_caller: None,
+    host: Host,
+    rulesets: RulesetApi,
+    run: Callable[[], Any],
+    origin: str,
 ) -> None:
     host.git["origin"] = origin
 
@@ -867,7 +916,11 @@ def test_a_failed_fetch_refuses_the_run_before_any_write(
     ],
 )
 def test_an_ignored_file_makes_the_tree_not_clean(
-    agent_caller: None, host: Host, rulesets: RulesetApi, run: Callable[[], Any], line: str
+    agent_caller: None,
+    host: Host,
+    rulesets: RulesetApi,
+    run: Callable[[], Any],
+    line: str,
 ) -> None:
     host.git["status"] = line
 
@@ -966,7 +1019,7 @@ def test_an_agent_is_refused_unless_the_checkout_is_main_at_origin_and_clean(
     assert host.verbs == []
 
 
-@pytest.mark.parametrize("relative", ["tf/github/dan-petty-private", "tf/github/other", "tf"])
+@pytest.mark.parametrize("relative", ["tf/github/other", "tf"])
 def test_an_agent_is_refused_on_a_root_outside_the_allowlist(
     agent_caller: None,
     host: Host,
@@ -1100,3 +1153,268 @@ def test_tf_apply_on_the_root_is_still_refused_for_an_agent(
     for action in ("apply", "destroy"):
         with pytest.raises(TFAccessRefusedError, match=f"cannot run {action}"):
             require_agent_access(checkout / ROOT, action=action)
+
+
+# ── private homelab root with saved-plan review gate (#8902) ──────────────────
+
+
+PRIVATE_ROOT = "tf/github/dan-petty-private"
+PRIVATE_PLAN_BYTES = b"saved-private-plan-v1"
+PRIVATE_PLAN_SHA256 = hashlib.sha256(PRIVATE_PLAN_BYTES).hexdigest()
+
+
+@pytest.fixture
+def private_checkout(tmp_path: Path) -> Path:
+    """A clean checkout of `dan-petty/homelab` holding `tf/github/dan-petty-private`."""
+    root = tmp_path / "homelab" / PRIVATE_ROOT
+    root.mkdir(parents=True)
+    (root / ".terraform").mkdir()
+    (root / "repositories.yaml").write_text("homelab:\n  visibility: private\n")
+    return tmp_path / "homelab"
+
+
+@pytest.fixture
+def private_host(
+    process_fake: ProcessFake, private_checkout: Path, github_api: GitHubApiFake
+) -> tuple[Host, RulesetApi]:
+    """Process and GitHub fakes configured for `dan-petty/homelab`."""
+    host = Host(process_fake, private_checkout)
+    host.git["origin"] = "https://github.com/dan-petty/homelab.git"
+    host.plan = _plan_json(
+        ('module.repository["homelab"].github_repository.this', ["no-op"], True),
+        (
+            'module.repository["homelab"].github_repository_ruleset.main',
+            ["update"],
+            False,
+            _removal(),
+        ),
+    )
+
+    def _tofu_with_plan_file(call: ProcessCall) -> ProcessAnswer:
+        if call.argv[:2] == ("tofu", "plan") and "-out" in call.argv:
+            out_path = Path(call.argv[call.argv.index("-out") + 1])
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_bytes(PRIVATE_PLAN_BYTES)
+        return host._tofu(call)
+
+    process_fake.answer("tofu", _tofu_with_plan_file)
+    api = RulesetApi(github_api)
+    api.add("homelab", "main", [OTHER_RULE])
+    return host, api
+
+
+def test_private_root_requires_clean_homelab_main_checkout(
+    agent_caller: None,
+    private_host: tuple[Host, RulesetApi],
+    private_checkout: Path,
+    tmp_path: Path,
+) -> None:
+    host, api = private_host
+    host.git["origin"] = "https://github.com/dan-petty/infra.git"
+
+    with pytest.raises(TFConvergeError, match="dan-petty/homelab"):
+        converge(
+            private_checkout / PRIVATE_ROOT,
+            backup_dir=tmp_path / "backup",
+            plan_dir=tmp_path / "plans",
+        )
+
+    assert api.writes == []
+    assert host.verbs == []
+
+
+@pytest.mark.parametrize(
+    ("change", "word"),
+    [
+        ({"branch": "feat/1-x"}, "branch main"),
+        ({"head": "b" * 40}, "origin/main"),
+        ({"status": " M repositories.yaml"}, "clean tree"),
+        ({"status": "!! terraform.tfvars"}, "terraform.tfvars"),
+    ],
+)
+def test_private_root_is_refused_unless_homelab_checkout_is_clean_main_at_origin(
+    agent_caller: None,
+    private_host: tuple[Host, RulesetApi],
+    private_checkout: Path,
+    tmp_path: Path,
+    change: dict[str, str],
+    word: str,
+) -> None:
+    host, api = private_host
+    host.git.update(change)
+
+    with pytest.raises(TFConvergeError, match=word):
+        converge(
+            private_checkout / PRIVATE_ROOT,
+            backup_dir=tmp_path / "backup",
+            plan_dir=tmp_path / "plans",
+        )
+
+    assert api.writes == []
+    assert host.verbs == []
+
+
+def test_private_root_first_run_saves_plan_prints_changes_and_stops_without_applying(
+    agent_caller: None,
+    private_host: tuple[Host, RulesetApi],
+    private_checkout: Path,
+    tmp_path: Path,
+) -> None:
+    host, _api = private_host
+    plan_dir = tmp_path / "plans"
+
+    result = converge(
+        private_checkout / PRIVATE_ROOT,
+        backup_dir=tmp_path / "backup",
+        plan_dir=plan_dir,
+    )
+
+    assert result.applied is False
+    assert result.plan_file is not None
+    assert result.plan_file.parent == plan_dir
+    assert not result.plan_file.is_relative_to(private_checkout)
+    assert result.plan_file.read_bytes() == PRIVATE_PLAN_BYTES
+    assert result.plan_sha256 == PRIVATE_PLAN_SHA256
+    assert host.verbs == ["init", "plan", "show"]
+
+
+def test_private_root_cli_first_run_outputs_changes_path_and_sha256(
+    agent_caller: None,
+    private_host: tuple[Host, RulesetApi],
+    private_checkout: Path,
+) -> None:
+    host, _api = private_host
+    result = runner.invoke(app, ["converge", str(private_checkout / PRIVATE_ROOT)])
+
+    assert result.exit_code == 0, result.output
+    assert "Plan: 1 to import, 0 to add, 1 to change, 0 to destroy." in result.output
+    assert 'module.repository["homelab"].github_repository_ruleset.main' in result.output
+    assert PRIVATE_PLAN_SHA256 in result.output
+    assert "--plan-file" in result.output
+    assert "--reviewed-sha256" in result.output
+    assert host.verbs == ["init", "plan", "show"]
+
+
+def test_private_root_apply_stops_when_saved_plan_differs_from_reviewed_sha256(
+    agent_caller: None,
+    private_host: tuple[Host, RulesetApi],
+    private_checkout: Path,
+    tmp_path: Path,
+) -> None:
+    host, api = private_host
+    plan_file = tmp_path / "plans" / "dan-petty-private.tfplan"
+    plan_file.parent.mkdir(parents=True)
+    plan_file.write_bytes(PRIVATE_PLAN_BYTES)
+
+    # Tamper with the saved plan after review
+    plan_file.write_bytes(b"tampered-plan-bytes")
+
+    with pytest.raises(TFConvergeError) as caught:
+        converge(
+            private_checkout / PRIVATE_ROOT,
+            backup_dir=tmp_path / "backup",
+            plan_file=plan_file,
+            reviewed_sha256=PRIVATE_PLAN_SHA256,
+        )
+
+    assert caught.value.details["step"] == "review"
+    assert PRIVATE_PLAN_SHA256 in str(caught.value)
+    assert api.writes == []
+    assert host.verbs == []
+
+
+def test_private_root_second_run_applies_matching_reviewed_plan_and_checks_drift(
+    agent_caller: None,
+    private_host: tuple[Host, RulesetApi],
+    private_checkout: Path,
+    tmp_path: Path,
+) -> None:
+    host, api = private_host
+    plan_file = tmp_path / "plans" / "dan-petty-private.tfplan"
+    plan_file.parent.mkdir(parents=True)
+    plan_file.write_bytes(PRIVATE_PLAN_BYTES)
+
+    result = runner.invoke(
+        app,
+        [
+            "converge",
+            str(private_checkout / PRIVATE_ROOT),
+            "--plan-file",
+            str(plan_file),
+            "--reviewed-sha256",
+            f"sha256:{PRIVATE_PLAN_SHA256}",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert api.writes == []
+    assert host.verbs == ["init", "show", "apply", "plan", "show"]
+    apply_call = host.tofu("apply")[0]
+    assert str(plan_file.resolve()) in apply_call.argv
+    drift_call = host.tofu("plan")[0]
+    assert "-refresh-only" in drift_call.argv
+
+
+def test_private_root_dry_run_prints_requests_and_makes_none(
+    agent_caller: None,
+    private_host: tuple[Host, RulesetApi],
+    github_api: GitHubApiFake,
+    private_checkout: Path,
+    tmp_path: Path,
+) -> None:
+    host, api = private_host
+    result = runner.invoke(app, ["converge", "--dry-run", str(private_checkout / PRIVATE_ROOT)])
+
+    assert result.exit_code == 0, result.output
+    assert github_api.sent == []
+    assert api.writes == []
+    assert host.verbs == []
+    assert "tofu plan" in result.output
+    assert "tofu apply" not in result.output
+
+    plan_file = tmp_path / "reviewed.tfplan"
+    plan_file.write_bytes(PRIVATE_PLAN_BYTES)
+    result_apply = runner.invoke(
+        app,
+        [
+            "converge",
+            "--dry-run",
+            str(private_checkout / PRIVATE_ROOT),
+            "--plan-file",
+            str(plan_file),
+            "--reviewed-sha256",
+            PRIVATE_PLAN_SHA256,
+        ],
+    )
+    assert result_apply.exit_code == 0, result_apply.output
+    assert "tofu apply" in result_apply.output
+    assert "tofu plan -refresh-only" in result_apply.output
+
+
+def test_private_root_review_args_reject_incomplete_missing_or_public_root(
+    agent_caller: None,
+    private_host: tuple[Host, RulesetApi],
+    private_checkout: Path,
+    checkout: Path,
+    tmp_path: Path,
+) -> None:
+    plan_file = tmp_path / "missing.tfplan"
+    with pytest.raises(TFConvergeError, match="Pass both --plan-file and --reviewed-sha256"):
+        converge(private_checkout / PRIVATE_ROOT, plan_file=plan_file)
+    with pytest.raises(TFConvergeError, match="Pass both --plan-file and --reviewed-sha256"):
+        converge(private_checkout / PRIVATE_ROOT, reviewed_sha256=PRIVATE_PLAN_SHA256)
+    with pytest.raises(TFConvergeError, match="does not exist"):
+        converge(
+            private_checkout / PRIVATE_ROOT,
+            plan_file=plan_file,
+            reviewed_sha256=PRIVATE_PLAN_SHA256,
+        )
+
+    # Public root refuses --plan-file/--reviewed-sha256
+    Host(private_host[0].fake, checkout)
+    with pytest.raises(TFConvergeError, match="accepts no --plan-file"):
+        converge(
+            checkout / ROOT,
+            plan_file=plan_file,
+            reviewed_sha256=PRIVATE_PLAN_SHA256,
+        )

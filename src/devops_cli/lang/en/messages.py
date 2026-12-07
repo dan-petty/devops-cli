@@ -1798,6 +1798,16 @@ class TfMessages:
         "Plan: {imports} to import, {add} to add, {change} to change, {destroy} to destroy."
     )
     converge_counts_ok: str = "The plan counts are allowed. Applying the saved plan."
+    converge_counts_pending_review: str = (
+        "The plan counts are allowed. Stopped before apply because {root} requires a second-agent "
+        "review of the saved plan."
+    )
+    converge_plan_change: str = "  {action}: {address}"
+    converge_plan_saved: str = (
+        "Saved plan: {plan_file} (sha256:{sha256}). After a second agent compares this plan with "
+        "repositories.yaml, apply with: devops tf converge {root} --plan-file {plan_file} "
+        "--reviewed-sha256 {sha256}"
+    )
     converge_done: str = "Converged {root}: applied, and no drift remains."
     converge_dry_run_note: str = (
         "A dry run makes no request and starts no OpenTofu. Run the command with no --dry-run to "

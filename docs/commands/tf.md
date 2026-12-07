@@ -338,11 +338,13 @@ devops tf drift [OPTIONS] <directory>
 
 Converge an allowed GitHub settings root: move the rules, plan, check, apply, check drift.
 
-Runs on tf/github/dan-petty only, from a clean checkout of main at origin/main of
-dan-petty/infra. An agent may run it: the owner merges the change, and the merge is the
-approval (ADR 0046). The ruleset writes of the move, the plan file and the apply stay inside
-this command. It stops before the apply on any plan count that is not allowed. A dry run
-checks the checkout and prints the requests of a run, and makes none of them.
+Runs on allowed roots (tf/github/dan-petty in dan-petty/infra, and
+tf/github/dan-petty-private in dan-petty/homelab) from a clean checkout of main at
+origin/main. An agent may run it: for dan-petty/infra, the owner merge is the approval
+(ADR 0046); for dan-petty-private, a first run writes a saved plan outside the checkout and
+stops, and a second run applies that saved plan only when --reviewed-sha256 matches the
+reviewed file. A dry run checks the checkout and prints the requests of a run, and makes
+none of them.
 
 ```bash
 devops tf converge [OPTIONS] <directory>
@@ -352,12 +354,14 @@ devops tf converge [OPTIONS] <directory>
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `<directory>` | `path` | Yes | A root that converge allows, for example tf/github/dan-petty. |
+| `<directory>` | `path` | Yes | A root that converge allows, for example tf/github/dan-petty or tf/github/dan-petty-private. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
+| `--plan-file` | `path` | - | Saved OpenTofu plan file from an earlier converge run to apply after review. |
+| `--reviewed-sha256` | `string` | - | Expected SHA-256 digest of the reviewed saved plan file. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---

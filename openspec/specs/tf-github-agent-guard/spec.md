@@ -28,7 +28,7 @@ Non-dry-run agent plans on `tf/github` SHALL mint a read-only `devops-settings-r
 - **THEN** `tofu plan` receives the reader `GITHUB_TOKEN`, while incomplete reader credentials exit 1 with zero `tofu` calls and `--dry-run` sends zero requests
 
 ### Requirement: Converge command stops unless the checkout and the services are right
-`devops tf converge <root>` SHALL run on `tf/github/dan-petty` only, for a person and for an agent, from a clean checkout of dan-petty/infra on branch `main` at `origin/main`. It SHALL exit 1 and name the failed condition, before any write, when the root, the origin, the fetch, the branch, the HEAD, the tree, the GitHub token or the reach of the namespace `tofu-state` fails.
+`devops tf converge <root>` SHALL allow only roots in `CONST_TF_CONVERGE_ROOTS` (`tf/github/dan-petty` in `dan-petty/infra` and `tf/github/dan-petty-private` in `dan-petty/homelab`), from a clean checkout of the root's repository on branch `main` at `origin/main`. It SHALL exit 1 and name the failed condition before any write when root, origin, fetch, branch, HEAD, tree, token, or `tofu-state` fails.
 
 #### Scenario: A condition fails
 - **WHEN** the checkout is on another branch, behind or ahead of `origin/main`, dirty, or the root is another folder
@@ -47,7 +47,7 @@ Non-dry-run agent plans on `tf/github` SHALL mint a read-only `devops-settings-r
 - **THEN** the command exits 1 naming the file, because OpenTofu reads it and it can change the plan
 
 #### Scenario: A dry run
-- **WHEN** a person or an agent runs `devops tf converge tf/github/dan-petty --dry-run`
+- **WHEN** a person or an agent runs `devops tf converge tf/github/dan-petty --dry-run` or `devops tf converge tf/github/dan-petty-private --dry-run`
 - **THEN** the command checks the checkout with local git reads, prints the requests of a run, and makes no request and starts no `tofu` command
 
 ### Requirement: Converge move keeps each rule in force and can run again
@@ -102,3 +102,18 @@ The command SHALL run in order: the move of `code_quality` and `code_coverage` t
 #### Scenario: A second run
 - **WHEN** every repository already holds `quality` and a `main` with no moved rule
 - **THEN** the move writes nothing to GitHub
+
+### Requirement: Converge private root gates apply on second-agent saved-plan review
+For `tf/github/dan-petty-private`, `devops tf converge` without `--plan-file` SHALL save the plan outside the checkout, check counts, print the planned changes and SHA-256, and stop without applying. With `--plan-file` and `--reviewed-sha256`, it SHALL apply that plan and check drift only when the file's SHA-256 matches `--reviewed-sha256` and counts pass.
+
+#### Scenario: First run plans and stops without applying
+- **WHEN** an agent runs `devops tf converge tf/github/dan-petty-private` on a clean `dan-petty/homelab` checkout at `origin/main` without `--plan-file`
+- **THEN** the command runs preflight, rule move, `tofu init`, `tofu plan -out`, `tofu show -json`, and counts check, prints the changes, saved plan path, and SHA-256, and stops without running `tofu apply`
+
+#### Scenario: Second run refuses a plan whose SHA-256 differs from the reviewed digest
+- **WHEN** an agent runs `devops tf converge tf/github/dan-petty-private --plan-file <path> --reviewed-sha256 <digest>` and the file's SHA-256 differs from `<digest>`
+- **THEN** the command exits 1 before running `tofu apply`
+
+#### Scenario: Second run applies a matching reviewed saved plan and verifies no drift
+- **WHEN** an agent runs `devops tf converge tf/github/dan-petty-private --plan-file <path> --reviewed-sha256 <digest>` and the file's SHA-256 matches `<digest>` with allowed counts
+- **THEN** the command runs `tofu init`, `tofu show -json`, counts check, `tofu apply <path>`, and the drift check, and exits 0

@@ -1022,7 +1022,14 @@ class TfCommandHelp:
     resource_address: str = "Resource address to compute blast radius for, e.g. aws_vpc.main."
     tflint_config: str = "Path to .tflint.hcl config file."
     tflint_dry_run: str = "Simulate TFLint execution."
-    converge_root: str = "A root that converge allows, for example tf/github/dan-petty."
+    converge_root: str = (
+        "A root that converge allows, for example tf/github/dan-petty or "
+        "tf/github/dan-petty-private."
+    )
+    converge_plan_file: str = (
+        "Saved OpenTofu plan file from an earlier converge run to apply after review."
+    )
+    converge_reviewed_sha256: str = "Expected SHA-256 digest of the reviewed saved plan file."
 
 
 @dataclass(frozen=True)
