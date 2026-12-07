@@ -517,6 +517,21 @@ serverFiles:
             annotations:
               summary: "The browser server has no available replica"
               description: "Deployment {{ $labels.namespace }}/{{ $labels.deployment }} wants a replica and has had none available for 15 minutes, so the roadmap Service cannot read page text. Read the events with kubectl -n research describe deployment/browser, and the log with kubectl -n research logs deployment/browser (docs/CLUSTER.md, Browser server)."
+      # A Deployment that a person set to 0 replicas wants none, so it stays quiet. The wait of 10
+      # minutes keeps a roll of the Deployment quiet (#3600).
+      - name: mcp-server
+        rules:
+          - alert: McpServerUnavailable
+            expr: >-
+              max by (namespace, deployment) (kube_deployment_status_replicas_available{namespace="devops", deployment="mcp-server"}) < 1
+              and on (namespace, deployment)
+              max by (namespace, deployment) (kube_deployment_spec_replicas{namespace="devops", deployment="mcp-server"}) > 0
+            for: 10m
+            labels:
+              severity: warning
+            annotations:
+              summary: "The MCP server has no available replica"
+              description: "Deployment {{ $labels.namespace }}/{{ $labels.deployment }} wants a replica and has had none available for 10 minutes, so the roadmap jobs cannot reach the MCP server. Read the events with kubectl -n devops describe deployment/mcp-server, and the log with kubectl -n devops logs deployment/mcp-server (docs/CLUSTER.md, MCP server)."
       # The open findings of `devops research sweep` (#3899). The command sets one value for each
       # severity each time it runs, and runs when a person starts it, so the rule reads the last
       # value of the last 7 days. A sweep that finds no critical finding sets zero, and the rule

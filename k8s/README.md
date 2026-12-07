@@ -266,6 +266,7 @@ The product rules, the groups that select a `devops_cli_*` series, are in `devop
 | `RoadmapToolErrorsRise` | The 24-hour error ratio of a tool in a row reached at least twice its 7-day baseline across at least 50 calls. | — | warning | Inspect tool failure rows with `devops roadmap eval grades`; see [docs/CLUSTER.md](../docs/CLUSTER.md#alerts), Roadmap service. |
 | `PageTextFetchesFailing` | More than half of roadmap Service page fetches failed across at least 5 fetches in the last hour. | — | warning | Inspect Service and `browser` Deployment logs and run `devops k8s browser-check`; see [docs/CLUSTER.md](../docs/CLUSTER.md#alerts), Browser server. |
 | `BrowserUnavailable` | Deployment `research/browser` wants a replica and has had zero available replicas for 15 minutes. | 15m | warning | Run `kubectl -n research describe deployment/browser` and read its pod logs; see [docs/CLUSTER.md](../docs/CLUSTER.md#alerts), Browser server. |
+| `McpServerUnavailable` | Deployment `devops/mcp-server` wants a replica and has had zero available replicas for 10 minutes. | 10m | warning | Run `kubectl -n devops describe deployment/mcp-server` and read its pod logs; see [docs/CLUSTER.md](../docs/CLUSTER.md#mcp-server). |
 
 ## Dashboards
 

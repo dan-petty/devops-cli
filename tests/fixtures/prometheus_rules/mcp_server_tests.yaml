@@ -1,0 +1,58 @@
+# promtool rule unit tests of the alert group mcp-server in
+# k8s/devops/monitoring/prometheus-rules-values.yaml. The alert McpServerUnavailable fires when
+# Deployment devops/mcp-server wants a replica and has had none available for 10 minutes. A
+# Deployment set to 0 replicas and a replica that comes back in less than 10 minutes stay quiet.
+#
+# tests/prometheus/test_k8s_monitoring_alerting.py writes the group to the file that `rule_files`
+# names, beside a copy of this file, and runs `promtool test rules` on the copy.
+rule_files:
+  - mcp-server.rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: No available replica for 10 minutes fires
+    interval: 1m
+    input_series:
+      # The Deployment wants 1 replica and has none available from the start.
+      - series: 'kube_deployment_spec_replicas{namespace="devops", deployment="mcp-server"}'
+        values: '1x40'
+      - series: 'kube_deployment_status_replicas_available{namespace="devops", deployment="mcp-server"}'
+        values: '0x40'
+    alert_rule_test:
+      # The wait of 10 minutes has ended at 10m, so the alert fires at 25m.
+      - eval_time: 25m
+        alertname: McpServerUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: devops
+              deployment: mcp-server
+            exp_annotations:
+              summary: "The MCP server has no available replica"
+              description: "Deployment devops/mcp-server wants a replica and has had none available for 10 minutes, so the roadmap jobs cannot reach the MCP server. Read the events with kubectl -n devops describe deployment/mcp-server, and the log with kubectl -n devops logs deployment/mcp-server (docs/CLUSTER.md, MCP server)."
+
+  - name: A Deployment set to 0 replicas stays quiet
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_spec_replicas{namespace="devops", deployment="mcp-server"}'
+        values: '0x40'
+      - series: 'kube_deployment_status_replicas_available{namespace="devops", deployment="mcp-server"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: McpServerUnavailable
+        exp_alerts: []
+
+  - name: A replica that comes back in less than 10 minutes stays quiet
+    interval: 1m
+    input_series:
+      # No replica is available for 5 minutes, then one is.
+      - series: 'kube_deployment_spec_replicas{namespace="devops", deployment="mcp-server"}'
+        values: '1x40'
+      - series: 'kube_deployment_status_replicas_available{namespace="devops", deployment="mcp-server"}'
+        values: '0x5 1x35'
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: McpServerUnavailable
+        exp_alerts: []

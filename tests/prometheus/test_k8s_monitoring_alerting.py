@@ -101,6 +101,7 @@ ROADMAP_SERVICE_OUTCOMES_RULE_TESTS = (
 ROADMAP_STEWARDS_RULE_TESTS = FIXTURES / "prometheus_rules" / "roadmap_stewards_tests.yaml"
 ROADMAP_JOB_GRADES_RULE_TESTS = FIXTURES / "prometheus_rules" / "roadmap_job_grades_tests.yaml"
 BROWSER_RULE_TESTS = FIXTURES / "prometheus_rules" / "browser_tests.yaml"
+MCP_SERVER_RULE_TESTS = FIXTURES / "prometheus_rules" / "mcp_server_tests.yaml"
 RESEARCH_RULE_TESTS = FIXTURES / "prometheus_rules" / "research_tests.yaml"
 REPOS_DRIFT_RULE_TESTS = FIXTURES / "prometheus_rules" / "repos_drift_tests.yaml"
 AI_SPEND_RULE_TESTS = FIXTURES / "prometheus_rules" / "ai_spend_tests.yaml"
@@ -157,6 +158,8 @@ ROADMAP_SERVICE_GROUP_TESTS = (
 )
 # The page fetches of the browser server and its Deployment (#8050).
 BROWSER_GROUP = "browser"
+# The alert over the replicas of Deployment devops/mcp-server (#3600).
+MCP_SERVER_GROUP = "mcp-server"
 # The rule over the open findings of `devops research sweep` (#3899).
 RESEARCH_GROUP = "research"
 # The rules over the nightly drift check of the repository settings (#6783).
@@ -182,6 +185,7 @@ SLO_LLM_GATEWAY_LATENCY_GROUP = "slo-llm-gateway-latency"
 RULE_GROUP_TESTS = (
     *ROADMAP_SERVICE_GROUP_TESTS,
     (BROWSER_GROUP, BROWSER_RULE_TESTS),
+    (MCP_SERVER_GROUP, MCP_SERVER_RULE_TESTS),
     (RESEARCH_GROUP, RESEARCH_RULE_TESTS),
     (REPOS_DRIFT_GROUP, REPOS_DRIFT_RULE_TESTS),
     (AI_SPEND_GROUP, AI_SPEND_RULE_TESTS),
