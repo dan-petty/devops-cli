@@ -7,11 +7,11 @@ Provides the Roadmap Pipeline Grafana dashboard (`k8s/devops/dashboards/roadmap-
 ## Requirements
 
 ### Requirement: Dashboard is provisioned
-The devops-cli dashboard kustomization SHALL render `roadmap-pipeline.json` into ConfigMap `grafana-devops-cli-dashboards` with label `grafana_dashboard: "1"`.
+The devops-cli dashboard kustomization SHALL render `roadmap-pipeline.json` into ConfigMap `grafana-devops-cli-roadmap-pipeline` with label `grafana_dashboard: "1"`.
 
 #### Scenario: The monitoring render holds the dashboard
 - **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` runs
-- **THEN** ConfigMap `grafana-devops-cli-dashboards` holds `roadmap-pipeline.json` and label `grafana_dashboard: "1"`
+- **THEN** ConfigMap `grafana-devops-cli-roadmap-pipeline` holds `roadmap-pipeline.json` and label `grafana_dashboard: "1"`
 
 ### Requirement: A panel names only a declared metric
 A check SHALL fail and name the query when a panel reads a `devops_cli_*` metric absent from both `INSTRUMENTS` and `CONST_SERVICE_METRIC_*` constants.

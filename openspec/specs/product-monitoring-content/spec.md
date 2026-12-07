@@ -6,18 +6,18 @@ Where the monitoring content of the devops-cli product lives: the Grafana dashbo
 ## Requirements
 
 ### Requirement: The product dashboards have their own generator
-`k8s/devops/dashboards/kustomization.yaml` SHALL generate two ConfigMaps in namespace `monitoring` from the dashboard files, with no content hash, with the label `grafana_dashboard: "1"` and with the annotation `grafana_folder: "dan-petty/devops-cli"`: `grafana-devops-cli-dashboards` from `devops-cli.json`, `roadmap-pipeline.json` and `roadmap-service-telemetry.json`, and `grafana-devops-cli-dashboards-2` from the other three files. The environment repository applies that folder.
+`k8s/devops/dashboards/kustomization.yaml` SHALL generate one ConfigMap per dashboard JSON file in namespace `monitoring`, each named `grafana-devops-cli-<file stem>`, with no content hash, with the label `grafana_dashboard: "1"` and with the annotation `grafana_folder: "dan-petty/devops-cli"`, holding the JSON filename as its single data key. The environment repository applies that folder.
 
 #### Scenario: The generators of the dashboards
 - **WHEN** `kubectl kustomize k8s/devops/dashboards` renders the folder
-- **THEN** the output is the two ConfigMaps `grafana-devops-cli-dashboards` and `grafana-devops-cli-dashboards-2`, with a key for each JSON file of the folder, and its namespace, label and annotation on each
+- **THEN** the output has one ConfigMap `grafana-devops-cli-<file stem>` for each JSON file of the folder, each with one key for its JSON file, namespace `monitoring`, the sidecar label and folder annotation, no content hash, and encoded JSON size under 245,760 bytes
 
 ### Requirement: Application devops does not own the product dashboards
-`k8s/devops/kustomization.yaml` SHALL NOT reach `k8s/devops/dashboards`, because then two Applications own one ConfigMap and sync it in turn.
+`k8s/devops/kustomization.yaml` SHALL NOT reach `k8s/devops/dashboards`, because then two Applications own the dashboard ConfigMaps and sync them in turn.
 
 #### Scenario: Application devops leaves the ConfigMap to Application monitoring
 - **WHEN** `kubectl kustomize k8s/devops` renders the product base
-- **THEN** the render holds no ConfigMap `grafana-devops-cli-dashboards`
+- **THEN** the render holds no ConfigMap with the label `grafana_dashboard: "1"`
 
 ### Requirement: The product alert rules have their own values file
 The product rule file `k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL hold, under `serverFiles.devops_cli_alerting_rules.yml`, each rule group that selects a `devops_cli_` series and the four `slo-` groups of this change.
