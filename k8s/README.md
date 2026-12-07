@@ -638,6 +638,8 @@ k8s/
 │   ├── workflowtemplate-roadmap-docs.yaml # WorkflowTemplate roadmap-docs: resolves service.repos and runs docs-audit or pages-health per repository
 │   ├── cronworkflow-roadmap-pages-health.yaml # CronWorkflow roadmap-pages-health: runs WorkflowTemplate roadmap-docs daily for pages-health
 │   ├── cronworkflow-roadmap-docs-audit.yaml # CronWorkflow roadmap-docs-audit: runs WorkflowTemplate roadmap-docs weekly for docs-audit
+│   ├── workflowtemplate-roadmap-usage-errors.yaml # WorkflowTemplate roadmap-usage-errors: ranks CLI usage errors from Loki and reconciles finding issues
+│   ├── cronworkflow-roadmap-usage-errors.yaml # CronWorkflow roadmap-usage-errors: runs WorkflowTemplate roadmap-usage-errors daily
 │   ├── workflowtemplate-devops-cli-noop.yaml # WorkflowTemplate devops-cli-noop: the no-op check of the roadmap Workflows
 │   ├── artifact-repositories.yaml # Default Argo Workflows S3 artifact repository (bucket argo-artifacts on object-store:8333)
 │   ├── workflowtemplate-argo-artifacts-test.yaml # WorkflowTemplate argo-artifacts-test: file and directory artifact handoff check
@@ -647,6 +649,7 @@ k8s/
 │   ├── networkpolicy-rag-ingest.yaml # Lets the rag-ingest pods reach Qdrant on TCP 6333
 │   ├── networkpolicy-openrouter-reconcile.yaml # Lets openrouter-reconcile pods reach Prometheus on TCP 9090
 │   ├── networkpolicy-research.yaml # Lets the roadmap Service reach SearXNG and the browser server, stage Jobs reach SearXNG, and the browser-check Jobs reach the browser server in namespace research
+│   ├── networkpolicy-roadmap-usage-errors.yaml # Lets roadmap-usage-errors pods reach Loki on TCP 3100
 │   ├── dashboards/           # The product dashboards. The environment takes this folder as a remote base, so the kustomization above does not list it
 │   │   ├── kustomization.yaml # configMapGenerator: one ConfigMap grafana-devops-cli-<file stem> per dashboard in namespace monitoring
 │   │   ├── devops-cli.json   # devops-cli commands, reviews, RAG, spend and the roadmap Service
