@@ -9,11 +9,11 @@ Closes #6588. The reference step keeps a hit only when its file is code (`_is_co
 - `_is_code` drops a path whose suffix is in `_PROSE_SUFFIXES`, and also a path with no suffix when `identify.tags_from_filename(<file name>)` holds the tag `plain-text`. A path with a suffix keeps the old test, so `README.c` stays code.
 - `identify==2.6.20` joins `[project] dependencies` at the version of `uv.lock`, because deptry refuses an import of a package that the project does not declare.
 - `docs/roadmap/alternatives.md` states the rule.
-- The capability `roadmap-alternatives-search` gains the scenarios.
+- The capability `roadmap-alternatives/search` gains the scenarios.
 
 ## Capabilities
 
-- `roadmap-alternatives-search`: the gate drops a suffixless prose file.
+- `roadmap-alternatives/search`: the gate drops a suffixless prose file.
 
 ## Impact
 
