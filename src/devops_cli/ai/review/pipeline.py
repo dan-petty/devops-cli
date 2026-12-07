@@ -3114,9 +3114,12 @@ class ReviewPipelineOrchestrator:
                         file_contents[fpath] = resolved.read_text(
                             encoding="utf-8", errors="replace"
                         )
+            from devops_cli.core.repo import find_repo_root
+
             env = default_environment_facts(
                 admitted,
                 kubernetes_version=self.kubernetes_version,
+                project_file=find_repo_root(self.target_dir) / "pyproject.toml",
             )
             report = run_group_analysis(
                 admitted,

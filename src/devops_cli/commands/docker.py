@@ -16,6 +16,7 @@ from devops_cli.config.constants import (
 from devops_cli.config.defaults import (
     DEFAULT_CURRENT_PATH,
     DEFAULT_SANDBOX_NETWORK,
+    default_python_image,
 )
 from devops_cli.core.cli import new_typer
 from devops_cli.docker.docker_plans import (
@@ -400,7 +401,7 @@ def docker_sandbox(
     image: Annotated[
         str,
         typer.Option("--image", "-i", help="Docker container image to execute within"),
-    ] = "python:3.14-slim",
+    ] = default_python_image(),
     workspace: Annotated[
         Path,
         typer.Option("--workspace", "-w", help="Workspace directory to mount"),

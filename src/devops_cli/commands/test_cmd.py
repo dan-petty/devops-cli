@@ -25,6 +25,7 @@ from devops_cli.config.defaults import (
     DEFAULT_CI_JOB_TIME_RUNS,
     DEFAULT_SANDBOX_NETWORK,
     DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
+    default_python_image,
 )
 from devops_cli.core.cli import new_typer
 from devops_cli.core.process import run_subprocess
@@ -339,7 +340,7 @@ def test_sandbox(
     image: Annotated[
         str,
         typer.Option("--image", "-i", help="Docker container image to execute command within"),
-    ] = "python:3.14-slim",
+    ] = default_python_image(),
     workspace: Annotated[
         Path,
         typer.Option("--workspace", "-w", help="Workspace directory to bind mount"),

@@ -1686,6 +1686,23 @@ def _plan_payload(finding_id: str = "fp-a") -> str:
     )
 
 
+def test_the_language_floor_of_a_reviewed_project_comes_from_its_requires_python(
+    tmp_path: Path,
+) -> None:
+    """The review floor is the Python minor of the reviewed project, and a project with no value
+    gets the Python of devops-cli (#6410)."""
+    from devops_cli.config.metadata import get_python_floor
+    from devops_cli.review.analysis import default_environment_facts
+
+    project = tmp_path / "pyproject.toml"
+    project.write_text('[project]\nname = "demo"\nrequires-python = ">=3.13"\n', encoding="utf-8")
+
+    assert (
+        default_environment_facts(project_file=project).language_floor,
+        default_environment_facts().language_floor,
+    ) == ("py313", get_python_floor())
+
+
 def test_the_environment_names_the_version_that_the_tool_run_recorded() -> None:
     """The analysis takes the version of a tool from the record of its run, which names the
     installed tool, and no version from a pin (#4388)."""

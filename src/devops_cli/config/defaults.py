@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import sys
 from enum import StrEnum
 from ipaddress import IPv4Address, IPv6Address
 from pathlib import Path
@@ -25,6 +26,13 @@ from devops_cli.config.constants import (
     CONST_SAMPLES_DIR_NAME,
     CONST_TLS_DIR_NAME,
 )
+
+
+def default_python_image() -> str:
+    """The container image of the default Python, `python:<major>.<minor>-slim`, from the running
+    interpreter (#6410). No source file copies a Python minor, so a new minor needs no edit."""
+    return f"python:{sys.version_info.major}.{sys.version_info.minor}-slim"
+
 
 # ── Data Directories & Artifact Default Paths ─────────────────────────────────
 DEFAULT_DATA_DIR = Path(".data")
@@ -172,7 +180,7 @@ DEFAULT_AI_GATEWAY_HEALTH_TIMEOUT_SECONDS: float = 5.0
 # project's Python.
 DEFAULT_AI_GATEWAY_SERVICE: str = "llm-gateway"
 DEFAULT_AI_GATEWAY_DEPLOYMENT: str = "llm-gateway"
-DEFAULT_GATEWAY_TUNE_IMAGE: str = "python:3.14-slim"
+DEFAULT_GATEWAY_TUNE_IMAGE: str = default_python_image()
 DEFAULT_GATEWAY_TUNE_MODEL_GROUP: str = "devops-review"
 DEFAULT_GATEWAY_TUNE_CONCURRENCY: str = "1,4,8"
 DEFAULT_GATEWAY_TUNE_ROUNDS: int = 2
@@ -803,7 +811,7 @@ DEFAULT_MAX_COMPLEXITY: int = 10
 DEFAULT_QUANTIZATION_BITS: int = 16
 
 DEFAULT_SANDBOX_NAME: str = "app-sandbox"
-DEFAULT_SANDBOX_IMAGE: str = "python:3.14-slim"
+DEFAULT_SANDBOX_IMAGE: str = default_python_image()
 DEFAULT_SANDBOX_MEMORY: str = "2g"
 DEFAULT_SANDBOX_CPUS: float = 2.0
 DEFAULT_SANDBOX_PIDS_LIMIT: int = 256
@@ -1414,7 +1422,6 @@ DEFAULT_AI_ANALOGIES_LIMIT: Final[int] = 10
 DEFAULT_ANALYSIS_ANCHOR_CONTEXT_LINES: Final[int] = 10
 DEFAULT_ANALYSIS_REFERENCE_BUDGET_CHARS: Final[int] = 16000
 DEFAULT_ANALYSIS_SAMPLING_SEED: Final[int] = 42
-DEFAULT_ANALYSIS_PYTHON_FLOOR: Final[str] = "py314"
 
 # ── Content Store Defaults (#4761) ───────────────────────────────────────────
 DEFAULT_STORE_REGION: Final[str] = "us-east-1"
