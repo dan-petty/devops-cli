@@ -30,3 +30,18 @@ Aligns `devops grafana` and `devops prometheus` API subcommands with their HTTP 
 #### Scenario: Time options parse consistently across live requests and dry runs
 - **WHEN** `devops prometheus query-range` and `analyze` receive relative durations (`2h`, `1h`), plain Unix timestamps (`1764806400`), offset-aware RFC 3339 strings, omitted `--end`, or invalid values
 - **THEN** valid options resolve to matching Unix timestamps in both live HTTP requests and `--dry-run`, invalid options exit 2 before any request, `parse_duration` stays unchanged, and `devops docs check` passes
+
+### Requirement: Dashboards get prints on stdout by default
+`devops grafana dashboards get <uid>` SHALL print the dashboard JSON on stdout and write no file when `--output` is absent or is `-`, and SHALL write the file and print the `Exported` line when `--output` names a path in the current folder.
+
+#### Scenario: No output option
+- **WHEN** `uv run pytest tests/commands/test_grafana.py` runs `devops grafana dashboards get cluster-overview` in an empty folder against a fake Grafana
+- **THEN** the command exits 0, stdout parses as JSON equal to the served document, and the folder holds no new file
+
+#### Scenario: A dash
+- **WHEN** the same command runs with `--output -`
+- **THEN** the result is the same and no file named `-` exists
+
+#### Scenario: A path
+- **WHEN** the command runs with `--output exported.json`
+- **THEN** the file holds the JSON

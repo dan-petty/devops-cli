@@ -47,7 +47,7 @@ devops grafana dashboards list [OPTIONS]
 
 ### `devops grafana dashboards get`
 
-**Get a dashboard JSON by UID.**
+**Get a dashboard JSON by UID. It prints the JSON on stdout unless --output names a file.**
 
 ```bash
 devops grafana dashboards get [OPTIONS] <uid>
@@ -63,7 +63,7 @@ devops grafana dashboards get [OPTIONS] <uid>
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--output`, `-o` | `path` | - | Destination path for output report or artifacts. |
+| `--output`, `-o` | `path` | - | Write the dashboard JSON to this file in the current folder. Default: print it on stdout, and `-` does the same. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops grafana dashboards update`

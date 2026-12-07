@@ -162,13 +162,15 @@ def dashboards_list(
 @dry_run_class("request-plan")
 def dashboards_get(
     uid: Annotated[str, typer.Argument(help=HELP.grafana.uid)],
-    output: Annotated[Path | None, typer.Option("--output", "-o", help=HELP.options.output)] = None,
+    output: Annotated[
+        Path | None, typer.Option("--output", "-o", help=HELP.grafana.get_output)
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """Get a dashboard JSON by UID."""
+    """Get a dashboard JSON by UID. It prints the JSON on stdout unless --output names a file."""
     if dry_run or is_dry_run():
         render_request_plan(
             "devops grafana dashboards get",
@@ -182,15 +184,16 @@ def dashboards_get(
             prefix=False,
         )
         raise typer.Exit(1)
-    if output is not None:
+    target = None if output is None or str(output) == "-" else output
+    if target is not None:
         try:
             from devops_cli.core.paths import validate_no_path_traversal
 
-            validate_no_path_traversal(output, label="Dashboard export output path")
+            validate_no_path_traversal(target, label="Dashboard export output path")
         except Exception as exc:
             print_error(ERRORS.grafana.invalid_output_path, prefix=False)
             raise typer.Exit(1) from exc
-        resolved = output.resolve()
+        resolved = target.resolve()
         if not resolved.is_relative_to(Path.cwd().resolve()):
             print_error(ERRORS.grafana.invalid_output_path, prefix=False)
             raise typer.Exit(1)
@@ -200,9 +203,11 @@ def dashboards_get(
     with _client(settings, base, headers) as grafana:
         stored = grafana.dashboard(uid)
 
-    dest = output or Path(f"{uid}.json")
-    write_json_file(dest, stored)
-    print_success(MESSAGES.grafana.exported_success.format(dest=dest))
+    if target is None:
+        emit_serialized(stored, "json")
+        return
+    write_json_file(target, stored)
+    print_success(MESSAGES.grafana.exported_success.format(dest=target))
 
 
 # =============================================================================
