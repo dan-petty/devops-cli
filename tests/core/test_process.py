@@ -553,6 +553,7 @@ def test_a_ctrl_c_while_the_child_starts_still_stops_the_child_tree(
         assert (records[:1], set(records)) == (["int"], {"int", "term"})
 
 
+@pytest.mark.real_sleep
 @pytest.mark.live("sh", "sleep")
 def test_the_sigint_handler_is_the_same_after_a_normal_run_and_after_a_ctrl_c(
     pin_github_session: str, tmp_path: Path
