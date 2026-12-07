@@ -1318,3 +1318,160 @@ def test_github_datasource_workflow_runs_requires_bounded_time_from(
         assert "7d" in report.errors[0].message
     else:
         assert report.errors == []
+
+
+def _mapping_panel(
+    *,
+    title: str = "Status",
+    mappings: list[dict[str, Any]] | None = None,
+    overrides: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    field_config: dict[str, Any] = {
+        "defaults": {
+            "unit": "short",
+            "color": {"mode": "fixed", "fixedColor": "text"},
+        }
+    }
+    if mappings is not None:
+        field_config["defaults"]["mappings"] = mappings
+    if overrides is not None:
+        field_config["overrides"] = overrides
+    return {
+        "type": "stat",
+        "title": title,
+        "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+        "datasource": {"type": "prometheus", "uid": "prometheus"},
+        "fieldConfig": field_config,
+        "targets": [{"refId": "A", "expr": "up"}],
+    }
+
+
+@pytest.mark.parametrize(
+    ("mapping", "expected_color"),
+    [
+        (
+            {
+                "type": "value",
+                "options": {"0": {"color": "green", "index": 0, "text": "Operational"}},
+            },
+            "green",
+        ),
+        (
+            {
+                "type": "range",
+                "options": {
+                    "from": 0,
+                    "to": 29,
+                    "result": {"color": "orange", "index": 0, "text": "too few"},
+                },
+            },
+            "orange",
+        ),
+        (
+            {
+                "type": "regex",
+                "options": {
+                    "pattern": ".*",
+                    "result": {"color": "yellow", "index": 0, "text": "warn"},
+                },
+            },
+            "yellow",
+        ),
+        (
+            {
+                "type": "special",
+                "options": {
+                    "match": "null",
+                    "result": {"color": "blue", "index": 0, "text": "missing"},
+                },
+            },
+            "blue",
+        ),
+    ],
+)
+def test_linter_rejects_disallowed_color_in_default_value_mappings(
+    mapping: dict[str, Any],
+    expected_color: str,
+) -> None:
+    """Disallowed colors in defaults.mappings fail with the panel title and color (#8883)."""
+    report = lint_dashboard(
+        load_dashboard(
+            {
+                "uid": "mapping-colors",
+                "title": "Mapping Colors",
+                "panels": [_mapping_panel(title="GitHub Status", mappings=[mapping])],
+            }
+        )
+    )
+    assert len(report.errors) == 1
+    assert report.errors[0].panel == "GitHub Status"
+    assert expected_color in report.errors[0].message
+
+
+def test_linter_rejects_disallowed_color_in_override_mappings() -> None:
+    """Disallowed colors inside field override mappings fail lint (#8883)."""
+    override = {
+        "matcher": {"id": "byName", "options": "status"},
+        "properties": [
+            {
+                "id": "mappings",
+                "value": [
+                    {
+                        "type": "value",
+                        "options": {"1": {"color": "yellow", "index": 0, "text": "Minor"}},
+                    }
+                ],
+            }
+        ],
+    }
+    report = lint_dashboard(
+        load_dashboard(
+            {
+                "uid": "override-mapping-colors",
+                "title": "Override Mapping Colors",
+                "panels": [_mapping_panel(title="Cloudflare Status", overrides=[override])],
+            }
+        )
+    )
+    assert len(report.errors) == 1
+    assert report.errors[0].panel == "Cloudflare Status"
+    assert "yellow" in report.errors[0].message
+
+
+def test_linter_accepts_allowed_colors_in_value_mappings() -> None:
+    """Palette colors in defaults.mappings and override mappings pass lint (#8883)."""
+    mappings = [
+        {
+            "type": "value",
+            "options": {
+                "0": {"color": "text", "index": 0, "text": "Operational"},
+                "1": {"color": "semi-dark-orange", "index": 1, "text": "Minor Incident"},
+                "2": {"color": "red", "index": 2, "text": "Major Outage"},
+            },
+        },
+        {
+            "type": "range",
+            "options": {
+                "from": 0,
+                "to": 29,
+                "result": {"color": "semi-dark-orange", "index": 3, "text": "too few"},
+            },
+        },
+        {"type": "value"},
+    ]
+    overrides = [
+        {
+            "matcher": {"id": "byName", "options": "status"},
+            "properties": [{"id": "mappings", "value": None}],
+        }
+    ]
+    report = lint_dashboard(
+        load_dashboard(
+            {
+                "uid": "allowed-mapping-colors",
+                "title": "Allowed Mapping Colors",
+                "panels": [_mapping_panel(title="Status", mappings=mappings, overrides=overrides)],
+            }
+        )
+    )
+    assert report.errors == []

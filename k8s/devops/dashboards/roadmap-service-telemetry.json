@@ -783,7 +783,7 @@
               "type": "value",
               "options": {
                 "0": {
-                  "color": "green",
+                  "color": "text",
                   "index": 0,
                   "text": "Active"
                 },
@@ -2613,7 +2613,7 @@
               "options": {
                 "from": 0,
                 "result": {
-                  "color": "orange",
+                  "color": "semi-dark-orange",
                   "index": 0,
                   "text": "too few"
                 },
