@@ -95,7 +95,16 @@ def test_command_dry_run_class_declarations() -> None:
         )
 
 
-@pytest.mark.parametrize("name,callback,argv", REQUEST_PLAN_COMMANDS)
+@pytest.mark.parametrize(
+    "name,callback,argv",
+    [
+        # Runs roadmap run dry-run which reads checkout tracking (no .git in mutmut mutants/).
+        pytest.param(*entry, marks=pytest.mark.mutation_skip)
+        if entry[0] == "roadmap_run"
+        else entry
+        for entry in REQUEST_PLAN_COMMANDS
+    ],
+)
 def test_request_plan_commands_make_no_external_requests(
     cli: Callable[..., Any],
     no_external_calls: None,

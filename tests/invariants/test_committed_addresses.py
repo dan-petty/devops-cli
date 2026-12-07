@@ -133,6 +133,8 @@ def _tracked_files() -> list[str]:
     return [name for name in done.stdout.decode().split("\0") if name]
 
 
+# Reads committed files via git ls-files on the checkout.
+@pytest.mark.mutation_skip
 def test_no_committed_file_holds_a_private_address_or_a_lan_host() -> None:
     """Every tracked file in scope holds no RFC 1918 address and no `.lan` host."""
     tracked = _tracked_files()

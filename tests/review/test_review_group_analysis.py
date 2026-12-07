@@ -1549,6 +1549,8 @@ def test_review_path_no_group_analysis_makes_zero_client_calls_and_no_analysis_j
     assert list(reviews_dir.glob("*/analysis.json")) == []
 
 
+# Review group analysis queries git tracking.
+@pytest.mark.mutation_skip
 def test_routed_files_only_with_admitted_gitleaks_finding_runs_group_analysis(
     tmp_path: Path,
     review_store: type[ReviewSessionStore],

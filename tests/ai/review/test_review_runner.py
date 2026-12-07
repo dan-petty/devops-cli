@@ -359,6 +359,8 @@ def test_review_to_markdown() -> None:
     ) == (True, True, True)
 
 
+# Review clients require repository git tracking.
+@pytest.mark.mutation_skip
 def test_make_review_clients() -> None:
     """Verify creation of analysis review client."""
     from devops_cli.ai.client import LLMClient
@@ -371,6 +373,8 @@ def test_make_review_clients() -> None:
     assert clients.analysis._config.task_name == "analysis"
 
 
+# Review clients require repository git tracking.
+@pytest.mark.mutation_skip
 def test_review_clients_wait_a_configured_task_timeout() -> None:
     """Verify a configured analysis timeout replaces the review default."""
     from devops_cli.config.defaults import DEFAULT_REVIEW_TIMEOUT_SECONDS

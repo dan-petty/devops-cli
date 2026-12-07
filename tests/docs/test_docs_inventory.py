@@ -203,6 +203,8 @@ def test_every_hand_written_document_names_only_real_commands() -> None:
     ) == ([], True, True)
 
 
+# Reads checkout git tracking (not available in mutmut mutants/).
+@pytest.mark.mutation_skip
 def test_gitattributes_marks_only_generated_markdown_files() -> None:
     """Every generated document sets `linguist-generated=true`, while all other tracked Markdown
     files remain `unspecified` (#4888)."""

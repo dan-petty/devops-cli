@@ -81,6 +81,8 @@ def test_gold_set_holds_rule_date_valid_classes_and_no_evidence_key() -> None:
     assert CONST_ROADMAP_RESOLVE_GOLD_MIN_MATCHES / CONST_ROADMAP_RESOLVE_GOLD_ANSWERS >= 52 / 58
 
 
+# Reads checkout git tracking (not available in mutmut mutants/).
+@pytest.mark.mutation_skip
 def test_gold_sources_exist_at_base_commit_and_missing_quote_fails() -> None:
     gold = load_gold_set()
     assert verify_gold_sources(gold.cases) == []
@@ -94,6 +96,8 @@ def test_gold_sources_exist_at_base_commit_and_missing_quote_fails() -> None:
     assert broken.name in failures[0]
 
 
+# Reads checkout git tracking (not available in mutmut mutants/).
+@pytest.mark.mutation_skip
 def test_scorer_writes_gold_score_and_enforces_bar(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from devops_cli.ai.rag.chunker import MAX_CHUNK_FILE_SIZE_BYTES, SemanticChunker
 
 
@@ -228,6 +230,8 @@ def test_chunk_python_300_constants_after_imports(tmp_path: Path) -> None:
     assert missing == []
 
 
+# Tokenizes all mutated source files in src/ (475 MB).
+@pytest.mark.mutation_skip
 def test_python_source_line_coverage_meets_thresholds() -> None:
     """Python chunking covers at least 0.98 of src/ lines overall and 0.95 of constants & defaults."""
     from tests.support.paths import REPO_ROOT

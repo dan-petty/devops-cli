@@ -87,7 +87,16 @@ def test_request_plan_commands_make_no_external_requests(
     assert "1." in result.output, f"{name} output missing numbered request plan: {result.output}"
 
 
-@pytest.mark.parametrize("name,callback,argv", NO_EXTERNAL_REQUEST_COMMANDS)
+@pytest.mark.parametrize(
+    "name,callback,argv",
+    [
+        # Runs pages verify which reads zensical.toml (not copied in mutmut mutants/).
+        pytest.param(*entry, marks=pytest.mark.mutation_skip)
+        if entry[0] == "pages_verify"
+        else entry
+        for entry in NO_EXTERNAL_REQUEST_COMMANDS
+    ],
+)
 def test_no_external_request_commands_run_normally(
     cli: Callable[..., Any],
     no_external_calls: None,

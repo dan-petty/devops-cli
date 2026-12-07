@@ -276,6 +276,8 @@ def test_resolve_mattermost_pod_requests_running_phase(process_fake: ProcessFake
     assert all("--field-selector=status.phase=Running" in cmd for cmd in seen)
 
 
+# Scans mutated source strings in plans.py and flags generated mutmut variants.
+@pytest.mark.mutation_skip
 def test_source_scan_finds_no_unfiltered_pod_list_first_item_lookup() -> None:
     """No `kubectl get pods` lookup with `.items[0]` lacks `--field-selector=status.phase=Running` (#7377)."""
     from tests.support.paths import REPO_ROOT

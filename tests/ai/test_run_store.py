@@ -113,6 +113,8 @@ def test_digest_fails_when_json_options_differ() -> None:
     assert hashlib.sha256(default_sep.encode()).hexdigest()[:16] != digest(d1)
 
 
+# Reads checkout git tracking (not available in mutmut mutants/).
+@pytest.mark.mutation_skip
 def test_a_record_names_its_setup_and_subject_by_content() -> None:
     """Verify equal setups and subjects share a digest whatever their key order, and the record
     carries the devops-cli version and the checkout's commit."""

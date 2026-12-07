@@ -68,7 +68,14 @@ def test_a_transcript_holds_git_commands_and_no_host_data(name: str) -> None:
     ) == ([], [])
 
 
-@pytest.mark.parametrize("name", SCENARIO_NAMES)
+@pytest.mark.parametrize(
+    "name",
+    [
+        # Replays review_window scenario which reads git tracking of a multi-commit history.
+        pytest.param(name, marks=pytest.mark.mutation_skip) if name == "review_window" else name
+        for name in SCENARIO_NAMES
+    ],
+)
 def test_a_scenario_over_the_process_fake_starts_the_recorded_commands_and_gives_the_result(
     name: str, process_fake: ProcessFake, tmp_path: Path
 ) -> None:
@@ -111,7 +118,14 @@ def test_a_scenario_over_the_process_fake_starts_the_recorded_commands_and_gives
     assert (result, unexpected, [r["argv"] for r in pending]) == (transcript["result"], [], [])
 
 
-@pytest.mark.parametrize("name", SCENARIO_NAMES)
+@pytest.mark.parametrize(
+    "name",
+    [
+        # Replays review_window scenario which reads git tracking of a multi-commit history.
+        pytest.param(name, marks=pytest.mark.mutation_skip) if name == "review_window" else name
+        for name in SCENARIO_NAMES
+    ],
+)
 def test_a_scenario_over_the_git_fake_gives_the_recorded_result(
     name: str, git_fake: GitFake, tmp_path: Path
 ) -> None:

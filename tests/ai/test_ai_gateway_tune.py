@@ -225,6 +225,8 @@ class TestBench:
             {"engine": "unknown", "kv_cache_tokens": None},
         )
 
+    # Parses gateway_bench.py source which in mutants holds mutmut trampoline imports.
+    @pytest.mark.mutation_skip
     def test_gateway_bench_imports_only_standard_library(self) -> None:
         """Verify gateway_bench.py imports only stdlib modules so it runs in python:3.14-slim (#792)."""
         import ast

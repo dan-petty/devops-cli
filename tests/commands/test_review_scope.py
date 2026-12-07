@@ -133,6 +133,8 @@ def test_a_pr_review_writes_only_the_pr_heads_changed_files(
     )
 
 
+# Without the checkout's git origin it fetches the pull request's head from GitHub.
+@pytest.mark.mutation_skip
 def test_the_pr_command_reviews_against_the_pr_head(
     cli: Callable[..., Any],
     github_api: GitHubApiFake,

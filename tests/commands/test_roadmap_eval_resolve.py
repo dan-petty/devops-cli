@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+import pytest
+
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
-
-    import pytest
 
 
 def test_eval_resolve_dry_run_makes_no_writes(
@@ -23,6 +23,8 @@ def test_eval_resolve_dry_run_makes_no_writes(
     assert not (tmp_path / "data" / "roadmap_eval" / "resolve" / "gold_score.json").exists()
 
 
+# Reads checkout git tracking (not available in mutmut mutants/).
+@pytest.mark.mutation_skip
 def test_eval_resolve_replay_writes_score_and_passes(
     cli: Callable[..., Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

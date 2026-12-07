@@ -45,6 +45,8 @@ class TestReviewReposSubdirectories:
         detected = detect_base_branch(tmp_path, preferred_base="main")
         assert detected == "master"
 
+    # Queries checkout tracking in subdirectories.
+    @pytest.mark.mutation_skip
     def test_review_path_summary_in_repos_directory(
         self,
         cli: Callable[..., Any],
