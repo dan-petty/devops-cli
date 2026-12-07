@@ -466,7 +466,8 @@ def test_run_fix_conflict_scenarios(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     )
     rep_plan = run_fix_conflict(store, REPO, num, confirm=False)
     assert (rep_plan.result, rep_plan.files) == (FixConflictResult.PLANNED, ("base.txt",))
-    assert rep_plan.reason.startswith("Plan: stop, because tier 1 settles only")
+    assert not rep_plan.reason.startswith("Plan: stop")
+    assert "model" in rep_plan.reason
     rep_code = run_fix_conflict(store, REPO, num, confirm=True)
     assert rep_code.result == FixConflictResult.STOPPED
     assert "could not be resolved by Tier 1" in rep_code.reason
@@ -1075,21 +1076,37 @@ def test_the_plan_and_the_round_stop_on_the_version_line_of_pyproject(
 
 
 @pytest.mark.parametrize(
-    ("conflicts", "mode", "release", "plan"),
+    ("conflicts", "mode", "release", "prefix", "contains"),
     [
-        ((_DOCS, _SPEC), "on", False, "Plan: stop, because tier 1 settles only"),
-        ((_DOCS, _LOCK), "on", False, "Plan: take the default branch for these files"),
-        ((_LOCK,), "on", True, "Plan: stop on the release path"),
-        (("src/feature.py",), "on", False, "Plan: stop, because tier 1 settles only"),
-        ((_DOCS,), "plan", False, "Plan: stop, because roadmap.fix_conflict.tier1_mode is not on"),
+        ((_DOCS, _SPEC), "on", False, "Plan: settle ", "model"),
+        ((_DOCS, _LOCK), "on", False, "Plan: take the default branch for these files", ""),
+        (
+            ("openspec/changes/archive/x/tasks.md",),
+            "on",
+            False,
+            "Plan: take the default branch for these files",
+            "",
+        ),
+        ((_LOCK,), "on", True, "Plan: stop on the release path", ""),
+        (("src/feature.py",), "on", False, "Plan: settle ", "model"),
+        (
+            (_DOCS,),
+            "plan",
+            False,
+            "Plan: stop, because roadmap.fix_conflict.tier1_mode is not on",
+            "",
+        ),
     ],
 )
 def test_the_plan_says_what_a_confirmed_round_does(
-    conflicts: tuple[str, ...], mode: str, release: bool, plan: str
+    conflicts: tuple[str, ...], mode: str, release: bool, prefix: str, contains: str
 ) -> None:
-    """The plan sorts the conflicted paths by the rules of tier 1, so it says that a confirmed
-    round stops where it would stop."""
-    assert fix_conflict.plan_reason(conflicts, mode, release).startswith(plan)
+    """The plan uses the shared rule classification (`is_rule_path`), so it says what a confirmed
+    round would do: settle rule paths, give remaining paths to the model step, or stop (#8976)."""
+    reason = fix_conflict.plan_reason(conflicts, mode, release)
+    assert reason.startswith(prefix)
+    if contains:
+        assert contains in reason
 
 
 # ── The phases: the stops and the refusals (#6703) ──

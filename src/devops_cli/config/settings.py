@@ -2038,7 +2038,10 @@ class RoadmapFixConflictConfig(RowCadenceConfig, _EvaluateSettingsMixin):
     )
     tier1_mode: Annotated[RowMode, Variable()] = Field(
         default=DEFAULT_ROADMAP_FIX_CONFLICT_TIER1_MODE,
-        description="Mode for tier 1 (deterministic, no model call) conflict fixes: 'off', 'plan', or 'on'.",
+        description=(
+            "Mode for conflict fixes (tier 1 rules plus the model conflict step for remaining "
+            "paths when 'on'): 'off', 'plan', or 'on'."
+        ),
     )
     soft_cap_rounds: Annotated[int, Variable()] = Field(
         default=DEFAULT_ROADMAP_FIX_CONFLICT_SOFT_CAP,

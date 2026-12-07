@@ -1,12 +1,13 @@
 """The roadmap step `fix-conflict`: settles merge conflicts on open bot pull requests (ADR 0049,
 #5019).
 
-Tier 1 (deterministic, no model) settles each stop of the rebase onto the default branch with the
-shared rules of `roadmap/phases/rebase.py`, as implement and fix-checks do. It takes the side of
-the default branch for generated documents and `uv.lock` (`git checkout --ours`, or `git rm` when
-that side has no file), and runs `uv lock` again for a conflict of `uv.lock`. It runs no generator
-of the documents: the checks of the pull request find a stale document. Tier 2 (model) is not
-built: another conflict stops the round. Each
+Tier 1 (deterministic, no model) settles each stop of the rebase onto the default branch for
+generated documents, `uv.lock`, and OpenSpec archive paths with the shared rules of
+`roadmap/phases/rebase.py`, as implement and fix-checks do. It takes the side of the default
+branch (`git checkout --ours`, or `git rm` when that side has no file), and runs `uv lock` again
+for a conflict of `uv.lock`. It runs no generator of the documents: the checks of the pull request
+find a stale document. Other unmerged paths go to the shared model conflict resolver
+(`settle_stop`), and the round stops when the model cannot settle them. Each
 round that reaches the agent phase counts in the record, which `prepare` writes before the agent
 runs; one that does not end `resolved`, also on an error, aborts the rebase and gives the clone back
 the judged head. A failed program of tier 1 gives its exit status and the end of its output in the
@@ -259,23 +260,24 @@ def admission_bounds(
     return None
 
 
-def _settles(conflicts: Sequence[str]) -> bool:
-    """Whether tier 1 settles a stop or a plan on the conflicted paths `conflicts`: each is a
-    generated document or `uv.lock`. The plan and the round both ask it."""
-    return all(is_generated_docs_path(c) or is_lockfile_path(c) for c in conflicts)
-
-
 def plan_reason(conflicts: Sequence[str], tier1_mode: str, release: bool) -> str:
-    """What a confirmed round would do with the conflicted paths `conflicts`, by the rules of tier
-    1 (`_settles`). `release` is the answer of `release_conflict`."""
+    """What a confirmed round would do with the conflicted paths `conflicts`, by the shared rules
+    (`is_rule_path`) and the model conflict resolver. `release` is the answer of
+    `release_conflict`."""
+    from devops_cli.roadmap.phases.rebase import is_rule_path
+
     if tier1_mode != "on":
         action = "stop, because roadmap.fix_conflict.tier1_mode is not on"
     elif release:
         action = "stop on the release path"
-    elif _settles(conflicts):
+    elif all(is_rule_path(path) for path in conflicts):
         action = "take the default branch for these files with tier 1"
     else:
-        action = "stop, because tier 1 settles only generated document and lockfile conflicts"
+        action = (
+            "settle generated document, lockfile and archive conflicts with tier 1, "
+            "give the other paths to the model conflict step, and stop if the model does not "
+            "settle them"
+        )
     return f"Plan: {action}. {_RUNNER_NOTE}"
 
 

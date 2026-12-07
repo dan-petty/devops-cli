@@ -12,10 +12,12 @@ fix-checks do:
   authors, which needs the App. Else it adds one to the rounds of the record, as each round that
   reaches the agent counts (#6620), also when the agent phase ends with no outcome, and writes the
   state file and the inputs of the agent.
-- `agent` (model key only, no GitHub call) runs tier 1: it rebases onto `onto` and settles each stop
-  with the shared rules (`rebase_onto`): the generated documents and `uv.lock` take the side of
-  main, and `uv lock` runs, which runs code of the pull request. Then the strict validation of the
-  specs, and the check that a commit is past main. It writes the patch from `onto`. A round that
+- `agent` (model key only, no GitHub call) runs tier 1 and the model conflict resolver: it
+  rebases onto `onto` and settles each stop with the shared rules and resolver (`rebase_onto`):
+  generated documents, `uv.lock`, and OpenSpec archive paths take the side of main, `uv lock` runs
+  for `uv.lock` (which runs code of the pull request), and remaining conflicts go to the model
+  step. Then the strict validation of the specs, and the check that a commit is past main. It
+  writes the patch from `onto`. A round that
   does not end settled, also on an error, aborts the rebase and gives the branch back the judged
   head: one cleanup path.
 - `publish` (App key) reads the outcome as data. Right before a push it checks the admission bounds

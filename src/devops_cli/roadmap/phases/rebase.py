@@ -302,7 +302,9 @@ def rebase_in_progress(path: Path, *, operation: str) -> bool:
     return any((path / name).is_dir() for name in names.splitlines())
 
 
-def _is_rule_path(name: str) -> bool:
+def is_rule_path(name: str) -> bool:
+    """Whether tier 1 rules settle `name` with the default branch: generated docs, `uv.lock`, or
+    an OpenSpec archive path."""
     from devops_cli.roadmap.steps.fix_conflict import is_generated_docs_path, is_lockfile_path
 
     return is_generated_docs_path(name) or is_lockfile_path(name) or is_archive_path(name)
@@ -328,7 +330,7 @@ def settle_stop(
     stopped = unmerged(path, operation=operation)
     if not stopped:
         return None
-    rule_paths = [name for name in stopped if _is_rule_path(name)]
+    rule_paths = [name for name in stopped if is_rule_path(name)]
     remaining = [name for name in stopped if name not in rule_paths]
 
     if rule_paths:
