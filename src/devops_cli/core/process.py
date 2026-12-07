@@ -748,17 +748,73 @@ def _run_child(
         kwargs["stdin"] = subprocess.PIPE
     if capture_output:
         kwargs["stdout"] = kwargs["stderr"] = subprocess.PIPE
-    with subprocess.Popen(cmd, start_new_session=own_session, **kwargs) as child:
-        _record_child(child)
-        try:
+    hold = _SigintHold.start()
+    try:
+        with subprocess.Popen(cmd, start_new_session=own_session, **kwargs) as child:
             try:
+                _record_child(child)
+                hold.release()
                 stdout, stderr = child.communicate(input, timeout=timeout)
             except BaseException as error:
+                hold.release()
                 _stop_tree(child, own_session, interrupted=isinstance(error, KeyboardInterrupt))
                 raise
-        finally:
-            _forget_child(child.pid)
+            finally:
+                _forget_child(child.pid)
+    finally:
+        hold.restore()
     return subprocess.CompletedProcess(cmd, child.returncode, stdout, stderr)
+
+
+class _SigintHold:
+    """Hold a Ctrl+C that comes while `_run_child` starts a child (#8955).
+
+    Python can raise `KeyboardInterrupt` after any bytecode. One that comes in `Popen.__init__`
+    after the exec loses the `Popen`, so nothing stops the child, and one in `_record_child` goes
+    to `Popen.__exit__`, which waits 0.25 s and does not stop it. The pattern of the Python signal
+    documentation for code that needs reliability is its own SIGINT handler that records the signal
+    and raises nothing. `release` puts the first handler back and sends a held signal again, so the
+    first handler acts, and `KeyboardInterrupt` comes inside the `try` that stops the tree.
+
+    A worker thread holds nothing: Python runs signal handlers in the main thread only, and
+    `signal.signal` raises `ValueError` in another thread. A first handler that Python did not
+    install (`signal.getsignal` gives None) cannot be set again, so it is not held either."""
+
+    def __init__(self, previous: Any = None) -> None:
+        self._previous = previous
+        self._held = False
+        self._active = previous is not None
+
+    @classmethod
+    def start(cls) -> _SigintHold:
+        """Hold SIGINT, in the main thread when a handler can be put back."""
+        if threading.current_thread() is not threading.main_thread():
+            return cls()
+        previous = signal.getsignal(signal.SIGINT)
+        if previous is None:
+            return cls()
+        hold = cls(previous)
+        signal.signal(signal.SIGINT, hold._note)
+        return hold
+
+    def _note(self, signum: int, frame: Any) -> None:
+        self._held = True
+
+    def release(self) -> None:
+        """Put the first handler back, and send SIGINT again if one came during the hold."""
+        if not self._active:
+            return
+        self._active = False
+        signal.signal(signal.SIGINT, self._previous)
+        if self._held:
+            self._held = False
+            signal.raise_signal(signal.SIGINT)
+
+    def restore(self) -> None:
+        """Put the first handler back with no new signal: `_run_child` ended, or raised."""
+        if self._active:
+            self._active = False
+            signal.signal(signal.SIGINT, self._previous)
 
 
 def _descendants(child: Any) -> list[psutil.Process]:
