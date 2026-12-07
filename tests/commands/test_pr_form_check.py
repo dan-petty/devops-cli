@@ -108,6 +108,18 @@ def test_a_plan_with_a_plans_line_opens_a_draft(runner: CliRunner) -> None:
     assert (result.exit_code, len(gh)) == (0, 1)
 
 
+def test_a_plan_body_with_a_breaking_change_footer_opens_a_draft(runner: CliRunner) -> None:
+    """The project marks a breaking change with `BREAKING CHANGE:`, so the plan form refuses no
+    repository's body for the words (#7921)."""
+    body = PLAN_BODY.replace(
+        "\n\nPlans", "\n\nBREAKING CHANGE: a caller passes a new input.\n\nPlans"
+    )
+
+    result, gh = _create(runner, PLAN_TITLE, body)
+
+    assert (result.exit_code, len(gh), "BREAKING" in result.stderr) == (0, 1, False)
+
+
 @pytest.mark.parametrize(
     ("body", "fragment"),
     [

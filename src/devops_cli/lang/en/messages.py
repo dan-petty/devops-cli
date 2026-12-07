@@ -1928,9 +1928,6 @@ class PRMessages:
     form_template_text: str = (
         "The body keeps the comment of the template, `<!-- -->`. Delete it and write the real text."
     )
-    form_body_breaking: str = (
-        "The body has `BREAKING CHANGE`. Before 1.0.0 nothing is a breaking change."
-    )
     form_issue_title_type: str = (
         "The title of the issue, `{title}`, has no Conventional Commit type, so the title of the "
         "pull request has none."

@@ -193,6 +193,16 @@ def test_the_plan_body_is_plans_the_text_and_change() -> None:
     assert plan_body_problems(body, 3215) == []
 
 
+def test_a_plan_text_that_marks_a_breaking_change_is_accepted() -> None:
+    """The project marks a breaking change with a `!` or a `BREAKING CHANGE:` footer
+    (`CONTRIBUTING.md`, `commit-message-form`), so no repository refuses the words (#7921)."""
+    why = f"{WHY} BREAKING CHANGE: a caller must pass the new required input."
+
+    body = build_plan_body(why=why, issue=3215, change=PLAN_CHANGE)
+
+    assert (why in body, plan_body_problems(body, 3215)) == (True, [])
+
+
 def test_a_placeholder_plan_text_is_refused() -> None:
     with pytest.raises(ValidationError, match="placeholder"):
         build_plan_body(why="placeholder", issue=3215, change=PLAN_CHANGE)
