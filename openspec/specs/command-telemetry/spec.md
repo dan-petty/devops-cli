@@ -352,11 +352,15 @@ A user-set `TYPER_USE_RICH` value MUST override the agent default.
 - **THEN** the output holds a Rich box character
 
 ### Requirement: Help requests are counted
-A help request SHALL increment `devops_cli_help_requests_total` by 1 with `command_path` and `caller` labels.
+A help request of a leaf command SHALL increment `devops_cli_help_requests_total` by 1 with `command_path` and `caller` labels. The help of a group, also a group with no command, SHALL NOT increment it, so that group help starts with no telemetry (#5450).
 
 #### Scenario: Leaf help request from an agent
 - **WHEN** `devops pr create -h` runs with an agent marker
 - **THEN** `devops_cli_help_requests_total` increases by 1 with `command_path` `pr create` and `caller` `agent`
+
+#### Scenario: Group help from an agent
+- **WHEN** `devops gh -h` runs with an agent marker
+- **THEN** `devops_cli_help_requests_total` has no new point
 
 ### Requirement: Plain usage-error parsers accept plain text
 Parsers of Click/Typer error output SHALL extract trailing hints from plain Click error text without a Rich box.
