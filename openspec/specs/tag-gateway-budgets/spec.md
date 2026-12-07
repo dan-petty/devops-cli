@@ -24,5 +24,5 @@ A gateway reply with `error.type == "budget_exceeded"` at any HTTP status SHALL 
 `RoadmapProviderKeySpendLimit` SHALL name a spent gateway budget and its period reset without adding a new alert, and `docs/roadmap/model-budget.md` SHALL document `devops-cli` and `<RepoRef.key>` `1d` budgets with `max_budget`, `budget_duration: 1d`, `cost_per_second`, and rename handling.
 
 #### Scenario: Docs and alerting checks pass
-- **WHEN** `uv run devops ci --check --only docs` and `uv run pytest tests/prometheus/test_k8s_monitoring_alerting.py` run
+- **WHEN** `uv run devops docs check` and `uv run pytest tests/prometheus/test_k8s_monitoring_alerting.py` run
 - **THEN** both exit 0
