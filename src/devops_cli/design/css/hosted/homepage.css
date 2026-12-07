@@ -1,0 +1,41 @@
+/* Homepage custom.css map (#8882, gethomepage/homepage v2.9.1). Uses design token CSS variables only. */
+
+html,
+body,
+#__next {
+  background-color: var(--color-bg);
+  color: var(--color-fg);
+  font-family: var(--font-family-sans);
+}
+
+a {
+  color: var(--color-accent);
+}
+
+.service-card,
+.bookmark > a {
+  background-color: var(--color-surface);
+  color: var(--color-fg);
+  border: var(--border-width-hairline) solid var(--color-border);
+  border-radius: var(--radius-none);
+}
+
+.service-group-name {
+  color: var(--color-fg);
+}
+
+.service-description,
+.bookmark-description {
+  color: var(--color-fg-muted);
+}
+
+.k8s-status,
+.docker-status {
+  background-color: var(--color-surface);
+  color: var(--color-fg-muted);
+}
+
+:focus-visible {
+  outline: var(--border-width-focus) solid var(--color-focus);
+  outline-offset: var(--border-width-focus);
+}

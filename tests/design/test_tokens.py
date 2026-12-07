@@ -124,8 +124,9 @@ def test_hosted_service_token_layers_hold_matching_names() -> None:
 
     for service in HOSTED_UIS:
         light_vars = css_variables(hosted_dir, f"{service}-light")
-        dark_explicit_vars = css_variables(hosted_dir, f"{service}-dark-explicit")
         dark_media_vars = css_variables(hosted_dir, f"{service}-dark")
         assert light_vars == light_colors
-        assert dark_explicit_vars == dark_colors
         assert dark_media_vars == dark_colors
+        if service in {"argocd", "gitea"}:
+            dark_explicit_vars = css_variables(hosted_dir, f"{service}-dark-explicit")
+            assert dark_explicit_vars == dark_colors

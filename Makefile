@@ -81,9 +81,12 @@ design-tokens:
 	$(STYLE_DICTIONARY) build -c design/sd/hosted/argocd-dark.json
 	$(STYLE_DICTIONARY) build -c design/sd/hosted/gitea-light.json
 	$(STYLE_DICTIONARY) build -c design/sd/hosted/gitea-dark.json
+	$(STYLE_DICTIONARY) build -c design/sd/hosted/homepage-light.json
+	$(STYLE_DICTIONARY) build -c design/sd/hosted/homepage-dark.json
 	cat src/devops_cli/design/tokens-base.css src/devops_cli/design/hosted/tokens-argocd-light.css src/devops_cli/design/css/hosted/argocd.css > src/devops_cli/design/hosted/argocd-light.css
 	cat src/devops_cli/design/tokens-base.css src/devops_cli/design/hosted/tokens-argocd-dark-explicit.css src/devops_cli/design/css/hosted/argocd.css > src/devops_cli/design/hosted/argocd-dark.css
 	cat src/devops_cli/design/tokens-base.css src/devops_cli/design/hosted/tokens-argocd-light.css src/devops_cli/design/hosted/tokens-argocd-dark.css src/devops_cli/design/css/hosted/argocd.css > src/devops_cli/design/hosted/argocd.css
 	cat src/devops_cli/design/tokens-base.css src/devops_cli/design/hosted/tokens-gitea-light.css src/devops_cli/design/css/hosted/gitea.css > src/devops_cli/design/hosted/gitea-light.css
 	cat src/devops_cli/design/tokens-base.css src/devops_cli/design/hosted/tokens-gitea-dark-explicit.css src/devops_cli/design/css/hosted/gitea.css src/devops_cli/design/css/hosted/gitea-dark.css > src/devops_cli/design/hosted/gitea-dark.css
 	cat src/devops_cli/design/tokens-base.css src/devops_cli/design/hosted/tokens-gitea-light.css src/devops_cli/design/hosted/tokens-gitea-dark.css src/devops_cli/design/css/hosted/gitea.css src/devops_cli/design/css/hosted/gitea-auto.css > src/devops_cli/design/hosted/gitea.css
+	cat src/devops_cli/design/tokens-base.css src/devops_cli/design/hosted/tokens-homepage-light.css src/devops_cli/design/hosted/tokens-homepage-dark.css src/devops_cli/design/css/hosted/homepage.css > src/devops_cli/design/hosted/homepage.css
