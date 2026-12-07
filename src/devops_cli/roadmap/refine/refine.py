@@ -1041,15 +1041,26 @@ def inspect_checkout(source: Path | str, expected_repo: str) -> str:
 
 # ── Context Minimization ──────────────────────────────────────────────────────
 
+_WHOLE_PATH_RE = re.compile(r"^[`\([]?([a-zA-Z0-9_\-\./]+?)(?::(\d+)(?:-(\d+))?)?[`\)\]:.,]?$")
 _CITED_PATH_RE = re.compile(
-    r"(?:[\s\(\[`]|^)([a-zA-Z0-9_\-\./]+\.[a-zA-Z0-9_]+)(?::(\d+)(?:-(\d+))?)?(?=[\s\)\]`:.,]|$)"
+    r"`([a-zA-Z0-9_\-\./]+?)(?::(\d+)(?:-(\d+))?)?`"
+    r"|"
+    r"(?:(?<=[\s\(\[])|^)"
+    r"([a-zA-Z0-9_\-\./]+\.[a-zA-Z0-9_]+|[a-zA-Z0-9_\-\.]*/[a-zA-Z0-9_\-\./]*[a-zA-Z0-9_\-])"
+    r"(?::(\d+)(?:-(\d+))?)?(?=[\s\)\].,]|$)"
 )
 _BACKTICK_IDENT_RE = re.compile(r"`([a-zA-Z_][a-zA-Z0-9_]{2,})`")
 
 
+def _path_match_parts(match: re.Match[str]) -> tuple[str, str | None, str | None]:
+    if match.group(1) is not None:
+        return match.group(1), match.group(2), match.group(3)
+    return match.group(4), match.group(5), match.group(6)
+
+
 def _read_git_file(source: Path, sha: str, path: str) -> str | None:
-    code_exists, _ = git_result(source, "cat-file", "-e", f"{sha}:{path}")
-    if code_exists != 0:
+    code_type, obj_type = git_result(source, "cat-file", "-t", f"{sha}:{path}")
+    if code_type != 0 or obj_type.strip() != "blob":
         return None
     code_show, content = git_result(source, "show", f"{sha}:{path}")
     return content if code_show == 0 else None
@@ -1069,7 +1080,7 @@ def _cited_matches(body: str) -> Iterator[tuple[str, str | None, str | None]]:
     A path with `..` or a leading `/` is no cited file."""
     seen: set[str] = set()
     for match in _CITED_PATH_RE.finditer(body):
-        path, start, end = match.group(1), match.group(2), match.group(3)
+        path, start, end = _path_match_parts(match)
         if ".." in path or path.startswith("/") or path in seen:
             continue
         seen.add(path)
@@ -1849,7 +1860,7 @@ def _extract_heading_bullets(body: str, heading_re: re.Pattern[str]) -> list[str
 def _checkout_path(cited: str, source: Path, sha: str) -> str | None:
     """The repository path that `cited` names, without its line, when the checkout holds it at
     `sha`; None for other text and for a path outside the repository."""
-    match = _CITED_PATH_RE.match(cited.strip())
+    match = _WHOLE_PATH_RE.match(cited.strip())
     if match is None:
         return None
     path = match.group(1)
@@ -1883,10 +1894,12 @@ def _url_allowed(url: str, allowed_urls: set[str]) -> bool:
 def _is_valid_source(src: str, allowed_urls: set[str], source: Path, sha: str) -> bool:
     if _url_allowed(src, allowed_urls) or urlsplit(src).scheme in {"http", "https"}:
         return _url_allowed(src, allowed_urls)
-    match = _CITED_PATH_RE.match(src.strip())
+    match = _WHOLE_PATH_RE.match(src.strip())
     if not match:
         return False
     path = match.group(1)
+    if ".." in path or path.startswith("/"):
+        return False
     line_s = match.group(2)
     content = _read_git_file(source, sha, path)
     if content is None:
@@ -3183,7 +3196,7 @@ def text_paths(text: str, *, tracked_paths: Collection[str] | None = None) -> li
     tells them apart (#6444). A call with no set keeps every candidate."""
     paths: list[str] = []
     for match in _CITED_PATH_RE.finditer(text):
-        path = match.group(1)
+        path, _, _ = _path_match_parts(match)
         if (
             ".." not in path
             and not path.startswith("/")

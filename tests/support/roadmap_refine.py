@@ -135,14 +135,25 @@ def _answer_grep_files(repo: Path, argv: list[str]) -> ProcessAnswer:
     return ProcessAnswer(stdout="\0".join(found) + "\0")
 
 
+def _answer_cat_file(repo: Path, argv: list[str]) -> ProcessAnswer:
+    p = repo / _clean_path_str(argv[-1])
+    if "-e" in argv:
+        return ProcessAnswer(returncode=0 if p.is_file() else 1)
+    if "-t" in argv:
+        if p.is_file():
+            return ProcessAnswer(returncode=0, stdout="blob\n")
+        if p.is_dir():
+            return ProcessAnswer(returncode=0, stdout="tree\n")
+    return ProcessAnswer(returncode=1)
+
+
 def _answer_refine_git(repo: Path, argv: list[str]) -> ProcessAnswer:
     if argv[1:] == ["remote", "get-url", "origin"]:
         return ProcessAnswer(stdout=f"https://example.com/{REPO}.git\n")
     if "rev-parse" in argv and "HEAD" in argv:
         return ProcessAnswer(stdout=f"{REFINE_HEAD_SHA}\n")
-    if "cat-file" in argv and "-e" in argv:
-        p = repo / _clean_path_str(argv[-1])
-        return ProcessAnswer(returncode=0 if p.is_file() else 1)
+    if "cat-file" in argv:
+        return _answer_cat_file(repo, argv)
     if "show" in argv:
         return _answer_show(repo, argv[-1])
     if "ls-tree" in argv:
