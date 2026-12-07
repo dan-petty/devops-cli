@@ -34,9 +34,11 @@ from devops_cli.config.defaults import (
 from devops_cli.core.cli import new_typer
 from devops_cli.core.passthrough import (
     get_passthrough_entry,
+    owner_repo_option_callback,
     record_duplicate_close,
     require_duplicate_close_slot,
     require_passthrough_write_access,
+    validate_gh_api_request,
 )
 from devops_cli.core.repo import find_repo_root, get_repo_origin_name
 from devops_cli.dry_run import dry_run_class, is_dry_run
@@ -287,7 +289,10 @@ def _get_repo_prs(repo: str | None = None, limit: int = 30) -> list[dict[str, An
 @label_app.command("list", help=HELP.gh.label_list)
 @dry_run_class("request-plan")
 def list_labels(
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     search: Annotated[
         str | None, typer.Option("--search", "-S", help="Search label names and descriptions")
     ] = None,
@@ -349,7 +354,10 @@ def sync_labels(
         Path,
         typer.Option("--file", "-f", help="Path to declarative labels.yml file"),
     ] = Path(".github/labels.yml"),
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help="Preview label reconciliation without making changes"),
@@ -405,7 +413,10 @@ def sync_labels(
 @label_app.command("audit")
 @dry_run_class("request-plan")
 def audit_labels(
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -476,7 +487,10 @@ def list_milestones(
     state: Annotated[
         str, typer.Option("--state", "-s", help="Milestone state filter (open, closed or all)")
     ] = CONST_GH_MILESTONE_STATE_ALL,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -512,7 +526,10 @@ MilestoneArgument = Annotated[str, typer.Argument(help=HELP.gh.milestone_name)]
 @dry_run_class("request-plan")
 def status_milestone(
     name: MilestoneArgument,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -550,7 +567,10 @@ def status_milestone(
 @dry_run_class("request-plan")
 def close_milestone(
     name: MilestoneArgument,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -589,7 +609,10 @@ def edit_milestone_cmd(
         str | None,
         typer.Option("--due-date", help="ISO due date (YYYY-MM-DD)"),
     ] = None,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -670,7 +693,10 @@ def _resolve_project_number(owner: str, target_repo: str, project_number: int | 
 @dry_run_class("request-plan")
 def link_project(
     project_number: Annotated[int, typer.Argument(help="GitHub Projects v2 board number")],
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -703,7 +729,10 @@ def list_project_workflows(
         int | None,
         typer.Option("--project-number", "-n", help="GitHub Projects v2 board number"),
     ] = None,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     output_format: Annotated[
         SerializationFormat,
         typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
@@ -812,7 +841,10 @@ def audit_project(
         Path | None,
         typer.Option("--template", "-t", help=HELP.gh.project_template_file),
     ] = None,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -936,7 +968,10 @@ def sync_views(
         Path | None,
         typer.Option("--template", "-t", help=HELP.gh.project_template_file),
     ] = None,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -978,7 +1013,10 @@ def audit_views(
         Path | None,
         typer.Option("--template", "-t", help=HELP.gh.project_template_file),
     ] = None,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -1020,7 +1058,10 @@ def audit_views(
 @pages_app.command("status", help=HELP.gh.pages_status)
 @dry_run_class("request-plan")
 def pages_status_cmd(
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -1124,14 +1165,30 @@ def _dispatch_gh_passthrough(
 @issue_app.command("list", help=HELP.gh.issue_list)
 @dry_run_class("request-plan")
 def issues_list_cmd(
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     state: Annotated[
         str, typer.Option("--state", "-s", help="Issue state: open, closed, all")
     ] = "open",
+    author: Annotated[
+        str | None, typer.Option("--author", "-A", help="Filter by author login")
+    ] = None,
+    assignee: Annotated[
+        str | None, typer.Option("--assignee", "-a", help="Filter by assignee login")
+    ] = None,
+    mention: Annotated[
+        str | None, typer.Option("--mention", help="Filter by mentioned user")
+    ] = None,
+    app: Annotated[str | None, typer.Option("--app", help="Filter by GitHub App author")] = None,
+    issue_type: Annotated[str | None, typer.Option("--type", help="Filter by issue type")] = None,
     milestone: Annotated[
         str | None, typer.Option("--milestone", "-m", help="Filter by milestone")
     ] = None,
-    label: Annotated[str | None, typer.Option("--label", "-l", help="Filter by label")] = None,
+    label: Annotated[
+        list[str] | None, typer.Option("--label", "-l", help="Filter by label")
+    ] = None,
     search: Annotated[
         str | None, typer.Option("--search", "-S", help="Search issues with query")
     ] = None,
@@ -1157,6 +1214,11 @@ def issues_list_cmd(
         planned = plan_issue_list(
             repo=repo,
             state=state,
+            author=author,
+            assignee=assignee,
+            mention=mention,
+            app=app,
+            issue_type=issue_type,
             milestone=milestone,
             label=label,
             search=search,
@@ -1171,6 +1233,11 @@ def issues_list_cmd(
         issue_list_args(
             repo=repo,
             state=state,
+            author=author,
+            assignee=assignee,
+            mention=mention,
+            app=app,
+            issue_type=issue_type,
             milestone=milestone,
             label=label,
             search=search,
@@ -1196,7 +1263,10 @@ def issues_view_cmd(
     template: Annotated[
         str | None, typer.Option("--template", "-t", help="Format JSON output using a Go template")
     ] = None,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -1246,7 +1316,10 @@ def issues_create_cmd(
     project: Annotated[
         list[str] | None, typer.Option("--project", "-p", help="Linked project title (repeatable)")
     ] = None,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -1289,7 +1362,10 @@ def issues_create_cmd(
 @issue_app.command("triage", help=HELP.gh.issue_triage)
 @dry_run_class("request-plan")
 def issues_triage_cmd(
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -1354,7 +1430,10 @@ def issues_status_cmd(
     template: Annotated[
         str | None, typer.Option("--template", "-t", help="Format JSON output using a Go template")
     ] = None,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -1422,7 +1501,7 @@ def edit_issue_cmd(
     ] = None,
     repo: Annotated[
         str | None,
-        typer.Option("--repo", "-R", help="Target repository"),
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
     ] = None,
     dry_run: Annotated[
         bool,
@@ -1598,7 +1677,10 @@ def issues_close_cmd(
         typer.Option("--comment", "-c", help=HELP.gh.issue_close_comment),
     ] = None,
     confirm: Annotated[bool, typer.Option("--confirm", help=HELP.gh.issue_close_confirm)] = False,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.gh.issue_close_dry_run)] = False,
 ) -> None:
     """Close an issue via gh issue close (#5226, #8345)."""
@@ -1664,7 +1746,10 @@ def issues_reopen_cmd(
         str | None,
         typer.Option("--comment", "-c", help=HELP.gh.issue_reopen_comment),
     ] = None,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """Reopen a closed issue via gh issue reopen (#5226)."""
@@ -1680,7 +1765,10 @@ def issues_reopen_cmd(
 def issues_transfer_cmd(
     number: Annotated[int, typer.Argument(min=1, help=HELP.gh.issue_transfer_number)],
     destination_repo: Annotated[str, typer.Argument(help=HELP.gh.issue_transfer_destination)],
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """Transfer an issue to another repository via gh issue transfer (#8465)."""
@@ -1701,7 +1789,10 @@ def issues_comment_cmd(
     body_file: Annotated[
         str | None, typer.Option("--body-file", "-F", help=HELP.gh.issue_comment_body_file)
     ] = None,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help=HELP.pr.target_repo)] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help=HELP.pr.target_repo, callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """Post a comment on a GitHub issue."""
@@ -1789,6 +1880,7 @@ def api_cmd(
     ] = False,
 ) -> None:
     """Execute a GitHub API request with quota-derived spacing and rate-limit backoff."""
+    validate_gh_api_request(endpoint, ctx.args)
     args = _build_api_args(
         endpoint,
         method=method,
@@ -1968,7 +2060,10 @@ def runs_list_cmd(
     ] = None,
     json_fields: Annotated[str | None, typer.Option("--json", help=HELP.gh.run_json_fields)] = None,
     jq_expr: Annotated[str | None, typer.Option("--jq", "-q", help=HELP.gh.run_jq_expr)] = None,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -2022,7 +2117,10 @@ def runs_view_cmd(
     exit_status: Annotated[
         bool, typer.Option("--exit-status", help=HELP.gh.run_exit_status)
     ] = False,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -2073,7 +2171,10 @@ def runs_download_cmd(
     dir_path: Annotated[
         str | None, typer.Option("--dir", "-D", help=HELP.gh.run_download_dir)
     ] = None,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -2235,7 +2336,10 @@ def sync_secrets_cmd(
         str,
         typer.Option("--secret-names", "-n", help=HELP.gh.secret_names),
     ],
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     environment: Annotated[
         str | None,
         typer.Option("--env", help=HELP.gh.secret_env),
@@ -2309,7 +2413,10 @@ def sync_secrets_cmd(
 @secret_app.command("list", help=HELP.gh.secret_list)
 @dry_run_class("request-plan")
 def list_secrets_cmd(
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     environment: Annotated[
         str | None, typer.Option("--env", "-e", help="List secrets for an environment")
     ] = None,
@@ -2491,7 +2598,10 @@ def project_metrics_cmd(
         str | None,
         typer.Option("--milestone", "-m", help="Filter metrics to a specific milestone"),
     ] = None,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     output_format: Annotated[
         SerializationFormat,
         typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
@@ -2850,7 +2960,10 @@ def repo_unarchive_cmd(
 @dry_run_class("request-plan")
 def repo_rename_cmd(
     new_name: Annotated[str | None, typer.Argument(help="New repository name.")] = None,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip confirmation prompt.")] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
@@ -2867,7 +2980,10 @@ def repo_rename_cmd(
 @repo_autolink_app.command("list", help=HELP.gh.repo_autolink_list)
 @dry_run_class("request-plan")
 def repo_autolink_list_cmd(
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     json_fields: Annotated[
         str | None, typer.Option("--json", help="Output JSON with the specified fields")
     ] = None,
@@ -2895,7 +3011,10 @@ def repo_autolink_list_cmd(
 @dry_run_class("request-plan")
 def repo_autolink_view_cmd(
     autolink_id: Annotated[str, typer.Argument(help="Autolink ID.")],
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     json_fields: Annotated[
         str | None, typer.Option("--json", help="Output JSON with the specified fields")
     ] = None,
@@ -2924,7 +3043,10 @@ def repo_autolink_view_cmd(
 def repo_autolink_create_cmd(
     key_prefix: Annotated[str, typer.Argument(help="Autolink key prefix.")],
     url_template: Annotated[str, typer.Argument(help="Autolink target URL template.")],
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     numeric: Annotated[
         bool, typer.Option("--numeric", "-n", help="Mark autolink as numeric.")
     ] = False,
@@ -2946,7 +3068,10 @@ def repo_autolink_create_cmd(
 @dry_run_class("request-plan")
 def repo_autolink_delete_cmd(
     autolink_id: Annotated[str, typer.Argument(help="Autolink ID.")],
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     yes: Annotated[bool, typer.Option("--yes", help="Confirm deletion without prompting.")] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
@@ -2963,7 +3088,10 @@ def repo_autolink_delete_cmd(
 @repo_deploy_key_app.command("list", help=HELP.gh.repo_deploy_key_list)
 @dry_run_class("request-plan")
 def repo_deploy_key_list_cmd(
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     json_fields: Annotated[
         str | None, typer.Option("--json", help="Output JSON with the specified fields")
     ] = None,
@@ -2991,7 +3119,10 @@ def repo_deploy_key_list_cmd(
 @dry_run_class("request-plan")
 def repo_deploy_key_add_cmd(
     key_file: Annotated[str, typer.Argument(help="Path to public key file.")],
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     allow_write: Annotated[
         bool, typer.Option("--allow-write", "-w", help="Allow write access for the key.")
     ] = False,
@@ -3016,7 +3147,10 @@ def repo_deploy_key_add_cmd(
 @dry_run_class("request-plan")
 def repo_deploy_key_delete_cmd(
     key_id: Annotated[str, typer.Argument(help="Deploy key ID.")],
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """Delete a deploy key from a repository via gh repo deploy-key delete."""
@@ -3042,7 +3176,10 @@ def ruleset_list_cmd(
         bool | None,
         typer.Option("--parents/--no-parents", "-p", help="Include higher-level rulesets."),
     ] = None,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """List repository or organization rulesets via gh ruleset list."""
@@ -3067,7 +3204,10 @@ def ruleset_view_cmd(
         bool | None,
         typer.Option("--parents/--no-parents", "-p", help="Include higher-level rulesets."),
     ] = None,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """View details of a ruleset via gh ruleset view."""
@@ -3093,7 +3233,10 @@ def ruleset_check_cmd(
     default: Annotated[
         bool, typer.Option("--default", help="Check rules on default branch.")
     ] = False,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """View rulesets that apply to a branch via gh ruleset check."""
@@ -3115,7 +3258,10 @@ def variable_list_cmd(
     org: Annotated[
         str | None, typer.Option("--org", "-o", help="List variables for an organization.")
     ] = None,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     json_fields: Annotated[
         str | None, typer.Option("--json", help="Output JSON with the specified fields")
     ] = None,
@@ -3159,7 +3305,10 @@ def variable_get_cmd(
     org: Annotated[
         str | None, typer.Option("--org", "-o", help="Get a variable for an organization.")
     ] = None,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     json_fields: Annotated[
         str | None, typer.Option("--json", help="Output JSON with the specified fields")
     ] = None,
@@ -3218,7 +3367,10 @@ def variable_set_cmd(
             "--visibility", "-v", help="Organization variable visibility: all, private, selected."
         ),
     ] = None,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """Set a repository, environment, or organization variable via gh variable set."""
@@ -3255,7 +3407,10 @@ def variable_delete_cmd(
     org: Annotated[
         str | None, typer.Option("--org", "-o", help="Delete variable from an organization.")
     ] = None,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
+    ] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """Delete a repository, environment, or organization variable via gh variable delete."""

@@ -2361,14 +2361,67 @@
     "input_schema": {
       "additionalProperties": false,
       "properties": {
+        "app": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Filter by GitHub App author"
+        },
+        "assignee": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Filter by assignee login"
+        },
+        "author": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Filter by author login"
+        },
         "dry_run": {
           "default": false,
           "description": "Preview execution plan without mutating external state.",
           "type": "boolean"
         },
+        "issue_type": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Filter by issue type"
+        },
         "jq_expr": {
           "anyOf": [
             {
+              "maxLength": 512,
               "type": "string"
             },
             {
@@ -2381,6 +2434,7 @@
         "json_fields": {
           "anyOf": [
             {
+              "maxLength": 512,
               "type": "string"
             },
             {
@@ -2393,7 +2447,10 @@
         "label": {
           "anyOf": [
             {
-              "type": "string"
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
             },
             {
               "type": "null"
@@ -2409,9 +2466,23 @@
           "minimum": 1,
           "type": "integer"
         },
+        "mention": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Filter by mentioned user"
+        },
         "milestone": {
           "anyOf": [
             {
+              "maxLength": 200,
               "type": "string"
             },
             {
@@ -2424,6 +2495,7 @@
         "repo": {
           "anyOf": [
             {
+              "maxLength": 200,
               "type": "string"
             },
             {
@@ -2436,6 +2508,7 @@
         "search": {
           "anyOf": [
             {
+              "maxLength": 512,
               "type": "string"
             },
             {
@@ -2448,11 +2521,13 @@
         "state": {
           "default": "open",
           "description": "Issue state: open, closed, all",
+          "maxLength": 32,
           "type": "string"
         },
         "template": {
           "anyOf": [
             {
+              "maxLength": 512,
               "type": "string"
             },
             {
@@ -4553,6 +4628,32 @@
           "description": "Preview execution plan without mutating external state.",
           "type": "boolean"
         },
+        "jq_expr": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Filter JSON output using a jq expression."
+        },
+        "json_fields": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Output JSON with the specified fields (comma-separated)."
+        },
         "number": {
           "description": "Pull request number.",
           "minimum": 1,
@@ -4561,6 +4662,7 @@
         "repo": {
           "anyOf": [
             {
+              "maxLength": 200,
               "type": "string"
             },
             {
@@ -4569,6 +4671,24 @@
           ],
           "default": null,
           "description": "Target repository in OWNER/REPO format."
+        },
+        "required": {
+          "default": false,
+          "description": "Only show checks that are required.",
+          "type": "boolean"
+        },
+        "template": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Format JSON output using a Go template."
         }
       },
       "required": [
@@ -4757,6 +4877,7 @@
         "color": {
           "default": "auto",
           "description": "Whether to colorize diff (always, never, auto).",
+          "maxLength": 32,
           "type": "string"
         },
         "dry_run": {
@@ -4764,14 +4885,40 @@
           "description": "Preview execution plan without mutating external state.",
           "type": "boolean"
         },
+        "exclude": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Exclude files matching glob patterns."
+        },
+        "name_only": {
+          "default": false,
+          "description": "Display only names of changed files.",
+          "type": "boolean"
+        },
         "number": {
           "description": "Pull request number.",
           "minimum": 1,
           "type": "integer"
         },
+        "patch": {
+          "default": false,
+          "description": "Display diff in patch format.",
+          "type": "boolean"
+        },
         "repo": {
           "anyOf": [
             {
+              "maxLength": 200,
               "type": "string"
             },
             {
@@ -4887,9 +5034,49 @@
     "input_schema": {
       "additionalProperties": false,
       "properties": {
+        "app": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Filter pull requests by GitHub App author."
+        },
+        "assignee": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Filter pull requests by assignee login."
+        },
+        "author": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Filter pull requests by author login."
+        },
         "base": {
           "anyOf": [
             {
+              "maxLength": 200,
               "type": "string"
             },
             {
@@ -4899,6 +5086,11 @@
           "default": null,
           "description": "Filter pull requests by base branch."
         },
+        "draft": {
+          "default": false,
+          "description": "Filter by draft pull requests.",
+          "type": "boolean"
+        },
         "dry_run": {
           "default": false,
           "description": "Preview execution plan without mutating external state.",
@@ -4907,6 +5099,7 @@
         "head": {
           "anyOf": [
             {
+              "maxLength": 200,
               "type": "string"
             },
             {
@@ -4919,6 +5112,7 @@
         "jq_expr": {
           "anyOf": [
             {
+              "maxLength": 512,
               "type": "string"
             },
             {
@@ -4931,6 +5125,7 @@
         "json_fields": {
           "anyOf": [
             {
+              "maxLength": 512,
               "type": "string"
             },
             {
@@ -4940,14 +5135,32 @@
           "default": null,
           "description": "Output JSON with the specified fields (comma-separated)."
         },
+        "label": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Filter pull requests by label."
+        },
         "limit": {
           "default": 30,
           "description": "Maximum number of items to return or display.",
+          "maximum": 100,
+          "minimum": 1,
           "type": "integer"
         },
         "repo": {
           "anyOf": [
             {
+              "maxLength": 200,
               "type": "string"
             },
             {
@@ -4960,6 +5173,7 @@
         "search": {
           "anyOf": [
             {
+              "maxLength": 512,
               "type": "string"
             },
             {
@@ -4972,7 +5186,21 @@
         "state": {
           "default": "open",
           "description": "Filter by state (open, closed, merged, all).",
+          "maxLength": 32,
           "type": "string"
+        },
+        "template": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Format JSON output using a Go template."
         }
       },
       "type": "object"

@@ -313,3 +313,61 @@ def test_require_passthrough_write_access_allows_person_writes(person_caller: No
     for key, mode in _NEW_GROUP_ENTRY_MODES.items():
         if mode == "write":
             assert require_passthrough_write_access(key) is None
+
+
+def test_gh_pr_and_issue_list_registry_entries() -> None:
+    """`gh pr list`, `gh pr diff`, `gh pr checks`, and `gh issue list` register their options and refusals (#8891)."""
+    for key, expected_refused in (
+        ("gh pr list", {"--web", "--hostname"}),
+        ("gh pr diff", {"--web", "--hostname", "--allow-escape-sequences"}),
+        ("gh pr checks", {"--web", "--hostname", "--watch", "--fail-fast", "--interval"}),
+        ("gh issue list", {"--web", "--hostname"}),
+    ):
+        entry = get_passthrough_entry(key)
+        assert entry.mode == "read"
+        assert entry.runner is run_gh
+        assert expected_refused <= set(entry.refused_options)
+
+    for opt in ("--limit", "--author", "--assignee", "--label", "--draft", "--app", "--template"):
+        assert opt in get_passthrough_entry("gh pr list").owned_options
+    for opt in ("--name-only", "--patch", "--exclude"):
+        assert opt in get_passthrough_entry("gh pr diff").owned_options
+    for opt in ("--json", "--jq", "--template", "--required"):
+        assert opt in get_passthrough_entry("gh pr checks").owned_options
+    for opt in ("--author", "--assignee", "--mention", "--app", "--type", "--label"):
+        assert opt in get_passthrough_entry("gh issue list").owned_options
+
+
+def test_every_repo_option_under_gh_and_pr_has_owner_repo_callback() -> None:
+    """Every `-R/--repo` option across `devops gh` and `devops pr` validates `OWNER/REPO` (#8891)."""
+    import click
+    import typer
+
+    from devops_cli.ai.mcp.generator import resolve_click_command
+
+    missing: list[str] = []
+    unchecked: list[str] = []
+
+    def _walk(cmd: Any, path: tuple[str, ...]) -> None:
+        if path != ("gh", "pr"):
+            for param in getattr(cmd, "params", ()):
+                opts = set(getattr(param, "opts", ()))
+                if {"-R", "--repo"} & opts:
+                    cb = getattr(param, "callback", None)
+                    if cb is None:
+                        missing.append(" ".join(("devops", *path)))
+                        continue
+                    try:
+                        cb(None, param, "evil.example.com/o/r")
+                    except click.BadParameter, typer.BadParameter:
+                        pass
+                    else:
+                        unchecked.append(" ".join(("devops", *path)))
+        for sub_name, sub_cmd in getattr(cmd, "commands", {}).items():
+            if path == ("gh",) and sub_name == "pr":
+                continue
+            _walk(sub_cmd, (*path, sub_name))
+
+    _walk(resolve_click_command(("gh",)), ("gh",))
+    _walk(resolve_click_command(("pr",)), ("pr",))
+    assert (missing, unchecked) == ([], [])

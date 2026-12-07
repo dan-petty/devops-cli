@@ -264,6 +264,7 @@ class UsageTaggedCommand(TyperCommand):
     argument as such: Click raises a plain `UsageError` for it."""
 
     def parse_args(self, ctx: Context, args: list[str]) -> list[str]:
+        ctx.meta["devops_cli_raw_args"] = tuple(args)
         with _tagged_parse_errors(ctx):
             return super().parse_args(ctx, args)
 
@@ -283,6 +284,7 @@ class UsageTaggedGroup(TyperGroup):
     it."""
 
     def parse_args(self, ctx: Context, args: list[str]) -> list[str]:
+        ctx.meta["devops_cli_raw_args"] = tuple(args)
         with _tagged_parse_errors(ctx):
             return super().parse_args(ctx, args)
 

@@ -94,6 +94,70 @@ hints:
     reason: other_name
     hint: "Use `--json` (and `-q/--jq`): `devops gh run list` follows gh's JSON flags."
 
+  - command_path: gh pr list
+    typed: -n
+    reason: other_name
+    hint: "Use `-L` (`--limit`): `devops gh pr list` follows gh's `-L/--limit` flag."
+  - command_path: gh pr list
+    typed: --format
+    reason: other_name
+    hint: "Use `--json` (and `-q/--jq`): `devops gh pr list` follows gh's JSON flags."
+  - command_path: pr list
+    typed: -n
+    reason: other_name
+    hint: "Use `-L` (`--limit`): `devops pr list` follows gh's `-L/--limit` flag."
+  - command_path: pr list
+    typed: --format
+    reason: other_name
+    hint: "Use `--json` (and `-q/--jq`): `devops pr list` follows gh's JSON flags."
+
+  - command_path: gh issue list
+    typed: --format
+    reason: other_name
+    hint: "Use `--json` (and `-q/--jq`): `devops gh issue list` follows gh's JSON flags."
+
+  - command_path: gh pr diff
+    typed: --allow-escape-sequences
+    reason: by_design
+    hint: "Terminal escape sequences are refused in diff output."
+  - command_path: pr diff
+    typed: --allow-escape-sequences
+    reason: by_design
+    hint: "Terminal escape sequences are refused in diff output."
+
+  - command_path: gh pr checks
+    typed: --watch
+    reason: by_design
+    hint: "Use `devops pr monitor <number>` to wait for checks to finish."
+  - command_path: gh pr checks
+    typed: --fail-fast
+    reason: by_design
+    hint: "Use `devops pr monitor <number>` to wait for checks to finish."
+  - command_path: gh pr checks
+    typed: -i
+    reason: by_design
+    hint: "Use `devops pr monitor <number>` with `--interval` to wait for checks to finish."
+  - command_path: gh pr checks
+    typed: --interval
+    reason: by_design
+    hint: "Use `devops pr monitor <number>` with `--interval` to wait for checks to finish."
+  - command_path: pr checks
+    typed: --watch
+    reason: by_design
+    hint: "Use `devops pr monitor <number>` to wait for checks to finish."
+  - command_path: pr checks
+    typed: --fail-fast
+    reason: by_design
+    hint: "Use `devops pr monitor <number>` to wait for checks to finish."
+  - command_path: pr checks
+    typed: -i
+    reason: by_design
+    hint: "Use `devops pr monitor <number>` with `--interval` to wait for checks to finish."
+  - command_path: pr checks
+    typed: --interval
+    reason: by_design
+    hint: "Use `devops pr monitor <number>` with `--interval` to wait for checks to finish."
+
   - command_path: cloudflare
     typed: service-status
     reason: other_name

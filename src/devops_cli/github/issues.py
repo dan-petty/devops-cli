@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode
 
@@ -590,8 +590,13 @@ def issue_list_args(
     *,
     repo: str | None = None,
     state: str = "open",
+    author: str | None = None,
+    assignee: str | None = None,
+    mention: str | None = None,
+    app: str | None = None,
+    issue_type: str | None = None,
     milestone: str | None = None,
-    label: str | None = None,
+    label: Sequence[str] | str | None = None,
     search: str | None = None,
     json_fields: str | None = None,
     jq_expr: str | None = None,
@@ -600,12 +605,21 @@ def issue_list_args(
 ) -> list[str]:
     """CLI arguments for `gh issue list` pass-through."""
     cmd = [CONST_GH_CLI, "issue", "list", "--state", state, "--limit", str(limit)]
-    if milestone:
-        cmd.extend(["--milestone", milestone])
-    if label:
-        cmd.extend(["--label", label])
-    if search:
-        cmd.extend(["--search", search])
+    for flag, value in (
+        ("--author", author),
+        ("--assignee", assignee),
+        ("--mention", mention),
+        ("--app", app),
+        ("--type", issue_type),
+        ("--milestone", milestone),
+        ("--search", search),
+    ):
+        if value:
+            cmd.extend([flag, value])
+    labels = (label,) if isinstance(label, str) else (label or ())
+    for item in labels:
+        if item:
+            cmd.extend(["--label", item])
     cmd.extend(_format_flags(json_fields=json_fields, jq_expr=jq_expr, template=template))
     cmd.extend(_issue_repo_flags(repo))
     return cmd
@@ -615,8 +629,13 @@ def plan_issue_list(
     *,
     repo: str | None = None,
     state: str = "open",
+    author: str | None = None,
+    assignee: str | None = None,
+    mention: str | None = None,
+    app: str | None = None,
+    issue_type: str | None = None,
     milestone: str | None = None,
-    label: str | None = None,
+    label: Sequence[str] | str | None = None,
     search: str | None = None,
     json_fields: str | None = None,
     jq_expr: str | None = None,
@@ -630,6 +649,11 @@ def plan_issue_list(
     args = issue_list_args(
         repo=repo,
         state=state,
+        author=author,
+        assignee=assignee,
+        mention=mention,
+        app=app,
+        issue_type=issue_type,
         milestone=milestone,
         label=label,
         search=search,

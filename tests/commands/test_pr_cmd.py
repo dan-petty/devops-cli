@@ -671,9 +671,14 @@ class TestPrCommands:
     def test_create_has_no_option_to_skip_the_draft(
         self, runner: CliRunner, gh_edge: ProcessFake
     ) -> None:
-        """devops pr ready is the only way to ready, so create takes no --draft flag at all."""
-        result = runner.invoke(app, ["create", "--title", "t", "--draft"])
+        """devops pr ready is the only way to ready, so create rejects `--no-draft` and keeps `--draft`."""
+        result = runner.invoke(app, ["create", "--title", "t", "--no-draft"])
         assert (result.exit_code, gh_argv(gh_edge)) == (2, [])
+
+        answer_gh(gh_edge, "pr", "create", stdout="https://example.com/org/repo/pull/15\n")
+        accepted = runner.invoke(app, ["create", "--title", TITLE, "--body", BODY, "--draft"])
+        assert accepted.exit_code == 0, accepted.output
+        assert "--draft" in gh_argv(gh_edge)[0]
 
     def test_the_fallback_opens_a_draft_into_the_default_branch_it_reads(
         self, runner: CliRunner, gh_edge: ProcessFake, labels: InMemoryRoadmapStore
@@ -976,3 +981,108 @@ def test_gh_pr_paths_expose_view_list_and_status(runner: CliRunner, gh_edge: Pro
     status_res = runner.invoke(gh_app, ["pr", "status"])
     assert status_res.exit_code == 0, status_res.output
     assert "Relevant pull requests" in status_res.output
+
+
+def test_pr_list_forwards_gh_filter_options_and_template(cli: Any, gh_edge: ProcessFake) -> None:
+    """`devops gh pr list` forwards `-L`, `-A`, `-a`, `-l`, `--draft`, `--app`, `-t` (#8891)."""
+    dry = cli(
+        "gh",
+        "pr",
+        "list",
+        "-L",
+        "5",
+        "-A",
+        "octocat",
+        "-a",
+        "alice",
+        "-l",
+        "bug",
+        "-l",
+        "docs",
+        "--draft",
+        "--app",
+        "renovate",
+        "-t",
+        "{{len .}}",
+        "--dry-run",
+    )
+    assert dry.exit_code == 0, dry.output
+    for token in (
+        "--limit",
+        "5",
+        "--author",
+        "octocat",
+        "--assignee",
+        "alice",
+        "--label",
+        "bug",
+        "docs",
+        "--draft",
+        "--app",
+        "renovate",
+        "--template",
+    ):
+        assert token in dry.output
+    assert gh_edge.calls == []
+
+    answer_gh(gh_edge, "pr", "list", stdout="3\n")
+    raw = cli("gh", "pr", "list", "--template", "{{len .}}")
+    assert raw.exit_code == 0, raw.output
+    assert raw.output.strip() == "3"
+
+
+def test_pr_list_refuses_dash_n_with_limit_hint(cli: Any, gh_edge: ProcessFake) -> None:
+    """`devops gh pr list -n 5` exits 2 and points to `-L` (#8891)."""
+    res = cli("gh", "pr", "list", "-n", "5")
+    assert res.exit_code == 2
+    assert "-L" in res.output
+    assert gh_edge.calls == []
+
+
+def test_pr_diff_forwards_gh_options_and_refuses_escape_sequences(
+    cli: Any, gh_edge: ProcessFake
+) -> None:
+    """`devops gh pr diff` forwards `--name-only`, `--patch`, `-e` and refuses `--allow-escape-sequences` (#8891)."""
+    dry = cli("gh", "pr", "diff", "1", "--name-only", "-e", "*.lock", "--dry-run")
+    assert dry.exit_code == 0, dry.output
+    assert "gh pr diff 1 --name-only" in dry.output
+    assert "--exclude" in dry.output
+    assert "*.lock" in dry.output
+
+    bad = cli("gh", "pr", "diff", "1", "--allow-escape-sequences")
+    assert bad.exit_code == 2
+    assert gh_edge.calls == []
+
+
+def test_pr_checks_forwards_query_options_and_redirects_watch(
+    cli: Any, gh_edge: ProcessFake
+) -> None:
+    """`devops gh pr checks` forwards `--json`, `-q`, `-t`, `--required` and redirects `--watch` (#8891)."""
+    dry = cli(
+        "gh",
+        "pr",
+        "checks",
+        "1",
+        "--json",
+        "name,state",
+        "-q",
+        ".[].state",
+        "--required",
+        "--dry-run",
+    )
+    assert dry.exit_code == 0, dry.output
+    for token in ("gh pr checks 1", "--required", "--json", "name,state", "--jq", ".[].state"):
+        assert token in dry.output
+
+    watch = cli("gh", "pr", "checks", "1", "--watch")
+    assert watch.exit_code == 2
+    assert "devops pr monitor 1" in watch.output
+    assert gh_edge.calls == []
+
+
+def test_pr_create_accepts_draft_option(cli: Any, gh_edge: ProcessFake) -> None:
+    """`devops pr create` accepts `--draft` while always opening a draft (#8891)."""
+    res = cli("pr", "create", "--title", "feat(cli): example", "--draft", "--dry-run")
+    assert res.exit_code == 0, res.output
+    assert "--draft" in res.output
+    assert gh_argv(gh_edge) == []
