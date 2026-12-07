@@ -23,7 +23,7 @@
 
 ## 4. The spec and the documents (documents)
 
-- [ ] 4.1 Apply the spec delta to `openspec/specs/roadmap-retitle/spec.md` through the archive of this change, and describe the actor rule and the mark check in `docs/roadmap/intake.md` under the retitle step.
+- [x] 4.1 Apply the spec delta to `openspec/specs/roadmap-retitle/spec.md` through the archive of this change, and describe the actor rule and the mark check in `docs/roadmap/intake.md` under the retitle step.
   - Verification: `$ uv run devops docs check`
-- [ ] 4.2 Validate the change artifacts.
+- [x] 4.2 Validate the change artifacts.
   - Verification: `$ uv run devops openspec check`
