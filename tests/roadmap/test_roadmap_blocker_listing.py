@@ -19,6 +19,7 @@ from devops_cli.roadmap.refine.refine import (
     plan_refine,
     refine_left_out,
 )
+from devops_cli.roadmap.stage.stage_verify import Verification
 from devops_cli.roadmap.stores.store import (
     CloseReason,
     GitHubState,
@@ -204,7 +205,7 @@ def test_a_round_reads_a_blocker_of_another_repository_one_time(
         refine_round(store, git_repo)
         other.as_actor("alice").close_by_hand(7, CloseReason.COMPLETED)
         del other.reads[:]
-        model_fake.answer(READY)
+        model_fake.answer(READY, Verification(findings=[]))
         resumed = plan_refine(store, repo=REPO, source=git_repo)
     finally:
         reset_roadmap_store()
