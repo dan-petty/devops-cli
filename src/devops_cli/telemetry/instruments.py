@@ -90,7 +90,7 @@ HELP_REQUESTS_TOTAL = Instrument(
     "devops_cli_help_requests_total",
     InstrumentKind.COUNTER,
     "1",
-    "Help requests of the CLI, by command path below devops and caller: person, agent, ci or mcp",
+    "Help requests of the CLI for a leaf command (-h or --help), by command path below devops and caller: person, agent, ci or mcp. The help of a group, such as devops -h or devops gh -h, or of a group with no command, does not count: it starts with no telemetry (#5450)",
 )
 SUBCOMMAND_DURATION = Instrument(
     "devops_cli_subcommand_duration_seconds",
@@ -695,9 +695,10 @@ ROADMAP_STEP_SECONDS = Instrument(
     "row, step and result: ok or error. The labels are those of devops_cli_roadmap_row_seconds "
     "with a step. The stage row sends select and apply. The implement row "
     "sends publish with the same labels (#4067): the push of the branch and the draft. A stop "
-    "pushes nothing and adds no sample. One repository adds at most 4 series for the stage row "
-    "(2 steps and 2 results) and 2 series for the implement row (1 step and 2 results): 6 "
-    "series. The histogram buckets add none",
+    "pushes nothing and adds no sample. The intake row sends read, parse, embed, neighbour, model "
+    "and write (#7595). One repository adds at most 4 series for the stage row "
+    "(2 steps and 2 results), 2 series for the implement row (1 step and 2 results) and 12 series "
+    "for the intake row (6 steps and 2 results): 18 series. The histogram buckets add none",
 )
 ROADMAP_INTAKE_CANDIDATES_TOTAL = Instrument(
     "devops_cli_roadmap_intake_candidates_total",

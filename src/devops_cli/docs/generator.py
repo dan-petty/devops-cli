@@ -1550,9 +1550,11 @@ class DocGenerator:
             "an argument value or the command line. The record is an INFO event, and the log "
             "export keeps the INFO records of its logger `devops_cli.usage`. The ledger keeps "
             "1 MiB in each of 4 files, and `telemetry.usage_ledger` set to `false` stops it.",
-            "- **Help Requests**: `devops_cli_help_requests_total` counts each help request "
-            "(`-h`, `--help`, or missing command) by `command_path` below `devops` and `caller` "
-            "(`person`, `agent`, `ci`, or `mcp`). When `TYPER_USE_RICH` is unset, agent callers "
+            "- **Help Requests**: `devops_cli_help_requests_total` counts each help request of a "
+            "leaf command (`-h` or `--help`) by `command_path` below `devops` and `caller` "
+            "(`person`, `agent`, `ci`, or `mcp`). The help of a group, such as `devops -h` or "
+            "`devops gh -h`, or of a group with no command, is not counted, so group help starts "
+            "with no telemetry (#5450). When `TYPER_USE_RICH` is unset, agent callers "
             "default to plain Click help (`TYPER_USE_RICH=0`) with full first-paragraph command "
             "descriptions.",
             "- **Reported Failures**: A command that prints its own error and exits with a "

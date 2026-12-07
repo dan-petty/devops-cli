@@ -1,8 +1,9 @@
 """The seconds of one step of a roadmap job (#4066).
 
 A job sends one sample of `devops_cli_roadmap_step_seconds` for each call of a step, under four
-labels: `repo`, `row`, `step` and `result`. The stage row (#4066) and the implement row (#4067)
-share this scheme, so a dashboard groups by `row` and `step` and needs no second metric. The `step`
+labels: `repo`, `row`, `step` and `result`. The stage row (#4066), the implement row (#4067) and
+the intake row (#7595) share this scheme, so a dashboard groups by `row` and `step` and needs no
+second metric. The `step`
 value is the value of a `StepName` member. The `result` is `ok`, or `error` when an exception
 leaves the step, or when the caller calls `fail()` on the handle for a step that ends with a
 failure and raises nothing. The exception goes on as before: the timer swallows none.
