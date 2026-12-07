@@ -118,8 +118,41 @@ def test_resolve_cli_help_lists_options(cli: Callable[..., Any]) -> None:
     result = cli("roadmap", "resolve", "--help")
 
     assert result.exit_code == 0
-    for option in ("--item", "--limit", "--plan", "--dry-run"):
-        assert option in result.output
+    for token in ("--item", "--limit", "--plan", "--dry-run", "roadmap.resolve.limit", "packaged"):
+        assert token in result.output
+
+
+def test_resolve_cli_reads_roadmap_resolve_limit_when_flag_omitted(
+    cli: Callable[..., Any],
+    config: Callable[..., Path],
+    git_repo: Path,  # noqa: F811
+    model_fake: ModelFake,
+) -> None:
+    config(roadmap={"resolve": {"limit": 2}})
+    store = InMemoryRoadmapStore(clock=lambda: NOW - timedelta(days=3))
+    for idx in range(5):
+        _seed_trusted_item(
+            store,
+            f"fix(a): item {idx}",
+            body="### Key questions\n\n- Which storage backend should store blobs?\n",
+            marks={RefineRecordKey.NEXT_STEP: "person"},
+        )
+        model_fake.answer(AnswerReply())
+    install_roadmap_store(lambda *_, **__: store)
+
+    result = cli(
+        "roadmap",
+        "resolve",
+        "--repo",
+        REFINE_REPO,
+        "--source",
+        str(git_repo),
+        "--plan",
+    )
+
+    assert result.exit_code == 0
+    selected_headers = [line for line in result.output.splitlines() if line.startswith("#")]
+    assert len(selected_headers) == 2
 
 
 def test_resolve_dry_run_sends_zero_requests(

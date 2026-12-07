@@ -36,6 +36,7 @@ from devops_cli.roadmap.resolve_answer import (
 from devops_cli.roadmap.resolve_measure import (
     GoldScore,
     gold_gate_problem,
+    live_run_problem,
     useful_share,
 )
 from devops_cli.roadmap.stores.store import (
@@ -48,7 +49,11 @@ from devops_cli.telemetry.instruments import ROADMAP_RESOLVE_ANSWERS_TOTAL
 from tests.support.fakes.model import ModelFake
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.roadmap_refine import REFINE_HEAD_SHA, git_repo  # noqa: F401
+from tests.support.roadmap_refine import (
+    REFINE_HEAD_SHA,
+    git_repo,  # noqa: F401
+)
+from tests.support.roadmap_refine import REPO as REFINE_REPO
 
 REPO = "example/roadmap"
 NOW = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
@@ -573,23 +578,69 @@ def test_the_gold_gate_starts_at_fifty_two_of_fifty_eight() -> None:
     assert gold_gate_problem(GoldScore(matched=58, p_step_matched=19, owner_answered=1)) is not None
 
 
-def test_a_live_run_with_no_stored_gold_score_stops_and_writes_nothing(
-    cli: Callable[..., Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_a_live_run_with_empty_data_dir_uses_packaged_gold_score(
+    cli: Callable[..., Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    git_repo: Path,  # noqa: F811
 ) -> None:
     monkeypatch.setenv("DEVOPS_CLI_USER_DATA_ROOT", str(tmp_path / "data"))
     opened: list[str] = []
+    store = InMemoryRoadmapStore(repo=REFINE_REPO)
 
     def _open(repo: str, **_: Any) -> Any:
         opened.append(repo)
-        raise AssertionError("a refused live run opens no store")
+        return store
 
     install_roadmap_store(_open)
 
-    result = cli("roadmap", "resolve", "--repo", REPO, "--item", "1")
+    result = cli("roadmap", "resolve", "--repo", REFINE_REPO, "--source", str(git_repo))
 
-    assert result.exit_code == 1
-    assert "0 of 58" in result.output
-    assert opened == []
+    assert result.exit_code == 0
+    assert opened == [REFINE_REPO]
+
+
+def test_live_run_problem_refuses_when_neither_data_dir_nor_package_has_score(
+    tmp_path: Path,
+) -> None:
+    problem = live_run_problem(
+        tmp_path / "missing-data.json",
+        packaged_path=tmp_path / "missing-package.json",
+    )
+
+    assert problem is not None
+    assert "0 of 58" in problem
+
+
+def test_live_run_problem_refuses_packaged_score_of_fifty_one_matches(tmp_path: Path) -> None:
+    pkg = tmp_path / "gold_score.json"
+    pkg.write_text(
+        GoldScore(matched=51, p_step_matched=19, owner_answered=0).model_dump_json(),
+        encoding="utf-8",
+    )
+
+    problem = live_run_problem(tmp_path / "missing-data.json", packaged_path=pkg)
+
+    assert problem is not None
+    assert "51 of 58" in problem
+
+
+def test_live_run_problem_prefers_data_directory_score_over_packaged(tmp_path: Path) -> None:
+    data = tmp_path / "data-gold-score.json"
+    pkg = tmp_path / "pkg-gold-score.json"
+    data.write_text(
+        GoldScore(matched=51, p_step_matched=19, owner_answered=0).model_dump_json(),
+        encoding="utf-8",
+    )
+    pkg.write_text(
+        GoldScore(matched=58, p_step_matched=19, owner_answered=0).model_dump_json(),
+        encoding="utf-8",
+    )
+
+    problem = live_run_problem(data, packaged_path=pkg)
+
+    assert problem is not None
+    assert "51 of 58" in problem
 
 
 def test_the_useful_share_of_two_answered_items_with_one_change_is_one_half() -> None:

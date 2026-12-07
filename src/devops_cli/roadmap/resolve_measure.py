@@ -42,6 +42,7 @@ if TYPE_CHECKING:
 
 _STATE_KINDS: Final[frozenset[ChangeKind]] = frozenset({ChangeKind.CLOSED, ChangeKind.REOPENED})
 _LABEL_KINDS: Final[frozenset[ChangeKind]] = frozenset({ChangeKind.LABELED, ChangeKind.UNLABELED})
+_PACKAGED_GOLD_SCORE_PATH: Final[Path] = Path(__file__).parent / "gold_score.json"
 
 
 class GoldScore(BaseModel):
@@ -105,12 +106,25 @@ def gold_score_path() -> Path:
     return resolve_store_path(CONST_ROADMAP_RESOLVE_GOLD_SCORE_PATH)
 
 
-def live_run_problem(path: Path | None = None) -> str | None:
-    """Why the gold-set score at `path` holds a live run, or None when it passes. A file that is
-    not a valid score holds the run, and the reason names the file and the error."""
-    target = path or gold_score_path()
-    if not target.is_file():
-        return gold_gate_problem(None)
+def live_run_problem(
+    path: Path | None = None,
+    *,
+    packaged_path: Path | None = None,
+) -> str | None:
+    """Why the gold-set score holds a live run, or None when it passes.
+
+    Reads the data directory score at `path` (or `gold_score_path()`) first, then falls back to the
+    packaged default score (`gold_score.json`). A file that is not a valid score holds the run, and
+    the reason names the file and the error.
+    """
+    data_target = path or gold_score_path()
+    if data_target.is_file():
+        target = data_target
+    else:
+        package_target = packaged_path or _PACKAGED_GOLD_SCORE_PATH
+        if not package_target.is_file():
+            return gold_gate_problem(None)
+        target = package_target
     try:
         score = GoldScore.model_validate_json(target.read_text(encoding="utf-8"))
     except ValidationError as exc:

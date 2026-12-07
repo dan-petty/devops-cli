@@ -2002,15 +2002,18 @@ class RoadmapCommandHelp:
         "criteria, judge findings, staged handoffs and trusted comments, and stops cleanly after "
         "any write. One agent run for each item reads the checkout at its HEAD with the read-only "
         "tools of refine. A run stops before a model call that would take its spend above "
-        "roadmap.resolve.run_cap_usd (0.10 USD). A run without --plan needs a stored gold-set "
-        "score of 52 of 58."
+        "roadmap.resolve.run_cap_usd (0.10 USD). A run without --plan needs a stored or packaged "
+        "gold-set score of 52 of 58, and selects up to roadmap.resolve.limit items when --limit is "
+        "absent."
     )
     resolve_source: str = (
         "Checkout of the repository whose HEAD the answer step reads (default: the current "
         "directory). Its origin must be the target repository."
     )
     resolve_item: str = "Specific issue number to resolve instead of selecting from the queue."
-    resolve_limit: str = "Maximum number of eligible items to process in this run."
+    resolve_limit: str = (
+        "Maximum number of eligible items to process in this run (default: roadmap.resolve.limit)."
+    )
     resolve_plan: str = (
         "Read GitHub, classify and answer open questions, and print the answers without writing "
         "any comment or record mark."
