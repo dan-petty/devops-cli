@@ -87,9 +87,11 @@ def raise_incident_alarm(
     body: str,
     repeat_comment: str,
     labels: Sequence[str],
+    facts: Mapping[str, Any] | None = None,
 ) -> Alarm:
     """Keep one open issue for each alarm class marker; comment on the open issue on a repeat
-    (#5477)."""
+    (#5477). The repeat comment is an EVENT whose hash comes from `facts`, so a run that finds the
+    same facts adds no second comment while the alarm stays active (#6193)."""
     held = sorted(
         hit.number
         for hit in client.search_issue_bodies(repo, search_marker)
@@ -104,6 +106,7 @@ def raise_incident_alarm(
                 key=marker,
                 kind=CommentKind.EVENT,
                 body=repeat_comment,
+                facts=facts or {},
             ),
             client=client,
         )
@@ -598,8 +601,10 @@ def run_incident_job(
     for signal in signals:
         class_marker = f"<!-- {INCIDENT_SEARCH_MARKER}: {signal.class_key} -->"
         body = _render_incident_body(signal, timeline)
+        # The body of the issue holds the summary, and the comment holds no run time, so the
+        # shared writer posts it once for each open issue (#6193).
         repeat_comment = sanitize_public_text(
-            f"Incident trigger `{signal.class_key}` remains active at {current_time.isoformat()}: {signal.summary}"
+            f"Incident trigger `{signal.class_key}` remains active."
         )
         alarm = raise_incident_alarm(
             gh_client,
@@ -610,6 +615,7 @@ def run_incident_job(
             body=body,
             repeat_comment=repeat_comment,
             labels=signal.labels,
+            facts={"class_key": signal.class_key},
         )
         if alarm.filed:
             opened.append(alarm.number)

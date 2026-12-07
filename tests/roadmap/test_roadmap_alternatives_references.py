@@ -1,6 +1,7 @@
 """The reference step inside the alternatives check (#4672): its queries come from the item body
 and from the one model reply of the check, a skip-class item sends the rule queries only, mode
-`plan` changes no issue, mode `on` writes the links in the block, the comment and the job record,
+`plan` changes no issue, mode `on` writes the links in the block and the job record (the comment
+holds none, as the block does: #6193),
 and a step that finds nothing or fails leaves the verdict of the check.
 
 The roadmap is the in-memory store, which also answers the code search, the reference facts and
@@ -207,7 +208,7 @@ def test_a_docs_item_sends_the_rule_queries_makes_no_model_call_and_stays_not_ap
 # ── Modes ─────────────────────────────────────────────────────────────────────
 
 
-def test_mode_on_writes_3_permalinks_in_the_block_the_comment_and_the_record(
+def test_mode_on_writes_3_permalinks_in_the_block_and_the_record_not_the_comment(
     store: InMemoryRoadmapStore, config: Callable[..., Any], otlp: FakeCollector
 ) -> None:
     _mode(config, "on")
@@ -221,16 +222,16 @@ def test_mode_on_writes_3_permalinks_in_the_block_the_comment_and_the_record(
 
     (comment,) = store.comments_on(number)
     listed = ["Reference implementations:", *(f"- {link}" for link in links)]
-    lines = comment.body.splitlines()
-    start = lines.index("Reference implementations:")
     assert (
         _block(store, number)[-4:],
-        lines[start : start + 4],
+        [link in comment.body for link in links],
+        "Reference implementations:" in comment.body,
         _record(store, number).get(AlternativesRecordKey.REFS),
         _linked(otlp),
     ) == (
         listed,
-        listed,
+        [False, False, False],
+        False,
         " ".join(links),
         [({"provider": "github-code", "result": "linked"}, 3.0)],
     )

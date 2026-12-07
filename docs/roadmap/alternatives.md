@@ -66,7 +66,7 @@ After the verdict of an item, the reference step looks for reference implementat
 | :--- | :--- |
 | `off` | It runs nothing. |
 | `plan` (the default) | It searches and verifies. It writes each verified link to the log and counts it. It changes no issue text and no job record. |
-| `on` | It also gives the links to the check, which writes them in the block, in the comment and in `alternatives.refs`: at most 3 permalinks and at most 3 documentation links. |
+| `on` | It also gives the links to the check, which writes them in the block and in `alternatives.refs`, and not in the comment, because the comment repeats no line of the body (#6193): at most 3 permalinks and at most 3 documentation links. |
 
 The check writes the links of the step only in mode `on`, and only when the step ran to its end or found a link. A step that failed, or that passed its bound, says nothing about the item. Then, and in mode `plan` and mode `off`, the check shows the links that `alternatives.refs` holds from an earlier check, and its write leaves the block and the record as they are. So a rate limit removes no link, and a switch from `on` back to `plan` changes no issue text.
 

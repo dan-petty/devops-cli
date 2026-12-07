@@ -1170,10 +1170,18 @@ def _folded_section(check: Check) -> list[str]:
     so the comment shows the verdict and its evidence first (#6168); none when all three are
     empty."""
     texts = MESSAGES.roadmap
+    # A source that the block lists as a link of the reference step is in the block, not here
+    # (#6193). `check.references` holds the links of the block in each mode of the step.
+    in_block = {
+        link.url for link in (*check.references.permalinks, *check.references.documentation)
+    }
     lists = [
         _considered_section(check.considered),
         _search_section(check.searches),
-        _list_section(texts.alternatives_comment_sources, check.sources),
+        _list_section(
+            texts.alternatives_comment_sources,
+            [source for source in check.sources if source not in in_block],
+        ),
     ]
     shown = [section for section in lists if section]
     if not shown:
@@ -1208,9 +1216,8 @@ def _result_before(check: Check) -> str:
 
 
 def _reference_sections(references: References) -> list[list[str]]:
-    """The links of the reference step, as the block and the comment list them: the permalinks of
-    the reference implementations, then the official documentation (#4672). No link gives no
-    section."""
+    """The links of the reference step, as the block lists them: the permalinks of the reference
+    implementations, then the official documentation (#4672). No link gives no section."""
     texts = MESSAGES.roadmap
     return [
         _list_section(
@@ -1224,9 +1231,9 @@ def _reference_sections(references: References) -> list[list[str]]:
 
 def _comment_of(check: Check) -> str:
     """The comment of a check, the event of a change of its result: the marker, the line that says
-    the result in the block of the body changed and what it was before, the links of the reference
-    step (#4672), and the folded evidence of the run. The result itself is in the block only
-    (#6195). A skip class has no evidence, so it gets no comment: the text is empty."""
+    the result in the block of the body changed and what it was before, and the folded evidence of
+    the run. The result and the links of the reference step (#4672) are in the block only (#6195,
+    #6193). A skip class has no evidence, so it gets no comment: the text is empty."""
     if check.skip_class:
         return ""
     texts = MESSAGES.roadmap
@@ -1235,7 +1242,6 @@ def _comment_of(check: Check) -> str:
             CONST_ROADMAP_ALTERNATIVES_COMMENT_MARKER,
             texts.alternatives_comment_changed.format(before=_result_before(check)),
         ],
-        *_reference_sections(check.references),
         _folded_section(check),
     ]
     return "\n\n".join("\n".join(section) for section in sections if section)
