@@ -299,7 +299,7 @@ CronJob `repos-drift` (`k8s/devops/cronjob-repos-drift.yaml`, #6783) runs the dr
 
 ## Infra drift
 
-CronWorkflow `infra-drift` (`k8s/devops/cronworkflow-infra-drift.yaml`, #5129) runs WorkflowTemplate `infra-drift` each day at 06:00 UTC. The Workflow runs `devops infra drift --all`, which checks each repo of `infra.repos` whose access level is `plan` or higher.
+CronWorkflow `infra-drift` (`k8s/devops/cronworkflow-infra-drift.yaml`, #5129) runs WorkflowTemplate `infra-drift` each day at 06:00 UTC. The Workflow runs `devops infra drift --all`, which reads `infra.repos` from ConfigMap `devops-cli-config-overrides` (`agent_access: plan` or higher) and makes a shallow clone (`git clone --depth 1` inside `repo_scope`) when a checkout folder is missing (#8938). The command exits `0` with or without drift (keeping the workflow `Succeeded` when drift records are written to the gauge and marker issue), `1` on an error, and `2` on drift only when `--detailed-exitcode` is passed.
 
 CronWorkflow `grade-check` (`k8s/devops/cronworkflow-grade-check.yaml`, #5173) runs WorkflowTemplate `grade-check` each day at 05:15 UTC with `devops roadmap step grade-check --all --confirm`, reading Loki result lines on TCP 3100 and recorded Prometheus series on TCP 9090 via `grade-check-loki-egress` (`k8s/devops/networkpolicy-grade-check.yaml`, #5174) and keeping one tracking issue per workflow and repository when `roadmap.grade_check.mode` is `on`.
 
