@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.318.0](https://github.com/dan-petty/devops-cli/compare/v0.317.0...v0.318.0) (2026-12-08)
+
+
+### Features
+
+* **k8s:** find GitHub settings drift every night with an OpenTofu plan ([#9074](https://github.com/dan-petty/devops-cli/issues/9074)) ([1be7bb8](https://github.com/dan-petty/devops-cli/commit/1be7bb8a81509f1caf9c6306679e911d8aa497ec)), closes [#5328](https://github.com/dan-petty/devops-cli/issues/5328)
+* **roadmap:** report job grades and fix effects in project review ([#9082](https://github.com/dan-petty/devops-cli/issues/9082)) ([d0a1383](https://github.com/dan-petty/devops-cli/commit/d0a138347ad40bd2dd68b2b7a683bd0f22b998f5))
+
+
+### Bug Fixes
+
+* **devcontainer:** remove the direct Ollama endpoint settings ([#8912](https://github.com/dan-petty/devops-cli/issues/8912)) ([a8a214a](https://github.com/dan-petty/devops-cli/commit/a8a214a25d9a5bff519a9ad0ee726b808d1f2b6e))
+* **k8s:** k8s check takes label names for unsent devops-cli series ([#9081](https://github.com/dan-petty/devops-cli/issues/9081)) ([3d1c722](https://github.com/dan-petty/devops-cli/commit/3d1c72287efb04fe710d9259e22160549782cfb9)), closes [#9078](https://github.com/dan-petty/devops-cli/issues/9078)
+* **monitoring:** read the live DCGM 4.7 and LiteLLM series in ([#9023](https://github.com/dan-petty/devops-cli/issues/9023)) ([a553430](https://github.com/dan-petty/devops-cli/commit/a55343041edd9947dee21b49ffb58dd5f28c25ba))
+
+
+### Code Refactoring
+
+* **adr:** a short OpenSpec record supersedes ADR 0010 ([#9076](https://github.com/dan-petty/devops-cli/issues/9076)) ([7f34ce9](https://github.com/dan-petty/devops-cli/commit/7f34ce9a452bcb9d7432078fb3f3fc35ed2fe799))
+
 ## [0.317.0](https://github.com/dan-petty/devops-cli/compare/v0.316.1...v0.317.0) (2026-12-08)
 
 
