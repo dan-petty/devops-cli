@@ -105,6 +105,43 @@ def test_k8s_check_exits_1_and_names_unsent_series_and_dashboard(
     assert "devops_cli_missing_total" in result.output
 
 
+def test_k8s_check_reads_no_series_name_inside_a_label_name(
+    tmp_path: Path, cli: Callable[..., Any]
+) -> None:
+    """A kube-state-metrics label name that holds `devops_cli_` is not a series name (#9078)."""
+    tree = _write_clean_tree(tmp_path)
+    (tree / "monitoring" / "dashboards" / "jobs.json").write_text(
+        json.dumps(
+            {
+                "uid": "jobs",
+                "title": "Jobs",
+                "panels": [
+                    {
+                        "title": "Service jobs",
+                        "targets": [
+                            {
+                                "refId": "A",
+                                "expr": "max by (label_roadmap_devops_cli_item, "
+                                "annotation_roadmap_devops_cli_branch) "
+                                "(kube_job_labels * on (job_name) kube_job_annotations)",
+                            },
+                            {"refId": "B", "expr": "sum(devops_cli_not_sent_total)"},
+                        ],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = cli("k8s", "check", "--k8s-dir", str(tree))
+
+    assert result.exit_code == 1
+    assert "devops_cli_not_sent_total" in result.output
+    assert "devops_cli_item" not in result.output
+    assert "devops_cli_branch" not in result.output
+
+
 def test_k8s_check_reports_unknown_failure_class(tmp_path: Path, cli: Callable[..., Any]) -> None:
     """Unknown `FailureClass` values under `monitoring/` fail with file path and class."""
     tree = _write_clean_tree(tmp_path)
