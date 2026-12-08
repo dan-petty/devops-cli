@@ -72,9 +72,11 @@ spec:
         image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
         imagePullPolicy: IfNotPresent
         command: [devops]
-        # --confirm permits the mode of the setting roadmap.brain.mode (#6596). The setting stays
-        # plan until the cluster drill of #4687 passes, so the run judges no shortlist yet.
-        args: ["roadmap", "brain", "daily", "--confirm"]
+        # --repo names the repository: the pod holds no checkout, so the command cannot read it
+        # from a git origin and exits 1 without it (#6596). --confirm permits the mode of the
+        # setting roadmap.brain.mode. The setting stays plan until the cluster drill of #4687
+        # passes, so the run judges no shortlist yet.
+        args: ["roadmap", "brain", "daily", "--repo", "dan-petty/devops-cli", "--confirm"]
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true

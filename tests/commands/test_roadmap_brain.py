@@ -133,6 +133,20 @@ def test_brain_subcommands_parse_help(subcommand: str) -> None:
     assert subcommand in result.output
 
 
+@pytest.mark.parametrize("task", ("daily", "repair", "consolidate", "evaluate"))
+def test_brain_without_repo_outside_a_checkout_exits_1(
+    task: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A pod with no checkout and no `--repo` cannot name the repository, so a run exits 1 (#6596).
+
+    The WorkflowTemplate of the daily run passes `--repo` for this reason.
+    """
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(roadmap_app, ["brain", task, "--confirm"])
+    assert result.exit_code == 1
+    assert "Cannot resolve the repository" in result.output
+
+
 def test_brain_repair_dry_run_sends_zero_requests(monkeypatch: pytest.MonkeyPatch) -> None:
     """`devops roadmap brain repair --dry-run` sends 0 GitHub and Valkey requests."""
     from devops_cli.roadmap import brain_upkeep

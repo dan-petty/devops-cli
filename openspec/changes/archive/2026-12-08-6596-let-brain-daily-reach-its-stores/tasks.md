@@ -30,9 +30,10 @@
 
 ## 3. The brain-daily pod reaches its stores
 
-- [x] 3.1 Add `--confirm` to the args, the label `valkey-client: "true"` to `podMetadata.labels` and to the labels of the template, and the three env entries of the Service pod to `k8s/devops/workflowtemplate-roadmap-brain.yaml`, and update its header comment. Change the comment above `roadmap.state` in `k8s/devops/configmap.yaml` to name the pod of `roadmap-brain` as a second client, with no change to a setting.
+- [x] 3.1 Add `--repo dan-petty/devops-cli` and `--confirm` to the args, the label `valkey-client: "true"` to `podMetadata.labels` and to the labels of the template, and the three env entries of the Service pod to `k8s/devops/workflowtemplate-roadmap-brain.yaml`, and update its header comment. Change the comment above `roadmap.state` in `k8s/devops/configmap.yaml` to name the pod of `roadmap-brain` as a second client, with no change to a setting.
   Verification: `$ uv run pre-commit run argo-lint --hook-stage manual --all-files`
   Verification: `$ ! git grep -n "Only the Service pod has" k8s/devops/configmap.yaml`
+  Verification: `$ uv run pytest -n 4 tests/commands/test_roadmap_brain.py -k without_repo` (a run with no `--repo` outside a checkout exits 1, so the template must pass it)
 
 - [x] 3.2 Add `k8s/devops/networkpolicy-roadmap-brain.yaml` with the egress rule of design.md decision 7, and list it in `k8s/devops/kustomization.yaml`.
   Verification: `$ uv run devops k8s lint k8s/devops && uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files`
@@ -45,8 +46,8 @@
 - [x] 4.2 Change the plan-memory bullet of `docs/roadmap/consolidate.md:45-46` to name the judgement store of `valkey-roadmap` and its TTL, and the paragraph at `:75-76` to name the daily step of `brain-daily` in place of the plan of #4687.
   Verification: `$ ! git grep -n "plans a daily consolidate step" docs/roadmap/consolidate.md`
 
-- [x] 4.3 Change `docs/CLUSTER.md:340` ("The roadmap Service pod is its one client"), `:345` ("No other pod has the password") and `:346` ("and no other pod has it") to name the pod of `roadmap-brain` as a second client, its password of the user `brain`, and `roadmap-brain-egress` as its egress policy.
-  Verification: `$ ! git grep -n -e "and no other pod has it" -e "Service pod is its one client" -e "No other pod has the password" docs/CLUSTER.md`
+- [x] 4.3 Change `docs/CLUSTER.md:340` ("The roadmap Service pod is its one client"), `:345` ("No other pod has the password") and `:346` ("and no other pod has it") to name the pod of `roadmap-brain` as a second client, its password of the user `brain`, and `roadmap-brain-egress` as its egress policy. Change the sentence "The roadmap Service pod is the one client" of `k8s/README.md` (section valkey-roadmap) in the same way.
+  Verification: `$ ! git grep -n -e "and no other pod has it" -e "Service pod is its one client" -e "No other pod has the password" docs/CLUSTER.md && ! git grep -n "Service pod is the one client" k8s/README.md`
 
 - [x] 4.4 Add the dated `Fact out of date` line for the `due_jobs` sentence of section Derived insights at the end of the Status History of `docs/adr/0047-valkey-keys-are-coordination-keys-or-cache-keys.md`.
   Verification: `$ uv run pytest -n 0 tests/invariants/test_adr_records.py && uv run devops docs check`
@@ -61,7 +62,7 @@
 
 - Pending a person: merge the pull request, so that Argo CD syncs the WorkflowTemplate and the egress policy from `main`.
 - Pending a person: take the release steps, which publish the image that the `roadmap-brain` pod pulls.
-- Done by an agent on 2026-12-08, with no log cause: the Loki log of `{service_name="roadmap-brain"}` and the trace of the run of 2026-12-08 hold only `Command 'devops roadmap brain daily' failed with exit code 1`, after 0.09 s, with no message. The Workflow events show `main: Error (exit code 1)` and `retryStrategy.expression evaluated to false`, so the run did not retry. The CronWorkflow records 3 failed runs and 0 succeeded. The cause that the log does not show stays confirmed in the manifests only: the template held no label `valkey-client: "true"`, no password of a `valkey-roadmap` user and no GitHub App key, and the policy `valkey-ingress-roadmap` admits only the labelled pods. The first scheduled run after the merge and the release shows if the change is enough.
+- Done by an agent on 2026-12-08, with no log cause: the Loki log of `{service_name="roadmap-brain"}` and the trace of the run of 2026-12-08 hold only `Command 'devops roadmap brain daily' failed with exit code 1`, after 0.09 s, with no message. The Workflow events show `main: Error (exit code 1)` and `retryStrategy.expression evaluated to false`, so the run did not retry. The CronWorkflow records 3 failed runs and 0 succeeded. The cause that the log does not show is confirmed by the code and by a run: the template passed no `--repo`, the pod holds no checkout, and the command exits 1 with `Cannot resolve the repository` before it opens a store (`devops roadmap brain daily --confirm` in a folder with no checkout does the same). The manifests give further requirements: the template held no label `valkey-client: "true"`, no password of a `valkey-roadmap` user and no GitHub App key, and the policy `valkey-ingress-roadmap` admits only the labelled pods. The first scheduled run after the merge and the release shows if the change is enough.
 - Pending an agent: after the release, run `argo submit -n devops --from cronwf/brain-daily` with `roadmap.brain.mode` at `plan`, then `argo get -n devops @latest` and `uv run devops k8s logs -n devops -q '{service_name="roadmap-brain"}' --since 1h --limit 200`, and post one comment on the issue that names the Workflow, its `Succeeded` phase and the absence of a Valkey or GitHub authentication or connection error in its log; a second agent checks the result.
 - Pending a person: after the cluster drill of #4687 passes, merge the pull request that sets `roadmap.brain.mode: "on"` in `k8s/devops/configmap.yaml`.
 - Pending a person: review the diff in tuicr (`tuicr -r origin/main..HEAD`), because the change alters paths under `src/`.
