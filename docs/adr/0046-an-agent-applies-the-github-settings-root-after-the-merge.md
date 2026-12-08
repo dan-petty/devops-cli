@@ -4,6 +4,7 @@ date: 2026-12-03
 decision-makers: [owner]
 issue: 8160
 amends: ["0041"]
+amended-by: ["0063"]
 body-hash: 5c9e948c2200b7837c7107189a5098dc20d3941a6967ac9f0ac71b8fb758400b
 ---
 
@@ -66,3 +67,4 @@ This replaces the last bullet of section 5 of ADR 0041 for one root. The CI appl
 2026-12-03: Fact out of date: AGENTS.md and SECURITY.md give each setting that a command can change to an agent, not one exception (#8243).
 2026-12-07: Fact out of date: `tf/github/dan-petty-private` (dan-petty/homelab) converges in two runs gated by second-agent saved-plan SHA-256 review (#8902).
 2026-12-07: Fact out of date: `CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES` includes `github_repository_vulnerability_alerts` (#8899).
+2026-12-08: Amended by ADR 0063, section 3.

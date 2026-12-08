@@ -338,13 +338,12 @@ devops tf drift [OPTIONS] <directory>
 
 Converge an allowed GitHub settings root: move the rules, plan, check, apply, check drift.
 
-Runs on allowed roots (tf/github/dan-petty in dan-petty/infra, and
+Runs on configured allowed roots (`tf.converge_roots`, defaulting to tf/github/dan-petty and
 tf/github/dan-petty-private in dan-petty/homelab) from a clean checkout of main at
-origin/main. An agent may run it: for dan-petty/infra, the owner merge is the approval
-(ADR 0046); for dan-petty-private, a first run writes a saved plan outside the checkout and
-stops, and a second run applies that saved plan only when --reviewed-sha256 matches the
-reviewed file. A dry run checks the checkout and prints the requests of a run, and makes
-none of them.
+origin/main (ADR 0046, ADR 0063). For roots requiring saved-plan review, a first run writes a
+saved plan outside the checkout and stops, and a second run applies that saved plan only when
+--reviewed-sha256 matches the reviewed file. A dry run checks the checkout and prints the
+requests of a run, and makes none of them.
 
 ```bash
 devops tf converge [OPTIONS] <directory>

@@ -2742,16 +2742,17 @@ CONST_TF_NON_RESOURCE_NAMESPACES: Final[frozenset[str]] = frozenset(
 # Meta-node heads emitted by `tofu graph` that are internal execution vertices rather than resources.
 CONST_TF_GRAPH_META_NODES: Final[frozenset[str]] = frozenset({"root"})
 
-# ── `devops tf converge` (ADR 0046, #8160, #8902) ──
-# The roots that `devops tf converge` runs on, each with the repository that holds it. A person and
-# an agent can converge only these roots, and only from a clean checkout of that repository.
+# ── `devops tf converge` (ADR 0046, ADR 0063, #8160, #8902, #9121) ──
+# Default roots that `devops tf converge` runs on, each with the repository that holds it.
+# Override via `tf.converge_roots` and `tf.converge_review_required_roots` in config.yaml.
 CONST_TF_CONVERGE_ROOTS: Final[dict[str, str]] = {
-    "tf/github/dan-petty": "dan-petty/infra",
+    "tf/github/dan-petty": "dan-petty/homelab",
     "tf/github/dan-petty-private": "dan-petty/homelab",
 }
-# Roots whose pull requests agents merge, so apply gates on a second-agent saved-plan review (#8902).
+# Roots whose pull requests agents merge, so apply gates on a second-agent saved-plan review
+# (#8902, #9121). Both live roots in dan-petty/homelab require saved-plan SHA-256 review.
 CONST_TF_CONVERGE_REVIEW_REQUIRED_ROOTS: Final[frozenset[str]] = frozenset(
-    {"tf/github/dan-petty-private"}
+    {"tf/github/dan-petty", "tf/github/dan-petty-private"}
 )
 # Folder under the user data root where `devops tf converge` writes saved `.tfplan` files outside
 # any git checkout so the repository tree stays clean between plan and reviewed apply (#8902).
@@ -3945,7 +3946,7 @@ CONST_ROADMAP_ALTERNATIVES_MAINTAINED_DAYS: Final[int] = 365
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384
 # The ADRs of a repository, as the check reads them (#3505, #5049): the directory that holds them,
 # and the most tokens of their titles and options that reach the model with an item.
-# The 39 ADRs in force keep newest ADR 0062 at 264 tokens of options; the cap keeps at least a 1000-token margin.
+# The 40 ADRs in force keep newest ADR 0063 at 319 tokens of options; the cap keeps at least a 1000-token margin.
 CONST_ROADMAP_ADR_DIRECTORY: Final[str] = "docs/adr"
 CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 12200
 # The class of error that the job records for a reply it refused (#2949): a refusal raises no

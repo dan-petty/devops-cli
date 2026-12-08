@@ -5,7 +5,7 @@ decision-makers: [owner]
 issue: 7497
 tracker: 5311
 amends: ["0026", "0032"]
-amended-by: ["0046"]
+amended-by: ["0046", "0063"]
 ---
 
 # OpenTofu holds the repository settings that the provider can hold
@@ -101,3 +101,4 @@ A private repository on the Free plan gets no release flow and no repository sec
 
 2026-12-03: Amended by ADR 0046, section 5: an agent runs the apply of one root with `devops tf converge`.
 2026-12-03: Fact out of date: AGENTS.md gives each repository setting that a command can change to an agent, with a limit and a review (#8243).
+2026-12-08: Amended by ADR 0063, section 3.

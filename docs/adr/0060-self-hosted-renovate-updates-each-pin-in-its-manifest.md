@@ -5,6 +5,7 @@ decision-makers: [owner]
 issue: 8537
 tracker: 4893
 supersedes: ["0027", "0040"]
+amended-by: ["0063"]
 kind: tool
 body-hash: b070ac7589ac4e0825e8e136ffa47631ccba30eec68d0a40b925d03172b795b9
 ---
@@ -80,3 +81,4 @@ Exit cost: the Renovate config of each repository and the instance. The pins sta
 
 - 2026-12-07: Supersedes ADR 0027 (#8537).
 - 2026-12-07: Supersedes ADR 0040 (#8537).
+- 2026-12-08: Amended by ADR 0063, section 1.

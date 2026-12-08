@@ -3021,6 +3021,20 @@ class TFConfig(BaseModel):
         default_factory=list,
         description="OpenTofu stacks and their agent access level (`plan` or `apply`)",
     )
+    converge_roots: dict[str, str] | None = Field(
+        default=None,
+        description=(
+            "Optional mapping of allowed `devops tf converge` relative root paths to "
+            "`owner/repo` slugs; defaults to `CONST_TF_CONVERGE_ROOTS` when omitted"
+        ),
+    )
+    converge_review_required_roots: list[str] | None = Field(
+        default=None,
+        description=(
+            "Optional list of `devops tf converge` root paths requiring two-run saved-plan "
+            "SHA-256 review; defaults to `CONST_TF_CONVERGE_REVIEW_REQUIRED_ROOTS` when omitted"
+        ),
+    )
     github_reader: TFGitHubReaderConfig = Field(default_factory=TFGitHubReaderConfig)
 
     @field_validator("stacks")
