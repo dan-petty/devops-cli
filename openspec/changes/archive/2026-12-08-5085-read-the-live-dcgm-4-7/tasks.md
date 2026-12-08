@@ -20,7 +20,7 @@ Kind: behavior. Reads: `src/devops_cli/ai/pool_load.py`, `tests/ai/test_llm_pool
   - Verification: `$ uv run pytest -n 4 tests/ai/test_llm_pool_metrics.py` fails on the base
 - [x] 2.2 In `src/devops_cli/ai/pool_load.py` select the series with an `api_base` in `_DEPLOYMENT`: `on (model_id) group_left (api_base) group by (model_id, api_base) (litellm_deployment_total_requests_total{api_base!=""})`
   - Verification: `$ uv run pytest -n 4 tests/ai/test_llm_pool_metrics.py` passes
-- [ ] 2.3 Run the mean-in-flight query of `_backends` with the window `1h` on the Prometheus of the cluster, and put the rows and the absence of HTTP 422 in the pull request body. It needs `prometheus.url` and a network to the cluster
+- [x] 2.3 Run the mean-in-flight query of `_backends` with the window `1h` on the Prometheus of the cluster, and put the rows and the absence of HTTP 422 in the pull request body. It needs `prometheus.url` and a network to the cluster
   - Verification: `$ uv run devops prometheus query 'sum by (api_base) (increase(litellm_llm_api_latency_metric_sum[1h]) * on (model_id) group_left (api_base) group by (model_id, api_base) (litellm_deployment_total_requests_total{api_base!=""})) / 3600'`
 
 ## 3. Refuse a case that is not the query of its panel
@@ -31,7 +31,7 @@ Kind: behavior. Reads: `src/devops_cli/prometheus/dashboard_queries.py`, `src/de
   - Verification: `$ uv run pytest -n 4 tests/prometheus/test_dashboard_queries.py tests/commands/k8s/test_k8s_check.py` fails on the base
 - [x] 3.2 In `_render_case` of `src/devops_cli/prometheus/dashboard_queries.py` raise `ValidationError` when `case["expr"]` is not the `expr` of the matched target, after the check of the target count and before `interpolate`, with the dashboard, the panel and the refId in the message
   - Verification: `$ uv run pytest -n 4 tests/prometheus/test_dashboard_queries.py tests/commands/k8s/test_k8s_check.py` passes
-- [ ] 3.3 Run `devops k8s check` on the environment tree of a dan-petty/homelab checkout with the guard in place and the case file of group 4 not yet changed, and put the finding for `llm-stack.json` in the pull request body. The finding must name `GPU SM Activity and Occupancy` and the refId, because the live panel runs the DCGM 4.7 names and the case does not
+- [x] 3.3 Run `devops k8s check` on the environment tree of a dan-petty/homelab checkout with the guard in place and the case file of group 4 not yet changed, and put the finding for `llm-stack.json` in the pull request body. The finding must name `GPU SM Activity and Occupancy` and the refId, because the live panel runs the DCGM 4.7 names and the case does not
   - Verification: `$ ! uv run devops k8s check --k8s-dir repos/homelab/k8s`
 
 ## 4. Read the live DCGM 4.7 series in the catalog and in the dashboard cases
@@ -42,7 +42,7 @@ Kind: other. Reads: `src/devops_cli/roadmap/project_review/catalog.yaml`, `src/d
   - Verification: `$ uv run devops roadmap review run --dry-run`
 - [x] 4.2 Name `DCGM_FI_PROF_SM_UTIL_RATIO` and `DCGM_FI_PROF_SM_OCCUPANCY_RATIO` in the input series and in the two `expr` lines of `src/devops_cli/k8s/dashboard_queries/llm-stack.yaml`, and give the fake dashboard `llm-stack.json` of `tests/commands/k8s/test_k8s_check.py` the same two targets. Rename the field in the canned promtool output of that test module and in the assertion that reads it. The `expr` of each case is the `expr` of its panel target, so the guard of group 3 passes
   - Verification: `$ uv run pytest -n 4 tests/commands/k8s/test_k8s_check.py`
-- [ ] 4.3 Run `devops k8s check` on the same environment tree again, and put the run with no failure for `llm-stack.json` in the pull request body. A finding for `llm-stack.json` names the text that the case must take; a finding for `devops-roadmap-service.json` names a case of that dashboard whose `expr` must take the text of its panel
+- [x] 4.3 Run `devops k8s check` on the same environment tree again, and put the run with no failure for `llm-stack.json` in the pull request body. A finding for `llm-stack.json` names the text that the case must take; a finding for `devops-roadmap-service.json` names a case of that dashboard whose `expr` must take the text of its panel
   - Verification: `$ uv run devops k8s check --k8s-dir repos/homelab/k8s`
 
 ## 5. Document the guard and the case files of an environment tree
