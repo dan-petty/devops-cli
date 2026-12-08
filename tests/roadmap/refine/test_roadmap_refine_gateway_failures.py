@@ -83,7 +83,9 @@ def test_a_proposal_that_never_fits_the_schema_skips_only_its_item(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Verify candidate 1's StructuredOutputValidationError skips it alone: 2 and 3 are refined
-    and written, and 1 is reported with the error class and violation count, no model text."""
+    and written, and 1 is reported with the error class and violation count, no model text. The
+    warning names the schema path and the type of each first violation, as the stage job does
+    (#4269), so the cause of a parser failure shows in the log (#9113)."""
     first, second, third = seed_new_items(store)
     sent = scripted_gateway({first: SCHEMA_MISS})
 
@@ -92,6 +94,11 @@ def test_a_proposal_that_never_fits_the_schema_skips_only_its_item(
     apply_refine(store, plan)
 
     rendered = render_refine_plan(plan)
+    warnings = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "devops_cli.roadmap.refine.refine"
+    ]
     assert (
         [(failed.item.number, failed.error, failed.violations) for failed in plan.failed_items],
         [refined.item.number for refined in plan.refined_items],
@@ -99,12 +106,15 @@ def test_a_proposal_that_never_fits_the_schema_skips_only_its_item(
         _bodies_written(store),
         (store.read_issue_body(first), require_item(store, first).status),
         "StructuredOutputValidationError, 3 schema violation(s)" in rendered,
-        [
-            record.getMessage()
-            for record in caplog.records
-            if record.name == "devops_cli.roadmap.refine.refine"
-        ],
-        "leaked_model_key" in rendered + caplog.text,
+        len(warnings),
+        warnings[0].startswith(
+            f"Refine skipped #{first} in {REPO}: its model call failed "
+            "(StructuredOutputValidationError, LLM_INFERENCE_ERROR, 3 schema violation(s)). "
+            "First violations: "
+        ),
+        "leaked_model_key (extra_forbidden)" in warnings[0],
+        "leaked_model_key" in rendered,
+        "The item needs a design." in rendered + caplog.text,
     ) == (
         [(first, "StructuredOutputValidationError", 3)],
         [second, third],
@@ -112,10 +122,10 @@ def test_a_proposal_that_never_fits_the_schema_skips_only_its_item(
         [second, third],
         ("Body P1-High", "New"),
         True,
-        [
-            f"Refine skipped #{first} in {REPO}: its model call failed "
-            "(StructuredOutputValidationError, LLM_INFERENCE_ERROR, 3 schema violation(s))."
-        ],
+        1,
+        True,
+        True,
+        False,
         False,
     )
 

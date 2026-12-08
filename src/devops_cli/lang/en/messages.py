@@ -3158,7 +3158,7 @@ class RoadmapMessages:
     # The warnings of refine for an item whose model call failed or whose investigation stopped.
     refine_item_skipped: str = (
         "Refine skipped #{number} in {repo}: its model call failed ({error}, {reason}, "
-        "{violations} schema violation(s))."
+        "{violations} schema violation(s)).{first}"
     )
     refine_investigation_stopped: str = (
         "Refine's investigation of #{number} in {repo} stopped with no proposal ({reason})."

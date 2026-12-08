@@ -82,7 +82,6 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_PRIORITY_VALUES,
     CONST_ROADMAP_STAGE_COMMENT_MARKER,
     CONST_ROADMAP_STAGE_REFUSED_PROBLEM_MAX_CHARS,
-    CONST_ROADMAP_STAGE_VIOLATIONS_SHOWN,
     CONST_ROADMAP_STATUS_READY,
 )
 from devops_cli.config.defaults import DEFAULT_CI_JOB_TIME_RUNS
@@ -120,7 +119,13 @@ from devops_cli.roadmap.claim import claimed_by
 from devops_cli.roadmap.clone_git import branch_authors, default_branch, git
 from devops_cli.roadmap.commit_title import commit_summary, commit_type, unlisted_type_reason
 from devops_cli.roadmap.dependencies import BlockerReads, open_blockers, open_dependency
-from devops_cli.roadmap.failure import FailureClass, StepName, failure_class_of, retry_after
+from devops_cli.roadmap.failure import (
+    FailureClass,
+    StepName,
+    failure_class_of,
+    retry_after,
+    violation_summary,
+)
 from devops_cli.roadmap.implement.record_clear import run_clear_marks
 from devops_cli.roadmap.intake.intake_flag import flag_holds
 from devops_cli.roadmap.job_result import RoadmapJob, item_effort, log_job_result
@@ -1000,26 +1005,6 @@ def _time_premise_of(repo: str | None) -> Callable[[StageTarget], FalsePremise |
         return None if failure is None else FalsePremise(target, (failure,))
 
     return premise_of
-
-
-def violation_summary(exc: StructuredOutputValidationError) -> str:
-    """The text of a schema failure for a failure line or a log: the count of violations, the stop
-    reason and at most `CONST_ROADMAP_STAGE_VIOLATIONS_SHOWN` violations (#4269). Their texts are
-    masked and cut when `ViolationText` makes them, and the text holds no value of the reply."""
-    text = MESSAGES.roadmap.stage_violations.format(count=exc.violations)
-    if exc.stop_reason:
-        text += MESSAGES.roadmap.stage_violations_stop.format(reason=exc.stop_reason)
-    lines = [
-        MESSAGES.roadmap.stage_violation_line.format(
-            loc=detail.loc, type=detail.type, message=detail.message
-        )
-        for detail in exc.violation_texts[:CONST_ROADMAP_STAGE_VIOLATIONS_SHOWN]
-    ]
-    if lines:
-        text += MESSAGES.roadmap.stage_violations_first.format(
-            lines=MESSAGES.roadmap.stage_violation_separator.join(lines)
-        )
-    return text
 
 
 def _failure_of(

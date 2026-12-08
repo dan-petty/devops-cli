@@ -252,7 +252,13 @@ from devops_cli.roadmap.body_hash import (
 )
 from devops_cli.roadmap.claim import claimed_by
 from devops_cli.roadmap.commit_title import commit_type, corrected_title, unlisted_type_reason
-from devops_cli.roadmap.failure import FailureClass, StepName, failure_class_of, retry_after
+from devops_cli.roadmap.failure import (
+    FailureClass,
+    StepName,
+    failure_class_of,
+    first_violations,
+    retry_after,
+)
 from devops_cli.roadmap.intake.intake import (
     IntakePlan,
     NewCandidate,
@@ -6523,8 +6529,11 @@ def dry_run_refine(
 def _failed_item(item: Item, repo: str, exc: AIClientError) -> RefineFailure:
     """Record `item` as skipped for its failed model call, logging no model text: the error's
     message can quote the reply. The warning gives `repo`, the error's class and its `reason`: the
-    code with the HTTP status or the timeout (#2562)."""
+    code with the HTTP status or the timeout (#2562). For a reply that failed the schema it also
+    gives the path, the type and the message of the first violations, as the stage job does, so
+    the log shows the field that fails (#9113)."""
     failure = RefineFailure.of(item, exc)
+    first = first_violations(exc) if isinstance(exc, StructuredOutputValidationError) else ""
     logger.warning(
         MESSAGES.roadmap.refine_item_skipped.format(
             number=item.number,
@@ -6532,6 +6541,7 @@ def _failed_item(item: Item, repo: str, exc: AIClientError) -> RefineFailure:
             error=failure.error,
             reason=exc.reason,
             violations=failure.violations,
+            first=first,
         )
     )
     return failure
