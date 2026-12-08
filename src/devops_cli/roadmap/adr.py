@@ -167,6 +167,11 @@ class Adr:
         return status in {None, AdrStatus.ACCEPTED} and not self.front_matter.superseded_by
 
     @property
+    def index_line(self) -> str:
+        """The index line of the ADR (`ADR NNNN: <title>`)."""
+        return f"ADR {self.number:04d}: {self.title}"
+
+    @property
     def entry(self) -> str:
         """The ADR as the request to the model shows it: its number as four digits and its title,
         then the ADRs that amend it, then its options."""
@@ -174,12 +179,29 @@ class Adr:
         return "\n".join(
             part
             for part in (
-                f"ADR {self.number:04d}: {self.title}",
+                self.index_line,
                 f"Amended by {amended_by}." if amended_by else "",
                 self.options,
             )
             if part
         )
+
+
+@dataclass(frozen=True)
+class AdrBudget:
+    """ADRs selected in full and older ADRs retained as index lines within a token cap (#8544)."""
+
+    full: tuple[Adr, ...]
+    indexed: tuple[Adr, ...] = ()
+
+    @property
+    def text(self) -> str:
+        """Render full ADR entries followed by one `ADR NNNN: <title>` index line per indexed ADR."""
+        full_block = "\n\n".join(adr.entry for adr in self.full)
+        index_block = "\n".join(adr.index_line for adr in self.indexed)
+        if full_block and index_block:
+            return f"{full_block}\n\n{index_block}"
+        return full_block or index_block
 
 
 def number_of(path: str) -> int | None:
@@ -371,20 +393,45 @@ def read_adrs(store: RoadmapStore) -> tuple[Adr, ...]:
     )
 
 
-def fit_to_budget(adrs: Sequence[Adr], *, max_tokens: int) -> tuple[Adr, ...]:
-    """The entries of `adrs`, in their order, whose text joined by blank lines holds at most
-    `max_tokens` tokens. The cut takes whole entries: an entry that does not fit is left out, and
-    a later entry that fits stays. A warning names each ADR that the cut leaves out."""
+def _fit_index_lines(indexed: list[Adr], *, max_tokens: int) -> tuple[tuple[Adr, ...], list[Adr]]:
+    """Keep as many leading index lines as fit within `max_tokens`, warning only on unindexed ones."""
     kept: list[Adr] = []
     left_out: list[Adr] = []
     text = ""
-    for adr in adrs:
-        joined = f"{text}\n\n{adr.entry}" if text else adr.entry
+    for adr in indexed:
+        joined = f"{text}\n{adr.index_line}" if text else adr.index_line
         if count_tokens(joined) <= max_tokens:
             kept.append(adr)
             text = joined
         else:
             left_out.append(adr)
+    return tuple(kept), left_out
+
+
+def fit_to_budget(adrs: Sequence[Adr], *, max_tokens: int) -> AdrBudget:
+    """Keep the newest whole entries of `adrs` that fit alongside `ADR NNNN: <title>` index lines
+    for every remaining ADR in force within `max_tokens` tokens (#8544)."""
+    if not adrs:
+        return AdrBudget(full=(), indexed=())
+    all_full = AdrBudget(full=tuple(adrs))
+    if count_tokens(all_full.text) <= max_tokens:
+        return all_full
+    full: list[Adr] = []
+    full_numbers: set[int] = set()
+    for adr in adrs:
+        candidate_full = (*full, adr)
+        candidate_numbers = full_numbers | {adr.number}
+        candidate_indexed = tuple(item for item in adrs if item.number not in candidate_numbers)
+        if (
+            count_tokens(AdrBudget(full=candidate_full, indexed=candidate_indexed).text)
+            <= max_tokens
+        ):
+            full.append(adr)
+            full_numbers = candidate_numbers
+    remaining = [item for item in adrs if item.number not in full_numbers]
+    if full:
+        return AdrBudget(full=tuple(full), indexed=tuple(remaining))
+    indexed_kept, left_out = _fit_index_lines(remaining, max_tokens=max_tokens)
     if left_out:
         logger.warning(
             "The ADRs of the repository do not fit the cap of %d tokens: the alternatives check "
@@ -392,7 +439,7 @@ def fit_to_budget(adrs: Sequence[Adr], *, max_tokens: int) -> tuple[Adr, ...]:
             max_tokens,
             ", ".join(f"ADR {adr.number:04d}" for adr in left_out),
         )
-    return tuple(kept)
+    return AdrBudget(full=(), indexed=indexed_kept)
 
 
 def _spans(text: str, *, include_href: bool = True) -> tuple[list[str], list[str]]:
@@ -639,6 +686,7 @@ def confirm_adr_conflict(
 
 __all__ = [
     "Adr",
+    "AdrBudget",
     "AdrFrontMatter",
     "AdrNumber",
     "AdrStatus",

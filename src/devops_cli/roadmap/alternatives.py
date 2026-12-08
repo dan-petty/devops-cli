@@ -527,6 +527,7 @@ class AlternativesTools(ResearchToolset):
     comments: CommentReader = field(
         default_factory=lambda: CommentReader(max_chars=CONST_ROADMAP_REFINE_TOOL_MAX_CHARS)
     )
+    adrs: Sequence[Adr] | None = None
     research: ResearchAsk | None = None
 
     def __post_init__(self) -> None:
@@ -696,13 +697,27 @@ class AlternativesTools(ResearchToolset):
         """
         return self.comments.read(number, start_line)
 
+    def read_adr(self, number: int) -> str | ToolReturn:
+        """Read the full entry of one ADR in force by its number. Use this when an older ADR in
+        `decisions` appears as an `ADR NNNN: <title>` index line and may apply.
+
+        Args:
+            number: The ADR number from `decisions`.
+        """
+        records = read_adrs(self.store) if self.adrs is None else self.adrs
+        adr = next((candidate for candidate in records if candidate.number == number), None)
+        if adr is None:
+            return error_answer(f"ADR {number:04d} is not in force.")
+        return adr.entry
+
     def tools(self) -> list[Tool[None]]:
-        """The four tools of the run, and `fetch_page` when the check gives it (#3890, #6203)."""
+        """The core tools of the run, plus `fetch_page` and research tools when enabled (#3890, #6203, #8544)."""
         methods: list[Callable[..., str | ToolReturn]] = [
             self.search_web,
             self.github_repository,
             self.deps_dev_package,
             self.read_comment,
+            self.read_adr,
         ]
         if self.pages is not None:
             methods.append(self.fetch_page)
@@ -974,6 +989,7 @@ def alternatives_request(
     *,
     fetch: bool = False,
     max_comment_tokens: int | None = None,
+    max_adr_tokens: int = CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS,
     digest: BrainDigest | None = None,
 ) -> str:
     """The JSON document the model reads: the item without the job's block, the replies since the
@@ -1023,7 +1039,7 @@ def alternatives_request(
             outside.strip(), max_tokens=CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS
         ),
         "replies": person_replies,
-        **({"decisions": "\n\n".join(adr.entry for adr in adrs)} if adrs else {}),
+        **({"decisions": fit_to_budget(adrs, max_tokens=max_adr_tokens).text} if adrs else {}),
         **({DIGEST_KEY: digest.value()} if digest and digest.entries else {}),
         "search_budget": {
             "searches": CONST_ROADMAP_ALTERNATIVES_MAX_SEARCHES,
@@ -1815,6 +1831,7 @@ def _verdict_check(
         store=store,
         pages=pages,
         comments=reader,
+        adrs=adrs,
         research=research_ask(pages, TOOLSET_ALTERNATIVES),
     )
     digest = read_digest(brain, item.number, adrs)
@@ -1971,10 +1988,10 @@ def plan_alternatives(
         return AlternativesPlan(repo=repo, off_reason=web.off_reason)
     settings = load_settings()
     config = settings.roadmap.alternatives
-    # The ADRs are the same for each item (#3505). The model sees only the entries that fit the
-    # cap, so only they can be confirmed, and their hash selects the items whose check read
-    # others (#4661).
-    adrs = fit_to_budget(read_adrs(store), max_tokens=CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS)
+    # Every ADR in force stays part of the check: the newest entries go into `decisions` in full
+    # up to the cap, older ones appear as index lines for `read_adr`, and the hash and
+    # confirmation cover all records in force (#8544).
+    adrs = read_adrs(store)
     selection = select_items(
         store,
         item_number=item_number,
