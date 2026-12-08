@@ -136,12 +136,21 @@ def _render_case(
     targets: Mapping[tuple[str, str], list[dict[str, Any]]],
     constants: Mapping[str, str],
 ) -> dict[str, Any]:
-    """Render one `promql_expr_test` entry for `promtool test rules`."""
+    """Render one `promql_expr_test` entry for `promtool test rules`.
+
+    A case tests the query that its panel runs: a case whose `expr` is not the `expr` of its
+    matched target is refused, so the case cannot pass after its panel query changed.
+    """
     panel_key = (case["panel"], case["ref_id"])
     matched = targets.get(panel_key, [])
     if len(matched) != 1:
         raise ValidationError(
             f"{name}.json panel {case['panel']!r} refId {case['ref_id']}: expected 1 target, found {len(matched)}"
+        )
+    if case["expr"] != matched[0].get("expr"):
+        raise ValidationError(
+            f"{name}.json panel {case['panel']!r} refId {case['ref_id']}: "
+            f"expr {case['expr']!r} is not the query of its target"
         )
     values = grafana_values(constants | case.get("variables", {}), matched[0])
     query = interpolate(case["expr"], values)

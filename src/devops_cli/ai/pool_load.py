@@ -30,10 +30,11 @@ Query = Callable[[str], list[tuple[dict[str, str], float]]]
 
 _WINDOW = re.compile(r"^([1-9]\d*)([smhd])$")
 _UNIT_SECONDS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
-# Each LiteLLM deployment is identified by model_id; this attaches its api_base.
+# Each LiteLLM deployment is identified by model_id; this attaches its api_base. Only the series
+# that carry an api_base join, so each match group holds one series on the right-hand side.
 _DEPLOYMENT = (
     "on (model_id) group_left (api_base) "
-    "group by (model_id, api_base) (litellm_deployment_total_requests_total)"
+    'group by (model_id, api_base) (litellm_deployment_total_requests_total{api_base!=""})'
 )
 
 
@@ -94,7 +95,7 @@ class GpuLoad(BaseModel):
     gpu: str
     model: str
     mean_utilisation: float = 0.0
-    peak_memory_mib: float = 0.0
+    peak_memory_bytes: float = 0.0
 
 
 class PoolLoad(BaseModel):
@@ -146,19 +147,19 @@ def _backends(query: Query, window: str) -> list[BackendLoad]:
 
 
 def _gpus(query: Query, window: str) -> list[GpuLoad]:
-    by = "by (Hostname, gpu, modelName)"
-    utilisation = query(f"avg {by} (avg_over_time(DCGM_FI_DEV_GPU_UTIL[{window}]))")
+    by = "by (hostname, gpu, modelName)"
+    utilisation = query(f"avg {by} (avg_over_time(DCGM_FI_DEV_GPU_UTIL_RATIO[{window}]))")
     memory = {
-        (labels.get("Hostname", ""), labels.get("gpu", "")): value
-        for labels, value in query(f"max {by} (max_over_time(DCGM_FI_DEV_FB_USED[{window}]))")
+        (labels.get("hostname", ""), labels.get("gpu", "")): value
+        for labels, value in query(f"max {by} (max_over_time(DCGM_FI_DEV_FB_USED_BYTES[{window}]))")
     }
     gpus = [
         GpuLoad(
-            host=labels.get("Hostname", ""),
+            host=labels.get("hostname", ""),
             gpu=labels.get("gpu", ""),
             model=labels.get("modelName", ""),
             mean_utilisation=value,
-            peak_memory_mib=memory.get((labels.get("Hostname", ""), labels.get("gpu", "")), 0.0),
+            peak_memory_bytes=memory.get((labels.get("hostname", ""), labels.get("gpu", "")), 0.0),
         )
         for labels, value in utilisation
     ]

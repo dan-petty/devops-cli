@@ -775,10 +775,10 @@ facts:
     reader: prometheus
     section: kubernetes
     query: >-
-      max by (modelName, gpu) (max_over_time((DCGM_FI_DEV_FB_USED / (DCGM_FI_DEV_FB_USED +
-      DCGM_FI_DEV_FB_FREE))[{range}:5m]))
+      max by (modelName, gpu) (max_over_time((DCGM_FI_DEV_FB_USED_BYTES /
+      DCGM_FI_DEV_FB_CAPACITY_BYTES)[{range}:5m]))
     shape: rows
-    base: 'DCGM_FI_DEV_FB_USED'
+    base: 'DCGM_FI_DEV_FB_USED_BYTES'
     unit: ratio
     definition: The peak memory use of each GPU (Kubernetes Q20).
   - id: prometheus.runner_memory_p90

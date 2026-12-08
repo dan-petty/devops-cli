@@ -53,11 +53,13 @@ def _write_clean_tree(root: Path, *, include_llm_stack: bool = False) -> Path:
                 "targets": [
                     {
                         "refId": "A",
-                        "expr": "avg by (hostname, gpu, modelName) (DCGM_FI_PROF_SM_ACTIVE)",
+                        "expr": ("avg by (hostname, gpu, modelName) (DCGM_FI_PROF_SM_UTIL_RATIO)"),
                     },
                     {
                         "refId": "B",
-                        "expr": "avg by (hostname, gpu, modelName) (DCGM_FI_PROF_SM_OCCUPANCY)",
+                        "expr": (
+                            "avg by (hostname, gpu, modelName) (DCGM_FI_PROF_SM_OCCUPANCY_RATIO)"
+                        ),
                     },
                 ],
             }
@@ -166,7 +168,7 @@ def test_k8s_check_runs_promtool_and_reports_panel_on_failure(
     tree = _write_clean_tree(tmp_path, include_llm_stack=True)
     process_fake.answer(
         ("promtool", "test", "rules"),
-        ProcessAnswer(returncode=1, stderr="FAIL: mismatch on DCGM_FI_PROF_SM_ACTIVE"),
+        ProcessAnswer(returncode=1, stderr="FAIL: mismatch on DCGM_FI_PROF_SM_UTIL_RATIO"),
     )
 
     result = cli("k8s", "check", "--k8s-dir", str(tree))
@@ -174,7 +176,36 @@ def test_k8s_check_runs_promtool_and_reports_panel_on_failure(
     assert result.exit_code == 1
     assert "llm-stack.json" in result.output
     assert "GPU SM Activity and Occupancy" in result.output
-    assert "mismatch on DCGM_FI_PROF_SM_ACTIVE" in result.output
+    assert "mismatch on DCGM_FI_PROF_SM_UTIL_RATIO" in result.output
+
+
+def test_k8s_check_reports_a_case_that_is_not_the_query_of_its_panel(
+    tmp_path: Path, cli: Callable[..., Any], process_fake: ProcessFake
+) -> None:
+    """A case whose `expr` is not the `expr` of its panel target is a finding that names the
+    dashboard, the panel and the refId, and no promtool runs (#5085)."""
+    tree = _write_clean_tree(tmp_path, include_llm_stack=True)
+    (tree / "monitoring" / "dashboards" / "llm-stack.yaml").write_text(
+        "tests:\n"
+        "  - name: a case that drifted from its panel\n"
+        "    promql_expr_test:\n"
+        "      - panel: GPU SM Activity and Occupancy\n"
+        "        ref_id: A\n"
+        "        expr: avg by (hostname, gpu) (DCGM_FI_PROF_SM_UTIL_RATIO)\n"
+        "        eval_time: 1h\n"
+        "        exp_samples: []\n",
+        encoding="utf-8",
+    )
+
+    result = cli("k8s", "check", "--k8s-dir", str(tree))
+
+    assert (
+        result.exit_code,
+        "llm-stack.json" in result.output,
+        "GPU SM Activity and Occupancy" in result.output,
+        "refId A" in result.output,
+        process_fake.call_count,
+    ) == (1, True, True, True, 0)
 
 
 def test_k8s_check_reports_missing_secret_key_ref_and_all_other_findings(

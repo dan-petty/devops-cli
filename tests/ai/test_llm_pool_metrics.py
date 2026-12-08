@@ -22,34 +22,81 @@ from tests.support.fakes.http import WebFake
 
 
 def _fake_prometheus(expr: str) -> list[tuple[dict[str, str], float]]:
-    """Answers shaped like Prometheus's for a pool of two Ollama nodes."""
+    """Answers shaped like Prometheus's for a pool of two Ollama nodes and two GPU hosts."""
     ollama_0 = "http://ollama-0.ollama-nodes.ollama.svc.cluster.local:11434/v1"
     ollama_1 = "http://ollama-1.ollama-nodes.ollama.svc.cluster.local:11434/v1"
     if "litellm_deployment_total_requests_total[" in expr:
-        return [({"api_base": ollama_1}, 120.0), ({"api_base": ollama_0}, 30.0)]
+        return [({"api_base": ollama_1}, 120.0), ({"api_base": ollama_0}, 30.0), ({}, 5.0)]
     if "litellm_deployment_failure_responses_total" in expr:
         return [({"api_base": ollama_0}, 2.0)]
     if "litellm_llm_api_latency_metric_sum" in expr:
         return [({"api_base": ollama_1}, 1.8), ({"api_base": ollama_0}, 0.4)]
-    gpu = {"Hostname": "gpu-node", "gpu": "0", "modelName": "RTX 3090"}
-    if "DCGM_FI_DEV_GPU_UTIL" in expr:
-        return [(gpu, 71.0)]
-    if "DCGM_FI_DEV_FB_USED" in expr:
-        return [(gpu, 20480.0)]
+    if "DCGM_FI_DEV_GPU_UTIL_RATIO" in expr:
+        return [
+            ({"hostname": "gpu-node", "gpu": "0", "modelName": "RTX 3090"}, 0.42),
+            ({"hostname": "gpu-node-2", "gpu": "0", "modelName": "RTX 3090"}, 0.10),
+        ]
+    if "DCGM_FI_DEV_FB_USED_BYTES" in expr:
+        return [
+            ({"hostname": "gpu-node", "gpu": "0", "modelName": "RTX 3090"}, 1073741824.0),
+            ({"hostname": "gpu-node-2", "gpu": "0", "modelName": "RTX 3090"}, 536870912.0),
+        ]
     return []
 
 
+def _recording(exprs: list[str]) -> Callable[[str], list[tuple[dict[str, str], float]]]:
+    """A query that records each expression it is asked for, then answers the fake's series."""
+
+    def query(expr: str) -> list[tuple[dict[str, str], float]]:
+        exprs.append(expr)
+        return _fake_prometheus(expr)
+
+    return query
+
+
 def test_pool_load_reports_views_of_each_backend() -> None:
-    """Verify each backend's gateway figures land on their respective rows."""
+    """Verify each backend's gateway figures land on their respective rows, and each GPU row
+    carries its host, its 0-1 utilisation and its peak memory in bytes."""
     load = pool_load(_fake_prometheus, "1h")
 
     assert (
         [(b.backend, b.requests, b.failures, b.mean_in_flight) for b in load.backends],
-        [(g.host, g.mean_utilisation, g.peak_memory_mib) for g in load.gpus],
+        [(g.host, g.gpu, g.model, g.mean_utilisation, g.peak_memory_bytes) for g in load.gpus],
     ) == (
         [("ollama-0", 30.0, 2.0, 0.4), ("ollama-1", 120.0, 0.0, 1.8)],
-        [("gpu-node", 71.0, 20480.0)],
+        [
+            ("gpu-node", "0", "RTX 3090", 0.42, 1073741824.0),
+            ("gpu-node-2", "0", "RTX 3090", 0.10, 536870912.0),
+        ],
     )
+
+
+def test_the_gpu_queries_read_the_dcgm_4_7_fields_and_the_hostname_label() -> None:
+    """Verify the GPU queries name the live fields and group them by `hostname`, and name no old
+    field."""
+    exprs: list[str] = []
+
+    pool_load(_recording(exprs), "1h")
+
+    assert [expr for expr in exprs if "DCGM_" in expr] == [
+        "avg by (hostname, gpu, modelName) (avg_over_time(DCGM_FI_DEV_GPU_UTIL_RATIO[1h]))",
+        "max by (hostname, gpu, modelName) (max_over_time(DCGM_FI_DEV_FB_USED_BYTES[1h]))",
+    ]
+
+
+def test_the_backend_join_reads_only_the_deployments_with_an_api_base() -> None:
+    """Verify the join selects the deployment series that carry an `api_base`, so each match group
+    holds one right-hand series and the report keeps only the named backends."""
+    exprs: list[str] = []
+
+    load = pool_load(_recording(exprs), "1h")
+
+    join = [expr for expr in exprs if "litellm_llm_api_latency_metric_sum" in expr]
+    assert (
+        len(join),
+        ['litellm_deployment_total_requests_total{api_base!=""}' in expr for expr in join],
+        [b.backend for b in load.backends],
+    ) == (1, [True], ["ollama-0", "ollama-1"])
 
 
 @pytest.mark.parametrize(("window", "seconds"), [("30m", 1800), ("2h", 7200), ("1d", 86400)])
@@ -76,6 +123,7 @@ def _fake_prometheus_http(request: httpx2.Request) -> httpx2.Response | None:
         results = [
             {"metric": {"api_base": ollama_1}, "value": [1000, "120.0"]},
             {"metric": {"api_base": ollama_0}, "value": [1000, "30.0"]},
+            {"metric": {}, "value": [1000, "5.0"]},
         ]
     elif "litellm_deployment_failure_responses_total" in expr:
         results = [{"metric": {"api_base": ollama_0}, "value": [1000, "2.0"]}]
@@ -84,19 +132,27 @@ def _fake_prometheus_http(request: httpx2.Request) -> httpx2.Response | None:
             {"metric": {"api_base": ollama_1}, "value": [1000, "1.8"]},
             {"metric": {"api_base": ollama_0}, "value": [1000, "0.4"]},
         ]
-    elif "DCGM_FI_DEV_GPU_UTIL" in expr:
+    elif "DCGM_FI_DEV_GPU_UTIL_RATIO" in expr:
         results = [
             {
-                "metric": {"Hostname": "gpu-node", "gpu": "0", "modelName": "RTX 3090"},
-                "value": [1000, "71.0"],
-            }
+                "metric": {"hostname": "gpu-node", "gpu": "0", "modelName": "RTX 3090"},
+                "value": [1000, "0.42"],
+            },
+            {
+                "metric": {"hostname": "gpu-node-2", "gpu": "0", "modelName": "RTX 3090"},
+                "value": [1000, "0.1"],
+            },
         ]
-    elif "DCGM_FI_DEV_FB_USED" in expr:
+    elif "DCGM_FI_DEV_FB_USED_BYTES" in expr:
         results = [
             {
-                "metric": {"Hostname": "gpu-node", "gpu": "0", "modelName": "RTX 3090"},
-                "value": [1000, "20480.0"],
-            }
+                "metric": {"hostname": "gpu-node", "gpu": "0", "modelName": "RTX 3090"},
+                "value": [1000, "1073741824"],
+            },
+            {
+                "metric": {"hostname": "gpu-node-2", "gpu": "0", "modelName": "RTX 3090"},
+                "value": [1000, "536870912"],
+            },
         ]
     return httpx2.Response(
         200,
@@ -107,7 +163,8 @@ def _fake_prometheus_http(request: httpx2.Request) -> httpx2.Response | None:
 def test_load_reports_the_pool_as_json(
     config: Callable[..., Path], web: WebFake, cli: Callable[..., Any]
 ) -> None:
-    """Verify `devops ai gateway load` reports the window's backends and GPUs."""
+    """Verify `devops ai gateway load` reports the window's backends and GPUs, with the host and the
+    bytes of each GPU row."""
     config(
         prometheus={"url": "http://prometheus.example:9090"},
         ai={"allow_private_network": True},
@@ -121,15 +178,23 @@ def test_load_reports_the_pool_as_json(
         result.exit_code,
         report["window"],
         [b["backend"] for b in report["backends"]],
-        len(report["gpus"]),
-    ) == (0, "2h", ["ollama-0", "ollama-1"], 1)
+        [(g["host"], g["mean_utilisation"], g["peak_memory_bytes"]) for g in report["gpus"]],
+    ) == (
+        0,
+        "2h",
+        ["ollama-0", "ollama-1"],
+        [
+            ("gpu-node", 0.42, 1073741824.0),
+            ("gpu-node-2", 0.1, 536870912.0),
+        ],
+    )
 
 
 def test_load_table_and_an_empty_pool(
     config: Callable[..., Path], web: WebFake, cli: Callable[..., Any]
 ) -> None:
-    """Verify the table shows GPU and backend figures, and a Prometheus without the pool's
-    metrics is named rather than shown as idle."""
+    """Verify the table shows each GPU host, its utilisation as a percentage and its peak memory
+    with a unit, and a Prometheus without the pool's metrics is named rather than shown as idle."""
     config(
         prometheus={"url": "http://prometheus.example:9090"},
         ai={"allow_private_network": True},
@@ -147,9 +212,17 @@ def test_load_table_and_an_empty_pool(
     empty = cli("ai", "gateway", "load")
 
     assert (
-        (table.exit_code, "71%" in table.stdout, "gpu-node" in table.stdout),
+        (
+            table.exit_code,
+            "gpu-node" in table.stdout,
+            "gpu-node-2" in table.stdout,
+            "42%" in table.stdout,
+            "10%" in table.stdout,
+            "1.0 GB" in table.stdout,
+            "512.0 MB" in table.stdout,
+        ),
         (empty.exit_code, "No LLM pool or GPU metrics" in empty.stdout),
-    ) == ((0, True, True), (0, True))
+    ) == ((0, True, True, True, True, True, True), (0, True))
 
 
 def test_load_needs_prometheus_and_a_valid_window(
