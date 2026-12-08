@@ -5685,6 +5685,13 @@ class RoadmapMessages:
     review_readiness_unread: str = "check kind '{kind}' is not readable in this review"
     review_rebuild_invalid: str = "Could not load review data from {path}: {error}"
     review_rebuilt: str = "Wrote {count} review artifact files in {folder}."
+    review_published: str = "Published review {window_id} to {url}."
+    review_publish_pending: str = (
+        "Content store unreachable while publishing {key}; local review kept at {folder}."
+    )
+    review_no_tracker_issue: str = (
+        "No brain tracker issue found in {repo}; skipped posting the project review comment."
+    )
 
 
 @dataclass(frozen=True)

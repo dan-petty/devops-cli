@@ -160,3 +160,17 @@ A golden test SHALL verify deterministic narrative output against a recorded rep
 #### Scenario: Replay matches expected golden narrative
 - **WHEN** the golden test replays the recorded `v0.111.0..v0.112.1` reply against its fixture `ReviewData`
 - **THEN** the generated `ReviewNarrative` matches the recorded golden fixture output
+
+### Requirement: Publish a review window to the content store
+`devops roadmap review publish <dir>` and `devops roadmap review run --publish` SHALL rebuild `review.html`, `summary.md`, and `charts/*.vl.json`, upload artifacts through `publish_file` after preflight immutability checks, and update the per-repository `index.json` and `index.html` window list.
+
+#### Scenario: Publish, idempotent rerun, replace guard, and private routing
+- **WHEN** Tests run `publish <dir>` across public, private, versioned, unchanged, changed (with and without `--replace`), `--dry-run`, and missing `store.web_base_url` fixtures against `InMemoryStoreClient`
+- **THEN** Public windows write to `reports`, private windows to `reports-private`, `VERSION` splits pages under `project-review/version/`, unchanged reruns write zero window objects, changed windows without `--replace` abort before writes, and `--dry-run` makes zero requests
+
+### Requirement: Link the published review on the GitHub tracker issue
+The review publisher SHALL create or update one comment marked with `<!-- devops-project-review window=<id> -->` on the repository brain tracker issue within `CONST_GITHUB_COMMENT_MAX_CHARS`, keeping local files and commenting `report not published` on store outages.
+
+#### Scenario: Comment update, truncation, missing tracker, and outage recovery
+- **WHEN** Tests run `publish_review` with normal, oversized, missing-tracker, and unreachable store fixtures against `GitHubApiFake`
+- **THEN** Comments update in place on rerun, stay within 65,536 characters preserving the link, warn and exit 0 when no tracker issue exists, and comment `report not published` before exiting non-zero on outage

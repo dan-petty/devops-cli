@@ -63,5 +63,6 @@ devops docs site build [OPTIONS]
 | `--strict` | `boolean` | - | Fail on a Zensical warning, such as a link to a missing page or anchor, and on a page that no nav tab lists. |
 | `--serve` | `boolean` | - | Build and serve the staged site on localhost:8000. Run the command again after a change to a page. |
 | `--root`, `-r` | `path` | `.` | Repository root that holds zensical.toml (default: the current directory). |
+| `--project-review-url` | `string` | - | Optional URL of the repository project review index added as a Project review nav link. |
 
 ---

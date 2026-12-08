@@ -160,7 +160,28 @@ def read_build_data(repo_root: Path, *, built_at: datetime) -> BuildData:
     )
 
 
-def stage_site(repo_root: Path, stage_dir: Path, build: BuildData) -> StagedSite:
+def _add_project_review_nav(nav_path: Path, project_review_url: str | None) -> None:
+    """Append an external `Project review` link to the staged `.nav.yml` when URL is non-empty."""
+    url = (project_review_url or "").strip()
+    if not url:
+        return
+    data = yaml.safe_load(nav_path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        return
+    entries = list(data.get("nav") or [])
+    if not any(isinstance(item, dict) and "Project review" in item for item in entries):
+        entries.append({"Project review": url})
+    updated = {**data, "nav": entries}
+    nav_path.write_text(yaml.safe_dump(updated, sort_keys=False), encoding="utf-8")
+
+
+def stage_site(
+    repo_root: Path,
+    stage_dir: Path,
+    build: BuildData,
+    *,
+    project_review_url: str | None = None,
+) -> StagedSite:
     """Copy the site pages to `stage_dir` at their repository paths, change each link to a
     repository file outside the site into a GitHub link, and write the staged config."""
     missing = [name for name in SITE_ROOT_DOCUMENTS if not (repo_root / name).is_file()]
@@ -176,6 +197,7 @@ def stage_site(repo_root: Path, stage_dir: Path, build: BuildData) -> StagedSite
         if folder.exists():
             shutil.rmtree(folder)
     _copy_pages(repo_root, pages_dir)
+    _add_project_review_nav(pages_dir / _NAV_FILE, project_review_url)
     published = _published_paths(pages_dir)
     links = _GitHubLinks(str(config["repo_url"]).rstrip("/"), build.commit, repo_root, published)
     page_files = sorted(pages_dir.rglob(f"*{_PAGE_SUFFIX}"))
@@ -221,7 +243,12 @@ def check_built_site(site_dir: Path, build: BuildData) -> SiteDefects:
 
 
 def build_site(
-    repo_root: Path, *, strict: bool, serve: bool, built_at: datetime
+    repo_root: Path,
+    *,
+    strict: bool,
+    serve: bool,
+    built_at: datetime,
+    project_review_url: str | None = None,
 ) -> SiteBuildReport:
     """Stage the site, build it (or build and serve it) with Zensical, and check the built pages.
 
@@ -229,7 +256,12 @@ def build_site(
     a built page that no nav tab lists or that lacks the build commit fails the build.
     """
     build = read_build_data(repo_root, built_at=built_at)
-    staged = stage_site(repo_root, resolve_store_path(_STAGE_STORE, start_path=repo_root), build)
+    staged = stage_site(
+        repo_root,
+        resolve_store_path(_STAGE_STORE, start_path=repo_root),
+        build,
+        project_review_url=project_review_url,
+    )
     require_binary(_ZENSICAL, install_hint=_ZENSICAL_INSTALL_HINT)
     action = "serve" if serve else "build"
     cmd = [_ZENSICAL, action, "--config-file", str(staged.config_file)]

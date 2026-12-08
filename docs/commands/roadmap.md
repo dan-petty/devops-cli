@@ -686,6 +686,8 @@ devops roadmap review run [OPTIONS]
 | `--ref` | `string` | - | Branch or ref for the readiness report (reads file checks at that ref instead of the default branch). |
 | `--out` | `path` | - | The folder of data.json (default: project-review/\<owner\>/\<name\>/<window id> under the data directory). |
 | `--json` | `boolean` | - | Print data.json to standard output. |
+| `--publish` | `boolean` | - | Publish the rebuilt review window to the content store and update the tracker issue. |
+| `--replace` | `boolean` | - | Overwrite existing immutable objects when a published review window changed. |
 | `--dry-run` | `boolean` | - | Start no program and send no request: print the git commands that a run starts, then the shared reads, then each fact of the catalog with its reader kind and its query, with placeholders, or list each repository of service.repos with sections and conditions when no window is given. |
 
 ### `devops roadmap review rebuild`
@@ -701,6 +703,27 @@ devops roadmap review rebuild <data_file>
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `<data_file>` | `path` | Yes | Path to the saved data.json file to rebuild. |
+
+### `devops roadmap review publish`
+
+**Rebuild and publish a saved review folder to the content store and GitHub tracker issue.**
+
+```bash
+devops roadmap review publish [OPTIONS] <directory>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<directory>` | `path` | Yes | Path to the saved review folder containing data.json. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--replace` | `boolean` | - | Overwrite existing immutable objects when a published review window changed. |
+| `--dry-run` | `boolean` | - | Start no program and send no request: print the git commands that a run starts, then the shared reads, then each fact of the catalog with its reader kind and its query, with placeholders, or list each repository of service.repos with sections and conditions when no window is given. |
 
 ---
 

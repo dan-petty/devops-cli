@@ -355,6 +355,7 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_SSH_ROTATION_DAYS` | `ssh.rotation_days` | No | SSH key rotation interval in days |
 | `DEVOPS_CLI_STORE_ACCESS_KEY_ID` | `store.access_key_id` | 🔒 Yes | Content store S3 access key ID (stored in OS keyring) |
 | `DEVOPS_CLI_STORE_REGION` | `store.region` | No | AWS SigV4 region for content store signing (default: us-east-1) |
+| `DEVOPS_CLI_STORE_REQUEST_TIMEOUT_SECONDS` | `store.request_timeout_seconds` | No | Connect and read timeout in seconds for content store requests (#4733). Keeps store operations within the surrounding job deadline. |
 | `DEVOPS_CLI_STORE_S3_ENDPOINT` | `store.s3_endpoint` | No | S3-compatible gateway endpoint URL for the content store |
 | `DEVOPS_CLI_STORE_SECRET_ACCESS_KEY` | `store.secret_access_key` | 🔒 Yes | Content store S3 secret access key (stored in OS keyring) |
 | `DEVOPS_CLI_STORE_WEB_BASE_URL` | `store.web_base_url` | No | Public web base URL serving web-visible store prefixes |

@@ -82,9 +82,15 @@ def compute_file_sha256(path: Path) -> str:
 
 
 def guess_content_type(path: Path) -> str:
-    """Infer a MIME Content-Type via Python `mimetypes`, defaulting cleanly."""
+    """Infer a MIME Content-Type via Python `mimetypes`, with UTF-8 charset on `text/*`."""
     guessed, _ = mimetypes.guess_type(path.name)
-    return guessed or _DEFAULT_BINARY_CONTENT_TYPE
+    if not guessed and path.suffix.lower() == ".md":
+        guessed = "text/markdown"
+    if not guessed:
+        return _DEFAULT_BINARY_CONTENT_TYPE
+    if guessed.startswith("text/") and "charset=" not in guessed:
+        return f"{guessed}; charset=utf-8"
+    return guessed
 
 
 def require_s3_endpoint(settings: Settings) -> str:
@@ -121,6 +127,7 @@ def build_client_from_settings(
         region=settings.store.region,
         access_key_id=get_store_access_key_id(settings),
         secret_access_key=get_store_secret_access_key(settings),
+        timeout_seconds=settings.store.request_timeout_seconds,
     )
 
 

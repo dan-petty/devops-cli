@@ -21,10 +21,11 @@ from devops_cli.core.repo import find_repo_root, get_repo_origin_name
 from devops_cli.dry_run import dry_run_class, is_dry_run, render_request_plan
 from devops_cli.exceptions.roadmap import RoadmapReviewError
 from devops_cli.lang import HELP, MESSAGES
-from devops_cli.output import write_stdout
+from devops_cli.output import print_warning, write_stdout
 from devops_cli.roadmap.project_review.catalog import load_catalog
 from devops_cli.roadmap.project_review.data import write_review
 from devops_cli.roadmap.project_review.dispatch import planned_sections
+from devops_cli.roadmap.project_review.publish import publish_review
 from devops_cli.roadmap.project_review.readiness import (
     evaluate_repository_readiness,
     planned_readiness,
@@ -69,6 +70,10 @@ def run_cmd(
     ref: Annotated[str | None, typer.Option("--ref", help=HELP.roadmap.review_ref)] = None,
     out: Annotated[Path | None, typer.Option("--out", help=HELP.roadmap.review_out)] = None,
     json_output: Annotated[bool, typer.Option("--json", help=HELP.roadmap.review_json)] = False,
+    publish: Annotated[
+        bool, typer.Option("--publish", help=HELP.roadmap.review_run_publish)
+    ] = False,
+    replace: Annotated[bool, typer.Option("--replace", help=HELP.roadmap.review_replace)] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.roadmap.review_dry_run)] = False,
 ) -> None:
     """Read the git facts, catalog facts, and readiness report of a window or branch ref."""
@@ -101,11 +106,23 @@ def run_cmd(
         return
     target = _repository(checkout, repo)
     data = run_review(checkout, target, request, now=now, ref=ref)
-    written = write_review(data, out or review_folder(target, data.window.id))
+    folder = out or review_folder(target, data.window.id)
+    written = write_review(data, folder)
     if json_output:
         write_stdout(data.model_dump_json(indent=2) + "\n")
     else:
         write_stdout(render_review(data, written) + "\n")
+    if publish:
+        report = publish_review(written.parent, replace=replace)
+        if report.tracker_issue is None:
+            print_warning(MESSAGES.roadmap.review_no_tracker_issue.format(repo=report.repo))
+        elif not json_output:
+            write_stdout(
+                MESSAGES.roadmap.review_published.format(
+                    window_id=report.window_id, url=report.report_url
+                )
+                + "\n"
+            )
 
 
 @review_app.command("rebuild", help=HELP.roadmap.review_rebuild)
@@ -117,4 +134,26 @@ def rebuild_cmd(
     written = rebuild_review(data_file)
     write_stdout(
         MESSAGES.roadmap.review_rebuilt.format(count=len(written), folder=data_file.parent) + "\n"
+    )
+
+
+@review_app.command("publish", help=HELP.roadmap.review_publish)
+@dry_run_class("request-plan")
+def publish_cmd(
+    directory: Annotated[Path, typer.Argument(help=HELP.roadmap.review_publish_dir)],
+    replace: Annotated[bool, typer.Option("--replace", help=HELP.roadmap.review_replace)] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.roadmap.review_dry_run)] = False,
+) -> None:
+    """Rebuild and publish a saved review folder to the content store and tracker issue."""
+    effective_dry_run = dry_run or is_dry_run()
+    report = publish_review(directory, replace=replace, dry_run=effective_dry_run)
+    if effective_dry_run:
+        for key in report.uploaded_keys:
+            write_stdout(f"{key}\n")
+        return
+    if report.tracker_issue is None:
+        print_warning(MESSAGES.roadmap.review_no_tracker_issue.format(repo=report.repo))
+    write_stdout(
+        MESSAGES.roadmap.review_published.format(window_id=report.window_id, url=report.report_url)
+        + "\n"
     )

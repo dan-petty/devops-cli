@@ -292,3 +292,21 @@ def test_the_build_data_needs_the_site_settings_file(tmp_path: Path) -> None:
         "DOCS_SITE_INVALID",
         {"path": str(repo / "zensical.toml")},
     )
+
+
+def test_stage_site_adds_project_review_nav_link_when_url_is_set(tmp_path: Path) -> None:
+    """Setting `project_review_url` appends one `Project review` external link to staged `.nav.yml`."""
+    repo = write_site_repository(tmp_path / "repo", "# Home\n")
+    review_url = "https://example.com/project-review/dan-petty/devops-cli/"
+
+    staged_with_url = stage_site(repo, tmp_path / "stage-on", BUILD, project_review_url=review_url)
+    nav_with_url = yaml.safe_load(
+        (staged_with_url.pages_dir / ".nav.yml").read_text(encoding="utf-8")
+    )["nav"]
+    assert {"Project review": review_url} in nav_with_url
+
+    staged_empty = stage_site(repo, tmp_path / "stage-off", BUILD, project_review_url="")
+    nav_empty = yaml.safe_load((staged_empty.pages_dir / ".nav.yml").read_text(encoding="utf-8"))[
+        "nav"
+    ]
+    assert not any(isinstance(entry, dict) and "Project review" in entry for entry in nav_empty)

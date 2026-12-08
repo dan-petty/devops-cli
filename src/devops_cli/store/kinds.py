@@ -41,6 +41,34 @@ CONTENT_KINDS: Final[dict[str, ContentKindSpec]] = {
         visibility="private",
         immutable=False,
     ),
+    "project-review": ContentKindSpec(
+        name="project-review",
+        bucket="reports",
+        prefix="project-review/",
+        visibility="web",
+        immutable=True,
+    ),
+    "project-review-private": ContentKindSpec(
+        name="project-review-private",
+        bucket="reports-private",
+        prefix="project-review/",
+        visibility="private",
+        immutable=True,
+    ),
+    "project-review-version": ContentKindSpec(
+        name="project-review-version",
+        bucket="reports",
+        prefix="project-review/version/",
+        visibility="web",
+        immutable=True,
+    ),
+    "project-review-version-private": ContentKindSpec(
+        name="project-review-version-private",
+        bucket="reports-private",
+        prefix="project-review/version/",
+        visibility="private",
+        immutable=True,
+    ),
 }
 
 CACHE_BUCKET: Final[str] = "cache"

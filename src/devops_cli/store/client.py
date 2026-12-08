@@ -127,6 +127,7 @@ def resolve_store_client(
     region: str | None = None,
     access_key_id: str | None = None,
     secret_access_key: str | None = None,
+    timeout_seconds: float | None = None,
 ) -> StoreClient:
     """Return an override client if installed, or construct a path-style SigV4 `BotoStoreClient`."""
     resolved_region = region or str(setting_default("store.region"))
@@ -144,6 +145,7 @@ def resolve_store_client(
         region=resolved_region,
         access_key_id=access_key_id,
         secret_access_key=secret_access_key,
+        timeout_seconds=timeout_seconds,
     )
 
 
@@ -212,12 +214,19 @@ class BotoStoreClient:
         region: str | None = None,
         access_key_id: str | None = None,
         secret_access_key: str | None = None,
+        timeout_seconds: float | None = None,
         boto_client: _BotoS3Protocol | None = None,
     ) -> None:
         self._endpoint_url = endpoint_url.rstrip("/")
         self._region = region or str(setting_default("store.region"))
         self._access_key_id = access_key_id
         self._secret_access_key = secret_access_key
+        resolved_timeout = (
+            timeout_seconds
+            if timeout_seconds is not None
+            else float(setting_default("store.request_timeout_seconds"))
+        )
+        self._timeout_seconds = resolved_timeout
         self._use_threads = boto_client is None
         self._s3: _BotoS3Protocol | None = boto_client
 
@@ -237,6 +246,9 @@ class BotoStoreClient:
                 region_name=self._region,
                 signature_version="s3v4",
                 s3={"addressing_style": "path"},
+                connect_timeout=self._timeout_seconds,
+                read_timeout=self._timeout_seconds,
+                retries={"max_attempts": 2},
             )
             self._s3 = boto3.client(
                 "s3",
