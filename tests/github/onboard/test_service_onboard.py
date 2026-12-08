@@ -416,6 +416,31 @@ def test_an_open_issue_without_the_marker_stays_open(onboard_github: OnboardHarn
     assert onboard_github.state.issues[0]["state"] == "open"
 
 
+def test_an_open_issue_that_quotes_the_marker_stays_open_and_unedited(
+    onboard_github: OnboardHarness,
+) -> None:
+    """A work item that quotes the marker after other text is no onboarding issue (#9124), as
+    `is_onboarding_issue` says (#8469): a clean round neither edits nor closes it."""
+    onboard_github.state.onboard(release_flow=True)
+    body = f"The row matches `{CONST_ROADMAP_ONBOARD_ISSUE_MARKER}` anywhere in a body.\n"
+    onboard_github.state.issues.append(
+        {"number": 1, "state": "open", "title": "A bug report", "body": body, "labels": []}
+    )
+    onboard_github.api.sent.clear()
+
+    result = run_onboard_for_repo(
+        REPO,
+        session=get_github_session(),
+        settings=load_settings(),
+        workdir=onboard_github.workdir,
+    )
+
+    assert onboard_github.writes() == []
+    assert (result.issue_number, result.issue_action) == (None, "none")
+    assert onboard_github.state.issues[0]["state"] == "open"
+    assert onboard_github.state.issues[0]["body"] == body
+
+
 def test_onboarding_issue_redacts_secrets_and_lists_person_steps(
     onboard_github: OnboardHarness, config: Any
 ) -> None:

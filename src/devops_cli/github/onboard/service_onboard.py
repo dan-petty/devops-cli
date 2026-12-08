@@ -36,7 +36,11 @@ from devops_cli.roadmap.body_hash import block_marker_spans
 from devops_cli.roadmap.stores.comment_registry import CommentJob, CommentKind, JobComment
 from devops_cli.roadmap.stores.github_store import GhRunner, GitHubRoadmapStore
 from devops_cli.roadmap.stores.job_comments import post_client_job_comment
-from devops_cli.roadmap.stores.store import closed_body, split_record
+from devops_cli.roadmap.stores.store import (
+    closed_body,
+    split_record,
+    starts_with_onboard_marker,
+)
 from devops_cli.security.sanitizer import mask_secrets
 
 if TYPE_CHECKING:
@@ -160,12 +164,14 @@ def _render_onboarding_issue(
 
 
 def _find_open_onboarding_issue(session: GitHubSession, repo: str) -> dict[str, Any] | None:
-    """Return the first open issue in `repo` whose body contains the onboarding marker."""
+    """Return the first open issue in `repo` whose body starts with the onboarding marker. An
+    issue that quotes the marker after other text is a work item, which the row never edits or
+    closes (#9124)."""
     path = f"/repos/{repo}/issues?state=open&per_page={DEFAULT_GH_REST_PER_PAGE}"
     for item in session.paginate(path):
         if not isinstance(item, dict) or "pull_request" in item:
             continue
-        if CONST_ROADMAP_ONBOARD_ISSUE_MARKER in str(item.get("body") or ""):
+        if starts_with_onboard_marker(str(item.get("body") or "")):
             return dict(item)
     return None
 
