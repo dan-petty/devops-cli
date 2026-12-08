@@ -1,0 +1,27 @@
+id: process-seam-subprocess
+language: python
+severity: error
+files:
+  - "src/**"
+ignores:
+  - "src/devops_cli/core/process.py"
+message: A source module outside devops_cli.core.process starts a child process directly. Route all child processes through the process seam (`run_subprocess`, `spawn_detached`, `spawn_attached`, or `spawn_sandbox`).
+note: |
+  Every child process under `src/` must go through `src/devops_cli/core/process.py` so
+  environment sanitization, timeout bounds, dry-run planning, tracing, and tree cleanup apply
+  uniformly (ADR 0007). This rule scans `src/**` with only `src/devops_cli/core/process.py`
+  ignored; tests still start real child processes under the hermetic floor (`tests/conftest.py`)
+  and moving them is tracked separately.
+rule:
+  any:
+    - pattern: subprocess.$SP($$$ARGS)
+    - pattern: os.$OS($$$ARGS)
+    - pattern: asyncio.$AS($$$ARGS)
+    - all:
+        - kind: import_from_statement
+        - has: {field: module_name, regex: '^subprocess$'}
+        - has: {kind: dotted_name, regex: '^(run|Popen|call|check_call|check_output)$', stopBy: end}
+constraints:
+  SP: {regex: '^(run|Popen|call|check_call|check_output)$'}
+  OS: {regex: '^(system|popen|spawn[lv]p?e?|posix_spawnp?|exec[lv]p?e?)$'}
+  AS: {regex: '^(create_subprocess_exec|create_subprocess_shell)$'}

@@ -3,31 +3,51 @@ its flags and not by the position of its words."""
 
 from __future__ import annotations
 
+import itertools
 import signal
+import subprocess
 from collections.abc import Sequence
+from typing import Any
 
 from tests.support.fakes.process import ProcessFake
 
+_FORWARD_PIDS = itertools.count(4_194_304)
+
 
 class RunningForward:
-    """The `kubectl port-forward` child while it runs. Its pid is one that no process holds, so a
-    stop of the forward signals nothing real."""
+    """The `kubectl port-forward` child while it runs. Each instance holds a unique fake pid >= PID_MAX_LIMIT."""
 
-    pid = -1
-
-    def __init__(self) -> None:
+    def __init__(self, *, hang_on_wait: bool = False) -> None:
+        self.pid: int = next(_FORWARD_PIDS)
         self.signals: list[int] = []
+        self.waits: list[float | None] = []
+        self.calls: list[tuple[str, Any]] = []
+        self._hang_on_wait = hang_on_wait
+        self.returncode: int | None = None
 
     def poll(self) -> int | None:
-        return None
+        return self.returncode
 
     def send_signal(self, sig: int) -> None:
         self.signals.append(sig)
+        if sig == signal.SIGKILL or not self._hang_on_wait:
+            self.returncode = -sig
 
     def terminate(self) -> None:
+        self.calls.append(("terminate", None))
         self.send_signal(signal.SIGTERM)
 
+    def wait(self, timeout: float | None = None) -> int:
+        self.calls.append(("wait", timeout))
+        self.waits.append(timeout)
+        if self._hang_on_wait and self.returncode is None:
+            raise subprocess.TimeoutExpired(cmd=["kubectl", "port-forward"], timeout=timeout or 0.0)
+        if self.returncode is None:
+            self.returncode = 0
+        return self.returncode
+
     def kill(self) -> None:
+        self.calls.append(("kill", None))
         self.send_signal(signal.SIGKILL)
 
 

@@ -2,73 +2,32 @@
 
 from __future__ import annotations
 
-import fcntl
 import json
 import logging
-import os
 import signal
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
+from filelock import FileLock
 from pydantic import BaseModel, Field
 
+from devops_cli.core.process import process_is_running, terminate_process_group
 from devops_cli.output.file_writer import write_json_file
 
 logger = logging.getLogger(__name__)
-
-_PROC_ROOT = Path("/proc")
-
-
-def process_start_ticks(pid: int) -> int | None:
-    """Return when a process started, in clock ticks after boot (field 22 of /proc/<pid>/stat).
-
-    A pid alone does not name a process: once it exits, the kernel hands the pid to a later
-    one. The pid and its start time together do. None when the process does not exist or
-    /proc cannot be read.
-    """
-    try:
-        stat = (_PROC_ROOT / str(pid) / "stat").read_bytes()
-    except OSError:
-        return None
-    # The command name (field 2) is parenthesised and may itself hold spaces or ")", so the
-    # fields are counted from the last ")". State, field 3, is at index 0 and field 22 at 19.
-    return int(stat[stat.rindex(b")") + 2 :].split()[19])
-
-
-def process_is_running(pid: int, start_ticks: int | None) -> bool:
-    """Whether the process started as `pid` at `start_ticks` still runs.
-
-    Where /proc can be read, the pid must still carry the start time recorded at launch, so a
-    pid the kernel has since handed to another process does not count. Elsewhere the pid only
-    has to exist.
-    """
-    if (_PROC_ROOT / "self" / "stat").is_file():
-        return start_ticks is not None and process_start_ticks(pid) == start_ticks
-    try:
-        os.kill(pid, 0)
-        return True
-    except OSError:
-        return False
 
 
 @contextmanager
 def state_file_lock(state_file: Path) -> Iterator[None]:
     """Hold the exclusive lock on the `.lock` file beside `state_file`.
 
-    Not reentrant: the lock belongs to an open file, so taking it again, even within one
-    process, waits on itself.
+    Not reentrant: taking the lock again in one thread raises `RuntimeError` immediately.
     """
     state_file.parent.mkdir(parents=True, exist_ok=True)
-    lock_fd = os.open(
-        state_file.with_suffix(".lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600
-    )
-    try:
-        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+    with FileLock(state_file.with_suffix(".lock"), mode=0o600):
         yield
-    finally:
-        os.close(lock_fd)
 
 
 class PortForwardInfo(BaseModel):
@@ -94,13 +53,6 @@ class PortForwardInfo(BaseModel):
 def _running(forwards: list[PortForwardInfo]) -> list[PortForwardInfo]:
     """Keep the forwards whose process is still running, never pid 0 or 1."""
     return [forward for forward in forwards if forward.pid > 1 and forward.is_alive]
-
-
-def _terminate_process_group(pid: int) -> bool:
-    """Signal a forward's whole process group, falling back to the process itself."""
-    from devops_cli.core.process import terminate_process_group
-
-    return terminate_process_group(pid, signal.SIGTERM, os_module=os)
 
 
 class PortForwardDaemonManager:
@@ -171,7 +123,7 @@ class PortForwardDaemonManager:
                     remaining.append(f)
                     continue
 
-                if _terminate_process_group(f.pid):
+                if terminate_process_group(f.pid, signal.SIGTERM, start_ticks=f.start_ticks):
                     stopped_count += 1
 
             self.save_forwards(remaining)
