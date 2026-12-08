@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.314.2](https://github.com/dan-petty/devops-cli/compare/v0.314.1...v0.314.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* **roadmap:** hold an item on an open blocker of another ([#8909](https://github.com/dan-petty/devops-cli/issues/8909)) ([fc8e5b2](https://github.com/dan-petty/devops-cli/commit/fc8e5b2c08078acb5220f3c2b94afd4c5429e2d9))
+* **security:** refuse .local hosts and device paths in a commit ([#9059](https://github.com/dan-petty/devops-cli/issues/9059)) ([9dfd8ca](https://github.com/dan-petty/devops-cli/commit/9dfd8cadc1d175ebed76ed81178003b10043d1a7))
+
+
+### Code Refactoring
+
+* **adr:** supersede ADRs 0018, 0030 and 0036 with a new record ([#9061](https://github.com/dan-petty/devops-cli/issues/9061)) ([86be859](https://github.com/dan-petty/devops-cli/commit/86be85944f17692aeab13cbaa23a63da7c0e4005))
+* **ai:** one retry layer for AI HTTP calls ([#9062](https://github.com/dan-petty/devops-cli/issues/9062)) ([f38f05c](https://github.com/dan-petty/devops-cli/commit/f38f05c3cd0d48837a6d31077cf2f9a60c546c90))
+* **ai:** sync tools run in framework worker threads ([#9064](https://github.com/dan-petty/devops-cli/issues/9064)) ([ba1d360](https://github.com/dan-petty/devops-cli/commit/ba1d36063c81d3b1ae4d483ba619ca251c206a88))
+* **cli:** send every child through the process seam ([#9052](https://github.com/dan-petty/devops-cli/issues/9052)) ([5b13918](https://github.com/dan-petty/devops-cli/commit/5b139181bf01a1b33084c9d115464a52a64a1bf6))
+* **github:** lock quota ledger and state with filelock ([#9063](https://github.com/dan-petty/devops-cli/issues/9063)) ([e1ffccd](https://github.com/dan-petty/devops-cli/commit/e1ffccdb631cc811b6c17d6e37e0e9e0d71439bf))
+* **github:** run_gh retries on tenacity, headers from include ([#9058](https://github.com/dan-petty/devops-cli/issues/9058)) ([2e1830e](https://github.com/dan-petty/devops-cli/commit/2e1830eaffca2aff3e2b51610bfcc6596dc7cb3c))
+
 ## [0.314.1](https://github.com/dan-petty/devops-cli/compare/v0.314.0...v0.314.1) (2026-12-08)
 
 
