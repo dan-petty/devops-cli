@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 
 import pytest
@@ -115,24 +114,13 @@ def test_deferred_tool_requests_and_results() -> None:
     assert answered.answered_by == {"call_1": "owner"}
 
 
-def test_a_tool_is_called_and_executed_like_its_function() -> None:
-    """Verify a Tool call runs its function and execute() awaits an async function."""
+def test_a_tool_is_called_like_its_function() -> None:
+    """Verify a Tool call runs its function."""
 
     def multiply(x: int, y: int) -> int:
         return x * y
 
-    async def fetch(host: str) -> str:
-        return f"fetched {host}"
-
-    async def fetch_inside_a_running_loop() -> str:
-        return str(Tool(fetch).execute(host="example.com"))
-
-    assert (
-        Tool(multiply)(2, 4),
-        Tool(multiply).execute(x=3, y=5),
-        Tool(fetch).execute(host="example.com"),
-        asyncio.run(fetch_inside_a_running_loop()),
-    ) == (8, 15, "fetched example.com", "fetched example.com")
+    assert Tool(multiply)(2, 4) == 8
 
 
 def test_tool_requires_callable_function() -> None:
@@ -141,3 +129,10 @@ def test_tool_requires_callable_function() -> None:
 
     with pytest.raises(ValidationError, match="callable function"):
         Tool(None)  # type: ignore[arg-type]
+
+
+def test_tool_has_no_execute_or_run_coroutine_sync() -> None:
+    """`Tool.execute` and `_run_coroutine_sync` are removed in favor of direct call/framework dispatch (#8512)."""
+    import devops_cli.ai.tools as tools_mod
+
+    assert (hasattr(Tool, "execute"), hasattr(tools_mod, "_run_coroutine_sync")) == (False, False)

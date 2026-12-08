@@ -165,6 +165,22 @@ def test_doc_generator_introspect_mcp_tools(generator: DocGenerator) -> None:
     assert "review_path" in tool_names
 
 
+def test_fetch_mcp_tools_uses_no_thread_pool_executor(
+    generator: DocGenerator, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`DocGenerator._fetch_mcp_tools` uses `asyncio.run` without creating a `ThreadPoolExecutor` (#8512)."""
+    import concurrent.futures
+
+    class _ForbiddenPool:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            raise AssertionError("ThreadPoolExecutor must not be constructed")
+
+    with monkeypatch.context() as mp:
+        mp.setattr(concurrent.futures, "ThreadPoolExecutor", _ForbiddenPool)
+        tools = generator._fetch_mcp_tools()
+    assert len(tools) >= 10
+
+
 def _dummy_group() -> CommandGroupDoc:
     """A command group with one command that has one flag."""
     return CommandGroupDoc(

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import concurrent.futures
 import inspect
 import io
 import itertools
@@ -662,7 +661,7 @@ class DocGenerator:
         return get_all_env_var_specs()
 
     def _fetch_mcp_tools(self) -> list[MCPToolDoc]:
-        """Query running or dedicated loop for FastMCP tools."""
+        """Query a dedicated event loop via `asyncio.run` for FastMCP tools."""
         try:
             from devops_cli.ai.mcp.server import mcp
 
@@ -673,19 +672,6 @@ class DocGenerator:
                 tools = await asyncio.wait_for(mcp._list_tools(), timeout=10.0)
                 return [_mcp_tool_to_doc(tool) for tool in tools]
 
-            try:
-                loop = asyncio.get_running_loop()
-            except RuntimeError:
-                loop = None
-
-            if loop and loop.is_running():
-                # A plain pool runs asyncio.run in a worker. #8512 deletes this bridge.
-                pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)  # noqa: TID251
-                try:
-                    fut = pool.submit(asyncio.run, _get_tools())
-                    return fut.result(timeout=15.0)
-                finally:
-                    pool.shutdown(wait=False, cancel_futures=True)
             return asyncio.run(_get_tools())
         except Exception as exc:
             raise DocsIntrospectionError(
