@@ -7183,6 +7183,18 @@
           "minimum": 0,
           "type": "integer"
         },
+        "loki_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The Loki to query. Without it, the loki.url setting."
+        },
         "since": {
           "default": "7d",
           "description": "Start of window as a duration (e.g. '7d', '24h') or ISO-8601 UTC timestamp.",
