@@ -451,7 +451,6 @@ When `cannot_build` provides a non-empty `agent_command`, refine SHALL record `r
 - **WHEN** refine evaluates a `person` key question whose step names an owner-only class (`releases`, `risk acceptance`, or `config edits` including `devops infra onboard ... --confirm`) and a `devops` command
 - **THEN** `post_merge_step_kind` returns `PostMergeStepKind.PERSON` and refine adds `Pending a person after the merge` with no `Pending an agent after the release`.
 
-<<<<<<< HEAD
 ### Requirement: Date-based waits end at wait_until without asking a person
 When a proposal sets `wait_until` (`AwareDatetime`, refusing naive timestamps) after the round time with no open question, split, blocker, or cycle, refine SHALL record `NextStep.DATE` (`date`) and `refine.wait_until`, keep `suspected_block` while `wait_until` is future, post no owner question, end `_still_waiting` at `refine.wait_until` without reading comments, wake `due_jobs` at `refine.wait_until`, show the date in `explain`, and omit it from person waits in `inbox`.
 
