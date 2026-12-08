@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.322.3](https://github.com/dan-petty/devops-cli/compare/v0.322.2...v0.322.3) (2026-12-08)
+
+
+### Bug Fixes
+
+* **tests:** the real-sleep floor charges the sleep of another thread ([#9148](https://github.com/dan-petty/devops-cli/issues/9148)) ([9a2513e](https://github.com/dan-petty/devops-cli/commit/9a2513e7dd609790ad7a26f260a0b12099f54c4a))
+
 ## [0.322.2](https://github.com/dan-petty/devops-cli/compare/v0.322.1...v0.322.2) (2026-12-08)
 
 
