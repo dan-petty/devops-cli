@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.321.4](https://github.com/dan-petty/devops-cli/compare/v0.321.3...v0.321.4) (2026-12-08)
+
+
+### Code Refactoring
+
+* **ci:** remove costly and non-essential GitHub workflows ([#9137](https://github.com/dan-petty/devops-cli/issues/9137)) ([2156609](https://github.com/dan-petty/devops-cli/commit/2156609e8a45196bf356c3d4f8dcda69e4d8cffe)), closes [#9134](https://github.com/dan-petty/devops-cli/issues/9134)
+
 ## [0.321.3](https://github.com/dan-petty/devops-cli/compare/v0.321.2...v0.321.3) (2026-12-08)
 
 
