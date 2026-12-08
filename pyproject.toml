@@ -154,7 +154,7 @@ dev = [
     # Required by complexity_fact (#6380): declaring it in dev ensures plain `uv run` test
     # environments install lizard so review_window contract and review-facts suites stay reproducible.
     "lizard==1.26.1",
-    "pytest-testmon==2.4.1",
+    "pytest-testmon==2.4.2",
     # `cz check` in the job `Semantic PR title`, with `[tool.commitizen]`. The hooks of
     # .pre-commit-config.yaml run the same release.
     "commitizen==4.20.1",
