@@ -148,6 +148,28 @@ def test_an_entry_of_a_private_repository_reaches_the_shared_tier_only_under_the
     )
 
 
+def test_an_entry_of_a_private_repository_stays_private_under_the_agent_user(
+    shared_valkey: ValkeyCacheTier,
+    valkey_server: FakeServer,
+    otlp: FakeCollector,
+    config: Callable[..., Path],
+) -> None:
+    """Under the `agent` ACL user (#6589), a write and a read of an issue entry of a private
+    repository reach no shared key, return a miss, and count `private`."""
+    config(valkey={"username": "agent"})
+    entry = _entry(PRIVATE_REPO)
+
+    remember_issue(PRIVATE_REPO, entry, private=True)
+    found = cached_issue(PRIVATE_REPO, 6013, private=True)
+
+    assert (found, _keys(valkey_server), _reads(otlp), _writes(otlp)) == (
+        None,
+        [],
+        {("issue", "private"): 1.0},
+        {("issue", "private"): 1.0},
+    )
+
+
 def test_a_caller_with_no_answer_and_no_read_uses_the_answer_that_the_process_holds(
     shared_valkey: ValkeyCacheTier, valkey_server: FakeServer, otlp: FakeCollector
 ) -> None:

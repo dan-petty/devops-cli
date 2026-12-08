@@ -490,6 +490,40 @@ def test_a_private_repository_is_shared_only_under_the_sweep_user(
     assert (swept, _keys(valkey_server)) == (("2026-01-01T08:59:00Z", ["2", "1"]), [])
 
 
+@pytest.mark.usefixtures("shared_valkey")
+def test_a_private_repository_writes_no_shared_key_and_reads_github_under_agent_user(
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    valkey_server: FakeServer,
+    otlp: FakeCollector,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Under the `agent` ACL user (#6589), a round of a private repository writes no shared key
+    and reads GitHub rather than hitting any shared copy."""
+    from devops_cli.config.settings import reset_settings_cache
+
+    github_api.route("GET", FULL, github_json([_issue(2), _issue(1)]))
+    github_api.route("GET", _since("2026-01-01T08:59:00Z"), github_json([]))
+    monkeypatch.setenv("DEVOPS_CLI_VALKEY_USER", "agent")
+    reset_settings_cache()
+
+    records = _round(_tiered(tmp_path, visibility=_private))
+
+    assert (
+        [r.number for r in records],
+        _keys(valkey_server),
+        len(github_api.sent),
+        _reads(otlp),
+        _writes(otlp),
+    ) == (
+        [2, 1],
+        [],
+        1,
+        {("snapshot", "private"): 1.0},
+        {("snapshot", "private"): 1.0},
+    )
+
+
 def _round_after_a_failed_visibility_read(
     github_api: GitHubApiFake,
     tmp_path: Path,
