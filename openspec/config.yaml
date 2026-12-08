@@ -1,3 +1,14 @@
+<<<<<<< before updating
+=======
+# The OpenSpec config of this repository. This file tells devops-cli that the repository plans each
+# roadmap item as an OpenSpec change in openspec/changes/<issue>-<slug>/. The stage job of devops-cli
+# writes each change with the context and the rules of this file, and `devops pr create` asks each
+# pull request body for its lines `Closes` and `Change:`. The template of dan-petty/github-workflows
+# gives the rules of the jobs of devops-cli, and no fact of this repository: an agent writes the
+# first line of context from README.md, in at most 300 characters. A second agent in a separate
+# session compares the line with README.md in one comment; after 1 failed retry the first agent stops
+# and comments the evidence.
+>>>>>>> after updating
 schema: spec-driven
 # The skills stay in the repository, so a cloud agent or a fresh clone reads them (ADR 0062).
 # OpenSpec 2.1 reads this choice and does not ask it again.
@@ -37,6 +48,7 @@ rules:
     - >-
       Write the tasks of the one pull request in "## <n>. <Group title>" groups. The pull request that closes the issue leaves no task unticked.
     - >-
+<<<<<<< before updating
       Give each group a kind. A `behavior` group adds or changes what the code does: order its tasks as failing test, then implementation, and name each task's verification command on a nested line under the task that starts with `Verification:` and holds the command in one code span, with `$ ` before the command (the implement step runs only the code spans that start with `$ `, and reads every other code span of the line as prose), such as `uv run pytest -n 4 tests/roadmap/test_<feature>.py`, where the folder under `tests/` mirrors the package of the code under `src/devops_cli/`. Every other group (documents, manifests, workflows, a deletion or a refactor that keeps behavior, test-only edits, data) has no test: it gives its work with a verification command that can run again, such as `uv run devops docs check`, `uv run devops k8s lint k8s/devops`, `uv run pre-commit run openspec-validate --all-files` or `! git grep -n <name> src/ tests/` (a command that exits 0 when it finds nothing), or the steps of a repeatable manual check. A documentation task comes last, in a group that changes a document. A group that names no verification command is ticked by the job when its exit checks pass.
     - >-
       Delete obsolete code and its tests in the group that replaces them.
@@ -50,3 +62,24 @@ operations:
     guidance:
       - >-
         Implement on a topic branch as AGENTS.md requires: test-first for a group of new behavior, and the verification of the group for any other group. Tick a task in the commit that completes it. Push through the pre-push hook. Always mark the pull request ready when its checks pass and no agent work remains. Do not run sync. The pull request that closes the issue archives its own change as its last commit. Run `uv run devops openspec archive <change>` after every task is ticked. It archives the change, then validates every spec and change.
+=======
+      Give each group a kind. A `behavior` group adds or changes what the code does: order its tasks as failing
+      test, then implementation, and name each task's verification command on a nested line under the task
+      that starts with `Verification:` and holds the command in one code span, with `$ ` before the command
+      (the implement step runs only the code spans that start with `$ `). Every other group (documents,
+      manifests, workflows, a deletion or a refactor that keeps behavior, test-only edits, data) has no test:
+      it gives a verification command that can run again, or the steps of a repeatable check that an agent runs.
+    - >-
+      Delete obsolete code and its tests in the group that replaces them.
+    - >-
+      Work the item will not do is a plain bullet, with no checkbox, naming its follow-up issue under
+      "## Workflow follow-up". An agent runs each step that a command can do, also of a repository setting
+      or a homelab node, as a task with a verification command and one testable limit; after 1 failed retry
+      it stops and comments the evidence. A second agent in a separate session compares the result with the
+      acceptance criteria in one comment, and a step that cannot be undone also gets a comparison of 2
+      options against a named best-practice source before it runs. Only these 7 steps are a plain bullet
+      starting "Pending a person:" that names the reason: the merge of a pull request outside homelab,
+      seeing a secret value, physical work on hardware, a release, the rotation of a credential that was
+      exposed or that needs a login at a provider, a risk accepted for longer than the 14-day ignore limit
+      of the SECURITY.md of devops-cli, and an edit of config.yaml.
+>>>>>>> after updating
