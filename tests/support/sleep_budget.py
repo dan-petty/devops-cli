@@ -8,9 +8,9 @@ late ledger, which the session reports at its end. A thread that no test started
 
 `tests/conftest.py` records the owner of a new thread from its `threading.Thread.start` wrapper,
 and opens and closes the window of each test. A new thread gets the owner of the thread that calls
-`start`, so a thread that a leaked thread starts keeps the test of the leaked thread. The windows are a stack, because an inner `pytester`
-session runs in the process of the test that starts it: the inner test charges its own sleeps, and
-the outer test keeps the total it had.
+`start`, so a thread that a leaked thread starts keeps the test of the leaked thread. The windows
+are a stack, because an inner `pytester` session runs in the process of the test that starts it:
+the inner test charges its own sleeps, and the outer test keeps the total it had.
 
 A poll of `wait_until` waits for another thread, and a loaded host can keep that thread waiting for
 longer than the budget, so the poll sleeps of the current thread are charged nothing: `wait_until`

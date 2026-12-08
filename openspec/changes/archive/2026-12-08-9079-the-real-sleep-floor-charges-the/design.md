@@ -43,7 +43,10 @@ See `proposal.md` for why the change is necessary. The floor it changes today:
 ### The owner of a thread is recorded at `threading.Thread.start`
 
 `tests/conftest.py` replaces `threading.Thread.start` once per process with a function that records
-the running test as the owner of that thread, then calls the original. The map is keyed by the
+the owner of the thread that calls `start` (`owner_of_current_thread()`) as the owner of the new
+thread, then calls the original. The main thread of a test is owned through `begin_test`. A thread
+that a leaked thread starts therefore keeps the owner of the leaked thread, and a thread that has no
+owner starts threads that own nothing. The map is keyed by the
 `Thread` object in a `weakref.WeakKeyDictionary`. One wrap covers `threading.Thread`, each subclass
 and `ThreadPoolExecutor`, whose workers are plain `Thread` objects: a probe printed
 `sleep 0.01 thread ThreadPoolExecutor-0_0 owner test_b`.
@@ -107,6 +110,10 @@ thread that never starts owns nothing.
   printed `['method', 'int', '_ThreadHandle']` and `<_thread._ThreadHandle object: ident=0>`. The
   event names the thread only through the `__self__` of the private method `Thread._bootstrap`,
   which a later Python can change, and gives no ident.
+- Record the running test as the owner of each new thread. A leaked thread of test A that starts a
+  thread while test B runs would then give that new thread to test B, and the sleep of the new thread
+  would fail B. The owner of the thread that calls `start` is the right owner. The case
+  `test_a_thread_started_by_a_leaked_thread_charges_its_owner_test` pins it.
 - Charge only the main thread of the test and drop the sleeps of the other threads. A leak then
   costs no test and stays invisible, which is the state this change repairs.
 - Fail a test at its teardown when it leaves a live thread. Many tests keep a daemon thread of a
