@@ -11,7 +11,7 @@
     "tar": "8.1.5",
     "style-dictionary": {
       "glob": "15.0.2",
-      "minimatch": "11.0.11"
+      "minimatch": "11.0.12"
     }
   }
 }
