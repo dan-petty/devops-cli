@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.322.2](https://github.com/dan-petty/devops-cli/compare/v0.322.1...v0.322.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* **deps:** lock file maintenance ([#9158](https://github.com/dan-petty/devops-cli/issues/9158)) ([db75a75](https://github.com/dan-petty/devops-cli/commit/db75a75c1bd61691ae577d600ee69482aed1b4dd))
+* **deps:** update dan-petty/devtools Docker tag to v1.11.3 ([#9154](https://github.com/dan-petty/devops-cli/issues/9154)) ([70bd3a8](https://github.com/dan-petty/devops-cli/commit/70bd3a869c6bf1543dbf999d1cd10c4c508c2d7e))
+* **telemetry:** name the backend of each served gateway call ([#9146](https://github.com/dan-petty/devops-cli/issues/9146)) ([c2d01bf](https://github.com/dan-petty/devops-cli/commit/c2d01bfb613b7e289401e31a6932def73579aebc))
+
 ## [0.322.1](https://github.com/dan-petty/devops-cli/compare/v0.322.0...v0.322.1) (2026-12-08)
 
 
