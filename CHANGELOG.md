@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.320.1](https://github.com/dan-petty/devops-cli/compare/v0.320.0...v0.320.1) (2026-12-08)
+
+
+### Performance Improvements
+
+* **roadmap:** set UV_INDEX_URL in agent subprocess env ([#9091](https://github.com/dan-petty/devops-cli/issues/9091)) ([5d5b0fc](https://github.com/dan-petty/devops-cli/commit/5d5b0fcb6975d11141563bb78d23caeed6278e1a))
+
 ## [0.320.0](https://github.com/dan-petty/devops-cli/compare/v0.319.0...v0.320.0) (2026-12-08)
 
 
