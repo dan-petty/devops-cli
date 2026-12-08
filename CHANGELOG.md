@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.316.1](https://github.com/dan-petty/devops-cli/compare/v0.316.0...v0.316.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **security:** refuse the configured domain in a commit again ([#8920](https://github.com/dan-petty/devops-cli/issues/8920)) ([bbb9291](https://github.com/dan-petty/devops-cli/commit/bbb9291815cd96f003e3585a5de1238691c800bf))
+
 ## [0.316.0](https://github.com/dan-petty/devops-cli/compare/v0.315.0...v0.316.0) (2026-12-08)
 
 
