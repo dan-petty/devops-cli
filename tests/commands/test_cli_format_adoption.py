@@ -17,6 +17,7 @@ CONST_CLI_VALUE_COMMANDS: Final[frozenset[str]] = frozenset(
         "ai benchmark",
         "ai cache status",
         "ai chaos-model",
+        "ai chat-eval",
         "ai constellation",
         "ai cost list-pricing",
         "ai cost payback",
@@ -191,6 +192,6 @@ def test_negative_control_detects_missing_format_option() -> None:
 
 
 def test_value_commands_registry_is_non_empty_and_sorted() -> None:
-    """Verify CONST_CLI_VALUE_COMMANDS invariant: 129 registered value commands."""
+    """Verify CONST_CLI_VALUE_COMMANDS invariant: 130 registered value commands."""
     assert isinstance(CONST_CLI_VALUE_COMMANDS, frozenset)
-    assert len(CONST_CLI_VALUE_COMMANDS) == 129
+    assert len(CONST_CLI_VALUE_COMMANDS) == 130
