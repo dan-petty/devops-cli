@@ -232,8 +232,6 @@ A fenced code block or an HTML block that no close ends runs to the end of the b
 - **THEN** the first write closes the fence at the end of the body and adds the block after it
 - **AND** the quote keeps each of its lines, and only the first run checks the item
 
-<<<<<<< HEAD
-
 ### Requirement: A check that writes no link keeps the links of an earlier check
 The check SHALL write the links of the reference step only in mode `on`, and only when the step ran to its end or found a link. A step that failed or passed its bound, and a step in mode `plan` or `off`, SHALL leave the links of the block and `alternatives.refs` as they are.
 
