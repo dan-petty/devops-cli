@@ -99,6 +99,24 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: gitleaks git --log-opts="${BASE_SHA}..${HEAD_SHA}" --redact --verbose --config .gitleaks.toml
 
+      # The domain of the cluster stays out of this repository: the private config comes from a
+      # repository secret, and a pull request from a fork gets no secret. A run with no config warns
+      # and passes. The step gives no `--config`, because `--config` outranks the variable
+      # (gitleaks --help), and the fallback .gitleaks.toml holds no domain rule (#8538).
+      - name: Run gitleaks on the configured domain in the pull request range
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 2
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GITLEAKS_CONFIG_TOML: ${{ secrets.GITLEAKS_DOMAIN_CONFIG_TOML }}
+        run: |
+          if [ -z "${GITLEAKS_CONFIG_TOML:-}" ]; then
+            echo "The private gitleaks config of the configured domain is absent, so the domain check did not run. A fork pull request gets no repository secret."
+            exit 0
+          fi
+          gitleaks git --log-opts="${BASE_SHA}..${HEAD_SHA}" --redact --verbose
+
       # Every static check is a hook of the stage `manual` of .pre-commit-config.yaml, so a person
       # runs the same checks with `make lint` (#8041).
       - name: Static checks (pre-commit, stage manual)

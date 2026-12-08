@@ -158,13 +158,13 @@ flowchart TD
         H6[ruff check & format]
         H7["ast-grep scan over src, tests and docs/assets/css/site & test"]
         H8[openspec gate]
+        H9["gitleaks-domain: no commit names the configured domain"]
     end
 
     subgraph PrePush["Git Pre-Push Hook (fast static checks)"]
         P0[branch holds origin/main]
         P1[ruff check]
         P2[ruff format --check]
-        P2b["domain: no commit names a configured domain"]
         P3[actionlint]
         P4[zizmor]
     end
@@ -193,6 +193,7 @@ flowchart TD
 #### Pre-Commit Hardening
 The `.pre-commit-config.yaml` suite intercepts flawed commits before they enter git history:
 - `detect-private-key`: Scans staged files for RSA, SSH, and EC private keys (excluding the synthetic keys in `tests/ai/test_review_prompt_guardrails.py` and `tests/security/test_security_gitleaks.py`).
+- `gitleaks` and `gitleaks-domain`: `gitleaks git` scans the staged changes with `.gitleaks.toml`, and a second run with a private config refuses the configured domain in any path, `tests/` included. A run with no private config warns and passes, and the step "Run gitleaks on the configured domain in the pull request range" of `ci.yml` runs that config from the repository secret over the pull request range.
 - `check-merge-conflict`: Blocks accidental commits containing unresolved conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`).
 - `check-yaml`, `check-toml`, `check-json`: Validates configuration syntax across all structured files.
 - `ruff`: Enforces lint rules, among them the complexity (`C901`) and nesting (`PLR1702`) caps ([Quality limits](../CONTRIBUTING.md#quality-limits)), swallowed errors (`BLE001`, `S110`, `S112`), log calls (`LOG`, `G004`, `PLE1205`, `PLE1206`), and code formatting.
