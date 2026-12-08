@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.319.0](https://github.com/dan-petty/devops-cli/compare/v0.318.0...v0.319.0) (2026-12-08)
+
+
+### Features
+
+* **ai:** report and check per-model costs in OpenRouter reconcile ([#9087](https://github.com/dan-petty/devops-cli/issues/9087)) ([11f9aec](https://github.com/dan-petty/devops-cli/commit/11f9aec297521c01efbefc39e742a26e580d45bb))
+* **monitoring:** a project brain dashboard and alerts ([#9086](https://github.com/dan-petty/devops-cli/issues/9086)) ([f52bbe6](https://github.com/dan-petty/devops-cli/commit/f52bbe6a2da516450dae84b56ab444496dca8f8a)), closes [#4699](https://github.com/dan-petty/devops-cli/issues/4699)
+* **release:** link the project review from each release ([#9084](https://github.com/dan-petty/devops-cli/issues/9084)) ([956bdb6](https://github.com/dan-petty/devops-cli/commit/956bdb64ee03bb47324212d522c8cfd37273b30d)), closes [#4741](https://github.com/dan-petty/devops-cli/issues/4741)
+
 ## [0.318.0](https://github.com/dan-petty/devops-cli/compare/v0.317.0...v0.318.0) (2026-12-08)
 
 
