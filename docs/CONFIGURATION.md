@@ -804,6 +804,7 @@ tf configuration settings.
 |---|---|---|---|---|
 | `stacks.path` | `str` | - | - | Relative or trailing directory path of the OpenTofu stack, such as `tf/github/dan-petty` |
 | `stacks.agent_access` | `Union` | - | - | What an agent may do on this stack: `plan` or `apply`. Defaults to `plan` for `tf/github` stacks and `None` (no restriction) for other stacks. A person may do everything |
+| `stacks.repo` | `Union` | - | - | Optional GitHub `owner/name` repository holding this OpenTofu stack for scheduled drift runs (#5328) |
 | `github_reader.app_id` | `Union` | - | `DEVOPS_CLI_TF_GITHUB_READER_APP_ID` | ID of the `devops-settings-reader` GitHub App used for agent `tf plan` runs in `tf/github` (Bounds: > 0) |
 | `github_reader.installation_id` | `Union` | - | `DEVOPS_CLI_TF_GITHUB_READER_INSTALLATION_ID` | Installation ID of `devops-settings-reader` on the target owner for agent `tf plan` runs in `tf/github` (Bounds: > 0) |
 

@@ -58,6 +58,8 @@ resources:
 - cronworkflow-rag-ingest.yaml
 - workflowtemplate-infra-drift.yaml
 - cronworkflow-infra-drift.yaml
+- workflowtemplate-github-settings-drift.yaml
+- cronworkflow-github-settings-drift.yaml
 - workflowtemplate-roadmap-resolve.yaml
 - cronworkflow-roadmap-resolve.yaml
 - workflowtemplate-roadmap-split.yaml

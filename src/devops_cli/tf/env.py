@@ -28,7 +28,7 @@ import hcl2
 from devops_cli.config.constants import CONST_TF_CONVERGE_KUBECONFIG
 from devops_cli.core.caller import is_agent_caller
 from devops_cli.core.process import run_subprocess
-from devops_cli.tf.access import is_github_stack_path
+from devops_cli.tf.access import drift_github_env, is_github_stack_path
 
 logger = logging.getLogger(__name__)
 
@@ -113,9 +113,15 @@ def tf_child_env(
     env: dict[str, str] = {}
     if declares_kubernetes_backend(directory):
         env.update(kube_backend_env(environ))
-    if is_github_stack_path(directory) and not is_agent_caller():
-        token = real_value(environ.get("GITHUB_TOKEN"))
-        if token:
-            env["GITHUB_TOKEN"] = token
+    if is_github_stack_path(directory):
+        if "GITHUB_TOKEN" not in (extra or {}):
+            from devops_cli.config.settings import load_settings
+
+            if load_settings().service.github_app.drift_check:
+                env.update(drift_github_env(directory))
+        if "GITHUB_TOKEN" not in env and not is_agent_caller():
+            token = real_value(environ.get("GITHUB_TOKEN"))
+            if token:
+                env["GITHUB_TOKEN"] = token
     env.update(extra or {})
     return env or None

@@ -684,6 +684,20 @@ serverFiles:
             annotations:
               summary: "{{ $value }} Argo Workflows in devops stayed Pending for 15 minutes"
               description: "At least one Workflow of devops waited in the phase Pending for 15 minutes: a lock or a semaphore slot stays held, or the controller does not start it. List the Workflows with `kubectl -n devops get workflows`, then read the logs of the Pending Workflow in Loki (k8s/README.md, Alerting)."
+          - alert: GitHubSettingsDriftFailed
+            expr: >-
+              increase(argo_workflows_workflowtemplate_triggered_total{name="github-settings-drift",phase="Failed"}[1h]) > 0
+              or
+              (
+                argo_workflows_workflowtemplate_triggered_total{name="github-settings-drift",phase="Failed"}
+                unless argo_workflows_workflowtemplate_triggered_total{name="github-settings-drift",phase="Failed"} offset 1h
+              ) > 0
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: "GitHub settings drift check failed or found drift"
+              description: "A Workflow of WorkflowTemplate github-settings-drift ended in phase Failed in the last hour. List Workflows with `kubectl -n devops get workflows -l workflows.argoproj.io/workflow-template=github-settings-drift` and inspect its logs in Loki (k8s/README.md, Alerting)."
       # The commands of each devops process that fail in a loop (#8408). devops_cli_command_total
       # counts each command of a workstation (job devops-cli), of the Service and of its Jobs, by
       # command group and status. The loop of `devops gh api rate_limit` (#8401) failed about 6000

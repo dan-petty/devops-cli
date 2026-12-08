@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import itertools
+from dataclasses import replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from devops_cli.config.constants import (
+    CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS,
     CONST_GITHUB_APP_READ_TOKEN_PERMISSIONS,
     CONST_TF_GITHUB_READER_SLUG,
 )
@@ -73,6 +75,17 @@ def stack_agent_access(target: Path, settings: Settings | None = None) -> TFAcce
     return TFAccessLevel.PLAN if is_github_stack_path(target) else None
 
 
+def stack_repo(target: Path, settings: Settings | None = None) -> str | None:
+    """Configured `owner/name` repository for `target` from `tf.stacks`, or None (#5328)."""
+    from devops_cli.config.settings import load_settings
+
+    active = settings or load_settings()
+    for entry in active.tf.stacks:
+        if _stack_matches_target(target, entry.path):
+            return entry.repo
+    return None
+
+
 def require_agent_access(target: Path, *, action: str, settings: Settings | None = None) -> None:
     """Refuse `apply` or `destroy` when an agent targets a stack whose level is below `apply`."""
     if action not in _AGENT_WRITE_ACTIONS or not is_agent_caller():
@@ -118,7 +131,10 @@ def reader_github_env(settings: Settings | None = None) -> dict[str, str]:
     """Mint a read-only installation token for `devops-settings-reader` on agent plans."""
     if not is_agent_caller():
         return {}
-    from devops_cli.config.settings import get_tf_github_reader_private_key, load_settings
+    from devops_cli.config.settings import (
+        get_tf_github_reader_private_key,
+        load_settings,
+    )
     from devops_cli.github.app_installation import GitHubApp, mint_installation_token
 
     active = settings or load_settings()
@@ -152,6 +168,37 @@ def reader_github_env(settings: Settings | None = None) -> dict[str, str]:
     return {"GITHUB_TOKEN": token}
 
 
+def drift_github_env(target: Path, settings: Settings | None = None) -> dict[str, str]:
+    """Mint a Service App token scoped to `CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS` (#5328)."""
+    from devops_cli.config.settings import (
+        get_service_github_app_private_key,
+        load_settings,
+    )
+    from devops_cli.github.app_installation import (
+        configured_app,
+        mint_installation_token,
+    )
+
+    active = settings or load_settings()
+    configured_repo = stack_repo(target, active)
+    app = configured_app(
+        CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS,
+        repository=configured_repo,
+    )
+    if not app.private_key:
+        fallback_key = (get_service_github_app_private_key(active) or "").strip()
+        if fallback_key:
+            app = replace(app, private_key=fallback_key)
+    try:
+        token, _expires_at = mint_installation_token(app)
+    except GitHubUnauthenticatedError as exc:
+        raise TFAccessRefusedError(
+            ERRORS.tf.reader_token_failed.format(reason=exc.message),
+            key="service.github_app.private_key",
+        ) from exc
+    return {"GITHUB_TOKEN": token}
+
+
 def prepare_tf_stack_run(
     target: Path,
     *,
@@ -159,7 +206,7 @@ def prepare_tf_stack_run(
     dry_run: bool = False,
     settings: Settings | None = None,
 ) -> dict[str, str] | None:
-    """Enforce agent access, core budget floor, and reader App token before running `tofu`."""
+    """Enforce agent access, core budget floor, and reader/drift App token before running `tofu`."""
     from devops_cli.config.settings import load_settings
 
     active = settings or load_settings()
@@ -167,7 +214,11 @@ def prepare_tf_stack_run(
     if not is_github_stack_path(target) or action != "plan":
         return None
     check_github_core_budget()
-    if dry_run or not is_agent_caller():
+    if dry_run:
+        return None
+    if active.service.github_app.drift_check:
+        return drift_github_env(target, active)
+    if not is_agent_caller():
         return None
     return reader_github_env(active)
 
@@ -179,10 +230,12 @@ __all__ = [
     "TF_GITHUB_READER_PRIVATE_KEY_KEY",
     "TFAccessLevel",
     "check_github_core_budget",
+    "drift_github_env",
     "is_github_stack_path",
     "normalize_stack_path",
     "prepare_tf_stack_run",
     "reader_github_env",
     "require_agent_access",
     "stack_agent_access",
+    "stack_repo",
 ]

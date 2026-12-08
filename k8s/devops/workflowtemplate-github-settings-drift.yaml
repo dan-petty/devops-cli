@@ -1,0 +1,202 @@
+# Scheduled GitHub settings OpenTofu drift check (#5328).
+# Resolves `tf.stacks` entries with `repo` and a `tf/github/` path, checks out each repository,
+# and runs read-only `devops tf drift` and `devops tf plan -detailed-exitcode -lock=false`.
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: github-settings-drift
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: github-settings-drift
+    app.kubernetes.io/component: tf
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  entrypoint: drift-all
+  synchronization:
+    mutexes:
+      - name: github-settings-drift
+  serviceAccountName: github-settings-drift
+  automountServiceAccountToken: true
+  executor:
+    serviceAccountName: argo-executor
+  activeDeadlineSeconds: 3600
+  ttlStrategy:
+    secondsAfterCompletion: 86400
+  podGC:
+    strategy: OnWorkflowSuccess
+  podMetadata:
+    labels:
+      app.kubernetes.io/name: devops-cli-job
+      app.kubernetes.io/component: tf
+      app.kubernetes.io/part-of: devops-cli-stack
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  templates:
+    - name: drift-all
+      steps:
+        - - name: resolve
+            template: resolve-stacks
+        - - name: plan-stack
+            template: plan-stack
+            arguments:
+              parameters:
+                - name: repo
+                  value: "{{item.repo}}"
+                - name: path
+                  value: "{{item.path}}"
+            withParam: "{{steps.resolve.outputs.result}}"
+    - name: resolve-stacks
+      metadata:
+        labels:
+          app.kubernetes.io/name: devops-cli-job
+          app.kubernetes.io/component: tf
+          app.kubernetes.io/part-of: devops-cli-stack
+      container:
+        image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
+        imagePullPolicy: IfNotPresent
+        command: ["/bin/sh", "-c"]
+        args:
+          - >-
+            devops config get tf.stacks --json
+            | python3 -c 'import json, sys;
+            print(json.dumps([{"repo": s["repo"], "path": s["path"]}
+            for s in json.load(sys.stdin)
+            if isinstance(s, dict) and s.get("repo") and str(s.get("path", "")).startswith("tf/github/")]))'
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+        env:
+          - name: DEVOPS_CLI_CONFIG
+            value: /config/devops-cli.yaml
+          - name: DEVOPS_CLI_CONFIG_OVERRIDE
+            value: /config/overrides.yaml
+          - name: DEVOPS_CLI_DATA_DIR
+            value: /home/devops/.data
+          - name: K8S_CONTEXT
+            value: homelab-k3s
+          - name: POD_NAMESPACE
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.namespace
+        volumeMounts:
+          - name: tmp
+            mountPath: /tmp
+          - name: home
+            mountPath: /home/devops
+          - name: config
+            mountPath: /config
+            readOnly: true
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: "1"
+            memory: 512Mi
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: home
+          emptyDir: {}
+        - name: config
+          projected:
+            sources:
+              - configMap:
+                  name: devops-cli-config
+              - configMap:
+                  name: devops-cli-config-overrides
+    - name: plan-stack
+      inputs:
+        parameters:
+          - name: repo
+          - name: path
+      timeout: "1800s"
+      metadata:
+        labels:
+          app.kubernetes.io/name: devops-cli-job
+          app.kubernetes.io/component: tf
+          app.kubernetes.io/part-of: devops-cli-stack
+      container:
+        image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
+        imagePullPolicy: IfNotPresent
+        command: ["/bin/sh", "-c"]
+        args:
+          - |
+            set -eu
+            rm -rf /tmp/repo
+            python3 -c 'import sys; from pathlib import Path; from devops_cli.git.operations import clone_repo; clone_repo(f"https://github.com/{sys.argv[1]}.git", Path("/tmp/repo"), depth=1)' "{{inputs.parameters.repo}}"
+            stack="/tmp/repo/{{inputs.parameters.path}}"
+            timeout 900 devops tf init "$stack"
+            drift_rc=0
+            timeout 900 devops tf drift "$stack" || drift_rc=$?
+            plan_rc=0
+            timeout 900 devops tf plan "$stack" -detailed-exitcode -lock=false || plan_rc=$?
+            if [ "$plan_rc" -ne 0 ]; then
+              exit "$plan_rc"
+            fi
+            exit "$drift_rc"
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+        env:
+          - name: DEVOPS_CLI_CONFIG
+            value: /config/devops-cli.yaml
+          - name: DEVOPS_CLI_CONFIG_OVERRIDE
+            value: /config/overrides.yaml
+          - name: DEVOPS_CLI_DATA_DIR
+            value: /home/devops/.data
+          - name: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+            valueFrom:
+              secretKeyRef:
+                name: devops-cli
+                key: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+          - name: DEVOPS_CLI_SERVICE_GITHUB_APP_DRIFT_CHECK
+            value: "true"
+          - name: KUBE_IN_CLUSTER_CONFIG
+            value: "true"
+          - name: OTEL_SERVICE_NAME
+            value: github-settings-drift
+          - name: K8S_CONTEXT
+            value: homelab-k3s
+          - name: POD_NAMESPACE
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.namespace
+        volumeMounts:
+          - name: tmp
+            mountPath: /tmp
+          - name: home
+            mountPath: /home/devops
+          - name: config
+            mountPath: /config
+            readOnly: true
+        resources:
+          requests:
+            cpu: 250m
+            memory: 512Mi
+          limits:
+            cpu: "2"
+            memory: 2Gi
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: home
+          emptyDir: {}
+        - name: config
+          projected:
+            sources:
+              - configMap:
+                  name: devops-cli-config
+              - configMap:
+                  name: devops-cli-config-overrides

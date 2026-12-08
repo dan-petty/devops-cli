@@ -1,0 +1,18 @@
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: github-settings-drift
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: github-settings-drift
+    app.kubernetes.io/component: tf
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  schedules:
+    - "15 6 * * *"
+  timezone: UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  workflowSpec:
+    workflowTemplateRef:
+      name: github-settings-drift

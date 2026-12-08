@@ -2940,6 +2940,24 @@ class TFStackConfig(BaseModel):
             "everything"
         ),
     )
+    repo: str | None = Field(
+        default=None,
+        description=(
+            "Optional GitHub `owner/name` repository holding this OpenTofu stack for scheduled "
+            "drift runs (#5328)"
+        ),
+    )
+
+    @field_validator("repo", mode="before")
+    @classmethod
+    def _normalize_repo(cls, value: Any) -> str | None:
+        """Strip blank repository strings to `None`."""
+        if value is None:
+            return None
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value  # type: ignore[no-any-return]
 
     @field_validator("agent_access", mode="before")
     @classmethod

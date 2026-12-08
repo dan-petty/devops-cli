@@ -13,6 +13,7 @@ from typing import Annotated, Any, BinaryIO
 import httpx2
 import typer
 from pydantic import TypeAdapter
+from pydantic_core import to_jsonable_python
 
 from devops_cli.config.constants import (
     CONST_CONFIG_UNSET_COMMAND,
@@ -208,7 +209,9 @@ def get_value(
     try:
         value = dotted_get(settings, key)
         if json_output:
-            write_stdout(json.dumps(value, separators=(",", ":"), default=str) + "\n")
+            write_stdout(
+                json.dumps(to_jsonable_python(value), separators=(",", ":"), default=str) + "\n"
+            )
             return
         print_info(str(value) if value is not None else "[muted](not set)[/muted]", prefix=False)
     except AttributeError as exc:
