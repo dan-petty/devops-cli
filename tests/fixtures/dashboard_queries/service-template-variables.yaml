@@ -45,9 +45,9 @@ tests:
         exp_samples:
           - labels: '{}'
             value: 0.2
-      - panel: 'Error budget: left over the rolling 30 days'
+      - panel: 'Error budget: left over the rolling 28 days'
         ref_id: A
-        expr: '1 - (sum(slo:service_template_variables_failed_requests:30d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) or sum(slo:service_template_variables_requests:30d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) * 0) / sum(slo:service_template_variables_requests:30d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) / 0.01'
+        expr: '1 - (sum(slo:service_template_variables_failed_requests:28d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) or sum(slo:service_template_variables_requests:28d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) * 0) / sum(slo:service_template_variables_requests:28d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) / 0.01'
         variables:
           namespace: shop
           workload: cart
@@ -84,9 +84,9 @@ tests:
         exp_samples:
           - labels: '{}'
             value: 0
-      - panel: 'Error budget: left over the rolling 30 days'
+      - panel: 'Error budget: left over the rolling 28 days'
         ref_id: A
-        expr: '1 - (sum(slo:service_template_variables_failed_requests:30d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) or sum(slo:service_template_variables_requests:30d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) * 0) / sum(slo:service_template_variables_requests:30d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) / 0.01'
+        expr: '1 - (sum(slo:service_template_variables_failed_requests:28d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) or sum(slo:service_template_variables_requests:28d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) * 0) / sum(slo:service_template_variables_requests:28d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) / 0.01'
         variables:
           namespace: shop
           workload: cart
@@ -117,9 +117,9 @@ tests:
           workload: cart
         eval_time: 1m
         exp_samples: []
-      - panel: 'Error budget: left over the rolling 30 days'
+      - panel: 'Error budget: left over the rolling 28 days'
         ref_id: A
-        expr: '1 - (sum(slo:service_template_variables_failed_requests:30d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) or sum(slo:service_template_variables_requests:30d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) * 0) / sum(slo:service_template_variables_requests:30d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) / 0.01'
+        expr: '1 - (sum(slo:service_template_variables_failed_requests:28d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) or sum(slo:service_template_variables_requests:28d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) * 0) / sum(slo:service_template_variables_requests:28d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) / 0.01'
         variables:
           namespace: shop
           workload: cart

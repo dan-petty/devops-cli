@@ -7,10 +7,11 @@ true, traffic, errors, saturation), then the collapsed rows of capacity, logs an
 module on `k8s/monitoring/dashboards/services.toml`, which writes `<uid>.json` for each spec next
 to that file, and the dashboard sidecar provisions the files.
 
-The SDK is in the dev dependency group, not in the runtime dependencies. Its release
-0.0.22 writes the schema version 42 of the classic dashboard, which Grafana 13.3.1 reads and the
-dashboard sidecar provisions. The SDK marks its classic builder deprecated in favor of its v2
-builder, which the sidecar does not provision, so the import keeps that one warning out.
+The SDK is a runtime dependency (`grafana-foundation-sdk==0.0.22`) so `devops grafana dashboards
+generate` runs in any installed environment without dev extras. Release 0.0.22 writes schema
+version 42 of the classic dashboard, which Grafana 13.3.1 reads and the dashboard sidecar
+provisions. The SDK marks its classic builder deprecated in favor of its v2 builder, which the
+sidecar does not provision, so the import keeps that one warning out.
 
 Each query uses the Grafana variables `$namespace` and `$workload`. A spec with `variables` keeps
 them as dashboard variables; another spec puts its namespace and workload in their place.
@@ -55,6 +56,7 @@ from devops_cli.k8s.cluster_job import (
     REPO_LABEL,
     WORKTREE_ANNOTATION,
 )
+from devops_cli.prometheus.slo_rules import SLO_BURN_RATE_ROWS, SLO_MIN_EVENTS
 
 with warnings.catch_warnings():
     # The classic builder is the one whose JSON the dashboard sidecar provisions.
@@ -337,6 +339,12 @@ class _Queries:
     def burn_rate(self, window: str) -> str:
         """How fast the requests of `window` spend the budget: 1 spends it in the SLO window."""
         return f"{self.error_ratio(window)} / {_number(self._spec.budget)}"
+
+    def total_events(self, window: str) -> str:
+        """Total valid events in `window`, used for the low-sample alert guard."""
+        if self._spec.valid_events is not None:
+            return self._with_window(self._spec.valid_events, window)
+        return self._sum("increase", self._spec.requests, window)
 
     def recorded_burn_rate(self, window: str) -> str:
         """The query of the burn rate chart over `window`, which reads the recording rules."""
@@ -663,11 +671,53 @@ def _variable_rules(spec: ServiceSpec) -> list[dict[str, str]]:
     return rules
 
 
+def _alert_prefix(uid: str) -> str:
+    """CamelCase alert prefix derived from a service dashboard UID."""
+    return "".join(part.capitalize() for part in re.split(r"[^a-zA-Z0-9]+", uid) if part)
+
+
+def _burn_rate_alert_rules(spec: ServiceSpec) -> list[dict[str, Any]]:
+    """Multiwindow google-28d burn-rate alert rules for `spec` (#9141)."""
+    queries = _Queries(spec)
+    prefix = _alert_prefix(spec.uid)
+    alerts: list[dict[str, Any]] = []
+    for row in SLO_BURN_RATE_ROWS:
+        threshold = _number(row.burn_rate)
+        long_expr = f"{queries.burn_rate(row.long_window)} > {threshold}"
+        short_expr = f"{queries.burn_rate(row.short_window)} > {threshold}"
+        guard = f"({queries.total_events(row.long_window)} >= {SLO_MIN_EVENTS})"
+        annotations: dict[str, str] = {
+            "summary": (
+                f"{spec.title} burn rate above {threshold}x ({row.long_window}/{row.short_window})"
+            ),
+            "description": (
+                f"{spec.uid} is burning its {spec.slo_window_days}d error budget faster than "
+                f"{threshold}x over both {row.long_window} and {row.short_window} windows."
+            ),
+        }
+        if spec.runbook_url:
+            annotations["runbook_url"] = spec.runbook_url
+        alerts.append(
+            {
+                "alert": f"{prefix}BurnRate{row.alert_suffix}",
+                "expr": f"({long_expr} and {short_expr}) and {guard}",
+                "labels": {"severity": row.severity, "service": spec.uid},
+                "annotations": annotations,
+            }
+        )
+    return alerts
+
+
 def burn_rate_rules(spec: ServiceSpec) -> dict[str, Any]:
-    """The Prometheus recording rules backing the SLO timeseries charts of `spec`."""
+    """The Prometheus recording (and optional burn-rate alert) rules backing `spec`."""
     safe_uid = re.sub(r"[^a-zA-Z0-9_]", "_", spec.uid)
     rules = _variable_rules(spec) if spec.variables else _fixed_rules(spec)
-    rules_doc: dict[str, Any] = {"groups": [{"name": f"{safe_uid}_burn_rate", "rules": rules}]}
+    groups: list[dict[str, Any]] = [{"name": f"{safe_uid}_burn_rate", "rules": rules}]
+    if spec.burn_rate_alerts:
+        groups.append(
+            {"name": f"{safe_uid}_burn_rate_alerts", "rules": _burn_rate_alert_rules(spec)}
+        )
+    rules_doc: dict[str, Any] = {"groups": groups}
     if spec.variables:
         return rules_doc
     filled: dict[str, Any] = _fill_in(rules_doc, spec)
@@ -1219,16 +1269,33 @@ def dashboard_text(spec: ServiceSpec) -> str:
     return json.dumps(service_dashboard(spec), indent=2, sort_keys=True, ensure_ascii=False) + "\n"
 
 
+def expected_outputs(spec_file: Path) -> list[tuple[Path, str]]:
+    """Expected `(path, content)` pairs for every `[[service]]` spec in `spec_file`."""
+    outputs: list[tuple[Path, str]] = []
+    for spec in load_specs(spec_file):
+        outputs.append((spec_file.with_name(f"{spec.uid}{DASHBOARD_SUFFIX}"), dashboard_text(spec)))
+        outputs.append(
+            (spec_file.with_name(f"{spec.uid}{RULES_SUFFIX}"), burn_rate_rules_yaml(spec))
+        )
+    return outputs
+
+
 def write_dashboards(spec_file: Path) -> list[Path]:
     """Write `<uid>.json` and `<uid>-rules.yaml` next to `spec_file` for each of its specs."""
-    written = []
-    for spec in load_specs(spec_file):
-        path = spec_file.with_name(f"{spec.uid}{DASHBOARD_SUFFIX}")
-        path.write_text(dashboard_text(spec), encoding="utf-8")
-        rules_path = spec_file.with_name(f"{spec.uid}{RULES_SUFFIX}")
-        rules_path.write_text(burn_rate_rules_yaml(spec), encoding="utf-8")
-        written.extend([path, rules_path])
+    written: list[Path] = []
+    for path, content in expected_outputs(spec_file):
+        path.write_text(content, encoding="utf-8")
+        written.append(path)
     return written
+
+
+def check_dashboards(spec_file: Path) -> list[Path]:
+    """Return paths whose committed content is missing or differs from generated output."""
+    drifted: list[Path] = []
+    for path, expected in expected_outputs(spec_file):
+        if not path.is_file() or path.read_text(encoding="utf-8") != expected:
+            drifted.append(path)
+    return drifted
 
 
 def main(argv: Sequence[str] | None = None) -> None:

@@ -111,7 +111,9 @@ class ServiceSpec(BaseModel):
     # Leave out the Latency panel and its latency queries when a workload has no latency histogram (#8873).
     latency_panel: bool = True
     slo_target: Decimal = Field(default=Decimal("0.999"), gt=0, lt=1)
-    slo_window_days: int = Field(default=30, gt=0)
+    slo_window_days: int = Field(default=SLO_WINDOW_DAYS, gt=0)
+    burn_rate_alerts: bool = False
+    runbook_url: str = ""
     saturation: tuple[Resource, ...] = Field(default=("memory", "cpu"), min_length=1, max_length=2)
     logs: bool = True
     # The row Service jobs: the table of the Jobs of the Roadmap Service with their branch,
@@ -149,7 +151,13 @@ class ServiceSpec(BaseModel):
 
     @model_validator(mode="after")
     def _validate_variables(self) -> Self:
-        """Refuse a spec with `variables` whose requests the recording rules cannot sum."""
+        """Refuse a spec with `variables` whose requests the recording rules cannot sum, or
+        incompatible `burn_rate_alerts` settings."""
+        if self.burn_rate_alerts:
+            if self.variables:
+                raise ValueError("burn_rate_alerts cannot be set alongside variables")
+            if self.slo_window_days != SLO_WINDOW_DAYS:
+                raise ValueError(f"burn_rate_alerts requires slo_window_days={SLO_WINDOW_DAYS}")
         if not self.variables:
             return self
         if self.good_events is not None:

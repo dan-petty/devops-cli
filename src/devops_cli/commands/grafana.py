@@ -469,6 +469,77 @@ def dashboards_lint(
         raise typer.Exit(1)
 
 
+# =============================================================================
+# Command: devops grafana dashboards generate
+# =============================================================================
+
+
+@dashboards_app.command("generate")
+@dry_run_class("no-external-request")
+def dashboards_generate(
+    spec_file: Annotated[Path, typer.Argument(help=HELP.grafana.generate_spec_file)],
+    check: Annotated[bool, typer.Option("--check", help=HELP.grafana.generate_check)] = False,
+) -> None:
+    """Generate SRE service dashboards and Prometheus SLO rules from a TOML spec file.
+
+    Writes `<uid>.json` and `<uid>-rules.yaml` next to `spec_file` and lints every generated
+    dashboard JSON file. With `--check`, exits 1 if any generated file is missing, out of date,
+    or fails lint without modifying files.
+    """
+    import tomllib
+
+    from pydantic import ValidationError as PydanticValidationError
+
+    from devops_cli.exceptions.validation import ValidationError
+    from devops_cli.grafana import lint_dashboard_files
+    from devops_cli.grafana.service_dashboard import (
+        DASHBOARD_SUFFIX,
+        check_dashboards,
+        expected_outputs,
+        write_dashboards,
+    )
+
+    if not spec_file.is_file():
+        print_error(ERRORS.grafana.dashboards_not_found.format(path=spec_file), prefix=False)
+        raise typer.Exit(1)
+
+    try:
+        if check:
+            drifted = check_dashboards(spec_file)
+            if drifted:
+                joined = ", ".join(str(path) for path in drifted)
+                print_error(
+                    ERRORS.grafana.generate_drift.format(paths=joined, spec=spec_file),
+                    prefix=False,
+                )
+                raise typer.Exit(1)
+            paths = [path for path, _ in expected_outputs(spec_file)]
+        else:
+            paths = write_dashboards(spec_file)
+    except (
+        OSError,
+        KeyError,
+        tomllib.TOMLDecodeError,
+        PydanticValidationError,
+        ValidationError,
+    ) as exc:
+        print_error(
+            ERRORS.grafana.generate_invalid_spec.format(path=spec_file, exc=exc), prefix=False
+        )
+        raise typer.Exit(1) from exc
+
+    json_files = [path for path in paths if path.name.endswith(DASHBOARD_SUFFIX)]
+    reports = lint_dashboard_files(json_files)
+    if any(r.errors for r in reports):
+        _print_lint_results(reports)
+        raise typer.Exit(1)
+
+    if check:
+        print_success(MESSAGES.grafana.generate_check_passed.format(count=len(paths)))
+    else:
+        print_success(MESSAGES.grafana.generated_success.format(count=len(paths), spec=spec_file))
+
+
 @app.command()
 @dry_run_class("request-plan")
 def search(

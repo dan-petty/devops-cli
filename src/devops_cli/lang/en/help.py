@@ -1180,6 +1180,12 @@ class GrafanaCommandHelp:
     dashboards_dir: str = "Directory of dashboard JSON files. Default: monitoring/dashboards of the environment tree, and dashboards of the product base k8s/devops when the current repository holds it."
     folder_id: str = "Target Grafana folder ID for dashboard import."
     import_file: str = "Path to dashboard JSON file to import."
+    generate_spec_file: str = (
+        "Path to a TOML service dashboard spec file (e.g. dashboard.toml or services.toml)."
+    )
+    generate_check: str = (
+        "Verify committed dashboards and rules match generated output without writing files."
+    )
 
 
 @dataclass(frozen=True)

@@ -29,14 +29,14 @@ tests:
     promql_expr_test:
       - panel: 'SLI: successful requests'
         ref_id: A
-        expr: '1 - (sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes", code=~"5.."}[30d])) or sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes"}[30d])) * 0) / sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes"}[30d]))'
+        expr: '1 - (sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes", code=~"5.."}[28d])) or sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes"}[28d])) * 0) / sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes"}[28d]))'
         eval_time: 1m
         exp_samples:
           - labels: '{}'
             value: 0.998
-      - panel: 'Error budget: left over 30 days'
+      - panel: 'Error budget: left over 28 days'
         ref_id: A
-        expr: '1 - (sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes", code=~"5.."}[30d])) or sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes"}[30d])) * 0) / sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes"}[30d])) / 0.01'
+        expr: '1 - (sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes", code=~"5.."}[28d])) or sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes"}[28d])) * 0) / sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes"}[28d])) / 0.01'
         eval_time: 1m
         exp_samples:
           - labels: '{}'
@@ -92,14 +92,14 @@ tests:
     promql_expr_test:
       - panel: 'SLI: successful requests'
         ref_id: A
-        expr: '1 - (sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes", code=~"5.."}[30d])) or sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes"}[30d])) * 0) / sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes"}[30d]))'
+        expr: '1 - (sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes", code=~"5.."}[28d])) or sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes"}[28d])) * 0) / sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes"}[28d]))'
         eval_time: 1m
         exp_samples:
           - labels: '{}'
             value: 1
-      - panel: 'Error budget: left over 30 days'
+      - panel: 'Error budget: left over 28 days'
         ref_id: A
-        expr: '1 - (sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes", code=~"5.."}[30d])) or sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes"}[30d])) * 0) / sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes"}[30d])) / 0.01'
+        expr: '1 - (sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes", code=~"5.."}[28d])) or sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes"}[28d])) * 0) / sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes"}[28d])) / 0.01'
         eval_time: 1m
         exp_samples:
           - labels: '{}'
@@ -129,7 +129,7 @@ tests:
     promql_expr_test:
       - panel: 'SLI: successful requests'
         ref_id: A
-        expr: '1 - (sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes", code=~"5.."}[30d])) or sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes"}[30d])) * 0) / sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes"}[30d]))'
+        expr: '1 - (sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes", code=~"5.."}[28d])) or sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes"}[28d])) * 0) / sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes"}[28d]))'
         eval_time: 1m
         exp_samples: []
       - panel: 'Burn rate: last hour'

@@ -2480,6 +2480,8 @@ class GrafanaMessages:
     sync_completed: str = (
         "Dashboard sync completed: {synced} synced, {skipped} skipped, {failed} failed."
     )
+    generated_success: str = "Generated {count} dashboard and rule file(s) from {spec}."
+    generate_check_passed: str = "All {count} generated dashboard and rule file(s) are up to date."
     table_title_search: str = "Grafana Search: {query}"
     table_title_datasources: str = "Grafana Datasources"
     table_title_alerts: str = "Grafana Alert Rules"
