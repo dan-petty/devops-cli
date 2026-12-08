@@ -170,7 +170,7 @@ def create_pydantic_ai_provider(
         level = EgressLevel.PRIVATE if allow_private_network else EgressLevel.LOOPBACK
         if gateway_caller:
             from devops_cli.ai.client.network import (
-                capture_gateway_served_model,
+                capture_gateway_served,
                 name_gateway_caller,
             )
             from devops_cli.telemetry.library_spans import instrument_gateway_client
@@ -184,7 +184,7 @@ def create_pydantic_ai_provider(
                 level,
                 event_hooks={
                     "request": [name_gateway_caller],
-                    "response": [capture_gateway_served_model],
+                    "response": [capture_gateway_served],
                 },
                 retries=retries,
             )

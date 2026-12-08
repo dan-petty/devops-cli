@@ -41,7 +41,7 @@ from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings, merge_model_settings
 
-from devops_cli.ai.client.network import gateway_served_model
+from devops_cli.ai.client.network import gateway_served_backend, gateway_served_model
 
 # The transport phases of a failure that sent no request: the connect, and the wait for a free
 # connection of the pool.
@@ -106,6 +106,7 @@ class GatewayCallModel(WrapperModel):
             defaults["max_tokens"] = max_tokens
         self._defaults = defaults
         self.served_model: str | None = None
+        self.served_backend: str | None = None
 
     def _start_request_deadline(
         self, model_settings: ModelSettings | None, *, stream: bool
@@ -126,16 +127,20 @@ class GatewayCallModel(WrapperModel):
         model_request_parameters: ModelRequestParameters,
     ) -> ModelResponse:
         token = gateway_served_model.set(None)
+        backend_token = gateway_served_backend.set(None)
         self.served_model = None
+        self.served_backend = None
         try:
             with _last_error():
                 response = await self._calls.request(
                     messages, model_settings, model_request_parameters
                 )
             self.served_model = gateway_served_model.get()
+            self.served_backend = gateway_served_backend.get()
             return response
         finally:
             gateway_served_model.reset(token)
+            gateway_served_backend.reset(backend_token)
 
     @asynccontextmanager
     async def request_stream(
@@ -146,7 +151,9 @@ class GatewayCallModel(WrapperModel):
         run_context: RunContext[Any] | None = None,
     ) -> AsyncIterator[StreamedResponse]:
         token = gateway_served_model.set(None)
+        backend_token = gateway_served_backend.set(None)
         self.served_model = None
+        self.served_backend = None
         try:
             async with AsyncExitStack() as stack:
                 with _last_error():
@@ -156,9 +163,11 @@ class GatewayCallModel(WrapperModel):
                         )
                     )
                 self.served_model = gateway_served_model.get()
+                self.served_backend = gateway_served_backend.get()
                 yield stream
         finally:
             gateway_served_model.reset(token)
+            gateway_served_backend.reset(backend_token)
 
 
 __all__ = ["GatewayCallModel", "failed_before_first_event", "never_sent"]

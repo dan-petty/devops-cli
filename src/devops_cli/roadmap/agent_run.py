@@ -723,7 +723,10 @@ def record_run_spend(
 ) -> None:
     """One spend record for the run's model replies, under `stage`; none when the run got no
     reply. A model the bridge sends to a gateway names the gateway's URL in `served_by`, and its
-    record names the provider `gateway`, as `LLMClient`'s records do.
+    record names the provider `gateway`, as `LLMClient`'s records do. A gateway reply also names the
+    api base of the backend that served it, which the model keeps in `served_backend`, and the
+    record stores that api base in `served_by`, so the row and the metric name the host of the
+    backend (#6497).
 
     The record keeps the model asked for in `model` and the model of the last reply that names
     one in `served_model`. Each reply that names its model adds one count to
@@ -744,7 +747,8 @@ def record_run_spend(
             1,
             model_answer_labels(asked, name),
         )
-    served_by = getattr(model, "served_by", None)
+    gateway = getattr(model, "served_by", None)
+    served_backend = getattr(model, "served_backend", None)
     served_model = getattr(model, "served_model", None) or (answered[-1] if answered else None)
     samples = [
         (
@@ -755,9 +759,10 @@ def record_run_spend(
         for reply in replies
     ]
     track_request_spend(
-        provider=CONST_AI_GATEWAY_PROVIDER if served_by else str(getattr(model, "system", "")),
+        provider=CONST_AI_GATEWAY_PROVIDER if gateway else str(getattr(model, "system", "")),
         model=asked,
-        server=urlsplit(served_by).netloc if served_by else "unknown",
+        server=urlsplit(gateway).netloc if gateway else "unknown",
+        served_by=served_backend,
         served_model=served_model,
         prompt_tokens=sum(reply.usage.input_tokens for reply in replies),
         completion_tokens=sum(reply.usage.output_tokens for reply in replies),
