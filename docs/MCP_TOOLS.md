@@ -2501,6 +2501,7 @@ Rank CLI usage errors and assign fix proposal classes.
 | `caller` | `string (all, agent, person, ci, mcp)` | No | `all` | Filter records by caller: agent, person, ci, mcp, or all. |
 | `source` | `string (ledger, loki)` | No | `ledger` | Read records from the local JSONL ledger or Loki. |
 | `limit` | `integer` | No | `30` | Maximum number of ranked groups to print. |
+| `loki_url` | `string` | No | - | The Loki to query. Without it, the loki.url setting. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
 

@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
+import json
+from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
+import httpx2
 from typer.testing import CliRunner
 
 from devops_cli.commands.telemetry import app
 from devops_cli.dry_run import set_dry_run
+from tests.support.fakes.http import WebFake
 from tests.support.fakes.otlp import FakeCollector
 
 runner = CliRunner()
+
+_EMPTY_LOKI_RESPONSE = json.dumps(
+    {"status": "success", "data": {"resultType": "streams", "result": []}}
+)
 
 
 def test_telemetry_status_dry_run() -> None:
@@ -63,3 +72,79 @@ def test_telemetry_open_ui() -> None:
     result = runner.invoke(app, ["open-ui"])
     assert result.exit_code == 0
     assert "Tempo HTTP API" in result.output
+
+
+def test_usage_errors_help_names_loki_url_and_setting(cli: Any) -> None:
+    """`devops telemetry usage-errors --help` shows `--loki-url` and names `loki.url`."""
+    result = cli("telemetry", "usage-errors", "--help")
+
+    assert result.exit_code == 0
+    assert "--loki-url" in result.output
+    assert "loki.url" in result.output
+
+
+def test_usage_errors_dry_run_uses_loki_url_option_when_setting_empty(
+    cli: Any, web: WebFake
+) -> None:
+    """With `loki.url` empty, `--source loki --dry-run` stops naming `--loki-url` and succeeds with it."""
+    refused = cli("telemetry", "usage-errors", "--source", "loki", "--dry-run")
+    given = cli(
+        "telemetry",
+        "usage-errors",
+        "--source",
+        "loki",
+        "--loki-url",
+        "http://192.0.2.10:3100",
+        "--dry-run",
+    )
+
+    assert (refused.exit_code, given.exit_code) == (1, 0)
+    assert "--loki-url" in refused.output
+    assert "GET" in given.output
+    assert "http://192.0.2.10:3100/loki/api/v1/query_range" in given.output
+    assert web.sent == []
+
+
+def test_usage_errors_queries_loki_url_option_when_setting_empty(cli: Any, web: WebFake) -> None:
+    """With `loki.url` empty, `--loki-url` reaches the Loki query of `usage-errors`."""
+    web.serve(lambda _request: httpx2.Response(200, text=_EMPTY_LOKI_RESPONSE))
+
+    result = cli(
+        "telemetry",
+        "usage-errors",
+        "--source",
+        "loki",
+        "--loki-url",
+        "http://192.0.2.10:3100",
+        "--format",
+        "json",
+    )
+
+    assert (result.exit_code, [request.url.split("?")[0] for request in web.recorded]) == (
+        0,
+        ["http://192.0.2.10:3100/loki/api/v1/query_range"],
+    )
+
+
+def test_usage_errors_loki_url_option_wins_over_setting(
+    config: Callable[..., Path], cli: Any, web: WebFake
+) -> None:
+    """`--loki-url` is queried even when `loki.url` holds another address."""
+    config(loki={"url": "http://example.com:3100"})
+    web.serve(lambda _request: httpx2.Response(200, text=_EMPTY_LOKI_RESPONSE))
+
+    result = cli(
+        "telemetry",
+        "usage-errors",
+        "--source",
+        "loki",
+        "--loki-url",
+        "http://192.0.2.10:3100",
+        "--format",
+        "json",
+    )
+
+    assert (result.exit_code, [request.url.split("?")[0] for request in web.recorded]) == (
+        0,
+        ["http://192.0.2.10:3100/loki/api/v1/query_range"],
+    )
