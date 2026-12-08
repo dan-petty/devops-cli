@@ -101,6 +101,7 @@ gh attestation verify oci://ghcr.io/<owner>/devops-cli/devcontainer:latest \
 4. If the job `Release / Release Please` also failed, do not click **Re-run failed jobs** first. Follow [The Release Job Also Failed](#the-release-job-also-failed).
 5. If the cause is outside the repository, such as a registry outage, click **Re-run failed jobs**. The jobs that passed keep their results. A re-run of a `Verify` job pulls and scans the same digest again. GitHub also runs each job that needs a failed job, so `Publish / Upload Release Assets` then publishes the release.
 6. If the scan of an image finds a vulnerability that a new package outside the repository fixes, open the `Build` job of that image and re-run that job. GitHub also re-runs the `Verify` and `Attest & Tag` jobs of the image, and then `Publish / Upload Release Assets`. So the new build takes the new packages, `Verify` scans the new digest, and the job publishes the release after the new tag. A published release takes no file, so `Publish / Upload Release Assets` fails with HTTP 422 in a re-run after the publication. The image keeps its new tags.
+7. When only `Publish / Link Project Review` (`review-link`) fails, the release stays published. A re-run of the failed job runs `review-link` again and writes the link into the release body.
 
 Do not use **Re-run all jobs**: release-please then runs again, finds no release to create, and the run skips `Publish`.
 

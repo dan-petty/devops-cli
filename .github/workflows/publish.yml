@@ -122,6 +122,43 @@ jobs:
           gh release upload --clobber "$TAG" dist/*.whl dist/*.tar.gz dist/SHA256SUMS.txt
           gh release edit "$TAG" --draft=false
 
+  # Runs after the publication so publishedAt is set and a failure never keeps the release a
+  # draft. Skipped while the repository variable PROJECT_REVIEW_URL is empty (#4741).
+  review-link:
+    name: Link Project Review
+    needs: assets
+    if: ${{ !cancelled() && needs.assets.result == 'success' && vars.PROJECT_REVIEW_URL != '' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+          version: "0.13.13"
+          python-version: "3.14"
+
+      - name: Link the Weekly Project Review
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag-name }}
+          PROJECT_REVIEW_URL: ${{ vars.PROJECT_REVIEW_URL }}
+        run: |
+          set -euo pipefail
+          BODY_FILE="$(mktemp)"
+          trap 'rm -f "$BODY_FILE"' EXIT
+          gh release view "$TAG" --json body,publishedAt | uv run python -m devops_cli.roadmap.release_review > "$BODY_FILE"
+          gh release edit "$TAG" --notes-file "$BODY_FILE"
+
   # The Dev Containers CLI builds the image, so it holds the features of
   # .devcontainer/devcontainer.json and the user vscode a child repository runs as (#1895). Three
   # jobs: the build pushes by digest; the smoke test starts that digest as vscode in a privileged
