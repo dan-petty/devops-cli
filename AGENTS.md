@@ -18,7 +18,7 @@
 12. **Keep your own files out of git.** Put agent files in `.data/agent/`, scratch scripts in `.data/agent/scratch/`. Back up a file outside git before an edit. Never change the user `config.yaml`.
 13. **Keep tool output small.** Search first and read only needed lines. Ask commands for less output: `git diff --stat`, `--jq`, `--limit`, a Loki `limit`. Keep error lines, `file:line` and failed test IDs.
 
-**Only a person** merges a pull request outside homelab ([machine merges](docs/SDLC.md#machine-merges)), sees a secret value, works on hardware, releases, rotates an exposed credential or one that needs a provider login, accepts a risk past the 14-day limit and edits the user `config.yaml`. Agents do each other step a command can do, settings and homelab nodes too (`tf/github/dan-petty` and `tf/github/dan-petty-private` via saved-plan review), with a limit, a second-agent review and 1 retry ([agent steps](SECURITY.md#agent-steps)).
+**Only a person** merges a pull request outside homelab ([machine merges](docs/SDLC.md#machine-merges)), sees a secret value, works on hardware, releases, rotates an exposed credential or one that needs a provider login, accepts a risk past the 14-day limit and edits the user `config.yaml`. Agents do each other step a command can do, settings and homelab nodes too (`tf/github/*` via saved-plan review), with a limit, a second-agent review and 1 retry ([agent steps](SECURITY.md#agent-steps)).
 
 ## Where to look
 
