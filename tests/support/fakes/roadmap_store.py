@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import functools
 import logging
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import Any, Concatenate, Final, cast
@@ -705,8 +705,11 @@ class InMemoryRoadmapStore(RoadmapStore):
         self._log("create_issue", number, value=title)
         return self._read(self._roadmap.issues[number])
 
-    def blocked_by(self, number: int) -> list[int]:
-        """The numbers of the issues that block issue `number`, in the order they were linked."""
+    def blocked_by(
+        self, number: int, *, service_repos: Collection[str] | None = None
+    ) -> list[int | str]:
+        """The numbers of the issues that block issue `number`, in the order they were linked. The
+        fake holds the blockers of this repository only, so `service_repos` changes nothing."""
         self._require_issue(number, "roadmap.blocked_by")
         return list(self._roadmap.blockers.get(number, ()))
 

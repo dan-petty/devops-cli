@@ -44,7 +44,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from datetime import UTC, date, datetime
 from enum import StrEnum
 from functools import cached_property
@@ -1732,9 +1732,13 @@ class RoadmapStore(Protocol):
     def create_issue(self, title: str, body: str, *, labels: Sequence[str] = ()) -> IssueRecord:
         """Open an issue with `title`, `body` and `labels`, returning it."""
 
-    def blocked_by(self, number: int) -> list[int]:
-        """The numbers of the issues of this repository that block issue `number`, in the order
-        GitHub lists them (#1127). An issue of another repository that blocks it is left out."""
+    def blocked_by(
+        self, number: int, *, service_repos: Collection[str] | None = None
+    ) -> list[int | str]:
+        """The blockers of issue `number`, in the order GitHub lists them (#1127): the number of
+        each issue of this repository, and `owner/name#<n>` for an issue of another `service.repos`
+        repository (#6519). An issue of a repository outside `service.repos` is left out, because
+        the round cannot read its state."""
 
     def add_sub_issue(self, parent: int, child: int) -> None:
         """Add issue `child` as a sub-issue of issue `parent`."""

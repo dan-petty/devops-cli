@@ -119,7 +119,7 @@ from devops_cli.roadmap.body_hash import body_hashes, hash_text, without_alterna
 from devops_cli.roadmap.claim import claimed_by
 from devops_cli.roadmap.clone_git import branch_authors, default_branch, git
 from devops_cli.roadmap.commit_title import commit_summary, commit_type, unlisted_type_reason
-from devops_cli.roadmap.dependencies import open_blockers, open_dependency
+from devops_cli.roadmap.dependencies import BlockerReads, open_blockers, open_dependency
 from devops_cli.roadmap.failure import FailureClass, StepName, failure_class_of, retry_after
 from devops_cli.roadmap.implement.record_clear import run_clear_marks
 from devops_cli.roadmap.intake.intake_flag import flag_holds
@@ -143,6 +143,7 @@ from devops_cli.roadmap.refine.refine import (
     NextStep,
     inspect_checkout,
     recorded_blockers,
+    refs_text,
 )
 from devops_cli.roadmap.refine.refine_investigation import task_window
 from devops_cli.roadmap.return_item import apply_return, plan_return
@@ -541,29 +542,38 @@ class _Judge:
         has an open dependency (#6516)."""
         return DependencyGraph.of(self._items)
 
+    @cached_property
+    def _reads(self) -> BlockerReads:
+        """The state of each blocker of another `service.repos` repository, read once for the
+        selection (#6519)."""
+        return BlockerReads()
+
     def _dependency(self, item: Item) -> str | None:
         """An open issue that the Dependencies section of the body names as a blocker `#N` (#2654,
-        #6451) or by its quoted title (#4803), from the shared check (#4009)."""
-        return open_dependency(item, self._store, self._items, graph=lambda: self._graph)
+        #6451), as `owner/name#N` of another `service.repos` repository (#6519), or by its quoted
+        title (#4803), from the shared check (#4009)."""
+        return open_dependency(
+            item, self._store, self._items, graph=lambda: self._graph, reads=self._reads
+        )
 
     def _recorded_blocker(self, item: Item) -> str | None:
         """An open item that the record of a refine round or of the stage job names as the blocker
-        of `item` (#3418). A closed blocker holds nothing back, so it is no reason to leave out.
+        of `item` (#3418), also when the record names `owner/name#N` of another `service.repos`
+        repository (#6519). A closed blocker holds nothing back, so it is no reason to leave out.
         The rule of the jobs decides the blockers (#6450): a parent tracker is none, and another
         tracker gives its open sub-issues."""
         open_numbers = {it.number for it in self._items if it.state is GitHubState.OPEN}
         tree = ItemTree.of(self._items)
         blockers = open_blockers(
             item,
-            recorded_blockers(item),
+            recorded_blockers(item, service_repos=self._reads.service_repos),
             lambda n: tree.item(n) if n in open_numbers else None,
             tree,
+            reads=self._reads,
         )
         if not blockers:
             return None
-        return MESSAGES.roadmap.stage_left_blocked.format(
-            issues=", ".join(f"#{number}" for number in blockers)
-        )
+        return MESSAGES.roadmap.stage_left_blocked.format(issues=refs_text(blockers))
 
     def _planned_on_default(self, item: Item) -> str | None:
         """The plan is on the default branch, or its change is archived there (#2714). The folder

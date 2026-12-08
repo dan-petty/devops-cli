@@ -17,6 +17,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.roadmap.refine.refine import (
     plan_refine,
+    recorded_blockers,
 )
 from devops_cli.roadmap.stores.store import (
     CloseReason,
@@ -266,3 +267,27 @@ def test_a_record_written_before_the_tree_filter_gets_the_paths_of_the_tree(
         comment_reads,
         model_fake.call_count - calls,
     ) == (CITED_PATH, False, [number], [], 0)
+
+
+# ── A record that names a blocker of another `service.repos` repository (#6519) ───────────
+
+INFRA = "dan-petty/infra"
+
+
+def test_the_record_reads_a_reference_of_another_repository_and_drops_an_outside_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`refine.blocked_by` holds `dan-petty/infra#7`, a bare number of this repository and
+    `acme/other#9`: the reader keeps the first two, drops the third, and sends no request
+    (#6519)."""
+    from tests.support.builders import make_item
+
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", f'["{REPO}", "{INFRA}"]')
+    item = make_item(
+        job_record={
+            RefineRecordKey.BLOCKED_BY: f"{INFRA}#7,12,acme/other#9",
+            RefineRecordKey.NEXT_STEP: "blocked",
+        }
+    )
+
+    assert recorded_blockers(item) == [f"{INFRA}#7", 12]

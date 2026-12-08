@@ -236,3 +236,33 @@ def test_a_job_block_marker_ends_the_dependencies_section(body: str, blockers: l
     section too, and a fence that a person leaves open ends at the job blocks at its end, so the
     refine block after it names its blockers (#6736)."""
     assert body_dependencies(body) == blockers
+
+
+# ── A reference to another `service.repos` repository (#6519) ─────────────────────────────
+
+INFRA = "dan-petty/infra"
+
+
+def test_a_qualified_reference_of_a_service_repository_names_a_blocker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`dan-petty/infra#7` under Dependencies names the blocker `dan-petty/infra#7` while
+    `dan-petty/infra` is in `service.repos`, in the spelling that `service.repos` gives, and no
+    bare `7`. A bare `#12` stays the number of an issue of this repository (#6519)."""
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", f'["example/roadmap", "{INFRA}"]')
+
+    assert (
+        body_dependencies(f"### Dependencies\n\n- {INFRA}#7\n"),
+        body_dependencies("### Dependencies\n\nDan-Petty/Infra#7\n"),
+        body_dependencies("### Dependencies\n\n#12\n"),
+    ) == ([f"{INFRA}#7"], [f"{INFRA}#7"], [12])
+
+
+def test_a_qualified_reference_outside_service_repos_names_no_blocker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`acme/other#9` under Dependencies names no blocker while `acme/other` is absent from
+    `service.repos`, and the parse sends no store request (#6519)."""
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", '["example/roadmap"]')
+
+    assert body_dependencies("### Dependencies\n\nacme/other#9\n") == []

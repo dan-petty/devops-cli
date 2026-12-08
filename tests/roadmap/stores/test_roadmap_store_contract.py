@@ -1559,6 +1559,25 @@ def test_blocked_by_leaves_out_a_blocker_of_another_repository() -> None:
     assert world.store.blocked_by(blocked) == [other]
 
 
+def test_blocked_by_names_a_blocker_of_a_service_repository(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A blocker of another `service.repos` repository is kept as `owner/name#<n>`, in the spelling
+    that `service.repos` gives, and a blocker of a repository outside `service.repos` is left out
+    (#6519)."""
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", f'["{REPO}", "dan-petty/infra"]')
+    world = GitHubWorld()
+    blocked = world.seed("blocked")
+    infra = world.seed("the cluster")
+    world.block(blocked, infra)
+    world.github.issues[infra]["repository_url"] = "https://api.github.com/repos/Dan-Petty/Infra"
+    outside = world.seed("outside")
+    world.block(blocked, outside)
+    world.github.issues[outside]["repository_url"] = "https://api.github.com/repos/acme/other"
+
+    assert world.store.blocked_by(blocked) == [f"dan-petty/infra#{infra}"]
+
+
 def test_blocked_by_refuses_a_number_that_is_no_issue() -> None:
     with pytest.raises(GitHubOperationError, match="not an issue"):
         MemoryWorld().store.blocked_by(999)
