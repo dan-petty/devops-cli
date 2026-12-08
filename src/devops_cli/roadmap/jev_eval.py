@@ -20,9 +20,12 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from importlib.resources import files
+from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
+from devops_cli.config.constants import CONST_ROADMAP_JEV_EVAL_SCORES_RELPATH
+from devops_cli.core.repo import resolve_data_path
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.commit_title import commit_summary
 from devops_cli.roadmap.duplicate_eval import CaseText, DuplicateScore, Verdict
@@ -79,6 +82,67 @@ class ModelScores:
     name: str
     duplicates: DuplicateScore
     labels: LabelScore
+
+
+class JevEvalScoreRecord(BaseModel):
+    """One completed `devops roadmap eval jev` score record written as JSON Lines (#6397)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    date: str
+    model: str
+    score: float
+
+
+def mean_jev_score(duplicate_agreement: float, label_agreement: float) -> float:
+    """Return the mean of the duplicate agreement ratio and the label agreement ratio."""
+    return (duplicate_agreement + label_agreement) / 2.0
+
+
+def jev_eval_score(model_scores: ModelScores) -> float:
+    """Compute the single `[0, 1]` score of a completed Jev comparison run (#6397)."""
+    dup_total = len(model_scores.duplicates.results)
+    dup_ratio = model_scores.duplicates.agreed / dup_total if dup_total else 0.0
+    label_cases = model_scores.labels.cases
+    if label_cases:
+        field_ratios = [
+            model_scores.labels.agreed.get(name, 0) / label_cases for name in LABEL_FIELDS
+        ]
+        label_ratio = sum(field_ratios) / len(LABEL_FIELDS)
+    else:
+        label_ratio = 0.0
+    return mean_jev_score(dup_ratio, label_ratio)
+
+
+def jev_eval_scores_path(*, data_dir: Path | None = None) -> Path:
+    """Path to the append-only Jev eval score JSON Lines file under `.data/`."""
+    if data_dir is not None:
+        return data_dir / CONST_ROADMAP_JEV_EVAL_SCORES_RELPATH
+    from devops_cli.config.settings import load_settings
+
+    return resolve_data_path(load_settings().data.dir) / CONST_ROADMAP_JEV_EVAL_SCORES_RELPATH
+
+
+def append_jev_eval_score(record: JevEvalScoreRecord, *, path: Path | None = None) -> Path:
+    """Append one Jev score record without overwriting earlier runs (#6397)."""
+    target = path if path is not None else jev_eval_scores_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("a", encoding="utf-8") as handle:
+        handle.write(record.model_dump_json() + "\n")
+    return target
+
+
+def read_last_jev_eval_score(*, path: Path | None = None) -> JevEvalScoreRecord | None:
+    """Read the last stored Jev eval score record, or None when the store holds no record."""
+    target = path if path is not None else jev_eval_scores_path()
+    if not target.is_file():
+        return None
+    lines = [
+        line.strip() for line in target.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
+    if not lines:
+        return None
+    return JevEvalScoreRecord.model_validate_json(lines[-1])
 
 
 def load_label_cases() -> list[LabelCase]:
@@ -224,13 +288,19 @@ def planned_calls(duplicate_cases: int, label_cases: int) -> int:
 
 __all__ = [
     "LABEL_CASES",
+    "JevEvalScoreRecord",
     "LabelCase",
     "LabelScore",
     "ModelScores",
+    "append_jev_eval_score",
     "evaluate_labels",
+    "jev_eval_score",
+    "jev_eval_scores_path",
     "jev_has_no_more_false_duplicates",
     "load_label_cases",
+    "mean_jev_score",
     "planned_calls",
+    "read_last_jev_eval_score",
     "render_comparison",
     "render_dry_run",
 ]

@@ -59,6 +59,7 @@ from devops_cli.models.prometheus import PrometheusQueryResult, PrometheusSeries
 from devops_cli.prometheus.client import PrometheusClient
 from devops_cli.roadmap.attempt_evaluation import EVALUATION_LINE_PREFIX
 from devops_cli.roadmap.failure import FailureClass
+from devops_cli.roadmap.jev_eval import read_last_jev_eval_score
 from devops_cli.roadmap.job_grade import (
     MIN_ATTEMPTS,
     EfficiencyWork,
@@ -620,6 +621,10 @@ class WorkflowGrade(BaseModel):
     judge_verdicts: JudgeVerdictSummary | None = Field(
         default=None,
         description="Resolved verdict summary for `refine_judge`, or None",
+    )
+    jev_score: float | None = Field(
+        default=None,
+        description="Last stored Jev comparison score (0-1) for `jev`, or None (#6397)",
     )
     plan_outcome: PlanOutcomeSummary | None = Field(
         default=None,
@@ -1529,6 +1534,7 @@ def _workflow(
     efforts: Sequence[EffortGrade] = (),
     engines: Sequence[EngineGrade] = (),
     baseline: HistoryBaseline | None = None,
+    jev_score: float | None = None,
 ) -> WorkflowGrade:
     job, repo = key
     counts = parsed.counts[parsed.window].get(key, _Counts())
@@ -1602,6 +1608,7 @@ def _workflow(
         tool_rates=tool_rates,
         top_failing_tools=top_failing,
         judge_verdicts=judge_summary,
+        jev_score=jev_score if job == RoadmapJob.JEV else None,
         plan_outcome=(
             plan_outcomes.get((repo or "").casefold())
             if job == RoadmapJob.STAGE and plan_outcomes is not None
@@ -1987,6 +1994,8 @@ def build_grade_report(
         answers.get(f"{EngineQueryKind.SECONDS_SUM}@{window}")
         or PrometheusQueryResult(status="success", series=[])
     )
+    last_jev = read_last_jev_eval_score()
+    jev_score = last_jev.score if last_jev is not None else None
     workflow_rows = [
         _workflow(
             key,
@@ -2008,6 +2017,7 @@ def build_grade_report(
                 if baselines is not None
                 else None
             ),
+            jev_score=jev_score,
         )
         for key in keys
     ]
@@ -2257,6 +2267,14 @@ def _trend_text(trend: WindowGrade) -> str:
     return f"{trend.measure.successes}/{trend.measure.attempts}"
 
 
+def _jev_score_text(row: WorkflowGrade) -> str:
+    if row.job != RoadmapJob.JEV:
+        return MESSAGES.roadmap.grades_none
+    if row.jev_score is None:
+        return MESSAGES.roadmap.grades_none_word
+    return f"{row.jev_score:.2f}"
+
+
 def _cells(row: WorkflowGrade) -> list[str]:
     measure = row.measure
     return [
@@ -2267,6 +2285,7 @@ def _cells(row: WorkflowGrade) -> list[str]:
         _ratio_text(measure.ratio),
         _interval_text(measure),
         str(measure.grade),
+        _jev_score_text(row),
         str(measure.point_grade or MESSAGES.roadmap.grades_none),
         _range_text(measure),
         _ratio_text(row.first_pass_ratio),
@@ -2596,6 +2615,7 @@ def render_grade_report(report: GradeReport) -> str:
         texts.grades_column_ratio,
         texts.grades_column_interval,
         texts.grades_column_grade,
+        texts.grades_column_score,
         texts.grades_column_point,
         texts.grades_column_range,
         texts.grades_column_first_pass,

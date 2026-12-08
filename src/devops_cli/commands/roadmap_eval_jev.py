@@ -8,6 +8,7 @@ shadow records of intake from the issues instead, and makes no model request (#4
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -97,6 +98,17 @@ def jev_cmd(
             least=min_confidence,
         )
     )
+    record = jev_eval.JevEvalScoreRecord(
+        date=datetime.now(UTC).isoformat(),
+        model=CONST_AI_JEV_MODEL,
+        score=jev_eval.jev_eval_score(scores[1]),
+    )
+    target = jev_eval.jev_eval_scores_path()
+    try:
+        jev_eval.append_jev_eval_score(record, path=target)
+    except OSError as exc:
+        print_error(MESSAGES.roadmap.jev_compare_score_write_failed.format(path=target, reason=exc))
+        raise typer.Exit(1) from exc
 
 
 def _report_shadow(repo: str | None, *, dry_run: bool) -> None:

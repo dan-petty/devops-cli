@@ -93,7 +93,7 @@ Jev writes no text, so the reason lines say which option Jev chose and how sure 
 
 Intake uses the `triage` model for the whole proposal when a Jev request fails, times out after 30 seconds, or gives a choice or score with a confidence below the prior `0.60` cut in `src/devops_cli/roadmap/intake/intake_proposal_cuts.json`.
 
-Do not set `on` before `devops roadmap eval jev` shows that Jev flags no more false duplicates than the `triage` model, and before the shadow records satisfy the fit bar. The command runs both models on the duplicate cases and on 25 closed issues with the labels a person set, and stops before its first call when it needs more calls than `--max-calls`. With `--min-confidence`, it counts a Jev answer below that confidence as no answer; the default 0 takes every answer to measure what Jev knows.
+Do not set `on` before `devops roadmap eval jev` shows that Jev flags no more false duplicates than the `triage` model, and before the shadow records satisfy the fit bar. The command runs both models on the duplicate cases and on 25 closed issues with the labels a person set, stops before its first call when it needs more calls than `--max-calls`, and appends each completed run's date, model, and combined score (`0.00` to `1.00`) to `.data/roadmap/jev_eval_scores.jsonl`. With `--min-confidence`, it counts a Jev answer below that confidence as no answer; the default 0 takes every answer to measure what Jev knows.
 
 ### Mode `shadow`
 
