@@ -22,12 +22,13 @@ so the charge came from the thread of another test (#9079).
 - `tests/conftest.py` wraps `threading.Thread.start` once per process to record the owner of each
   new thread, starts and closes the window of each test in `refuse_real_sleeps`, and makes
   `refuse_real_sleeps_session` fail at the end of the session for a late charge over the budget.
-- `tests/invariants/test_hermetic_floor.py` runs five new `pytester` sessions: a thread of a first
-  test that sleeps while a second test runs fails neither test and is reported at the session end, a
+- `tests/invariants/test_hermetic_floor.py` runs six new `pytester` sessions in five cases: a thread of a
+  first test that sleeps while a second test runs fails neither test and is reported at the session end, a
   thread of the test itself that sleeps over the budget fails that test at its teardown, a thread
   that a leaked thread starts is charged to the test that started the leaked thread, a thread
   that no test started charges no test and fails nothing, and a late charge within the budget fails
-  nothing, also after an earlier session with the same nodeids had a late charge over the budget.
+  nothing, also after an earlier session with the same nodeids had a late charge over the budget
+  (this case runs two sessions).
 - `docs/TESTING.md` states the rule of the charge, the late report and the un-owned thread.
 - The change fits one pull request.
 

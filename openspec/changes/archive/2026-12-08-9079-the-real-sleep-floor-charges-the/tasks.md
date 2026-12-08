@@ -101,7 +101,9 @@ Kind: other.
   owns it; the message names the owner test and the thread. When a test that runs an inner
   `pytester` session needs another outcome, correct its assertion. Keep the
   `@pytest.mark.real_sleep` markers of the tests that sleep for real.
-  Verification: `$ make test`
+  Verification: the CI shards 1 to 6 of `Tests & Coverage` on head 4736cdb41 run the full suite and
+  passed (run 48173051282, workflow `CI Quality Gate`). No local `make test` ran; only scoped
+  tests ran locally.
 
 ## 5. State the rule of the floor in the document
 
