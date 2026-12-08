@@ -30,11 +30,11 @@
 
 ## 3. The brain-daily pod reaches its stores
 
-- [x] 3.2 Add `--confirm` to the args, the label `valkey-client: "true"` to `podMetadata.labels` and to the labels of the template, and the three env entries of the Service pod to `k8s/devops/workflowtemplate-roadmap-brain.yaml`, and update its header comment. Change the comment above `roadmap.state` in `k8s/devops/configmap.yaml` to name the pod of `roadmap-brain` as a second client, with no change to a setting.
+- [x] 3.1 Add `--confirm` to the args, the label `valkey-client: "true"` to `podMetadata.labels` and to the labels of the template, and the three env entries of the Service pod to `k8s/devops/workflowtemplate-roadmap-brain.yaml`, and update its header comment. Change the comment above `roadmap.state` in `k8s/devops/configmap.yaml` to name the pod of `roadmap-brain` as a second client, with no change to a setting.
   Verification: `$ uv run pre-commit run argo-lint --hook-stage manual --all-files`
   Verification: `$ ! git grep -n "Only the Service pod has" k8s/devops/configmap.yaml`
 
-- [x] 3.3 Add `k8s/devops/networkpolicy-roadmap-brain.yaml` with the egress rule of design.md decision 7, and list it in `k8s/devops/kustomization.yaml`.
+- [x] 3.2 Add `k8s/devops/networkpolicy-roadmap-brain.yaml` with the egress rule of design.md decision 7, and list it in `k8s/devops/kustomization.yaml`.
   Verification: `$ uv run devops k8s lint k8s/devops && uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files`
 
 ## 4. The documents name the schedule, the daily step and the client pods
@@ -61,7 +61,7 @@
 
 - Pending a person: merge the pull request, so that Argo CD syncs the WorkflowTemplate and the egress policy from `main`.
 - Pending a person: take the release steps, which publish the image that the `roadmap-brain` pod pulls.
-- Pending an agent: read the log of the failed scheduled run of 2026-12-06 with `uv run devops k8s logs -n devops -q '{service_name="roadmap-brain"}' --since 720h --limit 200`, and post one comment on the issue that names the cause. The template held no label `valkey-client: "true"`, no password of a `valkey-roadmap` user and no GitHub App key, and the policy `valkey-ingress-roadmap` admits only the labelled pods, so the run stopped at its first read of the store. This change gives the pod all three.
+- Done by an agent on 2026-12-08, with no log cause: the Loki log of `{service_name="roadmap-brain"}` and the trace of the run of 2026-12-08 hold only `Command 'devops roadmap brain daily' failed with exit code 1`, after 0.09 s, with no message. The Workflow events show `main: Error (exit code 1)` and `retryStrategy.expression evaluated to false`, so the run did not retry. The CronWorkflow records 3 failed runs and 0 succeeded. The cause that the log does not show stays confirmed in the manifests only: the template held no label `valkey-client: "true"`, no password of a `valkey-roadmap` user and no GitHub App key, and the policy `valkey-ingress-roadmap` admits only the labelled pods. The first scheduled run after the merge and the release shows if the change is enough.
 - Pending an agent: after the release, run `argo submit -n devops --from cronwf/brain-daily` with `roadmap.brain.mode` at `plan`, then `argo get -n devops @latest` and `uv run devops k8s logs -n devops -q '{service_name="roadmap-brain"}' --since 1h --limit 200`, and post one comment on the issue that names the Workflow, its `Succeeded` phase and the absence of a Valkey or GitHub authentication or connection error in its log; a second agent checks the result.
 - Pending a person: after the cluster drill of #4687 passes, merge the pull request that sets `roadmap.brain.mode: "on"` in `k8s/devops/configmap.yaml`.
 - Pending a person: review the diff in tuicr (`tuicr -r origin/main..HEAD`), because the change alters paths under `src/`.

@@ -70,7 +70,7 @@ Each premise of the issue holds in the tree of this plan:
 - The ACL user `brain` writes `~roadmap:v1:brain-*` (`src/devops_cli/k8s/cluster_secrets.py:89-91`), so the key `roadmap:v1:brain-judged:<repo>:<digest>` is inside its pattern, and `brain_repair` deletes only the kinds `brain-orphan`, `brain-old`, a `brain-proposal` in a final state and a `brain-insight` in a final state (`brain_upkeep.py:232-259`), so a `brain-judged` key survives a repair.
 - `DEFAULT_ROADMAP_CONSOLIDATE_JUDGED` is 10 (`src/devops_cli/config/defaults.py:956`), and ADR 0047 rule 5 asks a TTL for each key (`docs/adr/0047-valkey-keys-are-coordination-keys-or-cache-keys.md:55`).
 - The `roadmap-brain` template passes the admission policy, which requires `activeDeadlineSeconds`, `podGC` and `ttlStrategy` only (`k8s/devops/admissionpolicy-workflowtemplate.yaml`), so an env entry and a label pass it.
-- The issue records `kubectl get cronworkflow brain-daily -n devops` at 1 failed and 0 succeeded on 2026-12-06. This plan read no cluster, so it confirms the cause in the manifests above and not in the log of that run; task 3.1 reads the Loki log before the template changes.
+- The issue records `kubectl get cronworkflow brain-daily -n devops` at 1 failed and 0 succeeded on 2026-12-06. The log of the 3 failed runs (2026-12-06, 2026-12-07 and 2026-12-08) holds one line each: the command exited with code 1, after 0.09 s, with no message. The cause is therefore confirmed in the manifests above and not in the log; see the evidence in the Workflow follow-up of tasks.md.
 
 ## Existing Tool Considered
 
