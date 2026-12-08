@@ -3291,6 +3291,10 @@ class RoadmapMessages:
         "Group {group} waits for #{anchor} to be closed as completed. Nothing was written."
     )
     consolidate_link_comment: str = "Related to #{anchor}."
+    brain_consolidate_needs_store: str = (
+        "A run of brain consolidate in mode on needs the roadmap store and the edges of the "
+        "consolidate job."
+    )
     retitle_title: str = "# Retitle for {repo}"
     retitle_none: str = (
         "No open item has a title summary over {limit} characters or a title type that the "

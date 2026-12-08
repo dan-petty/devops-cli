@@ -1,5 +1,15 @@
 # Daily project brain upkeep WorkflowTemplate (#4687, ADR 0023, ADR 0048).
 # Runs repair, signals, consolidate, and evaluate in a single pod (`row=brain`).
+#
+# The pod reaches its stores as the pod of the Service does (#6596). The label
+# valkey-client: "true" admits it to valkey-roadmap, whose policy valkey-ingress-roadmap names it
+# (k8s/devops/valkey-roadmap/kustomization.yaml; docs/CLUSTER.md, valkey-roadmap). The egress
+# policy roadmap-brain-egress of k8s/devops/networkpolicy-roadmap-brain.yaml gives it TCP 6379 to
+# the store, which `devops-default-perimeter-egress` does not. DEVOPS_CLI_VALKEY_PASSWORD is the
+# password of the cache tier in namespace llm, and DEVOPS_CLI_ROADMAP_STATE_PASSWORD the password
+# of the ACL user brain of valkey-roadmap, which writes the keys `roadmap:v1:brain-*`. The GitHub
+# App key lets the step read its items. The command opens both Valkey tiers before it reads the
+# mode, so a run in mode plan needs the same access.
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
@@ -11,6 +21,7 @@ metadata:
     app.kubernetes.io/part-of: devops-cli-stack
     app.kubernetes.io/managed-by: roadmap-service
     row: brain
+    valkey-client: "true"
 spec:
   entrypoint: brain-daily
   synchronization:
@@ -36,6 +47,7 @@ spec:
       app.kubernetes.io/part-of: devops-cli-stack
       app.kubernetes.io/managed-by: roadmap-service
       row: brain
+      valkey-client: "true"
   securityContext:
     runAsNonRoot: true
     runAsUser: 1000
@@ -52,6 +64,7 @@ spec:
           app.kubernetes.io/part-of: devops-cli-stack
           app.kubernetes.io/managed-by: roadmap-service
           row: brain
+          valkey-client: "true"
       retryStrategy:
         limit: "3"
         expression: "asInt(lastRetry.exitCode) == 75"
@@ -59,7 +72,9 @@ spec:
         image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
         imagePullPolicy: IfNotPresent
         command: [devops]
-        args: ["roadmap", "brain", "daily"]
+        # --confirm permits the mode of the setting roadmap.brain.mode (#6596). The setting stays
+        # plan until the cluster drill of #4687 passes, so the run judges no shortlist yet.
+        args: ["roadmap", "brain", "daily", "--confirm"]
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
@@ -72,6 +87,30 @@ spec:
               secretKeyRef:
                 name: devops-cli
                 key: DEVOPS_CLI_AI_API_KEY
+          # The GitHub App key of the Service pod: the step reads the items and the pull requests
+          # of the repository as the App devops-cli-service (ADR 0015).
+          - name: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+            valueFrom:
+              secretKeyRef:
+                name: devops-cli
+                key: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+          # The password of the cache tier valkey-devops, which the command opens before it reads
+          # the mode.
+          - name: DEVOPS_CLI_VALKEY_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: devops-cli
+                key: VALKEY_SWEEP_PASSWORD
+                optional: true
+          # The password of the ACL user brain of valkey-roadmap, which writes the keys
+          # roadmap:v1:brain-* (src/devops_cli/k8s/cluster_secrets.py). The ConfigMap names the
+          # store and the user (roadmap.state.url and roadmap.state.username).
+          - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: valkey-roadmap-auth
+                key: brain
+                optional: true
           - name: DEVOPS_CLI_CONFIG
             value: /config/devops-cli.yaml
           - name: DEVOPS_CLI_CONFIG_OVERRIDE

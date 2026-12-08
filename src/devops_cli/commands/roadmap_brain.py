@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import typer
 from valkey.exceptions import ValkeyError
@@ -11,6 +11,7 @@ from valkey.exceptions import ValkeyError
 from devops_cli.commands.roadmap_shared import RepoOption, _target
 from devops_cli.config.constants import CONST_EXIT_TEMPFAIL
 from devops_cli.config.defaults import RowMode
+from devops_cli.config.settings import load_settings
 from devops_cli.core.cli import new_typer
 from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.dry_run.requests import PlannedRequest
@@ -19,6 +20,10 @@ from devops_cli.output import print_success, write_stdout
 from devops_cli.output.serialization import TableJsonFormat
 from devops_cli.roadmap import brain_upkeep
 from devops_cli.roadmap.request_plan import render_dry_run
+
+if TYPE_CHECKING:
+    from devops_cli.roadmap.consolidate import Edges
+    from devops_cli.roadmap.stores.store import RoadmapStore
 
 brain_app = new_typer(help=HELP.roadmap.brain_app, no_args_is_help=True)
 
@@ -51,21 +56,31 @@ def _execute_brain_task(
     if dry_run or is_dry_run():
         render_dry_run(f"brain-{task}", target, _planned(task, target), [])
         return
-    mode: RowMode = "on" if confirm else "plan"
+    mode: RowMode = load_settings().roadmap.brain.mode if confirm else "plan"
     try:
         brain_tier, devops_tier = brain_upkeep.open_brain_tiers()
     except ValkeyError as exc:
         typer.echo(f"Valkey unavailable for brain {task}: {exc}", err=True)
         raise typer.Exit(code=CONST_EXIT_TEMPFAIL) from None
 
+    consolidate_store, edges = _consolidate_inputs(task, target, mode)
     if task == "repair":
         res = brain_upkeep.run_repair(target, mode=mode, tier=brain_tier, devops_tier=devops_tier)
     elif task == "consolidate":
-        res = brain_upkeep.run_consolidate(target, mode=mode, tier=brain_tier)
+        res = brain_upkeep.run_consolidate(
+            target, mode=mode, tier=brain_tier, store=consolidate_store, edges=edges
+        )
     elif task == "evaluate":
         res = brain_upkeep.run_evaluate(target, mode=mode, tier=brain_tier)
     else:
-        res = brain_upkeep.run_daily(target, mode=mode, tier=brain_tier, devops_tier=devops_tier)
+        res = brain_upkeep.run_daily(
+            target,
+            mode=mode,
+            tier=brain_tier,
+            devops_tier=devops_tier,
+            consolidate_store=consolidate_store,
+            edges=edges,
+        )
 
     if fmt is TableJsonFormat.JSON:
         write_stdout(json.dumps(res.__dict__))
@@ -73,6 +88,19 @@ def _execute_brain_task(
         print_success(f"brain {res.task}: mode={res.mode} result={res.result}")
     if res.exit_code != 0:
         raise typer.Exit(code=res.exit_code)
+
+
+def _consolidate_inputs(
+    task: str, target: str, mode: RowMode
+) -> tuple[RoadmapStore | None, Edges | None]:
+    """The store and the edges of the consolidate step: built in mode `on`, None in the other
+    modes, and only for the tasks that judge a shortlist."""
+    if mode != "on" or task not in ("daily", "consolidate"):
+        return None, None
+    from devops_cli.roadmap.consolidate import edges_for
+    from devops_cli.roadmap.stores.store import get_roadmap_store
+
+    return get_roadmap_store(target), edges_for(target)
 
 
 @brain_app.command("daily", help=HELP.roadmap.brain_daily)

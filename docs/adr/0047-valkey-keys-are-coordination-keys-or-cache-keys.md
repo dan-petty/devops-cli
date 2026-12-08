@@ -89,3 +89,5 @@ The patterns ST1 to ST3, CL4 and BG1 of [the service patterns](../SERVICE_PATTER
 2026-12-03: Supersedes ADR 0021 together with ADR 0048 and ADR 0049, and amends ADR 0023 sections 3 and 4 (#5245).
 
 2026-12-04: Fact out of date: section Key classes, the stage plan record is gone, so no plan record is a cache key (#8332).
+
+2026-12-08: Fact out of date: section Derived insights, no brain task is due by `due_jobs`; `brain-daily` runs on its schedule at 02:30 UTC each day, and one run a day keeps the weekly spend bound (#6596).

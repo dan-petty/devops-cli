@@ -1,0 +1,29 @@
+# The pod of WorkflowTemplate roadmap-brain reads and writes valkey-roadmap, the store of the
+# shared state of the roadmap jobs (ADR 0047, #6596). `devops-default-perimeter-egress` admits
+# TCP 6379 to namespace llm only, so it gives the pod no path to the store in this namespace. The
+# rule names the pods of the store and TCP 6379, and nothing wider, so it is no wider than the
+# ingress rule of the store: valkey-ingress-roadmap admits the pod by its label
+# valkey-client: "true" (k8s/devops/valkey-roadmap/kustomization.yaml; docs/CLUSTER.md,
+# valkey-roadmap).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: roadmap-brain-egress
+  namespace: devops
+  labels:
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: devops-cli-job
+      app.kubernetes.io/component: roadmap-brain
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: valkey
+      ports:
+        - protocol: TCP
+          port: 6379

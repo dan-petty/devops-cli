@@ -955,6 +955,9 @@ DEFAULT_ROADMAP_CONSOLIDATE_COMMON_CITATION: int = 8
 # characters of the text of one item that the judge reads.
 DEFAULT_ROADMAP_CONSOLIDATE_JUDGED: int = 10
 DEFAULT_ROADMAP_CONSOLIDATE_TEXT_CHARS: int = 2000
+# The USD that one judge call costs: the model gateway sets the price, and no run cuts it. The daily
+# brain run spends at most `DEFAULT_ROADMAP_BRAIN_DAILY_CAP_USD` on these calls (#6596).
+DEFAULT_ROADMAP_CONSOLIDATE_CALL_COST_USD: float = 0.01
 # `devops review intake` (#2420): the longest title of a candidate made from a review finding.
 DEFAULT_REVIEW_INTAKE_TITLE_CHARS: int = 200
 # The minutes between two runs of a row are prime numbers (#2965): no two rows keep the same

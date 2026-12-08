@@ -598,6 +598,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "the text of one item that the judge of the consolidation job reads",
     ),
+    "DEFAULT_ROADMAP_CONSOLIDATE_CALL_COST_USD": (
+        "kept",
+        "the USD that one judge call costs; the model gateway sets the price (#6596)",
+    ),
     "DEFAULT_ROADMAP_CONSOLIDATE_COMMON_CITATION": (
         "other",
         "open items that may cite one path before the citation shows no shared cause",

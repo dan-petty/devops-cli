@@ -447,7 +447,7 @@ def consolidate_cmd(
     from devops_cli.config.settings import load_settings
     from devops_cli.core.repo import resolve_data_path
     from devops_cli.roadmap import consolidate as job
-    from devops_cli.roadmap.consolidate_judge import build_consolidate_models
+    from devops_cli.valkey.cache import roadmap_state_tier
 
     today = datetime.now(UTC).date()
     if dry_run or is_dry_run():
@@ -477,14 +477,15 @@ def consolidate_cmd(
             )
             print_info(template.format(group=declined.group, anchor=declined.anchor))
             return
-        judge, embedder = build_consolidate_models()
-        edges = job.Edges(
-            judge=judge,
-            embed=embedder.embed,
-            source=job.GitSource(Path.cwd(), target, ref),
-        )
+        edges = job.edges_for(target, ref)
         plan = job.run_consolidate(
-            store, edges, repo=target, directory=directory, today=today, limit=limit
+            store,
+            edges,
+            repo=target,
+            directory=directory,
+            today=today,
+            limit=limit,
+            tier=roadmap_state_tier(),
         )
     write_stdout(job.render_plan(plan) + "\n")
     print_info(texts.consolidate_written.format(path=job.plan_path(directory, plan.day)))

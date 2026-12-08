@@ -54,6 +54,7 @@ resources:
 - networkpolicy-research.yaml
 - networkpolicy-grade-check.yaml
 - networkpolicy-roadmap-usage-errors.yaml
+- networkpolicy-roadmap-brain.yaml
 - workflowtemplate-rag-ingest.yaml
 - cronworkflow-rag-ingest.yaml
 - workflowtemplate-infra-drift.yaml
