@@ -14,9 +14,10 @@ import pytest
 from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 
+from devops_cli.config.settings import RoadmapImplementConfig
 from devops_cli.core.process import build_subprocess_env
 from devops_cli.roadmap.failure import FailureClass
-from devops_cli.roadmap.phases.agent import AgentReport, AgentRequest, run_agent
+from devops_cli.roadmap.phases.agent import AgentReport, AgentRequest, environment, run_agent
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.git_calls import git, git_for_real
@@ -389,3 +390,31 @@ def test_a_usage_error_of_a_devops_command_in_the_shell_reaches_telemetry(
     assert otlp.points("devops_cli_usage_error_total") == [
         ({"kind": "unknown_command", "command_path": "ci", "caller": "agent"}, 1.0)
     ]
+
+
+def test_agent_environment_sets_uv_index_url_from_setting_across_repositories(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """When `roadmap.implement.python_index_url` is set, every repository gets `UV_INDEX_URL`."""
+    proxy_url = "https://packages.example.com/pypi/simple/"
+    repo_one = tmp_path / "repo-one"
+    repo_two = tmp_path / "repo-two"
+    home_one = tmp_path / "home-one"
+    home_two = tmp_path / "home-two"
+
+    monkeypatch.delenv("UV_INDEX_URL", raising=False)
+    monkeypatch.delenv("DEVOPS_CLI_ROADMAP_IMPLEMENT_PYTHON_INDEX_URL", raising=False)
+    assert "UV_INDEX_URL" not in environment(repo_one, home_one)
+
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_IMPLEMENT_PYTHON_INDEX_URL", proxy_url)
+    env_one = environment(repo_one, home_one)
+    env_two = environment(repo_two, home_two)
+
+    assert env_one["UV_INDEX_URL"] == proxy_url
+    assert env_two["UV_INDEX_URL"] == proxy_url
+
+
+def test_implement_python_index_url_rejects_non_http_scheme() -> None:
+    """`RoadmapImplementConfig.python_index_url` rejects non-HTTP(S) URLs."""
+    with pytest.raises(ValueError, match="http"):
+        RoadmapImplementConfig(python_index_url="file:///tmp/wheels")
