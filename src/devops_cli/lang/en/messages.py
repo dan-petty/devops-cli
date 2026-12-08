@@ -5159,6 +5159,7 @@ class RoadmapMessages:
     jev_compare_spent: str = (
         "Spent: {triage} triage call(s) and {jev} Jev call(s), and {github} GitHub request(s)."
     )
+    jev_compare_score_write_failed: str = "Cannot save Jev evaluation score to {path}: {reason}."
     # `devops roadmap eval grades` (#5165).
     grades_title: str = (
         "Job grades of the {window} window, {repo}, from the result lines in Loki at {url}. A "
@@ -5167,6 +5168,7 @@ class RoadmapMessages:
     )
     grades_all_repos: str = "all repositories"
     grades_none: str = "-"
+    grades_none_word: str = "none"
     grades_column_job: str = "Workflow"
     grades_column_repo: str = "Repository"
     grades_column_attempts: str = "n"

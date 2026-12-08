@@ -28,6 +28,8 @@ from devops_cli.roadmap.workflow_labels import WORKFLOW_TYPE_LABELS
 from tests.support.roadmap_intake import LABELS_YML, FakeModel
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from tests.support.fakes.jev import JevFake
 
 LABEL_CASES = load_label_cases()
@@ -181,3 +183,39 @@ def test_a_least_confidence_of_zero_takes_every_answer_of_jev(jev: JevFake) -> N
     score = evaluate_labels(LABEL_CASES[:2], model, LABELS_YML)
 
     assert score.failed == ()
+
+
+def test_mean_jev_score_averages_duplicate_and_label_ratios() -> None:
+    from devops_cli.roadmap.jev_eval import mean_jev_score
+
+    assert abs(mean_jev_score(1.0, 0.5) - 0.75) < 1e-9
+
+
+def test_jev_eval_score_and_jsonl_store_keep_all_runs(tmp_path: Path, jev: JevFake) -> None:
+    from devops_cli.config.constants import CONST_AI_JEV_MODEL
+    from devops_cli.roadmap.jev_eval import (
+        JevEvalScoreRecord,
+        append_jev_eval_score,
+        jev_eval_score,
+        read_last_jev_eval_score,
+    )
+
+    store_path = tmp_path / "roadmap" / "jev_eval_scores.jsonl"
+    assert read_last_jev_eval_score(path=store_path) is None
+
+    scores = _scores(triage_false=0, jev_false=0, jev=jev)
+    computed = jev_eval_score(scores[1])
+    assert 0.0 <= computed <= 1.0
+
+    first = JevEvalScoreRecord(
+        date="2026-12-08T01:00:00+00:00", model=CONST_AI_JEV_MODEL, score=0.42
+    )
+    second = JevEvalScoreRecord(
+        date="2026-12-08T02:00:00+00:00", model=CONST_AI_JEV_MODEL, score=computed
+    )
+    append_jev_eval_score(first, path=store_path)
+    append_jev_eval_score(second, path=store_path)
+
+    lines = store_path.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 2
+    assert read_last_jev_eval_score(path=store_path) == second

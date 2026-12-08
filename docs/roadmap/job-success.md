@@ -79,7 +79,7 @@ The selector reads the containers of the units that write the lines: the Service
 
 ## The job grades
 
-Each roadmap workflow gets a job grade from its result lines: `100`, `90`, `80`, `70`, `60`, `<60` or `too few`. Each grade has one action. A job grade is not the band of a decision point (ADR 0020). `devops roadmap eval grades` prints the grade of each workflow and repository, and `--format json` gives the same report to an agent. The report gives `p`, its interval and the efficiency of each job as [the guideline](../guidelines/agentic-jobs.md#the-grade) says.
+Each roadmap workflow gets a job grade from its result lines: `100`, `90`, `80`, `70`, `60`, `<60` or `too few`. Each grade has one action. A job grade is not the band of a decision point (ADR 0020). `devops roadmap eval grades` prints the grade of each workflow and repository, and `--format json` gives the same report to an agent. The report gives `p`, its interval and the efficiency of each job as [the guideline](../guidelines/agentic-jobs.md#the-grade) says. The `Score` column beside `Grade` shows the last Jev comparison score from `.data/roadmap/jev_eval_scores.jsonl` in the `jev` row (`none` when no score is stored).
 
 `src/devops_cli/roadmap/job_grade.py` holds the grade table, and `devops docs generate` writes it here:
 

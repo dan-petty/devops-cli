@@ -402,3 +402,43 @@ def test_eval_grades_by_effort_cli_and_dry_run(
         ("high", 1),
         ("none", 1),
     ]
+
+
+def test_jev_row_shows_none_or_last_stored_eval_score(
+    cli: Cli, config: Callable[..., Path], web: WebFake
+) -> None:
+    """`jev` row shows `none` when empty, stored score (2 decimals), and last score when >1 (#6397)."""
+    from devops_cli.config.constants import CONST_AI_JEV_MODEL
+    from devops_cli.roadmap.jev_eval import (
+        JevEvalScoreRecord,
+        append_jev_eval_score,
+        jev_eval_scores_path,
+    )
+
+    config(loki={"url": LOKI_URL})
+    serve_grade_replies(web)
+
+    empty_res = cli("roadmap", "eval", "grades")
+    assert empty_res.exit_code == 0, empty_res.output
+    empty_jev = next(line for line in empty_res.output.splitlines() if line.startswith("jev "))
+    assert " none " in f" {empty_jev} "
+
+    store = jev_eval_scores_path()
+    append_jev_eval_score(
+        JevEvalScoreRecord(date="2026-12-08T01:00:00+00:00", model=CONST_AI_JEV_MODEL, score=0.75),
+        path=store,
+    )
+    one_res = cli("roadmap", "eval", "grades")
+    assert one_res.exit_code == 0, one_res.output
+    one_jev = next(line for line in one_res.output.splitlines() if line.startswith("jev "))
+    assert "0.75" in one_jev
+
+    append_jev_eval_score(
+        JevEvalScoreRecord(date="2026-12-08T02:00:00+00:00", model=CONST_AI_JEV_MODEL, score=0.834),
+        path=store,
+    )
+    two_res = cli("roadmap", "eval", "grades")
+    assert two_res.exit_code == 0, two_res.output
+    two_jev = next(line for line in two_res.output.splitlines() if line.startswith("jev "))
+    assert "0.83" in two_jev
+    assert "0.75" not in two_jev

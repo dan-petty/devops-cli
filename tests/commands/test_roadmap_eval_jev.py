@@ -14,6 +14,7 @@ from tests.support.roadmap_intake import REPO, Roadmap
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
     from typing import Any
 
     from tests.support.fakes.model import ModelFake
@@ -98,3 +99,84 @@ def test_from_shadow_with_dry_run_opens_no_store(cli: Callable[..., Any]) -> Non
     result = cli("roadmap", "eval", "jev", "--from-shadow", "--dry-run", "--repo", REPO)
 
     assert (result.exit_code, "no request was made" in " ".join(result.output.split())) == (0, True)
+
+
+def _patch_small_eval(monkeypatch: Any) -> None:
+    from devops_cli.roadmap import duplicate_eval, jev_eval
+
+    monkeypatch.setattr(duplicate_eval, "load_cases", lambda: load_cases()[:1])
+    monkeypatch.setattr(jev_eval, "load_label_cases", lambda: load_label_cases()[:1])
+
+
+def test_completed_comparison_writes_score_record_and_preserves_history(
+    cli: Callable[..., Any],
+    model_fake: ModelFake,
+    jev: Any,
+    keyring_store: Any,
+    monkeypatch: Any,
+    config: Callable[..., Path],
+) -> None:
+    """Each completed `eval jev` run appends a record under `.data/` while keeping earlier runs."""
+    from devops_cli.config.constants import CONST_AI_JEV_MODEL
+    from devops_cli.roadmap.jev_eval import JevEvalScoreRecord, jev_eval_scores_path
+
+    _ = (keyring_store, model_fake)
+    jev.over_loopback()
+    config(ai={"gateway_url": jev.url, "allow_private_network": True})
+    _patch_small_eval(monkeypatch)
+
+    first = cli("roadmap", "eval", "jev")
+    assert first.exit_code == 0, first.output
+    second = cli("roadmap", "eval", "jev")
+    assert second.exit_code == 0, second.output
+
+    store = jev_eval_scores_path()
+    lines = [line for line in store.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert len(lines) == 2
+    for line in lines:
+        rec = JevEvalScoreRecord.model_validate_json(line)
+        assert rec.model == CONST_AI_JEV_MODEL
+        assert 0.0 <= rec.score <= 1.0
+        assert "T" in rec.date
+
+
+def test_dry_run_and_from_shadow_write_no_score_record(
+    cli: Callable[..., Any], monkeypatch: Any
+) -> None:
+    """Neither `--dry-run` nor `--from-shadow` appends a Jev score record."""
+    from devops_cli.roadmap.jev_eval import jev_eval_scores_path
+
+    _ = monkeypatch
+    install_roadmap_store(lambda repo, **_: Roadmap().store)
+
+    dry = cli("roadmap", "eval", "jev", "--dry-run")
+    shadow = cli("roadmap", "eval", "jev", "--from-shadow", "--repo", REPO)
+    assert (dry.exit_code, shadow.exit_code) == (0, 0)
+    assert not jev_eval_scores_path().exists()
+
+
+def test_failed_score_write_prints_comparison_error_and_exits_1(
+    cli: Callable[..., Any],
+    model_fake: ModelFake,
+    jev: Any,
+    keyring_store: Any,
+    monkeypatch: Any,
+    config: Callable[..., Path],
+) -> None:
+    """When appending the score record raises `OSError`, comparison prints, error prints, exit is 1."""
+    from devops_cli.roadmap import jev_eval
+
+    _ = (keyring_store, model_fake)
+    jev.over_loopback()
+    config(ai={"gateway_url": jev.url, "allow_private_network": True})
+    _patch_small_eval(monkeypatch)
+
+    def _fail_write(*_args: Any, **_kwargs: Any) -> Any:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(jev_eval, "append_jev_eval_score", _fail_write)
+
+    res = cli("roadmap", "eval", "jev")
+    assert res.exit_code == 1
+    assert "Jev" in res.output
+    assert "disk full" in res.output
