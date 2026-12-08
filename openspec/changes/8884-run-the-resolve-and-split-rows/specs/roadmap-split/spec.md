@@ -3,11 +3,19 @@
 ## ADDED Requirements
 
 ### Requirement: Split fans out over the repositories of the Service
-When `--repo` is absent, `devops roadmap split` SHALL run for each repository of `service.repos` and SHALL take at most `--limit` items over all repositories. When `service.repos` is empty, the command SHALL exit 0 with a message and SHALL send no request.
+When `--repo` and `--item` are absent, `devops roadmap split` SHALL run for each repository of `service.repos` and SHALL take at most `--limit` items over all repositories, and at most 2 items when `--limit` is absent. `--item` SHALL name an item of one repository: the repository of `--repo`, else the origin of the working folder. When `service.repos` is empty, the command SHALL exit 0 with a message and SHALL send no request.
 
 #### Scenario: Two repositories with a fake store
 - **WHEN** `devops roadmap split --plan --limit 2` runs with no `--repo`, in a folder that is not a git checkout, with two repositories in `service.repos` and a fake store
 - **THEN** the run reads both repositories, takes at most 2 items in total, and prints the plan of each repository under its own heading
+
+#### Scenario: No limit bounds the whole run
+- **WHEN** `devops roadmap split --plan` runs with no `--limit` and two repositories of `service.repos` that each hold 2 due items
+- **THEN** the run takes 2 items in total
+
+#### Scenario: An item number names one repository
+- **WHEN** `devops roadmap split --plan --item 3` runs with no `--repo`, in a checkout whose origin is one repository of `service.repos`, with two repositories in `service.repos`
+- **THEN** the run reads that repository only
 
 #### Scenario: An empty repository list
 - **WHEN** `devops roadmap split --plan` runs with an empty `service.repos` and a fake HTTP client

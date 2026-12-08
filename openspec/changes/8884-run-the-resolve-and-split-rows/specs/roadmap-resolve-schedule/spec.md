@@ -25,6 +25,13 @@ The main container of `WorkflowTemplate/roadmap-resolve` SHALL set `DEVOPS_CLI_R
 
 ## MODIFIED Requirements
 
+### Requirement: Resolve template bounds, synchronizes, and retries
+The `roadmap-resolve` WorkflowTemplate SHALL set `spec.activeDeadlineSeconds: 3600`, declare mutex `resolve` and semaphore `roadmap-limits/steward` (with `ConfigMap roadmap-limits` holding `steward: "1"` in the render), set `retryStrategy` with `limit: "3"` and `asInt(lastRetry.exitCode) == 75`, and pass args `roadmap`, `resolve`, `--plan` and no `--limit`, because the limit is `roadmap.resolve.limit` (#8885).
+
+#### Scenario: Template synchronization and retry validate
+- **WHEN** `kubectl kustomize k8s/devops` and `argo lint --offline k8s/devops/workflowtemplate-roadmap-resolve.yaml` run
+- **THEN** the render holds ConfigMap `roadmap-limits` (`steward: "1"`), the synchronization rules, retryStrategy, and plan-mode args with no `--limit`
+
 ### Requirement: Resolve objects follow ADR 0022 and hold no App token
 Both `roadmap-resolve` objects and `spec.podMetadata.labels` SHALL carry the four ADR 0022 labels, and the WorkflowTemplate SHALL set `automountServiceAccountToken: false`, `executor.serviceAccountName: argo-executor`, and zero references to the GitHub App secret key in its main container.
 

@@ -12,11 +12,15 @@ The CLI SHALL provide `devops roadmap resolve` supporting `--item`, `--limit`, `
 ## ADDED Requirements
 
 ### Requirement: Resolve fans out over the repositories of the Service
-When `--repo` is absent, `devops roadmap resolve` SHALL run for each repository of `service.repos` and SHALL take at most `--limit` items over all repositories. When `service.repos` is empty, the command SHALL exit 0 with a message and SHALL send no request.
+When `--repo`, `--source` and `--item` are all absent, `devops roadmap resolve` SHALL run for each repository of `service.repos` and SHALL take at most `--limit` items over all repositories, with `roadmap.resolve.limit` in place of an absent `--limit`. When `service.repos` is empty, the command SHALL exit 0 with a message and SHALL send no request. `--item` SHALL name an item of one repository: the repository of `--repo`, else the origin of the working folder.
 
 #### Scenario: Two repositories with a fake store and a fake clone
 - **WHEN** `devops roadmap resolve --plan --limit 2` runs with no `--repo` and no `--source`, in a folder that is not a git checkout, with two repositories in `service.repos`, a fake store and a fake clone
 - **THEN** the run reads both repositories, takes at most 2 items in total, and prints the plan of each repository under its own heading
+
+#### Scenario: An item number names one repository
+- **WHEN** `devops roadmap resolve --plan --item 3` runs with no `--repo`, in a checkout whose origin is one repository of `service.repos`, with two repositories in `service.repos`
+- **THEN** the run reads that repository only
 
 #### Scenario: An empty repository list
 - **WHEN** `devops roadmap resolve --plan` runs with an empty `service.repos` and a fake HTTP client
@@ -28,6 +32,10 @@ When `--source` is absent, `devops roadmap resolve` SHALL clone each repository 
 #### Scenario: One of two repositories has an eligible item
 - **WHEN** `devops roadmap resolve --plan` runs with two repositories in `service.repos`, one eligible item and a fake clone
 - **THEN** the fake clone records one call with `--depth 1` for the repository that has the eligible item, the run reads the sources of that clone, and it clones no repository that holds no eligible item
+
+#### Scenario: A clone leaves no folder
+- **WHEN** a run that cloned a repository ends
+- **THEN** the folder of the clone no longer exists
 
 #### Scenario: An explicit source
 - **WHEN** `devops roadmap resolve --plan --source <checkout>` runs with a fake clone

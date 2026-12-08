@@ -2,13 +2,13 @@
 
 ## 1. Resolve reads each repository of the Service and clones its sources
 
-- [ ] 1.1 Write the failing tests in `tests/roadmap/test_roadmap_resolve.py`, beside `test_resolve_plan_mode_writes_nothing` at line 141: a run of `devops roadmap resolve --plan --limit 2` with no `--repo` and no `--source` from a folder that is not a checkout (`monkeypatch.chdir(tmp_path)`) with `DEVOPS_CLI_SERVICE_REPOS='["acme/one", "acme/two"]'` and the `roadmap_store` and `git_fake` fixtures, which asserts `roadmap_store_repos == ["acme/one", "acme/two"]` and at most 2 planned items over both; the same run with an eligible item in one repository only, which asserts one `git clone` call in `git_fake.calls` holding `--depth 1` and the repository that holds the item; the same run with `--source <checkout>` and a fake `clone_repo`, which asserts no clone; and a run with `DEVOPS_CLI_SERVICE_REPOS='[]'` and the `github_api` fixture, which asserts exit 0, the message, `roadmap_store_repos == []`, `git_fake.calls == []` and no request in `github_api.calls`.
+- [ ] 1.1 Write the failing tests in `tests/roadmap/test_roadmap_resolve.py`, beside `test_resolve_plan_mode_writes_nothing` at line 174: a run of `devops roadmap resolve --plan --limit 2` with no `--repo` and no `--source` from a folder that is not a checkout (`monkeypatch.chdir(tmp_path)`) with `DEVOPS_CLI_SERVICE_REPOS='["acme/one", "acme/two"]'` and the `roadmap_store` and `git_fake` fixtures, which asserts `roadmap_store_repos == ["acme/one", "acme/two"]` and at most 2 planned items over both; the same run with an eligible item in one repository only, which asserts one `git clone` call in `git_fake.calls` holding `--depth 1` and the repository that holds the item; the same run with `--source <checkout>` and a fake `clone_repo`, which asserts no clone; a run with `--item 3` and no `--repo` from a checkout whose origin is `acme/one` and two repositories in `DEVOPS_CLI_SERVICE_REPOS`, which asserts that the run reads `acme/one` only; the same clone run, which asserts that the clone folder is gone after the run; a run with no `--limit` and `roadmap.resolve.limit` set to 1, which asserts one item over both repositories; and a run with `DEVOPS_CLI_SERVICE_REPOS='[]'` and the `github_api` fixture, which asserts exit 0, the message, `roadmap_store_repos == []`, `git_fake.calls == []` and no request in `github_api.calls`.
   Verification: `$ uv run pytest -n 4 tests/roadmap/test_roadmap_resolve.py -k "repos or clone or source or empty"`
 
-- [ ] 1.2 Add `folder: Path | None = None` to `_target` and the helper `_row_targets(repo, source=None)` in `src/devops_cli/commands/roadmap_shared.py`, as decision 1 of design.md writes them.
+- [ ] 1.2 Add `folder: Path | None = None` to `_target` and the helper `_row_targets(repo, source=None, item=None)` in `src/devops_cli/commands/roadmap_shared.py`, as decision 1 of design.md writes them.
   Verification: `$ uv run pytest -n 4 tests/commands/test_roadmap_split.py -k shared`
 
-- [ ] 1.3 Fan out `resolve_cmd` over the targets, add `_shallow_clone(target)` to `src/devops_cli/commands/roadmap_jobs.py`, make `--source` a `Path | None = None`, and write the four messages in `src/devops_cli/lang/en/messages.py` and the `resolve_source` help in `src/devops_cli/lang/en/help.py`, as decisions 2 and 5 of design.md write them.
+- [ ] 1.3 Fan out `resolve_cmd` over the targets, add the context manager `_checkout_of(target, source)` to `src/devops_cli/commands/roadmap_jobs.py`, keep the default limit of `roadmap.resolve.limit`, make `--source` a `Path | None = None`, and write the four messages in `src/devops_cli/lang/en/messages.py` and the `resolve_source` help in `src/devops_cli/lang/en/help.py`, as decisions 2 and 5 of design.md write them.
   Verification: `$ uv run pytest -n 4 tests/roadmap/test_roadmap_resolve.py -k "repos or clone or source or empty"`
 
 - [ ] 1.4 Make `run_resolve` take `candidates` in place of `repo`, `item_number` and `limit` in `src/devops_cli/roadmap/resolve.py`, and pass `candidates=select_resolve_candidates(...)` at the 13 call sites in `tests/roadmap/test_roadmap_resolve.py` (3) and `tests/roadmap/test_roadmap_resolve_answer.py` (10), as decision 3 of design.md writes it.
@@ -19,10 +19,10 @@
 
 ## 2. Split reads each repository of the Service
 
-- [ ] 2.1 Write the failing tests in `tests/roadmap/split/test_roadmap_split.py`: a run of `devops roadmap split --plan --limit 2` with no `--repo` from a folder that is not a checkout with two repositories in `DEVOPS_CLI_SERVICE_REPOS` and the `roadmap_store` fixture, which asserts `roadmap_store_repos` holds both repositories and the run takes at most 2 items; and a run with `DEVOPS_CLI_SERVICE_REPOS='[]'`, which asserts exit 0, the message, no store opened and no request in `github_api.calls`.
+- [ ] 2.1 Write the failing tests in `tests/roadmap/split/test_roadmap_split.py`: a run of `devops roadmap split --plan --limit 2` with no `--repo` from a folder that is not a checkout with two repositories in `DEVOPS_CLI_SERVICE_REPOS` and the `roadmap_store` fixture, which asserts `roadmap_store_repos` holds both repositories and the run takes at most 2 items; the same run with no `--limit` and 2 due items in each repository, which asserts that the run takes 2 items over both and not 4; a run with `--item 3` and no `--repo` from a checkout whose origin is `acme/one`, which asserts that only `acme/one` is read; and a run with `DEVOPS_CLI_SERVICE_REPOS='[]'`, which asserts exit 0, the message, no store opened and no request in `github_api.calls`.
   Verification: `$ uv run pytest -n 4 tests/roadmap/split/test_roadmap_split.py -k "repos or empty"`
 
-- [ ] 2.2 Fan out `split_cmd` over `_row_targets(repo)` with one budget of `--limit` items over all repositories, and write `split_no_repos` and `split_repo_heading` in `src/devops_cli/lang/en/messages.py`, as decision 4 of design.md writes them.
+- [ ] 2.2 Fan out `split_cmd` over `_row_targets(repo, item=item)` with one budget of `--limit` items over all repositories (`MAX_ITEMS_PER_RUN`, made public in `src/devops_cli/roadmap/split/split.py`, when `--limit` is absent), and write `split_no_repos` and `split_repo_heading` in `src/devops_cli/lang/en/messages.py`, as decision 4 of design.md writes them.
   Verification: `$ uv run pytest -n 4 tests/roadmap/split/test_roadmap_split.py`
 
 - [ ] 2.3 Regenerate the generated documentation for the changed messages.
@@ -36,7 +36,7 @@
 - [ ] 3.2 Remove the `repos` field from `RoadmapResolveConfig`, add the `github_token_file` field after `limit`, and remove the `resolve["repos"]` write from `src/devops_cli/k8s/configmap.py:153-157`, as decisions 7 and 8 of design.md write them.
   Verification: `$ uv run pytest -n 4 tests/config/test_roadmap_resolve_settings.py tests/k8s/test_k8s_configmap.py`
 
-- [ ] 3.3 Remove `repos: []` under `roadmap.resolve` from `k8s/devops/configmap.yaml:273` and `k8s/devops/configmap-sandbox.yaml:271`, with their comments, and move the variable entry in `tests/security/test_config_declarations.py:401` from `DEVOPS_CLI_ROADMAP_RESOLVE_REPOS` to `DEVOPS_CLI_ROADMAP_RESOLVE_GITHUB_TOKEN_FILE`.
+- [ ] 3.3 Remove `repos: []` under `roadmap.resolve` from `k8s/devops/configmap.yaml:278` and `k8s/devops/configmap-sandbox.yaml:276`, and move the variable entry in `tests/security/test_config_declarations.py:401` from `DEVOPS_CLI_ROADMAP_RESOLVE_REPOS` to `DEVOPS_CLI_ROADMAP_RESOLVE_GITHUB_TOKEN_FILE`.
   Verification: `$ uv run python -c "import yaml, sys; paths=('k8s/devops/configmap.yaml','k8s/devops/configmap-sandbox.yaml'); c=[yaml.safe_load(yaml.safe_load(open(p))['data']['devops-cli.yaml'])['roadmap']['resolve'] for p in paths]; print([(x['mode'], x['limit'], 'repos' in x) for x in c]); sys.exit(0 if all(x['mode']=='plan' and x['limit']==5 and 'repos' not in x for x in c) else 1)"`
 
 - [ ] 3.4 Regenerate the generated documentation for the changed settings.
@@ -52,10 +52,10 @@
 
 ## 5. The Service App choice mints the read-only token
 
-- [ ] 5.1 Write the failing tests in `tests/commands/test_gh_app_token.py`: `devops gh app-token --app service --write <path> --dry-run` with `service.github_app` set, which asserts exit 0, a body holding only the permissions of `CONST_GITHUB_APP_READ_TOKEN_PERMISSIONS`, no request in `github_api.calls` and no `<path>`; and the same command without `--dry-run` with a GitHub answer, which asserts one request with that body and the token written with mode 0600.
+- [ ] 5.1 Write the failing tests in `tests/commands/test_gh_app_token.py`: `devops gh app-token --app service --write <path> --dry-run` with `service.github_app` set, which asserts exit 0, a body holding only the permissions of `CONST_GITHUB_APP_READ_TOKEN_PERMISSIONS`, no request in `github_api.calls` and no `<path>`; and the same command without `--dry-run` with a GitHub answer, which asserts one request with that body and the token written with mode 0600; the same command with `service.github_app.drift_check` true, which asserts that the body still names only the read permissions; and the same command with two owners in `service.github_app.installation_ids`, which asserts the `github_app_owner_ambiguous` error and no request.
   Verification: `$ uv run pytest -n 4 tests/commands/test_gh_app_token.py -k "service"`
 
-- [ ] 5.2 Add `SERVICE` to `TokenApp`, add `_service_app`, and make `app_token_plan` read the permissions and the key source of the App, as decision 6 of design.md writes them; update the `app_token` help in `src/devops_cli/lang/en/help.py`.
+- [ ] 5.2 Add `SERVICE` to `TokenApp`, add `_service_app` on `configured_app`, and make `app_token_plan` read the permissions and the key source of the App, as decision 6 of design.md writes them; update the `app_token` help in `src/devops_cli/lang/en/help.py`.
   Verification: `$ uv run pytest -n 4 tests/commands/test_gh_app_token.py`
 
 - [ ] 5.3 Regenerate the generated documentation for the changed option and help.
@@ -87,7 +87,7 @@
 
 ## 9. The documents name the resolve pod and the rows that call a model
 
-- [ ] 9.1 Change `docs/CLUSTER.md:58` to name the rows that call a model as `refine` and `alternatives`, and `docs/CLUSTER.md:313` to name the init container that holds the App key and the read-only token file that the main container reads, as decision 12 of design.md writes them.
+- [ ] 9.1 Change `docs/CLUSTER.md:60` to name the rows that call a model as `refine` and `alternatives`, and `docs/CLUSTER.md:322` to drop the stale `--limit 5` and to name the init container that holds the App key and the read-only token file that the main container reads, as decision 12 of design.md writes them.
   Verification: `$ uv run pre-commit run rumdl-check --files docs/CLUSTER.md`
 
 ## 10. The whole change passes the checks of the repository
