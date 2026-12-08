@@ -22,7 +22,7 @@ Three documents are out of date: `docs/roadmap/jobs.md:15` and ADR 0047 (`docs/a
 4. The run record of the consolidate step holds the count of shortlists with no judge result, in a new field `unjudged`.
 5. `devops roadmap brain daily` and `devops roadmap brain consolidate` build the roadmap store and the edges of the job when the mode is `on`, so the step has its shortlists and its judge. `--confirm` permits the mode of the setting `roadmap.brain.mode`, as `devops roadmap step review` does (`src/devops_cli/commands/roadmap_step_review.py:84`), and with no `--confirm` the mode stays `plan`.
 6. The WorkflowTemplate `roadmap-brain` gives `--confirm`, the pod label `valkey-client: "true"`, `DEVOPS_CLI_VALKEY_PASSWORD` of the cache tier, `DEVOPS_CLI_ROADMAP_STATE_PASSWORD` from key `brain` of Secret `valkey-roadmap-auth` (the ACL user `brain` writes `~roadmap:v1:brain-*`, `src/devops_cli/k8s/cluster_secrets.py:89-91`) and the GitHub App key of the Service pod. A new egress policy gives the pod a path to `valkey-roadmap` on TCP 6379, which the default perimeter of namespace `devops` does not.
-7. `docs/roadmap/jobs.md:15` names only the schedule of `brain-daily`, `docs/roadmap/consolidate.md` names the daily step and the store of the judge results, `docs/CLUSTER.md:346` names both client pods and both egress policies, and ADR 0047 gets a dated `Fact out of date` line for its `due_jobs` sentence.
+7. `docs/roadmap/jobs.md:15` names only the schedule of `brain-daily`, `docs/roadmap/consolidate.md` names the daily step and the store of the judge results, `docs/CLUSTER.md:340`, `:345` and `:346` and the comment above `roadmap.state` in `k8s/devops/configmap.yaml` name both client pods (and `:346` both egress policies), and ADR 0047 gets a dated `Fact out of date` line for its `due_jobs` sentence.
 
 Rejected: a due rule in `due_jobs` that starts a second consolidate run in one day, because it breaks the weekly bound of ADR 0023. Rejected: a second shortlist builder or judge in `brain_upkeep.py`, because then one rule lives in two places. Rejected: local plan files in the pod, because the pod loses them after each run. Rejected: `--confirm` with no check of the setting, because then the setting has no effect and the switch after the cluster drill has no configuration gate.
 
@@ -39,7 +39,7 @@ None.
 
 ## Impact
 
-- `src/devops_cli/roadmap/brain_upkeep.py`: `run_consolidate` delegates to the job, `run_daily` passes the store and the edges, and the shortlist loop and its two parameters leave.
+- `src/devops_cli/roadmap/brain_upkeep.py`: `run_consolidate` delegates to the job, `run_daily` gains `consolidate_store` and `edges` and passes them to the step, and the shortlist loop and its two parameters leave.
 - `src/devops_cli/roadmap/consolidate.py`: the judgement store of `valkey-roadmap` with its TTL, the USD cap of a run, and the two new plan fields.
 - `src/devops_cli/roadmap/brain_audit.py`: the `unjudged` field of the run record.
 - `src/devops_cli/commands/roadmap_brain.py`: the mode gate on `roadmap.brain.mode`, and the store and the edges of the two tasks that judge.
@@ -47,6 +47,7 @@ None.
 - `src/devops_cli/config/defaults.py`: the price of one judge call, read by both the job and the step.
 - `k8s/devops/workflowtemplate-roadmap-brain.yaml`: `--confirm`, the client label, and the three Secret keys.
 - `k8s/devops/networkpolicy-roadmap-brain.yaml` (new) and `k8s/devops/kustomization.yaml`: the egress of the pod to `valkey-roadmap`.
+- `k8s/devops/configmap.yaml`: the comment above `roadmap.state` names the second client pod. No setting changes.
 - `docs/roadmap/jobs.md`, `docs/roadmap/consolidate.md`, `docs/CLUSTER.md` and ADR 0047: the schedule, the daily step, the judge-result store, the client pods and the stale `due_jobs` sentence.
 - `tests/commands/test_roadmap_brain.py`, `tests/roadmap/test_roadmap_brain_daily.py`, `tests/roadmap/test_roadmap_consolidate.py` and `tests/roadmap/test_roadmap_limit_classes.py`: the daily step, the judgement store, the cap, the mode gate, and the price of one call.
 
@@ -65,7 +66,7 @@ Each premise of the issue holds in the tree of this plan:
 - The pod labels of the template (`:32-38`, `:48-54`) hold no `valkey-client`, the env of the main container (`:69-88`) holds no `DEVOPS_CLI_VALKEY_PASSWORD`, no `DEVOPS_CLI_ROADMAP_STATE_PASSWORD` and no GitHub App key, and the Service pod holds all three (`k8s/devops/roadmap-service/deployment.yaml:35`, `:105-109`, `:122-126`, `:132-140`).
 - The default perimeter `devops-default-perimeter-egress` (`k8s/devops/networkpolicy.yaml`) selects the brain pod, because its `app.kubernetes.io/name` is `devops-cli-job`, and it admits port 6379 to namespace `llm` only, so it gives no path to the pod of `valkey-roadmap` in namespace `devops`. The egress rule of item 6 is therefore needed, and `roadmap-service-egress` is its form.
 - `roadmap.brain.mode` defaults to `plan` (`src/devops_cli/config/defaults.py:1189`) and `k8s/devops/configmap.yaml` sets no `roadmap.brain.mode`, so a run after this change still starts in `plan` until a pull request sets the key.
-- `roadmap_state_tier()` fails soft: it returns None with no `roadmap.state.url`, and a read of a tier whose breaker is open is a miss (`src/devops_cli/valkey/cache.py:401-412`). `ValkeyCacheTier.set` takes `ex` in seconds (`cache.py:148`), and `CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS` is 3,888,000 s (`src/devops_cli/config/constants.py:2995`).
+- `roadmap_state_tier()` fails soft: it returns None with no `roadmap.state.url`, and a read of a tier whose breaker is open is a miss (`src/devops_cli/valkey/cache.py:401-412`). `ValkeyCacheTier.set` takes `ex` in seconds (`cache.py:148`), and `CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS` is 3,888,000 s (`src/devops_cli/config/constants.py:2996`).
 - The ACL user `brain` writes `~roadmap:v1:brain-*` (`src/devops_cli/k8s/cluster_secrets.py:89-91`), so the key `roadmap:v1:brain-judged:<repo>:<digest>` is inside its pattern, and `brain_repair` deletes only the kinds `brain-orphan`, `brain-old`, a `brain-proposal` in a final state and a `brain-insight` in a final state (`brain_upkeep.py:232-259`), so a `brain-judged` key survives a repair.
 - `DEFAULT_ROADMAP_CONSOLIDATE_JUDGED` is 10 (`src/devops_cli/config/defaults.py:956`), and ADR 0047 rule 5 asks a TTL for each key (`docs/adr/0047-valkey-keys-are-coordination-keys-or-cache-keys.md:55`).
 - The `roadmap-brain` template passes the admission policy, which requires `activeDeadlineSeconds`, `podGC` and `ttlStrategy` only (`k8s/devops/admissionpolicy-workflowtemplate.yaml`), so an env entry and a label pass it.
@@ -77,7 +78,7 @@ The alternatives check of 2026-12-08 in the body of #6596 records the verdict `n
 
 Cost to build: about 40,000 tokens and about 3 hours elapsed. Cost to keep: the step is one delegation and one key of the store, so the upkeep is the review of a change of the consolidate job's signature and of the template.
 
-Internal code that the change deletes: `_judge_unjudged_shortlists` and its `shortlists` and `judge_fn` parameters (`src/devops_cli/roadmap/brain_upkeep.py:481-513`, `:544-546`), and the `unjudged` list of the wrapper (`:589`). Five tests of `tests/roadmap/test_roadmap_brain_daily.py` pass a shortlist mapping and a judge (`test_hard_daily_usd_ceiling_refused_above_default_and_stops_at_ceiling`, `test_consolidate_rules_bounds_judge_and_no_due_marks`, `test_decision_points_merge_and_quality_registered_and_run_in_shadow`, `test_crash_recovery_sigterm_exit_0_valkey_refused_exit_75_audit_and_metrics`, `test_consolidate_and_evaluate_modes_and_bounds`); the change rewrites them to the new seams and deletes only their shortlist cases.
+Internal code that the change deletes: `_judge_unjudged_shortlists` and its `shortlists` and `judge_fn` parameters (`src/devops_cli/roadmap/brain_upkeep.py:481-513`, `:544-546`), and the `unjudged` list of the wrapper (`:589`). Four tests of `tests/roadmap/test_roadmap_brain_daily.py` call the step with its parameters of today. Two pass a shortlist mapping and a judge (`test_hard_daily_usd_ceiling_refused_above_default_and_stops_at_ceiling` at `:152`, `test_consolidate_rules_bounds_judge_and_no_due_marks` at `:482`). Two call the step with no store and no edges (`test_crash_recovery_sigterm_exit_0_valkey_refused_exit_75_audit_and_metrics` at `:630`, `test_consolidate_and_evaluate_modes_and_bounds` at `:771`), so they must name `store` and `edges`. The change rewrites the four tests to the new seams and deletes only their shortlist cases.
 
 ## Workflow
 
