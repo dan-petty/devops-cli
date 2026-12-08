@@ -4171,15 +4171,17 @@ def test_request_with_five_adrs_and_500_token_cap_keeps_full_and_index(
 
     item = Item(number=1, title="feat: add scanner", url="https://example.com/1", body="Body.")
     options = "\n".join(f"- **Tool {idx}**: rejected, for reason {idx}." for idx in range(12))
-    adrs = tuple(Adr(number=n, title=f"Decision {n}", options=options) for n in range(5, 0, -1))
+    adrs = tuple(
+        Adr(number=n, title=f"Decision {n}", options=options) for n in range(9005, 9000, -1)
+    )
 
     with caplog.at_level(logging.WARNING, logger="devops_cli.roadmap.adr"):
         raw = alternatives.alternatives_request(item, [], adrs, max_adr_tokens=500)
 
     decisions = json.loads(raw)["decisions"]
     assert count_tokens(decisions) <= 500
-    assert decisions.startswith("ADR 0005: Decision 5\n")
-    assert "ADR 0001: Decision 1" in decisions.splitlines()
+    assert decisions.startswith("ADR 9005: Decision 9005\n")
+    assert "ADR 9001: Decision 9001" in decisions.splitlines()
     assert [r for r in caplog.records if r.name == "devops_cli.roadmap.adr"] == []
 
 
@@ -4191,23 +4193,23 @@ def test_read_adr_returns_full_entry_for_in_force_and_error_for_superseded(
 
     _adr(
         store,
-        1,
+        9001,
         "Old choice",
         "## Considered Options\n\n- **scanner**: rejected.",
-        front_matter='status: accepted\nsuperseded-by: ["0002"]',
+        front_matter='status: accepted\nsuperseded-by: ["9002"]',
     )
-    _adr(store, 2, "Current choice", "## Considered Options\n\n- **scanner**: rejected.")
+    _adr(store, 9002, "Current choice", "## Considered Options\n\n- **scanner**: rejected.")
     tools = AlternativesTools(store=store)
 
-    entry = tools.read_adr(2)
-    refused = tools.read_adr(1)
+    entry = tools.read_adr(9002)
+    refused = tools.read_adr(9001)
 
     assert isinstance(entry, str)
-    assert entry.startswith("ADR 0002: Current choice\n")
+    assert entry.startswith("ADR 9002: Current choice\n")
     assert "scanner" in entry
     assert not isinstance(refused, str)
     assert refused.metadata == ToolOutcome.ERROR
-    assert "0001" in str(refused.return_value)
+    assert "9001" in str(refused.return_value)
 
 
 def test_check_confirms_rejection_from_indexed_adr_and_hashes_all_adrs(
