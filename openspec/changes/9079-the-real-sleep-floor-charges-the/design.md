@@ -52,17 +52,22 @@ and `ThreadPoolExecutor`, whose workers are plain `Thread` objects: a probe prin
 
 `begin_test(nodeid)` pushes a window on a stack, records the calling thread as owned by the test,
 and keeps the owner it replaced. `end_test` pops the window and puts the earlier owner back.
-`charge` adds to the window on top of the stack when the owner of the sleeping thread is that
-window's nodeid, and records a late charge otherwise. The stack is what makes an inner `pytester`
-session safe: the inner session's fixture opens its own window and closes it, and the outer test
-keeps the total it had.
+`charge` adds to the open window of the owner of the sleeping thread, at any level of the stack,
+and records a late charge only when no open window has that nodeid. The stack is what makes an
+inner `pytester` session safe: the inner session's fixture opens its own window and closes it, and
+the outer test keeps the total it had. A thread of the outer test that sleeps while an inner test
+runs is charged to the outer test, whose window is still open, and not to the late ledger.
 
 ### A late charge is kept by nodeid and checked at the end of the session
 
-`late_charges()` returns `{nodeid: (seconds, thread name)}`. `refuse_real_sleeps_session` reads it
-after its `yield` and fails the session for each owner nodeid of the session whose charge passes
-`REAL_SLEEP_BUDGET_SECONDS`. The check keeps the nodeids of `request.session.items`, so an inner
-`pytester` session, which shares the module with the outer session, reports only its own tests.
+`take_late_charges(nodeids)` removes and returns `{nodeid: (seconds, thread name)}` for the given
+nodeids. `refuse_real_sleeps_session` calls it after its `yield` with the nodeids of
+`request.session.items`, and fails the session for each owner nodeid whose charge passes
+`REAL_SLEEP_BUDGET_SECONDS`. An inner `pytester` session shares the module with the outer session,
+so the check reads only the nodeids of its own session. `begin_test(nodeid)` also drops an earlier
+late charge of its nodeid. Two inner sessions of one xdist worker can use the same nodeid, such as
+`test_inner.py::test_a_starts_a_thread_that_outlives_it`, and the late charge of the first session
+must not add to the late charge of the second.
 
 ### The failure stays in the conftest with `pytest.fail`
 
@@ -74,7 +79,14 @@ state, and one place holds the wording of a floor failure.
 
 `charge` returns early when no test owns the sleeping thread. A thread that started before the
 session, such as a thread of a plugin, is nobody's leak, so it fails nobody and is reported for
-nothing.
+nothing. A thread that starts while no window is open, such as at collection or in the setup of a
+session-scoped fixture, also has no owner.
+
+An inner `pytester` session runs while the window of the outer test is open, so a thread that the
+inner session starts at collection is owned by the outer test. The case of a thread with no owner
+therefore starts its thread with `_thread.start_new_thread`, which does not go through
+`threading.Thread.start`. `threading.current_thread()` in the audit hook then returns a
+`_DummyThread` that no test owns.
 
 ### The owner is recorded before the original `start` runs
 
@@ -93,8 +105,8 @@ thread that never starts owns nothing.
   `_thread.start_joinable_thread`, and its arguments are the bound method `Thread._bootstrap`, a
   stack size and a `_thread._ThreadHandle` whose `ident` is still 0 when the event fires: a probe
   printed `['method', 'int', '_ThreadHandle']` and `<_thread._ThreadHandle object: ident=0>`. The
-  event names the thread only through the private attribute `__self__` of the callable, and gives no
-  ident.
+  event names the thread only through the `__self__` of the private method `Thread._bootstrap`,
+  which a later Python can change, and gives no ident.
 - Charge only the main thread of the test and drop the sleeps of the other threads. A leak then
   costs no test and stays invisible, which is the state this change repairs.
 - Fail a test at its teardown when it leaves a live thread. Many tests keep a daemon thread of a
@@ -120,8 +132,13 @@ thread that never starts owns nothing.
   owner. → The message names the nodeid of the owner, so the run still names the test to fix.
 - A thread that a test starts but that belongs to the product, such as a Service worker that the
   test leaves running on purpose, is charged to that test when it sleeps past its teardown. → That
-  charge is the leak this change reports; a test that keeps such a thread takes
-  `@pytest.mark.real_sleep`, as it does today.
+  charge is the leak this change reports. `@pytest.mark.real_sleep` does not excuse it (next
+  item), so the test stops the thread at its teardown.
+- A worker of a pool that outlives the test that started it, such as a cached
+  `ThreadPoolExecutor`, is owned by that test, and a later test that gives work to the worker
+  charges the sleep of that work to the first test. → A pool that crosses tests is process-wide
+  state that the floor resets after each test, so the report of such a charge names a pool that
+  the reset misses, and the pull request resets it.
 - `@pytest.mark.real_sleep` excuses the budget of the test it marks, and not a charge that arrives
   after that test ended. → A marked test that leaks a sleeping thread still fails the session at its
   end, and the message names the thread, so the pull request stops it at its source.

@@ -47,13 +47,17 @@ and SHALL fail the session at its end when the charge of an owner test passes
 - **WHEN** a `pytester` session with the floor runs a test that starts a thread which sleeps 0.01 s while the next test runs, with `REAL_SLEEP_BUDGET_SECONDS` at 0.25
 - **THEN** the session reports no error
 
+#### Scenario: A late charge of an earlier session adds nothing to a later session
+- **WHEN** two `pytester` sessions with the floor run in one process with the same nodeids, the first with a late charge of 0.3 s and the second with a late charge of 0.01 s
+- **THEN** the first session reports one error at its end, and the second session reports no error
+
 ### Requirement: A sleep of a thread that no test started charges no test
 
 The floor SHALL charge no test for a sleep of a thread that no test started, and SHALL report no
 failure for it.
 
-#### Scenario: A thread that started before the session sleeps
-- **WHEN** a `pytester` session with the floor runs a test while a thread that started before the session sleeps 0.3 s
+#### Scenario: A thread that no test started sleeps
+- **WHEN** a `pytester` session with the floor runs a test while a thread that `threading.Thread.start` did not start, such as a thread of `_thread.start_new_thread`, sleeps 0.3 s
 - **THEN** `charged_seconds()` of the running test is 0.0, and the session reports no error
 
 ### Requirement: A poll of `wait_until` is charged nothing

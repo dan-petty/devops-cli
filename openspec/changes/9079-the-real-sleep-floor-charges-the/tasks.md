@@ -15,13 +15,14 @@ Kind: behavior.
   `real sleep of 0.30 s exceeded 0.25 s budget`.
   Verification: `$ uv run pytest -n 4 tests/invariants/test_hermetic_floor.py -k thread_of_an_earlier_test`
 - [ ] 1.2 Replace the process-wide total of `tests/support/sleep_budget.py` with the owner ledger:
-  `begin_test(nodeid)` pushes a window, records the calling thread as owned by the test and keeps
-  the owner it replaced, `end_test(active)` pops the window and restores that owner, `own_thread`
-  and `disown_thread` record and remove the owner of a thread in a
-  `weakref.WeakKeyDictionary[threading.Thread, str]`, `charged_seconds()` returns the total of the
-  window on top of the stack, `late_charges()` returns `{nodeid: (seconds, thread name)}`, and
-  `charge` adds to the window of the owner or to the late ledger and returns for a thread with no
-  owner and inside a poll. Delete `_CHARGED_SECONDS`. In `tests/conftest.py`, add
+  `begin_test(nodeid)` pushes a window, records the calling thread as owned by the test, keeps
+  the owner it replaced and drops an earlier late charge of the nodeid, `end_test(active)` pops the
+  window and restores that owner, `own_thread` and `disown_thread` record and remove the owner of a
+  thread in a `weakref.WeakKeyDictionary[threading.Thread, str]`, `charged_seconds()` returns the
+  total of the window on top of the stack, `take_late_charges(nodeids)` removes and returns
+  `{nodeid: (seconds, thread name)}` for those nodeids, and `charge` adds to the open window of the
+  owner at any level of the stack, adds to the late ledger when the owner has no open window, and
+  returns for a thread with no owner and inside a poll. Delete `_CHARGED_SECONDS`. In `tests/conftest.py`, add
   `_install_thread_owner_hook` that replaces `threading.Thread.start` once per process with a
   function that records the owner before the original start and disowns the thread when it raises,
   call it from both sleep fixtures, and replace the `before` and `slept` arithmetic of
@@ -38,9 +39,9 @@ Kind: behavior.
   nodeid `test_inner.py::test_a_starts_a_thread_that_outlives_it` and the name `leaky-sleeper`. It
   fails on the state of group 1, where the session reports no error.
   Verification: `$ uv run pytest -n 4 tests/invariants/test_hermetic_floor.py -k thread_of_an_earlier_test`
-- [ ] 2.2 Make `refuse_real_sleeps_session` in `tests/conftest.py` take `request`, read
-  `late_charges()` after its `yield`, and call `pytest.fail` with `pytrace=False` for each owner
-  nodeid that is in `{item.nodeid for item in request.session.items}` and whose charge passes
+- [ ] 2.2 Make `refuse_real_sleeps_session` in `tests/conftest.py` take `request`, call
+  `take_late_charges({item.nodeid for item in request.session.items})` after its `yield`, and call
+  `pytest.fail` with `pytrace=False` for each owner nodeid whose charge passes
   `REAL_SLEEP_BUDGET_SECONDS`. The message holds the seconds, the name of the thread, the nodeid of
   the owner test and the advice to fake the clock or to stop the thread at its source.
   Verification: `$ uv run pytest -n 4 tests/invariants/test_hermetic_floor.py -k thread_of_an_earlier_test`
@@ -54,13 +55,22 @@ Kind: other.
   whose single test starts a thread named `own-sleeper` that sleeps 0.3 s and joins it with
   `THREAD_HANDOFF_BOUND_SECONDS`, and asserts `result.assert_outcomes(passed=1, errors=1)` with
   `real sleep of 0.30 s exceeded 0.25 s budget` in a line of the run.
-  `test_a_sleep_of_a_thread_with_no_owner_charges_no_test` runs a `pytester` session whose module
-  starts a thread named `unowned-sleeper` at collection time, before any test; the test sets the
-  event, waits for the sleep and asserts `charged_seconds() == 0.0`, and the run asserts
-  `result.assert_outcomes(passed=1)`.
-  `test_a_late_charge_within_the_budget_fails_nothing` runs the two tests of task 1.1 with a sleep
-  of 0.01 s and asserts `result.assert_outcomes(passed=2)`. Each case carries
-  `@pytest.mark.real_sleep`.
+  `test_a_sleep_of_a_thread_with_no_owner_charges_no_test` runs a `pytester` session whose single
+  test starts a thread with `_thread.start_new_thread`, which does not go through
+  `threading.Thread.start`, so no test owns it (in the in-process `pytester` session a thread that
+  the module starts at collection is owned by the outer test). The thread sleeps 0.3 s and sets a
+  `threading.Event`; the test waits for the event with `wait_until` and asserts
+  `charged_seconds() == 0.0`, and the run asserts `result.assert_outcomes(passed=1)`.
+  `test_a_late_charge_within_the_budget_fails_nothing` runs the two tests of task 1.1 through
+  `_run_with_floor` two times in the same `pytester` directory: first with a sleep of 0.3 s, which
+  gives `passed=2, errors=1`, then with a sleep of 0.01 s, which must give `passed=2`. The two runs
+  have the same nodeids, so the second run proves that a late charge of an earlier session in the
+  process adds nothing to a later one.
+  Each case carries `@pytest.mark.real_sleep`. The current floor cases
+  `test_the_floor_refuses_real_sleeps_exceeding_budget`,
+  `test_the_floor_refuses_real_sleep_async_exceeding_budget` and
+  `test_a_wait_until_poll_past_the_budget_is_charged_nothing` pin the sleep of the test's main
+  thread and the poll exemption, and pass with no change.
   Verification: `$ uv run pytest -n 4 tests/invariants/test_hermetic_floor.py -k "sleep or thread"`
 
 ## 4. Run the full suite

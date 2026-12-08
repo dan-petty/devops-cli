@@ -17,8 +17,8 @@ so the charge came from the thread of another test (#9079).
 - `tests/support/sleep_budget.py` keeps the charge of each test apart, and charges a sleep to the
   test that started the thread that made it. `begin_test` and `end_test` open and close the window
   of one test, `own_thread` records the running test as the owner of a new thread, `charged_seconds`
-  returns the charge of the running test alone, and `late_charges` returns the charge that arrived
-  after its owner test ended, by nodeid.
+  returns the charge of the running test alone, and `take_late_charges` removes and returns the
+  charge that arrived after its owner test ended, by nodeid.
 - `tests/conftest.py` wraps `threading.Thread.start` once per process to record the owner of each
   new thread, starts and closes the window of each test in `refuse_real_sleeps`, and makes
   `refuse_real_sleeps_session` fail at the end of the session for a late charge over the budget.
@@ -26,7 +26,7 @@ so the charge came from the thread of another test (#9079).
   test that sleeps while a second test runs fails neither test and is reported at the session end, a
   thread of the test itself that sleeps over the budget fails that test at its teardown, a thread
   that no test started charges no test and fails nothing, and a late charge within the budget fails
-  nothing.
+  nothing, also after an earlier session with the same nodeids had a late charge over the budget.
 - `docs/TESTING.md` states the rule of the charge, the late report and the un-owned thread.
 - The change fits one pull request.
 
@@ -58,7 +58,7 @@ None.
 
 ## Feasibility
 
-- The defect is in the code at `origin/main` (`a4a967c75`). `charge` adds every sleep to one
+- The defect is in the code at `origin/main` (`0e76209b9`). `charge` adds every sleep to one
   process-wide total (`tests/support/sleep_budget.py:24-35`), the audit hook calls it for the
   `time.sleep` of every thread (`tests/conftest.py:835-841`), and `refuse_real_sleeps` measures the
   difference of that total around the test (`tests/conftest.py:860-870`). The docstring of the
