@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.317.0](https://github.com/dan-petty/devops-cli/compare/v0.316.1...v0.317.0) (2026-12-08)
+
+
+### Features
+
+* **roadmap:** alternatives check flags items an active ADR rejects ([#9072](https://github.com/dan-petty/devops-cli/issues/9072)) ([9c17da2](https://github.com/dan-petty/devops-cli/commit/9c17da266489670c64af6cd3250e8baa502a4cf5)), closes [#5514](https://github.com/dan-petty/devops-cli/issues/5514)
+
 ## [0.316.1](https://github.com/dan-petty/devops-cli/compare/v0.316.0...v0.316.1) (2026-12-08)
 
 
