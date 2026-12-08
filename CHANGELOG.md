@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.314.1](https://github.com/dan-petty/devops-cli/compare/v0.314.0...v0.314.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **roadmap:** give the resolve pod its gold-set score and limit ([#9054](https://github.com/dan-petty/devops-cli/issues/9054)) ([88cb5a6](https://github.com/dan-petty/devops-cli/commit/88cb5a6e16e95d5290483b8e1ffb5b1f52a67397))
+
 ## [0.314.0](https://github.com/dan-petty/devops-cli/compare/v0.313.0...v0.314.0) (2026-12-07)
 
 
