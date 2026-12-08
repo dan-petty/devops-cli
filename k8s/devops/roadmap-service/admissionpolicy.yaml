@@ -18,8 +18,8 @@
 # the stack select pods by that label: a Job pod with the label of the Service would take its
 # egress to the API server. A runner Job runs its pod once, sets `priorityClassName: batch`,
 # and has no `command`, `imagePullSecrets` or `nodeName`.
-# A runner Job and a stage Job run as three containers, one after the other (#3700, #6814, ADR
-# 0030): the init
+# A runner Job and a stage Job run as three containers, one after the other (#3700, #6814,
+# ADR 0061): the init
 # containers `prepare` and `agent` and the container `publish`. Only `prepare` and `publish` read
 # the App key, only `agent` reads the model key, `agent` mounts neither the state folder nor a
 # home of the other two, and `publish` mounts the run folder read only. No container restarts in
@@ -62,7 +62,7 @@ spec:
       expression: >-
         has(object.metadata.name) && object.metadata.name.startsWith("devops-cli-stage-")
     # The planner's run Job carries its own pod label, so no egress allow policy selects it and the
-    # deny-all policy applies (ADR 0018, #4003).
+    # deny-all policy applies (ADR 0061, #4003).
     - name: planner
       expression: >-
         has(object.spec.template.metadata) && has(object.spec.template.metadata.labels) &&
@@ -330,7 +330,7 @@ spec:
         (!has(object.spec.parallelism) || object.spec.parallelism == 1)
       message: The Job must run its pod once, so completions and parallelism are 1 or not set.
       reason: Forbidden
-    # The seven isolation controls of ADR 0018: the pod runs as UID and GID 1000 with no privilege
+    # The seven isolation controls of ADR 0061: the pod runs as UID and GID 1000 with no privilege
     # and the default seccomp profile, and the container mounts the two writable volumes and the
     # two read-only ones at their fixed paths.
     - expression: >-

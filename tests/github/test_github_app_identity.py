@@ -697,17 +697,6 @@ def test_each_permission_set_keeps_its_own_token(app_identity: GitHubApiFake) ->
     )
 
 
-def test_adr_0030_has_no_deferred_token_sentence() -> None:
-    """ADR 0030 no longer claims one process keeps `workflows: write` until #3700 (#6780)."""
-    import re
-
-    from tests.support.paths import REPO_ROOT
-
-    adr = REPO_ROOT / "docs/adr/0030-roadmap-steps-run-their-agent-apart-from-the-app-key.md"
-    text = adr.read_text(encoding="utf-8")
-    assert not re.search(r"Until #3700.*token|token keeps `workflows: write`", text)
-
-
 def test_stage_job_phases_scope_token_permissions(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

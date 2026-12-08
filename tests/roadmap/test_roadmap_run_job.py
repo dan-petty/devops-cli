@@ -1,4 +1,4 @@
-"""The isolation controls of the planner's sandboxed run Job (ADR 0018, #4007).
+"""The isolation controls of the planner's sandboxed run Job (ADR 0061, #5243, #4007).
 
 The offline tests read the committed CronJob `k8s/devops/roadmap-service/cronjob-planner-run.yaml`,
 its NetworkPolicy and the Job that `build_job` makes from them: the read-only clone, the

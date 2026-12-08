@@ -194,7 +194,7 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0015](0015-roadmap-jobs-act-as-a-github-app-on-the-personal-account.md) | Roadmap jobs act as a GitHub App on the personal account | superseded | 2026-10-28 | supersedes 0002; superseded by 0059 |
 | [0016](0016-labels-hold-the-roadmap-items-fields.md) | Labels hold the roadmap Item's fields, and no roadmap job reads or writes a project board | superseded | 2026-10-28 | superseded by 0042; amends 0001, 0002, 0003 |
 | [0017](0017-each-subscribed-webhook-event-runs-the-update-scoped-to-it.md) | Each subscribed webhook event runs the update scoped to it, and the poll reconciles | accepted | 2026-10-28 | supersedes 0003; amended by 0021 |
-| [0018](0018-a-sandboxed-read-only-run-tool-for-the-planner.md) | A sandboxed read-only run tool for the planner | accepted | 2026-11-07 |  |
+| [0018](0018-a-sandboxed-read-only-run-tool-for-the-planner.md) | A sandboxed read-only run tool for the planner | superseded | 2026-11-07 | superseded by 0061 |
 | [0019](0019-a-decision-step-asks-jev-short-closed-questions-about-evidence-that-tools-extract.md) | A decision step asks Jev short closed questions about evidence that tools extract | superseded | 2026-11-09 | superseded by 0044; amended by 0020 |
 | [0020](0020-a-decision-point-is-a-unit-of-a-workflow-with-a-resolver-chain-and-a-rule-goes-before-a-decision-model.md) | A decision point is a unit of a workflow with a resolver chain, and a rule goes before a decision model | superseded | 2026-11-10 | superseded by 0044; amends 0019; amended by 0023 |
 | [0021](0021-the-roadmap-service-is-a-webhook-router-cluster-pods-run-the-roadmap-jobs-and-valkey-holds-their-shared-state.md) | The roadmap Service is a webhook router, cluster pods run the roadmap jobs, and Valkey holds their shared state | superseded | 2026-11-11 | supersedes 0003; superseded by 0047, 0048, 0049; amends 0008, 0009, 0017; amended by 0023 |
@@ -206,13 +206,13 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0027](0027-dependency-updates-come-from-self-hosted-renovate.md) | Dependency updates come from self-hosted Renovate | superseded | 2026-11-16 | superseded by 0060; amended by 0032 |
 | [0028](0028-a-research-agent-composes-open-tools-and-a-research-index.md) | A research agent composes open tools and a research index | accepted | 2026-11-17 | amended by 0045 |
 | [0029](0029-the-roadmap-service-serves-a-read-only-api.md) | The roadmap Service serves a read-only API | accepted | 2026-11-17 |  |
-| [0030](0030-roadmap-steps-run-their-agent-apart-from-the-app-key.md) | Roadmap steps run their agent apart from the App key | accepted | 2026-11-21 | amended by 0036 |
+| [0030](0030-roadmap-steps-run-their-agent-apart-from-the-app-key.md) | Roadmap steps run their agent apart from the App key | superseded | 2026-11-21 | superseded by 0061; amended by 0036 |
 | [0031](0031-review-scanners-run-in-the-runner-pod.md) | Review scanners run in the runner pod | accepted | 2026-11-21 |  |
 | [0032](0032-infrastructure-templates-live-in-four-homes.md) | Infrastructure templates live in four homes | accepted | 2026-11-21 | amends 0026, 0027; amended by 0041 |
 | [0033](0033-service-secrets-come-from-external-secrets-operator.md) | Service Secrets come from External Secrets Operator | accepted | 2026-11-21 |  |
 | [0034](0034-the-object-store-is-seaweedfs-with-its-operator.md) | The object store is SeaweedFS with its operator | accepted | 2026-11-21 |  |
 | [0035](0035-the-onboard-command-owns-the-repository-settings.md) | The onboard command owns the repository settings | accepted | 2026-11-22 | amends 0026 |
-| [0036](0036-the-stage-agent-runs-stock-coder-and-publish-checks.md) | The stage agent runs stock Coder, and publish checks | accepted | 2026-11-23 | amends 0030 |
+| [0036](0036-the-stage-agent-runs-stock-coder-and-publish-checks.md) | The stage agent runs stock Coder, and publish checks | superseded | 2026-11-23 | superseded by 0061; amends 0030 |
 | [0037](0037-tool-commands-mirror-and-pass-through-options.md) | Tool commands mirror and pass through options | accepted | 2026-11-12 |  |
 | [0038](0038-owner-decisions-on-what-agents-may-do.md) | Owner decisions on what agents may do | accepted | 2026-11-05 |  |
 | [0039](0039-homepage-is-the-cluster-start-page.md) | Homepage is the cluster start page | accepted | 2026-11-25 |  |
@@ -237,5 +237,6 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0058](0058-related-items-share-one-pull-request.md) | Related items share one pull request | accepted | 2026-12-06 |  |
 | [0059](0059-github-app-token-sets-and-write-guards.md) | GitHub App token sets and write guards | accepted | 2026-12-06 | supersedes 0015 |
 | [0060](0060-self-hosted-renovate-updates-each-pin-in-its-manifest.md) | Self-hosted Renovate updates each pin in its manifest | accepted | 2026-12-04 | supersedes 0027, 0040 |
+| [0061](0061-agent-containers-hold-no-github-credential.md) | Agent containers hold no GitHub credential | accepted | 2026-12-04 | supersedes 0018, 0030, 0036 |
 
 <!-- ADR_INDEX_END -->
