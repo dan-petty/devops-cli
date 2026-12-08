@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.322.0](https://github.com/dan-petty/devops-cli/compare/v0.321.5...v0.322.0) (2026-12-08)
+
+
+### Features
+
+* **grafana:** add dashboards generate CLI and 28d burn-rate alerts ([#9144](https://github.com/dan-petty/devops-cli/issues/9144)) ([12de92d](https://github.com/dan-petty/devops-cli/commit/12de92dbf0d1828ae1e484ad7ef0404a41a37dd4)), closes [#9141](https://github.com/dan-petty/devops-cli/issues/9141)
+
 ## [0.321.5](https://github.com/dan-petty/devops-cli/compare/v0.321.4...v0.321.5) (2026-12-08)
 
 
