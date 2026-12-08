@@ -2808,6 +2808,8 @@ def step_comment(
     step_text = texts.refine_event_steps[step.value]
     if step is NextStep.DATE and details:
         step_text = step_text.format(until=details[0])
+    elif step is NextStep.EDIT and details:
+        step_text = f"{step_text} {details[0]}"
     return texts.refine_event_comment.format(
         marker=CONST_ROADMAP_REFINE_COMMENT_MARKER,
         step=step_text,
@@ -5456,6 +5458,94 @@ def _resolve_release_block(
     return updated, blockers, tag
 
 
+def _active_adr_conflict(item: Item, body: str) -> tuple[str, str] | None:
+    """Return `(adr, option)` when `item` records an ADR conflict matching `body` (#5514)."""
+    raw = item.job_record.get(AlternativesRecordKey.ADR_CONFLICT)
+    if not raw:
+        return None
+    outside, _ = extract_section_and_outside(
+        body, CONST_ROADMAP_ALTERNATIVES_START_MARKER, CONST_ROADMAP_ALTERNATIVES_END_MARKER
+    )
+    person_body = extract_section_and_outside(outside)[0]
+    if item.job_record.get(AlternativesRecordKey.BODY_HASH) != hash_text(person_body):
+        return None
+    try:
+        payload = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(payload, Mapping):
+        return None
+    adr_text = str(payload.get("adr", "")).strip()
+    option_text = str(payload.get("option", "")).strip()
+    if not adr_text or not option_text:
+        return None
+    return adr_text, option_text
+
+
+def _adr_conflict_edit(item: Item, current_body: str) -> RefinedItem | None:
+    """Return an early `NextStep.EDIT` result when `adr_conflicts` is `on` and active (#5514)."""
+    if load_settings().roadmap.alternatives.adr_conflicts != "on":
+        return None
+    conflict = _active_adr_conflict(item, current_body)
+    if conflict is None:
+        return None
+    adr_text, rejected_option = conflict
+    seen_body_hash, seen_section_hash = body_hashes(current_body)
+    detail = f"ADR {adr_text} rejected option: {rejected_option}."
+    return RefinedItem(
+        item=item,
+        proposal=RefinementProposal(problem_statement="", existing_tool=""),
+        open_questions=[],
+        is_ready=False,
+        needs_split=False,
+        reason_comment=step_comment(item, NextStep.EDIT, (detail,)),
+        new_body=current_body,
+        body_hash=seen_body_hash,
+        section_hash=seen_section_hash,
+        next_step=NextStep.EDIT,
+        step_details=(detail,),
+        read_body_hash=hash_text(current_body),
+        read_at=datetime.now(UTC),
+    )
+
+
+def _frame_comments_for_check(
+    store: RoadmapStore,
+    item: Item,
+    comments: list[IssueComment],
+    check: RecordedCheck | None,
+) -> list[IssueComment]:
+    """Comments of a linked frame item when `check` proposes a covering tool."""
+    if check is None or check.verdict is not Verdict.COVERS or not check.tool:
+        return []
+    frame_number = linked_frame_item(comments)
+    if frame_number is None or frame_number == item.number:
+        return []
+    return _frame_comments(store, item.number, comments, frame_number)
+
+
+def _repository_dependencies(
+    current_body: str, service_repos: Collection[str] | None
+) -> tuple[str, ...]:
+    """Repository dependency tokens declared outside refine sections (#6519)."""
+    return tuple(
+        ref
+        for ref in body_dependencies(current_body, service_repos=service_repos)
+        if isinstance(ref, str)
+    )
+
+
+def _effective_paths(
+    tracked_paths: Collection[str] | None, source: Path, sha: str
+) -> Collection[str]:
+    """Paths tracked in `source` at `sha`, or caller-supplied `tracked_paths`."""
+    if tracked_paths is not None:
+        return tracked_paths
+    from devops_cli.roadmap.plan_read import tree_files
+
+    return frozenset(tree_files(source, sha, operation=_TREE_OPERATION))
+
+
 def refine_one_item(
     store: RoadmapStore,
     item: Item,
@@ -5493,11 +5583,9 @@ def refine_one_item(
     web = web or WebSearch()
     reads = _blocker_reads() if reads is None else reads
     current_body = store.read_issue_body(item.number)
-    repository_dependencies = tuple(
-        ref
-        for ref in body_dependencies(current_body, service_repos=reads.service_repos)
-        if isinstance(ref, str)
-    )
+    if (adr_edit := _adr_conflict_edit(item, current_body)) is not None:
+        return adr_edit
+    repository_dependencies = _repository_dependencies(current_body, reads.service_repos)
 
     # Step 1: Context minimization
     ctx = collect_context(source, sha, current_body, max_tokens=max_context_tokens)
@@ -5517,16 +5605,7 @@ def refine_one_item(
     )
     returned = _stage_return(item, comments)
     check = recorded_check(item, current_body)
-    frame_number = (
-        linked_frame_item(comments)
-        if check is not None and check.verdict is Verdict.COVERS and check.tool
-        else None
-    )
-    frame_comments = (
-        _frame_comments(store, item.number, comments, frame_number)
-        if frame_number is not None and frame_number != item.number
-        else ()
-    )
+    frame_comments = _frame_comments_for_check(store, item, comments, check)
     covers = covers_question(
         check,
         comments,
@@ -5562,14 +5641,7 @@ def refine_one_item(
         resolved_hashes=answered_hashes,
         release_states=body_live_releases,
     )
-    if tracked_paths is None:
-        from devops_cli.roadmap.plan_read import tree_files
-
-        effective_paths: Collection[str] = frozenset(
-            tree_files(source, sha, operation=_TREE_OPERATION)
-        )
-    else:
-        effective_paths = tracked_paths
+    effective_paths = _effective_paths(tracked_paths, source, sha)
 
     with ensure_agent_run_context("refine", item.number, 1):
         alert_urls = _alert_urls(alert, repo)

@@ -2965,6 +2965,7 @@ class RoadmapMessages:
             ),
             "date": "Next step: wait until {until}.",
             "alternatives": "Next step: the alternatives check records a verdict.",
+            "edit": "Next step: a person or agent edits the body.",
         }
     )
     # The owner question that a wait on a person posts (#3077): the two answers and what the job
@@ -3456,6 +3457,7 @@ class RoadmapMessages:
     alternatives_block_references: str = "Reference implementations:"
     alternatives_block_documentation: str = "Official documentation:"
     alternatives_block_reason: str = "Reason: {reason}"
+    alternatives_block_adr_conflict: str = "ADR {adr:04d} conflict: rejected option {option}."
     alternatives_block_covers: str = "Covers:"
     alternatives_block_lacks: str = "Lacks:"
     alternatives_block_lacks_unverified: str = (

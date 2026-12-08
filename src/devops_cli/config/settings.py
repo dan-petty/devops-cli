@@ -129,6 +129,7 @@ from devops_cli.config.defaults import (
     DEFAULT_RESEARCH_MAX_REQUESTS_PER_SWEEP,
     DEFAULT_REVIEW_TIMEOUT_SECONDS,
     DEFAULT_REVIEWS_DATA_DIR,
+    DEFAULT_ROADMAP_ALTERNATIVES_ADR_CONFLICTS,
     DEFAULT_ROADMAP_ALTERNATIVES_FIRST_PASS_LIMIT,
     DEFAULT_ROADMAP_ALTERNATIVES_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_ALTERNATIVES_INVENTORY_PATHS,
@@ -1915,6 +1916,11 @@ class AlternativesConfig(RowCadenceConfig, _EvaluateSettingsMixin):
     references: Annotated[RowMode, Variable()] = Field(
         description="What the reference step of the alternatives check does after the verdict of an item (ADR 0048). The step searches public code for reference implementations and official documentation, and verifies each link. `off` runs no step. `plan` writes the verified links to the log and counts them, and changes no issue text and no job record. `on` also writes at most 3 permalinks and at most 3 documentation links in the block and the comment, and records them in `alternatives.refs`",
         default=DEFAULT_ROADMAP_ALTERNATIVES_REFERENCES,
+    )
+
+    adr_conflicts: Annotated[RowMode, Variable()] = Field(
+        description="What the alternatives check and refine do when an item asks for an option that an ADR in force rejects (`off`, `plan`, or `on`). `off` records no conflict. `plan` (default) writes `alternatives.adr_conflict` and one block line without stopping refine. `on` also makes refine set `next_step` to `edit` until the body is edited and rechecked cleanly",
+        default=DEFAULT_ROADMAP_ALTERNATIVES_ADR_CONFLICTS,
     )
 
     references_mcp_url: Annotated[str | None, Variable()] = Field(

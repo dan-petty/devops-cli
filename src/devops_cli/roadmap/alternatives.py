@@ -134,6 +134,8 @@ from devops_cli.config.defaults import (
     DEFAULT_DEPS_DEV_PAGE_URL,
     DEFAULT_DEPS_DEV_TIMEOUT_SECONDS,
     DEFAULT_DEPS_DEV_VERSION_URL,
+    DEFAULT_ROADMAP_ALTERNATIVES_ADR_CONFLICTS,
+    RowMode,
 )
 from devops_cli.config.settings import load_settings
 from devops_cli.dry_run.requests import PlannedRequest
@@ -148,7 +150,14 @@ from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
 from devops_cli.lang import MESSAGES
 from devops_cli.project.profile import resolve_profile
-from devops_cli.roadmap.adr import Adr, fit_to_budget, item_names_tool, read_adrs, rejects
+from devops_cli.roadmap.adr import (
+    Adr,
+    confirm_adr_conflict,
+    fit_to_budget,
+    item_names_tool,
+    read_adrs,
+    rejects,
+)
 from devops_cli.roadmap.agent_run import error_answer
 from devops_cli.roadmap.alternatives_reply_fixable import REPLY_FIXABLE
 from devops_cli.roadmap.ask_tools import ResearchAsk, ResearchToolset, research_ask
@@ -255,6 +264,14 @@ _TOOL_VERDICTS = frozenset({Verdict.COVERS, Verdict.PARTLY})
 _JOB_VERDICTS = frozenset({Verdict.NOT_APPLICABLE, Verdict.REJECTED, Verdict.IN_USE})
 
 
+class AdrConflict(BaseModel):
+    """A rejected ADR option that the item's request appears to ask for (#5514)."""
+
+    adr: int
+    option: str = Field(min_length=1)
+    quote: str = Field(min_length=1)
+
+
 class AlternativesReply(BaseModel):
     """The model's reply. The license, the dates, whether the tool is maintained and the searches
     that ran are the job's to write, so the reply holds none of them. The model proposes the verdict
@@ -276,6 +293,7 @@ class AlternativesReply(BaseModel):
     lacks: list[str] = Field(default_factory=list)
     sources: list[str] = Field(default_factory=list)
     reference_queries: list[str] = Field(default_factory=list)
+    adr_conflict: AdrConflict | None = None
 
 
 # ── The facts a tool read ─────────────────────────────────────────────────────
@@ -756,6 +774,7 @@ class Check:
     tool_name: str | None = None
     tool_calls: tuple[tuple[int, tuple[tuple[str, int], ...]], ...] = ()
     lacks_unverified: bool = False
+    adr_conflict: AdrConflict | None = None
 
 
 @dataclass(frozen=True)
@@ -1268,6 +1287,16 @@ def _block_of(check: Check) -> str:
         else []
     )
     reason = [texts.alternatives_block_reason.format(reason=check.reason)] if check.reason else []
+    conflict = (
+        [
+            texts.alternatives_block_adr_conflict.format(
+                adr=check.adr_conflict.adr,
+                option=check.adr_conflict.option,
+            )
+        ]
+        if check.adr_conflict is not None
+        else []
+    )
     head = [
         texts.alternatives_block_verdict.format(
             date=check.checked_at.date().isoformat(), verdict=check.verdict.value
@@ -1275,6 +1304,7 @@ def _block_of(check: Check) -> str:
         *skip,
         *_basis(check),
         detail,
+        *conflict,
         *reason,
     ]
     lacks_section = (
@@ -1435,6 +1465,37 @@ def _has_fetched_source(reply: AlternativesReply, tools: AlternativesTools) -> b
     return any(normalize_url(url) in fetched for url in reply.sources)
 
 
+def _confirmed_adr_conflict(
+    item: Item,
+    reply: AlternativesReply,
+    adrs: Sequence[Adr],
+    *,
+    mode: RowMode,
+) -> AdrConflict | None:
+    """Confirm `reply.adr_conflict` against `adrs` and person text, dropping unconfirmed ones (#5514)."""
+    proposal = reply.adr_conflict
+    if proposal is None or mode == "off" or not adrs:
+        return None
+    confirmed = confirm_adr_conflict(
+        proposal.adr,
+        proposal.option,
+        proposal.quote,
+        adrs,
+        title=item.title,
+        body=item.body,
+    )
+    if confirmed is None:
+        logger.info(
+            "The alternatives check of #%d dropped unconfirmed ADR %04d conflict (%s).",
+            item.number,
+            proposal.adr,
+            proposal.option,
+        )
+        return None
+    adr_num, option_text, quote_text = confirmed
+    return AdrConflict(adr=adr_num, option=option_text, quote=quote_text)
+
+
 def validate_reply(
     item: Item,
     reply: AlternativesReply,
@@ -1448,6 +1509,7 @@ def validate_reply(
     band: Band | None = None,
     repo: str | None = None,
     brain_used: tuple[str, ...] = (),
+    adr_conflicts_mode: RowMode = DEFAULT_ROADMAP_ALTERNATIVES_ADR_CONFLICTS,
 ) -> Check | CheckFailure:
     """The check that `reply` makes, or the failure when the job refuses it. `adrs` are the ADRs
     in force that the model saw, which confirm the ADR that the reply names. `inventory` holds the
@@ -1499,6 +1561,7 @@ def validate_reply(
     unverified_lacks = bool(
         reply.lacks and reply.verdict in _TOOL_VERDICTS and not _has_fetched_source(reply, tools)
     )
+    adr_conflict = _confirmed_adr_conflict(item, reply, adrs, mode=adr_conflicts_mode)
     return _completed(
         Check(
             item=item,
@@ -1534,6 +1597,7 @@ def validate_reply(
             brain_used=brain_used,
             tool_name=(reply.tool_name or "").strip() or None,
             lacks_unverified=unverified_lacks,
+            adr_conflict=adr_conflict,
         )
     )
 
@@ -1696,6 +1760,7 @@ def _check_one(
     repo: str | None = None,
     references: ReferenceStep | None = None,
     brain: BrainIndex | None = None,
+    adr_conflicts_mode: RowMode = DEFAULT_ROADMAP_ALTERNATIVES_ADR_CONFLICTS,
 ) -> Check | CheckFailure:
     """One item's check, and then the reference step of the item when the run has one (#4672). A
     failed check runs no reference step. `brain` is the brain index that the check reads its
@@ -1712,6 +1777,7 @@ def _check_one(
         chain=chain,
         repo=repo,
         brain=brain,
+        adr_conflicts_mode=adr_conflicts_mode,
     )
     if isinstance(outcome, CheckFailure) or references is None or repo is None:
         return outcome
@@ -1731,6 +1797,7 @@ def _verdict_check(
     chain: ResolverChain[Mapping[str, Any]] | None = None,
     repo: str | None = None,
     brain: BrainIndex | None = None,
+    adr_conflicts_mode: RowMode = DEFAULT_ROADMAP_ALTERNATIVES_ADR_CONFLICTS,
 ) -> Check | CheckFailure:
     """One item's check: the skip check of a skip class, else its agent run, with the brain digest
     of the item from `brain` in its request (#4682), and its validated reply. A failed read of
@@ -1829,6 +1896,7 @@ def _verdict_check(
                 band=checker.last_band if checker.returns == 0 else None,
                 repo=repo,
                 brain_used=digest.used,
+                adr_conflicts_mode=adr_conflicts_mode,
             ),
             tool_calls=tool_tuples,
         )
@@ -1955,6 +2023,7 @@ def plan_alternatives(
                 repo=repo,
                 references=references,
                 brain=brain,
+                adr_conflicts_mode=config.adr_conflicts,
             )
             if isinstance(outcome, CheckFailure):
                 failures.append(outcome)
@@ -2090,6 +2159,17 @@ class AlternativesWriter:
             marks[AlternativesRecordKey.FAILED_REASON] = None
         if outcome.tool_name or AlternativesRecordKey.TOOL_NAME in outcome.item.job_record:
             marks[AlternativesRecordKey.TOOL_NAME] = outcome.tool_name
+        if outcome.adr_conflict is not None:
+            marks[AlternativesRecordKey.ADR_CONFLICT] = json.dumps(
+                {
+                    "adr": f"{outcome.adr_conflict.adr:04d}",
+                    "option": outcome.adr_conflict.option,
+                    "quote": outcome.adr_conflict.quote,
+                },
+                sort_keys=True,
+            )
+        elif AlternativesRecordKey.ADR_CONFLICT in outcome.item.job_record:
+            marks[AlternativesRecordKey.ADR_CONFLICT] = None
         links = outcome.references.links if outcome.writes_references else ()
         recorded = AlternativesRecordKey.REFS in outcome.item.job_record
         if outcome.writes_references and (links or recorded):
@@ -2161,6 +2241,8 @@ class AlternativesWriter:
             )
             references = outcome.references_found
         names["reason"] = reason
+        if isinstance(outcome, Check) and outcome.adr_conflict is not None:
+            names["adr_conflict"] = f"{outcome.adr_conflict.adr:04d}"
         tool_map = {run_idx: dict(pairs) for run_idx, pairs in outcome.tool_calls} or None
         log_job_result(
             RoadmapJob.ALTERNATIVES,
@@ -2241,6 +2323,7 @@ def render_alternatives_plan(plan: AlternativesPlan) -> str:
 
 
 __all__ = [
+    "AdrConflict",
     "AlternativesPlan",
     "AlternativesReply",
     "AlternativesTools",

@@ -262,6 +262,7 @@ class AlternativesRecordKey(StrEnum):
     TOOL_ID = "alternatives.tool_id"
     TOOL_NAME = "alternatives.tool_name"
     ADR_HASH = "alternatives.adr_hash"
+    ADR_CONFLICT = "alternatives.adr_conflict"
     FAILED_AT = "alternatives.failed_at"
     FAILED_ERROR = "alternatives.failed_error"
     FAILED_REASON = "alternatives.failed_reason"
