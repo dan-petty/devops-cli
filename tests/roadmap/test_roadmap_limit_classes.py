@@ -27,7 +27,6 @@ from devops_cli.config import constants, defaults
 from devops_cli.config.defaults import (
     DEFAULT_AI_IMPLEMENT_CONTEXT_WINDOW,
     DEFAULT_ROADMAP_IMPLEMENT_REQUEST_TIMEOUT_SECONDS,
-    DEFAULT_ROADMAP_STAGE_STEP_TOKENS,
 )
 
 CLASSES: Final = frozenset({"raised", "guard", "window", "setting", "kept", "other"})
@@ -75,6 +74,8 @@ REMOVED: Final[tuple[str, ...]] = (
     "CONST_ROADMAP_IMPLEMENT_EXTENSION_MAX_REFUSED",
     "CONST_ROADMAP_FIX_PLAN_HEAD_ATTEMPTS",
     "CONST_ROADMAP_FIX_PLAN_REVISIONS",
+    # Unread stage budget constant deleted (#8431).
+    "DEFAULT_ROADMAP_STAGE_STEP_TOKENS",
     # Replaced by DEFAULT_ROADMAP_WATCH_INTERVAL_MINUTES (#5024)
     "DEFAULT_ROADMAP_STAGE_READY_INTERVAL_MINUTES",
     "DEFAULT_ROADMAP_PR_CONFLICTS_INTERVAL_MINUTES",
@@ -346,7 +347,6 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "other",
         "the mean of the findings that return a good plan in the verify eval; a score bar, not a limit of a job (#5411)",
     ),
-    "DEFAULT_ROADMAP_STAGE_STEP_TOKENS": ("window", "was 40,000; half of the implement window"),
     "DEFAULT_ROADMAP_STAGE_LIMIT": ("setting", "items of one stage round; already a setting"),
     "DEFAULT_ROADMAP_STAGE_PLANNED_LIMIT": (
         "setting",
@@ -1036,16 +1036,6 @@ def test_a_removed_limit_does_not_come_back(name: str) -> None:
 def _output_cap(window: int) -> int:
     """The output cap of a reply of the agent of the implement job."""
     return window // constants.CONST_ROADMAP_IMPLEMENT_OUTPUT_WINDOW_SHARE
-
-
-def test_a_packed_file_fits_the_budget_of_a_step() -> None:
-    assert constants.CONST_ROADMAP_IMPLEMENT_FILE_MAX_TOKENS <= DEFAULT_ROADMAP_STAGE_STEP_TOKENS
-
-
-def test_the_output_cap_of_a_reply_leaves_the_inputs_of_a_step_in_the_window() -> None:
-    window = DEFAULT_AI_IMPLEMENT_CONTEXT_WINDOW
-
-    assert _output_cap(window) + DEFAULT_ROADMAP_STAGE_STEP_TOKENS <= window
 
 
 def test_a_reply_at_the_output_cap_ends_before_the_deadline_of_the_call() -> None:

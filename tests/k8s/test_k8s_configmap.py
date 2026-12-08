@@ -331,7 +331,7 @@ _COUNT_TEMPLATE = SAMPLE_TEMPLATE.replace(
     "    telemetry:\n",
     "    roadmap:\n"
     "      stage:\n"
-    "        step_tokens: 64000\n"
+    "        limit: 3\n"
     "      review:\n"
     "        token_budget: 16000000\n"
     "    telemetry:\n",
@@ -402,9 +402,9 @@ def test_the_sandbox_config_map_keeps_a_number_under_a_credential_like_name(
 
     assert (
         credential_key_paths(inner),
-        roadmap["stage"]["step_tokens"],
+        roadmap["stage"]["limit"],
         roadmap["review"]["token_budget"],
-    ) == ([], 64000, 16000000)
+    ) == ([], 3, 16000000)
 
 
 def test_the_configmap_leaves_out_the_drift_setting() -> None:

@@ -1,5 +1,5 @@
-"""The settings `roadmap.stage.filter`, `limit` and `step_tokens`, and the options that
-replace the first three for one run (#2659, #3238)."""
+"""The settings `roadmap.stage.filter` and `limit`, and the options that
+replace them for one run (#2659, #3238)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ import pytest
 from devops_cli.config import settings
 from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_STAGE_PLANNED_LIMIT,
-    DEFAULT_ROADMAP_STAGE_STEP_TOKENS,
 )
 from devops_cli.exceptions import ConfigurationError
 from devops_cli.roadmap.stores.store import ItemField
@@ -36,19 +35,19 @@ DEFAULT_FILTER = ["status=ready"]
 @pytest.fixture(autouse=True)
 def unset_variables(monkeypatch: pytest.MonkeyPatch) -> None:
     """Leave the stage variables unset, so the config file and the defaults decide."""
-    for name in ("FILTER", "LIMIT", "PLANNED_LIMIT", "STEP_TOKENS"):
+    for name in ("FILTER", "LIMIT", "PLANNED_LIMIT"):
         monkeypatch.delenv(f"DEVOPS_CLI_ROADMAP_STAGE_{name}", raising=False)
     monkeypatch.delenv("DEVOPS_CLI_ROADMAP_IMPLEMENT_TOOLSET", raising=False)
     monkeypatch.delenv("DEVOPS_CLI_ROADMAP_REVIEW_TOOLSET", raising=False)
 
 
-def _stage_settings() -> tuple[list[str], int, int]:
+def _stage_settings() -> tuple[list[str], int]:
     loaded = settings.load_settings().roadmap.stage
-    return loaded.filter, loaded.limit, loaded.step_tokens
+    return loaded.filter, loaded.limit
 
 
-def test_the_defaults_are_every_ready_item_three_items_and_half_the_implement_window() -> None:
-    assert _stage_settings() == (DEFAULT_FILTER, 3, 64000)
+def test_the_defaults_are_every_ready_item_and_three_items() -> None:
+    assert _stage_settings() == (DEFAULT_FILTER, 3)
 
 
 def test_a_config_file_and_a_variable_set_the_limit_and_the_filter(
@@ -57,11 +56,7 @@ def test_a_config_file_and_a_variable_set_the_limit_and_the_filter(
     config(roadmap={"stage": {"limit": 1}})
     monkeypatch.setenv("DEVOPS_CLI_ROADMAP_STAGE_FILTER", "status=ready,type=feature")
 
-    assert _stage_settings() == (
-        ["status=ready", "type=feature"],
-        1,
-        DEFAULT_ROADMAP_STAGE_STEP_TOKENS,
-    )
+    assert _stage_settings() == (["status=ready", "type=feature"], 1)
 
 
 def test_a_config_file_that_still_names_retry_hours_loads_and_the_setting_is_gone(
@@ -79,11 +74,7 @@ def test_a_config_file_that_still_names_retry_hours_loads_and_the_setting_is_gon
 def test_a_config_file_sets_the_filter_as_a_list(config: Callable[..., Path]) -> None:
     config(roadmap={"stage": {"filter": ["status=ready", "effort=small"]}})
 
-    assert _stage_settings() == (
-        ["status=ready", "effort=small"],
-        3,
-        DEFAULT_ROADMAP_STAGE_STEP_TOKENS,
-    )
+    assert _stage_settings() == (["status=ready", "effort=small"], 3)
 
 
 @pytest.mark.parametrize("entry", ["color=red", "ready", "type=", "=bug"])
@@ -210,3 +201,16 @@ def _plan(cli: Cli, repo: StageRepo, *args: str) -> str:
     )
     assert result.exit_code == 0, result.output
     return str(result.output)
+
+
+def test_the_stage_settings_drop_the_removed_budget_field(config: Callable[..., Path]) -> None:
+    """`RoadmapStageConfig` drops the removed step budget field, and a stale key is ignored (#8431)."""
+    removed_field = "_".join(("step", "tokens"))
+    config(roadmap={"stage": {removed_field: 64000}})
+
+    loaded = settings.load_settings().roadmap.stage
+
+    assert (removed_field in type(loaded).model_fields, hasattr(loaded, removed_field)) == (
+        False,
+        False,
+    )
