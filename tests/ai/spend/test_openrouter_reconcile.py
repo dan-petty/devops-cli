@@ -34,8 +34,24 @@ def _prometheus_scalar(value: str) -> dict[str, Any]:
 def _activity_payload() -> dict[str, Any]:
     return {
         "data": [
-            {"date": "2026-11-17", "model": "deepseek/deepseek-v4.1-flash", "usage": 4.10},
-            {"date": "2026-11-17", "model": "deepseek/deepseek-v4.1-flash-1017", "usage": 2.82},
+            {
+                "date": "2026-11-17",
+                "model": "deepseek/deepseek-v4.1-flash",
+                "provider_name": "DeepInfra",
+                "prompt_tokens": 2_000_000,
+                "cached_tokens": 0,
+                "completion_tokens": 2_916_667,
+                "usage": 4.10,
+            },
+            {
+                "date": "2026-11-17",
+                "model": "deepseek/deepseek-v4.1-flash-1017",
+                "provider_name": "DeepInfra",
+                "prompt_tokens": 10_000_000,
+                "cached_tokens": 0,
+                "completion_tokens": 8_656_463,
+                "usage": 2.82,
+            },
             {"date": "2026-11-16", "model": "deepseek/deepseek-v4.1-flash", "usage": 9.99},
         ]
     }
@@ -336,3 +352,121 @@ def test_cli_reconcile_error_and_json_paths(
         json.loads(json_res.output)["within_tolerance"],
         err_res.exit_code,
     ) == (2, 1, 1, 1, 0, True, 1)
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_reconcile_reports_per_model_vendor_prefix_cost_out_of_band_and_unpriced(
+    cli: Callable[..., Any], web: WebFake, dns: DnsFake
+) -> None:
+    """Per-model reconcile resolves vendor-prefixed pricing, flags >max($0.01, 5%), and passes unpriced (#4422)."""
+    import json
+
+    dns.add("prometheus.example.com", PUBLIC_ADDRESS)
+    dns.add("openrouter.ai", PUBLIC_ADDRESS)
+
+    # Configured cost for deepseek/deepseek-v4.1-flash-1017:
+    # non-cached prompt = 1M @ 0.0784 -> 0.0784
+    # cached = 1M @ 0.002352 -> 0.002352
+    # completion = 1M @ 0.2352 -> 0.2352
+    # total configured = 0.315952 USD (split across two endpoints).
+    within_band_rows = {
+        "data": [
+            {
+                "date": "2026-11-18",
+                "model": "deepseek/deepseek-v4.1-flash-1017",
+                "provider_name": "DeepInfra",
+                "prompt_tokens": 1_500_000,
+                "cached_tokens": 1_000_000,
+                "completion_tokens": 500_000,
+                "usage": 0.16,
+            },
+            {
+                "date": "2026-11-18",
+                "model": "deepseek/deepseek-v4.1-flash-1017",
+                "provider_name": "Fireworks",
+                "prompt_tokens": 500_000,
+                "cached_tokens": 0,
+                "completion_tokens": 500_000,
+                "usage": 0.16,
+            },
+            {
+                "date": "2026-11-18",
+                "model": "unknown-vendor/unpriced-model-xyz",
+                "provider_name": "Custom",
+                "prompt_tokens": 1000,
+                "cached_tokens": 0,
+                "completion_tokens": 500,
+                "usage": 0.05,
+            },
+        ]
+    }
+    web.serve(
+        lambda request: (
+            httpx2.Response(200, json=_prometheus_scalar("0.37"))
+            if request.url.path == "/api/v1/query"
+            else None
+        )
+    )
+    web.respond(
+        "GET",
+        "https://openrouter.ai/api/v1/activity?date=2026-11-18",
+        200,
+        within_band_rows,
+    )
+
+    ok_json = cli(
+        "ai", "spend", "reconcile-openrouter", "--day", "2026-11-18", "--format", "json", env=ENV
+    )
+    assert ok_json.exit_code == 0, ok_json.output
+    payload = json.loads(ok_json.output)
+    by_model = {row["model"]: row for row in payload["models"]}
+    flash_row = by_model["deepseek/deepseek-v4.1-flash-1017"]
+    assert flash_row["unpriced"] is False
+    assert flash_row["configured_usd"] == pytest.approx(0.315952)
+    assert flash_row["usage_usd"] == pytest.approx(0.32)
+    assert flash_row["within_band"] is True
+    assert set(flash_row["providers"]) == {"DeepInfra", "Fireworks"}
+    assert by_model["unknown-vendor/unpriced-model-xyz"]["unpriced"] is True
+    assert by_model["unknown-vendor/unpriced-model-xyz"]["within_band"] is True
+
+    web.respond(
+        "GET",
+        "https://openrouter.ai/api/v1/activity?date=2026-11-18",
+        200,
+        within_band_rows,
+    )
+    ok_text = cli("ai", "spend", "reconcile-openrouter", "--day", "2026-11-18", env=ENV)
+    assert ok_text.exit_code == 0, ok_text.output
+    assert "deepseek/deepseek-v4.1-flash-1017" in ok_text.output
+    assert "unpriced" in ok_text.output
+
+    # Now push usage outside band (> max($0.01, 5% of usage)), keeping gateway total equal so only per-model triggers:
+    out_of_band_rows = {
+        "data": [
+            {
+                "date": "2026-11-18",
+                "model": "deepseek/deepseek-v4.1-flash-1017",
+                "provider_name": "DeepInfra",
+                "prompt_tokens": 2_000_000,
+                "cached_tokens": 1_000_000,
+                "completion_tokens": 1_000_000,
+                "usage": 0.40,
+            }
+        ]
+    }
+    web.serve(
+        lambda request: (
+            httpx2.Response(200, json=_prometheus_scalar("0.40"))
+            if request.url.path == "/api/v1/query"
+            else None
+        )
+    )
+    web.respond(
+        "GET",
+        "https://openrouter.ai/api/v1/activity?date=2026-11-18",
+        200,
+        out_of_band_rows,
+    )
+    bad_text = cli("ai", "spend", "reconcile-openrouter", "--day", "2026-11-18", env=ENV)
+    assert bad_text.exit_code == 1
+    assert "deepseek/deepseek-v4.1-flash-1017" in bad_text.output

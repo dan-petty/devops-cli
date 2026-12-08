@@ -1164,6 +1164,7 @@ def cost_reconcile_openrouter(
         f"activity=${result.activity_usd:.4f} USD, "
         f"difference={result.difference_percent:.2f}% (tolerance {result.tolerance_percent:.2f}%)."
     )
+    passed = result.within_tolerance and result.models_within_band
     if output_format.lower() == "json":
         write_stdout(
             format_json(
@@ -1174,13 +1175,45 @@ def cost_reconcile_openrouter(
                     "difference_percent": round(result.difference_percent, 4),
                     "tolerance_percent": result.tolerance_percent,
                     "within_tolerance": result.within_tolerance,
+                    "models_within_band": result.models_within_band,
+                    "models": [
+                        {
+                            "model": entry.model,
+                            "providers": list(entry.providers),
+                            "prompt_tokens": entry.prompt_tokens,
+                            "cached_tokens": entry.cached_tokens,
+                            "completion_tokens": entry.completion_tokens,
+                            "usage_usd": entry.usage_usd,
+                            "configured_usd": entry.configured_usd,
+                            "difference_usd": entry.difference_usd,
+                            "unpriced": entry.unpriced,
+                            "within_band": entry.within_band,
+                        }
+                        for entry in result.models
+                    ],
                 }
             )
         )
-    elif result.within_tolerance:
-        print_success(summary)
     else:
-        print_error(summary, prefix=False)
+        printer = print_success if passed else print_error
+        printer(summary) if passed else print_error(summary, prefix=False)
+        for entry in result.models:
+            providers = ", ".join(entry.providers) or "-"
+            tokens = (
+                f"prompt={entry.prompt_tokens}, cached={entry.cached_tokens}, "
+                f"completion={entry.completion_tokens}"
+            )
+            if entry.unpriced or entry.configured_usd is None or entry.difference_usd is None:
+                line = f"  {entry.model} ({providers}) [{tokens}]: usage=${entry.usage_usd:.4f} USD, unpriced"
+            else:
+                band_note = "" if entry.within_band else " [OUT OF BAND]"
+                line = (
+                    f"  {entry.model} ({providers}) [{tokens}]: "
+                    f"usage=${entry.usage_usd:.4f} USD, "
+                    f"configured=${entry.configured_usd:.4f} USD, "
+                    f"diff={entry.difference_usd:+.4f} USD{band_note}"
+                )
+            write_stdout(line + "\n")
 
-    if not result.within_tolerance:
+    if not passed:
         raise typer.Exit(1)
