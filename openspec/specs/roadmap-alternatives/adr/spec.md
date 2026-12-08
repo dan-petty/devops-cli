@@ -52,7 +52,7 @@ The check SHALL keep only the ADRs in force: an ADR whose `status` is `accepted`
 - **THEN** the check keeps both ADRs, and the entry of ADR 0004 names ADR 0014
 
 ### Requirement: The request holds the decisions of the ADRs
-The request of an item SHALL hold the key `decisions`. For each ADR in force it SHALL hold the number as four digits, the title, a line `Amended by` with each ADR of its `amended-by`, and the options, the highest number first. The text SHALL hold at most `CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS` tokens. The cut SHALL take whole entries, and the job SHALL log a warning that names each ADR that the cut leaves out. A repository with no `docs/adr/` SHALL send no `decisions` key.
+The request of an item SHALL hold the key `decisions`. It SHALL hold the newest ADRs in force in full (number as four digits, title, `Amended by` line, and `Considered Options`) up to `CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS`, followed by one `ADR NNNN: <title>` index line for every other ADR in force within the token cap. No warning SHALL be logged for an ADR retained in the index. A repository with no `docs/adr/` SHALL send no `decisions` key.
 
 #### Scenario: Two ADRs
 - **WHEN** the repository holds ADR 0006 with `amended-by: ["9001"]`, ADR 0007, and ADR 9001 with `supersedes: ["0007"]` and `amends: ["0006"]`
@@ -61,8 +61,11 @@ The request of an item SHALL hold the key `decisions`. For each ADR in force it 
 
 #### Scenario: The decisions are cut to the cap
 - **WHEN** the entries of the ADRs hold more tokens than `CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS`
-- **THEN** `decisions` holds whole entries only, starts with the ADR of the highest number, and holds no more tokens than the cap
-- **AND** a warning names each ADR that the cut leaves out
+- **THEN** `decisions` holds whole newest entries first followed by `ADR NNNN: <title>` index lines for the remaining ADRs in force, holds no more tokens than the cap, and logs no warning for indexed ADRs
+
+#### Scenario: Five ADRs with a cap of 500 tokens
+- **WHEN** a test builds the request with five ADRs in force and a cap of 500 tokens
+- **THEN** `decisions` starts with the whole entries that fit, holds the line `ADR NNNN: <title>` for each other ADR in force, holds at most 500 tokens, and logs no warning about a record that the index holds
 
 #### Scenario: A repository with no ADR directory
 - **WHEN** the repository has no `docs/adr/`
@@ -131,3 +134,31 @@ The check SHALL take an item of no skip class whose check is current when its re
 #### Scenario: Confirmed vs unconfirmed ADR conflict and no-ADR repository
 - **WHEN** the fake model proposes `adr_conflict` for a rejected option quoted in item text, for an ADR absent from `decisions`, for a chosen option, or for a missing quote, and when a repository has no `docs/adr/`
 - **THEN** only the confirmed proposal is kept, unconfirmed proposals produce no `alternatives.adr_conflict`, and repositories without `docs/adr/` issue the same number of model calls as baseline
+
+### Requirement: The read tool gives an indexed entry
+The toolset of the check MUST give the full entry of one ADR in force by its number.
+
+#### Scenario: Read an indexed ADR
+- **WHEN** the model calls the ADR read tool with the number of an ADR that the index holds
+- **THEN** the tool returns that ADR's full entry, and the first line of the entry is the index line of that ADR
+
+### Requirement: The read tool refuses a number that is not in force
+The ADR read tool MUST return a tool error for a number that no ADR in force holds.
+
+#### Scenario: Read a superseded ADR
+- **WHEN** the model calls the ADR read tool with the number of a superseded ADR
+- **THEN** the tool returns an error that names the number, and it returns no entry
+
+### Requirement: The check confirms a rejection by an indexed ADR
+`_confirmed_adr` MUST confirm the ADR of a reply against all ADRs in force.
+
+#### Scenario: A reply names a tool that an indexed ADR rejects
+- **WHEN** the reply names a tool, and an ADR that the index holds rejects that tool
+- **THEN** the check records the verdict `rejected` and the number of that ADR
+
+### Requirement: The ADR hash covers all ADRs in force
+`adr_hash` MUST change when any ADR in force changes, in full or in the index.
+
+#### Scenario: An indexed ADR changes
+- **WHEN** a test computes `adr_hash_of` over two tuples of ADRs in force that differ only in an ADR that the index holds
+- **THEN** the two hashes differ

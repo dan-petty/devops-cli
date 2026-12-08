@@ -18,6 +18,7 @@ from devops_cli.ai.context_budget import count_tokens
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.roadmap.adr import (
     Adr,
+    AdrBudget,
     AdrFrontMatter,
     AdrStatus,
     _lenient_adr_of,
@@ -394,43 +395,64 @@ def test_adrs_that_fit_the_cap_are_all_kept_and_log_nothing(
     with caplog.at_level(logging.WARNING):
         kept = fit_to_budget(adrs, max_tokens=500)
 
-    assert (kept, caplog.records) == (adrs, [])
+    assert (kept, caplog.records) == (AdrBudget(full=adrs, indexed=()), [])
 
 
-def test_adrs_over_the_cap_keep_whole_entries_newest_first_and_log_a_warning(
+def test_adrs_over_the_cap_keep_newest_full_and_index_the_rest_with_no_warning(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    options = "\n".join(f"- **Tool {n}**: rejected, for a reason." for n in range(40))
+    options = "\n".join(f"- **Tool {n}**: rejected, for a reason." for n in range(12))
     adrs = _entries(5, options)
-    cap = 2 * count_tokens(adrs[0].entry) + 20
+    cap = 500
 
-    with caplog.at_level(logging.WARNING):
+    with caplog.at_level(logging.WARNING, logger="devops_cli.roadmap.adr"):
         kept = fit_to_budget(adrs, max_tokens=cap)
 
-    assert (
-        [adr.number for adr in kept],
-        count_tokens("\n\n".join(adr.entry for adr in kept)) <= cap,
-        [record.getMessage() for record in caplog.records],
-    ) == (
-        [5, 4],
-        True,
-        [
-            f"The ADRs of the repository do not fit the cap of {cap} tokens: the alternatives "
-            "check leaves out ADR 0003, ADR 0002, ADR 0001."
-        ],
-    )
+    assert [adr.number for adr in kept.full] + [adr.number for adr in kept.indexed] == [
+        5,
+        4,
+        3,
+        2,
+        1,
+    ]
+    assert len(kept.full) >= 1
+    assert len(kept.indexed) >= 1
+    assert count_tokens(kept.text) <= cap
+    for adr in kept.indexed:
+        assert f"ADR {adr.number:04d}: {adr.title}" in kept.text.splitlines()
+    assert [r for r in caplog.records if r.name == "devops_cli.roadmap.adr"] == []
 
 
-def test_an_entry_that_is_over_the_cap_alone_is_left_out_and_a_smaller_older_one_stays(
+def test_an_entry_that_is_over_the_cap_alone_is_indexed_and_a_smaller_older_one_stays(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     huge = Adr(number=9, title="Huge", options="\n".join(f"- **T{n}**: no." for n in range(900)))
     small = Adr(number=8, title="Small", options="- **Tool**: chosen.")
 
-    with caplog.at_level(logging.WARNING):
+    with caplog.at_level(logging.WARNING, logger="devops_cli.roadmap.adr"):
         kept = fit_to_budget((huge, small), max_tokens=200)
 
-    assert ([adr.number for adr in kept], len(caplog.records)) == ([8], 1)
+    assert ([adr.number for adr in kept.full], [adr.number for adr in kept.indexed]) == ([8], [9])
+    assert count_tokens(kept.text) <= 200
+    assert "ADR 0009: Huge" in kept.text
+    assert [r for r in caplog.records if r.name == "devops_cli.roadmap.adr"] == []
+
+
+def test_fit_to_budget_empty_and_tiny_cap_index_overflow_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Empty input returns empty budget; a cap smaller than all index lines drops trailing index lines with warning (#8544)."""
+    assert fit_to_budget((), max_tokens=100) == AdrBudget(full=(), indexed=())
+    adrs = _entries(3, "- **Tool**: chosen.")
+    tiny_cap = count_tokens(adrs[0].index_line) + 1
+
+    with caplog.at_level(logging.WARNING, logger="devops_cli.roadmap.adr"):
+        kept = fit_to_budget(adrs, max_tokens=tiny_cap)
+
+    assert kept == AdrBudget(full=(), indexed=(adrs[0],))
+    messages = [r.getMessage() for r in caplog.records if r.name == "devops_cli.roadmap.adr"]
+    assert len(messages) == 1
+    assert "ADR 0002, ADR 0001" in messages[0]
 
 
 @pytest.mark.parametrize(
@@ -820,26 +842,26 @@ def _in_force_repo_adrs() -> list[Adr]:
 
 
 def assert_adr_budget_headroom(adrs: list[Adr], *, cap: int, margin: int = 1000) -> tuple[int, int]:
-    """Fail when `adrs` keep all entries only with less than `margin` tokens under `cap` (#5049)."""
-    total = count_tokens("\n\n".join(item.entry for item in adrs))
-    kept_with_margin = fit_to_budget(adrs, max_tokens=max(0, cap - margin))
-    dropped = [item for item in adrs if item not in kept_with_margin]
-    headroom = cap - total
-    if headroom < margin or dropped:
-        names_dropped = ", ".join(f"ADR {item.number:04d}" for item in dropped) or "none"
+    """Fail when the newest ADR entry keeps less than `margin` tokens under `cap` (#5049, #8544)."""
+    if not adrs:
+        return 0, cap
+    newest = max(adrs, key=lambda item: item.number)
+    newest_tokens = count_tokens(newest.entry)
+    headroom = cap - newest_tokens
+    if headroom < margin:
         raise AssertionError(
-            f"ADRs use {total} of {cap} tokens (headroom {headroom} < {margin}); "
-            f"fit_to_budget drops: {names_dropped}"
+            f"Newest ADR {newest.number:04d} uses {newest_tokens} of {cap} tokens "
+            f"(headroom {headroom} < {margin})"
         )
-    return total, headroom
+    return newest_tokens, headroom
 
 
 def _parse_adr_cap_comment(constants_source: str) -> tuple[int, int, int]:
-    """Extract (adr_count, total_tokens, margin_tokens) from the constant comment (#5049)."""
+    """Extract (adr_count, newest_tokens, margin_tokens) from the constant comment (#5049, #8544)."""
     import re
 
     match = re.search(
-        r"# The (?P<count>\d+) ADRs in force of this repository hold (?P<tokens>\d+) tokens[^\n]*?"
+        r"# The (?P<count>\d+) ADRs in force keep newest ADR \d{4} at (?P<tokens>\d+) tokens[^\n]*?"
         r"(?P<margin>\d+)-token margin.*?\nCONST_ROADMAP_ADR_DIRECTORY",
         constants_source,
         re.DOTALL,
@@ -847,18 +869,18 @@ def _parse_adr_cap_comment(constants_source: str) -> tuple[int, int, int]:
     if match is None:
         raise AssertionError(
             "CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS comment must state '<N> ADRs in force "
-            "... hold <T> tokens ... <M>-token margin'"
+            "keep newest ADR <NNNN> at <T> tokens ... <M>-token margin'"
         )
     return int(match.group("count")), int(match.group("tokens")), int(match.group("margin"))
 
 
 def test_adrs_in_force_keep_headroom_and_matching_constant_comment() -> None:
-    """`CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS` keeps >= 1,000 tokens headroom and accurate comment (#5049)."""
+    """`CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS` keeps >= 1,000 tokens headroom above newest ADR (#5049, #8544)."""
     from devops_cli.config.constants import CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS
     from tests.support.paths import REPO_ROOT
 
     in_force = _in_force_repo_adrs()
-    total, headroom = assert_adr_budget_headroom(
+    newest_tokens, headroom = assert_adr_budget_headroom(
         in_force, cap=CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS
     )
     assert headroom >= 1000
@@ -867,16 +889,21 @@ def test_adrs_in_force_keep_headroom_and_matching_constant_comment() -> None:
         encoding="utf-8"
     )
     commented_count, commented_tokens, commented_margin = _parse_adr_cap_comment(constants_text)
-    assert (commented_count, commented_tokens, commented_margin) == (len(in_force), total, 1000)
+    assert (commented_count, commented_tokens, commented_margin) == (
+        len(in_force),
+        newest_tokens,
+        1000,
+    )
 
 
-def test_adr_budget_headroom_guard_fails_naming_dropped_adr() -> None:
-    """The headroom helper fails and names dropped ADRs when headroom is below 1,000 tokens (#5049)."""
+def test_adr_budget_headroom_guard_fails_naming_newest_adr() -> None:
+    """The headroom helper fails and names the newest ADR when its entry leaves under 1,000 tokens (#8544)."""
     options = "\n".join(f"- **Tool {n}**: chosen." for n in range(120))
     adrs = list(_entries(2, options))
-    total = count_tokens("\n\n".join(item.entry for item in adrs))
-    with pytest.raises(AssertionError, match=r"ADR 000[12]"):
-        assert_adr_budget_headroom(adrs, cap=total + 900, margin=1000)
+    newest = max(adrs, key=lambda item: item.number)
+    newest_tokens = count_tokens(newest.entry)
+    with pytest.raises(AssertionError, match=r"ADR 0002"):
+        assert_adr_budget_headroom(adrs, cap=newest_tokens + 900, margin=1000)
 
 
 def test_adr_constant_comment_mismatch_fails_guard() -> None:

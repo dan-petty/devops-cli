@@ -580,7 +580,7 @@ def test_the_search_stops_at_its_limit_and_remembers_what_it_ran(
         [(f"query {n}", 1) for n in range(CONST_ROADMAP_ALTERNATIVES_MAX_SEARCHES)],
         {SEARCH_URL},
         CONST_ROADMAP_ALTERNATIVES_MAX_SEARCHES,
-        ["search_web", "github_repository", "deps_dev_package", "read_comment"],
+        ["search_web", "github_repository", "deps_dev_package", "read_comment", "read_adr"],
     )
 
 
@@ -602,6 +602,7 @@ def test_a_search_result_can_be_fetched_with_fetch_page_when_the_tool_is_given(
         "github_repository",
         "deps_dev_package",
         "read_comment",
+        "read_adr",
         "fetch_page",
         "research_lookup",
         "research_grep",
@@ -611,6 +612,7 @@ def test_a_search_result_can_be_fetched_with_fetch_page_when_the_tool_is_given(
         "github_repository",
         "deps_dev_package",
         "read_comment",
+        "read_adr",
     ]
 
 
@@ -640,6 +642,7 @@ def test_a_check_with_a_browser_url_fetches_a_page_that_its_search_returned(
             "github_repository",
             "deps_dev_package",
             "read_comment",
+            "read_adr",
             "fetch_page",
             "research_lookup",
             "research_grep",
@@ -1104,7 +1107,7 @@ def _long_options(label: str) -> str:
     return "\n".join(f"- **{label} {n}**: rejected, for a reason." for n in range(500))
 
 
-def test_the_decisions_are_cut_by_whole_entries_the_oldest_go_first_and_a_warning_says_so(
+def test_the_decisions_keep_newest_whole_index_older_and_log_no_warning(
     store: InMemoryRoadmapStore, web_key: None, caplog: pytest.LogCaptureFixture
 ) -> None:
     _adr(store, 9000, "Oldest decision", _long_options("Seven"))
@@ -1125,8 +1128,9 @@ def test_the_decisions_are_cut_by_whole_entries_the_oldest_go_first_and_a_warnin
     assert (
         count_tokens(decisions) <= CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS,
         decisions.startswith("ADR 9002: Newest decision\n"),
-        decisions.endswith("Nine 499**: rejected, for a reason."),
-        "ADR 9001" in decisions or "ADR 9000" in decisions,
+        "ADR 9001: Older decision" in decisions.splitlines(),
+        "ADR 9000: Oldest decision" in decisions.splitlines(),
+        "Eight 499" in decisions or "Seven 499" in decisions,
         [
             record.getMessage()
             for record in caplog.records
@@ -1136,12 +1140,9 @@ def test_the_decisions_are_cut_by_whole_entries_the_oldest_go_first_and_a_warnin
         True,
         True,
         True,
+        True,
         False,
-        [
-            f"The ADRs of the repository do not fit the cap of "
-            f"{CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS} tokens: the alternatives check leaves "
-            "out ADR 9001, ADR 9000."
-        ],
+        [],
     )
 
 
@@ -1815,7 +1816,7 @@ def test_an_adr_that_the_job_cannot_confirm_is_dropped_and_the_verdict_stays(
     ) == ([(Verdict.COVERS, None)], [], True)
 
 
-def test_an_adr_that_the_cut_left_out_is_not_confirmed(
+def test_an_indexed_adr_that_would_not_fit_in_full_is_confirmed(
     store: InMemoryRoadmapStore, web_key: None
 ) -> None:
     store.seed_repository(_facts("temporalio/temporal"))
@@ -1825,7 +1826,7 @@ def test_an_adr_that_the_cut_left_out_is_not_confirmed(
 
     plan = _plan(store, _search_then_read_temporal(_temporal()))
 
-    assert [(check.verdict, check.adr) for check in plan.checks] == [(Verdict.COVERS, None)]
+    assert [(check.verdict, check.adr) for check in plan.checks] == [(Verdict.REJECTED, 9001)]
 
 
 @pytest.mark.parametrize("verdict", [Verdict.REJECTED, Verdict.IN_USE, Verdict.NOT_APPLICABLE])
@@ -4160,3 +4161,91 @@ def test_the_loky_cpu_quota_lack_is_dropped_with_no_fetched_page(
         "CPU quota" in block,
         "Tool: loky (" in block,
     ) == (Verdict.COVERS, "loky", "joblib/loky", (), False, True)
+
+
+def test_request_with_five_adrs_and_500_token_cap_keeps_full_and_index(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Five ADRs under a 500-token cap keep whole newest entries and index lines for the rest (#8544)."""
+    from devops_cli.roadmap.adr import Adr
+
+    item = Item(number=1, title="feat: add scanner", url="https://example.com/1", body="Body.")
+    options = "\n".join(f"- **Tool {idx}**: rejected, for reason {idx}." for idx in range(12))
+    adrs = tuple(
+        Adr(number=n, title=f"Decision {n}", options=options) for n in range(9005, 9000, -1)
+    )
+
+    with caplog.at_level(logging.WARNING, logger="devops_cli.roadmap.adr"):
+        raw = alternatives.alternatives_request(item, [], adrs, max_adr_tokens=500)
+
+    decisions = json.loads(raw)["decisions"]
+    assert count_tokens(decisions) <= 500
+    assert decisions.startswith("ADR 9005: Decision 9005\n")
+    assert "ADR 9001: Decision 9001" in decisions.splitlines()
+    assert [r for r in caplog.records if r.name == "devops_cli.roadmap.adr"] == []
+
+
+def test_read_adr_returns_full_entry_for_in_force_and_error_for_superseded(
+    store: InMemoryRoadmapStore,
+) -> None:
+    """`read_adr` returns full entry starting with index line for in-force ADRs and error otherwise (#8544)."""
+    from devops_cli.roadmap.agent_run import ToolOutcome
+
+    _adr(
+        store,
+        9001,
+        "Old choice",
+        "## Considered Options\n\n- **scanner**: rejected.",
+        front_matter='status: accepted\nsuperseded-by: ["9002"]',
+    )
+    _adr(store, 9002, "Current choice", "## Considered Options\n\n- **scanner**: rejected.")
+    tools = AlternativesTools(store=store)
+
+    entry = tools.read_adr(9002)
+    refused = tools.read_adr(9001)
+
+    assert isinstance(entry, str)
+    assert entry.startswith("ADR 9002: Current choice\n")
+    assert "scanner" in entry
+    assert not isinstance(refused, str)
+    assert refused.metadata == ToolOutcome.ERROR
+    assert "9001" in str(refused.return_value)
+
+
+def test_check_confirms_rejection_from_indexed_adr_and_hashes_all_adrs(
+    store: InMemoryRoadmapStore, web_key: None
+) -> None:
+    """Indexed ADRs still confirm rejections and contribute to `adr_hash` (#8544)."""
+    _adr(store, 9000, "Old rejected scanner", "## Considered Options\n\n- **Scanner**: rejected.")
+    _adr(store, 9001, "Older large", _long_options("Other"))
+    _adr(store, 9002, "Newest large", _long_options("Newest"))
+    _item(store)
+
+    script = Script(
+        _SEARCH,
+        call("read_adr", number=9000),
+        call("github_repository", name="example/scanner"),
+        AlternativesReply(
+            reason="Scanner covers the need and is rejected by ADR 9000.",
+            verdict=Verdict.COVERS,
+            tool_url=TOOL_URL,
+            tool_name="Scanner",
+            adr=9000,
+            covers=["Scans code."],
+            sources=[TOOL_URL, SEARCH_URL],
+        ),
+    )
+
+    plan = _plan(store, script)
+    assert plan.checks[0].verdict == Verdict.REJECTED
+    assert plan.checks[0].adr == 9000
+
+    first_hash = plan.checks[0].adr_hash
+    _adr(
+        store,
+        9000,
+        "Old rejected scanner updated",
+        "## Considered Options\n\n- **Scanner**: rejected.",
+    )
+    updated_hash = adr_hash_of(alternatives.read_adrs(store))
+    assert updated_hash != first_hash
