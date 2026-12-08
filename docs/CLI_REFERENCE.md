@@ -259,6 +259,7 @@ and excessive permissions fail it, and every other finding is shown. |
 |  | `devops ai ask-jev [OPTIONS] <kind> <question>` | Ask TypeSafe Jev one or more questions about a required --context and print each answer with its probability and token count. The kind is choice (pick one option), noul (yes, no or unsure; accepts several questions) or score (rate against a rubric). The answer is evidence, not a verdict: check it. Jev is a hosted model, so the text leaves the cluster. Project text and code are fine, but never send a secret: the command refuses an input with a secret and an input larger than 32,000 UTF-8 bytes. |
 |  | `devops ai diagram [OPTIONS] <diagram_type>` | Generate visual Mermaid architecture topology or STRIDE threat modeling diagrams. |
 |  | `devops ai prompt-eval [OPTIONS]` | Count the review verdicts the feedback dataset records for one producer's findings. |
+|  | `devops ai chat-eval [OPTIONS]` | Measure selected persona lens chat prompts against the generic prompt on a fixed corpus. |
 |  | `devops ai test-gen [OPTIONS] <target_file>` | Generate failing pytest unit test scaffolds for functions or source files. |
 |  | `devops ai chaos-model [OPTIONS]` | Model dependency chaos engineering suite simulating provider faults and validating local failovers. |
 |  | `devops ai quiesce [OPTIONS]` | Set the constellation quiesce flag with a reason; it stops nothing. |

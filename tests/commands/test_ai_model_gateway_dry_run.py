@@ -16,6 +16,7 @@ from typer.testing import CliRunner
 from devops_cli.commands.ai import (
     agents,
     chat,
+    chat_eval_cmd,
     models,
     prewarm,
     prompt_eval_cmd,
@@ -48,6 +49,7 @@ REQUEST_PLAN_COMMANDS = [
     ("ai benchmark", run_benchmark, ["ai", "benchmark", "--dry-run"]),
     ("ai chaos-model", run_chaos_model_cmd, ["ai", "chaos-model", "--dry-run"]),
     ("ai chat", chat, ["ai", "chat", "--dry-run"]),
+    ("ai chat-eval", chat_eval_cmd, ["ai", "chat-eval", "--dry-run"]),
     ("ai gateway connect", connect_cmd, ["ai", "gateway", "connect", "--dry-run"]),
     ("ai gateway load", load_cmd, ["ai", "gateway", "load", "--dry-run"]),
     (

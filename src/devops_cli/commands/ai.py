@@ -1326,9 +1326,8 @@ def chat(
         get_llm_client,
     )
     from devops_cli.ai.client.factory import build_agent
-    from devops_cli.ai.personas import PERSONAS
+    from devops_cli.ai.personas import PERSONAS, chat_prompt_digest
     from devops_cli.ai.personas.lens import record_lens_choice
-    from devops_cli.ai.run_store import digest as content_digest
     from devops_cli.ai.tools import get_persona_tools
     from devops_cli.config.defaults import DEFAULT_CHAT_INVARIANTS
     from devops_cli.config.settings import load_settings
@@ -1336,7 +1335,7 @@ def chat(
     resolved_persona, lens_choice = resolve_chat_lens(persona)
     persona_name = resolved_persona.value
     persona_def = PERSONAS[resolved_persona]
-    chat_prompt_digest = content_digest(persona_def.chat_prompt)
+    prompt_digest = chat_prompt_digest(persona_def.chat_prompt)
     system = persona_def.chat_prompt
     if context_file is not None:
         system = system + "\n\n## Project Context\n\n" + context_file.read_text(encoding="utf-8")
@@ -1386,7 +1385,7 @@ def chat(
             lens_choice,
             caller="chat",
             span=chat_span,
-            chat_prompt_digest=chat_prompt_digest,
+            chat_prompt_digest=prompt_digest,
         )
         p_token = current_request_priority.set(RequestPriority.HIGH)
         try:
@@ -2156,6 +2155,125 @@ def prompt_eval_cmd(
         rows=[
             [labeller, *(str(counts[field]) for field in counts)]
             for labeller, counts in res.by_labeller.items()
+        ],
+        border_style="accent",
+    )
+    announce_run(saved)
+
+
+# =============================================================================
+# Command: devops ai chat-eval
+# =============================================================================
+
+
+@dry_run_class("request-plan")
+@app.command("chat-eval")
+def chat_eval_cmd(
+    corpus: Annotated[
+        Path | None,
+        typer.Option("--corpus", "-c", help="Path to a JSON chat evaluation corpus manifest."),
+    ] = None,
+    check_corpus: Annotated[
+        bool,
+        typer.Option("--check-corpus", help="Validate the corpus manifest and print item counts."),
+    ] = False,
+    model: Annotated[
+        str | None,
+        typer.Option("--model", "-m", help=HELP.options.model),
+    ] = None,
+    output_format: Annotated[
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help=HELP.options.json_output),
+    ] = False,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help=HELP.options.dry_run),
+    ] = False,
+) -> None:
+    """Measure selected persona lens chat prompts against the generic prompt on a fixed corpus."""
+    from devops_cli.ai.personas.chat_eval import load_chat_eval_corpus
+
+    manifest = load_chat_eval_corpus(corpus)
+    resolved = resolve_format(output_format, json_output=json_output)
+
+    if check_corpus:
+        if resolved != CONST_OUTPUT_FORMAT_TABLE:
+            emit_serialized(
+                {
+                    "threshold": manifest.threshold,
+                    "items": [
+                        {"id": item.id, "expected_facts": len(item.expected_facts)}
+                        for item in manifest.items
+                    ],
+                },
+                resolved,
+            )
+            return
+        print_table(
+            title=f"Chat Eval Corpus ({len(manifest.items)} items, threshold {manifest.threshold:.2f})",
+            columns=["Item ID", "Expected Facts"],
+            rows=[[item.id, str(len(item.expected_facts))] for item in manifest.items],
+            border_style="accent",
+        )
+        return
+
+    if dry_run or is_dry_run():
+        from devops_cli.ai.ai_plans import plan_ai_chat_eval
+
+        planned = plan_ai_chat_eval(corpus=corpus, model=model)
+        if resolved != CONST_OUTPUT_FORMAT_TABLE:
+            emit_serialized(
+                {"dry_run": True, "requests": [r.__dict__ for r in planned]},
+                resolved,
+            )
+            return
+        render_request_plan("Plan for AI persona chat evaluation (BENCHMARK_DRY_RUN)", planned)
+        return
+
+    from devops_cli.ai.client import get_llm_client
+    from devops_cli.ai.personas.chat_eval import evaluate_chat_corpus
+    from devops_cli.ai.personas.lens import load_lens_rules
+    from devops_cli.ai.run_store import digest as content_digest
+    from devops_cli.config.settings import load_settings
+
+    settings = load_settings()
+    task_config = settings.ai.for_task("chat")
+    if model:
+        task_config = task_config.model_copy(update={"model": model})
+    client = get_llm_client(config=task_config, settings=settings)
+
+    report = evaluate_chat_corpus(manifest, client=client)
+    rules_digest = content_digest([rule.__dict__ for rule in load_lens_rules()])
+    saved = record_run(
+        Mechanism.CHAT_EVAL,
+        setup={
+            "model": client.model,
+            "temperature": getattr(task_config, "temperature", None),
+            "threshold": manifest.threshold,
+            "selector_rules_digest": rules_digest,
+        },
+        subject={"corpus_digest": report.corpus_digest, "items": report.items},
+        results=report.model_dump(mode="json"),
+    )
+
+    if resolved != CONST_OUTPUT_FORMAT_TABLE:
+        emit_serialized(report.model_dump(mode="json"), resolved)
+        announce_run(saved, to_stderr=True)
+        return
+
+    print_table(
+        title=f"Chat Eval Results ({report.items} items)",
+        columns=["Metric", "Value"],
+        rows=[
+            ["Generic pass rate", f"{report.generic_pass_rate:.1%}"],
+            ["Lens pass rate", f"{report.lens_pass_rate:.1%}"],
+            ["Difference", f"{report.difference:+.3f}"],
+            ["Threshold", f"{report.threshold:.2f}"],
+            ["Verdict", report.summary],
         ],
         border_style="accent",
     )

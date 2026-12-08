@@ -1,0 +1,101 @@
+{
+  "threshold": 0.05,
+  "items": [
+    {
+      "id": "context-item-definition",
+      "prompt": "In devops-cli, how does an open GitHub issue become a roadmap item and which label families track it?",
+      "labels": ["type/docs"],
+      "expected_facts": ["priority/*", "Status", "Value", "Effort"]
+    },
+    {
+      "id": "context-change-archive",
+      "prompt": "Where does an item's OpenSpec change live before and after the closing pull request merges?",
+      "paths": ["openspec/changes/example/proposal.md"],
+      "expected_facts": ["openspec/changes/", "openspec/changes/archive/"]
+    },
+    {
+      "id": "context-blocked-vs-dependency",
+      "prompt": "How does a blocked roadmap item differ from an item waiting on another roadmap item?",
+      "labels": ["scope/roadmap"],
+      "expected_facts": ["Blocked", "dependency", "implement: retry"]
+    },
+    {
+      "id": "context-critical-fix",
+      "prompt": "What is a Critical fix in devops-cli and how does intake route it?",
+      "paths": ["src/devops_cli/roadmap/intake/intake.py"],
+      "expected_facts": ["P0", "refinement"]
+    },
+    {
+      "id": "security-private-data",
+      "prompt": "Which placeholder domain and IP address space must examples use instead of real internal hosts or secrets?",
+      "paths": ["k8s/devops/deployment.yaml"],
+      "expected_facts": ["example.com", "RFC 5737"]
+    },
+    {
+      "id": "security-secrets-storage",
+      "prompt": "Where must cluster secrets live in GitOps deployments and what is forbidden in k8s manifests?",
+      "paths": ["k8s/devops/configmap.yaml"],
+      "expected_facts": ["Secret", "ConfigMap"]
+    },
+    {
+      "id": "security-gitleaks-finding",
+      "prompt": "How should a real secret exposed in git history be remediated and verified?",
+      "findings": [{"producer": "gitleaks"}],
+      "expected_facts": ["rotate", "gitleaks"]
+    },
+    {
+      "id": "testing-process-edges",
+      "prompt": "According to ADR 0056, where must test doubles sit and why is unittest.mock forbidden on internal seams?",
+      "paths": ["tests/ai/test_example.py"],
+      "expected_facts": ["process edge", "ADR 0056"]
+    },
+    {
+      "id": "testing-coverage-threshold",
+      "prompt": "What are the local pytest diff-cover and branch coverage requirements in devops-cli?",
+      "findings": [{"producer": "coverage"}],
+      "expected_facts": ["diff-cover", "90"]
+    },
+    {
+      "id": "testing-tdd-red-first",
+      "prompt": "When adding new product behavior, in what order must tests and implementation be written?",
+      "findings": [{"producer": "pytest"}],
+      "expected_facts": ["test", "first"]
+    },
+    {
+      "id": "architecture-typed-settings",
+      "prompt": "How must configuration defaults and constants be structured in devops-cli source modules?",
+      "paths": ["src/devops_cli/config/settings.py"],
+      "expected_facts": ["constants.py", "defaults.py"]
+    },
+    {
+      "id": "architecture-no-bare-gh",
+      "prompt": "Which CLI wrapper must be used instead of calling gh directly for GitHub API and PR operations?",
+      "findings": [{"producer": "mypy"}],
+      "expected_facts": ["devops gh", "devops pr"]
+    },
+    {
+      "id": "contributing-draft-pr",
+      "prompt": "In what state must every new pull request open and what flag must never be passed to git commit?",
+      "paths": [".github/workflows/ci.yml"],
+      "expected_facts": ["draft", "--no-verify"]
+    },
+    {
+      "id": "contributing-ste100-prose",
+      "prompt": "Which writing style standard applies to repository documentation and prose?",
+      "paths": ["docs/README.md"],
+      "expected_facts": ["ASD-STE100"]
+    },
+    {
+      "id": "challenger-refute-findings",
+      "prompt": "When refuting a candidate review finding, what evidence distinguishes a real defect from a false positive?",
+      "step_role": "refute",
+      "expected_facts": ["evidence", "finding"]
+    },
+    {
+      "id": "k8s-valkey-storage",
+      "prompt": "Which key classes may Valkey hold in the cluster under ADR 0047?",
+      "paths": ["tf/modules/valkey/main.tf"],
+      "expected_facts": ["coordination", "cache", "ADR 0047"]
+    }
+  ]
+}
