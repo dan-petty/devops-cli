@@ -843,28 +843,76 @@ def _install_real_sleep_hook() -> None:
     sys.addaudithook(_sleep_audit_hook)
 
 
+_THREAD_OWNER_HOOK_INSTALLED = False
+
+
+def _install_thread_owner_hook() -> None:
+    """Replace `threading.Thread.start` once per process with a wrapper that records the test
+    that runs as the owner of the new thread (#9079). One wrap covers each subclass of `Thread`
+    and `ThreadPoolExecutor`, whose workers are plain `Thread` objects.
+
+    The owner is recorded before the original `start` runs, because the new thread can reach
+    `run` before `start` returns, and the owner is removed again when the original raises, so a
+    thread that never starts owns nothing."""
+    global _THREAD_OWNER_HOOK_INSTALLED
+    if _THREAD_OWNER_HOOK_INSTALLED:
+        return
+    _THREAD_OWNER_HOOK_INSTALLED = True
+    from tests.support.sleep_budget import disown_thread, own_thread, running_test
+
+    original_start = threading.Thread.start
+
+    def start_with_owner(self: threading.Thread) -> None:
+        nodeid = running_test()
+        if nodeid is not None:
+            own_thread(self, nodeid)
+        try:
+            original_start(self)
+        except BaseException:
+            disown_thread(self)
+            raise
+
+    threading.Thread.start = start_with_owner  # type: ignore[method-assign]
+
+
 @pytest.fixture(autouse=True, scope="session")
-def refuse_real_sleeps_session() -> None:
-    """Install the PEP 578 audit hook for time.sleep at session start (#4669)."""
+def refuse_real_sleeps_session(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Install the PEP 578 audit hook for time.sleep at session start, and fail the session at
+    its end for a charge that arrived after its owner test ended (#4669, #9079)."""
+    from tests.support.sleep_budget import REAL_SLEEP_BUDGET_SECONDS, take_late_charges
+
     _install_real_sleep_hook()
+    _install_thread_owner_hook()
+    yield
+    late = take_late_charges({item.nodeid for item in request.session.items})
+    for nodeid, (seconds, thread_name) in sorted(late.items()):
+        if seconds > REAL_SLEEP_BUDGET_SECONDS:
+            pytest.fail(
+                f"a thread of {nodeid} slept {seconds:.2f} s after that test ended, over the "
+                f"{REAL_SLEEP_BUDGET_SECONDS} s budget: thread {thread_name!r}. Fake the clock "
+                "with the `clock` fixture, or stop the thread at its source",
+                pytrace=False,
+            )
 
 
 @pytest.fixture(autouse=True)
 def refuse_real_sleeps(request: pytest.FixtureRequest) -> Iterator[None]:
-    """Fail a test whose real sleep passes 0.25 s unless marked real_sleep (#4669). A poll of
-    `wait_until` is charged nothing (#6696)."""
-    from tests.support.sleep_budget import REAL_SLEEP_BUDGET_SECONDS, charged_seconds
+    """Fail a test whose own real sleep passes 0.25 s unless marked real_sleep (#4669). A poll of
+    `wait_until` is charged nothing (#6696). A sleep is charged to the test that started the
+    thread that made it, so a thread of another test charges this one nothing (#9079)."""
+    from tests.support.sleep_budget import REAL_SLEEP_BUDGET_SECONDS, begin_test, end_test
 
     _install_real_sleep_hook()
+    _install_thread_owner_hook()
     has_marker = request.node.get_closest_marker("real_sleep") is not None
-    before = charged_seconds()
+    window = begin_test(request.node.nodeid)
     yield
+    end_test(window)
     if has_marker:
         return
-    slept = charged_seconds() - before
-    if slept > REAL_SLEEP_BUDGET_SECONDS:
+    if window.seconds > REAL_SLEEP_BUDGET_SECONDS:
         pytest.fail(
-            f"real sleep of {slept:.2f} s exceeded {REAL_SLEEP_BUDGET_SECONDS} s budget; "
+            f"real sleep of {window.seconds:.2f} s exceeded {REAL_SLEEP_BUDGET_SECONDS} s budget; "
             "fake the clock with the `clock` fixture or mark the test with `@pytest.mark.real_sleep`",
             pytrace=False,
         )
