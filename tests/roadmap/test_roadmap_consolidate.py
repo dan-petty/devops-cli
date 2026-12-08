@@ -4,6 +4,7 @@ fake, and the judge is scripted. No test reaches a network, a model or a cluster
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable, Sequence
 from datetime import date
@@ -11,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from fakeredis import FakeServer, FakeValkey
+from valkey.exceptions import ValkeyError
 
 from devops_cli.ai.client.models import StructuredOutputValidationError
 from devops_cli.config.constants import CONST_ROADMAP_CONSOLIDATE_RUN_BUDGET_SECONDS
@@ -24,7 +26,9 @@ from devops_cli.roadmap.consolidate import (
     Plan,
     decline_group,
     group_id,
+    held_judged,
     judged_key,
+    keep_judged,
     plan_path,
     read_plan,
     render_plan,
@@ -779,6 +783,57 @@ def test_a_judgement_is_kept_in_the_store_with_a_ttl(
     assert all(key.startswith(f"roadmap:v1:brain-judged:{REPO}:") for key in keys)
     assert all(fake.exists(key) for key in keys)
     assert all(fake.ttl(key) > 0 for key in keys)
+
+
+class BrokenTier:
+    """A tier of `valkey-roadmap` that answers each read with `raw` and fails each write."""
+
+    def __init__(self, *, raw: str | None = None, read_fails: bool = False) -> None:
+        self.raw = raw
+        self.read_fails = read_fails
+
+    def get(self, key: str) -> str | None:
+        if self.read_fails:
+            raise ValkeyError("the store does not answer")
+        return self.raw
+
+    def set(self, key: str, value: str, ex: int) -> bool:
+        raise ValkeyError("the store does not answer")
+
+
+def test_a_store_that_fails_on_read_gives_no_judgement(caplog: pytest.LogCaptureFixture) -> None:
+    """A read that raises `ValkeyError` gives None, so the case is judged again (#6596)."""
+    with caplog.at_level(logging.WARNING, logger="devops_cli.roadmap.consolidate"):
+        held = held_judged(BrokenTier(read_fails=True), RepoRef(REPO), "abc")
+
+    assert held is None
+    assert "is not read" in caplog.text
+
+
+@pytest.mark.parametrize("raw", ["not json", '{"not": "a judgement"}'])
+def test_a_stored_value_of_another_shape_gives_no_judgement(
+    raw: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A value that is no `Judged` gives None, so the case is judged again (#6596)."""
+    with caplog.at_level(logging.WARNING, logger="devops_cli.roadmap.consolidate"):
+        held = held_judged(BrokenTier(raw=raw), RepoRef(REPO), "abc")
+
+    assert held is None
+    assert "has another shape" in caplog.text
+
+
+def test_a_store_that_fails_on_write_keeps_nothing(
+    store: InMemoryRoadmapStore, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A write that raises `ValkeyError` gives False and the run goes on (#6596)."""
+    two_pairs(store)
+    plan = run(store, Judge(), tmp_path)
+
+    with caplog.at_level(logging.WARNING, logger="devops_cli.roadmap.consolidate"):
+        kept = keep_judged(BrokenTier(), RepoRef(REPO), plan.judged[0])
+
+    assert kept is False
+    assert "can't be kept" in caplog.text
 
 
 def test_a_run_in_a_fresh_folder_reads_the_store(
