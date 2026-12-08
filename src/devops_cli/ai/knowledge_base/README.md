@@ -33,6 +33,7 @@ The Knowledge Base is divided into two primary structural divisions:
 | **PydanticAI** | Multi-Agent AI | Type-safe agent framework and structured models. | [pydantic_ai.md](devops_cli/libraries/pydantic_ai.md) |
 | **Decision Models** | Decision AI | Calibrated System One / Jev question rules, thresholds, and score levels. | [decision_models.md](devops_cli/libraries/decision_models.md) |
 | **Pydantic AI Harness** | Coding Agent | `Coder` and `LocalWorkspace` capabilities: file and shell tools for one bounded agent run. | [pydantic_ai_harness.md](devops_cli/libraries/pydantic_ai_harness.md) |
+| **LiteLLM** | AI & A2A Gateway | Gateway routing, default-deny A2A access, SSE keepalives, OTel filtering, and measured transport limits (`1.112.3` / `fasta2a 2.1.1`). | [litellm.md](devops_cli/libraries/litellm.md) |
 | **HTTPX2** | HTTP/2 Client | Modern async/sync HTTP/2 client for streaming LLM provider requests. | [httpx2.md](devops_cli/libraries/httpx2.md) |
 | **FastMCP** | MCP Server | Model Context Protocol server exposing CLI tools to AI IDEs and assistants. | [fastmcp.md](devops_cli/libraries/fastmcp.md) |
 | **Keyring** | Secret Storage | Zero-trust OS Keyring storage for tokens and credentials. | [keyring.md](devops_cli/libraries/keyring.md) |
