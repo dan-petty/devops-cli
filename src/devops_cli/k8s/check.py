@@ -21,7 +21,9 @@ from devops_cli.prometheus.dashboard_queries import promtool_file_for_dashboard
 from devops_cli.roadmap.failure import FAILURE_CLASS_VALUES, failure_class_values
 from devops_cli.telemetry.instruments import sent_series
 
-SERIES_NAME_PATTERN: Final[re.Pattern[str]] = re.compile(r"devops_cli_[a-z0-9_]+")
+SERIES_NAME_PATTERN: Final[re.Pattern[str]] = re.compile(r"(?<![A-Za-z0-9_:])devops_cli_[a-z0-9_]+")
+"""A `devops_cli_` series name. The lookbehind skips a label name that holds it, such as the
+kube-state-metrics label `label_roadmap_devops_cli_item` (#9078)."""
 ENVIRONMENT_DASHBOARD_NAMES: Final[tuple[str, ...]] = ("llm-stack", "devops-roadmap-service")
 _CASE_DIR: Final[Path] = Path(__file__).parent / "dashboard_queries"
 _TABLE_MARKDOWN: Final[MarkdownIt] = MarkdownIt("commonmark").enable("table")
