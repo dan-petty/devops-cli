@@ -1134,6 +1134,70 @@ serverFiles:
             annotations:
               summary: "Roadmap job result series had no sample in the last 3 hours"
               description: 'Prometheus holds a `devops_cli:job_attempts:count1m` sample in the last 7 days but none in the last 3 hours while `up{job="roadmap-service"}` is 1. Check the Loki ruler, remote write, and result log format (docs/CLUSTER.md, Roadmap service).'
+      # Project brain upkeep, Valkey fallback, brain-sync lag, and durable storage alerts (#4699).
+      - name: project-brain
+        rules:
+          - alert: BrainTaskLate
+            expr: >-
+              time() - max by (task) (devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain"}) > 93600
+            for: 10m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Project brain task {{ $labels.task }} has not succeeded for over 26 hours"
+              description: "The daily project brain upkeep task {{ $labels.task }} has no successful run within the last 26 hours on job roadmap-brain. Inspect CronWorkflow brain-daily logs in Loki (k8s/README.md, Alerting)."
+          - alert: BrainTaskFailing
+            expr: >-
+              sum by (task, result) (
+              (last_over_time(devops_cli_brain_task_runs_total{job="roadmap-brain", result!~"ok|partial"}[24h])
+              unless last_over_time(devops_cli_brain_task_runs_total{job="roadmap-brain", result!~"ok|partial"}[24h] offset 24h))
+              or increase(devops_cli_brain_task_runs_total{job="roadmap-brain", result!~"ok|partial"}[24h])
+              ) > 0
+            for: 10m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Project brain task {{ $labels.task }} ended with result {{ $labels.result }}"
+              description: "A project brain upkeep run of {{ $labels.task }} finished with result {{ $labels.result }} rather than ok or partial in the last 24 hours. Check CronWorkflow brain-daily logs in Loki (k8s/README.md, Alerting)."
+          - alert: BrainValkeyFallback
+            expr: >-
+              (
+                sum by (store) (
+                (last_over_time(devops_cli_brain_reads_total{job=~"roadmap-service|roadmap-.+", result="fallback"}[1h])
+                unless last_over_time(devops_cli_brain_reads_total{job=~"roadmap-service|roadmap-.+", result="fallback"}[1h] offset 1h))
+                or increase(devops_cli_brain_reads_total{job=~"roadmap-service|roadmap-.+", result="fallback"}[1h])
+                )
+              )
+              /
+              (
+                sum by (store) (
+                (last_over_time(devops_cli_brain_reads_total{job=~"roadmap-service|roadmap-.+"}[1h])
+                unless last_over_time(devops_cli_brain_reads_total{job=~"roadmap-service|roadmap-.+"}[1h] offset 1h))
+                or increase(devops_cli_brain_reads_total{job=~"roadmap-service|roadmap-.+"}[1h])
+                ) > 0
+              ) > 0.1
+            for: 30m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Project brain store {{ $labels.store }} Valkey fallback share exceeded 10%"
+              description: "More than 10% of project brain reads for store {{ $labels.store }} fell back from Valkey in the last hour. Check valkey-devops and valkey-roadmap health on the Project Brain dashboard (k8s/README.md, Alerting)."
+          - alert: BrainSyncLagHigh
+            expr: max by (repo, store) (devops_cli_brain_sync_lag_seconds{job=~"roadmap-service|roadmap-.+"}) > 21600
+            for: 30m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Brain sync lag for {{ $labels.repo }} exceeded 6 hours"
+              description: "The {{ $labels.store }} sync lag for {{ $labels.repo }} stayed above 6 hours for 30 minutes. Inspect alternatives brain-sync logs and valkey-roadmap connectivity (k8s/README.md, Alerting)."
+          - alert: BrainUndurable
+            expr: max by (repo) (devops_cli_brain_undurable_entries{job="roadmap-brain"}) > 0
+            for: 10m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Repository {{ $labels.repo }} has undurable brain insights"
+              description: "Project brain repair observed insights present in tracker comments for {{ $labels.repo }} that are absent from Valkey. Verify valkey-roadmap persistence and rerun brain repair (k8s/README.md, Alerting)."
       # The four SLO groups of #4709: the render of the Sloth specs of
       # k8s/devops/monitoring/slos/, which hold the objective and the 28-day window of each SLO and
       # the four burn-rate rows of docs/guidelines/sre.md. A person changes a spec and renders the

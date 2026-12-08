@@ -141,6 +141,7 @@ _PURE_DEVOPS_CLI_DASHBOARDS: frozenset[str] = frozenset(
         "ai-spend.json",
         "devops-ai-rag.json",
         "devops-cli.json",
+        "project-brain.json",
         "project-metrics.json",
         "roadmap-pipeline.json",
         "roadmap-service-telemetry.json",
@@ -168,6 +169,9 @@ SLO_SERIES_NAME = re.compile(r"\bslo:[a-z_]+:[a-z0-9_]+")
 # The service telemetry dashboard also reads recorded series of `roadmap-job-grades` (#5919).
 _JOB_GRADE_SERIES_DASHBOARDS: frozenset[str] = frozenset({"roadmap-service-telemetry.json"})
 JOB_GRADE_SERIES_NAME = re.compile(r"\bdevops_cli:job_[a-z0-9_]+:[a-z0-9_]+")
+# The project brain dashboard also reads Valkey exporter series (#4699).
+_VALKEY_SERIES_DASHBOARDS: frozenset[str] = frozenset({"project-brain.json"})
+VALKEY_SERIES_NAME = re.compile(r"\bredis_[a-z0-9_]+")
 # A reference line, such as a limit, is a constant query (docs/DESIGN.md C14).
 REFERENCE_LINE = re.compile(r"vector\(\s*[0-9.]+\s*\)")
 
@@ -201,6 +205,7 @@ def test_every_dashboard_query_names_a_metric_devops_cli_sends(dashboard: Path) 
     reads_gateway = dashboard.name in _GATEWAY_SERIES_DASHBOARDS
     reads_slo = dashboard.name in _SLO_SERIES_DASHBOARDS
     reads_job_grades = dashboard.name in _JOB_GRADE_SERIES_DASHBOARDS
+    reads_valkey = dashboard.name in _VALKEY_SERIES_DASHBOARDS
 
     unsent = {name for query in queries for name in SERIES_NAME.findall(query)} - SENT_SERIES
     unnamed = [
@@ -211,6 +216,7 @@ def test_every_dashboard_query_names_a_metric_devops_cli_sends(dashboard: Path) 
         and not (reads_gateway and GATEWAY_SERIES_NAME.search(q))
         and not (reads_slo and SLO_SERIES_NAME.search(q))
         and not (reads_job_grades and JOB_GRADE_SERIES_NAME.search(q))
+        and not (reads_valkey and VALKEY_SERIES_NAME.search(q))
     ]
     slo_read = {name for query in queries for name in SLO_SERIES_NAME.findall(query)}
     grade_read = {name for query in queries for name in JOB_GRADE_SERIES_NAME.findall(query)}
