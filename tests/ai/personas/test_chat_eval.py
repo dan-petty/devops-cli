@@ -83,7 +83,7 @@ def test_chat_eval_runs_two_arms_without_judge_and_records_run_store(
                         "id": "qa-fakes",
                         "prompt": "Where should test doubles sit?",
                         "paths": ["tests/test_sample.py"],
-                        "expected_facts": ["process edge", "ADR 0007"],
+                        "expected_facts": ["process edge", "ADR 9007"],
                     },
                 ],
             }
@@ -96,7 +96,7 @@ def test_chat_eval_runs_two_arms_without_judge_and_records_run_store(
         "Generic reply without specific facts.",
         "Security guide: never commit secrets; use a Kubernetes Secret.",
         "Generic reply without specific facts.",
-        "QA guide: test doubles belong at the process edge per ADR 0007.",
+        "QA guide: test doubles belong at the process edge per ADR 9007.",
     )
 
     result = cli("ai", "chat-eval", "--corpus", str(corpus_path), "--json")
