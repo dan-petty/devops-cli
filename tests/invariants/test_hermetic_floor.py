@@ -1311,6 +1311,56 @@ def test_a_thread_of_an_earlier_test_charges_no_later_test(
 
 
 @pytest.mark.real_sleep
+def test_a_thread_started_by_a_leaked_thread_charges_its_owner_test(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A leaked thread of a first test starts a child thread while a second test runs. The child
+    keeps the owner of the thread that started it, so its sleep charges the first test and not the
+    second one (#9079)."""
+    result = _run_with_floor(
+        pytester,
+        monkeypatch,
+        """
+        import threading
+        import time
+
+        from tests.support.sleep_budget import charged_seconds
+        from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until
+
+        HANDOFF = threading.Event()
+        SLEPT = threading.Event()
+
+
+        def grandchild():
+            time.sleep(0.3)
+            SLEPT.set()
+
+
+        def leaky_parent():
+            HANDOFF.wait(THREAD_HANDOFF_BOUND_SECONDS)
+            threading.Thread(target=grandchild, name="grandchild", daemon=True).start()
+
+
+        def test_a_starts_a_thread_that_starts_a_thread():
+            threading.Thread(target=leaky_parent, name="leaky-parent", daemon=True).start()
+
+
+        def test_b_sleeps_nothing():
+            HANDOFF.set()
+            assert wait_until(SLEPT.is_set)
+            assert charged_seconds() == 0.0
+        """,
+    )
+    result.assert_outcomes(passed=2, errors=1)
+    assert "real sleep of" not in result.stdout.str()
+    assert any(
+        "test_inner.py::test_a_starts_a_thread_that_starts_a_thread" in line
+        and "grandchild" in line
+        for line in result.stdout.lines
+    )
+
+
+@pytest.mark.real_sleep
 def test_a_thread_of_the_test_that_sleeps_past_the_budget_fails_that_test(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:

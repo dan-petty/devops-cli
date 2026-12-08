@@ -7,7 +7,8 @@ the test that happens to run later. A charge that arrives after its owner test e
 late ledger, which the session reports at its end. A thread that no test started charges nothing.
 
 `tests/conftest.py` records the owner of a new thread from its `threading.Thread.start` wrapper,
-and opens and closes the window of each test. The windows are a stack, because an inner `pytester`
+and opens and closes the window of each test. A new thread gets the owner of the thread that calls
+`start`, so a thread that a leaked thread starts keeps the test of the leaked thread. The windows are a stack, because an inner `pytester`
 session runs in the process of the test that starts it: the inner test charges its own sleeps, and
 the outer test keeps the total it had.
 
@@ -83,10 +84,11 @@ def end_test(window: TestWindow) -> None:
             _OWNERS[current] = window.replaced_owner
 
 
-def running_test() -> str | None:
-    """The nodeid of the test whose window is on top of the stack, or None outside a test."""
+def owner_of_current_thread() -> str | None:
+    """The nodeid of the test that owns the current thread, or None for a thread that no test
+    started."""
     with _LOCK:
-        return _WINDOWS[-1].nodeid if _WINDOWS else None
+        return _OWNERS.get(threading.current_thread())
 
 
 def own_thread(thread: threading.Thread, nodeid: str) -> None:

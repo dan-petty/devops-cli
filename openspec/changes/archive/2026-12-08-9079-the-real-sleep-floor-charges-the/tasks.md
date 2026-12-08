@@ -73,6 +73,25 @@ Kind: other.
   thread and the poll exemption, and pass with no change.
   Verification: `$ uv run pytest -n 4 tests/invariants/test_hermetic_floor.py -k "sleep or thread"`
 
+## 3b. Give a new thread the owner of the thread that starts it
+
+Kind: behavior.
+
+- [x] 3b.1 Add the failing test `test_a_thread_started_by_a_leaked_thread_charges_its_owner_test` to
+  `tests/invariants/test_hermetic_floor.py`. In a `pytester` session through `_run_with_floor`,
+  `test_a_starts_a_thread_that_starts_a_thread` starts a daemon thread named `leaky-parent` that
+  waits on an Event and then starts a daemon thread named `grandchild` that sleeps 0.3 s, and
+  `test_b_sleeps_nothing` sets the Event, waits with `wait_until` and asserts
+  `charged_seconds() == 0.0`. The run gives `passed=2, errors=1`, and one line names the first test
+  and `grandchild`. It fails on the base, where the child belongs to the test that runs at start
+  time.
+  Verification: `$ uv run pytest -n 4 tests/invariants/test_hermetic_floor.py -k leaked_thread`
+- [x] 3b.2 Add `owner_of_current_thread()` to `tests/support/sleep_budget.py` in place of
+  `running_test()`, and make the `threading.Thread.start` wrapper of `tests/conftest.py` record the
+  owner of the thread that calls `start`. The main thread of a test is owned through `begin_test`,
+  and a thread with no owner starts threads that own nothing.
+  Verification: `$ uv run pytest -n 4 tests/invariants/test_hermetic_floor.py tests/support`
+
 ## 4. Run the full suite
 
 Kind: other.

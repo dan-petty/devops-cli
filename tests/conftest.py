@@ -847,9 +847,12 @@ _THREAD_OWNER_HOOK_INSTALLED = False
 
 
 def _install_thread_owner_hook() -> None:
-    """Replace `threading.Thread.start` once per process with a wrapper that records the test
-    that runs as the owner of the new thread (#9079). One wrap covers each subclass of `Thread`
-    and `ThreadPoolExecutor`, whose workers are plain `Thread` objects.
+    """Replace `threading.Thread.start` once per process with a wrapper that gives the new thread
+    the owner of the thread that calls `start` (#9079). The main thread of a test is owned through
+    `begin_test`, so a thread that a test starts charges that test, and a thread that a leaked
+    thread starts charges the test of the leaked thread. A thread with no owner starts threads that
+    own nothing. One wrap covers each subclass of `Thread` and `ThreadPoolExecutor`, whose workers
+    are plain `Thread` objects.
 
     The owner is recorded before the original `start` runs, because the new thread can reach
     `run` before `start` returns, and the owner is removed again when the original raises, so a
@@ -858,12 +861,12 @@ def _install_thread_owner_hook() -> None:
     if _THREAD_OWNER_HOOK_INSTALLED:
         return
     _THREAD_OWNER_HOOK_INSTALLED = True
-    from tests.support.sleep_budget import disown_thread, own_thread, running_test
+    from tests.support.sleep_budget import disown_thread, own_thread, owner_of_current_thread
 
     original_start = threading.Thread.start
 
     def start_with_owner(self: threading.Thread) -> None:
-        nodeid = running_test()
+        nodeid = owner_of_current_thread()
         if nodeid is not None:
             own_thread(self, nodeid)
         try:

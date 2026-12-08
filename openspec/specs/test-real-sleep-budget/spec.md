@@ -22,6 +22,10 @@ the charge of every other test.
 - **WHEN** a `pytester` session with the floor runs a test that starts a thread which sleeps 0.3 s while the test runs
 - **THEN** the charge of that test is 0.3 s
 
+#### Scenario: A thread that a leaked thread starts
+- **WHEN** a `pytester` session with the floor runs a test that starts a thread, and that thread starts a child thread which sleeps 0.3 s while the next test runs
+- **THEN** the child thread keeps the owner of the thread that started it, so the sleep charges the first test, and `charged_seconds()` of the next test is 0.0
+
 ### Requirement: A test whose own thread sleeps past the budget fails
 
 The floor SHALL fail a test at its teardown when the real sleep that the test and the threads it
