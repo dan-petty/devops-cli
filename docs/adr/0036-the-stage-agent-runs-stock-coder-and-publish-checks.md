@@ -1,9 +1,10 @@
 ---
-status: accepted
+status: superseded
 date: 2026-11-23
 decision-makers: [owner]
 issue: 6705
 amends: ["0030"]
+superseded-by: ["0061"]
 body-hash: 890764b40939107ab7eb3f11428e11b3de865ab53a48e8404eb38c743b23b4b7
 ---
 
@@ -51,3 +52,7 @@ Chosen option: "Stock `Coder` in an agent phase of its own, and `publish` as the
 - This record amends ADR 0030: the stage Job is a roadmap step on its phases.
 - The change: `openspec/changes/archive/2026-11-23-6705-stage-agent-stock-coder/`. The issues: #6705, #6528, #6814 and #6846.
 - [The phases of the stage Job](../roadmap/stage.md#the-phases-of-the-stage-job).
+
+## Status History
+
+2026-12-08: Superseded by ADR 0061.

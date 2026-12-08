@@ -4,7 +4,7 @@
 # values changed. The shell of a step is no security boundary, so this pod is the sandbox: a
 # read-only root, no Linux capability, no Kubernetes token, and the egress of
 # `devops-default-perimeter-egress` (DNS, the gateway, the cache, the OTLP collector and public
-# HTTPS). The step runs as three containers, one after the other (#3700, ADR 0030): the init
+# HTTPS). The step runs as three containers, one after the other (#3700, ADR 0061): the init
 # containers `prepare` and `agent`, then the container `publish`. `build_job` gives each the args
 # with its own `--phase` and `--work /run/roadmap` (`CONST_RUNNER_PHASE_*`). Only `prepare` and
 # `publish` hold the App key, only `agent` holds the model key, and `agent` mounts neither the

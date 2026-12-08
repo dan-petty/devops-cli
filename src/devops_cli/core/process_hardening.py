@@ -10,7 +10,7 @@ later gets the flag set again on its own `exec`, so the process's work is not ch
 The standard library has no `prctl`, and `python-prctl` is unmaintained, so `ctypes` makes the
 call. It is Linux only: the pod of a runner Job is Linux.
 
-The runner Job runs each phase in its own container (#3700, ADR 0030). The agent phase holds the
+The runner Job runs each phase in its own container (#3700, ADR 0061). The agent phase holds the
 model key and no GitHub credential, and mounts no state folder of the other phases. `prepare` and
 `publish` hold the App key and run no code of the pull request.
 """
