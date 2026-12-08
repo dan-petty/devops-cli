@@ -5,7 +5,7 @@ from __future__ import annotations
 from devops_cli.ai.client.models import StructuredOutputValidationError
 from devops_cli.ai.schema_reflection import ViolationText
 from devops_cli.config.constants import CONST_ROADMAP_STAGE_VIOLATIONS_SHOWN
-from devops_cli.roadmap.stage.stage import violation_summary
+from devops_cli.roadmap.failure import violation_summary
 
 
 def test_a_schema_failure_names_the_count_the_stop_reason_and_the_first_violations() -> None:

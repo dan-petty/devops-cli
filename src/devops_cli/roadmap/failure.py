@@ -64,6 +64,7 @@ from devops_cli.config.constants import (
     CONST_FAIL_TO_PASS_CHECK_NAME,
     CONST_K8S_REASON_EVICTED,
     CONST_K8S_REASON_OOM_KILLED,
+    CONST_ROADMAP_STAGE_VIOLATIONS_SHOWN,
 )
 from devops_cli.exceptions import (
     DevOpsCLIError,
@@ -491,6 +492,33 @@ def failure_class_values(expression: str) -> list[str]:
     ]
 
 
+def first_violations(exc: StructuredOutputValidationError) -> str:
+    """The text of at most `CONST_ROADMAP_STAGE_VIOLATIONS_SHOWN` violations of `exc`: the
+    schema path, the type and the message of each, or "" when `exc` holds none. `ViolationText`
+    masks and cuts each text when it makes it, so the text holds no value of the reply (#4269).
+    The stage job and refine (#9113) log it."""
+    lines = [
+        MESSAGES.roadmap.stage_violation_line.format(
+            loc=detail.loc, type=detail.type, message=detail.message
+        )
+        for detail in exc.violation_texts[:CONST_ROADMAP_STAGE_VIOLATIONS_SHOWN]
+    ]
+    if not lines:
+        return ""
+    return MESSAGES.roadmap.stage_violations_first.format(
+        lines=MESSAGES.roadmap.stage_violation_separator.join(lines)
+    )
+
+
+def violation_summary(exc: StructuredOutputValidationError) -> str:
+    """The text of a schema failure for a failure line or a log: the count of violations, the stop
+    reason and the first violations (`first_violations`)."""
+    text = MESSAGES.roadmap.stage_violations.format(count=exc.violations)
+    if exc.stop_reason:
+        text += MESSAGES.roadmap.stage_violations_stop.format(reason=exc.stop_reason)
+    return text + first_violations(exc)
+
+
 __all__ = [
     "ACTION_BY_CLASS",
     "CLASS_BY_EXCEPTION",
@@ -504,5 +532,7 @@ __all__ = [
     "failure_class_of",
     "failure_class_values",
     "failure_lines",
+    "first_violations",
     "left_action",
+    "violation_summary",
 ]
