@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Final
 
 import pytest
+import yaml
 
 from devops_cli.ai.client import LLMClient, LLMResponse
 from devops_cli.ai.response_cache import get_llm_response_cache
@@ -164,8 +165,31 @@ GATEWAY_SERIES_NAME = re.compile(r"\blitellm_[a-z0-9_]+")
 # The pipeline dashboard also reads the SLO series that the Sloth rule groups record (#5918).
 _SLO_SERIES_DASHBOARDS: frozenset[str] = frozenset({"roadmap-pipeline.json"})
 SLO_SERIES_NAME = re.compile(r"\bslo:[a-z_]+:[a-z0-9_]+")
+# The service telemetry dashboard also reads recorded series of `roadmap-job-grades` (#5919).
+_JOB_GRADE_SERIES_DASHBOARDS: frozenset[str] = frozenset({"roadmap-service-telemetry.json"})
+JOB_GRADE_SERIES_NAME = re.compile(r"\bdevops_cli:job_[a-z0-9_]+:[a-z0-9_]+")
 # A reference line, such as a limit, is a constant query (docs/DESIGN.md C14).
 REFERENCE_LINE = re.compile(r"vector\(\s*[0-9.]+\s*\)")
+
+
+def _job_grade_record_names() -> frozenset[str]:
+    rules_doc = yaml.safe_load(
+        (REPO_ROOT / "k8s" / "devops" / "monitoring" / "prometheus-rules-values.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    rules_file = rules_doc["serverFiles"]["devops_cli_alerting_rules.yml"]
+    groups = rules_file["groups"]
+    return frozenset(
+        rule["record"]
+        for group in groups
+        if group.get("name") == "roadmap-job-grades"
+        for rule in group.get("rules", ())
+        if "record" in rule
+    )
+
+
+JOB_GRADE_RECORD_NAMES = _job_grade_record_names()
 
 
 @pytest.mark.parametrize("dashboard", _devops_cli_dashboards(), ids=lambda path: path.name)
@@ -176,6 +200,7 @@ def test_every_dashboard_query_names_a_metric_devops_cli_sends(dashboard: Path) 
     queries = _queries(dashboard)
     reads_gateway = dashboard.name in _GATEWAY_SERIES_DASHBOARDS
     reads_slo = dashboard.name in _SLO_SERIES_DASHBOARDS
+    reads_job_grades = dashboard.name in _JOB_GRADE_SERIES_DASHBOARDS
 
     unsent = {name for query in queries for name in SERIES_NAME.findall(query)} - SENT_SERIES
     unnamed = [
@@ -185,9 +210,13 @@ def test_every_dashboard_query_names_a_metric_devops_cli_sends(dashboard: Path) 
         and not REFERENCE_LINE.fullmatch(q.strip())
         and not (reads_gateway and GATEWAY_SERIES_NAME.search(q))
         and not (reads_slo and SLO_SERIES_NAME.search(q))
+        and not (reads_job_grades and JOB_GRADE_SERIES_NAME.search(q))
     ]
     slo_read = {name for query in queries for name in SLO_SERIES_NAME.findall(query)}
-    unrecorded = slo_read - set(SLO_RECORD_NAMES) if reads_slo else slo_read
+    grade_read = {name for query in queries for name in JOB_GRADE_SERIES_NAME.findall(query)}
+    unrecorded = (slo_read - set(SLO_RECORD_NAMES) if reads_slo else slo_read) | (
+        grade_read - JOB_GRADE_RECORD_NAMES if reads_job_grades else grade_read
+    )
 
     assert (len(queries) > 0, sorted(unsent), unnamed, sorted(unrecorded)) == (True, [], [], [])
 
