@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.321.1](https://github.com/dan-petty/devops-cli/compare/v0.321.0...v0.321.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **repos:** onboard edits only an issue that starts with its marker ([#9126](https://github.com/dan-petty/devops-cli/issues/9126)) ([d2015fe](https://github.com/dan-petty/devops-cli/commit/d2015fe8ac6b34db48b70b52e9c2d5fd39d37b15))
+* **roadmap:** log the schema violations of a failed refine model call ([#9115](https://github.com/dan-petty/devops-cli/issues/9115)) ([4595c76](https://github.com/dan-petty/devops-cli/commit/4595c76d07cfc616224bda165e99801ba1c50c23))
+
 ## [0.321.0](https://github.com/dan-petty/devops-cli/compare/v0.320.2...v0.321.0) (2026-12-08)
 
 
