@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.315.0](https://github.com/dan-petty/devops-cli/compare/v0.314.2...v0.315.0) (2026-12-08)
+
+
+### Features
+
+* **roadmap:** job grade gauges and alerts for the pipeline ([#9068](https://github.com/dan-petty/devops-cli/issues/9068)) ([40b9481](https://github.com/dan-petty/devops-cli/commit/40b94818e8106f7d53a12aab840dc4340878bdba)), closes [#5919](https://github.com/dan-petty/devops-cli/issues/5919)
+* **roadmap:** turn on the fix-conflict row in the cluster ([#9066](https://github.com/dan-petty/devops-cli/issues/9066)) ([ce440fc](https://github.com/dan-petty/devops-cli/commit/ce440fc637d1da7b1282f3aceef6c40d5df30090))
+
+
+### Code Refactoring
+
+* **ai:** structured replies use pydantic-ai output retries ([#9067](https://github.com/dan-petty/devops-cli/issues/9067)) ([043a6c6](https://github.com/dan-petty/devops-cli/commit/043a6c696d68ff8730bb4782067603f94260a90e)), closes [#8523](https://github.com/dan-petty/devops-cli/issues/8523)
+* **roadmap:** delete the unread step tokens setting ([#9065](https://github.com/dan-petty/devops-cli/issues/9065)) ([d345833](https://github.com/dan-petty/devops-cli/commit/d34583385b28a5d9ad83a94da8f1a844779e86a3))
+
 ## [0.314.2](https://github.com/dan-petty/devops-cli/compare/v0.314.1...v0.314.2) (2026-12-08)
 
 
