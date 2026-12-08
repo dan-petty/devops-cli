@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import httpx2
 import pytest
-from tenacity import wait_none
+
+pytestmark = pytest.mark.usefixtures("clock")
 
 
 def _answers(*statuses: int) -> tuple[httpx2.MockTransport, list[int]]:
@@ -27,7 +28,7 @@ async def test_a_429_and_then_a_200_gives_the_answer_after_one_retry() -> None:
     from devops_cli.ai.providers import jev_retry_transport
 
     wrapped, calls = _answers(429, 200)
-    transport = jev_retry_transport(wrapped, wait=wait_none())
+    transport = jev_retry_transport(wrapped)
 
     response = await _get(transport)
 
@@ -39,7 +40,7 @@ async def test_a_529_and_then_a_200_gives_the_answer_after_one_retry() -> None:
     from devops_cli.ai.providers import jev_retry_transport
 
     wrapped, calls = _answers(529, 200)
-    transport = jev_retry_transport(wrapped, wait=wait_none())
+    transport = jev_retry_transport(wrapped)
 
     response = await _get(transport)
 
@@ -51,7 +52,7 @@ async def test_a_400_makes_one_attempt() -> None:
     from devops_cli.ai.providers import jev_retry_transport
 
     wrapped, calls = _answers(400)
-    transport = jev_retry_transport(wrapped, wait=wait_none())
+    transport = jev_retry_transport(wrapped)
 
     response = await _get(transport)
 
@@ -63,7 +64,7 @@ async def test_three_429_answers_stop_after_three_attempts() -> None:
     from devops_cli.ai.providers import jev_retry_transport
 
     wrapped, calls = _answers(429, 429, 429)
-    transport = jev_retry_transport(wrapped, wait=wait_none())
+    transport = jev_retry_transport(wrapped)
 
     with pytest.raises(httpx2.HTTPStatusError, match="429"):
         await _get(transport)

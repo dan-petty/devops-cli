@@ -21,6 +21,7 @@ from tenacity import (
 from tenacity.stop import stop_base
 
 from devops_cli.config.constants import CONST_RETRYABLE_HTTP_STATUS_CODES
+from devops_cli.config.defaults import DEFAULT_AI_CONNECT_TIMEOUT_SECONDS
 from devops_cli.core import clock
 
 DEFAULT_RETRYABLE_STATUS_CODES: tuple[int, ...] = CONST_RETRYABLE_HTTP_STATUS_CODES
@@ -53,6 +54,8 @@ def is_pre_chunk_reset(exc: BaseException) -> bool:
 
     # If it is a connect failure or status error, the transport handles it; do not treat as stream reset
     curr: BaseException | None = exc
+    from devops_cli.ai.client.models import StreamCutError
+
     seen: set[int] = set()
     while curr is not None and id(curr) not in seen:
         seen.add(id(curr))
@@ -73,14 +76,19 @@ def is_pre_chunk_reset(exc: BaseException) -> bool:
                 BrokenPipeError,
                 httpx2.RemoteProtocolError,
                 httpcore2.RemoteProtocolError,
+                StreamCutError,
             ),
         ):
-            return True
-        if "Provider stream ended before its final frame." in str(curr):
             return True
         curr = getattr(curr, "__cause__", None)
 
     return False
+
+
+def validate_retryable_status(response: httpx2.Response) -> None:
+    """Raise `HTTPStatusError` when `response.status_code` should be retried (#8520)."""
+    if is_retryable_status_code(response.status_code):
+        response.raise_for_status()
 
 
 class _TransportRetryStop(stop_base):
@@ -114,11 +122,11 @@ class _TransportRetryStop(stop_base):
                 started = req.extensions.setdefault("_retry_started", clock.monotonic())
                 timeout_ext = req.extensions.get("timeout") or {}
                 read_timeout = timeout_ext.get("read")
-                connect_timeout = timeout_ext.get("connect", 5.0)
+                connect_timeout = timeout_ext.get("connect", DEFAULT_AI_CONNECT_TIMEOUT_SECONDS)
                 if connect_timeout is None:
-                    connect_timeout = 5.0
+                    connect_timeout = DEFAULT_AI_CONNECT_TIMEOUT_SECONDS
                 else:
-                    connect_timeout = min(connect_timeout, 5.0)
+                    connect_timeout = min(connect_timeout, DEFAULT_AI_CONNECT_TIMEOUT_SECONDS)
                 if read_timeout is not None:
                     elapsed = clock.monotonic() - started
                     upcoming = getattr(retry_state, "upcoming_sleep", 0.0) or 0.0
@@ -278,7 +286,7 @@ def create_async_retry_transport(
     )
 
     async def _async_sleep(seconds: float) -> None:
-        clock.sleep(seconds)
+        await clock.sleep_async(seconds)
 
     active_config: RetryConfig = {"sleep": _async_sleep, **base_config}
 
@@ -297,4 +305,5 @@ __all__ = [
     "create_retry_transport",
     "is_pre_chunk_reset",
     "is_retryable_status_code",
+    "validate_retryable_status",
 ]

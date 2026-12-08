@@ -5678,7 +5678,8 @@ CONST_URL_CANDIDATE_RE: Final[re.Pattern[str]] = re.compile(
 
 
 # ── HTTP Retryable Status Codes ──────────────────────────────────────────────
-# Transient HTTP status codes indicating retryable server, gateway, or rate limit conditions.
+# Transient HTTP status codes aligned closely with OpenAI/Anthropic SDK retries (408/409/429/5xx);
+# the transport retries these codes and explicitly does not retry 409 (#5229, #8520).
 CONST_RETRYABLE_HTTP_STATUS_CODES: Final[tuple[int, ...]] = (
     408,  # Request Timeout
     429,  # Too Many Requests

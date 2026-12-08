@@ -833,7 +833,7 @@ def _install_real_sleep_hook() -> None:
     from tests.support.sleep_budget import charge
 
     def _sleep_audit_hook(event: str, args: tuple[Any, ...]) -> None:
-        if event == "time.sleep" and args:
+        if event in ("time.sleep", "devops_cli.clock.sleep_async") and args:
             try:
                 seconds = float(args[0])
             except TypeError, ValueError:

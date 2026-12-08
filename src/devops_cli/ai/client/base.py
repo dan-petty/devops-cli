@@ -76,7 +76,7 @@ class BaseLLMProviderMixin:
         fallbacks itself, so a gateway call goes again only when it did not reach the gateway
         (#5965). A call to another provider goes again after any transient failure."""
         if getattr(self._config, "provider", None) == CONST_AI_GATEWAY_PROVIDER:
-            return ConnectRetryPolicy(self._max_attempts())
+            return ConnectRetryPolicy()
         return self._max_attempts()
 
     def _egress_level(self) -> EgressLevel:

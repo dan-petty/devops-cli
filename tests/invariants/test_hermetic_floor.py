@@ -1238,6 +1238,33 @@ def test_the_floor_refuses_real_sleeps_exceeding_budget(
     assert "exceeded 0.25 s budget" in failed_lines[0]
 
 
+@pytest.mark.real_sleep
+def test_the_floor_refuses_real_sleep_async_exceeding_budget(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An async test calling `clock.sleep_async` past 0.25 s fails unless marked real_sleep (#8520)."""
+    result = _run_with_floor(
+        pytester,
+        monkeypatch,
+        """
+        import anyio
+        import pytest
+        from devops_cli.core import clock
+
+        def test_unmarked_sleep_async_fails():
+            anyio.run(clock.sleep_async, 0.3)
+
+        @pytest.mark.real_sleep
+        def test_marked_sleep_async_passes():
+            anyio.run(clock.sleep_async, 0.3)
+        """,
+    )
+    result.assert_outcomes(passed=2, errors=1)
+    failed_lines = [line for line in result.stdout.lines if "real sleep of" in line]
+    assert len(failed_lines) >= 1
+    assert "exceeded 0.25 s budget" in failed_lines[0]
+
+
 def test_a_wait_until_poll_past_the_budget_is_charged_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

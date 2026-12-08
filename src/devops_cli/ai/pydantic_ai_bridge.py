@@ -220,6 +220,12 @@ def _resolve_remote_inferred_model(model_str: str, active_settings: Settings) ->
             if not _is_jev_decision_name(name):
                 model_obj = _gateway_call_model(model_obj, active_settings.ai)
             setattr(model_obj, "served_by", base_url)
+        elif "max_retries" not in getattr(model_obj, "unsupported_settings", ()):
+            from pydantic_ai.settings import ModelSettings, merge_model_settings
+
+            model_obj._settings = merge_model_settings(
+                ModelSettings(max_retries=0), model_obj.settings
+            )
         return model_obj
     except (UserError, ValueError, ImportError) as exc:
         # UserError: pydantic-ai knows no such model or has no key for it. ValueError: a name
