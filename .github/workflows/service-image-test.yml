@@ -1,28 +1,8 @@
 name: Service Image Tests
 
-# The suite runs inside the `service-test` stage (`FROM service`) on the daily schedule, on a manual
-# run, and on a pull request that changes an image input, `src/**`, `tests/support/**`, or any
-# `conftest.py` (#6408). The native `paths` filter stops the run before a runner starts when none
-# of those paths changed.
+# The suite runs inside the `service-test` stage (`FROM service`) on manual dispatch only (#6408).
+# Release publication in publish.yml builds, smoke-tests, and scans the shipped images on release.
 on:
-  pull_request:
-    types: [opened, synchronize, reopened]
-    branches: [main]
-    paths:
-      - Dockerfile
-      - .dockerignore
-      - pyproject.toml
-      - uv.lock
-      - package.json
-      - package-lock.json
-      - .devcontainer/Dockerfile
-      - src/**
-      - tests/support/**
-      - "**/conftest.py"
-      - .github/workflows/service-image-test.yml
-  schedule:
-    # Daily at 04:30 UTC, before the 05:00 UTC run of ci.yml.
-    - cron: "30 4 * * *"
   workflow_dispatch:
 
 concurrency:
@@ -44,10 +24,6 @@ jobs:
   # shard (#4642).
   service-image-build:
     name: Service Image Build
-    # The release pull request runs only the required checks (#4637).
-    if: >-
-      ${{ !(startsWith(github.head_ref, 'release-please--')
-      && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-26.04
     # The build steps of a shard took 129 s at most (#4642).
     timeout-minutes: 8

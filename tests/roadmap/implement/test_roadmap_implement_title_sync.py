@@ -6,6 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+import yaml
 
 from devops_cli.roadmap.implement.implement_phases import (
     _declared_labels,
@@ -209,11 +210,10 @@ def test_a_labels_file_that_is_no_label_list_stops_the_item(
 
 
 def _title_check_scopes() -> tuple[str, ...]:
-    """The scopes of the input `scopes` of `.github/workflows/pr-title.yml`."""
-    text = (REPO_ROOT / ".github" / "workflows" / "pr-title.yml").read_text(encoding="utf-8")
-    lines = text.splitlines()
-    start = lines.index("      scopes: |") + 1
-    return tuple(line.strip() for line in lines[start:] if line.startswith("        "))
+    """The configured scopes in `.copier-answers.yml`."""
+    data = yaml.safe_load((REPO_ROOT / ".copier-answers.yml").read_text(encoding="utf-8"))
+    raw = str(data.get("scopes", ""))
+    return tuple(scope.strip() for scope in raw.split(",") if scope.strip())
 
 
 def test_every_scope_of_the_title_check_is_valid() -> None:

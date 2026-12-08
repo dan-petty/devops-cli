@@ -1,16 +1,16 @@
 # release-scheduled-merge Specification
 
 ## Purpose
-When the release pull request of release-please merges by itself on a schedule: every 6 hours the workflow `release-merge.yml` picks the pull request that passes every guard and squash-merges it with the release App token, and a person can hold it with a label.
+When the release pull request of release-please merges by itself on a schedule: daily the workflow `release-merge.yml` picks the pull request that passes every guard and squash-merges it with the release App token, and a person can hold it with a label.
 
 ## Requirements
 
-### Requirement: The workflow runs every 6 hours with read-only permissions
-`.github/workflows/release-merge.yml` SHALL run on `cron: "0 */6 * * *"` and on `workflow_dispatch` and on no other event. It SHALL have one job, the concurrency group `release-merge` without cancellation, no workflow-level permission, and the job permissions `contents: read` and `pull-requests: read` without `checks: read`.
+### Requirement: The workflow runs daily with read-only permissions
+`.github/workflows/release-merge.yml` SHALL run on `cron: "0 6 * * *"` and on `workflow_dispatch` and on no other event. It SHALL have one job, the concurrency group `release-merge` without cancellation, no workflow-level permission, and the job permissions `contents: read` and `pull-requests: read` without `checks: read`.
 
 #### Scenario: The trigger and the permissions
 - **WHEN** `.github/workflows/release-merge.yml` is read
-- **THEN** the triggers are the schedule `0 */6 * * *` and `workflow_dispatch`, the permissions are `contents: read` and `pull-requests: read`, and the group is `release-merge`
+- **THEN** the triggers are the schedule `0 6 * * *` and `workflow_dispatch`, the permissions are `contents: read` and `pull-requests: read`, and the group is `release-merge`
 
 ### Requirement: The pick reads and the merge step merges the picked commit
 The step `Pick the Release Pull Request` SHALL run `python -m devops_cli.release.merge_candidate` with `GITHUB_TOKEN`. The step `Merge the Release Pull Request` SHALL run only when the pick printed a number, and SHALL run `gh pr merge "$NUMBER" --repo "$REPOSITORY" --auto --squash --match-head-commit "$HEAD_SHA"`.
@@ -59,7 +59,7 @@ It SHALL pick the lowest-numbered pull request that passes and no other. `main` 
 - **THEN** its extra files and the files above are exactly `RELEASE_FILES`
 
 ### Requirement: A person holds a release with a label, and the rule is documented
-`.github/labels.yml` SHALL declare `hold-release`. `RELEASE_CYCLE.md` SHALL name `release-merge.yml`, the cadence of 6 hours, `hold-release` and how to disable the workflow.
+`.github/labels.yml` SHALL declare `hold-release`. `RELEASE_CYCLE.md` SHALL name `release-merge.yml`, the daily cadence, `hold-release` and how to disable the workflow.
 
 #### Scenario: The label and the procedure
 - **WHEN** `.github/labels.yml` and `RELEASE_CYCLE.md` are read

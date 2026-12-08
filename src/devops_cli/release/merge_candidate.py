@@ -1,7 +1,7 @@
 """The release pull request that the scheduled merge may arm auto-merge on (#5249, RELEASE_CYCLE.md).
 
-`.github/workflows/release-merge.yml` runs `python -m devops_cli.release.merge_candidate` every
-6 hours. The module reads the open release pull request, evaluates static guards, and prints
+`.github/workflows/release-merge.yml` runs `python -m devops_cli.release.merge_candidate` daily.
+The module reads the open release pull request, evaluates static guards, and prints
 `number=<n>` and `sha=<head commit>` on standard output when auto-merge may arm. It prints nothing
 there when it may not, and it says why on standard error. It merges nothing and writes nothing to
 GitHub: a later step of the workflow arms auto-merge with `--match-head-commit` using the release

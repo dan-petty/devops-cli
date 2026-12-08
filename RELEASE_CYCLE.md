@@ -1,6 +1,6 @@
 # Release Cycle — devops-cli
 
-This page is for the person who releases `devops-cli`. [release-please](https://github.com/googleapis/release-please) makes every release from `main`. On each push to `main` that opens or updates a release pull request, the release workflow turns on GitHub auto-merge with the release App token (#6851), and GitHub merges it when its checks pass. The workflow `release-merge.yml` also runs every 6 hours as a safety net when every guard holds ([Scheduled Merge](#scheduled-merge)), and a person can merge it at any time. release-please writes `CHANGELOG.md`, `.release-please-manifest.json` and the version lines, so nobody edits those by hand. Agents change the release workflows and their configuration only through ordinary pull requests.
+This page is for the person who releases `devops-cli`. [release-please](https://github.com/googleapis/release-please) makes every release from `main`. On each push to `main` that opens or updates a release pull request, the release workflow turns on GitHub auto-merge with the release App token (#6851), and GitHub merges it when its checks pass. The workflow `release-merge.yml` also runs daily as a safety net when every guard holds ([Scheduled Merge](#scheduled-merge)), and a person can merge it at any time. release-please writes `CHANGELOG.md`, `.release-please-manifest.json` and the version lines, so nobody edits those by hand. Agents change the release workflows and their configuration only through ordinary pull requests.
 
 ## How the Release Pull Request Is Made
 
@@ -21,7 +21,7 @@ Do not edit `release.yml` by hand. `copier update` writes it again from the libr
 
 ## Scheduled Merge
 
-The workflow `release-merge.yml` runs every 6 hours (`cron: "0 */6 * * *"`, 00:00, 06:00, 12:00 and 18:00 UTC) and on **Run workflow** in the Actions tab. It merges the release pull request with the squash method, and it merges nothing else. It never edits the pull request, the tag, `CHANGELOG.md` or a version.
+The workflow `release-merge.yml` runs daily at 06:00 UTC (`cron: "0 6 * * *"`) and on **Run workflow** in the Actions tab. It merges the release pull request with the squash method, and it merges nothing else. It never edits the pull request, the tag, `CHANGELOG.md` or a version.
 
 The module `devops_cli.release.merge_candidate` reads the open pull requests that have the label `autorelease: pending`, and picks the first one, by number, that passes every static guard. A run picks at most one pull request. A guard that fails gives a line in the log of the step `Pick the Release Pull Request`, and the next run tries again.
 
@@ -37,7 +37,7 @@ A failed read of GitHub fails the run, so a failed read does not look like a ref
 
 To hold a release, set the label `hold-release` on the release pull request. The schedule skips it until a person removes the label. To turn the schedule off, open `release-merge.yml` under **Actions** and choose **Disable workflow**.
 
-Each merge makes a release, and each release builds the images that Argo CD Image Updater moves onto the cluster ([What the Merge Publishes](#what-the-merge-publishes)). The schedule allows up to 4 releases a day.
+Each merge makes a release, and each release builds the images that Argo CD Image Updater moves onto the cluster ([What the Merge Publishes](#what-the-merge-publishes)). The schedule allows up to 1 scheduled safety-net merge a day.
 
 ## Merge by Hand
 
@@ -52,7 +52,7 @@ A person can merge the release pull request at any time, and must do so when a g
 
 On each push to `main` that opens or updates a release pull request, the step `Enable auto-merge on the release pull request` of the job `Release / Release Please` turns on auto-merge with the release App token (#6851). GitHub merges it when the required checks and the rules of the `main` ruleset pass. If they already passed, GitHub merges it at once. The App token does it, because a merge that `GITHUB_TOKEN` makes starts no workflow, and then no run creates the release.
 
-The scheduled workflow `release-merge.yml` also runs every 6 hours as a safety net ([Scheduled Merge](#scheduled-merge)), and a person can merge at any time. To stop an automatic release, turn off auto-merge in the release pull request (**Disable auto-merge** in the GitHub web UI) before its checks pass, or set the label `hold-release`.
+The scheduled workflow `release-merge.yml` also runs daily as a safety net ([Scheduled Merge](#scheduled-merge)), and a person can merge at any time. To stop an automatic release, turn off auto-merge in the release pull request (**Disable auto-merge** in the GitHub web UI) before its checks pass, or set the label `hold-release`.
 
 ## What the Merge Publishes
 

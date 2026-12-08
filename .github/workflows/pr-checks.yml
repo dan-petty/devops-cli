@@ -1,9 +1,6 @@
 name: PR Checks
 
-# The checks of each pull request into main that this repository owns. The file pr-title.yml beside
-# this one is a render of the repository template: it calls the title workflow of
-# dan-petty/github-workflows, whose check is `PR title / Semantic PR title`. A change of that file
-# goes into the template or into a Copier answer (CONTRIBUTING.md section 4).
+# The checks of each pull request into main that this repository owns.
 #
 # release-please reads each squash title as a Conventional Commit and drops a title it cannot
 # parse without a warning, so the job `semantic-title` checks the title of every pull request into
