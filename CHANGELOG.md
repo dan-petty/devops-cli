@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.321.5](https://github.com/dan-petty/devops-cli/compare/v0.321.4...v0.321.5) (2026-12-08)
+
+
+### Code Refactoring
+
+* **deps:** standardize on Python 3.15 and latest uv ([#9139](https://github.com/dan-petty/devops-cli/issues/9139)) ([15cccc8](https://github.com/dan-petty/devops-cli/commit/15cccc8317a9566733f5f811e20077da8599081b)), closes [#9135](https://github.com/dan-petty/devops-cli/issues/9135)
+
 ## [0.321.4](https://github.com/dan-petty/devops-cli/compare/v0.321.3...v0.321.4) (2026-12-08)
 
 
