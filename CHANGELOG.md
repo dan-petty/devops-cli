@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.322.1](https://github.com/dan-petty/devops-cli/compare/v0.322.0...v0.322.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **telemetry:** add the --loki-url option to telemetry usage-errors ([#9013](https://github.com/dan-petty/devops-cli/issues/9013)) ([b09c3be](https://github.com/dan-petty/devops-cli/commit/b09c3be7744e37e0492192c46071fe7e0cf46460))
+
 ## [0.322.0](https://github.com/dan-petty/devops-cli/compare/v0.321.5...v0.322.0) (2026-12-08)
 
 
