@@ -2619,6 +2619,8 @@ def test_save_disk_quota_directory_raises_github_operation_error(tmp_path: Path)
     assert str(ledger_dir) in str(save_err.value.details)
 
 
+# Contended threads poll `filelock.FileLock` (`0.05 s` intervals) while another limiter persists (#8516).
+@pytest.mark.real_sleep
 def test_two_limiters_on_one_ledger_across_threads(tmp_path: Path) -> None:
     """Concurrent `record_utilization` across two limiters preserves all increments (#8516)."""
     ledger = tmp_path / "quota.json"

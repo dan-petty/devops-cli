@@ -289,6 +289,8 @@ def _dropped(n: int) -> SavedFinding:
     )
 
 
+# Four contended threads poll `filelock.FileLock` (`0.05 s` intervals), exceeding 0.25 s under load (#8516).
+@pytest.mark.real_sleep
 def test_verdicts_given_at_once_on_one_session_all_land(
     isolate_data_dir: Path, write_review_session: Callable[..., Path]
 ) -> None:
