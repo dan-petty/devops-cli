@@ -390,3 +390,97 @@ tests:
       - expr: devops_cli:job_tokens_efficiency_signal:bool7d
         eval_time: 672h
         exp_samples: []
+
+  - name: RoadmapJobGradeDrop fires below prior held floor with 30 attempts and stays quiet at 29 attempts (#5919)
+    interval: 1h
+    input_series:
+      # Workflow "stage": 30 first-pass attempts at 1h -> grade7d = 100 at 168h (floor 0.90),
+      # then at 200h (inside [72h..240h]): 15 successes + 15 failures = 30 attempts (wilson_upper < 0.90).
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="stage", repo="example/app", version="1.0.0", success="true", first_pass="true", infra="false", failure_class="none"}'
+        values: '0 30 0x198 15 0x40'
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="stage", repo="example/app", version="1.0.0", success="false", first_pass="false", infra="false", failure_class="model"}'
+        values: '0x200 15 0x40'
+      # Workflow "refine": 30 first-pass attempts at 1h -> grade7d = 100 at 168h (floor 0.90),
+      # then at 200h: 14 successes + 15 failures = 29 attempts (< 30, stays quiet).
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="refine", repo="example/app", version="1.0.0", success="true", first_pass="true", infra="false", failure_class="none"}'
+        values: '0 30 0x198 14 0x40'
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="refine", repo="example/app", version="1.0.0", success="false", first_pass="false", infra="false", failure_class="model"}'
+        values: '0x200 15 0x40'
+    alert_rule_test:
+      - eval_time: 240h
+        alertname: RoadmapJobGradeDrop
+        exp_alerts:
+          - exp_labels:
+              roadmap_job: stage
+              repo: example/app
+              severity: warning
+            exp_annotations:
+              summary: "Job stage on example/app dropped below its 3d held-grade floor"
+              description: "Workflow stage on example/app has 30 or more scored 7-day attempts with Wilson upper bound below its 3-day-prior held-grade floor (clamp_max(grade, 90) / 100). Read failed attempts in Loki and run `devops roadmap eval grades` (docs/CLUSTER.md, Roadmap service)."
+
+  - name: RoadmapJobBroken fires at 5+ attempts with 0 successes in 6h and stays quiet with 1 success or under 5 (#5919)
+    interval: 1h
+    input_series:
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="stage", repo="example/app", version="1.0.0", success="false", first_pass="false", infra="false", failure_class="model"}'
+        values: '0x20 5 0x4'
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="refine", repo="example/app", version="1.0.0", success="true", first_pass="true", infra="false", failure_class="none"}'
+        values: '0x20 1 0x4'
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="refine", repo="example/app", version="1.0.0", success="false", first_pass="false", infra="false", failure_class="model"}'
+        values: '0x20 4 0x4'
+    alert_rule_test:
+      - eval_time: 24h
+        alertname: RoadmapJobBroken
+        exp_alerts:
+          - exp_labels:
+              roadmap_job: stage
+              repo: example/app
+              severity: warning
+            exp_annotations:
+              summary: "Job stage on example/app had 5 or more attempts and zero successes in 6h"
+              description: "Workflow stage on example/app logged 5 or more non-infrastructure attempts with zero successes in the last 6 hours. Inspect recent runner logs and `devops roadmap eval grades` (docs/CLUSTER.md, Roadmap service)."
+
+  - name: RoadmapJobInfraShare fires above 20% infra share with 10+ attempts in 24h and stays quiet at 20% (#5919)
+    interval: 1h
+    input_series:
+      # stage: 8 non-infra + 3 infra = 11 total, share = 3/11 > 0.20 (fires)
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="stage", repo="example/app", version="1.0.0", success="true", first_pass="true", infra="false", failure_class="none"}'
+        values: '0x10 8 0x14'
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="stage", repo="example/app", version="1.0.0", success="false", first_pass="false", infra="true", failure_class="provider"}'
+        values: '0x10 3 0x14'
+      # refine: 8 non-infra + 2 infra = 10 total, share = 0.20 (stays quiet)
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="refine", repo="example/app", version="1.0.0", success="true", first_pass="true", infra="false", failure_class="none"}'
+        values: '0x10 8 0x14'
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="refine", repo="example/app", version="1.0.0", success="false", first_pass="false", infra="true", failure_class="provider"}'
+        values: '0x10 2 0x14'
+    alert_rule_test:
+      - eval_time: 24h
+        alertname: RoadmapJobInfraShare
+        exp_alerts:
+          - exp_labels:
+              roadmap_job: stage
+              repo: example/app
+              severity: warning
+            exp_annotations:
+              summary: "Job stage on example/app lost more than 20% of 24h attempts to infrastructure"
+              description: "Workflow stage on example/app had 10 or more attempts in 24 hours with infrastructure cut share above 20%. Inspect provider, gateway, and runner health (docs/CLUSTER.md, Roadmap service)."
+
+  - name: RoadmapJobResultsMissing fires with 7d sample and none in 3h while service is up, stays quiet with no 7d sample (#5919)
+    interval: 1h
+    input_series:
+      - series: 'up{job="roadmap-service"}'
+        values: '1x169'
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="stage", repo="example/app", version="1.0.0", success="true", first_pass="true", infra="false", failure_class="none"}'
+        values: '_x20 1 _x148'
+    alert_rule_test:
+      # eval_time 16h has the sample inside [3h] -> quiet; eval_time 20h -> wait [168h..20h] at 20h: no! 20h has sample at 20h -> use eval_time 100h where 20h is >3h old and <7d old!
+      - eval_time: 100h
+        alertname: RoadmapJobResultsMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Roadmap job result series had no sample in the last 3 hours"
+              description: "Prometheus holds a `devops_cli:job_attempts:count1m` sample in the last 7 days but none in the last 3 hours while `up{job=\"roadmap-service\"}` is 1. Check the Loki ruler, remote write, and result log format (docs/CLUSTER.md, Roadmap service)."
+      - eval_time: 10h
+        alertname: RoadmapJobResultsMissing
+        exp_alerts: []
