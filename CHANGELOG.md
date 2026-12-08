@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.316.0](https://github.com/dan-petty/devops-cli/compare/v0.315.0...v0.316.0) (2026-12-08)
+
+
+### Features
+
+* **ai:** measure persona lens choice against generic prompt ([#9069](https://github.com/dan-petty/devops-cli/issues/9069)) ([0874ae6](https://github.com/dan-petty/devops-cli/commit/0874ae618e17fdb668a2b9ae952cc1bac55c47ef)), closes [#5818](https://github.com/dan-petty/devops-cli/issues/5818)
+
 ## [0.315.0](https://github.com/dan-petty/devops-cli/compare/v0.314.2...v0.315.0) (2026-12-08)
 
 
