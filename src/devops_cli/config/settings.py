@@ -1702,6 +1702,10 @@ class RoadmapImplementConfig(_EvaluateSettingsMixin):
         default=DEFAULT_ROADMAP_IMPLEMENT_MAX_PARALLEL_JOBS,
         ge=1,
     )
+    python_index_url: Annotated[HttpUrlStr | None, Variable()] = Field(
+        description="The Python package index URL passed as `UV_INDEX_URL` to the agent container subprocesses of every repository (#4616); unset uses the default upstream index",
+        default=None,
+    )
 
     @model_validator(mode="after")
     def _deadline_settings_agree(self) -> RoadmapImplementConfig:
