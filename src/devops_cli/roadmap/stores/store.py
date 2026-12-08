@@ -1520,7 +1520,14 @@ def is_onboarding_issue(issue: IssueRecord | Item) -> bool:
     `CONST_ROADMAP_ONBOARD_ISSUE_MARKER` as the first line of its body, so the body starts with the
     marker after the leading whitespace. An issue whose body holds the marker after other text is
     a work item that quotes it, and stays one."""
-    return issue.body.lstrip().startswith(CONST_ROADMAP_ONBOARD_ISSUE_MARKER)
+    return starts_with_onboard_marker(issue.body)
+
+
+def starts_with_onboard_marker(body: str) -> bool:
+    """Whether `body` starts with `CONST_ROADMAP_ONBOARD_ISSUE_MARKER` after its leading
+    whitespace: the rule of `is_onboarding_issue`, which the `onboard` row also uses to find its
+    issue, so it edits no work item that quotes the marker (#9124)."""
+    return body.lstrip().startswith(CONST_ROADMAP_ONBOARD_ISSUE_MARKER)
 
 
 def select_candidates(issues: Iterable[IssueRecord]) -> list[Candidate]:
@@ -1996,6 +2003,7 @@ __all__ = [
     "select_candidates",
     "select_items",
     "split_record",
+    "starts_with_onboard_marker",
     "with_marks",
     "with_record",
     "written_elsewhere",
