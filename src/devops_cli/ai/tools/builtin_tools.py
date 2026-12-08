@@ -56,34 +56,20 @@ def _run_tool_cmd(
     fallback_msg: str = "",
     max_chars: int = DEFAULT_TOOL_DIFF_MAX_CHARS,
 ) -> str:
-    """Safely run a subprocess command for an agent tool without blocking async loops."""
-
-    def _exec() -> str:
-        try:
-            res = run_subprocess(
-                cmd,
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-            )
-            output = str(res.stdout).strip()
-            return _truncated(output, max_chars) if output else fallback_msg
-        except (OSError, subprocess.SubprocessError) as exc:
-            logger.warning("Tool command %s failed: %s", cmd[0], exc)
-            return ERRORS.tools.tool_execution_failed.format(tool=cmd[0], exc=exc)
-
+    """Safely run a subprocess command for an agent tool."""
     try:
-        import asyncio
-
-        loop = asyncio.get_running_loop()
-        if loop.is_running():
-            future = asyncio.run_coroutine_threadsafe(asyncio.to_thread(_exec), loop)
-            return str(future.result(timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS + 5))
-    except RuntimeError:
-        pass
-
-    return _exec()
+        res = run_subprocess(
+            cmd,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
+        )
+        output = str(res.stdout).strip()
+        return _truncated(output, max_chars) if output else fallback_msg
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning("Tool command %s failed: %s", cmd[0], exc)
+        return ERRORS.tools.tool_execution_failed.format(tool=cmd[0], exc=exc)
 
 
 def _is_valid_dir_entry(path: Path) -> bool:

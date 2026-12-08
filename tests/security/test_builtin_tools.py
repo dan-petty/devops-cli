@@ -1092,3 +1092,15 @@ def test_an_agent_scan_tool_cuts_a_long_reply_at_the_tool_output_limit(
         f"{whole[:DEFAULT_TOOL_DIFF_MAX_CHARS]}\n"
         f"... [truncated at {DEFAULT_TOOL_DIFF_MAX_CHARS} chars]"
     )
+
+
+@pytest.mark.timeout(5)
+async def test_argo_apps_runs_on_event_loop_thread_without_deadlock(
+    process_fake: ProcessFake,
+) -> None:
+    """`argo_apps()` called from an async loop completes without blocking `_exec()` on the loop (#8512)."""
+    output = argo_apps()
+    assert ([call.argv for call in process_fake.calls], isinstance(output, str)) == (
+        [("argocd", "app", "list")],
+        True,
+    )

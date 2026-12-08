@@ -77,3 +77,70 @@ def test_abstract_custom_toolset_subclassing() -> None:
         assert "sys_mem" in async_tools
 
     asyncio.run(run_custom_test())
+
+
+async def test_abstract_toolset_runs_sync_off_loop_and_async_on_loop() -> None:
+    """`AbstractToolset` runs sync tools off the loop thread and async tools on it, even prefixed (#8512)."""
+    import threading
+
+    from pydantic_ai import Agent
+    from pydantic_ai.models.test import TestModel
+
+    loop_tid = threading.get_ident()
+    recorded: list[tuple[str, int]] = []
+
+    class MixedToolset(AbstractToolset):
+        def get_tools(self, ctx: Any = None) -> Any:
+            if ctx is not None:
+                return super().get_tools(ctx)
+
+            def sync_tool() -> str:
+                recorded.append(("sync", threading.get_ident()))
+                return "sync-ok"
+
+            async def async_tool() -> str:
+                recorded.append(("async", threading.get_ident()))
+                return "async-ok"
+
+            return [
+                Tool.from_function(sync_tool, name="sync_tool"),
+                Tool.from_function(async_tool, name="async_tool"),
+            ]
+
+    ts = MixedToolset()
+    await Agent(TestModel(call_tools=["sync_tool", "async_tool"]), toolsets=[ts]).run("go")
+    direct_threads = dict(recorded)
+    recorded.clear()
+
+    await Agent(
+        TestModel(call_tools=["p_sync_tool", "p_async_tool"]), toolsets=[ts.prefixed("p")]
+    ).run("go")
+    prefixed_threads = dict(recorded)
+
+    assert (
+        direct_threads["sync"] != loop_tid,
+        direct_threads["async"] == loop_tid,
+        prefixed_threads["sync"] != loop_tid,
+        prefixed_threads["async"] == loop_tid,
+    ) == (True, True, True, True)
+
+
+async def test_abstract_toolset_keeps_agent_tool_requires_approval() -> None:
+    """`AbstractToolset._async_get_tools` keeps `AgentTool.requires_approval=True` as `unapproved` (#8512)."""
+    from devops_cli.ai.agents.tools import AgentTool
+
+    class ApprovalToolset(AbstractToolset):
+        def get_tools(self, ctx: Any = None) -> Any:
+            if ctx is not None:
+                return super().get_tools(ctx)
+            return [
+                AgentTool(
+                    name="approve_me",
+                    description="Requires human approval",
+                    func=lambda: "ok",
+                    requires_approval=True,
+                )
+            ]
+
+    listed = await ApprovalToolset().get_tools(RunContext())
+    assert ("approve_me" in listed, listed["approve_me"].tool_def.kind) == (True, "unapproved")

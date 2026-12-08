@@ -54,7 +54,7 @@ async def test_mcp_derived_default_tools_match_published_fastmcp_schemas() -> No
         if issubclass(item.category, PydanticJsonSchemaWarning)
     ]
     try:
-        hydrate_result = hydrate_agent_tool.execute(domain="k8s")
+        hydrate_result = await hydrate_agent_tool(domain="k8s")
     finally:
         reset_hydrated_domains()
 

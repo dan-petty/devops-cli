@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
-import inspect
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, cast
@@ -116,18 +114,6 @@ class Tool(NativeTool):
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
         """Allow invoking the underlying tool function directly."""
         return self.function(*args, **kwargs)
-
-    def execute(self, ctx: Any = None, **kwargs: Any) -> Any:
-        """Invoke the tool callback with kwargs and optional RunContext."""
-        if self.requires_approval and not (ctx and getattr(ctx, "tool_call_approved", False)):
-            from devops_cli.exceptions.ai import ApprovalRequired
-
-            raise ApprovalRequired(f"Tool '{self.name}' requires human approval")
-        fn: Any = self.function
-        res = fn(ctx, **kwargs) if self.takes_ctx and ctx is not None else fn(**kwargs)
-        if inspect.isawaitable(res):
-            return _run_coroutine_sync(res)
-        return res
 
     def validate_args(self, args: dict[str, Any]) -> dict[str, Any]:
         """Validate and filter tool arguments against the declared parameter schema."""
@@ -275,22 +261,6 @@ class DeferredToolRequests(NativeDeferredToolRequests):
             answered_by=answered_by,
             approve_all=False,
         )
-
-
-def _run_coroutine_sync(coro: Any) -> Any:
-    """Run an awaitable to completion from synchronous code, even inside a running event loop."""
-    try:
-        loop = asyncio.get_running_loop()
-    except RuntimeError:
-        loop = None
-
-    if loop and loop.is_running():
-        import concurrent.futures
-
-        # A plain pool runs asyncio.run in a worker. #8512 deletes this bridge.
-        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:  # noqa: TID251
-            return pool.submit(asyncio.run, coro).result()
-    return asyncio.run(coro)
 
 
 __all__ = [
