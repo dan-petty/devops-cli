@@ -112,6 +112,7 @@ RAG_INGEST_RULE_TESTS = FIXTURES / "prometheus_rules" / "rag_ingest_tests.yaml"
 ROADMAP_PERSON_CAUSE_RULE_TESTS = FIXTURES / "prometheus_rules" / "roadmap_person_cause_tests.yaml"
 ARGO_WORKFLOWS_RULE_TESTS = FIXTURES / "prometheus_rules" / "argo_workflows_tests.yaml"
 DEVOPS_CLI_COMMANDS_RULE_TESTS = FIXTURES / "prometheus_rules" / "devops_cli_commands_tests.yaml"
+PROJECT_BRAIN_RULE_TESTS = FIXTURES / "prometheus_rules" / "project_brain_tests.yaml"
 # The SLO groups of #4709: the render of the Sloth specs of k8s/devops/monitoring/slos/, one case
 # file for each.
 SLO_ROADMAP_SERVICE_ROUNDS_RULE_TESTS = (
@@ -181,6 +182,8 @@ ROADMAP_PERSON_CAUSE_GROUP = "roadmap-person-cause"
 ARGO_WORKFLOWS_GROUP = "argo-workflows"
 # The rule over the commands that fail in a loop, of each command group and job (#8408).
 DEVOPS_CLI_COMMANDS_GROUP = "devops-cli-commands"
+# The rules over project brain upkeep, reads, sync lag, and durable storage (#4699).
+PROJECT_BRAIN_GROUP = "project-brain"
 # The four SLO groups of #4709, one for each Sloth spec of k8s/devops/monitoring/slos/: the row
 # runs of the roadmap Service, the duration of its runner Jobs and the requests and the latency of
 # the LLM gateway.
@@ -202,6 +205,7 @@ RULE_GROUP_TESTS = (
     (ROADMAP_PERSON_CAUSE_GROUP, ROADMAP_PERSON_CAUSE_RULE_TESTS),
     (ARGO_WORKFLOWS_GROUP, ARGO_WORKFLOWS_RULE_TESTS),
     (DEVOPS_CLI_COMMANDS_GROUP, DEVOPS_CLI_COMMANDS_RULE_TESTS),
+    (PROJECT_BRAIN_GROUP, PROJECT_BRAIN_RULE_TESTS),
     (SLO_ROADMAP_SERVICE_ROUNDS_GROUP, SLO_ROADMAP_SERVICE_ROUNDS_RULE_TESTS),
     (SLO_RUNNER_JOBS_DURATION_GROUP, SLO_RUNNER_JOBS_DURATION_RULE_TESTS),
     (SLO_LLM_GATEWAY_REQUESTS_GROUP, SLO_LLM_GATEWAY_REQUESTS_RULE_TESTS),

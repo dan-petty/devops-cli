@@ -1,0 +1,147 @@
+# promtool rule unit tests of the alert group project-brain in
+# k8s/devops/monitoring/prometheus-rules-values.yaml (#4699).
+rule_files:
+  - project_brain.rules.yaml
+
+evaluation_interval: 5m
+
+tests:
+  - name: BrainTaskLate fires after 26h without success and respects job selector across pod changes
+    interval: 5m
+    input_series:
+      - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", pod="roadmap-brain-1", task="repair"}'
+        values: '0x330'
+      - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", pod="roadmap-brain-2", task="repair"}'
+        values: '_x330 0x20'
+    alert_rule_test:
+      - eval_time: 27h15m
+        alertname: BrainTaskLate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              task: repair
+            exp_annotations:
+              summary: "Project brain task repair has not succeeded for over 26 hours"
+              description: "The daily project brain upkeep task repair has no successful run within the last 26 hours on job roadmap-brain. Inspect CronWorkflow brain-daily logs in Loki (k8s/README.md, Alerting)."
+
+  - name: BrainTaskLate stays quiet while task succeeds within 26h and ignores workstation job
+    interval: 5m
+    input_series:
+      - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", pod="roadmap-brain-1", task="repair"}'
+        values: '0 300 600 900 1200 1500 1800 2100 2400 2700 3000 3300 3600'
+      - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="devops-cli", pod="ws-1", task="stale"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: BrainTaskLate
+        exp_alerts: []
+
+  - name: BrainTaskFailing fires on non-ok non-partial run across pod change
+    interval: 5m
+    input_series:
+      - series: 'devops_cli_brain_task_runs_total{job="roadmap-brain", pod="roadmap-brain-a", task="signals", result="error"}'
+        values: '1 1 1'
+      - series: 'devops_cli_brain_task_runs_total{job="roadmap-brain", pod="roadmap-brain-b", task="signals", result="error"}'
+        values: '_ _ _ 0 1 1 1'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: BrainTaskFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              task: signals
+              result: error
+            exp_annotations:
+              summary: "Project brain task signals ended with result error"
+              description: "A project brain upkeep run of signals finished with result error rather than ok or partial in the last 24 hours. Check CronWorkflow brain-daily logs in Loki (k8s/README.md, Alerting)."
+
+  - name: BrainTaskFailing stays quiet on ok or partial runs and ignores workstation
+    interval: 5m
+    input_series:
+      - series: 'devops_cli_brain_task_runs_total{job="roadmap-brain", pod="roadmap-brain-a", task="signals", result="ok"}'
+        values: '1x6'
+      - series: 'devops_cli_brain_task_runs_total{job="roadmap-brain", pod="roadmap-brain-a", task="consolidate", result="partial"}'
+        values: '1x6'
+      - series: 'devops_cli_brain_task_runs_total{job="devops-cli", pod="ws-1", task="signals", result="error"}'
+        values: '1x6'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: BrainTaskFailing
+        exp_alerts: []
+
+  - name: BrainValkeyFallback fires when fallback share exceeds 10 percent for 30m even across pod change
+    interval: 5m
+    input_series:
+      - series: 'devops_cli_brain_reads_total{job="roadmap-service", pod="rs-1", store="fact", result="fallback"}'
+        values: '0+2x4 _x6'
+      - series: 'devops_cli_brain_reads_total{job="roadmap-service", pod="rs-2", store="fact", result="fallback"}'
+        values: '_x4 0+2x6'
+      - series: 'devops_cli_brain_reads_total{job="roadmap-service", pod="rs-1", store="fact", result="shared"}'
+        values: '0+5x4 _x6'
+      - series: 'devops_cli_brain_reads_total{job="roadmap-service", pod="rs-2", store="fact", result="shared"}'
+        values: '_x4 0+5x6'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: BrainValkeyFallback
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              store: fact
+            exp_annotations:
+              summary: "Project brain store fact Valkey fallback share exceeded 10%"
+              description: "More than 10% of project brain reads for store fact fell back from Valkey in the last hour. Check valkey-devops and valkey-roadmap health on the Project Brain dashboard (k8s/README.md, Alerting)."
+
+  - name: BrainValkeyFallback stays quiet when fallback share is below 10 percent
+    interval: 5m
+    input_series:
+      - series: 'devops_cli_brain_reads_total{job="roadmap-service", pod="rs-1", store="fact", result="fallback"}'
+        values: '1x10'
+      - series: 'devops_cli_brain_reads_total{job="roadmap-service", pod="rs-1", store="fact", result="shared"}'
+        values: '0+20x10'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: BrainValkeyFallback
+        exp_alerts: []
+
+  - name: BrainSyncLagHigh fires over 6h across pod restart and clears when lag recovers
+    interval: 5m
+    input_series:
+      - series: 'devops_cli_brain_sync_lag_seconds{job="roadmap-service", pod="rs-1", store="brain_index", repo="dan-petty/devops-cli"}'
+        values: '25000x4 _x10'
+      - series: 'devops_cli_brain_sync_lag_seconds{job="roadmap-alternatives", pod="alt-1", store="brain_index", repo="dan-petty/devops-cli"}'
+        values: '_x4 25000x5 100x5'
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: BrainSyncLagHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: dan-petty/devops-cli
+              store: brain_index
+            exp_annotations:
+              summary: "Brain sync lag for dan-petty/devops-cli exceeded 6 hours"
+              description: "The brain_index sync lag for dan-petty/devops-cli stayed above 6 hours for 30 minutes. Inspect alternatives brain-sync logs and valkey-roadmap connectivity (k8s/README.md, Alerting)."
+      - eval_time: 65m
+        alertname: BrainSyncLagHigh
+        exp_alerts: []
+
+  - name: BrainUndurable fires when undurable entries remain nonzero for 10m across pod restart
+    interval: 5m
+    input_series:
+      - series: 'devops_cli_brain_undurable_entries{job="roadmap-brain", pod="rb-1", repo="dan-petty/devops-cli"}'
+        values: '2 2 _ _ _ _'
+      - series: 'devops_cli_brain_undurable_entries{job="roadmap-brain", pod="rb-2", repo="dan-petty/devops-cli"}'
+        values: '_ _ 2 2 0 0'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: BrainUndurable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: dan-petty/devops-cli
+            exp_annotations:
+              summary: "Repository dan-petty/devops-cli has undurable brain insights"
+              description: "Project brain repair observed insights present in tracker comments for dan-petty/devops-cli that are absent from Valkey. Verify valkey-roadmap persistence and rerun brain repair (k8s/README.md, Alerting)."
+      - eval_time: 25m
+        alertname: BrainUndurable
+        exp_alerts: []

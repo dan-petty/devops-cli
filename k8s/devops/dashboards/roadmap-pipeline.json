@@ -38,6 +38,14 @@
       "title": "CLI Commands",
       "type": "link",
       "url": "/d/devops-cli-telemetry"
+    },
+    {
+      "icon": "dashboard",
+      "includeVars": true,
+      "keepTime": true,
+      "title": "Project Brain",
+      "type": "link",
+      "url": "/d/devops-project-brain"
     }
   ],
   "liveNow": false,

@@ -40,6 +40,9 @@ configMapGenerator:
   - name: grafana-devops-cli-project-metrics
     files:
       - project-metrics.json
+  - name: grafana-project-brain-dashboard
+    files:
+      - project-brain.json
   - name: grafana-devops-cli-roadmap-pipeline
     files:
       - roadmap-pipeline.json
