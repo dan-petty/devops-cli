@@ -26,13 +26,15 @@ from pydantic_ai.exceptions import AgentRunError, ModelRetry, ToolFailedError, U
 from pydantic_ai.mcp import MCPToolset
 from pydantic_ai.messages import ToolReturn
 from pydantic_ai.toolsets import ToolsetTool
-from tenacity import AsyncRetrying, retry_if_exception, stop_after_delay, wait_exponential
+from tenacity import AsyncRetrying, retry_if_exception, wait_exponential
 from typer._click.exceptions import UsageError
 
 from devops_cli.config import constants
 from devops_cli.config.settings import (
     setting_default,
 )
+from devops_cli.core import clock
+from devops_cli.core.polling import StopAfterDelay
 from devops_cli.exceptions.roadmap import RoadmapMcpUnavailableError
 from devops_cli.roadmap.agent_run import ToolErrorClass, ToolOutcome
 from devops_cli.telemetry.usage_errors import usage_error_sequence
@@ -80,16 +82,20 @@ class RoadmapMcpToolset(MCPToolset):
         goes to `RoadmapMcpUnavailableError` at once. An optional toolset does not wait for its
         server: its first refused connection raises the error (#4672)."""
         budget = 0.0 if self._optional else constants.ROADMAP_MCP_CONNECT_RETRY_SECONDS
+
+        async def _sleep(seconds: float) -> None:
+            await clock.sleep_async(seconds)
+
         try:
             async for attempt in AsyncRetrying(
                 retry=retry_if_exception(_connection_refused),
-                # ast-grep-ignore: clock-seam-deadline
-                stop=stop_after_delay(budget),
+                stop=StopAfterDelay(budget),
                 wait=wait_exponential(
                     multiplier=1,
                     min=constants.ROADMAP_MCP_CONNECT_RETRY_INITIAL_SECONDS,
                     max=constants.ROADMAP_MCP_CONNECT_RETRY_MAX_SECONDS,
                 ),
+                sleep=_sleep,
                 reraise=True,
             ):
                 with attempt:

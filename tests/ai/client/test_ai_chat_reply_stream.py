@@ -13,6 +13,7 @@ import httpx2
 import pytest
 
 from devops_cli.ai.client import AIClientError, LLMClient
+from devops_cli.ai.client.models import StreamCutError
 from devops_cli.ai.client.network import DEFAULT_AI_MAX_RESPONSE_BYTES, size_limit_text
 from devops_cli.ai.spend.ledger import SpendLedger
 from devops_cli.config.settings import AIConfig
@@ -162,7 +163,7 @@ def test_a_stream_that_stops_before_its_final_frame_fails(
     serve_llm(web, lambda request: _streamed(frames))
 
     assert _failure(_gateway_client()) == (
-        AIClientError,
+        StreamCutError,
         "Provider stream ended before its final frame.",
     )
 

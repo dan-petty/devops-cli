@@ -10,7 +10,12 @@ from typing import TYPE_CHECKING, Any
 
 import httpx2
 
-from devops_cli.ai.client.models import MAX_STREAM_BYTES, AIClientError, provider_finish_reason
+from devops_cli.ai.client.models import (
+    MAX_STREAM_BYTES,
+    AIClientError,
+    StreamCutError,
+    provider_finish_reason,
+)
 from devops_cli.ai.client.network import (
     StreamUsage,
     size_limit_text,
@@ -307,7 +312,7 @@ def _read_frames[FrameT](
         if frame.last:
             break
     if not complete:
-        raise AIClientError(f"{provider_name} stream ended before its final frame.")
+        raise StreamCutError(f"{provider_name} stream ended before its final frame.")
     stream_finish_reason.set(reason)
 
 

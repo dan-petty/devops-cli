@@ -54,6 +54,19 @@ class ClockFake:
         if self._after_sleep is not None:
             self._after_sleep()
 
+    async def sleep_async(self, seconds: float) -> None:
+        """Record an asynchronous wait, advance clocks, run callback, and yield cleanly."""
+        import anyio
+
+        duration = float(seconds)
+        with self._lock:
+            self.waits.append(duration)
+            self._traveller.shift(duration)
+            self._monotonic += duration
+        if self._after_sleep is not None:
+            self._after_sleep()
+        await anyio.lowlevel.checkpoint()
+
     def after_each_sleep(self, action: Callable[[], None]) -> None:
         """Run `action` after each wait, once the clocks moved, so the world changes while the
         code under test waits. An exception from `action` leaves the wait, as an interrupt does."""
@@ -105,6 +118,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Iterator[ClockFake]:
     try:
         fake = ClockFake(traveller)
         monkeypatch.setattr(clock_seam, "sleep", fake.sleep)
+        monkeypatch.setattr(clock_seam, "sleep_async", fake.sleep_async)
         monkeypatch.setattr(clock_seam, "monotonic", fake.monotonic)
         monkeypatch.setattr(time, "sleep", fake.sleep)
         yield fake

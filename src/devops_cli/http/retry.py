@@ -102,11 +102,9 @@ SERVICE_READ_RETRY: Final = ReadRetryPolicy()
 @dataclass(frozen=True, slots=True)
 class ConnectRetryPolicy:
     """Send a request again only when it did not reach the server: its connect failed, or the
-    pool had no free connection. `attempts` counts the first send. The waits are those of the
-    integer form of `retries`. A client whose server retries every other failure itself, as the
-    LLM gateway does, uses it (#5965)."""
+    pool had no free connection. The waits are those of the integer form of `retries`. A client
+    whose server retries every other failure itself, as the LLM gateway does, uses it (#5965)."""
 
-    attempts: int
     connect_attempts: int = 10
     jitter: float = 1.0
 

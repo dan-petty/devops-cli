@@ -111,3 +111,42 @@ def test_a_wait_for_a_child_process_moves_no_faked_clock(clock: ClockFake) -> No
     subprocess.run([sys.executable, "-c", "pass"], check=True, timeout=30)
 
     assert (time.time() - started, clock.waits) == (0.0, [])
+
+
+@pytest.mark.parametrize("real", [pytest.param(True, marks=pytest.mark.real_sleep), False])
+async def test_sleep_async_advances_the_clock_and_yields_to_sibling_tasks(
+    real: bool,
+    clock: ClockFake | None,
+) -> None:
+    """Verify `clock.sleep_async` matches the fake-vs-real contract and yields under anyio (#8520)."""
+    import anyio
+
+    if not real:
+        assert clock is not None
+        ran: list[str] = []
+
+        async def _sibling() -> None:
+            await anyio.lowlevel.checkpoint()
+            ran.append("sibling")
+
+        before = clock_seam.monotonic()
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(_sibling)
+            await clock_seam.sleep_async(10.0)
+        assert (
+            clock_seam.monotonic() - before >= 10.0 - _TOLERANCE,
+            clock.waits,
+            ran,
+        ) == (True, [10.0], ["sibling"])
+    else:
+        before = clock_seam.monotonic()
+        await clock_seam.sleep_async(0.02)
+        assert clock_seam.monotonic() - before >= 0.02 - _TOLERANCE
+
+
+@pytest.mark.real_sleep
+async def test_sleep_async_contract_real_wait() -> None:
+    """Real `clock.sleep_async` waits on `anyio.sleep` when no fake clock is active (#8520)."""
+    before = clock_seam.monotonic()
+    await clock_seam.sleep_async(0.02)
+    assert clock_seam.monotonic() - before >= 0.02 - _TOLERANCE

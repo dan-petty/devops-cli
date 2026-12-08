@@ -114,6 +114,10 @@ class ReplyRejectedError(AIClientError):
         self.reply = reply
 
 
+class StreamCutError(AIClientError):
+    """Raised when a provider stream closes before its final frame."""
+
+
 class StructuredOutputValidationError(AIClientError):
     """Raised when the model answered, but no answer validated against the schema after retries.
 

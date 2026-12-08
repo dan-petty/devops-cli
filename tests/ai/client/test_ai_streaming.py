@@ -996,3 +996,26 @@ def test_stream_error_frame_non_numeric_code_gives_ai_client_error(
         list(client.chat_stream("s", "u"))
 
     assert (caught.value.status, "Provider request failed" in str(caught.value)) == (None, True)
+
+
+def test_an_ollama_stream_cut_with_no_chunks_retries_and_succeeds(
+    monkeypatch: pytest.MonkeyPatch, web: WebFake
+) -> None:
+    """An Ollama stream that cuts before its first chunk raises `StreamCutError` and retries (#8520)."""
+    monkeypatch.setattr(context_budget, "count_tokens", lambda text, *args, **kwargs: len(text))
+    monkeypatch.setattr("devops_cli.ai.spend.track_request_spend", lambda **kwargs: None)
+    client = LLMClient(
+        AIConfig(
+            provider="ollama",
+            model="llama3",
+            ollama_urls=["http://example.com:11434", "http://example.com:11435"],
+            allow_private_network=True,
+        ),
+        cache_enabled=False,
+    )
+    replies = iter([[ollama_line("", done=False)], [ollama_line("OK"), ollama_line(done=True)]])
+    sent = serve_llm(web, lambda request: reply(next(replies), NDJSON))
+
+    chunks = list(client.chat_messages_stream("sys", [ChatMessage(role="user", content="hi")]))
+
+    assert (chunks, len(sent)) == (["OK"], 2)

@@ -22,6 +22,7 @@ from devops_cli.ai.client.models import (
     AIClientError,
     CallSampling,
     LLMResponse,
+    StreamCutError,
     credentials_error,
     origin_label,
     provider_finish_reason,
@@ -575,10 +576,10 @@ def _read_completion(
         if chunks_read is not None:
             chunks_read[0] = chunks
     if not chunks:
-        raise AIClientError(_STREAM_CUT)
+        raise StreamCutError(_STREAM_CUT)
     snapshot = state.current_completion_snapshot
     if not (seen_done[0] or any(choice.finish_reason for choice in snapshot.choices)):
-        raise AIClientError(_STREAM_CUT)
+        raise StreamCutError(_STREAM_CUT)
     return snapshot
 
 
@@ -593,4 +594,4 @@ def _consume_stream(stream: Any) -> Generator[str]:
             yield from _process_stream_choice(choices[0])
 
     if not seen_done[0] and stream_finish_reason.get() is None:
-        raise AIClientError(_STREAM_CUT)
+        raise StreamCutError(_STREAM_CUT)
