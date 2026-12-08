@@ -222,7 +222,6 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_STAGE_LIMIT,
     DEFAULT_ROADMAP_STAGE_PLAN_DEFECT_LIMIT,
     DEFAULT_ROADMAP_STAGE_PLANNED_LIMIT,
-    DEFAULT_ROADMAP_STAGE_STEP_TOKENS,
     DEFAULT_ROADMAP_STAGE_TIME_BUDGET_SECONDS,
     DEFAULT_ROADMAP_STALL_HOURS,
     DEFAULT_ROADMAP_USAGE_ERRORS_MODE,
@@ -1586,11 +1585,6 @@ class RoadmapStageConfig(RowCadenceConfig, _EvaluateSettingsMixin):
         default=DEFAULT_ROADMAP_STAGE_PLAN_DEFECT_LIMIT,
         ge=1,
         le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_STAGE_PLAN_DEFECT_LIMIT,
-    )
-    step_tokens: Annotated[int, Variable()] = Field(
-        description="No code reads this setting now. The step planner of the stage job is deleted. The setting stays until the ConfigMap `devops-cli-config` in the cluster holds no `step_tokens` key, and then a later change deletes it",
-        default=DEFAULT_ROADMAP_STAGE_STEP_TOKENS,
-        ge=1000,
     )
     jobs: Annotated[int, Variable()] = Field(
         description="The most stage Jobs that run at once in the cluster, for every repository together: each Job holds its own GitHub request budget and its own telemetry `service.instance.id` equal to its Job name. The stage row of the Service lists the stage Jobs by their component label, and creates a Job for each Ready item that the selection takes, up to this count less the Jobs that run. The owner decision of 2026-11-19 keeps the default at 1 while the Jobs do not share the request windows in `valkey-roadmap` (#6364)",

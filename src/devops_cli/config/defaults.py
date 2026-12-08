@@ -1167,12 +1167,6 @@ DEFAULT_ROADMAP_CLEANUP_INTERVAL_MINUTES: int = 11
 DEFAULT_ROADMAP_INHERIT_INTERVAL_MINUTES: int = 11
 # How often the onboard row checks managed repositories for missing project dependencies (#4664).
 DEFAULT_ROADMAP_ONBOARD_INTERVAL_MINUTES: int = 241
-# The tokens that the inputs of one implementation step may hold: the step's instructions, the
-# `AGENTS.md` of the repository and the sections of the documents it routes the group to, the
-# item, the change folder and the packed files of one task group. It is half of the default window
-# of the implement task (128k), which leaves the other half for tool output and the model's turns
-# (#2654, #3206). A test holds that the step budget and the reserve of the turns fit the window.
-DEFAULT_ROADMAP_STAGE_STEP_TOKENS: Final[int] = DEFAULT_AI_IMPLEMENT_CONTEXT_WINDOW // 2
 # The toolsets of the implement and review jobs (#3244): `base` is the tools that each job holds today.
 JobToolset = Literal["base"]
 DEFAULT_ROADMAP_JOB_TOOLSET: JobToolset = "base"
