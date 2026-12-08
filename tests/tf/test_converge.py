@@ -280,7 +280,16 @@ class Host:
 
 
 @pytest.fixture
-def host(process_fake: ProcessFake, checkout: Path) -> Host:
+def host(process_fake: ProcessFake, checkout: Path, config: Callable[..., Any]) -> Host:
+    config(
+        tf={
+            "converge_roots": {
+                "tf/github/dan-petty": "dan-petty/infra",
+                "tf/github/dan-petty-private": "dan-petty/homelab",
+            },
+            "converge_review_required_roots": ["tf/github/dan-petty-private"],
+        }
+    )
     return Host(process_fake, checkout)
 
 
@@ -1433,6 +1442,7 @@ def test_private_root_review_args_reject_incomplete_missing_or_public_root(
     private_host: tuple[Host, RulesetApi],
     private_checkout: Path,
     checkout: Path,
+    config: Callable[..., Any],
     tmp_path: Path,
 ) -> None:
     plan_file = tmp_path / "missing.tfplan"
@@ -1447,7 +1457,13 @@ def test_private_root_review_args_reject_incomplete_missing_or_public_root(
             reviewed_sha256=PRIVATE_PLAN_SHA256,
         )
 
-    # Public root refuses --plan-file/--reviewed-sha256
+    # A root configured without saved-plan review refuses --plan-file/--reviewed-sha256
+    config(
+        tf={
+            "converge_roots": {"tf/github/dan-petty": "dan-petty/infra"},
+            "converge_review_required_roots": [],
+        }
+    )
     Host(private_host[0].fake, checkout)
     with pytest.raises(TFConvergeError, match="accepts no --plan-file"):
         converge(
@@ -1455,3 +1471,51 @@ def test_private_root_review_args_reject_incomplete_missing_or_public_root(
             plan_file=plan_file,
             reviewed_sha256=PRIVATE_PLAN_SHA256,
         )
+
+
+def test_default_public_root_targets_homelab_with_saved_plan_review(
+    process_fake: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """Default converge config maps tf/github/dan-petty to dan-petty/homelab with saved-plan review (ADR 0063)."""
+    from devops_cli.tf.converge import preflight_local
+
+    homelab_checkout = tmp_path / "homelab"
+    root = homelab_checkout / ROOT
+    root.mkdir(parents=True)
+    (root / "repositories.yaml").write_text("devops-cli:\n  visibility: public\n")
+    h = Host(process_fake, homelab_checkout)
+    h.git["origin"] = "https://github.com/dan-petty/homelab.git"
+
+    ctx = preflight_local(root, fetch=False)
+    assert ctx.relative_root == ROOT
+    assert ctx.owner == "dan-petty"
+    assert ctx.requires_plan_review is True
+
+
+def test_custom_converge_roots_setting_overrides_defaults(
+    process_fake: ProcessFake,
+    config: Callable[..., Any],
+    tmp_path: Path,
+) -> None:
+    """Custom tf.converge_roots and tf.converge_review_required_roots decouple converge from hardcoded repos (#9121)."""
+    from devops_cli.tf.converge import preflight_local
+
+    custom_root_rel = "tf/github/example-org"
+    env_checkout = tmp_path / "env"
+    root = env_checkout / custom_root_rel
+    root.mkdir(parents=True)
+    (root / "repositories.yaml").write_text("app:\n  visibility: public\n")
+    config(
+        tf={
+            "converge_roots": {custom_root_rel: "example-org/env"},
+            "converge_review_required_roots": [],
+        }
+    )
+    h = Host(process_fake, env_checkout)
+    h.git["origin"] = "https://github.com/example-org/env.git"
+
+    ctx = preflight_local(root, fetch=False)
+    assert ctx.relative_root == custom_root_rel
+    assert ctx.owner == "example-org"
+    assert ctx.requires_plan_review is False

@@ -4,7 +4,7 @@ date: 2026-11-21
 decision-makers: [owner]
 issue: 6674
 amends: ["0026", "0027"]
-amended-by: ["0041"]
+amended-by: ["0041", "0063"]
 body-hash: "552c4ed9e8a6a119ae8724c36dbc0ea07836d6fbb10bf1ff837247b83994a927"
 ---
 
@@ -99,3 +99,4 @@ The private-data check of the infra CI refuses a private value in infra (dan-pet
 2026-11-28: Amended by ADR 0041, section 1.
 2026-12-04: Fact out of date: Confirmation, the `domain` row of `devops ci` is gone, and no check refuses the real domain in devops-cli (#8127).
 2026-12-07: Fact out of date: Confirmation, the hook `gitleaks-domain` refuses the real domain in devops-cli (#8538).
+2026-12-08: Amended by ADR 0063, section 1.

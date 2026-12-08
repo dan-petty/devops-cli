@@ -208,7 +208,7 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0029](0029-the-roadmap-service-serves-a-read-only-api.md) | The roadmap Service serves a read-only API | accepted | 2026-11-17 |  |
 | [0030](0030-roadmap-steps-run-their-agent-apart-from-the-app-key.md) | Roadmap steps run their agent apart from the App key | superseded | 2026-11-21 | superseded by 0061; amended by 0036 |
 | [0031](0031-review-scanners-run-in-the-runner-pod.md) | Review scanners run in the runner pod | accepted | 2026-11-21 |  |
-| [0032](0032-infrastructure-templates-live-in-four-homes.md) | Infrastructure templates live in four homes | accepted | 2026-11-21 | amends 0026, 0027; amended by 0041 |
+| [0032](0032-infrastructure-templates-live-in-four-homes.md) | Infrastructure templates live in four homes | accepted | 2026-11-21 | amends 0026, 0027; amended by 0041, 0063 |
 | [0033](0033-service-secrets-come-from-external-secrets-operator.md) | Service Secrets come from External Secrets Operator | accepted | 2026-11-21 |  |
 | [0034](0034-the-object-store-is-seaweedfs-with-its-operator.md) | The object store is SeaweedFS with its operator | accepted | 2026-11-21 |  |
 | [0035](0035-the-onboard-command-owns-the-repository-settings.md) | The onboard command owns the repository settings | accepted | 2026-11-22 | amends 0026 |
@@ -217,12 +217,12 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0038](0038-owner-decisions-on-what-agents-may-do.md) | Owner decisions on what agents may do | accepted | 2026-11-05 |  |
 | [0039](0039-homepage-is-the-cluster-start-page.md) | Homepage is the cluster start page | accepted | 2026-11-25 |  |
 | [0040](0040-renovate-pins-product-refs-to-release-tags.md) | Renovate pins product refs to release tags after cutover | superseded | 2026-11-25 | superseded by 0060; amends 0013 |
-| [0041](0041-opentofu-holds-the-repository-settings.md) | OpenTofu holds the repository settings that the provider can hold | proposed | 2026-11-28 | amends 0026, 0032; amended by 0046 |
+| [0041](0041-opentofu-holds-the-repository-settings.md) | OpenTofu holds the repository settings that the provider can hold | proposed | 2026-11-28 | amends 0026, 0032; amended by 0046, 0063 |
 | [0042](0042-issues-labels-and-body-records-hold-roadmap-state.md) | Issues, labels, and body records hold roadmap state | accepted | 2026-11-29 | supersedes 0001, 0016 |
 | [0043](0043-required-checks-and-main-ruleset-gate-merges.md) | Required checks and main ruleset gate merges | accepted | 2026-11-29 | supersedes 0004, 0014 |
 | [0044](0044-the-decision-model-holds-rules-and-a-resolver-chain.md) | The decision model holds rules and a resolver chain | accepted | 2026-11-29 | supersedes 0019, 0020 |
 | [0045](0045-page-text-comes-from-a-playwright-browser-server.md) | Page text comes from a Playwright browser server | accepted | 2026-12-01 | amends 0028 |
-| [0046](0046-an-agent-applies-the-github-settings-root-after-the-merge.md) | An agent applies the GitHub settings root after the merge | accepted | 2026-12-03 | amends 0041 |
+| [0046](0046-an-agent-applies-the-github-settings-root-after-the-merge.md) | An agent applies the GitHub settings root after the merge | accepted | 2026-12-03 | amends 0041; amended by 0063 |
 | [0047](0047-valkey-keys-are-coordination-keys-or-cache-keys.md) | Valkey keys are coordination keys or cache keys | accepted | 2026-12-03 | supersedes 0021; amends 0023 |
 | [0048](0048-job-limits-are-settings-with-soft-caps-and-hard-ceilings.md) | Job limits are settings with soft caps and hard ceilings | accepted | 2026-12-03 | supersedes 0021; amends 0023, 0025 |
 | [0049](0049-roadmap-jobs-run-in-pods-and-due-jobs-names-due-work.md) | Roadmap jobs run in pods, and due_jobs names due work | accepted | 2026-12-03 | supersedes 0021; amends 0009; amended by 0057 |
@@ -236,8 +236,9 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0057](0057-ready-mark-uses-checks-draft-readiness-and-verdict.md) | Ready mark needs passed checks and draft readiness | accepted | 2026-12-06 | amends 0049 |
 | [0058](0058-related-items-share-one-pull-request.md) | Related items share one pull request | accepted | 2026-12-06 |  |
 | [0059](0059-github-app-token-sets-and-write-guards.md) | GitHub App token sets and write guards | accepted | 2026-12-06 | supersedes 0015 |
-| [0060](0060-self-hosted-renovate-updates-each-pin-in-its-manifest.md) | Self-hosted Renovate updates each pin in its manifest | accepted | 2026-12-04 | supersedes 0027, 0040 |
+| [0060](0060-self-hosted-renovate-updates-each-pin-in-its-manifest.md) | Self-hosted Renovate updates each pin in its manifest | accepted | 2026-12-04 | supersedes 0027, 0040; amended by 0063 |
 | [0061](0061-agent-containers-hold-no-github-credential.md) | Agent containers hold no GitHub credential | accepted | 2026-12-04 | supersedes 0018, 0030, 0036 |
 | [0062](0062-openspec-changes-plan-each-item.md) | OpenSpec changes plan each item | accepted | 2026-12-08 | supersedes 0010 |
+| [0063](0063-five-repositories-form-a-strict-dependency-dag.md) | Five repositories form a strict dependency DAG | accepted | 2026-12-08 | amends 0032, 0041, 0046, 0060 |
 
 <!-- ADR_INDEX_END -->

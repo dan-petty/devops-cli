@@ -50,6 +50,7 @@ from devops_cli.config.constants import (
     CONST_TF_CONVERGE_ROOTS,
     CONST_TF_CONVERGE_STATE_NAMESPACE,
 )
+from devops_cli.config.settings import load_settings
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import user_data_root
 from devops_cli.dry_run.requests import PlannedRequest
@@ -408,13 +409,29 @@ def _git(checkout: Path, *args: str, local: bool = True) -> str:
     return result.stdout.strip() if result.returncode == 0 else ""
 
 
+def _converge_roots() -> Mapping[str, str]:
+    """Configured root-to-repository map for `devops tf converge`, falling back to defaults."""
+    configured = load_settings().tf.converge_roots
+    return CONST_TF_CONVERGE_ROOTS if configured is None else configured
+
+
+def _converge_review_required_roots() -> frozenset[str]:
+    """Configured roots requiring two-run saved-plan SHA-256 review, falling back to defaults."""
+    configured = load_settings().tf.converge_review_required_roots
+    if configured is None:
+        return CONST_TF_CONVERGE_REVIEW_REQUIRED_ROOTS
+    return frozenset(configured)
+
+
 def allowed_root(root: Path) -> tuple[str, Path]:
     """The path of `root` inside its checkout, and the checkout, when `root` is an allowed root.
 
-    The path is the one of `CONST_TF_CONVERGE_ROOTS`, so `./tf/github/dan-petty` and an absolute
-    path of the same folder both pass, and a folder of another name does not.
+    The path is one of the configured converge roots (`tf.converge_roots`, defaulting to
+    `CONST_TF_CONVERGE_ROOTS`), so `./tf/github/dan-petty` and an absolute path of the same folder
+    both pass, and a folder of another name does not.
     """
-    allowed = ", ".join(sorted(CONST_TF_CONVERGE_ROOTS))
+    roots = _converge_roots()
+    allowed = ", ".join(sorted(roots))
     top = _git(root, "rev-parse", "--show-toplevel")
     if not top:
         raise TFConvergeError(
@@ -425,7 +442,7 @@ def allowed_root(root: Path) -> tuple[str, Path]:
         relative = root.resolve().relative_to(checkout).as_posix()
     except ValueError:
         relative = ""
-    if relative not in CONST_TF_CONVERGE_ROOTS:
+    if relative not in roots:
         raise TFConvergeError(
             ERRORS.tf.converge_root_refused.format(root=root, allowed=allowed), step="preflight"
         )
@@ -450,7 +467,7 @@ def _dirty_paths(checkout: Path) -> list[str]:
 def require_checkout(checkout: Path, relative: str, *, fetch: bool) -> None:
     """Stop unless the checkout is the repository of the root, on branch `main`, at the HEAD of
     `origin/main`, with a clean tree."""
-    expected = CONST_TF_CONVERGE_ROOTS[relative]
+    expected = _converge_roots()[relative]
     url = _git(checkout, "remote", "get-url", CONST_TF_CONVERGE_REMOTE)
     found = _ORIGIN.search(url)
     if found is None or found.group(1).casefold() != expected.casefold():
@@ -539,14 +556,14 @@ def preflight_local(root: Path, *, fetch: bool) -> ConvergeContext:
     tree."""
     relative, checkout = allowed_root(root)
     require_checkout(checkout, relative, fetch=fetch)
-    owner = CONST_TF_CONVERGE_ROOTS[relative].split("/", 1)[0]
+    owner = _converge_roots()[relative].split("/", 1)[0]
     return ConvergeContext(
         root=checkout / relative,
         checkout=checkout,
         owner=owner,
         repositories=repositories_of(root),
         relative_root=relative,
-        requires_plan_review=relative in CONST_TF_CONVERGE_REVIEW_REQUIRED_ROOTS,
+        requires_plan_review=relative in _converge_review_required_roots(),
     )
 
 
