@@ -20,7 +20,6 @@ from concurrent.futures import ThreadPoolExecutor  # noqa: TID251
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, cast
-from unittest.mock import patch
 
 import pytest
 
@@ -628,9 +627,11 @@ def test_disk_quota_corrupt_or_unwritable(tmp_path: Path) -> None:
     corrupt_file.write_text("not json content", encoding="utf-8")
     assert load_disk_quota(corrupt_file) == {}
 
-    # Unwritable path handling
+    # Unwritable path handling fails closed with GitHubOperationError naming the path.
     unwritable = Path("/forbidden_sys_dir_test/quota.json")
-    save_disk_quota({"core": QuotaState(remaining=10)}, unwritable)
+    with pytest.raises(GitHubOperationError) as write_err:
+        save_disk_quota({"core": QuotaState(remaining=10)}, unwritable)
+    assert str(unwritable) in str(write_err.value.details)
 
 
 def test_detect_resource_and_reset_epoch() -> None:
@@ -858,33 +859,6 @@ def test_backoff_and_quota_max_age_enforcement() -> None:
     )
     assert not state.is_valid(now=now, max_age=limiter.quota_max_age)
     assert state.is_valid(now=now) is True
-
-
-def test_disk_quota_lock_exception_propagation_and_cleanup(tmp_path: Path) -> None:
-    """Verify _disk_quota_lock unlocks and propagates inner exceptions without throw error."""
-    from devops_cli.github.rate_limiter import DISK_LOCK_STATE, disk_quota_lock
-
-    lock_target = tmp_path / "quota.json"
-    lock_file = lock_target.with_suffix(".lock")
-
-    with pytest.raises(ZeroDivisionError, match="division by zero"):
-        with disk_quota_lock(lock_target):
-            assert DISK_LOCK_STATE.depth.get(lock_file) == 1
-            _ = 1 / 0
-
-    assert DISK_LOCK_STATE.depth.get(lock_file) == 0
-
-
-def test_disk_quota_lock_oserror_fallback_and_propagation(tmp_path: Path) -> None:
-    """Verify _disk_quota_lock yields and propagates exceptions when advisory locking fails."""
-    from devops_cli.github.rate_limiter import disk_quota_lock
-
-    lock_target = tmp_path / "quota.json"
-
-    with patch("fcntl.flock", side_effect=OSError("Flock failed")):
-        with pytest.raises(KeyError, match="expected_key_error"):
-            with disk_quota_lock(lock_target):
-                raise KeyError("expected_key_error")
 
 
 def test_rate_limiter_acquire_propagates_unresolvable_quota_error(
@@ -2553,3 +2527,120 @@ def test_run_gh_retry_after_exceeding_max_wait_raises_after_one_call(
         run_gh(["api", "-i", "issues"], max_retries=2)
     assert len(process_fake.calls) == 1
     assert all(w < 10.0 for w in clock.waits)
+
+
+def test_ledger_lock_uses_singleton_filelock(tmp_path: Path) -> None:
+    """`GitHubRateLimiter._ledger_lock` is a singleton FileLock on `<ledger>.lock`, else nullcontext (#8516)."""
+    from contextlib import nullcontext
+
+    from filelock import FileLock
+
+    ledger = tmp_path / "quota.json"
+    limiter = GitHubRateLimiter(persist_path=ledger)
+    unpersisted = GitHubRateLimiter(persist_path=None)
+
+    expected_lock = FileLock(ledger.with_suffix(".lock"), is_singleton=True)
+    assert (
+        isinstance(limiter._ledger_lock, FileLock),
+        limiter._ledger_lock is expected_lock,
+        Path(limiter._ledger_lock.lock_file) == ledger.with_suffix(".lock"),
+        isinstance(unpersisted._ledger_lock, nullcontext),
+    ) == (True, True, True, True)
+
+
+def test_stale_limiter_record_throttle_preserves_disk_state(tmp_path: Path) -> None:
+    """Stale `record_throttle` syncs disk first and merges both throttles and request counts (#8516)."""
+    ledger = tmp_path / "quota.json"
+    now = time.time()
+    writer = GitHubRateLimiter(persist_path=ledger)
+    writer.update_quota("core", remaining=100, limit=5000, used=10, reset_epoch=now + 3600.0)
+    writer.record_utilization("core")
+    stale = GitHubRateLimiter(persist_path=ledger)
+
+    # First limiter records a second utilization and a throttle after `stale` was constructed.
+    writer.record_utilization("core")
+    writer.record_throttle(2.0, resource="core")
+
+    # Stale limiter now records another throttle; it must not overwrite writer's counts.
+    stale.record_throttle(3.0, resource="core")
+
+    reader = GitHubRateLimiter(persist_path=ledger)
+    assert (
+        reader.get_total_throttles(),
+        reader.get_total_wait_seconds(),
+        reader.get_global_request_count(),
+    ) == (2, 5.0, 2)
+
+
+def test_lock_failure_raises_github_operation_error(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """Blocked ledger lock parent fails closed with `GitHubOperationError` naming `.lock` path (#8516)."""
+    blocker = tmp_path / "not_a_directory"
+    blocker.write_text("file", encoding="utf-8")
+    ledger = blocker / "quota.json"
+    lock_path = ledger.with_suffix(".lock")
+    limiter = GitHubRateLimiter(persist_path=ledger)
+
+    # Seed `gh api rate_limit` so on main the unguarded fallback fails on missing error, not ProcessFake.
+    process_fake.answer(
+        ["gh", "api", "rate_limit"],
+        ProcessAnswer(
+            returncode=0,
+            stdout=json.dumps(
+                {
+                    "resources": {
+                        "core": {"limit": 5000, "remaining": 4999, "used": 1, "reset": 9999999999}
+                    }
+                }
+            ),
+        ),
+    )
+
+    with pytest.raises(GitHubOperationError) as acquire_err:
+        limiter.acquire("core")
+    with pytest.raises(GitHubOperationError) as update_err:
+        limiter.update_quota("core", remaining=4000, limit=5000, reset_epoch=time.time() + 3600.0)
+
+    assert (
+        str(lock_path) in str(acquire_err.value.details),
+        str(lock_path) in str(update_err.value.details),
+    ) == (True, True)
+
+
+def test_save_disk_quota_directory_raises_github_operation_error(tmp_path: Path) -> None:
+    """`save_disk_quota` fails closed with `GitHubOperationError` when target is a directory (#8516)."""
+    from devops_cli.github.rate_limiter import save_disk_quota
+
+    ledger_dir = tmp_path / "quota_dir"
+    ledger_dir.mkdir()
+    with pytest.raises(GitHubOperationError) as save_err:
+        save_disk_quota({"core": QuotaState(remaining=10)}, ledger_dir)
+    assert str(ledger_dir) in str(save_err.value.details)
+
+
+# Contended threads poll `filelock.FileLock` (`0.05 s` intervals) while another limiter persists (#8516).
+@pytest.mark.real_sleep
+def test_two_limiters_on_one_ledger_across_threads(tmp_path: Path) -> None:
+    """Concurrent `record_utilization` across two limiters preserves all increments (#8516)."""
+    ledger = tmp_path / "quota.json"
+    now = time.time()
+    seed = GitHubRateLimiter(persist_path=ledger)
+    seed.update_quota("core", remaining=500, limit=5000, used=0, reset_epoch=now + 3600.0)
+
+    limiter_a = GitHubRateLimiter(persist_path=ledger)
+    limiter_b = GitHubRateLimiter(persist_path=ledger)
+    barrier = threading.Barrier(2, timeout=5.0)
+
+    def worker(lim: GitHubRateLimiter) -> None:
+        barrier.wait()
+        for _ in range(10):
+            lim.record_utilization("core")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(worker, limiter_a), pool.submit(worker, limiter_b)]
+        for future in futures:
+            future.result(timeout=10.0)
+
+    final = GitHubRateLimiter(persist_path=ledger)
+    assert (final.get_quota("core").remaining, final.get_global_request_count()) == (480, 20)

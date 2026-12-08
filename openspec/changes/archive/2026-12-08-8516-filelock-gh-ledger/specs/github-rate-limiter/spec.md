@@ -1,0 +1,29 @@
+## ADDED Requirements
+
+### Requirement: Ledger lock uses FileLock
+`GitHubRateLimiter` SHALL guard each ledger read, update, and write with a singleton `FileLock` on `<ledger>.lock` (`nullcontext` when unpersisted).
+
+#### Scenario: Ledger lock path
+- **WHEN** a test constructs a `GitHubRateLimiter` with a ledger path
+- **THEN** `_ledger_lock` is a singleton `FileLock` on `<ledger>.lock`
+
+### Requirement: Throttle record merges disk state
+`record_throttle` SHALL sync from disk, add the throttle under lock, and write the merged ledger to disk.
+
+#### Scenario: Stale limiter records a throttle
+- **WHEN** a first limiter records a throttle and a stale second limiter on the same ledger records another throttle
+- **THEN** disk keeps both throttle records and merged request counts
+
+### Requirement: Lock and ledger failures raise GitHubOperationError
+Failures taking `_ledger_lock` or writing in `save_disk_quota` SHALL raise `GitHubOperationError` carrying the failing path in `details`.
+
+#### Scenario: Blocked ledger lock or directory ledger path
+- **WHEN** the ledger parent is a file during `acquire`/`update_quota`, or `save_disk_quota` writes to a directory
+- **THEN** `GitHubOperationError` is raised with the `.lock` or ledger path in `details`
+
+### Requirement: All four lock wrappers use FileLock
+`github/rate_limiter.py`, `sandbox/registry.py`, `ai/review/adjudication.py`, and `security/mypy.py` SHALL use `filelock.FileLock` and import no `fcntl`.
+
+#### Scenario: No fcntl imports and concurrent verdicts succeed
+- **WHEN** `test_verdicts_given_at_once_on_one_session_all_land` runs and the four modules are checked
+- **THEN** none imports `fcntl` and concurrent verdicts all land safely

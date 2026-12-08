@@ -17,7 +17,6 @@ No initial quotas, no hardcoded default windows, default request rate, or bursti
 
 from __future__ import annotations
 
-import fcntl
 import functools
 import hashlib
 import json
@@ -27,7 +26,7 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable, Generator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 from email.parser import HeaderParser
@@ -35,6 +34,7 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 
+from filelock import FileLock
 from tenacity import RetryCallState, Retrying, stop_after_attempt, wait_random_exponential
 
 from devops_cli.config.constants import (
@@ -219,67 +219,6 @@ class QuotaState:
             raise ValidationError(f"Malformed quota state dictionary: {err}") from err
 
 
-DISK_LOCK_STATE = threading.local()
-
-
-def _acquire_advisory_lock(lock_file: Path) -> tuple[Any, bool]:
-    """Acquire advisory file lock, returning file descriptor and lock status."""
-    fd: Any = None
-    try:
-        lock_file.parent.mkdir(parents=True, exist_ok=True)
-        # Caller holds the open file to maintain the advisory flock; a with-block would close and release it.
-        fd = open(lock_file, "a+", encoding="utf-8")  # noqa: SIM115
-        fcntl.flock(fd.fileno(), fcntl.LOCK_EX)
-        DISK_LOCK_STATE.depth[lock_file] = 1
-        return fd, True
-    except (OSError, AttributeError) as err:
-        logger.warning("Advisory file locking unavailable on %s: %s", lock_file, err)
-        if fd is not None:
-            try:
-                fd.close()
-            except OSError:
-                pass
-        return None, False
-
-
-def _release_advisory_lock(fd: Any, lock_file: Path, locked: bool) -> None:
-    """Release advisory file lock and close descriptor."""
-    if locked and fd is not None:
-        DISK_LOCK_STATE.depth[lock_file] = 0
-        try:
-            fcntl.flock(fd.fileno(), fcntl.LOCK_UN)
-        except OSError:
-            pass
-    if fd is not None:
-        try:
-            fd.close()
-        except OSError:
-            pass
-
-
-@contextmanager
-def disk_quota_lock(path: Path) -> Generator[None]:
-    """Acquire an exclusive re-entrant cross-process advisory lock on the quota cache file."""
-    lock_file = path.with_suffix(".lock")
-    if not hasattr(DISK_LOCK_STATE, "depth"):
-        DISK_LOCK_STATE.depth = {}
-
-    current_depth = DISK_LOCK_STATE.depth.get(lock_file, 0)
-    if current_depth > 0:
-        DISK_LOCK_STATE.depth[lock_file] = current_depth + 1
-        try:
-            yield
-        finally:
-            DISK_LOCK_STATE.depth[lock_file] -= 1
-        return
-
-    fd, locked = _acquire_advisory_lock(lock_file)
-    try:
-        yield
-    finally:
-        _release_advisory_lock(fd, lock_file, locked)
-
-
 def load_disk_quota(path: Path) -> dict[str, QuotaState]:
     """Load persistent rate limit quota state from disk, discarding expired or stale entries."""
     if not path.is_file():
@@ -365,7 +304,11 @@ def save_disk_quota(
         tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         tmp.replace(path)
     except OSError as err:
-        logger.warning("Failed to persist GitHub rate limit quota to disk at %s: %s", path, err)
+        raise GitHubOperationError(
+            f"Failed to persist GitHub rate limit quota to disk at {path}: {err}",
+            operation="save_disk_quota",
+            details={"path": str(path)},
+        ) from err
 
 
 def _merge_same_epoch_quota(disk_state: QuotaState, mem_state: QuotaState) -> QuotaState:
@@ -796,6 +739,9 @@ class GitHubRateLimiter:
     past it.
 
     No initial quotas, no hardcoded default windows, default request rate, or bursting.
+
+    A persisted ledger lock is backed by `filelock.FileLock` (`is_singleton=True`), which cannot
+    be inherited across `os.fork()`; construct a new `GitHubRateLimiter` after any fork.
     """
 
     def __init__(
@@ -850,8 +796,36 @@ class GitHubRateLimiter:
         # The time before which no request of the identity goes, after a rate limit (#2474).
         self._held_until: float = 0.0
         self._quotas: dict[str, QuotaState] = {}
+        self._ledger_lock_path: Path | None = (
+            persist_path.with_suffix(".lock") if persist_path is not None else None
+        )
+        self._ledger_lock: FileLock | AbstractContextManager[None] = (
+            FileLock(self._ledger_lock_path, is_singleton=True)
+            if self._ledger_lock_path is not None
+            else nullcontext()
+        )
         if persist_path:
             self._sync_from_disk_locked()
+
+    @contextmanager
+    def _hold_ledger_lock(self, operation: str) -> Generator[None]:
+        """Acquire the persisted ledger lock, failing closed with `GitHubOperationError`."""
+        try:
+            self._ledger_lock.__enter__()
+        except OSError as err:
+            lock_path = str(self._ledger_lock_path or "")
+            raise GitHubOperationError(
+                f"Failed to acquire GitHub quota ledger lock at {lock_path}: {err}",
+                operation=operation,
+                details={"path": lock_path},
+            ) from err
+        try:
+            yield
+        finally:
+            try:
+                self._ledger_lock.__exit__(None, None, None)
+            except OSError as err:
+                logger.warning("Failed to release GitHub quota ledger lock: %s", err)
 
     def _sync_from_disk_locked(self) -> None:
         """Synchronize in-memory quotas and global request counts with disk."""
@@ -886,7 +860,7 @@ class GitHubRateLimiter:
             )
 
     def _set_held_until_locked(self, wait_seconds: float) -> None:
-        """Advance and persist `_held_until` under `_lock` (and `disk_quota_lock` if persisted)."""
+        """Advance and persist `_held_until` under `_lock` (and `_ledger_lock` if persisted)."""
         self._held_until = max(self._held_until, time.time() + max(0.0, wait_seconds))
         self._persist_to_disk_locked()
 
@@ -894,7 +868,8 @@ class GitHubRateLimiter:
         """Record a throttle of a request on `resource` and the wait before its retry, in the
         ledger and as an observation of `devops_cli_github_throttle_wait_seconds`."""
         wait = max(0.0, wait_seconds)
-        with self._lock:
+        with self._lock, self._hold_ledger_lock("record_throttle"):
+            self._sync_from_disk_locked()
             self._total_throttles += 1
             self._total_wait_seconds += wait
             self._persist_to_disk_locked()
@@ -903,13 +878,9 @@ class GitHubRateLimiter:
     def hold_requests(self, wait_seconds: float) -> None:
         """Hold every request this limiter paces, on any resource and from any thread, until
         `wait_seconds` from now: the wait before the retry of a request GitHub rate-limited."""
-        with self._lock:
-            if self.persist_path:
-                with disk_quota_lock(self.persist_path):
-                    self._sync_from_disk_locked()
-                    self._set_held_until_locked(wait_seconds)
-            else:
-                self._set_held_until_locked(wait_seconds)
+        with self._lock, self._hold_ledger_lock("hold_requests"):
+            self._sync_from_disk_locked()
+            self._set_held_until_locked(wait_seconds)
 
     def hold_for_rate_limit(
         self, retry_after: float | None = None, *, resource: str = "core"
@@ -927,10 +898,8 @@ class GitHubRateLimiter:
 
     def wait_hold(self) -> float:
         """Wait until any active hold on the ledger ends, sleeping outside `_lock` (#7934)."""
-        with self._lock:
-            if self.persist_path:
-                with disk_quota_lock(self.persist_path):
-                    self._sync_from_disk_locked()
+        with self._lock, self._hold_ledger_lock("wait_hold"):
+            self._sync_from_disk_locked()
             wait = max(0.0, self._held_until - time.time())
         if wait > 0.0:
             clock.sleep(wait)
@@ -938,34 +907,26 @@ class GitHubRateLimiter:
 
     def get_total_throttles(self) -> int:
         """Return total tracked rate limit throttle events across processes."""
-        with self._lock:
-            if self.persist_path:
-                with disk_quota_lock(self.persist_path):
-                    self._sync_from_disk_locked()
+        with self._lock, self._hold_ledger_lock("get_total_throttles"):
+            self._sync_from_disk_locked()
             return self._total_throttles
 
     def get_total_wait_seconds(self) -> float:
         """Return total accumulated backoff wait seconds across processes."""
-        with self._lock:
-            if self.persist_path:
-                with disk_quota_lock(self.persist_path):
-                    self._sync_from_disk_locked()
+        with self._lock, self._hold_ledger_lock("get_total_wait_seconds"):
+            self._sync_from_disk_locked()
             return self._total_wait_seconds
 
     def get_global_request_count(self) -> int:
         """Return total tracked global requests across all processes."""
-        with self._lock:
-            if self.persist_path:
-                with disk_quota_lock(self.persist_path):
-                    self._sync_from_disk_locked()
+        with self._lock, self._hold_ledger_lock("get_global_request_count"):
+            self._sync_from_disk_locked()
             return self._total_requests
 
     def get_last_request_epoch(self) -> float:
         """Return timestamp of the most recent global request."""
-        with self._lock:
-            if self.persist_path:
-                with disk_quota_lock(self.persist_path):
-                    self._sync_from_disk_locked()
+        with self._lock, self._hold_ledger_lock("get_last_request_epoch"):
+            self._sync_from_disk_locked()
             return self._last_request_epoch
 
     def _resolve_quota_state(self, subcommand: str) -> QuotaState:
@@ -1034,10 +995,7 @@ class GitHubRateLimiter:
         be identified.
         """
         with self._lock:
-            if self.persist_path:
-                with disk_quota_lock(self.persist_path):
-                    state = self._resolve_quota_state(subcommand)
-            else:
+            with self._hold_ledger_lock("calculate_delay"):
                 state = self._resolve_quota_state(subcommand)
 
             now = time.time()
@@ -1106,12 +1064,7 @@ class GitHubRateLimiter:
         target = resource or subcommand
         with self._lock:
             self._requests_paced[target] = self._requests_paced.get(target, 0) + 1
-            if self.persist_path:
-                with disk_quota_lock(self.persist_path):
-                    sleep_duration = self._acquire_locked(
-                        target, is_mutation=is_mutation, cost=cost
-                    )
-            else:
+            with self._hold_ledger_lock("acquire"):
                 sleep_duration = self._acquire_locked(target, is_mutation=is_mutation, cost=cost)
 
         if sleep_duration > 0.0:
@@ -1190,13 +1143,10 @@ class GitHubRateLimiter:
         now: float,
     ) -> None:
         """Apply quota update syncing and persisting to disk when configured."""
-        if self.persist_path:
-            with disk_quota_lock(self.persist_path):
-                self._sync_from_disk_locked()
-                self._apply_quota_update(subcommand, remaining, reset_epoch, limit, used, now)
-                self._persist_to_disk_locked()
-        else:
+        with self._hold_ledger_lock("update_quota"):
+            self._sync_from_disk_locked()
             self._apply_quota_update(subcommand, remaining, reset_epoch, limit, used, now)
+            self._persist_to_disk_locked()
 
     @staticmethod
     def _emit_rate_limit_gauges(
@@ -1277,14 +1227,10 @@ class GitHubRateLimiter:
 
     def record_utilization(self, subcommand: str, cost: int = 1) -> None:
         """Increment used count and decrement remaining quota based on request utilization."""
-        with self._lock:
-            if self.persist_path:
-                with disk_quota_lock(self.persist_path):
-                    self._sync_from_disk_locked()
-                    self._record_utilization_locked(subcommand, cost)
-                    self._persist_to_disk_locked()
-            else:
-                self._record_utilization_locked(subcommand, cost)
+        with self._lock, self._hold_ledger_lock("record_utilization"):
+            self._sync_from_disk_locked()
+            self._record_utilization_locked(subcommand, cost)
+            self._persist_to_disk_locked()
 
     def _record_utilization_locked(self, subcommand: str, cost: int) -> None:
         state = self._quotas.get(subcommand)
@@ -1319,9 +1265,8 @@ class GitHubRateLimiter:
     def get_quota(self, subcommand: str) -> QuotaState:
         """Retrieve a copy of current quota state for a subcommand synced with disk."""
         with self._lock:
-            if self.persist_path:
-                with disk_quota_lock(self.persist_path):
-                    self._sync_from_disk_locked()
+            with self._hold_ledger_lock("get_quota"):
+                self._sync_from_disk_locked()
             state = self._quotas.get(subcommand)
             if state is None:
                 return QuotaState()

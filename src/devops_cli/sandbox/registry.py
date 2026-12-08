@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fcntl
 import json
 import logging
 import os
@@ -11,6 +10,8 @@ import time
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
+
+from filelock import FileLock
 
 from devops_cli.config.defaults import DEFAULT_SANDBOX_INSTANCES_FILE
 from devops_cli.core.repo import resolve_data_path
@@ -40,18 +41,10 @@ class SandboxRegistry:
 
     @contextmanager
     def _file_lock(self) -> Generator[None]:
-        """Process-safe flock wrapper around sandbox registry operations."""
+        """Process-safe FileLock wrapper around sandbox registry operations."""
         self._ensure_directory()
-        lock_path = self.registry_file.with_suffix(".lock")
-        with open(lock_path, "w") as lock_file:
-            fcntl.flock(lock_file, fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                try:
-                    fcntl.flock(lock_file, fcntl.LOCK_UN)
-                except OSError:
-                    pass
+        with FileLock(self.registry_file.with_suffix(".lock"), is_singleton=True):
+            yield
 
     def _quarantine_corrupt_file(self) -> Path:
         """Quarantine a corrupted registry ledger to prevent data loss."""
