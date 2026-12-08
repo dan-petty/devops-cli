@@ -1,6 +1,6 @@
 name: Release Merge
 
-# The release pull request of release-please arms auto-merge every 6 hours when it passes every
+# The release pull request of release-please arms auto-merge daily when it passes every
 # static guard of `devops_cli.release.merge_candidate` (#5249, RELEASE_CYCLE.md). The module reads
 # the pull request and prints the one that may arm auto-merge; this workflow then arms auto-merge
 # with `--match-head-commit` using the release App token. It never edits the pull request, the tag,
@@ -10,7 +10,7 @@ name: Release Merge
 # pull request. To stop the schedule, disable this workflow in the Actions tab.
 on:
   schedule:
-    - cron: "0 */6 * * *"
+    - cron: "0 6 * * *"
   workflow_dispatch:
 
 permissions: {}

@@ -21,7 +21,7 @@ How CI scans each container image for vulnerabilities: one composite action runs
 - **THEN** the scan generates the SARIF file and prints findings, but skips the upload step
 
 ### Requirement: The image jobs scan with the action
-The image jobs of `ci.yml`, the `Verify` job of `release-image.yml`, the `devcontainer-smoke` job of `publish.yml`, and `devcontainer-image.yml` SHALL call `.github/actions/image-scan`. The Service and MCP Server build scans SHALL use exit code 1. The Runner, DevContainer, and daily rescan runs SHALL use exit code 0.
+The image jobs of `ci.yml`, the `Verify` job of `release-image.yml`, the `devcontainer-smoke` job of `publish.yml`, and `devcontainer-image.yml` SHALL call `.github/actions/image-scan`. The Service and MCP Server build scans SHALL use exit code 1. The Runner, DevContainer, and weekly rescan runs SHALL use exit code 0.
 
 #### Scenario: The image workflows are validated
 - **WHEN** a developer runs `uv run pre-commit run actionlint --hook-stage manual --all-files && uv run pre-commit run zizmor --hook-stage manual --all-files`
@@ -53,8 +53,8 @@ The `Runner Image` job of `ci.yml` SHALL run each image scan as a background ste
 - **WHEN** a person reads the `Runner Image` job of a pull request that changes image content
 - **THEN** the scans start before the earlier scans end, no log holds a cache lock error, and each category uploads its SARIF
 
-### Requirement: Daily rescan of each published image
-The workflow `.github/workflows/image-rescan.yml` SHALL run daily at 04:45 UTC on a matrix across each image that `publish.yml` publishes: `service`, `runner`, `mcp-server` and `devcontainer`. It SHALL scan each image from `ghcr.io` with exit code 0 and upload SARIF under category `trivy-image-<name>`.
+### Requirement: Weekly rescan of each published image
+The workflow `.github/workflows/image-rescan.yml` SHALL run weekly on Monday at 04:45 UTC on a matrix across each image that `publish.yml` publishes: `service`, `runner`, `mcp-server` and `devcontainer`. It SHALL scan each image from `ghcr.io` with exit code 0 and upload SARIF under category `trivy-image-<name>`.
 
 #### Scenario: Rescan workflow lint
 - **WHEN** a developer runs `uv run pre-commit run actionlint --hook-stage manual --all-files && uv run pre-commit run zizmor --hook-stage manual --all-files`
