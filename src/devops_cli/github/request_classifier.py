@@ -60,7 +60,7 @@ class GhApiArgs:
 
     `prints_body` tells whether stdout ends with the response body as GitHub sent it, that is,
     when no flag of `CONST_GH_API_OUTPUT_VALUE_FLAGS` or `CONST_GH_API_OUTPUT_SWITCH_FLAGS` is
-    given.
+    given. `include` is True when `-i` or `--include` was passed.
     """
 
     endpoint: str | None
@@ -70,6 +70,7 @@ class GhApiArgs:
     input_path: str | None
     prints_body: bool
     hostname: str | None = None
+    include: bool = False
 
     @property
     def has_params(self) -> bool:
@@ -137,6 +138,7 @@ def parse_gh_api_args(api_args: Sequence[str]) -> GhApiArgs | None:
         input_path=parsed.input,
         prints_body=not parsed.output_flags,
         hostname=hostname,
+        include=bool(parsed.include),
     )
 
 
