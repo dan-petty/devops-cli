@@ -163,7 +163,7 @@ The roadmap lives on GitHub: the issues are its items, their labels hold their S
 
 ## Onboard a Repository
 
-`devops repos onboard <owner>/<name> --confirm` onboards a GitHub repository in one run: it applies the settings baseline of the template repository, opens one pull request with the files of the template, and connects the Service. `--plan`, the default, reads only, and a second run on an onboarded repository writes nothing. The output ends with the steps that only a person can do. [`docs/repos/onboard.md`](docs/repos/onboard.md) gives the rows and the person steps.
+`devops repos onboard <owner>/<name> --confirm` onboards a GitHub repository in one run: it applies the settings baseline of the template repository, opens one pull request with the files of the template, and connects the Service. `--plan`, the default, reads only, and a second run on an onboarded repository writes nothing. The output ends with the steps that only a person can do. [`docs/repos/onboard.md`](docs/repos/onboard.md) gives the rows and the person steps. [`docs/repos/gitea-remotes.md`](docs/repos/gitea-remotes.md) gives the live verification runbook for homelab Gitea remotes.
 
 ---
 
