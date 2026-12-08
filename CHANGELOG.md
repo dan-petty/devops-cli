@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.321.2](https://github.com/dan-petty/devops-cli/compare/v0.321.1...v0.321.2) (2026-12-08)
+
+
+### Code Refactoring
+
+* **docs:** enforce five-repo DAG and decouple converge ([#9122](https://github.com/dan-petty/devops-cli/issues/9122)) ([baca33d](https://github.com/dan-petty/devops-cli/commit/baca33dcda54eed2ba951851808621a0fce2a06d)), closes [#9121](https://github.com/dan-petty/devops-cli/issues/9121)
+
 ## [0.321.1](https://github.com/dan-petty/devops-cli/compare/v0.321.0...v0.321.1) (2026-12-08)
 
 
