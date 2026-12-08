@@ -66,7 +66,7 @@ Name the source, link to [Quality limits](CONTRIBUTING.md#quality-limits), and d
 
 ## 2. Local Environment Setup
 
-We use modern Python 3.14+ runtime tooling powered by [`uv`](https://github.com/astral-sh/uv).
+We use modern Python 3.15+ runtime tooling powered by [`uv`](https://github.com/astral-sh/uv).
 
 ```bash
 # 1. Clone repository

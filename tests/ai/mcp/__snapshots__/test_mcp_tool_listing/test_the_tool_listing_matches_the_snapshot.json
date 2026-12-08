@@ -1784,7 +1784,7 @@
           "type": "boolean"
         },
         "image": {
-          "default": "python:3.14-slim",
+          "default": "python:3.15-slim",
           "description": "Docker container image to execute within",
           "type": "string"
         },
@@ -6452,7 +6452,7 @@
           "type": "boolean"
         },
         "image": {
-          "default": "python:3.14-slim",
+          "default": "python:3.15-slim",
           "description": "Container image for the sandbox workload.",
           "type": "string"
         },

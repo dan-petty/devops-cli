@@ -34,7 +34,7 @@ permissions: {}
 env:
   DO_NOT_TRACK: "1"
   # uv runs only its own CPython builds, never the runner image's Python: setup-uv exports
-  # UV_PYTHON=3.14, which a runner's own 3.14 would otherwise satisfy (#1494). Never also set
+  # UV_PYTHON=3.15, which a runner's own 3.15 would otherwise satisfy (#1494). Never also set
   # UV_PYTHON_PREFERENCE; uv refuses to run with both.
   UV_MANAGED_PYTHON: "1"
 
@@ -103,7 +103,7 @@ jobs:
           # (zizmor cache-poisoning).
           enable-cache: false
           version: "0.13.13"
-          python-version: "3.14"
+          python-version: "3.15"
 
       - name: Build Distribution Packages (Wheel & sdist)
         run: |
@@ -145,7 +145,7 @@ jobs:
         with:
           enable-cache: false
           version: "0.13.13"
-          python-version: "3.14"
+          python-version: "3.15"
 
       - name: Link the Weekly Project Review
         env:

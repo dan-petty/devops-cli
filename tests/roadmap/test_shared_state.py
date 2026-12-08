@@ -16,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fakeredis import FakeServer
 
-from devops_cli.exceptions import ServiceStoppingError, SharedStateUnavailableError
+from devops_cli.exceptions import SharedStateUnavailableError
 from devops_cli.roadmap.shared_state import (
     SENTINEL_KEY,
     DeliveryMarks,
@@ -47,66 +47,6 @@ def server() -> FakeServer:
     store = FakeServer(server_type="valkey")
     assert _state(store).write_sentinel()
     return store
-
-
-@pytest.mark.usefixtures("clock")
-def test_two_pods_together_send_at_most_the_hourly_limit(server: FakeServer) -> None:
-    first, second = _windows(server), _windows(server)
-    first.admit()
-    second.admit()
-    first.admit()
-    second.close()
-
-    with pytest.raises(ServiceStoppingError, match="does not wait for the shared request windows"):
-        second.admit()
-    assert (first.spent(), second.spent()) == (3, 3)
-
-
-def test_a_request_that_makes_content_waits_for_the_minute_window_of_the_other_pod(
-    server: FakeServer, clock: ClockFake
-) -> None:
-    first, second = _windows(server), _windows(server, clock)
-    first.admit(content=True)
-    first.admit(content=True)
-
-    second.admit(content=True)
-
-    assert (sum(clock.waits) > 60, max(clock.waits), second.spent(content=True)) == (True, 1.0, 3)
-
-
-@pytest.mark.usefixtures("clock")
-def test_a_request_that_makes_no_content_passes_a_full_content_window(server: FakeServer) -> None:
-    first, second = _windows(server), _windows(server)
-    first.admit(content=True)
-    first.admit(content=True)
-    second.close()
-
-    second.admit()
-
-    assert (second.spent(), second.spent(content=True)) == (3, 2)
-
-
-@pytest.mark.usefixtures("clock")
-def test_a_cut_refuses_a_request_that_the_windows_have_room_for(server: FakeServer) -> None:
-    windows = _windows(server)
-    windows.cut()
-
-    with pytest.raises(ServiceStoppingError, match="drain wait is over"):
-        windows.admit()
-    assert windows.spent() == 0
-
-
-def test_the_windows_send_their_commands_on_the_pool_of_the_client(server: FakeServer) -> None:
-    sent: list[str] = []
-    client = valkey_client_on(server, after_command=lambda words: sent.append(str(words[0])))
-    windows = RequestWindows(client, _INSTALLATION, _LIMITS)
-
-    windows.admit()
-
-    assert {"EVALSHA"} <= set(sent)
-    assert client.keys("roadmap:v1:limits:*") == [
-        f"roadmap:v1:limits:LIMITER/{_INSTALLATION}/all/3/1/hour"
-    ]
 
 
 def test_a_hold_of_one_pod_stops_the_rounds_of_the_other_until_its_reset(

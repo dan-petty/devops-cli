@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -73,7 +74,7 @@ def test_a_refused_pull_names_the_image_and_leaves_no_instance(
 
     with pytest.raises(
         SandboxError,
-        match=r"Image pull failed for python:3\.14-slim: .*pull access denied",
+        match=rf"Image pull failed for {re.escape(DEFAULT_SANDBOX_IMAGE)}: .*pull access denied",
     ):
         WorkloadSandboxEngine(registry=registry).deploy(_config(workspace))
 

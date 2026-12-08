@@ -77,7 +77,7 @@ devops test sandbox [OPTIONS] <command>
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--image`, `-i` | `string` | `python:3.14-slim` | Docker container image to execute command within |
+| `--image`, `-i` | `string` | `python:3.15-slim` | Docker container image to execute command within |
 | `--workspace`, `-w` | `path` | `.` | Workspace directory to bind mount |
 | `--memory`, `-m` | `string` | `2g` | Memory constraint limit (e.g. 2g, 512m) |
 | `--cpus`, `-c` | `float` | `2.0` | CPU quota limit |

@@ -51,7 +51,7 @@ devops devcontainer update [OPTIONS] <repo_path>
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--python` | `string` | `3.14` | Python version for base template. |
+| `--python` | `string` | `3.15` | Python version for base template. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---

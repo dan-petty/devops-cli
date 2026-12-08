@@ -399,6 +399,25 @@ class ValkeyClient:
                     raise failure from None
                 return False
 
+    def unlink_if_expiring(self, key: str, within_ms: int) -> int:
+        """Remove `key` in one WATCH/MULTI/EXEC transaction when its TTL is below `within_ms` ms.
+
+        Returns 1 when the key was removed, or 0 when the key is missing, has no TTL, has at least
+        `within_ms` ms remaining, or another client modified it before EXEC.
+        """
+        # valkey-py's pipeline has no type hints.
+        pipe: Any = self._raw.pipeline(transaction=True)
+        with _valkey_failures(self.host, self.port, self.timeout), pipe:
+            try:
+                return _watched_unlink_if_expiring(pipe, key, within_ms)
+            except valkey_exceptions.WatchError as exc:
+                failure = exc.__context__
+                if isinstance(
+                    failure, valkey_exceptions.ConnectionError | valkey_exceptions.TimeoutError
+                ):
+                    raise failure from None
+                return 0
+
     def close(self) -> None:
         """Close every connection the client holds."""
         self._valkey.connection_pool.disconnect()
@@ -422,6 +441,18 @@ def _watched_write(
         pipe.execute_command(*command)
     pipe.execute()
     return True
+
+
+def _watched_unlink_if_expiring(pipe: Any, key: str, within_ms: int) -> int:
+    """WATCH `key`, read its PTTL, and UNLINK it in MULTI/EXEC when below `within_ms` ms."""
+    pipe.watch(key)
+    remaining = int(pipe.execute_command("PTTL", key))
+    if remaining < 0 or remaining >= within_ms:
+        return 0
+    pipe.multi()
+    pipe.execute_command("UNLINK", key)
+    (removed,) = pipe.execute()
+    return int(removed)
 
 
 _VALKEY_CLIENT_OVERRIDE: ValkeyProtocol | None = None

@@ -7,8 +7,8 @@ of failures onto `ValkeyError`. Nothing opens a socket.
 
 Its contract suite, `tests/valkey/test_valkey_contract.py`, runs each scenario of
 `tests/support/valkey_scenarios.py` over the fake and over the recorded replies of a real
-`valkey-server` (#4557). fakeredis runs Lua through its `lua` extra (`lupa`), and holds its
-server to Valkey's behaviour in its own test suite. It answers no INFO, and
+`valkey-server` (#4557). fakeredis holds its server to Valkey's behaviour in its own test suite
+(without the optional `lua` extra). It answers no INFO, and
 holds a silent or slow server only as a connection that fails; a test of a timeout binds a
 loopback listener that never answers (`silent_valkey`), as the floor's `refusing_port` does for a
 refused port. `shared_valkey` installs a cache tier over the fake as the one tier of the process,

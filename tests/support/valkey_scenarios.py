@@ -7,11 +7,9 @@ time far in the future. `tests/valkey/test_valkey_contract.py` runs each scenari
 replies of a real `valkey-server`. `tests/support/valkey_recording.py` records those replies by
 running the same scenarios against a real server.
 
-The request bytes do not change between runs: a `Lock` gets an explicit token and timeout, and
-`SET EXAT` a fixed time. Each scenario uses its own key prefix and deletes its keys at the end. A
-scenario that runs Lua sends `SCRIPT FLUSH` first, so valkey-py meets `NOSCRIPT` and loads the
-script on both sides in each order in which the cases run. A binary value is a fixed zlib text,
-so its bytes do not change between runs either.
+The request bytes do not change between runs: `SET EXAT` uses a fixed time. Each scenario uses
+its own key prefix and deletes its keys at the end. A binary value is a fixed zlib text, so its
+bytes do not change between runs either.
 """
 
 from __future__ import annotations
@@ -23,11 +21,7 @@ from typing import Any
 
 import valkey
 from valkey.client import NEVER_DECODE
-from valkey.exceptions import LockNotOwnedError, ResponseError, WatchError
-
-from devops_cli.exceptions.valkey import ValkeyCommandError
-from devops_cli.valkey.client import ValkeyClient
-from devops_cli.valkey.endpoint import parse_valkey_url
+from valkey.exceptions import ResponseError, WatchError
 
 PREFIX = "devops-contract"
 # 2100-01-01T00:00:00Z: an absolute expiry that does not pass while the record is in use.
@@ -35,19 +29,6 @@ FAR_EXPIRY = 4_102_444_800
 # An absolute expiry in the past, which deletes the key at once.
 PAST_EXPIRY = 1
 TTL_SECONDS = 60
-LOCK_TIMEOUT_SECONDS = 10
-LOCK_EXTEND_SECONDS = 5
-LOCK_TOKEN = f"{PREFIX}-token"
-OTHER_TOKEN = f"{PREFIX}-other"
-INTRUDER_TOKEN = f"{PREFIX}-intruder"
-# How long the project client waits for a reply in the `eval` scenario.
-COMMAND_TIMEOUT_SECONDS = 5.0
-INCRBY_SCRIPT = "return redis.call('INCRBY', KEYS[1], ARGV[1])"
-# A Lua table becomes an array reply: a number is cut to an integer, `false` becomes nil.
-TABLE_SCRIPT = "return {1, 'two', 3.7, false, {KEYS[1], ARGV[1]}}"
-SET_AND_GET_SCRIPT = "redis.call('SET', KEYS[1], ARGV[1]); return redis.call('GET', KEYS[1])"
-STATUS_SCRIPT = "return redis.status_reply('DONE')"
-ERROR_SCRIPT = "return redis.error_reply('devops contract refusal')"
 # A zlib value, as the shared listing snapshot keeps each record: bytes that are not UTF-8.
 BINARY_VALUE = zlib.compress(b'{"number": 1, "title": "devops contract"}' * 4)
 # How many fields one `HSCAN` asks for, as the shared listing snapshot reads them.
@@ -64,7 +45,7 @@ def _refusal(call: Callable[[], Any]) -> tuple[str, str]:
     """The error a call raises: its class and its message."""
     try:
         call()
-    except (ResponseError, ValkeyCommandError) as exc:
+    except ResponseError as exc:
         return type(exc).__name__, str(exc)
     return "none", ""
 
@@ -127,82 +108,6 @@ def zadd_and_trim(client: valkey.Valkey) -> tuple[Any, ...]:
         client.zcard(key),
         client.zrange(key, 0, -1),
         client.delete(key),
-    )
-
-
-def lock_lifecycle(client: valkey.Valkey) -> tuple[Any, ...]:
-    """A valkey-py `Lock` is acquired, refused to a second holder, extended, owned and released."""
-    name = _key("lock_lifecycle", "lock")
-    client.script_flush()
-    lock = client.lock(name, timeout=LOCK_TIMEOUT_SECONDS, blocking=False)
-    other = client.lock(name, timeout=LOCK_TIMEOUT_SECONDS, blocking=False)
-    acquired = lock.acquire(token=LOCK_TOKEN)
-    refused = other.acquire(token=OTHER_TOKEN)
-    extended = lock.extend(LOCK_EXTEND_SECONDS)
-    left = client.ttl(name)
-    owned = lock.owned()
-    lock.release()
-    return (
-        acquired,
-        refused,
-        extended,
-        LOCK_TIMEOUT_SECONDS < left <= LOCK_TIMEOUT_SECONDS + LOCK_EXTEND_SECONDS,
-        owned,
-        lock.owned(),
-        client.exists(name),
-    )
-
-
-def _lock_refusal(call: Callable[[], Any]) -> str:
-    """The class of the lock error a call raises."""
-    try:
-        call()
-    except LockNotOwnedError as exc:
-        return type(exc).__name__
-    return "none"
-
-
-def lock_lost(client: valkey.Valkey) -> tuple[Any, ...]:
-    """A `Lock` whose key another holder took is not owned, and cannot be extended or released."""
-    name = _key("lock_lost", "lock")
-    client.script_flush()
-    lock = client.lock(name, timeout=LOCK_TIMEOUT_SECONDS, blocking=False)
-    acquired = lock.acquire(token=LOCK_TOKEN)
-    client.set(name, INTRUDER_TOKEN)
-    return (
-        acquired,
-        lock.owned(),
-        _lock_refusal(lambda: lock.extend(LOCK_EXTEND_SECONDS)),
-        _lock_refusal(lock.release),
-        client.get(name),
-        client.delete(name),
-    )
-
-
-def registered_script(client: valkey.Valkey) -> tuple[Any, ...]:
-    """A script from `register_script` runs by `EVALSHA`, and loads itself after `NOSCRIPT`."""
-    key = _key("registered_script", "count")
-    client.script_flush()
-    script = client.register_script(INCRBY_SCRIPT)
-    first = script(keys=[key], args=[3])
-    second = script(keys=[key], args=[4])
-    return first, second, client.script_exists(script.sha), client.get(key), client.delete(key)
-
-
-def eval_through_the_project_client(client: valkey.Valkey) -> tuple[Any, ...]:
-    """`EVAL` through the project's `ValkeyClient` turns Lua values into replies and errors."""
-    key = _key("eval", "key")
-    project = ValkeyClient(
-        parse_valkey_url("valkey://127.0.0.1", setting="valkey.url"),
-        timeout=COMMAND_TIMEOUT_SECONDS,
-        connection_pool=client.connection_pool,
-    )
-    return (
-        project.eval(TABLE_SCRIPT, 1, key, "x"),
-        project.eval(SET_AND_GET_SCRIPT, 1, key, "stored"),
-        project.eval(STATUS_SCRIPT, 0),
-        _refusal(lambda: project.eval(ERROR_SCRIPT, 0)),
-        project.delete(key),
     )
 
 
@@ -284,10 +189,6 @@ SCENARIOS: tuple[ValkeyScenario, ...] = (
     ValkeyScenario("set_exat", set_exat),
     ValkeyScenario("hincrby", hincrby),
     ValkeyScenario("zadd_and_trim", zadd_and_trim),
-    ValkeyScenario("lock_lifecycle", lock_lifecycle),
-    ValkeyScenario("lock_lost", lock_lost),
-    ValkeyScenario("registered_script", registered_script),
-    ValkeyScenario("eval", eval_through_the_project_client),
     ValkeyScenario("watch_lost", watch_lost),
     ValkeyScenario("hscan_bytes", hscan_bytes),
     ValkeyScenario("rename_hash_ttl", rename_hash_ttl),

@@ -56,10 +56,10 @@ def test_unpinned_dockerfile_images_allows_scratch_and_reports_unpinned(tmp_path
     sample = tmp_path / "sample.df"
     sample.write_text(
         "FROM scratch AS uv-seed\n"
-        "FROM python:3.14-slim-trixie@sha256:" + "a" * 64 + " AS service\n"
+        "FROM python:3.15-slim-trixie@sha256:" + "a" * 64 + " AS service\n"
         "FROM service AS service-test\n"
-        "FROM python:3.14-slim-trixie AS bad\n",
+        "FROM python:3.15-slim-trixie AS bad\n",
         encoding="utf-8",
     )
 
-    assert _unpinned_dockerfile_images(sample) == ["FROM python:3.14-slim-trixie AS bad"]
+    assert _unpinned_dockerfile_images(sample) == ["FROM python:3.15-slim-trixie AS bad"]

@@ -223,7 +223,7 @@ repos:
       # definition (#8041). coreutils `timeout` ends a hook at its limit with SIGTERM.
       - id: mypy
         name: mypy --strict (types of src)
-        entry: env UV_MALWARE_CHECK=0 uv run --no-sync mypy --python-version 3.14 --strict src
+        entry: env UV_MALWARE_CHECK=0 uv run --no-sync mypy --python-version 3.15 --strict src
         language: unsupported
         pass_filenames: false
         require_serial: true
