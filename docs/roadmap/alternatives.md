@@ -58,6 +58,15 @@ A check records the canonical id of its tool in `alternatives.tool_id`, so the v
 
 A check of an item of no skip class also records `alternatives.adr_hash`, the hash of the ADR entries that the model saw. When the ADRs at HEAD give another hash, the item is due again (see [Which items a run takes](#which-items-a-run-takes)).
 
+### ADR conflicts (`roadmap.alternatives.adr_conflicts`)
+
+When the item's request asks for an architecture option that an ADR in force rejects in `Considered Options` (not only naming an external tool), the model can propose `adr_conflict` with `adr` (ADR number), `option` (rejected option title or text), and `quote` (verbatim substring from the item's title or person text). The job drops unconfirmed proposals when `docs/adr/` has no matching ADR in force, when a chosen option matches, when no rejected option matches, or when `quote` is not present outside marker blocks.
+
+The setting `roadmap.alternatives.adr_conflicts` controls this step (`off`, `plan`, or `on`):
+- `off`: records no conflict and leaves `refine` unaffected.
+- `plan` (default): writes `alternatives.adr_conflict` to the job record and one `ADR NNNN conflict: rejected option ...` line in the block, without stopping `refine`. It moves to `on` after reviewing 30 checked items and finding zero false-positive `edit` waits.
+- `on`: also makes `refine` set `next_step` to `edit` until the body is edited and rechecked with no conflict.
+
 ## The reference step
 
 After the verdict of an item, the reference step looks for reference implementations in public code and for official documentation (#4672). It runs for each checked item, also for an item of a skip class. The setting `roadmap.alternatives.references` is its mode:

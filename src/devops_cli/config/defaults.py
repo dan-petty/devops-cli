@@ -1177,6 +1177,9 @@ JevMode = Literal["off", "shadow", "on"]
 RowMode = Literal["off", "plan", "on"]
 # The mode of the reference step of the alternatives check (#4672): `plan` until #6588.
 DEFAULT_ROADMAP_ALTERNATIVES_REFERENCES: RowMode = "plan"
+# What the alternatives check and refine do when an item asks for an option that an ADR in force
+# rejects (#5514, ADR 0048): `plan` until measured on real items.
+DEFAULT_ROADMAP_ALTERNATIVES_ADR_CONFLICTS: RowMode = "plan"
 # Whether the alternatives check reads the brain digest of an item before its model call (#4682).
 # The digest makes no decision and a brain that does not answer gives an empty digest, so it
 # starts `on` (ADR 0023 section 1).
