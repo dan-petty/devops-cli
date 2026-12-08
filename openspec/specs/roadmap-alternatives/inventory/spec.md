@@ -84,7 +84,6 @@ The verdict check SHALL return `in-use` for the item's own repository first, SHA
 #### Scenario: No standard-library rule without a language signal
 - **WHEN** the repository SBOM is empty, no deployed path has a matching suffix, and the model proposes `https://github.com/python/cpython` as `covers`
 - **THEN** `Inventory.uses` returns `False` and the verdict stays `covers`
->>>>>>> 50e1865e0 (fix(roadmap): mark a used language's stdlib as in-use (#6347))
 
 ### Requirement: A structured reference of the deployed files marks a tool in use
 The inventory SHALL mark a tool in use from the deployed files only when they hold its full `owner/name` in any case, a package install line that names it, or an exact entry of the tool list of the deployed source modules. A manifest key and a common word SHALL mark no tool.

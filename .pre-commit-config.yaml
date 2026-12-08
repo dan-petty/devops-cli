@@ -49,6 +49,9 @@ repos:
         exclude: ^tests/(ai/test_review_prompt_guardrails\.py|security/test_security_gitleaks\.py)$
         stages: [pre-commit, manual]
       - id: check-merge-conflict
+        # Without this flag the hook checks nothing outside a merge, so a marker that a rebase
+        # leaves reaches main (#9119).
+        args: [--assume-in-merge]
         stages: [pre-commit, manual]
       - id: check-toml
         stages: [pre-commit, manual]
