@@ -47,3 +47,10 @@ Every Mermaid flowchart block in tracked Markdown files SHALL start with `flowch
 #### Scenario: Hook rejects a graph block
 - **WHEN** `uv run pre-commit run pygrep-mermaid-graph --files <temp-md-file>` runs on a Markdown file starting a Mermaid fence with `graph TD`
 - **THEN** the command exits nonzero and names the file
+
+### Requirement: Optional Project review navigation link
+`devops docs site build` SHALL accept `--project-review-url` (passed from `vars.PROJECT_REVIEW_URL` in `.github/workflows/pages.yml`) and append a `Project review` external nav link in staged `.nav.yml` only when non-empty.
+
+#### Scenario: Nav link included when set and omitted when empty
+- **WHEN** `stage_site` runs with a non-empty `project_review_url` and with an empty string
+- **THEN** The staged `.nav.yml` includes `Project review` only in the non-empty build, and `actionlint`/`zizmor` pass on `.github/workflows/pages.yml`

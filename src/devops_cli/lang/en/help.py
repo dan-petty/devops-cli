@@ -1249,6 +1249,9 @@ class DocsCommandHelp:
         "to a page."
     )
     site_root: str = "Repository root that holds zensical.toml (default: the current directory)."
+    site_project_review_url: str = (
+        "Optional URL of the repository project review index added as a Project review nav link."
+    )
 
 
 @dataclass(frozen=True)
@@ -2320,6 +2323,16 @@ class RoadmapCommandHelp:
         "with no network request."
     )
     review_rebuild_data: str = "Path to the saved data.json file to rebuild."
+    review_run_publish: str = (
+        "Publish the rebuilt review window to the content store and update the tracker issue."
+    )
+    review_replace: str = (
+        "Overwrite existing immutable objects when a published review window changed."
+    )
+    review_publish: str = (
+        "Rebuild and publish a saved review folder to the content store and GitHub tracker issue."
+    )
+    review_publish_dir: str = "Path to the saved review folder containing data.json."
 
 
 @dataclass(frozen=True)

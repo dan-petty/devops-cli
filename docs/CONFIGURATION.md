@@ -795,6 +795,7 @@ S3-compatible content store endpoint, public web base URL, and signing region.
 | `s3_endpoint` | `Union` | - | `DEVOPS_CLI_STORE_S3_ENDPOINT` | S3-compatible gateway endpoint URL for the content store |
 | `web_base_url` | `Union` | - | `DEVOPS_CLI_STORE_WEB_BASE_URL` | Public web base URL serving web-visible store prefixes |
 | `region` | `str` | `us-east-1` | `DEVOPS_CLI_STORE_REGION` | AWS SigV4 region for content store signing (default: us-east-1) |
+| `request_timeout_seconds` | `float` | `30.0` | `DEVOPS_CLI_STORE_REQUEST_TIMEOUT_SECONDS` | Connect and read timeout in seconds for content store requests (#4733). Keeps store operations within the surrounding job deadline. (Bounds: > 0) |
 
 ## Tf Configuration (`tf`)
 

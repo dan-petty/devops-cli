@@ -70,7 +70,9 @@ jobs:
       # The command stages the site in .data/site-src/ and builds it into .data/site-src/site/.
       # `--strict` fails on a broken link or anchor, and on a page that no nav tab lists.
       - name: Build the Site with Zensical
-        run: uv run devops docs site build --strict
+        env:
+          PROJECT_REVIEW_URL: ${{ vars.PROJECT_REVIEW_URL }}
+        run: uv run devops docs site build --strict --project-review-url "$PROJECT_REVIEW_URL"
 
       - name: Upload Pages Artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

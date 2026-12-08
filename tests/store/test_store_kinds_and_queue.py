@@ -44,7 +44,31 @@ def test_content_kind_lookup_resolves_buckets_prefixes_visibility_and_immutabili
         "private",
         False,
     )
-    assert set(CONTENT_KINDS) == {"review-window", "study", "review-session"}
+    assert set(CONTENT_KINDS) == {
+        "review-window",
+        "study",
+        "review-session",
+        "project-review",
+        "project-review-private",
+        "project-review-version",
+        "project-review-version-private",
+    }
+    assert (
+        resolve_content_kind("project-review").bucket,
+        resolve_content_kind("project-review").prefix,
+        resolve_content_kind("project-review").visibility,
+        resolve_content_kind("project-review").immutable,
+    ) == ("reports", "project-review/", "web", True)
+    assert (
+        resolve_content_kind("project-review-private").bucket,
+        resolve_content_kind("project-review-private").prefix,
+        resolve_content_kind("project-review-private").visibility,
+        resolve_content_kind("project-review-private").immutable,
+    ) == ("reports-private", "project-review/", "private", True)
+    assert (
+        resolve_content_kind("project-review-version").prefix,
+        resolve_content_kind("project-review-version-private").bucket,
+    ) == ("project-review/version/", "reports-private")
 
 
 def test_resolve_content_kind_rejects_unknown_kind() -> None:
@@ -140,3 +164,12 @@ def test_rebuild_kind_indexes_merges_lagging_listing_with_newly_written_keys(
     html_text = html_obj.data.decode("utf-8")
     assert "windows/2026-10/report.html" in html_text
     assert "windows/2026-11/report.html" in html_text
+
+
+def test_guess_content_type_adds_utf8_charset_to_text_types(tmp_path: Path) -> None:
+    """Text MIME types receive `; charset=utf-8` while binary/JSON types stay concise."""
+    from devops_cli.store.ops import guess_content_type
+
+    assert guess_content_type(tmp_path / "index.html") == "text/html; charset=utf-8"
+    assert guess_content_type(tmp_path / "notes.txt") == "text/plain; charset=utf-8"
+    assert guess_content_type(tmp_path / "data.json") == "application/json"

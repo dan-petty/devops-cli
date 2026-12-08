@@ -181,13 +181,22 @@ def site_build(
     strict: Annotated[bool, typer.Option("--strict", help=HELP.docs.site_strict)] = False,
     serve: Annotated[bool, typer.Option("--serve", help=HELP.docs.site_serve)] = False,
     root: Annotated[Path, typer.Option("--root", "-r", help=HELP.docs.site_root)] = Path("."),
+    project_review_url: Annotated[
+        str | None, typer.Option("--project-review-url", help=HELP.docs.site_project_review_url)
+    ] = None,
 ) -> None:
     """Build the docs site with Zensical, with the version, the commit and the build time."""
     from datetime import UTC, datetime
 
     from devops_cli.docs.site import build_site
 
-    report = build_site(root.resolve(), strict=strict, serve=serve, built_at=datetime.now(UTC))
+    report = build_site(
+        root.resolve(),
+        strict=strict,
+        serve=serve,
+        built_at=datetime.now(UTC),
+        project_review_url=project_review_url,
+    )
     if report.defects is None:
         return
     for page in report.defects.outside_nav:

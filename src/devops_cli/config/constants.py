@@ -4441,6 +4441,7 @@ CONST_ROADMAP_INCIDENT_COMMENT_MARKER: Final[str] = "<!-- devops roadmap inciden
 CONST_ROADMAP_FINDING_ISSUES_COMMENT_MARKER: Final[str] = "<!-- devops roadmap finding-issues -->"
 CONST_ROADMAP_GRADE_CHECK_COMMENT_MARKER: Final[str] = "<!-- devops roadmap grade-check -->"
 CONST_ROADMAP_INHERIT_COMMENT_MARKER: Final[str] = "<!-- devops roadmap inherit -->"
+CONST_ROADMAP_PROJECT_REVIEW_COMMENT_MARKER: Final[str] = "<!-- devops-project-review -->"
 CONST_ROADMAP_JOB_KEY_PREFIX: Final[str] = "<!-- devops roadmap key "
 
 

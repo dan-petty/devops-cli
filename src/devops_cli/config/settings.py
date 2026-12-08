@@ -242,6 +242,7 @@ from devops_cli.config.defaults import (
     DEFAULT_SSH_KEY_PREFIX,
     DEFAULT_SSH_ROTATION_DAYS,
     DEFAULT_STORE_REGION,
+    DEFAULT_STORE_REQUEST_TIMEOUT_SECONDS,
     DEFAULT_THREAT_INTEL_CACHE_TTL_SECONDS,
     DEFAULT_TLS_DATA_DIR,
     DEFAULT_VALKEY_CACHE_CONNECT_TIMEOUT_SECONDS,
@@ -2913,6 +2914,14 @@ class StoreConfig(BaseModel):
         default=DEFAULT_STORE_REGION,
         min_length=1,
         description=f"AWS SigV4 region for content store signing (default: {DEFAULT_STORE_REGION})",
+    )
+    request_timeout_seconds: Annotated[float, Variable()] = Field(
+        default=DEFAULT_STORE_REQUEST_TIMEOUT_SECONDS,
+        gt=0,
+        description=(
+            "Connect and read timeout in seconds for content store requests (#4733). "
+            "Keeps store operations within the surrounding job deadline."
+        ),
     )
 
     @field_validator("s3_endpoint", "web_base_url", mode="before")

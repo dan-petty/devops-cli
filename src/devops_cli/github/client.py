@@ -283,6 +283,10 @@ class _RepositoryName(BaseModel):
     full_name: str
 
 
+class _RepositoryVisibility(BaseModel):
+    private: bool = False
+
+
 class IssueView(BaseModel):
     """One issue or pull request as the issues endpoint reads it (#3238): its state and title, its
     labels, its body (null when empty), how many comments it holds, and the `pull_request` object
@@ -590,6 +594,11 @@ class GitHubClient:
             and (include_forks or not repo.fork)
             and (include_archived or not repo.archived)
         ]
+
+    def get_repo_private(self, repo: str) -> bool:
+        """Whether GitHub marks `repo` as private (`GET /repos/{owner}/{name}`)."""
+        path = f"/repos/{quote(repo, safe='/')}"
+        return _read_as(_RepositoryVisibility, self._session.rest("GET", path), path=path).private
 
     # ── Pull requests ─────────────────────────────────────────────────────────
 
