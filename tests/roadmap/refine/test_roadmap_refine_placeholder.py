@@ -95,9 +95,7 @@ def store() -> InMemoryRoadmapStore:
 
 
 def _plan(store: InMemoryRoadmapStore, git_repo: Path, fake: ModelFake) -> RefinePlan:
-    return plan_refine(
-        store, repo=REPO, source=git_repo, item_number=1, model=fake.checking_replies()
-    )
+    return plan_refine(store, repo=REPO, source=git_repo, item_number=1, model=fake)
 
 
 def _violations(fields: dict[str, Any]) -> list[tuple[str, str]]:
@@ -245,7 +243,7 @@ def test_a_placeholder_reply_goes_back_once_and_the_second_reply_is_used(
         [],
         2,
     )
-    assert "placeholder_text" in model_fake.sent[1].messages[-1].content
+    assert "placeholder_text" in str(model_fake.sent[1].messages[-1].parts[-1].content)
 
 
 def test_two_placeholder_replies_write_nothing_and_ask_no_person(
@@ -374,14 +372,12 @@ def test_a_placeholder_failure_three_rounds_in_a_row_does_not_suspend_the_refine
 
 
 def test_the_error_of_a_reply_that_held_only_placeholders_names_the_error_type() -> None:
-    from devops_cli.ai.client.structured import _validation_failure
-    from devops_cli.ai.schema_reflection import extract_schema_reflection
+    from devops_cli.ai.client.structured import _structured_validation_error
 
     with pytest.raises(ValidationError) as raised:
         RefinementProposal.model_validate(STUB)
-    report = extract_schema_reflection(raised.value, max_errors=raised.value.error_count())
 
-    error = _validation_failure("model", 2, report)
+    error = _structured_validation_error("model", 2, raised.value)
 
     assert isinstance(error, StructuredOutputValidationError)
     assert error.error_types == (PLACEHOLDER_ERROR_TYPE,)

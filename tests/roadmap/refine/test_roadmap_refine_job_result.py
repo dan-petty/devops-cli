@@ -249,6 +249,8 @@ def test_a_round_logs_the_next_step_of_each_item_and_the_class_of_a_failed_model
         for key in attempt_keys:
             assert key in line
             line.pop(key)
+        for optional_key in ("models", "input_tokens_p50", "input_tokens_max", "model", "route"):
+            line.pop(optional_key, None)
     assert lines == [
         {
             "job": "refine",

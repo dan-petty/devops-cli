@@ -369,5 +369,5 @@ def test_refine_judge_receives_adr_index_and_read_tools_while_stage_verify_keeps
     )
     verify(model_fake, given)
     stage_call = model_fake.sent[-1]
-    assert stage_call.messages == ()
+    assert len(stage_call.messages) == 1
     assert "ADRs in force" not in stage_call.prompt

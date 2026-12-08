@@ -408,7 +408,7 @@ def test_split_with_fewer_than_two_parts_fails_validation_and_retries(
         repo=REPO,
         source=git_repo,
         item_number=num,
-        model=model_fake.checking_replies(),
+        model=model_fake,
     )
     apply_refine(store, plan)
 
@@ -426,7 +426,7 @@ def test_split_with_fewer_than_two_parts_fails_validation_and_retries(
         repo=REPO,
         source=git_repo,
         item_number=num2,
-        model=fake2.checking_replies(),
+        model=fake2,
     )
     apply_refine(store2, failed_plan)
     assert len(failed_plan.failed_items) == 1

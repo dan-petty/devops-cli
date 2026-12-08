@@ -62,12 +62,7 @@ In `devops-cli`:
 3. **`AgentTool`**: Strongly typed tool definitions with runtime parameter schema validation and path traversal safety checks.
 4. **Retries in the message history**: A retry that answers a tool call is the `ToolReturnPart` of that call with `outcome='retried'`. A retry that answers no call, such as a text reply that breaks the output schema, is a `RetryFeedbackPart`. Find both with `is_retry(part)` from `pydantic_ai.messages`. pydantic-ai 2.60 and later build no part of the deprecated kind `retry-prompt`, so a class check on that part finds nothing. A test gets the parts from a recorded run with `refused_call`, `refused_output` and `refused_text` of `tests/support/model_script.py`.
 5. **Output token limit**: When the output token limit cuts a reply that holds no output, pydantic-ai raises `OutputTokenLimitExceeded`, a kind of `UnexpectedModelBehavior`, and sends no retry.
-6. **Structured replies**: `LLMClient.chat_structured(system, prompt, schema)` is the one path that returns a validated Pydantic model. It sends the schema in the system message, repairs the JSON, validates it, and sends the validation errors back to the model for a bounded number of retries. Each provider also gets the schema as a constraint on its reply, where it can take one:
-   - `gateway`: `response_format` with the schema, without `strict`.
-   - `ollama`: `format` with the schema.
-   - `openai`: the `response_format` of the model's pydantic-ai profile (`openai_model_profile`). `OpenAIJsonSchemaTransformer` adapts the schema, and `strict` is true only when the schema fits OpenAI's strict mode.
-   - `claude`: `output_config.format`, when the model's pydantic-ai profile (`anthropic_model_profile`) supports JSON-schema output. `AnthropicJsonSchemaTransformer` adapts the schema. A model that the profile does not name gets no format.
-   - `copilot`: no constraint. No profile or probe shows that the Copilot API honours one, so the schema stays in the system message only.
+6. **Structured replies**: `LLMClient.chat_structured(system, prompt, schema)` delegates to one `build_agent` run with `retries={'output': max_retries}` and returns a validated Pydantic model. It picks `NativeOutput(schema)` when the resolved model profile reports `supports_json_schema_output` and provider is not `copilot`, so `pydantic-ai` sends the provider's native schema constraint (`response_format` or `output_config.format`) and returns pydantic validation errors as `RetryFeedbackPart` output retries. Where the profile disables native structured output or the provider is `copilot`, it selects `PromptedOutput(schema)` and lets `pydantic-ai` prompt the schema instead of sending a native constraint.
 
 ---
 

@@ -7,31 +7,23 @@ answers a refused call: `ArgumentRefusal` renders it from violations that carry 
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from typing import Any
+from collections.abc import Sequence
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from devops_cli.config.constants import (
     CONST_ARGUMENT_HALLUCINATED,
     CONST_ARGUMENT_MISSING,
-    CONST_MAX_INPUT_VALUE_REPR_LENGTH,
     CONST_MAX_SCHEMA_REFLECTION_ERRORS,
     CONST_ROADMAP_STAGE_VIOLATION_TEXT_MAX_CHARS,
 )
-from devops_cli.models.ai import ChatMessage
 from devops_cli.security.sanitizer import mask_secrets
 
 __all__ = [
     "ArgumentRefusal",
     "ArgumentViolation",
-    "SchemaReflectionReport",
-    "SchemaViolation",
     "ViolationText",
-    "build_schema_reflection_message",
-    "extract_schema_reflection",
     "format_field_path",
-    "synthesize_fix_hint",
 ]
 
 
@@ -51,55 +43,6 @@ class ViolationText(BaseModel):
     @classmethod
     def _safe(cls, value: str) -> str:
         return mask_secrets(value)[:CONST_ROADMAP_STAGE_VIOLATION_TEXT_MAX_CHARS]
-
-
-class SchemaViolation(BaseModel):
-    """Structured representation of a single field-level schema validation error."""
-
-    field_path: str = Field(description="Dotted/indexed path to the violating field")
-    error_type: str = Field(description="Pydantic validation error type code")
-    message: str = Field(description="Human-readable violation description")
-    input_value: str | None = Field(
-        default=None, description="Truncated representation of observed input value"
-    )
-    fix_hint: str = Field(description="Prescriptive correction instruction for model self-repair")
-
-
-class SchemaReflectionReport(BaseModel):
-    """Aggregate reflection report preserving up to N field paths and prescriptive fix hints."""
-
-    total_errors: int = Field(description="Total number of validation errors encountered")
-    violations: list[SchemaViolation] = Field(
-        default_factory=list, description="Preserved violations up to max errors limit"
-    )
-    remaining_count: int = Field(
-        default=0, description="Count of remaining errors truncated beyond max errors limit"
-    )
-
-    def format_reflection_prompt(self) -> str:
-        """Render a structured markdown prompt to guide single-turn model self-correction."""
-        header = (
-            "Your previous response failed schema validation. Please self-correct the output "
-            f"according to the following error report:\n\n"
-            f"Found {self.total_errors} schema violation(s):"
-        )
-        lines = [header]
-        for idx, v in enumerate(self.violations, start=1):
-            lines.append(f"{idx}. Field: `{v.field_path}`")
-            lines.append(f"   Error: {v.message} ({v.error_type})")
-            if v.input_value is not None:
-                lines.append(f"   Provided: `{v.input_value}`")
-            lines.append(f"   Fix Hint: {v.fix_hint}")
-
-        if self.remaining_count > 0:
-            lines.append(f"\n... and {self.remaining_count} additional schema violation(s).")
-
-        footer = (
-            "\nPlease respond with ONLY the valid JSON object adhering strictly to the schema, "
-            "with no markdown explanations or extraneous commentary."
-        )
-        lines.append(footer)
-        return "\n".join(lines)
 
 
 # What to do about a refused argument, by its kind; every other kind is fixed by sending the
@@ -173,78 +116,3 @@ def format_field_path(loc: Sequence[int | str] | tuple[int | str, ...]) -> str:
         else:
             parts.append(f".{elem}")
     return "".join(parts)
-
-
-def _bound_input_value_repr(
-    val: Any, max_len: int = CONST_MAX_INPUT_VALUE_REPR_LENGTH
-) -> str | None:
-    """Safely format and bound input value string representation."""
-    if val is None:
-        return None
-    raw_str = repr(val)
-    if len(raw_str) > max_len:
-        return raw_str[: max_len - 3] + "..."
-    return raw_str
-
-
-def synthesize_fix_hint(error_dict: Mapping[str, Any]) -> str:
-    """Synthesize an actionable fix hint directly from Pydantic's validation message."""
-    msg = str(error_dict.get("msg", "Validation error"))
-    return f"Please correct this field to satisfy: {msg}."
-
-
-def _build_violation_from_error(error_dict: Mapping[str, Any]) -> SchemaViolation:
-    """Construct a SchemaViolation instance from a raw Pydantic error dictionary."""
-    loc = error_dict.get("loc", ())
-    err_type = str(error_dict.get("type", "unknown"))
-    msg = str(error_dict.get("msg", "Validation error"))
-    input_val = _bound_input_value_repr(error_dict.get("input"))
-    fix_hint = synthesize_fix_hint(error_dict)
-
-    return SchemaViolation(
-        field_path=format_field_path(loc),
-        error_type=err_type,
-        message=msg,
-        input_value=input_val,
-        fix_hint=fix_hint,
-    )
-
-
-def extract_schema_reflection(
-    exc: ValidationError,
-    max_errors: int = CONST_MAX_SCHEMA_REFLECTION_ERRORS,
-) -> SchemaReflectionReport:
-    """Extract up to max_errors field paths with lossless error structures and prescriptive hints."""
-    raw_errors = exc.errors()
-    total_errors = len(raw_errors)
-    capped_errors = raw_errors[:max_errors]
-    remaining = max(0, total_errors - len(capped_errors))
-
-    violations = [_build_violation_from_error(err) for err in capped_errors]
-
-    return SchemaReflectionReport(
-        total_errors=total_errors,
-        violations=violations,
-        remaining_count=remaining,
-    )
-
-
-def build_schema_reflection_message(
-    error_source: ValidationError | SchemaReflectionReport | str,
-    max_errors: int = CONST_MAX_SCHEMA_REFLECTION_ERRORS,
-) -> ChatMessage:
-    """Construct a user-role ChatMessage containing structured error reflection guidance."""
-    if isinstance(error_source, ValidationError):
-        report = extract_schema_reflection(error_source, max_errors=max_errors)
-        content = report.format_reflection_prompt()
-    elif isinstance(error_source, SchemaReflectionReport):
-        content = error_source.format_reflection_prompt()
-    else:
-        content = (
-            "Your previous response could not be parsed or validated against the required schema.\n"
-            f"Validation Error: {error_source}\n"
-            "Please fix the error and respond with ONLY the valid JSON object matching the schema, "
-            "with no markdown explanations or extraneous commentary."
-        )
-
-    return ChatMessage(role="user", content=content)

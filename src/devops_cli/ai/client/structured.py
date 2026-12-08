@@ -1,170 +1,70 @@
-"""Structured output and JSON schema repair mixin for unified AI client."""
+"""Structured output execution over pydantic-ai NativeOutput / PromptedOutput retries."""
 
 from __future__ import annotations
 
-import json
+import asyncio
 import logging
-import re
-from collections.abc import Callable
-from contextvars import ContextVar
-from typing import Any, TypeVar
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
-from pydantic import BaseModel, TypeAdapter, ValidationError
+from pydantic import BaseModel, ValidationError
+from pydantic_ai import ModelRetry, NativeOutput, PromptedOutput
+from pydantic_ai.capabilities import Hooks
+from pydantic_ai.exceptions import ModelAPIError, ToolRetryError, UnexpectedModelBehavior
+from pydantic_ai.messages import (
+    FinishReason,
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    UserPromptPart,
+    is_retry,
+)
+from pydantic_ai.settings import ModelSettings
 
 from devops_cli.ai.client.models import (
+    AIClientError,
+    CallSampling,
     LLMResponse,
-    ReplyRejectedError,
     StructuredOutputValidationError,
     genai_provider_name,
 )
-from devops_cli.ai.client.network import ReplySchema, constrain_reply
 from devops_cli.ai.client.style_request import with_style_request
-from devops_cli.ai.response_repair import repair_json
-from devops_cli.ai.schema_reflection import (
-    SchemaReflectionReport,
-    build_schema_reflection_message,
-    extract_schema_reflection,
-)
-from devops_cli.ai.task_loader import load_task_prompt
-from devops_cli.ai.thinking_stream import strip_think_blocks
+from devops_cli.ai.schema_reflection import ViolationText
 from devops_cli.config.constants import (
-    CONST_JSON_REPAIR_SOURCE_CHAT_STRUCTURED,
-    CONST_MAX_ERROR_DETAIL_LENGTH,
+    CONST_ROADMAP_STAGE_VIOLATIONS_SHOWN,
+    CONST_UNCACHED_FINISH_REASONS,
 )
 from devops_cli.config.defaults import (
+    DEFAULT_HTTP_TIMEOUT_SECONDS,
     DEFAULT_STRUCTURED_OUTPUT_MAX_RETRIES,
-    DEFAULT_STRUCTURED_RETRY_BACKOFF_SECONDS,
 )
-from devops_cli.config.settings import AIConfig
-from devops_cli.core import clock
 from devops_cli.exceptions.ai import StructuredOutputSchemaError
 from devops_cli.models.ai import ChatMessage
 from devops_cli.telemetry import trace_span
 from devops_cli.telemetry.instruments import AI_STRUCTURED_ATTEMPTS_TOTAL, emit
 
-logger = logging.getLogger(__name__)
+if TYPE_CHECKING:
+    from devops_cli.config.settings import AIConfig
 
-# The explicit per-request timeout override when a caller bounds an individual request (#4856).
-_CURRENT_REQUEST_TIMEOUT: ContextVar[float | None] = ContextVar(
-    "_CURRENT_REQUEST_TIMEOUT", default=None
-)
+logger = logging.getLogger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
 
-# Why a reply failed: the schema's report when it held JSON that broke the schema, else a sentence
-# saying why no JSON was read from it.
-SchemaFailure = SchemaReflectionReport | str
-
 __all__ = [
     "StructuredOutputMixin",
-    "_extract_candidate_json",
-    "_parse_json_payload",
     "_prepare_structured_messages",
-    "_repair_and_validate_payload",
-    "_validate_schema_payload",
+    "run_structured_output",
 ]
 
 
-def _extract_candidate_json(raw_text: str) -> str:
-    """Extract candidate JSON substring by removing thinking blocks and markdown fences."""
-    cleaned = strip_think_blocks(raw_text).strip()
-    match = re.search(r"```(?:json)?\s*([\s\S]*?)```", cleaned)
-    if match:
-        return match.group(1).strip()
-    return cleaned
-
-
-def _parse_json_payload(candidate: str, cleaned: str) -> tuple[Any, bool, str | None]:
-    """Parse candidate string to JSON object or array, repairing malformed syntax if needed (#875)."""
-    repaired, was_repaired = repair_json(candidate, source=CONST_JSON_REPAIR_SOURCE_CHAT_STRUCTURED)
-    if isinstance(repaired, dict | list):
-        return repaired, was_repaired, None
-    if cleaned != candidate:
-        repaired_full, was_repaired_full = repair_json(
-            cleaned, source=CONST_JSON_REPAIR_SOURCE_CHAT_STRUCTURED
-        )
-        if isinstance(repaired_full, dict | list):
-            return repaired_full, was_repaired_full, None
-    return None, False, "Model response does not contain a valid JSON object or array."
-
-
-def _validate_schema_payload[T: BaseModel](
-    json_data: Any,
-    schema: type[T],
-) -> tuple[T | None, SchemaFailure | None]:
-    """Validate parsed JSON data against Pydantic schema with lossless structured reflection."""
+def _guard_sync_event_loop() -> None:
+    """Fail with a clear AIClientError when called from an active asyncio event loop."""
     try:
-        if hasattr(schema, "model_validate"):
-            return schema.model_validate(json_data), None
-        return TypeAdapter(schema).validate_python(json_data), None
-    except ValidationError as exc:
-        return None, extract_schema_reflection(exc, max_errors=exc.error_count())
-    except Exception as exc:  # noqa: BLE001
-        err_msg = str(exc)
-        if len(err_msg) > CONST_MAX_ERROR_DETAIL_LENGTH:
-            err_msg = err_msg[: CONST_MAX_ERROR_DETAIL_LENGTH - 3] + "..."
-        return None, f"Schema validation error: {err_msg}"
-
-
-def _repair_and_validate_payload[T: BaseModel](
-    raw_text: str,
-    schema: type[T],
-) -> tuple[T | None, bool, SchemaFailure | None]:
-    """Extract, repair, and validate raw model text against target schema."""
-    cleaned = strip_think_blocks(raw_text).strip()
-    candidate = _extract_candidate_json(raw_text)
-    json_data, was_repaired, parse_err = _parse_json_payload(candidate, cleaned)
-    if parse_err is not None or json_data is None:
-        return None, was_repaired, parse_err
-
-    model_inst, schema_err = _validate_schema_payload(json_data, schema)
-    if schema_err is not None:
-        return None, was_repaired, schema_err
-
-    return model_inst, was_repaired, None
-
-
-def _error_types(failure: SchemaFailure) -> tuple[str, ...]:
-    """The pydantic error types of the last reply's violations, sorted and without a repeat."""
-    if isinstance(failure, SchemaReflectionReport):
-        return tuple(sorted({violation.error_type for violation in failure.violations}))
-    return ()
-
-
-def _failure_summary(failure: SchemaFailure) -> str:
-    """What the last reply's failure was, holding none of the reply: its violation count and their
-    pydantic error types, never a field path, since a path can be a key the model invented."""
-    if isinstance(failure, SchemaReflectionReport):
-        return f"{failure.total_errors} schema violation(s) ({', '.join(_error_types(failure))})"
-    return "no JSON object the schema could validate"
-
-
-def _validation_failure(
-    model_name: str, attempts: int, failure: SchemaFailure
-) -> StructuredOutputValidationError:
-    """The error for a call whose every reply failed, counting the last one's violations.
-
-    Its message reaches spans, logs and intake's skip reason, so it carries no model text; the
-    full report went to the model in the reflection prompt.
-    """
-    violations = failure.total_errors if isinstance(failure, SchemaReflectionReport) else 0
-    return StructuredOutputValidationError(
-        f"Response validation failed for model '{model_name}' after {attempts} attempts: "
-        f"the last reply had {_failure_summary(failure)}.",
-        violations=violations,
-        error_types=_error_types(failure),
-    )
-
-
-def _with_reply_schema(system: str, json_schema: dict[str, Any]) -> str:
-    """The system prompt of a structured call, built from four parts.
-
-    The parts are the caller's system prompt, the style request, the instruction to answer with
-    one JSON object, and the schema of that object. The schema ends the text.
-    """
-    instruction = load_task_prompt("structured_output_schema.md")
-    parts = (with_style_request(system), instruction, json.dumps(json_schema, ensure_ascii=False))
-    return "\n\n".join(part for part in parts if part)
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    raise AIClientError("chat_structured cannot run on a thread with a running asyncio event loop.")
 
 
 def _prepare_structured_messages(
@@ -178,85 +78,273 @@ def _prepare_structured_messages(
         return [ChatMessage(role="user", content=prompt)]
     if isinstance(prompt, list):
         return list(prompt)
-    if user is not None:
-        return [ChatMessage(role="user", content=user)]
     raise StructuredOutputSchemaError("Either prompt or user text must be provided.")
 
 
+def _to_pydantic_history(
+    messages: list[ChatMessage],
+) -> tuple[str | None, list[ModelMessage] | None]:
+    """Split normalized ChatMessages into user prompt text and optional ModelMessage history."""
+    if len(messages) == 1 and messages[0].role == "user":
+        return messages[0].content, None
+
+    user_prompt: str | None = None
+    prior = messages
+    if messages and messages[-1].role == "user":
+        user_prompt = messages[-1].content
+        prior = messages[:-1]
+
+    history: list[ModelMessage] = []
+    for msg in prior:
+        if msg.role == "assistant":
+            history.append(ModelResponse(parts=[TextPart(content=msg.content)]))
+        else:
+            history.append(ModelRequest(parts=[UserPromptPart(content=msg.content)]))
+    return user_prompt, (history or None)
+
+
+def _structured_output_type[T: BaseModel](
+    model: Any,
+    schema: type[T],
+) -> NativeOutput[T] | PromptedOutput[T]:
+    """Select NativeOutput when model profile supports JSON-schema output, else PromptedOutput."""
+    profile = getattr(model, "profile", None) or {}
+    if profile.get("supports_json_schema_output"):
+        return NativeOutput(schema)
+    return PromptedOutput(schema)
+
+
+def _structured_model_settings(
+    config: AIConfig,
+    *,
+    timeout: float | None,
+    request_timeout_seconds: float | None,
+    completion_limit: int | None,
+    enable_thinking: bool,
+    is_reasoning: bool,
+) -> ModelSettings:
+    """Build per-request ModelSettings matching provider timeout, limit, sampling, and thinking rules."""
+    effective_timeout = (
+        timeout
+        or request_timeout_seconds
+        or getattr(config, "timeout", None)
+        or DEFAULT_HTTP_TIMEOUT_SECONDS
+    )
+    settings: dict[str, Any] = {"timeout": float(effective_timeout)}
+    if completion_limit is not None:
+        settings["max_tokens"] = int(completion_limit)
+
+    provider = str(getattr(config, "provider", "") or "")
+    suppress_sampling = (
+        getattr(config, "use_model_sampling", False)
+        or (provider == "openai" and is_reasoning)
+        or provider == "claude"
+    )
+    if not suppress_sampling:
+        if getattr(config, "temperature", None) is not None:
+            settings["temperature"] = float(config.temperature)
+        if getattr(config, "top_p", None) is not None:
+            settings["top_p"] = float(config.top_p)
+
+    if enable_thinking:
+        effort = getattr(config, "reasoning_effort", None)
+        settings["thinking"] = effort or True
+
+    return cast("ModelSettings", settings)
+
+
+def _error_details_from_cause(cause: BaseException | None) -> list[Mapping[str, Any]]:
+    """Extract schema violation dicts from ToolRetryError or ValidationError (0 if non-JSON)."""
+    details: list[Mapping[str, Any]] = []
+    if isinstance(cause, ToolRetryError):
+        content = cause.tool_retry.content
+        if isinstance(content, list):
+            details = [item for item in content if isinstance(item, Mapping)]
+        elif isinstance(cause.__cause__, ValidationError):
+            details = list(cause.__cause__.errors())
+    elif isinstance(cause, ValidationError):
+        details = list(cause.errors())
+    if details and all(err.get("type") == "json_invalid" for err in details):
+        return []
+    return details
+
+
+def _to_violation_text(err: Mapping[str, Any]) -> ViolationText:
+    """Convert a pydantic error dict into masked bounded ViolationText."""
+    loc = ".".join(str(step) for step in err.get("loc", ())) or "root"
+    return ViolationText(
+        loc=loc,
+        type=str(err.get("type", "")),
+        message=str(err.get("msg", "")),
+    )
+
+
+def _structured_validation_error(
+    model_name: str,
+    attempts: int,
+    cause: BaseException | None,
+) -> StructuredOutputValidationError:
+    """Map an exhausted validation cause into StructuredOutputValidationError without reply text."""
+    details = _error_details_from_cause(cause)
+    violations = len(details)
+    error_types = tuple(sorted({str(err.get("type", "")) for err in details if err.get("type")}))
+    violation_texts = tuple(
+        _to_violation_text(err) for err in details[:CONST_ROADMAP_STAGE_VIOLATIONS_SHOWN]
+    )
+    if violations:
+        summary = f"{violations} schema violation(s) ({', '.join(error_types)})"
+    else:
+        summary = "no JSON object the schema could validate"
+    return StructuredOutputValidationError(
+        f"Response validation failed for model '{model_name}' after {attempts} attempts: "
+        f"the last reply had {summary}.",
+        violations=violations,
+        error_types=error_types,
+        violation_texts=violation_texts,
+    )
+
+
+def _count_retry_parts(messages: Sequence[ModelMessage]) -> int:
+    """Count pydantic-ai retry parts across ModelRequest messages."""
+    return sum(
+        1
+        for msg in messages
+        if isinstance(msg, ModelRequest)
+        for part in msg.parts
+        if is_retry(part)
+    )
+
+
+def _last_response_text_and_finish(
+    messages: Sequence[ModelMessage],
+    fallback_json: str,
+) -> tuple[str, FinishReason | None]:
+    """Extract raw response text and finish_reason from the final ModelResponse."""
+    for msg in reversed(messages):
+        if isinstance(msg, ModelResponse):
+            text_chunks = [part.content for part in msg.parts if isinstance(part, TextPart)]
+            raw = "".join(text_chunks) if text_chunks else fallback_json
+            return raw, msg.finish_reason
+    return fallback_json, None
+
+
+def _emit_invalid_attempts(model_name: str, count: int) -> None:
+    for _ in range(count):
+        emit(AI_STRUCTURED_ATTEMPTS_TOTAL, 1.0, {"model": model_name, "outcome": "invalid"})
+
+
+def run_structured_output[T: BaseModel](
+    model: Any,
+    *,
+    config: AIConfig,
+    system: str,
+    messages: list[ChatMessage],
+    schema: type[T],
+    max_retries: int = DEFAULT_STRUCTURED_OUTPUT_MAX_RETRIES,
+    enable_thinking: bool = False,
+    timeout: float | None = None,
+    request_timeout_seconds: float | None = None,
+    completion_limit: int | None = None,
+    is_reasoning: bool = False,
+    capabilities: Sequence[Any] = (),
+) -> tuple[T, str, FinishReason | None]:
+    """Execute one structured pydantic-ai agent run and map errors, metrics, and raw reply."""
+    from devops_cli.ai.client import factory
+    from devops_cli.ai.spend.stage import resolve_spend_stage
+    from devops_cli.roadmap.agent_run import model_call_error
+
+    _guard_sync_event_loop()
+    model_name = str(getattr(config, "model", "default"))
+    effective_retries = max(0, int(max_retries))
+    output_type = _structured_output_type(model, schema)
+    model_settings = _structured_model_settings(
+        config,
+        timeout=timeout,
+        request_timeout_seconds=request_timeout_seconds,
+        completion_limit=completion_limit,
+        enable_thinking=enable_thinking,
+        is_reasoning=is_reasoning,
+    )
+    user_prompt, history = _to_pydantic_history(messages)
+
+    last_retry_count = 0
+
+    def _track_retries(_ctx: Any, request_context: Any) -> Any:
+        nonlocal last_retry_count
+        last_retry_count = _count_retry_parts(request_context.messages)
+        return request_context
+
+    all_caps = [*capabilities, Hooks(prepare_model_request=_track_retries)]
+    agent = factory.build_agent(
+        model,
+        output_type=output_type,
+        instructions=system,
+        retries={"output": effective_retries},
+        capabilities=all_caps,
+        request_type="chat_structured",
+        stage=resolve_spend_stage(None, getattr(config, "task_name", None)),
+    )
+
+    try:
+        result = agent.run_sync(
+            user_prompt,
+            message_history=history,
+            model_settings=model_settings,
+        )
+    except ModelAPIError as exc:
+        raise model_call_error(exc, f"Model '{model_name}'") from exc
+    except UnexpectedModelBehavior as exc:
+        cause = exc.__cause__
+        if isinstance(cause, (ValidationError, ToolRetryError, ModelRetry)):
+            _emit_invalid_attempts(model_name, last_retry_count + 1)
+            raise _structured_validation_error(model_name, last_retry_count + 1, cause) from None
+        raise AIClientError(f"Model '{model_name}' structured reply failed.") from exc
+    except RuntimeError as exc:
+        msg = str(exc)
+        if "event loop" in msg.lower() or "already running" in msg.lower():
+            raise AIClientError(
+                "chat_structured cannot run inside an active event loop or sync callback."
+            ) from exc
+        raise
+
+    invalid_count = _count_retry_parts(result.all_messages())
+    _emit_invalid_attempts(model_name, invalid_count)
+    emit(AI_STRUCTURED_ATTEMPTS_TOTAL, 1.0, {"model": model_name, "outcome": "valid"})
+    raw_text, finish_reason = _last_response_text_and_finish(
+        result.all_messages(), result.output.model_dump_json()
+    )
+    return result.output, raw_text, finish_reason
+
+
 class StructuredOutputMixin:
-    """Mixin adding structured JSON generation, repair, and error reflection retry to LLMClient."""
+    """Mixin delegating structured JSON generation and output retries to pydantic-ai."""
 
     _config: AIConfig
 
-    def chat_messages(
-        self,
-        system: str,
-        messages: list[ChatMessage],
-        *,
-        enable_thinking: bool = True,
-        validator: Callable[[str], bool] | None = None,
-        max_retries: int | None = None,
-        use_cache: bool = True,
-        starting_point: str | None = None,
-        context_tag: str | None = None,
-        append_cache: bool | None = None,
-    ) -> LLMResponse:
+    def _structured_model(self) -> Any:
         raise NotImplementedError
 
-    def _execute_structured_step[T: BaseModel](
+    def _chat_cache_options(self, enable_thinking: bool, sampling: CallSampling) -> dict[str, Any]:
+        raise NotImplementedError
+
+    def _record_cache_hit(self) -> None:
+        raise NotImplementedError
+
+    def _cache_chat_entry(
         self,
+        cache_key: str,
         system: str,
-        messages: list[ChatMessage],
-        schema: type[T],
-        *,
-        enable_thinking: bool,
-        use_cache: bool,
+        out_messages: list[ChatMessage],
+        res: LLMResponse,
         context_tag: str | None,
-    ) -> tuple[T | None, bool, SchemaFailure | None, str]:
-        """Dispatch a single chat request and evaluate parsed schema outcome.
-
-        The schema check is the request's validator, so a reply that fails it is neither served
-        from the response cache nor written to it, and comes back on `ReplyRejectedError` for
-        the reflection.
-        """
-        evaluated: dict[str, tuple[T | None, bool, SchemaFailure | None]] = {}
-
-        def _validate(text: str) -> bool:
-            outcome = _repair_and_validate_payload(text, schema)
-            evaluated[text] = outcome
-            return outcome[0] is not None
-
-        try:
-            res = self.chat_messages(
-                system,
-                messages,
-                enable_thinking=enable_thinking,
-                use_cache=use_cache,
-                context_tag=context_tag,
-                max_retries=0,
-                validator=_validate,
-            )
-        except ReplyRejectedError as rejected:
-            res = LLMResponse(rejected.reply)
-        raw_text = res.text if hasattr(res, "text") else str(res)
-        outcome = evaluated.get(raw_text)
-        if outcome is None:
-            outcome = _repair_and_validate_payload(raw_text, schema)
-        model_inst, was_repaired, failure = outcome
-        return model_inst, was_repaired, failure, raw_text
-
-    def _handle_structured_retry(
-        self,
-        messages: list[ChatMessage],
-        raw_text: str,
-        failure: SchemaFailure,
-        attempt: int,
-        backoff_seconds: float,
     ) -> None:
-        """Back off, and append the reply and the reflection on its failure to the messages."""
-        clock.sleep(backoff_seconds * (2 ** (attempt - 1)))
-        messages.append(ChatMessage(role="assistant", content=raw_text))
-        messages.append(build_schema_reflection_message(failure))
+        raise NotImplementedError
+
+    def _completion_limit(self) -> int | None:
+        return None
+
+    def _supports_reasoning(self) -> bool:
+        return bool(getattr(self._config, "supports_reasoning", False))
 
     def chat_structured[T: BaseModel](
         self,
@@ -266,107 +354,94 @@ class StructuredOutputMixin:
         *,
         user: str | None = None,
         max_retries: int = DEFAULT_STRUCTURED_OUTPUT_MAX_RETRIES,
-        backoff_seconds: float = DEFAULT_STRUCTURED_RETRY_BACKOFF_SECONDS,
         enable_thinking: bool = False,
         use_cache: bool = True,
         context_tag: str | None = None,
         timeout: float | None = None,
     ) -> T:
-        """Send chat request and guarantee validated structured Pydantic output with repair and retry.
-
-        The system message ends with the schema's JSON Schema, introduced by
-        `structured_output_schema.md`, for every provider. Inside `constrain_reply` the gateway
-        and ollama providers also get it as their request's constraint, and the openai and claude
-        providers get it where the pydantic-ai profile of their model supports JSON-schema output
-        (`ReplySchema`); copilot gets none. Only the first attempt reads and writes the response
-        cache, and only a reply that validates is written or served.
-        """
+        """Send chat request and guarantee validated structured Pydantic output via pydantic-ai."""
         if schema is None:
             raise StructuredOutputSchemaError("A schema model class must be provided.")
+        _guard_sync_event_loop()
 
-        token = _CURRENT_REQUEST_TIMEOUT.set(timeout) if timeout is not None else None
-        try:
-            return self._chat_structured_dispatch(
-                system,
-                prompt,
-                schema,
-                user=user,
-                max_retries=max_retries,
-                backoff_seconds=backoff_seconds,
-                enable_thinking=enable_thinking,
-                use_cache=use_cache,
-                context_tag=context_tag,
-            )
-        finally:
-            if token is not None:
-                _CURRENT_REQUEST_TIMEOUT.reset(token)
-
-    def _chat_structured_dispatch[T: BaseModel](
-        self,
-        system: str,
-        prompt: str | list[ChatMessage] | None,
-        schema: type[T],
-        *,
-        user: str | None,
-        max_retries: int,
-        backoff_seconds: float,
-        enable_thinking: bool,
-        use_cache: bool,
-        context_tag: str | None,
-    ) -> T:
+        from devops_cli.ai.client import network
 
         messages = _prepare_structured_messages(prompt, user)
+        styled_system = with_style_request(system)
         model_name = str(getattr(self._config, "model", "default"))
         provider_name = str(getattr(self._config, "provider", "unknown"))
         schema_name = getattr(schema, "__name__", str(schema))
-        json_schema = schema.model_json_schema()
-        structured_system = _with_reply_schema(system, json_schema)
-        max_attempts = max(1, max_retries + 1)
-        last_error: SchemaFailure = "Unknown schema error"
 
-        with (
-            trace_span(
-                "ai.client.chat_structured",
-                attributes={
-                    "gen_ai.provider.name": genai_provider_name(provider_name),
-                    "gen_ai.request.model": model_name,
-                    "schema.name": schema_name,
-                    "max_retries": max_retries,
-                },
-            ) as span_h,
-            constrain_reply(ReplySchema(schema_name, json_schema)),
-        ):
-            for attempt in range(1, max_attempts + 1):
-                attempt_cache = use_cache if attempt == 1 else False
-                model_inst, was_repaired, failure, raw_text = self._execute_structured_step(
-                    structured_system,
-                    messages,
-                    schema,
+        cache_opts = self._chat_cache_options(enable_thinking, CallSampling())
+        cache_obj = getattr(self, "_cache", None)
+        cache_key = (
+            cache_obj.generate_key(
+                provider=provider_name,
+                model=model_name,
+                system=styled_system,
+                messages_or_prompt=messages,
+                options=cache_opts,
+            )
+            if cache_obj is not None
+            else ""
+        )
+
+        with trace_span(
+            "ai.client.chat_structured",
+            attributes={
+                "gen_ai.provider.name": genai_provider_name(provider_name),
+                "gen_ai.request.model": model_name,
+                "schema.name": schema_name,
+                "max_retries": max_retries,
+            },
+        ) as span_h:
+            if use_cache and cache_obj is not None:
+                cached = cache_obj.get(cache_key)
+                if cached is not None and cached.content:
+                    try:
+                        parsed_hit = schema.model_validate_json(cached.content)
+                    except ValidationError, ValueError:
+                        parsed_hit = None
+                    if parsed_hit is not None:
+                        self._record_cache_hit()
+                        return parsed_hit
+
+            try:
+                parsed, raw_text, finish_reason = run_structured_output(
+                    self._structured_model(),
+                    config=self._config,
+                    system=system,
+                    messages=messages,
+                    schema=schema,
+                    max_retries=max_retries,
                     enable_thinking=enable_thinking,
-                    use_cache=attempt_cache,
-                    context_tag=context_tag,
+                    timeout=timeout,
+                    request_timeout_seconds=getattr(self, "_request_timeout_seconds", None),
+                    completion_limit=self._completion_limit(),
+                    is_reasoning=self._supports_reasoning(),
+                    capabilities=(network.model_call_slot_capability(),),
                 )
-                if model_inst is not None:
-                    emit(
-                        AI_STRUCTURED_ATTEMPTS_TOTAL,
-                        1.0,
-                        {"model": model_name, "outcome": "valid"},
-                    )
-                    span_h.set_attribute("structured.attempts", attempt)
-                    span_h.set_attribute("structured.was_repaired", was_repaired)
-                    return model_inst
+            except Exception as exc:
+                span_h.record_exception(exc)
+                raise
 
-                last_error = failure or "Failed to validate schema."
-                emit(
-                    AI_STRUCTURED_ATTEMPTS_TOTAL,
-                    1.0,
-                    {"model": model_name, "outcome": "invalid"},
+            if (
+                use_cache
+                and cache_obj is not None
+                and finish_reason not in CONST_UNCACHED_FINISH_REASONS
+                and raw_text.strip()
+            ):
+                try:
+                    schema.model_validate_json(raw_text)
+                    cached_content = raw_text
+                except ValidationError, ValueError:
+                    cached_content = parsed.model_dump_json()
+                self._cache_chat_entry(
+                    cache_key,
+                    styled_system,
+                    messages,
+                    LLMResponse(cached_content, finish_reason=finish_reason),
+                    context_tag,
                 )
-                if attempt < max_attempts:
-                    self._handle_structured_retry(
-                        messages, raw_text, last_error, attempt, backoff_seconds
-                    )
 
-            exc = _validation_failure(model_name, max_attempts, last_error)
-            span_h.record_exception(exc)
-            raise exc
+            return parsed

@@ -254,62 +254,20 @@ def limit_completion_tokens(limit: int) -> Generator[None]:
         completion_cap.reset(token)
 
 
-@dataclass(frozen=True)
-class ReplySchema:
-    """The JSON Schema a structured call's reply must validate against, and the schema's name.
+def model_call_slot_capability() -> Any:
+    """Return a pydantic-ai capability holding `model_call_slot()` around each model request."""
+    from pydantic_ai.capabilities import Hooks
 
-    A provider gets the schema as its native constraint only where the pydantic-ai profile of its
-    model supports JSON-schema output, in the form pydantic-ai's `NativeOutput` sends (#1419).
-    """
+    async def _hold_slot(
+        _ctx: Any,
+        *,
+        request_context: Any,
+        handler: Any,
+    ) -> Any:
+        with model_call_slot():
+            return await handler(request_context)
 
-    name: str
-    json_schema: dict[str, Any]
-
-    def openai_response_format(self, model: str) -> dict[str, Any] | None:
-        """The `response_format` for an OpenAI model, or None when its profile has no JSON-schema
-        output. The profile's transformer adapts the schema, and `strict` is true only when the
-        schema fits OpenAI's strict mode."""
-        from pydantic_ai.profiles.openai import openai_model_profile
-
-        profile = openai_model_profile(model)
-        transformer_class = profile.get("json_schema_transformer")
-        if not profile.get("supports_json_schema_output") or transformer_class is None:
-            return None
-        transformer = transformer_class(self.json_schema, strict=None)
-        json_schema: dict[str, Any] = {"name": self.name, "schema": transformer.walk()}
-        if profile.get("openai_supports_strict_tool_definition", True):
-            json_schema["strict"] = transformer.is_strict_compatible
-        return {"type": "json_schema", "json_schema": json_schema}
-
-    def anthropic_output_format(self, model: str) -> dict[str, Any] | None:
-        """The `output_config.format` for a Claude model, or None when its profile has no
-        JSON-schema output. The schema goes through the Anthropic transform, which keeps the
-        subset the API compiles and moves the other constraints into descriptions."""
-        from pydantic_ai.profiles.anthropic import anthropic_model_profile
-        from pydantic_ai.providers.anthropic import AnthropicJsonSchemaTransformer
-
-        profile = anthropic_model_profile(model)
-        if profile is None or not profile.get("supports_json_schema_output"):
-            return None
-        schema = AnthropicJsonSchemaTransformer(self.json_schema, strict=True).walk()
-        return {"type": "json_schema", "schema": schema}
-
-
-# The schema the replies of the calls made inside `constrain_reply` must match. It travels with
-# the context, like the reply cap, so a structured call can ask the provider to constrain its
-# decoding without every layer between it and the request payload taking a parameter.
-reply_schema: ContextVar[ReplySchema | None] = ContextVar("reply_schema", default=None)
-
-
-@contextmanager
-def constrain_reply(schema: ReplySchema) -> Generator[None]:
-    """Ask the provider to constrain the reply of every LLM call made inside the block to
-    ``schema``, where the provider takes such a parameter."""
-    token = reply_schema.set(schema)
-    try:
-        yield
-    finally:
-        reply_schema.reset(token)
+    return Hooks(model_request=_hold_slot)
 
 
 @contextmanager

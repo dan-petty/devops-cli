@@ -63,6 +63,7 @@ def test_metadata_task_model_override_used_by_analyze_and_agents(
         LLMClient, "chat", lambda *a, **kw: "# AGENTS.md\nArchitecture and standards."
     )
     monkeypatch.setattr(LLMClient, "chat_messages", lambda *a, **kw: None)
+    monkeypatch.setattr(LLMClient, "chat_structured", lambda *a, **kw: None)
     monkeypatch.setattr("devops_cli.commands.ai._try_retrieve_rag_context", lambda *a, **kw: None)
 
     # 1. devops analyze path --enhanced
@@ -110,6 +111,7 @@ def test_metadata_task_model_fallback_to_global_when_unset(
         LLMClient, "chat", lambda *a, **kw: "# AGENTS.md\nArchitecture and standards."
     )
     monkeypatch.setattr(LLMClient, "chat_messages", lambda *a, **kw: None)
+    monkeypatch.setattr(LLMClient, "chat_structured", lambda *a, **kw: None)
     monkeypatch.setattr("devops_cli.commands.ai._try_retrieve_rag_context", lambda *a, **kw: None)
 
     with patch("devops_cli.commands.analyze.find_repo_root", return_value=tmp_path):
@@ -159,6 +161,7 @@ def test_metadata_task_model_override_used_by_analyze_branch_and_pr(
 
     monkeypatch.setattr(LLMClient, "__init__", recording_init)
     monkeypatch.setattr(LLMClient, "chat_messages", lambda *a, **kw: None)
+    monkeypatch.setattr(LLMClient, "chat_structured", lambda *a, **kw: None)
 
     with (
         patch("devops_cli.commands.analyze.find_repo_root", return_value=tmp_path),

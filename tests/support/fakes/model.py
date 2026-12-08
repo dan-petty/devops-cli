@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 from pydantic_ai.messages import (
     FinishReason,
     ModelMessage,
@@ -35,8 +35,8 @@ from pydantic_ai.models.test import TestStreamedResponse
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RequestUsage
 
-from devops_cli.ai.client.models import LLMResponse, StructuredOutputValidationError
-from devops_cli.ai.client.structured import StructuredOutputMixin
+from devops_cli.ai.client.models import LLMResponse
+from devops_cli.config.defaults import DEFAULT_STRUCTURED_OUTPUT_MAX_RETRIES
 from devops_cli.config.settings import AIConfig
 
 
@@ -98,10 +98,17 @@ def _extract_prompt_and_system(
         if isinstance(msg, ModelRequest):
             for part in msg.parts:
                 _extract_part_content(part, prompts, systems)
+            instructions = getattr(msg, "instructions", None)
+            if isinstance(instructions, str) and instructions and instructions not in systems:
+                systems.append(instructions)
         else:
             _extract_role_content(msg, prompts, systems)
 
-    return "\n\n".join(filter(None, prompts)), "\n\n".join(filter(None, systems))
+    non_retry = [
+        item for item in prompts if not item.lstrip().startswith("Your previous response failed")
+    ]
+    selected_prompts = non_retry if non_retry else prompts
+    return "\n\n".join(filter(None, selected_prompts)), "\n\n".join(filter(None, systems))
 
 
 def _answer_part(answer: ModelAnswer, params: ModelRequestParameters | None) -> Any:
@@ -356,44 +363,36 @@ class ModelFake(Model):
     def chat_structured(
         self,
         system: str = "",
-        prompt: str = "",
+        prompt: str | list[Any] | None = None,
         schema: type[Any] | None = None,
-        **kwargs: Any,
+        *,
+        user: str | None = None,
+        max_retries: int = DEFAULT_STRUCTURED_OUTPUT_MAX_RETRIES,
+        enable_thinking: bool = False,
+        timeout: float | None = None,
+        **_kwargs: Any,
     ) -> Any:
-        """Duck structured client completion returning parsed model or schema instance."""
-        self._record_call(prompt=prompt, system_prompt=system, messages=(), stream=False)
-        answer = self._resolve_answer(prompt)
-        from devops_cli.roadmap.job_result import record_attempt_ai
+        """Execute structured completion through pydantic-ai output retries on this fake Model."""
+        from devops_cli.ai.client.structured import (
+            _prepare_structured_messages,
+            run_structured_output,
+        )
+        from devops_cli.exceptions.ai import StructuredOutputSchemaError
 
-        record_attempt_ai(answer.input_tokens + answer.output_tokens, 0.0)
-        if schema is not None:
-            if isinstance(answer, schema):
-                return answer
-            if isinstance(answer.content, schema):
-                return answer.content
-            if isinstance(answer.content, str):
-                import json
-
-                try:
-                    if hasattr(schema, "model_validate_json"):
-                        return schema.model_validate_json(answer.content)
-                    if hasattr(schema, "model_validate"):
-                        return schema.model_validate(json.loads(answer.content))
-                except ValidationError as exc:
-                    raise StructuredOutputValidationError(
-                        f"The reply does not fit {schema.__name__}: {str(exc)[:300]}",
-                        violations=exc.error_count(),
-                        error_types=tuple(sorted({e["type"] for e in exc.errors()})),
-                    ) from exc
-                except Exception:  # noqa: BLE001, S110
-                    pass
-        return answer.content
-
-    def checking_replies(self) -> ModelFakeReplies:
-        """A client over this fake whose `chat_structured` runs the real check of a reply: it
-        validates each reply, sends the violations back, and stops at the retry limit. The fake
-        still answers and records every request, so `sent` holds the corrections too."""
-        return ModelFakeReplies(self)
+        if schema is None:
+            raise StructuredOutputSchemaError("A schema model class must be provided.")
+        messages = _prepare_structured_messages(prompt, user)
+        parsed, _, _ = run_structured_output(
+            self,
+            config=AIConfig(provider="ollama", model=self.model_name),
+            system=system,
+            messages=messages,
+            schema=schema,
+            max_retries=max_retries,
+            enable_thinking=enable_thinking,
+            timeout=timeout,
+        )
+        return parsed
 
     def embed(self, texts: str | Sequence[str], dimension: int = 128) -> list[list[float]]:
         """Return deterministic unit embeddings for the given text or sequence of texts."""
@@ -635,27 +634,6 @@ class ModelFake(Model):
         if isinstance(pattern, re.Pattern):
             return lambda text: bool(pattern.search(text))
         return lambda text: pattern in text
-
-
-class ModelFakeReplies(StructuredOutputMixin):
-    """The real structured-reply retry of `chat_structured` over a `ModelFake`.
-
-    Only the model edge is faked. Validation, reflection and the retry limit run for real.
-    The retry waits no time, as `backoff_seconds` is zero unless a caller sets it.
-    """
-
-    def __init__(self, fake: ModelFake) -> None:
-        self._fake = fake
-        self._config = AIConfig(provider="ollama", model=fake.model_name)
-
-    def chat_messages(self, system: str, messages: list[Any], **options: Any) -> LLMResponse:
-        """Answer from the fake, which records the request."""
-        return self._fake.chat_messages(system, messages, **options)
-
-    def chat_structured(self, system: str, *args: Any, **options: Any) -> Any:
-        """The real `chat_structured`, with no wait between two tries."""
-        options.setdefault("backoff_seconds", 0.0)
-        return super().chat_structured(system, *args, **options)
 
 
 @pytest.fixture

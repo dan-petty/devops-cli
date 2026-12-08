@@ -178,7 +178,12 @@ def _jev_decision_model(name: str, provider_factory: Any) -> Any:
     )
 
 
-def _resolve_remote_inferred_model(model_str: str, active_settings: Settings) -> Any:
+def _resolve_remote_inferred_model(
+    model_str: str,
+    active_settings: Settings,
+    *,
+    api_key: str | None = None,
+) -> Any:
     """Infer a remote model that is sent to the endpoint its settings name.
 
     The provider's client dials at the configured level, and the connect checks each address:
@@ -192,7 +197,11 @@ def _resolve_remote_inferred_model(model_str: str, active_settings: Settings) ->
     from devops_cli.ai.providers import create_pydantic_ai_provider
 
     name, base_url = _resolve_remote_provider_endpoint(model_str, active_settings)
-    api_key = get_ai_api_key(active_settings)
+    resolved_api_key = (
+        (api_key or ("api-key-not-set" if base_url else None))
+        if api_key is not None
+        else get_ai_api_key(active_settings)
+    )
     allow_private = active_settings.ai.allow_private_network
     to_gateway = bool(
         active_settings.ai.provider == CONST_AI_GATEWAY_PROVIDER or _gateway_prefix(model_str)
@@ -202,7 +211,7 @@ def _resolve_remote_inferred_model(model_str: str, active_settings: Settings) ->
         return create_pydantic_ai_provider(
             prov_name,
             base_url=base_url,
-            api_key=api_key,
+            api_key=resolved_api_key,
             allow_private_network=allow_private,
             gateway_caller=to_gateway,
         )
@@ -213,6 +222,22 @@ def _resolve_remote_inferred_model(model_str: str, active_settings: Settings) ->
         elif to_gateway and _is_claude_group_name(name):
             model_obj = _claude_group_model(
                 name, _provider_factory, active_settings.ai.reasoning_effort
+            )
+        elif active_settings.ai.provider in ("copilot", "github_copilot"):
+            from pydantic_ai.models.openai import OpenAIChatModel
+            from pydantic_ai.profiles import ModelProfile
+            from pydantic_ai.profiles.openai import openai_model_profile
+
+            target_name = name.partition(":")[2] if ":" in name else name
+            copilot_profile = cast(
+                "ModelProfile",
+                dict(openai_model_profile(target_name))
+                | {"supports_json_schema_output": False, "supports_json_object_output": False},
+            )
+            model_obj = OpenAIChatModel(
+                target_name,
+                provider=_provider_factory("openai"),
+                profile=copilot_profile,
             )
         else:
             model_obj = infer_model(name, provider_factory=_provider_factory)
@@ -274,7 +299,12 @@ def _gateway_call_model(model_obj: Any, ai_cfg: AIConfig) -> Any:
     )
 
 
-def _resolve_string_model(model_str: str, active_settings: Settings) -> Any:
+def _resolve_string_model(
+    model_str: str,
+    active_settings: Settings,
+    *,
+    api_key: str | None = None,
+) -> Any:
     """Resolve a model name: a gateway-prefixed one at its gateway under any provider, an
     `ollama:` one or any other under provider `ollama` on Ollama, the rest remotely."""
     if (
@@ -283,7 +313,7 @@ def _resolve_string_model(model_str: str, active_settings: Settings) -> Any:
         and (model_str.startswith("ollama:") or active_settings.ai.provider == "ollama")
     ):
         return _resolve_ollama_model(model_str, active_settings)
-    return _resolve_remote_inferred_model(model_str, active_settings)
+    return _resolve_remote_inferred_model(model_str, active_settings, api_key=api_key)
 
 
 def _wrap_model_concurrency(model_obj: Any, model_concurrency: AnyConcurrencyLimit) -> Any:
@@ -295,6 +325,8 @@ def resolve_pydantic_ai_model(
     model: str | Any | None = None,
     settings: Settings | None = None,
     model_concurrency: AnyConcurrencyLimit = None,
+    *,
+    api_key: str | None = None,
 ) -> Any:
     """Resolve and configure native PydanticAI Model instance.
 
@@ -335,7 +367,7 @@ def resolve_pydantic_ai_model(
             settings=active_settings,
             model_concurrency=model_concurrency,
         )
-    resolved = _resolve_string_model(cleaned, active_settings)
+    resolved = _resolve_string_model(cleaned, active_settings, api_key=api_key)
     return _wrap_model_concurrency(resolved, model_concurrency)
 
 
