@@ -128,6 +128,13 @@ Refine SHALL write one warning for an item whose model call failed. It SHALL nam
 - **WHEN** the model call fails for an item and the round ends
 - **THEN** the error of the round names the item with the class of the error and the count of schema violations, as before
 
+### Requirement: The warning of a reply that failed the schema names its first violations
+When the reply of a refine model call failed the schema, the warning SHALL give the path, the type and the message of at most `CONST_ROADMAP_STAGE_VIOLATIONS_SHOWN` violations. It SHALL hold no text of the reply.
+
+#### Scenario: A reply that fails the schema names its first violations
+- **WHEN** the reply for an item holds the key `leaked_model_key`, which the schema forbids
+- **THEN** the warning holds `First violations:` and `leaked_model_key (extra_forbidden)`, and no text of the reply
+
 ### Requirement: The warning of a stopped investigation names the repository and the message
 Refine SHALL write one warning for an item whose investigation stopped with no proposal. It SHALL name the repository and the item number, the class of the pydantic-ai error, and the fixed description in the first line of its `message`, masked and cut to `CONST_ROADMAP_RUN_ERROR_CHARS` characters. It SHALL NOT hold the `body` of the error, a later line of the message, data of the model's reply, or a control character.
 
