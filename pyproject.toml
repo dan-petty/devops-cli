@@ -135,7 +135,7 @@ dev = [
     "bandit==1.9.4",
     "zizmor==1.33.1",
     "pre-commit==4.7.0",
-    "hypothesis==6.170.33",
+    "hypothesis==6.170.34",
     "h11==0.16.0",
     "deptry==0.25.1",
     "mutmut==3.10.0",
@@ -169,7 +169,7 @@ coverage = [
 # The docs site builder (#5152). Zensical is a beta from 0.1.0, so the pin is exact.
 docs = [
     "axe-playwright-python==0.1.10",
-    "zensical==0.1.5",
+    "zensical==0.1.6",
 ]
 
 # The one form of a commit message and of a pull request title: Conventional Commits with the
