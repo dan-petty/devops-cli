@@ -256,7 +256,7 @@ def render_active_devops_sandbox_configmap(
 ) -> str:
     """ConfigMap devops-cli-config-sandbox rendered from the active config and the template.
 
-    The planner run Job mounts this copy of the config with no credential (ADR 0018 control 2), so
+    The planner run Job mounts this copy of the config with no credential (ADR 0061), so
     the render drops each key that names a credential at any depth, and keeps a number or a
     boolean under such a name, such as `token_budget`. The name and the one data key
     `devops-cli.yaml` stay those that the Job mounts (#4147).

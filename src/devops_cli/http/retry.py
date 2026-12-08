@@ -19,6 +19,7 @@ imports `pydantic_ai`, 0.55 s and 850 modules, and closes the reply of a failed 
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Final, cast
@@ -70,6 +71,7 @@ _RETRY_ERRORS: Final = (
 _ATTEMPTS_EXTENSION: Final = "devops_cli.attempts"
 _JSON_MEDIA_TYPE: Final = "application/json"
 _TEXT_MEDIA_TYPE: Final = "text/plain"
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,11 +102,9 @@ SERVICE_READ_RETRY: Final = ReadRetryPolicy()
 @dataclass(frozen=True, slots=True)
 class ConnectRetryPolicy:
     """Send a request again only when it did not reach the server: its connect failed, or the
-    pool had no free connection. `attempts` counts the first send. The waits are those of the
-    integer form of `retries`. A client whose server retries every other failure itself, as the
-    LLM gateway does, uses it (#5965)."""
+    pool had no free connection. The waits are those of the integer form of `retries`. A client
+    whose server retries every other failure itself, as the LLM gateway does, uses it (#5965)."""
 
-    attempts: int
     connect_attempts: int = 10
     jitter: float = 1.0
 
@@ -158,7 +158,7 @@ class ReadRetryTransport(httpx2.BaseTransport):
             wait=self._wait,
             retry=retry_if_exception_type(_RETRY_ERRORS)
             | retry_if_result(self._is_transient_reply),
-            before_sleep=_close_reply,
+            before_sleep=_before_sleep,
             retry_error_callback=_last_outcome,
             sleep=clock.sleep,
         )
@@ -177,6 +177,23 @@ def _close_reply(state: RetryCallState) -> None:
     """Close the reply that the loop sends again, so its connection goes back to the pool."""
     if state.outcome is not None and not state.outcome.failed:
         state.outcome.result().close()
+
+
+def _before_sleep(state: RetryCallState) -> None:
+    """Close any retried reply and log the retry attempt at INFO."""
+    _close_reply(state)
+    if state.outcome is not None:
+        cause = (
+            type(state.outcome.exception()).__name__
+            if state.outcome.failed
+            else f"HTTP {state.outcome.result().status_code}"
+        )
+        logger.info(
+            "Retrying transient HTTP failure (%s, attempt %d). Waiting %.2fs...",
+            cause,
+            state.attempt_number,
+            state.upcoming_sleep,
+        )
 
 
 def _last_outcome(state: RetryCallState) -> httpx2.Response:

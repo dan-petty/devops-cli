@@ -154,7 +154,7 @@ from urllib.parse import urlsplit
 
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 
 from devops_cli.ai.ast.engine import EXT_TO_LANG
@@ -215,6 +215,11 @@ from devops_cli.config.defaults import DEFAULT_ROADMAP_REFINE_LIMIT
 from devops_cli.config.settings import load_settings
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import get_repo_origin_name
+from devops_cli.docs.path_collector import (
+    missing_paths_in_entries,
+    missing_paths_in_text,
+    tracked_tree_from_files,
+)
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions.base import DevOpsCLIError
 from devops_cli.exceptions.git import (
@@ -336,7 +341,6 @@ from devops_cli.roadmap.stores.store import (
 )
 from devops_cli.roadmap.trust import (
     is_approved,
-    is_bot_filed,
     is_person_comment,
     is_trusted,
     trusted_replies,
@@ -344,6 +348,7 @@ from devops_cli.roadmap.trust import (
 from devops_cli.telemetry.instruments import ROADMAP_REFINE_COMMENTS_CAPPED_TOTAL, emit
 
 if TYPE_CHECKING:
+    from devops_cli.roadmap.dependencies import BlockerReads
     from devops_cli.roadmap.stage.stage import StageClient
     from devops_cli.security.code_scanning import CodeScanningAlert
 
@@ -450,6 +455,7 @@ class RefinementProposal(BaseModel):
     # `none` is a value of the text that CONST_ROADMAP_REFINE_NO_BLOCK_TEXTS holds, so it is no
     # placeholder.
     suspected_block: str | None = None
+    wait_until: AwareDatetime | None = None
     dependencies: list[int] = Field(default_factory=list)
     block_paths: list[str] = Field(default_factory=list)
     deferred: list[DeferredPart] = Field(default_factory=list, max_length=_MAX_DEFERRED_PARTS)
@@ -531,6 +537,7 @@ class NextStep(StrEnum):
     AGENT = "agent"
     SPLIT = "split"
     BLOCKED = "blocked"
+    DATE = "date"
     ALTERNATIVES = "alternatives"
     EDIT = "edit"
     RETRY = "retry"
@@ -556,6 +563,7 @@ class JobCheck(StrEnum):
     UNANSWERED_QUESTION = "unanswered_question"
     INVESTIGATION_STOPPED = "investigation_stopped"
     JUDGE_REFUSED = "judge_refused"
+    UNKNOWN_PATH = "unknown_path"
 
 
 @dataclass(frozen=True)
@@ -620,7 +628,7 @@ class RefinedItem:
     section_hash: str | None
     next_step: NextStep
     step_details: tuple[str, ...] = ()
-    blocked_by: tuple[int, ...] = ()
+    blocked_by: tuple[BlockerRef, ...] = ()
     block_paths: tuple[str, ...] = ()
     alternatives_asked: str | None = None
     read_body_hash: str = ""
@@ -643,6 +651,7 @@ class RefinedItem:
     stop_reason: str | None = None
     resolve_answers_hash: str | None = None
     release_tag: str | None = None
+    wait_until: AwareDatetime | None = None
 
 
 @dataclass(frozen=True)
@@ -1536,7 +1545,62 @@ def body_questions(body: str) -> list[str]:
     return [question for question in asked if question]
 
 
-def body_dependencies(body: str) -> list[int]:
+BlockerRef = int | str
+"""A blocker: the number of an issue of this repository, or the text `owner/name#<n>` of an issue
+of another `service.repos` repository (#6519)."""
+
+
+def ref_text(ref: BlockerRef) -> str:
+    """`#12` for a number, and the text itself for a reference of another repository."""
+    return f"#{ref}" if isinstance(ref, int) else ref
+
+
+def refs_text(refs: Iterable[BlockerRef]) -> str:
+    """The references in the form of a message: `#2, dan-petty/infra#7`."""
+    return ", ".join(ref_text(ref) for ref in refs)
+
+
+def _blocker_reads(service_repos: Collection[str] | None = None) -> BlockerReads:
+    """One cache of the state of each blocker of another `service.repos` repository, for one
+    selection (#6519)."""
+    # `dependencies` imports this module, so the import of its cache comes in here.
+    from devops_cli.roadmap.dependencies import BlockerReads
+
+    return BlockerReads(service_repos)
+
+
+def own_blockers(refs: Iterable[BlockerRef]) -> tuple[int, ...]:
+    """The numbers of this repository among `refs`, in order (#6519). A board or a graph of this
+    repository holds no node for an issue of another one."""
+    return tuple(ref for ref in refs if isinstance(ref, int))
+
+
+def _managed(
+    refs: Iterable[BlockerRef], service_repos: Collection[str] | None = None
+) -> list[BlockerRef]:
+    """`refs` with each reference of another repository kept only when `service_repos` names its
+    repository, in the spelling that `service_repos` gives (#6519). A number of this repository
+    stays a number, and a repository outside `service.repos` names no blocker. The settings are
+    read only for a reference of another repository, so a body of this repository costs none."""
+    found = list(refs)
+    if not any(isinstance(ref, str) for ref in found):
+        return found
+    allowed = _allowed_wait_repos(service_repos)
+    kept: list[BlockerRef] = []
+    for ref in found:
+        if isinstance(ref, int):
+            kept.append(ref)
+            continue
+        repo, _, number = ref.rpartition("#")
+        canonical = allowed.get(repo.casefold())
+        if canonical is not None:
+            kept.append(f"{canonical}#{number}")
+    return kept
+
+
+def body_dependencies(
+    body: str, *, service_repos: Collection[str] | None = None
+) -> list[BlockerRef]:
     """The issues the body names as a blocker under a "Dependencies" heading, in order (#2654).
 
     The section is the one refine writes (`render_proposal_section`) or a person writes: the
@@ -1546,16 +1610,21 @@ def body_dependencies(body: str) -> list[int]:
     blockers (`_block_blockers`); the body is parsed as CommonMark, so a heading in a code block is
     not a heading. A block that a person leaves open above a job block is closed first
     (`close_blocks_before_markers`), so the parse finds the job blocks that each reader finds
-    (#6736).
+    (#6736). A bare `#N` is the number of an issue of this repository, and a qualified
+    `owner/name#N` is the text of an issue of another repository, kept only when `service_repos`
+    names its repository (#6519).
     """
     closed = close_blocks_before_markers(body)
     section = _section_tokens(commonmark_parser().parse(closed), _DEPENDENCIES_TITLE_RE)
-    return [
-        number
-        for token in section
-        if token.type == "inline"
-        for number in _block_blockers(token.content)
-    ]
+    return _managed(
+        (
+            ref
+            for token in section
+            if token.type == "inline"
+            for ref in _block_blockers(token.content)
+        ),
+        service_repos,
+    )
 
 
 # The first words of a block that says that the item waits for no issue, such as `None.` (#6451).
@@ -1583,7 +1652,7 @@ _SENTENCE_ENDS: Final[tuple[str, ...]] = (".", ";", "!", "?")
 _CLOSING_MARKS: Final[str] = ")]\"'*_`"
 
 
-def _block_blockers(text: str) -> list[int]:
+def _block_blockers(text: str) -> list[BlockerRef]:
     """The issues that one block of a Dependencies section names as blockers, in order (#6451).
 
     Each issue reference names a blocker, also in prose such as `#5421 (merged first).` or
@@ -1592,6 +1661,8 @@ def _block_blockers(text: str) -> list[int]:
     that merges in either order, its sentence names a reverse link or a parent
     (`_NOT_A_BLOCKER_RE`), a link word such as `Part of`, `Child`, `Related` or `Source` comes
     before it in its sentence (`_sentence_blockers`), or it is in parentheses with other words.
+    A qualified `owner/name#N` reference keeps the text that the block gives, and the caller
+    resolves the repository that it names (#6519).
     """
     words = text.split()
     if not words or _bare_word(words[0]) in _NO_BLOCKER_WORDS:
@@ -1599,10 +1670,10 @@ def _block_blockers(text: str) -> list[int]:
     if any(phrase in " ".join(words).casefold() for phrase in _ORDER_FREE):
         return []
     return [
-        number
+        ref
         for sentence in _sentences(text)
         if not _NOT_A_BLOCKER_RE.search(" ".join(sentence).casefold())
-        for number in _sentence_blockers(_units(sentence))
+        for ref in _sentence_blockers(_units(sentence))
     ]
 
 
@@ -1647,22 +1718,23 @@ def _units(words: Sequence[str]) -> list[tuple[str, ...]]:
     return units
 
 
-def _sentence_blockers(units: Sequence[tuple[str, ...]]) -> list[int]:
+def _sentence_blockers(units: Sequence[tuple[str, ...]]) -> list[BlockerRef]:
     """The issues that one sentence names as blockers, in order (#6451).
 
     The references that follow a link word, up to the first other word after them, name a link:
     `Merge first: #4835, child 8 of #4833` names #4835 and not its parent #4833. A group in
     parentheses names a blocker only when it holds issue references only, such as `(#123)`; a
-    note such as `(hold: ... of #6519)` names none.
+    note such as `(hold: ... of #6519)` names none. A qualified `owner/name#N` reference keeps the
+    text that the sentence gives (#6519).
     """
-    found: list[int] = []
+    found: list[BlockerRef] = []
     linked = named = False
     for index, unit in enumerate(units):
         if "(" in unit[0]:
             inner = [word.strip(_REFERENCE_PUNCTUATION) for word in unit]
             inner = [word for word in inner if word.casefold() not in _JOIN_WORDS]
             if not linked and inner and all(_is_reference(word) for word in inner):
-                found.extend(int(word[1:]) for word in inner)
+                found.extend(_ref_of(word) for word in inner)
             continue
         word = unit[0].strip(_REFERENCE_PUNCTUATION)
         bare = _bare_word(word)
@@ -1672,21 +1744,37 @@ def _sentence_blockers(units: Sequence[tuple[str, ...]]) -> list[int]:
         elif _is_reference(word):
             named = linked
             if not linked:
-                found.append(int(word[1:]))
+                found.append(_ref_of(word))
         elif linked and named and bare not in _JOIN_WORDS:
             linked = False
     return found
 
 
+# A qualified issue reference of another repository, such as `dan-petty/infra#7` (#6519).
+_QUALIFIED_REFERENCE_RE: Final[re.Pattern[str]] = re.compile(
+    r"^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([1-9]\d*)$"
+)
+
+
 def _is_reference(word: str) -> bool:
-    """Whether a word stripped of the punctuation of a list is `#` and digits, such as `#12`."""
-    return word.startswith("#") and word[1:].isdigit()
+    """Whether a word stripped of the punctuation of a list names an issue: `#` and digits, such
+    as `#12`, or a qualified `owner/name#12` of another repository (#6519)."""
+    return (word.startswith("#") and word[1:].isdigit()) or bool(
+        _QUALIFIED_REFERENCE_RE.match(word)
+    )
+
+
+def _ref_of(word: str) -> BlockerRef:
+    """The blocker that a reference word names: its number for `#12`, and the text itself for
+    `owner/name#12`, whose repository the caller resolves (#6519)."""
+    return int(word[1:]) if word.startswith("#") else word
 
 
 def _issues(token: Token) -> list[int]:
-    """The issues that an inline token names as `#` and digits, with list punctuation around."""
+    """The issues of this repository that an inline token names as `#` and digits, with list
+    punctuation around. A qualified `owner/name#N` names an issue of another repository (#6519)."""
     words = (word.strip(_REFERENCE_PUNCTUATION) for word in token.content.split())
-    return [int(word[1:]) for word in words if _is_reference(word)]
+    return [int(word[1:]) for word in words if word.startswith("#") and word[1:].isdigit()]
 
 
 @dataclass(frozen=True)
@@ -1788,24 +1876,31 @@ def _edges_of(
 ) -> tuple[int, ...]:
     """The open blockers of `item` among the issues that its job record, its Dependencies section
     and its quoted titles name, in order, by the rule that the jobs share (#6450). Only the open
-    items of `open_items` count."""
+    items of `open_items` count, and a blocker of another repository gives no edge, because the
+    graph holds no node of another repository (#6519)."""
     named = (
-        *recorded_blockers(item),
-        *body_dependencies(item.body),
+        *recorded_blockers(item, service_repos=()),
+        *body_dependencies(item.body, service_repos=()),
         *title_dependencies(item.body, items).numbers,
     )
-    return _blockers(item, named, open_items.get, tree)
+    return own_blockers(_blockers(item, own_blockers(named), open_items.get, tree))
 
 
 def _blockers(
-    item: Item, numbers: Iterable[int], found: Callable[[int], Item | None], tree: ItemTree
-) -> tuple[int, ...]:
+    item: Item,
+    numbers: Iterable[BlockerRef],
+    found: Callable[[int], Item | None],
+    tree: ItemTree,
+    *,
+    reads: BlockerReads | None = None,
+) -> tuple[BlockerRef, ...]:
     """The open blockers of `item` among `numbers`, by the one rule of refine, stage and implement
-    (`dependencies.open_blockers`, #6450)."""
+    (`dependencies.open_blockers`, #6450). `reads` gives the state of a blocker of another
+    `service.repos` repository, and without it such a blocker holds nothing back (#6519)."""
     # The shared rule reads `body_dependencies` and `DependencyGraph` of this module.
     from devops_cli.roadmap.dependencies import open_blockers
 
-    return open_blockers(item, numbers, found, tree)
+    return open_blockers(item, numbers, found, tree, reads=reads)
 
 
 def _path_back(edges: Mapping[int, Sequence[int]], start: int) -> tuple[int, ...] | None:
@@ -2261,41 +2356,83 @@ def _complete(criterion: AcceptanceCriterion) -> bool:
     return all(part.strip() for part in criterion.model_dump().values())
 
 
+def _unknown_path_errors(
+    proposal: RefinementProposal,
+    tracked_paths: Collection[str],
+    *,
+    raw_block_paths: Sequence[str] | None = None,
+) -> list[str]:
+    """Paths in criterion WHEN/THEN or `block_paths` absent from `tracked_paths` (#8934)."""
+    tree = tracked_tree_from_files(tracked_paths)
+    errors: list[str] = []
+    for index, criterion in enumerate(proposal.acceptance_criteria):
+        for part in ("when", "then"):
+            missing = missing_paths_in_text(tree, str(getattr(criterion, part)))
+            if missing:
+                errors.append(
+                    f"{JobCheck.ACCEPTANCE_CRITERIA.value}[{index}].{part}: {', '.join(missing)}"
+                )
+    bp_entries = proposal.block_paths if raw_block_paths is None else raw_block_paths
+    missing_bp = missing_paths_in_entries(tree, bp_entries)
+    if missing_bp:
+        errors.append(f"block_paths: {', '.join(missing_bp)}")
+    return errors
+
+
+def _cannot_build_path_failure(
+    cannot_build: CannotBuild, tracked_paths: Collection[str]
+) -> JobFailure | None:
+    """Fail with `unknown_path` if `cannot_build.evidence` names a path absent from `tracked_paths`."""
+    missing = missing_paths_in_text(tracked_tree_from_files(tracked_paths), cannot_build.evidence)
+    if not missing:
+        return None
+    detail = f"evidence: {', '.join(missing)}"
+    return JobFailure(
+        (JobCheck.UNKNOWN_PATH,),
+        MESSAGES.roadmap.refine_failure_unknown_path.format(parts=detail),
+    )
+
+
 def form_check_details(
-    proposal: RefinementProposal, *, allow_empty_criteria: bool = False
+    proposal: RefinementProposal,
+    *,
+    allow_empty_criteria: bool = False,
+    tracked_paths: Collection[str] | None = None,
+    raw_block_paths: Sequence[str] | None = None,
 ) -> tuple[str, ...]:
     """The parts of `proposal` that fail a form check (`form_checks`), named for the model and a
-    person (#6327): the field of the proposal that holds no text, `acceptance_criteria` when a
-    proposal that fits one pull request holds no criterion, or the index and the part of each
-    criterion whose requirement block holds an empty part, such as `acceptance_criteria[0].then`.
-    """
+    person (#6327, #8934)."""
     details: list[str] = []
     if not proposal.problem_statement.strip():
         details.append(JobCheck.PROBLEM_STATEMENT.value)
     if not proposal.existing_tool.strip():
         details.append(JobCheck.EXISTING_TOOL.value)
-    if not proposal.fits_one_pr:
-        return tuple(details)
-    if not proposal.acceptance_criteria:
-        if not allow_empty_criteria:
-            details.append(JobCheck.ACCEPTANCE_CRITERIA.value)
-        return tuple(details)
-    for index, criterion in enumerate(proposal.acceptance_criteria):
+    if proposal.fits_one_pr:
+        if not proposal.acceptance_criteria:
+            if not allow_empty_criteria:
+                details.append(JobCheck.ACCEPTANCE_CRITERIA.value)
+        else:
+            for index, criterion in enumerate(proposal.acceptance_criteria):
+                details.extend(
+                    f"{JobCheck.ACCEPTANCE_CRITERIA.value}[{index}].{part}"
+                    for part, text in criterion.model_dump().items()
+                    if not str(text).strip()
+                )
+    if tracked_paths is not None:
         details.extend(
-            f"{JobCheck.ACCEPTANCE_CRITERIA.value}[{index}].{part}"
-            for part, text in criterion.model_dump().items()
-            if not str(text).strip()
+            _unknown_path_errors(proposal, tracked_paths, raw_block_paths=raw_block_paths)
         )
     return tuple(details)
 
 
 def form_checks(
-    proposal: RefinementProposal, *, allow_empty_criteria: bool = False
+    proposal: RefinementProposal,
+    *,
+    allow_empty_criteria: bool = False,
+    tracked_paths: Collection[str] | None = None,
+    raw_block_paths: Sequence[str] | None = None,
 ) -> list[JobCheck]:
-    """The form checks that `proposal` fails (#3632): a problem statement, an answer to the
-    existing-tool question (#1849), and, for a proposal that fits one pull request, 1+ criterion
-    with every part of its requirement block. A proposal that needs a split has no criterion to
-    check: an agent splits it."""
+    """The form checks that `proposal` fails (#3632, #8934)."""
     failed: list[JobCheck] = []
     if not proposal.problem_statement.strip():
         failed.append(JobCheck.PROBLEM_STATEMENT)
@@ -2307,25 +2444,33 @@ def form_checks(
             failed.append(JobCheck.ACCEPTANCE_CRITERIA)
         elif criteria and not all(_complete(c) for c in criteria):
             failed.append(JobCheck.ACCEPTANCE_CRITERIA)
+    if tracked_paths is not None and _unknown_path_errors(
+        proposal, tracked_paths, raw_block_paths=raw_block_paths
+    ):
+        failed.append(JobCheck.UNKNOWN_PATH)
     return failed
 
 
 def check_ready(
     proposal: RefinementProposal,
     open_questions: Sequence[str],
-    blockers: Sequence[int],
+    blockers: Sequence[BlockerRef],
     *,
     cycle: Sequence[int] | None,
+    now: datetime | None = None,
 ) -> bool:
     """Deterministic check: no failed form check (`form_checks`), no open questions, fits one PR,
-    no open dependency (`blockers`, #3500), no dependency cycle (`cycle`, #6449) and no suspected
-    block.
+    no open dependency (`blockers`, #3500), no dependency cycle (`cycle`, #6449), no active
+    `wait_until` deadline (#8936), and no suspected block.
     """
     if cycle is not None:
         return False
     if form_checks(proposal) or open_questions:
         return False
     if not proposal.fits_one_pr or blockers:
+        return False
+    at = (now or datetime.now(UTC)).astimezone(UTC)
+    if proposal.wait_until is not None and proposal.wait_until.astimezone(UTC) > at:
         return False
     return _suspected_block(proposal) is None
 
@@ -2337,36 +2482,47 @@ def alternatives_gate(check: RecordedCheck | None, *, on: bool) -> bool:
 
 
 def _open_dependencies(
-    open_numbers: Collection[int], proposal: RefinementProposal, item: Item, tree: ItemTree
-) -> tuple[int, ...]:
+    open_numbers: Collection[int],
+    proposal: RefinementProposal,
+    item: Item,
+    tree: ItemTree,
+    *,
+    repository_dependencies: Sequence[BlockerRef] = (),
+    reads: BlockerReads | None = None,
+) -> tuple[BlockerRef, ...]:
     """The open blockers among the dependencies that the validated proposal of `item` names, in
     its order. A closed issue holds nothing back (#3500), the parent tracker of the item is no
     blocker, and another tracker gives its open sub-issues (#6450). `tree` holds the sub-issue
-    links of all Items."""
+    links of all Items. `repository_dependencies` are the references of another `service.repos`
+    repository that the body names, which hold the item back while `reads` finds them open
+    (#6519)."""
     return _blockers(
         item,
-        proposal.dependencies,
+        (*proposal.dependencies, *repository_dependencies),
         lambda n: tree.item(n) if n in open_numbers else None,
         tree,
+        reads=reads,
     )
 
 
 def next_step_of(
     proposal: RefinementProposal,
     open_questions: Sequence[str],
-    blockers: tuple[int, ...],
+    blockers: tuple[BlockerRef, ...],
     *,
     is_ready: bool,
     waiting_for_alternatives: bool = False,
     cycle: Sequence[int] | None = None,
-) -> tuple[NextStep, tuple[str, ...], tuple[int, ...]]:
+    now: datetime | None = None,
+) -> tuple[NextStep, tuple[str, ...], tuple[BlockerRef, ...]]:
     """The next step a validated proposal gives its item, with its details and the open items
     that block it, which are `blockers` (#1758): an item that a dependency leads back to waits for
     an agent to remove one edge of the cycle (`cycle`, #6449), else an item whose proposal is
     ready waits on the alternatives check when it holds no verdict (#2951), else the open
-    questions go to a person first, then the split, then the open dependencies, then a suspected
-    block, and last a proposal that fails a form check, which is a job failure that a later round
-    tries again (#3632)."""
+    questions go to a person first, then the split, then the open dependencies, then an active
+    `wait_until` date wait (#8936), then a suspected block, and last a proposal that fails a form
+    check, which is a job failure that a later round tries again (#3632). A blocker of another
+    repository names its issue as `owner/name#<n>` (#6519)."""
     if cycle is not None:
         return (
             NextStep.PERSON,
@@ -2382,7 +2538,10 @@ def next_step_of(
     if not proposal.fits_one_pr:
         return NextStep.SPLIT, tuple(proposal.split_offs), ()
     if blockers:
-        return NextStep.BLOCKED, tuple(f"#{dep}" for dep in blockers), blockers
+        return NextStep.BLOCKED, tuple(ref_text(dep) for dep in blockers), blockers
+    at = (now or datetime.now(UTC)).astimezone(UTC)
+    if proposal.wait_until is not None and proposal.wait_until.astimezone(UTC) > at:
+        return NextStep.DATE, (proposal.wait_until.astimezone(UTC).isoformat(),), ()
     block = _suspected_block(proposal)
     if block is None:
         return NextStep.RETRY, (), ()
@@ -2589,6 +2748,8 @@ def section_parts(
             parts = (_PART_FIT,)
         case NextStep.BLOCKED:
             parts = (_PART_DEPENDENCIES,)
+        case NextStep.DATE:
+            parts = (_PART_SUSPECTED_BLOCK,)
         case NextStep.READY:
             return (_PART_MOVED,) if moved else ()
         case _:
@@ -2644,9 +2805,14 @@ def step_comment(
         if holder is None:
             return question.render(asked=_frame_place(parts))
         return question.link_comment(frame_item=holder.number, frame_url=holder.url)
+    step_text = texts.refine_event_steps[step.value]
+    if step is NextStep.DATE and details:
+        step_text = step_text.format(until=details[0])
+    elif step is NextStep.EDIT and details:
+        step_text = f"{step_text} {details[0]}"
     return texts.refine_event_comment.format(
         marker=CONST_ROADMAP_REFINE_COMMENT_MARKER,
-        step=texts.refine_event_steps[step.value],
+        step=step_text,
         place=_section_place(parts),
     )
 
@@ -2966,6 +3132,7 @@ def render_proposal_section(
     deferred: Sequence[_DeferredRef | int] = (),
     cycle: Sequence[int] | None = None,
     owner_decisions: Sequence[tuple[str, str]] = (),
+    repository_dependencies: Sequence[BlockerRef] = (),
 ) -> str:
     """Builds the sanitized plain text markdown section between markers.
 
@@ -2975,9 +3142,11 @@ def render_proposal_section(
     after the design, the open questions, Fit, the suspected block and the dependencies come the
     files whose change ends a wait (`block_paths`, sorted, so their order changes no section), and
     last the new issues of the deferred parts (`deferred`). A dependency cycle (`cycle`) is the
-    cause of the wait, so it goes under the suspected block (#6449). A code fence or an HTML block
-    that the model's text leaves open gets its close before the end marker, so the end marker stays
-    an HTML block of its own and the next round finds the section (#6627).
+    cause of the wait, so it goes under the suspected block (#6449). `repository_dependencies` are
+    the references of another `service.repos` repository that the body names, which the
+    Dependencies part writes after the numbers of the proposal (#6519). A code fence or an HTML
+    block that the model's text leaves open gets its close before the end marker, so the end marker
+    stays an HTML block of its own and the next round finds the section (#6627).
     """
     lines: list[str] = [
         "## Proposed design",
@@ -3026,8 +3195,9 @@ def render_proposal_section(
 
     lines.append("")
     lines.append(f"### {_PART_DEPENDENCIES}")
-    if proposal.dependencies:
-        lines.append(", ".join(f"#{d}" for d in proposal.dependencies))
+    dependencies = [*proposal.dependencies, *repository_dependencies]
+    if dependencies:
+        lines.append(refs_text(dependencies))
     else:
         lines.append("None.")
 
@@ -3122,10 +3292,28 @@ def _recorded_step(item: Item) -> NextStep | None:
         return None
 
 
-def recorded_blockers(item: Item) -> list[int]:
-    """The open items the item's last refine round found blocking it."""
+def recorded_blockers(
+    item: Item, *, service_repos: Collection[str] | None = None
+) -> list[BlockerRef]:
+    """The open items the item's last refine round found blocking it (#1758).
+
+    A blocker of this repository is the bare number that the record holds, and a blocker of
+    another repository is the `owner/name#<n>` text of the record, kept only when `service_repos`
+    names its repository (#6519).
+    """
     recorded = item.job_record.get(RefineRecordKey.BLOCKED_BY) or ""
-    return [int(part) for part in recorded.split(",") if part.strip().isdecimal()]
+    refs: list[BlockerRef] = []
+    for part in recorded.split(","):
+        name = part.strip()
+        if name.isdecimal():
+            refs.append(int(name))
+            continue
+        parsed = _parse_issue_ref(name)
+        if parsed is None:
+            continue
+        repo, number = parsed
+        refs.append(number if repo is None else f"{repo}#{number}")
+    return _managed(refs, service_repos)
 
 
 def _recorded_block_paths(item: Item) -> list[str]:
@@ -3370,12 +3558,14 @@ def _named_cause_ended(
     *,
     repo: str | None = None,
     service_repos: Collection[str] | None = None,
-    repo_stores: dict[str, RoadmapStore] | None = None,
+    reads: BlockerReads | None = None,
 ) -> bool:
     """Whether an issue that `refs`, the references of a wait text (`_wait_refs`), names closed,
     or a file that it names changed, at or after `since`, the time of refine's last comment
     (#3483, #8448). The paths need not be the ones the round recorded as the cause of a block. A
-    path that `tracked_paths` does not hold costs no commits read (#6444)."""
+    path that `tracked_paths` does not hold costs no commits read (#6444). `reads` holds the store
+    of each `service.repos` repository that the selection opened, and a reference to a repository
+    outside `service.repos` sends no request (#6519)."""
     names = [name for name in refs.split(",") if name]
     paths = [name for name in _ref_paths(names) if _tree_holds(name, tracked_paths)]
     if changed_since(store, paths, since):
@@ -3383,23 +3573,16 @@ def _named_cause_ended(
     parsed_refs = [parsed for name in names if (parsed := _parse_issue_ref(name)) is not None]
     if not parsed_refs:
         return False
-    allowed = (
-        _allowed_wait_repos(service_repos)
-        if any(target_repo is not None for target_repo, _ in parsed_refs)
-        else {}
-    )
     own_key = repo.casefold() if repo is not None else None
-    stores = {} if repo_stores is None else repo_stores
+    reads = _blocker_reads(service_repos) if reads is None else reads
     for target_repo, number in parsed_refs:
         if target_repo is None or (own_key is not None and target_repo.casefold() == own_key):
             target_store = store
         else:
-            canonical = allowed.get(target_repo.casefold())
-            if canonical is None:
+            other_store = reads.store_for(target_repo)
+            if other_store is None:
                 continue
-            if canonical not in stores:
-                stores[canonical] = get_roadmap_store(canonical)
-            target_store = stores[canonical]
+            target_store = other_store
         if _closed_since(target_store, number, since):
             return True
     return False
@@ -3653,12 +3836,15 @@ def _wait_state(
 def _open_blockers(open_numbers: Collection[int], item: Item, tree: ItemTree) -> tuple[int, ...]:
     """The open blockers among the issues that the record of `item` names, by the rule of the
     jobs (#6450): a parent tracker that a round recorded holds the item no longer, and another
-    tracker gives its open sub-issues. `tree` holds the sub-issue links of all Items."""
-    return _blockers(
-        item,
-        recorded_blockers(item),
-        lambda n: tree.item(n) if n in open_numbers else None,
-        tree,
+    tracker gives its open sub-issues. `tree` holds the sub-issue links of all Items. A blocker
+    of another repository names no number of this board, so it gives no blocker here (#6519)."""
+    return own_blockers(
+        _blockers(
+            item,
+            recorded_blockers(item, service_repos=()),
+            lambda n: tree.item(n) if n in open_numbers else None,
+            tree,
+        )
     )
 
 
@@ -3738,23 +3924,33 @@ def _blocked_wait_details(
     *,
     comments_of: Callable[[int], Sequence[IssueComment]] | None = None,
     repo: str | None = None,
+    reads: BlockerReads | None = None,
 ) -> tuple[str, ...] | None:
-    """Open blocker or unlive release-wait labels for a recorded `BLOCKED` wait (#6450, #8454)."""
+    """Open blocker or unlive release-wait labels for a recorded `BLOCKED` wait (#6450, #8454).
+    `reads` gives the state of a blocker of another `service.repos` repository, which the labels
+    name as `owner/name#<n>` (#6519)."""
     tree = graph.tree if graph is not None else ItemTree(store.items)
     open_nums = (
         open_numbers
         if open_numbers is not None
         else (graph.open_numbers if graph is not None else {it.number for it in store.open_items()})
     )
-    recorded = recorded_blockers(item)
+    reads = _blocker_reads() if reads is None else reads
+    recorded = recorded_blockers(item, service_repos=reads.service_repos)
     suspected = _text_issues(
         _suspected_block_text(item.body), item.number, repo=_repo_from_item(item, repo)
     )
     suspected_set = set(suspected)
-    dep_recorded = [number for number in recorded if number not in suspected_set]
-    release_recorded = [number for number in recorded if number in suspected_set]
+    dep_recorded = [ref for ref in recorded if not (isinstance(ref, int) and ref in suspected_set)]
+    release_recorded = [ref for ref in recorded if isinstance(ref, int) and ref in suspected_set]
     dep_blockers = (
-        _blockers(item, dep_recorded, lambda n: tree.item(n) if n in open_nums else None, tree)
+        _blockers(
+            item,
+            dep_recorded,
+            lambda n: tree.item(n) if n in open_nums else None,
+            tree,
+            reads=reads,
+        )
         if dep_recorded
         else ()
     )
@@ -3768,7 +3964,7 @@ def _blocked_wait_details(
         held = graph if graph is not None else DependencyGraph.of(store.open_items(), tree=tree)
         if held.cycle_of(item.number) is not None:
             return None
-    return tuple(f"#{number}" for number in (*dep_blockers, *release_waiting))
+    return tuple(ref_text(ref) for ref in (*dep_blockers, *release_waiting))
 
 
 _RELEASE_LIVE_HEADER_RE: Final[re.Pattern[str]] = re.compile(
@@ -3868,6 +4064,69 @@ def _person_release_wait_ended(
     return bool(live) and not waiting
 
 
+def _recorded_wait_until(item: Item) -> datetime | None:
+    """The recorded `refine.wait_until` UTC datetime, or None when absent or invalid (#8936)."""
+    raw = item.job_record.get(RefineRecordKey.WAIT_UNTIL)
+    if not raw:
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    return parsed.astimezone(UTC) if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def _date_wait_still_on(
+    store: RoadmapStore,
+    item: Item,
+    comments_on: Callable[[int], list[IssueComment]],
+    at: datetime,
+) -> WaitingItem | None:
+    """Keep a `date` wait while `at < wait_until`, unless interrupted by a reply, rule change,
+    or cited file change; read zero comments unless `comments_seen` moved (#8936)."""
+    until = _recorded_wait_until(item)
+    if until is None or at >= until:
+        return None
+    since = _read_at(item)
+    if _set_by_older_rules(item, since if since is not None else at):
+        return None
+    if since is not None and _cited_code_changed(store, item, since):
+        return None
+    seen = item.job_record.get(RefineRecordKey.COMMENTS_SEEN)
+    if seen is None or str(item.comments) != seen:
+        replies = _without_other_jobs_comments(_since_wait_start(item, comments_on(item.number)))
+        if replies:
+            return None
+        return WaitingItem(
+            item,
+            NextStep.DATE,
+            (until.isoformat(),),
+            marks={RefineRecordKey.COMMENTS_SEEN: str(item.comments)},
+        )
+    return WaitingItem(item, NextStep.DATE, (until.isoformat(),))
+
+
+def _early_step_wait(
+    store: RoadmapStore,
+    item: Item,
+    step: NextStep | None,
+    comments_on: Callable[[int], list[IssueComment]],
+    now: datetime | None,
+) -> tuple[bool, WaitingItem | None]:
+    """Handle terminal/date/alternatives wait checks that short-circuit `_still_waiting` (#8936)."""
+    if (settled := _settled_step_wait(item, step)) is not None:
+        return True, settled
+    if step is NextStep.DATE:
+        return True, _date_wait_still_on(
+            store, item, comments_on, (now or datetime.now(UTC)).astimezone(UTC)
+        )
+    if step is NextStep.ALTERNATIVES:
+        return True, (
+            None if recorded_check(item, item.body) is not None else _settled_wait(item, step)
+        )
+    return False, None
+
+
 def _still_waiting(
     store: RoadmapStore,
     item: Item,
@@ -3880,7 +4139,8 @@ def _still_waiting(
     repo: str | None = None,
     raw_comments_on: Callable[[int], list[IssueComment]] | None = None,
     service_repos: Collection[str] | None = None,
-    repo_stores: dict[str, RoadmapStore] | None = None,
+    reads: BlockerReads | None = None,
+    now: datetime | None = None,
 ) -> WaitingItem | None:
     """The next step an item nothing changed since its last round still waits on, or None when
     the wait is over and refine looks at it again (#1758): the round recorded no step, a blocker
@@ -3910,8 +4170,9 @@ def _still_waiting(
     that the commit of the round tracks, which keeps a value that is no path out of the references
     of the wait (#6444)."""
     step = _recorded_step(item)
-    if (settled := _settled_step_wait(item, step)) is not None:
-        return settled
+    handled, early = _early_step_wait(store, item, step, comments_on, now)
+    if handled:
+        return early
     details: tuple[str, ...] = ()
     names_cause = step is NextStep.PERSON
     comments: list[IssueComment] | None = None
@@ -3927,6 +4188,7 @@ def _still_waiting(
                 open_numbers,
                 comments_of=release_comments,
                 repo=repo,
+                reads=reads,
             )
             if blocked is None:
                 return None
@@ -3936,12 +4198,6 @@ def _still_waiting(
                 store, item, repo=repo, comments_of=release_comments
             ):
                 return None
-        case NextStep.ALTERNATIVES:
-            # A recorded verdict ends the wait (#2951): the check writes its block and its record,
-            # and the next round sets the item Ready.
-            return (
-                None if recorded_check(item, item.body) is not None else _settled_wait(item, step)
-            )
         case NextStep.READY:
             # A New item refine set Ready: the stage job or a person returned it.
             comments = comments_on(item.number)
@@ -3967,7 +4223,7 @@ def _still_waiting(
         tracked_paths,
         repo=repo,
         service_repos=service_repos,
-        repo_stores=repo_stores,
+        reads=reads,
     )
 
 
@@ -3982,12 +4238,13 @@ def _wait_still_on(
     *,
     repo: str | None = None,
     service_repos: Collection[str] | None = None,
-    repo_stores: dict[str, RoadmapStore] | None = None,
+    reads: BlockerReads | None = None,
 ) -> WaitingItem | None:
     """The wait of an item that nothing changed for, from the state of its wait, or None when
     older rules set a person or blocked wait (#4795, #6523), a cited path changed, or a named cause
     of a person wait ended. `tracked_paths` is the set of files that the commit of the round
-    tracks (#6444)."""
+    tracks (#6444), and `reads` holds the store of each `service.repos` repository that the
+    selection opened (#6519)."""
     if state is None:
         return None
     commented_at, refs, marks = state
@@ -4003,7 +4260,7 @@ def _wait_still_on(
         tracked_paths,
         repo=repo,
         service_repos=service_repos,
-        repo_stores=repo_stores,
+        reads=reads,
     ):
         return None
     return WaitingItem(item, step, details, marks=marks)
@@ -4128,7 +4385,9 @@ class _Selection:
     """The issue numbers of the open items of the round (#6553); None when read on demand."""
     repo: str | None = None
     service_repos: Collection[str] | None = None
-    _repo_stores: dict[str, RoadmapStore] = field(default_factory=dict)
+    reads: BlockerReads | None = None
+    """The state of each blocker of another `service.repos` repository that the selection read,
+    read once for the selection (#6519); None until the selection needs it."""
     _open_items: Sequence[Item] | None = None
     all_comments: dict[int, list[IssueComment]] = field(default_factory=dict)
 
@@ -4156,6 +4415,13 @@ class _Selection:
         if self.frames is None:
             self.frames = frames_of(self._get_open_items())
         return _Questions(store=self.store, frames=self.frames, actor=self.actor)
+
+    def blocker_reads(self) -> BlockerReads:
+        """The state of each blocker of another `service.repos` repository, read once for the
+        selection (#6519)."""
+        if self.reads is None:
+            self.reads = _blocker_reads(self.service_repos)
+        return self.reads
 
     def get_open_numbers(self) -> Collection[int]:
         """The issue numbers of the open items of the round (#6553)."""
@@ -4216,7 +4482,7 @@ class _Selection:
                 repo=self.repo,
                 raw_comments_on=self.raw_comments_on,
                 service_repos=self.service_repos,
-                repo_stores=self._repo_stores,
+                reads=self.blocker_reads(),
             )
             if waits is not None:
                 self.waiting.append(waits)
@@ -4392,6 +4658,7 @@ def _select_round(
     open_numbers: Collection[int] | None = None,
     repo: str | None = None,
     all_comments: dict[int, list[IssueComment]] | None = None,
+    reads: BlockerReads | None = None,
 ) -> tuple[list[Item], list[WaitingItem], int]:
     """The selection of `select_candidates`, and the count of the items that it ordered before
     the rules of each item and the limit: the queue of the refine row (#5470). The selection of a
@@ -4399,7 +4666,9 @@ def _select_round(
     which the selection reads itself when the caller gives none (#3077). `graph` is the declared
     dependencies of the open items of the round, which the selection reads itself when the caller
     gives none (#6449). `tracked_paths` is the set of files that the commit of the round tracks
-    (#6444). `open_numbers` is the issue numbers of the open items of the round (#6553)."""
+    (#6444). `open_numbers` is the issue numbers of the open items of the round (#6553). `reads`
+    is the state of each blocker of another `service.repos` repository, which the caller gives so
+    that the round reads each blocker one time (#6519)."""
     if item_number is not None:
         selected, waiting = _select_single_candidate(store, item_number)
         return selected, waiting, 0
@@ -4419,6 +4688,7 @@ def _select_round(
         else (graph.open_numbers if graph is not None else None),
         repo=repo,
         all_comments=all_comments if all_comments is not None else {},
+        reads=reads,
     )
     comment_counts = {
         it.number: it.comments for group in (*milestone_items, backlog_items) for it in group
@@ -4488,16 +4758,11 @@ def _job_failure(
     stopped: InvestigationStopped | None,
     searched: Sequence[str],
     unmatched: Sequence[str] = (),
+    *,
+    tracked_paths: Collection[str] | None = None,
+    raw_block_paths: Sequence[str] | None = None,
 ) -> JobFailure | None:
-    """The job failure of a round, or None when the round has none (#3632). A person has a decision
-    to make only for a question marked `(a person decides)`. So the round failed when the proposal
-    fails a form check, when the body names a dependency by a title that names no single issue
-    (`DEPENDENCIES`, `unmatched`, #4803), or when another open question stays open after the
-    investigation: the tools found no source (`MISSING_SOURCE`), the proposal left a question of
-    the body without an answer (`UNANSWERED_QUESTION`), or the investigation ended with no
-    proposal (`INVESTIGATION_STOPPED`). The error names the empty part of a form check
-    (`form_check_details`), the title and its `#N`, or the open question, the stop and the calls of
-    the tools, so a person sees what they searched."""
+    """The job failure of a round, or None when the round has none (#3632, #8934)."""
     texts = MESSAGES.roadmap
     has_person_question = any(question.endswith(_A_PERSON_DECIDES) for question in open_questions)
     allow_empty = has_person_question and not proposal.acceptance_criteria
@@ -4506,6 +4771,11 @@ def _job_failure(
     details = form_check_details(proposal, allow_empty_criteria=allow_empty)
     if details:
         parts.append(texts.refine_failure_form_parts.format(parts=", ".join(details)))
+    if tracked_paths is not None:
+        path_errors = _unknown_path_errors(proposal, tracked_paths, raw_block_paths=raw_block_paths)
+        if path_errors:
+            checks.append(JobCheck.UNKNOWN_PATH)
+            parts.append(texts.refine_failure_unknown_path.format(parts="; ".join(path_errors)))
     if unmatched:
         checks.append(JobCheck.DEPENDENCIES)
         parts.append(texts.refine_failure_dependency.format(title=unmatched[0]))
@@ -4818,6 +5088,7 @@ def _cannot_build_refined(
     read_at: datetime,
     ctx: Any,
     tool_tuples: tuple[tuple[int, tuple[tuple[str, int], ...]], ...],
+    judge: JudgeVerdict | None = None,
 ) -> RefinedItem:
     """Build a `RefinedItem` for a cannot-build verdict without writing any proposal (#7266)."""
     seen_body_hash, seen_section_hash = body_hashes(current_body)
@@ -4855,10 +5126,93 @@ def _cannot_build_refined(
         step_details=details,
         read_body_hash=hash_text(current_body),
         read_at=read_at,
+        judge=judge,
         context_before=getattr(ctx, "before", 0),
         context_after=getattr(ctx, "after", 0),
         tool_calls=tool_tuples,
         cannot_build=cannot_build,
+    )
+
+
+def _handle_cannot_build(
+    verifier: Callable[[], StageClient],
+    item: Item,
+    cannot_build: CannotBuild,
+    current_body: str,
+    source: Path,
+    *,
+    sha: str,
+    repo: str,
+    tracked_paths: Collection[str],
+    allowed_urls: set[str],
+    read_at: datetime,
+    ctx: Any,
+    tool_tuples: tuple[tuple[int, tuple[tuple[str, int], ...]], ...],
+    alert: CodeScanningAlert | None,
+    replies: Sequence[IssueComment],
+    begin_work: Callable[[int], str | None] | None,
+    stop_reason: str | None = None,
+) -> RefinedItem:
+    """Validate `cannot_build` evidence paths and run the review before writing (#8934)."""
+    path_failure = _cannot_build_path_failure(cannot_build, tracked_paths)
+    if path_failure is not None:
+        empty = RefinementProposal(problem_statement="", existing_tool="")
+        return replace(
+            _failed_round(item, empty, [], current_body, path_failure),
+            tool_calls=tool_tuples,
+            stop_reason=stop_reason,
+        )
+    verdict, findings = _review_proposal(
+        verifier,
+        item,
+        current_body,
+        None,
+        source,
+        repo=repo,
+        sha=sha,
+        cannot_build=cannot_build,
+        alert=alert,
+        replies=replies,
+        begin_work=begin_work,
+    )
+    if findings:
+        raw_refusal = _refusal(findings)
+        seen_body_hash, seen_section_hash = body_hashes(current_body)
+        tries, step, maybe_refusal = _resolve_tries(item, seen_body_hash, raw_refusal)
+        refusal = maybe_refusal if maybe_refusal is not None else raw_refusal
+        line = _failure_line(refusal, tries, extended=step is NextStep.RETRY)
+        return RefinedItem(
+            item=item,
+            proposal=RefinementProposal(problem_statement="", existing_tool=""),
+            open_questions=[],
+            is_ready=False,
+            needs_split=False,
+            reason_comment=None,
+            new_body=current_body,
+            body_hash=seen_body_hash,
+            section_hash=seen_section_hash,
+            next_step=step,
+            step_details=(line,),
+            judge=verdict,
+            failure=refusal,
+            tries=tries,
+            read_body_hash=hash_text(current_body),
+            record_only=True,
+            read_at=read_at,
+            context_before=getattr(ctx, "before", 0),
+            context_after=getattr(ctx, "after", 0),
+            tool_calls=tool_tuples,
+            stop_reason=stop_reason,
+        )
+    return _cannot_build_refined(
+        item,
+        cannot_build,
+        current_body,
+        allowed_urls=allowed_urls,
+        read_at=read_at,
+        ctx=ctx,
+        tool_tuples=tool_tuples,
+        judge=verdict,
     )
 
 
@@ -4919,6 +5273,7 @@ def _validate_and_investigate(
     tuple[tuple[int, tuple[tuple[str, int], ...]], ...],
     InvestigationTools,
     str | None,
+    tuple[str, ...],
 ]:
     """Validate `raw_proposal` and run `_investigate` when needed (#2398, #7266)."""
     from devops_cli.roadmap.agent_run import tool_counts_by_run
@@ -4931,6 +5286,7 @@ def _validate_and_investigate(
     _fetch_cited_body_urls(
         raw_proposal, body_pages, allowed_urls, source, sha, attempted=attempted_body_urls
     )
+    raw_block_paths = tuple(raw_proposal.block_paths)
     proposal, open_questions = validate_proposal(
         raw_proposal,
         current_body,
@@ -4978,6 +5334,7 @@ def _validate_and_investigate(
             _fetch_cited_body_urls(
                 revised, body_pages, allowed_urls, source, sha, attempted=attempted_body_urls
             )
+            raw_block_paths = tuple(revised.block_paths)
             proposal, open_questions = validate_proposal(
                 revised,
                 current_body,
@@ -5003,22 +5360,25 @@ def _validate_and_investigate(
         tool_tuples,
         tools,
         _stop_reason_name(stopped, traces),
+        raw_block_paths,
     )
 
 
-def _review_bot_proposal(
+def _review_proposal(
     verifier: Callable[[], StageClient],
     item: Item,
     current_body: str,
-    proposal: RefinementProposal,
+    proposal: RefinementProposal | None,
     source: Path,
     *,
     repo: str,
+    sha: str,
+    cannot_build: CannotBuild | None = None,
     alert: CodeScanningAlert | None,
     replies: Sequence[IssueComment],
     begin_work: Callable[[int], str | None] | None,
 ) -> tuple[JudgeVerdict, tuple[str, ...]]:
-    """Run `refine_judge` under refine check-out for a bot-opened Ready proposal."""
+    """Run `refine_judge` under refine check-out for a Ready proposal or `cannot_build` (#8934)."""
     from devops_cli.roadmap.refine.refine_judge import judge as review
     from devops_cli.roadmap.stage.stage_pull_files import session_pull_reads
 
@@ -5032,6 +5392,9 @@ def _review_bot_proposal(
         source,
         unchanged=is_unchanged(item, current_body),
         repo=repo,
+        sha=sha,
+        adr_index=_collect_adr_index(source, sha),
+        cannot_build=cannot_build,
         alert=alert,
         replies=replies,
         pull_reads=None if not repo else session_pull_reads,
@@ -5057,13 +5420,14 @@ def _resolve_release_block(
     item: Item,
     proposal: RefinementProposal,
     open_questions: Sequence[str],
-    blockers: tuple[int, ...],
+    blockers: tuple[BlockerRef, ...],
     cycle: tuple[int, ...] | None,
     *,
     repo: str,
     comments_of: Callable[[int], Sequence[IssueComment]],
     body_live_releases: Sequence[_ReleaseLiveState],
-) -> tuple[RefinementProposal, tuple[int, ...], str | None]:
+    now: datetime | None = None,
+) -> tuple[RefinementProposal, tuple[BlockerRef, ...], str | None]:
     """Resolve any own-repository release wait in `proposal.suspected_block` (#8454)."""
     if open_questions or not proposal.fits_one_pr or blockers or cycle is not None:
         resolved = () if (open_questions or blockers) else body_live_releases
@@ -5082,10 +5446,104 @@ def _resolve_release_block(
     )
     if waiting_rel:
         return proposal, tuple(waiting_rel), None
-    updated = proposal.model_copy(update={"suspected_block": None}) if live_releases else proposal
+    at = (now or datetime.now(UTC)).astimezone(UTC)
+    wait_active = proposal.wait_until is not None and proposal.wait_until.astimezone(UTC) > at
+    updated = (
+        proposal.model_copy(update={"suspected_block": None})
+        if (live_releases and not wait_active)
+        else proposal
+    )
     resolved_states: Sequence[_ReleaseLiveState] = live_releases or body_live_releases
     tag = ",".join(dict.fromkeys(state.tag for state in resolved_states)) or None
     return updated, blockers, tag
+
+
+def _active_adr_conflict(item: Item, body: str) -> tuple[str, str] | None:
+    """Return `(adr, option)` when `item` records an ADR conflict matching `body` (#5514)."""
+    raw = item.job_record.get(AlternativesRecordKey.ADR_CONFLICT)
+    if not raw:
+        return None
+    outside, _ = extract_section_and_outside(
+        body, CONST_ROADMAP_ALTERNATIVES_START_MARKER, CONST_ROADMAP_ALTERNATIVES_END_MARKER
+    )
+    person_body = extract_section_and_outside(outside)[0]
+    if item.job_record.get(AlternativesRecordKey.BODY_HASH) != hash_text(person_body):
+        return None
+    try:
+        payload = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(payload, Mapping):
+        return None
+    adr_text = str(payload.get("adr", "")).strip()
+    option_text = str(payload.get("option", "")).strip()
+    if not adr_text or not option_text:
+        return None
+    return adr_text, option_text
+
+
+def _adr_conflict_edit(item: Item, current_body: str) -> RefinedItem | None:
+    """Return an early `NextStep.EDIT` result when `adr_conflicts` is `on` and active (#5514)."""
+    if load_settings().roadmap.alternatives.adr_conflicts != "on":
+        return None
+    conflict = _active_adr_conflict(item, current_body)
+    if conflict is None:
+        return None
+    adr_text, rejected_option = conflict
+    seen_body_hash, seen_section_hash = body_hashes(current_body)
+    detail = f"ADR {adr_text} rejected option: {rejected_option}."
+    return RefinedItem(
+        item=item,
+        proposal=RefinementProposal(problem_statement="", existing_tool=""),
+        open_questions=[],
+        is_ready=False,
+        needs_split=False,
+        reason_comment=step_comment(item, NextStep.EDIT, (detail,)),
+        new_body=current_body,
+        body_hash=seen_body_hash,
+        section_hash=seen_section_hash,
+        next_step=NextStep.EDIT,
+        step_details=(detail,),
+        read_body_hash=hash_text(current_body),
+        read_at=datetime.now(UTC),
+    )
+
+
+def _frame_comments_for_check(
+    store: RoadmapStore,
+    item: Item,
+    comments: list[IssueComment],
+    check: RecordedCheck | None,
+) -> list[IssueComment]:
+    """Comments of a linked frame item when `check` proposes a covering tool."""
+    if check is None or check.verdict is not Verdict.COVERS or not check.tool:
+        return []
+    frame_number = linked_frame_item(comments)
+    if frame_number is None or frame_number == item.number:
+        return []
+    return _frame_comments(store, item.number, comments, frame_number)
+
+
+def _repository_dependencies(
+    current_body: str, service_repos: Collection[str] | None
+) -> tuple[str, ...]:
+    """Repository dependency tokens declared outside refine sections (#6519)."""
+    return tuple(
+        ref
+        for ref in body_dependencies(current_body, service_repos=service_repos)
+        if isinstance(ref, str)
+    )
+
+
+def _effective_paths(
+    tracked_paths: Collection[str] | None, source: Path, sha: str
+) -> Collection[str]:
+    """Paths tracked in `source` at `sha`, or caller-supplied `tracked_paths`."""
+    if tracked_paths is not None:
+        return tracked_paths
+    from devops_cli.roadmap.plan_read import tree_files
+
+    return frozenset(tree_files(source, sha, operation=_TREE_OPERATION))
 
 
 def refine_one_item(
@@ -5107,6 +5565,8 @@ def refine_one_item(
     open_numbers: Collection[int] | None = None,
     begin_work: Callable[[int], str | None] | None = None,
     all_comments: dict[int, list[IssueComment]] | None = None,
+    tracked_paths: Collection[str] | None = None,
+    reads: BlockerReads | None = None,
 ) -> RefinedItem:
     """Refines one item through context collection, proposal, validation and, when a question
     stays open, the investigation with `web`'s search and the `investigator` model (#2398). A
@@ -5117,9 +5577,15 @@ def refine_one_item(
     account that the run acts as, whose own comments answer no owner question, and the answer that
     a trusted person gave to the frame reaches the request of the item (#3077). `graph` is the
     declared dependencies of the open items of the round, which decides whether a cycle holds the
-    item back, and which is read here when the caller gives none (#6449)."""
+    item back, and which is read here when the caller gives none (#6449). `reads` gives the state
+    of each blocker of another `service.repos` repository that the body names, and one cache serves
+    the selection (#6519)."""
     web = web or WebSearch()
+    reads = _blocker_reads() if reads is None else reads
     current_body = store.read_issue_body(item.number)
+    if (adr_edit := _adr_conflict_edit(item, current_body)) is not None:
+        return adr_edit
+    repository_dependencies = _repository_dependencies(current_body, reads.service_repos)
 
     # Step 1: Context minimization
     ctx = collect_context(source, sha, current_body, max_tokens=max_context_tokens)
@@ -5139,16 +5605,7 @@ def refine_one_item(
     )
     returned = _stage_return(item, comments)
     check = recorded_check(item, current_body)
-    frame_number = (
-        linked_frame_item(comments)
-        if check is not None and check.verdict is Verdict.COVERS and check.tool
-        else None
-    )
-    frame_comments = (
-        _frame_comments(store, item.number, comments, frame_number)
-        if frame_number is not None and frame_number != item.number
-        else ()
-    )
+    frame_comments = _frame_comments_for_check(store, item, comments, check)
     covers = covers_question(
         check,
         comments,
@@ -5184,6 +5641,8 @@ def refine_one_item(
         resolved_hashes=answered_hashes,
         release_states=body_live_releases,
     )
+    effective_paths = _effective_paths(tracked_paths, source, sha)
+
     with ensure_agent_run_context("refine", item.number, 1):
         alert_urls = _alert_urls(alert, repo)
         outcome = _reply_outcome(
@@ -5195,14 +5654,22 @@ def refine_one_item(
             )
         )
         if isinstance(outcome, CannotBuild):
-            return _cannot_build_refined(
+            return _handle_cannot_build(
+                verifier,
                 item,
                 outcome,
                 current_body,
+                source,
+                sha=sha,
+                repo=repo,
+                tracked_paths=effective_paths,
                 allowed_urls=set(alert_urls),
                 read_at=read_at,
                 ctx=ctx,
                 tool_tuples=(),
+                alert=alert,
+                replies=comments,
+                begin_work=begin_work,
             )
         raw_proposal = _ensure_alert_key_question(outcome, alert, repo)
 
@@ -5216,6 +5683,7 @@ def refine_one_item(
             tool_tuples,
             tools,
             stop_reason,
+            raw_block_paths,
         ) = _validate_and_investigate(
             item,
             repo,
@@ -5234,17 +5702,34 @@ def refine_one_item(
             answered_hashes=answered_hashes,
         )
         if revised_cannot_build is not None:
-            return _cannot_build_refined(
+            return _handle_cannot_build(
+                verifier,
                 item,
                 revised_cannot_build,
                 current_body,
+                source,
+                sha=sha,
+                repo=repo,
+                tracked_paths=effective_paths,
                 allowed_urls=tools.allowed_urls | alert_urls,
                 read_at=read_at,
                 ctx=ctx,
                 tool_tuples=tool_tuples,
+                alert=alert,
+                replies=comments,
+                begin_work=begin_work,
+                stop_reason=stop_reason,
             )
         unmatched = title_dependencies(current_body, store.items()).unmatched
-        failure = _job_failure(proposal, open_questions, stopped, tools.searched, unmatched)
+        failure = _job_failure(
+            proposal,
+            open_questions,
+            stopped,
+            tools.searched,
+            unmatched,
+            tracked_paths=effective_paths,
+            raw_block_paths=raw_block_paths,
+        )
         if failure is not None:
             return replace(
                 _failed_round(item, proposal, open_questions, current_body, failure),
@@ -5261,8 +5746,15 @@ def refine_one_item(
                 else {it.number for it in store.open_items()}
             )
         )
-        blockers = _open_dependencies(open_nums, proposal, item, tree)
-        cycle = _proposal_cycle(store, item, blockers, tree, graph)
+        blockers = _open_dependencies(
+            open_nums,
+            proposal,
+            item,
+            tree,
+            repository_dependencies=repository_dependencies,
+            reads=reads,
+        )
+        cycle = _proposal_cycle(store, item, own_blockers(blockers), tree, graph)
         proposal, effective_blockers, release_tag = _resolve_release_block(
             store,
             item,
@@ -5282,14 +5774,15 @@ def refine_one_item(
         waiting_for_alternatives = proposal_ready and not gate
         judge: JudgeVerdict | None = None
         findings: tuple[str, ...] = ()
-        if is_ready and is_bot_filed(item):
-            judge, findings = _review_bot_proposal(
+        if is_ready:
+            judge, findings = _review_proposal(
                 verifier,
                 item,
                 current_body,
                 proposal,
                 source,
                 repo=repo,
+                sha=sha,
                 alert=alert,
                 replies=comments,
                 begin_work=begin_work,
@@ -5344,6 +5837,7 @@ def refine_one_item(
         deferred=moved,
         cycle=cycle,
         owner_decisions=_resolved_owner_decisions(proposal, resolved, source, sha, comments),
+        repository_dependencies=repository_dependencies,
     )
     # A block that the text outside leaves open gets its close before the section, so the markers
     # stay HTML blocks of their own and the next round finds the section (#6627)
@@ -5427,6 +5921,7 @@ def refine_one_item(
         tool_calls=tool_tuples,
         resolve_answers_hash=resolve_hash,
         release_tag=release_tag,
+        wait_until=proposal.wait_until if step is NextStep.DATE else None,
     )
 
 
@@ -5795,6 +6290,7 @@ def plan_refine(
     graph = DependencyGraph.of(open_items, tree=ItemTree(store.items))
     open_numbers = graph.open_numbers
     cached_comments: dict[int, list[IssueComment]] = {}
+    reads = _blocker_reads()
 
     candidates, waiting, queue = _select_round(
         store,
@@ -5807,6 +6303,7 @@ def plan_refine(
         open_numbers=open_numbers,
         repo=repo,
         all_comments=cached_comments,
+        reads=reads,
     )
     if writer is not None:
         writer.begin(len(candidates))
@@ -5823,7 +6320,7 @@ def plan_refine(
     max_tokens = min(CONST_ROADMAP_REFINE_CONTEXT_MAX_TOKENS, window // _WINDOW_SHARE_CONTEXT)
     web = web_search_of(store)
     verifier_of: Callable[[], StageClient] = (
-        cache(partial(get_llm_client, task="refine_review", settings=settings))
+        cache(partial(get_task_model, "refine_review", settings=settings))
         if verifier is None
         else lambda: verifier
     )
@@ -5846,6 +6343,8 @@ def plan_refine(
         open_numbers=open_numbers,
         writer=writer,
         all_comments=cached_comments,
+        tracked_paths=tracked_paths,
+        reads=reads,
     )
 
     has_writes = (
@@ -5884,10 +6383,15 @@ def _refine_selected_candidates(
     open_numbers: frozenset[int],
     writer: RefineWriter | None,
     all_comments: dict[int, list[IssueComment]] | None = None,
+    tracked_paths: Collection[str] | None = None,
+    reads: BlockerReads | None = None,
 ) -> tuple[list[RefinedItem], list[RefineFailure]]:
-    """Run per-candidate refinement, settling writes and skipping items that left (#7363)."""
+    """Run per-candidate refinement, settling writes and skipping items that left (#7363).
+    `reads` is the state of each blocker of another `service.repos` repository, which the caller
+    gives so that the round reads each blocker one time (#6519)."""
     refined: list[RefinedItem] = []
     failed: list[RefineFailure] = []
+    reads = _blocker_reads() if reads is None else reads
     for cand in candidates:
         raise_if_service_stops(f"the refine of #{cand.number}")
         with attempt_context():
@@ -5909,6 +6413,8 @@ def _refine_selected_candidates(
                 open_numbers=open_numbers,
                 writer=writer,
                 all_comments=all_comments,
+                tracked_paths=tracked_paths,
+                reads=reads,
             )
             if exc is not None:
                 failure = _failed_item(cand, repo, exc)
@@ -5921,7 +6427,8 @@ def _refine_selected_candidates(
             refined.append(res)
             if res.skip_reason is None:
                 graph = graph.with_edges(
-                    cand.number, _open_dependencies(open_numbers, res.proposal, cand, graph.tree)
+                    cand.number,
+                    own_blockers(_open_dependencies(open_numbers, res.proposal, cand, graph.tree)),
                 )
             if res.owner_question is not None:
                 frames.setdefault(res.owner_question.hash, cand)
@@ -5949,6 +6456,8 @@ def _refine_candidate_safe(
     open_numbers: frozenset[int],
     writer: RefineWriter | None,
     all_comments: dict[int, list[IssueComment]] | None = None,
+    tracked_paths: Collection[str] | None = None,
+    reads: BlockerReads | None = None,
 ) -> tuple[RefinedItem | None, AIClientError | None]:
     """Run `refine_one_item` for one candidate inside `attempt_context` and handle gone/client errors."""
     try:
@@ -5970,6 +6479,8 @@ def _refine_candidate_safe(
             open_numbers=open_numbers,
             begin_work=writer.begin_item if writer is not None else None,
             all_comments=all_comments,
+            tracked_paths=tracked_paths,
+            reads=reads,
         )
     except AICredentialsError as refused:
         # A refused key says nothing about the item, so the round writes nothing to it.
@@ -6377,7 +6888,7 @@ def _refine_marks(
         RefineRecordKey.FAILED_BODY_HASH: None,
         RefineRecordKey.NEXT_STEP: r.next_step.value,
         RefineRecordKey.RULES: _RULES_VERSION,
-        RefineRecordKey.BLOCKED_BY: ",".join(str(number) for number in r.blocked_by) or None,
+        RefineRecordKey.BLOCKED_BY: ",".join(str(ref) for ref in r.blocked_by) or None,
         RefineRecordKey.BLOCK_PATHS: ",".join(r.block_paths) or None,
         RefineRecordKey.ALTERNATIVES_ASKED: r.alternatives_asked,
         RefineRecordKey.RESOLVE_ANSWERS_HASH: r.resolve_answers_hash,
@@ -6401,6 +6912,10 @@ def _refine_marks(
     marks.update(_cannot_build_marks(r))
     if r.release_tag is not None or RefineRecordKey.RELEASE_TAG in r.item.job_record:
         marks[RefineRecordKey.RELEASE_TAG] = r.release_tag
+    if r.wait_until is not None or RefineRecordKey.WAIT_UNTIL in r.item.job_record:
+        marks[RefineRecordKey.WAIT_UNTIL] = (
+            r.wait_until.astimezone(UTC).isoformat() if r.wait_until is not None else None
+        )
     if deferred:
         marks[RefineRecordKey.DEFERRED] = _deferrals_text(deferred)
     return marks

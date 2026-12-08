@@ -14,8 +14,8 @@ spec:
   entrypoint: noop
   arguments:
     parameters:
-      # The repository name and the issue number of the item. Each job of an item holds the mutex
-      # item-<repo>-<n>, so two Workflows of one item do not run at the same time.
+      # The casefolded <owner>.<name> repository key (ADR 0022) and issue number. Each job holds the
+      # mutex item-<owner>.<name>-<n>, so two Workflows of one item do not run at the same time.
       - name: repo
       - name: item
       # The seconds that the Workflow keeps the mutex after the version step.

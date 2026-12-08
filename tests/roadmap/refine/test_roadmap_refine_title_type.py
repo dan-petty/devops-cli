@@ -22,7 +22,7 @@ from devops_cli.roadmap.refine.refine import (
 )
 from devops_cli.roadmap.stores.store import ItemField
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.roadmap_refine import READY, REPO, require_item
+from tests.support.roadmap_refine import READY, REPO, proposal_calls, require_item
 
 if TYPE_CHECKING:
     from tests.support.fakes.model import ModelFake
@@ -98,7 +98,10 @@ def test_the_round_after_the_title_change_refines_the_item_to_ready(
     plan = plan_refine(store, repo=REPO, source=git_repo)
     apply_refine(store, plan)
 
-    assert ([r.item.number for r in plan.refined_items], model_fake.call_count) == ([number], 1)
+    assert ([r.item.number for r in plan.refined_items], len(proposal_calls(model_fake))) == (
+        [number],
+        1,
+    )
     assert require_item(store, number).status == CONST_ROADMAP_STATUS_READY
 
 

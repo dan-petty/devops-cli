@@ -49,7 +49,6 @@ import threading
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from email.parser import HeaderParser
 from http import HTTPStatus
 from itertools import islice
 from pathlib import PurePosixPath
@@ -93,7 +92,7 @@ from devops_cli.github.issue_answer import (
     page_repository,
     says_no_issue,
 )
-from devops_cli.github.rate_limiter import run_gh
+from devops_cli.github.rate_limiter import parse_gh_include_output, run_gh
 from devops_cli.github.repo_ref import RepoRef, is_repository_name
 from devops_cli.github.request_scope import request_labels
 from devops_cli.github.session import get_github_session
@@ -107,9 +106,11 @@ from devops_cli.roadmap.stores.comment_repeat import refused_repeat
 from devops_cli.roadmap.stores.job_comments import write_job_comment
 from devops_cli.roadmap.stores.listing_snapshot import FULL_LISTING, ListingRead
 from devops_cli.roadmap.stores.store import (
+    BranchHead,
     Candidate,
     Change,
     ChangeKind,
+    ClosedPull,
     CloseReason,
     Closure,
     CodeSearchHit,
@@ -340,6 +341,23 @@ class _PullPayload(BaseModel):
             head_sha=self.head_sha,
             draft=self.draft,
             updated_at=self.updated_at,
+        )
+
+
+class _ClosedPullPayload(BaseModel):
+    number: int
+    head_ref: str = Field(validation_alias=AliasPath("head", "ref"))
+    head_sha: str = Field(default="", validation_alias=AliasPath("head", "sha"))
+    closed_at: datetime | None = None
+    merged_at: datetime | None = None
+
+    def closed_pull(self) -> ClosedPull:
+        return ClosedPull(
+            number=self.number,
+            head_ref=self.head_ref,
+            head_sha=self.head_sha,
+            closed_at=self.closed_at,
+            merged_at=self.merged_at,
         )
 
 
@@ -611,14 +629,27 @@ class _SbomPayload(BaseModel):
     packages: list[_SbomPackagePayload] = Field(validation_alias=AliasPath("sbom", "packages"))
 
 
+class _BranchCommitPayload(BaseModel):
+    sha: str = ""
+
+
 class _BranchPayload(BaseModel):
     name: str
+    commit: _BranchCommitPayload = Field(default_factory=_BranchCommitPayload)
+
+
+class _CommitDetailPayload(BaseModel):
+    committed_at: datetime | None = Field(
+        default=None, validation_alias=AliasPath("commit", "committer", "date")
+    )
 
 
 _MILESTONE = TypeAdapter(_MilestonePayload)
 _ISSUE = TypeAdapter(_IssuePayload)
 _PULL = TypeAdapter(_PullPayload)
+_CLOSED_PULL = TypeAdapter(_ClosedPullPayload)
 _BRANCH = TypeAdapter(_BranchPayload)
+_COMMIT_DETAIL = TypeAdapter(_CommitDetailPayload)
 _LABEL = TypeAdapter(_LabelPayload)
 _EVENT = TypeAdapter(_EventPayload)
 _ISSUE_EVENT = TypeAdapter(_IssueEventPayload)
@@ -730,6 +761,16 @@ def pulls_endpoint(repo: str) -> str:
     return f"repos/{repo}/pulls?state=open"
 
 
+def closed_pulls_endpoint(repo: str) -> str:
+    """The REST listing of the closed pull requests of `repo`."""
+    return f"repos/{repo}/pulls?state=closed"
+
+
+def branches_endpoint(repo: str) -> str:
+    """The REST listing of the branches of `repo`."""
+    return f"repos/{repo}/branches"
+
+
 def labels_endpoint(repo: str) -> str:
     """The REST listing of the labels of `repo`."""
     return f"repos/{repo}/labels"
@@ -819,7 +860,21 @@ def blocked_by_endpoint(repo: str, number: int) -> str:
     return f"repos/{repo}/issues/{number}/dependencies/blocked_by"
 
 
-def issue_events_endpoint(repo: str, number: int) -> str:
+def repository_of(url: str) -> str | None:
+    """The `owner/name` repository of an API URL such as
+    `https://api.github.com/repos/dan-petty/infra`, or None when the URL names no repository
+    (#6519). The two path segments after `/repos/` give the name, so a GitHub Enterprise host
+    works the same way."""
+    _, mark, after = url.partition("/repos/")
+    if not mark:
+        return None
+    parts = after.split("/")
+    if len(parts) < 2 or not parts[0] or not parts[1]:
+        return None
+    return f"{parts[0]}/{parts[1]}"
+
+
+def issue_events_endpoint(repo: str, number: Number) -> str:
     """The REST listing of the events of issue `number` of `repo`, oldest first (#2919)."""
     return f"repos/{repo}/issues/{number}/events"
 
@@ -915,6 +970,12 @@ def unlabel_args(repo: str, number: Number, label: str) -> list[str]:
     return ["api", "-X", "DELETE", f"repos/{repo}/issues/{number}/labels/{_segment(label)}"]
 
 
+def delete_branch_args(repo: str, name: str) -> list[str]:
+    """The `gh` arguments that delete remote branch `name` from `repo` (#8937)."""
+    encoded = name if name.startswith("<") and name.endswith(">") else quote(name, safe="/")
+    return ["api", "-X", "DELETE", f"repos/{repo}/git/refs/heads/{encoded}"]
+
+
 def advisory_args(value: str) -> list[str]:
     return ["api", f"advisories/{_segment(value)}"]
 
@@ -994,14 +1055,8 @@ def _parse_revalidate_response(
     """Extract the HTTP status, ETag, and body from `proc`."""
     if proc.returncode != 0:
         return gh_http_status(proc.stderr or proc.stdout or ""), fallback_etag, ""
-    answer = (proc.stdout or "").replace("\r\n", "\n")
-    head, _, body = answer.partition("\n\n")
-    status_line = head.partition("\n")[0]
-    tokens = status_line.split()
-    status = int(tokens[1]) if len(tokens) >= 2 and tokens[1].isdigit() else None
-    fields = HeaderParser().parsestr(head.partition("\n")[2])
-    etag = fields.get("etag") or fallback_etag
-    return status, etag, body
+    status, headers, body = parse_gh_include_output(proc.stdout or "")
+    return status, headers.get("etag") or fallback_etag, body
 
 
 def _place_of(answer: _IssuePayload) -> str:
@@ -1194,10 +1249,43 @@ class GitHubRoadmapStore(RoadmapStore):
         listing = self._listing(pulls_endpoint(self._repo), _PULL, "pull requests")
         return [pull.pull() for pull in listing]
 
+    def closed_pulls(self) -> list[ClosedPull]:
+        """The closed pull requests, one page for each 100 (#8937)."""
+        listing = self._listing(
+            closed_pulls_endpoint(self._repo), _CLOSED_PULL, "closed pull requests"
+        )
+        return [pull.closed_pull() for pull in listing]
+
     def branch_names(self) -> set[str]:
         """The branch names of the repository, one page for each 100 (#8345)."""
-        listing = self._listing(f"repos/{self._repo}/branches", _BRANCH, "branches")
+        listing = self._listing(branches_endpoint(self._repo), _BRANCH, "branches")
         return {branch.name for branch in listing}
+
+    def branch_heads(self) -> list[BranchHead]:
+        """The repository branches and their head commit SHAs, one page for each 100 (#8937)."""
+        listing = self._listing(branches_endpoint(self._repo), _BRANCH, "branches")
+        return [BranchHead(name=branch.name, head_sha=branch.commit.sha) for branch in listing]
+
+    def commit_at(self, sha: str) -> datetime | None:
+        """When commit `sha` was committed, or None when unavailable (#8937)."""
+        if not sha:
+            return None
+        try:
+            detail = self._read(commit_args(self._repo, sha), _COMMIT_DETAIL, f"commit {sha}")
+        except GitHubFileNotFoundError:
+            return None
+        return detail.committed_at
+
+    def delete_branch(self, name: str) -> None:
+        """Delete remote branch `name` (#8937)."""
+        try:
+            self._write(
+                delete_branch_args(self._repo, name),
+                f"delete branch {name}",
+                permission="contents: write",
+            )
+        except GitHubFileNotFoundError:
+            return
 
     def labelled_pulls(self, label: str) -> list[int]:
         """The numbers of the open pull requests that hold `label`, lowest first, from the listing
@@ -1408,19 +1496,33 @@ class GitHubRoadmapStore(RoadmapStore):
                 return self._kept(found)
         raise self._failure(proc, args, action, "roadmap.write")
 
-    def blocked_by(self, number: int) -> list[int]:
-        """The numbers of the issues of this repository that block issue `number`, from its
-        listing of blockers (#1127). A blocker of another repository is left out: its number
-        names another issue."""
+    def blocked_by(
+        self, number: int, *, service_repos: Collection[str] | None = None
+    ) -> list[int | str]:
+        """The blockers of issue `number` from its listing of blockers (#1127, #6519): the number
+        of each issue of this repository, and `owner/name#<n>` for a blocker of another
+        `service.repos` repository, in the spelling that `service.repos` gives. A blocker of a
+        repository outside `service.repos` is left out, because the round cannot read its state.
+        The repository of a blocker comes from the two path segments after `/repos/` of its
+        `repository_url`, so a GitHub Enterprise host works the same way."""
+        from devops_cli.roadmap.refine.refine import _allowed_wait_repos
+
         listing = self._listing_below(
             number, blocked_by_endpoint(self._repo, number), _BLOCKER, f"the blockers of #{number}"
         )
         here = f"/repos/{self._repo}"
-        return [
-            blocker.number
-            for blocker in listing
-            if blocker.repository_url is None or blocker.repository_url.endswith(here)
-        ]
+        allowed = _allowed_wait_repos(service_repos)
+        found: list[int | str] = []
+        for blocker in listing:
+            url = blocker.repository_url
+            if url is None or url.endswith(here):
+                found.append(blocker.number)
+                continue
+            repo = repository_of(url)
+            canonical = None if repo is None else allowed.get(repo.casefold())
+            if canonical is not None:
+                found.append(f"{canonical}#{blocker.number}")
+        return found
 
     def add_sub_issue(self, parent: int, child: int) -> None:
         """Add issue `child` as a sub-issue of issue `parent`."""
@@ -2232,12 +2334,15 @@ __all__ = [
     "add_blocked_by_args",
     "add_sub_issue_args",
     "advisory_args",
+    "branches_endpoint",
+    "closed_pulls_endpoint",
     "closures_args",
     "comment_args",
     "comment_edit_args",
     "comments_endpoint",
     "commit_args",
     "create_issue_args",
+    "delete_branch_args",
     "is_private_args",
     "issue_args",
     "issue_edit",

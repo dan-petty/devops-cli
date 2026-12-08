@@ -57,6 +57,7 @@ class Mechanism(StrEnum):
     REVIEW_SCORE = "review-score"
     GATEWAY_TUNE = "gateway-tune"
     PROMPT_EVAL = "prompt-eval"
+    CHAT_EVAL = "chat-eval"
     AI_BENCHMARK = "ai-benchmark"
     TEMPLATE_SWEEP = "template-sweep"
 

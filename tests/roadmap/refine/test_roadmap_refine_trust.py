@@ -478,7 +478,7 @@ def test_a_proposal_that_is_not_ready_gets_no_review_and_no_verdict(
     ) == ([], "New", None)
 
 
-def test_an_item_of_the_owner_gets_no_review_and_no_verdict(
+def test_an_item_of_the_owner_goes_to_the_review_before_ready(
     store: InMemoryRoadmapStore, git_repo: Path
 ) -> None:
     number = _seed(store, "a-person", "OWNER")
@@ -487,10 +487,10 @@ def test_an_item_of_the_owner_gets_no_review_and_no_verdict(
     _round(store, git_repo, _Proposer(), verifier)
 
     assert (
-        verifier.prompts,
+        len(verifier.prompts),
         _status(store, number),
         _record(store, number, RefineRecordKey.JUDGE),
-    ) == ([], "Ready", None)
+    ) == (1, "New", "refused")
 
 
 def test_item_refines_an_item_of_a_bot_with_the_review_too(
@@ -504,13 +504,12 @@ def test_item_refines_an_item_of_a_bot_with_the_review_too(
     assert (len(verifier.prompts), _status(store, number)) == (1, "New")
 
 
-@pytest.mark.parametrize(("login", "tasks"), [(APP, ["refine_review"]), ("a-person", [])])
-def test_the_review_uses_the_client_of_the_refine_review_task_and_builds_it_only_for_a_bot_item(
+@pytest.mark.parametrize("login", [APP, "a-person"])
+def test_the_review_uses_the_model_of_the_refine_review_task_for_bot_and_person_items(
     store: InMemoryRoadmapStore,
     git_repo: Path,
     model_fake: ModelFake,
     login: str,
-    tasks: list[str],
 ) -> None:
     model_fake.answer(Verification(findings=[]))
     _seed(store, login, "OWNER" if login == "a-person" else CONTRIBUTOR)
@@ -518,10 +517,10 @@ def test_the_review_uses_the_client_of_the_refine_review_task_and_builds_it_only
     plan = plan_refine(store, repo=REPO, source=git_repo, model=_Proposer())
 
     assert (
-        [call["task"] for call in model_fake.factory_calls],
         len(model_fake.sent),
         [r.is_ready for r in plan.refined_items],
-    ) == (tasks, len(tasks), [True])
+        [r.judge for r in plan.refined_items],
+    ) == (1, [True], [JudgeVerdict.APPROVED])
 
 
 def test_the_review_keeps_the_approval_of_an_unchanged_item_with_no_model_call(

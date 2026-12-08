@@ -472,3 +472,83 @@ def test_prometheus_help_texts_name_time_forms() -> None:
         assert "unix" in lower
         assert "rfc 3339" in lower or "rfc3339" in lower
         assert "plain number" in lower
+
+
+def test_query_table_shows_metric_name_with_labels_and_name_only_series(
+    cli: Callable[..., Any], web: WebFake
+) -> None:
+    """Instant table shows `metric{k=\"v\"}` and bare `__name__` with no `(no labels)` (#8940)."""
+    payload = {
+        "status": "success",
+        "data": {
+            "resultType": "vector",
+            "result": [
+                {"metric": {"__name__": "up", "job": "prometheus"}, "value": [1700000000, "1"]},
+                {"metric": {"__name__": "go_goroutines"}, "value": [1700000000, "42"]},
+                {"metric": {"__name__": "process_open_fds"}, "value": [1700000000, "12"]},
+            ],
+        },
+    }
+    _serve(web, "/api/v1/query", httpx2.Response(200, json=payload))
+
+    result = cli("prometheus", "query", "up", env=PROMETHEUS_ENV)
+
+    assert result.exit_code == 0
+    assert 'up{job="prometheus"}' in result.output
+    assert "go_goroutines" in result.output
+    assert "process_open_fds" in result.output
+    assert "(no labels)" not in result.output
+
+
+def test_query_format_json_and_json_flag_emit_labels_with_metric_name(
+    cli: Callable[..., Any], web: WebFake
+) -> None:
+    """`prometheus query --format json` and `--json` include `labels.__name__` (#8940)."""
+    _serve(web, "/api/v1/query", httpx2.Response(200, json=VECTOR))
+
+    r_format = cli("prometheus", "query", "up", "--format", "json", env=PROMETHEUS_ENV)
+    r_flag = cli("prometheus", "query", "up", "--json", env=PROMETHEUS_ENV)
+
+    for res in (r_format, r_flag):
+        assert res.exit_code == 0
+        parsed = json.loads(res.output)
+        assert parsed["query"] == "up"
+        assert parsed["status"] == "success"
+        assert parsed["series"][0]["labels"]["__name__"] == "node_cpu_seconds_total"
+        assert parsed["series"][0]["value"] == "100.5"
+
+
+def test_query_range_format_json_includes_metric_name_and_values(
+    cli: Callable[..., Any], web: WebFake
+) -> None:
+    """`prometheus query-range --format json` emits `labels.__name__` and `values` (#8940)."""
+    payload = {
+        "status": "success",
+        "data": {
+            "resultType": "matrix",
+            "result": [
+                {
+                    "metric": {"__name__": "up", "instance": "localhost:9100"},
+                    "values": [[1700000000, "1"], [1700000060, "1"]],
+                }
+            ],
+        },
+    }
+    _serve(web, "/api/v1/query_range", httpx2.Response(200, json=payload))
+
+    res = cli("prometheus", "query-range", "up", "--format", "json", env=PROMETHEUS_ENV)
+
+    assert res.exit_code == 0
+    parsed = json.loads(res.output)
+    assert parsed["query"] == "up"
+    assert parsed["status"] == "success"
+    assert parsed["series"][0]["labels"]["__name__"] == "up"
+    assert parsed["series"][0]["values"] == [[1700000000.0, "1"], [1700000060.0, "1"]]
+
+
+def test_query_and_query_range_help_list_format(cli: Callable[..., Any]) -> None:
+    """`prometheus query --help` and `query-range --help` list `--format` (#8940)."""
+    for sub in ("query", "query-range"):
+        res = cli("prometheus", sub, "--help")
+        assert res.exit_code == 0
+        assert "--format" in res.output

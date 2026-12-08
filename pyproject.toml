@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "devops-cli"
-version = "0.310.1"
+version = "0.317.0"
 
 description = "DevOps CLI for managing repos, SSH keys, Kubernetes, and more"
 requires-python = ">=3.14"
@@ -88,13 +88,14 @@ dependencies = [
     "jq==1.13.0",
     "numpy==2.5.5",
     "pytrec-eval-terrier==0.5.11",
-    "boto3==1.44.19",
-    "botocore==1.44.19",
+    "boto3==1.44.20",
+    "botocore==1.44.20",
     "python-ulid==4.2.0",
     "loky==3.7.0",
     "playwright==1.65.3",
     "limits[valkey]==5.8.0",
     "psutil==7.2.2",
+    "filelock==4.3.3",
     "feedparser==6.0.14",
     "durationpy==0.12",
 ]
@@ -134,7 +135,7 @@ dev = [
     "bandit==1.9.4",
     "zizmor==1.33.1",
     "pre-commit==4.7.0",
-    "hypothesis==6.170.32",
+    "hypothesis==6.170.33",
     "h11==0.16.0",
     "deptry==0.25.1",
     "mutmut==3.10.0",

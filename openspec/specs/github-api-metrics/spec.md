@@ -24,7 +24,7 @@ The rate limiter SHALL add 1 to `devops_cli_github_requests_total`, with the lab
 Each time devops-cli waits before it sends a refused GitHub request again, it SHALL add one observation of the wait in seconds to `devops_cli_github_throttle_wait_seconds`, with the label `resource`.
 
 #### Scenario: A gh command with a Retry-After
-- **WHEN** GitHub refuses the first attempt of `gh api repos/<owner>/<repo>` with a rate limit and `Retry-After: 7`
+- **WHEN** GitHub refuses the first attempt of `gh api -i repos/<owner>/<repo>` with a rate limit and `Retry-After: 7` in its HTTP response headers
 - **THEN** `devops_cli_github_throttle_wait_seconds` has one observation of 7 with the `resource` `core`
 
 #### Scenario: A request of the GitHub session with a Retry-After

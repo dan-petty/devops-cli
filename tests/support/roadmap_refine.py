@@ -241,6 +241,15 @@ class MockLLMClient:
         return self.proposal
 
 
+class ApprovingVerifier:
+    """Plain stub verifier that approves every `refine_judge` call (#8934)."""
+
+    def chat_structured(self, system: str, prompt: str, schema: type[Any], **_: Any) -> Any:
+        from devops_cli.roadmap.stage.stage_verify import Verification
+
+        return Verification(findings=[])
+
+
 def require_item(store: InMemoryRoadmapStore, number: int) -> Item:
     item = store.item(number)
     assert item is not None
@@ -358,12 +367,40 @@ def scripted_gateway(
         answers: Mapping[int | None, Answer], default: Answer = _READY_PROPOSAL
     ) -> list[httpx2.Request]:
         def answer(request: httpx2.Request) -> httpx2.Response:
+            payload = json.loads(request.content)
             scripted = answers.get(_issue_number(request), default)
             if isinstance(scripted, httpx2.Response):
                 return scripted
-            choice = {"message": {"content": scripted}, "finish_reason": "stop"}
+            tools = payload.get("tools")
+            if tools and any(t.get("function", {}).get("name") == "final_result" for t in tools):
+                message: dict[str, Any] = {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": "call_review_1",
+                            "type": "function",
+                            "function": {
+                                "name": "final_result",
+                                "arguments": '{"findings": []}',
+                            },
+                        }
+                    ],
+                }
+            else:
+                message = {"role": "assistant", "content": scripted}
+            choice = {"index": 0, "message": message, "finish_reason": "stop"}
             usage = {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
-            return httpx2.Response(200, json={"choices": [choice], "usage": usage})
+            return httpx2.Response(
+                200,
+                json={
+                    "id": "chatcmpl-test",
+                    "object": "chat.completion",
+                    "model": "demo-model",
+                    "choices": [choice],
+                    "usage": usage,
+                },
+            )
 
         return serve_llm(web, answer)
 
@@ -441,9 +478,14 @@ def blocked_by_issue(blocker: int) -> RefinementProposal:
     return READY.model_copy(update={"dependencies": [blocker]})
 
 
+def proposal_calls(model_fake: ModelFake) -> list[Any]:
+    """The proposal model calls recorded on `model_fake`, excluding `refine_judge` reviews."""
+    return [call for call in model_fake.calls if "judge_findings" in call.prompt]
+
+
 def replies_sent(model_fake: ModelFake) -> list[str]:
     """The replies the last proposal request carried."""
-    replies: list[str] = json.loads(model_fake.calls[-1].prompt)["replies"]
+    replies: list[str] = json.loads(proposal_calls(model_fake)[-1].prompt)["replies"]
     return replies
 
 

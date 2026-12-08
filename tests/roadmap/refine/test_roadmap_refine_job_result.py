@@ -101,7 +101,8 @@ def test_a_form_check_failure_writes_its_class_and_its_parts_on_the_result_line(
     with caplog.at_level(logging.INFO):
         REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
 
-    (line,) = result_fields(caplog)
+    lines = [row for row in result_fields(caplog) if row["job"] == "refine"]
+    (line,) = lines
     assert (line["result"], line["class"], line["failed_1"]) == (
         "retry",
         "form_check",
@@ -123,7 +124,8 @@ def test_a_form_check_beside_an_open_question_writes_the_class_form_check(
     with caplog.at_level(logging.INFO):
         REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
 
-    (line,) = result_fields(caplog)
+    lines = [row for row in result_fields(caplog) if row["job"] == "refine"]
+    (line,) = lines
     item = store.item(number)
     assert item is not None
     assert item.job_record.get(RefineRecordKey.FAILED_CHECK) == (
@@ -228,7 +230,7 @@ def test_a_round_logs_the_next_step_of_each_item_and_the_class_of_a_failed_model
         REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
 
     assert list(raised.value.failed_items) == [second]
-    lines = result_fields(caplog)
+    lines = [line for line in result_fields(caplog) if line["job"] == "refine"]
     # The context size follows the text of the instructions, so the test holds no number for it.
     before, after = lines[0].pop("context_before"), lines[0].pop("context_after")
     assert (before == after, int(before) > 0) == (True, True)
@@ -247,6 +249,8 @@ def test_a_round_logs_the_next_step_of_each_item_and_the_class_of_a_failed_model
         for key in attempt_keys:
             assert key in line
             line.pop(key)
+        for optional_key in ("models", "input_tokens_p50", "input_tokens_max", "model", "route"):
+            line.pop(optional_key, None)
     assert lines == [
         {
             "job": "refine",
@@ -304,7 +308,8 @@ def test_a_round_that_a_refused_key_ends_logs_the_error_line_of_its_item(
     with caplog.at_level(logging.INFO), pytest.raises(type(refused)) as raised:
         REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
 
-    (line,) = result_fields(caplog)
+    lines = [row for row in result_fields(caplog) if row["job"] == "refine"]
+    (line,) = lines
     assert raised.value is refused
     assert {key: line[key] for key in ("job", "item", "result", "success", "class", "infra")} == {
         "job": "refine",
@@ -332,7 +337,8 @@ def test_a_write_that_fails_logs_the_error_and_the_class_of_the_write(
     with caplog.at_level(logging.INFO), pytest.raises(RoadmapRefineError) as raised:
         REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
 
-    (line,) = result_fields(caplog)
+    lines = [row for row in result_fields(caplog) if row["job"] == "refine"]
+    (line,) = lines
     assert list(raised.value.failed_items) == [number]
     assert (line["result"], line["success"], line["class"]) == ("error", "false", "ci_infra")
 
@@ -511,7 +517,8 @@ def test_cannot_build_round_result_line_names_cannot_build_and_not_form_check(
     with caplog.at_level(logging.INFO):
         REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
 
-    (line,) = result_fields(caplog)
+    lines = [row for row in result_fields(caplog) if row["job"] == "refine"]
+    (line,) = lines
     assert (line["result"], line["success"], line["class"], line.get("failed_1")) == (
         "cannot_build",
         "true",
@@ -534,7 +541,8 @@ def test_failed_acceptance_criteria_form_check_records_stop_reason_and_criterion
     with caplog.at_level(logging.INFO):
         REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
 
-    (line,) = result_fields(caplog)
+    lines = [row for row in result_fields(caplog) if row["job"] == "refine"]
+    (line,) = lines
     assert (
         line["result"],
         line["class"],
@@ -566,7 +574,8 @@ def test_failed_acceptance_criteria_with_stopped_investigation_records_stop_reas
     with caplog.at_level(logging.INFO):
         REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
 
-    (line,) = result_fields(caplog)
+    lines = [row for row in result_fields(caplog) if row["job"] == "refine"]
+    (line,) = lines
     assert (
         line["result"],
         line["class"],

@@ -24,7 +24,22 @@ class TestPydanticAIRetriesSubsystem:
 
     def test_is_retryable_status_code(self) -> None:
         """Test predicate identifying transient HTTP error codes including 524 Cloudflare timeouts."""
-        statuses = (408, 429, 500, 502, 503, 504, 520, 524, 529, 200, 400, 401, 403, 404)
+        statuses = (
+            408,
+            429,
+            500,
+            502,
+            503,
+            504,
+            520,
+            524,
+            529,
+            200,
+            400,
+            401,
+            403,
+            404,
+        )
         results = tuple(is_retryable_status_code(code) for code in statuses)
         expected = (
             True,
@@ -153,7 +168,8 @@ class TestPydanticAIRetriesSubsystem:
         }
         web.serve(
             lambda request: httpx2.Response(
-                int(request.url.path.strip("/")), text=bodies[int(request.url.path.strip("/"))]
+                int(request.url.path.strip("/")),
+                text=bodies[int(request.url.path.strip("/"))],
             )
         )
         raised: list[tuple[int, str]] = []
@@ -193,7 +209,9 @@ class TestPydanticAIRetriesSubsystem:
                 [1.0],
             )
 
-    def test_provider_uses_async_retry_transport_and_github_session_does_not(self) -> None:
+    def test_provider_uses_async_retry_transport_and_github_session_does_not(
+        self,
+    ) -> None:
         """Verify create_pydantic_ai_provider installs async retry transport and GitHub session does not."""
         from pydantic_ai.retries import AsyncHTTPX2TenacityTransport
 
@@ -214,10 +232,16 @@ class TestPydanticAIRetriesSubsystem:
         from devops_cli.ai.providers import create_pydantic_ai_provider
 
         chat = create_pydantic_ai_provider(
-            "openai", api_key="sk-test", base_url="https://example.com/v1", gateway_caller=True
+            "openai",
+            api_key="sk-test",
+            base_url="https://example.com/v1",
+            gateway_caller=True,
         )
         jev = create_pydantic_ai_provider(
-            "system-one", api_key="sk-test", base_url="https://example.com/v1", gateway_caller=True
+            "system-one",
+            api_key="sk-test",
+            base_url="https://example.com/v1",
+            gateway_caller=True,
         )
 
         assert (
@@ -244,3 +268,230 @@ class TestPydanticAIRetriesSubsystem:
         mock_outcome.exception.return_value = status_err
         mock_state.outcome = mock_outcome
         assert retry_fn(mock_state)
+
+    def test_validate_retryable_status_raises_only_on_retryable_codes(self) -> None:
+        """`validate_retryable_status` raises `HTTPStatusError` for 503/429/408 and ignores 400/409/200 (#8520)."""
+        from devops_cli.ai.retries import validate_retryable_status
+
+        req = httpx2.Request("POST", "https://example.com/v1/chat/completions")
+        for status in (408, 429, 503):
+            with pytest.raises(httpx2.HTTPStatusError) as http_exc:
+                validate_retryable_status(httpx2.Response(status, request=req))
+            assert http_exc.value.response.status_code == status
+        for status in (200, 400, 409):
+            validate_retryable_status(httpx2.Response(status, request=req))
+
+    def test_async_http_client_pool_keys_on_validate_response(self) -> None:
+        """Pooled `async_http_client` separates clients with different `validate_response` callables (#8520)."""
+        from devops_cli.ai.retries import validate_retryable_status
+        from devops_cli.http.entry import async_http_client
+
+        plain = async_http_client(EgressLevel.PUBLIC, key="pool-validator-check", retries=3)
+        validated = async_http_client(
+            EgressLevel.PUBLIC,
+            key="pool-validator-check",
+            retries=3,
+            validate_response=validate_retryable_status,
+        )
+        same_validated = async_http_client(
+            EgressLevel.PUBLIC,
+            key="pool-validator-check",
+            retries=3,
+            validate_response=validate_retryable_status,
+        )
+        assert (plain is not validated, validated is same_validated) == (True, True)
+
+    async def test_system_one_provider_has_no_status_validator_and_retries_jev_codes(
+        self, clock: ClockFake, web: WebFake
+    ) -> None:
+        """System One keeps `jev_retry_transport` (429/529) without `validate_retryable_status` (#8520)."""
+        from devops_cli.ai.providers import create_pydantic_ai_provider
+        from devops_cli.ai.retries import validate_retryable_status
+
+        provider = create_pydantic_ai_provider(
+            "system-one",
+            api_key="sk-test",
+            base_url="https://example.com/v1",
+            gateway_caller=False,
+        )
+        assert provider.client._transport.validate_response is not validate_retryable_status
+
+        # Verify 503 does not retry, while 429 retries with jev backoff.
+        calls_503 = 0
+
+        def responder_503(req: httpx2.Request) -> httpx2.Response:
+            nonlocal calls_503
+            calls_503 += 1
+            return httpx2.Response(503, request=req)
+
+        web.serve(responder_503)
+        clock.waits.clear()
+        async with provider.client as client:
+            resp_503 = await client.post("https://example.com/v1/decisions", json={"x": 1})
+            assert (resp_503.status_code, calls_503) == (503, 1)
+
+            calls_429 = 0
+
+            def responder_429(req: httpx2.Request) -> httpx2.Response:
+                nonlocal calls_429
+                calls_429 += 1
+                if calls_429 == 1:
+                    return httpx2.Response(429, request=req)
+                return httpx2.Response(200, json={"ok": True}, request=req)
+
+            web.servers.clear()
+            web.serve(responder_429)
+            resp = await client.post("https://example.com/v1/decisions", json={"x": 1})
+        assert (resp.status_code, calls_429, clock.waits) == (200, 2, [0.5])
+
+    def test_transport_retry_stop_uses_default_ai_connect_timeout(self, clock: ClockFake) -> None:
+        """`_TransportRetryStop` defaults per-attempt connect cap to `DEFAULT_AI_CONNECT_TIMEOUT_SECONDS` (#8520)."""
+        from devops_cli.ai.retries import _TransportRetryStop
+        from devops_cli.config.defaults import DEFAULT_AI_CONNECT_TIMEOUT_SECONDS
+
+        stopper = _TransportRetryStop(max_attempts=3)
+        req = httpx2.Request(
+            "POST",
+            "https://example.com/v1/messages",
+            extensions={"timeout": {"read": DEFAULT_AI_CONNECT_TIMEOUT_SECONDS * 2}},
+        )
+        state = MagicMock(spec=RetryCallState)
+        state.attempt_number = 1
+        state.args = (req,)
+        state.outcome = MagicMock()
+        state.outcome.exception.return_value = httpx2.ConnectTimeout("timeout", request=req)
+
+        assert not stopper(state)
+        clock.sleep(DEFAULT_AI_CONNECT_TIMEOUT_SECONDS - 0.1)
+        under = stopper(state)
+        clock.sleep(0.2)
+        over = stopper(state)
+        assert (under, over) == (False, True)
+
+    @pytest.mark.parametrize(
+        ("provider_name", "model_spec", "ok_response"),
+        [
+            (
+                "openai",
+                "openai:gpt-4o",
+                lambda req: httpx2.Response(
+                    200,
+                    json={
+                        "id": "resp_1",
+                        "object": "response",
+                        "created_at": 0,
+                        "model": "gpt-4o",
+                        "status": "completed",
+                        "output": [
+                            {
+                                "type": "message",
+                                "id": "msg_1",
+                                "role": "assistant",
+                                "status": "completed",
+                                "content": [
+                                    {
+                                        "type": "output_text",
+                                        "text": "ok",
+                                        "annotations": [],
+                                    }
+                                ],
+                            }
+                        ],
+                    },
+                    request=req,
+                ),
+            ),
+            (
+                "anthropic",
+                "anthropic:claude-sonnet-4-6",
+                lambda req: httpx2.Response(
+                    200,
+                    headers={"content-type": "text/event-stream"},
+                    content=(
+                        b'event: message_start\ndata: {"type": "message_start", "message": {"id": "msg_1", "type": "message", "role": "assistant", "model": "claude-sonnet-4-6", "content": [], "stop_reason": null, "stop_sequence": null, "usage": {"input_tokens": 1, "output_tokens": 0}}}\n\n'
+                        b'event: content_block_start\ndata: {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}\n\n'
+                        b'event: content_block_delta\ndata: {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "ok"}}\n\n'
+                        b'event: content_block_stop\ndata: {"type": "content_block_stop", "index": 0}\n\n'
+                        b'event: message_delta\ndata: {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": null}, "usage": {"output_tokens": 1}}\n\n'
+                        b'event: message_stop\ndata: {"type": "message_stop"}\n\n'
+                    ),
+                    request=req,
+                ),
+            ),
+        ],
+    )
+    def test_direct_remote_model_uses_one_retry_layer_and_no_sdk_retries(
+        self,
+        provider_name: str,
+        model_spec: str,
+        ok_response: object,
+        clock: ClockFake,
+        web: WebFake,
+        keyring_store: object,
+    ) -> None:
+        """Direct inferred models send 3x on connect fail, retry 503->200 once, and fail 409 in 1 send (#8520)."""
+        from pydantic_ai import Agent
+        from pydantic_ai.exceptions import ModelConnectionError, ModelHTTPError
+
+        from devops_cli.ai.pydantic_ai_bridge import resolve_pydantic_ai_model
+        from devops_cli.config.settings import Settings
+
+        keyring_store.set_password("devops-cli", "ai_api_key", "sk-test")  # type: ignore[attr-defined]
+
+        settings = Settings()
+        settings.ai.provider = provider_name
+        settings.ai.model = model_spec
+        settings.ai.api_base_url = "https://example.com/v1"
+
+        model = resolve_pydantic_ai_model(model_spec, settings=settings)
+        assert (model.settings or {}).get("max_retries") == 0
+
+        # 1. Connect failure: 3 total sends (not 9).
+        def refuse(req: httpx2.Request) -> httpx2.Response:
+            raise httpx2.ConnectError("Connection refused", request=req)
+
+        web.serve(refuse)
+        with pytest.raises(ModelConnectionError) as connect_exc:
+            Agent(model).run_sync("go")
+        assert connect_exc.value.phase == "connect"
+        connect_sends = len(web.sent)
+        connect_waits = list(clock.waits)
+
+        # 2. 503 then 200: 2 sends, 1 transport wait.
+        web.sent.clear()
+        web.servers.clear()
+        clock.waits.clear()
+        calls_503 = 0
+
+        def retry_503(req: httpx2.Request) -> httpx2.Response:
+            nonlocal calls_503
+            calls_503 += 1
+            if calls_503 == 1:
+                return httpx2.Response(503, json={"error": {"message": "overloaded"}}, request=req)
+            return ok_response(req)  # type: ignore[operator]
+
+        web.serve(retry_503)
+        res = Agent(model).run_sync("go")
+        sends_503 = len(web.sent)
+        waits_503 = list(clock.waits)
+
+        # 3. 409 Conflict: 1 send, raises ModelHTTPError(status_code=409).
+        web.sent.clear()
+        web.servers.clear()
+        clock.waits.clear()
+        web.serve(
+            lambda req: httpx2.Response(409, json={"error": {"message": "conflict"}}, request=req)
+        )
+        with pytest.raises(ModelHTTPError) as exc_409:
+            Agent(model).run_sync("go")
+
+        assert (
+            connect_sends,
+            connect_waits,
+            res.output,
+            sends_503,
+            waits_503,
+            exc_409.value.status_code,
+            len(web.sent),
+            clock.waits,
+        ) == (3, [1.0, 2.0], "ok", 2, [1.0], 409, 1, [])

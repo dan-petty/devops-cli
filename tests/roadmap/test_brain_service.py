@@ -23,6 +23,8 @@ from devops_cli.roadmap.brain_index import BrainIndex, Related
 from devops_cli.roadmap.stores.store import GitHubState, Verdict
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from devops_cli.valkey.cache import ValkeyCacheTier
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
@@ -188,3 +190,134 @@ def test_search_brain_keeps_the_entry_of_another_repository_out(
 def test_brain_index_for_gives_nothing_without_the_tier() -> None:
     """The settings name no `roadmap.state.url`, as on a workstation: the process has no index."""
     assert _service().brain_index_for(REPO) is None
+
+
+class _FakeDocsRetriever:
+    """Deterministic `SemanticRetriever.search` stub for `#8888` tests."""
+
+    def __init__(self, results: list[Any]) -> None:
+        self._results = results
+        self.calls: list[dict[str, Any]] = []
+
+    def search(self, query: str, **kwargs: Any) -> list[Any]:
+        self.calls.append({"query": query, **kwargs})
+        return list(self._results)
+
+
+def _doc_result(
+    path: str,
+    *,
+    doc_class: str,
+    start: int = 10,
+    end: int = 20,
+    commit: str = "a" * 40,
+    text: str = "Docs passage mentioning roadmap.state.url",
+    default_excluded: bool = False,
+) -> Any:
+    from devops_cli.ai.rag.models import CodeChunk, SearchResult
+
+    return SearchResult(
+        chunk=CodeChunk(
+            id=f"{path}:{start}",
+            file_path=path,
+            start_line=start,
+            end_line=end,
+            content=text,
+            language="markdown",
+            doc_type="doc",
+            category="docs",
+            project_name="dan-petty/devops-cli",
+            commit=commit,
+            doc_class=doc_class,
+            default_excluded=default_excluded,
+            content_hash="f" * 64,
+        ),
+        score=0.9,
+    )
+
+
+def test_search_brain_puts_digest_fact_before_docs_passage() -> None:
+    """`roadmap.state.url` returns its digest fact before docs passages, with the digest commit (#8888)."""
+    from pathlib import Path
+
+    from devops_cli.ai.project_digest import head_commit
+
+    sha = head_commit(Path.cwd())
+    retriever = _FakeDocsRetriever(
+        [_doc_result("docs/CLUSTER.md", doc_class="hand-written", commit="b" * 40)]
+    )
+
+    found = _service().search_brain(
+        "roadmap.state.url", "dan-petty/devops-cli", retriever=retriever
+    )
+
+    assert [record.source for record in found.records[:2]] == ["digest", "docs"]
+    assert found.records[0].citation["commit"] == sha
+    assert "roadmap.state.url" in found.records[0].text
+
+
+def test_search_brain_returns_docs_passages_with_citations_and_filters_prompt() -> None:
+    """Fake retriever returns allowed docs citations (`generated`, `hand-written`) and drops `prompt` (#8888)."""
+    retriever = _FakeDocsRetriever(
+        [
+            _doc_result("docs/CONFIGURATION.md", doc_class="generated", start=5, end=12),
+            _doc_result("docs/adr/0025-doc.md", doc_class="record", start=1, end=9),
+            _doc_result("src/devops_cli/ai/tasks/style.md", doc_class="prompt", start=1, end=5),
+        ]
+    )
+
+    found = _service().search_brain("completely_unmatched_digest_phrase", REPO, retriever=retriever)
+
+    docs = [record for record in found.records if record.source == "docs"]
+    assert len(docs) == 2
+    for record in docs:
+        cit = record.citation
+        assert cit is not None
+        assert {"path", "lines", "commit", "doc_class"} <= set(cit)
+        assert cit["doc_class"] in {"generated", "record"}
+
+
+def test_search_brain_returns_unavailable_with_no_checkout_and_stores_down(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without a matching git checkout and with stores down, records stay empty and tier is `unavailable` (#8888)."""
+    monkeypatch.chdir(tmp_path)
+
+    found = _service().search_brain("roadmap.state.url", REPO)
+
+    assert (found.records, found.tier) == ((), "unavailable")
+
+
+def test_search_brain_digest_matches_command_pin_and_adr_and_falls_back_on_retriever_error() -> (
+    None
+):
+    """Digest matches commands, pins, and ADRs; a raising retriever falls back to `checkout` (#8888)."""
+    from devops_cli.ai.rag.embeddings import EmbeddingsError
+
+    cmd_hits = [
+        r
+        for r in _service().search_brain("brain search", "dan-petty/devops-cli").records
+        if r.source == "digest"
+    ]
+    pin_hits = [
+        r
+        for r in _service().search_brain("zensical", "dan-petty/devops-cli").records
+        if r.source == "digest"
+    ]
+    adr_hits = [
+        r
+        for r in _service().search_brain("0025", "dan-petty/devops-cli").records
+        if r.source == "digest"
+    ]
+    assert cmd_hits
+    assert pin_hits
+    assert adr_hits
+
+    class _RaisingRetriever:
+        def search(self, _query: str, **_kwargs: Any) -> list[Any]:
+            raise EmbeddingsError("embedder down")
+
+    fallback = _service().search_brain(
+        "Project brain", "dan-petty/devops-cli", retriever=_RaisingRetriever()
+    )
+    assert any(record.source == "checkout" for record in fallback.records)

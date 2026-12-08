@@ -30,6 +30,7 @@ from tests.support.roadmap_refine import (
     REPO,
     STAGE_EVIDENCE,
     STAGE_MARKER,
+    proposal_calls,
     refine_round,
     require_item,
     seed_item,
@@ -127,7 +128,7 @@ def test_an_item_with_no_stage_return_has_no_stage_evidence_in_the_request(
 
     plan_refine(store, repo=REPO, source=git_repo)
 
-    assert json.loads(model_fake.calls[-1].prompt)["stage_return"] is None
+    assert json.loads(proposal_calls(model_fake)[-1].prompt)["stage_return"] is None
 
 
 def test_a_second_stage_return_on_the_same_body_waits_on_a_person_with_the_reason(

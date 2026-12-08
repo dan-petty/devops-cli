@@ -62,7 +62,7 @@ spec:
         image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
         imagePullPolicy: IfNotPresent
         command: [devops]
-        args: ["roadmap", "resolve", "--plan", "--limit", "5"]
+        args: ["roadmap", "resolve", "--plan"]
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true

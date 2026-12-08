@@ -295,6 +295,27 @@ def plan_ai_prompt_eval(
     return requests
 
 
+def plan_ai_chat_eval(
+    corpus: Path | str | None = None,
+    model: str | None = None,
+) -> list[PlannedRequest]:
+    """Plan dual-arm fixed-corpus chat evaluation requests."""
+    from devops_cli.ai.personas.chat_eval import load_chat_eval_corpus
+
+    manifest = load_chat_eval_corpus(Path(corpus) if corpus is not None else None)
+    target = _get_llm_chat_target()
+    requests = [
+        PlannedRequest(
+            method="POST",
+            target=target,
+            stdin=json.dumps({"item": item.id, "arm": arm, **({"model": model} if model else {})}),
+        )
+        for item in manifest.items
+        for arm in ("generic", "lens")
+    ]
+    return requests
+
+
 def plan_ai_test(
     prompt: str = DEFAULT_AI_TEST_PROMPT,
     url: str | None = None,
@@ -379,7 +400,9 @@ def plan_ai_ingest_docs(source: str, max_pages: int = 10) -> list[PlannedRequest
     ]
 
 
-def plan_ai_ingest_index_libraries(contracts_dir: Path | str | None = None) -> list[PlannedRequest]:
+def plan_ai_ingest_index_libraries(
+    contracts_dir: Path | str | None = None,
+) -> list[PlannedRequest]:
     """Plan library API contracts indexing requests into Qdrant and Valkey."""
     return [
         PlannedRequest(

@@ -243,6 +243,11 @@ data:
       # `plan`; by the owner direction of 2026-11-16 this cluster runs `on`, with no week in `plan`.
       fix_checks:
         mode: "on"
+      # The watch row starts a fix-conflict Job for a bot pull request with a conflict (#5028).
+      # Owner decision D9 of 2026-11-13 (#5482) sets `mode` to `"on"` after 1 week of tier 2 in
+      # `plan` (ending 2026-12-12 18:28 UTC); merge on or after that time sets the mode (#6043).
+      fix_conflict:
+        mode: "on"
       # The step review gives a bot pull request one verdict (#5969). `off` sends no request,
       # `plan` judges and logs the verdict and writes nothing, and `on` lets
       # `devops roadmap step review --confirm` write the label and the comment and take the next
@@ -276,6 +281,9 @@ data:
       docs_audit:
         mode: plan
       pages_health:
+        mode: plan
+      # Scheduled usage-errors finding reconciler (#8887): starts in `plan`.
+      usage_errors:
         mode: plan
       # The incident row polls Alertmanager in namespace monitoring on port 9093 (#5477, #8897).
       incident:

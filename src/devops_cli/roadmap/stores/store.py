@@ -44,7 +44,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from datetime import UTC, date, datetime
 from enum import StrEnum
 from functools import cached_property
@@ -200,6 +200,7 @@ class RefineRecordKey(StrEnum):
     COMMENTS_SEEN = "refine.comments_seen"
     COMMENTED_AT = "refine.commented_at"
     WAIT_REFS = "refine.wait_refs"
+    WAIT_UNTIL = "refine.wait_until"
     READ_AT = "refine.read_at"
     REPEATED_AT = "refine.repeated_at"
     FAILED_AT = "refine.failed_at"
@@ -261,6 +262,7 @@ class AlternativesRecordKey(StrEnum):
     TOOL_ID = "alternatives.tool_id"
     TOOL_NAME = "alternatives.tool_name"
     ADR_HASH = "alternatives.adr_hash"
+    ADR_CONFLICT = "alternatives.adr_conflict"
     FAILED_AT = "alternatives.failed_at"
     FAILED_ERROR = "alternatives.failed_error"
     FAILED_REASON = "alternatives.failed_reason"
@@ -550,9 +552,11 @@ class FixConflictRecordKey(StrEnum):
 
 class ClaimRecordKey(StrEnum):
     """What the claim of an Item records in its job record (#5118): the Status that the claim
-    replaced, restored when an agent claim is released."""
+    replaced, restored when an agent claim is released, and when an agent claimed the Item
+    (#8937)."""
 
     REPLACED_STATUS = "claim.replaced_status"
+    AT = "claim.at"
 
 
 class ResolveRecordKey(StrEnum):
@@ -959,6 +963,27 @@ class OpenPull(BaseModel):
     draft: bool = False
     head_sha: str = ""
     updated_at: datetime
+
+
+class ClosedPull(BaseModel):
+    """A closed pull request of this repository, as the pull request listing gives it (#8937)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    number: int
+    head_ref: str
+    head_sha: str = ""
+    closed_at: datetime | None = None
+    merged_at: datetime | None = None
+
+
+class BranchHead(BaseModel):
+    """A repository branch name and its head commit SHA (#8937)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    head_sha: str = ""
 
 
 class RepositoryLabel(BaseModel):
@@ -1608,8 +1633,20 @@ class RoadmapStore(Protocol):
     def open_pulls(self) -> list[OpenPull]:
         """The open pull requests, with their branches and draft state (#2915)."""
 
+    def closed_pulls(self) -> list[ClosedPull]:
+        """The closed pull requests, with their branches, head SHAs, and timestamps (#8937)."""
+
     def branch_names(self) -> set[str]:
         """The branch names of the repository (#8345)."""
+
+    def branch_heads(self) -> list[BranchHead]:
+        """The branches of the repository with their head commit SHAs (#8937)."""
+
+    def commit_at(self, sha: str) -> datetime | None:
+        """When commit `sha` was committed, or None when unknown (#8937)."""
+
+    def delete_branch(self, name: str) -> None:
+        """Delete remote branch `name` (#8937)."""
 
     def labelled_pulls(self, label: str) -> list[int]:
         """The numbers of the open pull requests that hold `label`, lowest first, from the listing
@@ -1696,9 +1733,13 @@ class RoadmapStore(Protocol):
     def create_issue(self, title: str, body: str, *, labels: Sequence[str] = ()) -> IssueRecord:
         """Open an issue with `title`, `body` and `labels`, returning it."""
 
-    def blocked_by(self, number: int) -> list[int]:
-        """The numbers of the issues of this repository that block issue `number`, in the order
-        GitHub lists them (#1127). An issue of another repository that blocks it is left out."""
+    def blocked_by(
+        self, number: int, *, service_repos: Collection[str] | None = None
+    ) -> list[int | str]:
+        """The blockers of issue `number`, in the order GitHub lists them (#1127): the number of
+        each issue of this repository, and `owner/name#<n>` for an issue of another `service.repos`
+        repository (#6519). An issue of a repository outside `service.repos` is left out, because
+        the round cannot read its state."""
 
     def add_sub_issue(self, parent: int, child: int) -> None:
         """Add issue `child` as a sub-issue of issue `parent`."""
@@ -1882,11 +1923,13 @@ __all__ = [
     "STAGE_PLAN_KEYS",
     "STAGE_REMOVAL_KEYS",
     "AlternativesRecordKey",
+    "BranchHead",
     "Candidate",
     "Change",
     "ChangeKind",
     "ClaimRecordKey",
     "CloseReason",
+    "ClosedPull",
     "Closure",
     "CodeSearchHit",
     "CommentJob",

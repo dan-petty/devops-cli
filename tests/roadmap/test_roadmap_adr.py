@@ -604,9 +604,9 @@ def _real_adr(number: int) -> Adr:
 @pytest.mark.parametrize(
     ("number", "tool_names", "rejected"),
     [
-        (18, ("google/gvisor", "gVisor"), True),
-        (18, ("containers/bubblewrap", "bubblewrap"), True),
-        (18, ("kubernetes-sigs/agent-sandbox",), True),
+        (61, ("google/gvisor", "gVisor"), False),
+        (61, ("containers/bubblewrap", "bubblewrap"), True),
+        (61, ("kubernetes-sigs/agent-sandbox",), False),
         (24, ("IBM Carbon",), True),
         (24, ("GitHub Primer", "Primer"), True),
         (52, ("APScheduler",), True),
@@ -617,6 +617,10 @@ def _real_adr(number: int) -> Adr:
         (51, ("jd/tenacity", "tenacity"), False),
         (51, ("agronholm/anyio", "anyio"), False),
         (51, ("subprocess",), False),
+        (60, ("argoproj-labs/argocd-image-updater", "Argo CD Image Updater"), True),
+        (60, ("dependabot/dependabot-core", "Dependabot"), True),
+        (60, ("renovatebot/renovate", "Renovate"), False),
+        (60, ("renovate", "Renovate Helm chart"), False),
     ],
     ids=[
         "gvisor",
@@ -632,6 +636,10 @@ def _real_adr(number: int) -> Adr:
         "tenacity-chosen",
         "anyio-side-note",
         "subprocess-chosen",
+        "image-updater",
+        "dependabot",
+        "renovate-chosen",
+        "renovate-helm-chart",
     ],
 )
 def test_the_census_rejections_replay(

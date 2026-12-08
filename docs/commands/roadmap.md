@@ -95,7 +95,7 @@ devops roadmap alternatives [OPTIONS]
 
 ## `devops roadmap resolve`
 
-**Find open questions on trusted items, classify them, and answer each one with a verified source, or frame it for the owner. Reads the Key questions section, pending person criteria, judge findings, staged handoffs and trusted comments, and stops cleanly after any write. One agent run for each item reads the checkout at its HEAD with the read-only tools of refine. A run stops before a model call that would take its spend above roadmap.resolve.run_cap_usd (0.10 USD). A run without --plan needs a stored gold-set score of 52 of 58.**
+**Find open questions on trusted items, classify them, and answer each one with a verified source, or frame it for the owner. Reads the Key questions section, pending person criteria, judge findings, staged handoffs and trusted comments, and stops cleanly after any write. One agent run for each item reads the checkout at its HEAD with the read-only tools of refine. A run stops before a model call that would take its spend above roadmap.resolve.run_cap_usd (0.10 USD). A run without --plan needs a stored or packaged gold-set score of 52 of 58, and selects up to roadmap.resolve.limit items when --limit is absent.**
 
 ```bash
 devops roadmap resolve [OPTIONS]
@@ -108,7 +108,7 @@ devops roadmap resolve [OPTIONS]
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--source` | `path` | `.` | Checkout of the repository whose HEAD the answer step reads (default: the current directory). Its origin must be the target repository. |
 | `--item` | `integer` | - | Specific issue number to resolve instead of selecting from the queue. |
-| `--limit` | `integer` | - | Maximum number of eligible items to process in this run. |
+| `--limit` | `integer` | - | Maximum number of eligible items to process in this run (default: roadmap.resolve.limit). |
 | `--plan` | `boolean` | - | Read GitHub, classify and answer open questions, and print the answers without writing any comment or record mark. |
 | `--dry-run` | `boolean` | - | Make no request: print the requests a run makes, with placeholders. |
 
@@ -457,7 +457,7 @@ devops roadmap claim [OPTIONS] <item>
 
 ## `devops roadmap release`
 
-**Release an item: remove its owner/* label, whoever holds it. No job removes the claim of an agent or a person.**
+**Release an item: remove its owner/* label, whoever holds it. The recover step also releases an idle agent claim after the claim age limit when no job, open pull request, or newer branch commit holds the item.**
 
 ```bash
 devops roadmap release [OPTIONS] <item>
@@ -979,6 +979,23 @@ devops roadmap step review [OPTIONS]
 | `--source` | `path` | - | Clone of the repository that a discard deletes the branch from (default: the clone model-clone of the data folder). |
 | `--confirm` | `boolean` | - | Write the verdict and take its next action in a runner Job, in the mode on of roadmap.review.mode. Without it, the step prints the verdict and writes nothing. |
 | `--dry-run` | `boolean` | - | Make no network request and change nothing. |
+
+### `devops roadmap step usage-errors`
+
+**Reconcile ranked CLI usage-error proposals from Loki into finding issues (#8887).**
+
+```bash
+devops roadmap step usage-errors [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--loki-url` | `string` | - | Override the Loki base URL used to query CLI usage-error records. |
+| `--confirm` | `boolean` | - | Reconcile finding issues when roadmap.usage_errors.mode is on. Without it, the step prints its plan and writes nothing. |
+| `--dry-run` | `boolean` | - | Make no network request and write nothing. |
 
 ### `devops roadmap step watch`
 

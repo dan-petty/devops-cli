@@ -595,8 +595,16 @@ def test_the_model_requests_of_a_scoped_intake_carry_the_intake_row(
         effort_reason="one module.",
     )
     reply = {
+        "id": "cmpl-test",
+        "object": "chat.completion",
         "model": "gpt-4o",
-        "choices": [{"message": {"content": proposal.model_dump_json()}, "finish_reason": "stop"}],
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": proposal.model_dump_json()},
+                "finish_reason": "stop",
+            }
+        ],
         "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
     }
     serve_llm(web, lambda _request: httpx2.Response(200, json=reply))

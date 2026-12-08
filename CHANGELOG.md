@@ -2,6 +2,127 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.317.0](https://github.com/dan-petty/devops-cli/compare/v0.316.1...v0.317.0) (2026-12-08)
+
+
+### Features
+
+* **roadmap:** alternatives check flags items an active ADR rejects ([#9072](https://github.com/dan-petty/devops-cli/issues/9072)) ([9c17da2](https://github.com/dan-petty/devops-cli/commit/9c17da266489670c64af6cd3250e8baa502a4cf5)), closes [#5514](https://github.com/dan-petty/devops-cli/issues/5514)
+
+## [0.316.1](https://github.com/dan-petty/devops-cli/compare/v0.316.0...v0.316.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **security:** refuse the configured domain in a commit again ([#8920](https://github.com/dan-petty/devops-cli/issues/8920)) ([bbb9291](https://github.com/dan-petty/devops-cli/commit/bbb9291815cd96f003e3585a5de1238691c800bf))
+
+## [0.316.0](https://github.com/dan-petty/devops-cli/compare/v0.315.0...v0.316.0) (2026-12-08)
+
+
+### Features
+
+* **ai:** measure persona lens choice against generic prompt ([#9069](https://github.com/dan-petty/devops-cli/issues/9069)) ([0874ae6](https://github.com/dan-petty/devops-cli/commit/0874ae618e17fdb668a2b9ae952cc1bac55c47ef)), closes [#5818](https://github.com/dan-petty/devops-cli/issues/5818)
+
+## [0.315.0](https://github.com/dan-petty/devops-cli/compare/v0.314.2...v0.315.0) (2026-12-08)
+
+
+### Features
+
+* **roadmap:** job grade gauges and alerts for the pipeline ([#9068](https://github.com/dan-petty/devops-cli/issues/9068)) ([40b9481](https://github.com/dan-petty/devops-cli/commit/40b94818e8106f7d53a12aab840dc4340878bdba)), closes [#5919](https://github.com/dan-petty/devops-cli/issues/5919)
+* **roadmap:** turn on the fix-conflict row in the cluster ([#9066](https://github.com/dan-petty/devops-cli/issues/9066)) ([ce440fc](https://github.com/dan-petty/devops-cli/commit/ce440fc637d1da7b1282f3aceef6c40d5df30090))
+
+
+### Code Refactoring
+
+* **ai:** structured replies use pydantic-ai output retries ([#9067](https://github.com/dan-petty/devops-cli/issues/9067)) ([043a6c6](https://github.com/dan-petty/devops-cli/commit/043a6c696d68ff8730bb4782067603f94260a90e)), closes [#8523](https://github.com/dan-petty/devops-cli/issues/8523)
+* **roadmap:** delete the unread step tokens setting ([#9065](https://github.com/dan-petty/devops-cli/issues/9065)) ([d345833](https://github.com/dan-petty/devops-cli/commit/d34583385b28a5d9ad83a94da8f1a844779e86a3))
+
+## [0.314.2](https://github.com/dan-petty/devops-cli/compare/v0.314.1...v0.314.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* **roadmap:** hold an item on an open blocker of another ([#8909](https://github.com/dan-petty/devops-cli/issues/8909)) ([fc8e5b2](https://github.com/dan-petty/devops-cli/commit/fc8e5b2c08078acb5220f3c2b94afd4c5429e2d9))
+* **security:** refuse .local hosts and device paths in a commit ([#9059](https://github.com/dan-petty/devops-cli/issues/9059)) ([9dfd8ca](https://github.com/dan-petty/devops-cli/commit/9dfd8cadc1d175ebed76ed81178003b10043d1a7))
+
+
+### Code Refactoring
+
+* **adr:** supersede ADRs 0018, 0030 and 0036 with a new record ([#9061](https://github.com/dan-petty/devops-cli/issues/9061)) ([86be859](https://github.com/dan-petty/devops-cli/commit/86be85944f17692aeab13cbaa23a63da7c0e4005))
+* **ai:** one retry layer for AI HTTP calls ([#9062](https://github.com/dan-petty/devops-cli/issues/9062)) ([f38f05c](https://github.com/dan-petty/devops-cli/commit/f38f05c3cd0d48837a6d31077cf2f9a60c546c90))
+* **ai:** sync tools run in framework worker threads ([#9064](https://github.com/dan-petty/devops-cli/issues/9064)) ([ba1d360](https://github.com/dan-petty/devops-cli/commit/ba1d36063c81d3b1ae4d483ba619ca251c206a88))
+* **cli:** send every child through the process seam ([#9052](https://github.com/dan-petty/devops-cli/issues/9052)) ([5b13918](https://github.com/dan-petty/devops-cli/commit/5b139181bf01a1b33084c9d115464a52a64a1bf6))
+* **github:** lock quota ledger and state with filelock ([#9063](https://github.com/dan-petty/devops-cli/issues/9063)) ([e1ffccd](https://github.com/dan-petty/devops-cli/commit/e1ffccdb631cc811b6c17d6e37e0e9e0d71439bf))
+* **github:** run_gh retries on tenacity, headers from include ([#9058](https://github.com/dan-petty/devops-cli/issues/9058)) ([2e1830e](https://github.com/dan-petty/devops-cli/commit/2e1830eaffca2aff3e2b51610bfcc6596dc7cb3c))
+
+## [0.314.1](https://github.com/dan-petty/devops-cli/compare/v0.314.0...v0.314.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **roadmap:** give the resolve pod its gold-set score and limit ([#9054](https://github.com/dan-petty/devops-cli/issues/9054)) ([88cb5a6](https://github.com/dan-petty/devops-cli/commit/88cb5a6e16e95d5290483b8e1ffb5b1f52a67397))
+
+## [0.314.0](https://github.com/dan-petty/devops-cli/compare/v0.313.0...v0.314.0) (2026-12-07)
+
+
+### Features
+
+* **monitoring:** let a service table leave out the latency panel ([#9044](https://github.com/dan-petty/devops-cli/issues/9044)) ([4da50e4](https://github.com/dan-petty/devops-cli/commit/4da50e4e4049f4d0b8f1afd59d4c14edb5d9f2a8))
+* **roadmap:** cite docs and add checkout fallback ([#8888](https://github.com/dan-petty/devops-cli/issues/8888)) ([#9041](https://github.com/dan-petty/devops-cli/issues/9041)) ([50c87c6](https://github.com/dan-petty/devops-cli/commit/50c87c6dcbd6bf6ed773f70fc7c77e0b41d2ee9b))
+* **roadmap:** file CLI usage-error proposals as finding issues ([#9043](https://github.com/dan-petty/devops-cli/issues/9043)) ([a766e4b](https://github.com/dan-petty/devops-cli/commit/a766e4b33fad9db1822929edb698ba3399e8b017))
+* **security:** exit 1 when a scanner ignore entry has ended ([#9046](https://github.com/dan-petty/devops-cli/issues/9046)) ([7dddc8e](https://github.com/dan-petty/devops-cli/commit/7dddc8e8cba5c924a4f09dccbda8b219f74a435d))
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.10.14 ([#9048](https://github.com/dan-petty/devops-cli/issues/9048)) ([fb36b8e](https://github.com/dan-petty/devops-cli/commit/fb36b8eb831dffd10f0e24b78d4625f2951c3d99))
+* **monitoring:** check the colors of Grafana value mappings ([#9042](https://github.com/dan-petty/devops-cli/issues/9042)) ([d84b5ae](https://github.com/dan-petty/devops-cli/commit/d84b5aef750c2eea6016f80697f77cd69a7c3a55))
+* **roadmap:** grade-check logs a failed setup and plans the Loki URL ([#9045](https://github.com/dan-petty/devops-cli/issues/9045)) ([67c8a32](https://github.com/dan-petty/devops-cli/commit/67c8a32b8f41f06e968a62d5e3a39573348177a6))
+
+
+### Code Refactoring
+
+* **adr:** supersede ADRs 0027 and 0040 with Renovate record ([#9051](https://github.com/dan-petty/devops-cli/issues/9051)) ([f156fe4](https://github.com/dan-petty/devops-cli/commit/f156fe4348740d1407e1cba45bbd9b7658c6426b))
+* **rag:** embedding and Qdrant retries use shared transport ([#9049](https://github.com/dan-petty/devops-cli/issues/9049)) ([988dfcd](https://github.com/dan-petty/devops-cli/commit/988dfcdda49a3dbf801c2fc37f88a34a009da18f))
+* **review:** run review groups on the context thread pool ([#9050](https://github.com/dan-petty/devops-cli/issues/9050)) ([6c47dc9](https://github.com/dan-petty/devops-cli/commit/6c47dc93b6a67517df8dd359fcfc069c9d8bddfe))
+
+## [0.313.0](https://github.com/dan-petty/devops-cli/compare/v0.312.0...v0.313.0) (2026-12-07)
+
+
+### Features
+
+* **gh:** take gh options on pr and issue list, refuse other hosts ([#9037](https://github.com/dan-petty/devops-cli/issues/9037)) ([d363278](https://github.com/dan-petty/devops-cli/commit/d363278d21573911255f499d3687a295f50a45d6))
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.10.13 ([#9039](https://github.com/dan-petty/devops-cli/issues/9039)) ([55f1942](https://github.com/dan-petty/devops-cli/commit/55f19429243308398b30f875df13479dcca53024))
+* **roadmap:** check refine facts and decisions before writing ([#8934](https://github.com/dan-petty/devops-cli/issues/8934)) ([#9032](https://github.com/dan-petty/devops-cli/issues/9032)) ([a80dd04](https://github.com/dan-petty/devops-cli/commit/a80dd04a430df5084ab62b8e0f934fb9ccab094d))
+* **roadmap:** keep finding-issue caps hard and in settings ([#8890](https://github.com/dan-petty/devops-cli/issues/8890)) ([#9038](https://github.com/dan-petty/devops-cli/issues/9038)) ([3013010](https://github.com/dan-petty/devops-cli/commit/30130107bf244d86c2ed6de6360983d6cec48e6d))
+* **roadmap:** record spend for stage agent requests ([#8894](https://github.com/dan-petty/devops-cli/issues/8894)) ([#9034](https://github.com/dan-petty/devops-cli/issues/9034)) ([70a6db6](https://github.com/dan-petty/devops-cli/commit/70a6db6697d4458e7534a41794632d4b46f85576))
+
+## [0.312.0](https://github.com/dan-petty/devops-cli/compare/v0.311.0...v0.312.0) (2026-12-07)
+
+
+### Features
+
+* **roadmap:** add a refine wait that ends on a date ([#8936](https://github.com/dan-petty/devops-cli/issues/8936)) ([#9026](https://github.com/dan-petty/devops-cli/issues/9026)) ([a46d56d](https://github.com/dan-petty/devops-cli/commit/a46d56d4388745532a5513bf97df0aad220ed9d6))
+
+## [0.311.0](https://github.com/dan-petty/devops-cli/compare/v0.310.1...v0.311.0) (2026-12-07)
+
+
+### Features
+
+* **adr:** refuse two records with one number ([#8939](https://github.com/dan-petty/devops-cli/issues/8939)) ([#9024](https://github.com/dan-petty/devops-cli/issues/9024)) ([4cbb6aa](https://github.com/dan-petty/devops-cli/commit/4cbb6aaa5802d56dbb9cbbb043ba733b0e85bd59))
+
+
+### Bug Fixes
+
+* **monitoring:** show metric name in prometheus query output ([#8940](https://github.com/dan-petty/devops-cli/issues/8940)) ([#9022](https://github.com/dan-petty/devops-cli/issues/9022)) ([5e2f8c3](https://github.com/dan-petty/devops-cli/commit/5e2f8c3cd992e678cf87aa313dd2b57eb2a12fec))
+* **roadmap:** free items held by idle claims or closed PRs ([#8937](https://github.com/dan-petty/devops-cli/issues/8937)) ([#9025](https://github.com/dan-petty/devops-cli/issues/9025)) ([6f11dfc](https://github.com/dan-petty/devops-cli/commit/6f11dfce71a0c4e207a149a1ed7f38cab73d871f))
+* **roadmap:** job grade reads first_pass from each line ([#8945](https://github.com/dan-petty/devops-cli/issues/8945)) ([#9020](https://github.com/dan-petty/devops-cli/issues/9020)) ([95f1f5d](https://github.com/dan-petty/devops-cli/commit/95f1f5d624080c8f14ba149b950845cf1cc58b96))
+* **roadmap:** name line and label when stage refuses a secret ([#8947](https://github.com/dan-petty/devops-cli/issues/8947)) ([#9019](https://github.com/dan-petty/devops-cli/issues/9019)) ([d9697ce](https://github.com/dan-petty/devops-cli/commit/d9697ce6eb984fd7da78bcf672e671bc4f409451))
+
 ## [0.310.1](https://github.com/dan-petty/devops-cli/compare/v0.310.0...v0.310.1) (2026-12-07)
 
 

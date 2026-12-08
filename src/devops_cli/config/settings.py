@@ -129,6 +129,7 @@ from devops_cli.config.defaults import (
     DEFAULT_RESEARCH_MAX_REQUESTS_PER_SWEEP,
     DEFAULT_REVIEW_TIMEOUT_SECONDS,
     DEFAULT_REVIEWS_DATA_DIR,
+    DEFAULT_ROADMAP_ALTERNATIVES_ADR_CONFLICTS,
     DEFAULT_ROADMAP_ALTERNATIVES_FIRST_PASS_LIMIT,
     DEFAULT_ROADMAP_ALTERNATIVES_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_ALTERNATIVES_INVENTORY_PATHS,
@@ -142,6 +143,9 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_DOCS_AUDIT_MODE,
     DEFAULT_ROADMAP_EVALUATE,
     DEFAULT_ROADMAP_EVALUATE_SAMPLE,
+    DEFAULT_ROADMAP_FINDING_ISSUES_FINDINGS_LIMIT,
+    DEFAULT_ROADMAP_FINDING_ISSUES_ISSUE_LIMIT,
+    DEFAULT_ROADMAP_FINDING_ISSUES_WEEKLY_ISSUE_LIMIT,
     DEFAULT_ROADMAP_FIX_CHECKS_MAX_WAIT_MINUTES,
     DEFAULT_ROADMAP_FIX_CHECKS_MODE,
     DEFAULT_ROADMAP_FIX_CONFLICT_HARD_CAP,
@@ -219,9 +223,9 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_STAGE_LIMIT,
     DEFAULT_ROADMAP_STAGE_PLAN_DEFECT_LIMIT,
     DEFAULT_ROADMAP_STAGE_PLANNED_LIMIT,
-    DEFAULT_ROADMAP_STAGE_STEP_TOKENS,
     DEFAULT_ROADMAP_STAGE_TIME_BUDGET_SECONDS,
     DEFAULT_ROADMAP_STALL_HOURS,
+    DEFAULT_ROADMAP_USAGE_ERRORS_MODE,
     DEFAULT_ROADMAP_VERDICT_PARTIAL_SCORE,
     DEFAULT_RUNS_DATA_DIR,
     DEFAULT_SAMPLES_DATA_DIR,
@@ -1583,11 +1587,6 @@ class RoadmapStageConfig(RowCadenceConfig, _EvaluateSettingsMixin):
         ge=1,
         le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_STAGE_PLAN_DEFECT_LIMIT,
     )
-    step_tokens: Annotated[int, Variable()] = Field(
-        description="No code reads this setting now. The step planner of the stage job is deleted. The setting stays until the ConfigMap `devops-cli-config` in the cluster holds no `step_tokens` key, and then a later change deletes it",
-        default=DEFAULT_ROADMAP_STAGE_STEP_TOKENS,
-        ge=1000,
-    )
     jobs: Annotated[int, Variable()] = Field(
         description="The most stage Jobs that run at once in the cluster, for every repository together: each Job holds its own GitHub request budget and its own telemetry `service.instance.id` equal to its Job name. The stage row of the Service lists the stage Jobs by their component label, and creates a Job for each Ready item that the selection takes, up to this count less the Jobs that run. The owner decision of 2026-11-19 keeps the default at 1 while the Jobs do not share the request windows in `valkey-roadmap` (#6364)",
         default=DEFAULT_ROADMAP_STAGE_JOBS,
@@ -1917,6 +1916,11 @@ class AlternativesConfig(RowCadenceConfig, _EvaluateSettingsMixin):
     references: Annotated[RowMode, Variable()] = Field(
         description="What the reference step of the alternatives check does after the verdict of an item (ADR 0048). The step searches public code for reference implementations and official documentation, and verifies each link. `off` runs no step. `plan` writes the verified links to the log and counts them, and changes no issue text and no job record. `on` also writes at most 3 permalinks and at most 3 documentation links in the block and the comment, and records them in `alternatives.refs`",
         default=DEFAULT_ROADMAP_ALTERNATIVES_REFERENCES,
+    )
+
+    adr_conflicts: Annotated[RowMode, Variable()] = Field(
+        description="What the alternatives check and refine do when an item asks for an option that an ADR in force rejects (`off`, `plan`, or `on`). `off` records no conflict. `plan` (default) writes `alternatives.adr_conflict` and one block line without stopping refine. `on` also makes refine set `next_step` to `edit` until the body is edited and rechecked cleanly",
+        default=DEFAULT_ROADMAP_ALTERNATIVES_ADR_CONFLICTS,
     )
 
     references_mcp_url: Annotated[str | None, Variable()] = Field(
@@ -2365,6 +2369,55 @@ class RoadmapDocsAuditConfig(BaseModel):
     )
 
 
+class RoadmapUsageErrorsConfig(BaseModel):
+    """What the scheduled step `usage-errors` does (#8887)."""
+
+    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+
+    mode: Annotated[RowMode, Variable()] = Field(
+        description=(
+            "Mode of `devops roadmap step usage-errors` (`off`, `plan`, or `on`). "
+            "`off` sends no request; `plan` ranks Loki usage errors without writing; "
+            "`on` reconciles finding issues when `--confirm` is passed"
+        ),
+        default=DEFAULT_ROADMAP_USAGE_ERRORS_MODE,
+    )
+
+
+class RoadmapFindingIssuesConfig(BaseModel):
+    """Hard per-repository caps for `devops roadmap finding-issues` (ADR 0048, #8890)."""
+
+    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+
+    issue_limit: Annotated[int, Variable()] = Field(
+        description=(
+            "The most new finding issues one run files per repository, with no bonus for "
+            "completed issues. The settings load refuses a value above 4 times the default"
+        ),
+        default=DEFAULT_ROADMAP_FINDING_ISSUES_ISSUE_LIMIT,
+        ge=1,
+        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_FINDING_ISSUES_ISSUE_LIMIT,
+    )
+    weekly_issue_limit: Annotated[int, Variable()] = Field(
+        description=(
+            "The most new finding issues filed in a repository over 7 days across all finding "
+            "jobs. The settings load refuses a value above 4 times the default"
+        ),
+        default=DEFAULT_ROADMAP_FINDING_ISSUES_WEEKLY_ISSUE_LIMIT,
+        ge=1,
+        le=(CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_FINDING_ISSUES_WEEKLY_ISSUE_LIMIT),
+    )
+    findings_limit: Annotated[int, Variable()] = Field(
+        description=(
+            "The most findings written into one finding issue body. The settings load refuses "
+            "a value above 4 times the default"
+        ),
+        default=DEFAULT_ROADMAP_FINDING_ISSUES_FINDINGS_LIMIT,
+        ge=1,
+        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_FINDING_ISSUES_FINDINGS_LIMIT,
+    )
+
+
 class RoadmapGradeCheckConfig(BaseModel):
     """What the daily step `grade-check` does (#5173)."""
 
@@ -2519,6 +2572,8 @@ class RoadmapConfig(BaseModel):
     open: RoadmapOpenConfig = Field(default_factory=RoadmapOpenConfig)
     pages_health: RoadmapPagesHealthConfig = Field(default_factory=RoadmapPagesHealthConfig)
     docs_audit: RoadmapDocsAuditConfig = Field(default_factory=RoadmapDocsAuditConfig)
+    usage_errors: RoadmapUsageErrorsConfig = Field(default_factory=RoadmapUsageErrorsConfig)
+    finding_issues: RoadmapFindingIssuesConfig = Field(default_factory=RoadmapFindingIssuesConfig)
     grade_check: RoadmapGradeCheckConfig = Field(default_factory=RoadmapGradeCheckConfig)
     premise: RoadmapPremiseConfig = Field(default_factory=RoadmapPremiseConfig)
     review: RoadmapReviewConfig = Field(default_factory=RoadmapReviewConfig)

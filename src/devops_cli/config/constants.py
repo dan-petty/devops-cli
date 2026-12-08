@@ -994,8 +994,8 @@ CONST_GITHUB_REPO_SUFFIX = ".git"
 # lower-cased against gh's stderr and read only by `devops_cli.github.error_classifier`, is the
 # one place gh's failures are classified by its text. stdout holds GitHub's answer, which for a
 # failed GraphQL read may carry partial data such as item titles, and is never matched.
-# `create_repository_issue` (github/issues.py), `_report_create_failure` (commands/pr.py)
-# and `extract_retry_after` (github/rate_limiter.py) still match gh's text of their own. An HTTP answer the session
+# `create_repository_issue` (github/issues.py) and `_report_create_failure` (commands/pr.py)
+# still match gh's text of their own. An HTTP answer the session
 # receives is classified by its status and headers instead; only the two rate-limit rows are
 # also matched against the message of its 403 (#7911).
 #
@@ -1498,9 +1498,6 @@ CONST_REVIEW_FILED_FINDING_MARKER: Final[str] = "devops-review-finding"
 CONST_RESEARCH_FINDING_MARKER: Final[str] = "research-finding"
 # The phrase of the marker that an issue filed by `devops roadmap finding-issues` carries (#5153).
 CONST_ROADMAP_FINDING_ISSUE_MARKER: Final[str] = "devops-finding-issue"
-CONST_ROADMAP_FINDING_ISSUE_RUN_CAP: Final[int] = 3
-CONST_ROADMAP_FINDING_ISSUE_WEEKLY_CAP: Final[int] = 10
-CONST_ROADMAP_FINDING_ISSUE_MAX_FINDINGS: Final[int] = 20
 CONST_ROADMAP_FINDING_ISSUE_CLOSE_WINDOW_DAYS: Final[int] = 30
 CONST_ROADMAP_FINDING_ISSUE_WEEKLY_DAYS: Final[int] = 7
 # GitHub's `state_reason` of a closed issue that still settles the review finding it carries, so
@@ -2048,7 +2045,6 @@ CONST_MAX_ERROR_DETAIL_LENGTH = 256
 # ── AI Client Structured Output Metric Invariants ─────────────────────────────
 CONST_JSON_REPAIR_SOURCE_REPAIR_JSON_STRING: Final[str] = "repair_json_string"
 CONST_JSON_REPAIR_SOURCE_EXTRACT_JSON_BLOCK: Final[str] = "extract_json_block"
-CONST_JSON_REPAIR_SOURCE_CHAT_STRUCTURED: Final[str] = "chat_structured"
 
 
 CONST_EXIT_SUCCESS: int = 0
@@ -3802,8 +3798,8 @@ CONST_ROADMAP_REFINE_MIN_OPTIONS: Final[int] = 2
 # next step sets a later time in its pull request. This one gives the step `failed` its new round
 # (#8185), after the rule of the question resolver (#8248), so each open item that older rules left
 # failed gets one round, and so does each wait on a person that they set.
-# The version of refine's rules for waits (#8455).
-CONST_ROADMAP_REFINE_RULES_SINCE: Final[datetime] = datetime(2026, 12, 6, 7, 50, 0, tzinfo=UTC)
+# The version of refine's rules for waits (#8455, #8936, #8934).
+CONST_ROADMAP_REFINE_RULES_SINCE: Final[datetime] = datetime(2026, 12, 7, 17, 50, 0, tzinfo=UTC)
 # Hidden marker in an issue comment that records a completed post-release agent live proof (#8455).
 CONST_ROADMAP_AGENT_RESULT_MARKER: Final[str] = "<!-- devops-roadmap-agent-result -->"
 # Retention window in days for post-release agent live checks in `openspec/changes/archive` (#8455).
@@ -3949,7 +3945,7 @@ CONST_ROADMAP_ALTERNATIVES_MAINTAINED_DAYS: Final[int] = 365
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384
 # The ADRs of a repository, as the check reads them (#3505, #5049): the directory that holds them,
 # and the most tokens of their titles and options that reach the model with an item.
-# The 42 ADRs in force of this repository hold 11113 tokens of options; the cap keeps at least a 1000-token margin.
+# The 39 ADRs in force of this repository hold 10263 tokens of options; the cap keeps at least a 1000-token margin.
 CONST_ROADMAP_ADR_DIRECTORY: Final[str] = "docs/adr"
 CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 12200
 # The class of error that the job records for a reply it refused (#2949): a refusal raises no
@@ -4471,6 +4467,7 @@ CONST_ROADMAP_LABELS_PATH: Final[str] = ".github/labels.yml"
 # release-please gives (`release-please--branches--<branch>`). The line of the labels names this
 # many labels, then counts the rest.
 CONST_ROADMAP_INBOX_CLAIM_DAYS: Final[int] = 7
+CONST_ROADMAP_RECOVER_MAX_CLAIM_RELEASES: Final[int] = 20
 CONST_ROADMAP_RELEASE_BRANCH_PREFIX: Final[str] = "release-please--branches--"
 CONST_ROADMAP_INBOX_LABEL_NAMES: Final[int] = 5
 # The Argo CD Application whose image pins the digest class of the inbox reads (#4832).
@@ -5680,7 +5677,8 @@ CONST_URL_CANDIDATE_RE: Final[re.Pattern[str]] = re.compile(
 
 
 # ── HTTP Retryable Status Codes ──────────────────────────────────────────────
-# Transient HTTP status codes indicating retryable server, gateway, or rate limit conditions.
+# Transient HTTP status codes aligned closely with OpenAI/Anthropic SDK retries (408/409/429/5xx);
+# the transport retries these codes and explicitly does not retry 409 (#5229, #8520).
 CONST_RETRYABLE_HTTP_STATUS_CODES: Final[tuple[int, ...]] = (
     408,  # Request Timeout
     429,  # Too Many Requests

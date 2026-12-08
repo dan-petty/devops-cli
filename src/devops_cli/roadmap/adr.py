@@ -590,6 +590,53 @@ def item_names_tool(
     return any(names(text, *candidates) for text in (title, person_body))
 
 
+def _option_matches_text(option: str, target: str) -> bool:
+    """Whether `option`'s title or normalized text matches the lowercased `target`."""
+    title_norm = " ".join(_option_title_text(option).split()).casefold()
+    opt_norm = " ".join(option.split()).casefold()
+    return title_norm == target or opt_norm.startswith(target) or target in opt_norm
+
+
+def confirm_adr_conflict(
+    number: int,
+    option: str,
+    quote: str,
+    adrs: Sequence[Adr],
+    *,
+    title: str,
+    body: str,
+) -> tuple[int, str, str] | None:
+    """Confirm a proposed ADR conflict against ADRs in force and person text (#5514).
+
+    Requires `number` in `adrs`, a non-empty `option` matching at least one rejected option (and
+    no chosen option) of that ADR, and a non-empty `quote` appearing verbatim (up to whitespace) in
+    the issue title or body outside the alternatives and refine marker sections.
+    """
+    adr = next((cand for cand in adrs if cand.number == number), None)
+    if adr is None:
+        return None
+    target = " ".join(option.split()).casefold()
+    normalized_quote = " ".join(quote.split())
+    if not target or not normalized_quote:
+        return None
+    opts = _options(adr.options)
+    if any(_says_chosen(opt) and _option_matches_text(opt, target) for opt in opts):
+        return None
+    if not any(
+        not _says_chosen(opt) and not _says_deferred(opt) and _option_matches_text(opt, target)
+        for opt in opts
+    ):
+        return None
+    outside_alt, _ = extract_section_and_outside(
+        body, CONST_ROADMAP_ALTERNATIVES_START_MARKER, CONST_ROADMAP_ALTERNATIVES_END_MARKER
+    )
+    person_body = extract_section_and_outside(outside_alt)[0]
+    person_normalized = " ".join(f"{title}\n{person_body}".split())
+    if normalized_quote not in person_normalized:
+        return None
+    return (adr.number, option.strip(), quote.strip())
+
+
 __all__ = [
     "Adr",
     "AdrFrontMatter",
@@ -597,6 +644,7 @@ __all__ = [
     "AdrStatus",
     "adr_of",
     "body_tokens",
+    "confirm_adr_conflict",
     "fit_to_budget",
     "item_names_tool",
     "names",

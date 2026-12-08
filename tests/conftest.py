@@ -833,7 +833,7 @@ def _install_real_sleep_hook() -> None:
     from tests.support.sleep_budget import charge
 
     def _sleep_audit_hook(event: str, args: tuple[Any, ...]) -> None:
-        if event == "time.sleep" and args:
+        if event in ("time.sleep", "devops_cli.clock.sleep_async") and args:
             try:
                 seconds = float(args[0])
             except TypeError, ValueError:
@@ -1027,13 +1027,7 @@ def _hermetic_floor_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """Session temporary directory holding floor double files outside test tmp_path (#2165)."""
     floor_dir = tmp_path_factory.mktemp("hermetic_floor")
     (floor_dir / "tiktoken_cache").mkdir(parents=True, exist_ok=True)
-    proc_root = floor_dir / "proc"
-    proc_root.mkdir(parents=True, exist_ok=True)
     (floor_dir / "process_table").mkdir()
-    self_dir = proc_root / "self"
-    self_dir.mkdir(parents=True, exist_ok=True)
-    dummy_stat = b"1 (python3) R 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 1000 0 0 0\n"
-    (self_dir / "stat").write_bytes(dummy_stat)
     return floor_dir
 
 
@@ -1065,43 +1059,6 @@ def isolate_tiktoken_cache(_hermetic_floor_dir: Path, monkeypatch: pytest.Monkey
     monkeypatch.setenv("TIKTOKEN_CACHE_DIR", cache_str)
     monkeypatch.setenv("DATA_GYM_CACHE_DIR", cache_str)
     return cache_dir
-
-
-@pytest.fixture(autouse=True)
-def isolate_proc_root(_hermetic_floor_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Ensure tests see an isolated process table rather than host /proc (#2165)."""
-    proc_root = _hermetic_floor_dir / "proc"
-    import devops_cli.k8s.port_forward_daemon as pfd
-
-    real_process_start_ticks = pfd.process_start_ticks
-
-    def floor_process_start_ticks(pid: int) -> int | None:
-        if not (pfd._PROC_ROOT / "self" / "stat").is_file():
-            return None
-        try:
-            os.kill(pid, 0)
-        except OSError:
-            stat_file = pfd._PROC_ROOT / str(pid) / "stat"
-            if stat_file.is_file():
-                stat_file.unlink(missing_ok=True)
-            return None
-
-        stat_file = pfd._PROC_ROOT / str(pid) / "stat"
-        if not stat_file.is_file():
-            pid_dir = pfd._PROC_ROOT / str(pid)
-            pid_dir.mkdir(parents=True, exist_ok=True)
-            dummy_stat = (
-                f"{pid} (proc) R 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 1000 0 0 0\n"
-            ).encode()
-            (pid_dir / "stat").write_bytes(dummy_stat)
-        return real_process_start_ticks(pid)
-
-    monkeypatch.setattr(pfd, "_PROC_ROOT", proc_root)
-    monkeypatch.setattr(pfd, "process_start_ticks", floor_process_start_ticks)
-    import devops_cli.k8s.tunnel as tunnel_mod
-
-    monkeypatch.setattr(tunnel_mod, "process_start_ticks", floor_process_start_ticks)
-    return proc_root
 
 
 @pytest.fixture(autouse=True)

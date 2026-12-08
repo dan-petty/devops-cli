@@ -142,8 +142,8 @@ def test_openai_embeddings_retries_transient_connection_reset(
     assert (attempts, len(vecs[0]), len(clock.waits)) == (2, 8, 1)
 
 
-def test_openai_embeddings_retries_http_429(web: WebFake) -> None:
-    """HTTP 429 rate limit responses are retried with Retry-After backoff."""
+def test_openai_embeddings_retries_http_429(clock: ClockFake, web: WebFake) -> None:
+    """Direct OpenAI HTTP 429 rate limit responses are retried with Retry-After backoff."""
     attempts = 0
 
     def mock_post(url: str, **kwargs: Any) -> httpx2.Response:
@@ -161,7 +161,7 @@ def test_openai_embeddings_retries_http_429(web: WebFake) -> None:
 
     answer_posts(web, mock_post)
     ai_cfg = AIConfig(
-        provider="gateway", gateway_url="http://example.com:4000/v1", allow_private_network=True
+        provider="openai", api_base_url="http://example.com:4000/v1", allow_private_network=True
     )
     ai_cfg.tasks.embedding.model = "bge-m3:latest"
     engine = EmbeddingsEngine(ai_cfg, api_key="sk-test", valkey_client=None)

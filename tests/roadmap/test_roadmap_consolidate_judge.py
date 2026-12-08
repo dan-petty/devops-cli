@@ -139,7 +139,7 @@ def test_the_refutation_can_weaken_or_drop_a_proposal(
 def test_an_unknown_shape_fails_the_schema(model_fake: ModelFake) -> None:
     scripted(model_fake, shape="burn-it-down")
 
-    with pytest.raises(StructuredOutputValidationError, match="does not fit"):
+    with pytest.raises(StructuredOutputValidationError, match="schema violation"):
         judge(model_fake).judge(case())
 
 

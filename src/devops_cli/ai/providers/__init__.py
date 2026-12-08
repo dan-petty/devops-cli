@@ -82,9 +82,7 @@ def is_pydantic_ai_provider(name: str) -> bool:
 _JEV_RETRY_STATUS: Final[frozenset[int]] = frozenset({429, 529})
 
 
-def jev_retry_transport(
-    wrapped: Any, *, wait: Any | None = None, attempts: int | None = None
-) -> Any:
+def jev_retry_transport(wrapped: Any) -> Any:
     """The transport of the Jev provider: retry a 429 or a 529 with backoff (#5286).
 
     `wait_retry_after` reads a `Retry-After` header, and its fallback is exponential. The attempt
@@ -95,6 +93,7 @@ def jev_retry_transport(
     from tenacity import retry_if_exception_type, stop_after_attempt, wait_exponential
 
     from devops_cli.config.constants import CONST_AI_JEV_RETRY_ATTEMPTS
+    from devops_cli.core import clock
 
     def validate(response: Any) -> Any:
         if response.status_code in _JEV_RETRY_STATUS:
@@ -110,12 +109,16 @@ def jev_retry_transport(
             "Jev answered %s on attempt %s; retry after the backoff", status, state.attempt_number
         )
 
+    async def _sleep(seconds: float) -> None:
+        await clock.sleep_async(seconds)
+
     return AsyncHTTPX2TenacityTransport(
         RetryConfig(
             retry=retry_if_exception_type(httpx2.HTTPStatusError),
-            wait=wait or wait_retry_after(wait_exponential(multiplier=0.5, max=10)),
-            stop=stop_after_attempt(attempts or CONST_AI_JEV_RETRY_ATTEMPTS),
+            wait=wait_retry_after(wait_exponential(multiplier=0.5, max=10)),
+            stop=stop_after_attempt(CONST_AI_JEV_RETRY_ATTEMPTS),
             before_sleep=log_retry,
+            sleep=_sleep,
             reraise=True,
         ),
         wrapped=wrapped,
@@ -192,7 +195,11 @@ def create_pydantic_ai_provider(
             client._transport = jev_retry_transport(client._transport)
             init_kwargs["http_client"] = client
         else:
-            init_kwargs["http_client"] = async_http_client(level, retries=3)
+            from devops_cli.ai.retries import validate_retryable_status
+
+            init_kwargs["http_client"] = async_http_client(
+                level, retries=3, validate_response=validate_retryable_status
+            )
 
     return provider_cls(**init_kwargs)
 

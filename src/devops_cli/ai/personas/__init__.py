@@ -51,7 +51,25 @@ def _get_task_chat() -> str:
 
 @lru_cache
 def _load_persona(persona: Persona) -> PersonaDefinition:
-    d = _PERSONAS_DIR / persona
+    return load_persona_definition(persona)
+
+
+def generic_chat_prompt(*, tasks_dir: Path | None = None) -> str:
+    """Return the generic chat task prompt without any persona role or domain prompt."""
+    if tasks_dir is None:
+        return _get_task_chat()
+    return _load(tasks_dir / "chat.md")
+
+
+def load_persona_definition(
+    persona: Persona,
+    *,
+    personas_dir: Path | None = None,
+    tasks_dir: Path | None = None,
+) -> PersonaDefinition:
+    """Load one PersonaDefinition from default or explicit persona/task directories."""
+    p_root = _PERSONAS_DIR if personas_dir is None else personas_dir
+    d = p_root / persona
     names = {
         Persona.DEVSECOPS: MESSAGES.persona_titles.devsecops,
         Persona.ARCHITECT: MESSAGES.persona_titles.architect,
@@ -62,12 +80,21 @@ def _load_persona(persona: Persona) -> PersonaDefinition:
     }
     role = _load(d / "role.md")
     domain = _load(d / "prompt.md")
+    task_review = _get_task_review() if tasks_dir is None else _load(tasks_dir / "review.md")
+    task_chat = generic_chat_prompt(tasks_dir=tasks_dir)
     return PersonaDefinition(
         name=persona.value,
         title=names[persona],
-        system_prompt=role + "\n\n" + _get_task_review() + "\n\n" + domain,
-        chat_prompt=role + "\n\n" + _get_task_chat() + "\n\n" + domain,
+        system_prompt=role + "\n\n" + task_review + "\n\n" + domain,
+        chat_prompt=role + "\n\n" + task_chat + "\n\n" + domain,
     )
+
+
+def chat_prompt_digest(prompt_text: str) -> str:
+    """Compute a content digest of a chat system prompt for telemetry and chat evaluation."""
+    from devops_cli.ai.run_store import digest
+
+    return digest(prompt_text)
 
 
 def reset_persona_caches() -> None:

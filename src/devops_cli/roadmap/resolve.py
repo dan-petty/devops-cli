@@ -42,7 +42,7 @@ from devops_cli.roadmap.owner_steps import (
     OwnerOnlyClass,
     owner_class_of,
 )
-from devops_cli.roadmap.refine.refine import body_questions
+from devops_cli.roadmap.refine.refine import body_questions, own_blockers
 from devops_cli.roadmap.request_plan import resolve_requests
 from devops_cli.roadmap.stores.comment_registry import is_registered_job_comment
 from devops_cli.roadmap.stores.store import (
@@ -266,7 +266,7 @@ def _blocked_counts_by_item(store: RoadmapStore) -> dict[int, int]:
     for issue in store.issues():
         if issue.state is not GitHubState.OPEN or issue.blocked_by <= 0:
             continue
-        for blocker in store.blocked_by(issue.number):
+        for blocker in own_blockers(store.blocked_by(issue.number, service_repos=())):
             counts[blocker] = counts.get(blocker, 0) + 1
     return counts
 

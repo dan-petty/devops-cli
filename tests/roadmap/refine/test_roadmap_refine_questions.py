@@ -21,7 +21,7 @@ from devops_cli.roadmap.refine.refine import (
     body_questions,
 )
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.roadmap_refine import READY, refine_round, seed_with_body
+from tests.support.roadmap_refine import READY, proposal_calls, refine_round, seed_with_body
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -53,7 +53,7 @@ def test_a_bodys_answered_key_questions_and_its_statements_open_no_question(
     assert (
         _first_request(model_fake)["body_questions"],
         plan.refined_items[0].next_step,
-        model_fake.call_count,
+        len(proposal_calls(model_fake)),
     ) == ([], "ready", 1)
 
 
@@ -146,4 +146,4 @@ def test_an_answer_that_names_a_body_question_answers_it(
 
     plan = refine_round(store, git_repo)
 
-    assert (plan.refined_items[0].next_step, model_fake.call_count) == ("ready", 1)
+    assert (plan.refined_items[0].next_step, len(proposal_calls(model_fake))) == ("ready", 1)

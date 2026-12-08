@@ -191,7 +191,6 @@ DEFAULT_POOL_LOAD_WINDOW = "1h"
 DEFAULT_GATEWAY_TUNE_MAX_TOKENS: int = 200
 DEFAULT_GATEWAY_TUNE_REQUEST_TIMEOUT_SECONDS: float = 300.0
 DEFAULT_STRUCTURED_OUTPUT_MAX_RETRIES: int = 2
-DEFAULT_STRUCTURED_RETRY_BACKOFF_SECONDS: float = 0.5
 DEFAULT_LLM_CACHE_ENABLED: bool = True
 DEFAULT_LLM_CACHE_TTL_SECONDS: int = 86400 * 7  # 7 days
 DEFAULT_LLM_CACHE_MAX_ENTRIES: int = 1000
@@ -301,8 +300,6 @@ DEFAULT_RAG_EMBEDDING_INCREASE_LATENCY_RATIO: float = 0.5
 # read timeout of a node (DEFAULT_RAG_EMBEDDING_TIMEOUT) or less. Thus no request that was sent
 # before the change counts toward the next increase.
 DEFAULT_RAG_EMBEDDING_INCREASE_COOLDOWN_SECONDS: float = DEFAULT_RAG_EMBEDDING_TIMEOUT
-DEFAULT_RAG_EMBEDDING_BACKOFF_BASE_SECONDS: float = 0.5  # Base delay for exponential backoff
-DEFAULT_RAG_EMBEDDING_MAX_BACKOFF_SECONDS: float = 2.0  # Max delay cap for backoff
 DEFAULT_VALKEY_EMBEDDING_TTL_SECONDS: int = 604800  # 7 days TTL for cached chunk embeddings
 DEFAULT_RAG_TOP_K: int = 5
 DEFAULT_RAG_SCORE_THRESHOLD: float = 0.35
@@ -502,7 +499,6 @@ DEFAULT_CRITERIA_EXECUTION_TIMEOUT_SECONDS: Final[float] = 5.0
 DEFAULT_CRITERIA_MAX_OUTPUT_BYTES: Final[int] = 4096
 DEFAULT_HOST_SANDBOX_BINARY: Final[str] = "/usr/bin/bwrap"
 DEFAULT_PRE_ANALYSIS_WORKERS: int = 4
-DEFAULT_REVIEW_CONCURRENCY: int = 4
 DEFAULT_GATEWAY_REVIEW_SLOTS: dict[str, int] = {
     "http://ollama-48gib-fast.ollama.svc.cluster.local:11434": 1,
     "http://ollama-64gib-standard.ollama.svc.cluster.local:11434": 1,
@@ -511,8 +507,6 @@ DEFAULT_GATEWAY_REVIEW_CONCURRENCY: int = sum(DEFAULT_GATEWAY_REVIEW_SLOTS.value
 # The longest a gateway chat request waits for one of those slots, as long as an Ollama lease.
 DEFAULT_GATEWAY_SLOT_TIMEOUT_SECONDS: float = 900.0
 DEFAULT_REVIEW_MAX_CONCURRENCY: int = 32
-DEFAULT_REVIEW_RATE_LIMIT: float = 10.0
-DEFAULT_REVIEW_RATE_CAPACITY: float = 10.0
 DEFAULT_BANDIT_SEVERITY: str = "medium"
 # How many of the last runs of the test job the job-time premise of the stage job covers (#2699).
 # The issue #3050 states the mean over 20 runs of `main`.
@@ -1016,6 +1010,10 @@ DEFAULT_SERVICE_HOOK_REDELIVER_MAX_PAGES: int = 12
 DEFAULT_ROADMAP_REFINE_LIMIT: int = 7
 # The most candidates one Service round of intake decides, one model call each (#1360).
 DEFAULT_ROADMAP_INTAKE_LIMIT: int = 5
+# Hard per-repository limits of `devops roadmap finding-issues` (ADR 0048, #8890).
+DEFAULT_ROADMAP_FINDING_ISSUES_ISSUE_LIMIT: int = 3
+DEFAULT_ROADMAP_FINDING_ISSUES_WEEKLY_ISSUE_LIMIT: int = 10
+DEFAULT_ROADMAP_FINDING_ISSUES_FINDINGS_LIMIT: int = 20
 # `devops roadmap retitle` (#3486): the most items one run examines. A run asks the model once for
 # each item that has no plan, so the cap bounds its spend.
 DEFAULT_ROADMAP_RETITLE_LIMIT: int = 25
@@ -1168,12 +1166,6 @@ DEFAULT_ROADMAP_CLEANUP_INTERVAL_MINUTES: int = 11
 DEFAULT_ROADMAP_INHERIT_INTERVAL_MINUTES: int = 11
 # How often the onboard row checks managed repositories for missing project dependencies (#4664).
 DEFAULT_ROADMAP_ONBOARD_INTERVAL_MINUTES: int = 241
-# The tokens that the inputs of one implementation step may hold: the step's instructions, the
-# `AGENTS.md` of the repository and the sections of the documents it routes the group to, the
-# item, the change folder and the packed files of one task group. It is half of the default window
-# of the implement task (128k), which leaves the other half for tool output and the model's turns
-# (#2654, #3206). A test holds that the step budget and the reserve of the turns fit the window.
-DEFAULT_ROADMAP_STAGE_STEP_TOKENS: Final[int] = DEFAULT_AI_IMPLEMENT_CONTEXT_WINDOW // 2
 # The toolsets of the implement and review jobs (#3244): `base` is the tools that each job holds today.
 JobToolset = Literal["base"]
 DEFAULT_ROADMAP_JOB_TOOLSET: JobToolset = "base"
@@ -1185,6 +1177,9 @@ JevMode = Literal["off", "shadow", "on"]
 RowMode = Literal["off", "plan", "on"]
 # The mode of the reference step of the alternatives check (#4672): `plan` until #6588.
 DEFAULT_ROADMAP_ALTERNATIVES_REFERENCES: RowMode = "plan"
+# What the alternatives check and refine do when an item asks for an option that an ADR in force
+# rejects (#5514, ADR 0048): `plan` until measured on real items.
+DEFAULT_ROADMAP_ALTERNATIVES_ADR_CONFLICTS: RowMode = "plan"
 # Whether the alternatives check reads the brain digest of an item before its model call (#4682).
 # The digest makes no decision and a brain that does not answer gives an empty digest, so it
 # starts `on` (ADR 0023 section 1).
@@ -1236,6 +1231,7 @@ DEFAULT_ROADMAP_PAGES_HEALTH_MODE: RowMode = "plan"
 DEFAULT_ROADMAP_GRADE_CHECK_MODE: RowMode = "plan"
 DEFAULT_ROADMAP_DOCS_AUDIT_MODE: RowMode = "plan"
 DEFAULT_ROADMAP_PREMISE_MODE: RowMode = "plan"
+DEFAULT_ROADMAP_USAGE_ERRORS_MODE: RowMode = "plan"
 DEFAULT_ROADMAP_REVIEW_ROUNDS: int = 3
 DEFAULT_ROADMAP_REVIEW_TOKEN_BUDGET: int = 16_000_000
 # The hours that the step review waits on a head whose only failed checks are of CI

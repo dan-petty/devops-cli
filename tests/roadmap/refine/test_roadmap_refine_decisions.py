@@ -147,7 +147,7 @@ def test_a_sourced_decision_shows_its_options_and_the_best_practice_and_can_be_r
     start = lines.index("### Key questions") + 1
     assert (plan.refined_items[0].next_step, model_fake.call_count, lines[start : start + 3]) == (
         "ready",
-        1,
+        2,
         [
             "- **Which parser?**: Use the library. (best practice) [sources: src/sample.py]",
             "  - Chosen: Use the library. It is maintained.",
@@ -170,7 +170,7 @@ def test_an_unsourced_decision_is_investigated_and_stays_proposed(
     start = lines.index("### Key questions") + 1
     assert (plan.refined_items[0].next_step, model_fake.call_count, lines[start]) == (
         "ready",
-        2,
+        3,
         "- **Which parser?**: Use the library. (proposed)",
     )
 

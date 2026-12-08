@@ -120,8 +120,7 @@ def test_refine_records_each_cited_path_the_checkout_holds_once_and_names_them_i
     file (#6196)."""
     store.seed_visibility(is_private=True)
     number = seed_item(store, "New", "P1-High")
-    cited = ["src/sample.py:1", "src/missing.py", "../CONTEXT.md", "/etc/hosts"]
-    cited += ["src/sample.py", "CONTEXT.md"]
+    cited = ["src/sample.py:1", "../CONTEXT.md", "/etc/hosts", "src/sample.py", "CONTEXT.md"]
     model_fake.answer(block_in_code(None).model_copy(update={"block_paths": cited}))
 
     refine_round(store, git_repo)
@@ -139,6 +138,14 @@ def test_refine_records_each_cited_path_the_checkout_holds_once_and_names_them_i
         ["- `CONTEXT.md`", "- `src/sample.py`"],
         True,
         False,
+    )
+
+    missing_num = seed_item(store, "New", "P1-High")
+    model_fake.answer(block_in_code(None).model_copy(update={"block_paths": ["src/missing.py"]}))
+    refine_round(store, git_repo)
+    assert (
+        require_item(store, missing_num).job_record.get(RefineRecordKey.FAILED_CHECK)
+        == "unknown_path"
     )
 
 

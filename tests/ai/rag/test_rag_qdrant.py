@@ -8,7 +8,7 @@ from qdrant_client import QdrantClient as NativeQdrantClient
 from devops_cli.ai.rag.embeddings import EmbeddingsError
 from devops_cli.ai.rag.qdrant import QdrantClient, QdrantClientError, QdrantProtocol
 from tests.support.fakes.clock import ClockFake
-from tests.support.fakes.qdrant import FakeQdrantClient
+from tests.support.fakes.qdrant import FakeQdrantClient, serving_qdrant
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -335,9 +335,7 @@ def test_qdrant_set_payload(memory_qdrant_client: QdrantClient) -> None:
     assert points[0]["payload"]["visibility"] == "private"
 
 
-def test_qdrant_set_payload_errors(
-    memory_qdrant_client: QdrantClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_qdrant_set_payload_errors(memory_qdrant_client: QdrantClient) -> None:
     # Not found collection returns False
     res = memory_qdrant_client.set_payload(
         "nonexistent_collection",
@@ -346,13 +344,15 @@ def test_qdrant_set_payload_errors(
     )
     assert res is False
 
-    # Arbitrary exception raises QdrantClientError
-    def _failing_exec(*args: object, **kwargs: object) -> None:
-        raise RuntimeError("database crash")
 
-    monkeypatch.setattr(memory_qdrant_client, "_execute_with_retry", _failing_exec)
-    with pytest.raises(QdrantClientError) as exc_info:
-        memory_qdrant_client.set_payload(
-            "any_col", {"visibility": "public"}, filter_payload={"file_path": "a.py"}
-        )
+def test_qdrant_set_payload_error_status_raises_qdrant_client_error(clock: ClockFake) -> None:
+    """A non-404 Qdrant failure during set_payload raises QdrantClientError over serving_qdrant."""
+    with serving_qdrant() as served:
+        client = QdrantClient(served.url, timeout=5.0)
+        client.ensure_collection("any_col", 2)
+        served.error_statuses = [500]
+        with pytest.raises(QdrantClientError) as exc_info:
+            client.set_payload(
+                "any_col", {"visibility": "public"}, filter_payload={"file_path": "a.py"}
+            )
     assert "Set payload failed" in str(exc_info.value)

@@ -137,6 +137,12 @@ def test_terminate_process_group_guards_and_lifecycle(monkeypatch: pytest.Monkey
     monkeypatch.setattr(os, "getpgid", lambda pid: 99999 if pid != 0 else own_pgid)
 
     assert terminate_process_group(42424, signal.SIGTERM) is True
+    assert mock_kill.call_count == 1
+    assert mock_killpg.call_count == 0
+
+    mock_kill.reset_mock()
+    mock_killpg.reset_mock()
+    assert terminate_process_group(99999, signal.SIGTERM) is True
     assert mock_kill.call_count == 0
     assert mock_killpg.call_count == 1
 
@@ -187,10 +193,39 @@ def test_process_runner_seam() -> None:
             self,
             cmd: Sequence[str] | list[str],
             *,
+            cwd: Path | None = None,
+            stdout: Any = None,
             isolate_env: bool = True,
             extra_allowed_env: set[str] | list[str] | frozenset[str] | None = None,
+            new_session: bool = True,
         ) -> EndedProcess:
             return EndedProcess()
+
+        def spawn_sandbox(self, cmd: Sequence[str] | list[str]) -> EndedProcess:
+            return EndedProcess()
+
+        def spawn_attached(
+            self,
+            cmd: Sequence[str] | list[str],
+            *,
+            isolate_env: bool = True,
+            extra_allowed_env: set[str] | list[str] | frozenset[str] | None = None,
+        ) -> Any:
+            return EndedProcess()
+
+        def stop_children(self, sig: int = 15) -> None:
+            return None
+
+        def process_start_ticks(self, pid: int) -> int | None:
+            return None
+
+        def process_is_running(self, pid: int, start_ticks: int | None) -> bool:
+            return False
+
+        def terminate_process_group(
+            self, pid: int, sig: int = 15, *, start_ticks: int | None = None
+        ) -> bool:
+            return False
 
     custom = CustomRunner()
     set_process_runner(custom)

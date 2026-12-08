@@ -188,12 +188,15 @@ class _FirstPhase:
 def _round(
     store: InMemoryRoadmapStore, git_repo: Path, first: RefinementProposal, script: Script
 ) -> Any:
+    from tests.support.roadmap_refine import ApprovingVerifier
+
     return plan_refine(
         store,
         repo=REPO,
         source=git_repo,
         model=_FirstPhase(first),
         investigator=script.model(),
+        verifier=ApprovingVerifier(),
     )
 
 
@@ -1415,6 +1418,8 @@ def test_plan_refine_records_stop_diagnostics_in_failure_and_warning_log(
     record_alternatives_check(store, number, "none")
     model = Script(call("<text>")).model()
 
+    from tests.support.roadmap_refine import ApprovingVerifier
+
     with caplog.at_level(logging.WARNING, logger="devops_cli.roadmap.refine.refine"):
         plan = plan_refine(
             store,
@@ -1422,6 +1427,7 @@ def test_plan_refine_records_stop_diagnostics_in_failure_and_warning_log(
             source=git_repo,
             model=_FirstPhase(_FIRST),
             investigator=model,
+            verifier=ApprovingVerifier(),
         )
 
     failure = plan.refined_items[0].failure

@@ -521,8 +521,27 @@ def _check_series_colors(panel: Panel) -> list[DashboardLintIssue]:
     return issues
 
 
+def _check_mappings_block(mappings: Any, panel_title: str) -> list[DashboardLintIssue]:
+    """Validate colors inside Grafana value, range, regex, and special mappings."""
+    if not isinstance(mappings, list):
+        return []
+    issues: list[DashboardLintIssue] = []
+    for mapping in mappings:
+        options = mapping.get("options") if isinstance(mapping, dict) else None
+        if not isinstance(options, dict):
+            continue
+        if mapping.get("type") == "value":
+            entries = [entry for entry in options.values() if isinstance(entry, dict)]
+        else:
+            result = options.get("result")
+            entries = [result] if isinstance(result, dict) else []
+        for entry in entries:
+            issues.extend(_check_color_value(entry.get("color"), panel_title))
+    return issues
+
+
 def _check_overrides_design(panel: Panel) -> list[DashboardLintIssue]:
-    """Validate color, threshold, and fillOpacity properties inside panel field overrides."""
+    """Validate color, threshold, mapping, and fillOpacity properties inside panel field overrides."""
     issues: list[DashboardLintIssue] = []
     overrides = panel.field_config.overrides if panel.field_config else []
     for override in overrides:
@@ -536,13 +555,15 @@ def _check_overrides_design(panel: Panel) -> list[DashboardLintIssue]:
                 )
             elif prop_id == "thresholds":
                 issues.extend(_check_thresholds_block(prop.get("value"), panel.title))
+            elif prop_id == "mappings":
+                issues.extend(_check_mappings_block(prop.get("value"), panel.title))
             elif prop_id == "custom.fillOpacity" and _draws_lines(panel):
                 issues.extend(_check_fill_opacity(prop.get("value"), panel.title))
     return issues
 
 
 def _check_panel_design(panel: Panel) -> list[DashboardLintIssue]:
-    """Check unit, color mode, color value, thresholds, and fillOpacity rules on one panel (#4762)."""
+    """Check unit, color mode, color value, thresholds, mappings, and fillOpacity rules on one panel (#4762)."""
     if panel.is_row:
         return []
     issues: list[DashboardLintIssue] = []
@@ -557,6 +578,7 @@ def _check_panel_design(panel: Panel) -> list[DashboardLintIssue]:
     defaults = panel.field_config.defaults
     issues.extend(_check_color_mapping(defaults.color, panel.title, _color_modes(panel)))
     issues.extend(_check_thresholds_block(defaults.thresholds, panel.title))
+    issues.extend(_check_mappings_block(defaults.mappings, panel.title))
     if _draws_lines(panel):
         issues.extend(_check_fill_opacity(defaults.custom.get("fillOpacity"), panel.title))
     issues.extend(_check_overrides_design(panel))

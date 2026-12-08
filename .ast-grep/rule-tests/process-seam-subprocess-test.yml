@@ -1,0 +1,25 @@
+id: process-seam-subprocess
+valid:
+  - 'run_subprocess(["git", "status"])'
+  - 'proc: subprocess.Popen[bytes] | None = None'
+  - |
+    try:
+        run_subprocess(["git", "status"])
+    except subprocess.TimeoutExpired:
+        pass
+  - 'from subprocess import TimeoutExpired'
+invalid:
+  - 'subprocess.run(["git", "status"])'
+  - 'subprocess.Popen(["git", "status"])'
+  - 'subprocess.call(["git", "status"])'
+  - 'subprocess.check_call(["git", "status"])'
+  - 'subprocess.check_output(["git", "status"])'
+  - 'os.system("true")'
+  - 'os.popen("true")'
+  - 'os.spawnlp(os.P_WAIT, "true", "true")'
+  - 'os.posix_spawn("/bin/true", ["/bin/true"], {})'
+  - 'os.execvp("true", ["true"])'
+  - 'asyncio.create_subprocess_exec("true")'
+  - 'asyncio.create_subprocess_shell("true")'
+  - 'from subprocess import PIPE, Popen'
+  - 'from subprocess import Popen as P'

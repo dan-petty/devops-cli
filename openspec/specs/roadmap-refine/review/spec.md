@@ -5,24 +5,6 @@ The review of a Ready refine proposal for an item of a bot: the plain client wit
 
 ## Requirements
 
-### Requirement: Refine reviews a Ready proposal for an item of a bot
-When the proposal for an item whose author is the Service App's bot or `github-actions[bot]` is ready, refine SHALL send the issue and the proposal to the verification pass of the stage job, with the model of the task `ai.tasks.refine_review`, before it plans the deferred parts. With no open finding, refine SHALL set the item Ready and record `refine.judge` `approved`. Refine SHALL make no review call for an item of a person.
-
-#### Scenario: The review approves
-- **WHEN** the proposal for a New item of the Service App is ready, and the review finds no open defect
-- **THEN** the item is Ready, its job record holds `refine.judge` `approved`, and the review made one call
-
-#### Scenario: An item of the owner
-- **WHEN** the proposal for a New item of the owner is ready
-- **THEN** refine makes no review call, sets the item Ready and records no `refine.judge`
-
-### Requirement: The review of refine runs with no tool
-The review of an item SHALL run with a plain client that has no tool, and its prompt SHALL name no tool and no repair round, because only an agent run of the stage job reads the repository and repairs a plan.
-
-#### Scenario: The prompt of the review
-- **WHEN** refine builds the request of the review
-- **THEN** the client has no tool, and the instructions of the review name no tool and no repair round
-
 ### Requirement: A refusal of the review is a job failure that a later round fixes
 A blocker or major finding of type `false_premise`, `ignores_existing_code` or `spec_delta_wrong`, or a placeholder, that quotes the input and names a place of the proposal or the issue SHALL be open. With an open finding, refine SHALL keep the item New, record `refine.judge` `refused`, the failed check `judge_refused` and the open findings in `refine.judge_findings`, and write no comment. The next request SHALL give them as `judge_findings`. Another finding SHALL be advice.
 
@@ -134,3 +116,24 @@ Non-`judge_refused` checks, flat or rising finding counts at try 3 or 4, and `tr
 #### Scenario: Flat findings or ceiling 5 ends retries
 - **WHEN** Open findings stay flat at try 3, a form check fails at try 3, or tries reach 5 even with falling findings.
 - **THEN** `refine.next_step` is `failed`.
+
+### Requirement: Refine reviews every Ready proposal
+When the proposal for any New item (bot or person) is ready, refine SHALL send the issue, proposal, and ADR index to `refine_judge` with the model of task `ai.tasks.refine_review` before planning deferred parts. With no open finding, refine SHALL set the item Ready and record `refine.judge` `approved`.
+
+#### Scenario: A Ready item of a person is reviewed
+- **WHEN** the proposal for a New item authored by a person is ready and the review finds no open defect
+- **THEN** the item is Ready and its job record holds `refine.judge` `approved`
+
+### Requirement: Refine reviews every cannot-build verdict
+When a refine reply returns `cannot_build` and passes `unknown_path`, refine SHALL send it to `refine_judge` with `cannot_build` set. If `refine_judge` refuses the verdict, refine SHALL record `refine.judge` `refused`, `refine.failed_check` `judge_refused`, and `refine.judge_findings`, write no comment, and NOT apply `CANNOT_BUILD`.
+
+#### Scenario: A refused cannot-build verdict does not stop the item
+- **WHEN** a refine reply returns `cannot_build` with valid paths and `refine_judge` refuses it with an open finding
+- **THEN** the item stays New, does not receive `CANNOT_BUILD`, writes no comment, and records `refine.judge` `refused` and `refine.judge_findings`
+
+### Requirement: The review of refine reads repository facts with tools
+When `refine_judge` runs with a `Model` client and a repository source, it SHALL pass read-only `search_code` and `read_file` tools, attach the repository's ADR index (`docs/adr/`), and append files read via tool calls to `VerificationInput.files` so open-finding evidence checks accept quotes from those reads.
+
+#### Scenario: Judge run receives search_code and read_file tools and ADR index
+- **WHEN** `refine_judge.judge` runs with a `Model` client on a repository with `docs/adr/` entries
+- **THEN** the agent exposes `search_code` and `read_file` tools and receives the ADR index alongside the proposal and issue body

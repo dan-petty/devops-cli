@@ -122,6 +122,25 @@ repos:
         language: unsupported
         pass_filenames: false
 
+      # The domain of the cluster is a value of the local config and of a repository secret, and of
+      # no file of this repository. The private config holds one rule and extends no file: the
+      # allowlist of .gitleaks.toml skips tests/, so an extending config would miss a domain there
+      # (#8538).
+      - id: gitleaks-domain
+        name: gitleaks-domain (scan staged changes for the configured domain)
+        entry: sh -c
+        args:
+          - |
+            config="${GITLEAKS_DOMAIN_CONFIG:-.data/gitleaks/domain.toml}"
+            if [ ! -s "$config" ]; then
+              echo "The hook gitleaks-domain cannot read the private config at $config. Set GITLEAKS_DOMAIN_CONFIG to the path of a gitleaks config that holds the rule of the configured domain, or write that file. The domain check did not run."
+              exit 0
+            fi
+            gitleaks git --pre-commit --redact --staged --verbose --config "$config"
+        language: unsupported
+        pass_filenames: false
+        verbose: true
+
       - id: ast-grep-scan
         name: ast-grep scan (rules in .ast-grep/rules)
         # The hook installs no package, so uv's malware check is off: a short DNS failure of

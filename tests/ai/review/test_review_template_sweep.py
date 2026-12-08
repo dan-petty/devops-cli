@@ -10,8 +10,6 @@ from __future__ import annotations
 import json
 from collections import Counter
 from pathlib import Path
-from typing import Any
-from unittest.mock import MagicMock
 
 import pytest
 from typer.testing import CliRunner
@@ -48,6 +46,7 @@ from devops_cli.ai.run_store import (
     new_run,
 )
 from devops_cli.main import app
+from tests.support.fakes.process import ProcessAnswer, ProcessFake
 
 cli = CliRunner(env={"COLUMNS": "250", "NO_COLOR": "1", "TERM": "dumb"})
 
@@ -115,39 +114,35 @@ def test_cmd_checker_missing_binary(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def test_cmd_checker_execution_results(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cmd_checker_execution_results(process_fake: ProcessFake) -> None:
     """Verify external CLI checker handles zero exit, non-zero exit, and exceptions."""
-    monkeypatch.setattr("shutil.which", lambda cmd: f"/usr/bin/{cmd}")
+    process_fake.answer("/usr/local/bin/gcc", ProcessAnswer(returncode=0))
+    res_pass = _run_cmd_checker(["gcc", "-fsyntax-only"], "int x = 0;", "gcc")
 
-    def mock_run_success(*args: Any, **kwargs: Any) -> MagicMock:
-        return MagicMock(returncode=0, stdout=b"", stderr=b"")
-
-    monkeypatch.setattr("subprocess.run", mock_run_success)
-    res_pass = _run_cmd_checker(["gcc", "-fsyntax-only"], b"int x = 0;", "gcc")
-
-    def mock_run_failure(*args: Any, **kwargs: Any) -> MagicMock:
-        return MagicMock(returncode=1, stdout=b"", stderr=b"syntax error: unexpected token")
-
-    monkeypatch.setattr("subprocess.run", mock_run_failure)
-    res_fail = _run_cmd_checker(["gcc", "-fsyntax-only"], b"int x =", "gcc")
+    process_fake.answer(
+        "/usr/local/bin/gcc", ProcessAnswer(returncode=1, stderr="syntax error: unexpected token")
+    )
+    res_fail = _run_cmd_checker(["gcc", "-fsyntax-only"], "int x =", "gcc")
 
     assert (
         res_pass.status,
         res_fail.status,
         res_fail.error,
+        [Path(call.argv[0]).name for call in process_fake.calls],
+        [call.stdin for call in process_fake.calls],
     ) == (
         SweepStatus.PASS,
         SweepStatus.FAIL,
         "syntax error: unexpected token",
+        ["gcc", "gcc"],
+        ["int x = 0;", "int x ="],
     )
 
 
-def test_c_cpp_shell_node_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_c_cpp_shell_node_dispatch(process_fake: ProcessFake) -> None:
     """Verify dispatch for C, C++, shell, and node checkers."""
-    monkeypatch.setattr("shutil.which", lambda cmd: f"/usr/bin/{cmd}")
-    monkeypatch.setattr(
-        "subprocess.run", lambda *a, **k: MagicMock(returncode=0, stdout=b"", stderr=b"")
-    )
+    for tool in ("gcc", "g++", "bash", "node"):
+        process_fake.answer(f"/usr/local/bin/{tool}", ProcessAnswer(returncode=0))
 
     c_res = _check_c("int main() { return 0; }")
     cpp_res = _check_cpp("int main() { return 0; }")

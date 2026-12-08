@@ -42,11 +42,11 @@ The module MUST keep an issue closed as `not_planned` closed when its findings h
 - **THEN** unchanged findings send 0 edits and changed findings send 1 body edit with 0 state changes
 
 ### Requirement: Per-repository filing and finding caps
-The module SHALL file at most 3 new issues per repository per run (plus 3 when a job issue closed as completed since `last_run`, up to 10 in 7 days) and at most 20 findings per issue, ordering new groups worst-first (`pages_faults`, `links`, `missing_functionality`, `stale_docs`, `lint`, `style`).
+The module SHALL read hard per-repository caps from `roadmap.finding_issues` (`issue_limit` default 3, `weekly_issue_limit` default 10, `findings_limit` default 20), SHALL file at most `min(issue_limit, max(0, weekly_issue_limit - created_last_7_days))` new issues per run with no bonus for completed issues, and SHALL include at most `findings_limit` findings per issue, ordering new groups worst-first (`pages_faults`, `links`, `missing_functionality`, `stale_docs`, `lint`, `style`).
 
 #### Scenario: Caps leave overflow groups and findings in the plan
-- **WHEN** a run receives 10 new groups or a group with 25 findings
-- **THEN** it files only up to the effective cap (at most 20 findings per issue) and lists deferred groups and findings in the plan
+- **WHEN** a run sees 0 finding issues created in the last 7 days, 1 job finding issue older than 7 days closed as completed after `last_run`, 10 new groups, or a group with 25 findings
+- **THEN** the run cap stays `issue_limit` (3 by default, never receiving a bonus), each issue carries at most `findings_limit` (20 by default) findings, and overflow groups and findings stay in the plan
 
 ### Requirement: Intake filing with hidden marker and paced session
 The module SHALL read marked issues in one search through the paced GitHub session and file new issues through `intake_candidate` with `filed_by="agent"` and a hidden HTML comment marker containing job, check, key hash, findings hash, and miss count.

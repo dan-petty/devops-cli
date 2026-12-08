@@ -12,10 +12,8 @@ from urllib.parse import urlencode
 import pytest
 from typer.testing import CliRunner
 
-from devops_cli.config.constants import (
-    CONST_ROADMAP_FINDING_ISSUE_MARKER,
-    CONST_ROADMAP_FINDING_ISSUE_MAX_FINDINGS,
-)
+from devops_cli.config.constants import CONST_ROADMAP_FINDING_ISSUE_MARKER
+from devops_cli.config.defaults import DEFAULT_ROADMAP_FINDING_ISSUES_FINDINGS_LIMIT
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.github.client import IssueSearchHit
 from devops_cli.github.rate_limiter import get_github_rate_limiter
@@ -104,7 +102,7 @@ def _issue_hit(
 ) -> dict[str, Any]:
     k_hash = group_key_hash(group.repo, group.check, group.key)
     f_hash = findings_hash or findings_digest(
-        group.findings[:CONST_ROADMAP_FINDING_ISSUE_MAX_FINDINGS]
+        group.findings[:DEFAULT_ROADMAP_FINDING_ISSUES_FINDINGS_LIMIT]
     )
     marker = format_finding_marker(
         job=group.job,
@@ -605,3 +603,38 @@ def test_reconcile_emits_docs_findings_counter_sample(otlp: Any) -> None:
             1.0,
         )
     ]
+
+
+def test_no_completed_bonus_when_old_issue_closed_after_last_run() -> None:
+    """An old completed issue never raises a run cap above `roadmap.finding_issues.issue_limit` (#8890)."""
+    from devops_cli.roadmap.finding_issues import effective_new_issue_cap
+
+    last_run = _NOW - timedelta(hours=6)
+    old_completed = IssueSearchHit.model_validate(
+        _issue_hit(
+            701,
+            _group("old-done", job="docs-audit"),
+            state="closed",
+            state_reason="completed",
+            created_at=_NOW - timedelta(days=10),
+            closed_at=_NOW - timedelta(hours=2),
+        )
+    )
+
+    cap = effective_new_issue_cap([old_completed], job="docs-audit", last_run=last_run, now=_NOW)
+
+    assert cap == 3
+
+
+def test_finding_issues_cap_respects_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`DEVOPS_CLI_ROADMAP_FINDING_ISSUES_ISSUE_LIMIT=1` lowers the run cap to 1 (#8890)."""
+    from devops_cli.roadmap.finding_issues import effective_new_issue_cap
+
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_FINDING_ISSUES_ISSUE_LIMIT", "1")
+    groups = [_group(f"key-{idx}", job="docs-audit") for idx in range(3)]
+    plan = dry_run_finding_issues(_REPO, groups, job="docs-audit")
+
+    assert (
+        effective_new_issue_cap((), job="docs-audit", last_run=None, now=_NOW),
+        plan.effective_cap,
+    ) == (1, 1)

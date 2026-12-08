@@ -265,7 +265,7 @@ def test_a_stream_failing_after_output_records_its_spend_as_an_error(
     assert (chunks, [c["finish_reason"] for c in seen], error, _ledger_rows(spend_ledger)) == (
         ["Hel"],
         ["error"],
-        "AIClientError",
+        "StreamCutError",
         [("stream", "error")],
     )
 

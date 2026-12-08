@@ -671,3 +671,73 @@ def test_snapshot_from_loki_counts_refine_first_passes(
 
     snap = grade_check_module._snapshot_from_loki(REPO, LOKI_URL, NOW, RepoRef(REPO))
     assert snap["refine"] == (3, 3, 3)
+
+
+def test_setup_errors_log_failed_result_and_raise(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Errors in `resolve_loki_url()` or `get_github_session()` emit `result=failed` (#8865)."""
+    from devops_cli.exceptions import DevOpsCLIError
+    from devops_cli.exceptions.k8s import KubernetesLoggingError
+
+    assert grade_check_module is not None
+
+    def _fail_session() -> Any:
+        raise DevOpsCLIError("missing token")
+
+    def _fail_loki() -> str:
+        raise KubernetesLoggingError("missing loki url")
+
+    caplog.set_level(logging.INFO, logger="devops_cli.roadmap.job_result")
+    monkeypatch.setattr(grade_check_module, "get_github_session", _fail_session)
+    with pytest.raises(DevOpsCLIError, match="missing token"):
+        grade_check_module.run_grade_check(REPO, loki_url=LOKI_URL, mode="plan", now=NOW)
+
+    session_lines = result_fields(caplog)
+    assert len(session_lines) == 1
+    assert session_lines[0]["result"] == "failed"
+
+    caplog.clear()
+    monkeypatch.setattr(grade_check_module, "resolve_loki_url", _fail_loki)
+    with pytest.raises(KubernetesLoggingError, match="missing loki url"):
+        grade_check_module.run_grade_check(REPO, mode="plan", now=NOW)
+
+    loki_lines = result_fields(caplog)
+    assert len(loki_lines) == 1
+    assert loki_lines[0]["result"] == "failed"
+
+
+def test_dry_run_plans_loki_url_directly_without_github_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`dry_run_grade_check` targets the Loki URL directly rather than api.github.com (#8865)."""
+    from devops_cli.config.settings import load_settings
+
+    assert grade_check_module is not None
+    explicit = grade_check_module.dry_run_grade_check(
+        "dan-petty/devops-cli",
+        mode="plan",
+        loki_url="http://loki.example.invalid:3100/",
+    )
+    assert explicit.requests
+    assert explicit.requests[0].method == "GET"
+    assert explicit.requests[0].target.startswith(
+        "http://loki.example.invalid:3100/loki/api/v1/query"
+    )
+    assert "api.github.com/loki" not in explicit.requests[0].target
+
+    settings = load_settings()
+    monkeypatch.setattr(
+        grade_check_module,
+        "load_settings",
+        lambda: settings.model_copy(
+            update={
+                "loki": settings.loki.model_copy(update={"url": "http://loki.cfg.invalid:3100"})
+            }
+        ),
+    )
+    configured = grade_check_module.dry_run_grade_check("dan-petty/devops-cli", mode="plan")
+    assert configured.requests[0].target.startswith(
+        "http://loki.cfg.invalid:3100/loki/api/v1/query"
+    )

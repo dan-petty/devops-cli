@@ -207,6 +207,11 @@ def test_a_checkout_with_no_change_folder_has_no_active_issue(tmp_path: Path) ->
             "0001-a.md: the front matter is not valid",
             id="not-valid",
         ),
+        pytest.param(
+            {"0001-a.md": _accepted(), "0001-b.md": _accepted()},
+            "0001-b.md: the number 0001 is also the number of 0001-a.md.",
+            id="duplicate-number",
+        ),
     ],
 )
 def test_a_record_that_breaks_a_rule_is_a_problem(texts: dict[str, str], problem: str) -> None:

@@ -1484,3 +1484,71 @@ def test_new_gh_read_passthrough_forwards_flags(gh_edge: ProcessFake) -> None:
 
     assert [r.exit_code for r in (r1, r2, r3, r4, r5, r6)] == [0, 0, 0, 0, 0, 0]
     assert len(gh_edge.calls) == 6
+
+
+def test_gh_issue_list_forwards_new_filters_and_repeated_labels(
+    cli: Any, gh_edge: ProcessFake
+) -> None:
+    """`devops gh issue list` forwards `-A`, `-a`, `--mention`, `--app`, `--type`, and repeated `-l` (#8891)."""
+    res = cli(
+        "gh",
+        "issue",
+        "list",
+        "-A",
+        "octocat",
+        "-a",
+        "octocat",
+        "--mention",
+        "octocat",
+        "--type",
+        "Bug",
+        "-l",
+        "bug",
+        "-l",
+        "docs",
+        "--dry-run",
+    )
+    assert res.exit_code == 0, res.output
+    assert "gh issue list" in res.output
+    for token in (
+        "--author",
+        "--assignee",
+        "--mention",
+        "--type",
+        "Bug",
+        "--label bug",
+        "--label docs",
+    ):
+        assert token in res.output
+    assert gh_edge.calls == []
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["gh", "run", "list", "-R", "evil.example.com/o/r"],
+        ["gh", "run", "list", "-R", "https://evil.example.com/o/r"],
+        ["gh", "pr", "list", "-R", "evil.example.com/o/r"],
+        ["gh", "issue", "view", "1", "-R", "evil.example.com/o/r"],
+        ["pr", "view", "1", "-R", "evil.example.com/o/r"],
+        ["gh", "api", "--hostname", "example.com", "user"],
+        ["gh", "api", "https://evil.example.com/x"],
+    ],
+)
+def test_gh_and_pr_refuse_non_github_host_without_requests(
+    cli: Any,
+    refuse_requests: list[str],
+    gh_edge: ProcessFake,
+    argv: list[str],
+) -> None:
+    """Commands under `devops gh` and `devops pr` exit 2 and send no request for another host (#8891)."""
+    res = cli(*argv)
+    assert res.exit_code == 2
+    assert gh_edge.calls == []
+
+
+def test_gh_allows_github_com_repo_and_api_url_dry_run(cli: Any, gh_edge: ProcessFake) -> None:
+    """`OWNER/REPO` and `https://api.github.com/...` pass host checks under `--dry-run` (#8891)."""
+    r1 = cli("gh", "run", "list", "-R", "owner/repo", "--dry-run")
+    r2 = cli("gh", "api", "https://api.github.com/user", "--dry-run")
+    assert (r1.exit_code, r2.exit_code, gh_edge.calls) == (0, 0, [])

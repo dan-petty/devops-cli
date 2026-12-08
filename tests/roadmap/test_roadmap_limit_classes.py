@@ -27,7 +27,6 @@ from devops_cli.config import constants, defaults
 from devops_cli.config.defaults import (
     DEFAULT_AI_IMPLEMENT_CONTEXT_WINDOW,
     DEFAULT_ROADMAP_IMPLEMENT_REQUEST_TIMEOUT_SECONDS,
-    DEFAULT_ROADMAP_STAGE_STEP_TOKENS,
 )
 
 CLASSES: Final = frozenset({"raised", "guard", "window", "setting", "kept", "other"})
@@ -75,6 +74,8 @@ REMOVED: Final[tuple[str, ...]] = (
     "CONST_ROADMAP_IMPLEMENT_EXTENSION_MAX_REFUSED",
     "CONST_ROADMAP_FIX_PLAN_HEAD_ATTEMPTS",
     "CONST_ROADMAP_FIX_PLAN_REVISIONS",
+    # Unread stage budget constant deleted (#8431).
+    "DEFAULT_ROADMAP_STAGE_STEP_TOKENS",
     # Replaced by DEFAULT_ROADMAP_WATCH_INTERVAL_MINUTES (#5024)
     "DEFAULT_ROADMAP_STAGE_READY_INTERVAL_MINUTES",
     "DEFAULT_ROADMAP_PR_CONFLICTS_INTERVAL_MINUTES",
@@ -90,6 +91,10 @@ REMOVED: Final[tuple[str, ...]] = (
     "CONST_ROADMAP_STAGE_ISSUE_COMMENT_CHARS",
     # Removed when `retitle` moved to a status-lane sweep step (#5507).
     "DEFAULT_ROADMAP_RETITLE_INTERVAL_MINUTES",
+    # Moved to `roadmap.finding_issues` settings without completed-issue bonus (#8890).
+    "CONST_ROADMAP_FINDING_ISSUE_RUN_CAP",
+    "CONST_ROADMAP_FINDING_ISSUE_WEEKLY_CAP",
+    "CONST_ROADMAP_FINDING_ISSUE_MAX_FINDINGS",
 )
 
 LIMITS: Final[dict[str, tuple[str, str]]] = {
@@ -342,7 +347,6 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "other",
         "the mean of the findings that return a good plan in the verify eval; a score bar, not a limit of a job (#5411)",
     ),
-    "DEFAULT_ROADMAP_STAGE_STEP_TOKENS": ("window", "was 40,000; half of the implement window"),
     "DEFAULT_ROADMAP_STAGE_LIMIT": ("setting", "items of one stage round; already a setting"),
     "DEFAULT_ROADMAP_STAGE_PLANNED_LIMIT": (
         "setting",
@@ -614,6 +618,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "maximum shortlists accepted by consolidate to prevent timeout (#4856)",
     ),
+    "CONST_ROADMAP_RECOVER_MAX_CLAIM_RELEASES": (
+        "kept",
+        "maximum idle agent claims released in one recover run (#8937)",
+    ),
     "DEFAULT_ROADMAP_INTAKE_EXCERPT_CHARS": (
         "kept",
         "the excerpt of a candidate that the model reads",
@@ -813,17 +821,17 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "30-day closed-issue search window for not-planned and completed finding checks (#5153)",
     ),
-    "CONST_ROADMAP_FINDING_ISSUE_MAX_FINDINGS": (
-        "kept",
-        "ADR 0025 lane cap of 20 findings per filed finding issue (#5153)",
+    "DEFAULT_ROADMAP_FINDING_ISSUES_FINDINGS_LIMIT": (
+        "setting",
+        "ADR 0048 hard cap of 20 findings per filed finding issue (#8890)",
     ),
-    "CONST_ROADMAP_FINDING_ISSUE_RUN_CAP": (
-        "kept",
-        "ADR 0025 per-repository run cap of 3 new finding issues (#5153)",
+    "DEFAULT_ROADMAP_FINDING_ISSUES_ISSUE_LIMIT": (
+        "setting",
+        "ADR 0048 hard per-repository run cap of 3 new finding issues (#8890)",
     ),
-    "CONST_ROADMAP_FINDING_ISSUE_WEEKLY_CAP": (
-        "kept",
-        "rolling 7-day ceiling of 10 new finding issues per repository (#5153)",
+    "DEFAULT_ROADMAP_FINDING_ISSUES_WEEKLY_ISSUE_LIMIT": (
+        "setting",
+        "ADR 0048 hard rolling 7-day cap of 10 new finding issues per repository (#8890)",
     ),
     "CONST_ROADMAP_FINDING_ISSUE_WEEKLY_DAYS": (
         "kept",
@@ -1028,16 +1036,6 @@ def test_a_removed_limit_does_not_come_back(name: str) -> None:
 def _output_cap(window: int) -> int:
     """The output cap of a reply of the agent of the implement job."""
     return window // constants.CONST_ROADMAP_IMPLEMENT_OUTPUT_WINDOW_SHARE
-
-
-def test_a_packed_file_fits_the_budget_of_a_step() -> None:
-    assert constants.CONST_ROADMAP_IMPLEMENT_FILE_MAX_TOKENS <= DEFAULT_ROADMAP_STAGE_STEP_TOKENS
-
-
-def test_the_output_cap_of_a_reply_leaves_the_inputs_of_a_step_in_the_window() -> None:
-    window = DEFAULT_AI_IMPLEMENT_CONTEXT_WINDOW
-
-    assert _output_cap(window) + DEFAULT_ROADMAP_STAGE_STEP_TOKENS <= window
 
 
 def test_a_reply_at_the_output_cap_ends_before_the_deadline_of_the_call() -> None:

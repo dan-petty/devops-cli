@@ -71,7 +71,7 @@ class OptionHelp:
     prompt: str = "Prompt text or workload payload to evaluate."
     quiesce_reason: str = "Reason recorded with the constellation quiesce flag."
     concurrency: str = "Maximum number of concurrent review workers."
-    parallel: str = "Execute multi-file review stages concurrently using async worker pool."
+    parallel: str = "Execute multi-file review stages concurrently."
 
 
 @dataclass(frozen=True)
@@ -1800,6 +1800,14 @@ class RoadmapCommandHelp:
     step_docs_audit: str = "Audit repository documentation links, lint, style, stale pages, and undocumented code (#5155)."
     step_docs_audit_confirm: str = "Reconcile finding issues when roadmap.docs_audit.mode is on. Without it, the step prints its plan and writes nothing."
     step_docs_audit_dry_run: str = "Make no request, clone nothing, and write nothing."
+    step_usage_errors: str = (
+        "Reconcile ranked CLI usage-error proposals from Loki into finding issues (#8887)."
+    )
+    step_usage_errors_loki_url: str = (
+        "Override the Loki base URL used to query CLI usage-error records."
+    )
+    step_usage_errors_confirm: str = "Reconcile finding issues when roadmap.usage_errors.mode is on. Without it, the step prints its plan and writes nothing."
+    step_usage_errors_dry_run: str = "Make no network request and write nothing."
     step_grade_check: str = "Evaluate daily held grades and manage one issue per workflow (#5173)."
     step_grade_check_all: str = "Run grade-check for each repository listed in service.repos."
     step_grade_check_loki_url: str = "Override the Loki base URL used to query job result lines."
@@ -1994,15 +2002,18 @@ class RoadmapCommandHelp:
         "criteria, judge findings, staged handoffs and trusted comments, and stops cleanly after "
         "any write. One agent run for each item reads the checkout at its HEAD with the read-only "
         "tools of refine. A run stops before a model call that would take its spend above "
-        "roadmap.resolve.run_cap_usd (0.10 USD). A run without --plan needs a stored gold-set "
-        "score of 52 of 58."
+        "roadmap.resolve.run_cap_usd (0.10 USD). A run without --plan needs a stored or packaged "
+        "gold-set score of 52 of 58, and selects up to roadmap.resolve.limit items when --limit is "
+        "absent."
     )
     resolve_source: str = (
         "Checkout of the repository whose HEAD the answer step reads (default: the current "
         "directory). Its origin must be the target repository."
     )
     resolve_item: str = "Specific issue number to resolve instead of selecting from the queue."
-    resolve_limit: str = "Maximum number of eligible items to process in this run."
+    resolve_limit: str = (
+        "Maximum number of eligible items to process in this run (default: roadmap.resolve.limit)."
+    )
     resolve_plan: str = (
         "Read GitHub, classify and answer open questions, and print the answers without writing "
         "any comment or record mark."
@@ -2251,8 +2262,9 @@ class RoadmapCommandHelp:
     halt_confirm: str = "Make the delete in Valkey: rounds of the installation start again."
     halt_dry_run: str = "Print the Valkey command of the run without contacting Valkey."
     release: str = (
-        "Release an item: remove its owner/* label, whoever holds it. No job removes the claim "
-        "of an agent or a person."
+        "Release an item: remove its owner/* label, whoever holds it. The recover step also "
+        "releases an idle agent claim after the claim age limit when no job, open pull request, "
+        "or newer branch commit holds the item."
     )
     release_arg: str = "The issue or item number to release."
     release_confirm: str = "Make the write to GitHub: remove the owner label."
@@ -2466,7 +2478,7 @@ class ReviewCommandHelp:
         "Max concurrent workers for parallel review. Through the gateway it is capped at the "
         "gateway's backend slots."
     )
-    parallel: str = "Execute multi-file review stages concurrently using async worker pool."
+    parallel: str = "Execute multi-file review stages concurrently."
     logfire: str = (
         "Turn the local Logfire SDK on or off for the agent spans. Its spans go to the "
         "collector, never to Logfire's cloud."

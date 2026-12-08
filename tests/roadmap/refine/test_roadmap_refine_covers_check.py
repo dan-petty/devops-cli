@@ -37,6 +37,7 @@ from tests.support.roadmap_refine import (
     QUESTION,
     READY,
     REPO,
+    proposal_calls,
     refine_round,
     replies_sent,
     require_item,
@@ -100,7 +101,7 @@ def _record_check(
 
 def _alternatives_sent(model_fake: ModelFake) -> Any:
     """The `alternatives` key of the last proposal request."""
-    return json.loads(model_fake.calls[-1].prompt)["alternatives"]
+    return json.loads(proposal_calls(model_fake)[-1].prompt)["alternatives"]
 
 
 _ADOPT = DesignOption(option="Adopt the tool", reason="It covers the scan.")
@@ -253,7 +254,7 @@ def test_an_agent_decides_a_covers_check_with_no_reply_by_a_review_of_2_options(
 
     plan = refine_round(store, git_repo)
 
-    sent = json.loads(model_fake.calls[-1].prompt)
+    sent = json.loads(proposal_calls(model_fake)[-1].prompt)
     refined = plan.refined_items[0]
     body = require_item(store, number).body
     assert (
@@ -330,7 +331,7 @@ def test_a_reply_and_an_answer_close_the_covers_question_and_set_the_item_ready(
 
     plan = refine_round(store, git_repo)
 
-    sent = json.loads(model_fake.calls[-1].prompt)
+    sent = json.loads(proposal_calls(model_fake)[-1].prompt)
     assert (
         [q["number"] for q in sent["body_questions"]],
         sent["replies"],
@@ -380,7 +381,7 @@ def test_a_reply_answers_the_covers_question_when_the_jobs_comment_is_missing(
 
     plan = refine_round(store, git_repo)
 
-    sent = json.loads(model_fake.calls[-1].prompt)
+    sent = json.loads(proposal_calls(model_fake)[-1].prompt)
     assert (
         [q["number"] for q in sent["body_questions"]],
         sent["alternatives"]["answers"],
@@ -406,7 +407,7 @@ def test_the_model_reads_the_answer_to_the_covers_question_after_refine_commente
 
     plan = refine_round(store, git_repo)
 
-    sent = json.loads(model_fake.calls[-1].prompt)
+    sent = json.loads(proposal_calls(model_fake)[-1].prompt)
     assert (
         sent["replies"],
         sent["alternatives"]["answers"],
@@ -436,7 +437,7 @@ def test_a_comment_of_another_job_is_no_answer_to_the_covers_question(
 
     plan = refine_round(store, git_repo)
 
-    sent = json.loads(model_fake.calls[-1].prompt)
+    sent = json.loads(proposal_calls(model_fake)[-1].prompt)
     assert (
         sent["replies"],
         sent["alternatives"]["answers"],

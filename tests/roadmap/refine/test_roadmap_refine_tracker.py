@@ -28,6 +28,7 @@ from tests.support.roadmap_refine import (
     READY,
     REPO,
     comment_bodies,
+    proposal_calls,
     require_item,
     seed_item,
 )
@@ -68,8 +69,8 @@ def test_a_round_leaves_out_an_item_with_sub_issues_and_an_item_with_the_epic_la
     plan = plan_refine(store, repo=REPO, source=git_repo)
     apply_refine(store, plan)
 
-    assert model_fake.call_count == 1
-    assert [json.loads(c.prompt)["number"] for c in model_fake.calls] == [plain]
+    assert len(proposal_calls(model_fake)) == 1
+    assert [json.loads(c.prompt)["number"] for c in proposal_calls(model_fake)] == [plain]
 
     waiting_map = {w.item.number: (w.step, w.details) for w in plan.waiting_items}
     expected_msg = MESSAGES.roadmap.refine_left_tracker
@@ -186,7 +187,7 @@ def test_a_plain_item_is_still_refined(
     plan = plan_refine(store, repo=REPO, source=git_repo)
     apply_refine(store, plan)
 
-    assert model_fake.call_count == 1
+    assert len(proposal_calls(model_fake)) == 1
     assert [refined.item.number for refined in plan.refined_items] == [plain]
     assert require_item(store, plain).status == CONST_ROADMAP_STATUS_READY
     assert len(comment_bodies(store, plain)) == 1

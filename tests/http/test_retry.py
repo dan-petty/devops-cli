@@ -7,6 +7,7 @@ and moves the clock seam, which the time bound reads.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterator
 
 import httpx2
@@ -427,3 +428,21 @@ def test_an_error_of_a_client_with_no_policy_counts_one_attempt(web: WebFake) ->
     error = service_error("Grafana", _status_error(http_client(EgressLevel.PUBLIC)))
 
     assert error.message.startswith("Grafana failed after 1 attempt in 0.0 s: HTTP 503")
+
+
+def test_a_retried_request_logs_at_info(
+    web: WebFake, clock: ClockFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """ReadRetryTransport emits an INFO record for each retry and no warning or error."""
+    _answer_in_turn(web, httpx2.Response(503), httpx2.Response(200, json=_VECTOR))
+
+    with caplog.at_level(logging.DEBUG, logger="devops_cli.http.retry"):
+        response = _client().get(_URL)
+
+    assert (
+        response.status_code,
+        [(r.levelname, "Retrying" in r.getMessage()) for r in caplog.records],
+    ) == (
+        200,
+        [("INFO", True)],
+    )

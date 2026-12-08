@@ -19,6 +19,15 @@ class PrometheusSeries(BaseModel):
         """Render labels as a comma-separated key=value string, excluding __name__."""
         return ", ".join(f"{k}={v}" for k, v in self.labels.items() if k != "__name__")
 
+    @property
+    def series_str(self) -> str:
+        """Render series as PromQL selector (`name{k="v"}`, `name`, `{k="v"}`, or `{}`) (#8940)."""
+        name = self.labels.get("__name__", "")
+        pairs = ", ".join(f'{k}="{v}"' for k, v in self.labels.items() if k != "__name__")
+        if name:
+            return f"{name}{{{pairs}}}" if pairs else name
+        return f"{{{pairs}}}"
+
 
 def _parse_instant_series(item: dict[str, object]) -> PrometheusSeries:
     """Parse single series entry from instant query result."""

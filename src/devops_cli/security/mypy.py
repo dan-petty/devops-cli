@@ -7,12 +7,13 @@ gets, as every other review tool does (#1978).
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import re
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
+
+from filelock import FileLock
 
 from devops_cli.ai.review_schema import Finding
 from devops_cli.config.commands import BIN_MYPY
@@ -285,10 +286,9 @@ def run_mypy_scan(
         limits=ToolLimits.for_tool(BIN_MYPY, wall_seconds=timeout),
     )
     executor = tool_executor or SandboxToolExecutor()
-    with cache_dir.with_suffix(".lock").open("a", encoding="utf-8") as lock:
+    with FileLock(cache_dir.with_suffix(".lock"), is_singleton=True):
         # mypy keeps its cache in SQLite, which lets one process write at a time, so runs over
-        # one tree take turns. Closing the lock file releases the lock.
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        # one tree take turns.
         try:
             result = executor.run(request)
         except SandboxUnavailableError as refused:

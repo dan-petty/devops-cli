@@ -194,3 +194,14 @@ Each Prometheus query of a Job panel SHALL read only families whose name starts 
 #### Scenario: A panel reads a Job annotation that the Service does not set
 - **WHEN** A test gives the rule of the dashboard test a copy of the table whose query reads the annotation name of the key `roadmap.devops-cli/secret`, which the Service does not set.
 - **THEN** The rule gives one line that names the panel title and that annotation name, and it gives no line for the two Job panels that the builder returns.
+
+### Requirement: Optional latency panel on ServiceSpec
+`ServiceSpec` SHALL accept boolean field `latency_panel` with default `true`, and `service_dashboard` SHALL omit the Latency panel and all latency histogram queries when `latency_panel` is `false` while keeping identical output when omitted.
+
+#### Scenario: Latency panel omitted when false
+- **WHEN** `service_dashboard` builds a `ServiceSpec` with `latency_panel=False`
+- **THEN** the built dashboard contains no latency panel or latency histogram query, keeps Traffic, Errors, and Saturation under Golden signals, and passes `devops grafana dashboards lint`
+
+#### Scenario: Omitting latency_panel keeps identical output
+- **WHEN** `service_dashboard` builds a `ServiceSpec` without setting `latency_panel`
+- **THEN** the built dashboard matches `latency_panel=True` byte-for-byte and passes `devops grafana dashboards lint`

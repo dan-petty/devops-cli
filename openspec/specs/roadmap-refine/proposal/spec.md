@@ -146,7 +146,7 @@ The prompts of the proposal and of the investigation SHALL say that the reason i
 - **THEN** each one names `stage_return` and a rejected plan
 
 ### Requirement: A form check failure is a job failure that retries
-When the proposal fails a form check, refine SHALL write no body, no comment and no Status. It SHALL record the failed check names in `refine.failed_check`, the count of tries in `refine.tries`, and the failure in `refine.failure`. Below `CONST_ROADMAP_REFINE_MAX_TRIES` it SHALL record the next step `retry`, and a later round SHALL refine the item again. The form checks are `problem_statement`, `existing_tool` and `acceptance_criteria`.
+When the proposal or a `cannot_build` reply fails a form check, refine SHALL write no body, no comment and no Status. It SHALL record the failed check names in `refine.failed_check`, the count of tries in `refine.tries`, and the failure in `refine.failure`. Below `CONST_ROADMAP_REFINE_MAX_TRIES` it SHALL record the next step `retry`, and a later round SHALL refine the item again. The form checks are `problem_statement`, `existing_tool`, `acceptance_criteria`, and `unknown_path`.
 
 #### Scenario: A proposal with no problem statement
 - **WHEN** the model returns a proposal whose problem statement is empty, and the item has no earlier try
@@ -159,6 +159,18 @@ When the proposal fails a form check, refine SHALL write no body, no comment and
 #### Scenario: The next round tries again
 - **WHEN** a round follows a failed try and nothing changed in the item
 - **THEN** the round selects the item and sends one model request for it
+
+#### Scenario: A proposal cites a missing repository path without target mark
+- **WHEN** the proposal cites a repository-looking path such as `src/devops_cli/nonexistent_module.py` that is not in the commit tree and not followed by `*(target)*` or `*(example)*`
+- **THEN** refine records `refine.failed_check` `unknown_path`, sets `refine.next_step` `retry`, writes no comment and no Status, and makes no review call
+
+#### Scenario: A proposal marks a new file as target
+- **WHEN** the proposal cites `src/devops_cli/new_module.py *(target)*`
+- **THEN** refine does not fail `unknown_path` for that path
+
+#### Scenario: A cannot-build reply cites a missing repository path
+- **WHEN** refine returns a `cannot_build` reply whose `reason` or `missing` cites a repository path absent from the commit tree without `*(target)*`
+- **THEN** refine records `refine.failed_check` `unknown_path`, sets `refine.next_step` `retry`, does not apply `CANNOT_BUILD`, and makes no review call
 
 ### Requirement: A passing proposal clears the job failure
 A proposal that passes the form checks with no job failure SHALL clear `refine.tries`, `refine.failed_check`, `refine.failure` and `refine.judge_findings` from the job record.
@@ -341,3 +353,10 @@ When work depends on a live value that no pinned commit file or dated release pa
 #### Scenario: The marker in a sentence
 - **WHEN** a reply sets `problem_statement` to `The summary ends in "(truncated)" today, and this change keeps it whole.`
 - **THEN** the schema accepts the reply
+
+### Requirement: The refine rules date advances for fact and decision checks
+`CONST_ROADMAP_REFINE_RULES_SINCE` MUST be later than `2026-12-07T17:00:00Z` so existing failed records created before this change are re-evaluated.
+
+#### Scenario: The constant reflects the new rule timestamp
+- **WHEN** a test reads `CONST_ROADMAP_REFINE_RULES_SINCE` from `src/devops_cli/config/constants.py`
+- **THEN** its timestamp is strictly greater than `2026-12-07T17:00:00Z`

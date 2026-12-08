@@ -15,12 +15,14 @@ from typing import Any
 import pytest
 from pydantic_ai import Agent
 from pydantic_ai.capabilities import LocalWorkspace
+from pydantic_ai.models.test import TestModel
 from pydantic_ai_harness.coder import Coder
 from pydantic_ai_harness.repo_context import RepoContext
 from pydantic_ai_harness.require_verification import RequireVerification
 from pydantic_ai_harness.shell import MAX_FOREGROUND_WAIT, Shell
 from pydantic_ai_harness.sub_agents import SubAgents
 
+from devops_cli.ai.spend.ledger import SpendLedger
 from devops_cli.roadmap.stage.stage_agent import StageRunLog, build_stage_agent
 from tests.support.model_script import ModelScript, say
 
@@ -111,3 +113,32 @@ def test_only_openspec_validate_with_strict_counts_as_the_check(
     verification = _verification(tmp_path)
 
     assert verification._verifies(command) is counts
+
+
+def test_build_stage_agent_records_spend_for_each_model_request(
+    tmp_path: Path, spend_ledger: SpendLedger
+) -> None:
+    """`build_stage_agent` writes one `stage` spend record per completed model request (#8894)."""
+    import contextlib
+    import sqlite3
+
+    clone = tmp_path / "clone"
+    clone.mkdir()
+    agent = build_stage_agent(
+        TestModel(custom_output_text="done", call_tools=[]),
+        clone,
+        env=ENV,
+        instructions="Plan the item.",
+        window=200_000,
+        deadline=datetime.now(UTC) + timedelta(hours=1),
+        log=StageRunLog(),
+    )
+
+    agent.run_sync("First request")
+    agent.run_sync("Second request")
+
+    with contextlib.closing(sqlite3.connect(spend_ledger.db_path)) as conn:
+        rows = conn.execute(
+            "SELECT request_type, stage, model FROM ai_spend_records ORDER BY id"
+        ).fetchall()
+    assert rows == [("agent_run", "stage", "test"), ("agent_run", "stage", "test")]

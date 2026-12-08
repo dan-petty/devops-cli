@@ -295,3 +295,18 @@ def test_gh_run_list_old_flag_hints() -> None:
     by_pair = {(row.command_path, row.typed): row.hint for row in load_usage_hints()}
     assert "-L" in by_pair[("gh run list", "-n")]
     assert "--json" in by_pair[("gh run list", "--format")]
+
+
+def test_pr_checks_hint_handles_missing_and_bound_pr_number(cli: CliRunnerFn) -> None:
+    """`pr checks --watch` keeps `<number>` without a PR number and substitutes `ctx.params` (#8891)."""
+    from types import SimpleNamespace
+
+    from devops_cli.core.usage_hints import _extract_pr_number
+
+    no_num = cli("gh", "pr", "checks", "--watch")
+    assert no_num.exit_code == 2
+    assert "devops pr monitor <number>" in no_num.output
+
+    assert _extract_pr_number(None) is None
+    fake_ctx = SimpleNamespace(params={"number": 42}, meta={}, protected_args=(), args=())
+    assert _extract_pr_number(fake_ctx) == 42  # type: ignore[arg-type]

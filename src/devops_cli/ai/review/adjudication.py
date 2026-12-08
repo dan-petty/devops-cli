@@ -18,13 +18,14 @@ cannot be written the files it already wrote are put back.
 
 from __future__ import annotations
 
-import fcntl
 import logging
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+
+from filelock import FileLock
 
 from devops_cli.ai.review.verdicts import apply_verdict
 from devops_cli.ai.review_schema import (
@@ -81,9 +82,7 @@ def adjudicating(session_dir: Path) -> Iterator[None]:
 
     Verdicts given on one session at once take turns instead of writing over each other.
     """
-    with (session_dir / CONST_REVIEW_VERDICT_LOCK_FILENAME).open("a", encoding="utf-8") as lock:
-        # Closing the lock file releases the lock.
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with FileLock(session_dir / CONST_REVIEW_VERDICT_LOCK_FILENAME, is_singleton=True):
         yield
 
 

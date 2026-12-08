@@ -108,6 +108,8 @@ class ServiceSpec(BaseModel):
         "traefik_service_request_duration_seconds_bucket"
         '{service=~"$namespace-$workload-[0-9]+@kubernetes", code!~"5.."}'
     )
+    # Leave out the Latency panel and its latency queries when a workload has no latency histogram (#8873).
+    latency_panel: bool = True
     slo_target: Decimal = Field(default=Decimal("0.999"), gt=0, lt=1)
     slo_window_days: int = Field(default=30, gt=0)
     saturation: tuple[Resource, ...] = Field(default=("memory", "cpu"), min_length=1, max_length=2)

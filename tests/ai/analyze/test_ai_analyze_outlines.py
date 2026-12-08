@@ -20,6 +20,8 @@ from devops_cli.ai.analyze.outlines import (
     analyze_single_file,
 )
 from tests.support.fakes.git import GitFake
+from tests.support.fakes.http import WebFake
+from tests.support.fakes.model import ModelFake
 from tests.support.fakes.process import ProcessAnswer
 
 
@@ -136,8 +138,8 @@ def test_pseudocode_generation_and_ai_enhancement(tmp_path: Path) -> None:
     assert "Parse input args" in ai_pseudo[0]
 
     # 4. analyze_single_file with AI enhancement
-    mock_enhanced_ai = MagicMock()
-    mock_enhanced_ai.chat_messages.return_value = (
+    enhanced_fake = ModelFake()
+    enhanced_fake.answer(
         '{"primary_purpose": "Authentication Service", "key_symbols": ["AuthManager"], '
         '"dependencies": ["jwt"], "pseudocode": ["1. Validate token", "2. Return claims"]}'
     )
@@ -146,7 +148,7 @@ def test_pseudocode_generation_and_ai_enhancement(tmp_path: Path) -> None:
         content="class AuthManager: pass",
         size_bytes=23,
         repo_root=tmp_path,
-        ai_client=mock_enhanced_ai,
+        ai_client=enhanced_fake,
         enhanced=True,
     )
     assert meta.path == "auth.py"
@@ -155,39 +157,14 @@ def test_pseudocode_generation_and_ai_enhancement(tmp_path: Path) -> None:
 
 
 def test_outline_validation_and_enhancement_retries(tmp_path: Path) -> None:
-    """Verify metadata validation error cases, complexity levels, and AI retry flow."""
-    from unittest.mock import MagicMock
-
+    """Verify complexity levels, path helpers, and JSON pseudocode extraction."""
     from devops_cli.ai.analyze.outlines import (
         _calculate_complexity_score,
         _extract_json_pseudocode,
         _get_last_updated,
-        _validate_enhanced_metadata,
-        enhance_file_metadata_with_ai,
     )
 
-    # 1. _validate_enhanced_metadata error cases
-    out, err = _validate_enhanced_metadata("not a dict", True, [])
-    assert out is None
-    assert "JSON object" in str(err)
-
-    out, err = _validate_enhanced_metadata({"primary_purpose": "hi"}, True, [])
-    assert out is None
-    assert "too short" in str(err)
-
-    out, err = _validate_enhanced_metadata(
-        {"primary_purpose": "Valid Purpose", "confidence_score": 1.5}, True, []
-    )
-    assert out is None
-    assert "confidence_score" in str(err)
-
-    out, err = _validate_enhanced_metadata(
-        {"primary_purpose": "Valid Purpose", "quality_score": -0.5}, True, []
-    )
-    assert out is None
-    assert "quality_score" in str(err)
-
-    # 2. Complexity tiers
+    # 1. Complexity tiers
     low_comp = _calculate_complexity_score("x = 1\n", 1, [])
     assert low_comp == "Low"
 
@@ -211,17 +188,43 @@ def test_outline_validation_and_enhancement_retries(tmp_path: Path) -> None:
     assert arr_pseudo is not None
     assert len(arr_pseudo) == 2
 
-    # 5. enhance_file_metadata_with_ai retry loop
-    mock_retry_ai = MagicMock()
-    mock_retry_ai.chat_messages.side_effect = [
+
+def test_enhanced_metadata_schema_and_failure_logging(
+    web: WebFake, model_fake: ModelFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """EnhancedMetadataOutput enforces primary_purpose >= 5 chars and logs AIClientError at WARNING."""
+    import logging
+
+    from pydantic import ValidationError
+
+    from devops_cli.ai.analyze import outlines
+
+    assert not hasattr(outlines, "_validate_enhanced_metadata")
+    with pytest.raises(ValidationError, match="primary_purpose"):
+        outlines.EnhancedMetadataOutput.model_validate({"primary_purpose": "abc"})
+
+    # Retries via structured output up to `attempts=2`
+    model_fake.answer(
         "not json",
         '{"primary_purpose": "Recovered Purpose after retry", "key_symbols": ["Valid"]}',
-    ]
-    enhanced_res = enhance_file_metadata_with_ai(
-        "service.py", "def foo(): pass", "python", ["foo"], mock_retry_ai, max_retries=2
     )
-    assert enhanced_res is not None
-    assert enhanced_res.primary_purpose == "Recovered Purpose after retry"
+    res = outlines.enhance_file_metadata_with_ai(
+        "service.py", "def foo(): pass", "python", ["foo"], model_fake, attempts=2
+    )
+    assert res is not None
+    assert res.primary_purpose == "Recovered Purpose after retry"
+    assert len(model_fake.requested) == 2
+
+    # Exhausting 2 attempts logs WARNING and returns None
+    model_fake.reset()
+    model_fake.answer('{"primary_purpose": "x"}', '{"primary_purpose": "y"}')
+    with caplog.at_level(logging.WARNING, logger="devops_cli.ai.analyze.outlines"):
+        failed = outlines.enhance_file_metadata_with_ai(
+            "service.py", "def foo(): pass", "python", ["foo"], model_fake, attempts=2
+        )
+    assert failed is None
+    assert len(model_fake.requested) == 2
+    assert any(r.levelno == logging.WARNING for r in caplog.records)
 
 
 def test_outline_async_and_multi_language(tmp_path: Path) -> None:
@@ -289,8 +292,8 @@ def test_outline_extended_branches(tmp_path: Path, git_fake: GitFake) -> None:
     # 1. enhance_file_metadata_with_ai with RAG investigation success
     mock_rag_ctx = MagicMock()
     mock_rag_ctx.retrieved_chunks = [MagicMock(text="Chunk 1", similarity=0.9)]
-    mock_ai = MagicMock()
-    mock_ai.chat_messages.return_value = (
+    fake_rag_ai = ModelFake()
+    fake_rag_ai.answer(
         '{"primary_purpose": "RAG Enhanced", "key_symbols": ["RagSym"], "confidence_score": 0.95}'
     )
 
@@ -302,7 +305,7 @@ def test_outline_extended_branches(tmp_path: Path, git_fake: GitFake) -> None:
         ),
     ):
         res_rag = enhance_file_metadata_with_ai(
-            "rag_file.py", "class RagSym: pass", "python", ["RagSym"], mock_ai
+            "rag_file.py", "class RagSym: pass", "python", ["RagSym"], fake_rag_ai
         )
         assert res_rag is not None
         assert res_rag.primary_purpose == "RAG Enhanced"
@@ -356,29 +359,26 @@ def test_outline_extended_branches(tmp_path: Path, git_fake: GitFake) -> None:
     assert ts_git == "2026-08-26T12:00:00+00:00"
 
 
-def test_outlines_extended_validation_and_shell(tmp_path: Path) -> None:
-    """Verify _validate_enhanced_metadata error handling, shell pseudocode, and AI enhancement merge."""
+def test_outlines_extended_validation_and_shell(tmp_path: Path, model_fake: ModelFake) -> None:
+    """Verify EnhancedMetadataOutput validation, shell pseudocode, and AI enhancement merge."""
+    from pydantic import ValidationError
+
     from devops_cli.ai.analyze.outlines import (
+        EnhancedMetadataOutput,
         _generate_pseudocode,
-        _validate_enhanced_metadata,
         analyze_single_file,
     )
 
-    # 1. _validate_enhanced_metadata
-    res_none, err1 = _validate_enhanced_metadata("not a dict", has_content=True, static_symbols=[])
-    assert res_none is None
-    assert "must be a JSON object" in err1
+    with pytest.raises(ValidationError, match="model_type"):
+        EnhancedMetadataOutput.model_validate("not a dict")
 
-    res_none, _err2 = _validate_enhanced_metadata(
-        {"confidence_score": 1.5}, has_content=True, static_symbols=[]
-    )
-    assert res_none is None
+    with pytest.raises(ValidationError, match="confidence_score"):
+        EnhancedMetadataOutput.model_validate(
+            {"primary_purpose": "Valid purpose", "confidence_score": 1.5}
+        )
 
-    res_none, err3 = _validate_enhanced_metadata(
-        {"primary_purpose": "tiny"}, has_content=True, static_symbols=[]
-    )
-    assert res_none is None
-    assert "too short" in err3
+    with pytest.raises(ValidationError, match="primary_purpose"):
+        EnhancedMetadataOutput.model_validate({"primary_purpose": "tiny"})
 
     valid_payload = {
         "primary_purpose": "Valid comprehensive purpose description",
@@ -389,11 +389,7 @@ def test_outlines_extended_validation_and_shell(tmp_path: Path) -> None:
         "confidence_score": 0.90,
         "quality_score": 0.85,
     }
-    parsed, err_none = _validate_enhanced_metadata(
-        valid_payload, has_content=True, static_symbols=["SymA"]
-    )
-    assert parsed is not None
-    assert err_none is None
+    parsed = EnhancedMetadataOutput.model_validate(valid_payload)
     assert parsed.complexity_score == "Medium"
 
     # 2. Shell pseudocode extraction
@@ -402,15 +398,14 @@ def test_outlines_extended_validation_and_shell(tmp_path: Path) -> None:
     assert any("echo 'starting build'" in line for line in sh_pseudo)
 
     # 3. analyze_single_file with AI enhancement
-    mock_ai = MagicMock()
-    mock_ai.chat_messages.return_value = json.dumps(valid_payload)
+    model_fake.answer(json.dumps(valid_payload))
 
     meta_ai = analyze_single_file(
         rel_path="src/service.py",
         content="class SymA: pass\n",
         size_bytes=20,
         enhanced=True,
-        ai_client=mock_ai,
+        ai_client=model_fake,
     )
     assert meta_ai.primary_purpose == "Valid comprehensive purpose description"
     assert "SymB" in meta_ai.key_symbols

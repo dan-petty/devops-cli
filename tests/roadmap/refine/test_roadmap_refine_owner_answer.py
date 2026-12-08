@@ -31,6 +31,7 @@ from tests.support.roadmap_refine import (
     READY,
     REPO,
     comment_bodies,
+    proposal_calls,
     require_item,
     seed_item,
 )
@@ -76,13 +77,13 @@ def test_a_trusted_answer_resumes_each_item_that_the_frame_covers(
     newer = seed_item(store, "New", "P1-High")
     model_fake.answer(_question(), _question(), READY)
     _round(store, git_repo, limit=2)
-    asked = len(model_fake.calls)
+    asked = len(proposal_calls(model_fake))
     question_hash = require_item(store, older).job_record.get(OwnerQuestionRecordKey.HASH)
     store.seed_comment(older, ANSWER, author_association="MEMBER", author_login="alice")
 
     _round(store, git_repo, limit=2)
 
-    requests = [json.loads(call.prompt) for call in model_fake.calls[asked:]]
+    requests = [json.loads(call.prompt) for call in proposal_calls(model_fake)[asked:]]
     frame = require_item(store, older).url
     assert (
         [request["number"] for request in requests],

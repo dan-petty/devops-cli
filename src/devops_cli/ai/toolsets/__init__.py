@@ -31,7 +31,7 @@ class AbstractToolset[DepsT = Any](BaseModel, NativeAbstractToolset[DepsT]):
     """Abstract base class for modular agent toolsets.
 
     Bridges native Pydantic AI asynchronous toolset execution with workstation
-    synchronous tool inspection and execution pipelines.
+    synchronous tool inspection; execution goes through the pydantic-ai `FunctionToolset`.
     """
 
     model_config = ConfigDict(arbitrary_types_allowed=True, extra="allow")
@@ -61,10 +61,7 @@ class AbstractToolset[DepsT = Any](BaseModel, NativeAbstractToolset[DepsT]):
             return {}
         fts: FunctionToolset[DepsT] = FunctionToolset()
         for t in sync_tools:
-            if isinstance(t, Tool):
-                fts.add_tool(t)
-            elif callable(t):
-                fts.add_function(t)
+            fts.add_tool(t)
         return cast(dict[str, ToolsetTool[DepsT]], await fts.get_tools(ctx))
 
     async def call_tool(  # type: ignore[override]
@@ -74,18 +71,8 @@ class AbstractToolset[DepsT = Any](BaseModel, NativeAbstractToolset[DepsT]):
         ctx: RunContext[DepsT],
         tool: ToolsetTool[DepsT],
     ) -> Any:
-        """Call a tool with the given arguments."""
-        sync_tools = self.get_tools()
-        for t in sync_tools:
-            if getattr(t, "name", "") == name:
-                if hasattr(t, "execute"):
-                    return t.execute(ctx, **tool_args)
-                if callable(t):
-                    res = t(ctx, **tool_args) if getattr(t, "takes_ctx", False) else t(**tool_args)
-                    if inspect.iscoroutine(res):
-                        return await res
-                    return res
-        raise KeyError(f"Tool '{name}' not found on toolset {self.label}")
+        """Call a tool with the given arguments through `FunctionToolset`."""
+        return await FunctionToolset[DepsT]().call_tool(name, tool_args, ctx, tool)
 
     def get_instructions(self, ctx: Any = None) -> Any:
         """Return system prompt instructions for this toolset.

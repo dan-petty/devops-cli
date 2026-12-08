@@ -52,12 +52,22 @@ from devops_cli.github.project_read import (
     require_budget,
     require_floor,
 )
-from devops_cli.github.rate_limiter import extract_json_payload, run_gh
+from devops_cli.github.rate_limiter import run_gh
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.stores.store import ItemField
 
 logger = logging.getLogger(__name__)
+
+
+def _parse_json_stdout(raw_stdout: str) -> Any:
+    """Parse JSON stdout directly with `json.loads`, returning `None` when invalid."""
+    if not raw_stdout:
+        return None
+    try:
+        return json.loads(raw_stdout)
+    except json.JSONDecodeError:
+        return None
 
 
 class ProjectFieldOption(BaseModel):
@@ -299,7 +309,7 @@ def find_project_via_rest(owner: str, name_or_short: str) -> dict[str, Any] | No
                 operation="find_remote_project",
                 details={"owner": owner},
             )
-        data = extract_json_payload(proc.stdout)
+        data = _parse_json_stdout(proc.stdout)
         if isinstance(data, list):
             match = _find_project_in_list(data, name_or_short)
             if match:
@@ -361,7 +371,7 @@ def find_project_via_cli(owner: str, name_or_short: str) -> dict[str, Any] | Non
             operation="find_remote_project",
             details={"owner": owner},
         )
-    data = extract_json_payload(proc.stdout)
+    data = _parse_json_stdout(proc.stdout)
     if not isinstance(data, (dict, list)):
         raise GitHubUnreadError(
             f"GitHub returned malformed projects response for {owner}",
@@ -398,7 +408,7 @@ def find_project_via_repo(owner: str, repo: str, name_or_short: str) -> dict[str
             operation="find_remote_project",
             details={"owner": owner, "repo": repo},
         )
-    data = extract_json_payload(proc.stdout)
+    data = _parse_json_stdout(proc.stdout)
     if not isinstance(data, dict):
         raise GitHubUnreadError(
             f"GitHub returned malformed response for projects linked to {owner}/{repo}",
@@ -485,7 +495,7 @@ def create_remote_project(owner: str, title: str) -> dict[str, Any]:
             operation="create_remote_project",
             details={"owner": owner, "title": title},
         )
-    parsed = extract_json_payload(proc.stdout)
+    parsed = _parse_json_stdout(proc.stdout)
     return cast(dict[str, Any], parsed) if isinstance(parsed, dict) else {"title": title}
 
 
@@ -620,7 +630,7 @@ def fetch_project_workflow_nodes(proj_id: str) -> list[dict[str, Any]]:
     proc = run_gh(cmd, check=False, quiet=True)
     if proc.returncode != 0 or not proc.stdout.strip():
         return []
-    data = extract_json_payload(proc.stdout)
+    data = _parse_json_stdout(proc.stdout)
     if not isinstance(data, dict):
         return []
     nodes = data.get("data", {}).get("node", {}).get("workflows", {}).get("nodes", [])
@@ -998,7 +1008,7 @@ def get_remote_project_views(
     proc = run_gh(cmd, check=False, quiet=True)
     if proc.returncode != 0 or not proc.stdout:
         return None, None, []
-    data = extract_json_payload(proc.stdout)
+    data = _parse_json_stdout(proc.stdout)
     if not isinstance(data, dict):
         return None, None, []
     nodes = data.get("data", {}).get("repository", {}).get("projectsV2", {}).get("nodes", [])
@@ -1084,7 +1094,7 @@ def list_projects_via_rest(owner: str) -> list[dict[str, Any]]:
             )
         if not proc.stdout.strip():
             continue
-        data = extract_json_payload(proc.stdout)
+        data = _parse_json_stdout(proc.stdout)
         if isinstance(data, list) and data:
             return [
                 {
@@ -1125,7 +1135,7 @@ def list_projects_via_cli(owner: str) -> list[dict[str, Any]]:
             operation="list_remote_projects",
             details={"owner": owner},
         )
-    data = extract_json_payload(proc.stdout)
+    data = _parse_json_stdout(proc.stdout)
     if not isinstance(data, (dict, list)):
         raise GitHubUnreadError(
             f"GitHub returned malformed projects response for {owner}",

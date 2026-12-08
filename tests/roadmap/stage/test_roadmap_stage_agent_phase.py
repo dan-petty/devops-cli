@@ -19,6 +19,7 @@ import pytest
 from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
 
 from devops_cli.ai.client.models import AIClientError
+from devops_cli.ai.spend.ledger import SpendLedger
 from devops_cli.config.constants import (
     CONST_GITHUB_AGENT_REFUSED_ENV,
     CONST_ROADMAP_PHASE_OUTCOME_FILE,
@@ -318,3 +319,30 @@ def test_each_tool_call_of_the_agent_logs_one_line_with_the_tool_and_its_outcome
     log = output.out + output.err
     assert "agent call 1: write_file ok" in log
     assert "SECRETTEXT" not in log
+
+
+def test_a_stage_run_that_fails_after_the_first_request_keeps_its_spend_record(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    tmp_path: Path,
+    spend_ledger: SpendLedger,
+) -> None:
+    """A completed model request before a failure keeps its spend ledger row (#8894)."""
+    import contextlib
+    import sqlite3
+
+    folders = _prepared(store, stage_repo, tmp_path, now=datetime.now(UTC))
+    script = ModelScript(
+        tool_call("read_file", path=f"{ROOT}/proposal.md"),
+        ModelAPIError("test-model", "model failure"),
+    )
+
+    outcome = _agent(folders, script)
+
+    assert outcome is not None
+    assert (outcome.end, outcome.requests) == (StageEnd.PROVIDER, 2)
+    with contextlib.closing(sqlite3.connect(spend_ledger.db_path)) as conn:
+        rows = conn.execute(
+            "SELECT request_type, stage FROM ai_spend_records ORDER BY id"
+        ).fetchall()
+    assert rows == [("agent_run", "stage")]

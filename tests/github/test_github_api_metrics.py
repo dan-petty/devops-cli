@@ -64,15 +64,19 @@ def test_a_refused_and_retried_gh_command_counts_two_requests_and_one_wait(
     process_fake: ProcessFake, otlp: FakeCollector
 ) -> None:
     """Each attempt is a request, and the wait before the retry is one throttle observation."""
+    cmd = ["api", "-i", "repos/octo/repo"]
     replies = [
         subprocess.CompletedProcess(
-            [], 1, stdout="", stderr="API rate limit exceeded for user ID 1. Retry-After: 7"
+            [],
+            1,
+            stdout="HTTP/2 429 Too Many Requests\r\nRetry-After: 7\r\n\r\n{}",
+            stderr="gh: API rate limit exceeded for user ID 1 (HTTP 429)",
         ),
-        subprocess.CompletedProcess([], 0, stdout='{"id": 1}', stderr=""),
+        subprocess.CompletedProcess([], 0, stdout='HTTP/2 200 OK\r\n\r\n{"id": 1}', stderr=""),
     ]
-    process_fake.answer(["gh", *_REPO_READ], ProcessAnswer(side_effect=lambda _: replies.pop(0)))
+    process_fake.answer(["gh", *cmd], ProcessAnswer(side_effect=lambda _: replies.pop(0)))
 
-    result = run_gh(_REPO_READ, max_retries=2)
+    result = run_gh(cmd, max_retries=2)
 
     assert (
         result.returncode,
@@ -332,8 +336,10 @@ def test_run_gh_headers_emit_rate_limit_gauges(
         GITHUB_RATE_LIMIT_USED,
     )
 
+    cmd = ["api", "-i", "repos/octo/repo"]
     header_block = "\n".join(
         [
+            "HTTP/2 200 OK",
             "x-ratelimit-limit: 5000",
             "x-ratelimit-remaining: 4958",
             "x-ratelimit-used: 42",
@@ -343,9 +349,9 @@ def test_run_gh_headers_emit_rate_limit_gauges(
             '{"id": 1}',
         ]
     )
-    process_fake.answer(["gh", *_REPO_READ], ProcessAnswer(stdout=header_block))
+    process_fake.answer(["gh", *cmd], ProcessAnswer(stdout=header_block))
 
-    run_gh(_REPO_READ)
+    run_gh(cmd)
 
     assert _latest_resource_gauges(otlp, "core") == {
         GITHUB_RATE_LIMIT_LIMIT.name: 5000.0,
@@ -403,11 +409,14 @@ def test_partial_rate_limit_headers_update_only_present_gauges(
         GITHUB_RATE_LIMIT_RESET.name: float(future_reset),
     }
 
+    cmd = ["api", "-i", "repos/octo/repo"]
     process_fake.answer(
-        ["gh", *_REPO_READ],
-        ProcessAnswer(stdout='x-ratelimit-remaining: 4850\nx-ratelimit-limit: 5000\n\n{"id": 1}'),
+        ["gh", *cmd],
+        ProcessAnswer(
+            stdout='HTTP/2 200 OK\nx-ratelimit-remaining: 4850\nx-ratelimit-limit: 5000\n\n{"id": 1}'
+        ),
     )
-    run_gh(_REPO_READ)
+    run_gh(cmd)
 
     assert _latest_resource_gauges(otlp, "core") == {
         GITHUB_RATE_LIMIT_LIMIT.name: 5000.0,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import Any
 
 import pytest
 
@@ -22,10 +23,13 @@ from devops_cli.roadmap.stage.stage import (
     select_stageable,
 )
 from devops_cli.roadmap.stores.store import (
+    CloseReason,
     GitHubState,
     ItemField,
     RefineRecordKey,
     StageRecordKey,
+    install_roadmap_store,
+    reset_roadmap_store,
 )
 from tests.support.call_counts import calls_of
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -335,6 +339,34 @@ def test_a_selection_builds_one_dependency_graph_for_its_items(
         1,
         [reason, reason, reason],
     )
+
+
+def test_an_item_with_an_open_blocker_of_another_repository_is_left_out(
+    store: InMemoryRoadmapStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Dependencies section names `dan-petty/infra#7` while that issue is open, so the job
+    leaves the item out with the open-issue reason; the round after the close takes it (#6519)."""
+    infra = "dan-petty/infra"
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", f'["{REPO}", "{infra}"]')
+    other = InMemoryRoadmapStore(repo=infra)
+    other.seed_visibility(is_private=True)
+    other.seed_issue("The cluster needs the node", fields={ItemField.PRIORITY: "P2-Medium"})
+
+    def fake_store(repo_name: str, **_kwargs: Any) -> Any:
+        assert repo_name == infra
+        return other
+
+    number = _seed(store, body=f"### Dependencies\n\n{infra}#1\n")
+    install_roadmap_store(fake_store)
+    try:
+        while_open = _reasons(_select(store)).get(number)
+        other.as_actor("alice").close_by_hand(1, CloseReason.COMPLETED)
+        after_close = _numbers(_select(store))
+    finally:
+        reset_roadmap_store()
+
+    assert while_open == MESSAGES.roadmap.stage_left_dependency.format(issues=f"{infra}#1")
+    assert after_close == [number]
 
 
 def test_a_selection_whose_dependencies_are_closed_builds_no_dependency_graph(

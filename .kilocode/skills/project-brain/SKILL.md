@@ -22,7 +22,7 @@ uv run devops brain search "<text>" --json
 uv run devops brain show item:7 --json
 ```
 
-When `valkey-roadmap` does not answer, `brain search` falls back to the local tier and marks the result `local`. When neither tier holds a result, it returns an empty list and marks the brain `unavailable`.
+`brain search` merges four sources in order: `digest` (this repository's commands, settings, pins, and ADRs), `docs` (cited RAG docs passages), `index` (`valkey-roadmap`), and `checkout` (`git grep` on tracked Markdown when Qdrant or embeddings do not answer). When `valkey-roadmap` does not answer, `brain search` falls back to the local tier for index entries (`local`), or marks the index `unavailable` while still returning any `digest` or `checkout` matches.
 
 ## When to Add or Update
 

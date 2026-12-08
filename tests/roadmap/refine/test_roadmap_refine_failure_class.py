@@ -153,8 +153,9 @@ def test_the_next_round_skips_the_item_until_the_time_passes_and_takes_the_other
         requests_per_item(sent)[first],
         _marks(store, first),
     ) == (
-        # A gateway 504 is sent once: the gateway retried it already (#5965).
-        {first: 1, second: 1, third: 1},
+        # A gateway 504 is sent once: the gateway retried it already (#5965), plus one review call
+        # per Ready item.
+        {first: 1, second: 2, third: 2},
         [(first, "retry")],
         [],
         [first],

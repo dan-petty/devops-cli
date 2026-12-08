@@ -158,6 +158,18 @@ def _cross_group_hint(command_path: str, typed: str) -> str | None:
     return f"Did you mean: {suggestions}"
 
 
+def _extract_pr_number(ctx: Context | None) -> int | None:
+    if ctx is None:
+        return None
+    if isinstance(num := ctx.params.get("number"), int) and num >= 1:
+        return num
+    raw_args = ctx.meta.get("devops_cli_raw_args", ())
+    for token in (*raw_args, *getattr(ctx, "protected_args", ()), *getattr(ctx, "args", ())):
+        if isinstance(token, str) and token.isdigit() and int(token) >= 1:
+            return int(token)
+    return None
+
+
 def resolve_usage_hint(error: UsageError) -> str | None:
     """Resolve one hint line for `error`, or `None` when no hint applies."""
     from devops_cli.telemetry.usage_errors import UsageErrorKind, classify_usage_error
@@ -165,7 +177,10 @@ def resolve_usage_hint(error: UsageError) -> str | None:
     command_path = _relative_command_path(error)
     kind, typed, _ = classify_usage_error(error)
     if isinstance(error, NoSuchOption):
-        return _hint_index().get((command_path, error.option_name))
+        hint = _hint_index().get((command_path, error.option_name))
+        if hint and "<number>" in hint and (pr_number := _extract_pr_number(error.ctx)) is not None:
+            return hint.replace("<number>", str(pr_number))
+        return hint
 
     if kind != UsageErrorKind.UNKNOWN_COMMAND or not isinstance(typed, str):
         return None

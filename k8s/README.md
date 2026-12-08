@@ -82,27 +82,46 @@ kustomize sets an image only in the fields that it knows, and the image field of
 
 ### Measurement
 
-WorkflowTemplate `devops-cli-noop` (`k8s/devops/workflowtemplate-devops-cli-noop.yaml`) is the no-op check of the roadmap Workflows (#4566). It runs `devops --version` in the Service image, then waits `hold` seconds with no pod. For the full Workflow, it holds the mutex `item-<repo>-<n>` of its parameters `repo` and `item`. Its pods mount no account token, and its executor writes the task results as `argo-executor`.
+WorkflowTemplate `devops-cli-noop` (`k8s/devops/workflowtemplate-devops-cli-noop.yaml`) is the no-op check of the roadmap Workflows (#4566). It runs `devops --version` in the Service image, then waits `hold` seconds with no pod. For the full Workflow, it holds the mutex `item-<owner>.<name>-<n>` from its parameters `repo` and `item` ([ADR 0022](../docs/adr/0022-one-repository-reference-names-the-objects-labels-and-keys-of-each-repository.md)). Its pods mount no account token, and its executor writes the task results as `argo-executor`.
 
-After Argo CD syncs Application `devops`, an agent runs the measurement once and records the results in 1 comment on #4566. A second agent checks the results against #4566 ([Agent Steps](../SECURITY.md#agent-steps)):
+Run the five measurement steps against Application `devops` with `repo=<owner>.<name>` casefolded:
 
 ```bash
-# One no-op run: the Workflow ends Succeeded on the image with the release digest.
-argo submit -n devops --from workflowtemplate/devops-cli-noop -p repo=devops-cli -p item=1 --wait
-# Two Workflows of one item: the second waits until the first releases the mutex.
-argo submit -n devops --from workflowtemplate/devops-cli-noop -p repo=devops-cli -p item=2 -p hold=120
-argo submit -n devops --from workflowtemplate/devops-cli-noop -p repo=devops-cli -p item=2
+# 1. Image and no-op run: confirm the release digest image on the Service pod.
+argo submit -n devops --from workflowtemplate/devops-cli-noop -p repo=dan-petty.devops-cli -p item=8978 -p hold=0 --wait
+
+# 2. No-token request: submit a temporary copy whose main container runs HTTPS GET
+#    https://kubernetes.default.svc/api with no token, then read its logs.
+argo submit -n devops --from workflowtemplate/devops-cli-noop-token-8978 -p repo=dan-petty.devops-cli -p item=897801 --wait
+
+# 3. Deadline during wait: hold the mutex for 180 s, then queue a temporary copy with
+#    activeDeadlineSeconds: 60 on the same item key.
+argo submit -n devops --from workflowtemplate/devops-cli-noop -p repo=dan-petty.devops-cli -p item=8978 -p hold=180
+argo submit -n devops --from workflowtemplate/devops-cli-noop-deadline-8978 -p repo=dan-petty.devops-cli -p item=8978 -p hold=0
+
+# 4. Controller restart: hold the mutex, queue a second Workflow, then restart the controller.
+argo submit -n devops --from workflowtemplate/devops-cli-noop -p repo=dan-petty.devops-cli -p item=897802 -p hold=90
+argo submit -n devops --from workflowtemplate/devops-cli-noop -p repo=dan-petty.devops-cli -p item=897802 -p hold=0
+kubectl rollout restart deployment/argo-workflows-workflow-controller -n argo-workflows
+
+# 5. Template referencing (Strict): hold the mutex, queue a temporary copy without -p hold,
+#    then patch the copy's default hold from 15 to 45 before the mutex opens.
+argo submit -n devops --from workflowtemplate/devops-cli-noop -p repo=dan-petty.devops-cli -p item=897803 -p hold=45
+argo submit -n devops --from workflowtemplate/devops-cli-noop-strict-8978 -p repo=dan-petty.devops-cli -p item=897803
+kubectl patch workflowtemplate devops-cli-noop-strict-8978 -n devops --type=json -p='[{"op":"replace","path":"/spec/arguments/parameters/2/value","value":"45"}]'
 ```
 
-The comment gives these results:
+Delete each temporary `WorkflowTemplate` copy after the run (`kubectl delete workflowtemplate -n devops ...`).
 
-- The names and the times of the Workflows, and the image of the no-op pod.
-- The answer of the API server to a request with no token from the main container: 401 or 403.
-- If the wait for the mutex counts toward the `activeDeadlineSeconds` of the waiting Workflow.
-- If the waiting Workflow keeps its place in the queue when the controller restarts.
-- The template spec that a queued Workflow starts under `templateReferencing: Strict` after a change of the template: the spec at its creation, or the spec at its start.
+Measurement results on `2026-12-07` (`argo-workflows-workflow-controller` `v4.1.7`, `templateReferencing: Strict`):
 
-If two Workflows of one item run at the same time, the mutex with a parameter name does not work. Then the comment names a Valkey lease for each item in its place.
+- **Image (`devops-cli-noop-9j45m`):** The Workflow succeeded in 10 s on `ghcr.io/dan-petty/devops-cli/service:v0.310.1@sha256:8ee4185d37e5a0490560fc0a342a7a757d16960e7b61a5f980a51a308e36b156`.
+- **No-token request (`devops-cli-noop-token-8978-24597`):** No service-account token exists in the pod (`automountServiceAccountToken: false`), and `GET https://kubernetes.default.svc/api` returned HTTP `401 Unauthorized`.
+- **Deadline (`devops-cli-noop-b8cs8` and `devops-cli-noop-deadline-8978-ttv9d`):** The mutex wait does not count toward `activeDeadlineSeconds`. The queued Workflow stayed `Pending` past its 60 s deadline, started when the mutex opened at 183 s, and succeeded in 10 s.
+- **Controller restart (`devops-cli-noop-px4fq` and `devops-cli-noop-rwwdq`):** The queued Workflow kept its place across a controller rollout restart and succeeded in 10 s after the first Workflow released the mutex.
+- **Strict template referencing (`devops-cli-noop-gflxj` and `devops-cli-noop-strict-8978-z44t7`):** Under `templateReferencing: Strict`, `argo submit --from` binds template parameter defaults at creation time. The queued Workflow ran with the creation value (`hold: 15`, total duration 25 s) rather than the patched default (`45`).
+
+If two Workflows of one item ever run at the same time, the mutex with a parameter name does not work, so replace it with a Valkey lease per item.
 
 ## Local-Path Volume Placement
 
@@ -256,6 +275,10 @@ The product rules, the groups that select a `devops_cli_*` series, are in `devop
 | `RoadmapServiceDecisionFallbackHigh` | More than 20% of decisions for a registered decision point used the fallback resolver over 1 hour (#4868). | 1h | warning | Read the decision records in Loki and inspect `ai.decision_model` and the cuts file of the point. |
 | `RoadmapStewardSpendDailyHigh` | The resolve and split rows together spent more than 1 USD in the last 24 hours (#4822). | — | warning | Open the `Steward Row Spend` panel of `roadmap-pipeline`, find the active job in Loki, and pause or inspect the row if it loops past its run cap. |
 | `RoadmapResolveNoSuccess` | The resolve row ran for `{{ $labels.repo }}` in the last 8 hours (two 4-hour schedule periods) with zero successful runs (#4822). | — | warning | Check the logs of CronWorkflow `roadmap-resolve` and run `devops roadmap resolve --repo <owner>/<name> --dry-run` to inspect why runs failed. |
+| `RoadmapJobGradeDrop` | A workflow with 30 or more scored 7-day attempts dropped its Wilson upper bound below its 3-day-prior held-grade floor (`clamp_max(grade, 90) / 100`) (#5919). | — | warning | Read failed attempts in Loki and run `devops roadmap eval grades`; see [docs/CLUSTER.md](../docs/CLUSTER.md#alerts), Roadmap service. |
+| `RoadmapJobBroken` | A workflow had 5 or more non-infrastructure attempts with zero successes in the last 6 hours (#5919). | — | warning | Inspect recent runner logs and run `devops roadmap eval grades`; see [docs/CLUSTER.md](../docs/CLUSTER.md#alerts), Roadmap service. |
+| `RoadmapJobInfraShare` | A workflow had 10 or more attempts in 24 hours with infrastructure cut share above 20% (#5919). | — | warning | Inspect provider, gateway, and runner health; see [docs/CLUSTER.md](../docs/CLUSTER.md#alerts), Roadmap service. |
+| `RoadmapJobResultsMissing` | Prometheus holds a `devops_cli:job_attempts:count1m` sample in 7 days but none in 3 hours while `up{job="roadmap-service"}` is 1 (#5919). | — | warning | Inspect the Loki ruler, remote write, and result log format; see [docs/CLUSTER.md](../docs/CLUSTER.md#alerts), Roadmap service. |
 | `RoadmapFixChecksJobWithoutResult` | A fix-checks Job of `{{ $labels.repo }}` ended in the last hour without writing a result line (`none`, `error`, or `deadline`). | — | warning | Inspect the Job with `kubectl -n devops get jobs -l app.kubernetes.io/component=roadmap-fix-checks`; see [docs/CLUSTER.md](../docs/CLUSTER.md#alerts), Roadmap service. |
 | `RoadmapServiceImplementConsecutiveFailures` | The implement job of `{{ $labels.repo }}` stopped 3 times or more in a row with the failure class `{{ $labels.class }}`. | 0m | warning | Read the failed implement Jobs of the repository for that class, find the cause and fix it; see [docs/CLUSTER.md](../docs/CLUSTER.md#alerts), Roadmap service. |
 | `RoadmapStageGitHubRequestsHigh` | Stage Jobs sent more than 90% of `roadmap.stage.github_requests_per_hour` in the last hour. | — | warning | Inspect active stage Jobs in namespace `devops`; see [docs/CLUSTER.md](../docs/CLUSTER.md#alerts), Roadmap service. |
@@ -619,6 +642,8 @@ k8s/
 │   ├── workflowtemplate-roadmap-docs.yaml # WorkflowTemplate roadmap-docs: resolves service.repos and runs docs-audit or pages-health per repository
 │   ├── cronworkflow-roadmap-pages-health.yaml # CronWorkflow roadmap-pages-health: runs WorkflowTemplate roadmap-docs daily for pages-health
 │   ├── cronworkflow-roadmap-docs-audit.yaml # CronWorkflow roadmap-docs-audit: runs WorkflowTemplate roadmap-docs weekly for docs-audit
+│   ├── workflowtemplate-roadmap-usage-errors.yaml # WorkflowTemplate roadmap-usage-errors: ranks CLI usage errors from Loki and reconciles finding issues
+│   ├── cronworkflow-roadmap-usage-errors.yaml # CronWorkflow roadmap-usage-errors: runs WorkflowTemplate roadmap-usage-errors daily
 │   ├── workflowtemplate-devops-cli-noop.yaml # WorkflowTemplate devops-cli-noop: the no-op check of the roadmap Workflows
 │   ├── artifact-repositories.yaml # Default Argo Workflows S3 artifact repository (bucket argo-artifacts on object-store:8333)
 │   ├── workflowtemplate-argo-artifacts-test.yaml # WorkflowTemplate argo-artifacts-test: file and directory artifact handoff check
@@ -628,6 +653,7 @@ k8s/
 │   ├── networkpolicy-rag-ingest.yaml # Lets the rag-ingest pods reach Qdrant on TCP 6333
 │   ├── networkpolicy-openrouter-reconcile.yaml # Lets openrouter-reconcile pods reach Prometheus on TCP 9090
 │   ├── networkpolicy-research.yaml # Lets the roadmap Service reach SearXNG and the browser server, stage Jobs reach SearXNG, and the browser-check Jobs reach the browser server in namespace research
+│   ├── networkpolicy-roadmap-usage-errors.yaml # Lets roadmap-usage-errors pods reach Loki on TCP 3100
 │   ├── dashboards/           # The product dashboards. The environment takes this folder as a remote base, so the kustomization above does not list it
 │   │   ├── kustomization.yaml # configMapGenerator: one ConfigMap grafana-devops-cli-<file stem> per dashboard in namespace monitoring
 │   │   ├── devops-cli.json   # devops-cli commands, reviews, RAG, spend and the roadmap Service

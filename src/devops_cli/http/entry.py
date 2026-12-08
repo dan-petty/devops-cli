@@ -18,7 +18,8 @@ redirect hop that the request's own egress policy refuses.
 from __future__ import annotations
 
 import ssl
-from typing import TYPE_CHECKING, Unpack
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, Unpack
 
 import httpx2
 
@@ -96,9 +97,9 @@ def http_client(
     retry transport for that many attempts. That transport turns every 4xx and 5xx response into
     `httpx2.HTTPStatusError` and retries 429, 5xx and connect failures, so only a caller built for
     those semantics, as the AI clients are, passes it. A `ReadRetryPolicy` (`devops_cli.http.retry`)
-    wraps it in `ReadRetryTransport`, which sends an idempotent read of a cluster service again
-    after 429, 502, 503, 504 or a failed connect or read, and gives the last reply or error as one
-    attempt does. A `ConnectRetryPolicy` puts the same tenacity transport on it, which sends a
+    wraps it in `ReadRetryTransport`, which sends an allowed method (such as a cluster read or an
+    embedding POST batch) again after configured failed statuses (429, 502, 503, 504 by default) or
+    a failed connect or read, and gives the last reply or error as one attempt does. A `ConnectRetryPolicy` puts the same tenacity transport on it, which sends a
     request again only after a failed connect or a full pool, for a server that retries every
     other failure itself. A refusal (`SSRFBlockedError`) is not an httpx2 error and is never
     retried. A pooled client keys on its `retries` too, so callers with different retry options
@@ -174,7 +175,6 @@ def _build_client(
             from devops_cli.ai.spend.transport import AttemptRecordingTransport
 
             effective_transport = create_retry_transport(
-                max_attempts=retries.attempts,
                 connect_max_attempts=retries.connect_attempts,
                 wrapped=AttemptRecordingTransport(effective_transport),
                 retry_on=connect_failed,
@@ -200,6 +200,7 @@ def async_http_client(
     http2: bool | None = None,
     limits: httpx2.Limits | None = None,
     transport: httpx2.AsyncBaseTransport | None = None,
+    validate_response: Callable[[httpx2.Response], Any] | None = None,
     **options: Unpack[ClientOptions],
 ) -> httpx2.AsyncClient:
     """Build an asynchronous client that dials only what `level` allows.
@@ -211,8 +212,21 @@ def async_http_client(
         if (read_timeout, timeout, http2, limits, transport) != (None,) * 5:
             raise ValidationTypeError(f"{_POOL_FIXES}; build an unpooled client to set one")
         options.setdefault("follow_redirects", True)
+        validator_key = (
+            ""
+            if validate_response is None
+            else (
+                f":validate={validate_response.__module__}."
+                f"{validate_response.__qualname__}:{id(validate_response)}"
+            )
+        )
+        pool_key = (
+            f"{level}:{key}{validator_key}"
+            if retries is None
+            else f"{level}:{key}:retries={retries!r}{validator_key}"
+        )
         return pooled_async_client(
-            f"{level}:{key}" if retries is None else f"{level}:{key}:retries={retries!r}",
+            pool_key,
             lambda: _build_async_client(
                 level,
                 timeout=request_timeout(),
@@ -220,6 +234,7 @@ def async_http_client(
                 http2=True,
                 limits=connection_limits(),
                 retries=retries,
+                validate_response=validate_response,
                 **options,
             ),
         )
@@ -232,6 +247,7 @@ def async_http_client(
         limits=limits,
         retries=retries,
         transport=transport,
+        validate_response=validate_response,
         **options,
     )
 
@@ -246,6 +262,7 @@ def _build_async_client(
     limits: httpx2.Limits | None = None,
     retries: int | None = None,
     transport: httpx2.AsyncBaseTransport | None = None,
+    validate_response: Callable[[httpx2.Response], Any] | None = None,
     **options: Unpack[ClientOptions],
 ) -> httpx2.AsyncClient:
     """The asynchronous client: short-connect timeouts and the transport of the hook or of `level`."""
@@ -260,7 +277,9 @@ def _build_async_client(
         from devops_cli.ai.retries import create_async_retry_transport
 
         effective_transport = create_async_retry_transport(
-            max_attempts=retries, wrapped=effective_transport
+            max_attempts=retries,
+            wrapped=effective_transport,
+            validate_response=validate_response,
         )
     return httpx2.AsyncClient(
         timeout=resolve_client_timeout(timeout, read_timeout),

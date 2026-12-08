@@ -18,14 +18,14 @@ from devops_cli.config.constants import (
     CONST_ISSUE_STATE_OPEN,
     CONST_ROADMAP_FINDING_ISSUE_CLOSE_WINDOW_DAYS,
     CONST_ROADMAP_FINDING_ISSUE_MARKER,
-    CONST_ROADMAP_FINDING_ISSUE_MAX_FINDINGS,
-    CONST_ROADMAP_FINDING_ISSUE_RUN_CAP,
-    CONST_ROADMAP_FINDING_ISSUE_WEEKLY_CAP,
     CONST_ROADMAP_FINDING_ISSUE_WEEKLY_DAYS,
     CONST_ROADMAP_LABELS_PATH,
     CONST_ROADMAP_SCOPE_LABEL_PREFIX,
 )
-from devops_cli.config.defaults import DEFAULT_GH_REST_PER_PAGE
+from devops_cli.config.defaults import (
+    DEFAULT_GH_REST_PER_PAGE,
+    DEFAULT_ROADMAP_FINDING_ISSUES_ISSUE_LIMIT,
+)
 from devops_cli.core.repo import find_repo_root
 from devops_cli.dry_run import PlannedRequest
 from devops_cli.exceptions.validation import ValidationError
@@ -131,13 +131,13 @@ class FindingIssueGroup:
     def priority_sort_key(self) -> tuple[int, str, str, str]:
         return (self.category_rank(), self.job, self.check, self.key)
 
-    def split_findings(self) -> tuple[tuple[FindingEntry, ...], tuple[FindingEntry, ...]]:
+    def split_findings(
+        self, findings_limit: int | None = None
+    ) -> tuple[tuple[FindingEntry, ...], tuple[FindingEntry, ...]]:
         """Sort findings canonically and split at the per-issue cap."""
+        limit = _finding_issue_limits().findings_limit if findings_limit is None else findings_limit
         ordered = tuple(sorted(self.findings, key=lambda item: item.sort_key()))
-        return (
-            ordered[:CONST_ROADMAP_FINDING_ISSUE_MAX_FINDINGS],
-            ordered[CONST_ROADMAP_FINDING_ISSUE_MAX_FINDINGS:],
-        )
+        return ordered[:limit], ordered[limit:]
 
 
 @dataclass(frozen=True)
@@ -203,7 +203,7 @@ class FindingIssuesPlan:
     filed: tuple[tuple[FindingIssueGroup, int], ...] = ()
     edited: tuple[int, ...] = ()
     closed: tuple[int, ...] = ()
-    effective_cap: int = CONST_ROADMAP_FINDING_ISSUE_RUN_CAP
+    effective_cap: int = DEFAULT_ROADMAP_FINDING_ISSUES_ISSUE_LIMIT
 
 
 def group_key_hash(repo: str, check: str, key: str) -> str:
@@ -352,34 +352,36 @@ def _hit_in_job_scope(
     return True
 
 
+def _finding_issue_limits() -> Any:
+    """Return configured finding-issue limits without caching stale environment overrides."""
+    from devops_cli.config.settings import load_settings
+
+    return load_settings().roadmap.finding_issues
+
+
 def effective_new_issue_cap(
     existing_hits: Sequence[IssueSearchHit],
     *,
-    job: str | None,
-    last_run: datetime | None,
+    job: str | None = None,
+    last_run: datetime | None = None,
     now: datetime,
+    issue_limit: int | None = None,
+    weekly_issue_limit: int | None = None,
 ) -> int:
-    """Compute effective new-issue limit combining base cap, completed-since-last-run bonus, and 7-day cap."""
+    """Compute hard per-run new-issue limit from settings and 7-day rolling filings."""
+    del job, last_run
+    limits = _finding_issue_limits()
+    run_limit = limits.issue_limit if issue_limit is None else issue_limit
+    weekly_limit = limits.weekly_issue_limit if weekly_issue_limit is None else weekly_issue_limit
     week_cutoff = now - timedelta(days=CONST_ROADMAP_FINDING_ISSUE_WEEKLY_DAYS)
-    weekly_created = 0
-    bonus = 0
-    for hit in existing_hits:
-        marker = parse_finding_marker(hit.body or "")
-        if marker is None:
-            continue
-        if hit.created_at is not None and hit.created_at >= week_cutoff:
-            weekly_created += 1
-        if (
-            last_run is not None
-            and hit.state == CONST_ISSUE_STATE_CLOSED
-            and hit.state_reason == CloseReason.COMPLETED
-            and hit.closed_at is not None
-            and hit.closed_at > last_run
-            and (job is None or marker.job == job)
-        ):
-            bonus = CONST_ROADMAP_FINDING_ISSUE_RUN_CAP
-    remaining_weekly = max(0, CONST_ROADMAP_FINDING_ISSUE_WEEKLY_CAP - weekly_created)
-    return min(CONST_ROADMAP_FINDING_ISSUE_RUN_CAP + bonus, remaining_weekly)
+    weekly_created = sum(
+        1
+        for hit in existing_hits
+        if parse_finding_marker(hit.body or "") is not None
+        and hit.created_at is not None
+        and hit.created_at >= week_cutoff
+    )
+    return min(run_limit, max(0, weekly_limit - weekly_created))
 
 
 def _search_request(repo: str) -> PlannedRequest:
@@ -430,6 +432,7 @@ def _plan_present_groups(
     not_planned_by_key: dict[str, tuple[IssueSearchHit, FindingIssueMarker]],
     declared_scopes: Collection[str],
     cap: int,
+    findings_limit: int | None = None,
 ) -> tuple[
     list[PlannedCreate],
     list[PlannedBodyEdit],
@@ -447,7 +450,7 @@ def _plan_present_groups(
     for group in ordered:
         k_hash = group_key_hash(repo, group.check, group.key)
         seen_keys.add(k_hash)
-        active, overflow = group.split_findings()
+        active, overflow = group.split_findings(findings_limit)
         f_hash = findings_digest(active)
         if overflow:
             deferred_findings.append((group, overflow))
@@ -601,9 +604,17 @@ def plan_finding_issues(
         gh_client = client or get_github_session().client
         raw_hits = gh_client.search_issue_bodies(repo, CONST_ROADMAP_FINDING_ISSUE_MARKER)
 
+    limits = _finding_issue_limits()
     hits = _recent_hits(raw_hits, current_time)
     effective_job = job or (groups[0].job if len({g.job for g in groups}) == 1 else None)
-    cap = effective_new_issue_cap(hits, job=effective_job, last_run=last_run, now=current_time)
+    cap = effective_new_issue_cap(
+        hits,
+        job=effective_job,
+        last_run=last_run,
+        now=current_time,
+        issue_limit=limits.issue_limit,
+        weekly_issue_limit=limits.weekly_issue_limit,
+    )
     open_by_key, not_planned_by_key = _index_hits(hits)
     creates, edits, left, deferred, seen_keys = _plan_present_groups(
         groups,
@@ -612,6 +623,7 @@ def plan_finding_issues(
         not_planned_by_key=not_planned_by_key,
         declared_scopes=scopes,
         cap=cap,
+        findings_limit=limits.findings_limit,
     )
     group_jobs = frozenset(g.job for g in groups)
     miss_edits, closes = _plan_missing_groups(

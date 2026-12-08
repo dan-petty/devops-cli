@@ -61,8 +61,8 @@ The verdict check SHALL return `in-use` for the item's own repository first, SHA
 - **WHEN** `validate_reply` checks an item in `<owner>/devops-cli` with ADR 0014 cited for `https://github.com/<owner>/devops-cli`
 - **THEN** the verdict is `in-use`
 
-#### Scenario: Genuine ADR 0018 rejection stays ahead of inventory
-- **WHEN** `validate_reply` checks an item with ADR 0018 cited for `bubblewrap` and an inventory containing `bubblewrap`
+#### Scenario: Genuine ADR 0061 rejection stays ahead of inventory
+- **WHEN** `validate_reply` checks an item with ADR 0061 cited for `bubblewrap` and an inventory containing `bubblewrap`
 - **THEN** the verdict is `rejected`
 
 ### Requirement: Standard library of a used language counts as in-use

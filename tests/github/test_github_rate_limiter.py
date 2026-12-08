@@ -20,7 +20,6 @@ from concurrent.futures import ThreadPoolExecutor  # noqa: TID251
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, cast
-from unittest.mock import patch
 
 import pytest
 
@@ -264,15 +263,14 @@ def test_rate_limiter_backoff_calculation() -> None:
     err_secondary = "GraphQL: API rate limit already exceeded for user ID 7726889."
     assert limiter.is_rate_limit_error(err_secondary) is True
 
-    delay_1 = limiter.calculate_backoff_delay(err_secondary, attempt=1)
-    delay_2 = limiter.calculate_backoff_delay(err_secondary, attempt=2)
+    delay_1 = limiter.retry_delay(None, attempt=1)
+    delay_2 = limiter.retry_delay(None, attempt=2)
     non_rate_err = "Error: repository not found"
     assert (
         60.0 <= delay_1 <= 61.0,
         60.0 <= delay_2 <= 62.0,
         limiter.is_rate_limit_error(non_rate_err),
-        limiter.calculate_backoff_delay(non_rate_err, attempt=1),
-    ) == (True, True, False, 0.0)
+    ) == (True, True, False)
 
 
 def test_detect_resource_helper() -> None:
@@ -629,19 +627,11 @@ def test_disk_quota_corrupt_or_unwritable(tmp_path: Path) -> None:
     corrupt_file.write_text("not json content", encoding="utf-8")
     assert load_disk_quota(corrupt_file) == {}
 
-    # Unwritable path handling
+    # Unwritable path handling fails closed with GitHubOperationError naming the path.
     unwritable = Path("/forbidden_sys_dir_test/quota.json")
-    save_disk_quota({"core": QuotaState(remaining=10)}, unwritable)
-
-
-def test_extract_json_payload_edge_cases() -> None:
-    """Verify extract_json_payload handles empty, non-JSON, and malformed strings."""
-    from devops_cli.github.rate_limiter import extract_json_payload
-
-    assert extract_json_payload("") is None
-    assert extract_json_payload("Plain text with no brackets") is None
-    assert extract_json_payload("Prefix { not valid json: 123") is None
-    assert extract_json_payload('Preamble banner\n{"valid": 1}') == {"valid": 1}
+    with pytest.raises(GitHubOperationError) as write_err:
+        save_disk_quota({"core": QuotaState(remaining=10)}, unwritable)
+    assert str(unwritable) in str(write_err.value.details)
 
 
 def test_detect_resource_and_reset_epoch() -> None:
@@ -858,7 +848,7 @@ def test_backoff_and_quota_max_age_enforcement() -> None:
     limiter = GitHubRateLimiter(quota_max_age=10.0)
     now = time.time()
     limiter.update_quota("core", remaining=0, limit=5000, reset_epoch=now + 120.0)
-    delay = limiter.calculate_backoff_delay("rate limit exceeded", attempt=1, subcommand="core")
+    delay = limiter.retry_delay(None, attempt=1, subcommand="core")
     assert 118.0 <= delay <= 121.0
 
     state = QuotaState(
@@ -869,33 +859,6 @@ def test_backoff_and_quota_max_age_enforcement() -> None:
     )
     assert not state.is_valid(now=now, max_age=limiter.quota_max_age)
     assert state.is_valid(now=now) is True
-
-
-def test_disk_quota_lock_exception_propagation_and_cleanup(tmp_path: Path) -> None:
-    """Verify _disk_quota_lock unlocks and propagates inner exceptions without throw error."""
-    from devops_cli.github.rate_limiter import DISK_LOCK_STATE, disk_quota_lock
-
-    lock_target = tmp_path / "quota.json"
-    lock_file = lock_target.with_suffix(".lock")
-
-    with pytest.raises(ZeroDivisionError, match="division by zero"):
-        with disk_quota_lock(lock_target):
-            assert DISK_LOCK_STATE.depth.get(lock_file) == 1
-            _ = 1 / 0
-
-    assert DISK_LOCK_STATE.depth.get(lock_file) == 0
-
-
-def test_disk_quota_lock_oserror_fallback_and_propagation(tmp_path: Path) -> None:
-    """Verify _disk_quota_lock yields and propagates exceptions when advisory locking fails."""
-    from devops_cli.github.rate_limiter import disk_quota_lock
-
-    lock_target = tmp_path / "quota.json"
-
-    with patch("fcntl.flock", side_effect=OSError("Flock failed")):
-        with pytest.raises(KeyError, match="expected_key_error"):
-            with disk_quota_lock(lock_target):
-                raise KeyError("expected_key_error")
 
 
 def test_rate_limiter_acquire_propagates_unresolvable_quota_error(
@@ -982,20 +945,15 @@ def test_extract_rate_limit_endpoint_response_malformed_metric_raises() -> None:
 def test_server_retry_after_returned_unchanged() -> None:
     """Verify server Retry-After delay is returned unchanged without local cap clamping."""
     limiter = GitHubRateLimiter(secondary_max_cap=300.0)
-    msg_header = "HTTP 429: Too Many Requests\nRetry-After: 450\n"
-    msg_text = "HTTP 403: You have exceeded a secondary rate limit. Please retry after 120 seconds."
-    delay_header = limiter.calculate_backoff_delay(msg_header, attempt=1)
-    delay_text = limiter.calculate_backoff_delay(msg_text, attempt=1)
-    assert (delay_header, delay_text) == (450.0, 120.0)
+    assert limiter.retry_delay(450.0, attempt=1) == 450.0
 
 
 def test_local_cap_bounds_client_growth_on_secondary_rate_limit() -> None:
     """Verify local cap bounds only the client's own growth on secondary rate limits."""
     limiter_default = GitHubRateLimiter()
     limiter_custom = GitHubRateLimiter(secondary_rate_wait=60.0, secondary_max_cap=75.0)
-    err = "HTTP 403: You have exceeded a secondary rate limit."
-    delay_high_attempt = limiter_default.calculate_backoff_delay(err, attempt=20)
-    delay_custom_cap = limiter_custom.calculate_backoff_delay(err, attempt=10)
+    delay_high_attempt = limiter_default.retry_delay(None, attempt=20)
+    delay_custom_cap = limiter_custom.retry_delay(None, attempt=10)
     assert (
         60.0 <= delay_high_attempt <= 300.0,
         60.0 <= delay_custom_cap <= 75.0,
@@ -1007,27 +965,24 @@ def test_quota_remaining_positive_does_not_sleep_until_primary_reset() -> None:
     limiter = GitHubRateLimiter()
     now = time.time()
     limiter.update_quota("core", remaining=4999, limit=5000, reset_epoch=now + 3000.0)
-    err = "HTTP 403: You have exceeded a secondary rate limit."
-    delay = limiter.calculate_backoff_delay(err, attempt=1, subcommand="core")
+    delay = limiter.retry_delay(None, attempt=1, subcommand="core")
     assert (delay < 3000.0, 60.0 <= delay <= 61.0) == (True, True)
 
 
 def test_max_rate_limit_wait_raises_github_rate_limit_error() -> None:
     """Verify max_rate_limit_wait raises GitHubRateLimitError when required wait exceeds cap."""
     limiter = GitHubRateLimiter(max_rate_limit_wait=50.0)
-    err_sec = "HTTP 403: You have exceeded a secondary rate limit."
-    err_retry = "HTTP 429: Too Many Requests\nRetry-After: 90\n"
 
     with pytest.raises(GitHubRateLimitError, match="exceeds max_rate_limit_wait") as exc_sec:
-        limiter.calculate_backoff_delay(err_sec, attempt=1)
+        limiter.retry_delay(None, attempt=1)
 
     with pytest.raises(GitHubRateLimitError, match="exceeds max_rate_limit_wait") as exc_retry:
-        limiter.calculate_backoff_delay(err_retry, attempt=1)
+        limiter.retry_delay(90.0, attempt=1)
 
     now = time.time()
     limiter.update_quota("core", remaining=0, limit=5000, reset_epoch=now + 180.0)
     with pytest.raises(GitHubRateLimitError, match="Required primary rate limit wait") as exc_prim:
-        limiter.calculate_backoff_delay("rate limit exceeded", attempt=1, subcommand="core")
+        limiter.retry_delay(None, attempt=1, subcommand="core")
 
     assert (
         "secondary" in str(exc_sec.value).lower(),
@@ -2392,3 +2347,300 @@ def test_a_rate_limit_with_no_retry_after_holds_the_secondary_wait(
         1,
         DEFAULT_GH_SECONDARY_RATE_WAIT,
     )
+
+
+def test_gh_api_args_tracks_include_flag() -> None:
+    """`parse_gh_api_args` records whether `-i` or `--include` was passed (#8511)."""
+    from devops_cli.github.request_classifier import parse_gh_api_args
+
+    plain = parse_gh_api_args(["repos/o/r"])
+    short = parse_gh_api_args(["-i", "repos/o/r"])
+    long_opt = parse_gh_api_args(["repos/o/r", "--include"])
+    assert (
+        plain is not None and plain.include,
+        short is not None and short.include,
+        long_opt is not None and long_opt.include,
+    ) == (False, True, True)
+
+
+def test_parse_gh_include_output_parses_headers_and_ignores_plain_bodies() -> None:
+    """`parse_gh_include_output` splits HTTP head/body cleanly and leaves plain output intact (#8511)."""
+    from devops_cli.github.rate_limiter import parse_gh_include_output
+
+    raw = (
+        "HTTP/2.0 429 Too Many Requests\r\n"
+        "X-RateLimit-Remaining: 0\r\n"
+        "Retry-After: 12\r\n"
+        'ETag: "abc"\r\n'
+        "\r\n"
+        '{"message": "rate limit"}\n\nRetry-After: 999'
+    )
+    status, headers, body = parse_gh_include_output(raw)
+    plain = "X-RateLimit-Remaining: 0\n\nRetry-After: 99"
+    assert (
+        status,
+        headers,
+        body,
+        parse_gh_include_output(plain),
+        parse_gh_include_output(""),
+    ) == (
+        429,
+        {"x-ratelimit-remaining": "0", "retry-after": "12", "etag": '"abc"'},
+        '{"message": "rate limit"}\n\nRetry-After: 999',
+        (None, {}, plain),
+        (None, {}, ""),
+    )
+
+
+def test_run_gh_reads_headers_only_when_include_is_set(
+    clock: ClockFake, process_fake: ProcessFake
+) -> None:
+    """Header-like lines in plain command bodies or stderr never update the rate-limit ledger (#8511)."""
+    limiter = get_github_rate_limiter()
+    future = int(time.time()) + 1800
+    body_with_fake_headers = (
+        "X-RateLimit-Remaining: 12\r\n"
+        f"X-RateLimit-Reset: {future}\r\n"
+        "Retry-After: 99\r\n\r\n"
+        "issue comment text"
+    )
+    process_fake.answer(
+        ["gh", "api", "repos/o/r/issues/1/comments"],
+        ProcessAnswer(returncode=0, stdout=body_with_fake_headers),
+    )
+    run_gh(["api", "repos/o/r/issues/1/comments"])
+    remaining_after_plain = limiter.get_quota("core").remaining
+
+    process_fake.answer(
+        ["gh", "api", "-i", "repos/o/r/issues"],
+        ProcessAnswer(
+            returncode=0,
+            stdout=(
+                "HTTP/2.0 200 OK\r\n"
+                "X-RateLimit-Remaining: 4321\r\n"
+                f"X-RateLimit-Reset: {future}\r\n"
+                "\r\n[]"
+            ),
+        ),
+    )
+    run_gh(["api", "-i", "repos/o/r/issues"])
+    assert (
+        remaining_after_plain,
+        limiter.get_quota("core").remaining,
+        all(w < 5.0 for w in clock.waits),
+    ) == (
+        4999,
+        4321,
+        True,
+    )
+
+
+def test_run_gh_ignores_retry_after_prose_in_stderr_without_include(
+    monkeypatch: pytest.MonkeyPatch, clock: ClockFake, process_fake: ProcessFake
+) -> None:
+    """Without `--include`, stderr prose mentioning `Retry-After: 5` uses secondary backoff (#8511)."""
+    limiter = get_github_rate_limiter()
+    monkeypatch.setattr(limiter, "min_interval", 0.01)
+    answers = iter(
+        [
+            ProcessAnswer(
+                returncode=1,
+                stderr="gh: Please retry your request again later. Retry-After: 5",
+            ),
+            ProcessAnswer(returncode=0, stdout="[]"),
+        ]
+    )
+    process_fake.answer(
+        ["gh", "api", "issues"], ProcessAnswer(side_effect=lambda _call: next(answers))
+    )
+    res = run_gh(["api", "issues"], max_retries=2)
+    assert (res.returncode, max(clock.waits) >= limiter.secondary_rate_wait) == (0, True)
+
+
+def test_run_gh_exhausted_rate_limit_retries_logs_warning_and_holds_identity(
+    monkeypatch: pytest.MonkeyPatch,
+    clock: ClockFake,
+    process_fake: ProcessFake,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Exhausting `max_retries` sleeps twice via `clock.sleep`, logs INFO+WARNING, and holds (#8511)."""
+    limiter = get_github_rate_limiter()
+    monkeypatch.setattr(limiter, "min_interval", 0.01)
+    replies = iter(
+        [
+            ProcessAnswer(
+                returncode=1,
+                stdout="HTTP/2 429 Too Many Requests\r\nRetry-After: 10\r\n\r\n{}",
+                stderr="gh: HTTP 429",
+            ),
+            ProcessAnswer(
+                returncode=1,
+                stdout="HTTP/2 429 Too Many Requests\r\nRetry-After: 12\r\n\r\n{}",
+                stderr="gh: HTTP 429",
+            ),
+            ProcessAnswer(
+                returncode=1,
+                stdout="HTTP/2 429 Too Many Requests\r\nRetry-After: 15\r\n\r\n{}",
+                stderr="gh: HTTP 429",
+            ),
+        ]
+    )
+    process_fake.answer(
+        ["gh", "api", "-i", "issues"], ProcessAnswer(side_effect=lambda _call: next(replies))
+    )
+    with caplog.at_level(logging.INFO, logger="devops_cli.github.rate_limiter"):
+        res = run_gh(["api", "-i", "issues"], max_retries=2)
+
+    clock.waits.clear()
+    held = limiter.wait_hold()
+    info_logs = [
+        r
+        for r in caplog.records
+        if r.levelno == logging.INFO and "Rate limit encountered" in r.getMessage()
+    ]
+    warn_logs = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert (
+        res.returncode,
+        len(process_fake.calls),
+        len(info_logs),
+        len(warn_logs),
+        held > 0.0,
+    ) == (1, 3, 2, 1, True)
+
+
+def test_run_gh_retry_after_exceeding_max_wait_raises_after_one_call(
+    monkeypatch: pytest.MonkeyPatch, clock: ClockFake, process_fake: ProcessFake
+) -> None:
+    """`Retry-After` in `--include` headers above `max_rate_limit_wait` raises immediately (#8511)."""
+    limiter = get_github_rate_limiter()
+    monkeypatch.setattr(limiter, "min_interval", 0.01)
+    monkeypatch.setattr(limiter, "max_rate_limit_wait", 10.0)
+    process_fake.answer(
+        ["gh", "api", "-i", "issues"],
+        ProcessAnswer(
+            returncode=1,
+            stdout="HTTP/2 429 Too Many Requests\r\nRetry-After: 60\r\n\r\n{}",
+            stderr="gh: HTTP 429",
+        ),
+    )
+    with pytest.raises(GitHubRateLimitError, match="exceeds max_rate_limit_wait"):
+        run_gh(["api", "-i", "issues"], max_retries=2)
+    assert len(process_fake.calls) == 1
+    assert all(w < 10.0 for w in clock.waits)
+
+
+def test_ledger_lock_uses_singleton_filelock(tmp_path: Path) -> None:
+    """`GitHubRateLimiter._ledger_lock` is a singleton FileLock on `<ledger>.lock`, else nullcontext (#8516)."""
+    from contextlib import nullcontext
+
+    from filelock import FileLock
+
+    ledger = tmp_path / "quota.json"
+    limiter = GitHubRateLimiter(persist_path=ledger)
+    unpersisted = GitHubRateLimiter(persist_path=None)
+
+    expected_lock = FileLock(ledger.with_suffix(".lock"), is_singleton=True)
+    assert (
+        isinstance(limiter._ledger_lock, FileLock),
+        limiter._ledger_lock is expected_lock,
+        Path(limiter._ledger_lock.lock_file) == ledger.with_suffix(".lock"),
+        isinstance(unpersisted._ledger_lock, nullcontext),
+    ) == (True, True, True, True)
+
+
+def test_stale_limiter_record_throttle_preserves_disk_state(tmp_path: Path) -> None:
+    """Stale `record_throttle` syncs disk first and merges both throttles and request counts (#8516)."""
+    ledger = tmp_path / "quota.json"
+    now = time.time()
+    writer = GitHubRateLimiter(persist_path=ledger)
+    writer.update_quota("core", remaining=100, limit=5000, used=10, reset_epoch=now + 3600.0)
+    writer.record_utilization("core")
+    stale = GitHubRateLimiter(persist_path=ledger)
+
+    # First limiter records a second utilization and a throttle after `stale` was constructed.
+    writer.record_utilization("core")
+    writer.record_throttle(2.0, resource="core")
+
+    # Stale limiter now records another throttle; it must not overwrite writer's counts.
+    stale.record_throttle(3.0, resource="core")
+
+    reader = GitHubRateLimiter(persist_path=ledger)
+    assert (
+        reader.get_total_throttles(),
+        reader.get_total_wait_seconds(),
+        reader.get_global_request_count(),
+    ) == (2, 5.0, 2)
+
+
+def test_lock_failure_raises_github_operation_error(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """Blocked ledger lock parent fails closed with `GitHubOperationError` naming `.lock` path (#8516)."""
+    blocker = tmp_path / "not_a_directory"
+    blocker.write_text("file", encoding="utf-8")
+    ledger = blocker / "quota.json"
+    lock_path = ledger.with_suffix(".lock")
+    limiter = GitHubRateLimiter(persist_path=ledger)
+
+    # Seed `gh api rate_limit` so on main the unguarded fallback fails on missing error, not ProcessFake.
+    process_fake.answer(
+        ["gh", "api", "rate_limit"],
+        ProcessAnswer(
+            returncode=0,
+            stdout=json.dumps(
+                {
+                    "resources": {
+                        "core": {"limit": 5000, "remaining": 4999, "used": 1, "reset": 9999999999}
+                    }
+                }
+            ),
+        ),
+    )
+
+    with pytest.raises(GitHubOperationError) as acquire_err:
+        limiter.acquire("core")
+    with pytest.raises(GitHubOperationError) as update_err:
+        limiter.update_quota("core", remaining=4000, limit=5000, reset_epoch=time.time() + 3600.0)
+
+    assert (
+        str(lock_path) in str(acquire_err.value.details),
+        str(lock_path) in str(update_err.value.details),
+    ) == (True, True)
+
+
+def test_save_disk_quota_directory_raises_github_operation_error(tmp_path: Path) -> None:
+    """`save_disk_quota` fails closed with `GitHubOperationError` when target is a directory (#8516)."""
+    from devops_cli.github.rate_limiter import save_disk_quota
+
+    ledger_dir = tmp_path / "quota_dir"
+    ledger_dir.mkdir()
+    with pytest.raises(GitHubOperationError) as save_err:
+        save_disk_quota({"core": QuotaState(remaining=10)}, ledger_dir)
+    assert str(ledger_dir) in str(save_err.value.details)
+
+
+# Contended threads poll `filelock.FileLock` (`0.05 s` intervals) while another limiter persists (#8516).
+@pytest.mark.real_sleep
+def test_two_limiters_on_one_ledger_across_threads(tmp_path: Path) -> None:
+    """Concurrent `record_utilization` across two limiters preserves all increments (#8516)."""
+    ledger = tmp_path / "quota.json"
+    now = time.time()
+    seed = GitHubRateLimiter(persist_path=ledger)
+    seed.update_quota("core", remaining=500, limit=5000, used=0, reset_epoch=now + 3600.0)
+
+    limiter_a = GitHubRateLimiter(persist_path=ledger)
+    limiter_b = GitHubRateLimiter(persist_path=ledger)
+    barrier = threading.Barrier(2, timeout=5.0)
+
+    def worker(lim: GitHubRateLimiter) -> None:
+        barrier.wait()
+        for _ in range(10):
+            lim.record_utilization("core")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(worker, limiter_a), pool.submit(worker, limiter_b)]
+        for future in futures:
+            future.result(timeout=10.0)
+
+    final = GitHubRateLimiter(persist_path=ledger)
+    assert (final.get_quota("core").remaining, final.get_global_request_count()) == (480, 20)

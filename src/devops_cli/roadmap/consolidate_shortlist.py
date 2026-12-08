@@ -38,7 +38,12 @@ from devops_cli.config.defaults import (
 )
 from devops_cli.roadmap.body_hash import text_of_a_person
 from devops_cli.roadmap.nearest import embedding_text, nearest
-from devops_cli.roadmap.refine.refine import body_dependencies, cited_identifiers, cited_paths
+from devops_cli.roadmap.refine.refine import (
+    body_dependencies,
+    cited_identifiers,
+    cited_paths,
+    own_blockers,
+)
 from devops_cli.roadmap.stores.store import GitHubState, IssueRecord, RoadmapStore
 
 # A line that names the issues it relates the item to: a label at the start of the line, after an
@@ -171,7 +176,7 @@ def _body_links(body: str) -> list[tuple[str, int]]:
             label, depth = "", -1
         if label:
             found += [(label, int(number)) for number in _ISSUE_NUMBER.findall(line)]
-    found += [("Dependencies", number) for number in body_dependencies(body)]
+    found += [("Dependencies", number) for number in own_blockers(body_dependencies(body))]
     return found
 
 
@@ -202,7 +207,11 @@ def _links(
 def read_blockers(store: RoadmapStore, issues: Iterable[IssueRecord]) -> dict[int, list[int]]:
     """The issues that block each issue, read for the issues whose listing counts a blocker
     only: a board with few links makes few requests."""
-    return {issue.number: store.blocked_by(issue.number) for issue in issues if issue.blocked_by}
+    return {
+        issue.number: list(own_blockers(store.blocked_by(issue.number, service_repos=())))
+        for issue in issues
+        if issue.blocked_by
+    }
 
 
 # ── Embeddings ──

@@ -76,3 +76,33 @@ def test_a_retry_logs_at_info_and_a_failed_operation_logs_no_second_record(
     assert [(r.levelname, r.getMessage()[:25]) for r in caplog.records] == [
         ("INFO", "Transient error in Qdrant")
     ]
+
+
+def test_a_429_with_retry_after_waits_that_duration(clock: ClockFake) -> None:
+    """A 429 response with Retry-After waits that duration on the clock seam before retrying."""
+    with serving_qdrant() as served:
+        client = QdrantClient(served.url, api_key="test-key", timeout=5.0)
+        client.ensure_collection(COLLECTION, 2)
+        served.error_statuses = [429]
+        served.retry_after = "4"
+
+        upserted = client.upsert_points(COLLECTION, [POINT])
+
+    assert (upserted, clock.waits, _upsert_requests(served)) == (
+        1,
+        [4.0],
+        [("PUT", f"/collections/{COLLECTION}/points")] * 2,
+    )
+
+
+def test_503_on_every_attempt_raises_qdrant_client_error(clock: ClockFake) -> None:
+    """After the final failed attempt, Qdrant raises QdrantClientError without wrapping RetryError."""
+    with serving_qdrant() as served:
+        client = QdrantClient(served.url, api_key="test-key", timeout=5.0)
+        client.ensure_collection(COLLECTION, 2)
+        served.error_statuses = [503, 503, 503]
+
+        with pytest.raises(QdrantClientError, match="Unexpected Response: 503") as exc_info:
+            client.upsert_points(COLLECTION, [POINT])
+
+    assert "RetryError" not in str(exc_info.value)

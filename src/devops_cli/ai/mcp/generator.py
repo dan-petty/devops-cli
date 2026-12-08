@@ -95,6 +95,11 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
             {
                 "repo",
                 "state",
+                "author",
+                "assignee",
+                "mention",
+                "app",
+                "issue_type",
                 "milestone",
                 "label",
                 "search",
@@ -106,7 +111,76 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
             }
         ),
         "required": frozenset(),
-        "bounds": {"limit": {"ge": 1, "le": DEFAULT_GH_REST_PER_PAGE}},
+        "bounds": {
+            "limit": {"ge": 1, "le": DEFAULT_GH_REST_PER_PAGE},
+            "repo": {"max_length": 200},
+            "state": {"max_length": 32},
+            "author": {"max_length": 200},
+            "assignee": {"max_length": 200},
+            "mention": {"max_length": 200},
+            "app": {"max_length": 200},
+            "issue_type": {"max_length": 200},
+            "milestone": {"max_length": 200},
+            "search": {"max_length": 512},
+            "json_fields": {"max_length": 512},
+            "jq_expr": {"max_length": 512},
+            "template": {"max_length": 512},
+        },
+    },
+    ("pr", "list"): {
+        "allowed": frozenset(
+            {
+                "state",
+                "limit",
+                "author",
+                "assignee",
+                "label",
+                "draft",
+                "app",
+                "search",
+                "head",
+                "base",
+                "json_fields",
+                "jq_expr",
+                "template",
+                "repo",
+                "dry_run",
+            }
+        ),
+        "required": frozenset(),
+        "bounds": {
+            "limit": {"ge": 1, "le": DEFAULT_GH_REST_PER_PAGE},
+            "state": {"max_length": 32},
+            "author": {"max_length": 200},
+            "assignee": {"max_length": 200},
+            "app": {"max_length": 200},
+            "search": {"max_length": 512},
+            "head": {"max_length": 200},
+            "base": {"max_length": 200},
+            "json_fields": {"max_length": 512},
+            "jq_expr": {"max_length": 512},
+            "template": {"max_length": 512},
+            "repo": {"max_length": 200},
+        },
+    },
+    ("pr", "diff"): {
+        "allowed": frozenset(
+            {"number", "name_only", "patch", "exclude", "color", "repo", "dry_run"}
+        ),
+        "required": frozenset({"number"}),
+        "bounds": {"color": {"max_length": 32}, "repo": {"max_length": 200}},
+    },
+    ("pr", "checks"): {
+        "allowed": frozenset(
+            {"number", "json_fields", "jq_expr", "template", "required", "repo", "dry_run"}
+        ),
+        "required": frozenset({"number"}),
+        "bounds": {
+            "json_fields": {"max_length": 512},
+            "jq_expr": {"max_length": 512},
+            "template": {"max_length": 512},
+            "repo": {"max_length": 200},
+        },
     },
     # Read-only pass-through flags for status, label list, and secret list (#5228).
     ("gh", "status"): {
@@ -646,6 +720,14 @@ def _check_path_confinement(tool_name: str, arguments: dict[str, Any]) -> None:
     confine_tool_paths(tool_name, arguments)
 
 
+def _check_repo_argument(path: tuple[str, ...], kwargs: dict[str, Any]) -> None:
+    """Refuse a host-qualified or URL `repo` argument on GitHub tools before execution (#8891)."""
+    if path and path[0] in {"gh", "pr"} and (repo := kwargs.get("repo")):
+        from devops_cli.core.passthrough import validate_owner_repo
+
+        validate_owner_repo(str(repo))
+
+
 def _append_options(
     argv: list[str],
     opts: list[Any],
@@ -731,6 +813,7 @@ def _create_tool_function(
         _check_sandbox_preconditions(path, bound.arguments)
         _check_model_endpoints(path, bound.arguments)
         _check_oidc_token_reference(path, bound.arguments)
+        _check_repo_argument(path, bound.arguments)
         argv = _build_command_argv(path, click_cmd, format_json, bound.arguments)
         return _run_mcp_cmd(["uv", "run", "devops", *argv], timeout=timeout)
 

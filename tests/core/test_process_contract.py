@@ -12,8 +12,11 @@ Tests the promises of the process runner edge:
 
 from __future__ import annotations
 
+import errno
+import os
 import signal
 import subprocess
+import sys
 import threading
 from pathlib import Path
 from typing import Any
@@ -453,3 +456,220 @@ def test_subprocess_telemetry_masks_secrets_in_error_sample(otlp: FakeCollector)
             assert "<masked" in attr_val.lower() or "[REDACTED" in attr_val
             found = True
     assert found
+
+
+@pytest.mark.live("sh", "sleep")
+def test_terminate_process_group_signals_leader_and_group(tmp_path: Path) -> None:
+    """A signal to a group leader ends both the leader and its grandchild (#8510)."""
+    runner = DefaultProcessRunner()
+    with watching(tmp_path / "pids") as watch:
+        child = runner.spawn_sandbox(hung_with_grandchild(watch.pid_file))
+        try:
+            assert wait_until(watch.started)
+            assert runner.terminate_process_group(child.pid, signal.SIGTERM) is True
+            assert (
+                wait_until(watch.stopped),
+                child.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS),
+            ) == (True, -signal.SIGTERM)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+            child.stdout.close()
+            child.stderr.close()
+
+
+@pytest.mark.live("sh", "sleep")
+def test_terminate_process_group_signals_only_non_leader_in_foreign_group(
+    tmp_path: Path,
+) -> None:
+    """A signal to a non-leader in a foreign group ends that pid and spares the leader (#8510)."""
+    runner = DefaultProcessRunner()
+    script = 'sleep 30 & c=$!; echo "$$ $c" > "$0"; while :; do sleep 1; done'
+    with watching(tmp_path / "pids") as watch:
+        child = runner.spawn_sandbox(hung_with_grandchild(watch.pid_file, script))
+        try:
+            assert wait_until(watch.started)
+            assert watch.pids is not None
+            _leader, grandchild = watch.pids
+            assert runner.terminate_process_group(grandchild, signal.SIGTERM) is True
+            assert (
+                wait_until(watch.grandchild_stopped),
+                watch.leader_stopped(),
+                child.poll(),
+            ) == (True, False, None)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+            child.stdout.close()
+            child.stderr.close()
+
+
+@pytest.mark.live("sh", "sleep")
+def test_terminate_process_group_signals_only_non_leader_in_caller_group(
+    tmp_path: Path,
+) -> None:
+    """A child started in the caller's process group is signalled alone by pid (#8510)."""
+    runner = DefaultProcessRunner()
+    with watching(tmp_path / "pids", escapes=True) as watch:
+        child = runner.spawn_attached(hung_with_grandchild(watch.pid_file))
+        try:
+            assert wait_until(watch.started)
+            assert runner.terminate_process_group(child.pid, signal.SIGTERM) is True
+            assert (
+                wait_until(watch.leader_stopped),
+                child.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS),
+            ) == (True, -signal.SIGTERM)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+
+
+@pytest.mark.parametrize("runner_instance", ["real", "fake"], indirect=True)
+def test_terminate_process_group_refuses_unsafe_and_unknown_pids(
+    runner_instance: tuple[ProcessRunner, bool],
+) -> None:
+    """Both runners refuse pid <= 1, pid -1, the caller's pid, and the caller's group (#8510)."""
+    runner, _is_fake = runner_instance
+    targets = (0, 1, -1, os.getpid(), os.getpgrp())
+    assert [runner.terminate_process_group(pid, 0) for pid in targets] == [False] * 5
+
+
+@pytest.mark.live("sh")
+def test_terminate_process_group_returns_false_for_reaped_pid() -> None:
+    """Signalling a reaped pid returns False (#8510)."""
+    runner = DefaultProcessRunner()
+    child = subprocess.Popen(["sh", "-c", "exit 0"])
+    pid = child.pid
+    child.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)
+    assert runner.terminate_process_group(pid, 0) is False
+
+
+@pytest.mark.process_table
+@pytest.mark.live("sleep")
+@pytest.mark.parametrize("runner_instance", ["real", "fake"], indirect=True)
+def test_terminate_process_group_skips_signal_when_start_ticks_disagree(
+    runner_instance: tuple[ProcessRunner, bool],
+) -> None:
+    """When recorded start_ticks do not match, no signal is sent (#8510)."""
+    runner, is_fake = runner_instance
+    if is_fake:
+        assert isinstance(runner, ProcessFake)
+        child: Any = FakeChild(pid=4_194_305)
+        runner.answer(["sleep", "30"], ProcessAnswer(process=child))
+    child = runner.spawn_detached(["sleep", "30"])
+    try:
+        ticks = runner.process_start_ticks(child.pid)
+        assert ticks is not None
+        assert (
+            runner.terminate_process_group(child.pid, 0, start_ticks=ticks + 1),
+            child.poll(),
+            runner.terminate_process_group(child.pid, signal.SIGTERM, start_ticks=ticks),
+        ) == (False, None, True)
+    finally:
+        if not is_fake and child.poll() is None:
+            child.kill()
+            child.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)
+
+
+@pytest.mark.process_table
+@pytest.mark.live("sleep")
+@pytest.mark.parametrize("runner_instance", ["real", "fake"], indirect=True)
+def test_process_start_ticks_and_is_running_contract(
+    runner_instance: tuple[ProcessRunner, bool],
+) -> None:
+    """Both runners report start ticks while a child runs, and None/False after it ends (#8510)."""
+    runner, is_fake = runner_instance
+    if is_fake:
+        assert isinstance(runner, ProcessFake)
+        child: Any = FakeChild(pid=4_194_306)
+        runner.answer(["sleep", "30"], ProcessAnswer(process=child))
+    child = runner.spawn_detached(["sleep", "30"])
+    try:
+        ticks = runner.process_start_ticks(child.pid)
+        assert isinstance(ticks, int)
+        running = runner.process_is_running(child.pid, ticks)
+        mismatch = runner.process_is_running(child.pid, ticks + 1)
+    finally:
+        child.kill()
+        if not is_fake:
+            child.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)
+
+    assert (
+        running,
+        mismatch,
+        runner.process_start_ticks(child.pid),
+        runner.process_is_running(child.pid, ticks),
+        runner.process_start_ticks(99_999_999),
+        runner.process_is_running(99_999_999, 1000),
+    ) == (True, False, None, False, None, False)
+
+
+def test_real_runner_falls_back_to_signal_zero_without_proc(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without /proc, DefaultProcessRunner falls back to signal 0 for liveness (#8510)."""
+    from devops_cli.core import process as process_mod
+
+    monkeypatch.setattr(process_mod, "_PROC_ROOT", tmp_path / "no-proc")
+    runner = DefaultProcessRunner()
+    assert (
+        runner.process_start_ticks(os.getpid()),
+        runner.process_is_running(os.getpid(), None),
+        runner.process_is_running(99_999_999, None),
+    ) == (None, True, False)
+
+
+@pytest.mark.live("python3")
+def test_spawn_detached_redirects_stdout_to_log_path(tmp_path: Path) -> None:
+    """Passing a Path as `stdout` appends child output to that log file (#8510)."""
+    log = tmp_path / "detached.log"
+    child = DefaultProcessRunner().spawn_detached(
+        [sys.executable, "-c", "print('booted')"],
+        cwd=tmp_path,
+        stdout=log,
+        isolate_env=False,
+    )
+    assert (
+        child.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS),
+        log.read_text(encoding="utf-8").strip(),
+    ) == (
+        0,
+        "booted",
+    )
+
+
+@pytest.mark.process_table
+@pytest.mark.live("sleep")
+@pytest.mark.parametrize("mode", ["einval", "enosys"])
+def test_terminate_process_group_falls_back_when_pidfd_flag_or_open_unsupported(
+    monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    """pidfd EINVAL/ENOSYS falls back cleanly to getpgid/killpg with start_ticks check (#8510)."""
+    runner = DefaultProcessRunner()
+    child = runner.spawn_detached(["sleep", "30"])
+    try:
+        ticks = runner.process_start_ticks(child.pid)
+        assert ticks is not None
+        if mode == "einval":
+            monkeypatch.setattr(
+                signal,
+                "pidfd_send_signal",
+                lambda *_a: (_ for _ in ()).throw(OSError(errno.EINVAL, "einval")),
+            )
+        else:
+            monkeypatch.setattr(
+                os,
+                "pidfd_open",
+                lambda *_a: (_ for _ in ()).throw(OSError(errno.ENOSYS, "enosys")),
+            )
+        assert (
+            runner.terminate_process_group(child.pid, signal.SIGTERM, start_ticks=ticks),
+            child.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS),
+        ) == (True, -signal.SIGTERM)
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)

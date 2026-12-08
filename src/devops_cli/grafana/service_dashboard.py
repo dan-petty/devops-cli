@@ -2,8 +2,8 @@
 
 `service_dashboard` builds the classic dashboard JSON of one Kubernetes service from a
 `ServiceSpec` with the Grafana Foundation SDK: the row of the four SLO tiles, the burn rate and
-the error budget, the golden signals in the order of the SRE book (latency, traffic, errors,
-saturation), then the collapsed rows of capacity, logs and profiles. `make dashboards` runs this
+the error budget, the golden signals in the order of the SRE book (latency when `latency_panel` is
+true, traffic, errors, saturation), then the collapsed rows of capacity, logs and profiles. `make dashboards` runs this
 module on `k8s/monitoring/dashboards/services.toml`, which writes `<uid>.json` for each spec next
 to that file, and the dashboard sidecar provisions the files.
 
@@ -727,60 +727,67 @@ def _budget_chart(spec: ServiceSpec, queries: _Queries) -> _Chart:
 
 
 def _golden_signals(spec: ServiceSpec, queries: _Queries) -> tuple[_Chart, ...]:
-    """Latency, traffic, errors and saturation, in the order of the SRE book (C12 d)."""
-    latency = tuple(
-        _series(index, name, queries.latency(quantile))
-        for index, (quantile, name) in enumerate(_QUANTILES)
-    )
+    """Latency (when `latency_panel` is true), traffic, errors and saturation (C12 d)."""
     saturation = tuple(
         _series(index, _RESOURCES[resource].title, queries.saturation(resource))
         for index, resource in enumerate(spec.saturation)
     )
-    return (
-        _Chart(
-            title="Latency: p50, p95 and p99 of successful requests",
-            description=(
-                "The quantiles of the time to answer a request that did not fail, from the "
-                "buckets of the latency histogram. A quantile is in its bucket, so it is "
-                "only as exact as the bucket bounds."
+    charts: list[_Chart] = []
+    if spec.latency_panel:
+        latency = tuple(
+            _series(index, name, queries.latency(quantile))
+            for index, (quantile, name) in enumerate(_QUANTILES)
+        )
+        charts.append(
+            _Chart(
+                title="Latency: p50, p95 and p99 of successful requests",
+                description=(
+                    "The quantiles of the time to answer a request that did not fail, from the "
+                    "buckets of the latency histogram. A quantile is in its bucket, so it is "
+                    "only as exact as the bucket bounds."
+                ),
+                unit="s",
+                axis="Latency (s)",
+                lines=latency,
+            )
+        )
+    charts.extend(
+        (
+            _Chart(
+                title="Traffic: requests per second",
+                description="The requests to the service each second, from the request counter.",
+                unit="reqps",
+                axis="Traffic (requests/s)",
+                lines=(_single("Requests", queries.traffic()),),
             ),
-            unit="s",
-            axis="Latency (s)",
-            lines=latency,
-        ),
-        _Chart(
-            title="Traffic: requests per second",
-            description="The requests to the service each second, from the request counter.",
-            unit="reqps",
-            axis="Traffic (requests/s)",
-            lines=(_single("Requests", queries.traffic()),),
-        ),
-        _Chart(
-            title="Errors: share of failed requests",
-            description=(
-                "The share of the requests that failed: "
-                f"{'good events and valid events define the failing share' if spec.good_events is not None else f'a code that matches {spec.errors}'}. "
-                f"Over the SLO line the service spends its budget faster than 1x."
+            _Chart(
+                title="Errors: share of failed requests",
+                description=(
+                    "The share of the requests that failed: "
+                    f"{'good events and valid events define the failing share' if spec.good_events is not None else f'a code that matches {spec.errors}'}. "
+                    f"Over the SLO line the service spends its budget faster than 1x."
+                ),
+                unit="percentunit",
+                axis="Errors (% of requests)",
+                lines=(
+                    _single("Failed requests", queries.error_ratio(_STEP, "rate")),
+                    _reference(f"SLO: {_percent(spec.budget)} can fail", spec.budget, GRAFANA_TEXT),
+                ),
             ),
-            unit="percentunit",
-            axis="Errors (% of requests)",
-            lines=(
-                _single("Failed requests", queries.error_ratio(_STEP, "rate")),
-                _reference(f"SLO: {_percent(spec.budget)} can fail", spec.budget, GRAFANA_TEXT),
+            _Chart(
+                title="Saturation: highest share of a container limit",
+                description=(
+                    "For each resource, the highest share of its limit that one container of the "
+                    "workload uses. At the limit, the kernel kills the container for memory and "
+                    "throttles it for CPU."
+                ),
+                unit="percentunit",
+                axis="Saturation (% of the limit)",
+                lines=(*saturation, _reference("Limit", Decimal(1), GRAFANA_FAIL)),
             ),
-        ),
-        _Chart(
-            title="Saturation: highest share of a container limit",
-            description=(
-                "For each resource, the highest share of its limit that one container of the "
-                "workload uses. At the limit, the kernel kills the container for memory and "
-                "throttles it for CPU."
-            ),
-            unit="percentunit",
-            axis="Saturation (% of the limit)",
-            lines=(*saturation, _reference("Limit", Decimal(1), GRAFANA_FAIL)),
-        ),
+        )
     )
+    return tuple(charts)
 
 
 def _capacity(spec: ServiceSpec, queries: _Queries, ids: _Ids) -> Iterator[Builder[Any]]:

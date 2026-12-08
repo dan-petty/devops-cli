@@ -17,25 +17,25 @@ No initial quotas, no hardcoded default windows, default request rate, or bursti
 
 from __future__ import annotations
 
-import fcntl
 import functools
 import hashlib
 import json
 import logging
 import os
-import re
 import subprocess
 import threading
 import time
 from collections.abc import Callable, Generator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime
+from email.parser import HeaderParser
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 
-from tenacity import RetryCallState, Retrying, wait_random_exponential
+from filelock import FileLock
+from tenacity import RetryCallState, Retrying, stop_after_attempt, wait_random_exponential
 
 from devops_cli.config.constants import (
     CONST_GH_API_DEFAULT_METHOD,
@@ -219,67 +219,6 @@ class QuotaState:
             raise ValidationError(f"Malformed quota state dictionary: {err}") from err
 
 
-DISK_LOCK_STATE = threading.local()
-
-
-def _acquire_advisory_lock(lock_file: Path) -> tuple[Any, bool]:
-    """Acquire advisory file lock, returning file descriptor and lock status."""
-    fd: Any = None
-    try:
-        lock_file.parent.mkdir(parents=True, exist_ok=True)
-        # Caller holds the open file to maintain the advisory flock; a with-block would close and release it.
-        fd = open(lock_file, "a+", encoding="utf-8")  # noqa: SIM115
-        fcntl.flock(fd.fileno(), fcntl.LOCK_EX)
-        DISK_LOCK_STATE.depth[lock_file] = 1
-        return fd, True
-    except (OSError, AttributeError) as err:
-        logger.warning("Advisory file locking unavailable on %s: %s", lock_file, err)
-        if fd is not None:
-            try:
-                fd.close()
-            except OSError:
-                pass
-        return None, False
-
-
-def _release_advisory_lock(fd: Any, lock_file: Path, locked: bool) -> None:
-    """Release advisory file lock and close descriptor."""
-    if locked and fd is not None:
-        DISK_LOCK_STATE.depth[lock_file] = 0
-        try:
-            fcntl.flock(fd.fileno(), fcntl.LOCK_UN)
-        except OSError:
-            pass
-    if fd is not None:
-        try:
-            fd.close()
-        except OSError:
-            pass
-
-
-@contextmanager
-def disk_quota_lock(path: Path) -> Generator[None]:
-    """Acquire an exclusive re-entrant cross-process advisory lock on the quota cache file."""
-    lock_file = path.with_suffix(".lock")
-    if not hasattr(DISK_LOCK_STATE, "depth"):
-        DISK_LOCK_STATE.depth = {}
-
-    current_depth = DISK_LOCK_STATE.depth.get(lock_file, 0)
-    if current_depth > 0:
-        DISK_LOCK_STATE.depth[lock_file] = current_depth + 1
-        try:
-            yield
-        finally:
-            DISK_LOCK_STATE.depth[lock_file] -= 1
-        return
-
-    fd, locked = _acquire_advisory_lock(lock_file)
-    try:
-        yield
-    finally:
-        _release_advisory_lock(fd, lock_file, locked)
-
-
 def load_disk_quota(path: Path) -> dict[str, QuotaState]:
     """Load persistent rate limit quota state from disk, discarding expired or stale entries."""
     if not path.is_file():
@@ -365,7 +304,11 @@ def save_disk_quota(
         tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         tmp.replace(path)
     except OSError as err:
-        logger.warning("Failed to persist GitHub rate limit quota to disk at %s: %s", path, err)
+        raise GitHubOperationError(
+            f"Failed to persist GitHub rate limit quota to disk at {path}: {err}",
+            operation="save_disk_quota",
+            details={"path": str(path)},
+        ) from err
 
 
 def _merge_same_epoch_quota(disk_state: QuotaState, mem_state: QuotaState) -> QuotaState:
@@ -405,30 +348,6 @@ def merge_single_quota(disk_state: QuotaState, mem_state: QuotaState) -> QuotaSt
     if disk_state.reset_epoch == mem_state.reset_epoch:
         return _merge_same_epoch_quota(disk_state, mem_state)
     return disk_state if disk_state.reset_epoch > mem_state.reset_epoch else mem_state
-
-
-def extract_json_payload(raw_stdout: str) -> Any:
-    """Extract first valid JSON object or array from output, ignoring preambles."""
-    if not isinstance(raw_stdout, str) or not raw_stdout:
-        return None
-    trimmed = raw_stdout.strip()
-    try:
-        return json.loads(trimmed)
-    except json.JSONDecodeError:
-        pass
-
-    first_obj = trimmed.find("{")
-    first_arr = trimmed.find("[")
-    starts = [idx for idx in (first_obj, first_arr) if idx != -1]
-    if not starts:
-        return None
-    start_pos = min(starts)
-    candidate = trimmed[start_pos:]
-    try:
-        return json.loads(candidate)
-    except json.JSONDecodeError as err:
-        logger.debug("Failed to extract JSON payload from candidate substring: %s", err)
-        return None
 
 
 def calculate_request_delay(
@@ -546,7 +465,10 @@ def parse_reset_epoch(reset_at: str | None) -> float | None:
 def _extract_graphql_ratelimit_json(output: str, limiter: GitHubRateLimiter) -> None:
     """Charge the points a GraphQL response's `rateLimit` reports it cost, and track the points
     left; a response without one is charged only `acquire`'s estimate."""
-    payload = extract_json_payload(output)
+    try:
+        payload = json.loads(output)
+    except json.JSONDecodeError, TypeError:
+        return
     if not isinstance(payload, dict):
         return
     data = payload.get("data", {})
@@ -588,14 +510,6 @@ def _parse_float_safe(value: str, default: float | None = None) -> float | None:
         return default
 
 
-def _parse_header_line(line: str) -> tuple[str, str] | None:
-    """Split and normalize header name and value if present."""
-    if ":" not in line:
-        return None
-    name, val = line.split(":", 1)
-    return name.strip().lower(), val.strip()
-
-
 def _parse_str_nonempty(value: str) -> str | None:
     """Return stripped non-empty header value or None."""
     stripped = value.strip()
@@ -624,40 +538,26 @@ def parse_rate_limit_headers(headers: Mapping[str, str]) -> dict[str, Any]:
     return metrics
 
 
-def _process_header_metrics(output: str) -> dict[str, Any]:
-    """Parse header lines into raw rate limit metric dictionary using table-driven dispatch."""
-    metrics: dict[str, Any] = {}
-    for line in output.splitlines():
-        parsed = _parse_header_line(line)
-        if not parsed:
-            continue
-        hdr, val = parsed
-        spec = _HEADER_PARSERS.get(hdr)
-        if spec is None:
-            continue
-        field, parser_fn = spec
-        metrics[field] = parser_fn(val)
-    return metrics
+def parse_gh_include_output(output: str) -> tuple[int | None, dict[str, str], str]:
+    """Parse HTTP status, lower-cased headers, and body from `gh api --include` stdout."""
+    if not output:
+        return None, {}, ""
+    normalized = output.replace("\r\n", "\n")
+    head, _, body = normalized.partition("\n\n")
+    status_line, _, header_text = head.partition("\n")
+    tokens = status_line.split()
+    if len(tokens) < 2 or not tokens[0].upper().startswith("HTTP/") or not tokens[1].isdigit():
+        return None, {}, output
+    fields = HeaderParser().parsestr(header_text)
+    headers = {name.lower(): val for name, val in fields.items()}
+    return int(tokens[1]), headers, body
 
 
-def extract_retry_after(message: str) -> float | None:
-    """Extract Retry-After duration in seconds from headers or error message."""
-    if not message:
-        return None
-    metrics = _process_header_metrics(message)
-    if metrics.get("retry_after") is not None:
-        return float(metrics["retry_after"])
-    match = re.search(r"retry[- ]after[:\s]+(\d+(?:\.\d+)?)", message, re.IGNORECASE)
-    if match:
-        val = _parse_float_safe(match.group(1))
-        if val is not None and val >= 0.0:
-            return val
-    return None
-
-
-def _extract_header_ratelimit(output: str, resource: str, limiter: GitHubRateLimiter) -> None:
-    """Parse HTTP headers from output for x-ratelimit metrics."""
-    metrics = _process_header_metrics(output)
+def _apply_rate_limit_headers(
+    headers: Mapping[str, str], resource: str, limiter: GitHubRateLimiter
+) -> float | None:
+    """Update quota metrics from HTTP headers and return parsed `Retry-After` if present."""
+    metrics = parse_rate_limit_headers(headers)
     remaining = metrics.get("remaining")
     reset_epoch = metrics.get("reset_epoch")
     limit = metrics.get("limit")
@@ -670,15 +570,8 @@ def _extract_header_ratelimit(output: str, resource: str, limiter: GitHubRateLim
             limit=limit,
             used=used,
         )
-
-
-def _parse_rate_limit_from_output(output: str, resource: str, limiter: GitHubRateLimiter) -> None:
-    """Inspect output for rate limit headers or GraphQL payloads."""
-    if not output:
-        return
-    if resource == "graphql":
-        _extract_graphql_ratelimit_json(output, limiter)
-    _extract_header_ratelimit(output, resource, limiter)
+    retry_after = metrics.get("retry_after")
+    return float(retry_after) if retry_after is not None else None
 
 
 def _handle_retry_after_wait(
@@ -846,6 +739,9 @@ class GitHubRateLimiter:
     past it.
 
     No initial quotas, no hardcoded default windows, default request rate, or bursting.
+
+    A persisted ledger lock is backed by `filelock.FileLock` (`is_singleton=True`), which cannot
+    be inherited across `os.fork()`; construct a new `GitHubRateLimiter` after any fork.
     """
 
     def __init__(
@@ -900,8 +796,36 @@ class GitHubRateLimiter:
         # The time before which no request of the identity goes, after a rate limit (#2474).
         self._held_until: float = 0.0
         self._quotas: dict[str, QuotaState] = {}
+        self._ledger_lock_path: Path | None = (
+            persist_path.with_suffix(".lock") if persist_path is not None else None
+        )
+        self._ledger_lock: FileLock | AbstractContextManager[None] = (
+            FileLock(self._ledger_lock_path, is_singleton=True)
+            if self._ledger_lock_path is not None
+            else nullcontext()
+        )
         if persist_path:
             self._sync_from_disk_locked()
+
+    @contextmanager
+    def _hold_ledger_lock(self, operation: str) -> Generator[None]:
+        """Acquire the persisted ledger lock, failing closed with `GitHubOperationError`."""
+        try:
+            self._ledger_lock.__enter__()
+        except OSError as err:
+            lock_path = str(self._ledger_lock_path or "")
+            raise GitHubOperationError(
+                f"Failed to acquire GitHub quota ledger lock at {lock_path}: {err}",
+                operation=operation,
+                details={"path": lock_path},
+            ) from err
+        try:
+            yield
+        finally:
+            try:
+                self._ledger_lock.__exit__(None, None, None)
+            except OSError as err:
+                logger.warning("Failed to release GitHub quota ledger lock: %s", err)
 
     def _sync_from_disk_locked(self) -> None:
         """Synchronize in-memory quotas and global request counts with disk."""
@@ -936,7 +860,7 @@ class GitHubRateLimiter:
             )
 
     def _set_held_until_locked(self, wait_seconds: float) -> None:
-        """Advance and persist `_held_until` under `_lock` (and `disk_quota_lock` if persisted)."""
+        """Advance and persist `_held_until` under `_lock` (and `_ledger_lock` if persisted)."""
         self._held_until = max(self._held_until, time.time() + max(0.0, wait_seconds))
         self._persist_to_disk_locked()
 
@@ -944,7 +868,8 @@ class GitHubRateLimiter:
         """Record a throttle of a request on `resource` and the wait before its retry, in the
         ledger and as an observation of `devops_cli_github_throttle_wait_seconds`."""
         wait = max(0.0, wait_seconds)
-        with self._lock:
+        with self._lock, self._hold_ledger_lock("record_throttle"):
+            self._sync_from_disk_locked()
             self._total_throttles += 1
             self._total_wait_seconds += wait
             self._persist_to_disk_locked()
@@ -953,13 +878,9 @@ class GitHubRateLimiter:
     def hold_requests(self, wait_seconds: float) -> None:
         """Hold every request this limiter paces, on any resource and from any thread, until
         `wait_seconds` from now: the wait before the retry of a request GitHub rate-limited."""
-        with self._lock:
-            if self.persist_path:
-                with disk_quota_lock(self.persist_path):
-                    self._sync_from_disk_locked()
-                    self._set_held_until_locked(wait_seconds)
-            else:
-                self._set_held_until_locked(wait_seconds)
+        with self._lock, self._hold_ledger_lock("hold_requests"):
+            self._sync_from_disk_locked()
+            self._set_held_until_locked(wait_seconds)
 
     def hold_for_rate_limit(
         self, retry_after: float | None = None, *, resource: str = "core"
@@ -977,10 +898,8 @@ class GitHubRateLimiter:
 
     def wait_hold(self) -> float:
         """Wait until any active hold on the ledger ends, sleeping outside `_lock` (#7934)."""
-        with self._lock:
-            if self.persist_path:
-                with disk_quota_lock(self.persist_path):
-                    self._sync_from_disk_locked()
+        with self._lock, self._hold_ledger_lock("wait_hold"):
+            self._sync_from_disk_locked()
             wait = max(0.0, self._held_until - time.time())
         if wait > 0.0:
             clock.sleep(wait)
@@ -988,34 +907,26 @@ class GitHubRateLimiter:
 
     def get_total_throttles(self) -> int:
         """Return total tracked rate limit throttle events across processes."""
-        with self._lock:
-            if self.persist_path:
-                with disk_quota_lock(self.persist_path):
-                    self._sync_from_disk_locked()
+        with self._lock, self._hold_ledger_lock("get_total_throttles"):
+            self._sync_from_disk_locked()
             return self._total_throttles
 
     def get_total_wait_seconds(self) -> float:
         """Return total accumulated backoff wait seconds across processes."""
-        with self._lock:
-            if self.persist_path:
-                with disk_quota_lock(self.persist_path):
-                    self._sync_from_disk_locked()
+        with self._lock, self._hold_ledger_lock("get_total_wait_seconds"):
+            self._sync_from_disk_locked()
             return self._total_wait_seconds
 
     def get_global_request_count(self) -> int:
         """Return total tracked global requests across all processes."""
-        with self._lock:
-            if self.persist_path:
-                with disk_quota_lock(self.persist_path):
-                    self._sync_from_disk_locked()
+        with self._lock, self._hold_ledger_lock("get_global_request_count"):
+            self._sync_from_disk_locked()
             return self._total_requests
 
     def get_last_request_epoch(self) -> float:
         """Return timestamp of the most recent global request."""
-        with self._lock:
-            if self.persist_path:
-                with disk_quota_lock(self.persist_path):
-                    self._sync_from_disk_locked()
+        with self._lock, self._hold_ledger_lock("get_last_request_epoch"):
+            self._sync_from_disk_locked()
             return self._last_request_epoch
 
     def _resolve_quota_state(self, subcommand: str) -> QuotaState:
@@ -1084,10 +995,7 @@ class GitHubRateLimiter:
         be identified.
         """
         with self._lock:
-            if self.persist_path:
-                with disk_quota_lock(self.persist_path):
-                    state = self._resolve_quota_state(subcommand)
-            else:
+            with self._hold_ledger_lock("calculate_delay"):
                 state = self._resolve_quota_state(subcommand)
 
             now = time.time()
@@ -1156,12 +1064,7 @@ class GitHubRateLimiter:
         target = resource or subcommand
         with self._lock:
             self._requests_paced[target] = self._requests_paced.get(target, 0) + 1
-            if self.persist_path:
-                with disk_quota_lock(self.persist_path):
-                    sleep_duration = self._acquire_locked(
-                        target, is_mutation=is_mutation, cost=cost
-                    )
-            else:
+            with self._hold_ledger_lock("acquire"):
                 sleep_duration = self._acquire_locked(target, is_mutation=is_mutation, cost=cost)
 
         if sleep_duration > 0.0:
@@ -1240,13 +1143,10 @@ class GitHubRateLimiter:
         now: float,
     ) -> None:
         """Apply quota update syncing and persisting to disk when configured."""
-        if self.persist_path:
-            with disk_quota_lock(self.persist_path):
-                self._sync_from_disk_locked()
-                self._apply_quota_update(subcommand, remaining, reset_epoch, limit, used, now)
-                self._persist_to_disk_locked()
-        else:
+        with self._hold_ledger_lock("update_quota"):
+            self._sync_from_disk_locked()
             self._apply_quota_update(subcommand, remaining, reset_epoch, limit, used, now)
+            self._persist_to_disk_locked()
 
     @staticmethod
     def _emit_rate_limit_gauges(
@@ -1327,14 +1227,10 @@ class GitHubRateLimiter:
 
     def record_utilization(self, subcommand: str, cost: int = 1) -> None:
         """Increment used count and decrement remaining quota based on request utilization."""
-        with self._lock:
-            if self.persist_path:
-                with disk_quota_lock(self.persist_path):
-                    self._sync_from_disk_locked()
-                    self._record_utilization_locked(subcommand, cost)
-                    self._persist_to_disk_locked()
-            else:
-                self._record_utilization_locked(subcommand, cost)
+        with self._lock, self._hold_ledger_lock("record_utilization"):
+            self._sync_from_disk_locked()
+            self._record_utilization_locked(subcommand, cost)
+            self._persist_to_disk_locked()
 
     def _record_utilization_locked(self, subcommand: str, cost: int) -> None:
         state = self._quotas.get(subcommand)
@@ -1369,9 +1265,8 @@ class GitHubRateLimiter:
     def get_quota(self, subcommand: str) -> QuotaState:
         """Retrieve a copy of current quota state for a subcommand synced with disk."""
         with self._lock:
-            if self.persist_path:
-                with disk_quota_lock(self.persist_path):
-                    self._sync_from_disk_locked()
+            with self._hold_ledger_lock("get_quota"):
+                self._sync_from_disk_locked()
             state = self._quotas.get(subcommand)
             if state is None:
                 return QuotaState()
@@ -1388,16 +1283,6 @@ class GitHubRateLimiter:
         """Whether gh's output names a primary or secondary rate limit, as the gh classifier
         reads it."""
         return names_rate_limit(message)
-
-    def calculate_backoff_delay(
-        self, message: str, attempt: int = 1, subcommand: str = "core"
-    ) -> float:
-        """Calculate backoff delay for primary, secondary, or Retry-After rate limits."""
-        if not self.is_rate_limit_error(message):
-            return 0.0
-        return self.retry_delay(
-            extract_retry_after(message), attempt=attempt, subcommand=subcommand
-        )
 
     def retry_delay(
         self,
@@ -1580,7 +1465,13 @@ def _extract_rate_limit_endpoint_response(
 
     Returns the reset reported for each resource the answer gave both `remaining` and `reset`.
     """
-    payload = extract_json_payload(output)
+    try:
+        payload = json.loads(output)
+    except (json.JSONDecodeError, TypeError) as exc:
+        raise GitHubRateLimitError(
+            "Invalid rate_limit payload format from GitHub API",
+            operation="refresh_quota",
+        ) from exc
     if not isinstance(payload, dict):
         raise GitHubRateLimitError(
             "Invalid rate_limit payload format from GitHub API",
@@ -1599,30 +1490,46 @@ def _extract_rate_limit_endpoint_response(
     return {r_name: reset for r_name, reset in resets.items() if reset is not None}
 
 
+def _has_include_headers(clean_args: Sequence[str]) -> bool:
+    """Whether `clean_args` invokes `gh api` with `-i` / `--include`."""
+    if not clean_args or clean_args[0].lower() != CONST_GH_API_SUBCOMMAND:
+        return False
+    api_args = parse_gh_api_args(clean_args[1:])
+    return api_args is not None and api_args.include
+
+
 def _post_process_run(
     proc: subprocess.CompletedProcess[str],
     resource: str,
     limiter: GitHubRateLimiter,
     reads_quota: bool = False,
     is_exempt: bool = False,
-    cost: int = 1,
-) -> None:
-    """Extract rate limit metrics from response headers or payload, or record quota utilization.
+    include_headers: bool = False,
+) -> float | None:
+    """Extract rate limit metrics from `--include` headers or JSON payloads, and return Retry-After.
 
     With `reads_quota`, the /rate_limit answer is read only when gh succeeded: a failed
     `gh api rate_limit` has GitHub's error body on stdout, and its caller reads the failure, as
     `_refresh_from_github` does (#983).
     """
+    stdout = proc.stdout or ""
+    body = stdout
+    retry_after: float | None = None
+    if include_headers and stdout:
+        _, headers, parsed_body = parse_gh_include_output(stdout)
+        body = parsed_body
+        if not is_exempt and headers:
+            retry_after = _apply_rate_limit_headers(headers, resource, limiter)
     if reads_quota:
-        if proc.returncode == 0 and proc.stdout:
-            _extract_rate_limit_endpoint_response(proc.stdout, limiter)
-        return
+        if proc.returncode == 0 and body:
+            _extract_rate_limit_endpoint_response(body, limiter)
+        return None
     if is_exempt:
-        return
+        return None
 
-    _parse_rate_limit_from_output(proc.stdout, resource, limiter)
-    if proc.stderr:
-        _parse_rate_limit_from_output(proc.stderr, resource, limiter)
+    if resource == "graphql" and body:
+        _extract_graphql_ratelimit_json(body, limiter)
+    return retry_after
 
 
 def gh_request_method(clean_args: Sequence[str], *, is_mutation: bool) -> str:
@@ -1656,6 +1563,15 @@ def count_request(resource: str, method: str, status: int | None, labels: dict[s
     )
 
 
+@dataclass(slots=True)
+class _GhAttempt:
+    """One executed `gh` attempt, its parsed `--include` Retry-After, and computed backoff."""
+
+    proc: subprocess.CompletedProcess[str]
+    retry_after: float | None = None
+    backoff: float = 0.0
+
+
 def _execute_gh_single_attempt(
     full_cmd: list[str],
     input: str | None,
@@ -1670,7 +1586,8 @@ def _execute_gh_single_attempt(
     is_mutation: bool,
     cost: int,
     method: str,
-) -> subprocess.CompletedProcess[str]:
+    include_headers: bool,
+) -> _GhAttempt:
     """Execute a single attempt of GitHub CLI command under rate limiting."""
     if not is_exempt:
         limiter.acquire(subcommand=target_resource, is_mutation=is_mutation, cost=cost)
@@ -1692,54 +1609,90 @@ def _execute_gh_single_attempt(
             stdout="",
             stderr=f"GitHub API command timed out after {timeout} seconds",
         )
-    _post_process_run(
+    retry_after = _post_process_run(
         proc,
         target_resource,
         limiter,
         reads_quota=reads_quota,
         is_exempt=is_exempt,
-        cost=cost,
+        include_headers=include_headers,
     )
-    return proc
+    return _GhAttempt(proc=proc, retry_after=retry_after)
 
 
-def _handle_attempt_backoff(
+def _should_retry_attempt(
+    retry_state: RetryCallState,
+    *,
     limiter: GitHubRateLimiter,
-    proc: subprocess.CompletedProcess[str],
-    attempt: int,
-    max_retries: int,
     target_resource: str,
 ) -> bool:
-    """Evaluate and sleep backoff if rate limited, returning True if backoff performed. The
-    backoff holds every request of the identity, from any thread, until it ends. The last attempt
-    sleeps no backoff, but its backoff still holds the requests: GitHub asked for that wait with
-    no request (#2474, #2523).
+    """Compute backoff and hold every request of the identity on rate-limited attempts.
 
-    Whether gh was rate-limited is read from its stderr alone, where gh writes a failure; its
-    stdout holds GitHub's answer, which may carry item titles. The wait also reads stdout, for
-    the Retry-After header `gh api -i` prints there.
+    The hold runs on every rate-limited attempt including the final one, because GitHub asked for
+    that wait with no request (#2474, #2523). Backoff errors propagate at once without retrying.
     """
-    combined_err = (proc.stderr or "") + " " + (proc.stdout or "")
-    if not limiter.is_rate_limit_error(proc.stderr or ""):
+    outcome = retry_state.outcome
+    if outcome is None or outcome.failed:
         return False
-
-    backoff = limiter.calculate_backoff_delay(
-        combined_err, attempt=attempt + 1, subcommand=target_resource
+    attempt: _GhAttempt = outcome.result()
+    if attempt.proc.returncode == 0 or not limiter.is_rate_limit_error(attempt.proc.stderr or ""):
+        return False
+    backoff = limiter.retry_delay(
+        attempt.retry_after, attempt=retry_state.attempt_number, subcommand=target_resource
     )
     if backoff <= 0.0:
         return False
     limiter.hold_requests(backoff)
-    if attempt >= max_retries:
-        return False
+    attempt.backoff = backoff
+    return True
+
+
+def _attempt_wait(retry_state: RetryCallState) -> float:
+    """Return the precomputed backoff recorded by `_should_retry_attempt`."""
+    outcome = retry_state.outcome
+    if outcome is None or outcome.failed:
+        return 0.0
+    attempt: _GhAttempt = outcome.result()
+    return attempt.backoff
+
+
+def _before_rate_limit_sleep(
+    retry_state: RetryCallState,
+    *,
+    limiter: GitHubRateLimiter,
+    target_resource: str,
+) -> None:
+    """Log INFO retry notice and record throttle wait before sleeping."""
+    backoff = _attempt_wait(retry_state)
     logger.info(
         "[RateLimit] Rate limit encountered on attempt %d for '%s'. Pausing %.2fs",
-        attempt + 1,
+        retry_state.attempt_number,
         target_resource,
         backoff,
     )
     limiter.record_throttle(backoff, resource=target_resource)
-    clock.sleep(backoff)
-    return True
+
+
+def _on_rate_limit_exhausted(
+    retry_state: RetryCallState,
+    *,
+    full_cmd: list[str],
+    max_retries: int,
+    target_resource: str,
+) -> _GhAttempt:
+    """Log a warning when retries are exhausted on a rate limit and return the final attempt."""
+    logger.warning(
+        "[RateLimit] Rate limit persisted after %d retries for '%s'",
+        max_retries,
+        target_resource,
+    )
+    outcome = retry_state.outcome
+    if outcome is None or outcome.failed:
+        return _GhAttempt(
+            proc=subprocess.CompletedProcess(args=full_cmd, returncode=1, stdout="", stderr="")
+        )
+    attempt: _GhAttempt = outcome.result()
+    return attempt
 
 
 def _calculate_effective_cost(clean_args: list[str], target_resource: str, cost: int) -> int:
@@ -1767,31 +1720,44 @@ def _run_gh_retry_loop(
     effective_cost: int,
     max_retries: int,
 ) -> subprocess.CompletedProcess[str]:
-    """Execute command with retries and backoff."""
+    """Execute command with `tenacity.Retrying` retries and rate-limit backoff."""
     method = gh_request_method(clean_args, is_mutation=is_mutation)
-    last_res = subprocess.CompletedProcess(args=full_cmd, returncode=1, stdout="", stderr="")
-    for attempt in range(max_retries + 1):
-        proc = _execute_gh_single_attempt(
-            full_cmd,
-            input,
-            valid_cwd,
-            quiet,
-            timeout,
-            capture_output,
-            target_resource,
-            limiter,
-            reads_quota,
-            is_exempt,
-            is_mutation,
-            effective_cost,
-            method,
-        )
-        last_res = proc
-        if proc.returncode == 0:
-            return proc
-        if not _handle_attempt_backoff(limiter, proc, attempt, max_retries, target_resource):
-            break
-    return last_res
+    include_headers = _has_include_headers(clean_args)
+    retrying = Retrying(
+        retry=functools.partial(
+            _should_retry_attempt, limiter=limiter, target_resource=target_resource
+        ),
+        stop=stop_after_attempt(max(1, max_retries + 1)),
+        wait=_attempt_wait,
+        before_sleep=functools.partial(
+            _before_rate_limit_sleep, limiter=limiter, target_resource=target_resource
+        ),
+        sleep=lambda seconds: clock.sleep(seconds),
+        retry_error_callback=functools.partial(
+            _on_rate_limit_exhausted,
+            full_cmd=full_cmd,
+            max_retries=max_retries,
+            target_resource=target_resource,
+        ),
+    )
+    attempt: _GhAttempt = retrying(
+        _execute_gh_single_attempt,
+        full_cmd,
+        input,
+        valid_cwd,
+        quiet,
+        timeout,
+        capture_output,
+        target_resource,
+        limiter,
+        reads_quota,
+        is_exempt,
+        is_mutation,
+        effective_cost,
+        method,
+        include_headers,
+    )
+    return attempt.proc
 
 
 def _raise_for_status(

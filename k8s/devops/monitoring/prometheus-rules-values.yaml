@@ -1068,6 +1068,58 @@ serverFiles:
             expr: >-
               (((devops_cli:job_cost_usd_micros_per_success:median7d > devops_cli:job_cost_usd_micros_per_success:p90_28d) * 0 + 1) or (0 * devops_cli:job_cost_usd_micros_per_success:p90_28d))
               and (devops_cli:job_baseline_ready:bool == 1)
+          - alert: RoadmapJobGradeDrop
+            expr: >-
+              (
+                devops_cli:job_success_wilson_upper:ratio7d
+                <
+                (clamp_max(devops_cli:job_grade:grade7d offset 3d, 90) / 100)
+              )
+              and
+              (devops_cli:job_attempts:sum7d >= 30)
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Job {{ $labels.roadmap_job }} on {{ $labels.repo }} dropped below its 3d held-grade floor"
+              description: "Workflow {{ $labels.roadmap_job }} on {{ $labels.repo }} has 30 or more scored 7-day attempts with Wilson upper bound below its 3-day-prior held-grade floor (clamp_max(grade, 90) / 100). Read failed attempts in Loki and run `devops roadmap eval grades` (docs/CLUSTER.md, Roadmap service)."
+          - alert: RoadmapJobBroken
+            expr: >-
+              (devops_cli:job_attempts:sum6h >= 5)
+              and
+              (devops_cli:job_successes:sum6h == 0)
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Job {{ $labels.roadmap_job }} on {{ $labels.repo }} had 5 or more attempts and zero successes in 6h"
+              description: "Workflow {{ $labels.roadmap_job }} on {{ $labels.repo }} logged 5 or more non-infrastructure attempts with zero successes in the last 6 hours. Inspect recent runner logs and `devops roadmap eval grades` (docs/CLUSTER.md, Roadmap service)."
+          - alert: RoadmapJobInfraShare
+            expr: >-
+              (devops_cli:job_infra_share:ratio24h > 0.20)
+              and
+              (devops_cli:job_all_attempts:sum24h >= 10)
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Job {{ $labels.roadmap_job }} on {{ $labels.repo }} lost more than 20% of 24h attempts to infrastructure"
+              description: "Workflow {{ $labels.roadmap_job }} on {{ $labels.repo }} had 10 or more attempts in 24 hours with infrastructure cut share above 20%. Inspect provider, gateway, and runner health (docs/CLUSTER.md, Roadmap service)."
+          - alert: RoadmapJobResultsMissing
+            expr: >-
+              (
+                count(last_over_time(devops_cli:job_attempts:count1m[7d])) > 0
+                unless
+                count(last_over_time(devops_cli:job_attempts:count1m[3h])) > 0
+              )
+              and
+              (max(up{job="roadmap-service"}) == 1)
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Roadmap job result series had no sample in the last 3 hours"
+              description: 'Prometheus holds a `devops_cli:job_attempts:count1m` sample in the last 7 days but none in the last 3 hours while `up{job="roadmap-service"}` is 1. Check the Loki ruler, remote write, and result log format (docs/CLUSTER.md, Roadmap service).'
       # The four SLO groups of #4709: the render of the Sloth specs of
       # k8s/devops/monitoring/slos/, which hold the objective and the 28-day window of each SLO and
       # the four burn-rate rows of docs/guidelines/sre.md. A person changes a spec and renders the
