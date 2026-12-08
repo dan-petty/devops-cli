@@ -4,23 +4,31 @@ fake, and the judge is scripted. No test reaches a network, a model or a cluster
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable, Sequence
 from datetime import date
 from pathlib import Path
 
 import pytest
+from fakeredis import FakeServer, FakeValkey
+from valkey.exceptions import ValkeyError
 
 from devops_cli.ai.client.models import StructuredOutputValidationError
 from devops_cli.config.constants import CONST_ROADMAP_CONSOLIDATE_RUN_BUDGET_SECONDS
+from devops_cli.config.defaults import DEFAULT_ROADMAP_CONSOLIDATE_CALL_COST_USD
 from devops_cli.exceptions.ai import ModelGatewayUnreachableError
 from devops_cli.exceptions.validation import ValidationError
+from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.consolidate import (
     Edges,
     GitSource,
     Plan,
     decline_group,
     group_id,
+    held_judged,
+    judged_key,
+    keep_judged,
     plan_path,
     read_plan,
     render_plan,
@@ -142,6 +150,9 @@ def run(
     budget: float = CONST_ROADMAP_CONSOLIDATE_RUN_BUDGET_SECONDS,
     clock: Callable[[], float] = time.monotonic,
     day: date = DAY,
+    tier: object = None,
+    cap_usd: float | None = None,
+    call_cost_usd: float = DEFAULT_ROADMAP_CONSOLIDATE_CALL_COST_USD,
 ) -> Plan:
     return run_consolidate(
         store,
@@ -152,6 +163,9 @@ def run(
         limit=limit,
         budget=budget,
         clock=clock,
+        tier=tier,
+        cap_usd=cap_usd,
+        call_cost_usd=call_cost_usd,
     )
 
 
@@ -160,6 +174,15 @@ def two_pairs(store: InMemoryRoadmapStore) -> None:
     item(store, "Also src/a.py and `parse_row`.")
     item(store, "The cache in src/b.py leaks in `evict`.")
     item(store, "Also src/b.py and `evict`.")
+
+
+def twelve_pairs(store: InMemoryRoadmapStore) -> None:
+    """12 shortlists: 24 open items in pairs whose two bodies are the same, so the twin of each
+    item is its nearest one and each pair is one group."""
+    for index in range(12):
+        body = f"The module src/m{index}.py drops a row in `parse_row_{index}`."
+        item(store, body)
+        item(store, body)
 
 
 def members_of(plan: Plan) -> dict[int, dict[int, Action]]:
@@ -737,3 +760,118 @@ def test_consolidate_request_timeout_marks_shortlist_unjudged_and_does_not_abort
     assert plan.unjudged == 1
     assert len(plan.groups) == 1
     assert plan_path(tmp_path, DAY).is_file()
+
+
+# ── The judgements of valkey-roadmap ──
+
+
+def test_a_judgement_is_kept_in_the_store_with_a_ttl(
+    store: InMemoryRoadmapStore,
+    tmp_path: Path,
+    roadmap_state_valkey: object,
+    valkey_server: FakeServer,
+) -> None:
+    """Each judged case is one `brain-judged` key of the store, and each key has a TTL (#6596)."""
+    two_pairs(store)
+    judge = Judge()
+
+    plan = run(store, judge, tmp_path, tier=roadmap_state_valkey)
+
+    fake = FakeValkey(server=valkey_server)
+    keys = [judged_key(RepoRef(REPO), held.digest) for held in plan.judged]
+    assert len(keys) == 2
+    assert all(key.startswith(f"roadmap:v1:brain-judged:{REPO}:") for key in keys)
+    assert all(fake.exists(key) for key in keys)
+    assert all(fake.ttl(key) > 0 for key in keys)
+
+
+class BrokenTier:
+    """A tier of `valkey-roadmap` that answers each read with `raw` and fails each write."""
+
+    def __init__(self, *, raw: str | None = None, read_fails: bool = False) -> None:
+        self.raw = raw
+        self.read_fails = read_fails
+
+    def get(self, key: str) -> str | None:
+        if self.read_fails:
+            raise ValkeyError("the store does not answer")
+        return self.raw
+
+    def set(self, key: str, value: str, ex: int) -> bool:
+        raise ValkeyError("the store does not answer")
+
+
+def test_a_store_that_fails_on_read_gives_no_judgement(caplog: pytest.LogCaptureFixture) -> None:
+    """A read that raises `ValkeyError` gives None, so the case is judged again (#6596)."""
+    with caplog.at_level(logging.WARNING, logger="devops_cli.roadmap.consolidate"):
+        held = held_judged(BrokenTier(read_fails=True), RepoRef(REPO), "abc")
+
+    assert held is None
+    assert "is not read" in caplog.text
+
+
+@pytest.mark.parametrize("raw", ["not json", '{"not": "a judgement"}'])
+def test_a_stored_value_of_another_shape_gives_no_judgement(
+    raw: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A value that is no `Judged` gives None, so the case is judged again (#6596)."""
+    with caplog.at_level(logging.WARNING, logger="devops_cli.roadmap.consolidate"):
+        held = held_judged(BrokenTier(raw=raw), RepoRef(REPO), "abc")
+
+    assert held is None
+    assert "has another shape" in caplog.text
+
+
+def test_a_store_that_fails_on_write_keeps_nothing(
+    store: InMemoryRoadmapStore, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A write that raises `ValkeyError` gives False and the run goes on (#6596)."""
+    two_pairs(store)
+    plan = run(store, Judge(), tmp_path)
+
+    with caplog.at_level(logging.WARNING, logger="devops_cli.roadmap.consolidate"):
+        kept = keep_judged(BrokenTier(), RepoRef(REPO), plan.judged[0])
+
+    assert kept is False
+    assert "can't be kept" in caplog.text
+
+
+def test_a_run_in_a_fresh_folder_reads_the_store(
+    store: InMemoryRoadmapStore, tmp_path: Path, roadmap_state_valkey: object
+) -> None:
+    """A pod that lost its files makes no judge call for a case of the store (#6596)."""
+    twelve_pairs(store)
+    judge = Judge()
+    first = run(store, judge, tmp_path, tier=roadmap_state_valkey)
+    first_calls = len(judge.cases)
+
+    fresh = tmp_path / "fresh"
+    second = run(store, judge, fresh, tier=roadmap_state_valkey)
+
+    assert (len(first.groups), first_calls) == (10, 10)
+    assert [c.anchor.number for c in judge.cases[10:]] == [21, 23]
+    assert (second.unjudged, len(second.groups)) == (0, 12)
+
+
+def test_the_cap_stops_the_judge(store: InMemoryRoadmapStore, tmp_path: Path) -> None:
+    """A cap of 0.05 USD at 0.01 USD a call gives 5 judge calls and 7 shortlists left (#6596)."""
+    twelve_pairs(store)
+    judge = Judge()
+
+    plan = run(store, judge, tmp_path, cap_usd=0.05, call_cost_usd=0.01)
+
+    assert (len(judge.cases), plan.unjudged) == (5, 7)
+    assert plan.spent_usd == pytest.approx(0.05)
+    assert plan.spend_exceeded is True
+
+
+def test_a_run_with_no_cap_judges_ten(store: InMemoryRoadmapStore, tmp_path: Path) -> None:
+    """With no cap the call limit of the job stops the judge at 10 shortlists (#6596)."""
+    twelve_pairs(store)
+    judge = Judge()
+
+    plan = run(store, judge, tmp_path)
+
+    assert (len(judge.cases), plan.unjudged) == (10, 2)
+    assert plan.spent_usd == pytest.approx(0.10)
+    assert plan.spend_exceeded is False

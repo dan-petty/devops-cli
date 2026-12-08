@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any, Protocol
 
 from valkey.exceptions import ValkeyError
@@ -26,11 +27,14 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_DELETE,
     DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_ITEM_WRITES,
     DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_LINKS,
-    DEFAULT_ROADMAP_CONSOLIDATE_JUDGED,
+    DEFAULT_ROADMAP_CONSOLIDATE_CALL_COST_USD,
     RowMode,
 )
 from devops_cli.config.settings import load_settings
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.github.repo_ref import RepoRef
+from devops_cli.lang import MESSAGES
+from devops_cli.roadmap import consolidate as consolidate_job
 from devops_cli.roadmap.brain_audit import (
     BrainRunResult,
     StopMonitor,
@@ -51,8 +55,14 @@ from devops_cli.roadmap.brain_entries import (
     tool_key_id,
 )
 from devops_cli.roadmap.brain_index import SCHEMA
+from devops_cli.roadmap.consolidate import Edges
 from devops_cli.roadmap.decision_step import Band
-from devops_cli.roadmap.stores.store import IssueRecord, Item, is_brain_tracker_issue
+from devops_cli.roadmap.stores.store import (
+    IssueRecord,
+    Item,
+    RoadmapStore,
+    is_brain_tracker_issue,
+)
 from devops_cli.telemetry.instruments import BRAIN_UNDURABLE_ENTRIES, emit
 from devops_cli.valkey.cache import roadmap_state_tier, shared_cache_tier
 
@@ -80,6 +90,13 @@ def open_brain_tiers() -> tuple[Any, Any]:
 def _resolve_mode(mode: RowMode | None) -> RowMode:
     """Resolve active RowMode for brain tasks, defaulting from settings (`plan`)."""
     return mode or load_settings().roadmap.brain.mode
+
+
+def _data_dir() -> Path:
+    """The data folder of the run, where the consolidate job keeps its plan file."""
+    from devops_cli.core.repo import resolve_data_path
+
+    return resolve_data_path(load_settings().data.dir)
 
 
 def _entry_for_block(block: Item | IssueRecord) -> BrainEntry | None:
@@ -478,41 +495,6 @@ def _merge_insights_by_jaccard(insights: Sequence[Mapping[str, Any]]) -> tuple[i
     return len(merged_ids), merged_ids
 
 
-def _judge_unjudged_shortlists(
-    tier: Any,
-    repo_ref: RepoRef,
-    unjudged: Sequence[Mapping[str, Any]],
-    judge_fn: Callable[[Mapping[str, Any]], Any] | None,
-    *,
-    spent_usd: float,
-    call_cost_usd: float,
-    cap: float,
-    changed: int,
-    moment: datetime,
-) -> tuple[int, int, float, bool]:
-    """Judge up to `DEFAULT_ROADMAP_CONSOLIDATE_JUDGED` unjudged shortlists within USD ceiling."""
-    if judge_fn is None:
-        return 0, changed, spent_usd, False
-    judged = 0
-    for sl in unjudged[:DEFAULT_ROADMAP_CONSOLIDATE_JUDGED]:
-        if spent_usd + call_cost_usd > cap:
-            return judged, changed, spent_usd, True
-        spent_usd += call_cost_usd
-        judge_fn(sl)
-        judged += 1
-        if changed < DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_MAX_CHANGES:
-            audit_change(
-                tier,
-                repo_ref,
-                task="consolidate",
-                kind="shortlist",
-                entry_id=str(sl.get("id", judged)),
-                changed_at=moment,
-            )
-            changed += 1
-    return judged, changed, spent_usd, False
-
-
 def _ask_merge_pairs(
     pairs: Sequence[Mapping[str, Any]],
     merge_ask_fn: Callable[[Mapping[str, Any]], Band] | None,
@@ -536,21 +518,27 @@ def _ask_merge_pairs(
 def run_consolidate(
     repo: str,
     *,
+    store: RoadmapStore | None,
+    edges: Edges | None,
     mode: RowMode | None = None,
     tier: Any = None,
     tools: Sequence[Mapping[str, Any]] = (),
     refs: Sequence[Mapping[str, Any]] = (),
     insights: Sequence[Mapping[str, Any]] = (),
-    shortlists: Sequence[Mapping[str, Any]] = (),
     ambiguous_pairs: Sequence[Mapping[str, Any]] = (),
-    judge_fn: Callable[[Mapping[str, Any]], Any] | None = None,
     merge_ask_fn: Callable[[Mapping[str, Any]], Band] | None = None,
     spent_usd: float = 0.0,
-    call_cost_usd: float = 0.01,
+    call_cost_usd: float = DEFAULT_ROADMAP_CONSOLIDATE_CALL_COST_USD,
     daily_cap_usd: float | None = None,
     now: datetime | None = None,
 ) -> BrainRunResult:
-    """Run rule merges, bounded shortlist judge calls, and shadow `brain.merge_same_need`."""
+    """Judge the shortlists of the consolidate job, then the rule merges and the shadow questions.
+
+    The step runs the job of `devops roadmap consolidate` (#6596), so one rule holds the shortlist
+    builder, the judge, the call limit and the judgement store of `valkey-roadmap`. The step keeps
+    the rule merges and the shadow `brain.merge_same_need` questions, and both the judge and the
+    questions share the ceiling of `roadmap.brain.daily_cap_usd`.
+    """
     active_mode = _resolve_mode(mode)
     moment = now or datetime.now(UTC)
     repo_ref = RepoRef(repo)
@@ -571,6 +559,9 @@ def run_consolidate(
         record_task_metrics("consolidate", res_name, now=moment)
         return BrainRunResult(task="consolidate", mode=active_mode, result=res_name)
 
+    if store is None or edges is None:
+        raise ValidationError(MESSAGES.roadmap.brain_consolidate_needs_store, field="store")
+
     merged_t, t_ids = _merge_tools_by_canonical_id(tools)
     merged_r, r_ids = _merge_refs_by_repo_path(refs)
     merged_i, i_ids = _merge_insights_by_jaccard(insights)
@@ -586,30 +577,34 @@ def run_consolidate(
         audit_change(tier, repo_ref, task="consolidate", kind=kind, entry_id=eid, changed_at=moment)
         changed += 1
 
-    unjudged = [s for s in shortlists if not s.get("judged")]
-    judged_count, changed, spent_usd, partial_judge = _judge_unjudged_shortlists(
-        tier,
-        repo_ref,
-        unjudged,
-        judge_fn,
-        spent_usd=spent_usd,
+    plan = consolidate_job.run_consolidate(
+        store,
+        edges,
+        repo=repo,
+        directory=_data_dir(),
+        today=moment.date(),
+        tier=tier,
+        cap_usd=max(0.0, cap - spent_usd),
         call_cost_usd=call_cost_usd,
-        cap=cap,
-        changed=changed,
-        moment=moment,
     )
     spent_usd, partial_pairs = _ask_merge_pairs(
         ambiguous_pairs,
         merge_ask_fn,
-        spent_usd=spent_usd,
+        spent_usd=spent_usd + plan.spent_usd,
         call_cost_usd=call_cost_usd,
         cap=cap,
         changed=changed,
     )
-    remaining_shortlists = max(0, len(unjudged) - judged_count)
-    res_status = "partial" if (partial_judge or partial_pairs) else "ok"
+    partial = plan.spend_exceeded or plan.budget_exceeded or partial_pairs
+    res_status = "partial" if partial else "ok"
     write_run_record(
-        tier, repo_ref, task="consolidate", result=res_status, mode=active_mode, now=moment
+        tier,
+        repo_ref,
+        task="consolidate",
+        result=res_status,
+        mode=active_mode,
+        unjudged=plan.unjudged,
+        now=moment,
     )
     record_task_metrics("consolidate", res_status, now=moment)
     return BrainRunResult(
@@ -620,7 +615,7 @@ def run_consolidate(
         merged_refs=merged_r,
         merged_insights=merged_i,
         changed_entries=changed,
-        remaining_shortlists=remaining_shortlists,
+        remaining_shortlists=plan.unjudged,
     )
 
 
@@ -709,13 +704,19 @@ def run_daily(
     tier: Any = None,
     devops_tier: Any = None,
     store: Any = None,
+    consolidate_store: RoadmapStore | None = None,
+    edges: Edges | None = None,
     repair_fn: Callable[..., Any] | None = None,
     signals_fn: Callable[..., Any] | None = None,
     consolidate_fn: Callable[..., Any] | None = None,
     evaluate_fn: Callable[..., Any] | None = None,
     now: datetime | None = None,
 ) -> BrainRunResult:
-    """Run repair, signals, consolidate, evaluate in order without calling `due_jobs`."""
+    """Run repair, signals, consolidate, evaluate in order without calling `due_jobs`.
+
+    `store` is the tracker store of repair. `consolidate_store` and `edges` are the store and the
+    edges of the consolidate step, which the command builds in mode `on` (#6596).
+    """
     active_mode = _resolve_mode(mode)
     moment = now or datetime.now(UTC)
     repo_ref = RepoRef(repo)
@@ -766,9 +767,27 @@ def run_daily(
         ),
         (
             "consolidate",
-            (lambda: consolidate_fn(repo, mode=active_mode, tier=tier, now=moment))
+            (
+                lambda: consolidate_fn(
+                    repo,
+                    mode=active_mode,
+                    tier=tier,
+                    store=consolidate_store,
+                    edges=edges,
+                    now=moment,
+                )
+            )
             if consolidate_fn
-            else (lambda: run_consolidate(repo, mode=active_mode, tier=tier, now=moment)),
+            else (
+                lambda: run_consolidate(
+                    repo,
+                    mode=active_mode,
+                    tier=tier,
+                    store=consolidate_store,
+                    edges=edges,
+                    now=moment,
+                )
+            ),
         ),
         (
             "evaluate",

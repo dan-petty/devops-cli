@@ -2,16 +2,127 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
+from fakeredis import FakeServer, FakeValkey
 from typer.testing import CliRunner
 
 from devops_cli.commands.roadmap import app as roadmap_app
 from devops_cli.config.constants import CONST_EXIT_TEMPFAIL
+from devops_cli.config.settings import load_settings
+from devops_cli.core.repo import resolve_data_path
+from devops_cli.github.repo_ref import RepoRef
+from devops_cli.roadmap import brain_upkeep
+from devops_cli.roadmap import consolidate as consolidate_job
+from devops_cli.roadmap.consolidate import Edges
+from devops_cli.roadmap.consolidate_judge import (
+    Action,
+    Judgement,
+    MemberVerdict,
+    Refutation,
+    Shape,
+    ShortlistCase,
+)
+from devops_cli.roadmap.stores.store import ItemField
+from tests.support.fakes.model import deterministic_embedding
+from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 
 runner = CliRunner()
+
+REPO = "example/roadmap"
+REPO_REF = RepoRef(REPO)
+
+
+class Source:
+    """The files of a commit: a fake of the edge of `git show <sha>:<path>`."""
+
+    sha: str | None = None
+
+    def read(self, path: str) -> str | None:
+        return None
+
+
+class Judge:
+    """A scripted judge: it records the cases and keeps each group with its members."""
+
+    def __init__(self) -> None:
+        self.cases: list[ShortlistCase] = []
+
+    def judge(self, case: ShortlistCase) -> Judgement:
+        self.cases.append(case)
+        return Judgement(
+            anchor=case.anchor.number,
+            shape=Shape.MERGE,
+            theme="parser rows",
+            root_cause="the parser drops a row",
+            consistency_gained="one issue for one fault",
+            risks=(),
+            confidence=0.8,
+            verdict=Refutation.KEPT,
+            reasons=("same fault",),
+            members=tuple(
+                MemberVerdict(number=m.number, action=Action.MERGE, reason="same fault")
+                for m in case.members
+            ),
+        )
+
+
+def twelve_pairs(store: InMemoryRoadmapStore) -> None:
+    """12 shortlists: 24 open items in pairs whose two bodies are the same, so the twin of each
+    item is its nearest one and each pair is one group."""
+    for index in range(12):
+        body = f"The module src/m{index}.py drops a row in `parse_row_{index}`."
+        for _ in range(2):
+            store.seed_issue(
+                "Parser drops a row",
+                body=body,
+                fields={ItemField.PRIORITY: "P2-Medium", ItemField.STATUS: "Ready"},
+            )
+
+
+@pytest.fixture
+def judge() -> Judge:
+    return Judge()
+
+
+@pytest.fixture
+def brain_edges(judge: Judge, monkeypatch: pytest.MonkeyPatch) -> Edges:
+    """The edges of the consolidate job, with the scripted judge and a fake embedder and source."""
+
+    def embed(texts: Sequence[str]) -> list[list[float]]:
+        return [deterministic_embedding(text, dimension=8) for text in texts]
+
+    edges = Edges(judge=judge, embed=embed, source=Source())
+    monkeypatch.setattr(consolidate_job, "edges_for", lambda _target, _ref=None: edges)
+    return edges
+
+
+@pytest.fixture
+def brain_tier(roadmap_state_valkey: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """The one `valkey-roadmap` tier of the run, which `open_brain_tiers` gives for both tiers."""
+    monkeypatch.setattr(brain_upkeep, "open_brain_tiers", lambda: (roadmap_state_valkey,) * 2)
+    return roadmap_state_valkey
+
+
+def plan_folder() -> Path:
+    return resolve_data_path(load_settings().data.dir) / "roadmap/consolidate"
+
+
+def drop_plan_files() -> None:
+    for path in plan_folder().glob("*.json"):
+        path.unlink()
+
+
+def run_record(valkey_server: FakeServer) -> dict[bytes, bytes]:
+    key = REPO_REF.valkey_key("brain-run", "consolidate")
+    return FakeValkey(server=valkey_server).hgetall(key)
+
+
+def judged_keys(valkey_server: FakeServer) -> list[str]:
+    return sorted(FakeValkey(server=valkey_server).scan_iter("roadmap:v1:brain-judged:*"))
 
 
 @pytest.mark.parametrize("subcommand", ("daily", "repair", "consolidate", "evaluate"))
@@ -20,6 +131,20 @@ def test_brain_subcommands_parse_help(subcommand: str) -> None:
     result = runner.invoke(roadmap_app, ["brain", subcommand, "--help"])
     assert result.exit_code == 0, result.output
     assert subcommand in result.output
+
+
+@pytest.mark.parametrize("task", ("daily", "repair", "consolidate", "evaluate"))
+def test_brain_without_repo_outside_a_checkout_exits_1(
+    task: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A pod with no checkout and no `--repo` cannot name the repository, so a run exits 1 (#6596).
+
+    The WorkflowTemplate of the daily run passes `--repo` for this reason.
+    """
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(roadmap_app, ["brain", task, "--confirm"])
+    assert result.exit_code == 1
+    assert "Cannot resolve the repository" in result.output
 
 
 def test_brain_repair_dry_run_sends_zero_requests(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -99,3 +224,115 @@ def test_brain_cli_dispatches_each_task_json_and_table(monkeypatch: pytest.Monke
         roadmap_app, ["brain", "evaluate", "--repo", "acme/widgets", "--confirm"]
     )
     assert res_fail.exit_code == CONST_EXIT_TEMPFAIL
+
+
+def _daily(*extra: str) -> Any:
+    return runner.invoke(roadmap_app, ["brain", "daily", "--repo", REPO, *extra])
+
+
+def _on(monkeypatch: pytest.MonkeyPatch, value: str = "on") -> None:
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_BRAIN_MODE", value)
+
+
+def test_daily_judges_ten_shortlists_and_counts_the_rest(
+    roadmap_store: InMemoryRoadmapStore,
+    brain_tier: Any,
+    brain_edges: Edges,
+    judge: Judge,
+    valkey_server: FakeServer,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`brain daily --confirm` judges at most 10 shortlists and records the 2 it leaves (#6596)."""
+    twelve_pairs(roadmap_store)
+    _on(monkeypatch)
+
+    result = _daily("--confirm")
+
+    assert result.exit_code == 0, result.output
+    assert len(judge.cases) == 10
+    assert run_record(valkey_server)[b"unjudged"] == b"2"
+
+
+def test_a_second_daily_run_judges_the_rest_only(
+    roadmap_store: InMemoryRoadmapStore,
+    brain_tier: Any,
+    brain_edges: Edges,
+    judge: Judge,
+    valkey_server: FakeServer,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A second daily run makes no judge call for a judged case and judges the 2 others (#6596)."""
+    twelve_pairs(roadmap_store)
+    _on(monkeypatch)
+    assert _daily("--confirm").exit_code == 0
+    first = [case.anchor.number for case in judge.cases]
+    drop_plan_files()
+
+    result = _daily("--confirm")
+
+    assert result.exit_code == 0, result.output
+    assert first == [1, 3, 5, 7, 9, 11, 13, 15, 17, 19]
+    assert [case.anchor.number for case in judge.cases[10:]] == [21, 23]
+    assert run_record(valkey_server)[b"unjudged"] == b"0"
+
+
+def test_the_daily_ceiling_stops_the_judge(
+    roadmap_store: InMemoryRoadmapStore,
+    brain_tier: Any,
+    brain_edges: Edges,
+    judge: Judge,
+    valkey_server: FakeServer,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The daily ceiling of 0.05 USD stops the judge at 5 calls and the run is `partial` (#6596)."""
+    twelve_pairs(roadmap_store)
+    _on(monkeypatch)
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_BRAIN_DAILY_CAP_USD", "0.05")
+
+    result = _daily("--confirm")
+
+    assert result.exit_code == 0, result.output
+    assert len(judge.cases) == 5
+    assert run_record(valkey_server)[b"unjudged"] == b"7"
+    assert "result=partial" in result.output
+
+
+def test_the_mode_gate_makes_no_judge_call(
+    roadmap_store: InMemoryRoadmapStore,
+    brain_tier: Any,
+    brain_edges: Edges,
+    judge: Judge,
+    valkey_server: FakeServer,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No `--confirm`, or a `plan` setting behind `--confirm`, makes no judge call (#6596)."""
+    twelve_pairs(roadmap_store)
+
+    without_confirm = _daily()
+    _on(monkeypatch, "plan")
+    with_confirm = _daily("--confirm")
+
+    assert (without_confirm.exit_code, with_confirm.exit_code) == (0, 0)
+    assert judge.cases == []
+    assert judged_keys(valkey_server) == []
+
+
+def test_a_run_by_hand_reads_the_daily_judgements(
+    roadmap_store: InMemoryRoadmapStore,
+    brain_tier: Any,
+    brain_edges: Edges,
+    judge: Judge,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`devops roadmap consolidate` makes no judge call for a case of the daily run (#6596)."""
+    twelve_pairs(roadmap_store)
+    _on(monkeypatch)
+    assert _daily("--confirm").exit_code == 0
+    judged = {case.anchor.number for case in judge.cases}
+    drop_plan_files()
+
+    result = runner.invoke(roadmap_app, ["consolidate", "--repo", REPO])
+
+    assert result.exit_code == 0, result.output
+    assert {case.anchor.number for case in judge.cases[10:]} == {21, 23}
+    assert not judged & {case.anchor.number for case in judge.cases[10:]}

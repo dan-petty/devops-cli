@@ -75,11 +75,13 @@ Rejected: the brain step builds the models itself. `brain_upkeep.py` would reach
 
 ### 6. The run record holds the count
 
-`write_run_record` gains `unjudged: int | None = None`, which writes the field `unjudged` beside `schema`, `task`, `result`, `mode`, `cursor` and `at` (`src/devops_cli/roadmap/brain_audit.py:216-223`). The field is additive, so the schema version of the key name does not move (ADR 0047 rule 7 is about the key name). A test reads it with `hget` on `REPO_REF.valkey_key("brain-run", "consolidate")`.
+`write_run_record` gains `unjudged: int | None = None`, which writes the field `unjudged` (it replaces the per-shortlist audit rows of the old judge loop, which never ran in production because `judge_fn` was None) beside `schema`, `task`, `result`, `mode`, `cursor` and `at` (`src/devops_cli/roadmap/brain_audit.py:216-223`). The field is additive, so the schema version of the key name does not move (ADR 0047 rule 7 is about the key name). A test reads it with `hget` on `REPO_REF.valkey_key("brain-run", "consolidate")`.
 
 Rejected: a metric only. A metric aggregates over runs and does not hold the count of one run. Rejected: a log line only. The run record is the auditable record of a run.
 
 ### 7. The pod gets the access of the Service pod, and one egress rule
+
+The template passes `--repo dan-petty/devops-cli`, as `roadmap-usage-errors` does. The pod holds no checkout, so the command cannot read the repository from a git origin, and without `--repo` it exits 1 before it opens a store (`_target`, `src/devops_cli/commands/roadmap_shared.py:34-40`). This was the confirmed cause of the three failed runs (exit code 1 after 0.09 s). The label, the three env entries and the egress rule below are additional requirements: they let the pod reach its stores after the repository resolves.
 
 `workflowtemplate-roadmap-brain.yaml` gains `valkey-client: "true"` in `podMetadata.labels` and in the labels of the template, and three env entries of the Service pod (`k8s/devops/roadmap-service/deployment.yaml:105-109`, `:122-126`, `:132-140`): `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY`, `DEVOPS_CLI_VALKEY_PASSWORD` from key `VALKEY_SWEEP_PASSWORD` and `DEVOPS_CLI_ROADMAP_STATE_PASSWORD` from key `brain` of Secret `valkey-roadmap-auth`, the last two `optional: true`.
 

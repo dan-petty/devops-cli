@@ -193,11 +193,12 @@ data:
       # valkey-roadmap in this namespace (k8s/devops/valkey-roadmap): the store of the shared state
       # of the roadmap jobs, with the brain index as its first data (ADR 0021 section 3, #7294).
       # Its user default is off. `username` names the ACL user brain, which writes the brain
-      # index: the alternatives row of the Service pod is the writer (#4676). A pod sends the
-      # user only with its password, which the pod reads from Secret devops/valkey-roadmap-auth
-      # as DEVOPS_CLI_ROADMAP_STATE_PASSWORD, never from this ConfigMap. Only the Service pod has
-      # that variable, the label valkey-client: "true" and an egress rule to the store, so no
-      # other pod reaches it. A pod that only reads the index sets
+      # index: the alternatives row of the Service pod is the writer (#4676), and the pod of
+      # WorkflowTemplate roadmap-brain writes the judge results of the daily run (#6596). A pod
+      # sends the user only with its password, which the pod reads from Secret
+      # devops/valkey-roadmap-auth as DEVOPS_CLI_ROADMAP_STATE_PASSWORD, never from this
+      # ConfigMap. Those two pods have that variable, the label valkey-client: "true" and an
+      # egress rule to the store, so no other pod reaches it. A pod that only reads the index sets
       # DEVOPS_CLI_ROADMAP_STATE_USER to agent in its template, which wins over this value, with
       # the password of that user (docs/CLUSTER.md, valkey-roadmap).
       state:

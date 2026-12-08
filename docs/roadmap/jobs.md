@@ -12,7 +12,7 @@
 | intake | One batch of at most 5 candidates | The sweep; a new issue (#4540) | [Intake](intake.md) |
 | scoped intake | One issue | The router, for an event with a scoped update | [ADR 0017](../adr/0017-each-subscribed-webhook-event-runs-the-update-scoped-to-it.md) |
 | metrics and the two status pages | All repositories | A schedule every 15 minutes | [Job success](job-success.md) |
-| `brain-daily`: repair, signals, consolidate and evaluate | All repositories of the brain | A schedule at 02:30 UTC each day; the sweep, when `due_jobs` names repair or consolidate, at most once a day for each task | [ADR 0023](../adr/0023-the-project-brain-is-a-derived-index-in-two-cache-tiers-and-two-scheduled-runs-keep-it.md) |
+| `brain-daily`: repair, signals, consolidate and evaluate | All repositories of the brain | A schedule at 02:30 UTC each day | [ADR 0023](../adr/0023-the-project-brain-is-a-derived-index-in-two-cache-tiers-and-two-scheduled-runs-keep-it.md) |
 | `brain-weekly`: aggregate and improve | All repositories of the brain | A schedule at 01:00 UTC each Monday | [ADR 0023](../adr/0023-the-project-brain-is-a-derived-index-in-two-cache-tiers-and-two-scheduled-runs-keep-it.md) |
 | `resolve` | At most 5 items of the repositories of the row | The schedule `15 */4 * * *` (UTC) | `openspec/specs/roadmap-resolve/spec.md` |
 | `split` | At most 2 stalled items | The schedule `30 */6 * * *` (UTC) | #4819 |

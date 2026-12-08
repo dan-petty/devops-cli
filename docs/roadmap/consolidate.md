@@ -43,7 +43,9 @@ consistency gained, the risks and a confidence. Each member has an action (`merg
 - A group that an earlier plan held too is marked `carried`. A second run over an unchanged board
   has no new group and makes no model call.
 - The plan keeps the judgement of each shortlist under a hash of its case. A run saves each
-  judgement at once in `<date>.progress.json`. The plan file exists only when the run is done.
+  judgement at once in `<date>.progress.json` and in `valkey-roadmap` under the key
+  `roadmap:v1:brain-judged:<repo>:<hash>` with a TTL. The plan file exists only when the run is
+  done.
 - A shortlist whose reply fails the schema is listed under `failures` with the failure class and
   the step `judge`. The run goes on with the next one.
 
@@ -72,8 +74,12 @@ The MCP tool `roadmap_consolidate` runs the plan path of the command. It publish
 read-only. It waits at most 900 s: a run of 10 shortlists takes about 10 minutes. Pass `limit` for
 a shorter run. A run that stops keeps its judgements in the progress file.
 
-No row of the Service run starts the job. Item #4687 plans a daily consolidate step in a
-CronWorkflow, out of the Service pod.
+No row of the Service run starts the job. The step `consolidate` of the daily run `brain-daily`
+runs this job each day at 02:30 UTC ([jobs](jobs.md), [ADR 0023](../adr/0023-the-project-brain-is-a-derived-index-in-two-cache-tiers-and-two-scheduled-runs-keep-it.md)).
+It judges at most 10 shortlists in one run and stops at the daily ceiling of
+`roadmap.brain.daily_cap_usd`. It keeps each judgement in `valkey-roadmap` under the hash of its
+case, with a TTL (ADR 0047, rule 5), so a pod that lost its files judges no case twice and a run
+by hand reads the same judgements (#6596). A store that does not answer gives a miss.
 
 ## The judge
 

@@ -17,6 +17,15 @@ from devops_cli.config.settings import Settings, load_settings
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.brain_entries import BrainEntry, reference_key_id, tool_key_id
 from devops_cli.roadmap.brain_index import SCHEMA, BrainIndex, Related
+from devops_cli.roadmap.consolidate import Edges
+from devops_cli.roadmap.consolidate_judge import (
+    Action,
+    Judgement,
+    MemberVerdict,
+    Refutation,
+    Shape,
+    ShortlistCase,
+)
 from devops_cli.roadmap.decision_registry import REGISTRY
 from devops_cli.roadmap.decision_step import Band
 from devops_cli.roadmap.stores.store import (
@@ -24,6 +33,7 @@ from devops_cli.roadmap.stores.store import (
     GitHubState,
     IssueRecord,
     Item,
+    ItemField,
     Verdict,
 )
 from devops_cli.telemetry.instruments import (
@@ -34,6 +44,7 @@ from devops_cli.telemetry.instruments import (
     BRAIN_UNDURABLE_ENTRIES,
 )
 from tests.support.fakes.jev import JevFake
+from tests.support.fakes.model import deterministic_embedding
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.fakes.valkey import valkey_client_on
@@ -93,6 +104,59 @@ def _item(
         created_at=NOW - timedelta(days=2),
         updated_at=checked_at,
     )
+
+
+class _Judge:
+    """A scripted judge: it records each case and keeps the group of the shortlist."""
+
+    def __init__(self) -> None:
+        self.cases: list[ShortlistCase] = []
+
+    def judge(self, case: ShortlistCase) -> Judgement:
+        self.cases.append(case)
+        return Judgement(
+            anchor=case.anchor.number,
+            shape=Shape.MERGE,
+            theme="parser rows",
+            root_cause="the parser drops a row",
+            consistency_gained="one issue for one fault",
+            risks=(),
+            confidence=0.8,
+            verdict=Refutation.KEPT,
+            reasons=("same fault",),
+            members=tuple(
+                MemberVerdict(number=m.number, action=Action.MERGE, reason="same fault")
+                for m in case.members
+            ),
+        )
+
+
+class _Source:
+    """The files of a commit: no file, so each cited path reads as missing."""
+
+    sha: str | None = None
+
+    def read(self, path: str) -> str | None:
+        return None
+
+
+def _edges(judge: _Judge) -> Edges:
+    def embed(texts: Any) -> list[list[float]]:
+        return [deterministic_embedding(text, dimension=8) for text in texts]
+
+    return Edges(judge=judge, embed=embed, source=_Source())
+
+
+def _twelve_pairs(store: InMemoryRoadmapStore) -> None:
+    """12 shortlists: 24 open items in pairs whose two bodies are the same."""
+    for index in range(12):
+        body = f"The module src/m{index}.py drops a row in `parse_row_{index}`."
+        for _ in range(2):
+            store.seed_issue(
+                "Parser drops a row",
+                body=body,
+                fields={ItemField.PRIORITY: "P2-Medium", ItemField.STATUS: "Ready"},
+            )
 
 
 def test_daily_runs_tasks_in_order_and_never_calls_due_jobs(
@@ -158,25 +222,22 @@ def test_hard_daily_usd_ceiling_refused_above_default_and_stops_at_ceiling(
     with pytest.raises(Exception, match="daily_cap_usd"):
         Settings(roadmap={"brain": {"daily_cap_usd": 0.15}})
 
-    judge_calls = 0
-
-    def fake_judge(_shortlist: Any) -> Any:
-        nonlocal judge_calls
-        judge_calls += 1
-        return {"group": True}
+    store = InMemoryRoadmapStore()
+    _twelve_pairs(store)
+    judge = _Judge()
 
     result = brain_upkeep.run_consolidate(
         REPO,
         mode="on",
-        shortlists=[{"id": "s1", "members": [1, 2]}],
+        store=store,
+        edges=_edges(judge),
         spent_usd=0.10,
         call_cost_usd=0.01,
-        judge_fn=fake_judge,
     )
 
-    assert judge_calls == 0
+    assert judge.cases == []
     assert result.result == "partial"
-    assert result.remaining_shortlists == 1
+    assert result.remaining_shortlists == 12
 
 
 def test_repair_rebuilds_index_and_member_lists_with_zero_github_requests(
@@ -500,15 +561,12 @@ def test_consolidate_rules_bounds_judge_and_no_due_marks() -> None:
         {"key": "i1", "members": [1, 2, 3]},
         {"key": "i2", "members": [2, 3, 4]},  # intersection={2,3} union={1,2,3,4} -> 0.5
     ]
-    shortlists = [{"id": f"s-{i}", "judged": i < 3, "members": [i, i + 1]} for i in range(15)]
     pairs = [{"a": f"e{i}", "b": f"f{i}", "title_a": "x", "title_b": "y"} for i in range(250)]
 
-    judged_ids: list[str] = []
+    store = InMemoryRoadmapStore()
+    _twelve_pairs(store)
+    judge = _Judge()
     jev_calls = 0
-
-    def judge_fn(sl: Any) -> dict[str, Any]:
-        judged_ids.append(sl["id"])
-        return {"group": True}
 
     def merge_ask(_pair: Any) -> Band:
         nonlocal jev_calls
@@ -519,12 +577,12 @@ def test_consolidate_rules_bounds_judge_and_no_due_marks() -> None:
         REPO,
         mode="on",
         tier=tier,
+        store=store,
+        edges=_edges(judge),
         tools=tools,
         refs=refs,
         insights=insights,
-        shortlists=shortlists,
         ambiguous_pairs=pairs,
-        judge_fn=judge_fn,
         merge_ask_fn=merge_ask,
         call_cost_usd=0.001,
     )
@@ -532,8 +590,7 @@ def test_consolidate_rules_bounds_judge_and_no_due_marks() -> None:
     assert result.merged_tools == 1
     assert result.merged_refs == 1
     assert result.merged_insights == 1
-    assert len(judged_ids) == 10
-    assert all(not s["judged"] for s in shortlists if s["id"] in judged_ids)
+    assert len(judge.cases) == 10
     assert jev_calls == 20
     assert result.changed_entries <= 200
     assert not fake.exists(REPO_REF.valkey_key("brain-consolidate"))
@@ -681,6 +738,8 @@ def test_crash_recovery_sigterm_exit_0_valkey_refused_exit_75_audit_and_metrics(
         REPO,
         mode="on",
         tier=tier,
+        store=InMemoryRoadmapStore(),
+        edges=_edges(_Judge()),
         tools=[
             {"key": "t1", "tool_id": TOOL_A_ID, "name": "Tool A"},
             {"key": "t2", "tool_id": TOOL_A_ID, "name": "Tool A"},
@@ -777,10 +836,18 @@ def test_consolidate_and_evaluate_modes_and_bounds() -> None:
 
     server = FakeServer()
     tier = ValkeyCacheTier(valkey_client_on(server))
+    store = InMemoryRoadmapStore()
+    edges = _edges(_Judge())
 
     assert brain_upkeep.run_repair(REPO, mode="off", tier=tier, now=NOW).result == "off"
-    assert brain_upkeep.run_consolidate(REPO, mode="plan", tier=tier, now=NOW).result == "ok"
-    assert brain_upkeep.run_consolidate(REPO, mode="off", tier=tier, now=NOW).result == "off"
+    plan_res = brain_upkeep.run_consolidate(
+        REPO, mode="plan", tier=tier, store=store, edges=edges, now=NOW
+    )
+    assert plan_res.result == "ok"
+    off_res = brain_upkeep.run_consolidate(
+        REPO, mode="off", tier=tier, store=store, edges=edges, now=NOW
+    )
+    assert off_res.result == "off"
     assert brain_upkeep.run_evaluate(REPO, mode="plan", tier=tier, now=NOW).result == "ok"
     assert brain_upkeep.run_evaluate(REPO, mode="off", tier=tier, now=NOW).result == "off"
 
@@ -788,6 +855,8 @@ def test_consolidate_and_evaluate_modes_and_bounds() -> None:
         REPO,
         mode="on",
         tier=tier,
+        store=store,
+        edges=edges,
         ambiguous_pairs=[{"a": 1, "b": 2}, {"a": 3, "b": 4}],
         merge_ask_fn=lambda _p: "merge",
         spent_usd=0.049,
@@ -829,7 +898,25 @@ def test_consolidate_and_evaluate_modes_and_bounds() -> None:
         def ping(self) -> None:
             raise ValkeyConnectionError("down")
 
-    assert (
-        brain_upkeep.run_consolidate(REPO, mode="on", tier=_Down()).exit_code == CONST_EXIT_TEMPFAIL
-    )
+    down_res = brain_upkeep.run_consolidate(REPO, mode="on", tier=_Down(), store=store, edges=edges)
+    assert down_res.exit_code == CONST_EXIT_TEMPFAIL
     assert brain_upkeep.run_evaluate(REPO, mode="on", tier=_Down()).exit_code == CONST_EXIT_TEMPFAIL
+
+
+def test_a_run_in_mode_on_needs_the_store_and_the_edges() -> None:
+    """A consolidate step in mode `on` with no store or no edges is refused before any work (#6596)."""
+    from devops_cli.exceptions.validation import ValidationError
+    from devops_cli.roadmap import brain_upkeep
+    from devops_cli.valkey.cache import ValkeyCacheTier
+
+    server = FakeServer()
+    tier = ValkeyCacheTier(valkey_client_on(server))
+    judge = _Judge()
+
+    with pytest.raises(ValidationError, match="needs the roadmap store"):
+        brain_upkeep.run_consolidate(REPO, mode="on", tier=tier, store=None, edges=_edges(judge))
+    with pytest.raises(ValidationError, match="needs the roadmap store"):
+        brain_upkeep.run_consolidate(
+            REPO, mode="on", tier=tier, store=InMemoryRoadmapStore(), edges=None
+        )
+    assert judge.cases == []

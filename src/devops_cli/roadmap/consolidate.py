@@ -40,10 +40,12 @@ from typing import Any, Final, Protocol
 
 import httpx2
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from valkey.exceptions import ValkeyError
 
 from devops_cli.ai.client.models import StructuredOutputValidationError
 from devops_cli.config.constants import (
     CONST_GH_ISSUE_STATE_REASON_REOPENED,
+    CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS,
     CONST_ROADMAP_CONSOLIDATE_DIR,
     CONST_ROADMAP_CONSOLIDATE_MARGIN_SECONDS,
     CONST_ROADMAP_CONSOLIDATE_RUN_BUDGET_SECONDS,
@@ -51,11 +53,13 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_STATUS_IN_REVIEW,
 )
 from devops_cli.config.defaults import (
+    DEFAULT_ROADMAP_CONSOLIDATE_CALL_COST_USD,
     DEFAULT_ROADMAP_CONSOLIDATE_JUDGED,
     DEFAULT_ROADMAP_CONSOLIDATE_TEXT_CHARS,
 )
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions.validation import ValidationError as InvalidInputError
+from devops_cli.github.repo_ref import RepoRef
 from devops_cli.lang import MESSAGES
 from devops_cli.output.file_writer import write_json_file
 from devops_cli.roadmap.body_hash import text_of_a_person
@@ -278,6 +282,8 @@ class Plan(BaseModel):
     left_out: tuple[LeftOut, ...] = ()
     judged: tuple[Judged, ...] = ()
     unjudged: int = 0
+    spent_usd: float = 0.0
+    spend_exceeded: bool = False
     budget_exceeded: bool = False
     dry_run: bool = Field(default=False, exclude=True)
     requests: tuple[PlannedRequest, ...] = Field(default=(), exclude=True)
@@ -346,6 +352,68 @@ def _progress(directory: Path, day: date, repo: str) -> tuple[Judged, ...]:
 
 def _write(path: Path, model: BaseModel) -> None:
     write_json_file(path, model.model_dump(mode="json"), atomic=True)
+
+
+# ── The judgements of `valkey-roadmap` ──
+
+
+def judged_key(repo_ref: RepoRef, digest: str) -> str:
+    """The `valkey-roadmap` key of the judgement of the case `digest`."""
+    return repo_ref.valkey_key("brain-judged", digest)
+
+
+def held_judged(tier: Any, repo_ref: RepoRef, digest: str) -> Judged | None:
+    """The judgement of the case `digest` that `tier` holds, or None.
+
+    No tier, a miss, a value of another shape and a store that does not answer all give None, so
+    the case is judged as before (ADR 0023, section 2).
+    """
+    read = getattr(tier, "get", None)
+    if not callable(read):
+        return None
+    try:
+        raw = read(judged_key(repo_ref, digest))
+    except ValkeyError as exc:
+        logger.warning("The judgement of %s is not read, so the case is judged: %s", digest, exc)
+        return None
+    if raw is None:
+        return None
+    try:
+        return Judged.model_validate_json(raw)
+    except ValidationError as exc:
+        logger.warning("The judgement of %s has another shape: %s", digest, exc)
+        return None
+
+
+def keep_judged(tier: Any, repo_ref: RepoRef, judged: Judged) -> bool:
+    """Keep `judged` under the digest of its case for `CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS`.
+
+    ADR 0047 rule 5 gives each key of `valkey-roadmap` a TTL. The 45 days cover the 10-day window
+    of #4624 with margin, and a changed case is a new digest.
+    """
+    write = getattr(tier, "set", None)
+    if not callable(write):
+        return False
+    try:
+        return bool(
+            write(
+                judged_key(repo_ref, judged.digest),
+                judged.model_dump_json(),
+                ex=CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS,
+            )
+        )
+    except ValkeyError as exc:
+        logger.warning("The judgement of %s can't be kept: %s", judged.digest, exc)
+        return False
+
+
+def edges_for(target: str, ref: str | None = None) -> Edges:
+    """The edges of a run over the checkout in the current folder: the gateway judge, the gateway
+    embedder and the files of `ref` of `target`."""
+    from devops_cli.roadmap.consolidate_judge import build_consolidate_models
+
+    judge, embedder = build_consolidate_models()
+    return Edges(judge=judge, embed=embedder.embed, source=GitSource(Path.cwd(), target, ref))
 
 
 # ── The board ──
@@ -548,6 +616,7 @@ class _ConsolidateContext:
     store: RoadmapStore
     edges: Edges
     repo: str
+    repo_ref: RepoRef
     directory: Path
     today: date
     board: _Board
@@ -559,12 +628,17 @@ class _ConsolidateContext:
     cap: int
     deadline: float
     clock: Callable[[], float]
+    tier: Any = None
+    cap_usd: float | None = None
+    call_cost_usd: float = DEFAULT_ROADMAP_CONSOLIDATE_CALL_COST_USD
 
 
 @dataclass
 class _ConsolidateState:
     calls: int = 0
     unjudged: int = 0
+    spent_usd: float = 0.0
+    spend_exceeded: bool = False
     budget_exceeded: bool = False
     used: dict[str, Judged] = field(default_factory=dict)
     groups: list[Group] = field(default_factory=list)
@@ -643,6 +717,10 @@ def _obtain_judged(
     found = ctx.remembered.get(case.digest)
     if found is not None:
         return found
+    held = held_judged(ctx.tier, ctx.repo_ref, case.digest)
+    if held is not None:
+        ctx.remembered[case.digest] = held
+        return held
     if ctx.clock() >= ctx.deadline:
         state.budget_exceeded = True
         state.unjudged += 1
@@ -650,7 +728,12 @@ def _obtain_judged(
     if state.calls >= ctx.cap:
         state.unjudged += 1
         return None
+    if ctx.cap_usd is not None and state.spent_usd + ctx.call_cost_usd > ctx.cap_usd:
+        state.spend_exceeded = True
+        state.unjudged += 1
+        return None
     state.calls += 1
+    state.spent_usd += ctx.call_cost_usd
     found, failure, budget_exhausted = _judge_shortlist(
         ctx.edges, case, shortlist.anchor, ctx.deadline, ctx.clock
     )
@@ -663,6 +746,7 @@ def _obtain_judged(
         state.unjudged += 1
         return None
     ctx.remembered[case.digest] = found
+    keep_judged(ctx.tier, ctx.repo_ref, found)
     _write(
         _progress_path(ctx.directory, ctx.today),
         _Progress(repo=ctx.repo, judged=tuple(ctx.remembered.values())),
@@ -736,6 +820,9 @@ def run_consolidate(
     limit: int | None = None,
     budget: float | None = None,
     clock: Callable[[], float] | None = None,
+    tier: Any = None,
+    cap_usd: float | None = None,
+    call_cost_usd: float = DEFAULT_ROADMAP_CONSOLIDATE_CALL_COST_USD,
 ) -> Plan:
     """Judge the shortlists of the open items and write the plan. It writes no GitHub change.
 
@@ -744,6 +831,11 @@ def run_consolidate(
     judgements when it ends, counts remaining shortlists unjudged and writes the plan (#4856). The
     progress file holds each judgement as soon as it is made; the plan file is written when the run
     ends. A judge that raises `ModelGatewayUnreachableError` ends the run with no plan.
+
+    `tier` is `valkey-roadmap`: the judgement of each case is read there before a model call and
+    kept there with a TTL, so a pod that lost its files judges no case twice (#6596). A run with no
+    tier keeps the behaviour of the local files only. `cap_usd` stops the judge before the next call
+    would pass the ceiling of the run.
     """
     actual_clock = clock or time.monotonic
     actual_budget = budget if budget is not None else CONST_ROADMAP_CONSOLIDATE_RUN_BUDGET_SECONDS
@@ -767,6 +859,7 @@ def run_consolidate(
         store=store,
         edges=edges,
         repo=repo,
+        repo_ref=RepoRef(repo),
         directory=directory,
         today=today,
         board=board,
@@ -778,6 +871,9 @@ def run_consolidate(
         cap=cap,
         deadline=actual_clock() + actual_budget,
         clock=actual_clock,
+        tier=tier,
+        cap_usd=cap_usd,
+        call_cost_usd=call_cost_usd,
     )
     state = _ConsolidateState()
 
@@ -794,6 +890,8 @@ def run_consolidate(
         left_out=tuple(state.left_out),
         judged=tuple(state.used.values()),
         unjudged=state.unjudged,
+        spent_usd=state.spent_usd,
+        spend_exceeded=state.spend_exceeded,
         budget_exceeded=state.budget_exceeded,
     )
     _write(plan_path(directory, today), plan)
@@ -931,7 +1029,11 @@ __all__ = [
     "check_consolidate_timeout_chain",
     "decline_group",
     "dry_run_consolidate",
+    "edges_for",
     "group_id",
+    "held_judged",
+    "judged_key",
+    "keep_judged",
     "last_plan",
     "plan_path",
     "read_plan",

@@ -206,9 +206,14 @@ def write_run_record(
     result: str,
     mode: str,
     cursor: str = "",
+    unjudged: int | None = None,
     now: datetime | None = None,
 ) -> None:
-    """Write the terminal run record and cursor last in one WATCH/MULTI/EXEC transaction."""
+    """Write the terminal run record and cursor last in one WATCH/MULTI/EXEC transaction.
+
+    `unjudged` is the count of shortlists that the run left with no judge result (#6596). A task
+    that judges nothing writes no such field.
+    """
     if tier is None or not hasattr(tier, "watch_and_write"):
         return
     at = (now or datetime.now(UTC)).isoformat()
@@ -221,6 +226,8 @@ def write_run_record(
         "cursor": cursor,
         "updated_at": at,
     }
+    if unjudged is not None:
+        fields["unjudged"] = str(unjudged)
     watched_write_hash(
         tier,
         run_key,
