@@ -4,7 +4,7 @@
 
 Kind: behavior.
 
-- [ ] 1.1 Add the failing test `test_a_thread_of_an_earlier_test_charges_no_later_test` to
+- [x] 1.1 Add the failing test `test_a_thread_of_an_earlier_test_charges_no_later_test` to
   `tests/invariants/test_hermetic_floor.py`. It runs a `pytester` session through `_run_with_floor`
   in which `test_a_starts_a_thread_that_outlives_it` starts a daemon thread named `leaky-sleeper`
   that waits on a `threading.Event` and then calls `time.sleep(0.3)`, and
@@ -14,7 +14,7 @@ Kind: behavior.
   floor cases of the file do. It fails on the base, where `test_b_sleeps_nothing` errors with
   `real sleep of 0.30 s exceeded 0.25 s budget`.
   Verification: `$ uv run pytest -n 4 tests/invariants/test_hermetic_floor.py -k thread_of_an_earlier_test`
-- [ ] 1.2 Replace the process-wide total of `tests/support/sleep_budget.py` with the owner ledger:
+- [x] 1.2 Replace the process-wide total of `tests/support/sleep_budget.py` with the owner ledger:
   `begin_test(nodeid)` pushes a window, records the calling thread as owned by the test, keeps
   the owner it replaced and drops an earlier late charge of the nodeid, `end_test(active)` pops the
   window and restores that owner, `own_thread` and `disown_thread` record and remove the owner of a
@@ -34,12 +34,12 @@ Kind: behavior.
 
 Kind: behavior.
 
-- [ ] 2.1 Extend `test_a_thread_of_an_earlier_test_charges_no_later_test` to assert the report of
+- [x] 2.1 Extend `test_a_thread_of_an_earlier_test_charges_no_later_test` to assert the report of
   the late charge: `result.assert_outcomes(passed=2, errors=1)`, and one line of the run holds the
   nodeid `test_inner.py::test_a_starts_a_thread_that_outlives_it` and the name `leaky-sleeper`. It
   fails on the state of group 1, where the session reports no error.
   Verification: `$ uv run pytest -n 4 tests/invariants/test_hermetic_floor.py -k thread_of_an_earlier_test`
-- [ ] 2.2 Make `refuse_real_sleeps_session` in `tests/conftest.py` take `request`, call
+- [x] 2.2 Make `refuse_real_sleeps_session` in `tests/conftest.py` take `request`, call
   `take_late_charges({item.nodeid for item in request.session.items})` after its `yield`, and call
   `pytest.fail` with `pytrace=False` for each owner nodeid whose charge passes
   `REAL_SLEEP_BUDGET_SECONDS`. The message holds the seconds, the name of the thread, the nodeid of
@@ -50,7 +50,7 @@ Kind: behavior.
 
 Kind: other.
 
-- [ ] 3.1 Add three cases to `tests/invariants/test_hermetic_floor.py`.
+- [x] 3.1 Add three cases to `tests/invariants/test_hermetic_floor.py`.
   `test_a_thread_of_the_test_that_sleeps_past_the_budget_fails_that_test` runs a `pytester` session
   whose single test starts a thread named `own-sleeper` that sleeps 0.3 s and joins it with
   `THREAD_HANDOFF_BOUND_SECONDS`, and asserts `result.assert_outcomes(passed=1, errors=1)` with
@@ -73,22 +73,43 @@ Kind: other.
   thread and the poll exemption, and pass with no change.
   Verification: `$ uv run pytest -n 4 tests/invariants/test_hermetic_floor.py -k "sleep or thread"`
 
+## 3b. Give a new thread the owner of the thread that starts it
+
+Kind: behavior.
+
+- [x] 3b.1 Add the failing test `test_a_thread_started_by_a_leaked_thread_charges_its_owner_test` to
+  `tests/invariants/test_hermetic_floor.py`. In a `pytester` session through `_run_with_floor`,
+  `test_a_starts_a_thread_that_starts_a_thread` starts a daemon thread named `leaky-parent` that
+  waits on an Event and then starts a daemon thread named `grandchild` that sleeps 0.3 s, and
+  `test_b_sleeps_nothing` sets the Event, waits with `wait_until` and asserts
+  `charged_seconds() == 0.0`. The run gives `passed=2, errors=1`, and one line names the first test
+  and `grandchild`. It fails on the base, where the child belongs to the test that runs at start
+  time.
+  Verification: `$ uv run pytest -n 4 tests/invariants/test_hermetic_floor.py -k leaked_thread`
+- [x] 3b.2 Add `owner_of_current_thread()` to `tests/support/sleep_budget.py` in place of
+  `running_test()`, and make the `threading.Thread.start` wrapper of `tests/conftest.py` record the
+  owner of the thread that calls `start`. The main thread of a test is owned through `begin_test`,
+  and a thread with no owner starts threads that own nothing.
+  Verification: `$ uv run pytest -n 4 tests/invariants/test_hermetic_floor.py tests/support`
+
 ## 4. Run the full suite
 
 Kind: other.
 
-- [ ] 4.1 Run `make test` on the branch. When the session end reports a late charge, stop that
+- [x] 4.1 Run `make test` on the branch. When the session end reports a late charge, stop that
   thread at its source in the same pull request and give its behaviour a case in the test file that
   owns it; the message names the owner test and the thread. When a test that runs an inner
   `pytester` session needs another outcome, correct its assertion. Keep the
   `@pytest.mark.real_sleep` markers of the tests that sleep for real.
-  Verification: `$ make test`
+  Verification: the CI shards 1 to 6 of `Tests & Coverage` on head 4736cdb41 run the full suite and
+  passed (run 48173051282, workflow `CI Quality Gate`). No local `make test` ran; only scoped
+  tests ran locally.
 
 ## 5. State the rule of the floor in the document
 
 Kind: other.
 
-- [ ] 5.1 Rewrite the real-sleep paragraph of `docs/TESTING.md` (the bullet of "Waiting for another
+- [x] 5.1 Rewrite the real-sleep paragraph of `docs/TESTING.md` (the bullet of "Waiting for another
   thread"): the floor charges a sleep to the test that started the thread that made it, records the
   owner at `threading.Thread.start`, charges no test for a thread that no test started, fails a test
   at its teardown past `REAL_SLEEP_BUDGET_SECONDS`, and fails the session at its end for a charge

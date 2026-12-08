@@ -16,17 +16,19 @@ so the charge came from the thread of another test (#9079).
 
 - `tests/support/sleep_budget.py` keeps the charge of each test apart, and charges a sleep to the
   test that started the thread that made it. `begin_test` and `end_test` open and close the window
-  of one test, `own_thread` records the running test as the owner of a new thread, `charged_seconds`
+  of one test, `own_thread` records the owner of a new thread, and `owner_of_current_thread` names the owner of the thread that calls `start`, `charged_seconds`
   returns the charge of the running test alone, and `take_late_charges` removes and returns the
   charge that arrived after its owner test ended, by nodeid.
 - `tests/conftest.py` wraps `threading.Thread.start` once per process to record the owner of each
   new thread, starts and closes the window of each test in `refuse_real_sleeps`, and makes
   `refuse_real_sleeps_session` fail at the end of the session for a late charge over the budget.
-- `tests/invariants/test_hermetic_floor.py` runs four new `pytester` sessions: a thread of a first
-  test that sleeps while a second test runs fails neither test and is reported at the session end, a
+- `tests/invariants/test_hermetic_floor.py` runs six new `pytester` sessions in five cases: a thread of a
+  first test that sleeps while a second test runs fails neither test and is reported at the session end, a
   thread of the test itself that sleeps over the budget fails that test at its teardown, a thread
+  that a leaked thread starts is charged to the test that started the leaked thread, a thread
   that no test started charges no test and fails nothing, and a late charge within the budget fails
-  nothing, also after an earlier session with the same nodeids had a late charge over the budget.
+  nothing, also after an earlier session with the same nodeids had a late charge over the budget
+  (this case runs two sessions).
 - `docs/TESTING.md` states the rule of the charge, the late report and the un-owned thread.
 - The change fits one pull request.
 
@@ -46,6 +48,8 @@ None.
 - A test is charged only for the sleeps of its own thread and of the threads it started, so a
   thread of another test can no longer fail it. A test whose own thread sleeps past
   `REAL_SLEEP_BUDGET_SECONDS` fails at its teardown, as it does today.
+- A thread gets the owner of the thread that starts it, so a thread that a leaked thread starts is
+  charged to the test of the leaked thread, and not to the test that runs at that time.
 - A thread that a test started and did not stop is charged to that test, and the session fails at
   its end when the charge passes the budget, with the nodeid of the owner test and the name of the
   thread in the message. A thread that no test started charges nothing and is reported for nothing.

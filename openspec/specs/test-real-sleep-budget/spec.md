@@ -1,10 +1,12 @@
+# test-real-sleep-budget Specification
+
 ## Purpose
 
 How the real-sleep floor of the test harness (`tests/support/sleep_budget.py`, `tests/conftest.py`)
 charges a real `time.sleep` and a `clock.sleep_async` to the test that started the thread that made
 it, so a thread that a test leaks fails that test and not the test that happens to run later.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: A sleep is charged to the test that started the thread
 
@@ -19,6 +21,10 @@ the charge of every other test.
 #### Scenario: A thread of the test itself sleeps
 - **WHEN** a `pytester` session with the floor runs a test that starts a thread which sleeps 0.3 s while the test runs
 - **THEN** the charge of that test is 0.3 s
+
+#### Scenario: A thread that a leaked thread starts
+- **WHEN** a `pytester` session with the floor runs a test that starts a thread, and that thread starts a child thread which sleeps 0.3 s while the next test runs
+- **THEN** the child thread keeps the owner of the thread that started it, so the sleep charges the first test, and `charged_seconds()` of the next test is 0.0
 
 ### Requirement: A test whose own thread sleeps past the budget fails
 

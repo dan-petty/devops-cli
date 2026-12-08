@@ -1265,6 +1265,177 @@ def test_the_floor_refuses_real_sleep_async_exceeding_budget(
     assert "exceeded 0.25 s budget" in failed_lines[0]
 
 
+_THREAD_OWNER_SOURCE = """
+import threading
+import time
+
+from tests.support.sleep_budget import charged_seconds
+from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until
+
+HANDOFF = threading.Event()
+SLEPT = threading.Event()
+
+
+def sleeper():
+    HANDOFF.wait(THREAD_HANDOFF_BOUND_SECONDS)
+    time.sleep({sleep_seconds})
+    SLEPT.set()
+
+
+def test_a_starts_a_thread_that_outlives_it():
+    threading.Thread(target=sleeper, name="leaky-sleeper", daemon=True).start()
+
+
+def test_b_sleeps_nothing():
+    HANDOFF.set()
+    assert wait_until(SLEPT.is_set)
+    assert charged_seconds() == 0.0
+"""
+
+
+@pytest.mark.real_sleep
+def test_a_thread_of_an_earlier_test_charges_no_later_test(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A thread that a first test starts and leaves running sleeps while a second test runs. The
+    sleep charges the first test, not the second one, which reads no charge of its own, and the
+    session reports at its end the charge that arrived after the first test ended (#9079)."""
+    result = _run_with_floor(pytester, monkeypatch, _THREAD_OWNER_SOURCE.format(sleep_seconds=0.3))
+    result.assert_outcomes(passed=2, errors=1)
+    output = result.stdout.str()
+    assert "real sleep of" not in output
+    assert any(
+        "test_inner.py::test_a_starts_a_thread_that_outlives_it" in line and "leaky-sleeper" in line
+        for line in result.stdout.lines
+    )
+
+
+@pytest.mark.real_sleep
+def test_a_thread_started_by_a_leaked_thread_charges_its_owner_test(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A leaked thread of a first test starts a child thread while a second test runs. The child
+    keeps the owner of the thread that started it, so its sleep charges the first test and not the
+    second one (#9079)."""
+    result = _run_with_floor(
+        pytester,
+        monkeypatch,
+        """
+        import threading
+        import time
+
+        from tests.support.sleep_budget import charged_seconds
+        from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until
+
+        HANDOFF = threading.Event()
+        SLEPT = threading.Event()
+
+
+        def grandchild():
+            time.sleep(0.3)
+            SLEPT.set()
+
+
+        def leaky_parent():
+            HANDOFF.wait(THREAD_HANDOFF_BOUND_SECONDS)
+            threading.Thread(target=grandchild, name="grandchild", daemon=True).start()
+
+
+        def test_a_starts_a_thread_that_starts_a_thread():
+            threading.Thread(target=leaky_parent, name="leaky-parent", daemon=True).start()
+
+
+        def test_b_sleeps_nothing():
+            HANDOFF.set()
+            assert wait_until(SLEPT.is_set)
+            assert charged_seconds() == 0.0
+        """,
+    )
+    result.assert_outcomes(passed=2, errors=1)
+    assert "real sleep of" not in result.stdout.str()
+    assert any(
+        "test_inner.py::test_a_starts_a_thread_that_starts_a_thread" in line
+        and "grandchild" in line
+        for line in result.stdout.lines
+    )
+
+
+@pytest.mark.real_sleep
+def test_a_thread_of_the_test_that_sleeps_past_the_budget_fails_that_test(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A thread that the test starts itself charges the test, and the floor fails the test at its
+    teardown when the sleep passes the budget (#9079)."""
+    result = _run_with_floor(
+        pytester,
+        monkeypatch,
+        """
+        import threading
+        import time
+
+        from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS
+
+        def test_starts_a_thread_that_sleeps_past_the_budget():
+            thread = threading.Thread(target=time.sleep, args=(0.3,), name="own-sleeper")
+            thread.start()
+            thread.join(THREAD_HANDOFF_BOUND_SECONDS)
+            assert not thread.is_alive()
+        """,
+    )
+    result.assert_outcomes(passed=1, errors=1)
+    failed_lines = [line for line in result.stdout.lines if "real sleep of" in line]
+    assert len(failed_lines) >= 1
+    assert "real sleep of 0.30 s exceeded 0.25 s budget" in failed_lines[0]
+
+
+@pytest.mark.real_sleep
+def test_a_sleep_of_a_thread_with_no_owner_charges_no_test(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A thread that `threading.Thread.start` did not start, such as one of
+    `_thread.start_new_thread`, belongs to no test, so its sleep charges no test and fails nothing
+    (#9079)."""
+    result = _run_with_floor(
+        pytester,
+        monkeypatch,
+        """
+        import _thread
+        import threading
+        import time
+
+        from tests.support.sleep_budget import charged_seconds
+        from tests.support.waits import wait_until
+
+        SLEPT = threading.Event()
+
+
+        def sleeper():
+            time.sleep(0.3)
+            SLEPT.set()
+
+
+        def test_starts_a_thread_that_no_test_owns():
+            _thread.start_new_thread(sleeper, ())
+            assert wait_until(SLEPT.is_set)
+            assert charged_seconds() == 0.0
+        """,
+    )
+    result.assert_outcomes(passed=1)
+
+
+@pytest.mark.real_sleep
+def test_a_late_charge_within_the_budget_fails_nothing(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A late charge of 0.3 s fails the session at its end, and one of 0.01 s fails nothing. The
+    two runs hold the same nodeids, so the second run proves that a late charge of an earlier
+    session in the same process adds nothing to a later one (#9079)."""
+    over = _run_with_floor(pytester, monkeypatch, _THREAD_OWNER_SOURCE.format(sleep_seconds=0.3))
+    over.assert_outcomes(passed=2, errors=1)
+    within = _run_with_floor(pytester, monkeypatch, _THREAD_OWNER_SOURCE.format(sleep_seconds=0.01))
+    within.assert_outcomes(passed=2)
+
+
 def test_a_wait_until_poll_past_the_budget_is_charged_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
