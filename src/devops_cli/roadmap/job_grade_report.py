@@ -996,12 +996,16 @@ def plan_grade_queries(
     *,
     by_model: bool = False,
     by_effort: bool = False,
+    window_range: str | None = None,
 ) -> tuple[GradeQuery, ...]:
     """The queries of the report of `window`: each measure in `window`, the trend counts, and
     per-model or per-effort queries when enabled (#5165, #5176, #6008, #7269)."""
-    queries: list[GradeQuery] = [_query(kind, window, repo) for kind in GradeQueryKind]
+    duration = window_range or window.value
+    queries: list[GradeQuery] = [
+        GradeQuery(kind, window, _query_expr(kind, duration, repo)) for kind in GradeQueryKind
+    ]
     queries += [
-        GradeQuery(kind, window, _engine_query_expr(kind, window.value, repo))
+        GradeQuery(kind, window, _engine_query_expr(kind, duration, repo))
         for kind in EngineQueryKind
     ]
     queries += [
@@ -1009,12 +1013,12 @@ def plan_grade_queries(
     ]
     if by_model:
         queries += [
-            GradeQuery(kind, window, _model_query_expr(kind, window.value, repo))
+            GradeQuery(kind, window, _model_query_expr(kind, duration, repo))
             for kind in ModelQueryKind
         ]
     if by_effort:
         queries.append(
-            GradeQuery(EffortQueryKind.COUNTS, window, _effort_query_expr(window.value, repo))
+            GradeQuery(EffortQueryKind.COUNTS, window, _effort_query_expr(duration, repo))
         )
     return tuple(queries)
 

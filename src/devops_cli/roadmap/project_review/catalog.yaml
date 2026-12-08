@@ -34,11 +34,12 @@ sections:
   - {id: alerts, title: Alerts and Argo CD}
   - {id: kubernetes, title: Kubernetes}
   - {id: agentic_jobs, title: Agentic jobs}
+  - {id: self_improvement, title: Workflow grades and improvements}
   - {id: dependencies, title: Dependency updates}
   - {id: spend, title: Spend}
 readers:
   prometheus: {retention: 30d, requires: ["setting:prometheus.url"]}
-  loki: {retention: 30d, requires: ["setting:loki.url"]}
+  loki: {retention: 30d, requires: ["setting:loki.url"], since: "2026-11-12T12:58:03Z"}
   github_runs: {retention: 90d}
   openspec: {requires: ["path:openspec/specs"]}
 facts:

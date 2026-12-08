@@ -8,7 +8,7 @@ shared reads and each fact of the catalog, with a placeholder for each value tha
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final
 
@@ -50,6 +50,10 @@ from devops_cli.roadmap.project_review.readiness import (
     planned_readiness,
     readiness_targets,
 )
+from devops_cli.roadmap.project_review.self_improvement import (
+    evaluate_self_improvement,
+    planned_self_improvement,
+)
 from devops_cli.roadmap.project_review.sre import evaluate_sre
 from devops_cli.roadmap.project_review.window import (
     PeriodRequest,
@@ -89,7 +93,8 @@ def run_review(
         settings=settings,
         now=moment,
     )
-    result = read_catalog(catalog or load_catalog(), context)
+    active_catalog = catalog or load_catalog()
+    result = read_catalog(active_catalog, context)
     if not any(
         fact.id.startswith("openspec.") and fact.status is FactStatus.OK for fact in result.facts
     ):
@@ -127,6 +132,37 @@ def run_review(
         and (sre_eval.slos or sre_eval.stage_sli is not None or sre_eval.incident is not None)
         else None
     )
+    has_self_improvement = any(sec.id == "self_improvement" for sec in active_catalog.sections)
+    self_improvement = None
+    if has_self_improvement:
+        from devops_cli.roadmap.project_review.closing_commit import (
+            parse_closing_log,
+        )
+        from devops_cli.roadmap.project_review.git_read import closing_log_args, try_git
+        from devops_cli.roadmap.stores.listing_snapshot import (
+            FileSnapshotStore,
+            review_listing,
+            snapshot_root,
+        )
+
+        root = snapshot_root(settings.data.dir)
+        loaded_snapshot = review_listing(root).load(repo) or FileSnapshotStore(root).load(repo)
+        raw_closing = (
+            try_git(checkout, closing_log_args(since=window.start - timedelta(days=30)))
+            if loaded_snapshot is not None
+            else None
+        )
+        closing_commits = parse_closing_log(raw_closing, repo=repo) if raw_closing else []
+        self_improvement = evaluate_self_improvement(
+            checkout,
+            repo,
+            window,
+            settings,
+            snapshot=loaded_snapshot,
+            commits=closing_commits,
+            tags=tags,
+            now=moment,
+        )
     return ReviewData(
         repo=repo,
         window=window,
@@ -135,6 +171,7 @@ def run_review(
         collection=result.collection,
         readiness=readiness,
         sre=sre,
+        self_improvement=self_improvement,
     )
 
 
@@ -203,9 +240,15 @@ def planned_review(
         )
         for args, repeat in steps
     ]
-    reads = plan_catalog(catalog or load_catalog(), _plan_values(request, repo), checkout)
+    plan_values = _plan_values(request, repo)
+    reads = plan_catalog(catalog or load_catalog(), plan_values, checkout)
     readiness = planned_readiness(load_settings(), ref=ref)
-    return [*git, *reads, *readiness]
+    si_plan = planned_self_improvement(
+        plan_values["range"],
+        load_settings(),
+        plan_values["repo"],
+    )
+    return [*git, *reads, *readiness, *si_plan]
 
 
 def render_readiness(report: RepoReadiness) -> list[str]:

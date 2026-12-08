@@ -21,7 +21,12 @@ WIDE_WIDTH: Final[int] = 720
 DEFAULT_HEIGHT: Final[int] = 220
 HISTOGRAM_MIN_N: Final[int] = 201
 STRIP_MIN_N: Final[int] = 5
-WIDE_CHART_TYPES: Final[frozenset[str]] = frozenset({"time-series", "scatter", "burn-rate"})
+WIDE_CHART_TYPES: Final[frozenset[str]] = frozenset(
+    {"time-series", "scatter", "burn-rate", "dot_interval"}
+)
+NO_DOT_VERDICTS: Final[frozenset[str]] = frozenset(
+    {"too few", "removed", "check the measure", "expired", "measure changed"}
+)
 
 _ZERO_REQUIRED_MARKS: Final[frozenset[str]] = frozenset({"bar", "area"})
 _COMPOSITE_KEYS: Final[tuple[str, ...]] = ("layer", "hconcat", "vconcat", "concat")
@@ -136,6 +141,71 @@ def _build_mark_and_encoding(
     }
 
 
+def _dot_interval_values(rows: tuple[dict[str, Any], ...]) -> list[dict[str, Any]]:
+    """Keep only rows with a finite 95% confidence interval (`no dot` for pending/too few/removed/check)."""
+    plotted: list[dict[str, Any]] = []
+    for row in rows:
+        verdict = str(row.get("verdict", ""))
+        if verdict in NO_DOT_VERDICTS or verdict.startswith(("pending", "still seen")):
+            continue
+        val = row.get("value")
+        low = row.get("ci_low")
+        high = row.get("ci_high")
+        if (
+            isinstance(val, (int, float))
+            and not isinstance(val, bool)
+            and isinstance(low, (int, float))
+            and not isinstance(low, bool)
+            and isinstance(high, (int, float))
+            and not isinstance(high, bool)
+        ):
+            plotted.append(dict(row))
+    return plotted
+
+
+def _dot_interval_spec(
+    figure: ReviewFigure,
+    *,
+    width: int | None,
+    roles: Mapping[str, str] | None,
+) -> dict[str, Any] | None:
+    """Build layered Vega-Lite v6 `dot_interval` spec (rule 95% CI + filled point) (#5219)."""
+    values = _dot_interval_values(figure.rows)
+    if not values:
+        return None
+    unit = _axis_unit(figure.unit)
+    point_encoding: dict[str, Any] = {
+        "x": {"field": "value", "type": "quantitative", "title": f"Value ({unit})"},
+        "y": {"field": "label", "type": "nominal", "title": "Item"},
+    }
+    if roles:
+        domain = [
+            entity for entity, _role in sorted(roles.items(), key=lambda item: _role_rank(item[1]))
+        ]
+        point_encoding["color"] = {
+            "field": "entity",
+            "type": "nominal",
+            "scale": {"domain": domain},
+        }
+    rule_encoding: dict[str, Any] = {
+        "x": {"field": "ci_low", "type": "quantitative", "title": f"Value ({unit})"},
+        "x2": {"field": "ci_high"},
+        "y": {"field": "label", "type": "nominal", "title": "Item"},
+    }
+    return {
+        "$schema": VEGA_LITE_V6_SCHEMA,
+        "title": figure.title,
+        "width": _figure_width(figure, width),
+        "height": DEFAULT_HEIGHT,
+        "autosize": {"type": "fit", "contains": "padding"},
+        "data": {"values": values},
+        "layer": [
+            {"mark": {"type": "rule"}, "encoding": rule_encoding},
+            {"mark": {"type": "point", "filled": True, "size": 64}, "encoding": point_encoding},
+        ],
+    }
+
+
 def figure_spec(
     figure: ReviewFigure,
     *,
@@ -144,6 +214,8 @@ def figure_spec(
 ) -> dict[str, Any] | None:
     """Build the config-free Vega-Lite v6 spec for `figure`, or `None` for a table figure."""
     kind = figure_kind(figure.n)
+    if figure.chart_type == "dot_interval":
+        return _dot_interval_spec(figure, width=width, roles=roles)
     if kind is FigureKind.TABLE:
         return None
     mark, encoding = _build_mark_and_encoding(figure, kind)

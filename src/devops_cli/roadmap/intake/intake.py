@@ -295,6 +295,19 @@ class NewCandidate:
                 field="title",
             )
 
+    def refuse_invalid_signals(self) -> None:
+        """Raise `ValidationError` when any `devops-signal` line breaks the signal schema (#5219)."""
+        from devops_cli.roadmap.signal_link import scan_signal_links
+
+        scanned = scan_signal_links(self.body)
+        if not scanned.invalid:
+            return
+        first = scanned.invalid[0]
+        raise ValidationError(
+            f"Invalid devops-signal line on line {first.line} ({first.error}): {first.raw}",
+            field="signal",
+        )
+
 
 @dataclass(frozen=True)
 class Subject:
@@ -1611,6 +1624,7 @@ def plan_intake(
     active_timing = timing if timing is not None else IntakeTiming()
     if new is not None:
         new.refuse_secrets()
+        new.refuse_invalid_signals()
     at = now or datetime.now(UTC)
     with active_timing.phase("read", repo):
         raw_issues = store.issues()
@@ -1707,6 +1721,7 @@ def dry_run_intake(
     each = new is None and not issues
     if new is not None:
         new.refuse_secrets()
+        new.refuse_invalid_signals()
         subjects = [MESSAGES.roadmap.intake_new.format(title=new.title)]
     elif issues:
         subjects = [f"#{number}" for number in sorted(set(issues))]

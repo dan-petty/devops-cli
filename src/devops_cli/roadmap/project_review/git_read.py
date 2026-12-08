@@ -69,6 +69,25 @@ def tag_commit_args(tag: str) -> tuple[str, ...]:
     return ("log", "-1", _COMMIT_FORMAT, "--end-of-options", f"{tag}^{{commit}}")
 
 
+def closing_log_args(since: datetime | None = None) -> tuple[str, ...]:
+    """First-parent commit hashes, timestamps, full messages, and changed paths for closing keywords."""
+    args: list[str] = [
+        "log",
+        "--first-parent",
+        "--name-only",
+        "--format=%x1e%H%x1f%ct%x1f%B%x1f",
+    ]
+    if since is not None:
+        args.append(f"--since={since.astimezone(UTC).isoformat()}")
+    args.append("HEAD")
+    return tuple(args)
+
+
+def tag_contains_args(sha: str, pattern: str = CONST_ROADMAP_REVIEW_TAG_PATTERN) -> tuple[str, ...]:
+    """Release tags matching `pattern` that contain commit `sha`."""
+    return ("tag", "--contains", sha, "--list", pattern)
+
+
 def commit_before_args(ref: str, at: str) -> tuple[str, ...]:
     """The last first-parent commit of `ref` at or before the time `at`, and its commit time."""
     return (

@@ -58,6 +58,13 @@ body:
       description: Paste any relevant terminal logs, stack traces, or command output (ensure secrets are redacted).
       render: shell
 
+  - type: textarea
+    id: signal
+    attributes:
+      label: Signal
+      description: Optional `<!-- devops-signal {...} -->` comment lines naming each signal and setting this item changes.
+      placeholder: '<!-- devops-signal {"kind":"usage_error","path":"gh issue view","name":"--json"} -->'
+
   - type: checkboxes
     id: checklist
     attributes:

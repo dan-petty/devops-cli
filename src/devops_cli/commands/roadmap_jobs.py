@@ -128,6 +128,7 @@ def intake_cmd(
     if new is not None:
         with _exit_on_failure("Could not plan intake"):
             new.refuse_long_summary()
+            new.refuse_invalid_signals()
     if dry_run or is_dry_run():
         _intake_dry_run(repo, ref, issue or (), new, limit, full)
         return
