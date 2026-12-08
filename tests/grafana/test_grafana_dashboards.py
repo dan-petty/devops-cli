@@ -898,7 +898,7 @@ def test_service_dashboard_burn_rate_queries_and_rules_generation() -> None:
     assert records == [
         "slo:svc_demo_burn_rate:1h",
         "slo:svc_demo_burn_rate:6h",
-        "slo:svc_demo_budget_left:30d",
+        "slo:svc_demo_budget_left:28d",
     ]
 
 

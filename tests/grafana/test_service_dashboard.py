@@ -297,7 +297,7 @@ def test_a_time_series_with_four_series_or_a_legend_of_each_series_is_reported()
 
 def test_the_burn_rate_chart_starts_at_zero_in_x_with_its_page_lines_and_the_pace() -> None:
     """The burn rate has y min 0 and the unit `x`; the 1 h line is drawn against its page line
-    14.4, the 6 h line against 6, and the 1x pace is a line in `text` (C12 c, C14)."""
+    13.44, the 6 h line against 5.6, and the 1x pace is a line in `text` (C12 c, C14)."""
     panel = _by_title(service_dashboard(_spec()), "Burn rate: 1 h and 6 h windows")
 
     assert (
@@ -309,7 +309,11 @@ def test_the_burn_rate_chart_starts_at_zero_in_x_with_its_page_lines_and_the_pac
         0,
         "x",
         ["1 h burn rate", "6 h burn rate"],
-        [("vector(14.4)", "red", "dot"), ("vector(6)", "red", "dot"), ("vector(1)", "text", "dot")],
+        [
+            ("vector(13.44)", "red", "dot"),
+            ("vector(5.6)", "red", "dot"),
+            ("vector(1)", "text", "dot"),
+        ],
     )
 
 
@@ -336,7 +340,7 @@ def test_each_line_has_no_fill_and_each_reference_line_is_a_dotted_named_color()
 
 def test_the_tiles_show_the_state_of_the_budget_and_the_burn_rate() -> None:
     """The budget tile is red under 0 % and orange under 25 %; the burn tile is orange from 1x
-    and red from the page line 14.4x (C12 a)."""
+    and red from the page line 13.44x (C12 a)."""
     dashboard = service_dashboard(_spec())
 
     assert [
@@ -346,10 +350,10 @@ def test_the_tiles_show_the_state_of_the_budget_and_the_burn_rate() -> None:
                 "steps"
             ]
         ]
-        for title in ("Error budget: left over 30 days", "Burn rate: last hour")
+        for title in ("Error budget: left over 28 days", "Burn rate: last hour")
     ] == [
         [(None, "red"), (0.0, "semi-dark-orange"), (0.25, "text")],
-        [(None, "text"), (1.0, "semi-dark-orange"), (14.4, "red")],
+        [(None, "text"), (1.0, "semi-dark-orange"), (13.44, "red")],
     ]
 
 
@@ -440,7 +444,7 @@ def test_a_service_without_logs_or_profiles_has_no_such_row() -> None:
     ]
 
     assert rows == [
-        "Service level objective: 99.9\u00a0% over 30 days",
+        "Service level objective: 99.9\u00a0% over 28 days",
         "Golden signals",
         "Capacity",
     ]
@@ -625,7 +629,7 @@ def test_the_rules_of_a_spec_with_variables_sum_the_requests_by_the_selected_lab
     )
     assert _rules(spec) == {
         f"slo:shop_cart_{kind}:{window}": expr.format(w=window)
-        for window in ("1h", "6h", "30d")
+        for window in ("1h", "6h", "28d")
         for kind, expr in (("requests", total), ("failed_requests", failed))
     }
 
@@ -643,10 +647,10 @@ def test_the_slo_charts_of_a_spec_with_variables_filter_the_records_by_the_varia
 
     assert (
         _targets(dashboard, "Burn rate: 1 h and 6 h windows"),
-        _targets(dashboard, "Error budget: left over the rolling 30 days"),
+        _targets(dashboard, "Error budget: left over the rolling 28 days"),
     ) == (
         [f"{ratio('1h')} / 0.001", f"{ratio('6h')} / 0.001"],
-        [f"1 - {ratio('30d')} / 0.001"],
+        [f"1 - {ratio('28d')} / 0.001"],
     )
 
 
@@ -1092,3 +1096,158 @@ def test_latency_panel_omitted_matches_true_and_passes_lint() -> None:
         panel["title"].startswith("Latency:") for panel in _panels(default_dashboard["panels"])
     )
     assert lint_dashboard(load_dashboard(default_dashboard)).errors == []
+
+
+def test_burn_rate_alerts_emit_google_28d_multiwindow_alerts_with_runbook() -> None:
+    """`burn_rate_alerts=True` emits four google-28d multiwindow burn-rate alerts with 20-event
+    low-sample guards, severities, and optional `runbook_url` (#9141)."""
+    spec = _spec(
+        burn_rate_alerts=True,
+        runbook_url="https://example.com/runbooks#shop-cart",
+    )
+    rules_doc = burn_rate_rules(spec)
+
+    assert [group["name"] for group in rules_doc["groups"]] == [
+        "shop_cart_burn_rate",
+        "shop_cart_burn_rate_alerts",
+    ]
+    alerts = rules_doc["groups"][1]["rules"]
+    assert [(a["alert"], a["labels"]["severity"], a["labels"]["service"]) for a in alerts] == [
+        ("ShopCartBurnRatePage1h", "critical", "shop-cart"),
+        ("ShopCartBurnRatePage6h", "critical", "shop-cart"),
+        ("ShopCartBurnRateTicket1d", "warning", "shop-cart"),
+        ("ShopCartBurnRateTicket3d", "warning", "shop-cart"),
+    ]
+    for alert in alerts:
+        assert ">= 20)" in alert["expr"]
+        assert alert["annotations"]["runbook_url"] == "https://example.com/runbooks#shop-cart"
+        assert "$namespace" not in alert["expr"]
+        assert "$workload" not in alert["expr"]
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"burn_rate_alerts": True, "variables": True}, "burn_rate_alerts"),
+        ({"burn_rate_alerts": True, "slo_window_days": 30}, "slo_window_days=28"),
+    ],
+    ids=["with-variables", "non-28d-window"],
+)
+def test_burn_rate_alerts_rejects_invalid_combinations(
+    changes: dict[str, Any], message: str
+) -> None:
+    """`burn_rate_alerts=True` requires a fixed 28-day service spec (#9141)."""
+    with pytest.raises(ValidationError, match=message):
+        _spec(**changes)
+
+
+def test_grafana_dashboards_generate_cli_writes_and_checks_drift(tmp_path: Path) -> None:
+    """`devops grafana dashboards generate` writes dashboard/rules and `--check` detects drift
+    (#9141)."""
+    from typer.testing import CliRunner
+
+    from devops_cli.commands.grafana import app
+
+    spec_file = tmp_path / "dashboard.toml"
+    spec_file.write_text(
+        "[[service]]\n"
+        'uid = "shop-cart"\n'
+        'title = "Cart: SLO and golden signals"\n'
+        'description = "The SLO and the golden signals of the cart."\n'
+        'namespace = "shop"\n'
+        'workload = "cart"\n'
+        "burn_rate_alerts = true\n",
+        encoding="utf-8",
+    )
+    runner = CliRunner()
+
+    missing_check = runner.invoke(app, ["dashboards", "generate", "--check", str(spec_file)])
+    assert missing_check.exit_code == 1
+
+    generated = runner.invoke(app, ["dashboards", "generate", str(spec_file)])
+    assert generated.exit_code == 0, generated.output
+    assert (tmp_path / "shop-cart.json").is_file()
+    assert (tmp_path / "shop-cart-rules.yaml").is_file()
+
+    clean_check = runner.invoke(app, ["dashboards", "generate", "--check", str(spec_file)])
+    assert clean_check.exit_code == 0, clean_check.output
+
+    (tmp_path / "shop-cart-rules.yaml").write_text("# drifted\n", encoding="utf-8")
+    drifted_check = runner.invoke(app, ["dashboards", "generate", "--check", str(spec_file)])
+    assert drifted_check.exit_code == 1
+
+
+def test_burn_rate_alerts_validate_promql_and_support_custom_valid_events() -> None:
+    """Generated recording and burn-rate alert rules pass PromQL validation and support
+    custom `good_events` / `valid_events` specs (#9141)."""
+    from devops_cli.prometheus.promql import validate_promql
+
+    good = "sum(increase(app_events_total[{{.window}}])) - sum(increase(app_errors_total[{{.window}}]))"
+    valid = "sum(increase(app_events_total[{{.window}}]))"
+    custom = _spec(
+        good_events=good,
+        valid_events=valid,
+        burn_rate_alerts=True,
+        runbook_url="https://example.com/runbooks#shop-cart",
+    )
+    rendered = burn_rate_rules_yaml(custom)
+    assert "app_events_total[1h])) >= 20)" in rendered
+
+    for spec in (_spec(burn_rate_alerts=True), custom):
+        doc = burn_rate_rules(spec)
+        for group in doc["groups"]:
+            for rule in group["rules"]:
+                validation = validate_promql(rule["expr"])
+                assert validation.valid, f"invalid PromQL in {rule}: {validation.error}"
+
+
+def test_grafana_dashboards_generate_cli_reports_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`devops grafana dashboards generate` exits 1 for missing files, invalid TOML, and lint
+    errors (#9141)."""
+    from typer.testing import CliRunner
+
+    from devops_cli.commands.grafana import app
+    from devops_cli.models.grafana import DashboardLintIssue, DashboardLintReport
+
+    runner = CliRunner()
+
+    missing = runner.invoke(app, ["dashboards", "generate", str(tmp_path / "nope.toml")])
+    assert missing.exit_code == 1
+
+    invalid = tmp_path / "bad.toml"
+    invalid.write_text("[[service]\n", encoding="utf-8")
+    bad_toml = runner.invoke(app, ["dashboards", "generate", str(invalid)])
+    assert bad_toml.exit_code == 1
+
+    valid = tmp_path / "dashboard.toml"
+    valid.write_text(
+        "[[service]]\n"
+        'uid = "shop-cart"\n'
+        'title = "Cart: SLO and golden signals"\n'
+        'description = "The SLO and the golden signals of the cart."\n'
+        'namespace = "shop"\n'
+        'workload = "cart"\n',
+        encoding="utf-8",
+    )
+
+    def _failing_lint(_files: object) -> list[DashboardLintReport]:
+        return [
+            DashboardLintReport(
+                dashboard_uid="shop-cart",
+                dashboard_title="Cart: SLO and golden signals",
+                source_file=str(tmp_path / "shop-cart.json"),
+                panel_count=1,
+                issues=[
+                    DashboardLintIssue(
+                        severity="error",
+                        message="synthetic lint failure",
+                    )
+                ],
+            )
+        ]
+
+    monkeypatch.setattr("devops_cli.grafana.lint_dashboard_files", _failing_lint)
+    lint_fail = runner.invoke(app, ["dashboards", "generate", str(valid)])
+    assert lint_fail.exit_code == 1

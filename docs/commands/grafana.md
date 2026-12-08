@@ -140,6 +140,32 @@ devops grafana dashboards lint [OPTIONS] <paths>
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
+### `devops grafana dashboards generate`
+
+**Generate SRE service dashboards and Prometheus SLO rules from a TOML spec file.**
+
+Generate SRE service dashboards and Prometheus SLO rules from a TOML spec file.
+
+Writes `<uid>.json` and `<uid>-rules.yaml` next to `spec_file` and lints every generated
+dashboard JSON file. With `--check`, exits 1 if any generated file is missing, out of date,
+or fails lint without modifying files.
+
+```bash
+devops grafana dashboards generate [OPTIONS] <spec_file>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<spec_file>` | `path` | Yes | Path to a TOML service dashboard spec file (e.g. dashboard.toml or services.toml). |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--check` | `boolean` | - | Verify committed dashboards and rules match generated output without writing files. |
+
 ---
 
 ## `devops grafana alert-rules`

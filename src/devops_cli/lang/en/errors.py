@@ -427,6 +427,8 @@ class GrafanaErrorMessages:
     invalid_json_object: str = "Invalid dashboard JSON in '{path}': expected JSON object."
     sync_failed: str = "Failed to sync '{file}': {exc}"
     dashboards_not_found: str = "Dashboard path not found: {path}"
+    generate_invalid_spec: str = "Invalid dashboard spec '{path}': {exc}"
+    generate_drift: str = "Generated dashboard artifacts out of date: {paths}. Run: devops grafana dashboards generate {spec}"
 
 
 @dataclass(frozen=True)
