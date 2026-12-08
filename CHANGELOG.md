@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.321.0](https://github.com/dan-petty/devops-cli/compare/v0.320.2...v0.321.0) (2026-12-08)
+
+
+### Features
+
+* **roadmap:** send the older ADRs as an index with a read tool ([#9093](https://github.com/dan-petty/devops-cli/issues/9093)) ([5f0db23](https://github.com/dan-petty/devops-cli/commit/5f0db2347d8492c6465a014b7416a17d0b05f890))
+* **roadmap:** show the last Jev eval score beside the job grade ([#9097](https://github.com/dan-petty/devops-cli/issues/9097)) ([dd23f94](https://github.com/dan-petty/devops-cli/commit/dd23f94aa83f98fcfe0bad448d157a2476d9f55e)), closes [#6397](https://github.com/dan-petty/devops-cli/issues/6397)
+
 ## [0.320.2](https://github.com/dan-petty/devops-cli/compare/v0.320.1...v0.320.2) (2026-12-08)
 
 
