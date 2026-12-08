@@ -9,6 +9,7 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Any, NoReturn
 
 import httpx2
+from tenacity import Retrying, retry_if_result, stop_after_attempt
 
 from devops_cli.ai.client import network
 from devops_cli.ai.client.claude import ClaudeProviderMixin
@@ -27,10 +28,7 @@ from devops_cli.ai.client.models import (
 from devops_cli.ai.client.network import validate_base_url
 from devops_cli.ai.client.ollama import OllamaProviderMixin
 from devops_cli.ai.client.openai import OpenAICompatProviderMixin
-from devops_cli.ai.client.structured import (
-    _CURRENT_REQUEST_TIMEOUT,
-    StructuredOutputMixin,
-)
+from devops_cli.ai.client.structured import StructuredOutputMixin
 from devops_cli.ai.client.style_request import with_style_request
 from devops_cli.ai.thinking_stream import strip_think_blocks
 from devops_cli.config.constants import (
@@ -48,6 +46,7 @@ from devops_cli.config.defaults import (
     DEFAULT_HTTP_TIMEOUT_SECONDS,
 )
 from devops_cli.config.settings import AIConfig
+from devops_cli.core import clock
 from devops_cli.exceptions import ConfigurationError
 from devops_cli.exceptions.ai import LLMInferenceError
 from devops_cli.http.client import request_timeout
@@ -212,6 +211,19 @@ class LLMClient(
         self._transport = transport
         self._http_client = http_client
         self._transport_client: httpx2.Client | None = None
+        self._structured_model_cache: Any | None = None
+
+    def _structured_model(self) -> Any:
+        """Resolve and cache the pydantic-ai Model instance for `self._config`."""
+        from pydantic_ai.models import Model
+
+        from devops_cli.ai.client import factory
+
+        if isinstance(factory._client_override, Model):
+            return factory._client_override
+        if self._structured_model_cache is None:
+            self._structured_model_cache = factory.config_model(self._config, api_key=self._api_key)
+        return self._structured_model_cache
 
     @staticmethod
     def _validate_resolved_config(cfg: AIConfig) -> None:
@@ -403,11 +415,9 @@ class LLMClient(
 
     def _request_timeout(self) -> httpx2.Timeout:
         """The caller's timeout, else the task's configured `timeout`, else the HTTP default."""
-        explicit = _CURRENT_REQUEST_TIMEOUT.get()
         return request_timeout(
             read=(
-                explicit
-                or self._request_timeout_seconds
+                self._request_timeout_seconds
                 or self._config.timeout
                 or DEFAULT_HTTP_TIMEOUT_SECONDS
             ),
@@ -745,18 +755,36 @@ class LLMClient(
             self._cache_chat_entry(cache_key, system, out_messages, res, context_tag)
         return res
 
-    def _rejection(self, res: LLMResponse, attempt: int, attempts: int) -> AIClientError:
-        """The error for a reply that failed validation, which is never cached.
-
-        A reply the caller's validator refused comes back on `ReplyRejectedError`, so a caller
-        can reflect on it. An empty reply or a provider's error payload never reached the
-        validator, so it stays a plain `AIClientError`.
-        """
-        model = self._config.model
-        msg = f"Response validation failed for model '{model}' (attempt {attempt}/{attempts})."
-        if self._validate_response_text(res):
-            return ReplyRejectedError(msg, reply=res)
-        return AIClientError(msg)
+    def _dispatch_once(
+        self,
+        system: str,
+        out_messages: list[ChatMessage],
+        *,
+        enable_thinking: bool,
+        priority: RequestPriority | str | None,
+        sampling: CallSampling | None,
+        span_h: Any,
+    ) -> LLMResponse:
+        """Execute one provider dispatch and map any transport or provider failure without retry."""
+        try:
+            return self._dispatch_messages(
+                system,
+                out_messages,
+                enable_thinking=enable_thinking,
+                priority=priority,
+                sampling=sampling,
+            )
+        except (AICredentialsError, AIClientError) as exc:
+            span_h.record_exception(exc)
+            raise
+        except httpx2.TransportError as exc:
+            err = self._connection_error(exc)
+            span_h.record_exception(err)
+            raise err from exc
+        except Exception as exc:
+            err = AIClientError(f"{type(exc).__name__}: {exc}")
+            span_h.record_exception(err)
+            raise err from exc
 
     def _retry_chat_dispatch(
         self,
@@ -772,54 +800,52 @@ class LLMClient(
         priority: RequestPriority | str | None = None,
         sampling: CallSampling | None = None,
     ) -> LLMResponse:
-        """Execute chat dispatch across retries with validation and error tracking."""
-        last_exc: Exception | None = None
-        for attempt in range(1, attempts + 1):
-            try:
-                res = self._dispatch_messages(
-                    system,
-                    out_messages,
-                    enable_thinking=enable_thinking,
-                    priority=priority,
-                    sampling=sampling,
-                )
-                if not self._validate_response_text(res, validator):
-                    last_exc = self._rejection(res, attempt, attempts)
-                    continue
-                return self._handle_successful_chat_dispatch(
-                    res, cache_key, system, out_messages, use_cache, context_tag, span_h
-                )
-            except AICredentialsError as exc:
-                # Retrying cannot fix missing or rejected credentials.
-                span_h.record_exception(exc)
-                raise
-            except AIClientError as exc:
-                # The HTTP transport is the single retry layer; do not retry dispatch exceptions.
-                span_h.record_exception(exc)
-                raise
-            except httpx2.TransportError as exc:
-                err = self._connection_error(exc)
-                span_h.record_exception(err)
-                raise err from exc
-            except Exception as exc:
-                err = AIClientError(f"{type(exc).__name__}: {exc}")
-                span_h.record_exception(err)
-                raise err from exc
+        """Dispatch once per attempt via tenacity on empty replies; raise immediately when validator refuses."""
+        attempt = 0
 
-        if isinstance(last_exc, AIClientError):
-            span_h.record_exception(last_exc)
-            raise last_exc
-        if isinstance(last_exc, httpx2.TransportError):
-            err = self._connection_error(last_exc)
+        def _should_retry(res: LLMResponse) -> bool:
+            if self._validate_response_text(res, validator):
+                return False
+            if self._validate_response_text(res):
+                err = ReplyRejectedError(
+                    f"Response validation failed for model '{self._config.model}' (attempt 1/1).",
+                    reply=res,
+                )
+                span_h.record_exception(err)
+                raise err
+            return True
+
+        def _exhausted(_retry_state: Any) -> LLMResponse:
+            err = AIClientError(
+                f"Response validation failed for model '{self._config.model}' "
+                f"(attempt {attempt}/{attempts})."
+            )
             span_h.record_exception(err)
             raise err
-        if last_exc is not None:
-            err = AIClientError(f"{type(last_exc).__name__}: {last_exc}")
-            span_h.record_exception(err)
-            raise err
-        fallback_err = AIClientError("AI request failed with no valid response.")
-        span_h.record_exception(fallback_err)
-        raise fallback_err
+
+        retrying = Retrying(
+            stop=stop_after_attempt(attempts),
+            retry=retry_if_result(_should_retry),
+            sleep=clock.sleep,
+            retry_error_callback=_exhausted,
+        )
+
+        def _call() -> LLMResponse:
+            nonlocal attempt
+            attempt += 1
+            return self._dispatch_once(
+                system,
+                out_messages,
+                enable_thinking=enable_thinking,
+                priority=priority,
+                sampling=sampling,
+                span_h=span_h,
+            )
+
+        res = retrying(_call)
+        return self._handle_successful_chat_dispatch(
+            res, cache_key, system, out_messages, use_cache, context_tag, span_h
+        )
 
     def chat_messages(
         self,

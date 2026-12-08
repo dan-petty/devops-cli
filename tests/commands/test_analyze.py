@@ -308,8 +308,10 @@ def test_ai_analyze_path_enhanced(
 
 
 def test_enhanced_metadata_validation() -> None:
-    """_validate_enhanced_metadata validates schemas, field types, and score ranges."""
-    from devops_cli.ai.analyze.outlines import _validate_enhanced_metadata
+    """EnhancedMetadataOutput validates schemas, field types, and score ranges."""
+    from pydantic import ValidationError
+
+    from devops_cli.ai.analyze.outlines import EnhancedMetadataOutput
 
     valid_dict = {
         "primary_purpose": "Processes incoming worker payloads.",
@@ -320,22 +322,14 @@ def test_enhanced_metadata_validation() -> None:
         "confidence_score": 0.92,
         "quality_score": 0.88,
     }
-    parsed, err = _validate_enhanced_metadata(
-        valid_dict, has_content=True, static_symbols=["execute"]
-    )
-    assert err is None
-    assert parsed is not None
+    parsed = EnhancedMetadataOutput.model_validate(valid_dict)
     assert parsed.primary_purpose == "Processes incoming worker payloads."
     assert parsed.confidence_score == 0.92
     assert parsed.quality_score == 0.88
 
-    # Out of range score
     invalid_score = dict(valid_dict, confidence_score=1.5)
-    parsed_inv, err_inv = _validate_enhanced_metadata(
-        invalid_score, has_content=True, static_symbols=[]
-    )
-    assert parsed_inv is None
-    assert "confidence_score" in str(err_inv)
+    with pytest.raises(ValidationError, match="confidence_score"):
+        EnhancedMetadataOutput.model_validate(invalid_score)
 
 
 def test_ai_analyze_quality_and_confidence_scores(

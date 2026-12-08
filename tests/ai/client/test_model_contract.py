@@ -228,15 +228,19 @@ class _Reply(BaseModel):
     count: int
 
 
-def test_a_reply_that_fits_no_schema_raises_the_clients_validation_error() -> None:
-    """`chat_structured` raises `StructuredOutputValidationError` for a reply the schema refuses,
-    as the real client does once its tries are spent, and parses a reply that fits."""
+def test_a_reply_that_fits_no_schema_retries_and_raises_after_budget() -> None:
+    """`chat_structured` retries an invalid reply up to `max_retries` times and raises
+    `StructuredOutputValidationError` once `max_retries + 1` attempts fail."""
     fake = ModelFake()
     fake.answer('{"count": "many"}', '{"count": 3}')
 
-    with pytest.raises(StructuredOutputValidationError, match="does not fit _Reply"):
-        fake.chat_structured("System", "Query 1", _Reply)
-    assert fake.chat_structured("System", "Query 2", _Reply) == _Reply(count=3)
+    assert fake.chat_structured("System", "Query 1", _Reply, max_retries=2) == _Reply(count=3)
+    assert len(fake.requested) == 2
+
+    fake.answer('{"count": "bad-1"}', '{"count": "bad-2"}', '{"count": "bad-3"}')
+    with pytest.raises(StructuredOutputValidationError, match=r"Response validation failed"):
+        fake.chat_structured("System", "Query 2", _Reply, max_retries=2)
+    assert len(fake.requested) == 5
 
 
 def test_pattern_routing_contract() -> None:

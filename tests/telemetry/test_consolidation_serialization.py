@@ -99,10 +99,8 @@ def test_each_entry_point_counts_repairs_once_and_valid_json_emits_none(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Trailing-comma JSON repairs once per entry point with its source label; valid JSON emits 0 (#875)."""
-    from devops_cli.ai.client.structured import _parse_json_payload
     from devops_cli.ai.response_repair import repair_json, repair_json_string
     from devops_cli.config.constants import (
-        CONST_JSON_REPAIR_SOURCE_CHAT_STRUCTURED,
         CONST_JSON_REPAIR_SOURCE_EXTRACT_JSON_BLOCK,
         CONST_JSON_REPAIR_SOURCE_REPAIR_JSON_STRING,
     )
@@ -129,7 +127,6 @@ def test_each_entry_point_counts_repairs_once_and_valid_json_emits_none(
         repair_json(valid, source="direct"),
         repair_json_string(valid),
         extract_json_block(valid),
-        _parse_json_payload(valid, valid),
     )
     client.flush()
     counts_after_valid = len(payloads)
@@ -137,7 +134,6 @@ def test_each_entry_point_counts_repairs_once_and_valid_json_emits_none(
     repaired_results = (
         repair_json_string(trailing),
         extract_json_block(trailing),
-        _parse_json_payload(trailing, trailing),
     )
     client.flush()
 
@@ -160,12 +156,11 @@ def test_each_entry_point_counts_repairs_once_and_valid_json_emits_none(
         repaired_results,
         points,
     ) == (
-        ((expected, False), expected, expected, (expected, False, None)),
+        ((expected, False), expected, expected),
         0,
-        (expected, expected, (expected, True, None)),
+        (expected, expected),
         [
             ({"source": CONST_JSON_REPAIR_SOURCE_REPAIR_JSON_STRING}, 1.0),
             ({"source": CONST_JSON_REPAIR_SOURCE_EXTRACT_JSON_BLOCK}, 1.0),
-            ({"source": CONST_JSON_REPAIR_SOURCE_CHAT_STRUCTURED}, 1.0),
         ],
     )

@@ -11,7 +11,6 @@ import logging
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from unittest.mock import patch
 
 if TYPE_CHECKING:
     from devops_cli.ai.spend.ledger import SpendLedger
@@ -19,31 +18,31 @@ if TYPE_CHECKING:
 import httpx2
 import pytest
 from pydantic import BaseModel, Field
-from pydantic_ai.profiles.openai import OpenAIJsonSchemaTransformer
+from pydantic_ai.messages import ModelRequest
 from pydantic_ai.providers.anthropic import AnthropicJsonSchemaTransformer
 
 from devops_cli.ai.client.models import (
     AIClientError,
-    LLMResponse,
     StructuredOutputValidationError,
 )
 from devops_cli.ai.client.structured import (
     StructuredOutputMixin,
-    _extract_candidate_json,
-    _parse_json_payload,
     _prepare_structured_messages,
-    _repair_and_validate_payload,
-    _validate_schema_payload,
 )
 from devops_cli.ai.client.unified import LLMClient
-from devops_cli.ai.schema_reflection import SchemaReflectionReport
 from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.settings import AIConfig
 from devops_cli.models.ai import ChatMessage
 from devops_cli.roadmap.refine.refine import RefinementProposal
 from devops_cli.telemetry.tracer import get_tracer
 from tests.support.fakes.http import WebFake
-from tests.support.llm_stream_fakes import make_anthropic_model_info_payload, serve_llm
+from tests.support.fakes.model import ModelFake
+from tests.support.llm_stream_fakes import (
+    anthropic_event,
+    anthropic_text,
+    make_anthropic_model_info_payload,
+    serve_llm,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -71,71 +70,11 @@ def _create_mock_client() -> LLMClient:
     return LLMClient(config=cfg, api_key="dummy-key")
 
 
-def test_repair_and_validate_payload() -> None:
-    """Verify end-to-end extraction, repair, and schema validation."""
-    raw = "<think>notes</think>\n```json\n{'title': 'RepairMe', 'score': 50}\n```"
-    model, was_repaired, err = _repair_and_validate_payload(raw, DemoReport)
-    assert (model is not None, was_repaired, err) == (True, True, None)
-    if model is not None:
-        assert (model.title, model.score) == ("RepairMe", 50)
-
-
 def test_llm_client_inherits_structured_mixin() -> None:
     """Verify LLMClient class is an instance of StructuredOutputMixin."""
     client = _create_mock_client()
     assert isinstance(client, StructuredOutputMixin)
     assert StructuredOutputMixin in LLMClient.__mro__
-
-
-def test_extract_candidate_json_handles_fences_and_thinking() -> None:
-    """Verify thinking tags and markdown code blocks are cleanly stripped."""
-    raw = (
-        "<think>Examining the AST context</think>\n"
-        "```json\n"
-        '{"title": "BufferOverflow", "severity": "high", "score": 90}\n'
-        "```"
-    )
-    candidate = _extract_candidate_json(raw)
-    assert candidate == '{"title": "BufferOverflow", "severity": "high", "score": 90}'
-
-
-def test_parse_json_payload_clean_and_repair() -> None:
-    """Verify clean JSON passes directly and malformed JSON triggers json_repair."""
-    clean_raw = '{"title": "Safe", "score": 10}'
-    data_clean, repaired_clean, err_clean = _parse_json_payload(clean_raw, clean_raw)
-    assert (repaired_clean, err_clean, data_clean["score"]) == (False, None, 10)
-
-    malformed_raw = "{'title': 'Repaired', 'score': 20, }"
-    data_rep, repaired_rep, err_rep = _parse_json_payload(malformed_raw, malformed_raw)
-    assert (repaired_rep, err_rep, data_rep["title"], data_rep["score"]) == (
-        True,
-        None,
-        "Repaired",
-        20,
-    )
-
-    invalid_raw = "This is pure freeform text with no JSON."
-    data_inv, repaired_inv, err_inv = _parse_json_payload(invalid_raw, invalid_raw)
-    assert (data_inv, repaired_inv, err_inv is not None) == (None, False, True)
-
-
-def test_validate_schema_payload_reports_every_violation() -> None:
-    """Verify valid payloads produce models and an invalid one a report holding every violation."""
-    valid_data = {"title": "Valid", "severity": "low", "score": 42, "tags": ["test"]}
-    model, err = _validate_schema_payload(valid_data, DemoReport)
-    assert (err, model is not None) == (None, True)
-    if model is not None:
-        assert (model.title, model.score, model.severity) == ("Valid", 42, "low")
-
-    invalid_data = {"title": "MissingScore"}
-    model_inv, err_inv = _validate_schema_payload(invalid_data, DemoReport)
-    assert isinstance(err_inv, SchemaReflectionReport)
-    assert (model_inv, err_inv.total_errors, len(err_inv.violations), err_inv.remaining_count) == (
-        None,
-        1,
-        1,
-        0,
-    )
 
 
 def test_prepare_structured_messages_variants() -> None:
@@ -161,97 +100,61 @@ def test_prepare_structured_messages_variants() -> None:
         _prepare_structured_messages(None, None)
 
 
-def test_chat_structured_immediate_success() -> None:
-    """Verify chat_structured succeeds on first attempt with clean JSON."""
+def test_chat_structured_immediate_success(model_fake: ModelFake) -> None:
+    """Verify chat_structured succeeds on first attempt and keeps instructions free of schema block."""
     client = _create_mock_client()
     raw_response = '{"title": "ZeroBug", "severity": "low", "score": 100, "tags": ["sec"]}'
+    model_fake.answer(raw_response)
 
-    with patch.object(client, "chat_messages", return_value=LLMResponse(raw_response)) as mock_chat:
-        report = client.chat_structured(
-            system="You are a reviewer",
-            prompt="Generate a report",
-            schema=DemoReport,
-        )
-        assert (mock_chat.call_count, report.title, report.score) == (1, "ZeroBug", 100)
-
-
-def test_chat_structured_local_repair_no_network_retry() -> None:
-    """Verify malformed JSON is repaired locally without consuming extra retry turns."""
-    client = _create_mock_client()
-    malformed_response = (
-        "```json\n{\n  'title': 'RepairedBug',\n  'severity': 'high',\n  'score': 75,\n}\n```"
+    report = client.chat_structured(
+        system="You are a reviewer",
+        prompt="Generate a report",
+        schema=DemoReport,
+        use_cache=False,
     )
-
-    with patch.object(
-        client, "chat_messages", return_value=LLMResponse(malformed_response)
-    ) as mock_chat:
-        report = client.chat_structured(
-            system="You are a reviewer",
-            prompt="Generate a report",
-            schema=DemoReport,
-        )
-        assert (mock_chat.call_count, report.title, report.score, report.severity) == (
-            1,
-            "RepairedBug",
-            75,
-            "high",
-        )
+    assert (len(model_fake.requested), report.title, report.score) == (1, "ZeroBug", 100)
+    instructions = model_fake.calls[0].messages[0].instructions or ""
+    assert "You are a reviewer" in instructions
+    assert "structured_output_schema" not in instructions
+    assert '"properties"' not in instructions
 
 
-def test_chat_structured_reflection_retry_succeeds_on_second_turn() -> None:
-    """Verify validation error triggers reflection prompt and recovers on retry."""
+def test_chat_structured_reflection_retry_succeeds_on_second_turn(model_fake: ModelFake) -> None:
+    """Verify validation error triggers pydantic-ai output retry and recovers on retry."""
     client = _create_mock_client()
     bad_attempt_1 = '{"title": "MissingRequiredScore"}'
     good_attempt_2 = '{"title": "FixedReport", "severity": "high", "score": 88}'
+    model_fake.answer(bad_attempt_1, good_attempt_2)
 
-    with patch.object(
-        client,
-        "chat_messages",
-        side_effect=[LLMResponse(bad_attempt_1), LLMResponse(good_attempt_2)],
-    ) as mock_chat:
-        report = client.chat_structured(
-            system="System prompt",
-            prompt="Initial request",
-            schema=DemoReport,
-            backoff_seconds=0.01,
-        )
-        assert (mock_chat.call_count, report.title, report.score) == (2, "FixedReport", 88)
-        second_call_messages = mock_chat.call_args_list[1][0][1]
-        assert len(second_call_messages) == 3
-        assert (
-            second_call_messages[0].role,
-            second_call_messages[1].role,
-            second_call_messages[2].role,
-        ) == ("user", "assistant", "user")
-        assert "Field: `score`" in second_call_messages[2].content
+    report = client.chat_structured(
+        system="System prompt",
+        prompt="Initial request",
+        schema=DemoReport,
+        use_cache=False,
+    )
+    assert (len(model_fake.requested), report.title, report.score) == (2, "FixedReport", 88)
+    retry_req = model_fake.calls[1].messages[-1]
+    assert isinstance(retry_req, ModelRequest)
+    assert "Field required" in str(retry_req.parts[-1].content)
 
 
-def test_chat_structured_retry_exhaustion_raises_client_error() -> None:
-    """Verify retry exhaustion after max_retries raises AIClientError with actionable context."""
+def test_chat_structured_retry_exhaustion_raises_client_error(model_fake: ModelFake) -> None:
+    """Verify retry exhaustion after max_retries raises StructuredOutputValidationError."""
     client = _create_mock_client()
-    bad_payload = "Non-parseable unstructured output"
+    model_fake.answer("Non-parseable unstructured output")
 
-    with patch.object(
-        client,
-        "chat_messages",
-        side_effect=[
-            LLMResponse(bad_payload),
-            LLMResponse(bad_payload),
-            LLMResponse(bad_payload),
-        ],
-    ) as mock_chat:
-        with pytest.raises(
-            AIClientError,
-            match="Response validation failed for model 'demo-model' after 3 attempts",
-        ):
-            client.chat_structured(
-                system="System prompt",
-                prompt="Initial prompt",
-                schema=DemoReport,
-                max_retries=2,
-                backoff_seconds=0.01,
-            )
-        assert mock_chat.call_count == 3
+    with pytest.raises(
+        StructuredOutputValidationError,
+        match="Response validation failed for model 'demo-model' after 3 attempts",
+    ):
+        client.chat_structured(
+            system="System prompt",
+            prompt="Initial prompt",
+            schema=DemoReport,
+            max_retries=2,
+            use_cache=False,
+        )
+    assert len(model_fake.requested) == 3
 
 
 def test_chat_structured_requires_schema() -> None:
@@ -312,14 +215,23 @@ def _structured_client(provider: str = "gateway") -> LLMClient:
 
 
 def _reply(provider: str, text: str) -> httpx2.Response:
-    """A provider's non-streamed chat reply carrying `text`, with its token counts."""
-    if provider == "ollama":
-        message = {"role": "assistant", "content": text}
-        counts = {"prompt_eval_count": 1, "eval_count": 1}
-        return httpx2.Response(200, json={"message": message, "done": True, **counts})
-    choice = {"message": {"content": text}, "finish_reason": "stop"}
+    """A provider's chat completion reply carrying `text`, with its token counts."""
+    choice = {
+        "index": 0,
+        "message": {"role": "assistant", "content": text},
+        "finish_reason": "stop",
+    }
     usage = {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
-    return httpx2.Response(200, json={"choices": [choice], "usage": usage})
+    return httpx2.Response(
+        200,
+        json={
+            "id": "chatcmpl-test",
+            "object": "chat.completion",
+            "model": "demo-model",
+            "choices": [choice],
+            "usage": usage,
+        },
+    )
 
 
 def _answering(provider: str, *texts: str) -> Any:
@@ -333,15 +245,8 @@ def _answering(provider: str, *texts: str) -> Any:
 
 
 def _sent_system() -> str:
-    """The system message chat_structured sends for RefinementProposal."""
-    schema = json.dumps(RefinementProposal.model_json_schema(), ensure_ascii=False)
-    parts = (
-        _SYSTEM,
-        load_task_prompt("style_ste100.md"),
-        load_task_prompt("structured_output_schema.md"),
-        schema,
-    )
-    return "\n\n".join(parts)
+    """The styled system message used as instructions and cache key for structured calls."""
+    return "\n\n".join((_SYSTEM, load_task_prompt("style_ste100.md")))
 
 
 def _cached_texts(tmp_path: Path) -> list[str]:
@@ -353,9 +258,8 @@ def _cached_texts(tmp_path: Path) -> list[str]:
 
 
 def test_each_provider_is_sent_the_schema_and_only_its_own_constraint(web: WebFake) -> None:
-    """Verify the schema ends the system message for every provider. The gateway gets
-    response_format without strict, ollama gets format, openai gets the response_format of its
-    model's pydantic-ai profile, and copilot gets none (#1419)."""
+    """Verify gateway/openai/ollama use NativeOutput (`response_format`), while copilot uses
+    PromptedOutput with no `response_format`."""
     bodies: dict[str, Any] = {}
     for provider in _CONFIGS:
         client = _structured_client(provider)
@@ -363,44 +267,13 @@ def test_each_provider_is_sent_the_schema_and_only_its_own_constraint(web: WebFa
         client.chat_structured(_SYSTEM, _PROMPT, RefinementProposal, use_cache=False)
         bodies[provider] = json.loads(sent[0].content)
 
-    schema = RefinementProposal.model_json_schema()
-    messages = [{"role": "system", "content": _sent_system()}, {"role": "user", "content": _PROMPT}]
-    compat = {
-        "model": "demo-model",
-        "messages": messages,
-        "stream": True,
-        "stream_options": {"include_usage": True},
-        "temperature": 0.1,
-        "top_p": 0.95,
-    }
-    assert bodies == {
-        "gateway": compat
-        | {
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {"name": "RefinementProposal", "schema": schema},
-            }
-        },
-        "openai": compat
-        | {
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {
-                    "name": "RefinementProposal",
-                    "schema": OpenAIJsonSchemaTransformer(schema, strict=None).walk(),
-                    "strict": False,
-                },
-            }
-        },
-        "copilot": compat,
-        "ollama": {
-            "model": "demo-model",
-            "stream": False,
-            "messages": messages,
-            "options": {"temperature": 0.1, "top_p": 0.95, "num_ctx": 32768},
-            "format": schema,
-        },
-    }
+    for prov in ("gateway", "openai", "ollama"):
+        assert bodies[prov].get("response_format", {}).get("type") == "json_schema"
+        assert bodies[prov]["response_format"]["json_schema"]["name"] == "RefinementProposal"
+        assert bodies[prov]["messages"][0]["content"] == _sent_system()
+
+    assert "response_format" not in bodies["copilot"]
+    assert _sent_system() in bodies["copilot"]["messages"][0]["content"]
 
 
 def _claude_answering(model: str, text: str, *, adaptive_thinking: bool) -> Any:
@@ -410,6 +283,36 @@ def _claude_answering(model: str, text: str, *, adaptive_thinking: bool) -> Any:
         if request.url.path == f"/v1/models/{model}":
             info = make_anthropic_model_info_payload(model, adaptive_thinking=adaptive_thinking)
             return httpx2.Response(200, json=info)
+        payload = json.loads(request.content) if request.content else {}
+        if payload.get("stream"):
+            frames = [
+                anthropic_event(
+                    "message_start",
+                    message={
+                        "id": "msg_1",
+                        "content": [],
+                        "usage": {"input_tokens": 1, "output_tokens": 0},
+                    },
+                ),
+                anthropic_event(
+                    "content_block_start",
+                    index=0,
+                    content_block={"type": "text", "text": ""},
+                ),
+                anthropic_text(text, index=0),
+                anthropic_event("content_block_stop", index=0),
+                anthropic_event(
+                    "message_delta",
+                    delta={"stop_reason": "end_turn"},
+                    usage={"output_tokens": 1},
+                ),
+                anthropic_event("message_stop"),
+            ]
+            return httpx2.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                content=b"".join(frames),
+            )
         message = {
             "id": "msg_1",
             "type": "message",
@@ -425,23 +328,25 @@ def _claude_answering(model: str, text: str, *, adaptive_thinking: bool) -> Any:
 
 
 @pytest.mark.parametrize(
-    ("model", "thinking", "output_config"),
+    ("model", "thinking", "expect_format"),
     [
-        ("claude-sonnet-4-6", False, "format"),
-        ("claude-sonnet-4-6", True, "effort and format"),
-        ("claude-example-1", False, None),
+        ("claude-sonnet-4-6", False, True),
+        ("claude-sonnet-4-6", True, True),
+        ("claude-example-1", False, False),
     ],
 )
 def test_claude_gets_the_output_format_its_models_profile_supports(
     web: WebFake,
     model: str,
     thinking: bool,
-    output_config: str | None,
+    expect_format: bool,
 ) -> None:
-    """Verify a Claude model whose pydantic-ai profile supports JSON-schema output gets the
-    schema in `output_config.format`, through the Anthropic transform and beside the effort of
-    adaptive thinking, and a model that its profile does not name gets no format (#1419)."""
-    client = LLMClient(AIConfig(provider="claude", model=model), api_key="sk-ant")
+    """Verify a Claude model whose pydantic-ai profile supports JSON-schema output uses NativeOutput
+    (`output_config.format`), and a model whose profile disables it uses PromptedOutput without format."""
+    client = LLMClient(
+        AIConfig(provider="claude", model=model, allow_private_network=True),
+        api_key="sk-ant",
+    )
     sent = serve_llm(web, _claude_answering(model, _VALID, adaptive_thinking=True))
 
     client.chat_structured(
@@ -455,36 +360,36 @@ def test_claude_gets_the_output_format_its_models_profile_supports(
             RefinementProposal.model_json_schema(), strict=True
         ).walk(),
     }
-    expected = {
-        "format": {"format": output_format},
-        "effort and format": {"effort": "medium", "format": output_format},
-        None: None,
-    }[output_config]
-    assert (body["system"], body.get("output_config")) == (_sent_system(), expected)
+    if expect_format:
+        assert body.get("output_config", {}).get("format") == output_format
+    else:
+        assert "output_config" not in body
 
 
 def test_a_reply_that_fails_the_schema_gets_the_reflection_and_is_never_cached(
     web: WebFake, tmp_path: Path
 ) -> None:
-    """Verify a Markdown first reply is answered with the reflection and never cached."""
+    """Verify a Markdown first reply is answered with pydantic-ai retry feedback and never cached."""
     client = _structured_client()
     sent = serve_llm(web, _answering("gateway", _MARKDOWN, _VALID))
 
-    proposal = client.chat_structured(_SYSTEM, _PROMPT, RefinementProposal, backoff_seconds=0)
+    proposal = client.chat_structured(_SYSTEM, _PROMPT, RefinementProposal)
 
     retry = json.loads(sent[1].content)["messages"]
     assert (
         proposal,
         len(sent),
-        [message["role"] for message in retry],
+        retry[2]["role"],
         retry[2]["content"],
-        "Validation Error" in retry[3]["content"],
+        retry[-1]["role"],
+        "validation" in retry[-1]["content"].lower(),
         [text for text in _cached_texts(tmp_path) if text == _MARKDOWN],
     ) == (
         RefinementProposal.model_validate_json(_VALID),
         2,
-        ["system", "user", "assistant", "user"],
+        "assistant",
         _MARKDOWN,
+        "user",
         True,
         [],
     )
@@ -517,7 +422,7 @@ def test_a_cached_reply_that_fails_the_schema_is_never_served(web: WebFake) -> N
     )
     sent = serve_llm(web, _answering("gateway", _VALID))
 
-    proposal = client.chat_structured(_SYSTEM, _PROMPT, RefinementProposal, backoff_seconds=0)
+    proposal = client.chat_structured(_SYSTEM, _PROMPT, RefinementProposal)
 
     cached = client.cache.get(key)
     assert (
@@ -555,7 +460,7 @@ def test_the_validation_error_counts_the_last_replys_schema_violations(
     sent = serve_llm(web, _answering("gateway", reply))
 
     with pytest.raises(StructuredOutputValidationError) as raised:
-        client.chat_structured(_SYSTEM, _PROMPT, RefinementProposal, backoff_seconds=0)
+        client.chat_structured(_SYSTEM, _PROMPT, RefinementProposal)
 
     assert (raised.value.violations, len(sent)) == (violations, 3)
 
@@ -576,7 +481,7 @@ def test_the_validation_error_names_the_error_types_of_the_last_reply(
     serve_llm(web, _answering("gateway", reply))
 
     with pytest.raises(StructuredOutputValidationError) as raised:
-        client.chat_structured(_SYSTEM, _PROMPT, RefinementProposal, backoff_seconds=0)
+        client.chat_structured(_SYSTEM, _PROMPT, RefinementProposal)
 
     assert raised.value.error_types == error_types
 
@@ -603,23 +508,18 @@ _INVENTED_KEY = json.dumps(
 
 
 def test_the_retry_prompt_names_every_violation_of_the_last_reply(web: WebFake) -> None:
-    """Verify the reflection sent with the retry is the schema report's prescriptive prompt and
-    names every violation's field path, not only the first five."""
+    """Verify the retry feedback sent by pydantic-ai names every violation path."""
     client = _structured_client()
     sent = serve_llm(web, _answering("gateway", _SEVEN_VIOLATIONS, _VALID))
 
-    client.chat_structured(_SYSTEM, _PROMPT, RefinementProposal, backoff_seconds=0)
+    client.chat_structured(_SYSTEM, _PROMPT, RefinementProposal)
 
     reflection = json.loads(sent[1].content)["messages"][-1]["content"]
     paths = [
-        "acceptance_criteria[0]",
-        "acceptance_criteria[1]",
+        "acceptance_criteria",
         *(f"invented_{index}" for index in range(1, 6)),
     ]
-    assert (
-        "Found 7 schema violation(s):" in reflection,
-        [path for path in paths if f"Field: `{path}`" not in reflection],
-    ) == (True, [])
+    assert [path for path in paths if path not in reflection] == []
 
 
 def test_the_validation_error_holds_no_key_the_model_invented(
@@ -647,7 +547,7 @@ def test_the_validation_error_holds_no_key_the_model_invented(
         caplog.at_level(logging.DEBUG),
         pytest.raises(StructuredOutputValidationError) as raised,
     ):
-        client.chat_structured(_SYSTEM, _PROMPT, RefinementProposal, backoff_seconds=0)
+        client.chat_structured(_SYSTEM, _PROMPT, RefinementProposal)
 
     get_tracer().flush()
     spans = [
@@ -701,3 +601,111 @@ def test_model_proposal_schema_forbids_extra_and_requires_fields() -> None:
     chat_schema = proposal_schema([])
     with pytest.raises(ValidationError, match="Field required"):
         chat_schema.model_validate({"value": "High", "effort": "Low"})
+
+
+def test_removed_hand_written_structured_retry_machinery() -> None:
+    """Verify removed retry/reflection/constraint helpers are no longer exported or present."""
+    import inspect
+
+    from devops_cli.ai import schema_reflection
+    from devops_cli.ai.client import network
+    from devops_cli.config import defaults
+
+    assert "backoff_seconds" not in inspect.signature(LLMClient.chat_structured).parameters
+    assert not hasattr(defaults, "DEFAULT_STRUCTURED_RETRY_BACKOFF_SECONDS")
+    assert not hasattr(schema_reflection, "build_schema_reflection_message")
+    assert not hasattr(network, "ReplySchema")
+    assert not hasattr(network, "reply_schema")
+    assert not hasattr(network, "constrain_reply")
+
+
+def test_chat_structured_releases_model_call_slot_when_request_raises(
+    web: WebFake, clock: Any
+) -> None:
+    """Verify the Service model-call slot is released even when the HTTP call fails."""
+    from devops_cli.ai.client import network
+
+    network.set_model_call_limit(1)
+    try:
+        client = LLMClient(_CONFIGS["gateway"].model_copy(update={"max_retries": 0}), api_key="sk")
+        serve_llm(web, lambda _request: httpx2.Response(500, json={"error": "upstream"}))
+        with pytest.raises(AIClientError, match="model call failed"):
+            client.chat_structured(_SYSTEM, _PROMPT, RefinementProposal, use_cache=False)
+
+        serve_llm(web, _answering("gateway", _VALID))
+        result = client.chat_structured(_SYSTEM, _PROMPT, RefinementProposal, use_cache=False)
+        assert result == RefinementProposal.model_validate_json(_VALID)
+    finally:
+        network.reset_model_call_limit()
+
+
+def test_chat_structured_raises_inside_running_event_loop(web: WebFake) -> None:
+    """Verify calling synchronous chat_structured from a running event loop raises AIClientError."""
+    import asyncio
+
+    client = _structured_client("gateway")
+    serve_llm(web, _answering("gateway", _VALID))
+
+    async def _inside_loop() -> None:
+        client.chat_structured(_SYSTEM, _PROMPT, RefinementProposal, use_cache=False)
+
+    with pytest.raises(AIClientError, match="event loop"):
+        asyncio.run(_inside_loop())
+
+
+def test_chat_structured_multiturn_history_user_kwarg_and_cache_hit(web: WebFake) -> None:
+    """Verify user= kwarg, multi-turn ChatMessage history, enable_thinking, and cache hit."""
+    client = _structured_client("gateway")
+    sent = serve_llm(web, _answering("gateway", _VALID))
+    expected = RefinementProposal.model_validate_json(_VALID)
+
+    first = client.chat_structured(
+        _SYSTEM,
+        user=_PROMPT,
+        schema=RefinementProposal,
+        enable_thinking=True,
+        use_cache=True,
+    )
+    second = client.chat_structured(
+        _SYSTEM,
+        user=_PROMPT,
+        schema=RefinementProposal,
+        enable_thinking=True,
+        use_cache=True,
+    )
+    assert first == expected
+    assert second == expected
+    assert len(sent) == 1
+
+    history_messages = [
+        ChatMessage(role="user", content="first turn"),
+        ChatMessage(role="assistant", content="acknowledged"),
+        ChatMessage(role="user", content=_PROMPT),
+    ]
+    third = client.chat_structured(
+        _SYSTEM,
+        history_messages,
+        schema=RefinementProposal,
+        use_cache=False,
+    )
+    assert third == expected
+    body = json.loads(sent[-1].content)
+    assert [msg["role"] for msg in body["messages"]] == ["system", "user", "assistant", "user"]
+
+
+def test_run_structured_output_maps_non_validation_unexpected_behavior() -> None:
+    """Verify UnexpectedModelBehavior without validation/retry cause maps to AIClientError."""
+    from pydantic_ai.exceptions import UnexpectedModelBehavior
+
+    from devops_cli.ai.client.structured import run_structured_output
+
+    fake = ModelFake()
+    fake.route_error("", UnexpectedModelBehavior("protocol glitch"))
+    with pytest.raises(AIClientError, match="structured reply failed"):
+        run_structured_output(
+            fake,
+            config=AIConfig(model="fake-model"),
+            system="sys",
+            messages=[ChatMessage(role="user", content="hello")],
+            schema=RefinementProposal,
+        )

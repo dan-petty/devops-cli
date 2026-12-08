@@ -10,9 +10,9 @@ import re
 import warnings
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from devops_cli.ai.analyze.scanner import (
     _extract_file_dependencies,
@@ -21,58 +21,27 @@ from devops_cli.ai.analyze.scanner import (
     detect_language,
     syntax_from_language,
 )
+from devops_cli.ai.client.models import AIClientError
 from devops_cli.ai.personas import (
     ANALYZE_PSEUDOCODE_SYSTEM_PROMPT,
     ANALYZE_PSEUDOCODE_TASK_PROMPT,
 )
-from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.constants import CONST_INDEX_LOOKUP_SYMBOLS
 from devops_cli.models.ai import FileAnalysisMeta
 
 logger = logging.getLogger(__name__)
 
-_METADATA_RETRY_TEMPLATE = load_task_prompt("metadata_retry_feedback.md")
-
 
 class EnhancedMetadataOutput(BaseModel):
     """Pydantic model for validating AI-generated metadata extraction."""
 
-    primary_purpose: str = ""
+    primary_purpose: Annotated[str, StringConstraints(strip_whitespace=True, min_length=5)]
     key_symbols: list[str] = Field(default_factory=list)
     dependencies: list[str] = Field(default_factory=list)
     pseudocode: list[str] = Field(default_factory=list)
     complexity_score: Literal["Low", "Medium", "High"] = "Low"
     confidence_score: float | None = Field(default=None, ge=0.0, le=1.0)
     quality_score: float | None = Field(default=None, ge=0.0, le=1.0)
-
-
-def _validate_enhanced_metadata(
-    data: Any,
-    has_content: bool,
-    static_symbols: list[str],
-) -> tuple[EnhancedMetadataOutput | None, str | None]:
-    """Validate extracted AI metadata payload; return (parsed_output, error_reason)."""
-    if not isinstance(data, dict):
-        return None, "Output must be a JSON object dictionary."
-
-    try:
-        parsed = EnhancedMetadataOutput.model_validate(data)
-    except Exception as exc:  # noqa: BLE001
-        return None, f"Schema validation error: {exc}"
-
-    if has_content and (not parsed.primary_purpose or len(parsed.primary_purpose.strip()) < 5):
-        return None, "primary_purpose is missing or too short."
-
-    if static_symbols and not isinstance(parsed.key_symbols, list):
-        return None, "key_symbols must be a list of strings."
-
-    if parsed.confidence_score is not None and not (0.0 <= parsed.confidence_score <= 1.0):
-        return None, "confidence_score must be between 0.0 and 1.0."
-
-    if parsed.quality_score is not None and not (0.0 <= parsed.quality_score <= 1.0):
-        return None, "quality_score must be between 0.0 and 1.0."
-
-    return parsed, None
 
 
 def _mask_sensitive_data(text: str, syntax: str = "data") -> str:
@@ -88,12 +57,10 @@ def enhance_file_metadata_with_ai(
     lang: str,
     static_symbols: list[str],
     ai_client: Any,
-    max_retries: int = 2,
+    attempts: int = 2,
 ) -> EnhancedMetadataOutput | None:
-    """Request AI metadata enhancement with JSON schema validation and retry logic."""
+    """Request AI metadata enhancement via structured output with bounded retries."""
     from devops_cli.ai.personas import METADATA_SYSTEM_PROMPT
-    from devops_cli.ai.review_schema import extract_json_block
-    from devops_cli.models.ai import ChatMessage
 
     sanitized_content = _mask_sensitive_data(content[:150000], syntax=syntax_from_language(lang))
     rag_context = ""
@@ -115,28 +82,17 @@ def enhance_file_metadata_with_ai(
         f"{rag_context}\n"
         "Extract structured file metadata JSON strictly following system instructions."
     )
-    messages = [ChatMessage(role="user", content=prompt)]
-
-    for attempt in range(1, max_retries + 1):
-        try:
-            res_obj = ai_client.chat_messages(
-                system_prompt=METADATA_SYSTEM_PROMPT,
-                messages=messages,
-            )
-            raw_text = str(res_obj).strip()
-            data = extract_json_block(raw_text)
-            parsed, err = _validate_enhanced_metadata(data, bool(content.strip()), static_symbols)
-            if parsed:
-                return parsed
-
-            if attempt < max_retries and err:
-                retry_msg = _METADATA_RETRY_TEMPLATE.format(err=err)
-                messages.append(ChatMessage(role="assistant", content=raw_text))
-                messages.append(ChatMessage(role="user", content=retry_msg))
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("Attempt %s metadata enhancement chat failed: %s", attempt, exc)
-
-    return None
+    try:
+        result: EnhancedMetadataOutput = ai_client.chat_structured(
+            METADATA_SYSTEM_PROMPT,
+            prompt,
+            schema=EnhancedMetadataOutput,
+            max_retries=max(0, attempts - 1),
+        )
+        return result
+    except AIClientError as exc:
+        logger.warning("Metadata enhancement failed for %s: %s", rel_path, exc)
+        return None
 
 
 def _is_import_or_docstring_line(line: str) -> bool:

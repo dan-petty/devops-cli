@@ -141,6 +141,27 @@ def get_llm_client(
 build_llm_client = get_llm_client
 
 
+def config_model(
+    cfg: AIConfig,
+    *,
+    api_key: str | None = None,
+    settings: Settings | None = None,
+) -> Any:
+    """Resolve the pydantic-ai model for `cfg` (#8523), honoring any Model test override."""
+    from pydantic_ai.models import Model
+
+    if isinstance(_client_override, Model):
+        return _client_override
+
+    from devops_cli.ai.pydantic_ai_bridge import resolve_pydantic_ai_model
+    from devops_cli.config.settings import load_settings
+
+    active_settings = settings or load_settings()
+    effective_cfg = cfg.model_copy(update={"api_key": api_key}) if api_key is not None else cfg
+    task_settings = active_settings.model_copy(update={"ai": effective_cfg})
+    return resolve_pydantic_ai_model(effective_cfg.model, settings=task_settings, api_key=api_key)
+
+
 def get_task_model(
     task: str,
     *,
@@ -156,7 +177,6 @@ def get_task_model(
     if isinstance(_client_override, Model):
         return _client_override
 
-    from devops_cli.ai.pydantic_ai_bridge import resolve_pydantic_ai_model
     from devops_cli.config.settings import load_settings
     from devops_cli.roadmap.job_result import record_attempt_trial
     from devops_cli.roadmap.model_trials import resolve_task_model_choice
@@ -178,8 +198,7 @@ def get_task_model(
         if selected_model != task_config.model
         else task_config
     )
-    task_settings = active_settings.model_copy(update={"ai": effective_config})
-    return resolve_pydantic_ai_model(effective_config.model, settings=task_settings)
+    return config_model(effective_config, settings=active_settings)
 
 
 def task_model_for_item(

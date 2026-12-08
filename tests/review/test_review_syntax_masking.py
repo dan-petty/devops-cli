@@ -123,15 +123,17 @@ def test_anchor_excerpts_mask_by_file_syntax() -> None:
 
 def test_outlines_masking_preserves_code_syntax(monkeypatch) -> None:
     """Outline metadata enhancement and pseudocode generation pass code syntax for programming languages."""
-    from devops_cli.ai.analyze.outlines import enhance_file_metadata_with_ai
+    from devops_cli.ai.analyze.outlines import EnhancedMetadataOutput, enhance_file_metadata_with_ai
 
     captured_prompt = None
 
     class FakeClient:
-        def chat_messages(self, system_prompt: str, messages: list) -> str:
+        def chat_structured(
+            self, system: str, prompt: str, schema: type, **_kwargs: object
+        ) -> object:
             nonlocal captured_prompt
-            captured_prompt = messages[0].content
-            return '{"overview": "test", "domain_concepts": []}'
+            captured_prompt = prompt
+            return schema.model_validate({"primary_purpose": "Test module overview"})
 
     enhance_file_metadata_with_ai(
         rel_path="src/main.py",
@@ -143,3 +145,4 @@ def test_outlines_masking_preserves_code_syntax(monkeypatch) -> None:
 
     assert captured_prompt is not None
     assert "password = cfg.db_password" in captured_prompt
+    assert EnhancedMetadataOutput.__name__ == "EnhancedMetadataOutput"

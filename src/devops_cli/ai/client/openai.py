@@ -29,7 +29,6 @@ from devops_cli.ai.client.models import (
     spend_limit_error,
 )
 from devops_cli.ai.client.network import (
-    ReplySchema,
     StreamUsage,
     _read_limited_body,
     _response_size_error,
@@ -37,7 +36,6 @@ from devops_cli.ai.client.network import (
     extract_served_by,
     extract_served_model,
     gateway_caller_headers,
-    reply_schema,
     stream_finish_reason,
     stream_model,
     stream_served_by,
@@ -242,26 +240,7 @@ class OpenAICompatProviderMixin(BaseLLMProviderMixin):
             params["stream_options"] = {"include_usage": True}
 
         self._apply_sampling_and_limits(params, enable_thinking=enable_thinking, sampling=sampling)
-
-        schema = reply_schema.get()
-        response_format = self._reply_format(schema) if schema is not None else None
-        if response_format is not None:
-            params["response_format"] = response_format
         return params
-
-    def _reply_format(self, schema: ReplySchema) -> dict[str, Any] | None:
-        """The constraint a structured reply gets. The gateway gets the schema as its backends
-        take it, an OpenAI model gets the form of its pydantic-ai profile, and Copilot gets none:
-        no profile or probe shows that its API honours one, so it keeps the schema in the system
-        message only."""
-        if self._config.provider == CONST_AI_GATEWAY_PROVIDER:
-            return {
-                "type": "json_schema",
-                "json_schema": {"name": schema.name, "schema": schema.json_schema},
-            }
-        if self._config.provider == "openai":
-            return schema.openai_response_format(str(self._config.model))
-        return None
 
     @staticmethod
     def _extract_inline_thinking(content: str, thinking_str: str | None) -> tuple[str, str | None]:

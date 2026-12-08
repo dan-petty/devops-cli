@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import httpx2
 import pytest
@@ -11,7 +11,7 @@ import pytest
 if TYPE_CHECKING:
     from devops_cli.ai.spend.ledger import SpendLedger
 
-from devops_cli.ai.client import AIClientError, LLMClient, LLMResponse, ReplyRejectedError
+from devops_cli.ai.client import AIClientError, LLMClient, ReplyRejectedError
 from devops_cli.config.defaults import DEFAULT_AI_MAX_RETRIES, DEFAULT_HTTP_TIMEOUT_SECONDS
 from devops_cli.config.settings import AIConfig, AITaskOverride
 from devops_cli.exceptions.security import SSRFBlockedError
@@ -61,38 +61,95 @@ def test_ai_config_default_and_task_override_max_retries() -> None:
     assert cfg_override.for_task("metadata").max_retries == 1
 
 
-@patch("time.sleep", return_value=None)
-@patch.object(LLMClient, "_dispatch_messages")
-def test_llm_client_chat_retries_on_validation_failure(
-    mock_dispatch: MagicMock, mock_sleep: MagicMock
-) -> None:
-    """LLMClient chat retries requests when validation fails and succeeds on subsequent attempt."""
-    mock_dispatch.side_effect = [
-        LLMResponse(""),  # attempt 1: empty -> invalid
-        LLMResponse("Successful response on retry"),  # attempt 2: valid
-    ]
-    cfg = AIConfig(max_retries=2)
+def test_llm_client_chat_retries_on_validation_failure(web: WebFake, clock: ClockFake) -> None:
+    """LLMClient chat retries empty replies and succeeds on subsequent attempt."""
+    replies = ["", "Successful response on retry"]
+    sent = serve_llm(
+        web,
+        lambda _request: httpx2.Response(
+            200,
+            json={
+                "choices": [
+                    {"message": {"content": replies.pop(0) if len(replies) > 1 else replies[0]}}
+                ],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+            },
+        ),
+    )
+    cfg = AIConfig(
+        provider="gateway",
+        model="demo-model",
+        gateway_url="http://example.com:4000/v1",
+        max_retries=2,
+    )
     client = LLMClient(cfg)
 
-    resp = client.chat(system="sys", user="user")
+    resp = client.chat(system="sys", user="user", use_cache=False)
     assert resp == "Successful response on retry"
-    assert mock_dispatch.call_count == 2
+    assert len(sent) == 2
 
 
-@patch("time.sleep", return_value=None)
-@patch.object(LLMClient, "_dispatch_messages")
-def test_llm_client_chat_exhausts_retries_and_raises(
-    mock_dispatch: MagicMock, mock_sleep: MagicMock
-) -> None:
+def test_llm_client_chat_exhausts_retries_and_raises(web: WebFake, clock: ClockFake) -> None:
     """LLMClient chat raises AIClientError after exhausting max_retries."""
-    mock_dispatch.return_value = LLMResponse("")
-    cfg = AIConfig(max_retries=1)
+    sent = serve_llm(
+        web,
+        lambda _request: httpx2.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": ""}}],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+            },
+        ),
+    )
+    cfg = AIConfig(
+        provider="gateway",
+        model="demo-model",
+        gateway_url="http://example.com:4000/v1",
+        max_retries=1,
+    )
     client = LLMClient(cfg)
 
     with pytest.raises(AIClientError, match="Response validation failed"):
-        client.chat(system="sys", user="user")
+        client.chat(system="sys", user="user", use_cache=False)
 
-    assert mock_dispatch.call_count == 2  # initial + 1 retry
+    assert len(sent) == 2  # initial + 1 retry
+
+
+def test_a_refused_validator_reply_raises_at_once_even_with_retries(
+    web: WebFake,
+    spend_ledger: SpendLedger,
+) -> None:
+    """A reply the caller's validator refuses raises ReplyRejectedError immediately without retrying."""
+    client = LLMClient(
+        AIConfig(
+            provider="gateway",
+            model="demo-model",
+            gateway_url="http://example.com:4000/v1",
+            max_retries=2,
+        )
+    )
+    sent = serve_llm(
+        web,
+        lambda _request: httpx2.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "plain prose"}}],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+            },
+        ),
+    )
+
+    with pytest.raises(ReplyRejectedError) as raised:
+        client.chat(
+            "sys",
+            "user",
+            validator=lambda text: text.startswith("{"),
+            max_retries=2,
+            use_cache=False,
+        )
+
+    assert raised.value.reply.content == "plain prose"
+    assert len(sent) == 1
 
 
 @pytest.mark.parametrize(

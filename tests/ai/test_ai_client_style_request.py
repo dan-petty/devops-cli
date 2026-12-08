@@ -116,34 +116,39 @@ def test_a_call_that_sets_its_own_format_keeps_its_instruction_first_and_the_req
     assert system == f"{grader}\n\n{request}"
 
 
-def test_a_structured_call_gets_the_request_once_before_the_schema_instruction(
+def test_a_structured_call_gets_the_request_once_with_native_output(
     web: WebFake,
 ) -> None:
-    """Verify the request sits between the caller's prompt and the schema instruction, appears
-    once, and leaves the schema as the end of the system prompt."""
+    """Verify a structured call carries the style request once in instructions and uses response_format."""
     client = _client()
     sent = serve_llm(
         web,
         lambda request: httpx2.Response(
             200,
             json={
-                "choices": [{"message": {"content": '{"summary": "ok"}'}, "finish_reason": "stop"}]
+                "id": "chatcmpl-test",
+                "object": "chat.completion",
+                "model": "demo-model",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": '{"summary": "ok"}'},
+                        "finish_reason": "stop",
+                    }
+                ],
             },
         ),
     )
 
     verdict = client.chat_structured(_SYSTEM, _PROMPT, Verdict, use_cache=False)
 
-    schema = json.dumps(Verdict.model_json_schema(), ensure_ascii=False)
-    expected = "\n\n".join(
-        (
-            _SYSTEM,
-            load_task_prompt("style_ste100.md"),
-            load_task_prompt("structured_output_schema.md"),
-            schema,
-        )
+    body = json.loads(sent[0].content)
+    expected = "\n\n".join((_SYSTEM, load_task_prompt("style_ste100.md")))
+    assert (verdict, _sent_messages(sent[0])[0]["content"], "response_format" in body) == (
+        Verdict(summary="ok"),
+        expected,
+        True,
     )
-    assert (verdict, _sent_messages(sent[0])[0]["content"]) == (Verdict(summary="ok"), expected)
 
 
 def test_a_reply_cached_before_the_style_request_is_not_served(web: WebFake) -> None:

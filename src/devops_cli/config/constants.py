@@ -2045,7 +2045,6 @@ CONST_MAX_ERROR_DETAIL_LENGTH = 256
 # ── AI Client Structured Output Metric Invariants ─────────────────────────────
 CONST_JSON_REPAIR_SOURCE_REPAIR_JSON_STRING: Final[str] = "repair_json_string"
 CONST_JSON_REPAIR_SOURCE_EXTRACT_JSON_BLOCK: Final[str] = "extract_json_block"
-CONST_JSON_REPAIR_SOURCE_CHAT_STRUCTURED: Final[str] = "chat_structured"
 
 
 CONST_EXIT_SUCCESS: int = 0
