@@ -284,6 +284,74 @@ class ReviewNarrative(BaseModel):
     estimated_cost_usd: float = Field(default=0.0)
 
 
+class SelfImprovementReview(BaseModel):
+    """Self-improvement loop grades, usage friction, effects, owner decisions, and limits (#5219)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    expired: bool = Field(
+        default=False, description="True when retention expired without cached data."
+    )
+    expired_reason: str = Field(default="", description="Reason why live history expired.")
+    grades: list[dict[str, JsonValue]] = Field(
+        default_factory=list, description="Workflow grade rows (N.1)."
+    )
+    previous_grades: list[dict[str, JsonValue]] = Field(
+        default_factory=list, description="Previous-window grade rows."
+    )
+    failure_modes: list[dict[str, JsonValue]] = Field(
+        default_factory=list, description="Leading failure classes and linked items (N.2)."
+    )
+    signal_links: list[dict[str, JsonValue]] = Field(
+        default_factory=list, description="Parsed valid `devops-signal` links."
+    )
+    invalid_signal_lines: list[dict[str, JsonValue]] = Field(
+        default_factory=list,
+        description="Invalid `devops-signal` lines recorded with issue numbers.",
+    )
+    loop_coverage: float | None = Field(
+        default=None, description="Fraction of closed fix/perf items carrying a signal link."
+    )
+    effects: list[dict[str, JsonValue]] = Field(
+        default_factory=list, description="Evaluated and stored intervention effect rows (N.3/N.7)."
+    )
+    usage_rate_series: list[dict[str, JsonValue]] = Field(
+        default_factory=list,
+        description="Daily usage errors per 1k commands and tool error ratios (Figure N-3).",
+    )
+    usage_ranked: list[dict[str, JsonValue]] = Field(
+        default_factory=list, description="Ranked CLI usage errors and proposal candidates (N.4)."
+    )
+    efficiency_rows: list[dict[str, JsonValue]] = Field(
+        default_factory=list, description="Efficiency metrics for workflows graded >= 80 (N.5)."
+    )
+    tier_candidates: list[dict[str, JsonValue]] = Field(
+        default_factory=list, description="Model tier escalation/demotion candidates (N.6)."
+    )
+    config_changes: list[dict[str, JsonValue]] = Field(
+        default_factory=list, description="ConfigMap, ADR, and config-effect change rows (N.7)."
+    )
+    owner_decisions: list[dict[str, JsonValue]] = Field(
+        default_factory=list,
+        description="Open owner decisions, `worse`/`check the measure`, `devops-study` (N.8).",
+    )
+    config_limits: list[dict[str, JsonValue]] = Field(
+        default_factory=list,
+        description="Live ConfigMap limits compared to model defaults & bounds (N.9).",
+    )
+    coverage_rows: list[dict[str, JsonValue]] = Field(
+        default_factory=list, description="Oldest result line and covered hours per workflow (N.9)."
+    )
+    candidates: list[dict[str, JsonValue]] = Field(
+        default_factory=list,
+        description="Intake candidates emitted to data.json without filing (#5219 section 7).",
+    )
+    before_bins_by_item: dict[str, list[dict[str, JsonValue]]] = Field(
+        default_factory=dict,
+        description="Stored before-side bin counts keyed by `<item>:<kind>:<label>`.",
+    )
+
+
 class ReviewData(BaseModel):
     """The contents of `data.json`."""
 
@@ -315,6 +383,10 @@ class ReviewData(BaseModel):
     narrative: ReviewNarrative | None = Field(
         default=None,
         description="Validated model-written or data-only fallback narrative paragraphs (#4726).",
+    )
+    self_improvement: SelfImprovementReview | None = Field(
+        default=None,
+        description="Self-improvement grades, fix effects, friction, owner decisions, and limits (#5219).",
     )
 
 

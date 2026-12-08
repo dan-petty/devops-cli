@@ -5,15 +5,59 @@ from __future__ import annotations
 import json
 import re
 from datetime import date as calendar_date
-from typing import Final
+from typing import Any, Final
 
 from markdown_it import MarkdownIt
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from devops_cli.roadmap.steps.grade_check import parse_grade_marker
 
 SIGNAL_KNOWN_FIELDS: Final[frozenset[str]] = frozenset(
-    {"kind", "value", "job", "item", "version", "at", "source"}
+    {
+        "kind",
+        "value",
+        "job",
+        "item",
+        "version",
+        "at",
+        "source",
+        "class",
+        "measure",
+        "path",
+        "name",
+        "error_kind",
+        "row",
+        "tool",
+        "error_class",
+        "setting",
+        "fact",
+        "expect",
+        "role",
+        "repo",
+    }
+)
+SIGNAL_ROLES: Final[frozenset[str]] = frozenset({"fix", "guard", "measure"})
+SIGNAL_EXPECTS: Final[frozenset[str]] = frozenset({"up", "down", "equal"})
+_SIGNAL_STRING_FIELDS: Final[frozenset[str]] = frozenset(
+    {
+        "job",
+        "version",
+        "at",
+        "source",
+        "class",
+        "measure",
+        "path",
+        "name",
+        "error_kind",
+        "row",
+        "tool",
+        "error_class",
+        "setting",
+        "fact",
+        "expect",
+        "role",
+        "repo",
+    }
 )
 SIGNAL_MAX_LINES: Final[int] = 20
 STUDY_LINE_VERSION: Final[int] = 1
@@ -41,17 +85,49 @@ class StudyLineError(SignallinkError):
 
 
 class SignalLink(BaseModel):
-    """Structured signal payload stored in a hidden Markdown comment (#5175)."""
+    """Structured signal payload stored in a hidden Markdown comment (#5175, #5219)."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, populate_by_name=True)
 
     kind: str
-    value: float | int | bool
+    value: float | int | bool | None = None
     job: str | None = None
     item: int | None = None
     version: str | None = None
     at: str | None = None
     source: str | None = None
+    signal_class: str | None = Field(default=None, alias="class")
+    measure: str | None = None
+    path: str | None = None
+    name: str | None = None
+    error_kind: str | None = None
+    row: str | None = None
+    tool: str | None = None
+    error_class: str | None = None
+    setting: str | None = None
+    fact: str | None = None
+    expect: str | None = None
+    role: str | None = None
+    repo: str | None = None
+
+
+class InvalidSignalLine(BaseModel):
+    """A refused `devops-signal` block kept with its line text and reason (#5219)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    line: int
+    raw: str
+    error: str
+
+
+class SignalLinkParseResult(BaseModel):
+    """Valid signal links and refused blocks parsed from one Markdown body (#5219)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    links: tuple[SignalLink, ...] = ()
+    invalid: tuple[InvalidSignalLine, ...] = ()
 
 
 class StudyLine(BaseModel):
@@ -78,6 +154,30 @@ def _block_spans(body: str) -> list[tuple[int, str]]:
     return blocks
 
 
+def _validate_signal_fields(parsed: dict[str, Any]) -> None:
+    if "value" in parsed:
+        value = parsed["value"]
+        if isinstance(value, str) or not isinstance(value, (bool, int, float)):
+            raise SignallinkError("devops-signal `value` must be a number or boolean.")
+    if "item" in parsed and parsed["item"] is not None:
+        item_val = parsed["item"]
+        if isinstance(item_val, bool) or not isinstance(item_val, int):
+            raise SignallinkError("devops-signal `item` must be an integer.")
+    for key in _SIGNAL_STRING_FIELDS:
+        if key in parsed and parsed[key] is not None:
+            field_val = parsed[key]
+            if not isinstance(field_val, str) or not field_val.strip():
+                raise SignallinkError(f"devops-signal `{key}` must be a non-empty string.")
+    if (role := parsed.get("role")) is not None and role not in SIGNAL_ROLES:
+        raise SignallinkError(
+            f"devops-signal `role` must be one of {', '.join(sorted(SIGNAL_ROLES))}."
+        )
+    if (expect := parsed.get("expect")) is not None and expect not in SIGNAL_EXPECTS:
+        raise SignallinkError(
+            f"devops-signal `expect` must be one of {', '.join(sorted(SIGNAL_EXPECTS))}."
+        )
+
+
 def _validate_signal_payload(raw: str) -> SignalLink:
     try:
         parsed = json.loads(raw)
@@ -89,22 +189,10 @@ def _validate_signal_payload(raw: str) -> SignalLink:
     if unknown:
         raise SignallinkError(f"Unknown devops-signal fields: {', '.join(unknown)}")
     kind = parsed.get("kind")
-    if not isinstance(kind, str) or not kind:
+    if not isinstance(kind, str) or not kind.strip():
         raise SignallinkError("devops-signal `kind` must be a non-empty string.")
-    if "value" not in parsed:
-        raise SignallinkError("devops-signal requires `value`.")
-    value = parsed["value"]
-    if isinstance(value, str) or not isinstance(value, (bool, int, float)):
-        raise SignallinkError("devops-signal `value` must be a number or boolean.")
-    return SignalLink(
-        kind=kind,
-        value=value,
-        job=parsed.get("job"),
-        item=parsed.get("item"),
-        version=parsed.get("version"),
-        at=parsed.get("at"),
-        source=parsed.get("source"),
-    )
+    _validate_signal_fields(parsed)
+    return SignalLink.model_validate(dict(parsed))
 
 
 def _require_non_empty_str(parsed: dict[str, object], key: str, *, line: int) -> str:
@@ -151,11 +239,7 @@ def _validate_study_payload(raw: str, *, line: int) -> StudyLine:
 
 def format_signal_link(link: SignalLink) -> str:
     """Format `link` as one `<!-- devops-signal {...} -->` hidden HTML comment."""
-    payload: dict[str, object] = {"kind": link.kind, "value": link.value}
-    for key in ("job", "item", "version", "at", "source"):
-        val = getattr(link, key)
-        if val is not None:
-            payload[key] = val
+    payload = link.model_dump(by_alias=True, exclude_none=True)
     return f"{_SIGNAL_OPENER}{json.dumps(payload, separators=(',', ':'))} -->"
 
 
@@ -170,15 +254,27 @@ def format_study_link(study: StudyLine) -> str:
     return f"{_STUDY_OPENER}{json.dumps(payload, separators=(',', ':'))} -->"
 
 
-def parse_signal_links(body: str) -> tuple[SignalLink, ...]:
-    """Extract all valid `devops-signal` and `devops-job-grade` links from CommonMark blocks."""
+def scan_signal_links(body: str) -> SignalLinkParseResult:
+    """Extract valid `devops-signal` / `devops-job-grade` links and record invalid signal lines."""
     links: list[SignalLink] = []
-    for _, block in _block_spans(body):
+    invalid: list[InvalidSignalLine] = []
+    for block_start, block in _block_spans(body):
         for match in _SIGNAL_BLOCK_RE.finditer(block):
+            line = block_start + block[: match.start()].count("\n")
             comment_text = match.group(0)
             if len(comment_text.splitlines()) > SIGNAL_MAX_LINES:
-                raise SignallinkError(f"devops-signal block exceeds {SIGNAL_MAX_LINES} lines.")
-            links.append(_validate_signal_payload(match.group("payload")))
+                invalid.append(
+                    InvalidSignalLine(
+                        line=line,
+                        raw=comment_text,
+                        error=f"devops-signal block exceeds {SIGNAL_MAX_LINES} lines.",
+                    )
+                )
+                continue
+            try:
+                links.append(_validate_signal_payload(match.group("payload")))
+            except SignallinkError as exc:
+                invalid.append(InvalidSignalLine(line=line, raw=comment_text, error=str(exc)))
         if grade_marker := parse_grade_marker(block):
             grade_val: int | bool = int(grade_marker.grade) if grade_marker.grade.isdigit() else 0
             links.append(
@@ -186,10 +282,19 @@ def parse_signal_links(body: str) -> tuple[SignalLink, ...]:
                     kind="job_grade",
                     value=grade_val,
                     job=grade_marker.job,
+                    repo=grade_marker.repo,
                     source="grade_check",
                 )
             )
-    return tuple(links)
+    return SignalLinkParseResult(links=tuple(links), invalid=tuple(invalid))
+
+
+def parse_signal_links(body: str) -> tuple[SignalLink, ...]:
+    """Extract all valid `devops-signal` and `devops-job-grade` links from CommonMark blocks."""
+    scanned = scan_signal_links(body)
+    if scanned.invalid:
+        raise SignallinkError(scanned.invalid[0].error)
+    return scanned.links
 
 
 def parse_study_links(body: str) -> tuple[StudyLine, ...]:
@@ -208,11 +313,15 @@ def parse_study_links(body: str) -> tuple[StudyLine, ...]:
 
 
 __all__ = [
+    "SIGNAL_EXPECTS",
     "SIGNAL_KNOWN_FIELDS",
     "SIGNAL_MAX_LINES",
+    "SIGNAL_ROLES",
     "STUDY_KNOWN_FIELDS",
     "STUDY_LINE_VERSION",
+    "InvalidSignalLine",
     "SignalLink",
+    "SignalLinkParseResult",
     "SignallinkError",
     "StudyLine",
     "StudyLineError",
@@ -220,4 +329,5 @@ __all__ = [
     "format_study_link",
     "parse_signal_links",
     "parse_study_links",
+    "scan_signal_links",
 ]

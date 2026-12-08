@@ -74,6 +74,14 @@ def _known_issue_numbers(data: ReviewData) -> frozenset[int]:
         _scan_issue_refs(data.sre.incident.summary, found)
         for item in data.sre.incident.action_items:
             _scan_issue_refs(item.issue, found)
+    if data.self_improvement is not None:
+        for collection in (
+            data.self_improvement.effects,
+            data.self_improvement.owner_decisions,
+            data.self_improvement.invalid_signal_lines,
+            data.self_improvement.signal_links,
+        ):
+            _scan_issue_refs(collection, found)
     return frozenset(found)
 
 

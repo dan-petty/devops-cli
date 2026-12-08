@@ -112,7 +112,7 @@ details.figure-table summary {
       {% endif %}
 
       {% for section in sections %}
-      <section>
+      <section id="{{ section.id }}">
         <h2>{{ section.number }}. {{ section.title }}</h2>
         {% if section.summary_rows %}
         {% set table_id = "summary-table-" ~ section.number %}
@@ -130,7 +130,7 @@ details.figure-table summary {
             </thead>
             <tbody>
               {% for row in section.summary_rows %}
-              <tr>
+              <tr id="fact-{{ row.id | replace('.', '-') }}">
                 <td>{{ row.id }}</td>
                 <td class="num">{{ row.value }}</td>
                 <td>{{ row.unit }}</td>
@@ -178,6 +178,38 @@ details.figure-table summary {
             </div>
           </details>
         </figure>
+        {% endfor %}
+
+        {% for sub in section.subsections %}
+        <div class="review-subsection">
+          <h3>{{ sub.title }}</h3>
+          {% if sub.note %}<p>{{ sub.note }}</p>{% endif %}
+          {% if sub.link_fact_id %}
+          <p>SLO 2 metric: <a href="#fact-{{ sub.link_fact_id | replace('.', '-') }}">{{ sub.link_fact_id }}</a></p>
+          {% endif %}
+          {% if sub.rows %}
+          <div class="scroll-box" tabindex="0" role="region" aria-label="{{ sub.title }}">
+            <table>
+              <thead>
+                <tr>
+                  {% for col in sub.columns %}
+                  <th>{{ col }}</th>
+                  {% endfor %}
+                </tr>
+              </thead>
+              <tbody>
+                {% for srow in sub.rows %}
+                <tr>
+                  {% for cell in srow %}
+                  <td>{{ cell }}</td>
+                  {% endfor %}
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% endif %}
+        </div>
         {% endfor %}
       </section>
       {% endfor %}

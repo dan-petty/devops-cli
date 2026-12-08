@@ -55,6 +55,13 @@ body:
     validations:
       required: true
 
+  - type: textarea
+    id: signal
+    attributes:
+      label: Signal
+      description: Optional `<!-- devops-signal {...} -->` comment lines naming each signal and setting this item changes.
+      placeholder: '<!-- devops-signal {"kind":"usage_error","path":"gh issue view","name":"--json"} -->'
+
   - type: checkboxes
     id: checklist
     attributes:

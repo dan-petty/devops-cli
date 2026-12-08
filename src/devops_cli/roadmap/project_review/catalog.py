@@ -113,10 +113,11 @@ class Section:
 
 @dataclass(frozen=True)
 class ReaderRules:
-    """The retention in days and the conditions of a reader kind, or of one fact."""
+    """The retention in days, optional source start `since`, and conditions of a reader or fact."""
 
     retention_days: int | None = None
     requires: tuple[str, ...] = ()
+    since: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -145,6 +146,7 @@ class CatalogFact:
     base_reason: str | None = None
     not_before: datetime | None = None
     no_series_reason: str | None = None
+    since: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -169,30 +171,32 @@ class Catalog:
     colors: Mapping[str, str] = dataclasses.field(default_factory=dict)
 
     def rules(self, fact: CatalogFact) -> ReaderRules:
-        """The retention and the conditions of `fact`: its own retention over the one of its
-        reader kind, and the conditions of both."""
+        """The retention, `since`, and conditions of `fact` over its reader defaults."""
         kind = self.readers.get(fact.reader, ReaderRules())
         retention = fact.retention_days if fact.retention_days is not None else kind.retention_days
-        return ReaderRules(retention, (*kind.requires, *fact.requires))
+        since = fact.since if fact.since is not None else kind.since
+        return ReaderRules(retention, (*kind.requires, *fact.requires), since=since)
 
 
 def _days(text: str | None) -> int | None:
     return None if text is None else int(text.removesuffix("d"))
 
 
-def _first_time(source: Path, entry: Mapping[str, Any]) -> datetime | None:
-    """The UTC time of `not_before` of the fact `entry`. The schema checks the form, and this
-    refuses a date that does not exist, such as February 30."""
-    text = entry.get("not_before")
+def _first_time(
+    source: Path, entry: Mapping[str, Any], field: str = "not_before"
+) -> datetime | None:
+    """The UTC time of `field` on `entry`, refusing impossible calendar dates."""
+    text = entry.get(field)
     if text is None:
         return None
     try:
         return datetime.strptime(text, _TIME).replace(tzinfo=UTC)
     except ValueError as error:
         texts = MESSAGES.roadmap
+        subject = texts.review_catalog_fact.format(id=entry["id"]) if "id" in entry else source.name
         reason = texts.review_catalog_bad_field.format(
-            subject=texts.review_catalog_fact.format(id=entry["id"]),
-            field="not_before",
+            subject=subject,
+            field=field,
             rule=texts.review_catalog_bad_time,
         )
         raise RoadmapReviewError(
@@ -339,6 +343,7 @@ def _fact(source: Path, entry: Mapping[str, Any]) -> CatalogFact:
         base_reason=entry.get("base_reason"),
         not_before=_first_time(source, entry),
         no_series_reason=entry.get("no_series_reason"),
+        since=_first_time(source, entry, field="since"),
     )
 
 
@@ -420,7 +425,11 @@ def load_catalog(path: Path = CATALOG_FILE) -> Catalog:
     catalog = Catalog(
         sections=tuple(Section(**entry) for entry in document["sections"]),
         readers={
-            kind: ReaderRules(_days(rules.get("retention")), tuple(rules.get("requires", ())))
+            kind: ReaderRules(
+                _days(rules.get("retention")),
+                tuple(rules.get("requires", ())),
+                since=_first_time(path, rules, field="since"),
+            )
             for kind, rules in document["readers"].items()
         },
         facts=tuple(_fact(path, entry) for entry in document[_FACTS]),

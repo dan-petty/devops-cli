@@ -52,6 +52,29 @@ from devops_cli.exceptions.validation import DocsIntrospectionError
 from devops_cli.output import write_text_file
 from devops_cli.telemetry import trace_span
 
+
+def extract_schema_bounds(prop: Mapping[str, Any]) -> str:
+    """Format JSON Schema numeric bounds (`>=`, `>`, `<=`, `<`) cleanly."""
+    parts: list[str] = []
+    candidates = [
+        prop,
+        *[branch for branch in prop.get("anyOf", ()) if isinstance(branch, dict)],
+    ]
+    bound_labels = (
+        ("minimum", ">="),
+        ("exclusiveMinimum", ">"),
+        ("maximum", "<="),
+        ("exclusiveMaximum", "<"),
+    )
+    for schema in candidates:
+        for key, op in bound_labels:
+            if key in schema and schema[key] is not None:
+                text = f"{op} {schema[key]}"
+                if text not in parts:
+                    parts.append(text)
+    return ", ".join(parts)
+
+
 _EXIT_STATUS_MEANINGS: Final[dict[str, str]] = {
     "CONST_EXIT_SUCCESS": "Command completed successfully with zero defects or violations.",
     "CONST_EXIT_FAILURE": "General operational failure, unhandled runtime defect, or schema violation.",
@@ -944,24 +967,7 @@ class DocGenerator:
 
     @staticmethod
     def _extract_schema_bounds(prop: Mapping[str, Any]) -> str:
-        parts: list[str] = []
-        candidates = [
-            prop,
-            *[branch for branch in prop.get("anyOf", ()) if isinstance(branch, dict)],
-        ]
-        bound_labels = (
-            ("minimum", ">="),
-            ("exclusiveMinimum", ">"),
-            ("maximum", "<="),
-            ("exclusiveMaximum", "<"),
-        )
-        for schema in candidates:
-            for key, op in bound_labels:
-                if key in schema and schema[key] is not None:
-                    text = f"{op} {schema[key]}"
-                    if text not in parts:
-                        parts.append(text)
-        return ", ".join(parts)
+        return extract_schema_bounds(prop)
 
     def _expand_settings_rows(
         self,

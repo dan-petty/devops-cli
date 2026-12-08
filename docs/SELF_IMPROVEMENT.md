@@ -964,6 +964,20 @@ prompts from two task files that never existed and scored the fix as the code un
 
 ---
 
+### Link an item to its signal
+
+Each fix or tuning issue names the runtime signal that it aims to change using one or more `<!-- devops-signal {...} -->` HTML comment lines in its issue body (or in the optional **Signal** field of the GitHub issue templates):
+
+- **`job_grade`**: `job`, optional `class`, optional `role` (`fix`, `guard`, `measure`)
+- **`job_efficiency`**: `job`, `measure` (`tokens`, `seconds`, `cost`, `model_calls`, `gh_requests`)
+- **`usage_error`**: `path`, optional `name`, optional `error_kind`
+- **`tool_error`**: `row`, `tool`, optional `error_class`
+- **`config`**: `setting`, `fact`, `expect` (`up`, `down`, `equal`), optional numeric or boolean `value`
+
+When `devops roadmap intake` plans a candidate issue, it parses every `devops-signal` line with the schema and refuses invalid lines before filing. The project review (`self_improvement`) reads valid links from the cached listing snapshot with zero GitHub requests and checks whether their signal improved after release.
+
+---
+
 ## 6. Historical Remediation Case Studies
 
 Moved to [the archived historical remediation case studies](agent/archive/historical-remediation-case-studies.md).
