@@ -414,6 +414,162 @@ def test_build_agent_gateway_deployment_header_prices_and_keeps_answer_group(
     ]
 
 
+_GATEWAY_API_BASE = "http://ollama-48gib-fast.ollama.svc.cluster.local:11434"
+_LOCAL_GROUP = "local/qwen3.8:27b"
+
+
+def _configure_gateway(config: Callable[..., Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Configure a gateway run against `_GATEWAY_URL`, with a test key and no retry."""
+    from devops_cli.ai import pydantic_ai_bridge
+
+    config(
+        k8s={"domain": "example.com"},
+        ai={"provider": "gateway", "gateway_url": _GATEWAY_URL, "max_retries": 0},
+    )
+    monkeypatch.setattr(pydantic_ai_bridge, "get_ai_api_key", lambda _s: "sk-test")
+
+
+def _serve_gateway_reply(web: Any, group: str, headers: dict[str, str], *, stream: bool) -> None:
+    """Serve one gateway reply of `group` that carries `headers`, blocking or streamed."""
+    import httpx2
+
+    from tests.support.llm_stream_fakes import SSE, completion_chunks
+
+    body = {
+        "id": "chatcmpl-test",
+        "object": "chat.completion",
+        "created": 0,
+        "model": group,
+        "choices": [
+            {"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}
+        ],
+        "usage": {"prompt_tokens": 1_000_000, "completion_tokens": 0, "total_tokens": 1_000_000},
+    }
+
+    def serve(req: httpx2.Request) -> httpx2.Response:
+        if not stream:
+            return httpx2.Response(200, json=body, headers=headers)
+
+        async def _chunks() -> Any:
+            for frame in completion_chunks(body):
+                yield frame
+
+        return httpx2.Response(200, headers={**headers, "content-type": SSE}, content=_chunks())
+
+    web.serve(serve)
+
+
+async def _drain_events(_ctx: Any, events: Any) -> None:
+    async for _ in events:
+        pass
+
+
+def _run_gateway_agent(group: str, *, stream: bool) -> None:
+    """Run one agent turn on `group`, blocking or streamed."""
+    agent = build_agent(group)
+    if stream:
+        agent.run_sync("Hi", event_stream_handler=_drain_events)
+    else:
+        agent.run_sync("Hi")
+
+
+def _spend_backend(ledger: SpendLedger) -> tuple[Any, ...]:
+    """The `backend` and `served_by` columns of the one ledger row."""
+    with contextlib.closing(sqlite3.connect(ledger.db_path)) as conn:
+        row: tuple[Any, ...] = conn.execute(
+            "SELECT backend, served_by FROM ai_spend_records"
+        ).fetchone()
+    return row
+
+
+def _request_labels(otlp: FakeCollector) -> dict[str, str]:
+    """The labels of the one `devops_cli_ai_requests_total` sample."""
+    points = otlp.points("devops_cli_ai_requests_total")
+    assert len(points) == 1
+    labels: dict[str, str] = points[0][0]
+    return labels
+
+
+@pytest.mark.parametrize("stream", [False, True], ids=["blocking", "stream"])
+def test_an_agent_gateway_call_names_the_backend_api_base_of_the_reply(
+    web: Any,
+    spend_ledger: SpendLedger,
+    otlp: FakeCollector,
+    config: Callable[..., Any],
+    monkeypatch: pytest.MonkeyPatch,
+    stream: bool,
+) -> None:
+    """A gateway reply that names its backend api base records the host of that backend in the
+    ledger row and on `devops_cli_ai_requests_total`, and the provider label stays `gateway`
+    (#6497)."""
+    _configure_gateway(config, monkeypatch)
+    _serve_gateway_reply(
+        web,
+        _LOCAL_GROUP,
+        {
+            "x-litellm-model-api-base": _GATEWAY_API_BASE,
+            "x-litellm-model-name": "ollama_chat/qwen3.8:27b",
+        },
+        stream=stream,
+    )
+
+    _run_gateway_agent(_LOCAL_GROUP, stream=stream)
+
+    assert _spend_backend(spend_ledger) == ("ollama-48gib-fast", _GATEWAY_API_BASE)
+    labels = _request_labels(otlp)
+    assert (labels["backend"], labels["provider"]) == ("ollama-48gib-fast", "gateway")
+
+
+@pytest.mark.parametrize("stream", [False, True], ids=["blocking", "stream"])
+def test_an_agent_gateway_call_names_the_backend_api_base_with_no_deployment_model(
+    web: Any,
+    spend_ledger: SpendLedger,
+    otlp: FakeCollector,
+    config: Callable[..., Any],
+    monkeypatch: pytest.MonkeyPatch,
+    stream: bool,
+) -> None:
+    """A gateway reply that names its backend api base and no deployment model still records the
+    host of that backend, because the api base decides the backend (#6497)."""
+    _configure_gateway(config, monkeypatch)
+    _serve_gateway_reply(
+        web, _LOCAL_GROUP, {"x-litellm-model-api-base": _GATEWAY_API_BASE}, stream=stream
+    )
+
+    _run_gateway_agent(_LOCAL_GROUP, stream=stream)
+
+    assert _spend_backend(spend_ledger) == ("ollama-48gib-fast", _GATEWAY_API_BASE)
+    labels = _request_labels(otlp)
+    assert (labels["backend"], labels["provider"]) == ("ollama-48gib-fast", "gateway")
+
+
+@pytest.mark.parametrize("stream", [False, True], ids=["blocking", "stream"])
+def test_a_hosted_agent_gateway_call_keeps_its_provider_label(
+    web: Any,
+    spend_ledger: SpendLedger,
+    otlp: FakeCollector,
+    config: Callable[..., Any],
+    monkeypatch: pytest.MonkeyPatch,
+    stream: bool,
+) -> None:
+    """A hosted gateway reply that names its deployment model and no api base records the provider
+    segment of that model, so a bare model name is never guessed (#6497)."""
+    group = "claude-sonnet-5-5"
+    _configure_gateway(config, monkeypatch)
+    _serve_gateway_reply(
+        web,
+        group,
+        {"x-litellm-model-name": "openrouter/anthropic/claude-sonnet-5-5"},
+        stream=stream,
+    )
+
+    _run_gateway_agent(group, stream=stream)
+
+    assert _spend_backend(spend_ledger) == ("openrouter", None)
+    labels = _request_labels(otlp)
+    assert (labels["backend"], labels["provider"]) == ("openrouter", "gateway")
+
+
 def test_build_agent_carries_style_request_once() -> None:
     """`build_agent` attaches the ASD-STE100 style request to agent instructions once (#5424)."""
     from devops_cli.ai.client.style_request import with_style_request

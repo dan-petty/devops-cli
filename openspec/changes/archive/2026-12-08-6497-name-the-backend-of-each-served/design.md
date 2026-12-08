@@ -124,7 +124,7 @@ The hook is renamed because it now keeps two values, and `CONTRIBUTING.md` names
         ...
 ```
 
-Its docstring gains the sentence "A gateway reply names the backend that served it in `x-litellm-model-api-base`, and the record stores that api base in `served_by`, so the row and the metric name the host of the backend (#6497)." The `samples` of the attempt context keep the reply's model name, which is what they count today.
+Its docstring gains the sentence "A gateway reply also names the api base of the backend that served it, which the model keeps in `served_backend`, and the record stores that api base in `served_by`, so the row and the metric name the host of the backend (#6497)." The docstring names no gateway header, because the check `test_no_forbidden_constructs_remain` (`tests/ai/client/test_url_credential_masking.py:417`) lets only `config/constants.py` and `ai/client/network.py` name one. The `samples` of the attempt context keep the reply's model name, which is what they count today.
 
 ### 5. The hosted-or-local rule stays the one of the spec
 

@@ -245,18 +245,19 @@ def spend_capability(request_type: str, stage: str | None) -> Any:
 
         m = request_context.model
         asked = str(getattr(m, "model_name", getattr(m, "model_id", "unknown")))
-        served_by = getattr(m, "served_by", None)
-        endpoint = served_by or getattr(m, "base_url", None)
+        gateway = getattr(m, "served_by", None)
+        endpoint = gateway or getattr(m, "base_url", None)
         answered = response.model_name
         served_model = getattr(m, "served_model", None) or answered
+        backend = getattr(m, "served_backend", None) or gateway
         if answered:
             emit(AI_MODEL_ANSWERS_TOTAL, 1, model_answer_labels(asked, answered))
         server_netloc = urlsplit(str(endpoint)).netloc if endpoint else "unknown"
-        effective_served_by = None if served_by and is_gateway_server(served_by) else served_by
+        effective_served_by = None if backend and is_gateway_server(backend) else backend
         try:
             track_request_spend(
                 provider=CONST_AI_GATEWAY_PROVIDER
-                if served_by
+                if gateway
                 else str(getattr(m, "system", "") or getattr(m, "provider", "") or "unknown"),
                 model=asked,
                 server=server_netloc,

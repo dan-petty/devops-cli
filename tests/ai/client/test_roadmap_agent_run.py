@@ -622,13 +622,22 @@ _GATEWAY_URL = "https://llm.example.com/v1"
 
 class _GatewayModel:
     """The three facts of a bridge model that `record_run_spend` reads: the name, the provider
-    and the URL of the gateway that it sends to."""
+    and the URL of the gateway that it sends to. A model of a gateway reply also keeps the
+    deployment model and the backend api base that the reply named (#6002, #6497)."""
 
     system = "openai"
 
-    def __init__(self, model_name: str) -> None:
+    def __init__(
+        self,
+        model_name: str,
+        *,
+        served_model: str | None = None,
+        served_backend: str | None = None,
+    ) -> None:
         self.model_name = model_name
         self.served_by = _GATEWAY_URL
+        self.served_model = served_model
+        self.served_backend = served_backend
 
 
 def _run_on_the_gateway(config: Callable[..., Any], asked: str, answered: str | None) -> None:
@@ -870,6 +879,49 @@ def test_record_run_spend_order_2_deployment_header_prices_and_keeps_answer_grou
     assert otlp.points("devops_cli_ai_model_answers_total") == [
         ({"asked": group, "answered": group, "fallback": "false", "row": "other"}, 1)
     ]
+
+
+def test_record_run_spend_names_the_backend_api_base_of_the_reply(
+    spend_ledger: SpendLedger, config: Callable[..., Any]
+) -> None:
+    """A gateway reply that names its backend api base records the host of that backend in the
+    `backend` column and the api base in `served_by`, and the run stays local (#6497)."""
+    config(k8s={"domain": "example.com"}, ai={"gateway_url": _GATEWAY_URL})
+    api_base = "http://ollama-48gib-fast.ollama.svc.cluster.local:11434"
+
+    record_run_spend(
+        _GatewayModel("local/qwen3.8:27b", served_backend=api_base),  # type: ignore[arg-type]
+        [ModelRequest(parts=[UserPromptPart("go")]), _answered("ollama_chat/qwen3.8:27b")],
+        0.5,
+        stage="stage",
+    )
+
+    with contextlib.closing(sqlite3.connect(spend_ledger.db_path)) as conn:
+        row = conn.execute(
+            "SELECT backend, served_by, pricing_source FROM ai_spend_records"
+        ).fetchone()
+    assert row == ("ollama-48gib-fast", api_base, "local")
+
+
+def test_record_run_spend_keeps_the_provider_prefix_of_a_hosted_reply(
+    spend_ledger: SpendLedger, config: Callable[..., Any]
+) -> None:
+    """A hosted gateway reply that names its deployment model and no api base records the provider
+    segment of that model, so a bare model name is never guessed (#6497)."""
+    config(k8s={"domain": "example.com"}, ai={"gateway_url": _GATEWAY_URL})
+
+    record_run_spend(
+        _GatewayModel(  # type: ignore[arg-type]
+            "claude-sonnet-5-5", served_model="openrouter/anthropic/claude-sonnet-5-5"
+        ),
+        [ModelRequest(parts=[UserPromptPart("go")]), _answered("claude-sonnet-5-5")],
+        0.5,
+        stage="stage",
+    )
+
+    with contextlib.closing(sqlite3.connect(spend_ledger.db_path)) as conn:
+        row = conn.execute("SELECT backend, served_by FROM ai_spend_records").fetchone()
+    assert row == ("openrouter", None)
 
 
 def test_run_trace_records_run_index_row_first_input_tokens_and_counts_by_run() -> None:
