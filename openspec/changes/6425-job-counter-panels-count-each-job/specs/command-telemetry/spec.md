@@ -8,7 +8,7 @@ A devops process in a cluster pod SHALL emit a zero sample of `devops_cli_comman
 - **THEN** the points of `devops_cli_command_total` hold the value 0 for the labels `command="roadmap"` and `status="ok"` before the value 1 of those labels
 
 #### Scenario: A second used label set gets its zero sample
-- **WHEN** the test counts the command `roadmap` with the status `ok` through the helper, then counts the command `roadmap` with the status `error` through the helper, and reads the points of the fake collector
+- **WHEN** a test sets `KUBERNETES_SERVICE_HOST`, counts the command `roadmap` with the status `ok` through the helper, then counts the command `roadmap` with the status `error` through the helper, and reads the points of the fake collector
 - **THEN** the points of `devops_cli_command_total` hold four points: one value 0 before one value 1 for each of the two label sets
 
 #### Scenario: Fake exporter sees the zero sample first
@@ -23,5 +23,5 @@ A devops process MUST NOT emit a zero sample of `devops_cli_command_total` for a
 - **THEN** the fake exporter records no zero sample for that counter
 
 #### Scenario: A command on a workstation writes no zero sample
-- **WHEN** the test counts the command `roadmap` with the status `ok` through the helper with no `KUBERNETES_SERVICE_HOST` set, and reads the points of a fake collector
+- **WHEN** a test removes `KUBERNETES_SERVICE_HOST`, counts the command `roadmap` with the status `ok` through the helper, and reads the points of a fake collector
 - **THEN** the points of `devops_cli_command_total` hold one point, with the value 1 for the labels `command="roadmap"` and `status="ok"`, and no point with the value 0
