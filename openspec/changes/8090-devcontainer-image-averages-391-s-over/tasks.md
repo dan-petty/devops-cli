@@ -4,8 +4,8 @@
 
 Kind: other (workflows). Reads: `.github/workflows/devcontainer-image.yml`, `.github/workflows/publish.yml`,
 `.github/workflows/ghcr-retention.yml`, `.github/actions/devcontainer-image/action.yml`. Changes:
-`.github/workflows/devcontainer-image.yml`, `.github/workflows/publish.yml`. The action of group 2 gives the two new
-inputs to the builds.
+`.github/workflows/devcontainer-image.yml`, `.github/workflows/publish.yml`, `.github/workflows/ghcr-retention.yml`.
+The action of group 2 gives the two new inputs to the builds.
 
 - [ ] 1.1 Add `cache-from-cli: type=registry,ref=ghcr.io/${{ github.repository }}/devcontainer:buildcache-cli` and
   `attest: "false"` to the `with:` of the step `Build and Push DevContainer Image by Digest` of
@@ -22,12 +22,17 @@ inputs to the builds.
   - Verification: `$ uv run pre-commit run zizmor --hook-stage manual --all-files && git grep -n -e 'cache-from-cli' -e 'cache-to-cli' -- .github/workflows/publish.yml && ! git grep -n 'attest:' -- .github/workflows/publish.yml`
   - The first command exits 0 with no finding, the second prints the two new lines of the release job, and the third
     finds no `attest` value, so the release keeps the default.
-- [ ] 1.3 Count the cache refs of the `devcontainer` package that the image workflows name, and decide each one
+- [ ] 1.3 Add `buildcache-cli` to the `exclude-tags` value of the cleanup step of `.github/workflows/ghcr-retention.yml`
+  (`:40`), so the value reads `latest,buildcache,buildcache-cli,v*`, and change the requirement
+  `The run deletes untagged images and old attestation tags only` of `openspec/specs/ghcr-retention/spec.md` in the
+  same way (the spec delta of this change holds the new text).
+  - Verification: `$ uv run pre-commit run actionlint --hook-stage manual --all-files && git grep -n 'buildcache-cli' -- .github/workflows/ghcr-retention.yml`
+  - The first command exits 0 with no finding, and the second prints the `exclude-tags` line with the new entry.
+- [ ] 1.4 Count the cache refs of the `devcontainer` package that the image workflows name, and decide each one
   against the retention run of `.github/workflows/ghcr-retention.yml` (`:38-40`).
   - Verification: `$ git grep -oh 'devcontainer:buildcache[a-z-]*' -- .github/ | sort -u`
-  - The command prints `devcontainer:buildcache` and `devcontainer:buildcache-cli`. Both stay: the retention run
-    deletes untagged versions and tags that match `sha256-*` only, and neither ref is untagged or matches `sha256-*`,
-    so no entry joins its `exclude-tags`.
+  - The command prints `devcontainer:buildcache` and `devcontainer:buildcache-cli`. Both stay: each tag is in the
+    `exclude-tags` list of the retention run, so no delete rule reaches it.
 
 ## 2. The build action gives the inputs to the builds
 
@@ -53,10 +58,10 @@ Kind: other (workflows). Reads: `.github/actions/devcontainer-image/action.yml`,
 
 ## 3. The document
 
-Kind: other (documents). Reads: `docs/SDLC.md:261-262`. Changes: `docs/SDLC.md`.
+Kind: other (documents). Reads: `docs/SDLC.md:262-263`. Changes: `docs/SDLC.md`.
 
 - [ ] 3.1 Name the two registry caches and the attestation of the pull request build in the paragraph
-  "The DevContainer Image (`devcontainer-image.yml`, `devcontainer`)" of `docs/SDLC.md` (`:261-262`): the pull request
+  "The DevContainer Image (`devcontainer-image.yml`, `devcontainer`)" of `docs/SDLC.md` (`:262-263`): the pull request
   build reads the cache of the Dev Containers CLI build and of the Feature build and makes no SBOM and no
   `provenance=mode=max`, and the release writes both caches and attests the image.
   - Verification: `$ uv run devops docs check && uv run pre-commit run rumdl-check --files docs/SDLC.md`
@@ -68,6 +73,8 @@ Kind: other (documents). Reads: `docs/SDLC.md:261-262`. Changes: `docs/SDLC.md`.
 - Group 2: the action holds the inputs `cache-from`, `cache-to`, `cache-from-cli`, `cache-to-cli` and `attest`,
   `actionlint` and `zizmor` pass over `.github/`, and the project build names `--sbom` and `--provenance` only inside
   the `ATTEST_ARGS` branch.
+- Group 1 also: the `exclude-tags` value of `.github/workflows/ghcr-retention.yml` names `buildcache` and
+  `buildcache-cli`.
 - Group 3: `uv run devops docs check` passes and the paragraph names both caches.
 - The whole change: `uv run pre-commit run actionlint --hook-stage manual --all-files` and
   `uv run pre-commit run zizmor --hook-stage manual --all-files` exit 0 with no finding.

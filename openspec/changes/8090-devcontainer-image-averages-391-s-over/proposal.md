@@ -18,6 +18,8 @@ over 5 minutes plus 1 minute of tolerance a P0 bug, so the check must come back 
   `attest: "false"`, keeps its `cache-from` of the Feature cache, and writes no cache.
 - `.github/workflows/publish.yml` passes that `cache-from-cli` and a `cache-to-cli` of the same ref with `mode=max`,
   keeps the Feature cache refs and the attestation of the release build, and passes no `attest` value.
+- `.github/workflows/ghcr-retention.yml` adds `buildcache-cli` to its `exclude-tags`, so the retention run keeps the
+  new cache tag as it keeps `buildcache`.
 - `docs/SDLC.md` names the two registry caches and the attestation of the pull request build, so the paragraph that
   describes the job stays right.
 - No breaking change. No new action, no new workflow and no new dependency: the change uses the `type=registry` cache
@@ -26,7 +28,9 @@ over 5 minutes plus 1 minute of tolerance a P0 bug, so the check must come back 
 This change carries a spec delta. The workflows and the action are observable behavior here:
 `openspec/specs/ci-devcontainer-image/spec.md` owns requirements for the cache refs of the action (line 73), for the
 pull request job (line 30) and for the checks of the two workflows (line 34), so the cache ref of the CLI build and
-the attestation input belong to that capability.
+the attestation input belong to that capability. `openspec/specs/ghcr-retention/spec.md` (line 16) owns the
+`exclude-tags` value and states that no run deletes a build cache tag, so the new cache tag belongs to that capability
+too.
 
 ## Capabilities
 
@@ -38,6 +42,8 @@ the attestation input belong to that capability.
 
 - `ci-devcontainer-image`: two requirements are added. The Dev Containers CLI build keeps a registry cache of its own,
   and the action gates the SBOM and the provenance of the project build on an `attest` input.
+- `ghcr-retention`: the requirement `The run deletes untagged images and old attestation tags only` names
+  `buildcache-cli` in its `exclude-tags` value.
 
 ## Impact
 
@@ -47,6 +53,7 @@ the attestation input belong to that capability.
   cache read and `attest: "false"`, and writes no cache.
 - `.github/workflows/publish.yml`: the step `Build and Push DevContainer Image by Digest` of the job
   `devcontainer-image` passes the two CLI cache values.
+- `.github/workflows/ghcr-retention.yml`: `buildcache-cli` joins `exclude-tags`.
 - `docs/SDLC.md`: the paragraph of the DevContainer Image job.
 - The `DevContainer Image` job of a pull request reads one more registry cache and makes no SBOM and no maximum
   provenance. The image, the smoke step, the scan step and the SARIF artifact do not change.
@@ -96,9 +103,11 @@ today (the daily job that did is deleted, #8042, per the triage reply of 2026-12
   command `git grep -oh 'devcontainer:buildcache[a-z-]*' -- .github/ | sort -u` gives 1 member on the base
   (`buildcache`, at `.github/workflows/devcontainer-image.yml:110` and `.github/workflows/publish.yml:199-200`) and 2
   after this change (`buildcache`, `buildcache-cli`). Each member is decided as kept by the retention run:
-  `buildcache` is in its `exclude-tags` (`.github/workflows/ghcr-retention.yml:40`), and `buildcache-cli` needs no
-  entry there because the run deletes untagged versions and tags that match `sha256-*` only. The census command is the
-  `verify` of the first task group.
+  `buildcache` is in its `exclude-tags` (`.github/workflows/ghcr-retention.yml:40`), and `buildcache-cli` joins that
+  list. The two delete rules of the run (`delete-untagged` and `delete-tags: sha256-*`) do not reach a tagged version
+  (dataaxiom/ghcr-cleanup-action README, "Cleanup algorithm", read 2026-12-08), but the requirement of
+  `openspec/specs/ghcr-retention/spec.md:16` says that no run deletes a build cache tag, and one list entry keeps that
+  true when a later change widens a rule. The census command is the `verify` of the first task group.
 
 ## Existing Tool Considered
 
