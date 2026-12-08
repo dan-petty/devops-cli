@@ -92,3 +92,31 @@ tests:
       - eval_time: 30m
         alertname: ArgoWorkflowPendingTooLong
         exp_alerts: []
+
+  - name: First failure of github-settings-drift fires GitHubSettingsDriftFailed when series starts at 1
+    interval: 1m
+    input_series:
+      - series: 'argo_workflows_workflowtemplate_triggered_total{name="github-settings-drift", phase="Failed", exported_namespace="devops"}'
+        values: '_x20 1x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: GitHubSettingsDriftFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              name: github-settings-drift
+              phase: Failed
+              exported_namespace: devops
+            exp_annotations:
+              summary: "GitHub settings drift check failed or found drift"
+              description: "A Workflow of WorkflowTemplate github-settings-drift ended in phase Failed in the last hour. List Workflows with `kubectl -n devops get workflows -l workflows.argoproj.io/workflow-template=github-settings-drift` and inspect its logs in Loki (k8s/README.md, Alerting)."
+
+  - name: Healthy Succeeded runs of github-settings-drift do not fire GitHubSettingsDriftFailed
+    interval: 1m
+    input_series:
+      - series: 'argo_workflows_workflowtemplate_triggered_total{name="github-settings-drift", phase="Succeeded", exported_namespace="devops"}'
+        values: '1 2 3x50'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: GitHubSettingsDriftFailed
+        exp_alerts: []

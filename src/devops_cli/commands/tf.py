@@ -786,7 +786,8 @@ def tf_drift(
         return
 
     binary = _resolve_tf_binary()
-    child_env = tf_child_env(target)
+    extra_env = _prepare_tf_stack_run(target, action="plan", dry_run=False)
+    child_env = tf_child_env(target, extra=extra_env)
     state = read_state(target, binary=binary, env=child_env)
     if state is None:
         _emit_state_unavailable(target, resolved_format)
