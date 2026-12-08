@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.320.0](https://github.com/dan-petty/devops-cli/compare/v0.319.0...v0.320.0) (2026-12-08)
+
+
+### Features
+
+* **roadmap:** publish the project review and link it on GitHub ([#9085](https://github.com/dan-petty/devops-cli/issues/9085)) ([df7a273](https://github.com/dan-petty/devops-cli/commit/df7a2733befb73a92c9255bc5808be211881bf27)), closes [#4733](https://github.com/dan-petty/devops-cli/issues/4733)
+
 ## [0.319.0](https://github.com/dan-petty/devops-cli/compare/v0.318.0...v0.319.0) (2026-12-08)
 
 
