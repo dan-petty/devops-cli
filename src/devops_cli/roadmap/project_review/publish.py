@@ -25,6 +25,13 @@ from devops_cli.roadmap.project_review.catalog import load_catalog
 from devops_cli.roadmap.project_review.data import DATA_FILENAME, ReviewData, WindowKind
 from devops_cli.roadmap.project_review.page import page_figures
 from devops_cli.roadmap.project_review.rebuild import rebuild_review
+from devops_cli.roadmap.stores.comment_registry import (
+    CommentJob,
+    CommentKind,
+    JobComment,
+    format_key_line,
+)
+from devops_cli.roadmap.stores.job_comments import post_client_job_comment
 from devops_cli.store.client import StoreClient
 from devops_cli.store.kinds import ContentKindSpec, resolve_content_kind
 from devops_cli.store.ops import (
@@ -280,30 +287,42 @@ def _find_tracker_issue(gh: GitHubClient, repo: str) -> IssueView | None:
     return None
 
 
+def _comment_budget(window_id: str) -> int:
+    key_overhead = len(format_key_line(CommentJob.PROJECT_REVIEW, CommentKind.STATE, window_id)) + 1
+    return max(0, CONST_GITHUB_COMMENT_MAX_CHARS - key_overhead)
+
+
 def _format_tracker_comment(window_id: str, report_url: str, summary_text: str) -> str:
     header = f"{_comment_marker(window_id)}\nReport: {report_url}\n\n"
     full = f"{header}{summary_text}"
-    if len(full) <= CONST_GITHUB_COMMENT_MAX_CHARS:
+    max_body = _comment_budget(window_id)
+    if len(full) <= max_body:
         return full
-    budget = max(0, CONST_GITHUB_COMMENT_MAX_CHARS - len(header) - len(_TRUNCATED_NOTE))
+    budget = max(0, max_body - len(header) - len(_TRUNCATED_NOTE))
     return f"{header}{summary_text[:budget]}{_TRUNCATED_NOTE}"
 
 
 def _format_outage_comment(window_id: str, error_text: str) -> str:
     body = f"{_comment_marker(window_id)}\nreport not published: {error_text}\n"
-    return body[:CONST_GITHUB_COMMENT_MAX_CHARS]
+    return body[: _comment_budget(window_id)]
 
 
 def _upsert_tracker_comment(gh: GitHubClient, repo: str, window_id: str, body: str) -> int | None:
     tracker = _find_tracker_issue(gh, repo)
     if tracker is None:
         return None
-    marker = _comment_marker(window_id)
-    for existing in gh.list_issue_comments(repo, tracker.number):
-        if marker in existing.body:
-            gh.update_issue_comment(repo, existing.id, body)
-            return tracker.number
-    gh.create_issue_comment(repo, tracker.number, body)
+    post_client_job_comment(
+        repo,
+        tracker.number,
+        JobComment(
+            job=CommentJob.PROJECT_REVIEW,
+            key=window_id,
+            kind=CommentKind.STATE,
+            body=body,
+        ),
+        client=gh,
+        actor="",
+    )
     return tracker.number
 
 
@@ -334,7 +353,7 @@ def publish_review(
     require_s3_endpoint(cfg)
     rebuild_review(data_path)
 
-    client_gh = gh or GitHubClient(get_github_session())
+    client_gh = gh or get_github_session().client
     is_private = client_gh.get_repo_private(data.repo)
     page_kind, data_kind = _review_kinds(private=is_private, window_kind=data.window.kind)
     artifacts = _window_artifacts(folder, data, page_kind=page_kind, data_kind=data_kind)

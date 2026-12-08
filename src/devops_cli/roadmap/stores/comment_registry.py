@@ -37,6 +37,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_PLAN_DRIFT_MARKER,
     CONST_ROADMAP_PR_CONFLICTS_MARKER,
     CONST_ROADMAP_PRE_MERGE_MARKER,
+    CONST_ROADMAP_PROJECT_REVIEW_COMMENT_MARKER,
     CONST_ROADMAP_REFINE_COMMENT_MARKER,
     CONST_ROADMAP_REFINE_OUTSIDE_MARKER,
     CONST_ROADMAP_RELEASE_MARKER,
@@ -84,6 +85,7 @@ class CommentJob(StrEnum):
     FINDING_ISSUES = "finding_issues"
     GRADE_CHECK = "grade_check"
     INHERIT = "inherit"
+    PROJECT_REVIEW = "project_review"
 
 
 class CommentKind(StrEnum):
@@ -204,6 +206,12 @@ _SPECS: Final[tuple[CommentSpec, ...]] = (
     CommentSpec(CommentJob.FINDING_ISSUES, CONST_ROADMAP_FINDING_ISSUES_COMMENT_MARKER, "resolve"),
     CommentSpec(CommentJob.GRADE_CHECK, CONST_ROADMAP_GRADE_CHECK_COMMENT_MARKER, "watch"),
     CommentSpec(CommentJob.INHERIT, CONST_ROADMAP_INHERIT_COMMENT_MARKER, "stage"),
+    CommentSpec(
+        CommentJob.PROJECT_REVIEW,
+        CONST_ROADMAP_PROJECT_REVIEW_COMMENT_MARKER,
+        "review",
+        legacy_prefixes=("<!-- devops-project-review window=",),
+    ),
 )
 
 COMMENT_REGISTRY: Final[Mapping[CommentJob, CommentSpec]] = MappingProxyType(
