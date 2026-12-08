@@ -7,15 +7,13 @@ order on a loopback port that the test binds, offline, and fails a command that 
 not hold. Both runs must show what each case writes out; where they differ, the fake is wrong.
 
 Covered: `SET NX EX`; `SET EXAT`, `KEEPTTL` and an expiry in the past; `HINCRBY` and its refusal
-of a field that holds no integer; `ZADD` with a trim by score and by rank; a valkey-py `Lock`
-acquired, refused to a second holder, extended, owned and released, and a `Lock` that another
-holder took; a script from `register_script`, which meets `NOSCRIPT` and loads itself; `EVAL`
-through the project's `ValkeyClient`; a `WATCH` transaction that another client made fail; `HSCAN`
-and `HGET` of binary values with `NEVER_DECODE`; `RENAME` of a temporary hash with a TTL onto a
-hash that exists; and `EXPIRE`, `HDEL` and `UNLINK` (#4668).
+of a field that holds no integer; `ZADD` with a trim by score and by rank; a `WATCH` transaction
+that another client made fail; `HSCAN` and `HGET` of binary values with `NEVER_DECODE`; `RENAME`
+of a temporary hash with a TTL onto a hash that exists; and `EXPIRE`, `HDEL` and `UNLINK` (#4668).
 
-Not recorded: the moving window of `limits`, which #4563 adds with the `limits` dependency; RESP3;
-a server that fails or stops in the middle of a session.
+Not recorded: Lua scripting (`EVAL`, `EVALSHA`, `Lock`, `limits` moving window, omitted because
+`fakeredis` drops the optional `lupa` Lua extra on Python 3.15); RESP3; a server that fails or
+stops in the middle of a session.
 """
 
 from __future__ import annotations
@@ -30,7 +28,6 @@ from tests.support.valkey_replay import RecordedValkey, load_record, scenario_ex
 from tests.support.valkey_scenarios import (
     BINARY_VALUE,
     FAR_EXPIRY,
-    INTRUDER_TOKEN,
     SCENARIOS,
     ValkeyScenario,
 )
@@ -49,16 +46,6 @@ EXPECTED: dict[str, tuple[Any, ...]] = {
         1,
     ),
     "zadd_and_trim": (4, 2, [("c", 3.0), ("d", 4.0)], 1, 2, ["d", "e"], 1),
-    "lock_lifecycle": (True, False, True, True, True, False, 0),
-    "lock_lost": (True, False, "LockNotOwnedError", "LockNotOwnedError", INTRUDER_TOKEN, 1),
-    "registered_script": (3, 7, [True], "7", 1),
-    "eval": (
-        [1, "two", 3, None, ["devops-contract:eval:key", "x"]],
-        "stored",
-        "DONE",
-        ("ValkeyCommandError", "devops contract refusal"),
-        1,
-    ),
     "watch_lost": ("first", "WatchError", "other", 1),
     "hscan_bytes": (2, 0, [(b"1", BINARY_VALUE), (b"2", BINARY_VALUE)], BINARY_VALUE, 1),
     "rename_hash_ttl": (True, True, {"1": "new"}, 0, 1),

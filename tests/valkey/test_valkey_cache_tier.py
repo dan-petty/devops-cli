@@ -436,6 +436,26 @@ def test_the_cache_tier_removes_a_key_only_when_it_expires_within_a_bound(
     )
 
 
+@pytest.mark.usefixtures("clock")
+def test_unlink_if_expiring_keeps_a_key_modified_before_exec(valkey_server: FakeServer) -> None:
+    """When another client refreshes a key after PTTL and before EXEC, WatchError aborts the
+    UNLINK and `unlink_if_expiring` returns 0 while keeping the refreshed key."""
+    writer = FakeValkey(server=valkey_server)
+    writer.set("raced", "old", ex=5)
+
+    def refresh_after_pttl(words: tuple[object, ...]) -> None:
+        if str(words[0]).upper() == "PTTL":
+            writer.set("raced", "fresh", ex=60)
+
+    client = valkey_client_on(valkey_server, after_command=refresh_after_pttl)
+    try:
+        removed = _tier(client).unlink_if_expiring("raced", 6000)
+    finally:
+        client.close()
+
+    assert (removed, writer.get("raced")) == (0, b"fresh")
+
+
 def test_a_writer_whose_watched_key_changed_writes_nothing(
     valkey_server: FakeServer, valkey_client: ValkeyClient
 ) -> None:

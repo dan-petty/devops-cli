@@ -1,7 +1,7 @@
 # devops-cli — Workstation DevOps CLI & Automated Code Review Platform
 
 [![CI Validation](https://github.com/dan-petty/devops-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/dan-petty/devops-cli/actions/workflows/ci.yml)
-[![Python 3.14+](https://img.shields.io/badge/python-3.14%2B-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.15+](https://img.shields.io/badge/python-3.15%2B-blue.svg)](https://www.python.org/downloads/)
 [![Type Checked: Mypy Strict](https://img.shields.io/badge/mypy-strict-blue.svg)](https://mypy-lang.org/)
 [![Code Style: Ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg)](https://github.com/astral-sh/ruff)
 [![FastMCP](https://img.shields.io/badge/FastMCP-Enabled-purple.svg)](docs/MCP_TOOLS.md)
@@ -60,7 +60,7 @@
 git clone https://github.com/dan-petty/devops-cli.git
 cd devops-cli
 
-# 2. Inside the Dev Container, sync Python 3.14 dependencies. The Dev Container puts .venv/bin
+# 2. Inside the Dev Container, sync Python 3.15 dependencies. The Dev Container puts .venv/bin
 #    first on PATH, so `devops` is the editable install of this checkout:
 uv sync
 

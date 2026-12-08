@@ -96,7 +96,6 @@ class TestValkeyClientDestination:
         cursor, keys = valkey_client.scan(0)
         assert isinstance(cursor, int)
         assert isinstance(keys, list)
-        assert valkey_client.eval("return 42", 0) == 42
 
         reset_valkey_client()
         try:

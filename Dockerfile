@@ -21,17 +21,17 @@ FROM ghcr.io/dan-petty/devtools:1.11.0@sha256:307a5c55047be8dad84403cfa0c968a58c
 # files that it reads. So the dependency layers of the runner, Service and MCP server images keep
 # their cache when only `src/` and the version change, and a node that holds the previous release
 # pulls only the project layer. The stage also writes `/lock/dev.txt` for `service-test`.
-FROM python:3.14-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS lock
+FROM python:3.15-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS lock
 COPY --from=uv /uv /usr/local/bin/
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv export --locked --no-dev --extra review --no-emit-project --format requirements-txt \
-      -o /lock/runtime.txt && \
+    -o /lock/runtime.txt && \
     uv export --locked --group dev --no-emit-project --format requirements-txt -o /lock/dev.txt
 
 # uv and the venv of the runtime requirements, for the Service and MCP server images. No file of the
 # project is in this stage. Each uv install mounts the uv cache of root, so no layer holds the cache.
-FROM python:3.14-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS deps
+FROM python:3.15-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS deps
 
 COPY --from=uv /uv /uvx /usr/local/bin/
 
@@ -75,12 +75,12 @@ RUN npm ci --omit=optional --ignore-scripts --no-audit --no-fund && \
 # copier. The venv of the devtools image runs on another Python path, so this stage builds its own.
 # The project does not depend on copier: the rows run the program and do not import the library,
 # because the library needs `jinja2-ansible-filters`, which is GPL-3.0 (docs/repos/onboard.md).
-FROM python:3.14-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS copier
+FROM python:3.15-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS copier
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=type=bind,source=python/copier.txt,target=/tmp/copier.txt \
     export UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_NO_BUILD=1 && \
-    uv venv --python /usr/local/bin/python3.14 /usr/local/lib/copier && \
+    uv venv --python /usr/local/bin/python3.15 /usr/local/lib/copier && \
     uv pip sync --require-hashes --python /usr/local/lib/copier/bin/python /tmp/copier.txt && \
     rm -f /usr/local/lib/copier/.lock
 
@@ -101,7 +101,7 @@ WORKDIR /app
 # Job. The image sets no `UV_PYTHON`, which wins over the files of a checkout (#7924). So uv picks
 # an interpreter of the devtools image from the `.python-version` and the `requires-python` of each
 # checkout. The image forbids a Python download, so a sync stops when no interpreter of the image
-# fits. The image venv takes Python 3.14, which the paths of stage `runner` name.
+# fits. The image venv takes Python 3.15, which the paths of stage `runner` name.
 # hadolint ignore=DL3064
 ENV UV_COMPILE_BYTECODE=1 \
     UV_PYTHON_DOWNLOADS=never \
@@ -119,7 +119,7 @@ RUN git config --system credential.https://github.com.helper '!gh auth git-crede
 
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,from=lock,source=/lock/runtime.txt,target=/lock/runtime.txt \
-    uv venv --python /usr/bin/python3.14 /app/.venv && \
+    uv venv --python /usr/bin/python3.15 /app/.venv && \
     uv pip sync --python /app/.venv --link-mode copy --require-hashes /lock/runtime.txt && \
     /app/.venv/bin/python -c "import tiktoken; tiktoken.get_encoding('cl100k_base'); tiktoken.get_encoding('o200k_base')"
 
@@ -139,8 +139,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # imports, and the compile of all files was 71 s of the 110 s of a sync (#4814).
 FROM runner-deps AS runner
 
-COPY --link --from=runner-builder --parents /app/.venv/lib/python3.14/site-packages/devops_cli \
-    /app/.venv/lib/python3.14/site-packages/devops_cli-*.dist-info /app/.venv/bin/devops /
+COPY --link --from=runner-builder --parents /app/.venv/lib/python3.15/site-packages/devops_cli \
+    /app/.venv/lib/python3.15/site-packages/devops_cli-*.dist-info /app/.venv/bin/devops /
 
 ENV HOME=/home/devops \
     DEVOPS_CLI_DATA_DIR=/home/devops/.data \
@@ -166,7 +166,7 @@ ENTRYPOINT ["tini", "--", "devops"]
 # runtime, gh, OpenSpec and copier, and the venv of the runtime requirements. gh comes from the
 # devtools image, OpenSpec from the `openspec` stage and copier from the `copier` stage. The image
 # holds no uv, curl or pip.
-FROM python:3.14-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS service-deps
+FROM python:3.15-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS service-deps
 
 # libatomic1: the Node runtime inside the Python package `playwright`, which runs the browser client
 # of the page fetch, loads it (#8050). The stages of smoke.Dockerfile start that runtime.
@@ -179,7 +179,7 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
     libatomic1 \
     tini \
     && rm -rf /var/lib/apt/lists/* \
-    && rm -rf /usr/local/lib/python3.14/site-packages/pip* /usr/local/bin/pip*
+    && rm -rf /usr/local/lib/python3.15/site-packages/pip* /usr/local/bin/pip*
 
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --link --from=devtools /usr/local/bin/gh /usr/local/bin/gh
@@ -210,8 +210,8 @@ FROM mcp-server-deps AS mcp-server
 
 RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 
-COPY --link --from=builder --parents /app/.venv/lib/python3.14/site-packages/devops_cli \
-    /app/.venv/lib/python3.14/site-packages/devops_cli-*.dist-info /app/.venv/bin/devops /
+COPY --link --from=builder --parents /app/.venv/lib/python3.15/site-packages/devops_cli \
+    /app/.venv/lib/python3.15/site-packages/devops_cli-*.dist-info /app/.venv/bin/devops /
 
 # hadolint ignore=DL3064
 ENV HOME=/home/devops \
@@ -240,8 +240,8 @@ FROM service-deps AS service
 
 RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 
-COPY --link --from=builder --parents /app/.venv/lib/python3.14/site-packages/devops_cli \
-    /app/.venv/lib/python3.14/site-packages/devops_cli-*.dist-info /app/.venv/bin/devops /
+COPY --link --from=builder --parents /app/.venv/lib/python3.15/site-packages/devops_cli \
+    /app/.venv/lib/python3.15/site-packages/devops_cli-*.dist-info /app/.venv/bin/devops /
 
 # hadolint ignore=DL3064
 ENV HOME=/home/devops \

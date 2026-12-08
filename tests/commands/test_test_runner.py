@@ -487,7 +487,9 @@ def test_test_sandbox_execution_and_failure(
     """Verify test sandbox execution outputs and error exit codes."""
     ws = tmp_path / "ws"
     ws.mkdir()
-    docker_daemon.add_image("python:3.14-slim")
+    from devops_cli.config.defaults import DEFAULT_SANDBOX_IMAGE
+
+    docker_daemon.add_image(DEFAULT_SANDBOX_IMAGE)
     docker_daemon.script_every_run(
         stdout=b"Container output\n", stderr=b"Warning output\n", exit_code=0
     )

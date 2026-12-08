@@ -642,7 +642,7 @@ def test_a_failed_visibility_read_removes_a_shared_copy_saved_more_than_half_an_
 
     assert (_keys(valkey_server), sent, reads, _reads(otlp), _writes(otlp)) == (
         [],
-        {"EVAL"},
+        {"WATCH", "PTTL"},
         1,
         {("snapshot", "unknown"): 1.0},
         {("snapshot", "removed"): 1.0, ("snapshot", "unknown"): 1.0},

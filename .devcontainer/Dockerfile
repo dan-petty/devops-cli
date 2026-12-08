@@ -17,7 +17,7 @@ FROM devtools AS lock
 WORKDIR /src
 COPY pyproject.toml uv.lock ./
 RUN UV_PYTHON_DOWNLOADS=never uv export --locked --no-dev --extra review --no-emit-project \
-      --format requirements-txt -o /lock/requirements.txt
+    --format requirements-txt -o /lock/requirements.txt
 
 # The venv of the runtime requirements in /opt/devops-cli/.venv, which is outside the home volume.
 # `--require-hashes` refuses a distribution that the lock does not name with its hash. This stage
@@ -33,7 +33,7 @@ ENV PYTHONUNBUFFERED=1 \
 RUN install -d -m 0700 -o 1000 -g 1000 /run/user/1000
 RUN --mount=type=bind,from=lock,source=/lock/requirements.txt,target=/tmp/requirements.txt \
     --mount=type=cache,target=/root/.cache/uv \
-    UV_PYTHON_DOWNLOADS=never uv venv --python /usr/bin/python3 /opt/devops-cli/.venv \
+    UV_PYTHON_DOWNLOADS=never uv venv --python /usr/bin/python3.15 /opt/devops-cli/.venv \
     && uv pip sync --python /opt/devops-cli/.venv/bin/python --require-hashes /tmp/requirements.txt \
     && /opt/devops-cli/.venv/bin/python -c "import tiktoken; tiktoken.get_encoding('cl100k_base'); tiktoken.get_encoding('o200k_base')"
 

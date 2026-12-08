@@ -369,6 +369,22 @@ class ValkeyClient:
         """Move `source`, with its TTL, onto `target`, which it replaces."""
         return bool(self._call(self._raw.execute_command, "RENAME", source, target) == "OK")
 
+    def _run_watched[T](self, action: Callable[[Any], T], *, lost: T) -> T:
+        """Execute a WATCH/MULTI/EXEC action on a transactional pipeline, returning `lost` on
+        WatchError unless a connection or timeout error caused it."""
+        # valkey-py's pipeline has no type hints.
+        pipe: Any = self._raw.pipeline(transaction=True)
+        with _valkey_failures(self.host, self.port, self.timeout), pipe:
+            try:
+                return action(pipe)
+            except valkey_exceptions.WatchError as exc:
+                failure = exc.__context__
+                if isinstance(
+                    failure, valkey_exceptions.ConnectionError | valkey_exceptions.TimeoutError
+                ):
+                    raise failure from None
+                return lost
+
     def watch_and_write(
         self,
         key: str,
@@ -386,18 +402,17 @@ class ValkeyClient:
         client watches the key, with that failure as its context. The client raises that failure
         as the `ValkeyError` of its kind, so a lost connection is never a lost race.
         """
-        # valkey-py's pipeline has no type hints.
-        pipe: Any = self._raw.pipeline(transaction=True)
-        with _valkey_failures(self.host, self.port, self.timeout), pipe:
-            try:
-                return _watched_write(pipe, key, field, decide)
-            except valkey_exceptions.WatchError as exc:
-                failure = exc.__context__
-                if isinstance(
-                    failure, valkey_exceptions.ConnectionError | valkey_exceptions.TimeoutError
-                ):
-                    raise failure from None
-                return False
+        return self._run_watched(lambda pipe: _watched_write(pipe, key, field, decide), lost=False)
+
+    def unlink_if_expiring(self, key: str, within_ms: int) -> int:
+        """Remove `key` in one WATCH/MULTI/EXEC transaction when its TTL is below `within_ms` ms.
+
+        Returns 1 when the key was removed, or 0 when the key is missing, has no TTL, has at least
+        `within_ms` ms remaining, or another client modified it before EXEC.
+        """
+        return self._run_watched(
+            lambda pipe: _watched_unlink_if_expiring(pipe, key, within_ms), lost=0
+        )
 
     def close(self) -> None:
         """Close every connection the client holds."""
@@ -422,6 +437,18 @@ def _watched_write(
         pipe.execute_command(*command)
     pipe.execute()
     return True
+
+
+def _watched_unlink_if_expiring(pipe: Any, key: str, within_ms: int) -> int:
+    """WATCH `key`, read its PTTL, and UNLINK it in MULTI/EXEC when below `within_ms` ms."""
+    pipe.watch(key)
+    remaining = int(pipe.execute_command("PTTL", key))
+    if remaining < 0 or remaining >= within_ms:
+        return 0
+    pipe.multi()
+    pipe.execute_command("UNLINK", key)
+    (removed,) = pipe.execute()
+    return int(removed)
 
 
 _VALKEY_CLIENT_OVERRIDE: ValkeyProtocol | None = None

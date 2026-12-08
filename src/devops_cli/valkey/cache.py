@@ -24,8 +24,8 @@ pybreaker reads the time with `datetime.now`, which the `clock` fixture of the t
 The shared tier of the project brain (#4668) uses the hash, TTL, rename and WATCH commands of the
 tier through the same breaker, so the listing snapshots and the tool facts share the cooldown of
 the embeddings and the threat-intelligence reads. `unlink_if_expiring` reads the TTL of a key and
-removes the key in one Lua script, so a write or an `EXPIRE` that comes first keeps the key
-(#6611).
+removes the key in one WATCH/MULTI/EXEC transaction, so a write or an `EXPIRE` that comes first
+keeps the key (#6611).
 
 A process has a second tier of the same class, `roadmap_state_tier()`, over `valkey-roadmap`, the
 Valkey of the shared state of the roadmap jobs that `roadmap.state.url` names (ADR 0047,
@@ -77,14 +77,6 @@ if TYPE_CHECKING:
     from devops_cli.valkey.endpoint import ValkeyEndpoint
 
 logger = logging.getLogger(__name__)
-
-# Removes KEYS[1] when it has a TTL of less than ARGV[1] milliseconds; gives the number removed.
-# Valkey runs a script as one step, so no command comes between the PTTL and the UNLINK.
-_UNLINK_IF_EXPIRING = (
-    "local left = redis.call('PTTL', KEYS[1]) "
-    "if left >= 0 and left < tonumber(ARGV[1]) then return redis.call('UNLINK', KEYS[1]) end "
-    "return 0"
-)
 
 
 class _StateChangeLog(CircuitBreakerListener):
@@ -200,12 +192,11 @@ class ValkeyCacheTier:
 
     def unlink_if_expiring(self, key: str, within_ms: int) -> int | None:
         """Remove `key` when it expires in less than `within_ms` milliseconds: the number
-        removed, or None on a failure. The server reads the TTL and removes the key in one script,
-        so a write or an `EXPIRE` that comes before the script keeps the key. A key with no TTL
-        and a missing key stay. A failure counts with `op` `unlink`, as a plain removal does."""
-        removed: int | None = self._send(
-            "unlink", self.client.eval, _UNLINK_IF_EXPIRING, 1, key, within_ms
-        )
+        removed, or None on a failure. The server reads the TTL and removes the key in one
+        WATCH/MULTI/EXEC transaction, so a write or an `EXPIRE` that comes first keeps the key.
+        A key with no TTL and a missing key stay. A failure counts with `op` `unlink`, as a plain
+        removal does."""
+        removed: int | None = self._send("unlink", self.client.unlink_if_expiring, key, within_ms)
         return None if removed is None else int(removed)
 
     def rename(self, source: str, target: str) -> bool:
