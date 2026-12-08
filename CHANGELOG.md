@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.322.4](https://github.com/dan-petty/devops-cli/compare/v0.322.3...v0.322.4) (2026-12-08)
+
+
+### Bug Fixes
+
+* **roadmap:** let brain-daily reach its stores and judge shortlists ([059dc40](https://github.com/dan-petty/devops-cli/commit/059dc4062d2a6b8c6d74ae22df325bfcefcfe0c8))
+* **roadmap:** let brain-daily reach its stores and judge shortlists ([#9151](https://github.com/dan-petty/devops-cli/issues/9151)) ([059dc40](https://github.com/dan-petty/devops-cli/commit/059dc4062d2a6b8c6d74ae22df325bfcefcfe0c8))
+
 ## [0.322.3](https://github.com/dan-petty/devops-cli/compare/v0.322.2...v0.322.3) (2026-12-08)
 
 
