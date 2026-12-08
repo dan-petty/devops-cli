@@ -11,3 +11,53 @@ paths = [
   '''^openspec/specs/secret-masking/spec\.md$''',
   '''^src/devops_cli/ai/knowledge_base/it_domains/tools/grafana\.md$''',
 ]
+
+[[rules]]
+id = "local-network-name"
+description = "A host name ending in .local outside Python identifiers and allowlisted files"
+regex = '''(?i)(?:^|[^a-z0-9_.-])((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+local)(?:[^a-z0-9_.-]|\.[^a-z0-9]|\.$|$)'''
+secretGroup = 1
+
+[[rules.allowlists]]
+description = "Cluster DNS domain ending in cluster.local"
+regexes = ['''(?i)(?:^|\.)cluster\.local$''']
+
+[[rules.allowlists]]
+description = "Skip Python files (covered by local-network-name-python), changelog, and gitleaks config"
+paths = [
+  '''\.py$''',
+  '''^CHANGELOG\.md$''',
+  '''^\.gitleaks\.toml$''',
+]
+
+[[rules]]
+id = "local-network-name-python"
+description = "A quoted or URL host name ending in .local in Python files"
+path = '''\.py$'''
+regex = '''(?i)(?:["'`]|//|@)((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+local)(?:[^a-z0-9_.-]|\.[^a-z0-9]|\.$|$)'''
+secretGroup = 1
+
+[[rules.allowlists]]
+description = "Cluster DNS domain ending in cluster.local"
+regexes = ['''(?i)(?:^|\.)cluster\.local$''']
+
+[[rules]]
+id = "device-path"
+description = "A device path naming host hardware"
+regex = '''(?:^|[^A-Za-z0-9_.~/-])(/dev/[A-Za-z0-9](?:[A-Za-z0-9_.:+@/-]*[A-Za-z0-9_+@-])?)'''
+secretGroup = 1
+
+[[rules.allowlists]]
+description = "Pseudo-devices and Bash socket paths that name no hardware"
+regexes = [
+  '''^/dev/(?:null|zero|full|random|urandom|stdin|stdout|stderr|tty|console|ptmx|termination-log)$''',
+  '''^/dev/(?:fd|pts|shm)(?:/[A-Za-z0-9_.-]+)?$''',
+  '''^/dev/(?:tcp|udp)/''',
+]
+
+[[rules.allowlists]]
+description = "Skip changelog and gitleaks config"
+paths = [
+  '''^CHANGELOG\.md$''',
+  '''^\.gitleaks\.toml$''',
+]
