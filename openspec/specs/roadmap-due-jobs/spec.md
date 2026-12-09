@@ -42,7 +42,7 @@ For an item in `Phase.STAGED`, `due_jobs` SHALL emit at most one Staged path (`e
 - **THEN** `Explanation.due_jobs` holds the sorted due job names and the rendered output displays them
 
 ### Requirement: Refine is due on a changed resolve answer
-`due_jobs` SHALL name `Job.REFINE` for an open item that is no tracker, in the phases New, Judged, Researched and Ready, when `resolve.answers_hash` differs from `refine.resolve_answers_hash`. It SHALL name no refine for an item that holds no `resolve.answers_hash`, for an equal pair of hashes and for an item that a skip condition holds. It SHALL write no due mark.
+`due_jobs` SHALL name `Job.REFINE` for an open item that is no tracker, has the Status New or Ready and is in the phases New, Judged, Researched or Ready, when `resolve.answers_hash` differs from `refine.resolve_answers_hash`. It SHALL name no refine for an item that holds no `resolve.answers_hash`, for an equal pair of hashes for an item of another Status, and for an item that a skip condition holds. It SHALL write no due mark.
 
 #### Scenario: A Ready item with a changed answer
 - **WHEN** a Ready item holds `resolve.answers_hash` that differs from `refine.resolve_answers_hash`, and its body and alternatives marks are current

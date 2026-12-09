@@ -6,7 +6,7 @@ Issue #8528. The selection of refine takes an item again when `resolve_answers_c
 
 ## What Changes
 
-- `due_jobs` names `refine` for an open item that is no tracker, in the phases New, Judged, Researched and Ready, when `resolve_answers_changed(item)` is true. The rule compares `resolve.answers_hash` with `refine.resolve_answers_hash`, the mark of the last refine round.
+- `due_jobs` names `refine` for an open item that is no tracker, with the Status New or Ready, in the phases New, Judged, Researched and Ready, when `resolve_answers_changed(item)` is true. The rule compares `resolve.answers_hash` with `refine.resolve_answers_hash`, the mark of the last refine round.
 - The existing skip conditions stay first. An item that waits on a person (`refine.next_step` of `person`, `split` or `failed`), that a person holds, that is claimed or that runs a unit gets no due job, also when its answers changed.
 - `due_jobs` writes no due mark and adds no `refine.at` key.
 - `docs/ROADMAP_WORKFLOW.md` names the rule in the row of refine.

@@ -18,7 +18,11 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, Final
 
-from devops_cli.config.constants import CONST_ROADMAP_OWNER_SERVICE
+from devops_cli.config.constants import (
+    CONST_ROADMAP_OWNER_SERVICE,
+    CONST_ROADMAP_STATUS_NEW,
+    CONST_ROADMAP_STATUS_READY,
+)
 from devops_cli.github.client import PullStatus
 from devops_cli.roadmap.body_hash import hash_text, text_of_a_person
 from devops_cli.roadmap.claim import claim_labels
@@ -37,9 +41,13 @@ from devops_cli.roadmap.stores.store import (
 )
 
 _NEEDS_SPLIT_LABEL: Final[str] = "needs-split"
-# The phases in which the selection of refine takes an item again on a changed resolve answer (#8528).
+# The phases and the statuses in which the selection of refine takes an item again on a changed
+# resolve answer (#8528). The selection holds each other status (`refine_held_status`).
 _REFINE_PHASES: Final[frozenset[Phase]] = frozenset(
     {Phase.NEW, Phase.JUDGED, Phase.RESEARCHED, Phase.READY}
+)
+_REFINE_STATUSES: Final[frozenset[str]] = frozenset(
+    {CONST_ROADMAP_STATUS_NEW, CONST_ROADMAP_STATUS_READY}
 )
 
 
@@ -223,7 +231,11 @@ def due_jobs(subject: DueSubject | Item) -> frozenset[Job]:
         due.update(_ready_jobs(item, outside))
     elif current_phase is Phase.PLANNED and not watch:
         due.add(Job.IMPLEMENT)
-    if current_phase in _REFINE_PHASES and resolve_answers_changed(item):
+    if (
+        current_phase in _REFINE_PHASES
+        and item.status in _REFINE_STATUSES
+        and resolve_answers_changed(item)
+    ):
         due.add(Job.REFINE)
 
     return frozenset(due)
