@@ -3801,7 +3801,7 @@ CONST_ROADMAP_REFINE_MIN_OPTIONS: Final[int] = 2
 # failed gets one round, and so does each wait on a person that they set.
 # This one gives a Ready item whose section names a deleted `devops` command its new round (#8932).
 # The version of refine's rules for waits (#8455, #8936, #8934, #8932).
-CONST_ROADMAP_REFINE_RULES_SINCE: Final[datetime] = datetime(2026, 12, 9, 14, 0, 0, tzinfo=UTC)
+CONST_ROADMAP_REFINE_RULES_SINCE: Final[datetime] = datetime(2026, 12, 9, 13, 0, 0, tzinfo=UTC)
 # Hidden marker in an issue comment that records a completed post-release agent live proof (#8455).
 CONST_ROADMAP_AGENT_RESULT_MARKER: Final[str] = "<!-- devops-roadmap-agent-result -->"
 # Retention window in days for post-release agent live checks in `openspec/changes/archive` (#8455).

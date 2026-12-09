@@ -15,7 +15,7 @@ Kind: behavior. Changes: `tests/roadmap/refine/test_roadmap_refine_proof_command
 
 - [x] 2.1 A test for a Ready item with an old section fails first, and `_refinable` and `refine_due_reason` take the item.
   - Verification: `$ uv run pytest tests/roadmap/refine/test_roadmap_refine_proof_commands.py -q -k ready`
-- [x] 2.2 `CONST_ROADMAP_REFINE_RULES_SINCE` moves to 2026-12-09T14:00:00+00:00.
+- [x] 2.2 `CONST_ROADMAP_REFINE_RULES_SINCE` moves to 2026-12-09T13:00:00+00:00.
   - Verification: `$ uv run pytest tests/roadmap -q`
 
 ## 3. Document the form check
