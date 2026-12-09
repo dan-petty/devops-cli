@@ -1,7 +1,7 @@
 # argo-helm-record-retirement Specification
 
 ## Purpose
-Which Helm release records `devops argo cd apps retire-helm-records` deletes after Argo CD adopts a chart, which records it keeps, and what it reads.
+Which Helm release records `devops argo cd applications retire-helm-records` deletes after Argo CD adopts a chart, which records it keeps, and what it reads.
 
 ## Requirements
 
@@ -38,7 +38,7 @@ The command SHALL keep each record of a release that no Application renders, and
 Without `--confirm` the command SHALL make no write. It SHALL read the records and the objects through a `jsonpath` of metadata fields, so that no Secret `data` is printed.
 
 #### Scenario: The plan
-- **WHEN** a person runs `devops argo cd apps retire-helm-records`
+- **WHEN** a person runs `devops argo cd applications retire-helm-records`
 - **THEN** it sends no `kubectl delete`, and no kubectl request that it sends asks for `data` or for JSON output of Secrets
 
 ### Requirement: --confirm deletes the planned records by name
@@ -52,5 +52,5 @@ With `--confirm` the command SHALL delete, for each qualifying release, exactly 
 With `--dry-run` the command SHALL make no request and SHALL list the requests a run makes, in order, with a placeholder for each value that a read gives.
 
 #### Scenario: Dry run
-- **WHEN** a person runs `devops argo cd apps retire-helm-records --dry-run`
+- **WHEN** a person runs `devops argo cd applications retire-helm-records --dry-run`
 - **THEN** no process starts, and the output lists the Application read, the record read, the kind read, the object read and the delete that runs only with `--confirm`

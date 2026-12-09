@@ -31,6 +31,11 @@ _INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
 _QUOTE_OR_ANGLE_RE = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*"|(<[^<>'"\n]+>)""")
 _FENCE_PREFIXES = ("```", "~~~")
 _MARKDOWN_OWNER = "<markdown>"
+# A step line of a scenario of a spec, and a code span that the mark `(example)` follows: the
+# scenario gives that command as a wrong input on purpose (the mark of the path check, #7652).
+_SPEC_STEP_RE = re.compile(r"^\s*[-*]\s*\*\*(?:GIVEN|WHEN|THEN|AND)\*\*")
+_EXAMPLE_SPAN_RE = re.compile(r"`[^`\n]*`\s*[*_]\(example\b")
+_SPEC_GLOB = "openspec/specs/**/spec.md"
 
 
 def is_placeholder(token: str) -> bool:
@@ -215,6 +220,21 @@ def collect_markdown_argv_references(content: str, path: str) -> list[DevopsArgv
     return sorted([*fenced, *inline], key=lambda ref: ref.line)
 
 
+def collect_spec_scenario_references(content: str, path: str) -> list[DevopsArgvReference]:
+    """Collect the `devops` commands of the step lines of the scenarios of one spec (#9189).
+
+    A step line is a proof that a person runs, so its commands must resolve. A requirement line
+    that names a command, and a command that a scenario gives as a wrong input on purpose and
+    marks with `*(example)*` after its code span, are no proof. Line numbers stay those of the
+    spec.
+    """
+    kept = [
+        _EXAMPLE_SPAN_RE.sub(" ", line) if _SPEC_STEP_RE.match(line) else ""
+        for line in content.splitlines()
+    ]
+    return collect_markdown_argv_references("\n".join(kept), path)
+
+
 def is_pattern_entry(entry: str) -> bool:
     """Whether an inventory entry is a glob pattern, not the path of one document: it holds a
     character `glob` treats as a wildcard (`*`, `?`, `[`)."""
@@ -224,7 +244,8 @@ def is_pattern_entry(entry: str) -> bool:
 def collect_documented_argv_references(
     root_dir: Path | None = None,
 ) -> list[DevopsArgvReference]:
-    """Collect devops command invocations across every hand-written and prompt document."""
+    """Collect devops command invocations across every hand-written and prompt document, and the
+    step lines of the scenarios of `openspec/specs` (#9189)."""
     resolved_root = find_repo_root(root_dir)
     documents = {
         path
@@ -238,7 +259,14 @@ def collect_documented_argv_references(
             path.read_text(encoding="utf-8"), path.relative_to(resolved_root).as_posix()
         )
     ]
-    return sorted(references, key=lambda ref: (ref.path, ref.line))
+    specs = [
+        reference
+        for path in sorted(resolved_root.glob(_SPEC_GLOB))
+        for reference in collect_spec_scenario_references(
+            path.read_text(encoding="utf-8"), path.relative_to(resolved_root).as_posix()
+        )
+    ]
+    return sorted([*references, *specs], key=lambda ref: (ref.path, ref.line))
 
 
 def check_documented_argv(root_dir: Path | None = None) -> list[str]:

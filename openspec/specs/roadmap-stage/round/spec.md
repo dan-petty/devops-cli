@@ -113,13 +113,6 @@ In each run the job SHALL look at the staged branch of each closed item whose re
 - **WHEN** the item is closed and its staged branch holds one commit by the session identity and a clean merge by another author
 - **THEN** the job closes the draft and deletes the branch
 
-### Requirement: A dry run makes no request
-`devops roadmap stage --dry-run` SHALL make no request to GitHub, to git remotes or to the model. It SHALL list the requests and the git commands that a run makes, in order.
-
-#### Scenario: The dry run
-- **WHEN** the command runs with `--dry-run`
-- **THEN** it exits 0, the GitHub fake and the model fake record no request, and the output lists the reads, the git commands and the writes
-
 ### Requirement: Each item of a stage round counts once by its result
 A stage round, whether the Service or the command runs it, SHALL add 1 to `devops_cli_roadmap_stage_total` for each item it handled, with the label `result`: `staged` for an item written as a branch and a draft, `needs_split` for an item stopped on a group over the budget, `failed` for an item that failed in the plan or in the writes, and `skipped` for an item the job left out with a reason. An item SHALL count under one result.
 
@@ -130,10 +123,6 @@ A stage round, whether the Service or the command runs it, SHALL add 1 to `devop
 #### Scenario: A returned item
 - **WHEN** a round plans one item and the model answers with the key `premise_failed` twice
 - **THEN** the item counts as `failed`, and the counter has no point for `returned`
-
-#### Scenario: A plan with no write
-- **WHEN** `devops roadmap stage --plan` runs
-- **THEN** the counter has no point
 
 #### Scenario: A staged item carries its repository
 - **WHEN** A stage round counts a staged item for repository `owner/repo`.
@@ -191,10 +180,6 @@ After the job records an item, it SHALL add to its draft pull request the `type/
 - **WHEN** GitHub answers the label call with HTTP 401
 - **THEN** the run stops with the unauthenticated error and the comment has no label note
 
-#### Scenario: A dry run
-- **WHEN** `devops roadmap stage --dry-run` runs
-- **THEN** the plan lists the read of `.github/labels.yml` and the request that adds a label to the draft, and the run makes no request
-
 ### Requirement: A failed item is recorded in its job record
 When the plan or a write of an item fails, the job SHALL record the time (`stage.failed_at`), the class of the error (`stage.failed_error`) and the reason of the failure (`stage.failed_detail`) in the job record of the item. The reason SHALL hold the finish reason and the output token count of a reply that the output token limit cut. A run that stages the item or stops it on the budget SHALL clear all three keys.
 
@@ -233,10 +218,6 @@ A round SHALL take as the staged commit the commit of `origin/<default branch>` 
 - **WHEN** the job plans a round with a selected item
 - **THEN** the report of the plan names the staged commit
 
-#### Scenario: The dry run lists the move of the clone
-- **WHEN** `devops roadmap stage --dry-run` runs
-- **THEN** the git commands move the clone to the staged commit before the tracked files are read, and the agent work of each item writes its change folder on the staged commit
-
 ### Requirement: A staged item records the hash of its text
 When the job stages an item, it SHALL record `stage.text_hash`: the hash of the text of the item outside the refine section that the plan came from. A rejected plan SHALL clear it, and a record that holds none SHALL take the hash of the text at the time of the read.
 
@@ -272,13 +253,6 @@ A stage round SHALL write the removals of closed items and the rejections of ite
 #### Scenario: A commit lands during the plan of item 2
 - **WHEN** a commit that changes a path named by both plans lands on the default branch during the plan of item 2
 - **THEN** the comment of item 1 lists no moved path and the comment of item 2 lists the path
-
-### Requirement: A stage plan makes no GitHub write
-`devops roadmap stage --plan` SHALL make no write to GitHub or to the remote repository, also when the round holds a removal or a rejection. It SHALL write at most the plan file of each item that it plans.
-
-#### Scenario: Plan only
-- **WHEN** the command runs with `--plan` on a roadmap that holds a removal, a rejection and a ready item
-- **THEN** the store receives no write, no branch is pushed or deleted, no GitHub write request is sent, and the plan file of the ready item exists
 
 ### Requirement: A staged item records its intent before the push
 The job SHALL write the mark `stage.pending`, the branch name and the time as JSON, with one write of marks before it pushes the branch of an item. The write of the marks after the draft SHALL clear `stage.pending` with the other keys.

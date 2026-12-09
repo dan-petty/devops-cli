@@ -208,7 +208,7 @@ Running `resolve.question_class` in `shadow` mode SHALL record a decision band f
 `classify_question` SHALL NOT give the class `OWNER` to a question about a step that `SECURITY.md` (Agent Steps) gives to an agent: a hidden-value credential rotation, a `devops tf converge` setting, a `devops infra` node, or editing a committed file such as `openspec/config.yaml`. It SHALL give `OWNER` to a secret value an agent would see, an exposed credential, hardware, or editing the devops-cli user configuration file `config.yaml`.
 
 #### Scenario: A rotation, a ruleset and a node
-- **WHEN** `classify_question` reads a question about `devops config set --generate --rotate`, a ruleset that `devops tf converge` applies, or a host that `devops infra node` restarts
+- **WHEN** `classify_question` reads a question about `devops config set <key> --generate --rotate`, a ruleset that `devops tf converge` applies, or a host that `devops infra node` restarts
 - **THEN** the class is not `OWNER`
 
 #### Scenario: A secret value and the user config.yaml

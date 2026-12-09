@@ -75,7 +75,7 @@ When telemetry is enabled, log records of level WARNING and above, and the INFO 
 - **AND** the log record carries the `traceId` of the command span
 
 #### Scenario: A usage error is an INFO event
-- **WHEN** a person runs `devops gh prr list`
+- **WHEN** a person runs `devops gh prr list` *(example)*
 - **THEN** the export holds one `cli_usage_error` record with `severityText` `INFO`
 
 ### Requirement: devops-cli dashboard includes an error stream panel
@@ -147,19 +147,19 @@ Each devops-cli container in the render of `k8s/devops` SHALL set `K8S_CONTEXT` 
 The root group of the CLI SHALL record each usage error, also of a help query, a dry run and an MCP tool call, as one line of `usage-errors.jsonl` under the user data root, one `cli_usage_error` log record and one point of `devops_cli_usage_error_total`. The record SHALL hold the kind, the command path below `devops`, the typed name, Click's suggestion, the caller, the agent tool and the version.
 
 #### Scenario: An unknown command word
-- **WHEN** a person runs `devops gh prr list`
+- **WHEN** a person runs `devops gh prr list` *(example)*
 - **THEN** the ledger has one line with the kind `unknown_command`, the command path `gh`, the name `prr` and the suggestion `pr`
 
 #### Scenario: An unknown option
-- **WHEN** a person runs `devops pr view 1 --repoo`
+- **WHEN** a person runs `devops pr view 1 --repoo` *(example)*
 - **THEN** the ledger has one line with the kind `unknown_option`, the command path `pr view`, the name `--repoo` and the suggestion `--repo`
 
 #### Scenario: A help query and a dry run
-- **WHEN** a person runs `devops gh prr --help` or `devops --dry-run gh prr list`
+- **WHEN** a person runs `devops gh prr --help` *(example)* or `devops --dry-run gh prr list` *(example)*
 - **THEN** the ledger has one line with the kind `unknown_command`
 
 #### Scenario: An MCP tool call
-- **WHEN** the MCP dispatcher runs `devops gh prr list`
+- **WHEN** the MCP dispatcher runs `devops gh prr list` *(example)*
 - **THEN** the ledger line has the caller `mcp`
 
 ### Requirement: A usage-error record holds no argument value
@@ -179,11 +179,11 @@ A usage-error record SHALL hold names only. A word that is not in the form of a 
 A command that stops on a usage error SHALL show the same error box of Typer and exit with code 2, with no text of the record. When the ledger cannot be written, the command SHALL show one warning and still exit with code 2. The setting `telemetry.usage_ledger` set to false SHALL stop the ledger.
 
 #### Scenario: The error box stays the same
-- **WHEN** a person runs `devops gh prr list`
+- **WHEN** a person runs `devops gh prr list` *(example)*
 - **THEN** the output is the error box of Typer that names `pr`, and the exit code is 2
 
 #### Scenario: The ledger cannot be written
-- **WHEN** the user data root is a file and a person runs `devops gh prr list`
+- **WHEN** the user data root is a file and a person runs `devops gh prr list` *(example)*
 - **THEN** the output holds one warning about the ledger, and the exit code is 2
 
 ### Requirement: The environment names the caller of a usage error
@@ -269,26 +269,26 @@ A command group that runs its own body with no sub-command SHALL send one point 
 An unknown-option error SHALL exclude `--help` and `-h` from `Possible options`. When no close match remains after exclusion and the command defines at most 6 non-help options, Click's error line SHALL list every non-help option of that command. A `Missing option` error SHALL include the option's help string on the error line.
 
 #### Scenario: Unknown option omits --help and lists small command option sets
-- **WHEN** a user runs `devops gh issue view 1 --hel` or `devops gh issue view 1 --bogus`
+- **WHEN** a user runs `devops gh issue view 1 --hel` *(example)* or `devops gh issue view 1 --bogus` *(example)*
 - **THEN** `--help` and `-h` are absent from `Possible options`
 - **AND** `--repo` appears in `Possible options` because `gh issue view` defines at most 6 options
 
 #### Scenario: Missing option includes its help text
-- **WHEN** a user runs `devops pr describe 1` without `--summary`
+- **WHEN** a user runs `devops pr describe 1` *(example)* without `--summary`
 - **THEN** Click's `Missing option` error line includes the help string of `--summary`
 
 ### Requirement: Usage error telemetry records whether a hint was shown
 `UsageErrorRecord`, the usage ledger JSONL entry, and the `cli_usage_error` log record (`usage.hinted`) SHALL include a boolean `hinted` field that is `true` when an extra hint line matched and `false` otherwise.
 
 #### Scenario: Telemetry records hinted status accurately
-- **WHEN** `devops pr merge 1` fails with a hint and `devops gh prr list` fails without an extra hint
+- **WHEN** `devops pr merge 1` *(example)* fails with a hint and `devops gh prr list` *(example)* fails without an extra hint
 - **THEN** the ledger record and `usage.hinted` log attribute are `true` for `pr merge` and `false` for `gh prr`
 
 ### Requirement: Usage errors flush metric exports before exit code 2
 When `record_usage_error` records a usage error to `devops_cli_usage_error_total`, the CLI SHALL flush the active tracer metrics (`flush_tracer()`) before returning control so that root-level and subcommand usage errors export `devops_cli_usage_error_total` with labels `kind`, `command_path`, and `caller` prior to exiting with code 2, without shutting down the `MeterProvider`.
 
 #### Scenario: Root unknown command exports counter before exit without test-triggered flush
-- **WHEN** the CLI executes an unknown root command (`devops prr list`) against an OTLP fake collector
+- **WHEN** the CLI executes an unknown root command (`devops prr list` *(example)*) against an OTLP fake collector
 - **THEN** the command exits with code 2 and `otlp.received(OtlpSignal.METRICS)` already contains 1 point for `devops_cli_usage_error_total` with `kind="unknown_command"`, `command_path=""`, and `caller="person"` before any external `flush()` call
 
 #### Scenario: Subsequent metrics still record after a usage error
@@ -366,7 +366,7 @@ A help request of a leaf command SHALL increment `devops_cli_help_requests_total
 Parsers of Click/Typer error output SHALL extract trailing hints from plain Click error text without a Rich box.
 
 #### Scenario: Usage hint test helper parses a plain error
-- **WHEN** `_hint_after_box` receives plain Click error output from `devops roadmap list`
+- **WHEN** `_hint_after_box` receives plain Click error output from `devops roadmap list` *(example)*
 - **THEN** it returns the `Did you mean:` hint text without a Rich box present
 
 ### Requirement: A failed command leaves one record that names its command path
@@ -413,11 +413,11 @@ The record of a failed command SHALL have the level INFO when the command report
 When a CLI command fails with a Click usage error that matches an entry in `usage_hints.yaml`, or matches another command path by exact word or hyphen/underscore split across the command tree, the CLI SHALL print one hint line after Click's error box, run no command, and still exit with code 2.
 
 #### Scenario: By-design command removal shows policy hint
-- **WHEN** a user runs `devops pr merge 1` or `devops gh pr merge 1`
+- **WHEN** a user runs `devops pr merge 1` *(example)* or `devops gh pr merge 1` *(example)*
 - **THEN** the CLI exits with code 2, prints Click's error box, and prints one hint line stating that only a person merges a pull request
 
 #### Scenario: Known command synonyms suggest the real command
-- **WHEN** a user runs `devops roadmap show 1` or `devops pr show 1`
+- **WHEN** a user runs `devops roadmap show 1` *(example)* or `devops pr show 1` *(example)*
 - **THEN** the CLI exits with code 2 and prints a hint naming `devops roadmap explain <n>` or `devops pr view <n>` respectively
 
 #### Scenario: External tool commands point to both tools
@@ -429,9 +429,9 @@ When a CLI command fails with a Click usage error that matches an entry in `usag
 - **THEN** the CLI exits with code 2 and prints the corresponding `devops gh api` command hint
 
 #### Scenario: Cross-group lookup resolves split words without prefix matching
-- **WHEN** a user runs `devops ai cost-report`
+- **WHEN** a user runs `devops ai cost-report` *(example)*
 - **THEN** the CLI prints `Did you mean: devops ai cost report` and exits with code 2
-- **AND** a partial prefix such as `devops ai repo` does not emit a cross-group hint
+- **AND** a partial prefix such as `devops ai repo` *(example)* does not emit a cross-group hint
 
 ### Requirement: A pool worker and a helper thread keep the trace context
 A span that a pool worker or a helper thread of `src/devops_cli` opens SHALL be a child of the span that was current on the thread that started the work. A pool SHALL be a `ContextPropagatingThreadPoolExecutor`, and a thread SHALL pass `context=`. A plain `ThreadPoolExecutor` SHALL fail the Ruff rule `TID251`, unless its line carries `# noqa: TID251`.

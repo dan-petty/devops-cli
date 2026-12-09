@@ -10,7 +10,7 @@ The job SHALL run its agent only when `roadmap.implement.in_runner` is true. Wit
 
 #### Scenario: A workstation or the Service pod
 - **WHEN** `devops roadmap implement --confirm` runs with `roadmap.implement.in_runner` false and no `--item`
-- **THEN** the command exits 1, the message names `roadmap.implement.in_runner` and `devops k8s run-job --template runner`, the model is not asked, and no git command, no GitHub request and no cluster request runs
+- **THEN** the command exits 1, the message names `roadmap.implement.in_runner` and `devops k8s run-job --template runner` *(example)*, the model is not asked, and no git command, no GitHub request and no cluster request runs
 
 #### Scenario: The library
 - **WHEN** `apply_implement` runs with `roadmap.implement.in_runner` false

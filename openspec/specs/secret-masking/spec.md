@@ -47,8 +47,8 @@ The secret masking system SHALL take the value of a credential keyword, or of th
 - **THEN** the two lines come back unchanged, with the line break between them
 
 #### Scenario: A keyword and its value on one line
-- **WHEN** secret masking processes `$ devops config set ai.api_key ai.api_key is stored in the keyring` or `Enter the password: authenticated_user logged in` on one line
-- **THEN** the result is `$ devops config set ai.api_key <masked-token> is stored in the keyring` or `Enter the password=<masked-password> logged in`
+- **WHEN** secret masking processes `$ devops config set ai.api_key ai.api_key is stored in the keyring` *(example)* or `Enter the password: authenticated_user logged in` on one line
+- **THEN** the result is `$ devops config set ai.api_key <masked-token> is stored in the keyring` *(example)* or `Enter the password=<masked-password> logged in`
 
 #### Scenario: A tab or a no-break space between a keyword and its value
 - **WHEN** secret masking processes `Enter the password:` and `authenticated_user logged in` on one line, with a tab or a no-break space between them

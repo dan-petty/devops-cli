@@ -21,7 +21,7 @@ The `devops gh` group SHALL name each command that does the work of a gh command
 - **THEN** the command exits 2 and prints `No such command 'issues'. Did you mean 'issue'?`
 
 #### Scenario: The underscore form of rate-limit is a usage error
-- **WHEN** user executes `devops gh rate_limit list`
+- **WHEN** user executes `devops gh rate_limit list` *(example)*
 - **THEN** the command exits 2 and prints `No such command 'rate_limit'. Did you mean 'rate-limit'`
 
 #### Scenario: devops gh status passes flags through to gh status
@@ -82,5 +82,5 @@ Every `-R/--repo` option across the `devops gh` and `devops pr` command trees SH
 `src/devops_cli/core/usage_hints.yaml` SHALL define hints on `gh pr list` / `pr list` (`-n` to `-L`, `--format` to `--json`), `gh issue list` (`--format` to `--json`), `gh pr diff` / `pr diff` (`--allow-escape-sequences` refused), and `gh pr checks` / `pr checks` (`--watch`, `--fail-fast`, `-i`, `--interval` pointing to `devops pr monitor <number>`).
 
 #### Scenario: PR checks watch hint substitutes PR number
-- **WHEN** a user invokes `devops gh pr checks 1 --watch`
+- **WHEN** a user invokes `devops gh pr checks 1 --watch` *(example)*
 - **THEN** the error hint names `devops pr monitor 1`

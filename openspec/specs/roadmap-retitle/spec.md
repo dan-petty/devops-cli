@@ -197,7 +197,7 @@ For a title whose type is not in `CONST_BRANCH_TYPES`, the reason of the stage j
 
 #### Scenario: A type with no correction
 - **WHEN** the stage job leaves out an item titled `wip: no type`
-- **THEN** the report line names `wip` and says that `devops roadmap retitle` comments on the item
+- **THEN** the report line names `wip` and says that `devops roadmap retitle` *(example)* comments on the item
 
 #### Scenario: A title with no type
 - **WHEN** the stage job leaves out an item titled `The board is slow`
@@ -247,8 +247,8 @@ Intake SHALL include `retitle_fault` on triage requests when title rules are mar
 `NO_MODEL_ROWS` SHALL include `retitle`, `MODEL_ROWS` SHALL omit `retitle`, `devops roadmap retitle` SHALL be removed with no shim, `ai.tasks.retitle` SHALL be rejected by configuration loading, and `devops roadmap step retitle --dry-run` SHALL send 0 requests and emit one JSON result line.
 
 #### Scenario: Dry run and command removal
-- **WHEN** `devops roadmap step retitle --dry-run` runs and `devops roadmap retitle --help` is invoked
-- **THEN** `--dry-run` sends 0 GitHub or model requests and `devops roadmap retitle --help` exits non-zero
+- **WHEN** `devops roadmap step retitle --dry-run` runs and `devops roadmap retitle --help` *(example)* is invoked
+- **THEN** `--dry-run` sends 0 GitHub or model requests and `devops roadmap retitle --help` *(example)* exits non-zero
 
 ### Requirement: Intake rewrites a placed title only from a current mark
 Intake SHALL rewrite the title of an open placed item from its `retitle.fault` mark only when the mark `retitle.checked` equals the hash of the title, the body and the `stage.pr` mark that intake reads. Otherwise intake SHALL leave the title and the mark, and the next pass of the retitle step checks the item again.

@@ -33,7 +33,7 @@ Forward `gh` pass-through flags (`--json`, `--jq`, `--comments`, `--search`, `--
 - **THEN** it exits 0, plans `gh pr list` carrying each flag and value, and starts zero subprocesses
 
 #### Scenario: PR list refuses -n with -L hint
-- **WHEN** a test invokes `devops gh pr list -n 5`
+- **WHEN** a test invokes `devops gh pr list -n 5` *(example)*
 - **THEN** it exits 2 and prints a hint naming `-L`
 
 #### Scenario: Raw output failure prints gh error and no table
@@ -62,7 +62,7 @@ Forward `gh` pass-through flags (`--json`, `--jq`, `--comments`, `--search`, `--
 - **THEN** it exits 0 and prints a `gh pr diff 1 --name-only` plan
 
 #### Scenario: PR diff refuses --allow-escape-sequences
-- **WHEN** a test invokes `devops gh pr diff 1 --allow-escape-sequences`
+- **WHEN** a test invokes `devops gh pr diff 1 --allow-escape-sequences` *(example)*
 - **THEN** it exits 2 and sends no request
 
 ### Requirement: PR checks forwards query options and redirects live watch flags
@@ -73,7 +73,7 @@ Forward `gh` pass-through flags (`--json`, `--jq`, `--comments`, `--search`, `--
 - **THEN** it exits 0 and prints a `gh pr checks` plan with those flags
 
 #### Scenario: PR checks refuses --watch with devops pr monitor hint
-- **WHEN** a test invokes `devops gh pr checks 1 --watch`
+- **WHEN** a test invokes `devops gh pr checks 1 --watch` *(example)*
 - **THEN** it exits 2 and its message names `devops pr monitor 1`
 
 ### Requirement: PR create accepts the draft flag

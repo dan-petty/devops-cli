@@ -21,7 +21,7 @@ All `devops tf` subcommands MUST NOT declare `-o`, `-v`, `-p`, or `-u` as wrappe
 
 #### Scenario: Removed alias is rejected
 
-- **WHEN** a test runs `devops tf plan -o x.plan <dir>`
+- **WHEN** a test runs `devops tf plan -o x.plan <dir>` *(example)*
 - **THEN** the command exits non-zero with an unknown option error and starts no `tofu` process
 
 ### Requirement: Import pass-through

@@ -367,8 +367,8 @@ The form check `unrunnable_command` SHALL fail a proposal whose criterion `when`
 
 #### Scenario: A deleted devops command
 
-- **WHEN** `form_check_details` reads a criterion whose `when` is `uv run devops ci --check --only docs` runs
-- **THEN** it names `acceptance_criteria[0].when` and the command `devops ci`, and `form_checks` holds `unrunnable_command`
+- **WHEN** `form_check_details` reads a criterion whose `when` is `uv run devops ci --check --only docs` *(example)* runs
+- **THEN** it names `acceptance_criteria[0].when` and the command `devops ci` *(example)*, and `form_checks` holds `unrunnable_command`
 
 #### Scenario: A hook of the stage manual
 
@@ -381,5 +381,5 @@ A command that the problem statement, or the name or the requirement of any crit
 
 #### Scenario: A command that the criterion adds or rejects
 
-- **WHEN** `form_checks` reads a criterion whose requirement names `devops ci`
+- **WHEN** `form_checks` reads a criterion whose requirement names `devops ci` *(example)*
 - **THEN** it holds no `unrunnable_command`

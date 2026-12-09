@@ -29,5 +29,5 @@ Keep `devops pr update` to the one update that `docs/SDLC.md` allows, for a pull
 - **THEN** the command sends no update-branch request and exits 1
 
 #### Scenario: No bulk update
-- **WHEN** a user runs `devops pr update --all`
+- **WHEN** a user runs `devops pr update --all` *(example)*
 - **THEN** the command exits 2 with a usage error

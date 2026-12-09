@@ -43,7 +43,7 @@ The inventory SHALL start no program and open no network connection unless the o
 - **THEN** no program starts, no socket connection opens, and the run lists the components of the files alone
 
 #### Scenario: Render in a dry run
-- **WHEN** `devops research inventory --render --dry-run` runs
+- **WHEN** `devops --dry-run research inventory --render` runs
 - **THEN** the command lists the pins of the files, builds no renderer, starts no program and opens no connection
 
 ### Requirement: A file that does not parse stops the run

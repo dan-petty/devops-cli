@@ -17,7 +17,7 @@ When a command registered on a `new_typer()` app raises a `DevOpsCLIError`, the 
 - **THEN** the command exits with status 7, prints one error line, and prints no traceback
 
 #### Scenario: A sandbox dry run refuses a workspace
-- **WHEN** `devops docker sandbox --dry-run` or `devops test sandbox --dry-run` refuses a workspace that holds a protected directory
+- **WHEN** `devops docker sandbox --dry-run true` or `devops test sandbox --dry-run pytest` refuses a workspace that holds a protected directory
 - **THEN** the command exits with the status of `DockerSandboxError`, prints the refusal that names the workspace and the protected directory, and makes no engine call
 
 ### Requirement: Every command passes through the exit seam

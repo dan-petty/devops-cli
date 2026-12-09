@@ -17,7 +17,7 @@ The repository SHALL hold `.github/workflows/ghcr-retention.yml`, named `GHCR Re
 The cleanup step MUST set `delete-untagged`, `delete-orphaned-images` and `delete-ghost-images` to true, `delete-tags` to `sha256-*`, `older-than` to `30 days` and `exclude-tags` to `latest,buildcache,v*`, so that no run deletes a release tag or a build cache tag.
 
 #### Scenario: A dry run lists no release tag
-- **WHEN** a person runs `uv run devops gh workflow run ghcr-retention.yml -f dry_run=true` and reads the log
+- **WHEN** a person starts the workflow `ghcr-retention.yml` on GitHub with the input `dry_run` set to true and reads the log
 - **THEN** the log lists only untagged images and `sha256-*` tags older than 30 days, and no `v*`, `latest` or `buildcache` tag
 
 ### Requirement: The schedule and the dry run stay

@@ -24,5 +24,5 @@ The step SHALL group broken links (`MD051`/`MD057`), Markdown lint defects, pros
 The step SHALL check `docs/**/*.md` and root `*.md` unless `layout` globs exist on the profile, omit `--config` when the clone holds a rumdl/markdownlint config, restrict Vale to `hand-written` documents when `.vale.ini` exists, run `docs check` / `docs generate` / `docs drift` only when `src/devops_cli/` exists, and skip `docs drift` when the command is absent.
 
 #### Scenario: Repository with no docs or without devops-cli exits cleanly
-- **WHEN** A clone has no Markdown files or lacks `src/devops_cli/` or `devops docs drift`.
+- **WHEN** A clone has no Markdown files or lacks `src/devops_cli/` or `devops docs drift` *(example)*.
 - **THEN** No error is raised for missing optional checks and unsupported checks produce zero finding groups.

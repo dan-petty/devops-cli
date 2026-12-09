@@ -107,7 +107,7 @@ Each disruptive host SHALL run alone in plan order. A host whose classes are all
 - **THEN** the steps are the cordon of node-3, the fresh check, the run, Ready, the health of the nodes and the uncordon of node-3, with no drain check and no drain
 
 #### Scenario: The dry run of a no-drain host
-- **WHEN** a person runs `devops infra apply --dry-run` on a plan whose host node-3 holds only the class service-restart-nodrain:k3s-agent
+- **WHEN** a person runs `devops infra apply dan-petty/homelab ansible/playbooks/14_gvisor.yaml --plan <plan id> --dry-run` on a plan whose host node-3 holds only the class service-restart-nodrain:k3s-agent
 - **THEN** the listed steps hold the cordon of node-3 and no drain check and no drain
 
 ### Requirement: The drain waits for the grace period of each pod

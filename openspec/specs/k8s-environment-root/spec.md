@@ -70,12 +70,12 @@ The names that devops-cli finds a live object by SHALL come from the settings `a
 - **THEN** they are `[bootstrap, cluster]`, `[gitea, gitea-manifests]`, `homelab`, `Homelab Ingress`, `Allow homelab authorized emails` and `homelab-public-ip-bypass`
 
 #### Scenario: The root Application that gitops sync syncs
-- **WHEN** `argocd.root_applications` is `[root, apps-of-apps]` and `devops argo gitops sync --dry-run` runs with no `--app-name`
+- **WHEN** `argocd.root_applications` is `[root, apps-of-apps]` and `devops argo cd gitops sync --dry-run` runs with no `--app-name`
 - **THEN** the plan syncs `apps-of-apps`
 
 #### Scenario: The Access names of the settings
 - **WHEN** the settings name the application `Example Ingress` and the policies `Allow example emails` and `example-bypass`
-- **THEN** the dry run of `devops cloudflare access sync` creates the application and the two policies with those names
+- **THEN** the dry run of `devops cloudflare access apps sync` creates the application and the two policies with those names
 
 #### Scenario: The Gitea Applications of the settings
 - **WHEN** `gitea.applications` is `[forge]`
@@ -85,11 +85,11 @@ The names that devops-cli finds a live object by SHALL come from the settings `a
 A command that needs a folder, an Application or a path of its own tables that the environment tree does not hold SHALL stop with a `ConfigurationError` that names the tree, the path, `--k8s-dir` and `infra.repos`. A command over the Argo CD Applications SHALL stop the same way when `argocd/apps` and `argocd/bootstrap` hold no Application. No command SHALL read another file in place of a missing one, or report success on such a tree.
 
 #### Scenario: A tree with no Application
-- **WHEN** `devops k8s lint`, `image-pins`, `catalog`, `check-deprecated`, `deploy-stack`, `teardown-stack` or `bootstrap`, also in a dry run, or `devops argo gitops drift` runs on a tree that holds only the folder `devops`
+- **WHEN** `devops k8s lint`, `image-pins`, `catalog`, `check-deprecated`, `deploy-stack`, `teardown-stack` or `bootstrap`, also in a dry run, or `devops argo cd gitops drift` runs on a tree that holds only the folder `devops`
 - **THEN** it exits non-zero and names `argocd/apps`, `--k8s-dir` and `infra.repos`
 
 #### Scenario: A tree with no file that the command reads
-- **WHEN** `devops k8s ollama prune --dry-run`, `devops ai gateway render`, `devops argo cd apps bootstrap-gitops --dry-run` or `devops grafana dashboards sync --dry-run` runs on such a tree
+- **WHEN** `devops k8s ollama prune --dry-run`, `devops ai gateway render`, `devops argo cd applications bootstrap-gitops --dry-run` or `devops grafana dashboards sync --dry-run` runs on such a tree
 - **THEN** it exits non-zero and names the missing file or folder, `--k8s-dir` and `infra.repos`
 
 #### Scenario: A tree that lacks a file of a stack
@@ -101,14 +101,14 @@ A command that needs a folder, an Application or a path of its own tables that t
 - **THEN** it exits non-zero, because the checkout declares no `kubernetes.dir`
 
 ### Requirement: A watched path with nothing is not reported clean
-`devops argo gitops drift` and `watch --once` SHALL stop with a `ConfigurationError` that names each watched path that holds no manifest and shows no change of one.
+`devops argo cd gitops drift` and `watch --once` SHALL stop with a `ConfigurationError` that names each watched path that holds no manifest and shows no change of one.
 
 #### Scenario: A missing or empty folder
 - **WHEN** the command runs with `--path` at a folder that holds a manifest and a folder that is missing or empty
 - **THEN** it exits non-zero and does not report a clean tree
 
 #### Scenario: A folder that lost its manifests
-- **WHEN** `devops argo gitops drift --path <folder>` runs after each manifest of the saved baseline left the folder
+- **WHEN** `devops argo cd gitops drift --path <folder>` runs after each manifest of the saved baseline left the folder
 - **THEN** it exits 0 and reports each one as deleted
 
 #### Scenario: A deletion that removed the folder
@@ -116,7 +116,7 @@ A command that needs a folder, an Application or a path of its own tables that t
 - **THEN** the deletion is reported
 
 #### Scenario: A refused watch
-- **WHEN** `devops argo gitops watch --once` refuses a watched path
+- **WHEN** `devops argo cd gitops watch --once` refuses a watched path
 - **THEN** the saved baseline does not change, so a later run reports the drift of the other paths
 
 ### Requirement: Environment resolution does not inspect git status

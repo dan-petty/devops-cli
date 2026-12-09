@@ -17,7 +17,7 @@ Expose upstream `@fission-ai/openspec` `2.3.0` read verbs, `update`, and `archiv
 `devops openspec update` SHALL verify the pinned binary version first, then invoke `openspec update --force` with forwarded flags, while `devops openspec regenerate` SHALL exit 2 with a usage hint naming `devops openspec update` and `openspec check` SHALL hint `devops openspec validate --all --strict`.
 
 #### Scenario: Update runs version guard and regenerate hints update
-- **WHEN** a test runs `devops openspec update --json` or `devops openspec regenerate`
+- **WHEN** a test runs `devops openspec update --json` or `devops openspec regenerate` *(example)*
 - **THEN** `update --json` runs `--version` followed by `update --force --json` and preserves its exit code, while `regenerate` exits 2 pointing to `devops openspec update`
 
 ### Requirement: Archive passes flags and refuses no-validate

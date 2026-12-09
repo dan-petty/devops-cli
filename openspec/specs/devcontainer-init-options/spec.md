@@ -17,7 +17,7 @@ The `init` command of `devops devcontainer` SHALL show neither `--published` nor
 The `init` command of `devops devcontainer` SHALL exit with a nonzero code when a caller passes `--published` or `--python`.
 
 #### Scenario: Removed option use
-- **WHEN** A test runs `devops devcontainer init --published` in the CLI runner.
+- **WHEN** A test runs `devops devcontainer init --published` *(example)* in the CLI runner.
 - **THEN** The command exits with a nonzero code and its output names `--published`.
 
 ### Requirement: Init render context

@@ -27,7 +27,7 @@ The Ruff configuration SHALL enable lint preview with `explicit-preview-rules = 
 - **THEN** it reports one finding, for the complexity, and none for the nesting
 
 #### Scenario: The removed option
-- **WHEN** `devops scan complexity <path> --max-indent 5` runs
+- **WHEN** `devops scan complexity <path> --max-indent 5` *(example)* runs
 - **THEN** it exits 2 with a usage error
 
 ### Requirement: The architecture spec verifier has no indentation rule

@@ -176,7 +176,7 @@ The scanner registry SHALL hold no scanner named `dive`. The `devops docker` com
 - **THEN** the list has 13 scanners, and none is named `dive`
 
 #### Scenario: The docker command group lists its commands
-- **WHEN** `devops docker analyze-layers alpine:latest` runs
+- **WHEN** `devops docker analyze-layers alpine:latest` *(example)* runs
 - **THEN** the command exits 2 and says that the command does not exist
 
 ### Requirement: uv audit refuses a project outside the workspace
