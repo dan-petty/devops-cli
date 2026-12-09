@@ -494,9 +494,18 @@ class CannotBuild(BaseModel):
 
 
 class RefineReply(BaseModel):
-    """Structured refine reply: either a proposal or a cannot-build verdict (#7266)."""
+    """Structured refine reply: either a proposal or a cannot-build verdict (#7266).
 
-    model_config = ConfigDict(extra="forbid")
+    Both keys are required in the JSON schema that the model reads, and one of them is null. Both
+    have a default, so the schema listed no required key, and the model of the Service then
+    answered `{"cannot_build": null}` with no proposal, twice in a row (#9175). Validation still
+    takes a reply with one key or a flat reply (`_coerce_variant`).
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra=lambda schema: schema.update(required=["proposal", "cannot_build"]),
+    )
     proposal: RefinementProposal | None = None
     cannot_build: CannotBuild | None = None
 
@@ -516,7 +525,11 @@ class RefineReply(BaseModel):
     @model_validator(mode="after")
     def _exactly_one_variant(self) -> Self:
         if (self.proposal is None) == (self.cannot_build is None):
-            raise ValueError("RefineReply must set exactly one of proposal or cannot_build.")
+            given = "both" if self.proposal is not None else "neither"
+            raise ValueError(
+                f"RefineReply must set exactly one of proposal or cannot_build. "
+                f"The reply set {given}: set one and give the other the value null."
+            )
         return self
 
 
