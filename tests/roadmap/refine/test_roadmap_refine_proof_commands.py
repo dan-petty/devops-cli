@@ -90,6 +90,23 @@ def test_a_command_that_the_criterion_requires_or_rejects_passes(
     assert form_checks(_proposal(when, requirement=requirement)) == []
 
 
+def test_a_command_that_another_criterion_requires_passes() -> None:
+    """A change that adds a command names it in the requirement of one criterion and runs it in
+    the steps of another, so the requirements of all criteria and the problem statement count."""
+    proposal = _proposal("`devops brand new` runs")
+    adds = proposal.acceptance_criteria[0].model_copy(
+        update={"requirement": "The command `devops brand new` SHALL exist."}
+    )
+    uses = proposal.acceptance_criteria[0].model_copy(update={"name": "A use"})
+    both = proposal.model_copy(
+        update={
+            "acceptance_criteria": [adds.model_copy(update={"when": "a person reads it"}), uses]
+        }
+    )
+
+    assert form_checks(both) == []
+
+
 @pytest.mark.parametrize(
     ("when", "fails"),
     [

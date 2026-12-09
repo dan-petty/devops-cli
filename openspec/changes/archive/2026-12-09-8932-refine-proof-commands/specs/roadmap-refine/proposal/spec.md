@@ -16,7 +16,7 @@ The form check `unrunnable_command` SHALL fail a proposal whose criterion `when`
 
 ### Requirement: A command that a criterion adds or rejects needs no resolution
 
-A command that the name or the requirement of the same criterion names, a command after a negation word and a command that the mark `(target)` or `(example)` follows SHALL pass the form check `unrunnable_command`.
+A command that the problem statement, or the name or the requirement of any criterion, names, a command after a negation word and a command that the mark `(target)` or `(example)` follows SHALL pass the form check `unrunnable_command`.
 
 #### Scenario: A command that the criterion adds or rejects
 

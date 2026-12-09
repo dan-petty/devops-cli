@@ -2422,12 +2422,17 @@ def _cannot_build_path_failure(
 def _unrunnable_command_errors(
     proposal: RefinementProposal, hook_stages: HookStages | None
 ) -> list[str]:
-    """The commands in criterion WHEN/THEN that cannot run, each with its part (#8932). The name
-    and the requirement of the criterion are the text that states what it requires, so a command
-    that they name is a command to add or to reject."""
+    """The commands in criterion WHEN/THEN that cannot run, each with its part (#8932). The problem
+    statement, and the name and the requirement of each criterion, state what the change requires,
+    so a command that they name is a command to add or to reject."""
     errors: list[str] = []
+    required = " ".join(
+        [
+            proposal.problem_statement,
+            *(f"{c.name} {c.requirement}" for c in proposal.acceptance_criteria),
+        ]
+    )
     for index, criterion in enumerate(proposal.acceptance_criteria):
-        required = f"{criterion.name} {criterion.requirement}"
         for part in ("when", "then"):
             errors.extend(
                 f"{JobCheck.ACCEPTANCE_CRITERIA.value}[{index}].{part}: {line}"
@@ -4612,6 +4617,13 @@ def _ready_body_edited(item: Item) -> bool:
     return recorded is not None and body_hashes(item.body)[0] != recorded
 
 
+# A line of a section that says what the change requires or adds: a command that it names is no proof
+# that must run today.
+_REQUIRES_RE: Final[re.Pattern[str]] = re.compile(
+    r"\b(?:SHALL|MUST|add|adds|new|create|creates|introduce|introduces)\b", re.IGNORECASE
+)
+
+
 def _old_section_unrunnable(item: Item) -> bool:
     """Whether rules older than `CONST_ROADMAP_REFINE_RULES_SINCE` wrote the refine section of
     `item`, and the section names a `devops` command that the command tree does not take (#8932).
@@ -4621,7 +4633,10 @@ def _old_section_unrunnable(item: Item) -> bool:
     if version is not None and version >= CONST_ROADMAP_REFINE_RULES_SINCE:
         return False
     _, section = extract_section_and_outside(item.body)
-    return section is not None and bool(unrunnable_commands(section))
+    if section is None:
+        return False
+    required = "\n".join(line for line in section.splitlines() if _REQUIRES_RE.search(line))
+    return bool(unrunnable_commands(section, exempt_text=required))
 
 
 def _has_trusted_comment_since_last_round(

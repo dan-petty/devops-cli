@@ -6,7 +6,7 @@ Issue #8932. A criterion of a refine proposal names commands that a builder runs
 
 ## What Changes
 
-- A new form check `unrunnable_command` (`proof_commands.py`) resolves each `devops` command of a criterion `when` and `then` against the command tree with the resolver of the docs check, in a code span or as `uv run devops ...` in plain text. A command that the name or the requirement of the same criterion names, a command after a negation and a command marked `(target)` or `(example)` are exempt, because they are commands to add or to reject.
+- A new form check `unrunnable_command` (`proof_commands.py`) resolves each `devops` command of a criterion `when` and `then` against the command tree with the resolver of the docs check, in a code span or as `uv run devops ...` in plain text. A command that the problem statement, or the name or the requirement of any criterion, names, a command after a negation and a command marked `(target)` or `(example)` are exempt, because they are commands to add or to reject.
 - The same check reads `pre-commit run <id>` commands. The hook must exist in the `.pre-commit-config.yaml` at the commit of the round, and its stages must hold the stage of the command (`--hook-stage`, default `pre-commit`).
 - A Ready item whose section older rules wrote and that names a `devops` command that does not exist gets one new round. `CONST_ROADMAP_REFINE_RULES_SINCE` moves to 2026-12-09T13:00:00+00:00, so the round records the new version and the item gets no second one.
 - `docs/roadmap/refine.md` names the form check and the new round.
