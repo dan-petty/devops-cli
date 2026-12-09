@@ -14,7 +14,7 @@ No capability changes. The requirement "The Renovate config moves pydantic-ai an
 Renovate pull request #9241 closes, and Renovate opens no more pull requests for `fastmcp` `4.2.8`. When a `pydantic-ai-slim` release lifts the cap, later `fastmcp` releases stay candidates with no range to remove. A release above `4.2.8` that the cap still forbids needs one more `!=` clause.
 
 ## Feasibility
-- `uv lock` on `main` with `fastmcp==4.2.8` exits `2`: "pydantic-ai>=2.80.0 depends on fastmcp-slim[client]>=3.3.0,<4.2.6 ... fastmcp>=4.2.8 depends on fastmcp-slim[client]==4.2.8 ... your project's requirements are unsatisfiable".
+- `uv lock` on `main` with `fastmcp==4.2.8` exits `1`: "pydantic-ai>=2.80.0 depends on fastmcp-slim[client]>=3.3.0,<4.2.6 ... fastmcp>=4.2.8 depends on fastmcp-slim[client]==4.2.8 ... your project's requirements are unsatisfiable".
 - PyPI metadata: `pydantic-ai-slim` `2.80.0` is the latest release and declares `fastmcp-slim[client]<4.2.6,>=3.3.0; extra == "mcp"`.
 - `npx --yes --package renovate@44.239.2 -- renovate-config-validator --strict --no-global .github/renovate.json` exits `0` with the new rule.
 - `uv lock --check` exits `0` on this branch.
