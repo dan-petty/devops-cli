@@ -44,6 +44,18 @@ The workflow `.github/workflows/image-scan-pr.yml` SHALL run on a pull request t
 - **WHEN** a person runs `uv run devops gh api 'repos/dan-petty/devops-cli/code-scanning/analyses?ref=refs/pull/<n>/head&tool_name=Trivy&per_page=100' --jq '.[] | select(.category=="trivy-image-devcontainer") | .id'` for a pull request that changes only files under `src/`
 - **THEN** the command prints one analysis id
 
+#### Scenario: A pull request that changes a devcontainer input that is an image input uploads one analysis
+- **WHEN** a person runs `uv run devops gh api 'repos/dan-petty/devops-cli/code-scanning/analyses?ref=refs/pull/<n>/head&tool_name=Trivy&per_page=100' --jq '.[] | select(.category=="trivy-image-devcontainer") | .id'` for a pull request that changes only `pyproject.toml` and `uv.lock`
+- **THEN** the command prints one analysis id
+
+#### Scenario: A pull request that changes only a devcontainer input starts no scan
+- **WHEN** a person runs `uv run devops gh api 'repos/dan-petty/devops-cli/commits/<head sha>/check-runs?per_page=100' --jq '.check_runs[].name'` for the head of a pull request that changes only `.devcontainer/Dockerfile`
+- **THEN** the list holds no `DevContainer Image Scan` check run and no `Trivy` check run, so no `Trivy` check ends `neutral` with `configurations not found`
+
+#### Scenario: The manual run on main uploads the category
+- **WHEN** a person runs `uv run devops gh api --method POST 'repos/dan-petty/devops-cli/actions/workflows/image-scan-pr.yml/dispatches' -f ref=main` after the workflow file is on `main`, and reads the analyses of `refs/heads/main` for the tool `Trivy`
+- **THEN** the newest analysis of the category `trivy-image-devcontainer` has a `created_at` after the dispatch
+
 #### Scenario: A pull request with no image input uploads nothing
 - **WHEN** a person runs `uv run devops gh api 'repos/dan-petty/devops-cli/commits/<head sha>/check-runs?per_page=100' --jq '.check_runs[].name'` for the head of a pull request that changes only files under `docs/`
 - **THEN** the list holds no `DevContainer Image Scan` check run
@@ -60,8 +72,8 @@ The job `devcontainer-image-scan` SHALL hold `contents: read`, `packages: read` 
 - **THEN** the command prints `0`
 
 #### Scenario: The workflow paths match the image inputs of ci.yml
-- **WHEN** a person runs `uv run --no-sync python -c "import yaml,pathlib;c=[v for s in yaml.safe_load(pathlib.Path('.github/workflows/ci.yml').read_text())['jobs']['service-image']['steps'] for k,v in (s.get('env') or {}).items() if k=='IMAGE_CONTENT_PATHS'][0].split();w=[p.removesuffix('/**') for p in yaml.safe_load(pathlib.Path('.github/workflows/image-scan-pr.yml').read_text())[True]['pull_request']['paths']];assert sorted(c)==sorted(w),(sorted(c),sorted(w));print('the two lists match')"`
-- **THEN** the command prints `the two lists match` and exits 0
+- **WHEN** a person runs `uv run pre-commit run image-scan-paths --hook-stage manual --all-files`
+- **THEN** the hook exits 0, and it exits 1 and prints the path when `on.pull_request.paths` of `.github/workflows/image-scan-pr.yml` and `IMAGE_CONTENT_PATHS` of `.github/workflows/ci.yml` name different paths
 
 #### Scenario: The workflow passes its checks
 - **WHEN** a person runs `uv run pre-commit run actionlint --hook-stage manual --all-files && uv run pre-commit run zizmor --hook-stage manual --all-files`

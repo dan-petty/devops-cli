@@ -17,6 +17,9 @@ carries no result, and each pull request shows a neutral row that names 2 config
   `.github/actions/image-scan` under the category `trivy-image-devcontainer` and the exit code `0`, as
   `.github/workflows/image-rescan.yml:49-55` does. A pull request that uploads a Trivy image category then uploads the
   four categories that `main` holds.
+- Add the pre-commit hook `image-scan-paths` to `.pre-commit-config.yaml`. It runs `diff` on the 14 paths of
+  `IMAGE_CONTENT_PATHS` of `ci.yml` and the `on.pull_request.paths` of the new workflow, which `yq` reads, so a drift
+  of the two lists fails a push and the `Trivy` check never goes back to `neutral` unseen.
 - Delete each code scanning analysis of the category `trivy-image-uv-seed` on `refs/heads/main` with
   `DELETE /repos/{owner}/{repo}/code-scanning/analyses/{analysis_id}`, from the newest analysis, and follow each
   `confirm_delete_url` of the reply until it is null
@@ -24,7 +27,7 @@ carries no result, and each pull request shows a neutral row that names 2 config
   workflow uploads that category: `grep -rn uv-seed .github/` exits 1.
 - Add the spec deltas of `ci-devcontainer-image` and `ci-image-scan` in the same pull request, so the living specs
   state the trigger of the DevContainer Image workflow and the set of Trivy categories that a pull request uploads.
-- Add the new workflow to the CI inventory of `docs/SDLC.md`, beside the section of the DevContainer Image.
+- Add the new workflow and the hook to the CI inventory of `docs/SDLC.md`, beside the section of the DevContainer Image.
 
 The workflows are observable behavior here, so this change carries a spec delta. `openspec/specs/ci-devcontainer-image`
 owns the trigger of `.github/workflows/devcontainer-image.yml` and its scan of the devcontainer image;
@@ -49,6 +52,7 @@ No breaking change. No new dependency: the change uses `github/codeql-action/upl
 ## Impact
 
 - `.github/workflows/image-scan-pr.yml` is new: one job, one scan of a published image, and one SARIF upload.
+- `.pre-commit-config.yaml` gains the hook `image-scan-paths`, an entry of `yq` and `diff` with no code to keep.
 - `.github/workflows/devcontainer-image.yml` keeps its trigger and its steps. The delta records that trigger.
 - `docs/SDLC.md` gains the section of the new workflow.
 - No path under `src/` changes, so no test, no coverage floor, no command documentation and no `tuicr` review change.
@@ -79,14 +83,40 @@ The premise holds against the repository of 2026-12-09:
   2026-12-06T14:32:54Z. The census command is the verification of the first task group, and it decides each member:
   the four categories of a live image stay, and `trivy-image-uv-seed` goes.
 
-One acceptance criterion of #7654 needs a narrower form. The criterion "a pull request that changes a devcontainer input
-uploads `trivy-image-devcontainer` one time" cannot hold for a pull request that changes only `.devcontainer/`. Such a
-pull request changes no path of `IMAGE_CONTENT_PATHS`, so no other Trivy category of `main` reaches the head, and an
-upload of `trivy-image-devcontainer` alone would end the `Trivy` check `neutral` with `3 configurations not found` —
-the defect of this item. The two data points of the issue give that arithmetic: 4 uploaded of 5 gives
-`1 configuration not found` (#8341), and 3 of 5 gives `2` (#8829). This change therefore delivers the criterion for a
-pull request that changes an image input, and it leaves the `.devcontainer`-only pull request with no `Trivy` check, as
-it is today. The devcontainer image keeps its release and weekly scans.
+One acceptance criterion of #7654 needs a narrower form. The criterion "a pull request that changes a devcontainer
+input uploads `trivy-image-devcontainer` one time" cannot hold for each devcontainer input without the defect that the
+issue removes. The inputs that only the devcontainer image reads are `.devcontainer/**`, `.node-version` and the actions
+`.github/actions/devcontainer-image` and `.github/actions/devcontainer-smoke` (the filter that #9137 removed from
+`devcontainer-image.yml`). A pull request that changes only such a path changes no path of `IMAGE_CONTENT_PATHS`, so
+`ci.yml` uploads no other Trivy category for it. Code scanning compares the configurations of the head with the
+configurations of `main`, so an upload of `trivy-image-devcontainer` alone would end the `Trivy` check `neutral` with
+`3 configurations not found`.
+
+The evidence of 2026-12-09:
+
+- Pull request #9229, #9190 and #9187 changed `src/`, and #9206 changed `package.json`. Each ended the `Trivy` check
+  `neutral` with `2 configurations not found`: the 3 image categories uploaded, and the 2 missing ones were
+  `trivy-image-uv-seed` and `trivy-image-devcontainer`. With 1 of 4 categories uploaded, the same arithmetic gives
+  `3 configurations not found`, as the two data points of the issue give (4 of 5 gave 1 in #8341, 3 of 5 gave 2 in
+  #8829).
+- The head of this plan pull request changes only `openspec/` and holds no `Trivy` check run: a head that uploads no
+  Trivy category gets no check, so a `.devcontainer`-only pull request has no `Trivy` check today.
+- No GitHub documentation lists the `neutral` state. The behavior is the observed one, and the codeql-action issue 4308
+  describes the same comparison.
+
+The two criteria of #7654 (the check has a result, and a devcontainer-input pull request uploads the category) conflict
+for a `.devcontainer`-only pull request. The decision, recorded as a comment on #7654 (decide and report; it lowers no
+threshold and needs no owner decision): keep the criterion that the check has a result, and narrow the criterion of the
+upload to the devcontainer inputs that are also image inputs of `ci.yml`: `pyproject.toml`, `uv.lock`, `README.md`,
+`.dockerignore` and `.github/actions/image-scan`. A `.devcontainer`-only pull request keeps no `Trivy` check, as it is
+today, and the devcontainer image keeps its release and weekly scans. Rejected: an upload for a `.devcontainer`-only
+pull request, because it makes the check `neutral`, which is the defect; a scan of the other four images on it, which
+builds three images and breaks the 5 min plus 1 min of AGENTS.md rule 5.
+
+The dispatch proof of the upload cannot run before the merge. GitHub starts a `workflow_dispatch` run only for a
+workflow file that exists on the default branch (https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows),
+so a dispatch of a file that exists only on the branch of this pull request fails. The proof runs on `main` after the
+merge, in the workflow follow-up of `tasks.md`.
 
 ## Existing Tool Considered
 

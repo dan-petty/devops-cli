@@ -59,31 +59,44 @@ github.event.pull_request.head.repo.full_name == github.repository)`. The releas
 (`.github/workflows/ci.yml:469-472`), so without the skip it would upload one of four categories.
 
 The cost is a second copy of the 14 paths, because an `on.pull_request.paths` filter cannot read the `env` of `ci.yml`.
-A comment above `paths` names `.github/workflows/ci.yml` as the owner of the list, a spec scenario asserts that the two
-lists are equal, and the task that adds the workflow runs the same command. Drift shows as a `Trivy` check that ends
-`neutral`, which the post-merge check reads.
+A comment above `paths` names `.github/workflows/ci.yml` as the owner of the list and names the hook that guards it. The
+lasting guard is the pre-commit hook `image-scan-paths` (stages `pre-push` and `manual`, on a change of `ci.yml` or of the
+new workflow). Its entry is `yq` (mikefarah, MIT, in the devcontainer and on the GitHub-hosted runner) and `diff`: it
+compares the sorted `IMAGE_CONTENT_PATHS` of `ci.yml` with the sorted `on.pull_request.paths` of the new workflow with
+`/**` cut. It builds no code, and it is a validator of a workflow, so it breaks no rule of docs/TESTING.md that forbids a
+test of a workflow. No existing hook or test compares the two files: `tests/invariants/test_workflow_contracts.py` checks
+limits, pins and skips, not path lists, and a new test that reads a workflow is refused (docs/TESTING.md). A drift also
+shows as a `Trivy` check that ends `neutral`, which the post-merge check reads.
 
 ### A pull request that changes only `.devcontainer/` gets no scan
 
 Such a pull request changes no path of `IMAGE_CONTENT_PATHS`, so `ci.yml` uploads no Trivy category for it. An upload of
 `trivy-image-devcontainer` alone would end the check `neutral` with `3 configurations not found`, which is the defect
 this item removes. The new workflow therefore holds no `.devcontainer` path, and the third acceptance criterion of
-#7654 holds for a pull request that changes an image input. The devcontainer image keeps its release scan
+#7654 holds for a pull request that changes a devcontainer input that is also an image input (`pyproject.toml`,
+`uv.lock`, `README.md`, `.dockerignore`, `.github/actions/image-scan`). The decision and its evidence are in
+proposal.md (Feasibility) and in a comment on #7654. Pull requests #9229, #9190, #9187 and #9206 of 2026-12-09 show the
+arithmetic: 3 of 5 categories gave `2 configurations not found`. The devcontainer image keeps its release scan
 (`.github/workflows/publish.yml:272-275`) and its weekly scan (`.github/workflows/image-rescan.yml:34`).
 
-### The workflow also runs on a manual dispatch
+### The workflow also runs on a manual dispatch, and its proof runs on `main`
 
-No pull request of this change changes an image input, so a manual run on the branch proves the job and its upload
-before the merge, and a person can repeat the scan of the published image. A manual run uploads the same category for
-the ref of the run, so it adds no configuration.
+The workflow holds `workflow_dispatch`, so a person can repeat the scan of the published image. GitHub starts a
+`workflow_dispatch` run only for a workflow file that exists on the default branch
+(https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows), so a dispatch of the
+file on the branch of this pull request fails, and no pull request of this change changes an image input, so its
+`pull_request` run never starts. The proof of the upload therefore runs after the merge: an agent dispatches the
+workflow on `main` and reads the new analysis of `trivy-image-devcontainer` on `refs/heads/main`. A manual run on `main`
+uploads the category that `main` already holds, so it adds no configuration. The first pull request that changes an
+image input then proves the end state.
 
-### The stale analyses go in this pull request, after the manual run proves the upload
+### The stale analyses go in this pull request, and need no proof of the workflow
 
 An agent deletes each analysis of the category `trivy-image-uv-seed` on `refs/heads/main` with
 `DELETE /repos/dan-petty/devops-cli/code-scanning/analyses/<id>`, from the newest analysis, and follows each
 `confirm_delete_url` of the reply until it is null. SECURITY.md ("Agent Steps", "Cleanup after a migration") lets an
-agent remove one object at a time with the command that made it. The deletion runs after the manual run of the new
-workflow uploads `trivy-image-devcontainer` and a read of that analysis succeeds. It lowers no coverage:
+agent remove one object at a time with the command that made it. The deletion depends only on the census of the
+categories. It lowers no coverage:
 `grep -rn uv-seed .github/` exits 1, so no workflow uploads the category again, and its image left the repository in
 #8775.
 
@@ -106,7 +119,7 @@ pull request.
 ## Risks / Trade-offs
 
 - **The path list drifts from `ci.yml`** → a path added to `IMAGE_CONTENT_PATHS` and not to `paths` makes the check
-  `neutral` again. Mitigation: the equality command in the tasks, the spec scenario, and the post-merge check.
+  `neutral` again. Mitigation: the pre-commit hook `image-scan-paths`, the spec scenario that names it, and the post-merge check.
 - **A fork pull request fails the job** → the token of a fork pull request holds no `security-events: write`, so
   `upload-sarif` fails. `.github/workflows/ci.yml:467-478` gives its image jobs no fork guard either, so the exposure
   equals today's, and the repository takes pull requests from its own branches.
@@ -155,9 +168,11 @@ so no workflow uploads it again.
 ## Migration Plan
 
 1. Merge the pull request with the new workflow, the spec deltas and the document.
-2. The implement step dispatches the new workflow on the branch, reads the analysis of `trivy-image-devcontainer` for the
-   branch ref, then deletes the analyses of `trivy-image-uv-seed` on `refs/heads/main` one at a time.
-3. A later pull request that changes an image input proves the end state: its `Trivy` check ends `success` or `failure`
+2. The implement step reads the census and deletes the analyses of `trivy-image-uv-seed` on `refs/heads/main` one at a
+   time.
+3. After the merge, an agent dispatches the new workflow on `main` and reads the new analysis of
+   `trivy-image-devcontainer` on `refs/heads/main`.
+4. A later pull request that changes an image input proves the end state: its `Trivy` check ends `success` or `failure`
    and its title holds no `configurations not found`. The post-merge check reads it.
 
 No rollback step: the deletion removes the record of an image that no workflow uploads, and a revert of the workflow
