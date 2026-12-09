@@ -270,9 +270,9 @@ spec:
       message: The pod must not use the host namespaces hostNetwork, hostPID or hostIPC.
       reason: Forbidden
     # The NetworkPolicies select pods by this label (networkpolicy-egress.yaml admits the label of
-    # the Service to the API server), so the label of a Job pod stays the label of a Job. The
-    # component `roadmap-stage` admits a pod to SearXNG (networkpolicy-research.yaml), so
-    # only the pod of a stage Job carries it. The component `project-review` (Argo project-review
+    # the Service to the API server), so the label of a Job pod stays the label of a Job. This policy
+    # gives the component `roadmap-stage` to the pod of a stage Job and to no other pod, so only the
+    # pod of a stage Job carries it. The component `project-review` (Argo project-review
     # workflow, Prometheus/Loki egress in homelab#276) is refused on non-stage Service Jobs (#7402),
     # and so is `grade-check`, which CronWorkflow grade-check carries and
     # `grade-check-loki-egress` admits to every log of the cluster (networkpolicy-grade-check.yaml).

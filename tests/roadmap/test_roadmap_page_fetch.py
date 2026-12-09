@@ -253,16 +253,16 @@ def test_a_page_with_no_text_is_an_empty_answer(service: BrowserFake) -> None:
     assert answer == empty_answer("The page has no text.")
 
 
-def test_page_of_returns_page_text_and_counts_stage_telemetry(
+def test_page_of_returns_page_text_and_counts_the_refine_telemetry(
     service: BrowserFake, otlp: FakeCollector
 ) -> None:
     from pydantic_ai.messages import ToolReturn
 
     from devops_cli.ai.page_text import PageText
-    from devops_cli.roadmap.page_fetch import TOOLSET_STAGE
+    from devops_cli.roadmap.page_fetch import TOOLSET_REFINE
 
     _serve(service, "content")
-    pages = PageFetch(TOOLSET_STAGE)
+    pages = PageFetch(TOOLSET_REFINE)
     pages.offer([_PAGE])
 
     outcome = pages.page_of(_PAGE)
@@ -271,7 +271,7 @@ def test_page_of_returns_page_text_and_counts_stage_telemetry(
     assert outcome.source_url == _PAGE
     assert pages.fetches == 1
     assert _PAGE in pages.fetched
-    assert _points(otlp) == [({"toolset": "stage", "result": "ok"}, 1.0)]
+    assert _points(otlp) == [({"toolset": "refine", "result": "ok"}, 1.0)]
 
     refused = pages.page_of("https://example.com/unnamed")
     assert isinstance(refused, ToolReturn)
@@ -284,6 +284,18 @@ def test_page_of_returns_page_text_and_counts_stage_telemetry(
     limit_outcome = pages.page_of(urls[-1])
     assert isinstance(limit_outcome, ToolReturn)
     assert "limit for this item is reached" in str(limit_outcome.return_value)
+
+
+def test_the_page_fetch_module_defines_the_two_toolsets_that_its_callers_use() -> None:
+    """The page fetch serves refine and the alternatives check, so the module defines those two
+    toolsets and exports them (#8541)."""
+    from devops_cli.roadmap import page_fetch
+
+    defined = sorted(name for name in dir(page_fetch) if name.startswith("TOOLSET_"))
+    exported = sorted(name for name in page_fetch.__all__ if name.startswith("TOOLSET_"))
+
+    assert defined == ["TOOLSET_ALTERNATIVES", "TOOLSET_REFINE"]
+    assert exported == defined
 
 
 @pytest.mark.parametrize(
