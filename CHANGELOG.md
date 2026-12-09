@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.322.6](https://github.com/dan-petty/devops-cli/compare/v0.322.5...v0.322.6) (2026-12-09)
+
+
+### Bug Fixes
+
+* **deps:** lock file maintenance ([#9172](https://github.com/dan-petty/devops-cli/issues/9172)) ([bd6be62](https://github.com/dan-petty/devops-cli/commit/bd6be629505f32568190582e8ce29be68e85c8c1))
+* **deps:** Refresh pip-compile outputs ([#9173](https://github.com/dan-petty/devops-cli/issues/9173)) ([ba4f08d](https://github.com/dan-petty/devops-cli/commit/ba4f08d142b3d447086a788e9a03e383699e8100))
+* **deps:** update python to 41ffdbb ([#9169](https://github.com/dan-petty/devops-cli/issues/9169)) ([6262685](https://github.com/dan-petty/devops-cli/commit/62626854a8b742536692bd357db5c203a9ef3664))
+
 ## [0.322.5](https://github.com/dan-petty/devops-cli/compare/v0.322.4...v0.322.5) (2026-12-09)
 
 
