@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.323.3](https://github.com/dan-petty/devops-cli/compare/v0.323.2...v0.323.3) (2026-12-09)
+
+
+### Bug Fixes
+
+* **docs:** the docs check reads every line of a spec ([#9254](https://github.com/dan-petty/devops-cli/issues/9254)) ([d731075](https://github.com/dan-petty/devops-cli/commit/d7310754ceaf3270bc479d2562ff1ca5882a3484))
+
 ## [0.323.2](https://github.com/dan-petty/devops-cli/compare/v0.323.1...v0.323.2) (2026-12-09)
 
 
