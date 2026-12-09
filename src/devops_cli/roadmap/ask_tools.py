@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -12,7 +13,14 @@ from devops_cli.ai.web_search import _guard, web_search
 from devops_cli.config.settings import load_settings
 from devops_cli.exceptions.ai import SearchFailed, SearchQueryRefused
 from devops_cli.lang import MESSAGES
-from devops_cli.roadmap.agent_run import empty_answer, error_answer, ok_answer
+from devops_cli.roadmap.agent_run import (
+    SEARCH_LINE_CHARS,
+    cut_answer,
+    cut_with_cap,
+    empty_answer,
+    error_answer,
+    ok_answer,
+)
 from devops_cli.roadmap.ask_index import ResearchIndex
 from devops_cli.roadmap.fence import code_fence
 from devops_cli.roadmap.page_fetch import PageFetch
@@ -96,7 +104,13 @@ class ResearchAsk:
         return ok_answer(framed)
 
     def grep(self, term: str = "", pattern: str = "") -> ToolReturn:
-        """Search stored page text in the research index by exact term or regular expression."""
+        """Search stored page text in the research index by exact term or regular expression.
+
+        The answer holds matching lines as `url:line:content`, cut to the cap of the other tools,
+        and not the text of each page (#9211)."""
+        if not term and not pattern:
+            return error_answer("Give a term or a pattern to search the research index for.")
+
         if self.calls >= self.max_calls:
             return error_answer(
                 f"The research call limit for this run is reached ({self.max_calls})."
@@ -108,14 +122,49 @@ class ResearchAsk:
             except SearchQueryRefused as exc:
                 return error_answer(str(exc))
 
+        try:
+            compiled = re.compile(pattern) if pattern else None
+        except re.error as exc:
+            return error_answer(f"The pattern is no regular expression: {exc}.")
+
         self.calls += 1
 
         matches = self.index.grep(term=term or None, pattern=pattern or None)
-        if not matches:
+        lines = [
+            _match_line(match.source_url, number, text, term, compiled)
+            for match in matches
+            for number, text in enumerate(match.text.splitlines(), start=1)
+            if _line_matches(text, term, compiled)
+        ]
+        if not lines:
             return empty_answer("No matching pages found in the research index.")
 
-        parts = [f"URL: {m.source_url}\n{m.text}" for m in matches]
-        return ok_answer("\n\n---\n\n".join(parts))
+        answer, cap = cut_with_cap(lines)
+        return cut_answer(answer, cap)
+
+
+def _line_matches(text: str, term: str, compiled: re.Pattern[str] | None) -> bool:
+    """Whether one line of a page holds the term, as SQLite `LIKE` reads it (no case), and the
+    pattern."""
+    if term and term.casefold() not in text.casefold():
+        return False
+    return compiled is None or compiled.search(text) is not None
+
+
+def _match_line(
+    url: str, number: int, text: str, term: str, compiled: re.Pattern[str] | None
+) -> str:
+    """One `url:line:content` line of at most `SEARCH_LINE_CHARS` characters. A long line is cut
+    around the first match, so the match stays in the answer."""
+    prefix = f"{url}:{number}:"
+    text = text.strip()
+    room = max(SEARCH_LINE_CHARS - len(prefix), 20)
+    if len(text) <= room:
+        return f"{prefix}{text}"
+    found = compiled.search(text) if compiled is not None else None
+    start = found.start() if found else max(text.casefold().find(term.casefold()), 0)
+    begin = max(0, min(start - room // 4, len(text) - room))
+    return f"{prefix}{text[begin : begin + room]}"
 
 
 class ResearchToolset:
@@ -135,6 +184,8 @@ class ResearchToolset:
 
     def research_grep(self, term: str = "", pattern: str = "") -> ToolReturn:
         """Search stored page text in the research index by exact term or regular expression.
+
+        Gives matching lines as `url:line:content`. Give a term or a pattern.
 
         Args:
             term: Exact substring to match in stored text.

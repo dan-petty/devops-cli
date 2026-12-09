@@ -85,6 +85,9 @@ from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions.ai import SearchFailed, SearchQueryRefused
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.agent_run import (
+    CAP_CHARS,
+    CAP_LINES,
+    SEARCH_LINE_CHARS,
     RunLimit,
     RunTrace,
     StopCause,
@@ -93,6 +96,7 @@ from devops_cli.roadmap.agent_run import (
     bounded_text,
     completed_messages,
     cut_answer,
+    cut_with_cap,
     drain_events,
     empty_answer,
     error_answer,
@@ -126,15 +130,6 @@ def task_window(task: str) -> int:
     return load_settings().ai.for_task(task).context_window or _DEFAULT_WINDOW
 
 
-CUT_NOTICE = "(more lines are left out)"
-# The names of the caps that cut a tool answer, as the metadata of the answer and
-# `devops_cli_roadmap_tool_cuts_total` label them (#3241).
-CAP_LINES: Final[str] = "lines"
-CAP_CHARS: Final[str] = "chars"
-
-
-# Each formatted match line in `search_code` is cut to at most this many characters (#5462).
-SEARCH_LINE_CHARS: Final[int] = 200
 _SEARCH_DOC_SUFFIXES: Final[frozenset[str]] = frozenset({".md", ".rst", ".txt"})
 _ARCHIVE_EXCLUDE_PATHSPEC: Final[str] = ":(exclude)openspec/changes/archive"
 
@@ -237,34 +232,6 @@ def _left_out_summary(kept_lines: list[str], count_stdout: bytes, sha: str) -> s
         return None
     pairs.sort(key=lambda item: (-item[1], item[0]))
     return _pack_left_out(pairs) or None
-
-
-def cut_with_cap(
-    lines: list[str],
-    *,
-    max_chars: int = CONST_ROADMAP_REFINE_TOOL_MAX_CHARS,
-    char_cap: str = CAP_CHARS,
-) -> tuple[str, str | None]:
-    """At most `CONST_ROADMAP_REFINE_TOOL_MAX_LINES` lines and `max_chars` characters. The answer
-    ends at a whole line, and a line that passes `max_chars` alone is cut. An answer that has lost
-    text to either limit ends with a notice, so the model does not read it as the whole (#4341).
-    The second value names the cap that cut the answer (`CAP_LINES` or `char_cap`), or None when
-    no cap cut it (#3241)."""
-    kept: list[str] = []
-    size = 0
-    lost_lines = len(lines) > CONST_ROADMAP_REFINE_TOOL_MAX_LINES
-    lost_chars = False
-    for line in lines[:CONST_ROADMAP_REFINE_TOOL_MAX_LINES]:
-        size += len(line) + (1 if kept else 0)
-        if size > max_chars:
-            lost_chars = True
-            if not kept:
-                kept.append(line[:max_chars])
-            break
-        kept.append(line)
-    text = "\n".join(kept)
-    cap = char_cap if lost_chars else (CAP_LINES if lost_lines else None)
-    return (f"{text}\n{CUT_NOTICE}" if cap is not None else text), cap
 
 
 def cut(lines: list[str], *, max_chars: int = CONST_ROADMAP_REFINE_TOOL_MAX_CHARS) -> str:

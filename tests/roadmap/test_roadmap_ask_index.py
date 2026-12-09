@@ -6,8 +6,10 @@ import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import time_machine
+
 from devops_cli.ai.page_text import PageText
-from devops_cli.roadmap.ask_index import IndexedAnswer, ResearchIndex
+from devops_cli.roadmap.ask_index import GREP_PAGE_LIMIT, IndexedAnswer, ResearchIndex
 from devops_cli.roadmap.body_hash import hash_text
 
 
@@ -86,6 +88,7 @@ def test_freshness_rules(tmp_path: Path) -> None:
     assert not bad_hash.is_fresh(now)
 
 
+@time_machine.travel(datetime(2026, 11, 7, 12, 0, tzinfo=UTC), tick=False)
 def test_read_back_by_question_and_grep_match(tmp_path: Path) -> None:
     db_path = tmp_path / "research" / "index.sqlite3"
     index = ResearchIndex(db_path)
@@ -122,3 +125,44 @@ def test_read_back_by_question_and_grep_match(tmp_path: Path) -> None:
     matches_regex = index.grep(pattern=r"zeta_\w+\(\)")
     assert len(matches_regex) == 1
     assert matches_regex[0].source_url == "https://example.com/delta"
+
+
+def _page(url: str, text: str, fetched_at: datetime) -> PageText:
+    return PageText(text=text, source_url=url, fetched_at=fetched_at, truncated=False)
+
+
+def test_grep_skips_an_expired_row(tmp_path: Path) -> None:
+    """A row that has expired is no answer, so `grep` leaves it out as `lookup` does (#9211)."""
+    index = ResearchIndex(tmp_path / "index.sqlite3")
+    now = datetime.now(UTC)
+    index.store("old", _page("https://example.com/old", "needle old", now - timedelta(days=40)), 30)
+    index.store("new", _page("https://example.com/new", "needle new", now), 30)
+
+    urls = [m.source_url for m in index.grep(term="needle")]
+
+    assert urls == ["https://example.com/new"]
+
+
+def test_grep_returns_one_row_for_each_source_url(tmp_path: Path) -> None:
+    """The key is (question, source_url), so a page that two questions stored comes back once, as
+    the newest row (#9211)."""
+    index = ResearchIndex(tmp_path / "index.sqlite3")
+    now = datetime.now(UTC)
+    index.store("first", _page("https://example.com/p", "needle one", now - timedelta(days=1)))
+    index.store("second", _page("https://example.com/p", "needle two", now))
+
+    matches = index.grep(term="needle")
+
+    assert [(m.source_url, m.text) for m in matches] == [("https://example.com/p", "needle two")]
+
+
+def test_grep_stops_at_the_page_limit_after_the_pattern_filter(tmp_path: Path) -> None:
+    """A pattern that matches 3 of 12 pages still gives 3 pages: the limit counts matches (#9211)."""
+    index = ResearchIndex(tmp_path / "index.sqlite3")
+    now = datetime.now(UTC)
+    for number in range(12):
+        text = "hit here" if number % 4 == 0 else "no match"
+        index.store(f"q{number}", _page(f"https://example.com/{number}", text, now))
+
+    assert len(index.grep(pattern="hit")) == 3
+    assert len(index.grep(pattern="match|hit")) == GREP_PAGE_LIMIT
