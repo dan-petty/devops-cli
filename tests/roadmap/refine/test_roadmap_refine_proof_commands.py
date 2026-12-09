@@ -1,0 +1,210 @@
+"""The proof commands of a proposal: a `devops` command and a `pre-commit run` command that a
+criterion names must run in the repository of the item (#8932).
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from devops_cli.config.constants import (
+    CONST_ROADMAP_REFINE_END_MARKER,
+    CONST_ROADMAP_REFINE_RULES_SINCE,
+    CONST_ROADMAP_REFINE_START_MARKER,
+)
+from devops_cli.roadmap.body_hash import body_hashes
+from devops_cli.roadmap.refine.proof_commands import precommit_hook_stages, unrunnable_commands
+from devops_cli.roadmap.refine.refine import (
+    AcceptanceCriterion,
+    JobCheck,
+    RefinementProposal,
+    _refinable,
+    form_check_details,
+    form_checks,
+)
+from devops_cli.roadmap.stores.store import Item, RefineRecordKey
+from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.roadmap_refine import require_item, seed_item
+
+_HOOKS = {"kube-linter": frozenset({"manual"}), "ruff": frozenset({"pre-commit"}), "any": None}
+
+
+def _proposal(
+    when: str, *, requirement: str = "The item SHALL pass its proof."
+) -> RefinementProposal:
+    """A whole proposal whose one criterion has the step `when`."""
+    return RefinementProposal(
+        existing_tool="No open tool covers the need.",
+        problem_statement="The item needs a proof.",
+        acceptance_criteria=[
+            AcceptanceCriterion(
+                name="A proof",
+                requirement=requirement,
+                scenario="The proof runs",
+                when=when,
+                then="the command exits 0",
+            )
+        ],
+    )
+
+
+def test_a_deleted_devops_command_in_a_code_span_fails_the_form_check() -> None:
+    """The command `devops ci` is gone. The check names the part and the command, so the next
+    request gives both to the model."""
+    proposal = _proposal("`uv run devops ci --check --only docs` runs")
+
+    assert (
+        form_checks(proposal),
+        [part.split(":")[0] for part in form_check_details(proposal)],
+        "devops ci" in form_check_details(proposal)[0],
+    ) == ([JobCheck.UNRUNNABLE_COMMAND], ["acceptance_criteria[0].when"], True)
+
+
+def test_a_devops_command_that_resolves_passes_the_form_check() -> None:
+    """The same proposal with a command of the tree has no failed check."""
+    proposal = _proposal("`uv run devops docs check` runs")
+
+    assert (form_checks(proposal), form_check_details(proposal)) == ([], ())
+
+
+def test_a_deleted_command_in_plain_text_fails_the_form_check() -> None:
+    """A command with no code span counts: its end is the first word that the tree does not take."""
+    proposal = _proposal("uv run devops openspec check runs")
+
+    assert form_checks(proposal) == [JobCheck.UNRUNNABLE_COMMAND]
+
+
+@pytest.mark.parametrize(
+    ("when", "requirement"),
+    [
+        ("`devops ci` runs", "The command `devops ci` SHALL exit with code 2 and a hint."),
+        ("a page that names no `devops ci` is read", "The page SHALL hold no `devops ci`."),
+        ("`devops brand new` (target) runs", "The item SHALL add a command."),
+    ],
+    ids=["named-by-the-requirement", "negated", "marked-target"],
+)
+def test_a_command_that_the_criterion_requires_or_rejects_passes(
+    when: str, requirement: str
+) -> None:
+    """A criterion that adds a command, tests the rejection of a deleted one or says that a page
+    names none is no proof that cannot run."""
+    assert form_checks(_proposal(when, requirement=requirement)) == []
+
+
+@pytest.mark.parametrize(
+    ("when", "fails"),
+    [
+        ("`uv run pre-commit run kube-linter --all-files` runs", True),
+        ("`uv run pre-commit run kube-linter --all-files --hook-stage manual` runs", False),
+        ("`uv run pre-commit run --hook-stage manual kube-linter --all-files` runs", False),
+        ("`uv run pre-commit run ruff --all-files` runs", False),
+        ("`uv run pre-commit run missing-hook --all-files` runs", True),
+        ("`pre-commit run any` runs", False),
+        ("`make lint && uv run pre-commit run kube-linter` runs", True),
+    ],
+    ids=[
+        "manual-hook-with-no-stage",
+        "stage-after-the-id",
+        "stage-before-the-id",
+        "hook-in-the-default-stage",
+        "unknown-hook",
+        "hook-of-any-stage",
+        "chain",
+    ],
+)
+def test_a_pre_commit_command_names_a_hook_that_runs_in_its_stage(when: str, fails: bool) -> None:
+    """A hook of the stage `manual` runs only with `--hook-stage manual`, and a hook that the
+    config does not hold cannot run. The option sits before or after the id."""
+    expected = [JobCheck.UNRUNNABLE_COMMAND] if fails else []
+
+    assert form_checks(_proposal(when), hook_stages=_HOOKS) == expected
+
+
+def test_a_pre_commit_command_with_no_hook_table_is_not_checked() -> None:
+    """The check reads the config of the commit. With no config, the round names no hook."""
+    assert form_checks(_proposal("`pre-commit run kube-linter` runs")) == []
+
+
+def test_the_hook_stages_come_from_the_hook_the_default_or_the_manifest() -> None:
+    """A hook has its own `stages`, else a local hook has `default_stages`, else all stages. A
+    hook of a remote repository with no `stages` in the config can have them in its manifest,
+    which the check does not read, so it takes any stage."""
+    config = """
+default_stages: [pre-commit]
+repos:
+  - repo: local
+    hooks:
+      - id: own
+        stages: [manual, commit]
+      - id: inherited
+  - repo: https://example.com/hooks
+    rev: v1
+    hooks:
+      - id: remote
+"""
+
+    assert precommit_hook_stages(config) == {
+        "own": frozenset({"manual", "pre-commit"}),
+        "inherited": frozenset({"pre-commit"}),
+        "remote": None,
+    }
+
+
+def test_unrunnable_commands_names_each_command_once_with_its_reason() -> None:
+    """The text of one part gives one line for each command that cannot run."""
+    lines = unrunnable_commands(
+        "`devops ci --check` and `devops ci --check` and `pre-commit run kube-linter`",
+        hook_stages=_HOOKS,
+    )
+
+    assert len(lines) == 2
+    assert "devops ci" in lines[0]
+    assert "--hook-stage manual" in lines[1]
+
+
+_OLD_RULES = "2026-12-01T00:00:00+00:00"
+
+
+def _ready_with_section(store: InMemoryRoadmapStore, command: str, *, rules: str) -> Item:
+    """A Ready item that refine wrote with `rules`, whose section names `command` as a proof."""
+    body = (
+        "A person wrote this.\n\n"
+        f"{CONST_ROADMAP_REFINE_START_MARKER}\n"
+        "### Proposed design\n\n"
+        f"- **WHEN** `{command}` runs\n"
+        f"{CONST_ROADMAP_REFINE_END_MARKER}\n"
+    )
+    number = seed_item(store, "Ready", "P1-High", body=body, refined=True)
+    item = require_item(store, number)
+    store.set_marks(
+        item,
+        {
+            RefineRecordKey.BODY_HASH: body_hashes(item.body)[0],
+            RefineRecordKey.SECTION_HASH: "section",
+            RefineRecordKey.RULES: rules,
+        },
+    )
+    return require_item(store, number)
+
+
+@pytest.mark.parametrize(
+    ("command", "rules", "due"),
+    [
+        ("uv run devops ci --check --only k8s", _OLD_RULES, True),
+        (
+            "uv run devops ci --check --only k8s",
+            CONST_ROADMAP_REFINE_RULES_SINCE.isoformat(),
+            False,
+        ),
+        ("uv run devops docs check", _OLD_RULES, False),
+    ],
+    ids=["old-section-with-a-deleted-command", "section-of-the-current-rules", "command-that-runs"],
+)
+def test_a_ready_item_whose_old_section_names_a_deleted_command_gets_one_new_round(
+    store: InMemoryRoadmapStore, command: str, rules: str, due: bool
+) -> None:
+    """The stage job plans from the section of a Ready item, so a deleted command in a section
+    that older rules wrote must give a new round. A round records the current rules, so the item
+    gets the one round and no more."""
+    item = _ready_with_section(store, command, rules=rules)
+
+    assert bool(_refinable([item], unrefined_ready=False)) is due
