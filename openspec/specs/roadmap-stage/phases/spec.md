@@ -1,12 +1,12 @@
 # roadmap-stage/phases Specification
 
 ## Purpose
-The phases `prepare`, `agent` and `publish` of the stage Job on one run folder. What each phase holds and decides, the stock `Coder` agent and its three checks, and the outputs that pass to `publish` as data. The checks of `publish` before its one push, and the default phase `all`, which runs the stage Job in one process.
+The phases `prepare`, `agent` and `publish` of the stage Job on one run folder. What each phase holds and decides, the stock `Coder` agent and its three checks, and the outputs that pass to `publish` as data. The checks of `publish` before its one push. The command has no phase that runs the stage Job in one process.
 
 ## Requirements
 
 ### Requirement: The stage Job takes a phase and a run folder
-`devops roadmap stage --job-item <n> --confirm` SHALL take `--phase prepare|agent|publish|all` and `--work <folder>`, with `all` as the default. A phase other than `all` SHALL need `--job-item`, `--confirm` and `--work`. The command SHALL refuse `--source` with `--phase agent` and with `--phase publish`.
+`devops roadmap stage --job-item <n> --confirm` SHALL take `--phase prepare|agent|publish` and `--work <folder>`. A phase SHALL need `--job-item`, `--confirm` and `--work`. The command SHALL refuse a call with no `--phase`, and it SHALL refuse the phase `all`. The command SHALL refuse `--source` with `--phase agent` and with `--phase publish`.
 
 #### Scenario: A phase with no run folder
 - **WHEN** `devops roadmap stage --job-item 1 --confirm --phase agent` runs with no `--work`
@@ -15,6 +15,10 @@ The phases `prepare`, `agent` and `publish` of the stage Job on one run folder. 
 #### Scenario: A source for publish
 - **WHEN** `devops roadmap stage --job-item 1 --confirm --phase publish --work <folder> --source <clone>` runs
 - **THEN** the command exits 1, names `--source` and runs no phase
+
+#### Scenario: The phase all
+- **WHEN** `devops roadmap stage --job-item 1 --confirm --phase all` *(example)* runs
+- **THEN** the command exits 2 and runs no phase
 
 ### Requirement: Prepare decides what needs no model
 `prepare` SHALL read the round of the item and make the writes of `StageWriter.begin`. It SHALL decide the job-time premise, the false premise of the body probe and the blocker of an open plan. When one of these ends the run, `prepare` SHALL write the end in `state/` and check in. A failed GitHub read SHALL fail the item with the class `ci_infra`.

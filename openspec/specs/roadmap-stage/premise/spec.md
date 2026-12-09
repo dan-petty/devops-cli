@@ -1,39 +1,39 @@
 # roadmap-stage/premise Specification
 
 ## Purpose
-The premise probes that the stage job runs at the staging commit, and the Feasibility section that quotes them: bare names, cited fields and the preconditions of a called function.
+The premise probes that the stage job runs at the staging commit. The probes read bare names, cited fields and the preconditions of a called function.
 
 ## Requirements
 
 ### Requirement: The job probes the premise at the staging commit
-Before the model call, the stage job SHALL probe each path and each identifier that the issue cites at the staging commit, and SHALL put the probe text in the model input under the key `probes`. The job SHALL take the cited items from the same extraction as the context of the model. A missing path SHALL be probed for the commit that deleted or renamed it, and an identifier with no definition for the commit that last added or removed its text.
+In its phase `prepare`, before the phase `agent`, the stage job SHALL probe each path and each identifier that the issue cites at the staging commit, and SHALL write the lines of the probe as the probe text. A missing path SHALL be probed for the commit that deleted or renamed it, and an identifier with no definition for the commit that last added or removed its text.
 
-#### Scenario: Probe output is in the model input
+#### Scenario: Probe output holds a line for each cited item
 - **WHEN** the job plans an issue that cites a file of the staging commit and a function that the commit defines
-- **THEN** the model input holds `probes` with a line that says the file is present and a line that names the definition of the function
+- **THEN** the probe text holds a line that says the file is present and a line that names the definition of the function
 
 #### Scenario: A removed identifier names its removal commit
 - **WHEN** the issue cites `validate_url`, which a commit removed from the history before the staging commit
-- **THEN** `probes` says that the identifier has no definition and names that commit
+- **THEN** the probe text says that the identifier has no definition and names that commit
 
 #### Scenario: A removed path names its removal commit
 - **WHEN** the issue cites a path that a commit deleted
-- **THEN** `probes` says that the path is missing and names the commit that deleted it
+- **THEN** the probe text says that the path is missing and names the commit that deleted it
 
 #### Scenario: A thing that never existed
 - **WHEN** the issue cites a path that no commit ever held
-- **THEN** `probes` says that the path is missing and that no commit in the history deleted or renamed it
+- **THEN** the probe text says that the path is missing and that no commit in the history deleted or renamed it
 
 #### Scenario: A backtick text that is no path and no identifier
 - **WHEN** the issue holds the backtick texts `git log -S x`, `owner/repo` and the number 0.41
-- **THEN** `probes` holds no line for any of them
+- **THEN** the probe text holds no line for any of them
 
 ### Requirement: The probes are bounded and read-only
 The probes of one item SHALL run at most 10 git commands. When the issue cites more items than the bound allows, the probe SHALL stop at the bound and list the items it did not probe. The probe SHALL list an identifier as not probed when its definition lookup is undecided, as when only files of other languages name it and one command is left. Every probe command SHALL be `git cat-file`, `git grep` or `git log`, and no probe SHALL change the checkout.
 
 #### Scenario: The bound stops the probes
 - **WHEN** the issue cites 12 paths that the commit holds
-- **THEN** the probe runs 10 commands and `probes` lists 2 paths as not probed
+- **THEN** the probe runs 10 commands and the probe text lists 2 paths as not probed
 
 #### Scenario: The bound leaves a Rust function undecided
 - **WHEN** the issue cites 9 paths that the commit holds and then a function that only a Rust file of the commit defines
@@ -91,7 +91,7 @@ MUST leave the checkout unchanged.
 - **THEN** The probe reports its command count against `CONST_ROADMAP_STAGE_PROBE_MAX_COMMANDS`, and `git status --porcelain` of the checkout stays empty
 
 ### Requirement: The stage job checks a stated CI job-time limit
-Before it calls the planner, the stage job SHALL read the CI check name and the duration limit that the item body states, compare the limit with the mean of the check's last 20 runs on the default branch, and return the item to New with the evidence when the mean is over the limit. A mean equal to the limit SHALL pass. An item that states no limit SHALL make no job-time read.
+In its phase `prepare`, before the phase `agent`, the stage job SHALL read the CI check name and the duration limit that the item body states, compare the limit with the mean of the check's last 20 runs on the default branch, and return the item to New with the evidence when the mean is over the limit. A mean equal to the limit SHALL pass. An item that states no limit SHALL make no job-time read.
 
 #### Scenario: The body states a limit
 - **WHEN** the body states that `Tests & Coverage` stays under 300 s
@@ -99,7 +99,7 @@ Before it calls the planner, the stage job SHALL read the CI check name and the 
 
 #### Scenario: The mean is over the limit
 - **WHEN** the stated limit is 300 s and the last 20 runs average 328 s
-- **THEN** the check reports the check, the mean, the sample size and the limit, and the item returns to New with no branch and no planner call
+- **THEN** the check reports the check, the mean, the sample size and the limit, and the item returns to New with no branch and no agent run
 
 #### Scenario: The mean equals the limit
 - **WHEN** the stated limit is 300 s and the mean is 300 s
@@ -107,45 +107,19 @@ Before it calls the planner, the stage job SHALL read the CI check name and the 
 
 #### Scenario: The read fails twice
 - **WHEN** the job-time read fails twice
-- **THEN** the item stays Ready with the `ci_infra` failure and the job creates no branch and calls no planner
+- **THEN** the item stays Ready with the `ci_infra` failure and the job creates no branch and runs no agent
 
 ### Requirement: The probe names the test module of a cited function
 The stage probe SHALL name, for each cited identifier that the staging commit defines, the test modules whose text holds the name as a word, and SHALL say that no test module names the identifier when none does. It SHALL read the test modules of all cited identifiers with one git command, and SHALL say so when its command bound leaves the listing out.
 
 #### Scenario: A cited function has a test module
 - **WHEN** the issue cites a function whose name a test module of the staging commit holds
-- **THEN** the probes text holds a line that names that test module for the function
+- **THEN** the probe text holds a line that names that test module for the function
 
 #### Scenario: A cited function has no test module
 - **WHEN** no test module of the staging commit holds the name of a cited function
-- **THEN** the probes text holds a line that says that no test module names the function
+- **THEN** the probe text holds a line that says that no test module names the function
 
 #### Scenario: The command bound leaves the listing out
 - **WHEN** the probe has no git command left when it reads the test modules
-- **THEN** the probes text holds a line that says that the bound left the test module listing out
-
-### Requirement: The job probes a claimed missing check in a helper of its call site
-After the model reply and before it writes a branch or a pull request, the stage job SHALL read the body of a call site that a plan text says runs no named check, and the body of each helper that the call site calls in its file. The job SHALL write one line that names the path and the line of a check that it finds there, and SHALL send no model request for the read. A claim that names no call site and no named check SHALL add no line.
-
-#### Scenario: A helper of the call site holds the check
-- **WHEN** a plan text says that the call site `_publish` runs no `title_problems` check, and `_publish` calls `_delivery_title`, whose body calls `title_problems`
-- **THEN** the probe line names `title_problems` at the path and the line of its call in `_delivery_title`
-
-#### Scenario: A claim with no cited call site
-- **WHEN** a plan says that a check is missing but names no call site and no check
-- **THEN** the probe adds no line and the stage job plans the item as before
-
-#### Scenario: A claim is probed with no model call
-- **WHEN** a plan claims a missing check and the stage job probes it
-- **THEN** the stage job sends no model request for the read
-
-### Requirement: The job searches the base tree for a claimed missing check
-The stage job SHALL search the source files of the staging commit for a named check that a plan text says is missing, when the cited call site and its helpers do not hold it. The search SHALL use the git commands that the probe of the item has left, SHALL run only read-only commands at the staging commit, and SHALL list a claim as skipped when no command is left.
-
-#### Scenario: A check that only another file holds
-- **WHEN** a plan says that a call site runs no named check, and only another source file of the staging commit holds that check
-- **THEN** the probe line names the path and the line of the check in that file
-
-#### Scenario: The bound leaves a claim unprobed
-- **WHEN** a plan claims more missing checks than the commands that are left
-- **THEN** the probe lists the claim as skipped and runs no further command
+- **THEN** the probe text holds a line that says that the bound left the test module listing out

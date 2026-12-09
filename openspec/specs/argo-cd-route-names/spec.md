@@ -17,7 +17,7 @@ Aligns `devops argo cd` subcommands with the Argo CD REST API routes (`/api/v1/a
 
 ### Requirement: Removed alias command paths are rejected
 
-`devops argo cd apps list`, `devops argo cd apps status`, `devops argo cd apps sync`, `devops argo sync`, `devops argo fleet sync`, and `devops argo gitops` SHALL exit 2, while `devops argo cd fleet sync` and `devops argo cd gitops` SHALL remain intact alongside moved project verbs `devops argo cd applications bootstrap-gitops` and `devops argo cd applications retire-helm-records`.
+`devops argo cd apps list` *(example)*, `devops argo cd apps status` *(example)*, `devops argo cd apps sync` *(example)*, `devops argo sync` *(example)*, `devops argo fleet sync` *(example)*, and `devops argo gitops` *(example)* SHALL exit 2, while `devops argo cd fleet sync` and `devops argo cd gitops` SHALL remain intact alongside moved project verbs `devops argo cd applications bootstrap-gitops` and `devops argo cd applications retire-helm-records`.
 
 #### Scenario: Removed paths fail with exit code 2 while retained paths work
 

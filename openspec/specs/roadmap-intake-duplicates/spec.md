@@ -107,7 +107,7 @@ When intake files a candidate whose `--source` links an issue of the same reposi
 - **THEN** intake adds the filed issue as a sub-issue of that issue, and lists the write in the dry-run plan
 
 ### Requirement: The intake evaluation runs in the eval group
-The CLI SHALL run the intake duplicate evaluation as `devops roadmap eval intake`, and MUST NOT register `devops roadmap intake-eval` as a command or as an alias.
+The CLI SHALL run the intake duplicate evaluation as `devops roadmap eval intake`, and MUST NOT register `devops roadmap intake-eval` *(example)* as a command or as an alias.
 
 #### Scenario: The eval group holds intake
 - **WHEN** A user runs `devops roadmap eval intake --help`.

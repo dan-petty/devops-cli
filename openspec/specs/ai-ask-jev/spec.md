@@ -55,7 +55,7 @@ The command SHALL exit non-zero, and print neither the key nor the input, when t
 - **THEN** the exit code is not 0 and the output says that the gateway did not answer
 
 ### Requirement: A dry run sends no request
-`devops ai ask-jev --dry-run` SHALL make no request. It SHALL check the input as the real run does, and print the request with the key as a placeholder.
+The option `--dry-run` of `devops ai ask-jev` SHALL make no request. It SHALL check the input as the real run does, and print the request with the key as a placeholder.
 
 #### Scenario: A dry run
 - **WHEN** the command runs with `--dry-run`

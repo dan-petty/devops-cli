@@ -69,7 +69,7 @@ A failure from the delete request of the old claim on SHALL resume no Applicatio
 - **THEN** no Application is resumed, and the error names the last two steps
 
 ### Requirement: The dry run of a volume move makes no request
-`devops k8s volume move --dry-run` SHALL start no process, and SHALL print the requests of a move, in order, with a placeholder for each value that a read gives.
+`devops k8s volume move <namespace>/<claim> --dry-run` SHALL start no process, and SHALL print the requests of a move, in order, with a placeholder for each value that a read gives.
 
 #### Scenario: A dry run
 - **WHEN** `devops k8s volume move monitoring/grafana --dry-run` runs

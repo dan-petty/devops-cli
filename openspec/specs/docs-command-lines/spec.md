@@ -63,13 +63,17 @@ The command resolver SHALL find a missing required parameter with the option par
 - **WHEN** `devops docs check` checks a `README.md` containing `devops infra apply dan-petty/homelab ansible/playbooks/14_gvisor.yaml extra-arg` *(example)*
 - **THEN** the check fails and names `extra-arg`
 
-### Requirement: A command of a scenario step line must run
-The docs check SHALL resolve each `devops` command that a step line (`GIVEN`, `WHEN`, `THEN` or `AND`) of a scenario in `openspec/specs/**/spec.md` names, against the command tree. A requirement line is no step line. A code span that the mark `*(example)*` follows, written after its closing backtick, is a wrong input or a quoted fragment on purpose, and SHALL need no resolution.
+### Requirement: A command of a spec line must run
+The docs check SHALL resolve each `devops` command that a line of a spec in `openspec/specs/**/spec.md` names, against the command tree. The lines are the purpose, the headings, the requirement text and the step lines (`GIVEN`, `WHEN`, `THEN` or `AND`) of the scenarios. A code span that the mark `*(example)*` follows, written after its closing backtick, is a wrong input, a refused command or a quoted fragment on purpose, and SHALL need no resolution.
 
 #### Scenario: A removed command in a step line
 - **WHEN** a spec holds a step line that runs the removed command `uv run devops ci --check --only docs` *(example)*
 - **THEN** the docs check reports the line and names the command `devops ci` *(example)*
 
+#### Scenario: A removed command in a requirement line
+- **WHEN** a requirement line of a spec names the removed command `devops ci` *(example)*
+- **THEN** the docs check reports the line and names the command `devops ci` *(example)*
+
 #### Scenario: A marked command and a requirement line
-- **WHEN** the same command is followed by the mark `*(example)*`, or stands in a requirement line outside a step
+- **WHEN** the same command is followed by the mark `*(example)*`, in a step line or in a requirement line
 - **THEN** the docs check reports nothing for it

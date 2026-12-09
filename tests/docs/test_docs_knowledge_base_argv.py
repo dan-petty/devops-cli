@@ -19,7 +19,7 @@ from devops_cli.core.command_resolver import (
 from devops_cli.docs.generator import DocGenerator
 from devops_cli.docs.markdown_argv_collector import (
     collect_markdown_argv_references,
-    collect_spec_scenario_references,
+    collect_spec_references,
 )
 from devops_cli.docs.source_argv_collector import (
     DevopsArgvReference,
@@ -257,21 +257,26 @@ The command `devops ci` SHALL exit with code 2.
 """
 
 
-def test_a_scenario_step_line_of_a_spec_names_a_command_that_runs() -> None:
-    """A step line (`GIVEN`, `WHEN`, `THEN`, `AND`) of a spec is a proof that a person runs, so its
-    `devops` commands resolve (#9189). A requirement line that names a command is no step. A span
-    that the mark `*(example)*` follows is a wrong input on purpose."""
-    references = collect_spec_scenario_references(SPEC_FIXTURE, "openspec/specs/sample/spec.md")
+def test_a_line_of_a_spec_names_a_command_that_runs() -> None:
+    """A line of a spec, a requirement line as well as a step line (`GIVEN`, `WHEN`, `THEN`,
+    `AND`), names `devops` commands that resolve (#9189, #9242). A span that the mark
+    `*(example)*` follows is a wrong input on purpose."""
+    references = collect_spec_references(SPEC_FIXTURE, "openspec/specs/sample/spec.md")
 
-    assert [(ref.line, ref.tokens[:1]) for ref in references] == [(6, ("ci",)), (8, ("docs",))]
+    assert [(ref.line, ref.tokens[:1]) for ref in references] == [
+        (2, ("ci",)),
+        (6, ("ci",)),
+        (8, ("docs",)),
+    ]
     assert [d.describe() for d in [resolve_devops_argv(r.tokens) for r in references] if d] == [
-        "unknown command 'ci' under 'devops'"
+        "unknown command 'ci' under 'devops'",
+        "unknown command 'ci' under 'devops'",
     ]
 
 
-def test_the_repository_documents_include_the_scenario_lines_of_its_specs() -> None:
+def test_the_repository_documents_include_the_lines_of_its_specs() -> None:
     """The check of the documented commands reads `openspec/specs`, so a deleted command in a
-    scenario fails the docs check."""
+    requirement or a scenario fails the docs check."""
     from devops_cli.docs.markdown_argv_collector import collect_documented_argv_references
     from tests.support.paths import REPO_ROOT
 
@@ -294,7 +299,7 @@ SPEC_STEPS = """\
 def test_each_step_word_and_bullet_is_read_and_a_mark_skips_only_its_own_span() -> None:
     """A mark of either form after a span skips that span and no other span of the line, and the
     step words `GIVEN`, `WHEN`, `THEN` and `AND` and both bullet forms count (#9189)."""
-    references = collect_spec_scenario_references(SPEC_STEPS, "openspec/specs/sample/spec.md")
+    references = collect_spec_references(SPEC_STEPS, "openspec/specs/sample/spec.md")
 
     assert [(ref.line, ref.tokens) for ref in references] == [
         (2, ("gone-given",)),
@@ -317,3 +322,24 @@ def test_a_nested_spec_of_a_repository_is_read(tmp_path: Path) -> None:
     paths = {ref.path for ref in collect_documented_argv_references(tmp_path)}
 
     assert paths == {"openspec/specs/top/spec.md", "openspec/specs/area/nested/spec.md"}
+
+
+SPEC_PROSE = """\
+## Purpose
+The command `devops gone-purpose` is gone.
+
+### Requirement: `devops gone-heading` is gone
+A person runs `devops gone-prose` and `devops gone-mark` *(example)* for a refusal.
+"""
+
+
+def test_the_purpose_a_heading_and_a_requirement_of_a_spec_are_read() -> None:
+    """The prose of a spec is read as the step lines are, so a requirement cannot name a removed
+    command (#9242). The mark skips its own span."""
+    references = collect_spec_references(SPEC_PROSE, "openspec/specs/sample/spec.md")
+
+    assert [(ref.line, ref.tokens) for ref in references] == [
+        (2, ("gone-purpose",)),
+        (4, ("gone-heading",)),
+        (5, ("gone-prose",)),
+    ]

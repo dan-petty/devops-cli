@@ -51,7 +51,7 @@ When `-c/--comment <text>` is supplied, `devops gh issue close` SHALL forward `-
 - **THEN** the command exits with status 2 without running `gh`
 
 ### Requirement: A dry run sends no request
-`devops gh issue close --dry-run` SHALL run zero `gh` processes and zero REST calls, and SHALL print the planned `gh issue close` argv.
+`devops gh issue close <number> --dry-run` SHALL run zero `gh` processes and zero REST calls, and SHALL print the planned `gh issue close` argv.
 
 #### Scenario: Dry run with a comment
 - **WHEN** the user runs `devops gh issue close 7 -r 'not planned' -c 'Superseded by #2399.' --dry-run`

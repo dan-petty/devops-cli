@@ -17,7 +17,7 @@ The stage job SHALL return an item to New when a cited path is missing at the st
 - **THEN** the stage job makes no model call for that item
 
 ### Requirement: A plan pull request closed with no merge leaves a comment on the issue
-In each run the job SHALL read the pull request that `stage.pr` names for each open New or Ready item whose plan is not on the default branch. For a pull request that is closed and not merged, the job SHALL post one comment on the issue with the marker of the stage job, the marker of a rejected plan, the number of the pull request and the reason. For an open or merged pull request it SHALL post none. With `--item` it SHALL read only the pull request of the named item.
+In each run the job SHALL read the pull request that `stage.pr` names for each open New or Ready item whose plan is not on the default branch. For a pull request that is closed and not merged, the job SHALL post one comment on the issue with the marker of the stage job, the marker of a rejected plan, the number of the pull request and the reason. For an open or merged pull request it SHALL post none. A stage Job (`--job-item`) SHALL read only the pull request of its own item.
 
 #### Scenario: The pull request is merged or open
 - **WHEN** the plan pull request of an item is merged, or is open
@@ -27,8 +27,8 @@ In each run the job SHALL read the pull request that `stage.pr` names for each o
 - **WHEN** the plan pull request of a Ready item is closed and not merged
 - **THEN** the job posts one comment on the issue that holds both markers, the number of the pull request and the reason
 
-#### Scenario: The item is named
-- **WHEN** a person runs the job with `--item` for one item
+#### Scenario: The item is the job item
+- **WHEN** a stage Job runs with `--job-item` for one item
 - **THEN** the job reads the pull request of that item and of no other item
 
 ### Requirement: The reason is the last long comment of a person
@@ -61,10 +61,6 @@ After the comment, the job SHALL clear every key of the stage record, write `sta
 - **WHEN** an item that is New has a plan pull request that closed with no merge
 - **THEN** the job posts the comment and writes the record, and the Status stays New
 
-#### Scenario: A named Ready item is planned again
-- **WHEN** a person runs the job with `--item` for a Ready item whose plan pull request closed with no merge, and the run stages a new plan for it
-- **THEN** the item is still Ready, the record holds the new `stage.pr`, and the record holds no `stage.rejected`
-
 ### Requirement: A rejected plan loses its staged branch when only the Service wrote to it
 For a rejected plan the job SHALL delete the staged branch of the record with the rule of a closed item: every commit of the branch past `origin/<default branch>` has the identity of the session as author or is a clean merge. When any other commit exists, the job SHALL keep the branch and say so in the plan. The job SHALL delete the branch only while it ends at the commit that the plan judged. A branch that is gone needs no delete.
 
@@ -80,12 +76,8 @@ For a rejected plan the job SHALL delete the staged branch of the record with th
 - **WHEN** a person pushes a commit to the branch after the plan judged it and before the job deletes it
 - **THEN** the job keeps the branch, and the comment and the record are still written
 
-#### Scenario: A named run with the branch pushed
-- **WHEN** a person runs the job with `--item` for an item whose branch holds only commits of the session identity
-- **THEN** the run deletes the branch, and the same run can stage the item
-
 ### Requirement: The job leaves out an item whose plan was rejected until its text or a named file changes
-The job SHALL leave out an item that holds a `stage.rejected` record, and the reason SHALL name the pull request. The leave-out SHALL end when the hash of the text outside the refine section differs from the recorded hash, or when a commit on the default branch changed a file of the record after the close. The recorded hash SHALL be `stage.text_hash`. The rule SHALL apply to the rejections that the same run finds. `--item` SHALL overrule the rule.
+The job SHALL leave out an item that holds a `stage.rejected` record, and the reason SHALL name the pull request. The leave-out SHALL end when the hash of the text outside the refine section differs from the recorded hash, or when a commit on the default branch changed a file of the record after the close. The recorded hash SHALL be `stage.text_hash`. The rule SHALL apply to the rejections that the same run finds. The rule SHALL also apply to the item of a stage Job (`--job-item`).
 
 #### Scenario: Nothing changed
 - **WHEN** an item is Ready again, holds a `stage.rejected` record, its text hashes as recorded and no named file changed
@@ -107,9 +99,9 @@ The job SHALL leave out an item that holds a `stage.rejected` record, and the re
 - **WHEN** refine writes its section in the body and the text outside the section is the same
 - **THEN** the job still leaves the item out
 
-#### Scenario: The item is named
-- **WHEN** a person runs the job with `--item` for that item
-- **THEN** the job takes the item
+#### Scenario: The item is the job item
+- **WHEN** a stage Job runs with `--job-item` for that item
+- **THEN** the job leaves the item out and the reason names the pull request
 
 #### Scenario: The same run finds the rejection
 - **WHEN** a run finds a rejected plan whose branch a person deleted before the run
@@ -122,8 +114,8 @@ The request of a plan call SHALL hold the key `rejected_plan` for an item whose 
 - **WHEN** the job plans an item that holds `stage.rejected` after a person edited its body
 - **THEN** the request holds `rejected_plan` with the reason and with no marker
 
-#### Scenario: A named item whose rejection the same run finds
-- **WHEN** a person runs the job with `--item` for an item whose plan pull request closed with no merge and the record has no `stage.rejected` yet
+#### Scenario: A job item whose rejection the same run finds
+- **WHEN** a stage Job runs with `--job-item` for an item whose plan pull request closed with no merge after a person edited its body, and the record has no `stage.rejected` yet
 - **THEN** the request holds `rejected_plan` with the reason that the run copies to the issue
 
 #### Scenario: An item that was never rejected

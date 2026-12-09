@@ -125,7 +125,7 @@ When `open_or_update` creates a new draft pull request with `reviewers`, it SHAL
 - **THEN** the step sends zero `requested_reviewers` requests
 
 #### Scenario: Automated roadmap dry-run plans list reviewer requests
-- **WHEN** `stage_requests` or `implement_requests` builds a dry-run write plan
+- **WHEN** `implement_requests` builds a dry-run write plan
 - **THEN** the plan includes `POST https://api.github.com/repos/<owner>/<name>/pulls/<pull request>/requested_reviewers`
 
 ### Requirement: The open row takes a recorded branch that names the item

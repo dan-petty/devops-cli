@@ -1,12 +1,12 @@
 # argo-image-pin-drift Specification
 
 ## Purpose
-How `devops argo cd apps status` checks each image that an Argo CD Application pins to a digest against the digest its tag names in its registry, and how it reports a moved tag, an unread registry and a status it cannot read.
+How `devops argo cd applications get` checks each image that an Argo CD Application pins to a digest against the digest its tag names in its registry, and how it reports a moved tag, an unread registry and a status it cannot read.
 
 ## Requirements
 
 ### Requirement: Status checks each pinned image against its registry
-`devops argo cd apps status <name>` SHALL read each kustomize image entry `<image>:<tag>@<digest>` of the Application's `spec.source` and `spec.sources`, ask the image's registry for the digest its tag names now with the OCI distribution API, and show one line for each pin: in step, moved with both digests, or not read with the reason.
+`devops argo cd applications get <name>` SHALL read each kustomize image entry `<image>:<tag>@<digest>` of the Application's `spec.source` and `spec.sources`, ask the image's registry for the digest its tag names now with the OCI distribution API, and show one line for each pin: in step, moved with both digests, or not read with the reason.
 
 #### Scenario: The registry moved a pinned tag
 - **WHEN** the Application pins `ghcr.io/example/devops-cli/service:latest` to `sha256:aaaa…` and the registry names `sha256:bbbb…` for that tag
@@ -35,7 +35,7 @@ When the registry answers HTTP 404 for the tag, the read SHALL raise `RegistryTa
 - **THEN** the read raises `RegistryTagNotFoundError`, the status panel reports the pin as not read with the message of the error, and no exception escapes
 
 ### Requirement: A status with an error exits 1
-Without `--watch`, `devops argo cd apps status` SHALL exit 1 when its panel shows an error: the Argo CD API refused the read, a tag names another digest, or a registry gave no digest. With `--dry-run` it SHALL send no request.
+Without `--watch`, `devops argo cd applications get` SHALL exit 1 when its panel shows an error: the Argo CD API refused the read, a tag names another digest, or a registry gave no digest. With `--dry-run` it SHALL send no request.
 
 #### Scenario: Argo CD refuses the read
 - **WHEN** the Argo CD API answers 401 to the application read
@@ -43,4 +43,4 @@ Without `--watch`, `devops argo cd apps status` SHALL exit 1 when its panel show
 
 #### Scenario: A dry run
 - **WHEN** the command runs with `--dry-run`
-- **THEN** it prints the action `show_argocd_app_status` and sends no request
+- **THEN** it prints the request plan of the application read and sends no request

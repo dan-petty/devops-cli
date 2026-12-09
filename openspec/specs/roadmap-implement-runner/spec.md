@@ -240,7 +240,7 @@ The runner Job of the Service SHALL be named `devops-cli-implement-<slug>-<item>
 - **THEN** the name holds 63 characters, keeps the `-<6 hex>` suffix, and matches the DNS-1123 subdomain form.
 
 ### Requirement: Dry run shows the Job
-`devops k8s run-job --template runner --dry-run` MUST show the Job name and the repository labels and MUST send no request.
+`devops k8s run-job --template runner --repo owner/name --dry-run -- ARGS` MUST show the Job name and the repository labels and MUST send no request.
 
 #### Scenario: The dry run of a runner Job
 - **WHEN** a user runs the command with `--repo dan-petty/devops-cli -- true`.
@@ -563,7 +563,7 @@ When the API server refuses a `ClusterJobs` call with a `Status` body, the error
 - **THEN** the error and the output of run-job hold `HTTP 403 Forbidden` and that message
 
 ### Requirement: The dry run lists the Kubernetes API calls
-`devops k8s run-job --dry-run` SHALL list the Kubernetes API calls of a run in order, each with its context, and the Job body under the create. It SHALL make no request.
+`devops k8s run-job --dry-run -- ARGS` SHALL list the Kubernetes API calls of a run in order, each with its context, and the Job body under the create. It SHALL make no request.
 
 #### Scenario: The plan matches the run
 - **WHEN** a run whose pod ends at once is compared with its dry run

@@ -21,7 +21,7 @@ The step SHALL fetch 7-day `agent` rows from Loki via `build_usage_error_report`
 - **THEN** the plan contains one new issue create, one open-issue body update, and skips both the `resolved` row and the absent command path row
 
 ### Requirement: By-design hints for removed ci and wait commands
-`src/devops_cli/core/usage_hints.yaml` SHALL define `by_design` hint rows for root `ci`, `pr wait`, and `gh pr wait` so `devops ci` and `devops pr wait` exit with code 2 and display their hints.
+`src/devops_cli/core/usage_hints.yaml` SHALL define `by_design` hint rows for root `ci`, `pr wait`, and `gh pr wait` so `devops ci` *(example)* and `devops pr wait` *(example)* exit with code 2 and display their hints.
 
 #### Scenario: Removed commands display by-design hints
 - **WHEN** `devops ci` *(example)* or `devops pr wait` *(example)* runs on the CLI

@@ -50,14 +50,14 @@ The policy `roadmap-service-job-deletes` SHALL admit the `DELETE` of a Job by th
 - **THEN** each of the containers `prepare`, `agent` and `publish` gets the args with its own `--phase` and `--work /run/roadmap`, the Job and the pod carry the four labels, and the name is the same for the same plan key and differs for another key or item.
 
 ### Requirement: The job item keeps every rule of a round
-`devops roadmap stage --job-item <n> --confirm` SHALL select item `n` with every rule of a round: an item with a rejected plan, an item in the wait of its failure class and an item with a recorded split stay out with the reason of a round. `--item` SHALL keep its overrides. `--job-item` SHALL need `--confirm` and refuse `--item`.
+`devops roadmap stage --job-item <n> --confirm --phase <phase> --work <folder>` SHALL select item `n` with every rule of a round: an item with a rejected plan, an item in the wait of its failure class and an item with a recorded split stay out with the reason of a round. The command SHALL need `--job-item`, `--confirm`, `--phase` and `--work`, and SHALL accept `--source` only with the phase `prepare`.
 
 #### Scenario: A held item
 - **WHEN** the item has a rejected plan, a recent failure or a recorded split.
-- **THEN** the job item leaves it out with the kind of a round, and `--item` selects it.
+- **THEN** the job item leaves it out with the kind of a round.
 
 #### Scenario: A refused option
-- **WHEN** a person passes `--job-item` with `--item`, with `--plan`, or with no mode.
+- **WHEN** a person passes `--job-item` with no `--confirm`, no `--phase` or no `--work`, or passes `--source` with a phase but `prepare`.
 - **THEN** the command exits 1 and calls no model.
 
 ### Requirement: The stage Job holds its budgets
@@ -357,7 +357,7 @@ The Service SHALL set the annotation roadmap.devops-cli/branch to the branch of 
 - **THEN** The metadata of the created Job and of its pod template hold roadmap.devops-cli/branch with feat/4621-demo and roadmap.devops-cli/worktree with the clone path of the round.
 
 ### Requirement: The job holds an item that intake flagged as fixed before
-The stage job SHALL leave out an item whose flag `intake.duplicate_of` is younger than 7 days, with the reason kind `flagged`. A person who names the item SHALL overrule the hold.
+The stage job SHALL leave out an item whose flag `intake.duplicate_of` is younger than 7 days, with the reason kind `flagged`.
 
 #### Scenario: The hold of 7 days
 - **WHEN** an item holds a flag of 6 days 23 hours, and a flag of 7 days
