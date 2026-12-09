@@ -19,6 +19,7 @@ not merge a pull request that adds no file to the default branch.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import urlencode
@@ -33,6 +34,8 @@ if TYPE_CHECKING:
     from devops_cli.github.onboard.baseline import Baseline
     from devops_cli.github.onboard.routes import RouteWriter
     from devops_cli.github.session import GitHubSession
+
+logger = logging.getLogger(__name__)
 
 TEMPLATE_PULL_TITLE: Final[str] = "ci: add the files of the repository template"
 _TEMPLATE_PULL_BODY: Final[str] = (
@@ -75,6 +78,28 @@ def _file_states(
         elif live != text:
             kept.append(path)
     return missing, kept
+
+
+def _removed_paths(
+    session: GitHubSession, repo: str, paths: list[str], ref: str | None
+) -> dict[str, str]:
+    """Map each path of `paths` that a commit in the history of `ref` deleted to that commit.
+
+    `paths` lack at `ref`, so the newest commit that changes one is the commit that removed it,
+    and the repository did that on purpose (#9161). A path that no commit ever held is not in the
+    answer. A branch with no commit (`ref` is None) has no history that removed a file.
+    """
+    removed: dict[str, str] = {}
+    if ref is None:
+        return removed
+    for path in paths:
+        sha = session.client.last_commit_of_path(repo, path, ref)
+        if sha is not None:
+            removed[path] = sha
+            logger.info(
+                "%s: skip %s, commit %s removed it from the default branch", repo, path, sha
+            )
+    return removed
 
 
 def open_pull(session: GitHubSession, repo: str, owner: str) -> dict[str, Any] | None:
@@ -366,11 +391,13 @@ def template_row(
     missing, differing = _file_states(
         session, repo, baseline.files, default_head or ctx.default_branch
     )
+    removed = _removed_paths(session, repo, missing, default_head)
+    missing = [path for path in missing if path not in removed]
     baseline = replace(baseline, files={path: baseline.files[path] for path in missing})
     pull = open_pull(session, repo, ctx.options.repo.owner)
     changes = _template_changes(session, repo, default_head, baseline, missing, pull)
     ctx.template_adds_nothing = not missing
-    kept = tuple(differing)
+    kept = (*differing, *(f"{path} (removed by commit {sha[:7]})" for path, sha in removed.items()))
     if not missing and not changes:
         _record_open_pull_checks(ctx, pull, repo)
         if pull is not None and default_head is not None:

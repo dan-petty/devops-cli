@@ -464,6 +464,12 @@ class _CreatedIssue(BaseModel):
     number: int
 
 
+class _CommitRef(BaseModel):
+    """The sha of one entry in the list of commits of GitHub."""
+
+    sha: str
+
+
 class _FileContents(BaseModel):
     """What the contents endpoint says of a path that is not a directory: GitHub gives a file its
     content in base64, and one over 1 MB an empty content with the encoding `none`."""
@@ -755,6 +761,22 @@ class GitHubClient:
         except GitHubNotFoundError:
             return False
         return True
+
+    def last_commit_of_path(self, repo: str, path: str, ref: str) -> str | None:
+        """The sha of the newest commit in the history of `ref` that changes `path`, or None when
+        no commit in that history ever held it (#9161). `GET /repos/<repo>/commits?path=` lists
+        only the commits that add, change or delete the path, so for a path that `ref` lacks, the
+        newest commit is the one that deleted or moved it."""
+        query = urlencode({"sha": ref, "path": path, "per_page": 1})
+        answer = self._session.rest("GET", _repo_path(repo, f"commits?{query}"))
+        if not isinstance(answer, list):
+            raise GitHubUnreadError(
+                f"GitHub's answer to the history of {path} in {repo} is no list",
+                details={"path": path},
+            )
+        if not answer:
+            return None
+        return _read_as(_CommitRef, answer[0], path=f"commits of {path}").sha
 
     def folder_names_at(self, repo: str, path: str, ref: str) -> tuple[str, ...]:
         """The names of the folders in the folder `path` at a commit; none when GitHub has no

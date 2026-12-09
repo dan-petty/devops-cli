@@ -368,6 +368,10 @@ READS: Final[tuple[tuple[int, str], ...]] = (
     (8, "GET /repos/{repo}/contents/.github/labels.yml?ref=<default branch>"),
     (9, "GET /repos/{template}"),
     (9, "GET /repos/{repo}/contents/<each template file>?ref=<branch>"),
+    (
+        9,
+        "GET /repos/{repo}/commits?sha=<default head>&path=<each missing template file>&per_page=1",
+    ),
     (9, "GET /repos/{repo}/pulls?head=<owner>:" + TEMPLATE_BRANCH),
     (9, "GET /repos/{repo}/git/ref/heads/<branch>"),
     (9, "GET /repos/{repo}/git/commits/<parent>"),

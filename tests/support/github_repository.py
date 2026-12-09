@@ -519,6 +519,7 @@ class RepositoryState:
             ("POST", rf"{repo}/git/refs", self._create_ref),
             ("PATCH", rf"{repo}/git/refs/heads/(?P<branch>.+)", self._update_ref),
             ("GET", rf"{repo}/commits/(?P<sha>\w+)/check-runs", self._check_runs),
+            ("GET", rf"{repo}/commits", self._path_commits),
             ("GET", rf"{repo}/hooks", lambda *_: github_json(self.hooks)),
             ("POST", rf"{repo}/hooks", self._create_hook),
             ("PATCH", rf"{repo}/hooks/(?P<id>\d+)", self._update_hook),
@@ -900,6 +901,19 @@ class RepositoryState:
                 found.append(current)
                 queue.extend(self.parents.get(current, []))
         return found
+
+    def _path_commits(self, _found: Any, query: dict[str, str], _body: Any) -> httpx2.Response:
+        """The commits of `sha` that change `path`, nearest first, like the list of commits of
+        GitHub with a `path` filter. A root commit changes each path that it holds."""
+        path = query["path"]
+        start = self.refs.get(query["sha"], query["sha"])
+        touching = []
+        for sha in self._ancestors(start):
+            parents = self.parents.get(sha, [])
+            before = self.commits[parents[0]].get(path) if parents else None
+            if self.commits[sha].get(path) != before:
+                touching.append({"sha": sha})
+        return github_json(touching[: int(query.get("per_page", "30"))])
 
     def _compare(self, found: re.Match[str], *_: Any) -> httpx2.Response:
         """The files that `head` changes since its merge base with `base`, like the three-dot
