@@ -12,5 +12,5 @@ The `runner` stage SHALL set `UV_PYTHON_DOWNLOADS` to `never` and SHALL set no `
 - **THEN** both exit 0, and the program runs Python 3.15
 
 #### Scenario: A patch update of the devtools image
-- **WHEN** `smoke.Dockerfile` target `runner-smoke` runs `uv sync --locked --group dev` in the runner image with `UV_PYTHON_DOWNLOADS=never` and the devtools image holds a Python 3.15 patch that differs from an earlier one
+- **WHEN** CI runs `uv sync --locked --group dev` in a copy of the checkout, in the runner image with `UV_PYTHON_DOWNLOADS=never` and the devtools image holds a Python 3.15 patch that differs from an earlier one
 - **THEN** the command exits 0, because `.python-version` names `3.15` and uv picks the interpreter of the image
