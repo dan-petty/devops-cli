@@ -76,6 +76,12 @@ class CheckoutJob(StrEnum):
     IMPLEMENT = "implement"
 
 
+# The jobs whose rounds run inside the Service: their units have no Kubernetes Job (#9167).
+_IN_PROCESS_JOBS: Final[frozenset[CheckoutJob]] = frozenset(
+    {CheckoutJob.REFINE, CheckoutJob.INTAKE, CheckoutJob.ALTERNATIVES}
+)
+
+
 @dataclass(frozen=True)
 class CheckoutKeys:
     """Record keys holding the check-out and check-in state of one job."""
@@ -313,9 +319,18 @@ def _classify_no_job(
     pods: tuple[JobPodSnapshot, ...],
     deadline: datetime | None,
     now: datetime,
+    *,
+    in_process: bool = False,
 ) -> tuple[str | None, bool]:
-    """Classify a check-out when the Kubernetes API has no Job object for its unit."""
+    """Classify a check-out when the Kubernetes API has no Job object for its unit.
+
+    A unit of a job that runs in the Service (`_IN_PROCESS_JOBS`) never has a Job or a pod, so the
+    missing Job says nothing about it. A live round holds it until its deadline, and the poll row
+    runs beside the round: it frees such a unit only after the deadline (#9167).
+    """
     if not pods:
+        if in_process and deadline is not None and now <= deadline:
+            return None, False
         return "gone", False
     if any(_is_active_replacement_pod(pod) for pod in pods):
         if deadline is not None and now > deadline + _DEADLINE_MARGIN:
@@ -359,10 +374,12 @@ def _classify_unit(
     pods: tuple[JobPodSnapshot, ...],
     deadline: datetime | None,
     now: datetime,
+    *,
+    in_process: bool = False,
 ) -> tuple[str | None, bool]:
     """Return `(class_name, should_delete_job)` for a checked-out unit, or `(None, False)`."""
     if job_obj is None:
-        return _classify_no_job(pods, deadline, now)
+        return _classify_no_job(pods, deadline, now, in_process=in_process)
     label_item = job_obj.labels.get(ITEM_LABEL)
     if label_item is not None and label_item != str(item_number):
         return None, False
@@ -389,7 +406,9 @@ def _free_stale_unit(
     pods: tuple[JobPodSnapshot, ...] = (
         () if (job_obj is not None and job_obj.state is JobState.SUCCEEDED) else api.job_pods(unit)
     )
-    cls, should_delete = _classify_unit(item.number, job_obj, pods, deadline, now)
+    cls, should_delete = _classify_unit(
+        item.number, job_obj, pods, deadline, now, in_process=ck_job in _IN_PROCESS_JOBS
+    )
     if cls is None:
         return None
     try:

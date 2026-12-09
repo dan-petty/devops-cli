@@ -26,6 +26,7 @@ from devops_cli.k8s.cluster_job_api import ClusterJobs
 from devops_cli.roadmap import alternatives as alt_mod
 from devops_cli.roadmap.alternatives import AlternativesWriter, plan_alternatives
 from devops_cli.roadmap.checkout import (
+    CHECKOUT_KEYS,
     CheckoutJob,
     check_in,
     check_out,
@@ -94,6 +95,10 @@ def _listed_job(
             ]
         },
     }
+
+
+def job_keys(job: CheckoutJob) -> Any:
+    return CHECKOUT_KEYS[job]
 
 
 def _check_in_result(item_record: dict[str, str]) -> dict[str, Any]:
@@ -260,6 +265,37 @@ def test_poll_frees_stale_units_with_class_and_makes_next_job_due(
         None,
         case,
         set(),
+    )
+
+
+@pytest.mark.parametrize(
+    "job", [CheckoutJob.REFINE, CheckoutJob.INTAKE, CheckoutJob.ALTERNATIVES], ids=lambda j: j.value
+)
+def test_poll_keeps_in_process_check_out_with_no_job_until_its_deadline(
+    cluster: FakeCluster, job: CheckoutJob
+) -> None:
+    """A round of the Service holds its units with no Job and no pod, so the poll row, which runs
+    beside the round, frees a unit only after its deadline (#9167)."""
+    store = InMemoryRoadmapStore(repo=REPO)
+    num = store.seed_issue("fix(ci): in process", fields={**PLACED, ItemField.STATUS: "New"})
+    unit = f"devops-cli-{job.value}-{RepoRef(REPO).repo_label}-{num}-live"
+    deadline = NOW + timedelta(minutes=10)
+    check_out(store, num, job, repo=REPO, unit=unit, deadline=deadline, now=NOW)
+
+    held = recover_checkouts(store, repo=REPO, jobs=ClusterJobs(), now=NOW + timedelta(minutes=9))
+    after_held = store.item(num)
+    assert after_held is not None
+    kept = (held, after_held.job_record.get(job_keys(job).job))
+
+    freed = recover_checkouts(
+        store, repo=REPO, jobs=ClusterJobs(), now=deadline + timedelta(minutes=1)
+    )
+    after_freed = store.item(num)
+    assert after_freed is not None
+    assert (kept, [(r.number, r.job, r.result) for r in freed], after_freed.owner) == (
+        ((), unit),
+        [(num, job, "gone")],
+        None,
     )
 
 
