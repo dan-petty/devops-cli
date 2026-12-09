@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.322.10](https://github.com/dan-petty/devops-cli/compare/v0.322.9...v0.322.10) (2026-12-09)
+
+
+### Bug Fixes
+
+* **k8s:** remove the unused SearXNG egress of stage Jobs ([#9187](https://github.com/dan-petty/devops-cli/issues/9187)) ([ad43038](https://github.com/dan-petty/devops-cli/commit/ad430384d125d61bba0fc3de96b6a38ddba036fa))
+* **roadmap:** refine checks the proof commands of a proposal ([#9190](https://github.com/dan-petty/devops-cli/issues/9190)) ([764e0fe](https://github.com/dan-petty/devops-cli/commit/764e0fe3f06509235730f74a09b7367cc97aacd8)), closes [#8932](https://github.com/dan-petty/devops-cli/issues/8932)
+
 ## [0.322.9](https://github.com/dan-petty/devops-cli/compare/v0.322.8...v0.322.9) (2026-12-09)
 
 
