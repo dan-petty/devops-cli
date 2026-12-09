@@ -156,6 +156,7 @@ from markdown_it import MarkdownIt
 from markdown_it.token import Token
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic_core import PydanticCustomError
+from ruamel.yaml.error import YAMLError
 
 from devops_cli.ai.ast.engine import EXT_TO_LANG
 from devops_cli.ai.client import LLMClient, get_llm_client
@@ -293,6 +294,11 @@ from devops_cli.roadmap.post_merge_step import (
     post_merge_step_kind,
 )
 from devops_cli.roadmap.pull_form import PLACEHOLDER_ERROR_TYPE, ReplyText, is_placeholder
+from devops_cli.roadmap.refine.proof_commands import (
+    HookStages,
+    precommit_hook_stages,
+    unrunnable_commands,
+)
 from devops_cli.roadmap.refine.refine_investigation import (
     InvestigationStopped,
     InvestigationTools,
@@ -583,6 +589,7 @@ class JobCheck(StrEnum):
     INVESTIGATION_STOPPED = "investigation_stopped"
     JUDGE_REFUSED = "judge_refused"
     UNKNOWN_PATH = "unknown_path"
+    UNRUNNABLE_COMMAND = "unrunnable_command"
 
 
 @dataclass(frozen=True)
@@ -2412,15 +2419,53 @@ def _cannot_build_path_failure(
     )
 
 
+def _unrunnable_command_errors(
+    proposal: RefinementProposal, hook_stages: HookStages | None
+) -> list[str]:
+    """The commands in criterion WHEN/THEN that cannot run, each with its part (#8932). The problem
+    statement, and the name and the requirement of each criterion, state what the change requires,
+    so a command that they name is a command to add or to reject."""
+    errors: list[str] = []
+    required = " ".join(
+        [
+            proposal.problem_statement,
+            *(f"{c.name} {c.requirement}" for c in proposal.acceptance_criteria),
+        ]
+    )
+    for index, criterion in enumerate(proposal.acceptance_criteria):
+        for part in ("when", "then"):
+            errors.extend(
+                f"{JobCheck.ACCEPTANCE_CRITERIA.value}[{index}].{part}: {line}"
+                for line in unrunnable_commands(
+                    str(getattr(criterion, part)), hook_stages=hook_stages, exempt_text=required
+                )
+            )
+    return errors
+
+
+def _hook_stages(source: Path, sha: str) -> HookStages | None:
+    """The stages of the hooks of the `.pre-commit-config.yaml` at `sha`, or None when the commit
+    holds no config or the config does not parse (#8932)."""
+    config = _read_git_file(source, sha, ".pre-commit-config.yaml")
+    if config is None:
+        return None
+    try:
+        return precommit_hook_stages(config)
+    except YAMLError:
+        logger.warning("The .pre-commit-config.yaml at %s does not parse.", sha)
+        return None
+
+
 def form_check_details(
     proposal: RefinementProposal,
     *,
     allow_empty_criteria: bool = False,
     tracked_paths: Collection[str] | None = None,
     raw_block_paths: Sequence[str] | None = None,
+    hook_stages: HookStages | None = None,
 ) -> tuple[str, ...]:
     """The parts of `proposal` that fail a form check (`form_checks`), named for the model and a
-    person (#6327, #8934)."""
+    person (#6327, #8934, #8932)."""
     details: list[str] = []
     if not proposal.problem_statement.strip():
         details.append(JobCheck.PROBLEM_STATEMENT.value)
@@ -2441,6 +2486,8 @@ def form_check_details(
         details.extend(
             _unknown_path_errors(proposal, tracked_paths, raw_block_paths=raw_block_paths)
         )
+    if proposal.fits_one_pr:
+        details.extend(_unrunnable_command_errors(proposal, hook_stages))
     return tuple(details)
 
 
@@ -2450,8 +2497,9 @@ def form_checks(
     allow_empty_criteria: bool = False,
     tracked_paths: Collection[str] | None = None,
     raw_block_paths: Sequence[str] | None = None,
+    hook_stages: HookStages | None = None,
 ) -> list[JobCheck]:
-    """The form checks that `proposal` fails (#3632, #8934)."""
+    """The form checks that `proposal` fails (#3632, #8934, #8932)."""
     failed: list[JobCheck] = []
     if not proposal.problem_statement.strip():
         failed.append(JobCheck.PROBLEM_STATEMENT)
@@ -2467,6 +2515,8 @@ def form_checks(
         proposal, tracked_paths, raw_block_paths=raw_block_paths
     ):
         failed.append(JobCheck.UNKNOWN_PATH)
+    if proposal.fits_one_pr and _unrunnable_command_errors(proposal, hook_stages):
+        failed.append(JobCheck.UNRUNNABLE_COMMAND)
     return failed
 
 
@@ -4550,6 +4600,8 @@ def refine_due_reason(store: RoadmapStore, item: Item) -> str:
     texts = MESSAGES.roadmap
     if _ready_body_edited(item):
         return texts.refine_due_ready_edited
+    if _old_section_unrunnable(item):
+        return texts.refine_due_ready_old_section
     comments: Sequence[IssueComment] = () if item.comments == 0 else store.comments_on(item.number)
     if _has_trusted_comment_since_last_round(
         item, comments, lambda comment: is_person_comment(comment, None)
@@ -4563,6 +4615,28 @@ def _ready_body_edited(item: Item) -> bool:
     was recorded (#6452). False when the record holds no `refine.body_hash`."""
     recorded = item.job_record.get(RefineRecordKey.BODY_HASH)
     return recorded is not None and body_hashes(item.body)[0] != recorded
+
+
+# A line of a section that says what the change requires or adds: a command that it names is no proof
+# that must run today.
+_REQUIRES_RE: Final[re.Pattern[str]] = re.compile(
+    r"\b(?:SHALL|MUST|add|adds|new|create|creates|introduce|introduces)\b", re.IGNORECASE
+)
+
+
+def _old_section_unrunnable(item: Item) -> bool:
+    """Whether rules older than `CONST_ROADMAP_REFINE_RULES_SINCE` wrote the refine section of
+    `item`, and the section names a `devops` command that the command tree does not take (#8932).
+    The stage job plans from the section of a Ready item, so the item gets one new round. The
+    round records the current version, so it gets no second one."""
+    version = _rules_version(item)
+    if version is not None and version >= CONST_ROADMAP_REFINE_RULES_SINCE:
+        return False
+    _, section = extract_section_and_outside(item.body)
+    if section is None:
+        return False
+    required = "\n".join(line for line in section.splitlines() if _REQUIRES_RE.search(line))
+    return bool(unrunnable_commands(section, exempt_text=required))
 
 
 def _has_trusted_comment_since_last_round(
@@ -4624,6 +4698,7 @@ def _refinable(
                 or resolve_answers_changed(it)
                 or not is_approved(it)
                 or _ready_body_edited(it)
+                or _old_section_unrunnable(it)
                 or (
                     comments_on is not None
                     and _has_trusted_comment_since_last_round(
@@ -4780,14 +4855,17 @@ def _job_failure(
     *,
     tracked_paths: Collection[str] | None = None,
     raw_block_paths: Sequence[str] | None = None,
+    hook_stages: HookStages | None = None,
 ) -> JobFailure | None:
-    """The job failure of a round, or None when the round has none (#3632, #8934)."""
+    """The job failure of a round, or None when the round has none (#3632, #8934, #8932)."""
     texts = MESSAGES.roadmap
     has_person_question = any(question.endswith(_A_PERSON_DECIDES) for question in open_questions)
     allow_empty = has_person_question and not proposal.acceptance_criteria
-    checks = form_checks(proposal, allow_empty_criteria=allow_empty)
+    checks = form_checks(proposal, allow_empty_criteria=allow_empty, hook_stages=hook_stages)
     parts: list[str] = []
-    details = form_check_details(proposal, allow_empty_criteria=allow_empty)
+    details = form_check_details(
+        proposal, allow_empty_criteria=allow_empty, hook_stages=hook_stages
+    )
     if details:
         parts.append(texts.refine_failure_form_parts.format(parts=", ".join(details)))
     if tracked_paths is not None:
@@ -5748,6 +5826,7 @@ def refine_one_item(
             unmatched,
             tracked_paths=effective_paths,
             raw_block_paths=raw_block_paths,
+            hook_stages=_hook_stages(source, sha),
         )
         if failure is not None:
             return replace(

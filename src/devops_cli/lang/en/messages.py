@@ -3096,6 +3096,9 @@ class RoadmapMessages:
         "A person edited the body outside the refine section after the last refine round."
     )
     refine_due_ready_comment: str = "A trusted comment followed the last refine round."
+    refine_due_ready_old_section: str = (
+        "Older rules wrote the refine section, and it names a devops command that does not exist."
+    )
     refine_left_person_hint: str = (
         "A reply, a body edit, a closed issue that the last refine comment names, or a changed "
         "file that it names makes refine look at it again."
@@ -3173,6 +3176,12 @@ class RoadmapMessages:
     refine_failure_form: str = "The reply of the model failed the form check."
     refine_failure_form_parts: str = "The reply of the model failed the form check: {parts}."
     refine_failure_unknown_path: str = "The tree at this commit holds no path: {parts}."
+    refine_command_hook_unknown: str = (
+        "`pre-commit run {hook}`: the .pre-commit-config.yaml of this commit holds no hook {hook}."
+    )
+    refine_command_hook_stage: str = (
+        "`pre-commit run {hook}`: the hook does not run in the stage pre-commit. Add {choices}."
+    )
     refine_failure_open: str = "Open: {question}"
     refine_failure_dependency: str = (
         'The Dependencies section names "{title}", and no single issue has this title. '
