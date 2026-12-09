@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.322.7](https://github.com/dan-petty/devops-cli/compare/v0.322.6...v0.322.7) (2026-12-09)
+
+
+### Bug Fixes
+
+* **roadmap:** free a refine check-out only after its deadline ([#9168](https://github.com/dan-petty/devops-cli/issues/9168)) ([4ac6b21](https://github.com/dan-petty/devops-cli/commit/4ac6b210c0da09e7a3eb51cfe648eb2b503b0eb5)), closes [#9167](https://github.com/dan-petty/devops-cli/issues/9167)
+* **roadmap:** list both refine reply keys as required ([#9177](https://github.com/dan-petty/devops-cli/issues/9177)) ([328a3c3](https://github.com/dan-petty/devops-cli/commit/328a3c3c7cec780db9bb61ab1885f87ac5187032)), closes [#9175](https://github.com/dan-petty/devops-cli/issues/9175)
+
 ## [0.322.6](https://github.com/dan-petty/devops-cli/compare/v0.322.5...v0.322.6) (2026-12-09)
 
 
