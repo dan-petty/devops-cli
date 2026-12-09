@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.322.9](https://github.com/dan-petty/devops-cli/compare/v0.322.8...v0.322.9) (2026-12-09)
+
+
+### Bug Fixes
+
+* **deps:** update Node.js to v24.24.0 ([#9185](https://github.com/dan-petty/devops-cli/issues/9185)) ([5e01ca0](https://github.com/dan-petty/devops-cli/commit/5e01ca0a77ef3981e0cdc767af63458cf84d2440))
+
 ## [0.322.8](https://github.com/dan-petty/devops-cli/compare/v0.322.7...v0.322.8) (2026-12-09)
 
 
