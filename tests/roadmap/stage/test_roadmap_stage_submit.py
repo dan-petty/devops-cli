@@ -813,7 +813,7 @@ def _evicted_pod(kube: FakeCluster, job: str, message: str) -> None:
 
 
 def test_a_storage_limit_eviction_is_limit_reached_and_uses_no_free_eviction(
-    store: InMemoryRoadmapStore, kube: FakeCluster
+    store: InMemoryRoadmapStore, kube: FakeCluster, caplog: pytest.LogCaptureFixture
 ) -> None:
     """The kubelet evicted the pod over its own volume limit (#7078). A new run fills the same
     volume, so the first such eviction of a body is the failure of the attempt, as for implement."""
@@ -823,7 +823,8 @@ def test_a_storage_limit_eviction_is_limit_reached_and_uses_no_free_eviction(
     _hold(kube, _listed(name, 1))
     _evicted_pod(kube, name, 'Usage of EmptyDir volume "work" exceeds the limit "1Gi".')
 
-    recovered = _poll(store)
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        recovered = _poll(store)
 
     record = _record(store)
     assert (
@@ -831,7 +832,8 @@ def test_a_storage_limit_eviction_is_limit_reached_and_uses_no_free_eviction(
         record["stage.failed_class"],
         "stage.evictions" in record,
         _counted("evicted", "limit_reached"),
-    ) == (["evicted"], "limit_reached", False, 1.0)
+        [(fields["unit"], fields["class"]) for fields in result_fields(caplog)],
+    ) == (["evicted"], "limit_reached", False, 1.0, [(name, "limit_reached")])
 
 
 def test_a_node_pressure_eviction_stays_a_free_eviction(
