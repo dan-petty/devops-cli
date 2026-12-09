@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.323.2](https://github.com/dan-petty/devops-cli/compare/v0.323.1...v0.323.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **deps:** skip fastmcp 4.2.8 in Renovate ([#9249](https://github.com/dan-petty/devops-cli/issues/9249)) ([d2ce9d0](https://github.com/dan-petty/devops-cli/commit/d2ce9d08737c781994bac69b29d1e00bfdb80706)), closes [#9248](https://github.com/dan-petty/devops-cli/issues/9248)
+* **roadmap:** messages name the retitle step as it runs ([#9250](https://github.com/dan-petty/devops-cli/issues/9250)) ([633d71b](https://github.com/dan-petty/devops-cli/commit/633d71b43a3fd158c1de96f7412d7c9f20778552))
+
 ## [0.323.1](https://github.com/dan-petty/devops-cli/compare/v0.323.0...v0.323.1) (2026-12-09)
 
 
