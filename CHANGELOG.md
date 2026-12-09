@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.323.0](https://github.com/dan-petty/devops-cli/compare/v0.322.11...v0.323.0) (2026-12-09)
+
+
+### Features
+
+* **roadmap:** due_jobs names refine on a changed resolve answer ([#9238](https://github.com/dan-petty/devops-cli/issues/9238)) ([1b2fc23](https://github.com/dan-petty/devops-cli/commit/1b2fc2326098556ac78ca2c4b42f5b7a718e4794))
+
+
+### Bug Fixes
+
+* **deps:** adapt to ty 1.3.0 and genai-prices 0.3.0 ([#9237](https://github.com/dan-petty/devops-cli/issues/9237)) ([722d04d](https://github.com/dan-petty/devops-cli/commit/722d04d7b76ce10e713ce826226eaf4cbbb5b476))
+* **deps:** pin .python-version to the Python minor ([#9232](https://github.com/dan-petty/devops-cli/issues/9232)) ([0a8bf4c](https://github.com/dan-petty/devops-cli/commit/0a8bf4c7d8192c8709bfd2f90237394f566d6556)), closes [#9231](https://github.com/dan-petty/devops-cli/issues/9231)
+* **repos:** do not add a template file that a merged commit removed ([#9235](https://github.com/dan-petty/devops-cli/issues/9235)) ([8b9744f](https://github.com/dan-petty/devops-cli/commit/8b9744f0d245b2d0d1d51f07797df5a623cbe333)), closes [#9161](https://github.com/dan-petty/devops-cli/issues/9161)
+* **tests:** allow the system mime table in the host-path guard ([#9236](https://github.com/dan-petty/devops-cli/issues/9236)) ([c530f35](https://github.com/dan-petty/devops-cli/commit/c530f35fdeb3c5d2ff1b8e418b24ac5fc8d9846f))
+
 ## [0.322.11](https://github.com/dan-petty/devops-cli/compare/v0.322.10...v0.322.11) (2026-12-09)
 
 
