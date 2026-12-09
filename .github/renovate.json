@@ -131,9 +131,9 @@
       ]
     },
     {
-      "description": "pydantic-ai-slim 2.79.0 caps fastmcp-slim<4.2.6, so uv finds no solution with fastmcp 4.2.6 or 4.2.7 (#8849). Skip 4.2.6 and 4.2.7 while keeping 4.2.8+ eligible once pydantic-ai lifts the cap.",
+      "description": "pydantic-ai-slim 2.80.0 caps fastmcp-slim<4.2.6, so uv finds no solution with fastmcp 4.2.6, 4.2.7 or 4.2.8 (#8849, #9248). Skip each of them while keeping later releases eligible once pydantic-ai lifts the cap.",
       "matchPackageNames": ["fastmcp", "fastmcp-slim"],
-      "allowedVersions": "!=4.2.6, !=4.2.7"
+      "allowedVersions": "!=4.2.6, !=4.2.7, !=4.2.8"
     },
     {
       "description": "google-genai <= 2.34.0 (via pydantic-ai[spec]) restricts tenacity to <9.2.0.",
