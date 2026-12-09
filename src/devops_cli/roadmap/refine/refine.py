@@ -154,7 +154,7 @@ from urllib.parse import urlsplit
 
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AwareDatetime, ConfigDict, Field, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 from ruamel.yaml.error import YAMLError
 
@@ -167,6 +167,7 @@ from devops_cli.ai.client.models import (
     ReplyRejectedError,
     StructuredOutputValidationError,
 )
+from devops_cli.ai.client.structured import StructuredReply
 from devops_cli.ai.context_budget import count_tokens, truncate_to_token_limit
 from devops_cli.ai.page_text import PageText
 from devops_cli.ai.task_loader import load_task_prompt
@@ -374,7 +375,7 @@ logger = logging.getLogger(__name__)
 _SHALL_OR_MUST: Final[re.Pattern[str]] = re.compile(r"\b(SHALL|MUST)\b")
 
 
-class AcceptanceCriterion(BaseModel):
+class AcceptanceCriterion(StructuredReply):
     """One requirement of the change in the shape of an OpenSpec spec delta (#1849): the
     requirement's `name` and its `requirement` text, which says SHALL or MUST, and one scenario,
     `scenario`, with its `when` and `then`. The rendered block goes into a change's spec delta as
@@ -395,7 +396,7 @@ class AcceptanceCriterion(BaseModel):
         return requirement
 
 
-class DesignOption(BaseModel):
+class DesignOption(StructuredReply):
     """One option a decision compared, and why it was chosen or rejected (#2398)."""
 
     model_config = ConfigDict(extra="forbid")
@@ -404,7 +405,7 @@ class DesignOption(BaseModel):
     reason: ReplyText
 
 
-class QuestionAnswer(BaseModel):
+class QuestionAnswer(StructuredReply):
     """A question and its answer. `kind` is `fact`, `decision`, or `person` for a decision only
     a person makes; `body_question` is the number of the body's key question it answers (#2398)."""
 
@@ -429,7 +430,7 @@ _RULES_VERSION: Final[str] = CONST_ROADMAP_REFINE_RULES_SINCE.isoformat()
 _TREE_OPERATION: Final[str] = "roadmap.refine.tree"
 
 
-class DeferredPart(BaseModel):
+class DeferredPart(StructuredReply):
     """A part of the item that cannot be built as written, or that waits on a `person` question or
     a block that only an outside event settles. Refine files it as a new issue so that the rest of
     the item can reach Ready (#2423, #8475). `repository`, when non-empty, names the target
@@ -456,7 +457,7 @@ class DeferredPart(BaseModel):
         return RepoRef(cleaned).display
 
 
-class RefinementProposal(BaseModel):
+class RefinementProposal(StructuredReply):
     model_config = ConfigDict(extra="forbid")
     problem_statement: ReplyText
     acceptance_criteria: list[AcceptanceCriterion] = Field(default_factory=list)
@@ -479,7 +480,7 @@ class RefinementProposal(BaseModel):
         return self
 
 
-class CannotBuild(BaseModel):
+class CannotBuild(StructuredReply):
     """Structured reply returned when an item cannot be built as written, with no proposal (#7266).
     `agent_command`, when non-empty, names one command an agent runs to deliver the item (#8455)."""
 
@@ -499,19 +500,15 @@ class CannotBuild(BaseModel):
         return cleaned
 
 
-class RefineReply(BaseModel):
+class RefineReply(StructuredReply):
     """Structured refine reply: either a proposal or a cannot-build verdict (#7266).
 
-    Both keys are required in the JSON schema that the model reads, and one of them is null. Both
-    have a default, so the schema listed no required key, and the model of the Service then
-    answered `{"cannot_build": null}` with no proposal, twice in a row (#9175). Validation still
-    takes a reply with one key or a flat reply (`_coerce_variant`).
+    Both keys are required in the JSON schema that the model reads, through `StructuredReply`, and
+    one of them is null. Validation still takes a reply with one key or a flat reply
+    (`_coerce_variant`).
     """
 
-    model_config = ConfigDict(
-        extra="forbid",
-        json_schema_extra=lambda schema: schema.update(required=["proposal", "cannot_build"]),
-    )
+    model_config = ConfigDict(extra="forbid")
     proposal: RefinementProposal | None = None
     cannot_build: CannotBuild | None = None
 

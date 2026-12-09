@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -27,6 +28,7 @@ from devops_cli.ai.client.models import (
 )
 from devops_cli.ai.client.structured import (
     StructuredOutputMixin,
+    StructuredReply,
     _prepare_structured_messages,
 )
 from devops_cli.ai.client.unified import LLMClient
@@ -43,6 +45,7 @@ from tests.support.llm_stream_fakes import (
     make_anthropic_model_info_payload,
     serve_llm,
 )
+from tests.support.paths import REPO_ROOT
 
 
 @pytest.fixture(autouse=True)
@@ -709,3 +712,128 @@ def test_run_structured_output_maps_non_validation_unexpected_behavior() -> None
             messages=[ChatMessage(role="user", content="hello")],
             schema=RefinementProposal,
         )
+
+
+# ── Every key of a structured reply schema is required (#9198) ────────────────────────────────
+
+# The reply models of the issue table and the models nested in them. `_reply_classes` collects the
+# subclasses of `StructuredReply` and this test holds the collection to the list.
+_REPLY_CLASS_NAMES = frozenset(
+    {
+        "Verification",
+        "Finding",
+        "Locator",
+        "SplitPlan",
+        "SplitPart",
+        "ModelProposal",
+        "ModelEvidence",
+        "Judgement",
+        "Proposal",
+        "Rebuttal",
+        "Citation",
+        "MemberVerdict",
+        "ProposedMember",
+        "ReviewReply",
+        "ReplyEvidence",
+        "RefineReply",
+        "RefinementProposal",
+        "AcceptanceCriterion",
+        "CannotBuild",
+        "DeferredPart",
+        "DesignOption",
+        "QuestionAnswer",
+        "EnhancedMetadataOutput",
+        "SocraticInquiryResult",
+        "KnowledgeGap",
+        "ClarifyingQuestion",
+        "CodeLookupInstruction",
+        "MentalModel",
+        "StateTransition",
+        "CausalGraph",
+        "CausalNode",
+        "CausalEdge",
+        "InvariantRule",
+        "GroupingReply",
+        "GroupedSignatures",
+    }
+)
+
+
+def _reply_modules() -> list[str]:
+    """The dotted name of each `src/devops_cli` module whose text names `StructuredReply`."""
+    source_root = REPO_ROOT / "src"
+    modules: list[str] = []
+    for path in sorted(source_root.rglob("*.py")):
+        if "StructuredReply" not in path.read_text(encoding="utf-8"):
+            continue
+        parts = list(path.relative_to(source_root).with_suffix("").parts)
+        if parts[-1] == "__init__":
+            parts.pop()
+        modules.append(".".join(parts))
+    return modules
+
+
+def _subclasses(owner: object) -> Iterator[type[StructuredReply]]:
+    """Each `StructuredReply` subclass in the attributes of `owner`, at each depth."""
+    for value in vars(owner).values():
+        if not (isinstance(value, type) and issubclass(value, StructuredReply)):
+            continue
+        if value is StructuredReply:
+            continue
+        yield value
+        yield from _subclasses(value)
+
+
+def _reply_classes() -> dict[str, type[StructuredReply]]:
+    """Each `StructuredReply` subclass that the reply modules of `src/devops_cli` define."""
+    classes: dict[str, type[StructuredReply]] = {}
+    for module_name in _reply_modules():
+        for reply_class in _subclasses(import_module(module_name)):
+            classes[reply_class.__name__] = reply_class
+    return classes
+
+
+def _field_schema_keys(schema_class: type[BaseModel]) -> set[str]:
+    """The JSON-schema key of each field of `schema_class`: its alias, else its field name."""
+    return {
+        field.serialization_alias or field.alias or name
+        for name, field in schema_class.model_fields.items()
+    }
+
+
+def _assert_each_key_is_required(where: str, entry: dict[str, Any]) -> None:
+    """Assert that `entry` lists each of its property names in its `required` list."""
+    missing = set(entry.get("properties", {})) - set(entry.get("required", []))
+    assert not missing, f"{where} lists no required key for {sorted(missing)}"
+
+
+def test_structured_reply_base_config() -> None:
+    """Verify the base model lists each field with a default in the schema `required` list."""
+    assert (
+        StructuredReply.model_config["json_schema_mode_override"],
+        StructuredReply.model_config["json_schema_serialization_defaults_required"],
+        StructuredReply.__bases__,
+    ) == ("serialization", True, (BaseModel,))
+
+
+def test_every_structured_reply_model_derives_from_the_base() -> None:
+    """Verify each reply model and each model nested in a reply derives from `StructuredReply`."""
+    collected = set(_reply_classes())
+    assert sorted(_REPLY_CLASS_NAMES - collected) == []
+
+
+def test_every_structured_reply_key_is_required() -> None:
+    """Verify the schema of each `StructuredReply` subclass lists each property name in
+    `required`, in its top schema and in each `$defs` entry, and that its properties are its
+    model fields."""
+    classes = _reply_classes()
+    for name, reply_class in classes.items():
+        schema = reply_class.model_json_schema()
+        _assert_each_key_is_required(name, schema)
+        assert set(schema.get("properties", {})) == _field_schema_keys(reply_class), name
+        for definition_name, entry in schema.get("$defs", {}).items():
+            where = f"{name}.{definition_name}"
+            _assert_each_key_is_required(where, entry)
+            nested = classes.get(definition_name)
+            if nested is not None:
+                assert set(entry.get("properties", {})) == _field_schema_keys(nested), where

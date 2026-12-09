@@ -7,6 +7,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from devops_cli.ai.client.structured import StructuredReply
+
 
 class MarginaliaType(StrEnum):
     """Supported marginalia annotation types."""
@@ -121,7 +123,7 @@ class KnowledgeGapType(StrEnum):
     UNDERSPECIFIED_CONTRACT = "UNDERSPECIFIED_CONTRACT"
 
 
-class KnowledgeGap(BaseModel):
+class KnowledgeGap(StructuredReply):
     """An identified gap, ambiguity, or underspecified contract in task requirements."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -137,7 +139,7 @@ class KnowledgeGap(BaseModel):
     )
 
 
-class ClarifyingQuestion(BaseModel):
+class ClarifyingQuestion(StructuredReply):
     """A concise, targeted diagnostic question to eliminate uncertainty."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -151,7 +153,7 @@ class ClarifyingQuestion(BaseModel):
     )
 
 
-class CodeLookupInstruction(BaseModel):
+class CodeLookupInstruction(StructuredReply):
     """A concrete instruction to inspect code or symbols to resolve a gap."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -164,7 +166,7 @@ class CodeLookupInstruction(BaseModel):
     target_gap: str = Field(description="The gap or contract this lookup resolves.")
 
 
-class SocraticInquiryResult(BaseModel):
+class SocraticInquiryResult(StructuredReply):
     """Structured output of metacognitive Socratic inquiry."""
 
     model_config = ConfigDict(extra="forbid")
@@ -187,7 +189,7 @@ class SocraticInquiryResult(BaseModel):
     )
 
 
-class StateTransition(BaseModel):
+class StateTransition(StructuredReply):
     """An explicit finite-state machine transition."""
 
     model_config = ConfigDict(frozen=True, extra="forbid", populate_by_name=True)
@@ -198,7 +200,7 @@ class StateTransition(BaseModel):
     condition: str = Field(default="", description="Optional guard condition.")
 
 
-class CausalNode(BaseModel):
+class CausalNode(StructuredReply):
     """A node in the causal reasoning DAG."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -211,7 +213,7 @@ class CausalNode(BaseModel):
     )
 
 
-class CausalEdge(BaseModel):
+class CausalEdge(StructuredReply):
     """A directed causal influence edge."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -228,7 +230,7 @@ class CausalEdge(BaseModel):
     )
 
 
-class CausalGraph(BaseModel):
+class CausalGraph(StructuredReply):
     """A directed causal graph connecting causes, mediators, and outcomes."""
 
     model_config = ConfigDict(extra="forbid")
@@ -243,7 +245,7 @@ class CausalGraph(BaseModel):
     )
 
 
-class InvariantRule(BaseModel):
+class InvariantRule(StructuredReply):
     """A system invariant rule that must hold true across all states."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -257,7 +259,7 @@ class InvariantRule(BaseModel):
     )
 
 
-class MentalModel(BaseModel):
+class MentalModel(StructuredReply):
     """Progressively synthesized living mental model of a research topic."""
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
