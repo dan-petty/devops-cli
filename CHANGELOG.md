@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.323.4](https://github.com/dan-petty/devops-cli/compare/v0.323.3...v0.323.4) (2026-12-09)
+
+
+### Bug Fixes
+
+* **roadmap:** the Coder prompts tell the agent to make folders ([#9259](https://github.com/dan-petty/devops-cli/issues/9259)) ([f7f29dc](https://github.com/dan-petty/devops-cli/commit/f7f29dcaa85e273ab446ba3cea3fc0a564e49091))
+
 ## [0.323.3](https://github.com/dan-petty/devops-cli/compare/v0.323.2...v0.323.3) (2026-12-09)
 
 
