@@ -525,7 +525,7 @@ class _Judge:
 
     def _title_type(self, item: Item) -> str | None:
         """A title with no type of `CONST_BRANCH_TYPES`: the reason names an unlisted type and what
-        `devops roadmap retitle` does for it (#4508)."""
+        `devops roadmap step retitle` does for it (#4508)."""
         if commit_type(item.title) is not None:
             return None
         return unlisted_type_reason(item.title) or MESSAGES.roadmap.stage_left_title_type
@@ -666,7 +666,7 @@ class _Judge:
 def long_title_reason(title: str) -> str | None:
     """The reason a job leaves out an item whose `title` has a summary over `SUMMARY_MAX_CHARS`
     (#3486), or None. The stage job and the implement job both judge a title with it, before they
-    make a model request; `devops roadmap retitle` shortens such a title."""
+    make a model request; `devops roadmap step retitle` shortens such a title."""
     length = summary_length(commit_summary(title))
     if length <= SUMMARY_MAX_CHARS:
         return None
