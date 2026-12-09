@@ -26,7 +26,8 @@ hours after it. That list covers one reply model of 12 and nothing stops the nex
 - Narrow the schema type bound of `chat_structured`, `run_structured_output` and
   `_structured_output_type` from `BaseModel` to `StructuredReply`, and the bound of the protocols
   that pass a reply schema, `StageClient` (stage.py:957), `StructuredClient`
-  (review_judge.py:42), `JudgeClient` and `_call_structured` (consolidate_judge.py:232, 364). mypy
+  (review_judge.py:42), `JudgeClient`, `_call_structured` and the `_T` TypeVar of `_call_judge_step`
+  (consolidate_judge.py:41, 232, 270, 364). mypy
   then refuses a schema of another base at each call site.
 - Delete the `json_schema_extra` lambda of `RefineReply` (refine.py:513) and the module-level
   `T = TypeVar("T", bound=BaseModel)` of structured.py:52: the base replaces both.

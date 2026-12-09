@@ -73,8 +73,12 @@ would ask the model for `from_state` and `to_state`, and the mental-model YAML a
 
 `chat_structured`, `run_structured_output` and `_structured_output_type` take
 `type[T]` with `T` bound to `StructuredReply`. `StageClient` (roadmap/stage/stage.py:957),
-`StructuredClient` (roadmap/steps/review_judge.py:42), `JudgeClient` and `_call_structured`
-(roadmap/consolidate_judge.py:232, 364) carry the same bound, so the structural type of each fake and
+`StructuredClient` (roadmap/steps/review_judge.py:42), `JudgeClient`, `_call_structured` and the `_T` TypeVar
+of `_call_judge_step` (roadmap/consolidate_judge.py:41, 232, 270, 364) carry the same bound.
+`_call_judge_step` takes `schema_cls: type[_T]` and passes it to `_call_structured`, so a `_T`
+bound to `BaseModel` makes mypy --strict report an incompatible type variable. Bind `_T` to
+`StructuredReply`, and keep the `BaseModel` import in that module only for a class that still
+needs it. With these bounds, the structural type of each fake and
 of `LLMClient` still matches. `roadmap/stage/stage.py` and `roadmap/steps/review_judge.py` then
 import no `BaseModel`.
 
