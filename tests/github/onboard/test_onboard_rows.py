@@ -818,6 +818,77 @@ def test_files_that_the_repository_owns_get_no_template_write(
     assert {path: state.commits[state.refs["main"]][path] for path in own} == own
 
 
+def _remove_on_main(harness: OnboardHarness, *paths: str) -> None:
+    """One merged commit on the default branch that deletes `paths`, after a commit that holds
+    them."""
+    state = harness.state
+    old = state.refs["main"]
+    state.commits["cheld"] = {**state.commits[old], **{path: "held\n" for path in paths}}
+    state.parents["cheld"] = [old]
+    state.commits["cgone"] = {
+        path: text for path, text in state.commits["cheld"].items() if path not in paths
+    }
+    state.parents["cgone"] = ["cheld"]
+    state.refs["main"] = "cgone"
+
+
+def test_a_file_that_a_merged_commit_removed_is_not_added_again(
+    onboard_github: OnboardHarness,
+) -> None:
+    """A repository without `.copier-answers.yml` or `.github/labels.yml` because a merged commit
+    removed it gets no write of that file, and the report names the removal (#9161)."""
+    _remove_on_main(onboard_github, ".copier-answers.yml", ".github/labels.yml")
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9}), release_type="simple")
+
+    assert _row(report, 9).state is RowState.APPLIED, render_report(report)
+    paths = _tree_paths(onboard_github)
+    assert ".copier-answers.yml" not in paths
+    assert ".github/labels.yml" not in paths
+    assert ".github/CODEOWNERS" in paths
+    assert any(
+        item.startswith("file .copier-answers.yml") and "removed" in item for item in report.kept
+    ), report.kept
+
+
+def test_an_open_template_pull_request_drops_a_file_that_a_merged_commit_removed(
+    onboard_github: OnboardHarness,
+) -> None:
+    """An older run left `.github/labels.yml` in the open pull request. A merged commit removed
+    the file from the default branch since then, so the next commit of the branch drops it
+    (#9161)."""
+    _run(onboard_github, confirm=True, only=frozenset({9}), release_type="simple")
+    state = onboard_github.state
+    assert ".github/labels.yml" in state.commits[state.refs[TEMPLATE_BRANCH]]
+    _remove_on_main(onboard_github, ".github/labels.yml")
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9}), release_type="simple")
+
+    assert "remove .github/labels.yml" in _row(report, 9).changes, render_report(report)
+    assert ".github/labels.yml" not in state.commits[state.refs[TEMPLATE_BRANCH]]
+
+
+def test_a_repository_that_removed_each_template_file_gets_no_pull_request(
+    onboard_github: OnboardHarness,
+) -> None:
+    """When a merged commit removed each file that the repository lacks, the run opens no pull
+    request and sends no write (#9161)."""
+    _run(onboard_github, confirm=True, only=frozenset({9}), release_type="simple")
+    state = onboard_github.state
+    state.merge_template_pull()
+    state.pulls.clear()
+    removed = ("CHANGELOG.md", ".github/CODEOWNERS", "version.txt")
+    _remove_on_main(onboard_github, *removed)
+    state.refs.pop(TEMPLATE_BRANCH, None)
+    onboard_github.api.sent.clear()
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9}), release_type="simple")
+
+    assert onboard_github.writes() == [], render_report(report)
+    assert state.pulls == []
+    assert _row(report, 9).state is P, render_report(report)
+
+
 def test_a_folder_at_a_template_path_is_held_whatever_the_path(
     onboard_github: OnboardHarness,
 ) -> None:
