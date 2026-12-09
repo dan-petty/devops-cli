@@ -1,4 +1,4 @@
-"""The host paths a test may open under the hermetic floor (#2165, #3124).
+"""The host paths a test may open under the hermetic floor (#2165, #3124, #9234).
 
 The root conftest's file open guard asks this module whether a path is denied or allowed. It
 lives here, not in the conftest, so a test can hold it to its rules: no test module imports a
@@ -21,6 +21,7 @@ _ALLOWED_FILES = (
     "/etc/localtime",
     "/etc/os-release",
     "/etc/machine-id",
+    "/etc/mime.types",
     "/var/lib/dbus/machine-id",
     "/usr/lib/os-release",
 )

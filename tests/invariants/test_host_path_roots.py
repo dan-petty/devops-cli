@@ -8,7 +8,10 @@ directory, and a runner or a sandbox adds one beside its clone.
 
 from __future__ import annotations
 
+import mimetypes
 from pathlib import Path
+
+import pytest
 
 from tests.support.fakes.process import ProcessFake
 from tests.support.host_paths import allowed_host_roots, checkout_roots, is_allowed_host_path
@@ -82,3 +85,16 @@ def test_a_checkout_that_is_not_a_linked_worktree_adds_no_git_directory(tmp_path
         (plain.resolve(),),
         (submodule.resolve(),),
     )
+
+
+def test_the_first_mime_lookup_of_a_process_reads_the_system_table_through_the_guard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`mimetypes` reads `/etc/mime.types` at its first lookup. A test that makes that lookup
+    first must not fail the guard (#9234)."""
+    monkeypatch.setattr(mimetypes, "inited", False)
+    monkeypatch.setattr(mimetypes, "_db", None)
+
+    mime_type, _ = mimetypes.guess_type("example.py")
+
+    assert mime_type == "text/x-python"
