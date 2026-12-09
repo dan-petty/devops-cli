@@ -1,7 +1,7 @@
 """Refine does not set Ready an item whose title type `CONST_BRANCH_TYPES` does not list (#4508).
 
 The stage job cannot take such an item, because its branch has no type. A round leaves the item
-as it is, with no model call, until `devops roadmap retitle` or a person writes a listed type.
+as it is, with no model call, until `devops roadmap step retitle` or a person writes a listed type.
 """
 
 from __future__ import annotations
@@ -53,8 +53,8 @@ def _seed(store: InMemoryRoadmapStore, title: str) -> int:
             SECURITY,
             NextStep.NONE,
             "The title type `security` is not a type of the project, so the branch has no type. "
-            "`devops roadmap retitle` writes `fix(security): verify node host keys`, or names "
-            "that title in a comment when a person set the title.",
+            "`devops roadmap step retitle` marks the title as a fault, and `intake` writes "
+            "`fix(security): verify node host keys`.",
         ),
         (
             NO_CORRECTION,

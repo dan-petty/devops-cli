@@ -16,7 +16,7 @@ from devops_cli.config.constants import CONST_BRANCH_TYPES, CONST_COMMIT_SUBJECT
 from devops_cli.lang import MESSAGES
 
 # A title type that `CONST_BRANCH_TYPES` does not list, and the listed type and scope that
-# `devops roadmap retitle` writes in its place (#4508). `release-please-config.json` has no
+# `intake` writes in its place after `devops roadmap step retitle` marks the title (#4508). `release-please-config.json` has no
 # `security` section, so a security change is a fix with the scope `security`, which gives the
 # label `scope/security` (#2768). Another unlisted type gets one comment, and a person corrects it.
 _TITLE_TYPE_CORRECTIONS: Final[dict[str, str]] = {"security": "fix(security)"}
@@ -95,8 +95,8 @@ def corrected_title(title: str) -> str | None:
 
 def unlisted_type_reason(title: str) -> str | None:
     """Why a job cannot take an item whose `title` has an unlisted type, and what makes the type
-    right: the title that `devops roadmap retitle` writes, or its comment for a type with no
-    correction. None for a title with a listed type or with no type (#4508)."""
+    right: the title that `intake` writes after `devops roadmap step retitle` marks it, or an edit
+    for a type with no correction. None for a title with a listed type or with no type (#4508)."""
     kind = unlisted_type(title)
     if kind is None:
         return None

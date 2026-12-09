@@ -1,7 +1,7 @@
 # roadmap-retitle Specification
 
 ## Purpose
-How `devops roadmap retitle` and the guards around it keep the title summary of roadmap items within the limit of 60 characters, so that the stage job and the implement job do not leave out an item for its title.
+How `devops roadmap step retitle` and the guards around it keep the title summary of roadmap items within the limit of 60 characters, so that the stage job and the implement job do not leave out an item for its title.
 
 ## Requirements
 
@@ -189,7 +189,7 @@ For each item it leaves, the retitle job SHALL write one log line that names the
 - **THEN** the title check of intake refuses nothing
 
 ### Requirement: The stage reason names the unlisted title type
-For a title whose type is not in `CONST_BRANCH_TYPES`, the reason of the stage job and of the implement job SHALL name the type and `devops roadmap retitle`, with the corrected title when the type has a correction. For a title with no type, the reason SHALL NOT name the retitle job, because the job does not select that title.
+For a title whose type is not in `CONST_BRANCH_TYPES`, the reason of the stage job and of the implement job SHALL name the type and `devops roadmap step retitle`, with the corrected title when the type has a correction. For a title with no type, the reason SHALL NOT name the retitle job, because the job does not select that title.
 
 #### Scenario: A security title
 - **WHEN** the stage job leaves out an item titled `security(ssh): verify node host keys`
@@ -197,7 +197,7 @@ For a title whose type is not in `CONST_BRANCH_TYPES`, the reason of the stage j
 
 #### Scenario: A type with no correction
 - **WHEN** the stage job leaves out an item titled `wip: no type`
-- **THEN** the report line names `wip` and says that `devops roadmap retitle` *(example)* comments on the item
+- **THEN** the report line names `wip` and says that `devops roadmap step retitle` marks the title as a fault
 
 #### Scenario: A title with no type
 - **WHEN** the stage job leaves out an item titled `The board is slow`

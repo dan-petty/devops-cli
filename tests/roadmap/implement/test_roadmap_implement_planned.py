@@ -367,7 +367,7 @@ def test_a_planned_item_with_one_group_ticked_is_selected(
         ("the job drops a comment", "The title has no Conventional Commit type"),
         (
             "security(roadmap): the job drops a comment",
-            "`devops roadmap retitle` writes `fix(security): the job drops a comment`",
+            "`intake` writes `fix(security): the job drops a comment`",
         ),
     ],
 )

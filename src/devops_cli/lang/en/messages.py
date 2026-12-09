@@ -3244,7 +3244,7 @@ class RoadmapMessages:
     alternatives_current_line: str = "- #{number} {title}: checked on {date}, the text is unchanged"
     alternatives_skipped_heading: str = "## Skipped"
     alternatives_skipped_line: str = "- #{number} {title}: skipped, {reason}"
-    # `devops roadmap retitle` (#3486).
+    # `devops roadmap step retitle` (#3486).
     # `devops roadmap consolidate` (#3740).
     consolidate_title: str = "# Consolidate plan for {repo} on {day}"
     consolidate_none: str = "The plan holds no group."
@@ -3343,11 +3343,10 @@ class RoadmapMessages:
         "The title type `{type}` is not a type of the project, so the branch has no type. {then}"
     )
     title_type_next_correction: str = (
-        "`devops roadmap retitle` writes `{title}`, or names that title in a comment when a "
-        "person set the title."
+        "`devops roadmap step retitle` marks the title as a fault, and `intake` writes `{title}`."
     )
     title_type_next_comment: str = (
-        "`devops roadmap retitle` comments on the item, and an agent edits the title."
+        "`devops roadmap step retitle` marks the title as a fault, and an agent edits the title."
     )
     retitle_log_left: str = "Retitle left #{number} ({key}): {reason}"
     retitle_source_plan: str = "the title of plan pull request #{pull}"
@@ -3951,7 +3950,7 @@ class RoadmapMessages:
     stage_left_title_slug: str = "The summary of the title has no word for the branch name."
     stage_left_title_long: str = (
         "The summary of the title has {length} characters, and the limit is {limit}. The "
-        "delivery title would differ from the issue title. `devops roadmap retitle` shortens it."
+        "delivery title would differ from the issue title. `devops roadmap step retitle` marks the title as a fault, and `intake` shortens it."
     )
     stage_left_recorded_split: str = (
         "An earlier run stopped on a task group over the budget: {detail}. An agent splits the "

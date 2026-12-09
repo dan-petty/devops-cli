@@ -1017,8 +1017,7 @@ DEFAULT_ROADMAP_INTAKE_LIMIT: int = 5
 DEFAULT_ROADMAP_FINDING_ISSUES_ISSUE_LIMIT: int = 3
 DEFAULT_ROADMAP_FINDING_ISSUES_WEEKLY_ISSUE_LIMIT: int = 10
 DEFAULT_ROADMAP_FINDING_ISSUES_FINDINGS_LIMIT: int = 20
-# `devops roadmap retitle` (#3486): the most items one run examines. A run asks the model once for
-# each item that has no plan, so the cap bounds its spend.
+# `devops roadmap step retitle` (#3486): the most items one run examines.
 DEFAULT_ROADMAP_RETITLE_LIMIT: int = 25
 # `devops roadmap alternatives` (#2650): the most items one run checks, and the days after which a
 # check is old. The Service's row is due about six times a day (#2652).

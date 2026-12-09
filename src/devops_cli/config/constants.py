@@ -4381,7 +4381,8 @@ CONST_ROADMAP_STAGE_JOB_DEADLINE_SETTING: Final[str] = "roadmap.stage.job_deadli
 # one body with no failure mark; a later eviction counts as a failure.
 CONST_ROADMAP_STAGE_JOB_OVERRUN_SECONDS: Final[int] = 600
 CONST_ROADMAP_STAGE_FREE_EVICTIONS: Final[int] = 3
-# The comment marker of `devops roadmap retitle` (#3486).
+# The comment marker of `devops roadmap step retitle` (#3486). The value keeps the old name, which
+# the comments that older releases posted hold.
 CONST_ROADMAP_RETITLE_COMMENT_MARKER: Final[str] = "<!-- devops roadmap retitle -->"
 # The marker of the comments of a removed step (#5061). The step is gone (#8039), and its
 # comments stay on the plan pull requests, so a job still reads them as comments of a job.
