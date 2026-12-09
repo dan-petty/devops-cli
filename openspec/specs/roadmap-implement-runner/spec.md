@@ -6,7 +6,7 @@ The pod in which the implement job runs its steps, and what the cluster gives it
 ## Requirements
 
 ### Requirement: uv picks the interpreter of each checkout
-The `runner` stage SHALL set `UV_PYTHON_DOWNLOADS` to `never` and SHALL set no `UV_PYTHON`, so uv picks an interpreter of the devtools image from the `.python-version` and the `requires-python` of each checkout. The shell of a step SHALL get `UV_PYTHON` when the process of the job holds it.
+The `runner` stage SHALL set `UV_PYTHON_DOWNLOADS` to `never` and SHALL set no `UV_PYTHON`, so uv picks an interpreter of the devtools image from the `.python-version` and the `requires-python` of each checkout. The `.python-version` of the project SHALL name the Python minor and no patch, so a patch update of the Python in the devtools image keeps an interpreter that fits. The shell of a step SHALL get `UV_PYTHON` when the process of the job holds it.
 
 #### Scenario: uv finds an interpreter
 - **WHEN** CI runs the bootstrap of a Job and then `uv run ruff --version` in a copy of the checkout, in the runner image with a read-only root, a tmpfs home, no capability and no new privileges
@@ -15,6 +15,10 @@ The `runner` stage SHALL set `UV_PYTHON_DOWNLOADS` to `never` and SHALL set no `
 #### Scenario: A checkout that excludes the Python of the image venv
 - **WHEN** `smoke.Dockerfile` target `runner-smoke` runs the bootstrap and then `uv run --frozen` with no network in a project that requires Python 3.15
 - **THEN** both exit 0, and the program runs Python 3.15
+
+#### Scenario: A patch update of the devtools image
+- **WHEN** CI runs `uv sync --locked --group dev` in a copy of the checkout, in the runner image with `UV_PYTHON_DOWNLOADS=never` and the devtools image holds a Python 3.15 patch that differs from an earlier one
+- **THEN** the command exits 0, because `.python-version` names `3.15` and uv picks the interpreter of the image
 
 ### Requirement: The release publishes the runner image
 The release SHALL build the `runner` target of `Dockerfile` one time, push it by digest as `ghcr.io/<repository>/runner`, run the smoke test on that digest, scan it with Trivy for HIGH and CRITICAL findings, attest its provenance, and tag the attested digest with the release tag and `latest`. `ci.yml` SHALL build, smoke-test and scan the same target on a pull request, push nothing, and run only when image content changed.
