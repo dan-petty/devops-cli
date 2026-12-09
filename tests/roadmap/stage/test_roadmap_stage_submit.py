@@ -31,6 +31,7 @@ from devops_cli.github.repo_ref import RepoRef
 from devops_cli.k8s.cluster_job import (
     JOB_NAME_LABEL,
     JOB_NAME_LABEL_VALUE,
+    JOB_POD_SELECTOR_LABEL,
     OWNER_LABEL,
     REPO_LABEL,
     stage_job_labels,
@@ -800,6 +801,59 @@ def test_a_missing_job_is_evicted_freed_and_submitted_again_at_once(
         record["stage.job"],
         _counted("evicted"),
     ) == ([(1, "gone")], (_name(store), "gone"), False, 1, (_name(store),), _name(store), 1.0)
+
+
+def _evicted_pod(kube: FakeCluster, job: str, message: str) -> None:
+    """The one pod of Job `job`, which the kubelet evicted with `message`."""
+    evicted = pod(
+        f"{job}-x1", namespace="devops", phase="Failed", reason="Evicted", message=message
+    )
+    evicted.metadata.labels = {JOB_POD_SELECTOR_LABEL: job}
+    kube.core.answers["list_namespaced_pod"] = [evicted]
+
+
+def test_a_storage_limit_eviction_is_limit_reached_and_uses_no_free_eviction(
+    store: InMemoryRoadmapStore, kube: FakeCluster, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The kubelet evicted the pod over its own volume limit (#7078). A new run fills the same
+    volume, so the first such eviction of a body is the failure of the attempt, as for implement."""
+    seed_stageable(store)
+    name = _name(store)
+    _check_out(store, 1, name)
+    _hold(kube, _listed(name, 1))
+    _evicted_pod(kube, name, 'Usage of EmptyDir volume "work" exceeds the limit "1Gi".')
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        recovered = _poll(store)
+
+    record = _record(store)
+    assert (
+        [found.result for found in recovered],
+        record["stage.failed_class"],
+        "stage.evictions" in record,
+        _counted("evicted", "limit_reached"),
+        [(fields["unit"], fields["class"]) for fields in result_fields(caplog)],
+    ) == (["evicted"], "limit_reached", False, 1.0, [(name, "limit_reached")])
+
+
+def test_a_node_pressure_eviction_stays_a_free_eviction(
+    store: InMemoryRoadmapStore, kube: FakeCluster
+) -> None:
+    """A node that is low on a resource is no limit of the pod, so the eviction stays free."""
+    seed_stageable(store)
+    name = _name(store)
+    _check_out(store, 1, name)
+    _hold(kube, _listed(name, 1))
+    _evicted_pod(kube, name, "The node was low on resource: memory.")
+
+    _poll(store)
+
+    record = _record(store)
+    assert (
+        json.loads(record["stage.evictions"])["count"],
+        "stage.failed_class" in record,
+        _counted("evicted", "limit_reached"),
+    ) == (1, False, 0.0)
 
 
 def test_the_fourth_eviction_on_one_body_counts_as_a_failure(

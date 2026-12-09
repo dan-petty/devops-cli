@@ -56,7 +56,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -84,7 +84,7 @@ from devops_cli.k8s.cluster_job import (
     stage_job_name,
     stage_jobs_selector,
 )
-from devops_cli.k8s.cluster_job_api import ClusterJob, ClusterJobs, JobState
+from devops_cli.k8s.cluster_job_api import ClusterJob, ClusterJobs, JobPodSnapshot, JobState
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.claim import service_claim, service_release
 from devops_cli.roadmap.failure import FailureClass, FailureEvidence, classify_failure
@@ -191,12 +191,31 @@ def _log_tail(api: ClusterJobs, name: str) -> str:
         return ""
 
 
+def _storage_limit_eviction(pods: Sequence[JobPodSnapshot]) -> bool:
+    """Whether the kubelet evicted a pod over its own storage limit (#7078). A new run fills the
+    same volume, so such an eviction is no free eviction. The classifier reads the pod reason and
+    the pod message, as it does for an implement pod."""
+    return any(
+        classify_failure(FailureEvidence(pod_reason=pod.end.reason, pod_message=pod.end.message))
+        is FailureClass.LIMIT_REACHED
+        for pod in pods
+    )
+
+
 def _failure_of(
-    api: ClusterJobs, job: ClusterJob | None, end: StageJobEnd, evictions: Evictions
+    api: ClusterJobs,
+    job: ClusterJob | None,
+    end: StageJobEnd,
+    evictions: Evictions,
+    pods: Sequence[JobPodSnapshot] = (),
 ) -> FailureClass | None:
     """The class of the failure that `end` is, or None for an end that is no failure. A
-    `deadline` end of a pod that has no log is `ci_infra`: the pod never ran."""
+    `deadline` end of a pod that has no log is `ci_infra`: the pod never ran. An eviction over the
+    storage limit of the pod is `limit_reached`. Another eviction is free up to
+    `CONST_ROADMAP_STAGE_FREE_EVICTIONS`, then `ci_infra`."""
     if end is StageJobEnd.EVICTED:
+        if _storage_limit_eviction(pods):
+            return FailureClass.LIMIT_REACHED
         free = evictions.count <= CONST_ROADMAP_STAGE_FREE_EVICTIONS
         return None if free else FailureClass.CI_INFRA
     if end is StageJobEnd.DEADLINE:
@@ -232,13 +251,15 @@ def recover_stage_checkout(
     cls: str,
     job_obj: ClusterJob | None,
     now: datetime,
+    pods: Sequence[JobPodSnapshot] = (),
 ) -> str | None:
-    """Apply stage failure/eviction accounting and check in a stale `stage.job` (#4559, #5524)."""
+    """Apply stage failure/eviction accounting and check in a stale `stage.job` (#4559, #5524).
+    `pods` is the snapshot of the pods of the Job, which holds the end of an evicted pod (#7078)."""
     if job_obj is not None and job_obj.labels.get(ITEM_LABEL) != str(item.number):
         return None
     end = _stage_end_for_class(cls)
     evictions = _evictions(item)
-    failure = FailureClass.OOM if cls == "oom" else _failure_of(api, job_obj, end, evictions)
+    failure = FailureClass.OOM if cls == "oom" else _failure_of(api, job_obj, end, evictions, pods)
     marks: dict[StageRecordKey, str | None] = {}
     if end is StageJobEnd.EVICTED and failure is None:
         marks[StageRecordKey.EVICTIONS] = evictions.record

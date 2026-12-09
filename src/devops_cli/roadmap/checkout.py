@@ -426,6 +426,7 @@ def _free_stale_unit(
                 cls=cls,
                 job_obj=job_obj,
                 now=now,
+                pods=pods,
             )
         else:
             written = check_in(store, item.number, ck_job, unit=unit, result=cls, now=now)
