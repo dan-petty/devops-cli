@@ -3343,11 +3343,10 @@ class RoadmapMessages:
         "The title type `{type}` is not a type of the project, so the branch has no type. {then}"
     )
     title_type_next_correction: str = (
-        "`devops roadmap step retitle` writes `{title}`, or names that title in a comment when a "
-        "person set the title."
+        "`devops roadmap step retitle` marks the title as a fault, and `intake` writes `{title}`."
     )
     title_type_next_comment: str = (
-        "`devops roadmap step retitle` comments on the item, and an agent edits the title."
+        "`devops roadmap step retitle` marks the title as a fault, and an agent edits the title."
     )
     retitle_log_left: str = "Retitle left #{number} ({key}): {reason}"
     retitle_source_plan: str = "the title of plan pull request #{pull}"
@@ -3951,7 +3950,7 @@ class RoadmapMessages:
     stage_left_title_slug: str = "The summary of the title has no word for the branch name."
     stage_left_title_long: str = (
         "The summary of the title has {length} characters, and the limit is {limit}. The "
-        "delivery title would differ from the issue title. `devops roadmap step retitle` shortens it."
+        "delivery title would differ from the issue title. `devops roadmap step retitle` marks the title as a fault, and `intake` shortens it."
     )
     stage_left_recorded_split: str = (
         "An earlier run stopped on a task group over the budget: {detail}. An agent splits the "

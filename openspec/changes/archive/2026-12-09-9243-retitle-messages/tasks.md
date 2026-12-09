@@ -6,7 +6,7 @@ Kind: behavior. Reads: `src/devops_cli/core/command_resolver.py`, `src/devops_cl
 
 - [x] 1.1 A test that resolves each command of each message fails first.
   - Verification: `$ uv run pytest tests/lang/test_message_commands.py -q`
-- [x] 1.2 The three messages name `devops roadmap step retitle`, and the tests that quote them follow.
+- [x] 1.2 The three messages name `devops roadmap step retitle` and say that it marks the title as a fault, and the tests that quote them follow.
   - Verification: `$ uv run pytest tests/lang tests/roadmap -q -n 4`
 
 ## 2. Documents

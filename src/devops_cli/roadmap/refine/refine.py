@@ -554,7 +554,7 @@ class NextStep(StrEnum):
     `FAILED`: the job failed `CONST_ROADMAP_REFINE_MAX_TRIES` times on the same body, and a body
     edit ends the wait, or one new round when rules older than the present ones set the step
     (#3632, #8185). `NONE`: refine changes no item that is closed, In Progress,
-    Done or Blocked, or whose title type `devops roadmap step retitle` corrects (#4508).
+    Done or Blocked, or whose title type `intake` corrects (#4508).
     """
 
     READY = "ready"
@@ -4360,9 +4360,9 @@ def _outside_author(item: Item) -> WaitingItem | None:
 def _title_type_wait(item: Item) -> WaitingItem | None:
     """The wait of an item whose title type `CONST_BRANCH_TYPES` does not list, or None (#4508).
     The stage job cannot take such an item, so refine does not set it Ready and asks no model.
-    `devops roadmap step retitle` writes the correction of the type, and the item waits on nothing
-    that refine does (`NONE`); for a type with no correction, the job comments and the item waits
-    on a person. The title is read in each round, so the first round after a title with a
+    `devops roadmap step retitle` marks the title and `intake` writes the correction of the type,
+    and the item waits on nothing that refine does (`NONE`); for a type with no correction, the
+    item waits on a person. The title is read in each round, so the first round after a title with a
     listed type takes the item."""
     reason = unlisted_type_reason(item.title)
     if reason is None:

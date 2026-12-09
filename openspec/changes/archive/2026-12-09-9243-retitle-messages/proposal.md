@@ -8,7 +8,9 @@ Issue #9243. `devops roadmap retitle` was removed, and `devops roadmap retitle -
 
 - The three messages, and the comments and docstrings that name the command, name `devops roadmap step retitle`. The tests that quote the messages follow.
 - A new test reads every string of `MESSAGES`, resolves each `devops` command in a code span against the command tree, and fails when one does not resolve. On main the scan gives 3 findings in 2872 strings, the three messages above.
-- The requirements "The stage reason names the unlisted title type" and "The retitle comment omits the After line" of `roadmap-retitle` name the step command, and the mark at the scenario "A type with no correction" is gone. The scenarios that prove the removal of `devops roadmap retitle` keep their marks.
+- The requirement "The stage reason names the unlisted title type" of `roadmap-retitle` names the step command, its scenario "A type with no correction" says that the step marks the title as a fault, and the mark at that scenario is gone. The scenarios that prove the removal of `devops roadmap retitle` keep their marks.
+- The messages say what the step does: `devops roadmap step retitle` marks the title as a fault (`retitle.fault`), and `intake` writes the corrected or shortened title. The step makes no model call and posts no comment (`src/devops_cli/roadmap/steps/retitle.py`).
+- Not in this change: the messages `retitle_comment_*` and `retitle_source_*` and the requirement "The retitle comment omits the After line" describe comments that no code posts now. #9251 names them.
 - The value of `CONST_ROADMAP_RETITLE_COMMENT_MARKER` stays `<!-- devops roadmap retitle -->`. Comments that older releases posted hold it, and a changed value would no longer find them.
 
 ## Capabilities

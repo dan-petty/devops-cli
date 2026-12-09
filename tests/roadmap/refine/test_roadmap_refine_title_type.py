@@ -53,8 +53,8 @@ def _seed(store: InMemoryRoadmapStore, title: str) -> int:
             SECURITY,
             NextStep.NONE,
             "The title type `security` is not a type of the project, so the branch has no type. "
-            "`devops roadmap step retitle` writes `fix(security): verify node host keys`, or names "
-            "that title in a comment when a person set the title.",
+            "`devops roadmap step retitle` marks the title as a fault, and `intake` writes "
+            "`fix(security): verify node host keys`.",
         ),
         (
             NO_CORRECTION,
