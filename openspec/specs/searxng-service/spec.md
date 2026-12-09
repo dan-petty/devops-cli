@@ -35,16 +35,16 @@ The settings SHALL set `server.limiter`, `server.public_instance` and `server.im
 - **WHEN** a person runs `uv run devops k8s searxng-check`
 - **THEN** the service answers each of the six search rows, all sent with `format=json`, with no HTTP 403 and no HTTP 429, and the command exits 0
 
-### Requirement: Only the roadmap Service and stage Jobs call the pod
-NetworkPolicy `searxng-perimeter-ingress` SHALL admit TCP 8080 ingress only from the roadmap-service pods (`app.kubernetes.io/name: roadmap-service`), the stage Job pods (`app.kubernetes.io/component: roadmap-stage`), and namespace `monitoring`. No Ingress, Traefik route, or tunnel entry SHALL name the service. Only `searxng-clients` and `searxng-stage-clients` in namespace `devops` SHALL allow egress to port 8080.
+### Requirement: Only the roadmap Service calls the pod
+In namespace `devops`, only the pods of the roadmap Service SHALL get egress to SearXNG on TCP 8080, through NetworkPolicy `searxng-clients`. The environment SHALL admit namespaces `devops` and `llm` as a whole, so that policy is the only control there. The ingress side SHALL admit only the pods of namespace `research` that carry the label `searxng-client: "true"` and namespace `monitoring`. No Ingress, Traefik route or tunnel entry SHALL name the service.
 
 #### Scenario: Another pod may call the service
-- **WHEN** a person runs `uv run devops k8s searxng-check` and `kubectl get ingress --all-namespaces`
-- **THEN** the connect of the throwaway pod that is no client of the service to port 8080 is `blocked`, no Ingress has the Service `searxng` as a backend, and `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` passes only when the roadmap-service pods (via `searxng-clients`) and the stage Job pods (via `searxng-stage-clients`) reach the service on port 8080 and the runner Job pod does not
+- **WHEN** a person runs `uv run devops k8s searxng-check`, `kubectl get ingress --all-namespaces` and `kubectl -n devops get networkpolicy -o yaml`
+- **THEN** the connect of the throwaway pod that is no client of the service to port 8080 is `blocked`, no Ingress has the Service `searxng` as a backend, only `searxng-clients` names port 8080 in the egress rules of namespace `devops`, and the pod of a stage Job and the pod of a runner Job reach no SearXNG port
 
 #### Scenario: The monitoring namespace reaches the scrape port
-- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` runs on the branch that changes `k8s/devops/searxng/networkpolicy.yaml`
-- **THEN** the check exits 0, the policy admits namespace `monitoring` on TCP 8080, and the runner Job pod still reaches no SearXNG port
+- **WHEN** a person runs `kubectl -n research get networkpolicy searxng-perimeter-ingress searxng-monitoring-ingress -o yaml`
+- **THEN** `searxng-perimeter-ingress` admits only the pods of namespace `research` that carry the label `searxng-client: "true"`, `searxng-monitoring-ingress` admits namespace `monitoring` on TCP 8080, and neither admits the label `app.kubernetes.io/component: roadmap-stage`
 
 ### Requirement: The pod reaches DNS and public HTTPS only
 NetworkPolicy `searxng-perimeter-egress` SHALL allow egress to CoreDNS and to `0.0.0.0/0` on TCP 443, less the private, shared, link-local, cloud metadata and special-purpose ranges that `devops-default-perimeter-egress` removes. `devops-default-perimeter-ingress` and `devops-default-perimeter-egress` SHALL NOT select the pod.

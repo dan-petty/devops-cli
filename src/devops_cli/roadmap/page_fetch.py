@@ -47,7 +47,6 @@ from devops_cli.telemetry.instruments import ROADMAP_PAGE_FETCHES_TOTAL, emit
 
 TOOLSET_REFINE: Final[str] = "refine"
 TOOLSET_ALTERNATIVES: Final[str] = "alternatives"
-TOOLSET_STAGE: Final[str] = "stage"
 
 
 def page_fetch_configured() -> bool:
@@ -160,7 +159,6 @@ class PageFetch:
 __all__ = [
     "TOOLSET_ALTERNATIVES",
     "TOOLSET_REFINE",
-    "TOOLSET_STAGE",
     "PageFetch",
     "named_urls",
     "page_fetch_configured",

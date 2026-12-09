@@ -42,13 +42,6 @@ The policy `roadmap-service-job-deletes` SHALL admit the `DELETE` of a Job by th
 - **WHEN** `delete_job` names a Job that the API does not hold.
 - **THEN** it returns with no error.
 
-### Requirement: The pod of a stage Job reaches SearXNG
-The NetworkPolicies SHALL let a pod with the labels `app.kubernetes.io/name: devops-cli-job` and `app.kubernetes.io/component: roadmap-stage` send to SearXNG on TCP 8080, and SearXNG SHALL admit it. A runner Job pod SHALL NOT reach SearXNG.
-
-#### Scenario: The pods that reach SearXNG
-- **WHEN** the gate check judges the Service pod, the pod of a stage Job and the pod of a runner Job.
-- **THEN** the first two reach SearXNG on TCP 8080, and the third does not.
-
 ### Requirement: The stage Job has a name and labels of its item
 `stage_job_name` SHALL give the unit name of the row `stage` for the repository, the item and the plan key, with at most 63 characters, and the same inputs SHALL give the same name. The Job and its pod SHALL carry the component, owner, repository and item labels of ADR 0022.
 

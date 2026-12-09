@@ -11,9 +11,9 @@
 # repository, and the admission policy requires that value on each container of a Job of the
 # Service. The pod has no MCP token: the stage job has no MCP client, and the server accepts one
 # token for every role, so the change that adds the client adds the key here and in the policy.
-# Its egress is that of `devops-default-perimeter-egress`, and
-# `searxng-stage-clients` (networkpolicy-research.yaml) adds SearXNG in namespace research for
-# the web search of the stage agent.
+# Its egress is that of `devops-default-perimeter-egress`, and no phase of the stage Job calls
+# SearXNG, so the pod reaches no SearXNG port and no egress policy of namespace devops selects
+# the component roadmap-stage.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
