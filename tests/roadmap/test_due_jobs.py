@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from hypothesis import given
@@ -19,6 +20,7 @@ from devops_cli.github.check_verdict import CheckBucket, PRCheckItem
 from devops_cli.github.client import PullStatus
 from devops_cli.roadmap.body_hash import hash_text, text_of_a_person
 from devops_cli.roadmap.due import DueSubject, Job, due_jobs
+from devops_cli.roadmap.phase import Phase, phase
 from devops_cli.roadmap.steps.watch import WatchState
 from devops_cli.roadmap.stores.store import (
     AlternativesRecordKey,
@@ -27,6 +29,7 @@ from devops_cli.roadmap.stores.store import (
     Item,
     OwnerQuestionRecordKey,
     RefineRecordKey,
+    ResolveRecordKey,
     RetitleRecordKey,
     StageRecordKey,
 )
@@ -331,3 +334,94 @@ def test_workflow_pipeline_table_covers_every_jobs_doc_row() -> None:
         "fix-conflict",
     ):
         assert required_row in workflow_doc
+
+
+def _answered(
+    *,
+    status: str = "Ready",
+    answers_hash: str | None = "new",
+    seen_hash: str = "old",
+    next_step: str = "ready",
+    state: GitHubState = GitHubState.OPEN,
+    verdict: str | None = "none",
+) -> Item:
+    """An item that refine read in a round and whose answers comment came after (#8528): the body
+    and the alternatives check are current, and the section is written, so no other cause makes
+    refine due. With a verdict of the alternatives check or the step `ready` the phase and the old
+    rule decide, so the judged cases give no verdict."""
+    outside = hash_text(text_of_a_person(_BASE_BODY))
+    record: dict[Any, str] = {
+        AlternativesRecordKey.BODY_HASH: outside,
+        RefineRecordKey.SECTION_HASH: "section",
+        **({AlternativesRecordKey.VERDICT: verdict} if verdict else {}),
+        **({RefineRecordKey.NEXT_STEP: next_step} if next_step else {}),
+        RefineRecordKey.BODY_HASH: outside,
+        RefineRecordKey.RESOLVE_ANSWERS_HASH: seen_hash,
+        **({ResolveRecordKey.ANSWERS_HASH: answers_hash} if answers_hash else {}),
+    }
+    return _item(status=status, state=state, job_record=record)
+
+
+@pytest.mark.parametrize(
+    ("status", "next_step", "expected"),
+    [
+        ("Ready", "ready", Phase.READY),
+        ("New", "", Phase.JUDGED),
+        ("New", "retry", Phase.JUDGED),
+    ],
+    ids=["ready", "judged", "judged-after-a-retry"],
+)
+def test_a_changed_resolve_answer_makes_refine_due(
+    status: str, next_step: str, expected: Phase
+) -> None:
+    """The selection of refine takes an item again when the answers differ from the hash of its
+    last round, so `due_jobs` and `devops roadmap explain` name refine too (#8528). The phase of
+    each item is part of the case, so the rule is proved in the phase that its name claims."""
+    item = _answered(status=status, next_step=next_step, verdict=None)
+
+    assert (phase(item), Job.REFINE in due_jobs(item)) == (expected, True)
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        _answered(answers_hash="old"),
+        _answered(answers_hash=None),
+        _answered(state=GitHubState.CLOSED),
+        _answered(status="New", next_step="", answers_hash="old", verdict=None),
+        _answered(status="Blocked", next_step="blocked", verdict=None),
+    ],
+    ids=["equal-hashes", "no-answer", "closed", "judged-equal-hashes", "held-status"],
+)
+def test_no_new_resolve_answer_leaves_refine_not_due(item: Item) -> None:
+    """An answers comment whose answers did not change, no answer, a closed item and an item of a
+    status that the selection of refine holds give no refine."""
+    assert Job.REFINE not in due_jobs(item)
+
+
+def test_a_person_cause_still_holds_an_item_whose_resolve_answer_changed() -> None:
+    """A skip condition outranks the new rule: an item that waits on a person gets no job."""
+    assert due_jobs(_answered(status="New", next_step="person")) == frozenset()
+
+
+def test_the_due_check_of_a_changed_answer_writes_no_due_mark() -> None:
+    """`due_jobs` is pure: the job record is the same after the call (#8528)."""
+    item = _answered()
+    before = dict(item.job_record)
+
+    due_jobs(item)
+
+    assert dict(item.job_record) == before
+
+
+def test_the_due_check_of_a_changed_answer_sends_no_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`due_jobs` decides from the job record alone, so a socket that raises is never opened."""
+
+    def refuse(*_: object, **__: object) -> None:
+        raise RuntimeError("a due check sent a request")
+
+    monkeypatch.setattr("socket.socket", refuse)
+
+    assert Job.REFINE in due_jobs(_answered())

@@ -3,7 +3,7 @@
 Derives `due_jobs(subject) -> frozenset[Job]` strictly from:
 - Issue labels (`owner/*`, `status/*`, `needs-split`, priority/type labels)
 - Structured body hashes outside the refine and alternatives marker blocks (`body_hash.py`)
-- Job record keys (`stores/store.py`), pipeline phase (`phase.py`), and person causes
+- Job record keys (`stores/store.py`), the hash of the resolver answers, pipeline phase (`phase.py`), and person causes
 - Pull request facts and watch states (`watch.due_steps`)
 - Running cluster units (`running_units`)
 
@@ -18,11 +18,16 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, Final
 
-from devops_cli.config.constants import CONST_ROADMAP_OWNER_SERVICE
+from devops_cli.config.constants import (
+    CONST_ROADMAP_OWNER_SERVICE,
+    CONST_ROADMAP_STATUS_NEW,
+    CONST_ROADMAP_STATUS_READY,
+)
 from devops_cli.github.client import PullStatus
 from devops_cli.roadmap.body_hash import hash_text, text_of_a_person
 from devops_cli.roadmap.claim import claim_labels
 from devops_cli.roadmap.phase import Phase, has_person_cause, phase
+from devops_cli.roadmap.refine.refine_resolve import resolve_answers_changed
 from devops_cli.roadmap.retitle import _is_skipped as _retitle_skipped
 from devops_cli.roadmap.retitle import _needs_retitle
 from devops_cli.roadmap.steps.premise import is_premise_due
@@ -36,6 +41,14 @@ from devops_cli.roadmap.stores.store import (
 )
 
 _NEEDS_SPLIT_LABEL: Final[str] = "needs-split"
+# The phases and the statuses in which the selection of refine takes an item again on a changed
+# resolve answer (#8528). The selection holds each other status (`refine_held_status`).
+_REFINE_PHASES: Final[frozenset[Phase]] = frozenset(
+    {Phase.NEW, Phase.JUDGED, Phase.RESEARCHED, Phase.READY}
+)
+_REFINE_STATUSES: Final[frozenset[str]] = frozenset(
+    {CONST_ROADMAP_STATUS_NEW, CONST_ROADMAP_STATUS_READY}
+)
 
 
 class Job(StrEnum):
@@ -218,6 +231,12 @@ def due_jobs(subject: DueSubject | Item) -> frozenset[Job]:
         due.update(_ready_jobs(item, outside))
     elif current_phase is Phase.PLANNED and not watch:
         due.add(Job.IMPLEMENT)
+    if (
+        current_phase in _REFINE_PHASES
+        and item.status in _REFINE_STATUSES
+        and resolve_answers_changed(item)
+    ):
+        due.add(Job.REFINE)
 
     return frozenset(due)
 
