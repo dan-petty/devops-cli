@@ -187,7 +187,7 @@ Each command SHALL expose `--dry-run`, make zero external requests during a dry 
 For Argo CD HTTP operations, the plan SHALL list the token request before the target action request.
 When `--format json` or `--json` is supplied, the command SHALL return its real result type marked as a dry run.
 
-#### Scenario: Dry run on argo cd apps list
+#### Scenario: Dry run on argo cd applications list
 - **WHEN** user executes `devops argo cd applications list --dry-run`
 - **THEN** no network request is sent to Argo CD and the planned token request and applications request are printed
 
@@ -511,10 +511,10 @@ The `dashboard` command SHALL carry the `request-plan` dry-run class. Under dry 
 
 ### Requirement: grafana-request-plans
 Seven commands in `grafana` SHALL carry the `request-plan` dry-run class:
-`grafana alerts`, `grafana dashboards export`, `grafana dashboards import`, `grafana dashboards list`, `grafana dashboards sync`, `grafana datasources`, and `grafana search`.
+`grafana alert-rules list`, `grafana dashboards export`, `grafana dashboards import`, `grafana dashboards list`, `grafana dashboards sync`, `grafana datasources list`, and `grafana search`.
 Under dry run, each command makes zero HTTP or network requests and outputs its planned requests.
 
-#### Scenario: Dry run on grafana alerts
+#### Scenario: Dry run on grafana alert-rules list
 - **WHEN** user executes `devops grafana alert-rules list --dry-run`
 - **THEN** no external request is made and the planned alert rules query is printed
 
@@ -522,7 +522,7 @@ Under dry run, each command makes zero HTTP or network requests and outputs its 
 - **WHEN** user executes `devops grafana dashboards list --dry-run`
 - **THEN** no external request is made and the planned dashboard search request is printed
 
-#### Scenario: Dry run on grafana datasources
+#### Scenario: Dry run on grafana datasources list
 - **WHEN** user executes `devops grafana datasources list --dry-run`
 - **THEN** no external request is made and the planned datasources query is printed
 
@@ -535,18 +535,18 @@ The `grafana dashboards lint` command SHALL carry the `no-external-request` dry-
 
 ### Requirement: prometheus-request-plans
 Five commands in `prometheus` SHALL carry the `request-plan` dry-run class:
-`prometheus analyze`, `prometheus query`, `prometheus query-range`, `prometheus rules`, and `prometheus targets`.
+`prometheus analyze`, `prometheus query`, `prometheus query-range`, `prometheus rules list`, and `prometheus targets list`.
 Under dry run, each command makes zero HTTP or network requests and outputs its planned requests.
 
 #### Scenario: Dry run on prometheus query
 - **WHEN** user executes `devops prometheus query "up" --dry-run`
 - **THEN** no external request is made and the planned PromQL query request is printed
 
-#### Scenario: Dry run on prometheus rules
+#### Scenario: Dry run on prometheus rules list
 - **WHEN** user executes `devops prometheus rules list --dry-run`
 - **THEN** no external request is made and the planned rules request is printed
 
-#### Scenario: Dry run on prometheus targets
+#### Scenario: Dry run on prometheus targets list
 - **WHEN** user executes `devops prometheus targets list --dry-run`
 - **THEN** no external request is made and the planned targets request is printed
 

@@ -278,3 +278,42 @@ def test_the_repository_documents_include_the_scenario_lines_of_its_specs() -> N
     paths = {ref.path for ref in collect_documented_argv_references(REPO_ROOT)}
 
     assert any(path.startswith("openspec/specs/") for path in paths)
+
+
+SPEC_STEPS = """\
+#### Scenario: Each step word and each bullet
+- **GIVEN** `devops gone-given` is set
+* **WHEN** `devops gone-when` runs
+- **THEN** `devops gone-then` exits 0
+- **AND** `devops gone-and` exits 0
+- **AND** `devops gone-under` _(example)_ exits 2
+- **AND** `devops gone-star` *(example)* and `devops gone-second` exit 2
+"""
+
+
+def test_each_step_word_and_bullet_is_read_and_a_mark_skips_only_its_own_span() -> None:
+    """A mark of either form after a span skips that span and no other span of the line, and the
+    step words `GIVEN`, `WHEN`, `THEN` and `AND` and both bullet forms count (#9189)."""
+    references = collect_spec_scenario_references(SPEC_STEPS, "openspec/specs/sample/spec.md")
+
+    assert [(ref.line, ref.tokens) for ref in references] == [
+        (2, ("gone-given",)),
+        (3, ("gone-when",)),
+        (4, ("gone-then",)),
+        (5, ("gone-and",)),
+        (7, ("gone-second",)),
+    ]
+
+
+def test_a_nested_spec_of_a_repository_is_read(tmp_path: Path) -> None:
+    """The glob reads `openspec/specs/<area>/<name>/spec.md` as well as `openspec/specs/<name>/spec.md`."""
+    from devops_cli.docs.markdown_argv_collector import collect_documented_argv_references
+
+    for name in ("top", "area/nested"):
+        spec = tmp_path / "openspec" / "specs" / name / "spec.md"
+        spec.parent.mkdir(parents=True)
+        spec.write_text("- **WHEN** `devops gone` runs\n", encoding="utf-8")
+
+    paths = {ref.path for ref in collect_documented_argv_references(tmp_path)}
+
+    assert paths == {"openspec/specs/top/spec.md", "openspec/specs/area/nested/spec.md"}

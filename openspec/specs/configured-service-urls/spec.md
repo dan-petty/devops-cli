@@ -107,7 +107,7 @@ A `devops grafana`, `devops prometheus` or `devops argo cd applications sync` co
 A `devops argo cd applications` command that mints an Argo CD token before its request SHALL print a failed mint with its cause, without a traceback, and SHALL exit with status 1, the status of a failed credential step. A refused address is such a cause.
 
 #### Scenario: A private Argo CD address in the token mint
-- **WHEN** `ai.allow_private_network` is false, the host of `argocd.url` answers `192.0.2.10`, the Argo CD admin password is set, no Argo CD token is stored, and `devops argo cd applications list`, `sync` or `status` runs
+- **WHEN** `ai.allow_private_network` is false, the host of `argocd.url` answers `192.0.2.10`, the Argo CD admin password is set, no Argo CD token is stored, and `devops argo cd applications list`, `sync` or `get` runs
 - **THEN** the command exits with status 1 and prints the failed token mint with the refusal, with no dial
 
 ### Requirement: The Grafana, Prometheus and Argo CD clients dial the address that they checked
@@ -125,7 +125,7 @@ The `devops grafana`, `devops prometheus` and `devops argo cd applications` comm
 - **THEN** the command exits with status 1, the error names `prometheus.url`, and no lookup or dial occurs
 
 #### Scenario: A k8s address in argocd.url with the admin password
-- **WHEN** `argocd.url` is `k8s://argocd/argocd-server:80`, the Argo CD admin password is set, no Argo CD token is stored, and `devops argo cd applications list`, `sync` or `status` runs
+- **WHEN** `argocd.url` is `k8s://argocd/argocd-server:80`, the Argo CD admin password is set, no Argo CD token is stored, and `devops argo cd applications list`, `sync` or `get` runs
 - **THEN** the command exits with status 1, the error names `argocd.url`, and no lookup or dial occurs
 
 ### Requirement: Connect-time checking replaces pre-flight resolution

@@ -54,7 +54,7 @@ The system SHALL check whether a cluster is managed by Argo CD by reading the `c
 - **THEN** teardown is refused and the specific error reason is displayed
 
 ### Requirement: A refused Argo CD token is replaced one time
-When Argo CD answers an API request of `devops argo cd applications list`, `devops argo cd applications sync` or `devops argo cd applications status` with HTTP 401, and the keyring holds `argocd.password`, the command SHALL open an admin session with `POST /api/v1/session`, store the new token in the keyring as `argocd_token`, and send the request again one time with the new token.
+When Argo CD answers an API request of `devops argo cd applications list`, `devops argo cd applications sync` or `devops argo cd applications get` with HTTP 401, and the keyring holds `argocd.password`, the command SHALL open an admin session with `POST /api/v1/session`, store the new token in the keyring as `argocd_token`, and send the request again one time with the new token.
 
 #### Scenario: Sync with a refused token and a stored password
 - **WHEN** the keyring holds `argocd_token` and `argocd_password`, Argo CD answers the sync request that carries the stored token with HTTP 401, and answers the session request with a new token and the sync request that carries the new token with HTTP 200
@@ -65,7 +65,7 @@ When Argo CD answers an API request of `devops argo cd applications list`, `devo
 - **THEN** the command replaces the token as above and shows the application in its panel or table
 
 ### Requirement: A refusal with no stored password ends the command with one message
-When Argo CD answers an API request of `devops argo cd applications` with HTTP 401 and the keyring holds no `argocd.password`, `sync` SHALL print one error line that holds `401`, `argocd.token` and `devops k8s sync-secrets`, exit with status 1, print no traceback and send no session request. `status` SHALL show the same text as the error of its panel and exit with status 1. `list` SHALL show it as the error row of its table.
+When Argo CD answers an API request of `devops argo cd applications` with HTTP 401 and the keyring holds no `argocd.password`, `sync` SHALL print one error line that holds `401`, `argocd.token` and `devops k8s sync-secrets`, exit with status 1, print no traceback and send no session request. `get` SHALL show the same text as the error of its panel and exit with status 1. `list` SHALL show it as the error row of its table.
 
 #### Scenario: Sync with a refusal and no stored password
 - **WHEN** Argo CD answers the sync request with HTTP 401 and the keyring holds no `argocd_password`
@@ -76,7 +76,7 @@ When Argo CD answers an API request of `devops argo cd applications` with HTTP 4
 - **THEN** the command exits with status 1 and the panel shows an error that holds `401` and `argocd.token`
 
 ### Requirement: A refusal of the new token ends the command with one message
-When the request that carries the new token gets HTTP 401, or Argo CD refuses the admin session, `devops argo cd applications sync` SHALL print one error line, exit with status 1 and print no traceback. The line SHALL hold `401` in the first case, and the cause of the session error in the second. `status` and `list` SHALL show the same text as the error of their panel and table.
+When the request that carries the new token gets HTTP 401, or Argo CD refuses the admin session, `devops argo cd applications sync` SHALL print one error line, exit with status 1 and print no traceback. The line SHALL hold `401` in the first case, and the cause of the session error in the second. `get` and `list` SHALL show the same text as the error of their panel and table.
 
 #### Scenario: The new token is also refused
 - **WHEN** Argo CD answers HTTP 401 to the sync request that carries the stored token and to the one that carries the new token
