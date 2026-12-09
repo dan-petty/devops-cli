@@ -17,7 +17,7 @@ The `devops_cli.security` package SHALL not provide the `suppression` module.
 The `devops scan` commands SHALL reject the `--suppress` option.
 
 #### Scenario: Suppress option is unknown
-- **WHEN** A test invokes `devops scan report --suppress policy.yaml` through the CLI runner
+- **WHEN** A test invokes `devops scan report --suppress policy.yaml` *(example)* through the CLI runner
 - **THEN** The CLI exits non-zero and reports that `--suppress` is not a valid option
 
 ### Requirement: Dependency remediator module removed
@@ -31,7 +31,7 @@ The `devops_cli.security` package SHALL not provide the `dependency_remediator` 
 The `devops scan` group SHALL not provide the `fix` command.
 
 #### Scenario: Scan fix command is absent
-- **WHEN** A test invokes `devops scan fix` through the CLI runner
+- **WHEN** A test invokes `devops scan fix` *(example)* through the CLI runner
 - **THEN** The CLI exits non-zero and reports that the command does not exist
 
 ### Requirement: Scan report keeps findings without a policy
@@ -46,7 +46,7 @@ The user documentation and the CLI reference SHALL not name `devops scan fix` or
 
 #### Scenario: Documentation scan finds no removed feature
 - **WHEN** Generated CLI and MCP reference docs are built and checked outside `docs/adr/`
-- **THEN** Neither `devops scan fix` nor `--suppress` appears
+- **THEN** Neither `devops scan fix` *(example)* nor `--suppress` appears
 
 ### Requirement: Warning row lists an entry that ends in 3 days
 `devops scan report` SHALL list each ignore entry that ends within 3 days or has ended, with its finding ID, end date and tracking issue.

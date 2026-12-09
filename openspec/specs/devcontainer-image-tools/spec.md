@@ -21,7 +21,7 @@ The devcontainer image SHALL have the command of each tool of the devtools image
 - **THEN** no request has the method `npm` or a `GET` of a tool download
 
 #### Scenario: The skip option is gone
-- **WHEN** a test runs `devops devcontainer post-create --skip-tools`
+- **WHEN** a test runs `devops devcontainer post-create --skip-tools` *(example)*
 - **THEN** the command exits with code 2
 
 ### Requirement: The user vscode can open an ICMP echo socket
@@ -87,7 +87,7 @@ The `devcontainer.json` that `devops devcontainer init` writes SHALL have no `fe
 - **THEN** the written `devcontainer.json` has the image `python:3.14` and no `features` key
 
 #### Scenario: The published image gets no Feature
-- **WHEN** a test runs `devops devcontainer init --published` in an empty directory
+- **WHEN** a test runs `devops devcontainer init` in an empty directory
 - **THEN** the written `devcontainer.json` has the published image and no `features` key
 
 #### Scenario: --minikube adds only the forwarded ports

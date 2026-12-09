@@ -457,7 +457,7 @@ The smoke test of the runner image SHALL run `python -m devops_cli.roadmap.runne
 The agent run SHALL forward each valid usage-error ledger record from its scratch `home` to the job telemetry (`cli_usage_error` log record and `devops_cli_usage_error_total` counter) with the caller `agent` and the agent tool `devops_implement`. It SHALL drain the ledger once when the run ends, also when the run fails, reading only complete newline-terminated lines from a byte offset.
 
 #### Scenario: Wrong devops form in the shell of the agent
-- **WHEN** the shell of the agent records a `devops docs constructz` usage error in the ledger under the scratch `home`, and the run ends
+- **WHEN** the shell of the agent records a `devops docs constructz` *(example)* usage error in the ledger under the scratch `home`, and the run ends
 - **THEN** the job telemetry receives one `cli_usage_error` log record with `usage.caller="agent"`, `usage.agent_tool="devops_implement"`, and `usage.kind="unknown_command"`, and one `devops_cli_usage_error_total` increment
 
 #### Scenario: A partial line

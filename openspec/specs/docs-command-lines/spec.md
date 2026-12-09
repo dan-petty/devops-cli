@@ -9,7 +9,7 @@ How `devops docs check` resolves each `devops` command line of the hand-written 
 The command resolver SHALL report the defect `missing_required` with the first long name of the option when a `devops` command line gives a token after the command path and gives no value to a required option of that command.
 
 #### Scenario: The summary option is missing
-- **WHEN** a test resolves `devops pr describe 1`
+- **WHEN** a test resolves `devops pr describe 1` *(example)*
 - **THEN** the finding has the defect `missing_required`, the command path `devops pr describe` and the token `--summary`
 
 ### Requirement: A command line that omits a required argument is refused
@@ -20,7 +20,7 @@ The command resolver SHALL report the defect `missing_required` with the name of
 - **THEN** the finding has the defect `missing_required`, the command path `devops pr describe` and the token `issue`
 
 #### Scenario: The targets argument is missing
-- **WHEN** a test resolves `devops review benchmark --no-static-scan`
+- **WHEN** a test resolves `devops review benchmark --no-static-scan` *(example)*
 - **THEN** the finding has the defect `missing_required`, the command path `devops review benchmark` and the token `targets`
 
 ### Requirement: A bare command mention is not refused
@@ -34,7 +34,7 @@ The command resolver MUST NOT report a defect for a command mention that gives n
 The command resolver SHALL count a placeholder, such as `<issue>`, as one word that fills the argument at its position. A placeholder MUST NOT give a value to a required option.
 
 #### Scenario: A placeholder for the issue argument
-- **WHEN** a test resolves `devops pr describe <issue>`
+- **WHEN** a test resolves `devops pr describe <issue>` *(example)*
 - **THEN** the finding has the defect `missing_required` and the token `--summary`, and no finding names `issue`
 
 ### Requirement: A required parameter is given as Click parses it
@@ -60,5 +60,16 @@ The command resolver SHALL find a missing required parameter with the option par
 - **THEN** the check fails and names `k8s/README.md`
 
 #### Scenario: Real extra argument without angle brackets is rejected
-- **WHEN** `devops docs check` checks a `README.md` containing `devops infra apply dan-petty/homelab ansible/playbooks/14_gvisor.yaml extra-arg`
+- **WHEN** `devops docs check` checks a `README.md` containing `devops infra apply dan-petty/homelab ansible/playbooks/14_gvisor.yaml extra-arg` *(example)*
 - **THEN** the check fails and names `extra-arg`
+
+### Requirement: A command of a scenario step line must run
+The docs check SHALL resolve each `devops` command that a step line (`GIVEN`, `WHEN`, `THEN` or `AND`) of a scenario in `openspec/specs/**/spec.md` names, against the command tree. A requirement line is no step line. A code span that the mark `*(example)*` follows, written after its closing backtick, is a wrong input or a quoted fragment on purpose, and SHALL need no resolution.
+
+#### Scenario: A removed command in a step line
+- **WHEN** a spec holds a step line that runs the removed command `uv run devops ci --check --only docs` *(example)*
+- **THEN** the docs check reports the line and names the command `devops ci` *(example)*
+
+#### Scenario: A marked command and a requirement line
+- **WHEN** the same command is followed by the mark `*(example)*`, or stands in a requirement line outside a step
+- **THEN** the docs check reports nothing for it

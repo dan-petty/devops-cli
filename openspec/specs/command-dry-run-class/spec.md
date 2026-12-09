@@ -187,8 +187,8 @@ Each command SHALL expose `--dry-run`, make zero external requests during a dry 
 For Argo CD HTTP operations, the plan SHALL list the token request before the target action request.
 When `--format json` or `--json` is supplied, the command SHALL return its real result type marked as a dry run.
 
-#### Scenario: Dry run on argo cd apps list
-- **WHEN** user executes `devops argo cd apps list --dry-run`
+#### Scenario: Dry run on argo cd applications list
+- **WHEN** user executes `devops argo cd applications list --dry-run`
 - **THEN** no network request is sent to Argo CD and the planned token request and applications request are printed
 
 #### Scenario: Dry run on argo rollouts abort
@@ -405,8 +405,8 @@ Under dry run, each command SHALL make zero external requests, execute zero subp
 - **THEN** the command prints planned scanner suite requests and starts no process
 
 #### Scenario: Dry run on scan fix
-- **WHEN** user executes `devops scan fix --dry-run`
-- **THEN** the CLI exits non-zero as an unknown subcommand because `devops scan fix` was removed (#7505)
+- **WHEN** user executes `devops scan fix --dry-run` *(example)*
+- **THEN** the CLI exits non-zero as an unknown subcommand because `devops scan fix` *(example)* was removed (#7505)
 
 ### Requirement: scan-no-external-request
 Seven local scan commands SHALL carry the `no-external-request` dry-run class: `scan aibom`, `scan complexity`, `scan injection`, `scan sarif`, `scan sbom`, `scan secrets`, and `scan workflows`.
@@ -450,15 +450,15 @@ Under dry run, each command SHALL make zero external requests, execute zero daem
 - **THEN** the command prints the image lookup, the conditional image pull, the container creation and start requests, in that order, and makes zero engine calls
 
 #### Scenario: Dry run on sandbox exec
-- **WHEN** user executes `devops sandbox exec ls --dry-run`
+- **WHEN** user executes `devops sandbox exec my-sandbox ls --dry-run`
 - **THEN** the command prints planned exec requests and makes zero engine calls
 
 #### Scenario: Dry run on sandbox probe
-- **WHEN** user executes `devops sandbox probe --dry-run`
+- **WHEN** user executes `devops sandbox probe my-sandbox --dry-run`
 - **THEN** the command prints planned HTTP health probe requests and makes zero network calls
 
 #### Scenario: Dry run on sandbox metrics
-- **WHEN** user executes `devops sandbox metrics --dry-run`
+- **WHEN** user executes `devops sandbox metrics my-sandbox --dry-run`
 - **THEN** the command prints planned Prometheus metrics endpoint requests and makes zero network calls
 
 ### Requirement: valkey-request-plans
@@ -511,19 +511,19 @@ The `dashboard` command SHALL carry the `request-plan` dry-run class. Under dry 
 
 ### Requirement: grafana-request-plans
 Seven commands in `grafana` SHALL carry the `request-plan` dry-run class:
-`grafana alerts`, `grafana dashboards export`, `grafana dashboards import`, `grafana dashboards list`, `grafana dashboards sync`, `grafana datasources`, and `grafana search`.
+`grafana alert-rules list`, `grafana dashboards export`, `grafana dashboards import`, `grafana dashboards list`, `grafana dashboards sync`, `grafana datasources list`, and `grafana search`.
 Under dry run, each command makes zero HTTP or network requests and outputs its planned requests.
 
-#### Scenario: Dry run on grafana alerts
-- **WHEN** user executes `devops grafana alerts --dry-run`
+#### Scenario: Dry run on grafana alert-rules list
+- **WHEN** user executes `devops grafana alert-rules list --dry-run`
 - **THEN** no external request is made and the planned alert rules query is printed
 
 #### Scenario: Dry run on grafana dashboards list
 - **WHEN** user executes `devops grafana dashboards list --dry-run`
 - **THEN** no external request is made and the planned dashboard search request is printed
 
-#### Scenario: Dry run on grafana datasources
-- **WHEN** user executes `devops grafana datasources --dry-run`
+#### Scenario: Dry run on grafana datasources list
+- **WHEN** user executes `devops grafana datasources list --dry-run`
 - **THEN** no external request is made and the planned datasources query is printed
 
 ### Requirement: grafana-no-external-request
@@ -535,19 +535,19 @@ The `grafana dashboards lint` command SHALL carry the `no-external-request` dry-
 
 ### Requirement: prometheus-request-plans
 Five commands in `prometheus` SHALL carry the `request-plan` dry-run class:
-`prometheus analyze`, `prometheus query`, `prometheus query-range`, `prometheus rules`, and `prometheus targets`.
+`prometheus analyze`, `prometheus query`, `prometheus query-range`, `prometheus rules list`, and `prometheus targets list`.
 Under dry run, each command makes zero HTTP or network requests and outputs its planned requests.
 
 #### Scenario: Dry run on prometheus query
 - **WHEN** user executes `devops prometheus query "up" --dry-run`
 - **THEN** no external request is made and the planned PromQL query request is printed
 
-#### Scenario: Dry run on prometheus rules
-- **WHEN** user executes `devops prometheus rules --dry-run`
+#### Scenario: Dry run on prometheus rules list
+- **WHEN** user executes `devops prometheus rules list --dry-run`
 - **THEN** no external request is made and the planned rules request is printed
 
-#### Scenario: Dry run on prometheus targets
-- **WHEN** user executes `devops prometheus targets --dry-run`
+#### Scenario: Dry run on prometheus targets list
+- **WHEN** user executes `devops prometheus targets list --dry-run`
 - **THEN** no external request is made and the planned targets request is printed
 
 ### Requirement: telemetry-request-plans
@@ -700,7 +700,7 @@ The five commands `branches clean`, `branches jira`, `branches list`, `repos lis
 - **THEN** the command lists the cloned repositories and prints no JSON preview
 
 #### Scenario: repos list has no dry-run option
-- **WHEN** user executes `devops repos list --dry-run`
+- **WHEN** user executes `devops repos list --dry-run` *(example)*
 - **THEN** the command exits with status 2 and reports `No such option: --dry-run`
 
 #### Scenario: Dry run on repos worktrees status
@@ -746,7 +746,7 @@ The commands `ssh audit`, `ssh generate`, `ssh list` and `ssh status` SHALL carr
 - **THEN** the command prints the table of the key, starts no process and sends no request
 
 #### Scenario: ssh status has no dry-run option
-- **WHEN** user executes `devops ssh status --dry-run`
+- **WHEN** user executes `devops ssh status --dry-run` *(example)*
 - **THEN** the command exits with status 2 and reports `No such option: --dry-run`
 
 #### Scenario: Dry run on ssh generate
@@ -825,7 +825,7 @@ The commands `test load`, `test run` and `test sandbox` SHALL carry the `request
 - **THEN** no Docker client is built and the plan prints `DOCKER POST /containers/create` followed by the start, wait, logs and remove requests
 
 #### Scenario: Dry run on test sandbox with a forbidden workspace
-- **WHEN** a user runs `devops test sandbox --dry-run --workspace /` with the Docker client patched to fail
+- **WHEN** a user runs `devops test sandbox --dry-run --workspace / echo hi` with the Docker client patched to fail
 - **THEN** the command refuses the workspace, exits with the error status, and prints no plan
 
 ### Requirement: test-profile-memory-local-preview
@@ -898,9 +898,9 @@ The eight external-request commands in `gh project`, `gh views`, and `gh pages` 
 - **WHEN** user executes `devops gh pages status --dry-run`
 - **THEN** no external request is made and the planned status request is printed
 
-#### Scenario: Dry run on gh project sync
-- **WHEN** user executes `devops gh project sync --dry-run`
-- **THEN** no external request is made and the planned board, field, and view requests are printed
+#### Scenario: Dry run on gh project audit
+- **WHEN** user executes `devops gh project audit --dry-run`
+- **THEN** no external request is made and the planned project and view query is printed
 
 ### Requirement: cloudflare-api-route-request-plans
 Nine commands in `cloudflare` SHALL carry the `request-plan` dry-run class:

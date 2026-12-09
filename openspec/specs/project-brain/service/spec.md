@@ -56,5 +56,5 @@ A read of the brain SHALL give only the entries whose key holds the repository o
 - **THEN** the `digest` record comes first with the `head_commit` SHA, each `docs` passage carries `source="docs"` and citation fields (`path`, `lines`, `commit`, `doc_class`), and the `prompt` passage is excluded
 
 #### Scenario: Temporary git checkout answers when stores are down
-- **WHEN** `valkey-roadmap` and Qdrant do not answer and `devops brain search --json` runs in a temporary git repository matching the search target containing tracked Markdown and `openspec/changes/` files
+- **WHEN** `valkey-roadmap` and Qdrant do not answer and `devops brain search --json <text>` runs in a temporary git repository matching the search target containing tracked Markdown and `openspec/changes/` files
 - **THEN** `checkout` hits from allowed Markdown files appear with `path:line` and the `HEAD` commit while hits under `openspec/changes/` are omitted

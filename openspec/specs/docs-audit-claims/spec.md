@@ -10,7 +10,7 @@ Deterministic audit of documented commands, paths, and source identifiers across
 `collect_claim_groups` SHALL report one `feat` group (`FindingCategory.MISSING_FUNCTIONALITY`) per OpenSpec spec (`openspec/specs/**/spec.md`) or accepted ADR (`docs/adr/[0-9]*.md` with `status: accepted`) that claims a missing `devops` command, path, or identifier, and SHALL report zero findings for valid claims or prose-only text.
 
 #### Scenario: Missing command in spec and missing identifier in accepted ADR
-- **WHEN** an OpenSpec requirement names `devops foo bar` or an accepted ADR names `MAX_RETRIES` absent from tracked sources
+- **WHEN** an OpenSpec requirement names `devops foo bar` *(example)* or an accepted ADR names `MAX_RETRIES` absent from tracked sources
 - **THEN** `run_docs_audit` emits one `feat` group naming the spec requirement or ADR line with build and delta/update fixes
 
 ### Requirement: Guide and README missing claims emit docs groups

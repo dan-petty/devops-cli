@@ -185,7 +185,7 @@ The line-window chunker MUST clamp its window to `CONST_RAG_MAX_CHUNK_TOKENS`, s
 
 #### Scenario: The removed option
 
-- **WHEN** a user runs `devops ai rag index --include-kb <path>`
+- **WHEN** a user runs `devops ai rag index --include-kb <path>` *(example)*
 - **THEN** the command exits 2, names `--include-kb` as an option that it does not hold, and writes no point
 
 ### Requirement: The RAG command group holds no knowledge-base index command
@@ -194,5 +194,5 @@ The line-window chunker MUST clamp its window to `CONST_RAG_MAX_CHUNK_TOKENS`, s
 
 #### Scenario: The removed command
 
-- **WHEN** a user runs `devops ai rag index-kb`
+- **WHEN** a user runs `devops ai rag index-kb` *(example)*
 - **THEN** the command exits 2, names `index-kb` as a command that it does not hold, and writes no point

@@ -17,7 +17,7 @@ The `devops ai gateway model info` command SHALL print `GET <gateway>/model/info
 `devops ai gateway routes`, `devops ai preload`, and `devops ai rag search` SHALL exit with code 2.
 
 #### Scenario: Removed commands fail option parsing
-- **WHEN** a test invokes `devops ai gateway routes`, `devops ai preload`, or `devops ai rag search`
+- **WHEN** a test invokes `devops ai gateway routes` *(example)*, `devops ai preload` *(example)*, or `devops ai rag search` *(example)*
 - **THEN** each invocation exits with code 2
 
 ### Requirement: Prewarm sends integer keep-alive values unquoted

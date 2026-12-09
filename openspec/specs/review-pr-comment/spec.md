@@ -20,7 +20,7 @@ The pull request comment of a review SHALL name the files it checked and the ana
 `devops review pr --post` SHALL open its comment with `<!-- devops review pr: <head> -->`, with `<head>` as the head commit. It SHALL read the pull request comments first. An existing comment with that line and whose author equals the GitHub session login SHALL be edited in place, or left unchanged when identical. With no such comment, the command SHALL post a new comment, and comments of an older head or another author SHALL stay.
 
 #### Scenario: A rerun on the same head
-- **WHEN** the pull request holds the review comment of its head with another review, and the user runs `devops review pr --post` again
+- **WHEN** the pull request holds the review comment of its head with another review, and the user runs `devops review pr 123 --post` again
 - **THEN** the command edits that comment and posts no comment
 
 #### Scenario: The same review on the same head
@@ -28,7 +28,7 @@ The pull request comment of a review SHALL name the files it checked and the ana
 - **THEN** the command sends no write
 
 #### Scenario: A new head
-- **WHEN** the pull request holds the review comment of an older head, and the user runs `devops review pr --post` on a new head
+- **WHEN** the pull request holds the review comment of an older head, and the user runs `devops review pr 123 --post` on a new head
 - **THEN** the command posts a new comment that names the new head, and the comment of the older head stays
 
 #### Scenario: Another author's head marker is left unchanged
@@ -43,5 +43,5 @@ The pull request comment of a review SHALL name the files it checked and the ana
 `devops review pr --post --dry-run` SHALL list the read of the comments of the pull request, then the change of the comment and the new comment, each with its condition, and SHALL make no request.
 
 #### Scenario: Dry run with post
-- **WHEN** the user runs `devops review pr --post --dry-run`
+- **WHEN** the user runs `devops review pr 123 --post --dry-run`
 - **THEN** the plan lists the `GET` of the comments, the `PATCH` of the comment and the `POST` of a new comment, and GitHub receives no request

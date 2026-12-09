@@ -24,7 +24,7 @@ Every `--format` option of the CLI MUST take a `StrEnum` whose choices are the f
 A `--format` value outside a command's choices MUST exit 2 as a usage error without reaching `normalize_format` or manual `Unsupported format` checks, and uppercase values MUST be accepted case-insensitively.
 
 #### Scenario: Uppercase format succeeds and invalid format exits 2
-- **WHEN** `CliRunner` invokes `devops tf lint --format JSON --dry-run` and `devops gh rate-limit --format jsno`
+- **WHEN** `CliRunner` invokes `devops tf lint --format JSON --dry-run` and `devops gh rate-limit --format jsno` *(example)*
 - **THEN** `--format JSON` exits 0 and `--format jsno` exits 2 with accepted choices and no `Unsupported format` or `Unknown output format`
 
 ### Requirement: Seven remaining commands name no csv

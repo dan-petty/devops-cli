@@ -262,5 +262,5 @@ A Ready item whose recorded `refine.rules` is older than `CONST_ROADMAP_REFINE_R
 
 #### Scenario: One new round
 
-- **WHEN** `_refinable` reads a Ready item with an old rules version and a section that names `uv run devops ci --check --only k8s`
+- **WHEN** `_refinable` reads a Ready item with an old rules version and a section that names `uv run devops ci --check --only k8s` *(example)*
 - **THEN** it returns the item, and it returns no item for the same section with the current rules version, or for a section whose command runs

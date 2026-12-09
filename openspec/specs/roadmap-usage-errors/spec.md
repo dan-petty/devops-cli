@@ -24,7 +24,7 @@ The step SHALL fetch 7-day `agent` rows from Loki via `build_usage_error_report`
 `src/devops_cli/core/usage_hints.yaml` SHALL define `by_design` hint rows for root `ci`, `pr wait`, and `gh pr wait` so `devops ci` and `devops pr wait` exit with code 2 and display their hints.
 
 #### Scenario: Removed commands display by-design hints
-- **WHEN** `devops ci` or `devops pr wait` runs on the CLI
+- **WHEN** `devops ci` *(example)* or `devops pr wait` *(example)* runs on the CLI
 - **THEN** the CLI exits with code 2 and prints the matching `by_design` hint line
 
 ### Requirement: Scheduled usage-errors CronWorkflow and Loki egress policy

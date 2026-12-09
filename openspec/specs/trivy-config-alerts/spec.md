@@ -37,5 +37,5 @@ The `trivy config` scan SHALL name `.trivyignore.yaml` of its directory with `--
 The security package and CLI SHALL not provide `devops_cli.security.alert_filer` or `devops scan alerts`, and the repository SHALL hold no `.github/workflows/trivy-config-alerts.yml` workflow.
 
 #### Scenario: The filer module and scan alerts command are absent
-- **WHEN** code checks `importlib.util.find_spec("devops_cli.security.alert_filer")` or invokes `devops scan alerts`
+- **WHEN** code checks `importlib.util.find_spec("devops_cli.security.alert_filer")` or invokes `devops scan alerts` *(example)*
 - **THEN** `find_spec` returns `None` and the CLI exits non-zero as an unknown command

@@ -35,7 +35,7 @@ The command SHALL keep one comment by a marker line and matching author identity
 The command MUST take no free text. Every number in the comment MUST come from the check runs that GitHub returns.
 
 #### Scenario: Rejects free text
-- **WHEN** A test runs `devops pr evidence 42 --body '3 passed'`.
+- **WHEN** A test runs `devops pr evidence 42 --body '3 passed'` *(example)*.
 - **THEN** The command exits with a usage error and sends no request.
 
 ### Requirement: devops pr evidence accepts an attribution footer

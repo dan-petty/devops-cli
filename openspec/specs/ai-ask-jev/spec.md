@@ -17,7 +17,7 @@ The command `devops ai ask-jev` and the MCP tool `ai_ask_jev` send one typed que
 - **THEN** the output is JSON with the answer `yes` and the probability 0.83
 
 #### Scenario: Missing context is refused
-- **WHEN** `devops ai ask-jev noul "Is it safe?"` runs without `--context`
+- **WHEN** `devops ai ask-jev noul "Is it safe?"` *(example)* runs without `--context`
 - **THEN** the command exits with code 2 and sends no request
 
 #### Scenario: Probability band prints unsure

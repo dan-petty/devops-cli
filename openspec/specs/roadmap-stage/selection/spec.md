@@ -45,13 +45,6 @@ A filter entry SHALL be `family=value` over a label family of the stage job. The
 - **WHEN** the filter holds the entry `color=red` or the entry `ready`
 - **THEN** loading the settings fails with a message that names that entry
 
-### Requirement: The options replace the settings for one run
-`devops roadmap stage` SHALL use the filter and the limit of the settings when `--filter` and `--limit` are not given. The options SHALL replace them for that run.
-
-#### Scenario: The options replace the settings
-- **WHEN** the filter setting is `type=feature` and `devops roadmap stage --plan --filter status=ready --filter type=bug --limit 2` runs
-- **THEN** the plan holds the Ready bugs, at most 2
-
 ### Requirement: The job leaves out an item that an agent or a person claimed
 The job SHALL stage no Item that holds `owner/agent` or `owner/human`, `--item` included, and SHALL give the reason "It is claimed by agent." or "It is claimed by human.". An Item that holds `owner/service` SHALL not be left out for its owner.
 
@@ -161,9 +154,9 @@ When the count of open Planned items is at `roadmap.stage.planned_limit` or over
 - **WHEN** 2 items are Planned, the limit is 2, and a Ready `P2-Medium` item is claimed by a person
 - **THEN** the reason of that item is the claim, not the limit
 
-#### Scenario: The command at the limit
-- **WHEN** 1 item is Planned, the setting is 1, and `devops roadmap stage --plan` runs with a Ready `P2-Medium` item
-- **THEN** the plan holds no branch, makes no model call, and lists the Ready item as left out with the reason of the limit
+#### Scenario: A round at the limit
+- **WHEN** 1 item is Planned, the setting is 1, and a stage round runs with a Ready `P2-Medium` item
+- **THEN** the round holds no branch, makes no model call, and lists the Ready item as left out with the reason of the limit
 
 ### Requirement: A failed item waits for the retry delay
 The job SHALL leave an item out of the selection until the `RETRY_AFTER` wait of the class in `stage.failed_class` has passed since `stage.failed_at`, and SHALL take the other items in the same round. A missing or unknown class SHALL wait as `ci_infra`. `--item` SHALL take the item it names. A failure time that is no time SHALL hold the item for no time. No setting SHALL change the wait, and the job SHALL NOT store the time it waits until.

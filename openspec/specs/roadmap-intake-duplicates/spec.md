@@ -114,7 +114,7 @@ The CLI SHALL run the intake duplicate evaluation as `devops roadmap eval intake
 - **THEN** The command exits 0 and its help text names the intake duplicate evaluation.
 
 #### Scenario: The old command is gone
-- **WHEN** A user runs `devops roadmap intake-eval`.
+- **WHEN** A user runs `devops roadmap intake-eval` *(example)*.
 - **THEN** The command exits 2 and reports no such command.
 
 #### Scenario: The eval group lists intake

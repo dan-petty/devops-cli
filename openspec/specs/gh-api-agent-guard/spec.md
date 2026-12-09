@@ -59,7 +59,7 @@ The documentation SHALL name the protected route classes and the refusal behavio
 The guard and `devops gh api` SHALL refuse `POST repos/{owner}/{repo}/actions/runs/{run_id}/pending_deployments` and `POST repos/{owner}/{repo}/actions/runs/{run_id}/deployment_protection_rule` for any `{run_id}` when `core.caller.is_agent_caller` is true, while allowing person callers and `GET` reads.
 
 #### Scenario: Agent reviews a pending deployment or custom protection rule
-- **WHEN** an agent caller invokes `require_gh_api_access` or `devops gh api -X POST` with `repos/dan-petty/infra/actions/runs/241/pending_deployments`, `repos/dan-petty/infra/actions/runs/999999/pending_deployments`, or `repos/dan-petty/infra/actions/runs/241/deployment_protection_rule`
+- **WHEN** an agent caller invokes `require_gh_api_access` or `devops gh api -X POST` *(example)* with `repos/dan-petty/infra/actions/runs/241/pending_deployments`, `repos/dan-petty/infra/actions/runs/999999/pending_deployments`, or `repos/dan-petty/infra/actions/runs/241/deployment_protection_rule`
 - **THEN** the call raises `GitHubApiAccessRefusedError` (or exits 1) with `details["route_class"] == "deployment review"` and sends no request, while a person caller succeeds
 
 ### Requirement: gh api refuses non-github.com hosts and --hostname

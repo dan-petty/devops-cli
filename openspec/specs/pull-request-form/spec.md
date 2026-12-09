@@ -24,7 +24,7 @@ The body of a pull request that this repository generates, built in one module: 
 `devops pr create` SHALL take `--head` (`-H`), the branch that holds the commits of the pull request, and SHALL give it to `gh pr create` and to the REST fallback. Without `--head`, both SHALL use the branch of the checkout.
 
 #### Scenario: A pull request in another repository
-- **WHEN** `devops pr create --repo example/infra --head feat/19-x` runs in a checkout of another repository
+- **WHEN** `devops pr create --title 'feat(pr): x' --repo example/infra --head feat/19-x` runs in a checkout of another repository
 - **THEN** the `gh pr create` command holds `--head feat/19-x` and `--repo example/infra`
 
 #### Scenario: The REST fallback
@@ -235,5 +235,5 @@ The plan form check SHALL give the body limit the text of one function. That tex
 - **THEN** it returns a body that holds that text, and `plan_body_problems` finds no problem
 
 #### Scenario: devops pr create with the words
-- **WHEN** `uv run devops pr create --dry-run` runs with a plan body that holds `BREAKING CHANGE:`, in a repository that has `openspec/config.yaml`
+- **WHEN** `uv run devops pr create --title 'docs(spec): plan #3215 revise scope' --dry-run` runs with a plan body that holds `BREAKING CHANGE:`, in a repository that has `openspec/config.yaml`
 - **THEN** the command does not exit 1 for the words, and its output names no `BREAKING CHANGE` problem
