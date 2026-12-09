@@ -9,7 +9,9 @@ import re
 from collections.abc import Callable, Generator
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
+import genai_prices
 import httpx2
 import pytest
 from genai_prices.data_snapshot import set_custom_snapshot
@@ -256,6 +258,15 @@ def test_pricing_registry_cost_calculation(tmp_path: Path) -> None:
     assert (cost, cost_small) == (5.0, 0.005)
 
 
+def test_update_pricing_plan_names_the_url_that_genai_prices_fetches() -> None:
+    """The dry-run plan of `ai cost update-pricing` names the price URL of the installed genai-prices."""
+    from devops_cli.ai.ai_plans import plan_ai_cost_update_pricing
+
+    plan = plan_ai_cost_update_pricing()
+
+    assert [(r.method, r.target) for r in plan] == [("GET", genai_prices.UpdatePrices().url)]
+
+
 def test_pricing_registry_remote_catalog_update(tmp_path: Path, web: WebFake) -> None:
     """Verify the default registry is fetched from its public host, written as a snapshot and reloaded.
 
@@ -289,7 +300,7 @@ def test_pricing_registry_remote_catalog_update(tmp_path: Path, web: WebFake) ->
     assert (res.source_model_count, snapshot_file.is_file(), [r.url.host for r in web.sent]) == (
         1,
         True,
-        ["raw.githubusercontent.com"],
+        [urlsplit(genai_prices.UpdatePrices().url).hostname],
     )
 
     # Recreate registry after clearing process snapshot to ensure reload from disk

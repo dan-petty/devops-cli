@@ -86,6 +86,7 @@ from devops_cli.config.defaults import (
 )
 from devops_cli.core.binaries import check_binary
 from devops_cli.core.repo import find_worktree_root
+from devops_cli.core.timestamps import parse_iso_utc
 from devops_cli.exceptions import SecurityError
 from devops_cli.exceptions.base import DevOpsCLIError
 from devops_cli.lang import MESSAGES
@@ -1284,7 +1285,7 @@ def _run_seconds(outcome: Any) -> float | None:
     ended = getattr(outcome, "ended_utc", None)
     if not (started and ended):
         return None
-    return (datetime.fromisoformat(ended) - datetime.fromisoformat(started)).total_seconds()
+    return (parse_iso_utc(ended) - parse_iso_utc(started)).total_seconds()
 
 
 def _compute_multi_file_status(total: int, failed_count: int) -> str:

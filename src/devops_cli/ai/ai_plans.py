@@ -653,10 +653,9 @@ def plan_ai_cost_update_pricing(
         return []
     if source and Path(source).is_file():
         return []
-    target_url = (
-        source
-        or "https://raw.githubusercontent.com/pydantic/genai-prices/refs/heads/main/prices/new_data/v2/data.json"
-    )
+    import genai_prices
+
+    target_url = source or genai_prices.UpdatePrices().url
     return [
         PlannedRequest(
             method="GET",
