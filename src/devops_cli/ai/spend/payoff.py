@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-
 from devops_cli.ai.spend.models import HardwarePayoffSummary
+from devops_cli.core.timestamps import parse_iso_utc
 
 
 def _calculate_days_active(
@@ -13,8 +12,8 @@ def _calculate_days_active(
     """Calculate active calendar days represented in the spend window."""
     if first_ts and last_ts:
         try:
-            t0 = datetime.fromisoformat(first_ts)
-            t1 = datetime.fromisoformat(last_ts)
+            t0 = parse_iso_utc(first_ts)
+            t1 = parse_iso_utc(last_ts)
             diff = (t1 - t0).total_seconds() / 86400.0
             observed = max(1.0, round(diff, 2))
             if days_filter is not None and days_filter > 0:

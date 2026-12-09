@@ -15,6 +15,7 @@ from devops_cli.config.defaults import (
     DEFAULT_FORMAT_TYPE,
     DEFAULT_JSON_INDENT,
 )
+from devops_cli.core.timestamps import parse_iso_utc
 from devops_cli.lang import MESSAGES
 from devops_cli.output.markup import escape_text
 from devops_cli.output.models import StatusRole
@@ -273,7 +274,7 @@ def format_timestamp_age(created_at: str) -> str:
     import datetime
 
     try:
-        created = datetime.datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+        created = parse_iso_utc(created_at)
         now = datetime.datetime.now(datetime.UTC)
         delta = now - created
         hours, remainder = divmod(int(delta.total_seconds()), 3600)

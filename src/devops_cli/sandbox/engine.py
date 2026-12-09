@@ -20,6 +20,7 @@ from devops_cli.config.constants import (
     CONST_X11_SOCKET_DIR,
     CONST_XDG_RUNTIME_DIR_ENV_VAR,
 )
+from devops_cli.core.timestamps import parse_iso_utc
 from devops_cli.docker.engine import DockerEngineService, get_engine
 from devops_cli.exceptions.docker import DockerEngineError, DockerError
 from devops_cli.exceptions.sandbox import (
@@ -408,7 +409,7 @@ class WorkloadSandboxEngine:
     def _compute_uptime(self, created_at: str) -> float:
         """Calculate elapsed uptime seconds from creation timestamp."""
         try:
-            created_dt = datetime.datetime.fromisoformat(created_at)
+            created_dt = parse_iso_utc(created_at)
             now_dt = datetime.datetime.now(datetime.UTC)
             return max(0.0, round((now_dt - created_dt).total_seconds(), 2))
         except (ValueError, TypeError) as exc:
