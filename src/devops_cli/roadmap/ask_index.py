@@ -15,6 +15,17 @@ from devops_cli.exceptions.store import StoreError
 from devops_cli.roadmap.body_hash import hash_text
 
 _DEFAULT_EXPIRY_DAYS: Final[int] = 30
+# The most pages that one `grep` returns, so a store that grows across items stays one small answer
+# (#9211).
+GREP_PAGE_LIMIT: Final[int] = 5
+
+
+def line_matches(text: str, term: str, compiled: re.Pattern[str] | None) -> bool:
+    """Whether one line of a page holds the term, as SQLite `LIKE` reads it (no case), and matches
+    the pattern (#9211)."""
+    if term and term.casefold() not in text.casefold():
+        return False
+    return compiled is None or compiled.search(text) is not None
 
 
 @dataclass
@@ -155,11 +166,19 @@ class ResearchIndex:
         term: str | None = None,
         pattern: str | None = None,
     ) -> list[IndexedAnswer]:
-        """Match stored answers by exact substring (SQLite LIKE) or regex pattern."""
+        """Match stored answers by exact substring (SQLite LIKE) or regex pattern.
+
+        A row that has expired is left out, a page that two questions stored comes back once as its
+        newest row, and the answer holds at most `GREP_PAGE_LIMIT` pages, counted after the line
+        filter (#9211). A page counts when one line holds the term and matches the pattern, as
+        `grep` reads a line, so a match across two lines is no match. A pattern that is no regular
+        expression raises `re.error`."""
+        compiled_re = re.compile(pattern) if pattern is not None else None
         conn = self._get_connection(create=False)
         if conn is None:
             return []
 
+        now = datetime.now(UTC).isoformat()
         cursor = conn.cursor()
         if term is not None:
             escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
@@ -167,29 +186,34 @@ class ResearchIndex:
                 """
                 SELECT question, text, source_url, fetched_at, content_hash, expiry
                 FROM research_index
-                WHERE text LIKE ? ESCAPE '\\'
+                WHERE text LIKE ? ESCAPE '\\' AND expiry > ?
                 ORDER BY fetched_at DESC
                 """,
-                (f"%{escaped}%",),
+                (f"%{escaped}%", now),
             )
         else:
             cursor.execute(
                 """
                 SELECT question, text, source_url, fetched_at, content_hash, expiry
                 FROM research_index
+                WHERE expiry > ?
                 ORDER BY fetched_at DESC
-                """
+                """,
+                (now,),
             )
         rows = cursor.fetchall()
         conn.close()
 
         answers: list[IndexedAnswer] = []
-        compiled_re = re.compile(pattern) if pattern is not None else None
+        seen: set[str] = set()
 
         for row in rows:
             text = row[1]
-            if compiled_re is not None and not compiled_re.search(text):
+            if row[2] in seen:
                 continue
+            if not any(line_matches(line, term or "", compiled_re) for line in text.splitlines()):
+                continue
+            seen.add(row[2])
             answers.append(
                 IndexedAnswer(
                     question=row[0],
@@ -200,8 +224,10 @@ class ResearchIndex:
                     expiry=datetime.fromisoformat(row[5]),
                 )
             )
+            if len(answers) >= GREP_PAGE_LIMIT:
+                break
 
         return answers
 
 
-__all__ = ["IndexedAnswer", "ResearchIndex"]
+__all__ = ["GREP_PAGE_LIMIT", "IndexedAnswer", "ResearchIndex", "line_matches"]

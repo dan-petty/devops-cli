@@ -12,6 +12,8 @@ from pydantic_ai.messages import ToolReturn
 
 from devops_cli.ai.page_text import PageText
 from devops_cli.ai.web_search import SearchHit
+from devops_cli.config.constants import CONST_ROADMAP_REFINE_TOOL_MAX_CHARS
+from devops_cli.roadmap.agent_run import CUT_NOTICE, SEARCH_LINE_CHARS, ToolOutcome
 from devops_cli.roadmap.ask_index import ResearchIndex
 from devops_cli.roadmap.ask_tools import ResearchAsk, ResearchToolset, research_ask
 from devops_cli.roadmap.page_fetch import PageFetch
@@ -167,3 +169,100 @@ def test_research_toolset_and_research_ask(tmp_path: Path, fake_pages: PageFetch
 
     tools.research = research_ask(fake_pages, index=ResearchIndex(tmp_path / "index.sqlite3"))
     assert tools.research is not None
+
+
+@time_machine.travel(_NOW, tick=False)
+def test_research_grep_returns_capped_match_lines_not_whole_pages(
+    tmp_path: Path, fake_pages: PageFetch
+) -> None:
+    """One answer once held 629,000 characters, the whole text of each page that matched (#9211).
+    An answer now holds `url:line:content` lines and stops at the cap of the other tools."""
+    index = ResearchIndex(tmp_path / "index.sqlite3")
+    body = "\n".join(f"line {n}: needle {'x' * 300}" for n in range(400))
+    index.store(
+        "q",
+        PageText(text=body, source_url="https://example.com/big", fetched_at=_NOW, truncated=False),
+    )
+
+    result = ask_of(index, fake_pages).grep(term="needle")
+
+    text = str(result.return_value)
+    assert len(text) <= CONST_ROADMAP_REFINE_TOOL_MAX_CHARS + len(CUT_NOTICE) + 1
+    assert text.splitlines()[0].startswith("https://example.com/big:1:line 0: needle")
+    assert all(len(line) <= SEARCH_LINE_CHARS for line in text.splitlines()[:-1])
+    assert text.endswith(CUT_NOTICE)
+    assert result.metadata == {"outcome": ToolOutcome.OK, "cut": "chars"}
+
+
+@time_machine.travel(_NOW, tick=False)
+def test_research_grep_keeps_the_match_in_a_long_line(
+    tmp_path: Path, fake_pages: PageFetch
+) -> None:
+    index = ResearchIndex(tmp_path / "index.sqlite3")
+    page = PageText(
+        text=f"{'a' * 500} needle {'b' * 500}",
+        source_url="https://example.com/long",
+        fetched_at=_NOW,
+        truncated=False,
+    )
+    index.store("q", page)
+
+    line = str(ask_of(index, fake_pages).grep(term="NEEDLE").return_value)
+
+    assert line.startswith("https://example.com/long:1:")
+    assert "needle" in line
+    assert len(line) <= SEARCH_LINE_CHARS
+
+
+@time_machine.travel(_NOW, tick=False)
+def test_research_grep_with_no_term_and_no_pattern_is_an_error(
+    tmp_path: Path, fake_pages: PageFetch
+) -> None:
+    ask = ask_of(ResearchIndex(tmp_path / "index.sqlite3"), fake_pages)
+
+    result = ask.grep()
+
+    assert result.metadata == ToolOutcome.ERROR
+    assert "term or a pattern" in str(result.return_value)
+    assert ask.calls == 0
+
+
+@time_machine.travel(_NOW, tick=False)
+def test_research_grep_with_a_bad_pattern_is_an_error_answer(
+    tmp_path: Path, fake_pages: PageFetch
+) -> None:
+    ask = ask_of(ResearchIndex(tmp_path / "index.sqlite3"), fake_pages)
+    ask.index.store(
+        "q",
+        PageText(text="x", source_url="https://example.com/x", fetched_at=_NOW, truncated=False),
+    )
+
+    result = ask.grep(pattern="(unclosed")
+
+    assert result.metadata == ToolOutcome.ERROR
+    assert "pattern" in str(result.return_value)
+
+
+def ask_of(index: ResearchIndex, pages: PageFetch) -> ResearchAsk:
+    return ResearchAsk(index=index, pages=pages, max_calls=20)
+
+
+@time_machine.travel(_NOW, tick=False)
+def test_research_grep_keeps_a_long_url_and_twenty_characters_of_content(
+    tmp_path: Path, fake_pages: PageFetch
+) -> None:
+    """A URL is never cut, because a later `fetch_page` needs it whole, so a line with a URL of
+    more than 180 characters holds its prefix and 20 characters of content (#9211)."""
+    url = f"https://example.com/{'p' * 270}"
+    index = ResearchIndex(tmp_path / "index.sqlite3")
+    index.store(
+        "q",
+        PageText(
+            text=f"{'a' * 100} needle {'b' * 100}", source_url=url, fetched_at=_NOW, truncated=False
+        ),
+    )
+
+    line = str(ask_of(index, fake_pages).grep(term="needle").return_value)
+
+    assert line.startswith(f"{url}:1:")
+    assert len(line) == len(f"{url}:1:") + 20
