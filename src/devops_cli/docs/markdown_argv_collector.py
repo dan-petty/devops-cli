@@ -31,8 +31,9 @@ _INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
 _QUOTE_OR_ANGLE_RE = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*"|(<[^<>'"\n]+>)""")
 _FENCE_PREFIXES = ("```", "~~~")
 _MARKDOWN_OWNER = "<markdown>"
-# A step line of a scenario of a spec, and a code span that the mark `(example)` follows: the
-# scenario gives that command as a wrong input on purpose (the mark of the path check, #7652).
+# A code span that the mark `(example)` follows, on any line of a spec: the line names that
+# command as a wrong input, or as a removed command that is refused, on purpose (the mark of the
+# path check, #7652).
 _EXAMPLE_SPAN_RE = re.compile(r"`[^`\n]*`\s*[*_]\(example\b")
 _SPEC_GLOB = "openspec/specs/**/spec.md"
 
