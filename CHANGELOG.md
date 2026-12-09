@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.322.11](https://github.com/dan-petty/devops-cli/compare/v0.322.10...v0.322.11) (2026-12-09)
+
+
+### Bug Fixes
+
+* **roadmap:** stage gives limit_reached to a storage-limit eviction ([#9229](https://github.com/dan-petty/devops-cli/issues/9229)) ([0a68fab](https://github.com/dan-petty/devops-cli/commit/0a68fab6a2bd90ced2223c3208443bc188b52629))
+
 ## [0.322.10](https://github.com/dan-petty/devops-cli/compare/v0.322.9...v0.322.10) (2026-12-09)
 
 
