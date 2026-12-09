@@ -166,3 +166,28 @@ def test_grep_stops_at_the_page_limit_after_the_pattern_filter(tmp_path: Path) -
 
     assert len(index.grep(pattern="hit")) == 3
     assert len(index.grep(pattern="match|hit")) == GREP_PAGE_LIMIT
+
+
+def test_grep_counts_a_page_only_when_one_line_matches(tmp_path: Path) -> None:
+    """A pattern that matches across a line break is no line match, so five newer pages of that
+    kind do not push out an older page with a matching line (#9211)."""
+    index = ResearchIndex(tmp_path / "index.sqlite3")
+    now = datetime.now(UTC)
+    index.store("old", _page("https://example.com/real", "foo bar", now - timedelta(days=1)))
+    for number in range(GREP_PAGE_LIMIT):
+        index.store(f"q{number}", _page(f"https://example.com/{number}", "foo\nbar", now))
+
+    urls = [m.source_url for m in index.grep(pattern=r"foo\sbar")]
+
+    assert urls == ["https://example.com/real"]
+
+
+def test_grep_needs_the_term_and_the_pattern_on_one_line(tmp_path: Path) -> None:
+    index = ResearchIndex(tmp_path / "index.sqlite3")
+    now = datetime.now(UTC)
+    index.store("split", _page("https://example.com/split", "foo\nbar", now))
+    index.store("same", _page("https://example.com/same", "foo bar", now))
+
+    urls = [m.source_url for m in index.grep(term="foo", pattern="bar")]
+
+    assert urls == ["https://example.com/same"]

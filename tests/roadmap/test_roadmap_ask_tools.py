@@ -245,3 +245,24 @@ def test_research_grep_with_a_bad_pattern_is_an_error_answer(
 
 def ask_of(index: ResearchIndex, pages: PageFetch) -> ResearchAsk:
     return ResearchAsk(index=index, pages=pages, max_calls=20)
+
+
+@time_machine.travel(_NOW, tick=False)
+def test_research_grep_keeps_a_long_url_and_twenty_characters_of_content(
+    tmp_path: Path, fake_pages: PageFetch
+) -> None:
+    """A URL is never cut, because a later `fetch_page` needs it whole, so a line with a URL of
+    more than 180 characters holds its prefix and 20 characters of content (#9211)."""
+    url = f"https://example.com/{'p' * 270}"
+    index = ResearchIndex(tmp_path / "index.sqlite3")
+    index.store(
+        "q",
+        PageText(
+            text=f"{'a' * 100} needle {'b' * 100}", source_url=url, fetched_at=_NOW, truncated=False
+        ),
+    )
+
+    line = str(ask_of(index, fake_pages).grep(term="needle").return_value)
+
+    assert line.startswith(f"{url}:1:")
+    assert len(line) == len(f"{url}:1:") + 20

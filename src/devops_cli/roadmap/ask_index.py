@@ -20,6 +20,14 @@ _DEFAULT_EXPIRY_DAYS: Final[int] = 30
 GREP_PAGE_LIMIT: Final[int] = 5
 
 
+def line_matches(text: str, term: str, compiled: re.Pattern[str] | None) -> bool:
+    """Whether one line of a page holds the term, as SQLite `LIKE` reads it (no case), and matches
+    the pattern (#9211)."""
+    if term and term.casefold() not in text.casefold():
+        return False
+    return compiled is None or compiled.search(text) is not None
+
+
 @dataclass
 class IndexedAnswer:
     """A fetched page indexed under the question it answered."""
@@ -161,8 +169,10 @@ class ResearchIndex:
         """Match stored answers by exact substring (SQLite LIKE) or regex pattern.
 
         A row that has expired is left out, a page that two questions stored comes back once as its
-        newest row, and the answer holds at most `GREP_PAGE_LIMIT` pages, counted after the
-        pattern filter (#9211). A pattern that is no regular expression raises `re.error`."""
+        newest row, and the answer holds at most `GREP_PAGE_LIMIT` pages, counted after the line
+        filter (#9211). A page counts when one line holds the term and matches the pattern, as
+        `grep` reads a line, so a match across two lines is no match. A pattern that is no regular
+        expression raises `re.error`."""
         compiled_re = re.compile(pattern) if pattern is not None else None
         conn = self._get_connection(create=False)
         if conn is None:
@@ -201,7 +211,7 @@ class ResearchIndex:
             text = row[1]
             if row[2] in seen:
                 continue
-            if compiled_re is not None and not compiled_re.search(text):
+            if not any(line_matches(line, term or "", compiled_re) for line in text.splitlines()):
                 continue
             seen.add(row[2])
             answers.append(
@@ -220,4 +230,4 @@ class ResearchIndex:
         return answers
 
 
-__all__ = ["GREP_PAGE_LIMIT", "IndexedAnswer", "ResearchIndex"]
+__all__ = ["GREP_PAGE_LIMIT", "IndexedAnswer", "ResearchIndex", "line_matches"]

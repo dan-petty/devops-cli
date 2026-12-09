@@ -34,7 +34,7 @@ The ask-mode tools MUST refuse a query that holds a secret pattern, a private ad
 - **THEN** the row holds the page text, the fetch URL and the fetch date, and holds no title, snippet, rank or age
 
 ### Requirement: research_grep matches exact text and a pattern
-`research_grep` SHALL match an exact term and a regular expression over the stored page text, and MUST return each matching line as `url:line:content`, cut to 200 characters around the match and cut to the cap of the other tools with the cut counted. The tool SHALL skip an expired row, give a page that two questions stored once, and read at most 5 pages. The tool SHALL answer with an error for a call that gives no term and no pattern, and for a pattern that is no regular expression.
+`research_grep` SHALL match an exact term and a regular expression over the stored page text, and MUST return each matching line as `url:line:content`. A line matches when it holds the term and the pattern. A line SHALL hold at most 200 characters, cut around the match, and a long URL stays whole. The answer SHALL stop at the cap of the other tools and count the cut. The tool SHALL skip an expired row, give a page once and read at most 5 pages with a matching line.
 
 #### Scenario: A regular expression over stored text
 - **WHEN** the store holds two pages and the pattern matches one

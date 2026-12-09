@@ -4,8 +4,9 @@
 
 - The answer is lines and not pages, as `search_code` answers: the model needs the place of a match, and the URL of each line stays available to a later `fetch_page`.
 - The helpers move to `agent_run.py`, where `ok_answer`, `empty_answer` and `cut_answer` already live. This avoids an import cycle and a second copy.
-- The page limit applies after the pattern filter, so a pattern that matches few pages is not starved by newer pages that do not match.
-- The term match per line ignores case, as SQLite `LIKE` does, so a page that the index returns always has a matching line unless the term spans two lines.
+- The page limit applies after the line filter, so a pattern that matches few pages is not starved by newer pages that have no matching line.
+- The index and the tool share one line rule (`line_matches`): the term ignores case, as SQLite `LIKE` does, and the term and the pattern match on the same line. A page that the index returns always has a matching line.
+- A URL is never cut, because a later `fetch_page` needs it whole.
 
 ## Rejected alternatives
 

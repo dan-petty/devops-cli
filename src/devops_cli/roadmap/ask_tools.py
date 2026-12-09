@@ -21,7 +21,7 @@ from devops_cli.roadmap.agent_run import (
     error_answer,
     ok_answer,
 )
-from devops_cli.roadmap.ask_index import ResearchIndex
+from devops_cli.roadmap.ask_index import ResearchIndex, line_matches
 from devops_cli.roadmap.fence import code_fence
 from devops_cli.roadmap.page_fetch import PageFetch
 
@@ -134,7 +134,7 @@ class ResearchAsk:
             _match_line(match.source_url, number, text, term, compiled)
             for match in matches
             for number, text in enumerate(match.text.splitlines(), start=1)
-            if _line_matches(text, term, compiled)
+            if line_matches(text, term, compiled)
         ]
         if not lines:
             return empty_answer("No matching pages found in the research index.")
@@ -143,19 +143,12 @@ class ResearchAsk:
         return cut_answer(answer, cap)
 
 
-def _line_matches(text: str, term: str, compiled: re.Pattern[str] | None) -> bool:
-    """Whether one line of a page holds the term, as SQLite `LIKE` reads it (no case), and the
-    pattern."""
-    if term and term.casefold() not in text.casefold():
-        return False
-    return compiled is None or compiled.search(text) is not None
-
-
 def _match_line(
     url: str, number: int, text: str, term: str, compiled: re.Pattern[str] | None
 ) -> str:
-    """One `url:line:content` line of at most `SEARCH_LINE_CHARS` characters. A long line is cut
-    around the first match, so the match stays in the answer."""
+    """One `url:line:content` line. A long line is cut around the first match, so the match stays
+    in the answer, and the line holds at most `SEARCH_LINE_CHARS` characters, or its prefix and 20
+    characters of content when the URL is long."""
     prefix = f"{url}:{number}:"
     text = text.strip()
     room = max(SEARCH_LINE_CHARS - len(prefix), 20)
