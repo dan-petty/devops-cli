@@ -41,12 +41,12 @@ image SHALL keep its scan on a pull request through `.github/workflows/image-sca
 The workflow `.github/workflows/image-scan-pr.yml` SHALL run on a pull request to `main` that changes one of the paths of `IMAGE_CONTENT_PATHS` of `ci.yml`, and on a manual dispatch. Its job `devcontainer-image-scan` SHALL scan `ghcr.io/<repository>/devcontainer:latest` with `.github/actions/image-scan` under the category `trivy-image-devcontainer`, the exit code `0` and a `timeout-minutes` above 3 on that step.
 
 #### Scenario: A pull request that changes only src uploads one analysis
-- **WHEN** a person runs `uv run devops gh api 'repos/dan-petty/devops-cli/code-scanning/analyses?ref=refs/pull/<n>/head&tool_name=Trivy&per_page=100' --jq '.[] | select(.category=="trivy-image-devcontainer") | .id'` for a pull request that changes only files under `src/`
-- **THEN** the command prints one analysis id
+- **WHEN** a person runs `uv run devops gh api 'repos/dan-petty/devops-cli/code-scanning/analyses?ref=refs/pull/<n>/merge&tool_name=Trivy&per_page=100' --jq '[.[] | select(.category=="trivy-image-devcontainer" and .commit_sha=="<head sha>")] | length'` for a pull request that changes only files under `src/`
+- **THEN** the command prints `1`, because code scanning keeps the analyses of a pull request under the merge ref and each push can add one analysis, so the proof selects the analysis of the current head by `commit_sha`
 
 #### Scenario: A pull request that changes a devcontainer input that is an image input uploads one analysis
-- **WHEN** a person runs `uv run devops gh api 'repos/dan-petty/devops-cli/code-scanning/analyses?ref=refs/pull/<n>/head&tool_name=Trivy&per_page=100' --jq '.[] | select(.category=="trivy-image-devcontainer") | .id'` for a pull request that changes only `pyproject.toml` and `uv.lock`
-- **THEN** the command prints one analysis id
+- **WHEN** a person runs `uv run devops gh api 'repos/dan-petty/devops-cli/code-scanning/analyses?ref=refs/pull/<n>/merge&tool_name=Trivy&per_page=100' --jq '[.[] | select(.category=="trivy-image-devcontainer" and .commit_sha=="<head sha>")] | length'` for a pull request that changes only `pyproject.toml` and `uv.lock`
+- **THEN** the command prints `1`, because code scanning keeps the analyses of a pull request under the merge ref and each push can add one analysis, so the proof selects the analysis of the current head by `commit_sha`
 
 #### Scenario: A pull request that changes only a devcontainer input starts no scan
 - **WHEN** a person runs `uv run devops gh api 'repos/dan-petty/devops-cli/commits/<head sha>/check-runs?per_page=100' --jq '.check_runs[].name'` for the head of a pull request that changes only `.devcontainer/Dockerfile`
@@ -65,10 +65,10 @@ The workflow `.github/workflows/image-scan-pr.yml` SHALL run on a pull request t
 - **THEN** the run ends in less than 5 minutes plus 1 minute, and its log shows the step `Scan the DevContainer Image`
 
 ### Requirement: The pull request scan takes the permissions it uses
-The job `devcontainer-image-scan` SHALL hold `contents: read`, `packages: read` and `security-events: write` and no other permission, and SHALL start no run for a branch of this repository whose name starts with `release-please--`.
+The job `devcontainer-image-scan` SHALL hold `contents: read`, `packages: read` and `security-events: write` and no other permission, and SHALL run no step for a branch of this repository whose name starts with `release-please--`. The job skips with a job `if`, so GitHub can still list a run of the workflow for that branch, with the job skipped.
 
-#### Scenario: The release pull request starts no run
-- **WHEN** a person runs `uv run devops gh api 'repos/dan-petty/devops-cli/actions/workflows/image-scan-pr.yml/runs?per_page=100' --jq '[.workflow_runs[] | select(.head_branch | startswith("release-please--"))] | length'`
+#### Scenario: The release pull request runs no step
+- **WHEN** a person runs `uv run devops gh api 'repos/dan-petty/devops-cli/actions/workflows/image-scan-pr.yml/runs?per_page=100' --jq '[.workflow_runs[] | select((.head_branch | startswith("release-please--")) and .conclusion != "skipped")] | length'`
 - **THEN** the command prints `0`
 
 #### Scenario: The workflow paths match the image inputs of ci.yml

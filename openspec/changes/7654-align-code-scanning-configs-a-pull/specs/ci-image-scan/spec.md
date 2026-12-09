@@ -8,8 +8,8 @@ The image jobs of `ci.yml`, the `Verify` job of `release-image.yml`, the `devcon
 - **THEN** the command exits 0 and reports no finding in the image workflows
 
 #### Scenario: Code scanning holds each image
-- **WHEN** a person runs `uv run devops gh api --paginate --slurp 'repos/dan-petty/devops-cli/code-scanning/analyses?ref=refs/heads/main&tool_name=Trivy&per_page=100' --jq '[.[][].category] | unique'`
-- **THEN** the list holds `trivy-image-devcontainer`, `trivy-image-mcp-server`, `trivy-image-runner` and `trivy-image-service`, and no other category
+- **WHEN** a person runs `uv run devops gh api --paginate 'repos/dan-petty/devops-cli/code-scanning/analyses?ref=refs/heads/main&tool_name=Trivy&per_page=100' --jq '.[].category' | sort -u`
+- **THEN** the list holds `trivy-image-devcontainer`, `trivy-image-mcp-server`, `trivy-image-runner` and `trivy-image-service`, and no other category, because `sort -u` lists each distinct category once across all pages
 
 #### Scenario: A finding in the runner image reports and stops no build
 - **WHEN** the Runner Image job scans a runner image whose devtools tool binaries hold a fixed HIGH finding
