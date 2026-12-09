@@ -49,7 +49,7 @@ With `--from-file <path>`, or `--from-file -` for stdin, `devops gh secret sync`
 - **THEN** no output, no argument or stdin of a `gh` call, no log record and no exported span or log record holds `known-test-value-6781`
 
 ### Requirement: The dry run of an environment sync sends no request
-`devops gh secret sync --env <env> --dry-run` SHALL print the planned public key request and the planned PUT of each secret under `repos/{repo}/environments/{env}/secrets`, with placeholders for the sealed value and the key id. It SHALL read no keyring, no Vault and no file content, and it SHALL start no process.
+`devops gh secret sync -n <names> --env <env> --dry-run` SHALL print the planned public key request and the planned PUT of each secret under `repos/{repo}/environments/{env}/secrets`, with placeholders for the sealed value and the key id. It SHALL read no keyring, no Vault and no file content, and it SHALL start no process.
 
 #### Scenario: A dry run of an environment
 - **WHEN** a person runs `devops gh secret sync -n TOKEN -R owner/repo --env release --dry-run`

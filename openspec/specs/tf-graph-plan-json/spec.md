@@ -2,12 +2,12 @@
 
 ## Purpose
 
-Build the OpenTofu dependency graph from `tofu graph` DOT output and compute blast radius from `tofu show -json` plan configuration without parsing HCL files or keeping `devops tf notify-plan`.
+Build the OpenTofu dependency graph from `tofu graph` DOT output and compute blast radius from `tofu show -json` plan configuration without parsing HCL files or keeping `devops tf notify-plan` *(example)*.
 
 ## Requirements
 
 ### Requirement: Remove the notify-plan command
-The CLI SHALL NOT register the `devops tf notify-plan` command and SHALL NOT keep the `_PLAN_ACTION_COUNT` regex or the `tf_notify_plan` MCP tool.
+The CLI SHALL NOT register the `devops tf notify-plan` *(example)* command and SHALL NOT keep the `_PLAN_ACTION_COUNT` regex or the `tf_notify_plan` MCP tool.
 
 #### Scenario: The notify-plan command is absent
 - **WHEN** a test reads the Typer command registry and the generated MCP tool list and searches `src/devops_cli/commands/tf.py` for `notify-plan` and `_PLAN_ACTION_COUNT`
@@ -35,7 +35,7 @@ The blast-radius report SHALL read resources and their references from the `conf
 - **THEN** the report lists `aws_instance.web` as a dependent of `aws_vpc.main` and the test opens no HCL file
 
 ### Requirement: Documents lose the notify-plan row
-The generated documents SHALL list no `devops tf notify-plan` command after its removal.
+The generated documents SHALL list no `devops tf notify-plan` *(example)* command after its removal.
 
 #### Scenario: The docs check passes
 - **WHEN** `devops docs generate` regenerates the documents and `uv run pre-commit run docs-check --hook-stage manual --all-files` runs

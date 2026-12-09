@@ -14,7 +14,7 @@ Expose upstream `@fission-ai/openspec` `2.3.0` read verbs, `update`, and `archiv
 - **THEN** the tool stub receives matching argvs with isolated `XDG_CONFIG_HOME` and telemetry opt-outs, makes zero network connections, prints output unchanged, and returns the stub exit code
 
 ### Requirement: Update replaces regenerate and preserves version guard
-`devops openspec update` SHALL verify the pinned binary version first, then invoke `openspec update --force` with forwarded flags, while `devops openspec regenerate` SHALL exit 2 with a usage hint naming `devops openspec update` and `openspec check` SHALL hint `devops openspec validate --all --strict`.
+`devops openspec update` SHALL verify the pinned binary version first, then invoke `openspec update --force` with forwarded flags, while `devops openspec regenerate` *(example)* SHALL exit 2 with a usage hint naming `devops openspec update` and `openspec check` SHALL hint `devops openspec validate --all --strict`.
 
 #### Scenario: Update runs version guard and regenerate hints update
 - **WHEN** a test runs `devops openspec update --json` or `devops openspec regenerate` *(example)*

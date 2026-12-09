@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the `devops scan` command and module surface after removing the redundant policy suppression engine (`suppression.py`) and dependency remediation planner (`devops scan fix`) in favor of `.trivyignore.yaml` and Renovate (#7505).
+Defines the `devops scan` command and module surface after removing the redundant policy suppression engine (`suppression.py`) and dependency remediation planner (`devops scan fix` *(example)*) in favor of `.trivyignore.yaml` and Renovate (#7505).
 
 ## Requirements
 
@@ -42,7 +42,7 @@ The `devops scan report` command SHALL report the same findings when no suppress
 - **THEN** The import succeeds and the report output contains that finding
 
 ### Requirement: Documentation drops removed scan features
-The user documentation and the CLI reference SHALL not name `devops scan fix` or `--suppress`.
+The user documentation and the CLI reference SHALL not name `devops scan fix` *(example)* or `--suppress`.
 
 #### Scenario: Documentation scan finds no removed feature
 - **WHEN** Generated CLI and MCP reference docs are built and checked outside `docs/adr/`

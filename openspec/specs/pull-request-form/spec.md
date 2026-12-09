@@ -171,7 +171,7 @@ Where the base branch of the target repository holds `openspec/config.yaml`, `de
 - **THEN** the exit status is 1, no create request is sent, and stderr names both lines
 
 ### Requirement: A dry run checks a plan body without a request
-`devops pr create --dry-run` SHALL judge a plan body only when `--repo` is not given and the checkout holds `openspec/config.yaml`, and SHALL send no request and open no roadmap store.
+`devops pr create --title <title> --dry-run` SHALL judge a plan body only when `--repo` is not given and the checkout holds `openspec/config.yaml`, and SHALL send no request and open no roadmap store.
 
 #### Scenario: A dry run of a refused plan
 - **WHEN** a dry run in a checkout with `openspec/config.yaml` has a plan title and a body with no `Plans` line

@@ -17,7 +17,7 @@ The pull request comment of a review SHALL name the files it checked and the ana
 - **THEN** the findings follow the `AI Code Review` heading, and the comment has no `Review by` heading
 
 ### Requirement: One review comment for each head commit
-`devops review pr --post` SHALL open its comment with `<!-- devops review pr: <head> -->`, with `<head>` as the head commit. It SHALL read the pull request comments first. An existing comment with that line and whose author equals the GitHub session login SHALL be edited in place, or left unchanged when identical. With no such comment, the command SHALL post a new comment, and comments of an older head or another author SHALL stay.
+`devops review pr <number> --post` SHALL open its comment with `<!-- devops review pr: <head> -->`, with `<head>` as the head commit. It SHALL read the pull request comments first. An existing comment with that line and whose author equals the GitHub session login SHALL be edited in place, or left unchanged when identical. With no such comment, the command SHALL post a new comment, and comments of an older head or another author SHALL stay.
 
 #### Scenario: A rerun on the same head
 - **WHEN** the pull request holds the review comment of its head with another review, and the user runs `devops review pr 123 --post` again
@@ -40,7 +40,7 @@ The pull request comment of a review SHALL name the files it checked and the ana
 - **THEN** `post_pr_review_comment()` calls `update_issue_comment` with that comment id and creates no new comment
 
 ### Requirement: The dry run of the review comment lists the read and both writes
-`devops review pr --post --dry-run` SHALL list the read of the comments of the pull request, then the change of the comment and the new comment, each with its condition, and SHALL make no request.
+`devops review pr <number> --post --dry-run` SHALL list the read of the comments of the pull request, then the change of the comment and the new comment, each with its condition, and SHALL make no request.
 
 #### Scenario: Dry run with post
 - **WHEN** the user runs `devops review pr 123 --post --dry-run`

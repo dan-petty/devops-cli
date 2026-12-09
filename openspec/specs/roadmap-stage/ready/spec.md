@@ -1,7 +1,7 @@
 # roadmap-stage/ready Specification
 
 ## Purpose
-How the Service marks a green stage draft ready for review: the check for open findings, the read before the mark, and the Jev check of the criteria.
+How the Service marks a green stage draft ready for review: the check for open findings and the read before the mark. No Jev check of the criteria runs.
 
 ## Requirements
 

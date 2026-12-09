@@ -1,41 +1,41 @@
 # roadmap-stage/selection Specification
 
 ## Purpose
-The Ready items that a stage round takes, the order in which it takes them, the items that it leaves out, and the settings and options that bound a round.
+The Ready items that a stage round takes, the order in which it takes them, the items that it leaves out, and the settings that bound a round.
 
 ## Requirements
 
 ### Requirement: The label filter names the items to stage
-`devops roadmap stage` SHALL take the open items whose labels match the `--filter family=value` options. The families are `status`, `priority`, `type`, `value` and `effort`. Values of one family SHALL be alternatives, and the families SHALL all apply. With no `--filter`, the filter SHALL be `status=ready`. A family that is not in the list SHALL be refused.
+The stage selection SHALL take the open items whose labels match the `family=value` entries of the setting `roadmap.stage.filter`. The families are `status`, `priority`, `type`, `value` and `effort`. Values of one family SHALL be alternatives, and the families SHALL all apply. The default of the setting SHALL be `status=ready`. A family that is not in the list SHALL be refused.
 
 #### Scenario: The default filter
-- **WHEN** the roadmap holds a Ready P1 bug, a Ready P3 feature, a Ready P2 docs item and a New P1 bug, and the command runs with no filter
+- **WHEN** the roadmap holds a Ready P1 bug, a Ready P3 feature, a Ready P2 docs item and a New P1 bug, and `roadmap.stage.filter` has its default
 - **THEN** the plan holds the three Ready items, and not the New one
 
 #### Scenario: Values of one family
-- **WHEN** the command runs with `--filter priority=p2-medium --filter priority=p3-low --filter status=ready`
+- **WHEN** `roadmap.stage.filter` holds the entries `priority=p2-medium`, `priority=p3-low` and `status=ready`
 - **THEN** the plan holds the Ready items of priority P2 and P3, and no item of another priority
 
 #### Scenario: An unknown family
-- **WHEN** the command runs with `--filter color=red`
-- **THEN** the command exits 1, names the families it accepts, and makes no request
+- **WHEN** the filter holds the entry `color=red`
+- **THEN** the filter is refused with an error that names the families it accepts, and no request goes out
 
 ### Requirement: The job stages Ready items only
 Whatever the filter says, the job SHALL stage an item only when its Status is Ready. A `status` filter can narrow the Ready items and SHALL NOT widen them.
 
 #### Scenario: A filter with no status
-- **WHEN** the roadmap holds a Ready bug, a New bug and a bug with no Status, and the command runs with `--filter type=bug`
+- **WHEN** the roadmap holds a Ready bug, a New bug and a bug with no Status, and the filter holds `type=bug`
 - **THEN** the plan holds only the Ready bug, and it leaves out the other two and names their Status
 
 ### Requirement: A run stages a bounded number of items
-`--limit`, default 3, SHALL cap the items a run stages. `--item N` SHALL stage the one item it names when that item is open and Ready.
+The selection SHALL take at most its limit of items. A round of the stage row SHALL use the free slots of `roadmap.stage.jobs` as its limit. The setting `roadmap.stage.limit`, default 3, SHALL be the limit that `devops roadmap explain` uses for the stage job. `--job-item N` SHALL select the one item it names when that item is open and Ready.
 
 #### Scenario: The limit
-- **WHEN** the filter names five stageable items and the command runs with `--limit 2`
+- **WHEN** the filter names five stageable items and the limit is 2
 - **THEN** the plan holds the first two, by priority and then by number
 
 #### Scenario: One item by number
-- **WHEN** the command runs with `--item N` and #N is a Ready item
+- **WHEN** the stage Job runs with `--job-item N` and #N is a Ready item
 - **THEN** the plan holds #N alone, whatever the filter says
 
 ### Requirement: A filter entry is checked when the settings load
@@ -46,14 +46,14 @@ A filter entry SHALL be `family=value` over a label family of the stage job. The
 - **THEN** loading the settings fails with a message that names that entry
 
 ### Requirement: The job leaves out an item that an agent or a person claimed
-The job SHALL stage no Item that holds `owner/agent` or `owner/human`, `--item` included, and SHALL give the reason "It is claimed by agent." or "It is claimed by human.". An Item that holds `owner/service` SHALL not be left out for its owner.
+The job SHALL stage no Item that holds `owner/agent` or `owner/human`, `--job-item` included, and SHALL give the reason "It is claimed by agent." or "It is claimed by human.". An Item that holds `owner/service` SHALL not be left out for its owner.
 
 #### Scenario: A claimed Item
 - **WHEN** a Ready Item holds `owner/human` and the filter names it
 - **THEN** the plan stages no Item and lists the Item as left out with a reason that contains "claimed by human"
 
 #### Scenario: An agent claimed the named Item
-- **WHEN** `--item` names a Ready Item that holds `owner/agent`
+- **WHEN** `--job-item` names a Ready Item that holds `owner/agent`
 - **THEN** the plan lists the Item as left out with a reason that contains "claimed by agent"
 
 #### Scenario: The Service holds the Item
@@ -75,7 +75,7 @@ A run SHALL take the items that the filter names with the highest priority first
 The job SHALL leave out an item that has open sub-issues or the label `type/epic`, and the plan SHALL give the reason. Its open sub-issues deliver it, so it gets no plan of its own. An item whose sub-issues are all closed is no tracker. The job SHALL read the test from `Item.is_tracker` on the model, and the refine job SHALL read the same property, so the two jobs give one answer for one item.
 
 #### Scenario: A tracker under the default filter
-- **WHEN** the roadmap holds a Ready item with the label `type/epic`, a Ready item with two open sub-issues and a Ready plain bug, and the command runs with no filter
+- **WHEN** the roadmap holds a Ready item with the label `type/epic`, a Ready item with two open sub-issues and a Ready plain bug, and `roadmap.stage.filter` has its default
 - **THEN** the plan stages the plain bug only, and it names the tracker reason for the other two
 
 #### Scenario: The two jobs read one tracker test
@@ -91,22 +91,11 @@ The job SHALL leave out an item that has open sub-issues or the label `type/epic
 - **THEN** the tracker test on the model is true
 
 ### Requirement: The limit bounds a round, not the open drafts
-`--limit` SHALL be the only bound on the staging drafts. The job SHALL NOT take fewer items because staging draft pull requests are open. A person merges or closes the plans.
+The limit of the round SHALL be the only bound on the staging drafts. The job SHALL NOT take fewer items because staging draft pull requests are open. A person merges or closes the plans.
 
 #### Scenario: Drafts stay open
 - **WHEN** three staging drafts are open and the roadmap holds more Ready items
-- **THEN** the next round still stages up to `--limit` items
-
-### Requirement: The plan lists the items that matched no filter when asked
-`stage --plan` SHALL list, under "Matched no filter" and only with `--why`, each open item that the filter does not name. Each line SHALL name the family that the item misses, the values the filter takes, and the value the item has. The section SHALL not be part of "Left out". Without `--why`, the output SHALL not change.
-
-#### Scenario: Why
-- **WHEN** the filter is `priority=p0-critical` and a Ready P1 item exists
-- **THEN** `stage --plan --why` lists the P1 item under "Matched no filter" with the family `priority`
-
-#### Scenario: No why
-- **WHEN** the same plan runs without `--why`
-- **THEN** the output has no section "Matched no filter"
+- **THEN** the next round still stages up to its limit of items
 
 ### Requirement: A setting names the limit on Planned items
 The setting `roadmap.stage.planned_limit` SHALL be the count of open Planned items at which the stage job plans only items with the priority `P0-Critical` or `P1-High`. It SHALL have the variable `DEVOPS_CLI_ROADMAP_STAGE_PLANNED_LIMIT`, the default 20 and a least value of 1. The example ConfigMap of the Service SHALL hold the default.
@@ -124,7 +113,7 @@ The setting `roadmap.stage.planned_limit` SHALL be the count of open Planned ite
 - **THEN** loading the settings fails
 
 ### Requirement: The stage job plans only P0 and P1 items at the limit on Planned items
-When the count of open Planned items is at `roadmap.stage.planned_limit` or over it, the stage job SHALL take only an item with the priority `P0-Critical` or `P1-High`. It SHALL leave out each other item that passes every other rule, with a reason that names the count, the setting and the two priorities. The item that `--item` names SHALL pass the limit. The count SHALL hold open items with the Status Planned only. The limit SHALL NOT apply to the filing of issues.
+When the count of open Planned items is at `roadmap.stage.planned_limit` or over it, the stage job SHALL take only an item with the priority `P0-Critical` or `P1-High`. It SHALL leave out each other item that passes every other rule, with a reason that names the count, the setting and the two priorities. The item that `--job-item` names SHALL meet the limit as the other items do. The count SHALL hold open items with the Status Planned only. The limit SHALL NOT apply to the filing of issues.
 
 #### Scenario: At the limit
 - **WHEN** 2 items are Planned, the limit is 2, and a Ready `P2-Medium` item passes every other rule
@@ -147,8 +136,8 @@ When the count of open Planned items is at `roadmap.stage.planned_limit` or over
 - **THEN** the count is 1 and the job takes a Ready item
 
 #### Scenario: A named item
-- **WHEN** 2 items are Planned, the limit is 2, and `--item` names a Ready `P2-Medium` item
-- **THEN** the job takes that item
+- **WHEN** 2 items are Planned, the limit is 2, and `--job-item` names a Ready `P2-Medium` item
+- **THEN** the job leaves out that item with the reason of the limit
 
 #### Scenario: Another rule fails first
 - **WHEN** 2 items are Planned, the limit is 2, and a Ready `P2-Medium` item is claimed by a person
@@ -159,7 +148,7 @@ When the count of open Planned items is at `roadmap.stage.planned_limit` or over
 - **THEN** the round holds no branch, makes no model call, and lists the Ready item as left out with the reason of the limit
 
 ### Requirement: A failed item waits for the retry delay
-The job SHALL leave an item out of the selection until the `RETRY_AFTER` wait of the class in `stage.failed_class` has passed since `stage.failed_at`, and SHALL take the other items in the same round. A missing or unknown class SHALL wait as `ci_infra`. `--item` SHALL take the item it names. A failure time that is no time SHALL hold the item for no time. No setting SHALL change the wait, and the job SHALL NOT store the time it waits until.
+The job SHALL leave an item out of the selection until the `RETRY_AFTER` wait of the class in `stage.failed_class` has passed since `stage.failed_at`, and SHALL take the other items in the same round. A missing or unknown class SHALL wait as `ci_infra`. The Job that `stage.job` of the item names SHALL take it before its wait ends. A failure time that is no time SHALL hold the item for no time. No setting SHALL change the wait, and the job SHALL NOT store the time it waits until.
 
 #### Scenario: The delay has not passed
 - **WHEN** the item failed 59 minutes ago with the class `provider`
@@ -189,9 +178,9 @@ The job SHALL leave an item out of the selection until the `RETRY_AFTER` wait of
 - **WHEN** the job record holds a `stage.failed_class` that is no failure class
 - **THEN** the item waits as `ci_infra` and the selection does not fail
 
-#### Scenario: A person names the item
-- **WHEN** the item failed 1 minute ago and a run names it with `--item`
-- **THEN** the job takes the item
+#### Scenario: The Job of the item runs
+- **WHEN** the item failed 1 minute ago and `stage.job` names the stage Job that runs with `--job-item` for it
+- **THEN** that Job takes the item
 
 #### Scenario: A stale setting
 - **WHEN** a config file still holds `roadmap.stage.retry_hours`
@@ -273,7 +262,7 @@ The job SHALL leave out an item that is not Ready, holds `needs-split`, fails `r
 - **THEN** The plan leaves out both, each with its own reason
 
 ### Requirement: The settings name the filter and the limit
-The settings `roadmap.stage.filter` and `roadmap.stage.limit` SHALL set what the stage job takes. Each SHALL have the variable `DEVOPS_CLI_ROADMAP_STAGE_FILTER` or `DEVOPS_CLI_ROADMAP_STAGE_LIMIT`. The defaults SHALL be the filter `status=ready` and the limit 3. The ConfigMap of the Service SHALL hold the default filter.
+The setting `roadmap.stage.filter` SHALL set what the stage row takes. The setting `roadmap.stage.limit` SHALL be the limit that `devops roadmap explain` uses for the stage job. Each SHALL have the variable `DEVOPS_CLI_ROADMAP_STAGE_FILTER` or `DEVOPS_CLI_ROADMAP_STAGE_LIMIT`. The defaults SHALL be the filter `status=ready` and the limit 3. The ConfigMap of the Service SHALL hold the default filter.
 
 #### Scenario: The defaults
 - **WHEN** no config file and no variable sets a `roadmap.stage` setting
@@ -284,7 +273,7 @@ The settings `roadmap.stage.filter` and `roadmap.stage.limit` SHALL set what the
 - **THEN** the limit is 1 and the filter is `status=ready` and `type=feature`
 
 #### Scenario: A round uses the settings
-- **WHEN** the filter is `type=feature` and the limit is 1, and the roadmap holds two Ready features and a Ready bug
+- **WHEN** the filter is `type=feature` and `roadmap.stage.jobs` is 1 with no stage Job that runs, and the roadmap holds two Ready features and a Ready bug
 - **THEN** a round of the `stage` row plans the first feature only
 
 #### Scenario: The ConfigMap

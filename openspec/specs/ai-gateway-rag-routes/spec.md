@@ -14,7 +14,7 @@ The `devops ai gateway model info` command SHALL print `GET <gateway>/model/info
 - **THEN** the dry-run plan prints `GET <gateway>/model/info` with zero requests and the MCP server exposes `ai_gateway_model_info`
 
 ### Requirement: Removed AI command aliases exit 2
-`devops ai gateway routes`, `devops ai preload`, and `devops ai rag search` SHALL exit with code 2.
+`devops ai gateway routes` *(example)*, `devops ai preload` *(example)*, and `devops ai rag search` *(example)* SHALL exit with code 2.
 
 #### Scenario: Removed commands fail option parsing
 - **WHEN** a test invokes `devops ai gateway routes` *(example)*, `devops ai preload` *(example)*, or `devops ai rag search` *(example)*

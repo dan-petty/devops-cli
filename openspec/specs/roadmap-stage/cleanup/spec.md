@@ -21,7 +21,7 @@ The change SHALL add the cleanup as one roadmap step module `src/devops_cli/road
 `NO_MODEL_ROWS` SHALL hold the row `cleanup` after the row `stage`. The row SHALL be due every `DEFAULT_ROADMAP_CLEANUP_INTERVAL_MINUTES` minutes and on a first run, and it SHALL need a clone.
 
 #### Scenario: The row list holds cleanup
-- **WHEN** the tuple `STATUS_LANE_ROWS` is imported
+- **WHEN** the tuple `NO_MODEL_ROWS` is imported
 - **THEN** the tuple holds the row `cleanup` between `stage` and `open`
 
 ### Requirement: Orphan branch age rule

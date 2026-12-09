@@ -17,7 +17,7 @@ Aligns `devops grafana` and `devops prometheus` API subcommands with their HTTP 
 
 ### Requirement: Legacy Grafana command aliases are removed while retained commands work
 
-`devops grafana alerts`, `devops grafana dashboards export`, and `devops grafana dashboards import` SHALL exit 2 when invoked, while retained paths `devops grafana dashboards list`, `devops grafana dashboards sync`, `devops grafana dashboards lint`, `devops grafana search`, `devops prometheus query`, `devops prometheus query-range`, and `devops prometheus analyze` SHALL continue answering `--help`.
+`devops grafana alerts` *(example)*, `devops grafana dashboards export` *(example)*, and `devops grafana dashboards import` *(example)* SHALL exit 2 when invoked, while retained paths `devops grafana dashboards list`, `devops grafana dashboards sync`, `devops grafana dashboards lint`, `devops grafana search`, `devops prometheus query`, `devops prometheus query-range`, and `devops prometheus analyze` SHALL continue answering `--help`.
 
 #### Scenario: Removed paths exit 2 and retained paths exit 0
 

@@ -68,11 +68,11 @@ The job SHALL open a draft pull request whose title is `docs(spec): plan #<issue
 - **THEN** the job stops that item with an error that names the body of the plan, and no draft opens
 
 ### Requirement: A failure stops one item and never hides the others
-A model call that fails SHALL skip its item. The job SHALL stage the other items and record each skipped item in its job record. The command SHALL exit 1 and name each skipped item. Rejected credentials SHALL stop the run. A validation error, such as a timeout, SHALL skip its item the same way. A push that GitHub refuses SHALL stop its item with the reason and leave no remote branch without an open pull request. An item whose text looks like a secret SHALL be left out before the model reads it.
+A model call that fails SHALL skip its item, and the job SHALL record it in its job record. Its stage Job SHALL exit with `1`, or `75` for a retried class, and name it. Rejected credentials SHALL stop the run. A validation error, such as a timeout, SHALL skip its item the same way. A push that GitHub refuses SHALL stop its item with the reason and leave no remote branch without an open pull request. An item whose text looks like a secret SHALL be left out before the model reads it.
 
 #### Scenario: One model call fails
-- **WHEN** the model call fails for the first of two items
-- **THEN** the second item is staged, the command exits 1, and the error names the first item
+- **WHEN** the model call fails in the stage Job of the first of two items
+- **THEN** the stage Job of the second item stages it, the Job of the first item ends with a failure exit code, and the error names the first item
 
 #### Scenario: The validation times out
 - **WHEN** the validation of the first of two items runs past its timeout
@@ -91,7 +91,7 @@ A model call that fails SHALL skip its item. The job SHALL stage the other items
 - **THEN** the plan leaves the item out, and the model reads none of its text
 
 ### Requirement: A failed write stops one item
-A write that fails, also the comment on an item stopped on the budget, SHALL stop its item with the reason and SHALL NOT stop the other writes. The job SHALL record each item that failed in its job record, and the command SHALL fail after the other writes and name each item that failed. The labels of the draft pull request are the one exception: a label that GitHub refuses stops no item (requirement "The draft pull request gets the labels of its title").
+A write that fails, also the comment on an item stopped on the budget, SHALL stop its item with the reason and SHALL NOT stop the other writes. The job SHALL record each item that failed in its job record, and the stage Job SHALL end with a failure exit code after the other writes and name each item that failed. The labels of the draft pull request are the one exception: a label that GitHub refuses stops no item (requirement "The draft pull request gets the labels of its title").
 
 #### Scenario: The comment of a stopped item fails
 - **WHEN** two items stop on the budget and the comment on the first fails
@@ -114,7 +114,7 @@ In each run the job SHALL look at the staged branch of each closed item whose re
 - **THEN** the job closes the draft and deletes the branch
 
 ### Requirement: Each item of a stage round counts once by its result
-A stage round, whether the Service or the command runs it, SHALL add 1 to `devops_cli_roadmap_stage_total` for each item it handled, with the label `result`: `staged` for an item written as a branch and a draft, `needs_split` for an item stopped on a group over the budget, `failed` for an item that failed in the plan or in the writes, and `skipped` for an item the job left out with a reason. An item SHALL count under one result.
+A stage round, whether the Service round or a stage Job runs it, SHALL add 1 to `devops_cli_roadmap_stage_total` for each item it handled, with the label `result`: `staged` for an item written as a branch and a draft, `needs_split` for an item stopped on a group over the budget, `failed` for an item that failed in the plan or in the writes, and `skipped` for an item the job left out with a reason. An item SHALL count under one result.
 
 #### Scenario: Four results in one round
 - **WHEN** a round stages one item, stops one on the budget, fails one in the model call, and leaves one out for an open dependency
@@ -247,7 +247,7 @@ A stage round SHALL write the removals of closed items and the rejections of ite
 - **THEN** the removal and the rejection are written before the first plan call
 
 #### Scenario: Rejection of a selected item
-- **WHEN** a person names an item whose plan pull request was closed with no merge
+- **WHEN** a stage Job runs for an item whose plan pull request was closed with no merge
 - **THEN** the rejection is written after the plan of the item and before its publish, the staged branch of the rejected plan is deleted before the new push, and the Status of the item stays Ready
 
 #### Scenario: A commit lands during the plan of item 2
@@ -352,14 +352,14 @@ The job SHALL write the change folder of a staged item on the staged commit of i
 - **THEN** the job pushes no branch, opens no pull request, and records the item as failed
 
 ### Requirement: A stage round replaces the record of another issue
-A stage round SHALL find, in its listing and with no request, each item whose body holds a record that was written for another issue. The round of `devops roadmap stage --confirm`, the stage row of the Service and a stage Job for its own item SHALL send one record write with no mark for each such item, before the removals of the round. A run that writes nothing SHALL list each such item under `## Records to replace` and SHALL send no write.
+A stage round SHALL find, in its listing and with no request, each item whose body holds a record that was written for another issue. The stage row of the Service and a stage Job for its own item SHALL send one record write with no mark for each such item, before the removals of the round. A run that writes nothing SHALL list each such item under `## Records to replace` and SHALL send no write.
 
 #### Scenario: Two rounds with an item that holds the record of another repository
 - **WHEN** item 7 is open with Status New and its body holds a block with `stage.branch` `feat/4107-add-the-rows` and `stage.pr` and `stage.ready` `4110`, item 8 is open with Status New and its block holds `stage.branch` `fix/8-the-other-item` and `stage.pr` `12`, pull request 12 is an open draft on that branch, the repository holds no pull request 4110, and the round runs two times
 - **THEN** no round has a failed item, no round reads pull request 4110, the body of item 7 holds no block after the first round, and the block of item 8 holds its keys as before
 
 #### Scenario: The plan of a run
-- **WHEN** an open item holds the record of another issue and `devops roadmap stage` plans a round with no writer
+- **WHEN** an open item holds the record of another issue and a round reads its plan with no writer
 - **THEN** the plan lists the item under `## Records to replace`, and the body of the item holds its block as before
 
 ### Requirement: A recorded pull request is the plan of an item only on the recorded branch

@@ -204,7 +204,7 @@ For a title whose type is not in `CONST_BRANCH_TYPES`, the reason of the stage j
 - **THEN** the report line says "The title has no Conventional Commit type, so the branch has no type." and does not name the retitle job
 
 ### Requirement: The retitle comment omits the After line
-When `devops roadmap retitle` changes an item title, its posted comment SHALL keep the explanation, length counts, source, and `- Before:` line, and MUST NOT include an `- After:` line or repeat the new title.
+When `devops roadmap retitle` *(example)* changes an item title, its posted comment SHALL keep the explanation, length counts, source, and `- Before:` line, and MUST NOT include an `- After:` line or repeat the new title.
 
 #### Scenario: Title shortening omits After line and new title
 - **WHEN** retitle shortens an over-limit item title and posts its comment
@@ -244,7 +244,7 @@ Intake SHALL include `retitle_fault` on triage requests when title rules are mar
 - **THEN** only the two title-faulted items receive rewritten titles and cleared `retitle.fault` marks, and the fixes counter increments by 2
 
 ### Requirement: Non-model row and zero-request dry run
-`NO_MODEL_ROWS` SHALL include `retitle`, `MODEL_ROWS` SHALL omit `retitle`, `devops roadmap retitle` SHALL be removed with no shim, `ai.tasks.retitle` SHALL be rejected by configuration loading, and `devops roadmap step retitle --dry-run` SHALL send 0 requests and emit one JSON result line.
+`NO_MODEL_ROWS` SHALL include `retitle`, `MODEL_ROWS` SHALL omit `retitle`, `devops roadmap retitle` *(example)* SHALL be removed with no shim, `ai.tasks.retitle` SHALL be rejected by configuration loading, and `devops roadmap step retitle --dry-run` SHALL send 0 requests and emit one JSON result line.
 
 #### Scenario: Dry run and command removal
 - **WHEN** `devops roadmap step retitle --dry-run` runs and `devops roadmap retitle --help` *(example)* is invoked

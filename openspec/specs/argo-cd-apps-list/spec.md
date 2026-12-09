@@ -1,7 +1,7 @@
 # argo-cd-apps-list Specification
 
 ## Purpose
-The Repo column of `devops argo cd apps list` names the source repository of each Argo CD Application. This capability fixes which source the column shows when an Application has one source, several sources or none, and that the help of the command states the rule.
+The Repo column of `devops argo cd applications list` names the source repository of each Argo CD Application. This capability fixes which source the column shows when an Application has one source, several sources or none, and that the help of the command states the rule.
 
 ## Requirements
 

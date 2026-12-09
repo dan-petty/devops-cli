@@ -31,9 +31,9 @@ _INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
 _QUOTE_OR_ANGLE_RE = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*"|(<[^<>'"\n]+>)""")
 _FENCE_PREFIXES = ("```", "~~~")
 _MARKDOWN_OWNER = "<markdown>"
-# A step line of a scenario of a spec, and a code span that the mark `(example)` follows: the
-# scenario gives that command as a wrong input on purpose (the mark of the path check, #7652).
-_SPEC_STEP_RE = re.compile(r"^\s*[-*]\s*\*\*(?:GIVEN|WHEN|THEN|AND)\*\*")
+# A code span that the mark `(example)` follows, on any line of a spec: the line names that
+# command as a wrong input, or as a removed command that is refused, on purpose (the mark of the
+# path check, #7652).
 _EXAMPLE_SPAN_RE = re.compile(r"`[^`\n]*`\s*[*_]\(example\b")
 _SPEC_GLOB = "openspec/specs/**/spec.md"
 
@@ -220,18 +220,14 @@ def collect_markdown_argv_references(content: str, path: str) -> list[DevopsArgv
     return sorted([*fenced, *inline], key=lambda ref: ref.line)
 
 
-def collect_spec_scenario_references(content: str, path: str) -> list[DevopsArgvReference]:
-    """Collect the `devops` commands of the step lines of the scenarios of one spec (#9189).
+def collect_spec_references(content: str, path: str) -> list[DevopsArgvReference]:
+    """Collect the `devops` commands of one spec: its purpose, requirements and scenarios (#9189, #9242).
 
-    A step line is a proof that a person runs, so its commands must resolve. A requirement line
-    that names a command, and a command that a scenario gives as a wrong input on purpose and
-    marks with `*(example)*` after its code span, are no proof. Line numbers stay those of the
-    spec.
+    A person runs the commands that a spec names, so they must resolve. A command that a line gives
+    as a wrong input, or as a removed command that the command refuses, on purpose and marks with
+    `*(example)*` after its code span, is skipped. Line numbers stay those of the spec.
     """
-    kept = [
-        _EXAMPLE_SPAN_RE.sub(" ", line) if _SPEC_STEP_RE.match(line) else ""
-        for line in content.splitlines()
-    ]
+    kept = [_EXAMPLE_SPAN_RE.sub(" ", line) for line in content.splitlines()]
     return collect_markdown_argv_references("\n".join(kept), path)
 
 
@@ -245,7 +241,7 @@ def collect_documented_argv_references(
     root_dir: Path | None = None,
 ) -> list[DevopsArgvReference]:
     """Collect devops command invocations across every hand-written and prompt document, and the
-    step lines of the scenarios of `openspec/specs` (#9189)."""
+    lines of the specs in `openspec/specs` (#9189, #9242)."""
     resolved_root = find_repo_root(root_dir)
     documents = {
         path
@@ -262,7 +258,7 @@ def collect_documented_argv_references(
     specs = [
         reference
         for path in sorted(resolved_root.glob(_SPEC_GLOB))
-        for reference in collect_spec_scenario_references(
+        for reference in collect_spec_references(
             path.read_text(encoding="utf-8"), path.relative_to(resolved_root).as_posix()
         )
     ]

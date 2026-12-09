@@ -1,7 +1,7 @@
 # vault-status Specification
 
 ## Purpose
-Defines which Vault `devops vault status` and its MCP tool ask for health, and which address a caller can give. A model never chooses the address, and no address can change the path of the request.
+Defines which Vault `devops vault health` and its MCP tool ask for health, and which address a caller can give. A model never chooses the address, and no address can change the path of the request.
 
 ## Requirements
 
