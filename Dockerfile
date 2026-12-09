@@ -21,7 +21,7 @@ FROM ghcr.io/dan-petty/devtools:1.11.3@sha256:ce249874d00e04ad9b6dd696493ca85e49
 # files that it reads. So the dependency layers of the runner, Service and MCP server images keep
 # their cache when only `src/` and the version change, and a node that holds the previous release
 # pulls only the project layer. The stage also writes `/lock/dev.txt` for `service-test`.
-FROM python:3.15-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS lock
+FROM python:3.15-slim-trixie@sha256:61aca6f3a67d6b3f77996c9fc0e370163fa6402857657f6de7f014ec681a66e9 AS lock
 COPY --from=uv /uv /usr/local/bin/
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
@@ -31,7 +31,7 @@ RUN uv export --locked --no-dev --extra review --no-emit-project --format requir
 
 # uv and the venv of the runtime requirements, for the Service and MCP server images. No file of the
 # project is in this stage. Each uv install mounts the uv cache of root, so no layer holds the cache.
-FROM python:3.15-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS deps
+FROM python:3.15-slim-trixie@sha256:61aca6f3a67d6b3f77996c9fc0e370163fa6402857657f6de7f014ec681a66e9 AS deps
 
 COPY --from=uv /uv /uvx /usr/local/bin/
 
@@ -75,7 +75,7 @@ RUN npm ci --omit=optional --ignore-scripts --no-audit --no-fund && \
 # copier. The venv of the devtools image runs on another Python path, so this stage builds its own.
 # The project does not depend on copier: the rows run the program and do not import the library,
 # because the library needs `jinja2-ansible-filters`, which is GPL-3.0 (docs/repos/onboard.md).
-FROM python:3.15-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS copier
+FROM python:3.15-slim-trixie@sha256:61aca6f3a67d6b3f77996c9fc0e370163fa6402857657f6de7f014ec681a66e9 AS copier
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=type=bind,source=python/copier.txt,target=/tmp/copier.txt \
@@ -166,7 +166,7 @@ ENTRYPOINT ["tini", "--", "devops"]
 # runtime, gh, OpenSpec and copier, and the venv of the runtime requirements. gh comes from the
 # devtools image, OpenSpec from the `openspec` stage and copier from the `copier` stage. The image
 # holds no uv, curl or pip.
-FROM python:3.15-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS service-deps
+FROM python:3.15-slim-trixie@sha256:61aca6f3a67d6b3f77996c9fc0e370163fa6402857657f6de7f014ec681a66e9 AS service-deps
 
 # libatomic1: the Node runtime inside the Python package `playwright`, which runs the browser client
 # of the page fetch, loads it (#8050). The stages of smoke.Dockerfile start that runtime.
