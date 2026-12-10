@@ -3407,7 +3407,8 @@ class RoadmapMessages:
     page_fetch_not_https: str = "The page was not fetched: only https URLs may be fetched."
     page_fetch_not_named: str = (
         "The page was not fetched: the URL is not in a search result of this run, and "
-        "the item text does not name it."
+        "the item text does not name it. Run search_web for the page first, then fetch "
+        "the URL of a search result."
     )
     page_fetch_not_public: str = "The page was not fetched: the URL is not on a public web host."
     page_fetch_limit: str = "The page fetch limit for this item is reached."

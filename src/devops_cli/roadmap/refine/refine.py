@@ -5313,6 +5313,12 @@ def _handle_cannot_build(
     )
 
 
+def _comment_urls(comments: Sequence[IssueComment]) -> frozenset[str]:
+    """The URLs that the trusted comments of the item name. They allow no fetch: the counter of
+    `fetch_page` uses them to tell a refused URL from a comment from any other (#9212)."""
+    return named_urls(*(comment.body for comment in trusted_replies(comments)))
+
+
 def _fetch_cited_body_urls(
     proposal: RefinementProposal,
     body_pages: PageFetch | None,
@@ -5377,7 +5383,13 @@ def _validate_and_investigate(
 
     allowed_urls: set[str] = set(alert_urls)
     body_pages = (
-        PageFetch(TOOLSET_REFINE, named=named_urls(item.title, current_body)) if web.fetch else None
+        PageFetch(
+            TOOLSET_REFINE,
+            named=named_urls(item.title, current_body),
+            comment_urls=_comment_urls(comments),
+        )
+        if web.fetch
+        else None
     )
     attempted_body_urls: set[str] = set()
     _fetch_cited_body_urls(
@@ -5397,7 +5409,13 @@ def _validate_and_investigate(
         answered_hashes=answered_hashes,
     )
     pages = (
-        PageFetch(TOOLSET_REFINE, named=named_urls(item.title, current_body)) if web.fetch else None
+        PageFetch(
+            TOOLSET_REFINE,
+            named=named_urls(item.title, current_body),
+            comment_urls=_comment_urls(comments),
+        )
+        if web.fetch
+        else None
     )
     tools = InvestigationTools(
         source=source,

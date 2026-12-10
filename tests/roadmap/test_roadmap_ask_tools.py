@@ -266,3 +266,41 @@ def test_research_grep_keeps_a_long_url_and_twenty_characters_of_content(
 
     assert line.startswith(f"{url}:1:")
     assert len(line) == len(f"{url}:1:") + 20
+
+
+@time_machine.travel(_NOW, tick=False)
+def test_a_fresh_lookup_and_a_grep_offer_their_urls_to_fetch_page(
+    tmp_path: Path, fake_pages: PageFetch
+) -> None:
+    """A URL that a trusted research tool gave is one the model may fetch (#9212)."""
+    index = ResearchIndex(tmp_path / "index.sqlite3")
+    index.store(
+        "q",
+        PageText(
+            text="Cached needle",
+            source_url="https://example.com/cached",
+            fetched_at=_NOW,
+            truncated=False,
+        ),
+        30,
+    )
+    index.store(
+        "r",
+        PageText(
+            text="Other needle",
+            source_url="https://example.com/other",
+            fetched_at=_NOW,
+            truncated=False,
+        ),
+        30,
+    )
+    ask = ResearchAsk(index=index, pages=fake_pages, max_calls=20)
+
+    ask.lookup("q")
+    after_lookup = set(fake_pages.found)
+    ask.grep(term="needle")
+
+    assert (after_lookup, fake_pages.found) == (
+        {"https://example.com/cached"},
+        {"https://example.com/cached", "https://example.com/other"},
+    )

@@ -288,6 +288,17 @@ def error_answer(text: str) -> ToolReturn:
     return ToolReturn(text, metadata=ToolOutcome.ERROR)
 
 
+def refused_answer(text: str) -> ToolReturn:
+    """The answer of a tool call that a rule of the tool refused before it did any work, such as a
+    URL that `fetch_page` may not fetch: `text` is what the model reads, and the run reads the
+    outcome `error` with the error class `refused`. The class is in the answer, so no text of a
+    message has to match a token of `classify_tool_answer_error` (#9212)."""
+    return ToolReturn(
+        text,
+        metadata={"outcome": ToolOutcome.ERROR, "error_class": ToolErrorClass.REFUSED},
+    )
+
+
 class RunLimit(StrEnum):
     """The limit that ended the tools of a run, as `devops_cli_roadmap_tool_limit_hits_total`
     labels it (#3240): the calls, the requests or the context window."""
@@ -991,6 +1002,7 @@ __all__ = [
     "model_call_error",
     "ok_answer",
     "record_run_spend",
+    "refused_answer",
     "run_error_message",
     "stop_cause",
     "tool_counts_by_run",

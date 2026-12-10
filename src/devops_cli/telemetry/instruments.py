@@ -420,10 +420,12 @@ ROADMAP_PAGE_FETCHES_TOTAL = Instrument(
     "1",
     "Calls of the tool fetch_page in refine's investigation, in the alternatives check, and in stage research, by "
     "toolset (refine, alternatives or stage) and result: ok for a page whose text the tool returned, "
-    "refused for a URL that the tool refused before any request (not https, not named by a search "
-    "result or by the item text, or not on a public host), limit for a call over the limit of "
-    "fetches for one item, and error for a fetch that failed. The fetches that reach the browser "
-    "server also count in devops_cli_page_text_fetches_total",
+    "refused for a URL that the tool refused before any request (not https, not returned by a "
+    "search or a trusted tool, not named by the item text, or not on a public host), limit for a "
+    "call over the limit of fetches for one item, and error for a fetch that failed. A refused "
+    "call also has the label source: comment for a URL that a trusted comment of the item names, "
+    "else other. The fetches that reach the browser server also count in "
+    "devops_cli_page_text_fetches_total",
 )
 PROJECT_REVIEW_NARRATIVE_TOTAL = Instrument(
     "devops_cli_project_review_narrative_total",
