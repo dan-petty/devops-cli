@@ -7,10 +7,8 @@ from typing import Any
 
 import pytest
 
-from devops_cli.ai.mcp.server import (
-    mcp,
-)
 from devops_cli.config.constants import CONST_MCP_EXPOSURE_TABLE
+from tests.support.mcp_client import registered_tool
 
 
 @pytest.mark.parametrize(
@@ -34,7 +32,7 @@ def test_mcp_tool_schema_and_argv_parsing(
     )
 
     tool_name = "_".join(path).replace("-", "_")
-    tool = asyncio.run(mcp.get_tool(tool_name))
+    tool = asyncio.run(registered_tool(tool_name))
     assert tool is not None, f"Tool '{tool_name}' not found on server"
 
     click_cmd = resolve_click_command(path)
@@ -113,7 +111,8 @@ def test_a_denied_option_leaves_the_tool_schema(monkeypatch: pytest.MonkeyPatch)
 
 def test_sandbox_deploy_publishes_no_env_and_valkey_set_is_no_tool() -> None:
     """`env` and the `valkey set` value are free text a model could fill with a secret (#3230)."""
-    sandbox_deploy = asyncio.run(mcp.get_tool("sandbox_deploy"))
+    sandbox_deploy = asyncio.run(registered_tool("sandbox_deploy"))
+    assert sandbox_deploy is not None
     properties = sandbox_deploy.parameters.get("properties", {})
 
-    assert ("env" in properties, asyncio.run(mcp.get_tool("valkey_set"))) == (False, None)
+    assert ("env" in properties, asyncio.run(registered_tool("valkey_set"))) == (False, None)

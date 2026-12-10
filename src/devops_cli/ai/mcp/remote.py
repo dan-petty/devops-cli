@@ -4,8 +4,8 @@ Every role has its own `FastMCP` server that holds only the tools of the role (`
 the HTTP app mounts the servers at `/<role>/mcp`. So the role of a connection is the path that
 it called, which the deployment chooses, and nothing the model sends. A tool that a role does not
 hold does not exist on its server, so a call by name fails there. The servers share no state:
-they have no domain gate and no `hydrate_tool_domain`, so the process-wide `_HYDRATED_DOMAINS` of
-the stdio server is never read (#3219).
+they have no domain visibility rule and no `hydrate_tool_domain`, so the hydrated domains that the
+stdio server keeps for each session are never read (#3219).
 
 The server checks the bearer token before any tool runs, with a constant-time comparison, and
 refuses to start without one. The `ops` role has no endpoint.
@@ -96,7 +96,7 @@ def build_role_server(role: str, *, auth: AuthProvider | None = None) -> FastMCP
     """A server that holds the tools of `role` and no other tool.
 
     The tools are the registered objects of the stdio server, so a tool runs the same code on
-    either transport. The server has no domain gate and no hydrate tool, and it offers no
+    either transport. The server has no domain visibility rule and no hydrate tool, and it offers no
     resource or prompt: a resource runs a command with no role check.
     """
     server = FastMCP(

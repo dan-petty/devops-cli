@@ -21,6 +21,7 @@ from pydantic import Field
 
 from devops_cli.ai.mcp.generator import resolve_click_command
 from devops_cli.ai.mcp.server import mcp
+from tests.support.mcp_client import registered_tool
 
 # The write verbs of the issue, in the forms that say what an option does. The forms are the base
 # form, the `-s` form and the `-ing` form. A past form ("resolved via 'extends'") describes a
@@ -70,7 +71,7 @@ def _catalogue(*, read_only: bool, description: str) -> Sequence[Tool]:
 
 
 def _published(name: str) -> Tool:
-    tool = asyncio.run(mcp.get_tool(name))
+    tool = asyncio.run(registered_tool(name))
     assert tool is not None, f"The server publishes no tool named {name}."
     return tool
 

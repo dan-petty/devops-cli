@@ -79,7 +79,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`gh_views_spec`](#gh_views_spec) | `true` | Output JSON schema specification for all configured project views. |
 | [`gh_views_sync`](#gh_views_sync) | `false` | Synchronize standardized views with the remote GitHub Projects v2 board. |
 | [`grafana_dashboards_list`](#grafana_dashboards_list) | `true` | List all dashboards. |
-| [`hydrate_tool_domain`](#hydrate_tool_domain) | `true` | Advertise the tools for one domain, which are withheld from the listing by default.  Call this before browsing a domain's tools. Available lazy domains include `argo`, `benchmark`, `brain`, `branches`, `docker`, `docs`, `gh`, `grafana`, `k8s`, `pr`, `prometheus`, `rag`, `repos`, `research`, `roadmap`, `sandbox`, `scan`, `security`, `ssh`, `telemetry`, `tf`, `tls`, `valkey`, `vault` and `verify`. Pass the domain name alone, for example `k8s`. |
+| [`hydrate_tool_domain`](#hydrate_tool_domain) | `true` | Advertise the tools for one domain, which are withheld from the listing by default.  Call this before you list or call a tool of a domain: a tool of a domain that the session did not hydrate is unknown to it. Available lazy domains include `argo`, `benchmark`, `brain`, `branches`, `docker`, `docs`, `gh`, `grafana`, `k8s`, `pr`, `prometheus`, `rag`, `repos`, `research`, `roadmap`, `sandbox`, `scan`, `security`, `ssh`, `telemetry`, `tf`, `tls`, `valkey`, `vault` and `verify`. Pass the domain name alone, for example `k8s`. |
 | [`k8s_audit`](#k8s_audit) | `true` | Audit the resources of the current cluster for best practices with Fairwinds Polaris, with its default checks. A .polaris.yaml at the root of the repository that holds the environment tree changes them: the audit names the file that it reads. The tree comes from --k8s-dir, else from the project profile of the current repository or of an infra repo. |
 | [`k8s_bootstrap`](#k8s_bootstrap) | `false` | Bootstrap homelab Kubernetes cluster with Minikube, Calico, and ingress. |
 | [`k8s_chaos`](#k8s_chaos) | `false` | Run resilience and chaos experiments against Kubernetes workloads. |
@@ -1298,7 +1298,8 @@ List all dashboards.
 
 Advertise the tools for one domain, which are withheld from the listing by default.
 
-Call this before browsing a domain's tools. Available lazy domains include `argo`,
+Call this before you list or call a tool of a domain: a tool of a domain that the session did
+not hydrate is unknown to it. Available lazy domains include `argo`,
 `benchmark`, `brain`, `branches`, `docker`, `docs`, `gh`, `grafana`, `k8s`, `pr`,
 `prometheus`, `rag`, `repos`, `research`, `roadmap`, `sandbox`, `scan`, `security`, `ssh`,
 `telemetry`, `tf`, `tls`, `valkey`, `vault` and `verify`.

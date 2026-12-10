@@ -26,8 +26,8 @@ ROLE_OPS: Final = "ops"
 # The roles a job can hold, and the only roles that the HTTP server serves.
 JOB_ROLES: Final[tuple[str, ...]] = (ROLE_PLANNING, ROLE_IMPLEMENTATION, ROLE_REVIEW)
 
-# The one tool that changes which tools a caller sees. It writes process-wide state, so no role
-# server holds it: the tool set of a connection is its role and nothing else.
+# The one tool that changes which tools a caller sees. It changes the tools of the calling
+# session, which a role server has no use for, so no role server holds it: the tool set of a connection is its role and nothing else.
 _HYDRATE_TOOL: Final = "hydrate_tool_domain"
 
 _JOB_ROLE_TOOLS: Final[dict[str, frozenset[str]]] = {

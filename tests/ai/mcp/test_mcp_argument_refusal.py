@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import pytest
+from fastmcp import Client
+from fastmcp.exceptions import ToolError
 
 from devops_cli.ai.mcp.server import (
+    mcp,
     security_intel_network,
 )
 from devops_cli.exceptions import ValidationError
 from tests.support.fakes.mcp_dispatcher import DispatcherFake
-from tests.support.mcp_client import call_tool
+from tests.support.mcp_client import call_tool, hydrate
 
 _SECRET_SENTINEL = "API_KEY=sentinel-4b1d"
 
@@ -116,14 +119,21 @@ async def test_a_refusal_names_the_parameter_its_type_and_the_allowed_parameters
     ) == (True, True, True, True, True, False)
 
 
-async def test_a_withheld_tool_refuses_with_the_same_envelope(handler_runner) -> None:
-    """Calling a withheld tool still works, so it must be refused the same way."""
-    _, reply = await call_tool("sandbox_stop", {"timeout": "10"})
+async def test_a_tool_of_a_hydrated_domain_refuses_with_the_same_envelope(handler_runner) -> None:
+    """Before its domain is hydrated, a tool is unknown to the session. After it, a call that
+    breaks the schema gets the envelope of any other refusal."""
+    async with Client(mcp) as client:
+        with pytest.raises(ToolError) as before:
+            await client.call_tool("sandbox_stop", {"timeout": "10"})
+        await hydrate(client, "sandbox")
+        result = await client.call_tool("sandbox_stop", {"timeout": "10"}, raise_on_error=False)
+    reply = "\n".join(getattr(block, "text", "") for block in result.content)
     assert (
+        "Unknown tool" in str(before.value),
         "Parameter: `timeout`" in reply,
         "Expected: integer" in reply,
         "Allowed parameters: `all_instances`, `dry_run`, `instance_id`, `timeout`" in reply,
-    ) == (True, True, True)
+    ) == (True, True, True, True)
 
 
 async def test_a_strict_refusal_is_rendered_like_a_schema_refusal(
@@ -177,11 +187,16 @@ def test_no_rejected_input_reaches_a_log_record(fastmcp_log, handler_runner) -> 
 
     from fastmcp.exceptions import ValidationError as FastMCPValidationError
 
-    from devops_cli.ai.mcp.server import mcp
-
     arguments = {"directory": ["bad"], "var_file": _SECRET_SENTINEL}
-    with pytest.raises(FastMCPValidationError) as raised:
-        asyncio.run(mcp.call_tool("tf_apply", arguments, run_middleware=False))
+    # A call past the middleware reaches a tool of a domain that no session hydrated, so the
+    # domain is made visible for this call only, and the rules are put back after it.
+    saved = list(mcp._transforms)
+    mcp.enable(tags={"tf"}, components={"tool"})
+    try:
+        with pytest.raises(FastMCPValidationError) as raised:
+            asyncio.run(mcp.call_tool("tf_apply", arguments, run_middleware=False))
+    finally:
+        mcp._transforms[:] = saved
     assert raised.value is not None
     assert (
         "Invalid arguments for tool" in fastmcp_log.text,
@@ -233,7 +248,6 @@ def test_strict_input_validation_stays_off() -> None:
     naming the field, and answers before any middleware, so turning it on would leave
     withheld tools coercing and pre-empt the prescriptive envelope on listed ones.
     """
-    from devops_cli.ai.mcp.server import mcp
 
     assert mcp.strict_input_validation is False
 

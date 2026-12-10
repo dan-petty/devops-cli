@@ -7,11 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from devops_cli.ai.mcp.server import (
-    mcp,
-)
 from tests.support.fakes.mcp_dispatcher import DispatcherFake
 from tests.support.fakes.scanners import ScannerFake
+from tests.support.mcp_client import call_tool, registered_tool
 
 
 def test_the_mcp_semgrep_tool_hands_the_ruleset_of_the_call_to_the_scan_command(
@@ -24,7 +22,7 @@ def test_the_mcp_semgrep_tool_hands_the_ruleset_of_the_call_to_the_scan_command(
     monkeypatch.chdir(tmp_path)
 
     for arguments in ({"target": str(tmp_path)}, {"target": str(tmp_path), "config": "./rules"}):
-        asyncio.run(mcp.call_tool("scan_sast", arguments, run_middleware=False))
+        asyncio.run(call_tool("scan_sast", arguments))
 
     assert [call.sub_args for call in mcp_dispatcher.calls] == [
         ("scan", "sast", str(tmp_path), "--config", "p/default", "--format", "table"),
@@ -48,12 +46,11 @@ def test_the_mcp_uv_audit_tool_takes_a_directory_and_runs_the_uv_audit_adapter_t
     monkeypatch.chdir(tmp_path)
     recorded = scanner_fake.script_run_with_findings("uv", tree=tmp_path.resolve())
 
-    tool = asyncio.run(mcp.get_tool("scan_uv_audit"))
-    result = asyncio.run(
-        mcp.call_tool("scan_uv_audit", {"directory": str(tmp_path)}, run_middleware=False)
-    )
+    tool = asyncio.run(registered_tool("scan_uv_audit"))
+    failed, text = asyncio.run(call_tool("scan_uv_audit", {"directory": str(tmp_path)}))
+    assert not failed
 
-    assert (tool.parameters["properties"], scanner_fake.runs, result.content[0].text) == (
+    assert (tool.parameters["properties"], scanner_fake.runs, text) == (
         {"directory": {"default": ".", "type": "string"}},
         [recorded],
         "\n".join(

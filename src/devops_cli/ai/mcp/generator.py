@@ -13,7 +13,12 @@ from typing import Annotated, Any, Literal, get_args, get_origin
 from fastmcp import FastMCP
 from pydantic import Field
 
-from devops_cli.config.constants import CONST_MCP_EXPOSURE_TABLE
+from devops_cli.config.constants import (
+    CONST_MCP_EAGER_DOMAINS,
+    CONST_MCP_EXPOSURE_TABLE,
+    CONST_MCP_LAZY_DOMAINS,
+    CONST_MCP_WITHHELD_TAG,
+)
 from devops_cli.config.defaults import DEFAULT_GH_REST_PER_PAGE
 from devops_cli.core.command_resolver import module_click_command
 from devops_cli.docs.generator import _clean_text
@@ -825,6 +830,19 @@ def _create_tool_function(
     return tool_fn
 
 
+def domain_tags(tool_name: str) -> set[str] | None:
+    """Return the tags that keep a tool out of a client's listing, or None for an eager tool.
+
+    A tool of a lazy domain carries the name of its domain, which a hydration enables. A tool of
+    no known domain carries the withheld tag, which nothing enables, so a new prefix is hidden
+    until someone lists it as eager or lazy.
+    """
+    domain = tool_name.split("_", 1)[0]
+    if domain in CONST_MCP_EAGER_DOMAINS:
+        return None
+    return {domain} if domain in CONST_MCP_LAZY_DOMAINS else {CONST_MCP_WITHHELD_TAG}
+
+
 def generate_mcp_tools(server: FastMCP) -> dict[str, Callable[..., str]]:
     """Register all exposed CLI commands as FastMCP tools onto the server."""
     generated: dict[str, Callable[..., str]] = {}
@@ -836,6 +854,7 @@ def generate_mcp_tools(server: FastMCP) -> dict[str, Callable[..., str]]:
             name=tool_name,
             description=tool_fn.__doc__,
             annotations={"readOnlyHint": read_only},
+            tags=domain_tags(tool_name),
         )(tool_fn)
         generated[tool_name] = tool_fn
     return generated

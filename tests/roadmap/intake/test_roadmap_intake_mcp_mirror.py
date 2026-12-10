@@ -13,6 +13,7 @@ import pytest
 
 from devops_cli.ai.mcp import server as mcp_server
 from tests.support.fakes.mcp_dispatcher import DispatcherFake
+from tests.support.mcp_client import registered_tool
 from tests.support.roadmap_intake import REPO, FakeModel, Roadmap
 
 # ── Agent candidates (#1959) ──────────────────────────────────────────────────
@@ -31,7 +32,7 @@ def test_the_mcp_mirror_plans_by_default_and_builds_a_command_line_the_cli_accep
     """The tool plans by default and hands the dispatcher a command line that the CLI accepts."""
     opened.issue("feat: from mcp")
     monkeypatch.chdir(tmp_path)
-    tool = asyncio.run(mcp_server.mcp.get_tool("roadmap_intake"))
+    tool = asyncio.run(registered_tool("roadmap_intake"))
     names = {listed.name for listed in asyncio.run(mcp_server.mcp._list_tools())}
     temp_body = tmp_path / "body.txt"
     temp_body.write_text("text", encoding="utf-8")
