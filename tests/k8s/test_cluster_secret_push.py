@@ -326,7 +326,6 @@ def test_apply_is_one_server_side_apply_of_a_list_on_stdin(
             "research/searxng-metrics-auth": ["password", "username"],
             "devops/mcp-server": ["DEVOPS_CLI_MCP_TOKEN"],
             "devops/devops-cli": [
-                "DEVOPS_CLI_AI_API_KEY",
                 "DEVOPS_CLI_MCP_IMPLEMENT_TOKEN",
                 "DEVOPS_CLI_MCP_STAGE_TOKEN",
                 "DEVOPS_CLI_QDRANT_API_KEY",
@@ -359,7 +358,6 @@ def test_keyring_values_without_live_secrets_are_created_and_restart_readers(
         True,
         {
             APP_KEY_ENTRY: APP_KEY,
-            "DEVOPS_CLI_AI_API_KEY": GATEWAY_KEY,
             "DEVOPS_CLI_MCP_IMPLEMENT_TOKEN": MCP_TOKEN,
             "DEVOPS_CLI_MCP_STAGE_TOKEN": MCP_TOKEN,
             "DEVOPS_CLI_VALKEY_PASSWORD": DEVOPS_CACHE_PASSWORD,
@@ -466,7 +464,7 @@ def test_a_generated_value_is_stored_in_the_keyring_before_the_apply(
     )
 
 
-def test_the_devops_api_key_is_adopted_from_the_gateway_secret_never_generated(
+def test_the_devops_secret_does_not_adopt_the_gateway_master_key(
     cluster: FakeCluster, monkeypatch: pytest.MonkeyPatch, keyring_store: FakeKeyring
 ) -> None:
     backend = _install(
@@ -497,7 +495,6 @@ def test_the_devops_api_key_is_adopted_from_the_gateway_secret_never_generated(
     assert (result.exit_code, backend.writes, cluster.live_data("devops", "devops-cli")) == (
         0,
         {
-            LLM_GATEWAY_MASTER_KEY: "sk-live-gateway-0001",
             DEVOPS_CACHE_VALKEY_AUTH_KEY: "live-devops-cache-0001",
             DEVOPS_CACHE_VALKEY_SWEEP_KEY: sweep_val,
             DEVOPS_CACHE_VALKEY_BRAIN_KEY: brain_val,
@@ -508,7 +505,6 @@ def test_the_devops_api_key_is_adopted_from_the_gateway_secret_never_generated(
         },
         {
             APP_KEY_ENTRY: APP_KEY,
-            "DEVOPS_CLI_AI_API_KEY": "sk-live-gateway-0001",
             "DEVOPS_CLI_MCP_IMPLEMENT_TOKEN": MCP_TOKEN,
             "DEVOPS_CLI_MCP_STAGE_TOKEN": MCP_TOKEN,
             "DEVOPS_CLI_VALKEY_PASSWORD": "live-devops-cache-0001",
@@ -598,11 +594,10 @@ def test_missing_required_sources_are_named_together_and_nothing_is_written(
     assert (
         result.exit_code,
         "keyring service_github_app_private_key is empty" in output,
-        "keyring llm_gateway_master_key is empty" in output,
         "devops config set service.github_app.private_key" in output,
         backend.writes,
         cluster.applies(),
-    ) == (1, True, True, True, {}, [])
+    ) == (1, True, True, {}, [])
 
 
 def test_a_missing_optional_source_is_skipped_with_a_warning_and_left_out(
@@ -676,7 +671,7 @@ def test_an_unknown_stack_exits_2(cluster: FakeCluster, stub_keyring: FakeKeyrin
     assert _push("--stack", "nope").exit_code == 2
 
 
-def test_stack_devops_reads_the_app_key_gateway_key_and_webhook_secret_and_runs_no_gh(
+def test_stack_devops_reads_the_app_key_and_webhook_secret_and_runs_no_gh(
     cluster: FakeCluster, stub_keyring: FakeKeyring
 ) -> None:
     result = _push("--stack", "devops")
@@ -689,7 +684,6 @@ def test_stack_devops_reads_the_app_key_gateway_key_and_webhook_secret_and_runs_
         0,
         {
             "service_github_app_private_key",
-            LLM_GATEWAY_MASTER_KEY,
             "service_github_app_webhook_secret",
             "firecrawl_api_key",
             DEVOPS_CACHE_VALKEY_AUTH_KEY,

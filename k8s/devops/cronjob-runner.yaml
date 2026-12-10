@@ -174,12 +174,12 @@ spec:
                   value: devops
                 - name: DO_NOT_TRACK
                   value: "1"
-                # The model key of Secret devops-cli: the agent calls the gateway and holds no App key.
+                # The ESO-minted virtual key of devops-jobs: the agent calls the gateway with a spend cap and holds no App key (#7075).
                 - name: DEVOPS_CLI_AI_API_KEY
                   valueFrom:
                     secretKeyRef:
-                      name: devops-cli
-                      key: DEVOPS_CLI_AI_API_KEY
+                      name: devops-jobs-llm-key
+                      key: api-key
                 # `pytest-xdist` starts one worker for each CPU of the node, not of the pod
                 # (`-n logical`, 280 MB each). On a node with 48 CPUs that is about 13 GB in a pod
                 # with 2 CPUs (#2806). The value equals the CPU limit; a test checks it. The shell

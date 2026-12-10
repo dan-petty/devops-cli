@@ -1,0 +1,88 @@
+"""Tests verifying devops-cli workloads read ESO-minted virtual keys instead of the master key (#7075)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from devops_cli.k8s.cluster_secrets import CLUSTER_SECRETS
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEVOPS_K8S = REPO_ROOT / "k8s" / "devops"
+
+JOB_MANIFESTS_USING_JOBS_LLM_KEY = (
+    "cronjob.yaml",
+    "cronjob-research-sweep.yaml",
+    "cronjob-runner.yaml",
+    "cronjob-stage.yaml",
+    "mcp-server/deployment.yaml",
+    "workflowtemplate-grade-check.yaml",
+    "workflowtemplate-infra-drift.yaml",
+    "workflowtemplate-rag-ingest.yaml",
+    "workflowtemplate-roadmap-brain.yaml",
+    "workflowtemplate-roadmap-docs.yaml",
+    "workflowtemplate-roadmap-resolve.yaml",
+    "workflowtemplate-roadmap-split.yaml",
+    "workflowtemplate-roadmap-usage-errors.yaml",
+)
+
+
+def _containers_of(doc: dict[str, Any]) -> list[dict[str, Any]]:
+    """Collect every container and initContainer across Deployment, CronJob, and WorkflowTemplate."""
+    kind = doc.get("kind")
+    if kind == "CronJob":
+        pod_spec = doc["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+        return list(pod_spec.get("initContainers", [])) + list(pod_spec.get("containers", []))
+    if kind == "Deployment":
+        pod_spec = doc["spec"]["template"]["spec"]
+        return list(pod_spec.get("initContainers", [])) + list(pod_spec.get("containers", []))
+    if kind == "WorkflowTemplate":
+        found: list[dict[str, Any]] = []
+        for template in doc["spec"].get("templates", []):
+            container = template.get("container")
+            if isinstance(container, dict):
+                found.append(container)
+        return found
+    return []
+
+
+def test_devops_cli_secret_does_not_carry_gateway_master_key() -> None:
+    """Secret devops/devops-cli SHALL NOT hold DEVOPS_CLI_AI_API_KEY or adopt master-key (#7075)."""
+    row = next(secret for secret in CLUSTER_SECRETS if secret.ref == "devops/devops-cli")
+    entry_keys = [entry.key for entry in row.entries]
+    assert "DEVOPS_CLI_AI_API_KEY" not in entry_keys
+
+
+def test_devops_workloads_read_ai_key_from_devops_jobs_llm_key() -> None:
+    """Every devops Job, CronJob, WorkflowTemplate, and MCP server SHALL read DEVOPS_CLI_AI_API_KEY
+    from the ESO-minted Secret devops-jobs-llm-key (key api-key), never from devops-cli (#7075)."""
+    for rel in JOB_MANIFESTS_USING_JOBS_LLM_KEY:
+        doc = yaml.safe_load((DEVOPS_K8S / rel).read_text(encoding="utf-8"))
+        ai_refs = []
+        for container in _containers_of(doc):
+            for env in container.get("env", []):
+                if env.get("name") == "DEVOPS_CLI_AI_API_KEY":
+                    ai_refs.append(env.get("valueFrom", {}).get("secretKeyRef"))
+        assert ai_refs, f"{rel} has no explicit DEVOPS_CLI_AI_API_KEY secretKeyRef"
+        assert all(ref == {"name": "devops-jobs-llm-key", "key": "api-key"} for ref in ai_refs), (
+            f"{rel} has unexpected DEVOPS_CLI_AI_API_KEY ref: {ai_refs}"
+        )
+
+
+def test_admission_policy_pins_agent_ai_key_to_devops_jobs_llm_key() -> None:
+    """ValidatingAdmissionPolicy roadmap-service-jobs SHALL pin DEVOPS_CLI_AI_API_KEY to
+    devops-jobs-llm-key (key api-key) rather than Secret devops-cli (#7075)."""
+    docs = list(
+        yaml.safe_load_all(
+            (DEVOPS_K8S / "roadmap-service" / "admissionpolicy.yaml").read_text(encoding="utf-8")
+        )
+    )
+    policy = next(
+        d for d in docs if d and d.get("metadata", {}).get("name") == "roadmap-service-jobs"
+    )
+    expressions = "\n".join(v["expression"] for v in policy["spec"]["validations"])
+    assert 'e.valueFrom.secretKeyRef.name == "devops-jobs-llm-key"' in expressions
+    assert 'e.valueFrom.secretKeyRef.key == "api-key"' in expressions
+    assert '"DEVOPS_CLI_AI_API_KEY"' in expressions

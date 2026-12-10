@@ -284,7 +284,6 @@ class ClusterSecret:
 
 MCP_SERVER_ENV_NAME = "DEVOPS_CLI_MCP_TOKEN"
 _MCP_TOKEN = KeyringSource.for_credential("mcp.token")
-_LLM_GATEWAY_KEY = KeyringSource(LLM_GATEWAY_MASTER_KEY)
 _DEVOPS_CACHE_VALKEY_AUTH = KeyringSource(DEVOPS_CACHE_VALKEY_AUTH_KEY)
 _DEVOPS_CACHE_VALKEY_GENERATOR = SecretGenerator("hex", 32)
 _DEVOPS_CACHE_VALKEY_SWEEP = KeyringSource(DEVOPS_CACHE_VALKEY_SWEEP_KEY)
@@ -715,12 +714,6 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
             SecretEntry(
                 CONST_GITHUB_APP_PRIVATE_KEY_ENV,
                 KeyringSource.for_credential("service.github_app.private_key", multi_line=True),
-            ),
-            SecretEntry(
-                "DEVOPS_CLI_AI_API_KEY",
-                _LLM_GATEWAY_KEY,
-                adopt_from=SecretKeyRef("llm", "llm-gateway-secrets", "master-key"),
-                value_prefix=LITELLM_KEY_PREFIX,
             ),
             SecretEntry(
                 "DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET",

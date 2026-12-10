@@ -148,6 +148,11 @@ spec:
           - secretRef:
               name: devops-cli
         env:
+          - name: DEVOPS_CLI_AI_API_KEY
+            valueFrom:
+              secretKeyRef:
+                name: devops-jobs-llm-key
+                key: api-key
           - name: DEVOPS_CLI_CONFIG
             value: /config/devops-cli.yaml
           - name: DEVOPS_CLI_CONFIG_OVERRIDE

@@ -74,6 +74,11 @@ spec:
             - secretRef:
                 name: devops-cli
           env:
+            - name: DEVOPS_CLI_AI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: devops-jobs-llm-key
+                  key: api-key
             # The server refuses to start without the token (SECURITY.md, MCP Server on the
             # Network). `devops k8s push-secrets` writes it.
             - name: DEVOPS_CLI_MCP_TOKEN
