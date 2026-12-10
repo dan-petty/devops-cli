@@ -9,7 +9,7 @@ docs/TESTING.md requires of fixtures.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
@@ -63,6 +63,11 @@ def completion_chunks(completion: dict[str, Any]) -> list[bytes]:
     frames = []
     for position, choice in enumerate(choices):
         delta = dict(choice.get("message") or {})
+        if isinstance(delta.get("tool_calls"), list):
+            # A server numbers each tool call of a streamed delta, and a client joins the parts by it.
+            delta["tool_calls"] = [
+                {"index": n, **call} for n, call in enumerate(delta["tool_calls"])
+            ]
         chunk_choice = {
             "index": choice.get("index", position),
             "delta": delta,
@@ -73,6 +78,20 @@ def completion_chunks(completion: dict[str, Any]) -> list[bytes]:
         frames.append(sse_data({**top, "choices": [], "usage": completion["usage"]}))
     frames.append(OPENAI_DONE)
     return frames
+
+
+class _Frames(httpx2.SyncByteStream, httpx2.AsyncByteStream):
+    """The frames of a streamed reply, readable by a sync client and by an async client."""
+
+    def __init__(self, frames: Iterable[bytes]) -> None:
+        self._frames = list(frames)
+
+    def __iter__(self) -> Iterator[bytes]:
+        yield from self._frames
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        for frame in self._frames:
+            yield frame
 
 
 def as_requested(request: httpx2.Request, response: httpx2.Response) -> httpx2.Response:
@@ -89,7 +108,7 @@ def as_requested(request: httpx2.Request, response: httpx2.Response) -> httpx2.R
     return httpx2.Response(
         response.status_code,
         headers={**headers, "content-type": SSE},
-        content=iter(completion_chunks(completion)),
+        stream=_Frames(completion_chunks(completion)),
         request=request,
     )
 

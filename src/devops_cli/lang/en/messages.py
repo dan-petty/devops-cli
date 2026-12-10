@@ -3168,6 +3168,10 @@ class RoadmapMessages:
     refine_investigation_stopped: str = (
         "Refine's investigation of #{number} in {repo} stopped with no proposal ({reason})."
     )
+    # The review of a proposal that spent its budget gives no verdict, so it approves no item (#9194).
+    refine_judge_stopped: str = (
+        "The review of #{number} in {repo} stopped with no verdict ({reason}). The item stays New."
+    )
     # A job failure (#3632): the line of the report and of `explain`, and the parts of its error.
     refine_failure_line: str = "{checks}: {tries} of {limit} tries. Last error: {error}"
     refine_failure_extended: str = (

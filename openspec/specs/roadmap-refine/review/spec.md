@@ -1,7 +1,7 @@
 # roadmap-refine/review Specification
 
 ## Purpose
-The review of a Ready refine proposal for an item of a bot: the plain client with no tool, the refusals that a later round fixes, and the approval of an unchanged body.
+The review of a Ready refine proposal for an item of a bot: the agent run with read tools and a budget of its own, the refusals that a later round fixes, and the approval of an unchanged body.
 
 ## Requirements
 
@@ -132,8 +132,19 @@ When a refine reply returns `cannot_build` and passes `unknown_path`, refine SHA
 - **THEN** the item stays New, does not receive `CANNOT_BUILD`, writes no comment, and records `refine.judge` `refused` and `refine.judge_findings`
 
 ### Requirement: The review of refine reads repository facts with tools
-When `refine_judge` runs with a `Model` client and a repository source, it SHALL pass read-only `search_code` and `read_file` tools, attach the repository's ADR index (`docs/adr/`), and append files read via tool calls to `VerificationInput.files` so open-finding evidence checks accept quotes from those reads.
+When `refine_judge` runs with a `Model` client and a repository source, it SHALL pass read-only `search_code`, `list_files` and `read_file` tools, attach the repository's ADR index (`docs/adr/`), and append files read via tool calls to `VerificationInput.files` so open-finding evidence checks accept quotes from those reads.
 
 #### Scenario: Judge run receives search_code and read_file tools and ADR index
 - **WHEN** `refine_judge.judge` runs with a `Model` client on a repository with `docs/adr/` entries
-- **THEN** the agent exposes `search_code` and `read_file` tools and receives the ADR index alongside the proposal and issue body
+- **THEN** the agent exposes `search_code`, `list_files` and `read_file` tools and receives the ADR index alongside the proposal and issue body
+
+### Requirement: The review runs with a budget of its own
+The review SHALL run through `investigate()` with the limits `CONST_ROADMAP_REFINE_JUDGE_MAX_REQUESTS` and `CONST_ROADMAP_REFINE_JUDGE_MAX_TOOL_CALLS`, count each tool call for the toolset `judge` of the row `refine`, and keep the spend type `judge` and the stage `refine`. A review that stops with no reply SHALL raise, so it approves no item.
+
+#### Scenario: Tool calls without end
+- **WHEN** the model answers each request of the review with a tool call
+- **THEN** the review stops within `CONST_ROADMAP_REFINE_JUDGE_MAX_REQUESTS` requests and raises `AIClientError`
+
+#### Scenario: A review with 2 tool calls
+- **WHEN** the review makes 2 tool calls and gives a verdict
+- **THEN** the result line `refine_judge` has `tool_calls=2`, and the counter `devops_cli_roadmap_tool_calls_total` counts each call with the toolset `judge`

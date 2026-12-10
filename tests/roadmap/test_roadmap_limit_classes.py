@@ -115,6 +115,14 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "guard",
         "was 20; the window ends the run first",
     ),
+    "CONST_ROADMAP_REFINE_JUDGE_MAX_REQUESTS": (
+        "guard",
+        "the requests of one review of a refine proposal; a review reads a few files",
+    ),
+    "CONST_ROADMAP_REFINE_JUDGE_MAX_TOOL_CALLS": (
+        "guard",
+        "the tool calls of one review of a refine proposal",
+    ),
     "CONST_ROADMAP_REFINE_INVESTIGATION_TURN_CALLS": (
         "kept",
         "the calls one turn can make; sets when the tools go",

@@ -3820,6 +3820,12 @@ CONST_ROADMAP_AGENT_RETENTION_DAYS: Final[int] = 30
 # window of 65,536 tokens before the counts end the run (#3206).
 CONST_ROADMAP_REFINE_INVESTIGATION_MAX_REQUESTS: Final[int] = 100
 CONST_ROADMAP_REFINE_INVESTIGATION_MAX_TOOL_CALLS: Final[int] = 150
+# The budget of one run of the review of a refine proposal (#9194): 20 requests and 30 tool calls.
+# The review reads a few files to check the claims of a proposal, and each request sends all earlier
+# tool answers again, so the budget of an investigation (100 requests) made a run cost up to 77
+# model requests. The run stops at these counts, and a stopped review approves no item.
+CONST_ROADMAP_REFINE_JUDGE_MAX_REQUESTS: Final[int] = 20
+CONST_ROADMAP_REFINE_JUDGE_MAX_TOOL_CALLS: Final[int] = 30
 CONST_ROADMAP_REFINE_INVESTIGATION_TURN_CALLS: Final[int] = 4
 # The retries the model gets for a tool call or an answer that breaks its schema.
 CONST_ROADMAP_REFINE_INVESTIGATION_RETRIES: Final[int] = 2
