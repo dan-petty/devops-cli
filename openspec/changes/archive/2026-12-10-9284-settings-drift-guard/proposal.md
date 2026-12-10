@@ -8,22 +8,22 @@ Two documents are also wrong. `openspec/specs/github-settings-drift/spec.md` doe
 
 ## What Changes
 
-- New command `devops tf drift-stacks`. It reads `tf.stacks` and prints the `repo` and the `path` of each entry that has a `repo` and a path that starts with `tf/github/`. With `--json` it prints a JSON list. When no entry qualifies, it exits 1 with a message that names `tf.stacks`, and it prints nothing on standard output.
+- New command `devops tf drift-stacks`. It reads `tf.stacks` and prints the `repo` and the `path` of each entry that has a `repo` and a path under `tf/github/`, in the normal form of the path. With `--json` it prints a JSON list. When no entry qualifies, it exits 1 with a message that names `tf.stacks`, and it prints nothing on standard output.
 - Step `resolve-stacks` of WorkflowTemplate `github-settings-drift` runs `devops tf drift-stacks --json` in place of the inline Python filter. Thus a run with no GitHub stack ends Failed, and `GitHubSettingsDriftFailed` fires with no change to the rule or its promtool cases.
-- A test proves that the clone of the stack repository in `plan-stack` gives git the installation token of the Service App through `GH_TOKEN`, and that the token is not in the clone URL, the argv or the log. The process runner already does this (`_github_pin`, `src/devops_cli/core/process.py:705`, called at line 1367). The change adds no token code.
+- A test proves that the clone of the stack repository in `plan-stack` gives git the installation token of the Service App only through `GH_TOKEN`, and that the token is not in the clone URL, the argv or the log. The process runner already does this (`_github_pin`, `src/devops_cli/core/process.py:705`, called at line 1367). The change adds no token code.
 - The row of `GitHubSettingsDriftFailed` in `k8s/README.md` says that the alert also fires for a run that resolves no stack.
 - The change alters a command, a message and a manifest, which a consumer observes. Thus it carries spec deltas.
 
 ## Capabilities
 
 - `github-settings-drift`: ADDED requirements for `devops tf drift-stacks` and for the Failed run with no GitHub stack. MODIFIED requirement of the WorkflowTemplate: the resolver is `devops tf drift-stacks --json`.
-- `tf-github-agent-guard`: MODIFIED requirement of the converge checks: `tf/github/dan-petty` is in `dan-petty/homelab`.
+- `tf-github-agent-guard`: MODIFIED requirements of the converge checks and of the converge move: `tf/github/dan-petty` is in `dan-petty/homelab`.
 
 ## Impact
 
-- `src/devops_cli/tf/access.py`, `src/devops_cli/commands/tf.py`, `src/devops_cli/lang/en/help.py`, `src/devops_cli/lang/en/errors.py`.
+- `src/devops_cli/tf/access.py`, `src/devops_cli/commands/tf.py`, `src/devops_cli/lang/en/help.py`, `src/devops_cli/lang/en/errors.py`, `src/devops_cli/lang/en/messages.py`.
 - `k8s/devops/workflowtemplate-github-settings-drift.yaml`, `k8s/README.md`.
-- Tests: `tests/k8s/test_github_settings_drift.py`.
+- Tests: `tests/commands/test_tf.py`, `tests/git/test_git_operations.py`, `tests/k8s/test_github_settings_drift.py`.
 - Generated documents: `docs/CLI_REFERENCE.md`, `docs/commands/tf.md`.
 - An environment with no GitHub root gets a Failed run each night until it adds a `tf.stacks` entry or sets `spec.suspend: true` on the CronWorkflow in its own overlay. The homelab entry `{path: tf/github/dan-petty, repo: dan-petty/homelab}` is live (dan-petty/homelab#1242).
 - The change fits one pull request.

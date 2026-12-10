@@ -22,3 +22,22 @@
 #### Scenario: A dry run
 - **WHEN** a person or an agent runs `devops tf converge tf/github/dan-petty --dry-run` or `devops tf converge tf/github/dan-petty-private --dry-run`
 - **THEN** the command checks the checkout with local git reads, prints the requests of a run, and makes no request and starts no `tofu` command
+
+### Requirement: Converge move keeps each rule in force and can run again
+The move SHALL create `quality` before it edits `main`, save the old `main` under the user data root before the first write, and stop before any write when an existing `quality` does not protect what `main` protects. A stop after the move SHALL leave it done and SHALL say so.
+
+#### Scenario: An existing quality is not in force
+- **WHEN** a `quality` exists with enforcement other than `active`, other conditions than `main`, a bypass actor, a missing moved rule, or a moved rule with other parameters
+- **THEN** the command exits 1 naming the difference, and writes nothing to that repository
+
+#### Scenario: A write fails half way
+- **WHEN** the creation of `quality` succeeded and the edit of `main` failed, or the edit succeeded and the read back still shows a moved rule
+- **THEN** each moved rule is in force in `main` or in `quality`, and the next run writes only the missing edit of `main`
+
+#### Scenario: A later step stops the run
+- **WHEN** `tofu init`, `tofu plan` or the counts check stops the run after the move
+- **THEN** the message says that the move stays done, and the next run applies without a second write to a ruleset
+
+#### Scenario: The backup is outside the checkout
+- **WHEN** the command runs from inside a checkout of dan-petty/homelab
+- **THEN** it saves the old `main` under the user data root, and the tree of the checkout stays clean for the next run

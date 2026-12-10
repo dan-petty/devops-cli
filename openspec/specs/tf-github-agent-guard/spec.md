@@ -28,14 +28,14 @@ Non-dry-run agent plans on `tf/github` SHALL mint a read-only `devops-settings-r
 - **THEN** `tofu plan` receives the reader `GITHUB_TOKEN`, while incomplete reader credentials exit 1 with zero `tofu` calls and `--dry-run` sends zero requests
 
 ### Requirement: Converge command stops unless the checkout and the services are right
-`devops tf converge <root>` SHALL allow only roots in `CONST_TF_CONVERGE_ROOTS` (`tf/github/dan-petty` in `dan-petty/infra` and `tf/github/dan-petty-private` in `dan-petty/homelab`), from a clean checkout of the root's repository on branch `main` at `origin/main`. It SHALL exit 1 and name the failed condition before any write when root, origin, fetch, branch, HEAD, tree, token, or `tofu-state` fails.
+`devops tf converge <root>` SHALL allow only roots in `CONST_TF_CONVERGE_ROOTS` (`tf/github/dan-petty` and `tf/github/dan-petty-private`, both in `dan-petty/homelab`), from a clean checkout of the root's repository on branch `main` at `origin/main`. It SHALL exit 1 and name the failed condition before any write when root, origin, fetch, branch, HEAD, tree, token, or `tofu-state` fails.
 
 #### Scenario: A condition fails
 - **WHEN** the checkout is on another branch, behind or ahead of `origin/main`, dirty, or the root is another folder
 - **THEN** the command exits 1 naming the condition, and no request writes to GitHub and no `tofu` command runs
 
 #### Scenario: The origin is not GitHub
-- **WHEN** the origin of the checkout is a local path, another host, or another scheme than https and ssh, even when its path ends in `dan-petty/infra`
+- **WHEN** the origin of the checkout is a local path, another host, or another scheme than https and ssh, even when its path ends in `dan-petty/homelab`
 - **THEN** the command exits 1, names the origin with no user or password, and writes nothing
 
 #### Scenario: The fetch fails
@@ -66,7 +66,7 @@ The move SHALL create `quality` before it edits `main`, save the old `main` unde
 - **THEN** the message says that the move stays done, and the next run applies without a second write to a ruleset
 
 #### Scenario: The backup is outside the checkout
-- **WHEN** the command runs from inside a checkout of dan-petty/infra
+- **WHEN** the command runs from inside a checkout of dan-petty/homelab
 - **THEN** it saves the old `main` under the user data root, and the tree of the checkout stays clean for the next run
 
 ### Requirement: Converge command keeps the generic refusals

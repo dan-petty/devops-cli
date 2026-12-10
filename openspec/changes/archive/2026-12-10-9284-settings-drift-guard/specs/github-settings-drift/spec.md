@@ -1,15 +1,15 @@
 ## ADDED Requirements
 
 ### Requirement: The drift stack resolver fails when no GitHub stack resolves
-`devops tf drift-stacks` SHALL print the `repo` and the `path` of each `tf.stacks` entry that has a `repo` and a `path` that starts with `tf/github/`, as a JSON list with `--json`. When no entry qualifies, it SHALL exit 1 with a message that names `tf.stacks`, and it SHALL print nothing on standard output.
+`devops tf drift-stacks` SHALL print the `repo` and the `path` of each `tf.stacks` entry that has a `repo` and a `path` under `tf/github/`, as a JSON list with `--json`. It SHALL compare and print the path in the normal form that `TFConfig` uses, so `./tf/github/example/` gives `tf/github/example`. When no entry qualifies, it SHALL exit 1 with a message that names `tf.stacks`, and it SHALL print nothing on standard output.
 
 #### Scenario: No entry has a repo and a tf/github/ path
 - **WHEN** `devops tf drift-stacks --json` runs with `tf.stacks` empty, or with only `{path: tf/examples/aws, repo: example/stacks}` and `{path: tf/github/dan-petty}` with no `repo`
 - **THEN** the command exits 1, its message names `tf.stacks`, and standard output holds no JSON list
 
-#### Scenario: One entry qualifies
-- **WHEN** `devops tf drift-stacks --json` runs with `tf.stacks` set to `[{path: tf/github/dan-petty, repo: dan-petty/homelab}, {path: tf/examples/aws, repo: example/stacks}]`
-- **THEN** the command exits 0 and prints the JSON list `[{"repo": "dan-petty/homelab", "path": "tf/github/dan-petty"}]`
+#### Scenario: Two entries qualify
+- **WHEN** `devops tf drift-stacks --json` runs with `tf.stacks` set to `[{path: tf/github/dan-petty, repo: dan-petty/homelab}, {path: ./tf/github/example/, repo: example/settings}, {path: tf/examples/aws, repo: example/stacks}]`
+- **THEN** the command exits 0 and prints the JSON list `[{"repo": "dan-petty/homelab", "path": "tf/github/dan-petty"}, {"repo": "example/settings", "path": "tf/github/example"}]`
 
 ### Requirement: A run with no GitHub stack ends Failed
 A run of WorkflowTemplate `github-settings-drift` that resolves no GitHub stack SHALL end Failed, so `GitHubSettingsDriftFailed` fires. An environment with no GitHub root sets `spec.suspend: true` on the CronWorkflow in its own overlay.

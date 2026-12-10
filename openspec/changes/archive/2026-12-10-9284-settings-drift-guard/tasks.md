@@ -15,10 +15,10 @@
 
 Kind: behavior.
 
-- [x] 1.1 Add the failing tests to `tests/k8s/test_github_settings_drift.py`. They call `devops tf drift-stacks --json` through the `tf` Typer app with the `config` fixture. With `tf.stacks` empty, and with only `{path: tf/examples/aws, repo: example/stacks}` and `{path: tf/github/dan-petty}` (no `repo`), the command exits 1, the output names `tf.stacks` and standard output holds no JSON list. With `{path: tf/github/dan-petty, repo: dan-petty/homelab}` and `{path: tf/examples/aws, repo: example/stacks}`, the command exits 0 and standard output is the JSON list `[{"repo": "dan-petty/homelab", "path": "tf/github/dan-petty"}]`. The default table format prints the repo and the path. No test reads a manifest.
-  - Verification: `$ uv run pytest -n 4 -q -p no:randomly tests/k8s/test_github_settings_drift.py`
-- [x] 1.2 Add `drift_stacks(settings)` to `src/devops_cli/tf/access.py`. It returns one `{repo, path}` item for each `tf.stacks` entry with a `repo` and a `path` that starts with `tf/github/`, and raises `ConfigurationError` with `key="tf.stacks"` and the new message `ERRORS.tf.drift_stacks_none` when no entry qualifies. Add the command `devops tf drift-stacks` with `--json` and `--format` to `src/devops_cli/commands/tf.py`, with dry run class `no-external-request` and the new help `HELP.tf.drift_stacks`.
-  - Verification: `$ uv run pytest -n 4 -q -p no:randomly tests/k8s/test_github_settings_drift.py tests/tf/test_access.py tests/commands/test_tf.py`
+- [x] 1.1 Add the failing tests to `tests/commands/test_tf.py`. They call `devops tf drift-stacks --json` through the `tf` Typer app with the `config` fixture. With `tf.stacks` empty, and with only `{path: tf/examples/aws, repo: example/stacks}` and `{path: tf/github/dan-petty}` (no `repo`), the command exits 1, the output names `tf.stacks` and standard output holds no JSON list. With `{path: tf/github/dan-petty, repo: dan-petty/homelab}`, `{path: ./tf/github/example/, repo: example/settings}` and `{path: tf/examples/aws, repo: example/stacks}`, the command exits 0 and standard output is the JSON list `[{"repo": "dan-petty/homelab", "path": "tf/github/dan-petty"}, {"repo": "example/settings", "path": "tf/github/example"}]`. The default table format prints the repo and the path. No test reads a manifest.
+  - Verification: `$ uv run pytest -n 4 -q -p no:randomly tests/commands/test_tf.py`
+- [x] 1.2 Add `drift_stacks(settings)` to `src/devops_cli/tf/access.py`. It returns one `{repo, path}` item for each `tf.stacks` entry with a `repo` and a `path` that starts with `tf/github/` in the normal form of `normalize_stack_path`, and raises `ConfigurationError` with `key="tf.stacks"` and the new message `ERRORS.tf.drift_stacks_none` when no entry qualifies. Add the command `devops tf drift-stacks` with `--json` and `--format` to `src/devops_cli/commands/tf.py`, with dry run class `no-external-request` and the new help `HELP.tf.drift_stacks`.
+  - Verification: `$ uv run pytest -n 4 -q -p no:randomly tests/k8s/test_github_settings_drift.py tests/tf/test_access.py tests/commands/test_tf.py tests/git/test_git_operations.py`
 - [x] 1.3 Regenerate the documents, because the change adds a command, a help text and a message.
   - Verification: `$ uv run devops docs generate`
   - Verification: `$ uv run devops docs check`
@@ -27,8 +27,8 @@ Kind: behavior.
 
 Kind: test-only.
 
-- [x] 2.1 Add a test to `tests/k8s/test_github_settings_drift.py`. The process acts as the Service App: the App private key is in the environment, and `service.github_app` has `app_id`, `installation_ids` and `drift_check: true`. The GitHub API fake answers the installation token mint. `faked_children` answers the git child, so the real process runner and its token pin run. The test calls `clone_repo("https://github.com/dan-petty/homelab.git", <dir>, depth=1)`, as `plan-stack` does. It proves that the git child gets the minted installation token as `GH_TOKEN`, that the mint asks for `CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS`, and that the token is not in the clone URL, the argv or the log. The change adds no token code.
-  - Verification: `$ uv run pytest -n 4 -q -p no:randomly tests/k8s/test_github_settings_drift.py`
+- [x] 2.1 Add a test to `tests/git/test_git_operations.py`, the mirror of `clone_repo`. The process acts as the Service App: the App private key is in the environment, and `service.github_app` has `app_id`, `installation_ids` and `drift_check: true`. The GitHub API fake answers the installation token mint. `faked_children` answers the git child, so the real process runner and its token pin run. The test calls `clone_repo("https://github.com/dan-petty/homelab.git", <dir>, depth=1)`, as `plan-stack` does. It proves that the git child gets the minted installation token only as `GH_TOKEN` and in no other environment variable, that the mint asks for `CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS`, and that the token is not in the clone URL, the argv or the log. The change adds no token code.
+  - Verification: `$ uv run pytest -n 4 -q -p no:randomly tests/git/test_git_operations.py`
   - Verification: `$ git diff --quiet origin/main -- src/devops_cli/core/process.py src/devops_cli/git/operations.py`
 
 ## 3. Step resolve-stacks runs the command
@@ -45,7 +45,7 @@ Kind: manifests.
 Kind: documents.
 
 - [x] 4.1 In the row of `GitHubSettingsDriftFailed` in `k8s/README.md`, say that a run that resolves no `tf/github/` stack from `tf.stacks` also ends `Failed` and fires the alert.
-  - Verification: `$ git grep -n "GitHubSettingsDriftFailed" k8s/README.md`
+  - Verification: `$ git grep -n "#9284" k8s/README.md`
   - Verification: `$ uv run devops docs check`
 
 ## Workflow follow-up (after the merge)
