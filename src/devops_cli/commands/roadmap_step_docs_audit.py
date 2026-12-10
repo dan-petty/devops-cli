@@ -98,9 +98,13 @@ def _run(
         docs_audit.prepare_docs_audit(target, folders)
         return None
     if phase is StagePhase.AGENT:
+        from devops_cli.core import process_hardening
         from devops_cli.roadmap.phases.guard import require_agent_runner
 
-        # The checks run code of the clone, so the phase starts only with no GitHub credential.
+        # The checks run code of the clone as the user of the Job, so the process is unreadable to
+        # its children before anything else, as the fix-checks agent is (#2667), and the phase
+        # starts only with no GitHub credential.
+        process_hardening.deny_environment_reads()
         require_agent_runner()
         docs_audit.collect_docs_audit(target, folders)
         return None

@@ -809,3 +809,30 @@ def test_the_phases_in_mode_off_clone_nothing_check_nothing_and_print_the_skip(
         [],
         [],
     )
+
+
+def test_publish_reads_the_groups_of_a_large_repository(
+    github_api: GitHubApiFake, tmp_path: Path
+) -> None:
+    """The style check of a large repository gives more than 1 MiB of groups: 409062 bytes for
+    123 groups of devops-cli before the claims check. `publish` reads such a file and plans each
+    of its groups, as one run does with no limit on the groups (#9270)."""
+    from devops_cli.config.constants import CONST_ROADMAP_DOCS_AUDIT_GROUPS_FILE
+    from devops_cli.roadmap.phases.files import RunFolders
+
+    assert docs_audit_module is not None
+    folders = RunFolders(tmp_path / "run").make()
+    findings = [
+        {"location": f"README.md:{line}", "rule": "Vale.Terms", "text": "Use 'GitHub'." * 20}
+        for line in range(1, 6001)
+    ]
+    groups = [{**_GROUP, "key": f"docs/page-{n}.md", "findings": findings} for n in range(2)]
+    path = folders.make_out() / CONST_ROADMAP_DOCS_AUDIT_GROUPS_FILE
+    path.write_text(json.dumps(groups), encoding="utf-8")
+
+    result = docs_audit_module.publish_docs_audit(REPO, folders, mode="plan")
+
+    assert (path.stat().st_size > 2 * 1024 * 1024, [g.key for g in result.groups]) == (
+        True,
+        ["docs/page-0.md", "docs/page-1.md"],
+    )

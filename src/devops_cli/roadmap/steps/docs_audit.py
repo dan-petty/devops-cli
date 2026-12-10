@@ -25,7 +25,7 @@ from devops_cli.config.commands import BIN_GIT, BIN_UV
 from devops_cli.config.constants import (
     CONST_GITHUB_CLONE_URL,
     CONST_ROADMAP_DOCS_AUDIT_GROUPS_FILE,
-    CONST_ROADMAP_PHASE_JSON_MAX_BYTES,
+    CONST_ROADMAP_DOCS_AUDIT_GROUPS_MAX_BYTES,
     CONST_SOURCE_ROOT_DIR,
 )
 from devops_cli.config.defaults import RowMode
@@ -754,7 +754,7 @@ def _read_groups(repo: str, folders: RunFolders) -> tuple[FindingIssueGroup, ...
     """The groups of the agent phase, read as data: each must be a group of the model, of `repo`,
     of this step and of a known kind and category. The message names the file, never its text."""
     name = CONST_ROADMAP_DOCS_AUDIT_GROUPS_FILE
-    data = read_output(folders, name, limit=CONST_ROADMAP_PHASE_JSON_MAX_BYTES)
+    data = read_output(folders, name, limit=CONST_ROADMAP_DOCS_AUDIT_GROUPS_MAX_BYTES)
     try:
         groups = _GROUPS.validate_json(data)
         for group in groups:

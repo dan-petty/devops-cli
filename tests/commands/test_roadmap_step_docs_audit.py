@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import json
 import subprocess
+import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
@@ -158,6 +160,22 @@ def _answer_clone_and_rumdl(process_fake: ProcessFake) -> None:
     )
 
 
+# `PR_GET_DUMPABLE` and `PR_SET_DUMPABLE` of <linux/prctl.h>.
+_PR_GET_DUMPABLE = 3
+_PR_SET_DUMPABLE = 4
+
+
+@pytest.fixture
+def dumpable() -> Iterator[Callable[[], int]]:
+    """The dumpable flag of this process. The agent phase clears it, so the fixture sets it back
+    to 1 after the test, for the next test of the worker."""
+    if sys.platform != "linux":
+        pytest.skip("prctl is Linux only, as the pod of a runner Job is")
+    libc = ctypes.CDLL(None, use_errno=True)
+    yield lambda: int(libc.prctl(_PR_GET_DUMPABLE, 0, 0, 0, 0))
+    libc.prctl(_PR_SET_DUMPABLE, 1, 0, 0, 0)
+
+
 def _files(folder: Path) -> dict[str, str]:
     """The SHA-256 of each file of `folder`, by its path in the folder."""
     return {
@@ -170,13 +188,16 @@ def _files(folder: Path) -> dict[str, str]:
 def test_docs_audit_phases_on_one_run_folder_give_the_result_of_one_run(
     cli: Cli,
     config: Callable[..., Path],
+    dumpable: Callable[[], int],
     github_api: GitHubApiFake,
     process_fake: ProcessFake,
     tmp_path: Path,
 ) -> None:
     """`prepare`, `agent` and `publish` on one `--work` folder print the groups and the issue plan
-    of one run with no `--phase`, the agent phase sends no GitHub request, and `publish` changes no
-    file of the run folder (#9270)."""
+    of one run with no `--phase`. `prepare`, which holds the App key, starts only the clone. The
+    agent phase runs code of the clone, so it sends no GitHub request and clears its dumpable
+    flag, so that a check cannot read the model key in its `/proc` environment. `publish`
+    changes no file of the run folder (#9270, #2667)."""
     config(roadmap={"implement": {"in_runner": True}})
     _route_finding_search(github_api)
     _answer_clone_and_rumdl(process_fake)
@@ -185,9 +206,13 @@ def test_docs_audit_phases_on_one_run_folder_give_the_result_of_one_run(
     work = str(run)
 
     one_run = cli(*step)
+    calls_before_prepare = len(process_fake.calls)
     prepared = cli(*step, "--phase", "prepare", "--work", work)
+    prepare_programs = [c.argv[:2] for c in process_fake.calls[calls_before_prepare:]]
     requests_before_agent = list(github_api.requested)
+    dumpable_before_agent = dumpable()
     collected = cli(*step, "--phase", "agent", "--work", work)
+    dumpable_after_agent = dumpable()
     requests_after_agent = list(github_api.requested)
     files_after_agent = _files(run)
     published = cli(*step, "--phase", "publish", "--work", work)
@@ -197,11 +222,13 @@ def test_docs_audit_phases_on_one_run_folder_give_the_result_of_one_run(
     assert (
         [one_run.exit_code, prepared.exit_code, collected.exit_code, published.exit_code],
         prepared.output,
+        prepare_programs,
         collected.output,
         requests_after_agent == requests_before_agent,
+        (dumpable_before_agent, dumpable_after_agent),
         _files(run) == files_after_agent,
         json.loads(published.output),
-    ) == ([0, 0, 0, 0], "", "", True, True, expected)
+    ) == ([0, 0, 0, 0], "", [("git", "clone")], "", True, (1, 0), True, expected)
     assert "out/groups.json" in files_after_agent
     assert [g["check"] for g in expected["groups"]] == ["links", "markdown-lint"]
 
@@ -213,6 +240,7 @@ def test_a_docs_audit_phase_needs_a_run_folder(cli: Cli, process_fake: ProcessFa
     assert (result.exit_code, "--work" in result.output, process_fake.calls) == (1, True, [])
 
 
+@pytest.mark.usefixtures("dumpable")
 def test_the_docs_audit_agent_phase_refuses_a_github_token(
     cli: Cli,
     config: Callable[..., Path],
