@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Any, Final
@@ -131,6 +132,21 @@ def _prepare_tf_stack_run(target: Path, *, action: str, dry_run: bool) -> dict[s
     return prepare_tf_stack_run(target, action=action, dry_run=dry_run)
 
 
+def _run_tofu(
+    cmd: Sequence[str], target: Path, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run one OpenTofu command in `target`. A child that exits non-zero stops the command with
+    its error lines and its exit code (#9323)."""
+    from devops_cli.tf.analysis import tofu_failure
+
+    result = run_subprocess(
+        list(cmd), cwd=target, env=env, timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS
+    )
+    if result.returncode != 0:
+        raise tofu_failure(result, cmd)
+    return result
+
+
 # =============================================================================
 # Command: devops tf init
 # =============================================================================
@@ -162,15 +178,8 @@ def tf_init(
         return
 
     print_info(MESSAGES.tf.init_header.format(path=str(target)), prefix=False)
-    result = run_subprocess(
-        cmd,
-        cwd=target,
-        env=tf_child_env(target),
-        check=True,
-        timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-    )
-    if result.returncode == 0:
-        print_success(MESSAGES.tf.init_success)
+    _run_tofu(cmd, target, tf_child_env(target))
+    print_success(MESSAGES.tf.init_success)
 
 
 # =============================================================================
@@ -212,15 +221,8 @@ def tf_plan(
         return
 
     print_info(MESSAGES.tf.plan_header.format(path=str(target)), prefix=False)
-    result = run_subprocess(
-        cmd,
-        cwd=target,
-        env=tf_child_env(target, extra=child_env),
-        check=True,
-        timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-    )
-    if result.returncode == 0:
-        print_success(MESSAGES.tf.plan_success)
+    _run_tofu(cmd, target, tf_child_env(target, extra=child_env))
+    print_success(MESSAGES.tf.plan_success)
 
 
 # =============================================================================
@@ -268,15 +270,8 @@ def tf_apply(
         return
 
     print_info(MESSAGES.tf.apply_header.format(path=str(target)), prefix=False)
-    result = run_subprocess(
-        cmd,
-        cwd=target,
-        env=tf_child_env(target),
-        check=True,
-        timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-    )
-    if result.returncode == 0:
-        print_success(MESSAGES.tf.apply_success)
+    _run_tofu(cmd, target, tf_child_env(target))
+    print_success(MESSAGES.tf.apply_success)
 
 
 # =============================================================================
@@ -318,15 +313,8 @@ def tf_destroy(
         return
 
     print_info(MESSAGES.tf.destroy_header.format(path=str(target)), prefix=False)
-    result = run_subprocess(
-        cmd,
-        cwd=target,
-        env=tf_child_env(target),
-        check=True,
-        timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-    )
-    if result.returncode == 0:
-        print_success(MESSAGES.tf.destroy_success)
+    _run_tofu(cmd, target, tf_child_env(target))
+    print_success(MESSAGES.tf.destroy_success)
 
 
 # =============================================================================
@@ -373,15 +361,7 @@ def tf_output(
         render_request_plan(f"Plan for OpenTofu output in {target}", requests)
         return
 
-    result = run_subprocess(
-        cmd,
-        cwd=target,
-        env=tf_child_env(target),
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-    )
+    result = _run_tofu(cmd, target, tf_child_env(target))
     if resolved_format != CONST_OUTPUT_FORMAT_TABLE:
         try:
             payload = json.loads(result.stdout)
@@ -412,14 +392,8 @@ def tf_validate(
     cmd = build_tf_passthrough_cmd("validate", extra_args=flags, binary=binary)
 
     print_info(MESSAGES.tf.validate_header.format(path=str(target)), prefix=False)
-    result = run_subprocess(
-        cmd,
-        cwd=target,
-        check=True,
-        timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-    )
-    if result.returncode == 0:
-        print_success(MESSAGES.tf.validate_success)
+    _run_tofu(cmd, target)
+    print_success(MESSAGES.tf.validate_success)
 
 
 # =============================================================================
@@ -449,14 +423,8 @@ def tf_fmt(
     cmd.extend(ctx.args)
 
     print_info(MESSAGES.tf.fmt_header.format(path=str(target)), prefix=False)
-    result = run_subprocess(
-        cmd,
-        cwd=target,
-        check=True,
-        timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-    )
-    if result.returncode == 0:
-        print_success(MESSAGES.tf.fmt_success)
+    _run_tofu(cmd, target)
+    print_success(MESSAGES.tf.fmt_success)
 
 
 # =============================================================================
@@ -481,13 +449,7 @@ def _run_tf_mirror_verb(
         )
         return
     cmd = build_tf_passthrough_cmd(verb, extra_args=extra_args, binary=binary)
-    run_subprocess(
-        cmd,
-        cwd=target,
-        env=tf_child_env(target),
-        check=True,
-        timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-    )
+    _run_tofu(cmd, target, tf_child_env(target))
 
 
 @app.command("import", help=HELP.tf.import_cmd, context_settings=_TF_PASSTHROUGH_SETTINGS)
@@ -768,7 +730,7 @@ def tf_drift(
 
     Exit codes:
         0: No drift detected and all checks passed.
-        1: Plan error, failed check, or unknown check result.
+        1: State read error, plan error, failed check, or unknown check result.
         2: Drift detected.
     """
     from devops_cli.tf.analysis import (
@@ -960,20 +922,10 @@ def deploy_cloud(
     )
 
     # Step 1: Init
-    run_subprocess(
-        init_cmd,
-        cwd=cloud_dir,
-        check=True,
-        timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-    )
+    _run_tofu(init_cmd, cloud_dir)
 
     # Step 2: Apply
-    run_subprocess(
-        apply_cmd,
-        cwd=cloud_dir,
-        check=True,
-        timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-    )
+    _run_tofu(apply_cmd, cloud_dir)
     msg = MESSAGES.tf.deploy_cloud_success.format(provider=provider.upper())
     print_success(msg)
 

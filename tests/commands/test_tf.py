@@ -135,6 +135,43 @@ def test_tf_init_command(
     assert any(c.argv == ("tofu", "init", "-upgrade", "-reconfigure") for c in process_fake.calls)
 
 
+TOFU_ERROR = "Error: unable to load in-cluster configuration"
+
+
+@pytest.mark.parametrize("verb", ["init", "plan"])
+def test_a_failed_tofu_child_shows_its_error_lines_and_exit_code(
+    verb: str, temp_tf_dir: Path, fake_tf_binaries: None, process_fake: ProcessFake
+) -> None:
+    """A fake tofu that writes an error line to stderr and exits 1 stops the command with that
+    line and exit code 1, not with an unexpected error (#9323)."""
+    process_fake.answer(
+        "tofu",
+        ProcessAnswer(
+            returncode=1, stdout="Initializing the backend...\n", stderr=f"{TOFU_ERROR}\n"
+        ),
+    )
+
+    result = runner.invoke(app, [verb, str(temp_tf_dir)])
+
+    assert result.exit_code == 1, result.output
+    assert TOFU_ERROR in result.output
+    assert "UNEXPECTED_ERROR" not in result.output
+
+
+def test_a_plan_with_changes_and_a_detailed_exit_code_shows_the_plan_and_exits_two(
+    temp_tf_dir: Path, fake_tf_binaries: None, process_fake: ProcessFake
+) -> None:
+    """`tofu plan -detailed-exitcode` exits 2 when the plan holds changes and writes the plan to
+    stdout; the command keeps both (#9323)."""
+    plan = "Plan: 0 to add, 1 to change, 0 to destroy."
+    process_fake.answer("tofu", ProcessAnswer(returncode=2, stdout=f"{plan}\n"))
+
+    result = runner.invoke(app, ["plan", str(temp_tf_dir), "-detailed-exitcode"])
+
+    assert result.exit_code == 2, result.output
+    assert plan in result.output
+
+
 def test_tf_init_dry_run(
     temp_tf_dir: Path, fake_tf_binaries: None, process_fake: ProcessFake
 ) -> None:

@@ -19,6 +19,8 @@ from devops_cli.config.constants import (
     CONST_TF_STATE_FILE_NAMES,
 )
 from devops_cli.core.process import run_subprocess
+from devops_cli.exceptions.tools import SubprocessError
+from devops_cli.lang import ERRORS
 from devops_cli.models.tf import (
     IaCBlastRadius,
     IaCDriftReport,
@@ -58,6 +60,23 @@ def _decode_json_dict(raw_output: str | dict[str, Any]) -> dict[str, Any] | None
 def _subprocess_error_text(res: subprocess.CompletedProcess[str], fallback: str) -> str:
     """Return trimmed stderr/stdout from a failed subprocess run, or a concise fallback."""
     return (res.stderr or res.stdout or "").strip() or fallback
+
+
+def tofu_failure(res: subprocess.CompletedProcess[str], cmd: Sequence[str]) -> SubprocessError:
+    """The error of an OpenTofu child that exited non-zero: the command, its exit code and its
+    error lines (stderr, else stdout). The command that raises it exits with the exit code of the
+    child, so `tofu plan -detailed-exitcode` keeps its 2 (#9323)."""
+    argv = [str(arg) for arg in cmd]
+    return SubprocessError(
+        ERRORS.tf.child_failed.format(
+            command=" ".join([Path(argv[0]).name, *argv[1:2]]),
+            code=res.returncode,
+            detail=_subprocess_error_text(res, ERRORS.tf.child_no_output),
+        ),
+        command=argv,
+        exit_code=res.returncode,
+        stderr=res.stderr,
+    )
 
 
 def _is_resource_address(address: str) -> bool:
@@ -434,7 +453,9 @@ def read_state(
     directory: Path, binary: str | None = None, env: dict[str, str] | None = None
 ) -> IaCState | None:
     """Read and project state by executing `tofu show -json` in the target directory. `env` adds
-    variables to the child, such as the backend settings of a root that needs them."""
+    variables to the child, such as the backend settings of a root that needs them. None means no
+    `.terraform` or no output; a failed `tofu show -json` raises `SubprocessError` with its error
+    lines, because a state that cannot be read is not an absent state (#9323)."""
     if not is_directory_initialized(directory):
         return None
 
@@ -449,8 +470,7 @@ def read_state(
         return None
 
     if res.returncode != 0:
-        logger.debug("%s exited %s: %s", cmd, res.returncode, res.stderr)
-        return None
+        raise tofu_failure(res, cmd)
 
     stdout = (res.stdout or "").strip()
     if not stdout:

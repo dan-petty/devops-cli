@@ -310,7 +310,7 @@ Detect live infrastructure drift from OpenTofu state and refresh plan.
 
 Exit codes:
     0: No drift detected and all checks passed.
-    1: Plan error, failed check, or unknown check result.
+    1: State read error, plan error, failed check, or unknown check result.
     2: Drift detected.
 
 ```bash

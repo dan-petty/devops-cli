@@ -1048,5 +1048,22 @@ def test_cli_graph_and_drift_uninitialized_and_state_error(
         ProcessAnswer(returncode=1, stderr="no state"),
     )
     res_drift = cli("tf", "drift", str(tmp_path), "--json")
-    assert res_drift.exit_code == 0
-    assert json.loads(res_drift.output)["state_present"] is False
+    assert res_drift.exit_code == 1
+    assert "no state" in res_drift.output
+
+
+def test_cli_drift_state_read_error_shows_the_tofu_error_and_exits_one(
+    tf_dir: Path, process_fake: Any, cli: Callable[..., Any]
+) -> None:
+    """A fake tofu that writes an error line to stderr and exits 1 makes `tofu show -json` fail;
+    drift shows the line and exits 1, not 0 with "state unavailable" (#9323)."""
+    from tests.support.fakes.process import ProcessAnswer
+
+    error = "Error: unable to load in-cluster configuration"
+    process_fake.answer("tofu", ProcessAnswer(returncode=1, stderr=f"{error}\n"))
+
+    result = cli("tf", "drift", str(tf_dir))
+
+    assert result.exit_code == 1, result.output
+    assert error in result.output
+    assert "state unavailable" not in result.output.lower()
