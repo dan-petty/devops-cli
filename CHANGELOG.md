@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.326.6](https://github.com/dan-petty/devops-cli/compare/v0.326.5...v0.326.6) (2026-12-10)
+
+
+### Bug Fixes
+
+* **k8s:** bound pytest-xdist workers of the stage agent ([#9383](https://github.com/dan-petty/devops-cli/issues/9383)) ([cd87354](https://github.com/dan-petty/devops-cli/commit/cd87354c1686509d4211d5ae1aa4a95ce1bb720f))
+
 ## [0.326.5](https://github.com/dan-petty/devops-cli/compare/v0.326.4...v0.326.5) (2026-12-10)
 
 
