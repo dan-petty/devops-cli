@@ -3629,7 +3629,7 @@
     }
   },
   "hydrate_tool_domain": {
-    "description": "Advertise the tools for one domain, which are withheld from the listing by default.\n\nCall this before browsing a domain's tools. Available lazy domains include `argo`,\n`benchmark`, `brain`, `branches`, `docker`, `docs`, `gh`, `grafana`, `k8s`, `pr`,\n`prometheus`, `rag`, `repos`, `research`, `roadmap`, `sandbox`, `scan`, `security`, `ssh`,\n`telemetry`, `tf`, `tls`, `valkey`, `vault` and `verify`.\nPass the domain name alone, for example `k8s`.",
+    "description": "Advertise the tools for one domain, which are withheld from the listing by default.\n\nCall this before you list or call a tool of a domain: a tool of a domain that the session did\nnot hydrate is unknown to it. Available lazy domains include `argo`,\n`benchmark`, `brain`, `branches`, `docker`, `docs`, `gh`, `grafana`, `k8s`, `pr`,\n`prometheus`, `rag`, `repos`, `research`, `roadmap`, `sandbox`, `scan`, `security`, `ssh`,\n`telemetry`, `tf`, `tls`, `valkey`, `vault` and `verify`.\nPass the domain name alone, for example `k8s`.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {

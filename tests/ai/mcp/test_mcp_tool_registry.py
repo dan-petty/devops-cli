@@ -9,6 +9,7 @@ from devops_cli.ai.mcp.server import (
     list_mcp_tools,
     mcp,
 )
+from tests.support.mcp_client import hydrate
 
 
 def test_server_name() -> None:
@@ -356,6 +357,7 @@ def test_gh_issue_view_and_list_refuse_web_and_oversized_limit(
 
     async def check() -> None:
         async with Client(mcp) as client:
+            await hydrate(client, "gh")
             with pytest.raises(ToolError) as view_err:
                 await client.call_tool("gh_issue_view", {"number": 42, "web": True})
             with pytest.raises(ToolError) as list_err:
@@ -406,6 +408,7 @@ def test_gh_issue_write_tools_omit_file_and_interactive_options(
             assert tools[name].annotations is not None
             assert tools[name].annotations.read_only_hint is False
         async with Client(mcp) as client:
+            await hydrate(client, "gh")
             with pytest.raises(ToolError, match="Allowed parameters"):
                 await client.call_tool("gh_issue_create", {"title": "T", "body_file": "body.md"})
         assert called == []

@@ -154,7 +154,7 @@ def export_schemas_cmd(
 
     out_dir = output_dir or (Path.home() / ".gemini" / "antigravity-ide" / "mcp" / "devops-cli")
     # The registry, not the client-facing listing: exported schemas document the whole
-    # catalogue, and `mcp.list_tools()` runs the domain gate, which would cut the export
+    # catalogue, and `mcp.list_tools()` applies the visibility rules, which would cut the export
     # to the eager domains alone.
     tools = asyncio.run(mcp._list_tools())
     if dry_run or is_dry_run():

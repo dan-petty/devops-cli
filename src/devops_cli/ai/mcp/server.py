@@ -12,6 +12,8 @@ from fastmcp import Context, FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.exceptions import ValidationError as FastMCPValidationError
 from fastmcp.server.middleware import Middleware
+from fastmcp.server.transforms.visibility import get_visibility_rules
+from key_value.aio.stores.memory import MemoryStore
 from pydantic import ValidationError as PydanticValidationError
 
 from devops_cli.ai.mcp.argument_contract import (
@@ -27,6 +29,7 @@ from devops_cli.config.constants import (
     CONST_MCP_EAGER_DOMAINS,
     CONST_MCP_LAZY_DOMAINS,
     CONST_MCP_MAX_COMMAND_OUTPUT_CHARS,
+    CONST_MCP_WITHHELD_TAG,
 )
 from devops_cli.config.defaults import (
     DEFAULT_MCP_SERVER_PORT,
@@ -39,6 +42,12 @@ from devops_cli.exceptions import SecurityError, ValidationError
 from devops_cli.lang import ERRORS, MESSAGES
 from devops_cli.models.ai import MCPToolInfo
 
+# The rules of each session's hydrated domains. The store is ours so that a test can empty it.
+_SESSION_STATE = MemoryStore()
+_SESSION_STATE_COLLECTION = "fastmcp_state"
+# Holds an item once a session has hydrated a domain, until the next reset.
+_hydrated_since_reset: set[str] = set()
+
 mcp = FastMCP(
     name="devops-cli",
     instructions=(
@@ -46,6 +55,7 @@ mcp = FastMCP(
         "repository automation, SSH key management, Kubernetes, ArgoCD, Grafana, "
         "Prometheus monitoring, Docker cleanup, and quality gates."
     ),
+    session_state_store=_SESSION_STATE,
 )
 
 
@@ -84,7 +94,7 @@ def _validate_mcp_arg(name: str, value: str) -> None:
 # ── Hand-Written Native Tools ───────────────────────────────────────────────────
 
 
-@mcp.tool(annotations={"readOnlyHint": True})
+@mcp.tool(annotations={"readOnlyHint": True}, tags={"k8s"})
 def k8s_tempo_info() -> str:
     """Retrieve Tempo distributed tracing HTTP API URL and OTLP trace endpoints."""
     return (
@@ -95,7 +105,7 @@ def k8s_tempo_info() -> str:
     )
 
 
-@mcp.tool(annotations={"readOnlyHint": True})
+@mcp.tool(annotations={"readOnlyHint": True}, tags={"security"})
 def security_intel_package(package_name: str, version: str = "", ecosystem: str = "PyPI") -> str:
     """Query the OSV.dev vulnerability database for package CVE intelligence."""
     _validate_mcp_arg("package_name", package_name)
@@ -108,7 +118,7 @@ def security_intel_package(package_name: str, version: str = "", ecosystem: str 
     return scan_osv(package_name=package_name, version=version, ecosystem=ecosystem)
 
 
-@mcp.tool(annotations={"readOnlyHint": True})
+@mcp.tool(annotations={"readOnlyHint": True}, tags={"security"})
 def security_intel_network(target: str) -> str:
     """Check IP or domain threat intelligence via Shodan and Cloudflare Radar."""
     _validate_mcp_arg("target", target)
@@ -117,7 +127,7 @@ def security_intel_network(target: str) -> str:
     return check_threat_intel(target=target)
 
 
-@mcp.tool(annotations={"readOnlyHint": True})
+@mcp.tool(annotations={"readOnlyHint": True}, tags={"scan"})
 def scan_uv_audit(directory: str = ".") -> str:
     """Audit the packages that the uv.lock of a project pins, as it is, for known vulnerabilities and adverse project statuses, with uv audit."""
     _validate_mcp_arg("directory", directory)
@@ -366,7 +376,7 @@ def list_mcp_tools() -> list[MCPToolInfo]:
 
     This documents the catalogue -- it drives `devops ai mcp export-schemas` and
     `docs/MCP_TOOLS.md` -- so it reads the registry rather than the client-facing listing.
-    `mcp.list_tools()` runs the domain gate and would report only what a client is offered
+    `mcp.list_tools()` applies the visibility rules and would report only what a client is offered
     before hydrating, which would silently shrink the published reference to a quarter.
     """
     tools = asyncio.run(mcp._list_tools())
@@ -427,45 +437,12 @@ def run_mcp_server(
 # Lazy domain-gated tool hydration
 # =============================================================================
 
-# Domains a caller has asked for, beyond the eager set. This filters what is advertised;
-# it never removes a tool from the server. An earlier version did remove them, which
-# mutated a process-wide object every consumer shares -- the schema exporter, the
-# in-process bridge and every later test saw whatever the last caller left behind, and a
-# launch rejected for binding a non-loopback address had already withheld its tools before
-# the security check ran.
-_HYDRATED_DOMAINS: set[str] = set()
-
-
-def _tool_domain(name: str) -> str:
-    """Return the domain prefix a tool name belongs to."""
-    return name.split("_", 1)[0]
-
-
-def _is_advertised(name: str) -> bool:
-    """Report whether a tool belongs to the set currently offered to a client."""
-    domain = _tool_domain(name)
-    return (
-        name == "hydrate_tool_domain"
-        or domain in CONST_MCP_EAGER_DOMAINS
-        or domain in _HYDRATED_DOMAINS
-    )
-
-
-class DomainGateMiddleware(Middleware):
-    """Advertise only the eager domains until a caller hydrates the rest.
-
-    The server registers more than a hundred tools. Their names and summaries alone cost
-    thousands of tokens in every request, before the per-parameter JSON Schema the protocol adds
-    on top, and a model choosing among that many tools chooses worse than one choosing among a
-    few dozen.
-
-    Calling a withheld tool still works; only the listing is filtered. A client that
-    already knows a tool's name is not forced through a hydration round trip to use it.
-    """
-
-    async def on_list_tools(self, context: Any, call_next: Any) -> Any:
-        tools = await call_next(context)
-        return [tool for tool in tools if _is_advertised(tool.name)]
+# A lazy domain's tools carry the domain as a tag, and one global rule hides them. A hydration
+# enables the tag for the calling session only, so FastMCP keeps the rules of each client, sends
+# `notifications/tools/list_changed` with the request that caused it, and refuses a call to a tool
+# that the session has not enabled (#8509). Filtering never removes a tool from the server: the
+# schema exporter and the role servers read the whole catalogue with `mcp._list_tools()`, and
+# the in-process bridge reads the registered tools of the local provider.
 
 
 class ArgumentContractMiddleware(Middleware):
@@ -473,8 +450,8 @@ class ArgumentContractMiddleware(Middleware):
 
     FastMCP validates arguments with pydantic in lax mode, so `{"number": true, "post": true}`
     ran `review_pr` against PR 1 and commented on it. The SDK's strict check is no substitute:
-    it sees only listed tools, so withheld ones kept coercing, and it quotes the value. This
-    resolves the registered tool, listed or withheld, and refuses `1.0` for any integer,
+    it sees only listed tools, and it quotes the value. This resolves the tool that the session
+    can call, and refuses `1.0` for any integer,
     though JSON Schema counts it as one. Pydantic still runs afterwards, and its refusal is
     answered with the same envelope.
 
@@ -502,34 +479,34 @@ class ArgumentContractMiddleware(Middleware):
 
 
 def reset_hydrated_domains() -> None:
-    """Forget every hydrated domain, restoring the eager-only listing."""
-    _HYDRATED_DOMAINS.clear()
-    _BACKGROUND_TASKS.clear()
+    """Forget the hydrated domains of every session, restoring the eager-only listing.
+
+    It does nothing when no session hydrated a domain since the last reset, so a test that never
+    hydrates opens no event loop here. The coroutine runs on a loop of its own that is never made
+    the current loop. `asyncio.run` would reset the current loop of the thread, which another
+    caller may hold.
+    """
+    if not _hydrated_since_reset:
+        return
+    _hydrated_since_reset.clear()
+    loop = asyncio.new_event_loop()
+    try:
+        loop.run_until_complete(_empty_session_state())
+    finally:
+        loop.close()
 
 
-_BACKGROUND_TASKS: set[asyncio.Task[Any]] = set()
-
-
-def _notify_tool_list_changed(ctx: Context | None) -> None:
-    """Send tool list changed notification to client if session is active."""
-    if ctx and getattr(ctx, "session", None):
-        try:
-            loop = asyncio.get_running_loop()
-            task = loop.create_task(ctx.session.send_tool_list_changed())
-            _BACKGROUND_TASKS.add(task)
-            task.add_done_callback(_BACKGROUND_TASKS.discard)
-        except RuntimeError:
-            try:
-                asyncio.run(ctx.session.send_tool_list_changed())
-            except Exception:  # noqa: BLE001, S110
-                pass
+async def _empty_session_state() -> None:
+    keys = await _SESSION_STATE.keys(collection=_SESSION_STATE_COLLECTION)
+    await _SESSION_STATE.delete_many(keys=keys, collection=_SESSION_STATE_COLLECTION)
 
 
 @mcp.tool(annotations={"readOnlyHint": True})
-def hydrate_tool_domain(domain: str, ctx: Context | None = None) -> dict[str, Any]:
+async def hydrate_tool_domain(domain: str, ctx: Context) -> dict[str, Any]:
     """Advertise the tools for one domain, which are withheld from the listing by default.
 
-    Call this before browsing a domain's tools. Available lazy domains include `argo`,
+    Call this before you list or call a tool of a domain: a tool of a domain that the session did
+    not hydrate is unknown to it. Available lazy domains include `argo`,
     `benchmark`, `brain`, `branches`, `docker`, `docs`, `gh`, `grafana`, `k8s`, `pr`,
     `prometheus`, `rag`, `repos`, `research`, `roadmap`, `sandbox`, `scan`, `security`, `ssh`,
     `telemetry`, `tf`, `tls`, `valkey`, `vault` and `verify`.
@@ -546,16 +523,30 @@ def hydrate_tool_domain(domain: str, ctx: Context | None = None) -> dict[str, An
         return {"domain": key, "hydrated": False, "detail": "always advertised"}
     if key not in CONST_MCP_LAZY_DOMAINS:
         return {"domain": key, "hydrated": False, "detail": f"unknown domain: {key}"}
-    _HYDRATED_DOMAINS.add(key)
-    _notify_tool_list_changed(ctx)
-    return {"domain": key, "hydrated": True, "advertised_domains": sorted(_HYDRATED_DOMAINS)}
+    await ctx.enable_components(tags={key}, components={"tool"})
+    _hydrated_since_reset.add(key)
+    return {
+        "domain": key,
+        "hydrated": True,
+        "advertised_domains": sorted(await _hydrated_domains(ctx)),
+    }
 
 
-mcp.add_middleware(DomainGateMiddleware())
+async def _hydrated_domains(ctx: Context) -> set[str]:
+    """Return the domains that the session of `ctx` has enabled."""
+    return {
+        tag
+        for rule in await get_visibility_rules(ctx)
+        if rule["enabled"]
+        for tag in rule.get("tags") or ()
+    }
+
+
 mcp.add_middleware(ArgumentContractMiddleware())
 logging.getLogger(CONST_FASTMCP_OPERATIONS_LOGGER).addFilter(ArgumentValueLogFilter())
 
 # ── Dynamic Tool Generation From Typer App ─────────────────────────────────────
 
 _GENERATED_TOOLS = generate_mcp_tools(mcp)
+mcp.disable(tags=set(CONST_MCP_LAZY_DOMAINS) | {CONST_MCP_WITHHELD_TAG}, components={"tool"})
 globals().update(_GENERATED_TOOLS)

@@ -14,7 +14,7 @@ async def test_the_tool_listing_matches_the_snapshot(snapshot: SnapshotAssertion
     Update it with `uv run pytest tests/ai/mcp/test_mcp_tool_listing.py --snapshot-update` and
     review the diff.
     """
-    tools = await mcp.list_tools(run_middleware=False)
+    tools = await mcp._list_tools()
 
     listing = {
         tool.name: {"description": tool.description, "input_schema": tool.parameters}

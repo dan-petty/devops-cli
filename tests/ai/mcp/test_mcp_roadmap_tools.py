@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 from tests.support.fakes.mcp_dispatcher import DispatcherFake
+from tests.support.mcp_client import registered_tool
 
 
 def _roadmap_tool_parameters(name: str) -> dict[str, object]:
     import asyncio
 
-    from devops_cli.ai.mcp import server as mcp_server
-
-    tool = asyncio.run(mcp_server.mcp.get_tool(name))
+    tool = asyncio.run(registered_tool(name))
     assert tool is not None
     return dict(tool.parameters["properties"])
 
@@ -20,24 +19,30 @@ def test_the_roadmap_tools_are_registered_and_the_planner_tools_are_gone() -> No
     migrates, reprioritizes or closes, since those commands are gone."""
     import asyncio
 
-    from devops_cli.ai.mcp import server as mcp_server
-
     run = _roadmap_tool_parameters("roadmap_run")
     gone = [
-        asyncio.run(mcp_server.mcp.get_tool(name))
+        asyncio.run(registered_tool(name))
         for name in ("roadmap_render", "roadmap_migrate", "roadmap_reprioritize", "roadmap_close")
     ]
     assert (sorted(run), gone) == (["confirm", "dry_run", "repo"], [None] * 4)
 
 
 def test_the_roadmap_tools_hydrate_with_the_roadmap_domain() -> None:
-    from devops_cli.ai.mcp import server as mcp_server
+    import asyncio
 
-    before = mcp_server._is_advertised("roadmap_refine")
-    hydrated = mcp_server.hydrate_tool_domain("roadmap")["hydrated"]
-    after = (mcp_server._is_advertised("roadmap_refine"), mcp_server._is_advertised("roadmap_run"))
-    mcp_server.reset_hydrated_domains()
-    assert (before, hydrated, after) == (False, True, (True, True))
+    from fastmcp import Client
+
+    from devops_cli.ai.mcp import server as mcp_server
+    from tests.support.mcp_client import hydrate
+
+    async def listings() -> tuple[set[str], set[str]]:
+        names = {"roadmap_refine", "roadmap_run"}
+        async with Client(mcp_server.mcp) as client:
+            before = {tool.name for tool in await client.list_tools()} & names
+            await hydrate(client, "roadmap")
+            return before, {tool.name for tool in await client.list_tools()} & names
+
+    assert asyncio.run(listings()) == (set(), {"roadmap_refine", "roadmap_run"})
 
 
 def test_the_roadmap_tools_build_the_commands_argv(mcp_dispatcher: DispatcherFake) -> None:
@@ -142,10 +147,9 @@ def test_roadmap_consolidate_is_a_read_only_mirror_of_the_plan_run(
     """The tool publishes the options of the plan run only, so no argv holds a write (#3745)."""
     import asyncio
 
-    from devops_cli.ai.mcp import server as mcp_server
     from devops_cli.ai.mcp.server import roadmap_consolidate
 
-    tool = asyncio.run(mcp_server.mcp.get_tool("roadmap_consolidate"))
+    tool = asyncio.run(registered_tool("roadmap_consolidate"))
     read_only = tool.annotations.read_only_hint if tool and tool.annotations else None
 
     roadmap_consolidate()

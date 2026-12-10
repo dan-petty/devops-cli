@@ -266,6 +266,8 @@ CONST_CLAUDE_SETTINGS_PATH = ".claude/settings.json"
 # neither `.mcp.json` nor `.vscode/mcp.json`, and `.kilo/kilo.jsonc` is left out of git.
 CONST_KILO_CONFIG_NAME = "kilo.jsonc"
 CONST_MCP_EAGER_DOMAINS: Final[frozenset[str]] = frozenset({"ai", "review", "config", "workspace"})
+# The tag of a tool whose prefix is in neither set of domains; no hydration enables it.
+CONST_MCP_WITHHELD_TAG: Final[str] = "withheld"
 CONST_MCP_LAZY_DOMAINS: Final[frozenset[str]] = frozenset(
     {
         "argo",
