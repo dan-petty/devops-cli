@@ -4037,6 +4037,9 @@ CONST_ROADMAP_IMPLEMENT_LAST_MESSAGE_CHARS: Final[int] = 1500
 # comment (#2721). A reason may be as long as the tail of a command or a list of files.
 CONST_ROADMAP_IMPLEMENT_REASON_PATHS: Final[int] = 20
 CONST_ROADMAP_IMPLEMENT_REASON_CHARS: Final[int] = 4000
+# The most characters of the first line of the reason of a stop in the stop line of the Job log,
+# which Loki reads (#9275). The comment keeps the whole reason.
+CONST_ROADMAP_IMPLEMENT_TRACE_REASON_CHARS: Final[int] = 300
 # The most characters of the end of the output of `openspec validate` in the reason that leaves an
 # item out of the implement job (#8040).
 CONST_ROADMAP_IMPLEMENT_PLAN_CHARS: Final[int] = 600

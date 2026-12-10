@@ -19,6 +19,7 @@ from devops_cli.exceptions import (
     GitHubRateLimitError,
     RoadmapImplementError,
 )
+from devops_cli.exceptions.roadmap import HeadMovedError
 from devops_cli.github.check_verdict import CheckVerdictSummary, read_check_runs
 from devops_cli.github.client import PullStatus
 from devops_cli.github.rate_limiter import run_gh
@@ -83,7 +84,9 @@ def _is_retryable_ready_error(output: str) -> bool:
 
 
 def _check_head(repo: str, pull: int, expected_head: str | None) -> None:
-    """Raise `RoadmapImplementError` when the remote head of `pull` is not `expected_head`."""
+    """Raise `HeadMovedError` when the remote head of `pull` is not `expected_head`, so a caller
+    that read the head earlier in a round can skip the race (#9273). A failed read raises
+    `RoadmapImplementError`."""
     if expected_head:
         client = get_github_session().client
         try:
@@ -94,7 +97,7 @@ def _check_head(repo: str, pull: int, expected_head: str | None) -> None:
             code = CONST_EXIT_TEMPFAIL if _is_retryable_ready_error(str(exc)) else None
             raise RoadmapImplementError(str(exc), exit_code=code) from exc
         if status.head_sha != expected_head:
-            raise RoadmapImplementError(
+            raise HeadMovedError(
                 f"PR #{pull} head moved: current {status.head_sha[:12]} does not match "
                 f"expected {expected_head[:12]}."
             )
@@ -113,8 +116,8 @@ def mark_ready(
     `draft_readiness` judges `draft` first, or the draft that `read_ready_draft` reads when `draft`
     is None. An answer other than ready raises `RoadmapImplementError` with its reason, and sends
     no `gh pr ready` (#6123). Only the `--force` of a person sets `force`, which skips the decision.
-    Then the remote head must equal `expected_head`. Raises `RoadmapImplementError` when the head
-    moved or `gh` fails.
+    Then the remote head must equal `expected_head`. Raises `HeadMovedError` when the head moved,
+    and `RoadmapImplementError` when `gh` fails.
     """
     if not force:
         from devops_cli.roadmap.implement.implement_pull import Answer

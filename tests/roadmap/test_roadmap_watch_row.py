@@ -752,8 +752,9 @@ def test_a_stop_of_the_watch_row_logs_one_result_line_of_implement(
     infra: str,
 ) -> None:
     """The stop of a delivery draft logs one `stopped` line of implement with the class of the
-    stop, the draft in `pull` and the name `row=watch`, so the measure of the job shows the stop
-    (#8183). The row stops an item once, so three rounds log one line."""
+    stop, the draft in `pull`, the name `row=watch`, and the step and the error of the stop (#9275),
+    so the measure of the job shows the stop (#8183). The row stops an item once, so three rounds
+    log one line."""
     issue, pr_num = _drafted_delivery(store)
     node = _delivery_node(
         pr_num,
@@ -780,6 +781,8 @@ def test_a_stop_of_the_watch_row_logs_one_result_line_of_implement(
             "effort": "none",
             "pull": str(pr_num),
             "row": "watch",
+            "step": "pull_request",
+            "error": "none",
             "pipeline": "1",
             "unit": "-",
         }
@@ -950,6 +953,19 @@ def test_a_staged_delivery_draft_gets_the_ready_mark_only_in_mode_on(
 
     config(roadmap={"fix_checks": {"mode": mode}})
     issue, pr_num = _drafted_delivery(store, staged=True)
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pulls/{pr_num}",
+        github_json(
+            {
+                "state": "open",
+                "draft": True,
+                "merged": False,
+                "head": {"sha": HEAD_PASS, "ref": f"feat/{issue}-deliv"},
+                "base": {"ref": "main"},
+            }
+        ),
+    )
     marks: list[int] = []
     monkeypatch.setattr(watch_row, "read_ready_draft", lambda repo, pull, **kwargs: pull)
     monkeypatch.setattr(
@@ -1126,6 +1142,145 @@ def test_watch_row_marks_ready_bot_plan_draft(
     updated_item = store.item(issue_num)
     assert updated_item is not None
     assert updated_item.job_record.get(StageRecordKey.READY) == str(pr_num)
+
+
+def _plan_draft(store: InMemoryRoadmapStore, title: str) -> tuple[int, str]:
+    """An item whose record names its plan draft: the number and the head branch of the draft."""
+    issue = store.seed_issue(title, fields={ItemField.PRIORITY: "P2-Medium"})
+    branch = f"feat/{issue}-test"
+    pull = store.seed_pull(f"plan: {title}", head_ref=branch, draft=True)
+    item = store.item(issue)
+    assert item is not None
+    store.set_marks(item, {StageRecordKey.PR: str(pull), StageRecordKey.BRANCH: branch})
+    return pull, branch
+
+
+def _green_plan_node(pull: int, branch: str, *, is_draft: bool = True) -> dict[str, Any]:
+    return _graphql_pr_node(
+        number=pull,
+        head=HEAD_PASS,
+        head_ref=branch,
+        is_draft=is_draft,
+        author="devops-cli-service[bot]",
+        check_state="SUCCESS",
+        check_conclusion="SUCCESS",
+    )
+
+
+def _ready_calls(gh: ProcessFake) -> list[str]:
+    """The pull request of each `gh pr ready` that the row ran."""
+    return [call.argv[3] for call in gh.calls if call.argv[1:3] == ("pr", "ready")]
+
+
+@pytest.mark.parametrize(
+    ("state", "draft", "merged", "fresh_head"),
+    [("open", True, False, HEAD_NEW), ("closed", False, True, HEAD_PASS)],
+    ids=["head-moved", "merged"],
+)
+def test_a_plan_draft_that_moved_or_merged_before_the_mark_leaves_the_round_going(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    state: str,
+    draft: bool,
+    merged: bool,
+    fresh_head: str,
+) -> None:
+    """A person can merge a plan, or push to it, after the read at the start of the round. The
+    row skips that pull request, and the round goes on with the next one and the fix rounds
+    (#9273)."""
+    from devops_cli.roadmap import watch_row
+
+    _, gh = github_api_and_gh
+    first, first_branch = _plan_draft(store, "First plan")
+    second, second_branch = _plan_draft(store, "Second plan")
+    _route_graphql(
+        github_api,
+        [_green_plan_node(first, first_branch), _green_plan_node(second, second_branch)],
+    )
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pulls/{first}",
+        github_json(
+            {
+                "state": state,
+                "draft": draft,
+                "merged": merged,
+                "title": "feat(roadmap): Add the sample",
+                "body": PLAN_BODY,
+                "head": {"sha": fresh_head, "ref": first_branch},
+                "base": {"ref": "main", "repo": {"default_branch": "main"}},
+            }
+        ),
+    )
+    route_compare_files(
+        github_api,
+        REPO,
+        "main",
+        HEAD_NEW,
+        {"filename": "src/devops_cli/sample.py", "status": "modified"},
+        merge_base="c" * 40,
+    )
+    _route_draft(github_api, second, second_branch)
+    gh.answer(
+        ("gh", "pr", "ready", str(first)),
+        ProcessAnswer(
+            stderr=f"Pull request {REPO}#{first} is closed. Only draft pull requests can be "
+            'marked as "ready for review"',
+            returncode=1,
+        ),
+    )
+    fix_rounds: list[str] = []
+    fix_round = watch_row.run_fix_checks_round
+
+    def counted(repo: str, *args: Any, **kwargs: Any) -> Any:
+        fix_rounds.append(repo)
+        return fix_round(repo, *args, **kwargs)
+
+    monkeypatch.setattr(watch_row, "run_fix_checks_round", counted)
+
+    result = watch_round(
+        store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+    )
+
+    assert (result.marked_ready, _ready_calls(gh), fix_rounds) == (
+        (second,),
+        [str(second)],
+        [REPO],
+    )
+
+
+def test_a_plan_pull_that_is_not_a_draft_gets_no_ready_path(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A plan that is already ready needs no `gh pr ready`, and each such call is a chance to
+    meet a merge of a person (#9273)."""
+    from devops_cli.roadmap import watch_row
+
+    _, gh = github_api_and_gh
+    pull, branch = _plan_draft(store, "Ready plan")
+    _route_graphql(github_api, [_green_plan_node(pull, branch, is_draft=False)])
+    _route_draft(github_api, pull, branch)
+    reads: list[int] = []
+    read = watch_row.read_ready_draft
+
+    def counted(repo: str, number: int, **kwargs: Any) -> Any:
+        reads.append(number)
+        return read(repo, number, **kwargs)
+
+    monkeypatch.setattr(watch_row, "read_ready_draft", counted)
+
+    watch_round(
+        store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+    )
+
+    assert (reads, _ready_calls(gh)) == ([], [])
 
 
 @pytest.mark.parametrize(

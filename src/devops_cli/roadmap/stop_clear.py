@@ -183,11 +183,13 @@ def _comment(decision: _Decision, item: Item, status: str, limits: ClearLimits) 
 
 
 def _marks(decision: _Decision) -> dict[ImplementRecordKey, str | None]:
-    """What a clear writes in the record with the Status: it removes the stop, its class, the action
-    left and the failed check. It keeps the log of the check and the conflicted files: the next Job
-    hands them to its first step and clears them (#4071)."""
+    """What a clear writes in the record with the Status: it removes the stop, its step key, its
+    error, its class, the action left and the failed check. It keeps the log of the check and the
+    conflicted files: the next Job hands them to its first step and clears them (#4071)."""
     marks: dict[ImplementRecordKey, str | None] = {
         ImplementRecordKey.STOPPED: None,
+        ImplementRecordKey.STOP_STEP: None,
+        ImplementRecordKey.STOP_ERROR: None,
         ImplementRecordKey.FAILURE: None,
         ImplementRecordKey.LEFT_ACTION: None,
         ImplementRecordKey.CHECK: None,

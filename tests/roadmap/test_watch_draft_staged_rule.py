@@ -229,6 +229,63 @@ def test_watch_gives_no_ready_to_an_effort_item(
     assert updated.job_record.get(StageRecordKey.READY) is None
 
 
+def test_watch_marks_an_effort_plan_that_names_a_workflow_file_ready(
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake], tmp_path: Path
+) -> None:
+    """Implement writes a workflow file only after a person merges the plan, so inside the
+    effort pass too, `watch` marks such a green plan draft ready for G1 (#9265)."""
+    api, process = github_api_and_gh
+    process.answer("gh pr ready", ProcessAnswer(stdout="", returncode=0))
+    store = InMemoryRoadmapStore(repo=REPO)
+    issue_num = store.seed_issue(
+        "Effort item",
+        fields={ItemField.PRIORITY: "P2-Medium", ItemField.EFFORT: "Low"},
+    )
+    branch = f"feat/{issue_num}-effort"
+    pr_num = store.seed_pull("plan: effort item", head_ref=branch, draft=True)
+    item = store.item(issue_num)
+    assert item is not None
+    store.set_marks(item, {StageRecordKey.PR: str(pr_num), StageRecordKey.BRANCH: branch})
+    _route_graphql(
+        api,
+        [
+            _graphql_pr_node(
+                number=pr_num,
+                head=HEAD_PASS,
+                head_ref=branch,
+                is_draft=True,
+                check_state="SUCCESS",
+                check_conclusion="SUCCESS",
+            )
+        ],
+    )
+    _route_ready_plan(api, pr_num, branch)
+    change = f"{issue_num}-effort"
+    api.route(
+        "GET",
+        f"/repos/{REPO}/contents/openspec/changes?ref={HEAD_PASS}",
+        github_json([{"name": change, "type": "dir"}]),
+    )
+    route_file(
+        api,
+        REPO,
+        f"openspec/changes/{change}/tasks.md",
+        HEAD_PASS,
+        "# Tasks\n\n- [ ] 1.1 Run the tests in `.github/workflows/example.yml`\n",
+    )
+
+    res = watch_round(
+        store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+    )
+
+    updated = store.item(issue_num)
+    assert updated is not None
+    assert (res.marked_ready, updated.job_record.get(StageRecordKey.READY)) == (
+        (pr_num,),
+        str(pr_num),
+    )
+
+
 def test_watch_marks_plan_ready_outside_effort_pass(
     github_api_and_gh: tuple[GitHubApiFake, ProcessFake], tmp_path: Path
 ) -> None:

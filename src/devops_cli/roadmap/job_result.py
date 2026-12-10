@@ -531,6 +531,13 @@ def _clean_tool_counts(
     return cleaned
 
 
+def stop_names(step: str | None, error: str | None) -> dict[str, str]:
+    """The names of a `stopped` line of implement (#9275): the key of the step of the stop and the
+    class name of its error, or `none` for a stop that the runner did not record. A query of Loki
+    groups the stops by them."""
+    return {"step": step or _NONE, "error": error or _NONE}
+
+
 def log_job_result(
     job: RoadmapJob,
     repo: str,
@@ -681,7 +688,12 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
         job=RoadmapJob.IMPLEMENT,
         source="Each runner Job reported by the implement row (or `watch` stop on stale drafts).",
         results="`drafted`, `yielded`, `stopped`",
-        counts_and_names="`repair_rounds`, `extensions`, `tokens`, `seconds`, `pull` (`row=watch` on stop)",
+        counts_and_names=(
+            "`repair_rounds`, `extensions`, `tokens`, `seconds`, `pull` (`row=watch` on stop). "
+            "A `stopped` line names `step` (the key of the step, such as `pull_request`) and "
+            "`error` (the class name of the error), or `none` for a stop that the runner did not "
+            "record (#9275)."
+        ),
     ),
     JobResultContract(
         job=RoadmapJob.REFINE,
@@ -849,4 +861,5 @@ __all__ = [
     "record_attempt_tool",
     "record_attempt_trial",
     "render_job_results_block",
+    "stop_names",
 ]

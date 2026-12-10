@@ -3583,6 +3583,9 @@ class RoadmapMessages:
     implement_left_check_running: str = "The check {name} of its plan pull request still runs."
     implement_left_check_cancelled: str = "The check {name} of its plan pull request was cancelled."
     implement_left_plan: str = "Its plan fails `openspec validate`: {problem}"
+    implement_left_plan_workflow: str = (
+        "Its plan names the workflow file `{path}`, so the plan must merge first."
+    )
     implement_left_plan_git: str = "Its plan cannot be read from git: {reason}"
     implement_job_title: str = "# Implement plan for {repo}"
     implement_job_nothing: str = "No item to implement."
@@ -3754,7 +3757,11 @@ class RoadmapMessages:
             "wait": "`wait`: wait for a person",
         }
     )
-    implement_failure_trace: str = "Failure class {failure_class}. Action left: {left}."
+    implement_failure_trace: str = (
+        "Failure class {failure_class}. Action left: {left}. Step: {step}. Check: {check}. "
+        "Error: {error}. Reason: {reason}"
+    )
+    implement_failure_trace_none: str = "none"
     implement_comment_last_none: str = "none."
     implement_job_report: str = (
         "{marker}\nThe runner Job {name} ended: {state}.{digest}\n\n"
