@@ -29,7 +29,7 @@ Issue #9266. Tempo drops the new spans of a trace when the trace is larger than 
 ## Capabilities
 
 - Modified: `command-telemetry` (the `vcs.*` requirement; a new requirement for the Resource values and one name for each value).
-- Modified: `roadmap-service-spans` (the row span is a root span with a link; a new requirement for the refine items).
+- Modified: `roadmap-service-spans` (the row span is a root span with a link; the item span is the parent of the model requests of a refine item; a new requirement for the refine items).
 - Modified: `subprocess-spans` (a new requirement for one name for each value).
 
 ## Impact

@@ -15,6 +15,15 @@ The Service SHALL run each due roadmap row inside a span named `service.row <nam
 - **THEN** two spans named `service.row <name>` are exported with no `parent_span_id`, each with a trace id that differs from the trace id of the round span and from the trace id of the other row, one link to the round span, and attributes `service.repo`, `service.row`, and `service.result`
 - **AND** the trace of the round span holds no `service.row <name>` span and no `subprocess.<bin>` span
 
+### Requirement: Row span parent of model requests
+
+The `service.row <name>` span SHALL remain the active OpenTelemetry span while `row.runner` executes, except in the `service.item refine` span of a refine item, so child model request spans inherit the row span or the item span as their parent.
+
+#### Scenario: a refine row with a model request
+
+- **WHEN** a `refine` row executes an `LLMClient` request over `FakeCollector`
+- **THEN** the exported model request span carrying `gen_ai.usage.input_tokens` has the `service.row refine` span as its `parent_span_id`
+
 ## ADDED Requirements
 
 ### Requirement: Each refine item starts its own trace
