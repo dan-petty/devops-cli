@@ -11,11 +11,11 @@ synchronous caller's request runs on that portal's loop.
 `run_gh` paces `gh api <path>`, sends it with the identity's token, which a GitHub App mints
 again before it expires, or with the caller's own bearer token, and charges the quota the answer
 reports to the resource GitHub names. It asks for either token after the attempt's wait.
-gidgethub's `handle_rate_limit_error` hook retries a rate limit, and a read GitHub failed
-with a 5xx, up to `DEFAULT_GH_MAX_RETRIES` times, waiting what the ledger's `retry_delay` gives;
+gidgethub's `handle_rate_limit_error` hook retries a rate limit, and a request GitHub failed
+with a 5xx when it is safe to send again (a GET, PATCH, PUT or DELETE, #9193), up to `DEFAULT_GH_MAX_RETRIES` times, waiting what the ledger's `retry_delay` gives;
 a rate limit's wait holds every request of the identity, from any thread, until it ends, also
 when the request is not sent again (#2474, #2523).
-A write that got a 5xx may have been applied, so it is not sent again. `_request` sends a GET
+A POST that got a 5xx may have created its thing, so it is not sent again. `_request` sends a GET
 again when its connection is lost or fails to connect before its answer is read. The lost
 connections are `httpx2.RemoteProtocolError`, `httpx2.ReadError`, `httpx2.WriteError`,
 `httpx2.ConnectError` and `httpx2.ConnectTimeout`. The session waits the ledger's delay from the
@@ -34,9 +34,9 @@ of that URL with `If-None-Match`; a 304 gives back the stored answer. Each attem
 still paced and charged by `_request`, retried by the same hook and sent through the same origin
 hook, and a stored page is still checked by `listed_items`. Every GET's answer is handed out as a
 copy, so no caller changes a stored one. GitHub's ETag covers a page's body only and its 304
-carries no `Link`, so a page that links no next page is read in full and not kept, leaving the
-store to pages that can answer 304: a page added after a full last page leaves that page's ETag
-as it was.
+carries no `Link`, so a last page of as many items as its page size is read in full and not kept:
+an item added after a full last page goes to a next page and leaves that page's ETag as it was.
+A shorter last page is kept, since a new item changes its body (#9193).
 
 A transport is closed by `close()`, when it is garbage-collected, or at interpreter exit, while
 the portal's thread can still run; closing cancels the requests still in flight and drops its
@@ -55,7 +55,7 @@ from contextlib import ExitStack
 from contextvars import ContextVar
 from functools import partial
 from typing import Any, Final
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote, urlsplit
 
 import anyio
 import anyio.to_thread
@@ -68,6 +68,7 @@ from gidgethub.httpx import GitHubAPI
 from devops_cli.config.constants import (
     CONST_GH_API_SUBCOMMAND,
     CONST_GITHUB_API_VERSION,
+    CONST_GITHUB_DEFAULT_PAGE_SIZE,
     CONST_GITHUB_DIFF_MEDIA_TYPE,
     CONST_GITHUB_HEADER_API_VERSION,
     CONST_GITHUB_USER_AGENT,
@@ -101,7 +102,11 @@ from devops_cli.github.rate_limiter import (
     identity_rate_limiter,
     parse_rate_limit_headers,
 )
-from devops_cli.github.request_classifier import GitHubRequest, is_write_request
+from devops_cli.github.request_classifier import (
+    GitHubRequest,
+    is_safe_to_resend,
+    is_write_request,
+)
 from devops_cli.github.request_scope import request_labels
 from devops_cli.http.client import ClientOptions, request_timeout
 from devops_cli.http.egress import EgressLevel
@@ -249,11 +254,13 @@ def charge_response(headers: Mapping[str, str], resource: str, identity: str) ->
 
 
 def _is_retried(error: HTTPException, method: str, path: str) -> bool:
-    """A rate limit is retried whatever the method, since GitHub did not act on it; a 5xx only
-    for a read, since GitHub may have applied a write it failed to answer."""
+    """A rate limit is retried whatever the method, since GitHub did not act on it; a 5xx only for
+    a request that is safe to send again (#9193): a read, or a PATCH, PUT or DELETE that sets or
+    removes the same state twice. A POST is not, since GitHub may have created what it failed to
+    answer."""
     if is_rate_limited(error):
         return True
-    return is_server_error(error) and not is_write_request(GitHubRequest(method, path))
+    return is_server_error(error) and is_safe_to_resend(GitHubRequest(method, path))
 
 
 def retry_wait(
@@ -475,8 +482,9 @@ class SessionGitHubAPI(GitHubAPI):
     ) -> tuple[Any, str | None]:
         """Page `number` of the listing at `endpoint`, read from `url`, decoded as GitHub sent
         it, and the URL of the next page, which an empty array or a page without `rel="next"`
-        has none of. A page that links no next page is read in full and not kept: an answer a
-        `rest` GET stored for its URL is dropped before the read, and the page's own after it.
+        has none of. A full last page, one that links no next page, is read in full and not kept:
+        an answer a `rest` GET stored for its URL is dropped before the read, and the page's own
+        after it.
         A `token` is asked for on each attempt and sent as the Bearer token."""
         self._forget_last_page(url)
         answer, more = await self._exchange("GET", endpoint, url, page=number, token=token)
@@ -522,13 +530,33 @@ class SessionGitHubAPI(GitHubAPI):
         return (copy.deepcopy(answer) if method == "GET" else answer), more
 
     def _forget_last_page(self, url: str) -> None:
-        """Drop the answer stored for `url` when it linked no next page, as a last page does.
-        GitHub's ETag covers a page's body only and its 304 carries no `Link`, so that page's 304
-        could not show a next page added since."""
+        """Drop the answer stored for `url` when it is a full last page: it linked no next page
+        and holds as many items as the page size of the URL. GitHub's ETag covers a page's body
+        only and its 304 carries no `Link`, so the 304 of a full page could not show a next page
+        added since. A shorter page stays: a new item goes into its body and changes its ETag
+        (#9193)."""
         filled_url = sansio.format_url(url.translate(_LITERAL_PATH), None, base_url=self.base_url)
         match self._stored.get(filled_url):
-            case (_, _, _, None):
+            case (_, _, body, None) if _item_count(body) >= _page_size(url):
                 del self._stored[filled_url]
+
+
+def _page_size(url: str) -> int:
+    """The page size of a listing URL: its `per_page`, or the default of GitHub when it has none
+    or none that reads as a number above 0."""
+    values = parse_qs(urlsplit(url).query).get("per_page", [])
+    size = int(values[-1]) if values and values[-1].isdecimal() else 0
+    return size or CONST_GITHUB_DEFAULT_PAGE_SIZE
+
+
+def _item_count(body: Any) -> int:
+    """The items on a stored page: the array itself, or the longest array that an object holds
+    (`check_runs`, `workflow_runs`, `items`), or 0 for any other body."""
+    if isinstance(body, list):
+        return len(body)
+    if isinstance(body, dict):
+        return max((len(v) for v in body.values() if isinstance(v, list)), default=0)
+    return 0
 
 
 def listed_items(answer: Any, *, path: str, page: int, iterable_key: str | None) -> list[Any]:

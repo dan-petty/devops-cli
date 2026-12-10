@@ -65,6 +65,7 @@ from devops_cli.config.defaults import (
     DEFAULT_GH_QUOTA_REFRESH_TIMEOUT_SECONDS,
     DEFAULT_GH_SECONDARY_MAX_CAP,
     DEFAULT_GH_SECONDARY_RATE_WAIT,
+    DEFAULT_GH_SERVER_ERROR_RETRY_FLOOR_SECONDS,
 )
 from devops_cli.core import clock
 from devops_cli.core.process import github_identity, is_local_gh_command, run_subprocess
@@ -77,11 +78,14 @@ from devops_cli.exceptions.validation import ValidationError
 from devops_cli.github.error_classifier import (
     classify_gh_failure,
     gh_failure_details,
+    gh_http_status,
     names_rate_limit,
     parse_retry_after,
 )
 from devops_cli.github.request_classifier import (
+    describe_gh_api_request,
     gh_command_words,
+    is_safe_to_resend,
     is_write_gh_command,
     parse_gh_api_args,
 )
@@ -1565,11 +1569,13 @@ def count_request(resource: str, method: str, status: int | None, labels: dict[s
 
 @dataclass(slots=True)
 class _GhAttempt:
-    """One executed `gh` attempt, its parsed `--include` Retry-After, and computed backoff."""
+    """One executed `gh` attempt, its parsed `--include` Retry-After, and computed backoff.
+    `server_error` is True when the backoff is for an HTTP 5xx and not for a rate limit."""
 
     proc: subprocess.CompletedProcess[str]
     retry_after: float | None = None
     backoff: float = 0.0
+    server_error: bool = False
 
 
 def _execute_gh_single_attempt(
@@ -1625,18 +1631,35 @@ def _should_retry_attempt(
     *,
     limiter: GitHubRateLimiter,
     target_resource: str,
+    safe_to_resend: bool = False,
 ) -> bool:
     """Compute backoff and hold every request of the identity on rate-limited attempts.
 
     The hold runs on every rate-limited attempt including the final one, because GitHub asked for
     that wait with no request (#2474, #2523). Backoff errors propagate at once without retrying.
+    A `gh api` request that is safe to send again also waits from the floor of a 5xx, with no
+    hold, after an attempt whose stderr names an HTTP 5xx (#9193): GitHub did not limit the
+    identity, and a second send of such a request sets the same state.
     """
     outcome = retry_state.outcome
     if outcome is None or outcome.failed:
         return False
     attempt: _GhAttempt = outcome.result()
-    if attempt.proc.returncode == 0 or not limiter.is_rate_limit_error(attempt.proc.stderr or ""):
+    if attempt.proc.returncode == 0:
         return False
+    stderr = attempt.proc.stderr or ""
+    if not limiter.is_rate_limit_error(stderr):
+        status = gh_http_status(stderr)
+        if not (safe_to_resend and status is not None and 500 <= status <= 599):
+            return False
+        attempt.backoff = limiter.retry_delay(
+            None,
+            attempt=retry_state.attempt_number,
+            subcommand=target_resource,
+            floor=DEFAULT_GH_SERVER_ERROR_RETRY_FLOOR_SECONDS,
+        )
+        attempt.server_error = True
+        return attempt.backoff > 0.0
     backoff = limiter.retry_delay(
         attempt.retry_after, attempt=retry_state.attempt_number, subcommand=target_resource
     )
@@ -1664,8 +1687,11 @@ def _before_rate_limit_sleep(
 ) -> None:
     """Log INFO retry notice and record throttle wait before sleeping."""
     backoff = _attempt_wait(retry_state)
+    outcome = retry_state.outcome
+    server_error = outcome is not None and not outcome.failed and outcome.result().server_error
     logger.info(
-        "[RateLimit] Rate limit encountered on attempt %d for '%s'. Pausing %.2fs",
+        "[RateLimit] %s on attempt %d for '%s'. Pausing %.2fs",
+        "Server error" if server_error else "Rate limit encountered",
         retry_state.attempt_number,
         target_resource,
         backoff,
@@ -1680,13 +1706,16 @@ def _on_rate_limit_exhausted(
     max_retries: int,
     target_resource: str,
 ) -> _GhAttempt:
-    """Log a warning when retries are exhausted on a rate limit and return the final attempt."""
+    """Log a warning when retries are exhausted on a rate limit or a 5xx and return the final
+    attempt."""
+    outcome = retry_state.outcome
+    server_error = outcome is not None and not outcome.failed and outcome.result().server_error
     logger.warning(
-        "[RateLimit] Rate limit persisted after %d retries for '%s'",
+        "[RateLimit] %s persisted after %d retries for '%s'",
+        "Server error" if server_error else "Rate limit",
         max_retries,
         target_resource,
     )
-    outcome = retry_state.outcome
     if outcome is None or outcome.failed:
         return _GhAttempt(
             proc=subprocess.CompletedProcess(args=full_cmd, returncode=1, stdout="", stderr="")
@@ -1723,9 +1752,17 @@ def _run_gh_retry_loop(
     """Execute command with `tenacity.Retrying` retries and rate-limit backoff."""
     method = gh_request_method(clean_args, is_mutation=is_mutation)
     include_headers = _has_include_headers(clean_args)
+    request = (
+        describe_gh_api_request(clean_args[1:], input=input, cwd=valid_cwd)
+        if clean_args and clean_args[0] == CONST_GH_API_SUBCOMMAND
+        else None
+    )
     retrying = Retrying(
         retry=functools.partial(
-            _should_retry_attempt, limiter=limiter, target_resource=target_resource
+            _should_retry_attempt,
+            limiter=limiter,
+            target_resource=target_resource,
+            safe_to_resend=request is not None and is_safe_to_resend(request),
         ),
         stop=stop_after_attempt(max(1, max_retries + 1)),
         wait=_attempt_wait,

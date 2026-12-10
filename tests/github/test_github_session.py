@@ -239,13 +239,45 @@ def test_three_502s_raise_the_unread_error_after_the_retries(github_api: GitHubA
     )
 
 
-def test_a_write_that_gets_a_502_is_not_sent_again(github_api: GitHubApiFake) -> None:
-    """GitHub may have applied a write it answered with a 5xx, so the write is not repeated."""
+def test_a_post_that_gets_a_server_error_is_not_sent_again(github_api: GitHubApiFake) -> None:
+    """GitHub may have created what a POST asked for before it answered with a 5xx, so the POST is
+    not repeated."""
     github_api.route("POST", "/user/keys", github_json({"message": "Bad Gateway"}, status=502))
     with pytest.raises(GitHubUnreadError) as raised:
         get_github_session().rest("POST", "/user/keys", body={"title": "t", "key": "k"})
     assert raised.value.error_code == "GITHUB_UNREAD"
     assert (len(github_api.sent), github_api.waits) == (1, [])
+
+
+@pytest.mark.parametrize("method", ["PATCH", "PUT", "DELETE"])
+def test_a_safe_write_that_gets_a_server_error_is_sent_again_after_the_floor(
+    github_api: GitHubApiFake, method: str
+) -> None:
+    """A PATCH, PUT or DELETE sets or removes the same state when it is sent twice, so one 5xx
+    does not end it (#9193). It waits at least the floor of a 5xx."""
+    github_api.route(
+        method,
+        "/repos/octo/repo/issues/comments/7",
+        github_json({"message": "Bad Gateway"}, status=502),
+        github_json({"id": 7}),
+    )
+    answer = get_github_session().rest(method, "/repos/octo/repo/issues/comments/7", body={})
+    assert (answer, len(github_api.sent), min(github_api.waits) >= 1.0) == ({"id": 7}, 2, True)
+
+
+def test_a_safe_write_that_keeps_getting_a_server_error_stops_after_the_retries(
+    github_api: GitHubApiFake,
+) -> None:
+    """A PATCH that GitHub keeps failing is sent three times, then raises the unread error."""
+    path = "/repos/octo/repo/issues/9"
+    github_api.route("PATCH", path, github_json({"message": "Bad Gateway"}, status=502))
+    with pytest.raises(GitHubUnreadError) as raised:
+        get_github_session().rest("PATCH", path, body={"title": "t"})
+    assert (raised.value.error_code, len(github_api.sent), len(github_api.waits)) == (
+        "GITHUB_UNREAD",
+        3,
+        2,
+    )
 
 
 @pytest.mark.parametrize(
@@ -1021,27 +1053,65 @@ def test_an_answer_larger_than_the_byte_budget_is_returned_and_not_stored(
 def test_a_page_answered_from_its_etag_keeps_its_next_link_and_the_last_page_is_read_in_full(
     github_api: GitHubApiFake,
 ) -> None:
-    """A 304 for a page gives back its items and the next link stored with them; a page that
-    linked no next one is read in full, since its 304 could not show a next page added since."""
+    """A 304 for a page gives back its items and the next link stored with them; a last page of
+    as many items as the page size is read in full, since its 304 could not show a next page
+    added since."""
     second = _LINK_STYLES["page-links"][0]
     github_api.route("GET", _ISSUES, _tagged_page([{"id": 1}, {"id": 2}], _ETAG, next_url=second))
-    github_api.route("GET", second, _tagged_page([{"id": 3}], _LATER_ETAG))
+    github_api.route("GET", second, _tagged_page([{"id": 3}, {"id": 4}], _LATER_ETAG))
     session = get_github_session()
     listings = [list(session.paginate(_ISSUES)) for _ in range(2)]
     assert (listings, _conditions(github_api)) == (
-        [[{"id": 1}, {"id": 2}, {"id": 3}]] * 2,
+        [[{"id": 1}, {"id": 2}, {"id": 3}, {"id": 4}]] * 2,
         [None, None, _ETAG, None],
     )
 
 
-def test_a_one_page_listing_leaves_nothing_stored(github_api: GitHubApiFake) -> None:
-    """A page that links no next one is not kept once it is read, so a later GET of its URL is
-    sent in full."""
-    github_api.route("GET", _ISSUES, _tagged_page([{"id": 1}], _ETAG))
+def test_a_full_one_page_listing_leaves_nothing_stored(github_api: GitHubApiFake) -> None:
+    """A page of as many items as the page size, with no next link, is not kept once it is read:
+    an item added after it would go to a next page and leave its ETag as it is."""
+    github_api.route("GET", _ISSUES, _tagged_page([{"id": 1}, {"id": 2}], _ETAG))
     session = get_github_session()
     list(session.paginate(_ISSUES))
     session.rest("GET", _ISSUES)
     assert _conditions(github_api) == [None, None]
+
+
+def test_a_short_last_page_is_read_again_with_if_none_match_and_answered_on_304(
+    github_api: GitHubApiFake,
+) -> None:
+    """A listing of 3 items on a page of 100 is one short last page. A new item changes its body
+    and its ETag, so the second read sends the ETag and takes the stored items on a 304 (#9193)."""
+    url = "/repos/octo/repo/issues?state=all&per_page=100"
+    items = [{"id": 1}, {"id": 2}, {"id": 3}]
+    github_api.route(
+        "GET",
+        url,
+        _tagged_page(items, _ETAG),
+        httpx2.Response(304, headers={"etag": _ETAG}),
+    )
+    session = get_github_session()
+    listings = [list(session.paginate(url)) for _ in range(2)]
+    assert (listings, _conditions(github_api)) == ([items, items], [None, _ETAG])
+
+
+def test_a_short_last_page_of_a_url_with_no_page_size_is_kept_below_thirty_items(
+    github_api: GitHubApiFake,
+) -> None:
+    """A URL with no `per_page` has the page size 30 of GitHub: 29 items are a short last page, 30
+    are a full one."""
+    short, full = "/repos/octo/repo/pulls", "/repos/octo/repo/labels"
+    github_api.route(
+        "GET",
+        short,
+        _tagged_page([{"id": n} for n in range(29)], _ETAG),
+        httpx2.Response(304, headers={"etag": _ETAG}),
+    )
+    github_api.route("GET", full, _tagged_page([{"id": n} for n in range(30)], _LATER_ETAG))
+    session = get_github_session()
+    for url in (short, short, full, full):
+        list(session.paginate(url))
+    assert _conditions(github_api) == [None, _ETAG, None, None]
 
 
 def test_a_listing_reads_in_full_a_last_page_a_rest_get_stored(github_api: GitHubApiFake) -> None:
@@ -1064,18 +1134,18 @@ def test_a_listing_reads_in_full_a_last_page_a_rest_get_stored(github_api: GitHu
     )
 
 
-def test_one_page_listings_leave_the_store_to_pages_that_can_answer_304(
+def test_full_one_page_listings_leave_the_store_to_pages_that_can_answer_304(
     github_api: GitHubApiFake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """With room for three answers, three one-page listings read between two reads of a
+    """With room for three answers, three full one-page listings read between two reads of a
     two-page listing leave its first page stored, so the second read sends it conditionally."""
     monkeypatch.setattr(session_transport, "DEFAULT_GH_SESSION_ETAG_CACHE_SIZE", 3)
     second = _LINK_STYLES["page-links"][0]
     github_api.route("GET", _ISSUES, _tagged_page([{"id": 1}, {"id": 2}], _ETAG, next_url=second))
     github_api.route("GET", second, _tagged_page([{"id": 3}], _LATER_ETAG))
-    comments = [f"/repos/octo/repo/issues/{number}/comments" for number in range(3)]
+    comments = [f"/repos/octo/repo/issues/{number}/comments?per_page=2" for number in range(3)]
     for number, path in enumerate(comments):
-        github_api.route("GET", path, _tagged_page([], f'W/"c{number}"'))
+        github_api.route("GET", path, _tagged_page([{"id": 1}, {"id": 2}], f'W/"c{number}"'))
     session = get_github_session()
     for path in (_ISSUES, *comments, _ISSUES):
         list(session.paginate(path))

@@ -2644,3 +2644,88 @@ def test_two_limiters_on_one_ledger_across_threads(tmp_path: Path) -> None:
 
     final = GitHubRateLimiter(persist_path=ledger)
     assert (final.get_quota("core").remaining, final.get_global_request_count()) == (480, 20)
+
+
+_SERVER_ERROR = "gh: Server Error (HTTP 502)"
+_COMMENT = "repos/octo/repo/issues/comments/7"
+
+
+def _gh_api_answers(process_fake: ProcessFake, *answers: ProcessAnswer) -> None:
+    """Answer each call of `gh api` with the next of `answers`, and the last one again after."""
+    queue = list(answers)
+    process_fake.answer(
+        ["gh", "api"],
+        ProcessAnswer(side_effect=lambda call: queue.pop(0) if len(queue) > 1 else queue[0]),
+    )
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        pytest.param(["api", "-X", "PATCH", _COMMENT, "-f", "body=x"], id="patch"),
+        pytest.param(["api", "-X", "PUT", _COMMENT], id="put"),
+        pytest.param(["api", "-X", "DELETE", _COMMENT], id="delete"),
+        pytest.param(["api", _COMMENT], id="get"),
+    ],
+)
+def test_run_gh_sends_a_safe_request_again_after_a_server_error(
+    clock: ClockFake, process_fake: ProcessFake, argv: list[str]
+) -> None:
+    """A `gh api` PATCH, PUT, DELETE or GET whose stderr names HTTP 502 is sent again after the
+    floor of a 5xx, and its second answer is the result (#9193)."""
+    _gh_api_answers(
+        process_fake,
+        ProcessAnswer(returncode=1, stderr=_SERVER_ERROR),
+        ProcessAnswer(returncode=0, stdout='{"id": 7}'),
+    )
+    result = run_gh(argv, max_retries=2)
+    assert (result.returncode, result.stdout, len(process_fake.calls)) == (0, '{"id": 7}', 2)
+    assert max(clock.waits) >= 1.0
+
+
+def test_run_gh_holds_no_request_of_the_identity_for_a_server_error(
+    process_fake: ProcessFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A 5xx is no rate limit, so the retry of a safe write puts no hold on the identity."""
+    limiter = get_github_rate_limiter()
+    _gh_api_answers(
+        process_fake,
+        ProcessAnswer(returncode=1, stderr=_SERVER_ERROR),
+        ProcessAnswer(returncode=0, stdout="{}"),
+    )
+    held: list[float] = []
+    monkeypatch.setattr(limiter, "hold_requests", held.append)
+    run_gh(["api", "-X", "PATCH", _COMMENT, "-f", "body=x"])
+    assert (held, len(process_fake.calls)) == ([], 2)
+
+
+def test_run_gh_stops_a_safe_write_after_the_retries_of_a_server_error(
+    process_fake: ProcessFake,
+) -> None:
+    """A PATCH that GitHub keeps failing is sent once and `max_retries` times, then its failure is
+    the result."""
+    _gh_api_answers(process_fake, ProcessAnswer(returncode=1, stderr=_SERVER_ERROR))
+    result = run_gh(["api", "-X", "PATCH", _COMMENT, "-f", "body=x"], max_retries=2)
+    assert (result.returncode, len(process_fake.calls)) == (1, 3)
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        pytest.param(["api", "-X", "POST", "repos/octo/repo/issues", "-f", "title=x"], id="post"),
+        pytest.param(["api", "repos/octo/repo/issues", "-f", "title=x"], id="post-by-fields"),
+        pytest.param(
+            ["api", "graphql", "-f", "query=mutation { addStar(input: {}) { clientMutationId } }"],
+            id="post-graphql-mutation",
+        ),
+        pytest.param(["issue", "create", "--title", "x"], id="post-high-level-command"),
+    ],
+)
+def test_run_gh_sends_an_unsafe_request_once_after_a_server_error(
+    process_fake: ProcessFake, argv: list[str]
+) -> None:
+    """A POST, a request with fields, a GraphQL mutation and a high-level `gh` command are sent
+    once: GitHub may have created what it failed to answer."""
+    process_fake.answer(["gh"], ProcessAnswer(returncode=1, stderr=_SERVER_ERROR))
+    result = run_gh(argv, max_retries=2)
+    assert (result.returncode, len(process_fake.calls)) == (1, 1)

@@ -861,11 +861,12 @@ DEFAULT_GH_QUOTA_REFRESH_TIMEOUT_SECONDS: float = 10.0
 DEFAULT_GH_MAX_PAGINATED_PAGES: int = 100
 DEFAULT_GH_REST_PER_PAGE: int = 100
 # How many GET answers one GitHub session keeps with their ETags, in memory, for its next GET of
-# the same URL to be conditional (#983). An entry is one answer: a page that links a next one, at
-# most DEFAULT_GH_REST_PER_PAGE items, or a `rest()` GET's answer such as a pull request's diff; a
-# page that links none is not kept. A roadmap poll's listings and a PR monitor's reads fit well
-# inside it, and the URL read longest ago goes first.
-DEFAULT_GH_SESSION_ETAG_CACHE_SIZE: int = 64
+# the same URL to be conditional (#983). An entry is one answer: a page of at most
+# DEFAULT_GH_REST_PER_PAGE items, or a `rest()` GET's answer such as a pull request's diff; a full
+# last page, one that links no next page, is not kept (#9193). The rows of the Service read the
+# same listings again after 5 to 15 minutes, and the URLs of all repositories fit in 4096 entries;
+# the byte budget below bounds the memory. The URL read longest ago goes first.
+DEFAULT_GH_SESSION_ETAG_CACHE_SIZE: int = 4096
 # The most bytes the same store holds (#4116). A diff has no size bound, so the count alone left
 # the memory of the roadmap Service unbounded: the text of an answer, or of its encoded JSON, is
 # counted once when it is stored. An answer above the whole budget is returned and not stored. A

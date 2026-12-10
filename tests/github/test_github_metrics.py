@@ -7,6 +7,7 @@ import json
 import logging
 import subprocess
 import time
+from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -1479,23 +1480,30 @@ def test_a_refusal_for_one_repository_does_not_stop_the_others(
 
 
 @pytest.mark.parametrize(
-    "answer",
+    ("answer", "sends"),
     [
-        (1, "gh: Bad Gateway (HTTP 502)"),
-        (1, "gh: Must have push access to view repository traffic (HTTP 403)"),
+        pytest.param((1, "gh: Bad Gateway (HTTP 502)"), 3, id="502-sent-three-times"),
+        pytest.param(
+            (1, "gh: Must have push access to view repository traffic (HTTP 403)"),
+            1,
+            id="403-sent-once",
+        ),
     ],
 )
 def test_a_failure_that_is_not_a_refusal_by_the_token_is_asked_again(
-    monkeypatch: pytest.MonkeyPatch, answer: tuple[int, str]
+    monkeypatch: pytest.MonkeyPatch, clock: ClockFake, answer: tuple[int, str], sends: int
 ) -> None:
     """A 502 and a 403 for a person without push access pass: the guard is for the refusal that an
-    installation token gets, and the rate limiter owns the waits for a rate limit."""
+    installation token gets, and the rate limiter owns the waits for a rate limit. A 502 of a read
+    is sent again twice in a round (#9193), so each path is asked `sends` times in each round."""
     github = _github(monkeypatch, traffic_answer=answer)
 
     get_repository_traffic_metrics("example/repo")
     get_repository_traffic_metrics("example/repo")
 
-    assert github.traffic_calls() == _traffic_paths("example/repo") * 2
+    assert Counter(github.traffic_calls()) == dict.fromkeys(
+        _traffic_paths("example/repo"), sends * 2
+    )
 
 
 def test_a_new_process_asks_a_refused_path_again(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1560,9 +1568,12 @@ def test_the_hold_of_one_repository_serves_no_other(monkeypatch: pytest.MonkeyPa
     assert github.traffic_calls() == _traffic_paths("example/one") + _traffic_paths("example/two")
 
 
-def test_a_failed_read_of_the_repository_is_not_held(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_failed_read_of_the_repository_is_not_held(
+    monkeypatch: pytest.MonkeyPatch, clock: ClockFake
+) -> None:
     """A read of the repository that gives no answer is asked again in the next round, and the
-    report says that the id is unknown."""
+    report says that the id is unknown. The first round sends the read three times, since a 502
+    of a read is sent again twice (#9193)."""
     github = _github(monkeypatch)
     github.repository_answer = (1, "gh: Bad Gateway (HTTP 502)")
 
@@ -1573,7 +1584,7 @@ def test_a_failed_read_of_the_repository_is_not_held(monkeypatch: pytest.MonkeyP
     assert (first.repo_id, second.repo_id, _repository_reads(github, "example/repo")) == (
         0,
         REPOSITORY_ID,
-        2,
+        4,
     )
 
 

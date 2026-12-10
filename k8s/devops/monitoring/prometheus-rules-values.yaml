@@ -92,7 +92,7 @@ serverFiles:
               severity: critical
             annotations:
               summary: "GitHub throttled {{ $labels.resource }} requests of the roadmap Service or a stage Job"
-              description: "In the last 15 minutes GitHub refused a {{ $labels.resource }} request of the roadmap Service or a stage Job with a rate limit, or gave a 5xx for a read. The process waited and sent the request again (docs/CLUSTER.md, Roadmap service)."
+              description: "In the last 15 minutes GitHub refused a {{ $labels.resource }} request of the roadmap Service or a stage Job with a rate limit, or gave a 5xx for a read or a safe write. The process waited and sent the request again (docs/CLUSTER.md, Roadmap service)."
           # When all jobs of one row of a repository fail in one hour, alert after 30 minutes. A
           # round counts each of its rows, so a join on the lane hides a row that fails while
           # another row of its lane succeeds (#3495). The recorded series holds the increase of the

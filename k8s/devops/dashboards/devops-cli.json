@@ -1438,7 +1438,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "The GitHub requests in the time range that GitHub refused with a rate limit, or that got a 5xx for a read of the GitHub session, and that devops-cli sent again after a wait. A range with no throttle shows 0. Metric: histogram_count of devops_cli_github_throttle_wait_seconds. Approximate: increase() needs two samples of a series inside its window, and delta points from one process can arrive out of order (#792), so a count can come out low.",
+      "description": "The GitHub requests in the time range that GitHub refused with a rate limit, or that got a 5xx for a read or a safe write of the GitHub session, and that devops-cli sent again after a wait. A range with no throttle shows 0. Metric: histogram_count of devops_cli_github_throttle_wait_seconds. Approximate: increase() needs two samples of a series inside its window, and delta points from one process can arrive out of order (#792), so a count can come out low.",
       "fieldConfig": {
         "defaults": {
           "color": {

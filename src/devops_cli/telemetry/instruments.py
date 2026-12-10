@@ -304,7 +304,7 @@ GITHUB_THROTTLE_WAIT = Instrument(
     "s",
     "Time devops-cli waited before it sent a refused GitHub request again, by resource: one "
     "observation for each throttle. GitHub refused the request with a rate limit, or the GitHub "
-    "session got a 5xx for a read",
+    "session got a 5xx for a read or a safe write",
 )
 GITHUB_GRAPHQL_POINTS_TOTAL = Instrument(
     "devops_cli_github_graphql_points_total",
