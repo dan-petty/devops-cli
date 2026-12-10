@@ -1497,7 +1497,10 @@ class GHCommandHelp:
         "and when GitHub ends it, never the token. GitHub ends the token after 1 hour, so run "
         "the command again before each run that uses it. --app renovate reads "
         "renovate.github_app_id (the App ID or the Client ID), "
-        "renovate.github_app_installation_id and renovate.github_app_private_key."
+        "renovate.github_app_installation_id and renovate.github_app_private_key. --app service "
+        "reads service.github_app.app_id, service.github_app.slug, "
+        "service.github_app.installation_ids (one owner) and service.github_app.private_key, and "
+        "asks for the read permissions only."
     )
     app_token_app: str = "The GitHub App whose settings give the token."
     app_token_write: str = (

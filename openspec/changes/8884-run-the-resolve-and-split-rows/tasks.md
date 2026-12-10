@@ -52,13 +52,13 @@
 
 ## 5. The Service App choice mints the read-only token
 
-- [ ] 5.1 Write the failing tests in `tests/commands/test_gh_app_token.py`: `devops gh app-token --app service --write <path> --dry-run` with `service.github_app` set, which asserts exit 0, a body holding only the permissions of `CONST_GITHUB_APP_READ_TOKEN_PERMISSIONS`, no request in `github_api.calls` and no `<path>`; and the same command without `--dry-run` with a GitHub answer, which asserts one request with that body and the token written with mode 0600; the same command with `service.github_app.drift_check` true, which asserts that the body still names only the read permissions; and the same command with two owners in `service.github_app.installation_ids`, which asserts the `github_app_owner_ambiguous` error and no request.
+- [x] 5.1 Write the failing tests in `tests/commands/test_gh_app_token.py`: `devops gh app-token --app service --write <path> --dry-run` with `service.github_app` set, which asserts exit 0, a body holding only the permissions of `CONST_GITHUB_APP_READ_TOKEN_PERMISSIONS`, no request in `github_api.calls` and no `<path>`; and the same command without `--dry-run` with a GitHub answer, which asserts one request with that body and the token written with mode 0600; the same command with `service.github_app.drift_check` true, which asserts that the body still names only the read permissions; and the same command with two owners in `service.github_app.installation_ids`, which asserts the `github_app_owner_ambiguous` error and no request.
   Verification: `$ uv run pytest -n 4 tests/commands/test_gh_app_token.py -k "service"`
 
-- [ ] 5.2 Add `SERVICE` to `TokenApp`, add `_service_app` on `configured_app`, and make `app_token_plan` read the permissions and the key source of the App, as decision 6 of design.md writes them; update the `app_token` help in `src/devops_cli/lang/en/help.py`.
+- [x] 5.2 Add `SERVICE` to `TokenApp`, add `_service_app` on `configured_app`, and make `app_token_plan` read the permissions and the key source of the App, as decision 6 of design.md writes them; update the `app_token` help in `src/devops_cli/lang/en/help.py`.
   Verification: `$ uv run pytest -n 4 tests/commands/test_gh_app_token.py`
 
-- [ ] 5.3 Regenerate the generated documentation for the changed option and help.
+- [x] 5.3 Regenerate the generated documentation for the changed option and help.
   Verification: `$ uv run devops docs generate && uv run devops docs check`
 
 ## 6. The split row leaves the Service lanes
