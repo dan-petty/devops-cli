@@ -1819,6 +1819,10 @@ CONST_SERVICE_MAX_BODY_BYTES: Final[int] = 25 * 1024 * 1024
 CONST_SERVICE_DELIVERY_LRU_CAPACITY: Final[int] = 10_000
 # The most repositories whose traffic read a process holds (#4118).
 CONST_GITHUB_TRAFFIC_CACHE_SIZE: Final[int] = 256
+# The most repositories whose issue forms the retitle step holds, and the seconds that it holds
+# them: the forms change seldom, so a sweep inside the hour sends no request for them (#9196).
+CONST_ROADMAP_RETITLE_FORMS_CACHE_SIZE: Final[int] = 256
+CONST_ROADMAP_RETITLE_FORMS_CACHE_SECONDS: Final[int] = 3600
 # The most App webhook delivery lists that a process holds, one for each App (#4118).
 CONST_SERVICE_HOOK_DELIVERY_CACHE_SIZE: Final[int] = 16
 CONST_SERVICE_SOURCE_WEBHOOK: Final[str] = "webhook"
