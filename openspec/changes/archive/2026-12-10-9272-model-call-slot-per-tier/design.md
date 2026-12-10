@@ -4,7 +4,8 @@
 
 The roadmap Service runs each row of its due table in a lane, a worker thread. Each lane runs
 `agent.run_sync` of pydantic-ai on its own thread with no running event loop
-(`_guard_sync_event_loop`, `structured.py:80-86`), so a blocking `threading.Semaphore` is the slot that all lanes share.
+(`_guard_sync_event_loop`, `structured.py:80-86`). Thus the slot that all lanes share is a
+blocking `threading.Semaphore`.
 `network.model_call_slot` is the one place that takes it. `chat_structured` and the dispatch path
 of `unified.py` are its callers.
 

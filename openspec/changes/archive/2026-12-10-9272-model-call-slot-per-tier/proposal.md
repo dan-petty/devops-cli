@@ -109,9 +109,12 @@ Confirmed at origin/main 9151c3ef6 (v0.324.2):
 The Python standard library covers the slot: `threading.Semaphore.acquire(timeout=...)` gives the
 pool and the timeout. The project's `trace_span` and `emit` give the span, the histogram and the
 gauge. The module already has this pattern in `_wait_for_gateway_slot`. The alternatives check of
-the issue looked at `anyio.CapacityLimiter`. It limits async tasks, and the slot is shared by the
-worker threads of the Service, which run `agent.run_sync` with no shared event loop, so it does not
-fit. The pydantic-ai `Hooks(model_request=...)` capability holds a slot for each request, but its
-wait is inside the `chat` span. The change deletes `model_call_slot_capability`, the `capabilities`
+the issue looked at `anyio.CapacityLimiter`. It limits async tasks, but the worker threads of the
+Service share the slot. These threads run `agent.run_sync` with no shared event loop, so
+`anyio.CapacityLimiter` does not fit. The pydantic-ai `Hooks(model_request=...)` capability holds a
+slot for each request, but its wait is inside the `chat` span. No library gives the per-tier pools
+with their span, histogram, gauge and timeout. The build cost of the per-tier pools and their
+telemetry is about 4,000 tokens to write, keep and fix them, and about 2 hours of elapsed time, from
+the refine estimate of the issue. The change deletes `model_call_slot_capability`, the `capabilities`
 argument of `run_structured_output`, the single `_model_call_sem` and `get_model_call_limit`,
 which had no caller.
