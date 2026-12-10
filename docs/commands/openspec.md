@@ -166,7 +166,7 @@ devops openspec update [OPTIONS] <path>
 
 ## `devops openspec archive`
 
-**Check `openspec instructions apply --change <change> --json` for unticked tasks, archive with `openspec archive <change> --yes`, then run `openspec validate --all --strict`. Every run uses an isolated configuration with telemetry off. The command exits 1 when open tasks remain, a run fails, or when the archive leaves the change folder in place or makes no archive folder. A failed check or archive skips later steps. With --dry-run, it lists the commands and runs none.**
+**Check `openspec instructions apply --change <change> --json` for unticked tasks, archive with upstream `openspec archive`, with no prompt, then run `openspec validate --all --strict`. Every run uses an isolated configuration with telemetry off. The command exits 1 when open tasks remain, a run fails, or when the archive leaves the change folder in place or makes no archive folder. A failed check or archive skips later steps. With --dry-run, it lists the commands and runs none.**
 
 ```bash
 devops openspec archive [OPTIONS] <change>
@@ -182,6 +182,7 @@ devops openspec archive [OPTIONS] <change>
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
+| `--yes`, `-y` | `boolean` | - | No-op: the command always passes `--yes` to upstream `openspec archive`, so the option changes nothing. |
 | `--skip-specs` | `boolean` | - | Skip spec merge operations in upstream `openspec archive`. |
 | `--json` | `boolean` | - | Output JSON from upstream `openspec archive`. |
 | `--no-validate` | `boolean` | - | Refused: `devops openspec archive` validates after archiving. |
