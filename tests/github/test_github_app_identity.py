@@ -981,7 +981,7 @@ def test_fix_conflict_phases_scope_token_permissions(
             seen.append((tag, active_token_permissions()))
             return SimpleNamespace(commit="c" * 40)
 
-        monkeypatch.setattr(fix_conflict_phases, "merged_workflows", fake_merged)
+        monkeypatch.setattr(fix_conflict_phases, "plan_workflows", fake_merged)
         monkeypatch.setattr(fix_conflict_phases, "publish_patch", fake_publish_patch)
         round_obj = ConflictRound(
             "o/r", 3, status, 3, SimpleNamespace(title="T"), SimpleNamespace(), 0, ()

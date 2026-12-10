@@ -31,6 +31,8 @@ READERS: Final[dict[str, tuple[str, ...]]] = {
     ),
     "implement.pr": ("code", f"{ROADMAP}/implement/implement_pull.py"),
     "implement.stopped": ("code", f"{ROADMAP}/status_sync.py"),
+    "implement.stop_step": ("code", f"{ROADMAP}/implement/implement_submit.py"),
+    "implement.stop_error": ("code", f"{ROADMAP}/implement/implement_submit.py"),
     "implement.result": ("code", f"{ROADMAP}/implement/implement_submit.py"),
     "implement.failure": ("code", f"{ROADMAP}/stop_clear.py"),
     "implement.left_action": ("text", DOCUMENT, "The action left with the stop"),

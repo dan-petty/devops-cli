@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, cast, get_args, get_origin, overload
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 from pydantic_ai import ModelRetry, NativeOutput, PromptedOutput
@@ -40,6 +40,8 @@ from devops_cli.config.defaults import (
     DEFAULT_STRUCTURED_OUTPUT_MAX_RETRIES,
 )
 from devops_cli.exceptions.ai import StructuredOutputSchemaError
+from devops_cli.exceptions.validation import ValidationTypeError
+from devops_cli.lang import MESSAGES
 from devops_cli.models.ai import ChatMessage
 from devops_cli.telemetry import trace_span
 from devops_cli.telemetry.instruments import AI_STRUCTURED_ATTEMPTS_TOTAL, emit
@@ -54,6 +56,7 @@ __all__ = [
     "StructuredReply",
     "_prepare_structured_messages",
     "run_structured_output",
+    "structured_output_type",
 ]
 
 
@@ -75,6 +78,29 @@ class StructuredReply(BaseModel):
         json_schema_mode_override="serialization",
         json_schema_serialization_defaults_required=True,
     )
+
+
+@overload
+def structured_output_type[T: StructuredReply](model: type[T]) -> type[T]: ...
+
+
+@overload
+def structured_output_type[T: StructuredReply](model: type[list[T]]) -> type[list[T]]: ...
+
+
+def structured_output_type(model: Any) -> Any:
+    """Give back `model` when it is a `StructuredReply` class, or a list of one, else raise
+    `TypeError` (#9278).
+
+    An agent call that sends its reply model with `output_type=` and not through `chat_structured`
+    wraps the model here. A plain `BaseModel` keeps a field with a default out of the `required`
+    list of its schema. A test fails on a call in `src` that names a model with no wrap.
+    """
+    item = get_args(model)[0] if get_origin(model) is list else model
+    if not (isinstance(item, type) and issubclass(item, StructuredReply)):
+        name = getattr(item, "__name__", str(item))
+        raise ValidationTypeError(MESSAGES.ai.reply_model_not_structured.format(model=name))
+    return model
 
 
 def _guard_sync_event_loop() -> None:
@@ -265,7 +291,6 @@ def run_structured_output[T: StructuredReply](
     request_timeout_seconds: float | None = None,
     completion_limit: int | None = None,
     is_reasoning: bool = False,
-    capabilities: Sequence[Any] = (),
 ) -> tuple[T, str, FinishReason | None]:
     """Execute one structured pydantic-ai agent run and map errors, metrics, and raw reply."""
     from devops_cli.ai.client import factory
@@ -293,13 +318,12 @@ def run_structured_output[T: StructuredReply](
         last_retry_count = _count_retry_parts(request_context.messages)
         return request_context
 
-    all_caps = [*capabilities, Hooks(prepare_model_request=_track_retries)]
     agent = factory.build_agent(
         model,
         output_type=output_type,
         instructions=system,
         retries={"output": effective_retries},
-        capabilities=all_caps,
+        capabilities=[Hooks(prepare_model_request=_track_retries)],
         request_type="chat_structured",
         stage=resolve_spend_stage(None, getattr(config, "task_name", None)),
     )
@@ -426,20 +450,20 @@ class StructuredOutputMixin:
                         return parsed_hit
 
             try:
-                parsed, raw_text, finish_reason = run_structured_output(
-                    self._structured_model(),
-                    config=self._config,
-                    system=system,
-                    messages=messages,
-                    schema=schema,
-                    max_retries=max_retries,
-                    enable_thinking=enable_thinking,
-                    timeout=timeout,
-                    request_timeout_seconds=getattr(self, "_request_timeout_seconds", None),
-                    completion_limit=self._completion_limit(),
-                    is_reasoning=self._supports_reasoning(),
-                    capabilities=(network.model_call_slot_capability(),),
-                )
+                with network.model_call_slot(model_name):
+                    parsed, raw_text, finish_reason = run_structured_output(
+                        self._structured_model(),
+                        config=self._config,
+                        system=system,
+                        messages=messages,
+                        schema=schema,
+                        max_retries=max_retries,
+                        enable_thinking=enable_thinking,
+                        timeout=timeout,
+                        request_timeout_seconds=getattr(self, "_request_timeout_seconds", None),
+                        completion_limit=self._completion_limit(),
+                        is_reasoning=self._supports_reasoning(),
+                    )
             except Exception as exc:
                 span_h.record_exception(exc)
                 raise

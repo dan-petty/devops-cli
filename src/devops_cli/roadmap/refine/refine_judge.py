@@ -27,7 +27,6 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
-from urllib.parse import urlsplit
 
 from pydantic_ai import UsageLimits
 from pydantic_ai.models import Model
@@ -37,6 +36,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_REFINE_JUDGE_MAX_REQUESTS,
     CONST_ROADMAP_REFINE_JUDGE_MAX_TOOL_CALLS,
 )
+from devops_cli.docs.path_collector import url_scheme
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.agent_run import RunTrace
 from devops_cli.roadmap.body_hash import extract_section_and_outside, hash_text
@@ -104,7 +104,7 @@ def _cited_proposal_names(proposal: RefinementProposal | None) -> list[str]:
     names: dict[str, None] = {}
     for entry in raw_entries:
         cleaned = entry.strip()
-        if not cleaned or urlsplit(cleaned).scheme in {"http", "https"}:
+        if not cleaned or url_scheme(cleaned) in {"http", "https", None}:
             continue
         path = _LINE_RANGE_RE.sub("", cleaned)
         if path:

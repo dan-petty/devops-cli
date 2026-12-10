@@ -12,11 +12,12 @@ spec:
   policyTypes:
     - Ingress
   ingress:
-    # 1. Traefik pods in kube-system
+    # 1. Public Traefik pods in ingress-public (ADR 0064, #9295). The upstream Traefik Helm chart
+    # labels its pods app.kubernetes.io/name: traefik inside namespace ingress-public.
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: kube-system
+              kubernetes.io/metadata.name: ingress-public
           podSelector:
             matchLabels:
               app.kubernetes.io/name: traefik

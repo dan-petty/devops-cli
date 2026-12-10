@@ -372,8 +372,12 @@ _PREMISE = re.compile(
     _FLAGS,
 )
 # The plan cannot be run as written: a task of the change is not ticked at the end of a run. An
-# open finding of the stage review is the same class (#3264).
-_PLAN = re.compile(r"of tasks\.md are not ticked|open finding", _FLAGS)
+# open finding of the stage review is the same class (#3264). So is a workflow file that `publish`
+# refuses: implement waits for the merge of a plan that names one, so the merged plan does not name
+# a file that the change needs, and a retry meets the same refusal (#9265).
+_PLAN = re.compile(
+    r"of tasks\.md are not ticked|open finding|workflow file that the plan does not name", _FLAGS
+)
 
 # The name of a check, when its log shows no sign of its class. The infra names come first:
 # "Test Job Duration" is not a test.

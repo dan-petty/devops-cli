@@ -53,8 +53,10 @@ from typing import TYPE_CHECKING, Any, Final
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic_ai.models.decision import DecisionQuestion, DecisionRequest, DecisionResponse
 
+from devops_cli.ai.client.structured import StructuredReply, structured_output_type
 from devops_cli.config.constants import CONST_ROADMAP_DECISION_POINT_MAX_SERIES
 from devops_cli.exceptions.validation import ValidationError as DevOpsValidationError
+from devops_cli.exceptions.validation import ValidationTypeError
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.decision_fit import FitCase
 from devops_cli.roadmap.decision_step import (
@@ -149,7 +151,7 @@ class DecisionPoint[T]:
     guards: tuple[Guard, ...] = ()
     requires_fit_bar: bool = False
     supports_rule_mode: bool = False
-    output_type: type[BaseModel] | None = None
+    output_type: type[StructuredReply] | None = None
 
     def __post_init__(self) -> None:
         texts = MESSAGES.roadmap
@@ -159,6 +161,11 @@ class DecisionPoint[T]:
             raise DevOpsValidationError(texts.decision_point_bands.format(point=self.name))
         if not self.resolvers:
             raise DevOpsValidationError(texts.decision_point_no_resolver.format(point=self.name))
+        if self.output_type is not None:
+            try:
+                structured_output_type(self.output_type)
+            except ValidationTypeError as error:
+                raise DevOpsValidationError(str(error)) from error
 
     @property
     def resolvers(self) -> tuple[Resolver, ...]:

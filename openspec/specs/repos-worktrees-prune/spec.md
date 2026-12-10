@@ -131,7 +131,7 @@ For each worktree that `prune` removes or would remove, the report SHALL give th
 - **THEN** `prune --confirm` refuses the worktree with `holds 1 ignored data file: .data/agent/notes/note.md`, and the note still exists
 
 ### Requirement: Regenerable paths hold no data
-The count of ignored data files SHALL exclude regenerable caches, build outputs, and agent scratch: `dist`, `build`, `htmlcov`, `.data/cache`, `.data/rag`, `.data/agent/scratch`, coverage outputs under `.data/` and root, and `.venv`, `__pycache__`, `.pytest_cache`, `.ruff_cache`, `.mypy_cache`, `.hypothesis`, and `node_modules` at any depth.
+The count of ignored data files SHALL exclude regenerable caches, build outputs, and agent scratch: `dist`, `build`, `htmlcov`, `.data/cache`, `.data/rag`, `.data/agent/scratch`, coverage outputs under `.data/` and root, and `.venv`, `__pycache__`, `.pytest_cache`, `.ruff_cache`, `.mypy_cache`, `.rumdl_cache`, `.hypothesis`, and `node_modules` at any depth.
 
 #### Scenario: Only caches
 - **WHEN** a clean worktree under the managed folder at a merged head holds only `.venv/x`, `src/pkg/__pycache__/m.pyc` and `.pytest_cache/v`
@@ -160,6 +160,10 @@ The count of ignored data files SHALL exclude regenerable caches, build outputs,
 #### Scenario: A note named like coverage output
 - **WHEN** a worktree under the managed folder holds `.coverage`, `.coverage.host.1`, `.data/.coverage`, `.data/.coverage.host.2` and `.data/agent/notes/.coverage-notes.md`, which `.gitignore` hides
 - **THEN** the scope rule refuses the worktree with `holds 1 ignored data file: .data/agent/notes/.coverage-notes.md`
+
+#### Scenario: Only the rumdl cache
+- **WHEN** a clean worktree under the managed folder at a merged head holds only `.rumdl_cache/.gitignore` with `*`, `.rumdl_cache/CACHEDIR.TAG`, `.rumdl_cache/workspace_index.bin` and `.rumdl_cache/0.3.11/<hash>.json`, at the root or in `docs/adr/`, and the `.gitignore` of the worktree does not name `.rumdl_cache`
+- **THEN** `prune --confirm` removes it and reports it as removed
 
 ### Requirement: A worktree outside the managed folder stays
 `devops repos worktrees prune` SHALL refuse a worktree whose path is not under the managed folder, also when its directory is missing, SHALL name that folder in the reason, and SHALL read no pull request for it. The dry run SHALL list no request for it.

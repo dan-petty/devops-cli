@@ -38,7 +38,7 @@ flowchart LR
   - **Metrics**: Aggregated time-series counters, gauges, and latency histograms exposing throughput and error rates.
   - **Logs**: Structured event logs with contextual span and trace correlations.
 - **W3C Trace Context Standard**: Propagating `traceparent` headers (`00-<trace_id>-<span_id>-01`) across process and network boundaries to link parent and child spans.
-- **Semantic Conventions**: Adhering to official OpenTelemetry attribute naming (`service.name`, `cli.command`, `subprocess.bin`, `http.status_code`, `http.route`).
+- **Semantic Conventions**: Adhering to official OpenTelemetry attribute naming (`service.name`, `cli.command`, `process.executable.name`, `http.response.status_code`, `url.path`).
 
 ---
 

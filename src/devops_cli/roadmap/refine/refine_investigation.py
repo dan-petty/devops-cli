@@ -65,6 +65,7 @@ from pydantic_ai.usage import UsageLimits
 from typer._click.exceptions import UsageError
 
 from devops_cli.ai.client.factory import build_agent
+from devops_cli.ai.client.structured import StructuredReply
 from devops_cli.ai.context_budget import count_tokens
 from devops_cli.ai.web_search import web_search
 from devops_cli.config.commands import BIN_GIT
@@ -811,7 +812,7 @@ def _tool_error_hooks(trace: RunTrace | None) -> Hooks[None]:
     return Hooks(tool_validate_error=on_validate_error, tool_execute=on_execute)
 
 
-def investigate[T: BaseModel](
+def investigate[T: StructuredReply](
     model: Any,
     instructions: str,
     request: str | Sequence[UserContent],

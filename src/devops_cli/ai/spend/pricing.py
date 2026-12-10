@@ -250,9 +250,10 @@ def _is_local_provider(provider: str | None) -> bool:
     return bool(provider and provider.strip().lower() in CONST_LOCAL_PROVIDER_NAMES)
 
 
-def _is_local_tier(name: str) -> bool:
+def is_local_tier(name: str) -> bool:
     """Whether `name` is a local gateway group or an Ollama model, the local tiers that
-    `roadmap.implement.ladder` accepts and the groups that a local deployment answers (#4886)."""
+    `roadmap.implement.ladder` accepts and the groups that a local deployment answers (#4886).
+    The model call slots of the Service read the tier of a call from it (#9272)."""
     return (
         name.startswith("local/")
         or name
@@ -458,10 +459,10 @@ def _is_local_gateway_call(
 ) -> bool:
     named = served_model.strip() if served_model else ""
     if named:
-        return _is_local_tier(named)
+        return is_local_tier(named)
     asked = model.strip() if model else ""
     if asked:
-        if _is_local_tier(asked):
+        if is_local_tier(asked):
             return True
         if not server and asked not in CONST_AI_GATEWAY_HOSTED_MODELS:
             return _is_local_gateway_configured(settings)

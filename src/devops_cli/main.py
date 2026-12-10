@@ -157,6 +157,12 @@ def _failure_of(exc: Exception) -> _Failure:
     return _Failure(err.exit_code, err.message, exc)
 
 
+def _run_error_type() -> str:
+    """The `error.type` that the command run recorded (#8408), else `_OTHER`."""
+    run = COMMAND_RUN.get()
+    return (run.error_type if run is not None else None) or ErrorTypeValues.OTHER.value
+
+
 def _log_failed_command(
     command_name: str,
     exit_code: int,
@@ -176,7 +182,7 @@ def _log_failed_command(
     """
     run = COMMAND_RUN.get()
     path = run.path if run is not None else f"devops {command_name}"
-    kind = error or (run.error_type if run is not None else None) or ErrorTypeValues.OTHER.value
+    kind = error or _run_error_type()
     _RESULT_LOG.log(
         logging.INFO if unhandled is None else logging.ERROR,
         "Command '%s' failed with exit code %s (%s)",
@@ -349,7 +355,10 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
             # The command already reported its failure and the span and metrics above hold its
             # exit code. Raised inside the `try`, this exit fell into `except Exception`, which
             # counted the command a second time and logged the exit with a traceback (#1468).
+            # Click gives the exit code and drops the error, so the span takes the class of the
+            # error from the command run, as the record does (#9281).
             if exit_code != 0:
+                span_h.set_attribute("error.type", _run_error_type())
                 _log_failed_command(command_name, exit_code)
                 raise typer.Exit(exit_code)
         finally:

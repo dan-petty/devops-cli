@@ -8,6 +8,7 @@ import pytest
 from typer.testing import CliRunner
 
 from devops_cli.commands.tf import app
+from devops_cli.core.process import build_subprocess_env
 from devops_cli.tf.env import tf_child_env
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 
@@ -16,6 +17,8 @@ runner = CliRunner()
 KUBE_BACKEND = 'terraform {\n  backend "kubernetes" {\n    secret_suffix = "state"\n  }\n}\n'
 LOCAL_BACKEND = 'terraform {\n  backend "local" {}\n}\n'
 KUBE_ENV = {"KUBE_CONFIG_PATH": "/k/config", "KUBE_CTX": "lab"}
+# The variables that Kubernetes sets in each container of a pod, with an RFC 5737 address.
+API_SERVER = {"KUBERNETES_SERVICE_HOST": "192.0.2.1", "KUBERNETES_SERVICE_PORT": "443"}
 
 
 def _root(base: Path, text: str, *, github: bool = False) -> Path:
@@ -117,6 +120,17 @@ def test_the_in_cluster_setting_passes_and_no_kube_credential_does(tmp_path: Pat
     )
 
     assert env == {"KUBE_IN_CLUSTER_CONFIG": "true"}
+
+
+@pytest.mark.parametrize("in_cluster", ["false", "0", "True"])
+def test_no_api_server_variable_passes_when_the_in_cluster_setting_is_off(
+    in_cluster: str, tmp_path: Path
+) -> None:
+    root = _root(tmp_path, KUBE_BACKEND)
+
+    env = tf_child_env(root, environ={"KUBE_IN_CLUSTER_CONFIG": in_cluster, **API_SERVER})
+
+    assert not API_SERVER.keys() & (env or {}).keys()
 
 
 def test_a_person_passes_the_github_token_to_a_github_root(
@@ -259,3 +273,49 @@ def test_graph_passes_the_kube_settings_to_each_reader(
     calls = [c for c in process_fake.calls if c.argv[0] == "tofu"]
     assert {c.argv[1] for c in calls} == {"graph", "plan", "show"}
     assert all(c.env == KUBE_ENV for c in calls)
+
+
+def _in_cluster_pod(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The environment of a pod that runs `devops tf` with the in-cluster setting, a credential of
+    the backend and no kubeconfig."""
+    for name in ("KUBECONFIG", "KUBE_CONFIG_PATH", "KUBE_CONFIG_PATHS", "KUBE_CTX"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in {
+        "KUBE_IN_CLUSTER_CONFIG": "true",
+        **API_SERVER,
+        "KUBE_TOKEN": "t",
+        "KUBE_HOST": "h",
+    }.items():
+        monkeypatch.setenv(name, value)
+
+
+def test_the_in_cluster_tofu_child_of_init_gets_the_api_server_and_no_kube_credential(
+    tmp_path: Path, process_fake: ProcessFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _root(tmp_path, KUBE_BACKEND)
+    process_fake.answer("tofu", ProcessAnswer())
+    _in_cluster_pod(monkeypatch)
+
+    result = runner.invoke(app, ["init", str(root)])
+
+    assert result.exit_code == 0, result.output
+    call = next(c for c in process_fake.calls if c.argv[0] == "tofu")
+    child = build_subprocess_env(call.env)
+    assert {name: child.get(name) for name in API_SERVER} == API_SERVER
+    assert child["KUBE_IN_CLUSTER_CONFIG"] == "true"
+    assert "KUBE_TOKEN" not in child
+    assert "KUBE_HOST" not in child
+
+
+def test_the_tofu_child_of_a_root_with_no_kubernetes_backend_gets_no_api_server(
+    tmp_path: Path, process_fake: ProcessFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _root(tmp_path, LOCAL_BACKEND)
+    process_fake.answer("tofu", ProcessAnswer())
+    _in_cluster_pod(monkeypatch)
+
+    result = runner.invoke(app, ["init", str(root)])
+
+    assert result.exit_code == 0, result.output
+    call = next(c for c in process_fake.calls if c.argv[0] == "tofu")
+    assert not API_SERVER.keys() & build_subprocess_env(call.env).keys()

@@ -11,6 +11,7 @@ from pydantic_ai import ModelRetry, UnexpectedModelBehavior
 
 from devops_cli.ai.client.factory import build_agent
 from devops_cli.ai.client.models import AIClientError
+from devops_cli.ai.client.structured import structured_output_type
 from devops_cli.ai.spend.pricing import PricingRegistry
 from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.defaults import (
@@ -262,7 +263,7 @@ def _build_validated_agent(
     agent = build_agent(
         model=model,
         task="project_review",
-        output_type=list[Statement],
+        output_type=structured_output_type(list[Statement]),
         instructions=system_prompt,
         retries=1,
         settings=settings,

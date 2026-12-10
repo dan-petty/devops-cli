@@ -83,13 +83,16 @@ _DUE_STEP_TO_JOB: Final[dict[DueStep, Job]] = {
 
 @dataclass(frozen=True)
 class DueSubject:
-    """Pure input bundle for `due_jobs`: item, PR facts, running units, watch states, and check time."""
+    """Pure input bundle for `due_jobs`: item, PR facts, running units, watch states, and check time.
+    `plan_names_workflow` says that the plan of the item names a workflow file, which implement
+    writes only after a person merges the plan (#9265)."""
 
     item: Item
     pulls: Mapping[int, PullStatus] = field(default_factory=dict)
     running_units: Collection[int] = ()
     watch_states: Sequence[WatchState] = ()
     effort_passes: bool = True
+    plan_names_workflow: bool = False
     outside_hash: str | None = None
     now: datetime | None = None
 
@@ -185,8 +188,9 @@ def _new_or_judged_jobs(
 
 
 def _staged_jobs(subject: DueSubject, watch: set[Job]) -> set[Job]:
-    """Single-path rule for `Phase.STAGED`: effort continuation OR G1 watch/wait, never both."""
-    if subject.effort_passes:
+    """Single-path rule for `Phase.STAGED`: effort continuation OR G1 watch/wait, never both. A plan
+    that names a workflow file waits for G1 whatever its effort (#9265)."""
+    if subject.effort_passes and not subject.plan_names_workflow:
         # Effort passes: repair failing plan PR if watch demands it, else proceed directly once.
         repairs = watch & {Job.FIX_CHECKS, Job.FIX_CONFLICT}
         if repairs:

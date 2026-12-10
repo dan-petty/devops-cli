@@ -235,6 +235,8 @@ from devops_cli.config.defaults import (
     DEFAULT_SERVICE_GITHUB_REQUESTS_PER_HOUR,
     DEFAULT_SERVICE_MAX_FAILED_ROUNDS,
     DEFAULT_SERVICE_MODEL_CALL_CONCURRENCY,
+    DEFAULT_SERVICE_MODEL_CALL_CONCURRENCY_HOSTED,
+    DEFAULT_SERVICE_MODEL_CALL_SLOT_TIMEOUT_SECONDS,
     DEFAULT_SERVICE_POLL_INTERVAL_IDLE_SECONDS,
     DEFAULT_SERVICE_POLL_INTERVAL_SECONDS,
     DEFAULT_SERVICE_WEBHOOK_URL,
@@ -1784,9 +1786,19 @@ class ServiceConfig(BaseModel):
         return self
 
     model_call_concurrency: Annotated[int, Variable()] = Field(
-        description="The most model calls the Service keeps in flight at once; a lane that waits does so in the Service, where no stall timer runs",
+        description="The most model calls of the local tier the Service keeps in flight at once; a lane that waits does so in the Service, where no stall timer runs",
         default=DEFAULT_SERVICE_MODEL_CALL_CONCURRENCY,
         ge=1,
+    )
+    model_call_concurrency_hosted: Annotated[int, Variable()] = Field(
+        description="The most model calls of the hosted tier the Service keeps in flight at once, apart from the slots of the local tier; a lane that waits does so in the Service, where no stall timer runs",
+        default=DEFAULT_SERVICE_MODEL_CALL_CONCURRENCY_HOSTED,
+        ge=1,
+    )
+    model_call_slot_timeout_seconds: Annotated[float, Variable()] = Field(
+        description="The longest a model call waits in the Service for a slot of its tier; a longer wait fails the call",
+        default=DEFAULT_SERVICE_MODEL_CALL_SLOT_TIMEOUT_SECONDS,
+        gt=0,
     )
     max_failed_rounds: Annotated[int, Variable()] = Field(
         description="How many rounds in a row a roadmap job may fail before the Service suspends it until its input changes or its retry time comes; the retry time is the last failed round plus the wait of its failure class",

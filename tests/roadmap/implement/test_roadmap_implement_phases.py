@@ -24,6 +24,7 @@ from devops_cli.config.constants import (
     CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS,
     CONST_GITHUB_APP_PRIVATE_KEY_ENV,
     CONST_ROADMAP_IMPLEMENT_REASON_CHARS,
+    CONST_ROADMAP_IMPLEMENT_TRACE_REASON_CHARS,
 )
 from devops_cli.exceptions.roadmap import PhaseOutputError
 from devops_cli.github.app_installation import configured_app
@@ -32,9 +33,10 @@ from devops_cli.github.session import reset_github_session
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.implement import implement_phases as phases
 from devops_cli.roadmap.implement.implement import ImplementTarget
+from devops_cli.roadmap.implement.implement_report import RunReport, StopFacts
 from devops_cli.roadmap.phases.files import RunFolders
 from devops_cli.roadmap.phases.rebase import ConflictResolution, ResolvedConflictFile
-from devops_cli.roadmap.stores.store import ImplementRecordKey, ImplementResult
+from devops_cli.roadmap.stores.store import ImplementRecordKey, ImplementResult, ImplementStep
 from tests.support.fakes.github import API, github_json
 from tests.support.fakes.model import ModelFake
 from tests.support.git_calls import git
@@ -191,7 +193,8 @@ def test_publish_masks_each_text_of_the_outcome(job_world: JobWorld, tmp_path: P
     def plant(outcome: dict[str, Any]) -> None:
         outcome["kind"] = "stopped"
         outcome["stop"] = {
-            "step": f"agent {SECRET}",
+            "step": "agent",
+            "error": f"Error {SECRET}",
             "reason": f"The token is {SECRET}.",
             "last_message": f"I read {SECRET}.",
             "check": f"pre-commit {SECRET}",
@@ -256,7 +259,8 @@ def test_the_stop_comment_fences_and_escapes_the_text_of_the_agent(
     def plant(outcome: dict[str, Any]) -> None:
         outcome["kind"] = "stopped"
         outcome["stop"] = {
-            "step": "agent\n# Injected [step](https://example.com)",
+            "step": "agent",
+            "error": "Error\n# Injected [error](https://example.com)",
             "reason": "A reason.\n# Injected reason\n"
             + "E" * 2 * CONST_ROADMAP_IMPLEMENT_REASON_CHARS,
             "last_message": "Ask @someone.\n# Injected message",
@@ -275,7 +279,28 @@ def test_the_stop_comment_fences_and_escapes_the_text_of_the_agent(
     assert [line for line in shown if line.startswith("# Injected")] == []
     assert [line for line in shown if "@someone" in line.replace("`@someone`", "")] == []
     assert stop.count("E") < 2 * CONST_ROADMAP_IMPLEMENT_REASON_CHARS
-    assert "\n" not in _record(job_world)["implement.stopped"]
+    assert "\n" not in _record(job_world)["implement.stop_error"]
+
+
+def test_publish_refuses_a_step_of_the_outcome_that_is_no_step_key(
+    job_world: JobWorld, tmp_path: Path
+) -> None:
+    """The step of a stop is a key of `ImplementStep`, so the agent phase cannot put text in the
+    comment and the result line through it (#9275)."""
+    folders = RunFolders(tmp_path / "run")
+    _prepare(job_world, folders)
+    _agent(folders, ModelScript(say("Stuck.")))
+
+    def plant(outcome: dict[str, Any]) -> None:
+        outcome["kind"] = "stopped"
+        outcome["stop"] = {"step": "agent\n# Injected", "reason": "A reason."}
+
+    _rewrite(folders.out / "outcome.json", plant)
+
+    with pytest.raises(PhaseOutputError, match="is not of its model"):
+        _publish(job_world, folders)
+
+    assert job_world.issue_comments() == []
 
 
 # ── publish writes ────────────────────────────────────────────────────────────────────────
@@ -493,6 +518,94 @@ def test_each_phase_mints_a_token_with_the_permissions_that_it_needs(
     assert [p["workflows"] for p in publish if "workflows" in p] == workflows
 
 
+WORKFLOW = ".github/workflows/example.yml"
+
+
+def _delivers_a_workflow(world: JobWorld, folders: RunFolders, target: ImplementTarget) -> None:
+    """`prepare` and the agent phase of a run whose agent delivers the change and also changes
+    `WORKFLOW`."""
+    _prepare(world, folders, target)
+    delivery = world.delivery(at=_clone(folders))
+
+    def effect() -> None:
+        workflow = _clone(folders) / WORKFLOW
+        workflow.parent.mkdir(parents=True, exist_ok=True)
+        workflow.write_text("name: example\n", encoding="utf-8")
+        delivery()
+
+    _agent(folders, ModelScript(say("Done."), effects={1: effect}))
+
+
+def test_publish_writes_the_workflow_file_that_the_merged_plan_names(
+    job_world: JobWorld,
+    tmp_path: Path,
+    config: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """After the plan merges, `publish` reads its workflow files on the default branch, asks for
+    `workflows: write` and pushes the change of the file (#9265)."""
+    (target,) = job_world.plan().selected
+    _act_as_the_app(job_world, config, monkeypatch)
+    _plan_on_main(job_world, f"- [ ] 1.1 Run the tests in `{WORKFLOW}`\n")
+    folders = RunFolders(tmp_path / "run")
+    _delivers_a_workflow(job_world, folders, target)
+
+    result = _publish(job_world, folders)
+
+    asked = [
+        json.loads(request.content)["permissions"].get("workflows")
+        for request in job_world.api.sent
+        if str(request.url) == f"{API}{_MINT}"
+    ]
+    pushed = job_world.repo.origin_git("show", "--name-only", "--format=", BRANCH).split()
+    assert (result, "write" in asked, WORKFLOW in pushed) == (ImplementResult.DRAFTED, True, True)
+
+
+def test_a_refused_workflow_file_stops_at_push_with_its_error_and_class(
+    job_world: JobWorld, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A plan that is only on its branch names no workflow file for `publish`, so `publish` refuses
+    the change of one. The stop line of the Job names the step and the error (#9275), and the
+    class is `plan_defect` (#9265)."""
+    (target,) = job_world.plan().selected
+    folders = RunFolders(tmp_path / "run")
+    _delivers_a_workflow(job_world, folders, target)
+    capsys.readouterr()
+
+    result = _publish(job_world, folders)
+
+    (line,) = [line for line in capsys.readouterr().out.splitlines() if "Failure class" in line]
+    assert (result, _record(job_world)["implement.failure"]) == (
+        ImplementResult.STOPPED,
+        FailureClass.PLAN_DEFECT.value,
+    )
+    assert ("Step: push." in line, "Error: PublishRefusedError." in line) == (True, True)
+
+
+def test_the_stop_line_names_the_step_the_check_and_the_cut_masked_reason(
+    job_world: JobWorld, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The Job log gives the cause of each stop, so a query of Loki groups the stops (#9275)."""
+    (target,) = job_world.plan().selected
+    first = f"The hook read {SECRET}. " + "E" * 400
+    report = RunReport(job_world.store, STAGE_REPO, target, PULL)
+
+    report.stop(
+        StopFacts(step=ImplementStep.PUSH, check="pre-commit", reason=f"{first}\nThe second line.")
+    )
+
+    out = capsys.readouterr().out
+    (line,) = [line for line in out.splitlines() if "Failure class" in line]
+    reason = line.partition("Reason: ")[2]
+    assert ("Step: push." in line, "Check: pre-commit." in line) == (True, True)
+    assert (reason.startswith("The hook read <masked-"), reason.endswith("E..."), len(reason)) == (
+        True,
+        True,
+        CONST_ROADMAP_IMPLEMENT_TRACE_REASON_CHARS,
+    )
+    assert (SECRET in out, "second line" in out) == (False, False)
+
+
 def test_implement_agent_settles_source_conflict_and_stops_on_unsettled(
     job_world: JobWorld, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -560,7 +673,6 @@ def test_prepare_and_stop_do_not_write_implement_pr_for_open_stage_plan_pull(
 ) -> None:
     """`prepare_implement`, `RunReport.stop`, and `RunReport.end_drafted` keep `implement.pr`
     empty on a pull request carrying a plan title (#8570)."""
-    from devops_cli.roadmap.implement.implement_report import RunReport, StopFacts
     from devops_cli.roadmap.stores.store import StageRecordKey
     from tests.support.roadmap_implement import PULL, route_pull_status
 
@@ -587,7 +699,7 @@ def test_prepare_and_stop_do_not_write_implement_pr_for_open_stage_plan_pull(
     assert _record(job_world).get("implement.pr") is None
 
     report = RunReport(job_world.store, STAGE_REPO, target, PULL)
-    report.stop(StopFacts(step="push", reason="blocked by unmerged plan workflows"))
+    report.stop(StopFacts(step=ImplementStep.PUSH, reason="blocked by unmerged plan workflows"))
     assert _record(job_world).get("implement.pr") is None
 
     report.end_drafted(PULL, "abc123")

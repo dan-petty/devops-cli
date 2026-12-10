@@ -126,7 +126,7 @@ from devops_cli.roadmap.phases.publish import (
     PublishTarget,
     delete_branch,
     git_call,
-    merged_workflows,
+    plan_workflows,
     publish_patch,
 )
 from devops_cli.roadmap.phases.rebase import rebase_or_abort
@@ -143,6 +143,7 @@ from devops_cli.roadmap.step_metrics import observe_implement
 from devops_cli.roadmap.stores.store import (
     ImplementRecordKey,
     ImplementResult,
+    ImplementStep,
     Item,
     RoadmapStore,
     StageRecordKey,
@@ -339,15 +340,17 @@ def _fresh(store: RoadmapStore, number: int) -> Item:
     return held
 
 
-def _error_stop(step: str, exc: Exception) -> StopFacts:
-    """The stop that an error ends the run with: its class and its message, secrets masked. A
-    command that the process runner refuses before it starts (`SecurityError`) is `refused_tool`,
-    as a new runner image meets the same refusal (#5887)."""
+def _error_stop(step: ImplementStep, exc: Exception) -> StopFacts:
+    """The stop that an error ends the run with: its class, its message with secrets masked, and
+    the class name of the error, which the Job log and the result line name (#9275). A command
+    that the process runner refuses before it starts (`SecurityError`) is `refused_tool`, as a new
+    runner image meets the same refusal (#5887)."""
+    error = type(exc).__name__
     reason = MESSAGES.roadmap.implement_stop_error.format(
-        error=type(exc).__name__, message=mask_secrets(str(exc))
+        error=error, message=mask_secrets(str(exc))
     )
     klass = FailureClass.REFUSED_TOOL if isinstance(exc, SecurityError) else None
-    return StopFacts(step=step, reason=reason, failure_class=klass)
+    return StopFacts(step=step, reason=reason, failure_class=klass, error=error)
 
 
 # ── prepare ──
@@ -405,6 +408,8 @@ def prepare_implement(
         if target.retry:
             for key in (
                 ImplementRecordKey.STOPPED,
+                ImplementRecordKey.STOP_STEP,
+                ImplementRecordKey.STOP_ERROR,
                 ImplementRecordKey.FAILURE,
                 ImplementRecordKey.LEFT_ACTION,
                 ImplementRecordKey.CHECK,
@@ -430,7 +435,7 @@ def prepare_implement(
             archive = uses_openspec(clone.path, f"origin/{clone.default}", operation=GIT_OPERATION)
             comments = _comments(store, number)
         except (DevOpsCLIError, subprocess.TimeoutExpired) as exc:
-            report.stop(_error_stop(MESSAGES.roadmap.implement_step_names["rebase"], exc))
+            report.stop(_error_stop(ImplementStep.REBASE, exc))
             write_json(
                 folders.state / CONST_ROADMAP_PHASE_STATE_FILE,
                 ImplementState(repo=repo, item=number, ended=True),
@@ -521,9 +526,8 @@ def _task(inputs: AgentInput, taken: tuple[str, ...]) -> str:
 
 def _agent_outcome(inputs: AgentInput, tools: AgentTools) -> ImplementOutcome:
     """The rebase and the run of the agent: the outcome of the phase."""
-    names = MESSAGES.roadmap.implement_step_names
     path = Path(inputs.checkout)
-    step = names["rebase"]
+    step = ImplementStep.REBASE
     try:
         taken: tuple[str, ...] = ()
         if inputs.rebase:
@@ -547,7 +551,7 @@ def _agent_outcome(inputs: AgentInput, tools: AgentTools) -> ImplementOutcome:
                 )
                 return ImplementOutcome(kind=OutcomeKind.STOPPED, stop=stop)
             taken = rebased.taken
-        step = names["agent"]
+        step = ImplementStep.AGENT
         report = run_agent(
             tools.model,
             AgentRequest(
@@ -628,8 +632,8 @@ def read_implement_outcome(folders: RunFolders) -> ImplementOutcome:
     )
     update: dict[str, Any] = {"report": outcome.report.model_copy(update={"tools": safe})}
     if outcome.stop is not None:
-        # The step names a line of a comment and the mark `implement.stopped`.
-        update["stop"] = replace(outcome.stop, step=safe_text(outcome.stop.step))
+        # The error names a line of the Job log and a name of the result line (#9275).
+        update["stop"] = replace(outcome.stop, error=safe_text(outcome.stop.error))
     return outcome.model_copy(update=update)
 
 
@@ -667,7 +671,7 @@ def valid_scope_labels(declared: Collection[str]) -> tuple[str, ...]:
     return (*declared, *special)
 
 
-def _declared_labels(tree: NewTree, step: str) -> tuple[str, ...]:
+def _declared_labels(tree: NewTree, step: ImplementStep) -> tuple[str, ...]:
     """The label names that `.github/labels.yml` of the new tree declares, or none when the tree
     holds no such file. A file that is not YAML or not a label list stops the item at `step`."""
     text = tree.text(CONST_ROADMAP_LABELS_PATH)
@@ -694,7 +698,7 @@ def _title(
     item: Item,
     summary: str | None,
     changed: tuple[str, ...],
-    step: str,
+    step: ImplementStep,
     declared: Collection[str],
 ) -> str:
     """The title of the pull request (#2714, #4127, #5341): the type of the changed paths, the
@@ -738,7 +742,7 @@ def _body(item: Item, change: str, why: str) -> str:
             continue
     raise _PublishStop(
         StopFacts(
-            step=MESSAGES.roadmap.implement_step_names["pull_request"],
+            step=ImplementStep.PULL_REQUEST,
             reason=MESSAGES.roadmap.implement_stop_body_refused.format(problems=change),
             failure_class=FailureClass.REFUSED_REPLY,
         )
@@ -763,7 +767,7 @@ def _describe(store: RoadmapStore, state: ImplementState, item: Item, tree: NewT
         )
     # The title of a draft that exists is a write of the pull request; a new branch gets it at
     # its first push.
-    step = MESSAGES.roadmap.implement_step_names["pull_request" if state.pull else "push"]
+    step = ImplementStep.PULL_REQUEST if state.pull else ImplementStep.PUSH
     title = _title(item, summary, tree.changed, step, _declared_labels(tree, step))
     if found is None:
         return _Facts("", False, title, None, "", tree.changed)
@@ -791,7 +795,7 @@ def _push(
         lease=item.job_record.get(ImplementRecordKey.PUBLISHED_SHA) or state.lease,
         author=session.login,
         email=session.commit_email,
-        workflow_paths=merged_workflows(state.repo, state.default, number),
+        workflow_paths=plan_workflows(state.repo, state.default, number),
     )
     held: list[_Facts] = []
 
@@ -829,7 +833,7 @@ def _open_draft(
     if found is not None and found.author != load_settings().service.github_app.bot_login:
         raise _PublishStop(
             StopFacts(
-                step=MESSAGES.roadmap.implement_step_names["push"],
+                step=ImplementStep.PUSH,
                 reason=MESSAGES.roadmap.implement_stop_pull_of_another.format(
                     branch=state.branch, pull=found.number, author=found.author
                 ),
@@ -865,7 +869,7 @@ def _open_draft(
             )
         raise _PublishStop(
             StopFacts(
-                step=MESSAGES.roadmap.implement_step_names["push"],
+                step=ImplementStep.PUSH,
                 reason=MESSAGES.roadmap.implement_stop_draft_failed.format(
                     branch=state.branch, output=mask_secrets(str(exc))
                 ),
@@ -905,7 +909,7 @@ def _require_complete(
     if readiness.answer is not Answer.READY:
         raise _PublishStop(
             StopFacts(
-                step=MESSAGES.roadmap.implement_step_names["ready"],
+                step=ImplementStep.READY,
                 reason=readiness.reason,
                 last_message=report.last_message,
             )
@@ -927,7 +931,7 @@ def _publish_done(
         if published is None or facts is None:
             raise _PublishStop(
                 StopFacts(
-                    step=MESSAGES.roadmap.implement_step_names["push"],
+                    step=ImplementStep.PUSH,
                     reason=MESSAGES.roadmap.implement_stop_publish_empty,
                 )
             )
@@ -984,7 +988,7 @@ def publish_implement(
         except AICredentialsError, GitHubUnauthenticatedError, ServiceStoppingError:
             raise
         except (DevOpsCLIError, GitOperationError, subprocess.TimeoutExpired) as exc:
-            report.stop(_error_stop(MESSAGES.roadmap.implement_step_names["push"], exc))
+            report.stop(_error_stop(ImplementStep.PUSH, exc))
             return ImplementResult.STOPPED
 
 
@@ -993,7 +997,9 @@ def _boundary(outcome: ImplementOutcome) -> str:
     end of the run."""
     if outcome.stop is None:
         return MESSAGES.roadmap.implement_boundary_end
-    return MESSAGES.roadmap.implement_boundary_stop.format(step=outcome.stop.step)
+    return MESSAGES.roadmap.implement_boundary_stop.format(
+        step=MESSAGES.roadmap.implement_step_names[outcome.stop.step]
+    )
 
 
 def _read_state(folders: RunFolders) -> ImplementState:
