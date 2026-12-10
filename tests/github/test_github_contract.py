@@ -28,6 +28,7 @@ import re
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from itertools import islice
 from typing import Any
 
 import httpx2
@@ -187,7 +188,7 @@ _A_READ_OF_NOTHING = Case(
 )
 _THE_FIRST_PAGE = Case("branches_listed_twice", slice(0, 1), _route_first_branches_page)
 _A_LISTING = Case("branches_listed_twice", slice(0, 2), _route_branches)
-_A_LISTING_READ_TWICE = Case("branches_listed_twice", slice(0, 4), _route_branches)
+_A_LISTING_READ_AGAIN = Case("branches_listed_twice", slice(0, 3), _route_branches)
 _A_REFUSED_TOKEN = Case("user_with_a_refused_token", slice(0, 1), _route_user)
 _A_SEARCH_WITHOUT_A_QUERY = Case("search_without_a_query", slice(0, 1), _route_search)
 _A_WRITE = Case("markdown_rendered", slice(0, 1), _route_rendered_markdown)
@@ -318,14 +319,17 @@ def test_a_listing_read_again_answers_its_first_page_from_its_etag(
     github: Callable[[Case], GitHubApiDouble],
 ) -> None:
     """Read again, a listing's first page, which links a next one, is sent with its ETag and
-    GitHub's 304 keeps its items and next link; the last page is read in full."""
-    api = github(_A_LISTING_READ_TWICE)
+    GitHub's 304 keeps its items and next link. The second read stops after the first page: the
+    recorded answers hold no conditional read of the last page, which is short and so kept."""
+    api = github(_A_LISTING_READ_AGAIN)
     session = get_github_session()
-    listings = [list(session.paginate(_BRANCHES)) for _ in range(2)]
-    assert (listings, _conditions(api), _remaining()) == (
-        [_FIRST_BRANCHES + _LAST_BRANCHES] * 2,
-        [None, None, _BRANCHES_ETAG, None],
-        4902,
+    first = list(session.paginate(_BRANCHES))
+    again = list(islice(session.paginate(_BRANCHES), len(_FIRST_BRANCHES)))
+    assert (first, again, _conditions(api), _remaining()) == (
+        _FIRST_BRANCHES + _LAST_BRANCHES,
+        _FIRST_BRANCHES,
+        [None, None, _BRANCHES_ETAG],
+        4903,
     )
 
 

@@ -87,6 +87,20 @@ def is_write_request(request: GitHubRequest) -> bool:
     return not _runs_a_query(request.document, request.operation_name)
 
 
+def is_safe_to_resend(request: GitHubRequest) -> bool:
+    """Whether the request may be sent again after GitHub answered it with a 5xx (#9193).
+
+    A REST GET, HEAD, PUT, DELETE or PATCH is safe: a second send sets or removes the same state,
+    which is the rule of RFC 9110 section 9.2.2, and a REST PATCH of an issue or a comment sets
+    the fields that it sends. A REST POST creates, so GitHub may have created a second thing. A
+    GraphQL request is safe when its document is a query. A GraphQL mutation, and a document that
+    is missing or does not parse, are not.
+    """
+    if request.endpoint == CONST_GH_API_GRAPHQL_ENDPOINT:
+        return not is_write_request(request)
+    return request.method.upper() != CONST_GH_API_PARAMS_METHOD
+
+
 def is_write_gh_command(
     args: Sequence[str], *, input: str | None = None, cwd: Path | None = None
 ) -> bool:

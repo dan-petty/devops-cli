@@ -182,7 +182,7 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0003](0003-polling-is-how-the-roadmap-sees-changes.md) | Polling is how the roadmap sees changes; webhooks only cut latency | superseded | 2026-10-01 | superseded by 0017, 0021; amended by 0016 |
 | [0004](0004-ci-is-the-authoritative-gate.md) | CI is the authoritative quality gate for merges into release and main | superseded | 2026-10-06 | superseded by 0043; amended by 0012, 0014 |
 | [0005](0005-review-findings-come-from-tools-not-models.md) | Review findings come from tools and checked facts; models explain and plan | superseded | 2026-10-08 | superseded by 0053 |
-| [0006](0006-github-session-requests-go-through-gidgethub.md) | The GitHub session sends its requests through gidgethub | accepted | 2026-10-20 |  |
+| [0006](0006-github-session-requests-go-through-gidgethub.md) | The GitHub session sends its requests through gidgethub | accepted | 2026-10-20 | amended by 0065 |
 | [0007](0007-tests-double-only-process-edges.md) | Tests double only process edges, through seams | superseded | 2026-10-20 | superseded by 0056 |
 | [0008](0008-argo-workflows-run-the-roadmap-jobs-after-a-measured-go.md) | Argo Workflows runs the roadmap Service's queued and scheduled work, after a measured go | superseded | 2026-10-23 | superseded by 0052; amended by 0021 |
 | [0009](0009-one-webhook-router-delivers-each-event-to-the-consumers-subscribed-to-it.md) | One webhook router verifies each sender its own way and delivers each event to the consumers subscribed to it | accepted | 2026-10-23 | amended by 0021, 0049 |
@@ -241,5 +241,6 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0062](0062-openspec-changes-plan-each-item.md) | OpenSpec changes plan each item | accepted | 2026-12-08 | supersedes 0010 |
 | [0063](0063-five-repositories-form-a-strict-dependency-dag.md) | Five repositories form a strict dependency DAG | accepted | 2026-12-08 | amends 0032, 0041, 0046, 0060 |
 | [0064](0064-public-ingress-uses-an-isolated-cloudflare-plane.md) | Public ingress uses an isolated Cloudflare plane | accepted | 2026-12-10 |  |
+| [0065](0065-retry-5xx-on-safe-writes-and-keep-short-last-pages.md) | Retry 5xx on safe writes, keep short pages | accepted | 2026-12-10 | amends 0006 |
 
 <!-- ADR_INDEX_END -->

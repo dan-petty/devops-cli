@@ -3,6 +3,7 @@ status: accepted
 date: 2026-10-20
 decision-makers: [owner]
 issue: 983
+amended-by: ["0065"]
 body-hash: 12e8c28b6483e8db0b04acbe726adf0ab0a8065e3bd3add42bcdc6817ce74baf
 ---
 
@@ -43,3 +44,4 @@ The process's GitHub session (#767) sends its own REST requests through gidgethu
 2026-11-15: Amended by the owner decision in #5805, section Retries.
 2026-11-30: Fact out of date: sections Retries and Errors omit that a 403 whose message names a rate limit is a rate limit (#7911).
 2026-12-06: Fact out of date: section Client, a GET is sent again after a failed connect (#5832).
+2026-12-10: Amended by ADR 0065, sections Retries and Conditional requests.

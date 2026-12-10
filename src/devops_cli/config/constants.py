@@ -1102,6 +1102,8 @@ CONST_URL_GITHUB_API_BASE = "https://api.github.com"
 # What the GitHub session sends with every REST request (#983): GitHub requires a User-Agent
 # naming the project or user, and the API version pins the REST contract the session reads.
 CONST_GITHUB_USER_AGENT: Final[str] = CONST_APP_NAME
+# The items on a page of a GitHub REST listing that sets no `per_page`.
+CONST_GITHUB_DEFAULT_PAGE_SIZE: Final[int] = 30
 CONST_GITHUB_API_VERSION: Final[str] = "2022-11-28"
 CONST_GITHUB_HEADER_API_VERSION: Final[str] = "x-github-api-version"
 # The media type GitHub serves the unified diff of a pull request or of a comparison as.
@@ -3959,7 +3961,7 @@ CONST_ROADMAP_ALTERNATIVES_MAINTAINED_DAYS: Final[int] = 365
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384
 # The ADRs of a repository, as the check reads them (#3505, #5049): the directory that holds them,
 # and the most tokens of their titles and options that reach the model with an item.
-# The 41 ADRs in force keep newest ADR 0064 at 216 tokens of options; the cap keeps at least a 1000-token margin.
+# The 42 ADRs in force keep newest ADR 0065 at 212 tokens of options; the cap keeps at least a 1000-token margin.
 CONST_ROADMAP_ADR_DIRECTORY: Final[str] = "docs/adr"
 CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 12200
 # The class of error that the job records for a reply it refused (#2949): a refusal raises no

@@ -55,7 +55,7 @@ tests:
               resource: graphql
             exp_annotations:
               summary: "GitHub throttled graphql requests of the roadmap Service or a stage Job"
-              description: "In the last 15 minutes GitHub refused a graphql request of the roadmap Service or a stage Job with a rate limit, or gave a 5xx for a read. The process waited and sent the request again (docs/CLUSTER.md, Roadmap service)."
+              description: "In the last 15 minutes GitHub refused a graphql request of the roadmap Service or a stage Job with a rate limit, or gave a 5xx for a read or a safe write. The process waited and sent the request again (docs/CLUSTER.md, Roadmap service)."
       - eval_time: 20m
         alertname: RoadmapServiceGitHubThrottled
         exp_alerts: []
@@ -74,7 +74,7 @@ tests:
               resource: core
             exp_annotations:
               summary: "GitHub throttled core requests of the roadmap Service or a stage Job"
-              description: "In the last 15 minutes GitHub refused a core request of the roadmap Service or a stage Job with a rate limit, or gave a 5xx for a read. The process waited and sent the request again (docs/CLUSTER.md, Roadmap service)."
+              description: "In the last 15 minutes GitHub refused a core request of the roadmap Service or a stage Job with a rate limit, or gave a 5xx for a read or a safe write. The process waited and sent the request again (docs/CLUSTER.md, Roadmap service)."
 
   - name: A row whose new error series reaches 3 fires; one more error of an older series does not
     interval: 1m
