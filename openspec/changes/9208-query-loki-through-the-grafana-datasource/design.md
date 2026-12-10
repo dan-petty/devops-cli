@@ -134,7 +134,7 @@ and the CLI wrapper of `new_typer` reports each `DevOpsCLIError` with its own ex
 
 A Grafana outage or an HTTP error on `/api/datasources` raises `ServiceRequestError` (`grafana/client.py:6`).
 That class is not a `KubernetesLoggingError`, a `ValueError`, an `OSError` or a `RuntimeError`, so the two
-`except` clauses of the live log pane (`ui/widgets.py:217`, `:229`) would not catch it, and the pane
+`except` clauses of the live log pane (`ui/widgets.py:211`, `:230`) would not catch it, and the pane
 generator would crash instead of yielding an `[ERROR] Loki query failed` line. Two fixes exist: add
 `ServiceRequestError` to both clauses, or wrap it in `_grafana_loki_endpoint`. The plan takes the wrap:
 it is one `except ServiceRequestError as exc: raise KubernetesLoggingError(...) from exc` around the one
@@ -220,8 +220,9 @@ that is the escape that needs no edit of the Grafana: the operator sets `loki.ur
 - The proxy path `/api/datasources/proxy/uid/:uid` needs a Grafana 9 or later. An older server answers 404,
   and the error names the path, so the cause is visible.
 - The uid lookup runs one request for each query, so the live log pane of the TUI repeats it on each
-  refresh (`ui/widgets.py:202`, `:220`), and a failed lookup shows as an `[ERROR]` line there because of the wrap. `GrafanaClient` opens and closes one client per lookup
-  (`:55-67`), so the cost is one more connection per query.
+  refresh (`ui/widgets.py:202`, `:220`). A failed first query shows an `[ERROR]` line because of the wrap.
+  A failed refresh ends the pane with no line, as a failed refresh does today. `GrafanaClient` opens and
+  closes one client per lookup (`:55-67`), so the cost is one more connection per query.
 - A Grafana that holds two Loki datasources stops the command. The error names `loki.url`, and the owner
   chooses the route.
 - The two new keyword arguments of `execute_loki_query` and `query_loki_metrics` are optional, so the five
