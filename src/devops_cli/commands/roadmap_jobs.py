@@ -26,6 +26,8 @@ from devops_cli.commands.roadmap_shared import (
 from devops_cli.config.constants import (
     CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS,
     CONST_ROADMAP_CONSOLIDATE_MAX_LIMIT,
+    CONST_ROADMAP_SPLIT_MAX_ITEMS_PER_RUN,
+    CONST_ROADMAP_SPLIT_MAX_RUN_COST_USD,
 )
 from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_IMPLEMENT_LIMIT,
@@ -428,7 +430,7 @@ def _checkout_of(target: str, source: Path | None) -> Iterator[Path]:
 
 @dry_run_class("request-plan")
 def split_cmd(
-    repo: RepoOption = None,
+    repo: Annotated[str | None, typer.Option("--repo", "-R", help=HELP.roadmap.split_repo)] = None,
     source: Annotated[Path, typer.Option("--source", help=HELP.roadmap.split_source)] = Path("."),
     item: Annotated[int | None, typer.Option("--item", min=1, help=HELP.roadmap.split_item)] = None,
     limit: Annotated[
@@ -439,24 +441,42 @@ def split_cmd(
 ) -> None:
     """Split stalled roadmap items into smaller non-overlapping sub-issues (#4819)."""
     _one_mode(dry_run=dry_run, plan=plan_only)
-    target = _target(repo)
+    targets = _row_targets(repo, item=item)
+    if not targets:
+        write_stdout(MESSAGES.roadmap.split_no_repos + "\n")
+        return
     from devops_cli.roadmap.split import split as job
 
     if dry_run or is_dry_run():
-        planned = job.dry_run_split(target, item=item, limit=limit)
-        render_dry_run("split", target, planned.requests, planned.write_requests)
+        for target in targets:
+            planned = job.dry_run_split(target, item=item, limit=limit)
+            render_dry_run("split", target, planned.requests, planned.write_requests)
         return
+    # The bounds of items and of USD count all the repositories of the run.
+    remaining = CONST_ROADMAP_SPLIT_MAX_ITEMS_PER_RUN if limit is None else limit
+    spent_usd = 0.0
     with _exit_on_failure("Could not split stalled items"):
-        _, store = _open_store(target)
-        result = job.run_split(
-            store,
-            repo=target,
-            source=source,
-            item_number=item,
-            limit=limit,
-            plan_only=plan_only,
-        )
-    write_stdout(job.render_split_plan(result) + "\n")
+        for target in targets:
+            _, store = _open_store(target)
+            result = job.run_split(
+                store,
+                repo=target,
+                source=source,
+                item_number=item,
+                limit=remaining,
+                plan_only=plan_only,
+                spent_usd=spent_usd,
+            )
+            remaining -= sum(1 for entry in result.entries if entry.action != "skipped")
+            spent_usd += result.cost_usd
+            write_stdout(
+                MESSAGES.roadmap.split_repo_heading.format(repo=target)
+                + "\n"
+                + job.render_split_plan(result)
+                + "\n"
+            )
+            if remaining <= 0 or spent_usd >= CONST_ROADMAP_SPLIT_MAX_RUN_COST_USD:
+                break
 
 
 @dry_run_class("request-plan")

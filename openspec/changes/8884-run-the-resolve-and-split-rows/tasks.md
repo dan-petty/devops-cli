@@ -19,13 +19,13 @@
 
 ## 2. Split reads each repository of the Service
 
-- [ ] 2.1 Write the failing tests in `tests/roadmap/split/test_roadmap_split.py`: a run of `devops roadmap split --plan --limit 2` with no `--repo` from a folder that is not a checkout with two repositories in `DEVOPS_CLI_SERVICE_REPOS` and the `roadmap_store` fixture, which asserts `roadmap_store_repos` holds both repositories and the run takes at most 2 items; the same run with no `--limit` and 2 due items in each repository, which asserts that the run takes 2 items over both and not 4; a run with `--item 3` and no `--repo` from a checkout whose origin is `acme/one`, which asserts that only `acme/one` is read; and a run with `DEVOPS_CLI_SERVICE_REPOS='[]'`, which asserts exit 0, the message, no store opened and no request in `github_api.calls`.
+- [x] 2.1 Write the failing tests in `tests/roadmap/split/test_roadmap_split.py`: a run of `devops roadmap split --plan --limit 2` with no `--repo` from a folder that is not a checkout with two repositories in `DEVOPS_CLI_SERVICE_REPOS` and the `roadmap_store` fixture, which asserts `roadmap_store_repos` holds both repositories and the run takes at most 2 items; the same run with no `--limit` and 2 due items in each repository, which asserts that the run takes 2 items over both and not 4; a run with `--item 3` and no `--repo` from a checkout whose origin is `acme/one`, which asserts that only `acme/one` is read; and a run with `DEVOPS_CLI_SERVICE_REPOS='[]'`, which asserts exit 0, the message, no store opened and no request in `github_api.calls`.
   Verification: `$ uv run pytest -n 4 tests/roadmap/split/test_roadmap_split.py -k "repos or empty"`
 
-- [ ] 2.2 Fan out `split_cmd` over `_row_targets(repo, item=item)` with one budget of `--limit` items over all repositories (`MAX_ITEMS_PER_RUN`, made public in `src/devops_cli/roadmap/split/split.py`, when `--limit` is absent), and write `split_no_repos` and `split_repo_heading` in `src/devops_cli/lang/en/messages.py`, as decision 4 of design.md writes them.
+- [x] 2.2 Fan out `split_cmd` over `_row_targets(repo, item=item)` with one budget of `--limit` items over all repositories (`MAX_ITEMS_PER_RUN`, made public in `src/devops_cli/roadmap/split/split.py`, when `--limit` is absent), and write `split_no_repos` and `split_repo_heading` in `src/devops_cli/lang/en/messages.py`, as decision 4 of design.md writes them.
   Verification: `$ uv run pytest -n 4 tests/roadmap/split/test_roadmap_split.py`
 
-- [ ] 2.3 Regenerate the generated documentation for the changed messages.
+- [x] 2.3 Regenerate the generated documentation for the changed messages.
   Verification: `$ uv run devops docs generate && uv run devops docs check`
 
 ## 3. The settings hold one repository list and name the token file

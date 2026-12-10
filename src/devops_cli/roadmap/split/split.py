@@ -14,7 +14,11 @@ from pydantic import Field
 
 from devops_cli.ai.client.structured import StructuredReply
 from devops_cli.ai.task_loader import load_task_prompt
-from devops_cli.config.constants import CONST_ROADMAP_SPLIT_COMMENT_MARKER
+from devops_cli.config.constants import (
+    CONST_ROADMAP_SPLIT_COMMENT_MARKER,
+    CONST_ROADMAP_SPLIT_MAX_ITEMS_PER_RUN,
+    CONST_ROADMAP_SPLIT_MAX_RUN_COST_USD,
+)
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.lang.en import MESSAGES
 from devops_cli.roadmap.body_hash import hash_text
@@ -46,11 +50,9 @@ if TYPE_CHECKING:
 _TASK_PROMPT: Final[str] = "roadmap_split.md"
 _MIN_PARTS_PER_ITEM: Final[int] = 2
 _MAX_PARTS_PER_ITEM: Final[int] = 5
-_MAX_ITEMS_PER_RUN: Final[int] = 2
 _MAX_PARTS_PER_DAY: Final[int] = 10
 _MAX_CHANGES_PER_GROUP: Final[int] = 5
 _MAX_TOKENS_PER_ITEM: Final[int] = 300_000
-_MAX_RUN_COST_USD: Final[float] = 0.05
 _SPLIT_WINDOW_DAYS: Final[int] = 7
 _NEEDS_SPLIT_LABEL: Final[str] = "needs-split"
 _TOO_LARGE_LABEL: Final[str] = "too-large"
@@ -390,7 +392,7 @@ def _plan_with_repair(
         return first, None
     if budget.tokens_by_item.get(item.number, 0) >= _MAX_TOKENS_PER_ITEM:
         return None, "item_token_cap"
-    if budget.cost_usd >= _MAX_RUN_COST_USD:
+    if budget.cost_usd >= CONST_ROADMAP_SPLIT_MAX_RUN_COST_USD:
         return None, "run_cost_cap"
     repaired = _call_model(model, item, criteria, errors, budget)
     retry_errors = _validate_plan(repaired, criteria)
@@ -620,15 +622,22 @@ def run_split(
     plan_only: bool = False,
     failures: FailureLedger | None = None,
     now: datetime | None = None,
+    spent_usd: float = 0.0,
 ) -> SplitResult:
-    """Inspect open items on `store` and split qualifying stalled items into 2 to 5 parts."""
+    """Inspect open items on `store` and split qualifying stalled items into 2 to 5 parts.
+    `spent_usd` is the USD that the run spent in its earlier repositories, which the cost bound of
+    the run counts; the result holds the USD of this call only (#8884)."""
     _ = source
     at = now or datetime.now(UTC)
-    cap = _MAX_ITEMS_PER_RUN if limit is None else min(limit, _MAX_ITEMS_PER_RUN)
+    cap = (
+        CONST_ROADMAP_SPLIT_MAX_ITEMS_PER_RUN
+        if limit is None
+        else min(limit, CONST_ROADMAP_SPLIT_MAX_ITEMS_PER_RUN)
+    )
     items = store.open_items()
     candidates = _select_candidates(items, item_number=item_number, failures=failures, repo=repo)
     active_model = model
-    budget = _Budget(filed_today=_count_filed_today(items, at))
+    budget = _Budget(cost_usd=spent_usd, filed_today=_count_filed_today(items, at))
     entries: list[SplitEntry] = []
     processed = 0
     stopped: str | None = None
@@ -642,8 +651,8 @@ def run_split(
         if budget.filed_today >= _MAX_PARTS_PER_DAY:
             stopped = f"daily bound ({_MAX_PARTS_PER_DAY})"
             break
-        if budget.cost_usd >= _MAX_RUN_COST_USD:
-            stopped = f"cost bound ({_MAX_RUN_COST_USD:.2f})"
+        if budget.cost_usd >= CONST_ROADMAP_SPLIT_MAX_RUN_COST_USD:
+            stopped = f"cost bound ({CONST_ROADMAP_SPLIT_MAX_RUN_COST_USD:.2f})"
             break
         if active_model is None and candidate.milestone is None:
             from devops_cli.ai.client.factory import get_llm_client
@@ -668,7 +677,7 @@ def run_split(
         entries=tuple(entries),
         stopped_reason=stopped,
         tokens=sum(budget.tokens_by_item.values()),
-        cost_usd=budget.cost_usd,
+        cost_usd=budget.cost_usd - spent_usd,
     )
 
 

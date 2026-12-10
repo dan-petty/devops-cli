@@ -2051,7 +2051,12 @@ class RoadmapCommandHelp:
         "Selects open items with the `needs-split` label, a `too-large` stage return, or qualifying "
         "size stops after stripping `ci_infra`, provider, conflict, and open dependency causes. "
         "Stops cleanly at 2 items per run, 5 parts per item, 10 parts per day, 300,000 tokens per "
-        "item, and 0.05 USD per run."
+        "item, and 0.05 USD per run. Without --repo and --item, the run covers each repository of "
+        "service.repos, and the bounds of items and of USD per run count all of them."
+    )
+    split_repo: str = (
+        "Repository as owner/name (default: each repository of service.repos; with --item, the "
+        "origin of the working folder)."
     )
     split_source: str = (
         "Checkout of the repository whose HEAD the split reads (default: the current directory). "
