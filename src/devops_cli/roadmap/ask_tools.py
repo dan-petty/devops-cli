@@ -68,6 +68,7 @@ class ResearchAsk:
 
         record = self.index.lookup(question)
         if record is not None and record.is_fresh():
+            self.pages.offer([record.source_url])
             texts = MESSAGES.roadmap
             framed = texts.page_fetch_frame.format(
                 url=record.source_url,
@@ -140,6 +141,7 @@ class ResearchAsk:
             return empty_answer("No matching pages found in the research index.")
 
         answer, cap = cut_with_cap(lines)
+        self.pages.offer(match.source_url for match in matches)
         return cut_answer(answer, cap)
 
 

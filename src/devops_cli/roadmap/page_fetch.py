@@ -5,12 +5,14 @@ page text client (`fetch_page_text`, #8050). A model chooses the URL, so this mo
 
 - The tool is on only when the round has web search and `browser.url` is set
   (`page_fetch_configured`).
-- It fetches an https URL only, and only a URL that a `search_web` result of the same run returned
-  or that the item text names. Any other URL is refused with a message, and no request is sent.
+- It fetches an https URL only, and only a URL that a `search_web` result or a trusted tool of the
+  same run returned (`github_repository`, `deps_dev_package`, `research_lookup`, `research_grep`) or
+  that the item text names. Any other URL is refused with a message, and no request is sent.
 - It fetches at most `CONST_ROADMAP_PAGE_FETCH_MAX` times in a run. A fetch that fails uses one.
 - The answer frames the page text as data from an outside page, never an instruction, and names
   the source URL and the fetch date so that a comment can cite them. The text is not stored.
-- Each call adds 1 to `devops_cli_roadmap_page_fetches_total` by its toolset and result.
+- Each call adds 1 to `devops_cli_roadmap_page_fetches_total` by its toolset and result, and a
+  refused URL also by its source: a trusted comment of the item, or any other.
 
 Every failure is an answer of the tool, so no URL that the model sends can stop the run.
 """
@@ -41,12 +43,15 @@ from devops_cli.exceptions.security import SSRFBlockedError
 from devops_cli.exceptions.validation import InvalidURLError
 from devops_cli.http.urls import url_candidates
 from devops_cli.lang import MESSAGES
-from devops_cli.roadmap.agent_run import empty_answer, error_answer, ok_answer
+from devops_cli.roadmap.agent_run import empty_answer, error_answer, ok_answer, refused_answer
 from devops_cli.roadmap.fence import code_fence
 from devops_cli.telemetry.instruments import ROADMAP_PAGE_FETCHES_TOTAL, emit
 
 TOOLSET_REFINE: Final[str] = "refine"
 TOOLSET_ALTERNATIVES: Final[str] = "alternatives"
+# Where a refused URL came from, as the label `source` of the counter tells (#9212).
+SOURCE_COMMENT: Final[str] = "comment"
+SOURCE_OTHER: Final[str] = "other"
 
 
 def page_fetch_configured() -> bool:
@@ -81,18 +86,22 @@ def named_urls(*texts: str) -> frozenset[str]:
 class PageFetch:
     """The state of `fetch_page` for one run: the URLs a fetch may take, and the fetches made.
 
-    `named` holds the URLs that the item text names. `offer` adds the URLs that a search returned.
-    `fetched` holds the URLs of the pages whose text a fetch returned: a source may cite them.
+    `named` holds the URLs that the item text names. `offer` adds the URLs that a search or a
+    trusted tool returned. `fetched` holds the URLs of the pages whose text a fetch returned: a
+    source may cite them. `comment_urls` holds the URLs that the trusted comments of the item name.
+    They allow no fetch: the counter only says that a refused URL came from a comment (#9212).
     """
 
     toolset: str
     named: frozenset[str] = frozenset()
+    comment_urls: frozenset[str] = frozenset()
     found: set[str] = field(default_factory=set)
     fetches: int = 0
     fetched: set[str] = field(default_factory=set)
 
     def offer(self, urls: Iterable[str]) -> None:
-        """Let the tool fetch each URL of `urls`, which a web search of this run returned."""
+        """Let the tool fetch each URL of `urls`, which a web search of this run or a trusted tool
+        of this run (a repository read, a package read or the research index) returned."""
         self.found.update(normalize_url(url) for url in urls)
 
     def page_of(self, url: str) -> PageText | ToolReturn:
@@ -101,18 +110,18 @@ class PageFetch:
         texts = MESSAGES.roadmap
         key = normalize_url(url.strip())
         if urlsplit(key).scheme != "https":
-            return self._refused(texts.page_fetch_not_https)
+            return self._refused(texts.page_fetch_not_https, key)
         if key not in self.found and key not in self.named:
-            return self._refused(texts.page_fetch_not_named)
+            return self._refused(texts.page_fetch_not_named, key)
         if self.fetches >= CONST_ROADMAP_PAGE_FETCH_MAX:
             return self._answer(
-                CONST_ROADMAP_PAGE_FETCH_RESULT_LIMIT, error_answer(texts.page_fetch_limit)
+                CONST_ROADMAP_PAGE_FETCH_RESULT_LIMIT, refused_answer(texts.page_fetch_limit)
             )
         self.fetches += 1
         try:
             page = fetch_page_text(key, max_chars=CONST_ROADMAP_PAGE_FETCH_MAX_CHARS)
         except InvalidURLError, SSRFBlockedError:
-            return self._refused(texts.page_fetch_not_public)
+            return self._refused(texts.page_fetch_not_public, key)
         except DevOpsCLIError as exc:
             # `fetch_page_text` logged the failure. The reason holds no URL.
             reason = exc.reason if isinstance(exc, PageTextError) else type(exc).__name__
@@ -148,11 +157,17 @@ class PageFetch:
         )
         return ok_answer(framed)
 
-    def _refused(self, message: str) -> ToolReturn:
-        return self._answer(CONST_ROADMAP_PAGE_FETCH_RESULT_REFUSED, error_answer(message))
+    def _refused(self, message: str, key: str) -> ToolReturn:
+        source = SOURCE_COMMENT if key in self.comment_urls else SOURCE_OTHER
+        return self._answer(
+            CONST_ROADMAP_PAGE_FETCH_RESULT_REFUSED, refused_answer(message), source=source
+        )
 
-    def _answer(self, result: str, answer: ToolReturn) -> ToolReturn:
-        emit(ROADMAP_PAGE_FETCHES_TOTAL, 1, {"toolset": self.toolset, "result": result})
+    def _answer(self, result: str, answer: ToolReturn, *, source: str | None = None) -> ToolReturn:
+        labels = {"toolset": self.toolset, "result": result}
+        if source is not None:
+            labels["source"] = source
+        emit(ROADMAP_PAGE_FETCHES_TOTAL, 1, labels)
         return answer
 
 

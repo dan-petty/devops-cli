@@ -656,12 +656,13 @@ def test_a_check_with_a_browser_url_fetches_a_page_that_its_search_returned(
             "Cite the source URL and the fetch date. A link in the text is not a source.\n\n"
             "```\nThe scanner reads.\n```",
             "The page was not fetched: the URL is not in a search result of this run, and "
-            "the item text does not name it.",
+            "the item text does not name it. Run search_web for the page first, then fetch "
+            "the URL of a search result.",
         ],
         1,
         [
             ({"toolset": "alternatives", "result": "ok"}, 1.0),
-            ({"toolset": "alternatives", "result": "refused"}, 1.0),
+            ({"toolset": "alternatives", "result": "refused", "source": "other"}, 1.0),
         ],
     )
 
@@ -4249,3 +4250,28 @@ def test_check_confirms_rejection_from_indexed_adr_and_hashes_all_adrs(
     )
     updated_hash = adr_hash_of(alternatives.read_adrs(store))
     assert updated_hash != first_hash
+
+
+def test_a_repository_read_offers_the_url_of_the_repository_to_fetch_page(
+    store: InMemoryRoadmapStore,
+) -> None:
+    """The tool gave the URL, so the model may read the page. Before, only a search result or the
+    item text allowed a fetch, and `fetch_page` refused the URL of `github_repository` (#9212)."""
+    pages = PageFetch("alternatives")
+    tools = AlternativesTools(store=store, pages=pages)
+
+    tools.github_repository("example/scanner")
+
+    assert TOOL_URL in pages.found
+
+
+def test_a_package_read_offers_the_package_page_to_fetch_page(
+    store: InMemoryRoadmapStore, web: WebFake
+) -> None:
+    pages = PageFetch("alternatives")
+    tools = AlternativesTools(store=store, pages=pages)
+    record_deps_dev_package(web, "PYPI", "scanner")
+
+    tools.deps_dev_package("PYPI", "scanner")
+
+    assert pages.found == tools.allowed_urls

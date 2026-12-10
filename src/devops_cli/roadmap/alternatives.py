@@ -683,6 +683,8 @@ class AlternativesTools(ResearchToolset):
     def _learn(self, facts: ToolFacts) -> None:
         self.facts[facts.url] = facts
         self.allowed_urls.add(facts.url)
+        if self.pages is not None:
+            self.pages.offer([facts.url])
 
     def read_comment(self, number: int = 0, start_line: int = 1) -> ToolReturn:
         """Read one comment of the item whole, from a line on, or list every comment of the item
@@ -1821,10 +1823,16 @@ def _verdict_check(
     skip_class = skip_class_of(item)
     if skip_class is not None:
         return _skip_check(item, skip_class, now)
-    pages = (
-        PageFetch(TOOLSET_ALTERNATIVES, named=named_urls(item.title, item.body)) if fetch else None
-    )
     comments = trusted_replies(store.comments_on(item.number))
+    pages = (
+        PageFetch(
+            TOOLSET_ALTERNATIVES,
+            named=named_urls(item.title, item.body),
+            comment_urls=named_urls(*(comment.body for comment in comments)),
+        )
+        if fetch
+        else None
+    )
     held = held_comments(comments)
     reader = CommentReader(held, max_chars=CONST_ROADMAP_REFINE_TOOL_MAX_CHARS)
     tools = AlternativesTools(
