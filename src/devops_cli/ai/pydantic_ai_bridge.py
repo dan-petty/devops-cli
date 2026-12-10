@@ -126,7 +126,26 @@ def request_output_limit(name: str, ai_cfg: AIConfig) -> int | None:
     return ai_cfg.max_tokens
 
 
-def _claude_group_model(name: str, provider_factory: Any, effort: str | None) -> Any:
+def _send_task_reasoning_effort(model_obj: Any, ai_cfg: AIConfig) -> None:
+    """Set the reasoning effort of the task on the settings of a gateway chat model (#9214).
+
+    The request sends the setting as `reasoning_effort`, and none when the task and `ai` set none,
+    so the model then takes its own default (#7974). A structured call and an agent run both read
+    the setting of the model, so each caller sends it with no branch of its own."""
+    if not ai_cfg.reasoning_effort:
+        return
+    from pydantic_ai.models.openai import OpenAIChatModelSettings
+    from pydantic_ai.settings import merge_model_settings
+
+    model_obj._settings = merge_model_settings(
+        model_obj.settings,
+        OpenAIChatModelSettings(
+            openai_reasoning_effort=cast("ReasoningEffort", ai_cfg.reasoning_effort)
+        ),
+    )
+
+
+def _claude_group_model(name: str, provider_factory: Any) -> Any:
     """The chat model of a Claude group on a gateway, with the profile that forbids a forced tool
     choice. A Claude model answers 400 to `tool_choice` `required`, which an agent with a tool
     output sends, and a gateway fallback then hides the 400 (#4205). With the profile, the agent
@@ -139,9 +158,8 @@ def _claude_group_model(name: str, provider_factory: Any, effort: str | None) ->
     `disable_parallel_tool_use`, so the model makes one tool call in a reply and the gateway
     joins no arguments of several calls into one JSON text that does not parse (#4228).
 
-    A `CachePoint` of a user prompt becomes `cache_control` on the part before it (#7922). The
-    request sends `effort`, the reasoning effort of the task, and none when the config sets none,
-    so the model then takes its own default (#7974)."""
+    A `CachePoint` of a user prompt becomes `cache_control` on the part before it (#7922).
+    `_send_task_reasoning_effort` adds the reasoning effort of the task to these settings."""
     from pydantic_ai.models.openai import OpenAIChatModelSettings
 
     from devops_cli.ai.models.claude_group import ClaudeGroupChatModel
@@ -149,8 +167,6 @@ def _claude_group_model(name: str, provider_factory: Any, effort: str | None) ->
     settings = OpenAIChatModelSettings(
         max_tokens=CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS, parallel_tool_calls=False
     )
-    if effort:
-        settings["openai_reasoning_effort"] = cast("ReasoningEffort", effort)
     provider_name, _, target = name.partition(":")
     return ClaudeGroupChatModel(
         target,
@@ -220,9 +236,7 @@ def _resolve_remote_inferred_model(
         if _is_jev_decision_name(name):
             model_obj = _jev_decision_model(name, _provider_factory)
         elif to_gateway and _is_claude_group_name(name):
-            model_obj = _claude_group_model(
-                name, _provider_factory, active_settings.ai.reasoning_effort
-            )
+            model_obj = _claude_group_model(name, _provider_factory)
         elif active_settings.ai.provider in ("copilot", "github_copilot"):
             from pydantic_ai.models.openai import OpenAIChatModel
             from pydantic_ai.profiles import ModelProfile
@@ -243,6 +257,7 @@ def _resolve_remote_inferred_model(
             model_obj = infer_model(name, provider_factory=_provider_factory)
         if to_gateway:
             if not _is_jev_decision_name(name):
+                _send_task_reasoning_effort(model_obj, active_settings.ai)
                 model_obj = _gateway_call_model(model_obj, active_settings.ai)
             setattr(model_obj, "served_by", base_url)
         elif "max_retries" not in getattr(model_obj, "unsupported_settings", ()):

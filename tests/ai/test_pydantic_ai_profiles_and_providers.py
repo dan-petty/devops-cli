@@ -7,7 +7,9 @@ from typing import Any
 
 import pytest
 
+from devops_cli.ai.client.structured import StructuredReply
 from devops_cli.ai.providers import create_pydantic_ai_provider
+from devops_cli.ai.spend.ledger import SpendLedger
 from devops_cli.ai.thinking_stream import (
     ThinkingStreamProcessor,
     extract_think_blocks,
@@ -681,6 +683,111 @@ def test_a_claude_group_is_sent_the_reasoning_effort_of_its_task(
     body = _planner_request(remote_bridge, web, "claude-sonnet-5-5", **ai_fields)
 
     assert body.get("reasoning_effort") == sent
+
+
+_TASK_EFFORT_MODEL = "deepseek-v4.1-flash-1017"
+
+
+class _Proposal(StructuredReply):
+    """The reply of a structured call, as the gateway answers one."""
+
+    summary: str
+
+
+def _task_effort_settings(task_effort: str | None, global_effort: str | None = None) -> Settings:
+    """The settings of the roadmap jobs: provider `gateway`, the route of the jobs, and the task
+    `refine` with `task_effort`, over `global_effort`."""
+    settings = _remote_settings("gateway", gateway_url=_EXAMPLE_GATEWAY, model=_TASK_EFFORT_MODEL)
+    settings.ai.reasoning_effort = global_effort
+    settings.ai.tasks.refine.model = _TASK_EFFORT_MODEL
+    settings.ai.tasks.refine.reasoning_effort = task_effort
+    return settings
+
+
+def _task_effort_bodies(settings: Settings, web: WebFake) -> list[dict[str, Any]]:
+    """The request bodies that a `chat_structured` call and a `build_agent` run of the task
+    `refine` send to the gateway, as the web fake recorded them (#9214)."""
+    import json
+
+    from pydantic_ai import NativeOutput
+
+    from devops_cli.ai.client import LLMClient
+    from devops_cli.ai.client.factory import build_agent
+
+    web.respond(
+        "POST",
+        f"{_EXAMPLE_GATEWAY}/chat/completions",
+        200,
+        {
+            "id": "chatcmpl-1",
+            "object": "chat.completion",
+            "created": 1,
+            "model": _TASK_EFFORT_MODEL,
+            "choices": [
+                {
+                    "index": 0,
+                    "finish_reason": "stop",
+                    "message": {"role": "assistant", "content": '{"summary": "ok"}'},
+                }
+            ],
+            "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5},
+        },
+    )
+    structured = LLMClient(settings.ai.for_task("refine"), api_key="sk").chat_structured(
+        "sys", "go", _Proposal, use_cache=False
+    )
+    agent_reply = build_agent(
+        task="refine", settings=settings, output_type=NativeOutput(_Proposal)
+    ).run_sync("go")
+
+    assert (structured.summary, agent_reply.output.summary) == ("ok", "ok")
+    return [
+        json.loads(request.body)
+        for request in web.recorded
+        if request.url.endswith("/chat/completions")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("task_effort", "sent"), [("low", "low"), (None, "no key")], ids=["task-effort", "no-effort"]
+)
+def test_a_task_reasoning_effort_reaches_a_structured_call_and_an_agent_run(
+    remote_bridge: Any,
+    web: WebFake,
+    spend_ledger: SpendLedger,
+    task_effort: str | None,
+    sent: str,
+) -> None:
+    """Verify a structured call and an agent run of the task `refine` send the reasoning effort of
+    the task to a gateway chat model, and no field when neither the task nor `ai` sets one, so the
+    model then takes its own default (#9214)."""
+    bodies = _task_effort_bodies(_task_effort_settings(task_effort), web)
+
+    assert [body.get("reasoning_effort", "no key") for body in bodies] == [sent, sent]
+
+
+def test_a_task_reasoning_effort_wins_over_the_global_effort(
+    remote_bridge: Any, web: WebFake, spend_ledger: SpendLedger
+) -> None:
+    """Verify a gateway chat model sends the effort of the task over `ai.reasoning_effort`, so a
+    value under `ai.tasks.refine` reaches a call of `refine` (#9214)."""
+    bodies = _task_effort_bodies(_task_effort_settings("low", global_effort="high"), web)
+
+    assert [body.get("reasoning_effort") for body in bodies] == ["low", "low"]
+
+
+def test_a_direct_provider_model_takes_no_task_reasoning_effort(remote_bridge: Any) -> None:
+    """Verify the effort is for a gateway chat model: a model of a direct provider takes no
+    `openai_reasoning_effort` setting, which its request would refuse (#9214)."""
+    settings = _remote_settings("anthropic", api_base_url=_EXAMPLE_BASE)
+    settings.ai.tasks.refine.reasoning_effort = "high"
+    task_settings = settings.model_copy(update={"ai": settings.ai.for_task("refine")})
+
+    resolved = remote_bridge.resolve_pydantic_ai_model(
+        "anthropic:claude-sonnet-5-5", settings=task_settings
+    )
+
+    assert "openai_reasoning_effort" not in (resolved.settings or {})
 
 
 @pytest.mark.parametrize("model", ["claude-sonnet-5-5", "claude-haiku-5-5"])
