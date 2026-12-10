@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.323.7](https://github.com/dan-petty/devops-cli/compare/v0.323.6...v0.323.7) (2026-12-10)
+
+
+### Bug Fixes
+
+* **roadmap:** offer read_comment only when the request names it ([#9280](https://github.com/dan-petty/devops-cli/issues/9280)) ([16362d8](https://github.com/dan-petty/devops-cli/commit/16362d8c5ebb0594835472a3f815d4799f9de486))
+
 ## [0.323.6](https://github.com/dan-petty/devops-cli/compare/v0.323.5...v0.323.6) (2026-12-10)
 
 
