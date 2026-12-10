@@ -1748,6 +1748,7 @@ class TfMessages:
     table_title_graph: str = "IaC Resource Dependency Graph: {directory}"
     table_title_blast_radius: str = "Blast Radius: {address}"
     table_title_drift: str = "Configuration Drift: {directory}"
+    table_title_drift_stacks: str = "GitHub Settings Drift Stacks"
     graph_summary: str = "{resources} resource(s), {edges} dependency edge(s)."
     graph_no_resources: str = "No resources declared in '{directory}'."
     graph_unknown_address: str = "Resource address '{address}' is not declared in '{directory}'."

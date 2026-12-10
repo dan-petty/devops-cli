@@ -792,6 +792,30 @@ def tf_drift(
         raise typer.Exit(exit_code)
 
 
+@app.command("drift-stacks", help=HELP.tf.drift_stacks)
+@dry_run_class("no-external-request")
+def tf_drift_stacks(
+    json_output: Annotated[bool, typer.Option("--json", help=HELP.options.json_output)] = False,
+    output_format: Annotated[
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
+) -> None:
+    """Print the stacks that the GitHub settings drift run plans; exit 1 when there is none."""
+    from devops_cli.tf.access import drift_stacks
+
+    resolved_format = resolve_format(output_format, json_output=json_output)
+    stacks = drift_stacks()
+    if resolved_format != CONST_OUTPUT_FORMAT_TABLE:
+        emit_serialized(stacks, resolved_format)
+        return
+    print_table(
+        title=MESSAGES.tf.table_title_drift_stacks,
+        columns=[("Repository", "accent"), "Path"],
+        rows=[[stack["repo"], stack["path"]] for stack in stacks],
+    )
+
+
 # =============================================================================
 # Command: devops tf converge
 # =============================================================================

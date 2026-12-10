@@ -1023,6 +1023,10 @@ class TfCommandHelp:
     no_color: str = "Disable color codes."
     graph: str = "Inspect the resource dependency graph and blast radius from OpenTofu."
     drift: str = "Detect live infrastructure drift from OpenTofu state and refresh plan."
+    drift_stacks: str = (
+        "Print the tf.stacks entries that the GitHub settings drift run plans: each entry with a "
+        "repo and a tf/github/ path. Exit 1 when no entry qualifies."
+    )
     resource_address: str = "Resource address to compute blast radius for, e.g. aws_vpc.main."
     tflint_config: str = "Path to .tflint.hcl config file."
     tflint_dry_run: str = "Simulate TFLint execution."
