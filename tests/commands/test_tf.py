@@ -168,6 +168,9 @@ def test_a_failed_tofu_child_shows_its_error_lines_and_exit_code(
         ["show"],
         ["state", "list"],
         ["import", "aws_s3_bucket.logs", "logs"],
+        ["force-unlock", "lock-id"],
+        ["apply", "--auto-approve"],
+        ["destroy", "--auto-approve"],
     ],
     ids=lambda argv: " ".join(argv),
 )
@@ -184,10 +187,8 @@ def test_a_tofu_child_that_succeeds_shows_its_output(
     result = runner.invoke(app, [argv[0], str(temp_tf_dir), *argv[1:]])
 
     assert result.exit_code == 0, result.output
-    assert ("aws_s3_bucket.logs" in result.output, "Warning: deprecated" in result.output) == (
-        True,
-        True,
-    )
+    assert "aws_s3_bucket.logs" in result.output
+    assert "Warning: deprecated" in result.output
 
 
 def test_a_plan_with_changes_and_a_detailed_exit_code_shows_the_plan_and_exits_two(
@@ -282,6 +283,7 @@ def test_tf_output_command(
     process_fake.answer("tofu", ProcessAnswer(stdout='{"cluster_name": "eks"}\n'))
     result = runner.invoke(app, ["output", "--json", str(temp_tf_dir)])
     assert result.exit_code == 0
+    assert result.output.count("cluster_name") == 1
     assert any(c.argv == ("tofu", "output", "-json") for c in process_fake.calls)
 
 
