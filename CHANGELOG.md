@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.325.3](https://github.com/dan-petty/devops-cli/compare/v0.325.2...v0.325.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* **roadmap:** probe a suspended row once per retry time ([#9348](https://github.com/dan-petty/devops-cli/issues/9348)) ([29b2dd0](https://github.com/dan-petty/devops-cli/commit/29b2dd0f4bf67c4e4e4c7d98d13cbf7679ddadfd))
+
 ## [0.325.2](https://github.com/dan-petty/devops-cli/compare/v0.325.1...v0.325.2) (2026-12-10)
 
 
