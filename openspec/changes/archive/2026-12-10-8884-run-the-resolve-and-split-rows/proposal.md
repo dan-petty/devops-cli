@@ -87,7 +87,7 @@ Internal code that the change deletes: the setting `roadmap.resolve.repos` with 
 
 ## Workflow
 
-- Pending a person: merge the pull request, so that Argo CD syncs the new WorkflowTemplate and the two ConfigMaps from `main`. SECURITY.md Agent Steps leaves the release steps with a person.
+- Pending a person: merge the pull request, so that the next release and its Renovate tag move in `dan-petty/homelab` let Argo CD sync the new WorkflowTemplate and the two ConfigMaps. The Application `devops` reads `k8s/devops` at a release tag, not at `main`. SECURITY.md Agent Steps leaves the release steps with a person.
 - Pending an agent: run `kubectl get cronworkflow -n devops roadmap-resolve roadmap-split -o custom-columns=NAME:.metadata.name,OK:.status.succeeded` at the first scheduled run after the release, and post the `OK` column of both rows in one comment on the issue.
 - Pending a person: review the diff in tuicr (`tuicr -r origin/main..HEAD`), because the change alters paths under `src/`.
 

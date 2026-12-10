@@ -92,12 +92,12 @@
 
 ## 10. The whole change passes the checks of the repository
 
-- [ ] 10.1 Run the checks that the repository runs over every file, and the tests of the packages that the change touches.
+- [x] 10.1 Run the checks that the repository runs over every file, and the tests of the packages that the change touches.
   Verification: `$ make lint`
   Verification: `$ uv run pytest -n 4 tests/roadmap tests/config tests/core/test_process.py tests/commands/test_gh_app_token.py tests/k8s/test_k8s_configmap.py tests/security/test_config_declarations.py`
 
 ## Workflow follow-up
 
-- Pending a person: merge the pull request, so that Argo CD syncs the new WorkflowTemplate and the two ConfigMaps from `main`.
+- Pending a person: merge the pull request, so that the next release and its Renovate tag move in `dan-petty/homelab` let Argo CD sync the new WorkflowTemplate and the two ConfigMaps. The Application `devops` reads `k8s/devops` at a release tag, not at `main`.
 - Pending an agent: run `kubectl get cronworkflow -n devops roadmap-resolve roadmap-split -o custom-columns=NAME:.metadata.name,OK:.status.succeeded` at the first scheduled run after the release, and post the `OK` column of both rows in one comment on the issue.
 - Pending a person: review the diff in tuicr (`tuicr -r origin/main..HEAD`).
