@@ -1,0 +1,28 @@
+# Tasks
+
+## 1. The bridge sends the effort of the task on each gateway chat model
+
+Kind: behavior. Reads: `src/devops_cli/ai/pydantic_ai_bridge.py`, `src/devops_cli/ai/models/gateway.py`, `src/devops_cli/config/settings.py`, `src/devops_cli/ai/client/factory.py`, `src/devops_cli/ai/client/structured.py`, `tests/ai/test_pydantic_ai_profiles_and_providers.py`. Changes: `src/devops_cli/ai/pydantic_ai_bridge.py`, `tests/ai/test_pydantic_ai_profiles_and_providers.py`.
+
+- [ ] 1.1 Add three tests to `tests/ai/test_pydantic_ai_profiles_and_providers.py`, beside `test_a_claude_group_is_sent_the_reasoning_effort_of_its_task` at line 676, with a settings helper that sets `ai.provider` to `gateway`, `ai.gateway_url` to `_EXAMPLE_GATEWAY` (line 101), `ai.model` to `deepseek-v4.1-flash-1017` - the route of the roadmap jobs, whose profile reports `supports_thinking` false - and each field of the task `refine` under `ai.tasks.refine`. The stub answers `POST {_EXAMPLE_GATEWAY}/chat/completions` with a 200 whose message content is `{"summary": "ok"}`, which is how the gateway answers a `NativeOutput` reply, and the tests request the `spend_ledger` fixture so that no spend row leaves the run. On the base, the `low` case of the first test and the second test fail, and the `None` case and the third test pass
+  - `test_a_task_reasoning_effort_reaches_a_structured_call_and_an_agent_run`, parametrized over `("low", "low")` and `(None, None)`: run `LLMClient(config=settings.ai.for_task("refine"), api_key="sk").chat_structured("sys", "go", Proposal, use_cache=False)`, then `build_agent(task="refine", settings=settings, output_type=NativeOutput(Proposal)).run_sync("go")`, where `Proposal` is a `BaseModel` with one `summary: str` field, and assert that each recorded request body holds `"reasoning_effort"` with the expected value, or that the key is absent when the expected value is `None`
+  - `test_a_task_reasoning_effort_wins_over_the_global_effort`: `ai.reasoning_effort` is `high` and `ai.tasks.refine.reasoning_effort` is `low`, and the body of the same call holds `low`
+  - `test_a_direct_provider_model_takes_no_task_reasoning_effort`: `resolve_pydantic_ai_model("anthropic:claude-sonnet-5-5", settings=...)` with provider `anthropic`, `ai.api_base_url` of `_EXAMPLE_BASE` and a task effort of `high` holds no `openai_reasoning_effort` key in its settings
+  - Verification: `$ uv run pytest -n 4 tests/ai/test_pydantic_ai_profiles_and_providers.py -k task_reasoning_effort`
+- [ ] 1.2 In `src/devops_cli/ai/pydantic_ai_bridge.py`, add `_send_task_reasoning_effort(model_obj, ai_cfg)`: it returns at once when `ai_cfg.reasoning_effort` is empty, and otherwise sets `model_obj._settings` to `merge_model_settings(model_obj.settings, ModelSettings(openai_reasoning_effort=cast("ReasoningEffort", ai_cfg.reasoning_effort)))`, with both names imported from `pydantic_ai.settings` inside the function as the module already does. Call it in `_resolve_remote_inferred_model`, in the `if not _is_jev_decision_name(name):` branch of the `if to_gateway:` block at line 244, on the model and before `_gateway_call_model(model_obj, active_settings.ai)` wraps it. Delete the `effort` parameter of `_claude_group_model`, its `if effort:` write, the argument at its call site and the sentence about `effort` in its docstring, and write that paragraph in the docstring of the new helper. The `_claude_group_model` path keeps its `max_tokens` and `parallel_tool_calls` settings, and the new helper adds the effort to them
+  - Verification: `$ uv run pytest -n 4 tests/ai/test_pydantic_ai_profiles_and_providers.py`
+- [ ] 1.3 Run the tests of the AI client, the AI models and the roadmap jobs, because the model settings of every gateway call change
+  - Verification: `$ uv run pytest -n 4 tests/ai tests/roadmap`
+
+## 2. The checks of the repository pass
+
+Kind: checks. Reads: the tree. Changes: none.
+
+- [ ] 2.1 Run the checks that the repository runs over every file, and the tests of the packages that the change touches
+  - Verification: `$ make lint`
+  - Verification: `$ uv run pytest -n 4 tests/ai`
+
+## Workflow follow-up
+
+- Pending an agent: after the release that holds this change is live, open the pull request that sets `reasoning_effort: low` under `ai.tasks.refine`, `ai.tasks.refine_review` and `ai.tasks.alternatives` of `k8s/devops/configmap.yaml`, and check it with `uv run pre-commit run kubeconform --hook-stage manual --all-files` and with `uv run python -c "import yaml; from devops_cli.config.settings import Settings; c=yaml.safe_load(open('k8s/devops/configmap.yaml'))['data']['devops-cli.yaml']; s=Settings(**yaml.safe_load(c)); print([(t, getattr(s.ai.tasks, t).reasoning_effort) for t in ('refine','refine_review','alternatives')])"`, which prints `low` for the three tasks. After a day of the trial, run `uv run devops prometheus query 'sum(increase(devops_cli_ai_tokens_total{model=~"openrouter.*",row="refine",type="reasoning"}[1d])) / sum(increase(devops_cli_ai_tokens_total{model=~"openrouter.*",row="refine",type="completion"}[1d]))' --json` and `uv run devops roadmap eval grades --by effort --window 7d`, and post one comment on #9214 with the ratio and the grade range of the `refine` and `alternatives` jobs over at least 30 attempts each, before and during the trial. Keep the three values only when the ratio is below 0.80 and each grade range is at or above its range before the trial; else open the pull request that removes them. Measure `devops_cli_ai_tokens_total`, not the `tokens=` field of a job result, which counts reasoning tokens inside completion tokens.
+- Pending a person: review the diff in tuicr (tuicr -r <base>..HEAD).
