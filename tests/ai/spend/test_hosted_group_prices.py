@@ -177,7 +177,7 @@ def test_auto_code_trial_group_has_no_fixed_price(tmp_path: Path) -> None:
         ("deepseek-v4.1-flash-1017", False),
     ],
 )
-def test_only_the_price_of_the_undated_flash_group_records_an_upper_bound(
+def test_the_undated_flash_group_price_records_an_upper_bound(
     tmp_path: Path, model: str, upper_bound: bool
 ) -> None:
     """The rates of `deepseek-v4.1-flash` are its list price, above the rates of the endpoints

@@ -542,29 +542,41 @@ def test_an_upper_bound_price_above_the_billed_cost_keeps_the_model_within_band(
 
 
 @pytest.mark.usefixtures("keyring_store")
-def test_an_upper_bound_price_below_the_billed_cost_fails_the_model(
-    cli: Callable[..., Any], web: WebFake, dns: DnsFake
+@pytest.mark.parametrize(
+    ("billed", "expected_exit", "within_band"),
+    [("5.3267", 1, False), ("5.2", 0, True)],
+    ids=["under-priced-past-the-band", "under-priced-within-the-band"],
+)
+def test_an_upper_bound_price_below_the_billed_cost_keeps_the_band(
+    cli: Callable[..., Any],
+    web: WebFake,
+    dns: DnsFake,
+    billed: str,
+    expected_exit: int,
+    within_band: bool,
 ) -> None:
-    """4,166,667 completion tokens cost 5.000000 USD at the upper bound, and the provider billed
-    5.3267 USD: the model is under-priced by more than 5% of the billed cost, so the command
-    exits 1, as the guard of #4422 requires (#9244)."""
+    """4,166,667 completion tokens cost 5.000000 USD at the upper bound. A billed 5.3267 USD is
+    more than the configured cost by more than 5% of the billed cost (0.266335 USD), so the
+    command exits 1, as the guard of #4422 requires. A billed 5.2 USD is more by 0.2 USD, which
+    is in the band of 0.26 USD, so the model is within band (#9244)."""
     row = {
         **_FLASH_ROW_2026_12_08,
         "prompt_tokens": 0,
         "cached_tokens": 0,
         "completion_tokens": 4_166_667,
-        "usage": 5.3267,
+        "usage": float(billed),
     }
 
-    exit_code, payload = _reconcile_day(cli, web, dns, gateway_value="5.3267", rows=[row])
+    exit_code, payload = _reconcile_day(cli, web, dns, gateway_value=billed, rows=[row])
 
     [flash] = payload["models"]
     assert (
         exit_code,
         payload["within_tolerance"],
         payload["models_within_band"],
+        flash["within_band"],
         flash["configured_usd"],
-    ) == (1, True, False, pytest.approx(5.0))
+    ) == (expected_exit, True, within_band, within_band, pytest.approx(5.0))
 
 
 @pytest.mark.usefixtures("keyring_store")

@@ -84,7 +84,7 @@ Secret `devops/openrouter-activity` MUST hold `DEVOPS_CLI_OPENROUTER_MANAGEMENT_
 - **THEN** The `devops/openrouter-activity` Secret holds `DEVOPS_CLI_OPENROUTER_MANAGEMENT_KEY` with no `adopt_from` reference.
 
 ### Requirement: Per-model cost report and band check in OpenRouter reconcile
-`devops ai spend reconcile-openrouter` SHALL keep the daily total check, report each day model's billed `usage`, configured cost via `PricingRegistry.get_pricing` and `ModelPricing.calculate_cost`, and divergence in text and JSON outputs, exit 1 when the absolute difference of any priced model is more than `max(0.01 USD, 5% of billed usage)`, with a one-sided band for a price that records an upper bound, and mark models with `unknown` pricing source as unpriced without failing.
+`devops ai spend reconcile-openrouter` SHALL keep the daily total check, report each day model's billed `usage`, configured cost via `PricingRegistry.get_pricing` and `ModelPricing.calculate_cost`, and divergence in text and JSON outputs, exit 1 when a priced model is out of band, and mark models with `unknown` pricing source as unpriced without failing. A model with an exact price is out of band when the absolute difference is more than `max(0.01 USD, 5% of billed usage)`.
 
 #### Scenario: Vendor prefix resolution, unpriced model, and out-of-band failure
 - **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` feeds recorded Activity rows for vendor-prefixed `deepseek/deepseek-v4.1-flash-1017` and an unknown model
@@ -104,3 +104,7 @@ A model whose price records an upper bound SHALL be out of band only when its bi
 #### Scenario: An upper-bound price below the billed cost
 - **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` feeds one row of `deepseek/deepseek-v4.1-flash`, whose price records an upper bound, with 4,166,667 completion tokens and no prompt token, which costs `5.000000` USD, and the billed `usage` `5.3267` USD, with the gateway total `5.3267` USD
 - **THEN** the model is out of band, `models_within_band` is false, and the command exits 1
+
+#### Scenario: An upper-bound price below the billed cost within the band
+- **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` feeds the same row with the billed `usage` `5.2` USD, with the gateway total `5.2` USD
+- **THEN** the difference of `0.2` USD is in the band of `0.26` USD, the model is within band, and the command exits 0

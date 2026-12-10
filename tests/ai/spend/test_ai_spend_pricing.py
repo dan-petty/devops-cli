@@ -23,6 +23,7 @@ from devops_cli.ai.spend.pricing import (
     _get_installed_genai_prices_version,
 )
 from devops_cli.config.defaults import DEFAULT_AI_REFERENCE_MODEL
+from devops_cli.config.settings import AIConfig, AIPriceOverride, Settings
 from tests.support.fakes.http import WebFake
 from tests.support.paths import REPO_ROOT
 from tests.support.trees import parse_python_file
@@ -258,12 +259,26 @@ def test_pricing_registry_cost_calculation(tmp_path: Path) -> None:
     assert (cost, cost_small) == (5.0, 0.005)
 
 
-def test_a_price_that_names_no_bound_records_an_exact_rate() -> None:
-    """A price records an upper bound only when it names one, so a price that a person sets or
-    that genai-prices gives keeps the two-sided band of `reconcile-openrouter` (#9244)."""
-    pricing = ModelPricing(prompt_usd_per_million=2.00, completion_usd_per_million=6.00)
+def test_a_price_that_a_person_sets_records_an_exact_rate(tmp_path: Path) -> None:
+    """A price of `ai.price_overrides` names no bound. It wins over the upper-bound price of the
+    group `deepseek-v4.1-flash`, so `reconcile-openrouter` keeps the two-sided band for the
+    group (#9244)."""
+    settings = Settings(
+        ai=AIConfig(
+            price_overrides={
+                "deepseek-v4.1-flash": AIPriceOverride(
+                    prompt_usd_per_million=0.3,
+                    completion_usd_per_million=1.2,
+                    cache_read_usd_per_million=0.006,
+                )
+            }
+        )
+    )
+    registry = PricingRegistry(data_dir=tmp_path, settings=settings)
 
-    assert pricing.upper_bound is False
+    pricing = registry.get_pricing("deepseek/deepseek-v4.1-flash")
+
+    assert (pricing.upper_bound, pricing.source) == (False, "settings:ai.price_overrides")
 
 
 def test_update_pricing_plan_names_the_url_that_genai_prices_fetches() -> None:
