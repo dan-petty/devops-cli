@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Rule queries come from the item body
-The reference step SHALL build its queries from the code spans, the import lines and the package names of the item body, and SHALL add at most 3 `reference_queries` from the same model reply, a rule query and a query of the model in turn. Each query SHALL be words of letters, digits, `_`, `.`, `/` and `-`, with no word that starts with `-`, and SHALL pass the query guard of the web search before it reaches a provider.
+The reference step SHALL build its queries from the code spans, the import lines and the package names of the item body, and SHALL add at most 3 `reference_queries` from the same model reply, a rule query and a query of the model in turn. Each query SHALL be words of letters, digits, `_`, `.`, `/` and `-`, with no word that starts with `-` and no word `AND`, `OR` or `NOT`, and SHALL pass the query guard of the web search before it reaches a provider.
 
 #### Scenario: A body with an import line and a code span
 - **WHEN** the body holds `from pydantic_ai import Agent` and the code span `pydantic-ai`, and the fake reply holds 4 `reference_queries`
@@ -13,7 +13,11 @@ The reference step SHALL build its queries from the code spans, the import lines
 
 #### Scenario: Code spans with search syntax
 - **WHEN** the body holds a PromQL span with `devops_cli_github_requests_total`, the span `git fetch --prune` and the span `devops roadmap pause --until <UTC time>`
-- **THEN** no query holds a character of `( ) < > { } [ ] = ! ~ |`, no word of a query starts with `-`, and the queries hold `devops_cli_github_requests_total`, `git fetch prune` and `devops roadmap pause until UTC time`
+- **THEN** no query holds a character of `( ) < > { } [ ] = ! ~ |`, no word of a query starts with `-`, and the queries hold `devops_cli_github_requests_total`, `git fetch prune` and `pause until UTC time`
+
+#### Scenario: A code span with an operator of GitHub search
+- **WHEN** the body holds the code span `SELECT id FROM t WHERE a IS NOT NULL`
+- **THEN** the query is `SELECT id FROM t WHERE a IS NULL`
 
 #### Scenario: A query of the model with search syntax
 - **WHEN** the reply holds the query `rate(x_total{a!="b",c=~"d|e"}[5m]) --until <UTC time>`

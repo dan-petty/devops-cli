@@ -86,6 +86,15 @@ def test_a_query_holds_no_search_syntax_and_keeps_its_words() -> None:
     )
 
 
+def test_a_query_holds_no_operator_of_github_search() -> None:
+    """GitHub search reads the words `AND`, `OR` and `NOT` as operators: `NOT` excludes the next
+    word, and more than five operators give HTTP 422. The docs do not say if the operators are
+    case-sensitive, so a query drops them in each case and keeps the other words."""
+    body = "Use `SELECT id FROM t WHERE a IS NOT NULL` and `a AND b OR c NOT d and Or not`."
+
+    assert rule_queries(body) == ["SELECT id FROM t WHERE a IS NULL", "a b c d"]
+
+
 def test_a_query_of_the_model_gets_the_normal_form_of_a_rule_query() -> None:
     """The merge gives a model query with search syntax the form that a code span with the same
     text gives, and it keeps a rule query as it is."""
