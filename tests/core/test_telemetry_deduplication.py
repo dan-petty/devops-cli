@@ -37,36 +37,33 @@ def clean_tracer(monkeypatch: pytest.MonkeyPatch, config: Any) -> list[tuple[str
 
 
 def test_normalize_and_deduplicate_attributes_removes_duplicate_tags() -> None:
-    """Verify legacy tags are remapped and redundant duplicate tags are deleted."""
+    """Each legacy name moves to its semantic convention name, and no legacy name stays beside
+    it (#9266)."""
     attrs: dict[str, Any] = {
         "cli.function": "my_module.my_func",
         "cli.error": "Something went wrong",
         "cli.command": "test-cmd",
         "git.branch": "feat/my-branch",
+        "vcs.commit": "1234567890abcdef",
+        "k8s.context": "example-cluster",
+        "k8s.namespace": "example-namespace",
         "subprocess.bin": "git",
+        "subprocess.exit_code": 0,
     }
 
     _normalize_and_deduplicate_attributes(attrs)
 
-    assert (
-        "cli.function" in attrs,
-        "cli.error" in attrs,
-        attrs.get("code.function"),
-        attrs.get("error.message"),
-        attrs.get("cli.command"),
-        "process.command_line" in attrs,
-        attrs.get("vcs.branch"),
-        attrs.get("process.executable.name"),
-    ) == (
-        False,
-        False,
-        "my_module.my_func",
-        "Something went wrong",
-        "test-cmd",
-        False,
-        "feat/my-branch",
-        "git",
-    )
+    assert attrs == {
+        "code.function": "my_module.my_func",
+        "error.message": "Something went wrong",
+        "cli.command": "test-cmd",
+        "vcs.ref.name": "feat/my-branch",
+        "vcs.revision_id": "1234567890abcdef",
+        "k8s.cluster.name": "example-cluster",
+        "k8s.namespace.name": "example-namespace",
+        "process.executable.name": "git",
+        "process.exit.code": 0,
+    }
 
 
 def test_traced_subcommand_records_clean_qualname(

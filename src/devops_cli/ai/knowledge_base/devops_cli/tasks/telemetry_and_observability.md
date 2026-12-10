@@ -57,7 +57,7 @@ curl -s http://localhost:8000/metrics
 ## 4. Best Practice Guidance
 
 1. **Non-Blocking Telemetry**: Telemetry emission must run asynchronously or with bounded short timeouts so that collector unreachability never slows down CLI commands.
-2. **Standardized Attributes**: Use consistent attributes: `cli.command`, `subprocess.bin`, `status`, `error.type`.
+2. **Standardized Attributes**: Use consistent attributes: `cli.command`, `process.executable.name`, `status`, `error.type`. Put each value under one name, the semantic convention name. A value that is the same for each span of the process, such as `process.pid`, `vcs.ref.name` or `k8s.cluster.name`, goes on the Resource only.
 3. **Trace Root Cause Analysis**: Use Grafana Explore (Tempo datasource) or `devops telemetry profile` to trace slow subprocesses or investigate multi-step deployment failures.
 4. **Scrape Frequency**: Configure Prometheus with a 10s–15s scrape interval for responsive workstation metrics.
 
