@@ -205,6 +205,36 @@ def test_a_plan_with_changes_and_a_detailed_exit_code_shows_the_plan_and_exits_t
     assert plan in result.output
 
 
+def test_a_plan_that_exits_two_with_a_warning_shows_the_plan_and_the_warning(
+    temp_tf_dir: Path, fake_tf_binaries: None, process_fake: ProcessFake
+) -> None:
+    """A provider warning on stderr must not hide the plan on stdout of a child that exits 2:
+    the plan is why the child exits 2 (#9378)."""
+    plan = "Plan: 0 to add, 1 to change, 0 to destroy."
+    process_fake.answer(
+        "tofu", ProcessAnswer(returncode=2, stdout=f"{plan}\n", stderr="Warning: deprecated\n")
+    )
+
+    result = runner.invoke(app, ["plan", str(temp_tf_dir), "-detailed-exitcode"])
+
+    assert result.exit_code == 2, result.output
+    assert plan in result.output
+    assert "Warning: deprecated" in result.output
+    assert result.output.count(plan) == 1
+
+
+def test_a_plan_that_exits_two_with_no_warning_shows_the_plan_once(
+    temp_tf_dir: Path, fake_tf_binaries: None, process_fake: ProcessFake
+) -> None:
+    """With nothing on stderr, the error already holds the stdout, so it is not written twice."""
+    plan = "Plan: 0 to add, 1 to change, 0 to destroy."
+    process_fake.answer("tofu", ProcessAnswer(returncode=2, stdout=f"{plan}\n"))
+
+    result = runner.invoke(app, ["plan", str(temp_tf_dir), "-detailed-exitcode"])
+
+    assert result.output.count(plan) == 1
+
+
 def test_a_tofu_binary_that_goes_away_before_the_child_starts_is_a_missing_dependency(
     temp_tf_dir: Path, fake_tf_binaries: None, process_fake: ProcessFake
 ) -> None:
