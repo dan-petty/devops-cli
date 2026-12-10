@@ -74,6 +74,18 @@ def percentage_difference(gateway_usd: float, activity_usd: float) -> float:
     return abs(gateway_usd - activity_usd) / abs(activity_usd) * 100.0
 
 
+def _within_band(usage_usd: float, configured_usd: float, *, upper_bound: bool) -> bool:
+    """Whether the configured cost of a model is within `max(0.01 USD, 5% of billed usage)` of
+    its billed `usage`. For an upper-bound price the band is one-sided: a configured cost above
+    the billed cost is the ceiling at work, and only an under-priced model fails (#4422, #9244)."""
+    difference_usd = usage_usd - configured_usd
+    allowed_diff = max(
+        DEFAULT_OPENROUTER_MODEL_MIN_DIFF_USD,
+        (DEFAULT_OPENROUTER_MODEL_BAND_PERCENT / 100.0) * abs(usage_usd),
+    )
+    return (difference_usd if upper_bound else abs(difference_usd)) <= allowed_diff
+
+
 def _extract_scalar(payload: dict[str, Any]) -> float:
     data = payload.get("data")
     if not isinstance(data, dict):
@@ -202,11 +214,6 @@ def summarize_openrouter_models(
             completion_tokens=completion_tokens,
             cache_read_tokens=cached_tokens,
         )
-        difference_usd = usage_usd - configured_usd
-        allowed_diff = max(
-            DEFAULT_OPENROUTER_MODEL_MIN_DIFF_USD,
-            (DEFAULT_OPENROUTER_MODEL_BAND_PERCENT / 100.0) * abs(usage_usd),
-        )
         summaries.append(
             OpenRouterModelReconcile(
                 model=model_name,
@@ -216,9 +223,11 @@ def summarize_openrouter_models(
                 completion_tokens=completion_tokens,
                 usage_usd=usage_usd,
                 configured_usd=configured_usd,
-                difference_usd=difference_usd,
+                difference_usd=usage_usd - configured_usd,
                 unpriced=False,
-                within_band=abs(difference_usd) <= allowed_diff,
+                within_band=_within_band(
+                    usage_usd, configured_usd, upper_bound=pricing.upper_bound
+                ),
             )
         )
     return tuple(summaries)
