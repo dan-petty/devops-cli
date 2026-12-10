@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.324.1](https://github.com/dan-petty/devops-cli/compare/v0.324.0...v0.324.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **ai:** one-sided reconcile band for an upper-bound price ([#9279](https://github.com/dan-petty/devops-cli/issues/9279)) ([3795f75](https://github.com/dan-petty/devops-cli/commit/3795f75d9a89745f4abd2d276059383b4c6eb763))
+
 ## [0.324.0](https://github.com/dan-petty/devops-cli/compare/v0.323.8...v0.324.0) (2026-12-10)
 
 
