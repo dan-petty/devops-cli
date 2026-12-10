@@ -432,6 +432,14 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "the brain digest of one check (ADR 0023); a quarter of the ADR cap",
     ),
     "DEFAULT_ROADMAP_RETITLE_LIMIT": ("setting", "items that one retitle run examines"),
+    "CONST_ROADMAP_RETITLE_FORMS_CACHE_SIZE": (
+        "kept",
+        "repositories whose issue forms one process holds",
+    ),
+    "CONST_ROADMAP_RETITLE_FORMS_CACHE_SECONDS": (
+        "other",
+        "the age at which held issue forms are read again",
+    ),
     "DEFAULT_ROADMAP_ALTERNATIVES_LIMIT": ("kept", "items of one round"),
     "DEFAULT_ROADMAP_ALTERNATIVES_FIRST_PASS_LIMIT": (
         "setting",

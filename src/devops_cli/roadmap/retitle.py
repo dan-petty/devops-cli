@@ -2,7 +2,7 @@
 
 Provides:
 - `RetitleResult`: result enum (`fault`, `clear`, `skipped`) for `RoadmapJob.RETITLE`
-- `skip_hash`: hash of title, body, and `stage.pr` mark for idempotent skip/check tracking
+- `skip_hash`: hash of title, text of a person, and `stage.pr` mark for idempotent skip/check tracking
 - `_is_skipped`, `_needs_retitle`, `retitle_items`: title rule selection helpers
 """
 
@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 
-from devops_cli.roadmap.body_hash import hash_text
+from devops_cli.roadmap.body_hash import hash_text, text_of_a_person
 from devops_cli.roadmap.commit_title import commit_summary, commit_type, unlisted_type
 from devops_cli.roadmap.pull_form import SUMMARY_MAX_CHARS, summary_length
 from devops_cli.roadmap.stores.store import (
@@ -30,10 +30,12 @@ class RetitleResult(StrEnum):
 
 
 def skip_hash(item: Item) -> str:
-    """The hash of what the decision for `item` reads: its title, its body and its `stage.pr`
-    mark. The body of an Item holds no record block, so the write of the mark leaves it as it is."""
+    """The hash of what the decision for `item` reads: its title, the text of a person in its body
+    and its `stage.pr` mark. The text of a person leaves out the section of the refine job and the
+    block of the alternatives job, so a round of those jobs does not change it (#9196). The body
+    of an Item holds no record block, so the write of the mark leaves it as it is."""
     recorded = str(item.job_record.get(StageRecordKey.PR) or "")
-    return hash_text("\0".join((item.title, item.body, recorded)))
+    return hash_text("\0".join((item.title, text_of_a_person(item.body), recorded)))
 
 
 def _is_skipped(item: Item) -> bool:

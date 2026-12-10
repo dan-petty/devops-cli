@@ -99,7 +99,7 @@ The implement job SHALL leave out a Planned item whose title summary is longer t
 - **THEN** the inbox output includes the item
 
 ### Requirement: Skip mark
-When the repair pass leaves an item with a long title or an unlisted title type, it SHALL write the mark `retitle.skipped` in the job record of the item, once, with one write. The value SHALL be a hash of the title, the body and the `stage.pr` mark that the decision read. The pass SHALL write no mark for an item that it retitles.
+When the repair pass leaves an item with a long title or an unlisted title type, it SHALL write the mark `retitle.skipped` in the job record of the item, once, with one write. The value SHALL be a hash of the title, the text of a person in the body and the `stage.pr` mark that the decision read. The pass SHALL write no mark for an item that it retitles.
 
 #### Scenario: The model gives no usable summary
 - **WHEN** both replies of the model break the issue title rules and the pass runs with `--confirm`
@@ -121,14 +121,14 @@ The mark SHALL cover an item whose title a person changed, a Planned item withou
 - **THEN** the job record of the item holds `retitle.skipped`
 
 ### Requirement: A skipped item is not selected again
-The selection of the repair pass SHALL leave out an open item whose `retitle.skipped` equals the hash of its current title, body and `stage.pr` mark. It SHALL select the item again when its title, its body or its `stage.pr` mark changes. A comment on the item SHALL NOT select it again. A skipped item SHALL NOT hold a place of `--limit`.
+The selection of the repair pass SHALL leave out an open item whose `retitle.skipped` equals the hash of its current title, the text of a person in its body and its `stage.pr` mark. It SHALL select the item again when its title, that text or its `stage.pr` mark changes. A comment on the item SHALL NOT select it again. A skipped item SHALL NOT hold a place of `--limit`.
 
 #### Scenario: Next round after a skip
 - **WHEN** the pass skipped an item and runs again with no change to the item
 - **THEN** the selection does not hold the item, and a later item with a long title takes the place of the limit
 
 #### Scenario: The item changes
-- **WHEN** the title, the body or the `stage.pr` mark of a skipped item changes
+- **WHEN** the title, the text of a person in the body or the `stage.pr` mark of a skipped item changes
 - **THEN** the selection holds the item again
 
 ### Requirement: A skipped item costs one write once
@@ -175,7 +175,7 @@ The retitle job SHALL leave an item whose title type is not listed and has no co
 - **THEN** the title stays, and the item holds one job comment that names `security` and `fix(security): verify node host keys`
 
 ### Requirement: Retitle logs each skip once
-For each item it leaves, the retitle job SHALL write one log line that names the item and a reason key: `invalid-title-type` for an unlisted type, else `long-title`. The skip mark SHALL keep a later round from a second line while the title, the body and the plan mark stay the same.
+For each item it leaves, the retitle job SHALL write one log line that names the item and a reason key: `invalid-title-type` for an unlisted type, else `long-title`. The skip mark SHALL keep a later round from a second line while the title, the text of a person in the body and the plan mark stay the same.
 
 #### Scenario: Two rounds over a type with no correction
 - **WHEN** the job runs twice with `--confirm` on an item titled `wip(cli): finish the half-done work`
@@ -251,7 +251,7 @@ Intake SHALL include `retitle_fault` on triage requests when title rules are mar
 - **THEN** `--dry-run` sends 0 GitHub or model requests and `devops roadmap retitle --help` *(example)* exits non-zero
 
 ### Requirement: Intake rewrites a placed title only from a current mark
-Intake SHALL rewrite the title of an open placed item from its `retitle.fault` mark only when the mark `retitle.checked` equals the hash of the title, the body and the `stage.pr` mark that intake reads. Otherwise intake SHALL leave the title and the mark, and the next pass of the retitle step checks the item again.
+Intake SHALL rewrite the title of an open placed item from its `retitle.fault` mark only when the mark `retitle.checked` equals the hash of the title, the text of a person in the body and the `stage.pr` mark that intake reads. Otherwise intake SHALL leave the title and the mark, and the next pass of the retitle step checks the item again.
 
 #### Scenario: A mark of an older title
 - **WHEN** a person renamed a placed item after the pass wrote `retitle.fault` for its older title, and intake runs for that item
@@ -260,3 +260,29 @@ Intake SHALL rewrite the title of an open placed item from its `retitle.fault` m
 #### Scenario: A mark of the current title
 - **WHEN** the pass wrote `retitle.fault` for the current title, and intake runs for that item
 - **THEN** intake rewrites the title from the mark
+
+### Requirement: A round of another job leaves the check as it was
+The retitle step SHALL hash and check the text of a person, that is, the body without the refine section and the alternatives block. It SHALL check an item again only when its title, that text or its `stage.pr` mark changes.
+
+#### Scenario: A refine round changes only the checked-at line
+- **WHEN** the step checks an item, refine rewrites its section with a new `checked-at` line, and the step runs again
+- **THEN** the second run writes no mark, and `retitle.checked` keeps its value
+
+#### Scenario: A heading only in the refine section
+- **WHEN** the refine section holds the heading of a required section and the text of a person does not
+- **THEN** the step writes the fault `missing_section:<label>`
+
+#### Scenario: A new title or a new text
+- **WHEN** a person changes the title, or the text, of a checked item
+- **THEN** the next run writes a new `retitle.checked` mark
+
+### Requirement: The step reads the issue forms only for a due item, once an hour
+The retitle step SHALL read the issue forms of a repository only when an item is due, and SHALL hold the parsed forms for 1 hour (`CONST_ROADMAP_RETITLE_FORMS_CACHE_SECONDS`). A failed read SHALL hold nothing.
+
+#### Scenario: No item is due
+- **WHEN** the step runs and no open item needs a check
+- **THEN** the run lists no template folder
+
+#### Scenario: Two runs inside the hour
+- **WHEN** the step runs twice with a due item each time, less than 1 hour apart
+- **THEN** the store lists the template folder once, and it lists it again after the hour
