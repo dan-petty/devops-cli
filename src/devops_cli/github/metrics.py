@@ -278,9 +278,10 @@ def _git_output(root: Path, *args: str, timeout: float) -> str | None:
 
 
 def get_git_tag_entries(root: Path) -> list[tuple[str, datetime.datetime]]:
-    """Return release git tags sorted chronologically by creation date."""
+    """Return release git tags sorted chronologically by creation date. The name has no prefix:
+    `%(refname:short)` writes `tags/<name>` for a tag whose name a branch has too (#9290)."""
     output = _git_output(
-        root, "tag", "-l", "v*", "--format=%(refname:short)|%(creatordate:iso8601)", timeout=15
+        root, "tag", "-l", "v*", "--format=%(refname:lstrip=2)|%(creatordate:iso8601)", timeout=15
     )
     if output is None:
         return []
@@ -375,9 +376,10 @@ def get_item_releases(
             raw_parents.split(),
             [int(number) for number in _CLOSING_REF_RE.findall(body)],
         )
+        # A name of a ref holds no space, so ", " ends one decoration and a comma may be in a name.
         tags = [
             ref.strip().removeprefix(_TAG_DECORATION_PREFIX)
-            for ref in refs.split(",")
+            for ref in refs.split(", ")
             if ref.strip().startswith(_TAG_DECORATION_PREFIX)
         ]
         tagged[commit] = [tag for tag in tags if tag in made_at]

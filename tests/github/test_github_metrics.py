@@ -669,6 +669,40 @@ def test_a_tag_that_head_does_not_reach_still_releases_its_issues(
     assert get_item_releases(tmp_path) == {7: "v1.0.1", 5: "v1.1.0"}
 
 
+def test_a_tag_name_with_a_comma_keeps_its_commit(tmp_path: Path, git_fake: GitFake) -> None:
+    """The decorations of a commit split on a comma and a space, as a name of a tag holds no
+    space, so a tag with a comma in its name does not take the commit of another tag (#9290)."""
+    tag_output = (
+        "v1|2026-10-01T00:00:00+00:00\nv2|2026-10-02T00:00:00+00:00\n"
+        "v3,x|2026-10-03T00:00:00+00:00\nv3|2026-10-04T00:00:00+00:00\n"
+    )
+    git_fake.answer(["git", "tag"], ProcessAnswer(stdout=tag_output))
+    git_fake.answer(
+        ["git", "log"],
+        _history_answer_text(
+            _graph(
+                ("c", "b", "tag: v3", "c\n\nCloses #3\n"),
+                ("b", "a", "tag: v3,x, tag: v2", "b\n\nCloses #2\n"),
+                ("a", "", "tag: v1", "a\n\nCloses #1\n"),
+            )
+        ),
+    )
+
+    assert get_item_releases(tmp_path) == {1: "v1", 2: "v2", 3: "v3"}
+
+
+def test_the_tag_listing_gives_the_name_of_a_tag_that_a_branch_shares(
+    process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """`%(refname:short)` writes `tags/v1` for a tag whose name a branch has too, and the
+    decorations of the history write `v1`. The listing asks for the name with no prefix (#9290)."""
+    process_fake.answer(["git", "tag"], ProcessAnswer(stdout="v1|2026-10-01T00:00:00Z\n"))
+
+    get_git_tag_entries(tmp_path)
+
+    assert "--format=%(refname:lstrip=2)|%(creatordate:iso8601)" in process_fake.calls[0].argv
+
+
 def test_a_failed_history_read_releases_no_issue(tmp_path: Path, git_fake: GitFake) -> None:
     """A `git log` that fails gives no release, as a failed range read did (#9195)."""
     git_fake.answer(["git", "tag"], ProcessAnswer(stdout="v0.1.0|2026-10-01T00:00:00+00:00\n"))
