@@ -114,9 +114,8 @@ def test_a_ledger_record_in_the_old_format_loads_with_unknown_causes(tmp_path: P
 def test_a_suspended_implement_row_runs_again_on_a_later_poll_round_when_the_fault_is_fixed(
     seeded_store: InMemoryRoadmapStore, tmp_path: Path
 ) -> None:
-    """The status lane reads no issue change, so a poll round brings no new input by itself. The
-    input of such a round holds the hour of the round: a row suspended by a fault that is fixed
-    runs again in a later hour, with no webhook (#2757)."""
+    """The status lane reads no issue change, so a poll round brings no new input by itself. A row
+    suspended by a fault that is fixed runs again at its retry time, with no webhook (#2757, #9203)."""
     calls: list[str] = []
     fixed = {"yes": False}
 
