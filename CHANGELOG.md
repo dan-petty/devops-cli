@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.325.2](https://github.com/dan-petty/devops-cli/compare/v0.325.1...v0.325.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **roadmap:** filter recover_checkouts idle claims with select_items ([#9345](https://github.com/dan-petty/devops-cli/issues/9345)) ([ad74445](https://github.com/dan-petty/devops-cli/commit/ad74445d612d5b4b9d5d3bbbe060fe275e72b40f)), closes [#9344](https://github.com/dan-petty/devops-cli/issues/9344)
+
 ## [0.325.1](https://github.com/dan-petty/devops-cli/compare/v0.325.0...v0.325.1) (2026-12-10)
 
 
