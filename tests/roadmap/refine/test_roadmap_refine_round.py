@@ -188,6 +188,62 @@ def test_each_refine_item_runs_as_the_root_of_its_own_trace_linked_to_the_row(
     assert len({span.trace_id for span in items}) == len(numbers)
 
 
+def test_an_item_whose_write_fails_ends_its_trace_with_an_error(
+    git_repo: Path, model_fake: ModelFake, otlp: FakeCollector
+) -> None:
+    """The `service.item refine` span of an item whose write fails holds `service.result`
+    `error` and the error status, and the spans of the other items hold `success` (#9266)."""
+    store = InMemoryRoadmapStore(repo=REPO)
+    first, second, third = _seed_three(store)
+    store.fail_write(write="set_field", item=second)
+    model_fake.answer(_READY)
+
+    with pytest.raises(RoadmapRefineError) as raised, _row_span(REPO, "refine"):
+        _run_refine_adapter(store, repo=REPO, clone_path=git_repo)
+
+    assert (
+        list(raised.value.failed_items),
+        [
+            (
+                span.attributes.get("service.item"),
+                span.attributes.get("service.result"),
+                span.status_code,
+            )
+            for span in otlp.spans
+            if span.name == "service.item refine"
+        ],
+    ) == (
+        [second],
+        [
+            (str(first), "success", "STATUS_CODE_OK"),
+            (str(second), "error", "STATUS_CODE_ERROR"),
+            (str(third), "success", "STATUS_CODE_OK"),
+        ],
+    )
+
+
+def test_a_refine_run_of_the_command_line_keeps_each_item_in_its_trace(
+    git_repo: Path, model_fake: ModelFake, otlp: FakeCollector
+) -> None:
+    """A refine with no `item_traces`, as the command `devops roadmap refine` runs it, starts no
+    `service.item refine` span, so the trace of the command holds the work of each item (#9266)."""
+    from devops_cli.telemetry import trace_span
+
+    store = InMemoryRoadmapStore(repo=REPO)
+    _seed_three(store)
+    model_fake.answer(_READY)
+
+    with trace_span("cli.refine"):
+        plan_refine(store, repo=REPO, source=git_repo)
+
+    (command_span,) = [span for span in otlp.spans if span.name == "cli.refine"]
+    assert (
+        [span.name for span in otlp.spans if span.name.startswith("service.")],
+        {span.trace_id for span in otlp.spans},
+        len(otlp.spans) > 1,
+    ) == ([], {command_span.trace_id}, True)
+
+
 def test_a_stop_during_item_one_writes_item_one_and_the_next_round_takes_the_others(
     git_repo: Path, model_fake: ModelFake
 ) -> None:

@@ -882,7 +882,8 @@ def _run_refine_adapter(
     run, but the items that failed before it still fail the run (#2753). The outcome holds the
     items that the selection ordered as the queue of the row (#5470). The round acts as the
     account of the run, whose own comment answers no owner question (#3077). With `item_number`,
-    the round reads the one item that a person's reply wakes (#4415)."""
+    the round reads the one item that a person's reply wakes (#4415). Each item runs in a trace of
+    its own, linked to the row span (#9266)."""
     source = _job_clone("refine", clone_path)
     writer = RefineWriter(store, repo)
     try:
@@ -893,6 +894,7 @@ def _run_refine_adapter(
             writer=writer,
             actor=_current_actor(store),
             item_number=item_number,
+            item_traces=True,
         )
         writer.write_waiting(plan)
     except ServiceStoppingError:

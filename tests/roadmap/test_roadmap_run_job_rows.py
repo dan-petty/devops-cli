@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -34,6 +35,7 @@ from tests.support.fakes.oci_registry import RegistryFake
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.github_identity import faked_children
 from tests.support.llm_stream_fakes import serve_llm
 from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_jobs import due_job_runner
@@ -286,14 +288,22 @@ def test_each_row_runs_as_the_root_of_its_own_trace_linked_to_the_round(
 ) -> None:
     """Each due row runs in a `service.row <name>` span with `service.repo`, `service.row` and
     `service.result` (#5415). The span is the root of a trace of its own, with one link to the
-    `service.job` span of the round, so the trace of a round holds no row and no child process
-    (#9266)."""
+    `service.job` span of the round, so the trace of a round holds no row and no child process:
+    the `subprocess.git` span of the retitle row is in the trace of that row (#9266)."""
+    from devops_cli.core.process import run_subprocess
     from devops_cli.telemetry import trace_span
 
-    retitle_row = next(row for row in NO_MODEL_ROWS if row.name == "retitle")
-    table = lane_table((*INTAKE_ROWS, retitle_row))
+    def _retitle(**_: Any) -> JobOutcome:
+        run_subprocess(["git", "status"])
+        return JobOutcome()
 
-    with trace_span(f"service.job {REPO}", attributes={"service.repo": REPO}):
+    retitle_row = next(row for row in NO_MODEL_ROWS if row.name == "retitle")
+    table = lane_table((*INTAKE_ROWS, retitle_row), retitle=_retitle)
+
+    with (
+        faked_children(return_value=subprocess.CompletedProcess(["git"], 0, "", "")),
+        trace_span(f"service.job {REPO}", attributes={"service.repo": REPO}),
+    ):
         ran = run_due_jobs(
             REPO, seeded_store, batch={POLL_KEY: 1}, table=table, data_dir=tmp_path, now=NOW
         )
@@ -326,11 +336,12 @@ def test_each_row_runs_as_the_root_of_its_own_trace_linked_to_the_round(
         for name in ("intake", "retitle")
     ]
     assert len({span.trace_id for span in rows}) == len(rows)
-    assert [
-        name
-        for name in round_trace
-        if name.startswith("service.row ") or name.startswith("subprocess.")
-    ] == []
+    (child,) = [span for span in otlp.spans if span.name == "subprocess.git"]
+    retitle = rows[1]
+    assert (
+        [name for name in round_trace if name.startswith(("service.row ", "subprocess."))],
+        (child.trace_id, child.parent_span_id),
+    ) == ([], (retitle.trace_id, retitle.span_id))
 
 
 def test_a_failed_row_span_has_status_error(
