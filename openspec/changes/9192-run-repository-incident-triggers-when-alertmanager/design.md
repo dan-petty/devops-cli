@@ -28,7 +28,7 @@ The pieces that the change builds on:
 
 **Non-Goals:**
 
-- The ingress rule of namespace `monitoring`, which is in dan-petty/homelab. This change reaches no manifest.
+- The ingress rule of namespace `monitoring`, which is in dan-petty/homelab. This change edits three comments of manifests and no manifest key.
 - #8872, which moves the reader of the cluster state to `roadmap.incident.env_tree_repo`.
 - A retry, a circuit breaker or a fallback around the Alertmanager read.
 - A second interval setting for the cluster row.

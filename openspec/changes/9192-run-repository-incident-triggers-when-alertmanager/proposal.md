@@ -51,7 +51,7 @@ None.
 
 - `uv run pytest -n 4 tests/roadmap/test_roadmap_incident.py` passes, including the test matching `test_*repo_triggers*alertmanager*` and the test matching `test_*incident_cluster*first_repo*`.
 - `uv run pytest -n 4 tests/roadmap/` passes, including the row lists of `test_roadmap_run_lanes.py`, `test_roadmap_run_due_table.py`, `test_roadmap_status_rows.py`, `test_roadmap_run_job_rows.py`, `test_roadmap_run_service.py`, `test_roadmap_run_failure_ledger.py`, `test_roadmap_run_row_cadence.py`, `tests/roadmap/implement/test_roadmap_implement_submit.py` and `tests/roadmap/stage/test_roadmap_stage_submit.py`.
-- `uv run pytest -n 4 tests/roadmap/test_roadmap_incident.py -k repo_triggers_survive_alertmanager_connect_error` passes. The test makes `fetch_alertmanager_state` raise `httpx2.ConnectError`. The `incident` row then calls both repository trigger functions and returns success, and the `incident_cluster` row raises. The test proves the fix when Alertmanager answers and when it refuses, so it does not depend on the live fault.
+- `uv run pytest -n 4 tests/roadmap/test_roadmap_incident.py -k repo_triggers_survive_alertmanager_connect_error` passes. The test makes `fetch_alertmanager_state` raise `httpx2.ConnectError`. The `incident` row then calls both repository trigger functions and returns success, and the `incident_cluster` row raises. The test proves the fix when Alertmanager refuses, so it does not depend on the live fault. The test `test_incident_cluster_row_files_alertmanager_alert_only_in_first_repo` covers the case when Alertmanager answers.
 
 ## Feasibility
 

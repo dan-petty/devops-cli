@@ -18,6 +18,8 @@
 
 - [ ] 3.1 Add `incident_cluster` after `incident` to the row list of item 17 of `docs/CLUSTER.md` (line 60) and add the sentence that `incident` evaluates the required-check and revert-commit triggers of its repository while `incident_cluster` evaluates the Alertmanager alerts and the SLO budgets in the first repository of `service.repos` only, so a failed Alertmanager read fails only the cluster row.
   Verification: `$ uv run devops docs check`
+- [ ] 3.2 Change `incident row` to `incident_cluster row` in the comment of `k8s/devops/configmap.yaml` (line 297), of `k8s/devops/configmap-sandbox.yaml` (line 294) and of `k8s/devops/roadmap-service/networkpolicy-egress.yaml` (line 14), because the row `incident_cluster` now polls Alertmanager. The edit is a comment edit and touches no key.
+  Verification: `$ uv run pytest -n 4 tests/k8s/test_k8s_configmap.py`
 
 ## 4. The whole change passes the checks (integration)
 
