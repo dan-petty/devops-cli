@@ -151,7 +151,6 @@ from enum import StrEnum
 from functools import cache, partial
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Final, Literal, Self
-from urllib.parse import urlsplit
 
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
@@ -224,6 +223,7 @@ from devops_cli.docs.path_collector import (
     missing_paths_in_entries,
     missing_paths_in_text,
     tracked_tree_from_files,
+    url_scheme,
 )
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions.base import DevOpsCLIError
@@ -2016,7 +2016,7 @@ def _url_allowed(url: str, allowed_urls: set[str]) -> bool:
 
 
 def _is_valid_source(src: str, allowed_urls: set[str], source: Path, sha: str) -> bool:
-    if _url_allowed(src, allowed_urls) or urlsplit(src).scheme in {"http", "https"}:
+    if _url_allowed(src, allowed_urls) or url_scheme(src) in {"http", "https"}:
         return _url_allowed(src, allowed_urls)
     match = _WHOLE_PATH_RE.match(src.strip())
     if not match:
