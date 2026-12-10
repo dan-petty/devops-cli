@@ -6,7 +6,7 @@ Kind: behavior. Reads: `src/devops_cli/ai/spend/models.py`, `src/devops_cli/ai/s
 
 - [ ] 1.1 Two tests fail first: `tests/ai/spend/test_ai_spend_pricing.py` holds that a `ModelPricing` that names no bound records an exact rate, and `tests/ai/spend/test_hosted_group_prices.py` holds that `PricingRegistry.get_pricing` returns an upper-bound price for `deepseek-v4.1-flash`, `deepseek/deepseek-v4.1-flash` and `openrouter/deepseek/deepseek-v4.1-flash`, and an exact price for `deepseek-v4.1-flash-1017`.
   - Verification: `$ uv run pytest -n 4 tests/ai/spend/test_ai_spend_pricing.py tests/ai/spend/test_hosted_group_prices.py`
-- [ ] 1.2 `ModelPricing.upper_bound` defaults to `False` and carries a comment that names the ceiling, `_DEEPSEEK_V4_1_FLASH_PRICE` sets it, and its comment says that its rates are the top of what the providers of the group charge.
+- [ ] 1.2 `ModelPricing.upper_bound` defaults to `False` and carries a comment that names the ceiling, `_DEEPSEEK_V4_1_FLASH_PRICE` sets it, and its comment says that its rates are above the rates of the endpoints that served the group, gives the endpoint census of 2026-12-10, and says that the gateway does not enforce the bound.
   - Verification: `$ uv run pytest -n 4 tests/ai/spend`
 
 ## 2. The band is one-sided for an upper-bound price
@@ -29,7 +29,13 @@ Kind: other (checks). Changes: no file.
 - [ ] 3.3 The suite passes with the coverage floor.
   - Verification: `$ make test`
 
+## Criteria
+
+- Group 2: `devops ai spend reconcile-openrouter` exits 0 for the 2026-12-08 Activity rows above, and a test with these rows proves it.
+- Group 2: A test proves that a model whose configured cost is lower than its billed cost by more than the band still makes the command exit 1.
+- Workflow follow-up: After the release is live, one Job from CronJob `openrouter-reconcile` is Complete, or it fails only on a model that is under-priced.
+
 ## Workflow follow-up
 
-- Pending an agent: after the release is live, run `kubectl -n devops create job openrouter-reconcile-check --from=cronjob/openrouter-reconcile` and then `kubectl -n devops get job openrouter-reconcile-check -o jsonpath='{.status.conditions[?(@.type=="Complete")].status}'` on the first day whose Activity rows OpenRouter still returns, and post the result in one comment on #9244: the Job is Complete, or it fails only on a model whose configured cost is lower than its billed cost.
+- Pending an agent: after the release is live, run `kubectl -n devops create job openrouter-reconcile-check --from=cronjob/openrouter-reconcile` and then `kubectl -n devops get job openrouter-reconcile-check -o jsonpath='{.status.conditions[?(@.type=="Complete")].status}'` on the first day whose Activity rows OpenRouter still returns, and post the result in one comment on #9244. The criterion: After the release is live, one Job from CronJob `openrouter-reconcile` is Complete, or it fails only on a model that is under-priced. When the Job fails only on the totals, the comment gives the gap of the totals and the excess of the group `deepseek-v4.1-flash` (configured cost less billed `usage`), and the agent files an issue for the totals check (design, Risks).
 - Pending a person: review the diff in tuicr (tuicr -r origin/main..HEAD).

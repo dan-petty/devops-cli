@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Per-model cost report and band check in OpenRouter reconcile
-`devops ai spend reconcile-openrouter` SHALL keep the daily total check, report each day model's billed `usage`, configured cost via `PricingRegistry.get_pricing` and `ModelPricing.calculate_cost`, and divergence in text and JSON outputs, exit 1 when the absolute difference of any priced model is more than `max(0.01 USD, 5% of billed usage)`, except for a price that records an upper bound, and mark models with `unknown` pricing source as unpriced without failing.
+`devops ai spend reconcile-openrouter` SHALL keep the daily total check, report each day model's billed `usage`, configured cost via `PricingRegistry.get_pricing` and `ModelPricing.calculate_cost`, and divergence in text and JSON outputs, exit 1 when the absolute difference of any priced model is more than `max(0.01 USD, 5% of billed usage)`, with a one-sided band for a price that records an upper bound, and mark models with `unknown` pricing source as unpriced without failing.
 
 #### Scenario: Vendor prefix resolution, unpriced model, and out-of-band failure
 - **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` feeds recorded Activity rows for vendor-prefixed `deepseek/deepseek-v4.1-flash-1017` and an unknown model
