@@ -470,3 +470,117 @@ def test_reconcile_reports_per_model_vendor_prefix_cost_out_of_band_and_unpriced
     bad_text = cli("ai", "spend", "reconcile-openrouter", "--day", "2026-11-18", env=ENV)
     assert bad_text.exit_code == 1
     assert "deepseek/deepseek-v4.1-flash-1017" in bad_text.output
+
+
+# The two Activity rows of 2026-12-08 that the Job `openrouter-reconcile-check-4422` read (#9244).
+_FLASH_ROW_2026_12_08: dict[str, Any] = {
+    "date": "2026-12-08",
+    "model": "deepseek/deepseek-v4.1-flash",
+    "provider_name": "DeepInfra",
+    "prompt_tokens": 913_414,
+    "cached_tokens": 486_016,
+    "completion_tokens": 53_815,
+    "usage": 0.0663,
+}
+_DATED_ROW_2026_12_08: dict[str, Any] = {
+    "date": "2026-12-08",
+    "model": "deepseek/deepseek-v4.1-flash-1017",
+    "provider_name": "DeepInfra",
+    "prompt_tokens": 449_207_078,
+    "cached_tokens": 430_794_624,
+    "completion_tokens": 12_218_237,
+    "usage": 5.3267,
+}
+
+
+def _reconcile_day(
+    cli: Callable[..., Any],
+    web: WebFake,
+    dns: DnsFake,
+    *,
+    gateway_value: str,
+    rows: list[dict[str, Any]],
+) -> tuple[int, dict[str, Any]]:
+    """Run `ai spend reconcile-openrouter` for 2026-12-08 with `rows` and the gateway total
+    `gateway_value`, and return the exit status and the JSON output."""
+    import json
+
+    dns.add("prometheus.example.com", PUBLIC_ADDRESS)
+    dns.add("openrouter.ai", PUBLIC_ADDRESS)
+    web.serve(
+        lambda request: (
+            httpx2.Response(200, json=_prometheus_scalar(gateway_value))
+            if request.url.path == "/api/v1/query"
+            else None
+        )
+    )
+    web.respond("GET", "https://openrouter.ai/api/v1/activity?date=2026-12-08", 200, {"data": rows})
+    result = cli(
+        "ai", "spend", "reconcile-openrouter", "--day", "2026-12-08", "--format", "json", env=ENV
+    )
+    return result.exit_code, json.loads(result.output)
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_an_upper_bound_price_above_the_billed_cost_keeps_the_model_within_band(
+    cli: Callable[..., Any], web: WebFake, dns: DnsFake
+) -> None:
+    """The rows of 2026-12-08: the configured cost of the upper-bound group is above its billed
+    cost, and the totals are 2.33% apart, so the command exits 0 (#9244)."""
+    exit_code, payload = _reconcile_day(
+        cli, web, dns, gateway_value="5.2673", rows=[_FLASH_ROW_2026_12_08, _DATED_ROW_2026_12_08]
+    )
+
+    flash = next(row for row in payload["models"] if row["model"] == "deepseek/deepseek-v4.1-flash")
+    assert (
+        exit_code,
+        payload["models_within_band"],
+        flash["within_band"],
+        flash["configured_usd"],
+        flash["usage_usd"],
+    ) == (0, True, True, pytest.approx(0.195713), pytest.approx(0.0663))
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_an_upper_bound_price_below_the_billed_cost_fails_the_model(
+    cli: Callable[..., Any], web: WebFake, dns: DnsFake
+) -> None:
+    """4,166,667 completion tokens cost 5.000000 USD at the upper bound, and the provider billed
+    5.3267 USD: the model is under-priced by more than 5% of the billed cost, so the command
+    exits 1, as the guard of #4422 requires (#9244)."""
+    row = {
+        **_FLASH_ROW_2026_12_08,
+        "prompt_tokens": 0,
+        "cached_tokens": 0,
+        "completion_tokens": 4_166_667,
+        "usage": 5.3267,
+    }
+
+    exit_code, payload = _reconcile_day(cli, web, dns, gateway_value="5.3267", rows=[row])
+
+    [flash] = payload["models"]
+    assert (
+        exit_code,
+        payload["within_tolerance"],
+        payload["models_within_band"],
+        flash["configured_usd"],
+    ) == (1, True, False, pytest.approx(5.0))
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_an_exact_price_above_the_billed_cost_fails_the_model(
+    cli: Callable[..., Any], web: WebFake, dns: DnsFake
+) -> None:
+    """The dated group records the rates of one endpoint. Its tokens of the 2026-12-08 flash row
+    cost 0.047308 USD against a billed 0.02 USD, so the two-sided band fails it (#9244)."""
+    row = {**_FLASH_ROW_2026_12_08, "model": "deepseek/deepseek-v4.1-flash-1017", "usage": 0.02}
+
+    exit_code, payload = _reconcile_day(cli, web, dns, gateway_value="0.02", rows=[row])
+
+    [dated] = payload["models"]
+    assert (
+        exit_code,
+        payload["within_tolerance"],
+        payload["models_within_band"],
+        dated["configured_usd"],
+    ) == (1, True, False, pytest.approx(0.047308))

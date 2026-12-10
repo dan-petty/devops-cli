@@ -166,3 +166,25 @@ def test_auto_code_trial_group_has_no_fixed_price(tmp_path: Path) -> None:
     )
 
     assert (cost.cost_usd, cost.pricing_source) == (0.0, "unknown")
+
+
+@pytest.mark.parametrize(
+    ("model", "upper_bound"),
+    [
+        ("deepseek-v4.1-flash", True),
+        ("deepseek/deepseek-v4.1-flash", True),
+        ("openrouter/deepseek/deepseek-v4.1-flash", True),
+        ("deepseek-v4.1-flash-1017", False),
+    ],
+)
+def test_only_the_price_of_the_undated_flash_group_records_an_upper_bound(
+    tmp_path: Path, model: str, upper_bound: bool
+) -> None:
+    """The rates of `deepseek-v4.1-flash` are its list price, above the rates of the endpoints
+    that served the group. The price of the dated group records the rates of one endpoint, so it
+    records an exact rate (#9244)."""
+    registry = PricingRegistry(data_dir=tmp_path)
+
+    pricing = registry.get_pricing(model)
+
+    assert (pricing.upper_bound, pricing.source) == (upper_bound, "builtin:hosted_group_prices")

@@ -258,6 +258,14 @@ def test_pricing_registry_cost_calculation(tmp_path: Path) -> None:
     assert (cost, cost_small) == (5.0, 0.005)
 
 
+def test_a_price_that_names_no_bound_records_an_exact_rate() -> None:
+    """A price records an upper bound only when it names one, so a price that a person sets or
+    that genai-prices gives keeps the two-sided band of `reconcile-openrouter` (#9244)."""
+    pricing = ModelPricing(prompt_usd_per_million=2.00, completion_usd_per_million=6.00)
+
+    assert pricing.upper_bound is False
+
+
 def test_update_pricing_plan_names_the_url_that_genai_prices_fetches() -> None:
     """The dry-run plan of `ai cost update-pricing` names the price URL of the installed genai-prices."""
     from devops_cli.ai.ai_plans import plan_ai_cost_update_pricing

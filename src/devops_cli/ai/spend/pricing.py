@@ -66,13 +66,19 @@ _JEV_PRICE = ModelPricing(
     completion_usd_per_million=0.0,
     source=_HOSTED_GROUP_PRICE_SOURCE,
 )
-# The list price of the undated model in the OpenRouter API on 2026-11-13, the top of what its
-# providers charge. Its group is the fallback of the dated group (#5564), and the model is also
-# order 2 of the dated group (#5990).
+# The list price of the undated model in the OpenRouter API on 2026-11-13. Its group is the
+# fallback of the dated group (#5564), and the model is also order 2 of the dated group (#5990).
+# The price is an upper bound: the endpoints that served the group charged less, for example
+# deepinfra/fp8/flex at 0.112, 0.336 and 0.00336 USD on 2026-12-09 (#9244). The gateway enforces
+# no bound (no `provider.max_price`), and on 2026-12-10 some fp8 endpoints of the model charged
+# more: parasail/fast 0.45 and 1.8 USD, crusoe/fp8/fast 0.58 and 2.4 USD, and cache reads up to
+# 0.03 USD at featherless/fp8. When OpenRouter routes the group to such an endpoint,
+# `reconcile-openrouter` fails the model, and the rates must be read again.
 _DEEPSEEK_V4_1_FLASH_PRICE = ModelPricing(
     prompt_usd_per_million=0.3,
     cache_read_usd_per_million=0.006,
     completion_usd_per_million=1.2,
+    upper_bound=True,
     source=_HOSTED_GROUP_PRICE_SOURCE,
 )
 # OpenRouter list rates on 2026-11-13 for the Qwen trial groups (#5568). `auto-code` keeps no
