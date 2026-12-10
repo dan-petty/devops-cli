@@ -172,6 +172,20 @@ def test_a_plan_with_changes_and_a_detailed_exit_code_shows_the_plan_and_exits_t
     assert plan in result.output
 
 
+def test_a_tofu_binary_that_goes_away_before_the_child_starts_is_a_missing_dependency(
+    temp_tf_dir: Path, fake_tf_binaries: None, process_fake: ProcessFake
+) -> None:
+    """A `tofu` that PATH no longer holds when the child starts stops the command with the
+    missing dependency error, not with an unexpected error."""
+    process_fake.answer("tofu", ProcessAnswer(side_effect=FileNotFoundError("tofu")))
+
+    result = runner.invoke(app, ["init", str(temp_tf_dir)])
+
+    assert result.exit_code == 1, result.output
+    assert "dependency 'tofu' is not installed" in result.output
+    assert "UNEXPECTED_ERROR" not in result.output
+
+
 def test_tf_init_dry_run(
     temp_tf_dir: Path, fake_tf_binaries: None, process_fake: ProcessFake
 ) -> None:

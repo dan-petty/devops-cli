@@ -9,8 +9,8 @@ A second fault hid the cause. `devops tf init` and `devops tf plan` call `run_su
 ## What Changes
 
 - `kube_backend_env` (`src/devops_cli/tf/env.py`) adds `KUBERNETES_SERVICE_HOST` and `KUBERNETES_SERVICE_PORT` from the environment when `KUBE_IN_CLUSTER_CONFIG` is `true` or `1`, the two strings that go-cty converts to true. Only a root with `backend "kubernetes"` calls this function, so another root gets neither variable. `DEFAULT_ALLOWED_ENV_VARS` does not change.
-- A failed OpenTofu child of a `devops tf` command raises `SubprocessError` with the command, the exit code of the child and the error lines of the child (its stderr, else its stdout). The command exits with the exit code of the child. `tofu plan -detailed-exitcode` with changes thus exits 2 and shows the plan.
-- `devops tf drift` exits 1 with the error lines of `tofu show -json` when that child fails in an initialized directory. A directory with no `.terraform` still reports "State unavailable".
+- A failed OpenTofu child of a `devops tf` command that uses `_run_tofu` raises `SubprocessError`. The error holds the command, the exit code of the child and its error lines (its stderr, else its stdout). The command exits with the exit code of the child. `tofu plan -detailed-exitcode` with changes thus exits 2 and shows the plan.
+- `devops tf drift` exits 1 with the error lines of `tofu show -json` when that child fails in an initialized directory. With JSON output, it writes a drift report with the error lines in `state_error`. A directory with no `.terraform` still reports "State unavailable".
 - `SECURITY.md` names the two new variables of the child environment.
 - The change alters observable command behavior and output, so it carries spec deltas for `subprocess-environment`, `tf-passthrough` and `tf-drift`.
 
@@ -37,6 +37,6 @@ A second fault hid the cause. `devops tf init` and `devops tf plan` call `run_su
 
 ## Existing Tool Considered
 
-Alternatives check verdict: `none` (issue body). No open, maintained tool or library covers a scoped pass of two variables through the child-environment filter of devops-cli, or the error output of its `devops tf` commands. The change edits the project's own child environment and error path, and adds no filter and no error type: it uses `kube_backend_env`, `run_subprocess` and `SubprocessError`. Build cost: about 3,000 tokens to build and 1,000 tokens to keep and fix, under 1 hour elapsed.
+Alternatives check verdict: `none` (issue body). No open, maintained tool or library covers a scoped pass of two variables through the child-environment filter of devops-cli. No tool covers the error output of its `devops tf` commands. The change edits the child environment and the error path of the project. It adds no filter and no error type: it uses `kube_backend_env`, `run_subprocess` and `SubprocessError`. Build cost: about 3,000 tokens to build and 1,000 tokens to keep and fix, under 1 hour elapsed.
 
-Internal code that the change deletes: `check=True` and the redundant `if result.returncode == 0` test at each OpenTofu call of `src/devops_cli/commands/tf.py`, and the `return None` of `read_state` for a failed `tofu show -json`.
+Internal code that the change deletes: the 10 `run_subprocess` calls with `check=True` and the redundant `if result.returncode == 0` tests of `src/devops_cli/commands/tf.py`. One `_run_tofu` replaces them. The change also deletes the `return None` of `read_state` for a failed `tofu show -json`.

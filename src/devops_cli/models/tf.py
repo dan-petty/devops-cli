@@ -228,6 +228,10 @@ class IaCDriftReport(BaseModel):
         default="",
         description="Error output if the refresh-only drift plan failed",
     )
+    state_error: str = Field(
+        default="",
+        description="Error output if `tofu show -json` failed to read the state",
+    )
 
 
 class IaCBlastRadius(BaseModel):

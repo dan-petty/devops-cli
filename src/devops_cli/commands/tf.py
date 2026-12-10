@@ -29,6 +29,7 @@ from devops_cli.core.validation import validate_dir
 from devops_cli.dry_run import is_dry_run
 from devops_cli.dry_run.decorator import dry_run_class
 from devops_cli.dry_run.requests import render_request_plan
+from devops_cli.exceptions.tools import DependencyError, SubprocessError
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.models.tf import (
@@ -136,15 +137,19 @@ def _run_tofu(
     cmd: Sequence[str], target: Path, env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
     """Run one OpenTofu command in `target`. A child that exits non-zero stops the command with
-    its error lines and its exit code (#9323)."""
+    its error lines and its exit code (#9323). `check=True` keeps the error flag and the masked
+    error sample on the span of the failed child."""
     from devops_cli.tf.analysis import tofu_failure
 
-    result = run_subprocess(
-        list(cmd), cwd=target, env=env, timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS
-    )
-    if result.returncode != 0:
-        raise tofu_failure(result, cmd)
-    return result
+    try:
+        return run_subprocess(
+            list(cmd), cwd=target, env=env, check=True, timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS
+        )
+    except subprocess.CalledProcessError as exc:
+        failed = subprocess.CompletedProcess(exc.cmd, exc.returncode, exc.stdout, exc.stderr)
+        raise tofu_failure(failed, cmd) from exc
+    except FileNotFoundError as exc:
+        raise DependencyError(Path(cmd[0]).name) from exc
 
 
 # =============================================================================
@@ -679,19 +684,23 @@ def _emit_drift_checks(plan_result: Any) -> None:
         )
 
 
-def _emit_plan_error(target: Path, resolved_format: str, plan_error: str) -> None:
-    """Emit plan execution failure in serialized or table mode."""
+def _emit_drift_error(
+    target: Path, resolved_format: str, *, plan_error: str = "", state_error: str = ""
+) -> None:
+    """Emit a failed state read or a failed plan in serialized or table mode. A report with a
+    state error has `state_present` false."""
     from devops_cli.models.tf import IaCDriftReport
 
     if resolved_format != CONST_OUTPUT_FORMAT_TABLE:
         error_report = IaCDriftReport(
             directory=str(target),
-            state_present=True,
+            state_present=not state_error,
             plan_error=plan_error,
+            state_error=state_error,
         )
         emit_serialized(error_report.model_dump(), resolved_format)
         return
-    print_error(plan_error, prefix=False)
+    print_error(state_error or plan_error, prefix=False)
 
 
 def _emit_table_drift_report(target: Path, report: Any, plan_result: Any, exit_code: int) -> None:
@@ -750,14 +759,19 @@ def tf_drift(
     binary = _resolve_tf_binary()
     extra_env = _prepare_tf_stack_run(target, action="plan", dry_run=False)
     child_env = tf_child_env(target, extra=extra_env)
-    state = read_state(target, binary=binary, env=child_env)
+    try:
+        state = read_state(target, binary=binary, env=child_env)
+    except SubprocessError as exc:
+        # Exit 1, not the exit code of `tofu show`: its 2 is not the drift exit code 2.
+        _emit_drift_error(target, resolved_format, state_error=exc.message)
+        raise typer.Exit(1) from exc
     if state is None:
         _emit_state_unavailable(target, resolved_format)
         return
 
     plan_result = read_plan_drift(target, binary=binary, env=child_env)
     if plan_result.plan_returncode not in (0, 2):
-        _emit_plan_error(target, resolved_format, plan_result.plan_error)
+        _emit_drift_error(target, resolved_format, plan_error=plan_result.plan_error)
         raise typer.Exit(1)
 
     report = detect_drift(

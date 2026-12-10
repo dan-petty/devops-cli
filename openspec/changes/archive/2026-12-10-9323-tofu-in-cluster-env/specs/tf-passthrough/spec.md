@@ -2,7 +2,7 @@
 
 ### Requirement: A failed OpenTofu child shows its error lines
 
-When an OpenTofu child of a `devops tf` command exits with a code other than 0, the command SHALL raise `SubprocessError` whose message names the command, the exit code and the error lines of the child: its stderr, else its stdout. The command SHALL exit with the exit code of the child.
+A `devops tf` command that runs OpenTofu through `_run_tofu` SHALL raise `SubprocessError` when its OpenTofu child exits with a code other than 0. These are `init`, `plan`, `apply`, `destroy`, `output`, `validate`, `fmt`, `import`, `state`, `show`, `force-unlock` and `deploy-cloud`. The message SHALL name the command, the exit code and the stderr of the child, else its stdout. The command SHALL exit with the exit code of the child. `graph`, `drift` and `converge` keep their own error paths.
 
 #### Scenario: Fake tofu fails with an error line
 
