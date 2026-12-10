@@ -826,6 +826,8 @@ CONST_WORKTREE_REGENERABLE_PATHSPECS: Final[tuple[str, ...]] = (
     ":(exclude,glob)**/.pytest_cache/**",
     ":(exclude,glob)**/.ruff_cache/**",
     ":(exclude,glob)**/.mypy_cache/**",
+    # The hook rumdl-check writes this cache with its own `.gitignore` of `*` (#9301).
+    ":(exclude,glob)**/.rumdl_cache/**",
     ":(exclude,glob)**/.hypothesis/**",
     ":(exclude,glob)**/node_modules/**",
 )
