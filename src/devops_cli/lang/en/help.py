@@ -1809,6 +1809,14 @@ class RoadmapCommandHelp:
     step_docs_audit: str = "Audit repository documentation links, lint, style, stale pages, and undocumented code (#5155)."
     step_docs_audit_confirm: str = "Reconcile finding issues when roadmap.docs_audit.mode is on. Without it, the step prints its plan and writes nothing."
     step_docs_audit_dry_run: str = "Make no request, clone nothing, and write nothing."
+    step_docs_audit_phase: str = (
+        "The phase of a runner Job, with --work: prepare (the clone, with no code of the clone), "
+        "agent (the checks on the clone, with no GitHub call) or publish (the finding issues). "
+        "Without it, one process runs the three."
+    )
+    step_docs_audit_work: str = (
+        "The run folder of a phase: work/ for the clone and out/ for the groups of the checks."
+    )
     step_usage_errors: str = (
         "Reconcile ranked CLI usage-error proposals from Loki into finding issues (#8887)."
     )

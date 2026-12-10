@@ -4444,6 +4444,7 @@ class RoadmapMessages:
         "`gh api rate_limit`; that read costs no quota.",
     )
     plan_modes_exclusive: str = "Pass one of {modes}, not more."
+    docs_audit_phase_needs_work: str = "A phase of docs-audit runs only with --work <folder>."
     # `devops roadmap inbox` (#2915).
     inbox_title: str = (
         "Waiting for an agent or a person in {repo}. The age is the time since the last update."

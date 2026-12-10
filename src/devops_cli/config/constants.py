@@ -4110,6 +4110,9 @@ CONST_ROADMAP_PHASE_INPUT_FILE: Final[str] = "input.json"
 CONST_ROADMAP_PHASE_PATCH_FILE: Final[str] = "agent.patch"
 CONST_ROADMAP_PHASE_SUMMARY_FILE: Final[str] = "summary.json"
 CONST_ROADMAP_PHASE_OUTCOME_FILE: Final[str] = "outcome.json"
+# The output of the agent phase of `docs-audit` in `out/`: the finding groups of the checks, which
+# `publish` reads as data and reconciles (#9270).
+CONST_ROADMAP_DOCS_AUDIT_GROUPS_FILE: Final[str] = "groups.json"
 # The most bytes that `publish` reads of the patch and of each JSON output of the agent phase.
 CONST_ROADMAP_PHASE_PATCH_MAX_BYTES: Final[int] = 16 * 1024 * 1024
 # The folder of the data folder that holds the run folders of `fix-checks --phase all` only

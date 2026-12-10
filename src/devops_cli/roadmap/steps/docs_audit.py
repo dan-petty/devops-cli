@@ -1,4 +1,12 @@
-"""The roadmap step `docs-audit`: audit links, lint, style, stale pages, and code docs (#5155)."""
+"""The roadmap step `docs-audit`: audit links, lint, style, stale pages, and code docs (#5155).
+
+One run clones the repository, runs the checks on the clone and reconciles the finding issues. A
+runner Job runs the same three parts as the phases of its three containers (#3700, #9270):
+`prepare` clones into `work/` of the run folder, the agent phase runs the checks, which run code of
+the clone, and writes the groups to `out/`, and `publish` reads the groups as data and reconciles
+the finding issues. Only `prepare` and `publish` hold the App key, and the agent phase makes no
+GitHub request.
+"""
 
 from __future__ import annotations
 
@@ -11,8 +19,15 @@ from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from typing import Any, Final
 
+from pydantic import ConfigDict, TypeAdapter
+
 from devops_cli.config.commands import BIN_GIT, BIN_UV
-from devops_cli.config.constants import CONST_GITHUB_CLONE_URL, CONST_SOURCE_ROOT_DIR
+from devops_cli.config.constants import (
+    CONST_GITHUB_CLONE_URL,
+    CONST_ROADMAP_DOCS_AUDIT_GROUPS_FILE,
+    CONST_ROADMAP_PHASE_JSON_MAX_BYTES,
+    CONST_SOURCE_ROOT_DIR,
+)
 from devops_cli.config.defaults import RowMode
 from devops_cli.config.settings import load_settings
 from devops_cli.core.binaries import require_binary
@@ -20,6 +35,7 @@ from devops_cli.core.process import run_subprocess
 from devops_cli.docs.inventory import hand_written_documents
 from devops_cli.dry_run import PlannedRequest
 from devops_cli.exceptions import ConfigurationError, GitOperationError
+from devops_cli.exceptions.roadmap import PhaseOutputError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.github.session import GitHubSession, get_github_session
 from devops_cli.project.profile import resolve_profile
@@ -36,10 +52,18 @@ from devops_cli.roadmap.finding_issues import (
 from devops_cli.roadmap.implement.implement_size import RUNNER_SIZES
 from devops_cli.roadmap.intake.intake import CandidateOutcome, NewCandidate
 from devops_cli.roadmap.job_launcher import RunnerUnit
+from devops_cli.roadmap.phases.files import RunFolders, read_output
 from devops_cli.roadmap.steps.docs_audit_claims import collect_claim_groups
 from devops_cli.security.sanitizer import mask_secrets
 
 _JOB_NAME: Final[str] = "docs-audit"
+# The folder of the clone in the work folder: a temporary folder for one run, `work/` of the run
+# folder on the phases.
+_CLONE_DIRNAME: Final[str] = "repo"
+# The groups file of the agent phase: a list of finding groups, with no key outside the model.
+_GROUPS: Final[TypeAdapter[tuple[FindingIssueGroup, ...]]] = TypeAdapter(
+    tuple[FindingIssueGroup, ...], config=ConfigDict(extra="forbid")
+)
 _LINKS_CHECK: Final[str] = "links"
 _LINT_CHECK: Final[str] = "markdown-lint"
 _STYLE_CHECK: Final[str] = "style"
@@ -197,7 +221,7 @@ def _has_repo_markdown_config(clone_dir: Path) -> bool:
 
 
 def _clone_repo(repo: str, work_dir: Path, recorded: list[PlannedRequest]) -> Path:
-    clone_dir = work_dir / "repo"
+    clone_dir = work_dir / _CLONE_DIRNAME
     url = CONST_GITHUB_CLONE_URL.format(repo=repo)
     argv = (BIN_GIT, "clone", "--depth", "1", url, str(clone_dir))
     recorded.append(PlannedRequest(method="git", target=f"clone {repo}", argv=argv))
@@ -624,6 +648,52 @@ def dry_run_docs_audit(repo: str, *, mode: RowMode | None = None) -> DocsAuditRe
     )
 
 
+def _active_mode(mode: RowMode | None) -> RowMode:
+    return mode or load_settings().roadmap.docs_audit.mode
+
+
+def _skipped(repo: str) -> DocsAuditResult:
+    return DocsAuditResult(
+        repo=repo, mode="off", result_line=f"docs-audit skipped for {repo} (mode=off)"
+    )
+
+
+def _reconcile(
+    repo: str,
+    groups: Sequence[FindingIssueGroup],
+    *,
+    mode: RowMode,
+    confirm: bool,
+    session: GitHubSession | None,
+    filer: Callable[[NewCandidate], CandidateOutcome | int | None] | None,
+    now: datetime | None,
+    recorded: Sequence[PlannedRequest] = (),
+) -> DocsAuditResult:
+    """Reconcile the finding issues of `groups`; write only in mode `on` with `confirm`."""
+    gh_session = session or get_github_session()
+    finding_plan = reconcile_finding_issues(
+        groups,
+        repo=repo,
+        job=_JOB_NAME,
+        filer=filer,
+        client=gh_session.client,
+        confirm=mode == "on" and confirm,
+        now=now,
+        dry_run=False,
+    )
+    summary = render_finding_issues_plan(finding_plan)
+    return DocsAuditResult(
+        repo=repo,
+        mode=mode,
+        groups=tuple(groups),
+        plan=finding_plan,
+        requests=tuple(recorded) + finding_plan.requests,
+        write_requests=finding_plan.writes,
+        dry_run=False,
+        result_line=f"docs-audit ({mode}) for {repo}: {len(groups)} group(s)\n{summary}",
+    )
+
+
 def run_docs_audit(
     repo: str,
     *,
@@ -636,13 +706,9 @@ def run_docs_audit(
     now: datetime | None = None,
 ) -> DocsAuditResult:
     """Audit repository documentation links, lint, style, stale pages, and gaps (#5155)."""
-    active_mode: RowMode = mode or load_settings().roadmap.docs_audit.mode
+    active_mode = _active_mode(mode)
     if active_mode == "off":
-        return DocsAuditResult(
-            repo=repo,
-            mode=active_mode,
-            result_line=f"docs-audit skipped for {repo} (mode=off)",
-        )
+        return _skipped(repo)
     if dry_run:
         return dry_run_docs_audit(repo, mode=active_mode)
 
@@ -652,37 +718,92 @@ def run_docs_audit(
         target_clone = clone_dir if clone_dir is not None else _clone_repo(repo, work_dir, recorded)
         groups = _collect_groups(repo, target_clone, work_dir)
 
-    gh_session = session or get_github_session()
-    should_write = active_mode == "on" and confirm
-    finding_plan = reconcile_finding_issues(
+    return _reconcile(
+        repo,
         groups,
-        repo=repo,
-        job=_JOB_NAME,
-        filer=filer,
-        client=gh_session.client,
-        confirm=should_write,
-        now=now,
-        dry_run=False,
-    )
-    summary = render_finding_issues_plan(finding_plan)
-    return DocsAuditResult(
-        repo=repo,
         mode=active_mode,
-        groups=tuple(groups),
-        plan=finding_plan,
-        requests=tuple(recorded) + finding_plan.requests,
-        write_requests=finding_plan.writes,
-        dry_run=False,
-        result_line=f"docs-audit ({active_mode}) for {repo}: {len(groups)} group(s)\n{summary}",
+        confirm=confirm,
+        session=session,
+        filer=filer,
+        now=now,
+        recorded=recorded,
+    )
+
+
+def prepare_docs_audit(repo: str, folders: RunFolders, *, mode: RowMode | None = None) -> None:
+    """The phase `prepare` (#9270): make the run folder and clone `repo` into its `work/`. It runs
+    no code of the clone. In mode `off` it clones nothing."""
+    if _active_mode(mode) == "off":
+        return
+    _clone_repo(repo, folders.make().work, [])
+
+
+def collect_docs_audit(repo: str, folders: RunFolders, *, mode: RowMode | None = None) -> None:
+    """The agent phase (#9270): run the checks on the clone that `prepare` made, and write the
+    finding groups to `out/`. The checks run code of the clone, so the phase makes no GitHub
+    request. In mode `off` it runs no check."""
+    if _active_mode(mode) == "off":
+        return
+    groups = _collect_groups(repo, folders.work / _CLONE_DIRNAME, folders.work)
+    path = folders.make_out() / CONST_ROADMAP_DOCS_AUDIT_GROUPS_FILE
+    path.write_bytes(_GROUPS.dump_json(tuple(groups)))
+    path.chmod(0o600)
+
+
+def _read_groups(repo: str, folders: RunFolders) -> tuple[FindingIssueGroup, ...]:
+    """The groups of the agent phase, read as data: each must be a group of the model, of `repo`,
+    of this step and of a known kind and category. The message names the file, never its text."""
+    name = CONST_ROADMAP_DOCS_AUDIT_GROUPS_FILE
+    data = read_output(folders, name, limit=CONST_ROADMAP_PHASE_JSON_MAX_BYTES)
+    try:
+        groups = _GROUPS.validate_json(data)
+        for group in groups:
+            group.normalized_kind()
+            group.normalized_category()
+    except ValueError as exc:
+        raise PhaseOutputError(f"The output `{name}` is not of its model") from exc
+    if any(group.repo != repo or group.job != _JOB_NAME for group in groups):
+        raise PhaseOutputError(f"The output `{name}` holds a group of another repository or job")
+    return groups
+
+
+def publish_docs_audit(
+    repo: str,
+    folders: RunFolders,
+    *,
+    mode: RowMode | None = None,
+    confirm: bool = False,
+    session: GitHubSession | None = None,
+    filer: Callable[[NewCandidate], CandidateOutcome | int | None] | None = None,
+    now: datetime | None = None,
+) -> DocsAuditResult:
+    """The phase `publish` (#9270): read the groups of the agent phase as data and reconcile the
+    finding issues, as one run does. It runs no code of the clone. In mode `off` it reads nothing
+    and gives the skip."""
+    active_mode = _active_mode(mode)
+    if active_mode == "off":
+        return _skipped(repo)
+    groups = _read_groups(repo, folders)
+    return _reconcile(
+        repo,
+        groups,
+        mode=active_mode,
+        confirm=confirm,
+        session=session,
+        filer=filer,
+        now=now,
     )
 
 
 __all__ = [
     "DOCS_AUDIT_GLOBS",
     "DocsAuditResult",
+    "collect_docs_audit",
     "docs_audit_unit",
     "dry_run_docs_audit",
     "launch_docs_audit",
     "matches_docs_globs",
+    "prepare_docs_audit",
+    "publish_docs_audit",
     "run_docs_audit",
 ]

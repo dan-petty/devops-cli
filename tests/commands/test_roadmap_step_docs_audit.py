@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import time
@@ -121,3 +122,110 @@ def test_docs_audit_cli_exits_1_on_clone_failure(cli: Cli, process_fake: Process
 
     assert result.exit_code == 1
     assert "clone" in result.output.lower()
+
+
+def _route_finding_search(github_api: GitHubApiFake) -> None:
+    rate_limiter.get_github_rate_limiter().update_quota(
+        "search", remaining=30, limit=30, reset_epoch=time.time() + 600.0
+    )
+    query = f'"{CONST_ROADMAP_FINDING_ISSUE_MARKER}" in:body is:issue repo:example/project'
+    github_api.route(
+        "GET",
+        f"/search/issues?{urlencode({'q': query, 'per_page': 100, 'page': 1})}",
+        github_json({"total_count": 0, "incomplete_results": False, "items": []}),
+    )
+
+
+def _answer_clone_and_rumdl(process_fake: ProcessFake) -> None:
+    """git clones a repository with one page, and rumdl finds one broken link and one lint
+    defect on it."""
+
+    def clone(call: ProcessCall) -> subprocess.CompletedProcess[str]:
+        if call.argv[1] == "clone":
+            dest = Path(call.argv[-1])
+            dest.mkdir(parents=True, exist_ok=True)
+            (dest / "README.md").write_text("# Project\n", encoding="utf-8")
+        return subprocess.CompletedProcess(call.argv, 0, stdout="", stderr="")
+
+    findings = [
+        {"file": "README.md", "line": 2, "rule": "MD057", "message": "Broken relative link"},
+        {"file": "README.md", "line": 3, "rule": "MD038", "message": "Spaces in code span"},
+    ]
+    process_fake.answer("git", ProcessAnswer(side_effect=clone))
+    process_fake.answer(
+        lambda call: Path(call.argv[0]).name == "rumdl",
+        ProcessAnswer(returncode=1, stdout=json.dumps(findings)),
+    )
+
+
+def _files(folder: Path) -> dict[str, str]:
+    """The SHA-256 of each file of `folder`, by its path in the folder."""
+    return {
+        path.relative_to(folder).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in sorted(folder.rglob("*"))
+        if path.is_file()
+    }
+
+
+def test_docs_audit_phases_on_one_run_folder_give_the_result_of_one_run(
+    cli: Cli,
+    config: Callable[..., Path],
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """`prepare`, `agent` and `publish` on one `--work` folder print the groups and the issue plan
+    of one run with no `--phase`, the agent phase sends no GitHub request, and `publish` changes no
+    file of the run folder (#9270)."""
+    config(roadmap={"implement": {"in_runner": True}})
+    _route_finding_search(github_api)
+    _answer_clone_and_rumdl(process_fake)
+    step = ("roadmap", "step", "docs-audit", "--repo", "example/project")
+    run = tmp_path / "run"
+    work = str(run)
+
+    one_run = cli(*step)
+    prepared = cli(*step, "--phase", "prepare", "--work", work)
+    requests_before_agent = list(github_api.requested)
+    collected = cli(*step, "--phase", "agent", "--work", work)
+    requests_after_agent = list(github_api.requested)
+    files_after_agent = _files(run)
+    published = cli(*step, "--phase", "publish", "--work", work)
+
+    expected = json.loads(one_run.output)
+    expected["requests"] = [r for r in expected["requests"] if r["method"] != "git"]
+    assert (
+        [one_run.exit_code, prepared.exit_code, collected.exit_code, published.exit_code],
+        prepared.output,
+        collected.output,
+        requests_after_agent == requests_before_agent,
+        _files(run) == files_after_agent,
+        json.loads(published.output),
+    ) == ([0, 0, 0, 0], "", "", True, True, expected)
+    assert "out/groups.json" in files_after_agent
+    assert [g["check"] for g in expected["groups"]] == ["links", "markdown-lint"]
+
+
+def test_a_docs_audit_phase_needs_a_run_folder(cli: Cli, process_fake: ProcessFake) -> None:
+    """`--phase` with no `--work` exits 1 and clones nothing (#9270)."""
+    result = cli("roadmap", "step", "docs-audit", "--repo", "example/project", "--phase", "prepare")
+
+    assert (result.exit_code, "--work" in result.output, process_fake.calls) == (1, True, [])
+
+
+def test_the_docs_audit_agent_phase_refuses_a_github_token(
+    cli: Cli,
+    config: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+    process_fake: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """The agent phase runs code of the clone, so it refuses to start with a GitHub token in its
+    environment and runs no check (#9270)."""
+    config(roadmap={"implement": {"in_runner": True}})
+    monkeypatch.setenv("GH_TOKEN", "x")
+    step = ("roadmap", "step", "docs-audit", "--repo", "example/project")
+
+    result = cli(*step, "--phase", "agent", "--work", str(tmp_path / "run"))
+
+    assert (result.exit_code, "GH_TOKEN" in result.output, process_fake.calls) == (1, True, [])
