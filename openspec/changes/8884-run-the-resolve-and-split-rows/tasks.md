@@ -74,10 +74,10 @@
 
 ## 7. The resolve template writes and reads the token
 
-- [ ] 7.1 Add the `app-token` init container, the `token` `emptyDir`, the read-only `token` mount and the `DEVOPS_CLI_ROADMAP_RESOLVE_GITHUB_TOKEN_FILE` variable to `k8s/devops/workflowtemplate-roadmap-resolve.yaml`, and update its header comment and the comment of the main container's env, as decision 9 of design.md writes them.
+- [x] 7.1 Add the `app-token` init container, the `token` `emptyDir`, the read-only `token` mount and the `DEVOPS_CLI_ROADMAP_RESOLVE_GITHUB_TOKEN_FILE` variable to `k8s/devops/workflowtemplate-roadmap-resolve.yaml`, and update its header comment and the comment of the main container's env, as decision 9 of design.md writes them.
   Verification: `$ argo lint --offline k8s/devops/workflowtemplate-roadmap-resolve.yaml && argo lint --offline k8s/devops/workflowtemplate-roadmap-split.yaml`
 
-- [ ] 7.2 Validate the rendered stack and the two WorkflowTemplates against the cluster rules of the repository.
+- [x] 7.2 Validate the rendered stack and the two WorkflowTemplates against the cluster rules of the repository.
   Verification: `$ uv run devops k8s lint k8s/devops && uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files`
 
 ## 8. The Purposes of the two capabilities name what they cover

@@ -1,5 +1,8 @@
-# Scheduled question resolver Workflow (#4809, #4780, ADR 0049, ADR 0022).
-# Runs in plan mode with no GitHub App key in the main container until the gold-set gate passes.
+# Scheduled question resolver Workflow (#4809, #4780, #8884, ADR 0049, ADR 0022).
+# Runs in plan mode until the gold-set gate passes. The init container `app-token` holds the GitHub
+# App key and writes a read-only installation token to the `token` volume; the main container,
+# which runs the model, holds no App key and reads that token file. Each run covers each
+# repository of `service.repos` and clones the ones that have an eligible item into `/tmp`.
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
@@ -58,6 +61,55 @@ spec:
       retryStrategy:
         limit: "3"
         expression: "asInt(lastRetry.exitCode) == 75"
+      initContainers:
+        # The App key enters this container only. It writes a read-only installation token to the
+        # `token` volume, which the main container mounts read-only (#8884, ADR 0059).
+        - name: app-token
+          image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
+          imagePullPolicy: IfNotPresent
+          command: [devops]
+          args: ["gh", "app-token", "--app", "service", "--write", "/token/github-token"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          env:
+            - name: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: devops-cli
+                  key: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+            - name: DEVOPS_CLI_VALKEY_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: devops-cli
+                  key: VALKEY_SWEEP_PASSWORD
+                  optional: true
+            - name: DEVOPS_CLI_CONFIG
+              value: /config/devops-cli.yaml
+            - name: DEVOPS_CLI_CONFIG_OVERRIDE
+              value: /config/overrides.yaml
+            - name: DEVOPS_CLI_DATA_DIR
+              value: /home/devops/.data
+          volumeMounts:
+            - name: token
+              mountPath: /token
+            - name: tmp
+              mountPath: /tmp
+            - name: home
+              mountPath: /home/devops
+            - name: config
+              mountPath: /config
+              readOnly: true
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
       container:
         image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
         imagePullPolicy: IfNotPresent
@@ -71,6 +123,7 @@ spec:
               - ALL
         env:
           # Only the model gateway key enters the main container; no GitHub App key is mounted.
+          # The process reads the read-only token that the init container wrote (#8884).
           - name: DEVOPS_CLI_AI_API_KEY
             valueFrom:
               secretKeyRef:
@@ -88,6 +141,8 @@ spec:
             value: /config/overrides.yaml
           - name: DEVOPS_CLI_DATA_DIR
             value: /home/devops/.data
+          - name: DEVOPS_CLI_ROADMAP_RESOLVE_GITHUB_TOKEN_FILE
+            value: /token/github-token
           - name: OTEL_SERVICE_NAME
             value: roadmap-resolve
           - name: K8S_CONTEXT
@@ -104,6 +159,9 @@ spec:
           - name: config
             mountPath: /config
             readOnly: true
+          - name: token
+            mountPath: /token
+            readOnly: true
         resources:
           requests:
             cpu: 250m
@@ -112,6 +170,8 @@ spec:
             cpu: "2"
             memory: 2Gi
       volumes:
+        - name: token
+          emptyDir: {}
         - name: tmp
           emptyDir: {}
         - name: home
