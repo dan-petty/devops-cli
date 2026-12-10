@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Split stalled open roadmap items into 2 to 5 smaller non-overlapping sub-issues filed through intake (`devops roadmap split` and the `split` Service row).
+Split stalled open roadmap items into 2 to 5 smaller non-overlapping sub-issues filed through intake (`devops roadmap split`).
 
 ## Requirements
 

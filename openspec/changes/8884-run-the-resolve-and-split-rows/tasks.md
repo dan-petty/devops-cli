@@ -82,12 +82,12 @@
 
 ## 8. The Purposes of the two capabilities name what they cover
 
-- [ ] 8.1 Edit the Purpose of `openspec/specs/roadmap-split/spec.md:5` to name the command only, and the Purpose of `openspec/specs/renovate-app-token/spec.md:4` to name both App choices, as decision 11 of design.md writes them.
+- [x] 8.1 Edit the Purpose of `openspec/specs/roadmap-split/spec.md:5` to name the command only, and the Purpose of `openspec/specs/renovate-app-token/spec.md:4` to name both App choices, as decision 11 of design.md writes them.
   Verification: `$ uv run pre-commit run openspec-validate --all-files && ! git grep -n -F 'Service row' openspec/specs/roadmap-split/spec.md`
 
 ## 9. The documents name the resolve pod and the rows that call a model
 
-- [ ] 9.1 Change `docs/CLUSTER.md:60` to name the rows that call a model as `refine` and `alternatives`, and `docs/CLUSTER.md:322` to drop the stale `--limit 5` and to name the init container that holds the App key and the read-only token file that the main container reads, as decision 12 of design.md writes them.
+- [x] 9.1 Change `docs/CLUSTER.md:60` to name the rows that call a model as `refine` and `alternatives`, and `docs/CLUSTER.md:322` to drop the stale `--limit 5` and to name the init container that holds the App key and the read-only token file that the main container reads, as decision 12 of design.md writes them.
   Verification: `$ uv run pre-commit run rumdl-check --files docs/CLUSTER.md`
 
 ## 10. The whole change passes the checks of the repository

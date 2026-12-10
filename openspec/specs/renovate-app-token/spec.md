@@ -1,7 +1,7 @@
 # renovate-app-token Specification
 
 ## Purpose
-How `devops gh app-token --app renovate --write <path>` writes an installation token of the GitHub App that self-hosted Renovate acts as to a file: the settings it reads, the request it sends, the file it writes, and what its output and its dry run show.
+How `devops gh app-token --app renovate --write <path>` and `--app service` write an installation token of a GitHub App to a file: the settings they read, the request they send, the file they write, and what their output and their dry run show.
 
 ## Requirements
 
