@@ -28,6 +28,7 @@ from devops_cli.config.settings import AIConfig
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
 from devops_cli.models.ai import ChatMessage
+from devops_cli.telemetry.instruments import AI_MODEL_CALL_SLOT_WAIT, Instrument
 from tests.support.fakes.http import WebFake
 from tests.support.llm_stream_fakes import OPENAI_DONE, RecordedBody, openai_chunk, serve_llm
 from tests.support.llm_stream_fakes import reply as stream_reply
@@ -458,3 +459,32 @@ def test_a_local_call_does_not_wait_behind_a_hosted_call() -> None:
         second.join(timeout=THREAD_HANDOFF_BOUND_SECONDS)
 
     assert second_admitted.is_set()
+
+
+def test_a_raise_after_the_slot_is_taken_gives_the_slot_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify a call whose slot telemetry raises after it takes the local tier's one slot gives
+    the slot back, so the next local call takes it and does not time out (#9272)."""
+    network.set_model_call_limit(1, timeout_seconds=0.2)
+    recorded = network.emit
+    raised: list[str] = []
+
+    def emit_that_fails_once(
+        instrument: Instrument, value: float, attrs: dict[str, Any] | None = None
+    ) -> None:
+        if instrument is AI_MODEL_CALL_SLOT_WAIT and not raised:
+            raised.append(instrument.name)
+            raise RuntimeError("telemetry failed")
+        recorded(instrument, value, attrs)
+
+    monkeypatch.setattr(network, "emit", emit_that_fails_once)
+    with (
+        pytest.raises(RuntimeError, match="telemetry failed"),
+        network.model_call_slot(_LOCAL_MODEL),
+    ):
+        pass
+
+    with network.model_call_slot(_LOCAL_MODEL):
+        admitted = True
+    assert (raised, admitted) == ([AI_MODEL_CALL_SLOT_WAIT.name], True)

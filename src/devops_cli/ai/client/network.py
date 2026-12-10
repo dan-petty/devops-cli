@@ -18,7 +18,6 @@ import httpx2
 
 from devops_cli.ai.client.models import AIClientError, RequestPriority
 from devops_cli.ai.client.run_context import current_run_id
-from devops_cli.ai.spend.pricing import is_local_tier
 from devops_cli.config.constants import (
     CONST_AI_GATEWAY_PROVIDER,
     CONST_AI_GATEWAY_SERVED_BY_HEADER,
@@ -541,6 +540,8 @@ def reset_model_call_limit() -> None:
 
 def model_call_tier(model: str | None) -> str:
     """The tier of a model call: `local` for a model of the local tier, else `hosted`."""
+    from devops_cli.ai.spend.pricing import is_local_tier
+
     name = (model or "").strip()
     return "local" if name and is_local_tier(name) else "hosted"
 
@@ -559,29 +560,36 @@ def _wait_for_model_call_slot(slots: _ModelCallSlots, tier: str) -> None:
     The wait is an `ai.llm.model_call_slot` span under the caller's span, an observation of
     `devops_cli_ai_model_call_slot_wait_seconds` and a count in the gauge of waiting calls. Past
     the slot timeout, the call fails with an `AIClientError` that names the tier and its slots.
+    A raise after the slot is taken gives the slot back, so it does not stay held.
     """
     limit = slots.limits[tier]
-    with trace_span(
-        "ai.llm.model_call_slot", {"llm.model_call.tier": tier, "llm.model_call.slots": limit}
-    ) as span_handle:
-        started = time.monotonic()
-        _count_waiting(tier, 1)
-        try:
-            held = slots.pools[tier].acquire(timeout=slots.timeout_seconds)
-        finally:
-            _count_waiting(tier, -1)
-        waited = time.monotonic() - started
-        span_handle.set_attribute("llm.model_call.slot_wait_seconds", waited)
-        emit(
-            AI_MODEL_CALL_SLOT_WAIT,
-            waited,
-            {"tier": tier, "outcome": "ok" if held else "timeout"},
-        )
-        if not held:
-            raise AIClientError(
-                f"Timed out after {slots.timeout_seconds:g}s waiting for one of the {limit} "
-                f"model call slots of the {tier} tier."
+    held = False
+    try:
+        with trace_span(
+            "ai.llm.model_call_slot", {"llm.model_call.tier": tier, "llm.model_call.slots": limit}
+        ) as span_handle:
+            started = time.monotonic()
+            _count_waiting(tier, 1)
+            try:
+                held = slots.pools[tier].acquire(timeout=slots.timeout_seconds)
+            finally:
+                _count_waiting(tier, -1)
+            waited = time.monotonic() - started
+            span_handle.set_attribute("llm.model_call.slot_wait_seconds", waited)
+            emit(
+                AI_MODEL_CALL_SLOT_WAIT,
+                waited,
+                {"tier": tier, "outcome": "ok" if held else "timeout"},
             )
+            if not held:
+                raise AIClientError(
+                    f"Timed out after {slots.timeout_seconds:g}s waiting for one of the {limit} "
+                    f"model call slots of the {tier} tier."
+                )
+    except BaseException:
+        if held:
+            slots.pools[tier].release()
+        raise
 
 
 @contextmanager
