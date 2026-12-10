@@ -192,6 +192,11 @@ spec:
                   value: devops
                 - name: DO_NOT_TRACK
                   value: "1"
+                # `pytest-xdist` starts one worker for each CPU of the node, not of the pod
+                # (`-n logical`, 280 MB each). The value equals the CPU limit of this container;
+                # the admission policy checks it (#9223). The shell of the agent takes it from here.
+                - name: PYTEST_XDIST_AUTO_NUM_WORKERS
+                  value: "1"
                 - name: OPENSPEC_TELEMETRY
                   value: "0"
                 - name: OPENSPEC_NO_UPDATE_CHECK
