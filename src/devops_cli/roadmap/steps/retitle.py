@@ -181,7 +181,8 @@ def reset_forms_reads() -> None:
 
 def _forms_from_store(store: RoadmapStore, repo: str) -> tuple[tuple[str, ...], ...]:
     """The required labels of each issue form of `repo`, read from GitHub at most once an hour. A
-    failed read raises and leaves nothing held."""
+    read that raises leaves nothing held. A folder or a file that GitHub does not have is a result
+    and is held."""
     with _forms_reads_lock:
         held = _forms_reads.get(repo)
     if held is not None:

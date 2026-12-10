@@ -99,7 +99,7 @@ The implement job SHALL leave out a Planned item whose title summary is longer t
 - **THEN** the inbox output includes the item
 
 ### Requirement: Skip mark
-When the repair pass leaves an item with a long title or an unlisted title type, it SHALL write the mark `retitle.skipped` in the job record of the item, once, with one write. The value SHALL be a hash of the title, the body and the `stage.pr` mark that the decision read. The pass SHALL write no mark for an item that it retitles.
+When the repair pass leaves an item with a long title or an unlisted title type, it SHALL write the mark `retitle.skipped` in the job record of the item, once, with one write. The value SHALL be a hash of the title, the text of a person in the body and the `stage.pr` mark that the decision read. The pass SHALL write no mark for an item that it retitles.
 
 #### Scenario: The model gives no usable summary
 - **WHEN** both replies of the model break the issue title rules and the pass runs with `--confirm`
@@ -121,14 +121,14 @@ The mark SHALL cover an item whose title a person changed, a Planned item withou
 - **THEN** the job record of the item holds `retitle.skipped`
 
 ### Requirement: A skipped item is not selected again
-The selection of the repair pass SHALL leave out an open item whose `retitle.skipped` equals the hash of its current title, body and `stage.pr` mark. It SHALL select the item again when its title, its body or its `stage.pr` mark changes. A comment on the item SHALL NOT select it again. A skipped item SHALL NOT hold a place of `--limit`.
+The selection of the repair pass SHALL leave out an open item whose `retitle.skipped` equals the hash of its current title, the text of a person in its body and its `stage.pr` mark. It SHALL select the item again when its title, that text or its `stage.pr` mark changes. A comment on the item SHALL NOT select it again. A skipped item SHALL NOT hold a place of `--limit`.
 
 #### Scenario: Next round after a skip
 - **WHEN** the pass skipped an item and runs again with no change to the item
 - **THEN** the selection does not hold the item, and a later item with a long title takes the place of the limit
 
 #### Scenario: The item changes
-- **WHEN** the title, the body or the `stage.pr` mark of a skipped item changes
+- **WHEN** the title, the text of a person in the body or the `stage.pr` mark of a skipped item changes
 - **THEN** the selection holds the item again
 
 ### Requirement: A skipped item costs one write once
@@ -175,7 +175,7 @@ The retitle job SHALL leave an item whose title type is not listed and has no co
 - **THEN** the title stays, and the item holds one job comment that names `security` and `fix(security): verify node host keys`
 
 ### Requirement: Retitle logs each skip once
-For each item it leaves, the retitle job SHALL write one log line that names the item and a reason key: `invalid-title-type` for an unlisted type, else `long-title`. The skip mark SHALL keep a later round from a second line while the title, the body and the plan mark stay the same.
+For each item it leaves, the retitle job SHALL write one log line that names the item and a reason key: `invalid-title-type` for an unlisted type, else `long-title`. The skip mark SHALL keep a later round from a second line while the title, the text of a person in the body and the plan mark stay the same.
 
 #### Scenario: Two rounds over a type with no correction
 - **WHEN** the job runs twice with `--confirm` on an item titled `wip(cli): finish the half-done work`
