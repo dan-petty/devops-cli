@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.324.0](https://github.com/dan-petty/devops-cli/compare/v0.323.8...v0.324.0) (2026-12-10)
+
+
+### Features
+
+* **k8s:** add public Cloudflare ingress ADR and webhook middlewares ([#9296](https://github.com/dan-petty/devops-cli/issues/9296)) ([713e4df](https://github.com/dan-petty/devops-cli/commit/713e4df875eba356bc64f812b04a9f5afc56cc67)), closes [#9294](https://github.com/dan-petty/devops-cli/issues/9294)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.11.8 ([#9299](https://github.com/dan-petty/devops-cli/issues/9299)) ([96c0624](https://github.com/dan-petty/devops-cli/commit/96c06248038810011de727756ee53af166f764d6))
+
 ## [0.323.8](https://github.com/dan-petty/devops-cli/compare/v0.323.7...v0.323.8) (2026-12-10)
 
 
