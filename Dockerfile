@@ -5,7 +5,7 @@ FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b10886893
 # The Node runtime that installs OpenSpec and runs it in the Service and MCP server images. Its major
 # version is the one of `.node-version`. These images are on trixie, and the Node package of sid
 # needs a newer glibc.
-FROM node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS node
+FROM node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS node
 
 # The devtools image (https://github.com/dan-petty/devtools): Debian sid with the development tools.
 # Its README names the source of each tool. The runner image builds FROM it, and the Service and MCP
