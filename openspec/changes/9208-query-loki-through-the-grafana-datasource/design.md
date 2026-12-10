@@ -126,9 +126,23 @@ models no `uid` today, and the client returns raw dictionaries as `dashboard()` 
 `LokiRouteNotConfiguredError(KubernetesLoggingError)` joins `src/devops_cli/exceptions/k8s.py` with
 `error_code = "K8S_LOKI_ROUTE_NOT_CONFIGURED"`. `resolve_loki_url` raises it, `execute_logql_query` catches
 that class only (`:559-563` today catches the parent), and `plan_loki_query_target` returns `None` for it.
-A `ConfigurationError` of the uid lookup or of the Grafana URL, and a `ServiceRequestError` of the
-datasource request, therefore reach the user with their cause, and the CLI wrapper of `new_typer` reports
-each `DevOpsCLIError` with its own exit status.
+A `ConfigurationError` of the uid lookup or of the Grafana URL, and a `KubernetesLoggingError` that wraps the
+`ServiceRequestError` of the datasource request (next decision), therefore reach the user with their cause,
+and the CLI wrapper of `new_typer` reports each `DevOpsCLIError` with its own exit status.
+
+### The datasource failure is wrapped, not caught in the pane
+
+A Grafana outage or an HTTP error on `/api/datasources` raises `ServiceRequestError` (`grafana/client.py:6`).
+That class is not a `KubernetesLoggingError`, a `ValueError`, an `OSError` or a `RuntimeError`, so the two
+`except` clauses of the live log pane (`ui/widgets.py:217`, `:229`) would not catch it, and the pane
+generator would crash instead of yielding an `[ERROR] Loki query failed` line. Two fixes exist: add
+`ServiceRequestError` to both clauses, or wrap it in `_grafana_loki_endpoint`. The plan takes the wrap:
+it is one `except ServiceRequestError as exc: raise KubernetesLoggingError(...) from exc` around the one
+lookup, in a file that the plan already changes, and it covers every caller of `execute_logql_query` at once.
+The pane clauses cost two edits in `ui/widgets.py` and cover that one caller only. The message of the wrap
+holds the text of the cause, so the HTTP status, the attempts and the hint stay visible. The wrap is a plain
+`KubernetesLoggingError`, not a `LokiRouteNotConfiguredError`, so `execute_logql_query` does not fall back to
+`kubectl` for it. `ui/widgets.py` is read only in this change; a test of `LokiLogSource` guards the pane.
 
 ### The dry-run plan resolves no uid
 
@@ -150,7 +164,7 @@ so `cluster_plans.py` no longer imports `resolve_loki_url` or `KubernetesLogging
 (`commands/grafana.py:105`) gives `GrafanaClient`, and the requirement "The Grafana, Prometheus and Argo CD
 clients dial at the configured level" (`openspec/specs/configured-service-urls/spec.md`) states it for
 `grafana.url`. `EgressLevel.PRIVATE` admits every address that is not a cloud metadata address
-(`http/egress.py:62`, `:148`), so it would stop `ai.allow_private_network` from gating the Grafana route.
+(`http/egress.py:63`, `:148`), so it would stop `ai.allow_private_network` from gating the Grafana route.
 
 ### Exactly one Loki datasource
 
@@ -206,7 +220,7 @@ that is the escape that needs no edit of the Grafana: the operator sets `loki.ur
 - The proxy path `/api/datasources/proxy/uid/:uid` needs a Grafana 9 or later. An older server answers 404,
   and the error names the path, so the cause is visible.
 - The uid lookup runs one request for each query, so the live log pane of the TUI repeats it on each
-  refresh (`ui/widgets.py:202`, `:220`). `GrafanaClient` opens and closes one client per lookup
+  refresh (`ui/widgets.py:202`, `:220`), and a failed lookup shows as an `[ERROR]` line there because of the wrap. `GrafanaClient` opens and closes one client per lookup
   (`:55-67`), so the cost is one more connection per query.
 - A Grafana that holds two Loki datasources stops the command. The error names `loki.url`, and the owner
   chooses the route.

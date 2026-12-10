@@ -75,6 +75,8 @@ the change adds the capability `grafana-datasource-proxy`.
   `tests/commands/k8s/test_k8s_logs_metrics.py` and `tests/commands/test_grafana.py` prove that the metric
   refusal and the Grafana command keep their behavior.
 - The generated page `docs/commands/k8s.md` changes with the help text of `--loki-url`.
+- The guideline `docs/guidelines/kubernetes.md` (line 153) changes, because it names `loki.url` as the only precondition of `devops k8s logs --metrics`.
+- The live log pane `ui/widgets.py` needs no edit: the Grafana branch wraps the datasource error in `KubernetesLoggingError`, which the pane already catches. A new test guards it.
 - No new dependency and no new setting: the change uses the configured `grafana.url`, the existing
   `GrafanaClient` and the existing Loki HTTP client.
 - A `devops k8s logs` query on the Grafana route sends one more request, `GET /api/datasources`, before
