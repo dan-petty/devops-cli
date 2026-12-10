@@ -15,7 +15,9 @@ a 401 is: GitHub sends those headers with each answer it counts against an ident
 its refusal of the identity, such as of a suspended App installation's token, counts against none
 (#2474). Nothing else of an answer's message decides its class. Every error carries the request's
 path, at most `CONST_MAX_ERROR_DETAIL_LENGTH` characters, and an HTTP failure its status as an
-int, so a caller can treat a 422 as it needs to.
+int, so a caller can treat a 422 as it needs to. The text of a refused request also holds
+GitHub's reason, at most as long: gidgethub's message, and each `errors[].message` of a 422 that
+gidgethub leaves out of its message (#9274).
 
 A failed gh command has no exception to read, only its exit status and what it wrote to stderr,
 so `classify_gh_failure` reads those against the gh-output table in `config/constants.py`, the
@@ -29,14 +31,21 @@ few modules outside this one still match gh's text of their own; the table's com
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from http import HTTPStatus
 from typing import Any, Final
 from urllib.request import parse_http_list
 
 import httpx2
-from gidgethub import GitHubBroken, HTTPException, RateLimitExceeded, RedirectionException
+from gidgethub import (
+    GitHubBroken,
+    HTTPException,
+    InvalidField,
+    RateLimitExceeded,
+    RedirectionException,
+    ValidationError,
+)
 
 from devops_cli.config.constants import (
     CONST_GH_AUTH_REQUIRED_EXIT_CODE,
@@ -187,8 +196,24 @@ def _unauthenticated_error(error: HTTPException, request: FailedRequest) -> GitH
     )
 
 
+def _reason(error: HTTPException) -> str:
+    """GitHub's reason for a refused request, at most `CONST_MAX_ERROR_DETAIL_LENGTH` characters:
+    gidgethub's message, then the message of each error of a 422 that the message leaves out.
+    gidgethub names only the fields of a 422 that has an error with the code `missing`,
+    `missing_field`, `invalid` or `already_exists`, and keeps the messages in `errors` (#9274)."""
+    reason = str(error)
+    errors = error.errors if isinstance(error, (InvalidField, ValidationError)) else None
+    if isinstance(errors, list):
+        messages = (entry.get("message") for entry in errors if isinstance(entry, Mapping))
+        quoted = dict.fromkeys(repr(text) for text in messages if isinstance(text, str) and text)
+        left_out = [text for text in quoted if text not in reason]
+        if left_out:
+            reason = f"{reason}: {', '.join(left_out)}"
+    return reason[:CONST_MAX_ERROR_DETAIL_LENGTH]
+
+
 def _refused_identity_error(error: HTTPException, request: FailedRequest) -> GitHubOperationError:
-    reason = str(error)[:CONST_MAX_ERROR_DETAIL_LENGTH]
+    reason = _reason(error)
     return GitHubUnauthenticatedError(
         f"GitHub refused the identity for {request} (HTTP 403, with no rate-limit header): "
         f"{reason}",
@@ -211,7 +236,7 @@ def _unread_error(error: HTTPException, request: FailedRequest) -> GitHubOperati
 
 
 def _refused_error(error: HTTPException, request: FailedRequest) -> GitHubOperationError:
-    reason = str(error)[:CONST_MAX_ERROR_DETAIL_LENGTH]
+    reason = _reason(error)
     return GitHubOperationError(
         f"GitHub refused {request} (HTTP {int(error.status_code)}): {reason}",
         operation=_OPERATION,

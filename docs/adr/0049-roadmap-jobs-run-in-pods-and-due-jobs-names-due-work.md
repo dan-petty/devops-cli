@@ -90,3 +90,4 @@ Chosen option: "Pods on Argo Workflows, with one pure `due_jobs` function", beca
 
 2026-12-03: Supersedes ADR 0021 together with ADR 0047 and ADR 0048, and amends ADR 0009 (#5502).
 2026-12-06: Amended by ADR 0057, section Steps and verdicts.
+2026-12-10: Fact out of date: a Staged plan that names a workflow file waits for G1 whatever its effort pass (#9265).

@@ -575,6 +575,11 @@ class TfErrorMessages:
         "{app_id_key}, {installation_id_key}, and {private_key_key}; devops-cli never falls "
         "back to writer App credentials."
     )
+    drift_stacks_none: str = (
+        "No entry of {key} has a repo and a path under {prefix}. Thus the GitHub settings drift "
+        "run has no stack to plan. Add an entry, for example {{path: {prefix}<owner>, repo: "
+        "<owner>/<repo>}}, or suspend the CronWorkflow github-settings-drift."
+    )
     reader_token_failed: str = (
         "Cannot mint installation token for tf.github_reader ({reason}). Check "
         "tf.github_reader.app_id, tf.github_reader.installation_id, and "
@@ -609,6 +614,8 @@ class TfErrorMessages:
         "is {backup}."
     )
     converge_step_failed: str = "The step {step} stopped with exit code {code}: {detail}"
+    child_failed: str = "{command} stopped with exit code {code}: {detail}"
+    child_no_output: str = "it wrote no output"
     converge_counts_refused: str = (
         "The plan holds {add} to add, {change} to change and {destroy} to destroy. The command "
         "allows 0 to destroy, 0 replaces, and create/update changes only on resource types: "

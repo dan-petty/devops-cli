@@ -30,6 +30,7 @@ from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior
 from pydantic_ai.settings import ModelSettings
 
 from devops_cli.ai.client.models import AICredentialsError
+from devops_cli.ai.client.structured import StructuredReply, structured_output_type
 from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.commands import BIN_UV
 from devops_cli.config.constants import (
@@ -78,14 +79,14 @@ class ConflictSide(_StrictModel):
     theirs: str | None = None
 
 
-class ResolvedConflictFile(_StrictModel):
+class ResolvedConflictFile(_StrictModel, StructuredReply):
     """One resolved file returned by the model conflict resolver (`content=None` deletes it)."""
 
     path: str
     content: str | None = None
 
 
-class ConflictResolution(_StrictModel):
+class ConflictResolution(_StrictModel, StructuredReply):
     """Structured answer from the shared model conflict resolver (#6640)."""
 
     resolved: bool = False
@@ -174,7 +175,7 @@ def resolve_stop_with_model(
     )
     agent: Agent[None, ConflictResolution] = Agent(
         model,
-        output_type=ConflictResolution,
+        output_type=structured_output_type(ConflictResolution),
         instructions=instructions,
         model_settings=settings,
     )

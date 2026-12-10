@@ -274,10 +274,18 @@ def _plain_tokens(text: str) -> Iterator[tuple[str, bool]]:
         yield match.group(0), marked
 
 
+def url_scheme(token: str) -> str | None:
+    """Return the URL scheme of `token`, or None when `urlsplit` rejects `token` (#9311)."""
+    try:
+        return urlsplit(token).scheme
+    except ValueError:
+        return None
+
+
 def _check_path_token(tree: TrackedTree, raw_token: str, *, is_marked: bool) -> str | None:
     """Return missing path from `raw_token`, skipping URLs and marked target/example tokens."""
     token = _strip_token_punctuation(raw_token)
-    if not token or urlsplit(token).scheme in {"http", "https"}:
+    if not token or url_scheme(token) in {"http", "https", None}:
         return None
     return _missing_path_for_span(tree, token, is_marked)
 
@@ -670,4 +678,5 @@ __all__ = [
     "inline_code_spans",
     "missing_path_for_span",
     "tracked_tree_from_files",
+    "url_scheme",
 ]

@@ -559,10 +559,8 @@ def _detect_vcs_metadata() -> dict[str, str]:
         branch, sha = _read_git_head_ref(git_dir)
         if branch:
             meta["vcs.ref.name"] = branch
-            meta["vcs.branch"] = branch
         if sha:
             meta["vcs.revision_id"] = sha
-            meta["vcs.commit"] = sha
     return meta
 
 
@@ -636,7 +634,13 @@ def _detect_caller_code_attributes(depth_offset: int = 1) -> dict[str, Any]:
 def _enrich_span_attributes(
     attrs: dict[str, Any], *, name: str | None = None, depth_offset: int = 2
 ) -> None:
-    """Enrich span attributes with caller location, thread, process, vcs, and k8s context."""
+    """Enrich span attributes with the caller location, the thread and the namespace of the pod.
+
+    A value that is the same for each span of the process, such as `process.pid`, the `vcs.*`
+    keys and `k8s.cluster.name`, is on the Resource only (#9266). The namespace stays on the
+    span: the log records share the Resource, and a new Resource key can change the labels of
+    their log streams.
+    """
     caller_attrs = _detect_caller_code_attributes(depth_offset=depth_offset)
     for k, v in caller_attrs.items():
         attrs.setdefault(k, v)
@@ -645,42 +649,35 @@ def _enrich_span_attributes(
     attrs.setdefault("thread.name", cur_thread.name)
     if cur_thread.ident:
         attrs.setdefault("thread.id", cur_thread.ident)
-    attrs.setdefault("process.pid", os.getpid())
 
-    vcs = _detect_vcs_metadata()
-    if "vcs.ref.name" in vcs:
-        attrs.setdefault("vcs.ref.name", vcs["vcs.ref.name"])
-        attrs.setdefault("vcs.branch", vcs["vcs.ref.name"])
-    if "vcs.revision_id" in vcs:
-        attrs.setdefault("vcs.revision_id", vcs["vcs.revision_id"])
-        attrs.setdefault("vcs.commit", vcs["vcs.revision_id"])
-
-    k8s_ctx, k8s_ns = _detect_k8s_context()
-    if k8s_ctx:
-        attrs.setdefault("k8s.context", k8s_ctx)
-        attrs.setdefault("k8s.cluster.name", k8s_ctx)
+    _, k8s_ns = _detect_k8s_context()
     if k8s_ns:
-        attrs.setdefault("k8s.namespace", k8s_ns)
         attrs.setdefault("k8s.namespace.name", k8s_ns)
 
 
-# `cli.command` has no alias. The semantic conventions give `process.command_line` to the full
-# command line, and a command span holds only the name of the command (#2059).
+# Each legacy name and its OpenTelemetry semantic convention name. A span holds the value under
+# the second name only (#9266). `cli.command` has no alias. The semantic conventions give
+# `process.command_line` to the full command line, and a command span holds only the name of the
+# command (#2059).
 _ATTRIBUTE_NORMALIZATION: dict[str, str] = {
     "cli.function": "code.function",
     "cli.error": "error.message",
     "file_path": "code.filepath",
     "file.path": "code.filepath",
     "subprocess.bin": "process.executable.name",
+    "subprocess.args_count": "process.args_count",
     "subprocess.cwd": "process.working_directory",
     "subprocess.exit_code": "process.exit.code",
     "http.method": "http.request.method",
     "http.status_code": "http.response.status_code",
     "http.url": "url.full",
     "http.route": "url.path",
-    "git.branch": "vcs.branch",
-    "git.commit": "vcs.commit",
+    "git.branch": "vcs.ref.name",
+    "git.commit": "vcs.revision_id",
+    "vcs.branch": "vcs.ref.name",
+    "vcs.commit": "vcs.revision_id",
     "git.operation": "vcs.operation",
+    "k8s.context": "k8s.cluster.name",
     "k8s.namespace": "k8s.namespace.name",
     "k8s.pod": "k8s.pod.name",
     "k8s.deployment": "k8s.deployment.name",
@@ -688,35 +685,12 @@ _ATTRIBUTE_NORMALIZATION: dict[str, str] = {
 }
 
 
-_ALIAS_FALLBACKS: tuple[tuple[str, str], ...] = (
-    ("vcs.branch", "vcs.ref.name"),
-    ("vcs.commit", "vcs.revision_id"),
-    ("k8s.namespace", "k8s.namespace.name"),
-    ("k8s.context", "k8s.cluster.name"),
-)
-
-
-def _sync_attribute_aliases(attrs: dict[str, Any]) -> None:
-    """Populate canonical alias targets if source key is present and target is missing."""
-    for src, dst in _ALIAS_FALLBACKS:
-        if src in attrs and dst not in attrs:
-            attrs[dst] = attrs[src]
-
-
 def _normalize_and_deduplicate_attributes(attrs: dict[str, Any]) -> None:
-    """Normalize legacy attribute names to OTel semantic conventions and eliminate duplicate tags."""
+    """Move each legacy attribute name to its semantic convention name. A value that the caller
+    gave under the semantic convention name stays, and the legacy name goes (#9266)."""
     for legacy_k, otel_k in _ATTRIBUTE_NORMALIZATION.items():
         if legacy_k in attrs:
-            attrs.setdefault(otel_k, attrs[legacy_k])
-            if legacy_k in ("cli.function", "cli.error"):
-                attrs.pop(legacy_k, None)
-
-    if "code.function" in attrs:
-        attrs.pop("cli.function", None)
-    if "error.message" in attrs:
-        attrs.pop("cli.error", None)
-
-    _sync_attribute_aliases(attrs)
+            attrs.setdefault(otel_k, attrs.pop(legacy_k))
 
 
 def _active_span_ids() -> tuple[str | None, str | None]:
@@ -1329,26 +1303,44 @@ class OTelTelemetryClient:
             attrs["cli.interrupted"] = True
             return "Command cancelled by user (SIGINT / KeyboardInterrupt)"
 
-        attrs["error.type"] = exc.__class__.__name__
+        from devops_cli.core.cli import error_type, wrapped_error
+
+        # An exit, `typer.Exit` or `SystemExit`, holds only its exit code. The span describes the
+        # error that the exit wraps. An exit that wraps no error keeps an `error.type` that the
+        # caller set, such as the class that the group of a command reads from its run (#9281).
+        cause = wrapped_error(exc)
+        if cause is None:
+            attrs.setdefault("error.type", error_type(exc))
+        else:
+            attrs["error.type"] = error_type(exc)
         if exit_code is not None:
             attrs["cli.exit_code"] = exit_code
             attrs["process.exit.code"] = exit_code
         if isinstance(exc, typer.TyperException):
             return f"{exc.__class__.__name__}(exit_code={exit_code})"
-        clean_msg = mask_secrets(str(exc))
-        attrs["error.message"] = clean_msg
-        if exit_code is not None and (str(exc) == str(exit_code) or not str(exc)):
+        clean_msg = mask_secrets(str(cause)) if cause is not None else ""
+        if clean_msg:
+            attrs["error.message"] = clean_msg
+            return clean_msg
+        if exit_code is not None:
             return f"{exc.__class__.__name__}(exit_code={exit_code})"
-        return clean_msg or exc.__class__.__name__
+        return exc.__class__.__name__
 
     def _resolve_parent_context(
         self,
         parent_context: dict[str, str] | None,
         parent_trace_id: str | None,
         parent_span_id: str | None,
+        *,
+        new_trace: bool = False,
     ) -> Any:
-        """Resolve an OTel parent `Context`, or `None` to inherit the active context."""
+        """Resolve an OTel parent `Context`, or `None` to inherit the active context. For a new
+        trace it is the empty `Context`, which holds no span, so the SDK starts a new trace id."""
         from opentelemetry import trace
+        from opentelemetry.context import Context
+
+        if new_trace:
+            return Context()
 
         if parent_context:
             supplied = extract_headers_context(parent_context)
@@ -1401,8 +1393,15 @@ class OTelTelemetryClient:
         parent_context: dict[str, str] | None = None,
         parent_trace_id: str | None = None,
         parent_span_id: str | None = None,
+        new_trace: bool = False,
     ) -> Generator[SpanHandle]:
-        """Context manager to measure and emit a trace span via the OTel SDK provider."""
+        """Context manager to measure and emit a trace span via the OTel SDK provider.
+
+        With `new_trace`, the span is the root of a new trace, and it holds one link to the span
+        that is active, if one is. A unit of batch work, such as a row of a Service round, keeps
+        its own trace small this way: Tempo refuses the spans of a trace past its size limit,
+        and the root span ends last (#9266).
+        """
         if not self.enabled:
             yield SpanHandle("", {})
             return
@@ -1410,10 +1409,16 @@ class OTelTelemetryClient:
         from opentelemetry.trace import Status, StatusCode
 
         provider = self.ensure_tracer_provider()
-        parent_ctx = self._resolve_parent_context(parent_context, parent_trace_id, parent_span_id)
+        if new_trace:
+            active_trace, active_span = _active_span_ids()
+            if active_trace and active_span:
+                links = [*(links or []), {"traceId": active_trace, "spanId": active_span}]
+        parent_ctx = self._resolve_parent_context(
+            parent_context, parent_trace_id, parent_span_id, new_trace=new_trace
+        )
         attrs = dict(attributes or {})
-        _enrich_span_attributes(attrs, name=name, depth_offset=2)
         _normalize_and_deduplicate_attributes(attrs)
+        _enrich_span_attributes(attrs, name=name, depth_offset=2)
 
         sdk_tracer = provider.get_tracer(CONST_OTEL_SCOPE_NAME)
         with sdk_tracer.start_as_current_span(
@@ -1427,7 +1432,9 @@ class OTelTelemetryClient:
             span_ctx = sdk_span.get_span_context()
             span_id = format(span_ctx.span_id, "016x") if span_ctx.is_valid else ""
             handle = SpanHandle(span_id, attrs, sdk_span=sdk_span)
-            handles_token = _SPAN_HANDLES.set((*_SPAN_HANDLES.get(), handle))
+            handles_token = _SPAN_HANDLES.set(
+                (handle,) if new_trace else (*_SPAN_HANDLES.get(), handle)
+            )
             try:
                 yield handle
             except BaseException as exc:
@@ -1729,8 +1736,10 @@ def trace_span(
     parent_context: dict[str, str] | None = None,
     parent_trace_id: str | None = None,
     parent_span_id: str | None = None,
+    new_trace: bool = False,
 ) -> Generator[SpanHandle]:
-    """Convenience context manager for tracing a block of execution with span kind and optional links."""
+    """Convenience context manager for tracing a block of execution with span kind and optional
+    links. `new_trace` starts a new trace that links to the active span (`OTelTelemetryClient.span`)."""
     tracer = get_tracer()
     with tracer.span(
         name,
@@ -1740,6 +1749,7 @@ def trace_span(
         parent_context=parent_context,
         parent_trace_id=parent_trace_id,
         parent_span_id=parent_span_id,
+        new_trace=new_trace,
     ) as handle:
         yield handle
 

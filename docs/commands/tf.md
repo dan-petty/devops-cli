@@ -310,7 +310,7 @@ Detect live infrastructure drift from OpenTofu state and refresh plan.
 
 Exit codes:
     0: No drift detected and all checks passed.
-    1: Plan error, failed check, or unknown check result.
+    1: State read error, plan error, failed check, or unknown check result.
     2: Drift detected.
 
 ```bash
@@ -322,6 +322,23 @@ devops tf drift [OPTIONS] <directory>
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `<directory>` | `path` | No | Target directory containing OpenTofu configuration. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--json` | `boolean` | - | Output findings or metrics as JSON. |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+
+---
+
+## `devops tf drift-stacks`
+
+**Print the tf.stacks entries that the GitHub settings drift run plans: each entry with a repo and a tf/github/ path. Exit 1 when no entry qualifies.**
+
+```bash
+devops tf drift-stacks [OPTIONS]
+```
 
 **Options:**
 

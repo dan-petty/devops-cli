@@ -373,6 +373,10 @@ class AIMessages:
     agent_audit_filed: str = "Filed #{number}: {title}"
     agent_audit_candidate_unfiled: str = "Candidate not filed: {title}"
     agent_audit_dry_run_with_confirm: str = "Cannot combine --dry-run with --confirm."
+    reply_model_not_structured: str = (
+        "{model} is not a StructuredReply. Derive the reply model from StructuredReply, so its "
+        "schema lists each key as required."
+    )
 
 
 @dataclass(frozen=True)
@@ -1744,6 +1748,7 @@ class TfMessages:
     table_title_graph: str = "IaC Resource Dependency Graph: {directory}"
     table_title_blast_radius: str = "Blast Radius: {address}"
     table_title_drift: str = "Configuration Drift: {directory}"
+    table_title_drift_stacks: str = "GitHub Settings Drift Stacks"
     graph_summary: str = "{resources} resource(s), {edges} dependency edge(s)."
     graph_no_resources: str = "No resources declared in '{directory}'."
     graph_unknown_address: str = "Resource address '{address}' is not declared in '{directory}'."
@@ -3583,6 +3588,9 @@ class RoadmapMessages:
     implement_left_check_running: str = "The check {name} of its plan pull request still runs."
     implement_left_check_cancelled: str = "The check {name} of its plan pull request was cancelled."
     implement_left_plan: str = "Its plan fails `openspec validate`: {problem}"
+    implement_left_plan_workflow: str = (
+        "Its plan names the workflow file `{path}`, so the plan must merge first."
+    )
     implement_left_plan_git: str = "Its plan cannot be read from git: {reason}"
     implement_job_title: str = "# Implement plan for {repo}"
     implement_job_nothing: str = "No item to implement."
@@ -3754,7 +3762,11 @@ class RoadmapMessages:
             "wait": "`wait`: wait for a person",
         }
     )
-    implement_failure_trace: str = "Failure class {failure_class}. Action left: {left}."
+    implement_failure_trace: str = (
+        "Failure class {failure_class}. Action left: {left}. Step: {step}. Check: {check}. "
+        "Error: {error}. Reason: {reason}"
+    )
+    implement_failure_trace_none: str = "none"
     implement_comment_last_none: str = "none."
     implement_job_report: str = (
         "{marker}\nThe runner Job {name} ended: {state}.{digest}\n\n"
@@ -4444,6 +4456,7 @@ class RoadmapMessages:
         "`gh api rate_limit`; that read costs no quota.",
     )
     plan_modes_exclusive: str = "Pass one of {modes}, not more."
+    docs_audit_phase_needs_work: str = "A phase of docs-audit runs only with --work <folder>."
     # `devops roadmap inbox` (#2915).
     inbox_title: str = (
         "Waiting for an agent or a person in {repo}. The age is the time since the last update."

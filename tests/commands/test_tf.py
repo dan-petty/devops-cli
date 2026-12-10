@@ -135,6 +135,57 @@ def test_tf_init_command(
     assert any(c.argv == ("tofu", "init", "-upgrade", "-reconfigure") for c in process_fake.calls)
 
 
+TOFU_ERROR = "Error: unable to load in-cluster configuration"
+
+
+@pytest.mark.parametrize("verb", ["init", "plan"])
+def test_a_failed_tofu_child_shows_its_error_lines_and_exit_code(
+    verb: str, temp_tf_dir: Path, fake_tf_binaries: None, process_fake: ProcessFake
+) -> None:
+    """A fake tofu that writes an error line to stderr and exits 1 stops the command with that
+    line and exit code 1, not with an unexpected error (#9323)."""
+    process_fake.answer(
+        "tofu",
+        ProcessAnswer(
+            returncode=1, stdout="Initializing the backend...\n", stderr=f"{TOFU_ERROR}\n"
+        ),
+    )
+
+    result = runner.invoke(app, [verb, str(temp_tf_dir)])
+
+    assert result.exit_code == 1, result.output
+    assert TOFU_ERROR in result.output
+    assert "UNEXPECTED_ERROR" not in result.output
+
+
+def test_a_plan_with_changes_and_a_detailed_exit_code_shows_the_plan_and_exits_two(
+    temp_tf_dir: Path, fake_tf_binaries: None, process_fake: ProcessFake
+) -> None:
+    """`tofu plan -detailed-exitcode` exits 2 when the plan holds changes and writes the plan to
+    stdout; the command keeps both (#9323)."""
+    plan = "Plan: 0 to add, 1 to change, 0 to destroy."
+    process_fake.answer("tofu", ProcessAnswer(returncode=2, stdout=f"{plan}\n"))
+
+    result = runner.invoke(app, ["plan", str(temp_tf_dir), "-detailed-exitcode"])
+
+    assert result.exit_code == 2, result.output
+    assert plan in result.output
+
+
+def test_a_tofu_binary_that_goes_away_before_the_child_starts_is_a_missing_dependency(
+    temp_tf_dir: Path, fake_tf_binaries: None, process_fake: ProcessFake
+) -> None:
+    """A `tofu` that PATH no longer holds when the child starts stops the command with the
+    missing dependency error, not with an unexpected error."""
+    process_fake.answer("tofu", ProcessAnswer(side_effect=FileNotFoundError("tofu")))
+
+    result = runner.invoke(app, ["init", str(temp_tf_dir)])
+
+    assert result.exit_code == 1, result.output
+    assert "dependency 'tofu' is not installed" in result.output
+    assert "UNEXPECTED_ERROR" not in result.output
+
+
 def test_tf_init_dry_run(
     temp_tf_dir: Path, fake_tf_binaries: None, process_fake: ProcessFake
 ) -> None:
@@ -806,3 +857,49 @@ def test_tf_github_stack_person_apply_and_dry_run_work_at_plan_level(
     assert res_person_apply.exit_code == 0, res_person_apply.output
     assert len(process_fake.calls) == 1
     assert process_fake.calls[0].argv == ("tofu", "apply")
+
+
+@pytest.mark.parametrize(
+    "stacks",
+    [
+        [],
+        [{"path": "tf/examples/aws", "repo": "example/stacks"}, {"path": "tf/github/dan-petty"}],
+    ],
+    ids=["empty", "no-repo-or-no-github-path"],
+)
+def test_drift_stacks_exits_1_naming_tf_stacks_when_no_github_stack_resolves(
+    stacks: list[dict[str, str]], config: Any
+) -> None:
+    """A run with no `tf/github/` stack fails, so the drift Workflow ends Failed (#9284)."""
+    config(tf={"stacks": stacks})
+
+    res = runner.invoke(app, ["drift-stacks", "--json"])
+
+    assert (res.exit_code, "tf.stacks" in res.output, res.stdout.strip()) == (1, True, "")
+
+
+def test_drift_stacks_prints_each_github_stack_with_a_repo(config: Any) -> None:
+    """Each entry with a `repo` and a `tf/github/` path is one item of the step result, in the
+    normal form of its path, as the `tf.stacks` loader accepts `./` and a trailing `/` (#9284)."""
+    config(
+        tf={
+            "stacks": [
+                {"path": "tf/github/dan-petty", "repo": "dan-petty/homelab"},
+                {"path": "./tf/github/example/", "repo": "example/settings"},
+                {"path": "tf/examples/aws", "repo": "example/stacks"},
+            ]
+        }
+    )
+
+    as_json = runner.invoke(app, ["drift-stacks", "--json"])
+    as_table = runner.invoke(app, ["drift-stacks"])
+
+    assert (as_json.exit_code, json.loads(as_json.stdout)) == (
+        0,
+        [
+            {"repo": "dan-petty/homelab", "path": "tf/github/dan-petty"},
+            {"repo": "example/settings", "path": "tf/github/example"},
+        ],
+    )
+    assert (as_table.exit_code, "dan-petty/homelab" in as_table.stdout) == (0, True)
+    assert "tf/examples/aws" not in as_table.stdout

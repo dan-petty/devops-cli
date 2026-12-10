@@ -137,7 +137,7 @@ from devops_cli.roadmap.implement.implement_deadline import manage_deadlines
 from devops_cli.roadmap.implement.implement_parallel import change_files, conflicts
 from devops_cli.roadmap.implement.implement_size import RUNNER_SIZES
 from devops_cli.roadmap.job_launcher import RunnerUnit, is_service_poll_paused, launch, model_slots
-from devops_cli.roadmap.job_result import RoadmapJob, item_effort, log_job_result
+from devops_cli.roadmap.job_result import RoadmapJob, item_effort, log_job_result, stop_names
 from devops_cli.roadmap.plan_read import tasks_at, tree_files
 from devops_cli.roadmap.planned import PlannedChanges, read_planned_changes
 from devops_cli.roadmap.round_log import log_implement_attempt
@@ -499,6 +499,7 @@ def _report(
     }
     tool_counts, tool_names = _tool_stats(item)
     counts.update(tool_counts)
+    names = {**tool_names, **_stop_names(item, result)}
     # The draft of the Job, so the job grade scores the lines of one pull request by it (#6559).
     pull = _record(item, ImplementRecordKey.PR) or ""
     if pull.isdecimal():
@@ -510,7 +511,7 @@ def _report(
         result,
         failure=failure,
         counts=counts,
-        names=tool_names or None,
+        names=names or None,
         effort=item_effort(item),
         unit=name,
     )
@@ -568,6 +569,16 @@ def _tool_stats(item: Item) -> tuple[dict[str, int], dict[str, str]]:
         dst: val for src, dst in _TOOL_STR_FIELDS if isinstance(val := data.get(src), str) and val
     }
     return counts, names
+
+
+def _stop_names(item: Item, result: str) -> dict[str, str]:
+    """The `step` and `error` names of a `stopped` result line, as the runner recorded them, or
+    `none` for a stop that it did not record (#9275). Another result names neither."""
+    if result != ImplementResult.STOPPED.value:
+        return {}
+    return stop_names(
+        _record(item, ImplementRecordKey.STOP_STEP), _record(item, ImplementRecordKey.STOP_ERROR)
+    )
 
 
 def _repair_rounds(item: Item) -> int:

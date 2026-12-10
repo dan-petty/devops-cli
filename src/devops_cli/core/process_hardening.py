@@ -8,7 +8,9 @@ dumpable, unless the reader holds `CAP_SYS_PTRACE`: the same protection `ssh-age
 later gets the flag set again on its own `exec`, so the process's work is not changed.
 
 The standard library has no `prctl`, and `python-prctl` is unmaintained, so `ctypes` makes the
-call. It is Linux only: the pod of a runner Job is Linux.
+call. It is Linux only: the pod of a runner Job is Linux. `CDLL(None)` gives the symbols that the
+process loaded, the C library too, and starts no program, where `ctypes.util.find_library` starts
+`ldconfig -p` (#9270).
 
 The runner Job runs each phase in its own container (#3700, ADR 0061). The agent phase holds the
 model key and no GitHub credential, and mounts no state folder of the other phases. `prepare` and
@@ -18,7 +20,6 @@ model key and no GitHub credential, and mounts no state folder of the other phas
 from __future__ import annotations
 
 import ctypes
-import ctypes.util
 import os
 import sys
 
@@ -31,7 +32,7 @@ _PR_SET_DUMPABLE = 4
 
 def _prctl(option: int, argument: int) -> int:
     """Call libc's `prctl(option, argument, 0, 0, 0)` and return its result, -1 on an error."""
-    libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
+    libc = ctypes.CDLL(None, use_errno=True)
     result: int = libc.prctl(option, argument, 0, 0, 0)
     return result
 

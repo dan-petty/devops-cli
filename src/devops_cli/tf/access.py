@@ -24,11 +24,14 @@ from devops_cli.lang import ERRORS
 if TYPE_CHECKING:
     from devops_cli.config.settings import Settings
 
-TF_AGENT_ACCESS_KEY: Final[str] = "tf.stacks[].agent_access"
+TF_STACKS_KEY: Final[str] = "tf.stacks"
+TF_AGENT_ACCESS_KEY: Final[str] = f"{TF_STACKS_KEY}[].agent_access"
 TF_GITHUB_READER_APP_ID_KEY: Final[str] = "tf.github_reader.app_id"
 TF_GITHUB_READER_INSTALLATION_ID_KEY: Final[str] = "tf.github_reader.installation_id"
 TF_GITHUB_READER_PRIVATE_KEY_KEY: Final[str] = "tf.github_reader.private_key"
 _AGENT_WRITE_ACTIONS: Final[frozenset[str]] = frozenset({"apply", "destroy"})
+# `plan-stack` of WorkflowTemplate `github-settings-drift` joins the path to the root of its clone.
+_DRIFT_STACK_PREFIX: Final[str] = "tf/github/"
 
 
 class TFAccessLevel(StrEnum):
@@ -84,6 +87,32 @@ def stack_repo(target: Path, settings: Settings | None = None) -> str | None:
         if _stack_matches_target(target, entry.path):
             return entry.repo
     return None
+
+
+def drift_stacks(settings: Settings | None = None) -> list[dict[str, str]]:
+    """The `repo` and `path` of each `tf.stacks` entry that the nightly GitHub settings drift run
+    plans: an entry with a `repo` and a path from the root of that repository under `tf/github/`.
+    The path is in its normal form, as `TFConfig` compares it, so `./tf/github/x/` gives
+    `tf/github/x`.
+
+    Raises `ConfigurationError` that names `tf.stacks` when no entry qualifies, so the run fails
+    and its alert fires, as `run_drift_all` fails on an empty `infra.repos` (#9284).
+    """
+    from devops_cli.config.settings import load_settings
+
+    active = settings or load_settings()
+    entries = ((entry.repo, normalize_stack_path(entry.path)) for entry in active.tf.stacks)
+    stacks = [
+        {"repo": repo, "path": path}
+        for repo, path in entries
+        if repo and path.startswith(_DRIFT_STACK_PREFIX)
+    ]
+    if not stacks:
+        raise ConfigurationError(
+            ERRORS.tf.drift_stacks_none.format(key=TF_STACKS_KEY, prefix=_DRIFT_STACK_PREFIX),
+            key=TF_STACKS_KEY,
+        )
+    return stacks
 
 
 def require_agent_access(target: Path, *, action: str, settings: Settings | None = None) -> None:
@@ -228,9 +257,11 @@ __all__ = [
     "TF_GITHUB_READER_APP_ID_KEY",
     "TF_GITHUB_READER_INSTALLATION_ID_KEY",
     "TF_GITHUB_READER_PRIVATE_KEY_KEY",
+    "TF_STACKS_KEY",
     "TFAccessLevel",
     "check_github_core_budget",
     "drift_github_env",
+    "drift_stacks",
     "is_github_stack_path",
     "normalize_stack_path",
     "prepare_tf_stack_run",

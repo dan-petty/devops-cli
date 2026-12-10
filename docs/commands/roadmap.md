@@ -765,6 +765,8 @@ devops roadmap step docs-audit [OPTIONS]
 |---|---|---|---|
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--confirm` | `boolean` | - | Reconcile finding issues when roadmap.docs_audit.mode is on. Without it, the step prints its plan and writes nothing. |
+| `--phase` | `choice (prepare|agent|publish)` | - | The phase of a runner Job, with --work: prepare (the clone, with no code of the clone), agent (the checks on the clone, with no GitHub call) or publish (the finding issues). Without it, one process runs the three. |
+| `--work` | `path` | - | The run folder of a phase: work/ for the clone and out/ for the groups of the checks. |
 | `--dry-run` | `boolean` | - | Make no request, clone nothing, and write nothing. |
 
 ### `devops roadmap step fix-checks`

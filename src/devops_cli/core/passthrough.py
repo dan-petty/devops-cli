@@ -1350,24 +1350,35 @@ def owner_repo_option_callback(
         raise typer.BadParameter(str(exc), param_hint="'--repo' / '-R'") from exc
 
 
+def _refuse_other_api_host(arg: str, *, host_only: bool) -> None:
+    """Raise `typer.BadParameter` for a URL in `arg` whose scheme is not https or whose host is not
+    `api.github.com` (#8891). With `host_only`, `arg` is a URL only when it names a host, so that a
+    header value such as `Accept: application/json`, which `urlsplit` reads as the scheme
+    `accept`, passes (#9205)."""
+    split = urlsplit(arg.strip())
+    if not (split.netloc if host_only else split.scheme or split.netloc):
+        return
+    if split.scheme.lower() != "https" or (split.hostname or "").lower() != "api.github.com":
+        raise typer.BadParameter(
+            "Only api.github.com endpoints are allowed.",
+            param_hint="'endpoint'",
+        )
+
+
 def validate_gh_api_request(endpoint: str, extra_args: tuple[str, ...] | list[str]) -> None:
-    """Refuse `gh api --hostname` or URL endpoints targeting any host except `api.github.com` (#8891)."""
+    """Refuse `gh api --hostname` or URL endpoints targeting any host except `api.github.com` (#8891).
+
+    The endpoint gets the full URL check. An extra argument gets it only when it names a host
+    (`http://host`, `https://host` or `//host`), so a header value passes (#9205)."""
     for arg in (endpoint, *extra_args):
         if arg == "--hostname" or arg.startswith("--hostname="):
             raise typer.BadParameter(
                 "Custom GitHub hosts via --hostname are refused.",
                 param_hint="'--hostname'",
             )
-        split = urlsplit(arg.strip())
-        if split.scheme or split.netloc:
-            if (
-                split.scheme.lower() != "https"
-                or (split.hostname or "").lower() != "api.github.com"
-            ):
-                raise typer.BadParameter(
-                    "Only api.github.com endpoints are allowed.",
-                    param_hint="'endpoint'",
-                )
+    _refuse_other_api_host(endpoint, host_only=False)
+    for arg in extra_args:
+        _refuse_other_api_host(arg, host_only=True)
 
 
 def get_passthrough_entry(tool_path: str) -> PassthroughEntry:

@@ -92,8 +92,6 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_WATCH_LEDGER_FILENAME,
     CONST_SERVICE_CAUSE_UNKNOWN,
     CONST_SERVICE_FAILURES_FILENAME,
-    CONST_SERVICE_JOB_RESULT_ERROR,
-    CONST_SERVICE_JOB_RESULT_STOPPED,
     CONST_SERVICE_JOB_RESULT_SUCCESS,
     CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS,
     CONST_SERVICE_METRIC_JOB_SUSPENDED,
@@ -187,6 +185,7 @@ from devops_cli.roadmap.stores.listing_snapshot import (
 from devops_cli.roadmap.stores.store import Change, ChangeKind, GitHubState, Item, RoadmapStore
 from devops_cli.roadmap.trust import is_person_comment
 from devops_cli.roadmap.watch_row import watch_round
+from devops_cli.roadmap.work_span import failed_result, work_span
 from devops_cli.security.sanitizer import mask_secrets
 from devops_cli.server.service import (
     LaneJob,
@@ -195,7 +194,6 @@ from devops_cli.server.service import (
     keep_state_record,
     read_state_record,
 )
-from devops_cli.telemetry import trace_span
 from devops_cli.telemetry.instruments import (
     ROADMAP_ROW_INTERVAL_SECONDS,
     ROADMAP_ROW_QUEUE_ITEMS,
@@ -884,7 +882,8 @@ def _run_refine_adapter(
     run, but the items that failed before it still fail the run (#2753). The outcome holds the
     items that the selection ordered as the queue of the row (#5470). The round acts as the
     account of the run, whose own comment answers no owner question (#3077). With `item_number`,
-    the round reads the one item that a person's reply wakes (#4415)."""
+    the round reads the one item that a person's reply wakes (#4415). Each item runs in a trace of
+    its own, linked to the row span (#9266)."""
     source = _job_clone("refine", clone_path)
     writer = RefineWriter(store, repo)
     try:
@@ -895,6 +894,7 @@ def _run_refine_adapter(
             writer=writer,
             actor=_current_actor(store),
             item_number=item_number,
+            item_traces=True,
         )
         writer.write_waiting(plan)
     except ServiceStoppingError:
@@ -1456,8 +1456,8 @@ MODEL_ROWS: tuple[JobRow, ...] = (
         first_run_due=True,
     ),
 )
-"""The rows that call the model, which answers one call at a time: refine, alternatives and split
-(#2652). A stage Job plans in a pod of its own, so stage holds no place in `MODEL_ROWS` (#4559)."""
+"""The rows that call the model: refine, alternatives and split (#2652). A stage Job plans in a pod
+of its own, so stage holds no place in `MODEL_ROWS` (#4559)."""
 
 DEFAULT_DUE_TABLE: tuple[JobRow, ...] = (*NO_MODEL_ROWS, *INTAKE_ROWS, *MODEL_ROWS)
 """Every row, the rows that call no model first: what `devops roadmap run` runs in one round. In
@@ -1694,7 +1694,7 @@ def run_scoped_update(
                 clone_path=clone_path,
             )
     except Exception as exc:
-        _count_job(delivery.repo, counted_lane, update.job, _failed_result(exc))
+        _count_job(delivery.repo, counted_lane, update.job, failed_result(exc))
         raise
     _count_job(delivery.repo, counted_lane, update.job, CONST_SERVICE_JOB_RESULT_SUCCESS)
     return outcome
@@ -2249,25 +2249,16 @@ def _format_error_line(exc: BaseException) -> str:
 
 @contextlib.contextmanager
 def _row_span(repo: str, row_name: str) -> Iterator[None]:
-    """Run one due row inside a child `service.row <name>` span of its round (#5415)."""
+    """Run one due row in a `service.row <name>` span, the root of a trace of its own that links
+    to the span of its round (#5415, #9266). A stop of the Service ends the span with no error
+    status (#9282)."""
     attrs: dict[str, Any] = {
         "service.repo": repo,
         "service.row": row_name,
     }
-    with trace_span(f"service.row {row_name}", attributes=attrs) as span:
-        try:
-            yield
-        except Exception as exc:
-            span.set_attribute("service.result", _failed_result(exc))
-            raise
+    with work_span(f"service.row {row_name}", attrs) as span:
+        yield
         span.set_attribute("service.result", CONST_SERVICE_JOB_RESULT_SUCCESS)
-
-
-def _failed_result(exc: BaseException) -> str:
-    """The `result` of a job that ended with `exc`: a stop of the Service is no failure (#2753)."""
-    return (
-        CONST_SERVICE_JOB_RESULT_STOPPED if ended_by_stop(exc) else CONST_SERVICE_JOB_RESULT_ERROR
-    )
 
 
 def _count_job(repo: str, lane: str | None, row: str, result: str) -> None:
@@ -2354,7 +2345,7 @@ def _execute_due_rows(
         if row.needs_clone and clone_error is not None:
             failed_jobs.append(row.name)
             clone_jobs.append(row.name)
-            _count_job(repo, lane, row.name, _failed_result(clone_error))
+            _count_job(repo, lane, row.name, failed_result(clone_error))
             continue
 
         started: float | None = None
@@ -2385,8 +2376,8 @@ def _execute_due_rows(
             _observe_row(repo, lane, row.name, started, CONST_SERVICE_JOB_RESULT_SUCCESS)
         except Exception as exc:  # noqa: BLE001
             failed_jobs.append(row.name)
-            _count_job(repo, lane, row.name, _failed_result(exc))
-            _observe_row(repo, lane, row.name, started, _failed_result(exc))
+            _count_job(repo, lane, row.name, failed_result(exc))
+            _observe_row(repo, lane, row.name, started, failed_result(exc))
             outcomes[row.name] = _outcome_of_failure(exc)
             _stamp_stage_due(schedule_path, outcomes[row.name], current_time)
             _count_failure(failures, repo, row.name, inputs[row.name], exc, current_time)

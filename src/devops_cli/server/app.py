@@ -102,7 +102,6 @@ def create_app(
                             CONST_TRACEPARENT_HEADER
                         ]
             handle.set_attribute("http.response.status_code", response.status_code)
-            handle.set_attribute("http.status_code", response.status_code)
             return response
 
     @app.get("/", include_in_schema=False)

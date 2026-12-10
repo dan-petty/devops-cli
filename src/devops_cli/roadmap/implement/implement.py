@@ -95,6 +95,7 @@ from devops_cli.roadmap.claim import claimed_by
 from devops_cli.roadmap.clone_git import branch_authors, git
 from devops_cli.roadmap.commit_title import commit_type, unlisted_type_reason
 from devops_cli.roadmap.dependencies import BlockerReads, open_dependency, open_issue_dependencies
+from devops_cli.roadmap.phases.publish import workflow_paths
 from devops_cli.roadmap.plan_read import change_root, files_at, tree_files
 from devops_cli.roadmap.planned import (
     PlannedChanges,
@@ -127,6 +128,7 @@ from devops_cli.roadmap.stores.store import (
     StageRecordKey,
 )
 from devops_cli.roadmap.trust import is_approved, is_trusted
+from devops_cli.roadmap.verification_command import shown
 
 GIT_OPERATION: Final[str] = "roadmap.implement"
 _DEPENDENCIES: Final[frozenset[str]] = frozenset({"dependencies"})
@@ -456,7 +458,9 @@ class _Judge:
 
     def _plan_reason(self, item: Item, rev: str) -> str | None:
         """Why the change of `item` at `rev` holds the item back, or None: it fails
-        `openspec validate`, or an issue that its proposal depends on is open. A change that git
+        `openspec validate`, its plan is not on the default branch and names a workflow file, or an
+        issue that its proposal depends on is open. `publish` writes a workflow file only when the
+        merged plan names it, so a run before the merge stops at the push (#9265). A change that git
         cannot read gives its reason too, so the item is left out and the run goes on with the
         other items (#3393)."""
         texts = MESSAGES.roadmap
@@ -472,13 +476,14 @@ class _Judge:
             ) is not None:
                 return texts.implement_left_plan.format(problem=problem)
             proposal = f"{root}/proposal.md"
-            text = (
-                files_at(self._source, rev, [proposal], operation=GIT_OPERATION)[proposal]
-                if proposal in files
-                else ""
-            )
+            tasks = f"{root}/tasks.md" if item.number not in self._planned.active else ""
+            wanted = [path for path in (proposal, tasks) if path in files]
+            read = files_at(self._source, rev, wanted, operation=GIT_OPERATION) if wanted else {}
         except GitOperationError as error:
             return texts.implement_left_plan_git.format(reason=error)
+        if workflows := workflow_paths(read.get(tasks, "")):
+            return texts.implement_left_plan_workflow.format(path=shown(workflows[0]))
+        text = read.get(proposal, "")
         bullets = [
             line[2:].strip()
             for line in section_text(text, _DEPENDENCIES).splitlines()

@@ -107,6 +107,57 @@ def test_a_job_that_the_kernel_killed_logs_a_stopped_attempt_with_its_class_and_
             "repair_rounds": "0",
             "tokens": "0",
             "seconds": "1200",
+            "step": "none",
+            "error": "none",
+            "pipeline": "1",
+            "unit": name,
+        }
+    ]
+
+
+def test_a_stop_that_the_runner_recorded_logs_its_step_key_and_its_error(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A query of Loki groups the stops by `step` and `error`. The line holds the key of the step,
+    as a name, and no text of the reason (#9275)."""
+    number, name = _ended_job(store, staged_repo, kube, "Complete")
+    store.set_field(
+        _held(store, number),
+        ItemField.STATUS,
+        "Blocked",
+        marks={
+            ImplementRecordKey.RESULT: "stopped",
+            ImplementRecordKey.STOPPED: "pull request",
+            ImplementRecordKey.FAILURE: "plan_defect",
+            ImplementRecordKey.STOP_STEP: "pull_request",
+            ImplementRecordKey.STOP_ERROR: "PublishRefusedError",
+        },
+    )
+    kube.core.answers["read_namespaced_pod_log"] = "The run stopped.\n"
+
+    with caplog.at_level(logging.INFO):
+        IMPLEMENT_ROW.runner(store=store, repo=STAGE_REPO, clone_path=staged_repo.clone)
+
+    assert result_fields(caplog) == [
+        {
+            "job": "implement",
+            "repo": STAGE_REPO,
+            "item": f"#{number}",
+            "result": "stopped",
+            "success": "false",
+            "class": "plan_defect",
+            "infra": "false",
+            "first_pass": "false",
+            "effort": "low",
+            "repair_rounds": "0",
+            "tokens": "0",
+            "seconds": "1200",
+            "step": "pull_request",
+            "error": "PublishRefusedError",
             "pipeline": "1",
             "unit": name,
         }
@@ -157,6 +208,8 @@ def test_a_killed_job_of_an_item_that_closed_during_its_run_logs_the_class_of_it
             "repair_rounds": "0",
             "tokens": "0",
             "seconds": "1200",
+            "step": "none",
+            "error": "none",
             "pipeline": "1",
             "unit": name,
         }
