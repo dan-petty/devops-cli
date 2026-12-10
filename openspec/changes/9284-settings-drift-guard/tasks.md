@@ -15,11 +15,11 @@
 
 Kind: behavior.
 
-- [ ] 1.1 Add the failing tests to `tests/k8s/test_github_settings_drift.py`. They call `devops tf drift-stacks --json` through the `tf` Typer app with the `config` fixture. With `tf.stacks` empty, and with only `{path: tf/examples/aws, repo: example/stacks}` and `{path: tf/github/dan-petty}` (no `repo`), the command exits 1, the output names `tf.stacks` and standard output holds no JSON list. With `{path: tf/github/dan-petty, repo: dan-petty/homelab}` and `{path: tf/examples/aws, repo: example/stacks}`, the command exits 0 and standard output is the JSON list `[{"repo": "dan-petty/homelab", "path": "tf/github/dan-petty"}]`. The default table format prints the repo and the path. No test reads a manifest.
+- [x] 1.1 Add the failing tests to `tests/k8s/test_github_settings_drift.py`. They call `devops tf drift-stacks --json` through the `tf` Typer app with the `config` fixture. With `tf.stacks` empty, and with only `{path: tf/examples/aws, repo: example/stacks}` and `{path: tf/github/dan-petty}` (no `repo`), the command exits 1, the output names `tf.stacks` and standard output holds no JSON list. With `{path: tf/github/dan-petty, repo: dan-petty/homelab}` and `{path: tf/examples/aws, repo: example/stacks}`, the command exits 0 and standard output is the JSON list `[{"repo": "dan-petty/homelab", "path": "tf/github/dan-petty"}]`. The default table format prints the repo and the path. No test reads a manifest.
   - Verification: `$ uv run pytest -n 4 -q -p no:randomly tests/k8s/test_github_settings_drift.py`
-- [ ] 1.2 Add `drift_stacks(settings)` to `src/devops_cli/tf/access.py`. It returns one `{repo, path}` item for each `tf.stacks` entry with a `repo` and a `path` that starts with `tf/github/`, and raises `ConfigurationError` with `key="tf.stacks"` and the new message `ERRORS.tf.drift_stacks_none` when no entry qualifies. Add the command `devops tf drift-stacks` with `--json` and `--format` to `src/devops_cli/commands/tf.py`, with dry run class `no-external-request` and the new help `HELP.tf.drift_stacks`.
+- [x] 1.2 Add `drift_stacks(settings)` to `src/devops_cli/tf/access.py`. It returns one `{repo, path}` item for each `tf.stacks` entry with a `repo` and a `path` that starts with `tf/github/`, and raises `ConfigurationError` with `key="tf.stacks"` and the new message `ERRORS.tf.drift_stacks_none` when no entry qualifies. Add the command `devops tf drift-stacks` with `--json` and `--format` to `src/devops_cli/commands/tf.py`, with dry run class `no-external-request` and the new help `HELP.tf.drift_stacks`.
   - Verification: `$ uv run pytest -n 4 -q -p no:randomly tests/k8s/test_github_settings_drift.py tests/tf/test_access.py tests/commands/test_tf.py`
-- [ ] 1.3 Regenerate the documents, because the change adds a command, a help text and a message.
+- [x] 1.3 Regenerate the documents, because the change adds a command, a help text and a message.
   - Verification: `$ uv run devops docs generate`
   - Verification: `$ uv run devops docs check`
 
@@ -27,7 +27,7 @@ Kind: behavior.
 
 Kind: test-only.
 
-- [ ] 2.1 Add a test to `tests/k8s/test_github_settings_drift.py`. The process acts as the Service App: the App private key is in the environment, and `service.github_app` has `app_id`, `installation_ids` and `drift_check: true`. The GitHub API fake answers the installation token mint. `faked_children` answers the git child, so the real process runner and its token pin run. The test calls `clone_repo("https://github.com/dan-petty/homelab.git", <dir>, depth=1)`, as `plan-stack` does. It proves that the git child gets the minted installation token as `GH_TOKEN`, that the mint asks for `CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS`, and that the token is not in the clone URL, the argv or the log. The change adds no token code.
+- [x] 2.1 Add a test to `tests/k8s/test_github_settings_drift.py`. The process acts as the Service App: the App private key is in the environment, and `service.github_app` has `app_id`, `installation_ids` and `drift_check: true`. The GitHub API fake answers the installation token mint. `faked_children` answers the git child, so the real process runner and its token pin run. The test calls `clone_repo("https://github.com/dan-petty/homelab.git", <dir>, depth=1)`, as `plan-stack` does. It proves that the git child gets the minted installation token as `GH_TOKEN`, that the mint asks for `CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS`, and that the token is not in the clone URL, the argv or the log. The change adds no token code.
   - Verification: `$ uv run pytest -n 4 -q -p no:randomly tests/k8s/test_github_settings_drift.py`
   - Verification: `$ git diff --quiet origin/main -- src/devops_cli/core/process.py src/devops_cli/git/operations.py`
 
@@ -35,7 +35,7 @@ Kind: test-only.
 
 Kind: manifests.
 
-- [ ] 3.1 In `k8s/devops/workflowtemplate-github-settings-drift.yaml`, make step `resolve-stacks` run `devops tf drift-stacks --json` and delete the inline Python filter. Delete the assertion of `tests/k8s/test_github_settings_drift.py` that holds the command text of the step.
+- [x] 3.1 In `k8s/devops/workflowtemplate-github-settings-drift.yaml`, make step `resolve-stacks` run `devops tf drift-stacks --json` and delete the inline Python filter. Delete the assertion of `tests/k8s/test_github_settings_drift.py` that holds the command text of the step.
   - Verification: `$ ! git grep -n "import json" k8s/devops/workflowtemplate-github-settings-drift.yaml`
   - Verification: `$ uv run pre-commit run argo-lint --hook-stage manual --all-files`
   - Verification: `$ uv run devops k8s lint k8s/devops`
@@ -44,7 +44,7 @@ Kind: manifests.
 
 Kind: documents.
 
-- [ ] 4.1 In the row of `GitHubSettingsDriftFailed` in `k8s/README.md`, say that a run that resolves no `tf/github/` stack from `tf.stacks` also ends `Failed` and fires the alert.
+- [x] 4.1 In the row of `GitHubSettingsDriftFailed` in `k8s/README.md`, say that a run that resolves no `tf/github/` stack from `tf.stacks` also ends `Failed` and fires the alert.
   - Verification: `$ git grep -n "GitHubSettingsDriftFailed" k8s/README.md`
   - Verification: `$ uv run devops docs check`
 
@@ -54,5 +54,5 @@ These checks run after the merge, the release and the homelab tag update of the 
 
 - dan-petty/homelab#1242 adds the entry `{path: tf/github/dan-petty, repo: dan-petty/homelab}` to `tf.stacks` of the `devops` overrides.
 - Pending an agent: read the newest `github-settings-drift` run after the first 06:15 UTC run that uses the released runner image, within 7 days. Confirm that `kubectl -n devops get workflowtemplate github-settings-drift -o yaml` shows `devops tf drift-stacks --json` in step `resolve-stacks`. Then run the three checks of the criteria: the LogQL count of `plan-stack` lines is more than 0, `kubectl -n devops get workflow <name> -o json | jq -r '.status.nodes[] | select(.displayName | startswith("plan-stack(")) | .phase'` prints `Succeeded` (or `Failed` with a real plan diff in the log), and the PromQL increase of `phase="Succeeded"` over 1 day is at least 1. Post the values in one comment on #9284.
-- Pending an agent: prove that the released guard fires when no stack resolves, with no change to a live object that git owns. Run the released runner image with an empty configuration: `podman run --rm -e DEVOPS_CLI_CONFIG=/dev/null -e DEVOPS_CLI_CONFIG_OVERRIDE=/dev/null ghcr.io/dan-petty/devops-cli/runner:<release tag> devops tf drift-stacks --json`. The check passes when the command exits 1, its message names `tf.stacks` and standard output holds no JSON list. Post the exit code and the message in the same comment on #9284. A second agent checks the comment.
+- Pending an agent: prove that the released guard fires when no stack resolves, with no change to a live object that git owns. Run the released runner image with an empty configuration: `podman run --rm --entrypoint /bin/sh ghcr.io/dan-petty/devops-cli/runner:<release tag> -c 'printf "{}\n" > /tmp/empty.yaml && DEVOPS_CLI_CONFIG=/tmp/empty.yaml DEVOPS_CLI_CONFIG_OVERRIDE=/tmp/empty.yaml devops tf drift-stacks --json'`. The configuration loader refuses `/dev/null` as a path. The check passes when the command exits 1, its message names `tf.stacks` and standard output holds no JSON list. Post the exit code and the message in the same comment on #9284. A second agent checks the comment.
 - Pending a person: review the diff in tuicr (tuicr -r <base>..HEAD).

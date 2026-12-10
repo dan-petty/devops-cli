@@ -857,3 +857,49 @@ def test_tf_github_stack_person_apply_and_dry_run_work_at_plan_level(
     assert res_person_apply.exit_code == 0, res_person_apply.output
     assert len(process_fake.calls) == 1
     assert process_fake.calls[0].argv == ("tofu", "apply")
+
+
+@pytest.mark.parametrize(
+    "stacks",
+    [
+        [],
+        [{"path": "tf/examples/aws", "repo": "example/stacks"}, {"path": "tf/github/dan-petty"}],
+    ],
+    ids=["empty", "no-repo-or-no-github-path"],
+)
+def test_drift_stacks_exits_1_naming_tf_stacks_when_no_github_stack_resolves(
+    stacks: list[dict[str, str]], config: Any
+) -> None:
+    """A run with no `tf/github/` stack fails, so the drift Workflow ends Failed (#9284)."""
+    config(tf={"stacks": stacks})
+
+    res = runner.invoke(app, ["drift-stacks", "--json"])
+
+    assert (res.exit_code, "tf.stacks" in res.output, res.stdout.strip()) == (1, True, "")
+
+
+def test_drift_stacks_prints_each_github_stack_with_a_repo(config: Any) -> None:
+    """Each entry with a `repo` and a `tf/github/` path is one item of the step result, in the
+    normal form of its path, as the `tf.stacks` loader accepts `./` and a trailing `/` (#9284)."""
+    config(
+        tf={
+            "stacks": [
+                {"path": "tf/github/dan-petty", "repo": "dan-petty/homelab"},
+                {"path": "./tf/github/example/", "repo": "example/settings"},
+                {"path": "tf/examples/aws", "repo": "example/stacks"},
+            ]
+        }
+    )
+
+    as_json = runner.invoke(app, ["drift-stacks", "--json"])
+    as_table = runner.invoke(app, ["drift-stacks"])
+
+    assert (as_json.exit_code, json.loads(as_json.stdout)) == (
+        0,
+        [
+            {"repo": "dan-petty/homelab", "path": "tf/github/dan-petty"},
+            {"repo": "example/settings", "path": "tf/github/example"},
+        ],
+    )
+    assert (as_table.exit_code, "dan-petty/homelab" in as_table.stdout) == (0, True)
+    assert "tf/examples/aws" not in as_table.stdout

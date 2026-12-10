@@ -332,6 +332,23 @@ devops tf drift [OPTIONS] <directory>
 
 ---
 
+## `devops tf drift-stacks`
+
+**Print the tf.stacks entries that the GitHub settings drift run plans: each entry with a repo and a tf/github/ path. Exit 1 when no entry qualifies.**
+
+```bash
+devops tf drift-stacks [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--json` | `boolean` | - | Output findings or metrics as JSON. |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+
+---
+
 ## `devops tf converge`
 
 **Converge an allowed GitHub settings root: move the rules, plan, check, apply, check drift.**

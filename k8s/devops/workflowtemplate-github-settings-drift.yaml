@@ -59,14 +59,10 @@ spec:
       container:
         image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
         imagePullPolicy: IfNotPresent
-        command: ["/bin/sh", "-c"]
-        args:
-          - >-
-            devops config get tf.stacks --json
-            | python3 -c 'import json, sys;
-            print(json.dumps([{"repo": s["repo"], "path": s["path"]}
-            for s in json.load(sys.stdin)
-            if isinstance(s, dict) and s.get("repo") and str(s.get("path", "")).startswith("tf/github/")]))'
+        command: [devops]
+        # The step fails when no tf.stacks entry has a repo and a tf/github/ path, so the run ends
+        # Failed and GitHubSettingsDriftFailed fires (#9284).
+        args: ["tf", "drift-stacks", "--json"]
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
