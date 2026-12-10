@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Final, Protocol
 from pydantic import BaseModel, Field
 
 from devops_cli.ai.client.factory import build_agent
+from devops_cli.ai.client.structured import StructuredReply, structured_output_type
 from devops_cli.ai.tools import Tool
 from devops_cli.ai.toolsets import FunctionToolset, create_function_toolset
 from devops_cli.research.models import Component, ComponentKind, Ecosystem
@@ -26,7 +27,7 @@ class JudgeVerdict(StrEnum):
     unknown = "unknown"
 
 
-class JudgeFinding(BaseModel):
+class JudgeFinding(StructuredReply):
     """Structured finding from judge agent."""
 
     affects_us: JudgeVerdict
@@ -142,7 +143,7 @@ def build_judge_agent(model: Any, corpus: ReadOnlyCorpus) -> Any:
     """Build the configured research judge agent."""
     return build_agent(
         model=model,
-        output_type=JudgeFinding,
+        output_type=structured_output_type(JudgeFinding),
         instructions=JUDGE_INSTRUCTIONS,
         toolsets=[build_judge_toolset(corpus)],
     )

@@ -41,6 +41,7 @@ from pydantic_ai.models.decision import (
 )
 
 from devops_cli.ai.client.factory import build_agent
+from devops_cli.ai.client.structured import StructuredReply, structured_output_type
 from devops_cli.ai.jev import choice_type, create_jev_model, prompt_for_state
 from devops_cli.config.constants import (
     CONST_ROADMAP_JEV_DATA_NOTE,
@@ -119,7 +120,7 @@ def _type_criteria(request: ProposalRequest) -> dict[str, str]:
     return {label: str(meanings.get(label) or label) for label in request.types}
 
 
-def _intake_output_model(request: ProposalRequest) -> type[Any]:
+def _intake_output_model(request: ProposalRequest) -> type[StructuredReply]:
     """Build the Pydantic output model holding rubrics, type pick-one, and duplicate list."""
     fields: dict[str, Any] = {}
     if request.needs_type and len(request.types) >= 2:
@@ -154,12 +155,14 @@ def _intake_output_model(request: ProposalRequest) -> type[Any]:
                 ),
             )
         }
-        single_model: type[Any] = create_model("IntakeDuplicateSingle", **dup_single_fields)
+        single_model = create_model(
+            "IntakeDuplicateSingle", __base__=StructuredReply, **dup_single_fields
+        )
         fields[_DUPLICATES_FIELD] = (
             single_model,
             Field(description=_instruction(JevField.DUPLICATE, number=near.number)),
         )
-    output_type: type[Any] = create_model("IntakeJevOutput", **fields)
+    output_type = create_model("IntakeJevOutput", __base__=StructuredReply, **fields)
     return output_type
 
 
@@ -365,7 +368,7 @@ class JevIntakeModel:
         output_model = _intake_output_model(request)
         agent = build_agent(
             decider,
-            output_type=output_model,
+            output_type=structured_output_type(output_model),
             settings=self._settings,
             request_type="intake",
         )

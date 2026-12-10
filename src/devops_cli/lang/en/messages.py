@@ -373,6 +373,10 @@ class AIMessages:
     agent_audit_filed: str = "Filed #{number}: {title}"
     agent_audit_candidate_unfiled: str = "Candidate not filed: {title}"
     agent_audit_dry_run_with_confirm: str = "Cannot combine --dry-run with --confirm."
+    reply_model_not_structured: str = (
+        "{model} is not a StructuredReply. Derive the reply model from StructuredReply, so its "
+        "schema lists each key as required."
+    )
 
 
 @dataclass(frozen=True)

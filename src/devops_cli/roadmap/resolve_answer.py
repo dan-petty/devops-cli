@@ -31,9 +31,10 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 from pydantic_ai.exceptions import UsageLimitExceeded
 
+from devops_cli.ai.client.structured import StructuredReply, structured_output_type
 from devops_cli.config.constants import CONST_ROADMAP_RESOLVE_COMMENT_MARKER
 from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_RESOLVE_MAX_QUESTIONS,
@@ -118,7 +119,7 @@ class SourceKind(StrEnum):
     COMMAND = "command"
 
 
-class AnswerSource(BaseModel):
+class AnswerSource(StructuredReply):
     """One source that an answer cites, with the exact text of the source that holds the answer."""
 
     model_config = ConfigDict(frozen=True)
@@ -138,7 +139,7 @@ class AnswerSource(BaseModel):
     )
 
 
-class ProposedAnswer(BaseModel):
+class ProposedAnswer(StructuredReply):
     """The answer of one question, or the recommendation of the frame of an owner question."""
 
     model_config = ConfigDict(frozen=True)
@@ -149,7 +150,7 @@ class ProposedAnswer(BaseModel):
     sources: tuple[AnswerSource, ...] = Field(min_length=1)
 
 
-class AnswerReply(BaseModel):
+class AnswerReply(StructuredReply):
     """The reply of the agent run: at most one answer for each question."""
 
     model_config = ConfigDict(frozen=True)
@@ -157,7 +158,7 @@ class AnswerReply(BaseModel):
     answers: tuple[ProposedAnswer, ...] = ()
 
 
-class Refutation(BaseModel):
+class Refutation(StructuredReply):
     """The reply of the challenger: whether the quotes fail to support the answer, and why."""
 
     model_config = ConfigDict(frozen=True)
@@ -638,7 +639,7 @@ class AgentAnswerer:
         self.cap.check()
         agent = build_agent(
             self.model,
-            output_type=Refutation,
+            output_type=structured_output_type(Refutation),
             instructions=load_task_prompt("roadmap_resolve_refute.md"),
             capabilities=[self.cap.hooks()],
             stage="analysis",

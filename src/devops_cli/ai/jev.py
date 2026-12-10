@@ -22,6 +22,7 @@ from pydantic_ai.messages import StructuredContent, UserContent
 from pydantic_ai.models.decision import DecisionModel, DecisionModelSettings, DecisionQuestion
 
 from devops_cli.ai.client.factory import build_agent
+from devops_cli.ai.client.structured import StructuredReply, structured_output_type
 from devops_cli.ai.pydantic_ai_bridge import build_auto_tool_model, resolve_pydantic_ai_model
 from devops_cli.config.constants import (
     CONST_AI_JEV_CONTEXT_WINDOW,
@@ -207,10 +208,10 @@ def route_with_jev(
             else str(question.instructions or name)
         )
         fields[name] = (float, Field(ge=0, le=1, description=desc))
-    output_model = create_model("JevRouteOutput", **fields)
+    output_model = create_model("JevRouteOutput", __base__=StructuredReply, **fields)
     agent = build_agent(
         decision_model,
-        output_type=output_model,
+        output_type=structured_output_type(output_model),
         settings=settings,
         request_type="decision",
     )

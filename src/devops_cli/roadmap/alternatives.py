@@ -105,6 +105,7 @@ from pydantic_ai.messages import ToolReturn
 
 from devops_cli.ai.client.factory import get_task_model
 from devops_cli.ai.client.models import AIClientError, AICredentialsError
+from devops_cli.ai.client.structured import StructuredReply
 from devops_cli.ai.context_budget import truncate_to_token_limit
 from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.ai.web_search import normalize_url
@@ -265,7 +266,7 @@ _TOOL_VERDICTS = frozenset({Verdict.COVERS, Verdict.PARTLY})
 _JOB_VERDICTS = frozenset({Verdict.NOT_APPLICABLE, Verdict.REJECTED, Verdict.IN_USE})
 
 
-class AdrConflict(BaseModel):
+class AdrConflict(StructuredReply):
     """A rejected ADR option that the item's request appears to ask for (#5514)."""
 
     adr: int
@@ -273,7 +274,7 @@ class AdrConflict(BaseModel):
     quote: str = Field(min_length=1)
 
 
-class AlternativesReply(BaseModel):
+class AlternativesReply(StructuredReply):
     """The model's reply. The license, the dates, whether the tool is maintained and the searches
     that ran are the job's to write, so the reply holds none of them. The model proposes the verdict
     `rejected` with `adr`, the number of the ADR that rejected the tool of a `covers` or `partly`

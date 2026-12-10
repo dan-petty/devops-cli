@@ -756,6 +756,16 @@ _REPLY_CLASS_NAMES = frozenset(
         "InvariantRule",
         "GroupingReply",
         "GroupedSignatures",
+        "JudgeFinding",
+        "Refutation",
+        "AnswerReply",
+        "ProposedAnswer",
+        "AnswerSource",
+        "AlternativesReply",
+        "AdrConflict",
+        "ConflictResolution",
+        "ResolvedConflictFile",
+        "Statement",
     }
 )
 
@@ -836,5 +846,5 @@ def test_every_structured_reply_key_is_required() -> None:
             where = f"{name}.{definition_name}"
             _assert_each_key_is_required(where, entry)
             nested = classes.get(definition_name)
-            if nested is not None:
+            if nested is not None and entry.get("type") == "object":
                 assert set(entry.get("properties", {})) == _field_schema_keys(nested), where
