@@ -188,6 +188,24 @@ def test_missing_dependencies_create_labels_draft_pr_and_issue_keeping_agents_an
     assert tree["AGENTS.md"] == custom_agents
 
 
+def test_a_round_with_the_write_pass_sends_no_qdrant_request(
+    onboard_github: OnboardHarness,
+) -> None:
+    """The Service holds no Qdrant key (#6518), so Qdrant refuses each read of its round
+    (#9277). The check pass, the write pass and the re-read send none."""
+    onboard_github.qdrant.calls.clear()
+
+    run_onboard_for_repo(
+        REPO,
+        session=get_github_session(),
+        settings=load_settings(),
+        workdir=onboard_github.workdir,
+    )
+
+    assert len(_post_json(onboard_github, "/pulls")) == 1
+    assert onboard_github.qdrant.calls == []
+
+
 def test_second_unchanged_round_sends_zero_writes_and_changed_rows_patch_issue(
     onboard_github: OnboardHarness,
 ) -> None:
