@@ -8,7 +8,7 @@ metadata:
     app.kubernetes.io/part-of: devops-cli-stack
   annotations:
     traefik.ingress.kubernetes.io/router.entrypoints: web
-    traefik.ingress.kubernetes.io/router.middlewares: devops-roadmap-service-rate-limit@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: devops-roadmap-service-rate-limit@kubernetescrd,devops-roadmap-service-in-flight@kubernetescrd,devops-roadmap-service-body-limit@kubernetescrd
 spec:
   ingressClassName: traefik
   rules:
