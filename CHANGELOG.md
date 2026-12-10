@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.326.5](https://github.com/dan-petty/devops-cli/compare/v0.326.4...v0.326.5) (2026-12-10)
+
+
+### Bug Fixes
+
+* **terraform:** show the plan of a child that exits 2 with a warning ([#9381](https://github.com/dan-petty/devops-cli/issues/9381)) ([ce57efd](https://github.com/dan-petty/devops-cli/commit/ce57efddcd3bf45c4aac40814a0efea06ec35182))
+
 ## [0.326.4](https://github.com/dan-petty/devops-cli/compare/v0.326.3...v0.326.4) (2026-12-10)
 
 
