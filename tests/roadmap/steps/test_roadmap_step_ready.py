@@ -124,6 +124,29 @@ def test_mark_ready_refuses_when_head_moved(
     assert len(ready.calls) == 0
 
 
+@pytest.mark.parametrize("undo", [False, True], ids=["mark-ready", "mark-draft"])
+def test_a_moved_head_raises_head_moved_error_and_runs_no_gh(
+    api_and_ready: tuple[GitHubApiFake, _Ready], undo: bool
+) -> None:
+    """`mark_ready` and `mark_draft` raise `HeadMovedError` on a moved head, so a caller can tell
+    the race apart from a failure of `gh` (#9273). It is a `RoadmapImplementError`, so every other
+    caller still stops on it."""
+    from devops_cli.exceptions.roadmap import HeadMovedError
+    from devops_cli.roadmap.steps.ready import mark_draft
+
+    api, ready = api_and_ready
+    payload = {"state": "open", "draft": not undo, "merged": False, "head": {"sha": "diffhead1234"}}
+    api.route("GET", "/repos/owner/repo/pulls/42", github_json(payload))
+
+    with pytest.raises(HeadMovedError, match="head moved") as raised:
+        if undo:
+            mark_draft("owner/repo", 42, expected_head="orighead5678")
+        else:
+            mark_ready("owner/repo", 42, expected_head="orighead5678", draft=READY_DRAFT)
+
+    assert (isinstance(raised.value, RoadmapImplementError), ready.calls) == (True, [])
+
+
 def test_mark_ready_raises_when_gh_fails(
     api_and_ready: tuple[GitHubApiFake, _Ready],
 ) -> None:

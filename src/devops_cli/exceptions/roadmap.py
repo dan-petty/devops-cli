@@ -96,7 +96,8 @@ class PublishRefusedError(RoadmapImplementError):
 
 class HeadMovedError(RoadmapImplementError):
     """Raised when `open_checkout` finds a remote head branch whose tip differs from `status.head_sha`
-    (#6359)."""
+    (#6359), and when `mark_ready` or `mark_draft` finds a remote head that is not the expected
+    head (#9273)."""
 
 
 class RoadmapItemChangedError(GitHubOperationError):

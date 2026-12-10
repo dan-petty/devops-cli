@@ -99,7 +99,7 @@ from devops_cli.roadmap.phases.publish import (
     NewTree,
     Published,
     PublishTarget,
-    merged_workflows,
+    plan_workflows,
     publish_patch,
 )
 from devops_cli.roadmap.phases.rebase import (
@@ -771,7 +771,7 @@ def job_repair(repo: str) -> Repair:
         agent=agent,
         publish=publish,
         author=author,
-        workflows=merged_workflows,
+        workflows=plan_workflows,
         scratch=_runs(),
         conflict_model=conflict_model,
     )

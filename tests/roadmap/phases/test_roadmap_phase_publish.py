@@ -19,7 +19,7 @@ from devops_cli.roadmap.phases.publish import (
     NewTree,
     PublishTarget,
     delete_branch,
-    merged_workflows,
+    plan_workflows,
     publish_patch,
 )
 from tests.support.fakes.github import GitHubApiFake
@@ -319,7 +319,28 @@ def test_the_plan_names_the_workflow_files_that_publish_may_write(
         lambda: type("Session", (), {"client": client})(),
     )
 
-    assert merged_workflows("example/roadmap", "main", 1) == (WORKFLOW,)
+    assert plan_workflows("example/roadmap", "main", 1) == (WORKFLOW,)
+
+
+def test_a_plan_that_is_only_on_its_branch_names_no_workflow_file_on_the_default_branch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`publish` reads the default branch, so the text of a plan branch gives no workflow file and
+    no `workflows: write` (#9265)."""
+    client = type(
+        "Client",
+        (),
+        {
+            "folder_names_at": lambda self, *args: ["2-other"],
+            "get_file_at": lambda self, *args: pytest.fail("no plan of the item to read"),
+        },
+    )()
+    monkeypatch.setattr(
+        "devops_cli.roadmap.phases.publish.get_github_session",
+        lambda: type("Session", (), {"client": client})(),
+    )
+
+    assert plan_workflows("example/roadmap", "main", 1) == ()
 
 
 @pytest.mark.parametrize("exists", [False, True], ids=["new", "taken"])

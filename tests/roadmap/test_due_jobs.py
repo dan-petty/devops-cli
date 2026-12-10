@@ -293,6 +293,41 @@ def test_staged_rule_gives_one_path_never_both(effort_passes: bool) -> None:
     assert not ({Job.IMPLEMENT, Job.STAGE} <= jobs)
 
 
+@pytest.mark.parametrize(
+    ("names_workflow", "expected"),
+    [(True, Job.READY), (False, Job.IMPLEMENT)],
+    ids=["names-a-workflow", "names-none"],
+)
+def test_a_staged_plan_that_names_a_workflow_file_takes_the_g1_path(
+    names_workflow: bool, expected: Job
+) -> None:
+    """Implement writes a workflow file only after a person merges the plan, so inside the effort
+    pass too, such a plan goes to G1 and not to implement (#9265)."""
+    outside_hash = hash_text(_BASE_BODY)
+    staged_item = _item(
+        status="Ready",
+        job_record={
+            AlternativesRecordKey.BODY_HASH: outside_hash,
+            RefineRecordKey.BODY_HASH: outside_hash,
+            RefineRecordKey.NEXT_STEP: "ready",
+            StageRecordKey.PR: "301",
+            RetitleRecordKey.SKIPPED: "",
+        },
+    )
+    green = PRCheckItem(name="Tests & Coverage", state="success", bucket=CheckBucket.PASS)
+    watch = _watch_state(pull=301, is_plan=True, draft=True, checks=(green,))
+    jobs = due_jobs(
+        DueSubject(
+            item=staged_item,
+            pulls={301: PullStatus(state="open", draft=True)},
+            watch_states=(watch,),
+            effort_passes=True,
+            plan_names_workflow=names_workflow,
+        )
+    )
+    assert jobs & {Job.IMPLEMENT, Job.READY} == {expected}
+
+
 def test_explain_renders_phase_and_due_jobs() -> None:
     """`render_explanation` includes the due jobs alongside the phase (#5504)."""
     from devops_cli.roadmap.explain import Explanation, JobVerdict, render_explanation
