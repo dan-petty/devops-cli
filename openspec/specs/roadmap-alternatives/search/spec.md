@@ -43,7 +43,7 @@ The `alternatives.reply_fixable` decision point SHALL run in mode `shadow` and r
 - **THEN** the job executes the one return as in mode `off`, records `band` as `continue` when the second reply is also refused, and in mode `on` executes zero returns
 
 ### Requirement: Rule queries come from the item body
-The reference step SHALL build its queries from the code spans, the import lines and the package names of the item body, and SHALL add at most 3 `reference_queries` from the same model reply. The step SHALL take a rule query and a query of the model in turn. A query SHALL be plain words with no colon and no quote, and SHALL pass the query guard of the web search before it reaches a provider.
+The reference step SHALL build its queries from the code spans, the import lines and the package names of the item body, and SHALL add at most 3 `reference_queries` from the same model reply, a rule query and a query of the model in turn. Each query SHALL be words of letters, digits, `_`, `.`, `/` and `-`, with no word that starts with `-`, and SHALL pass the query guard of the web search before it reaches a provider.
 
 #### Scenario: A body with an import line and a code span
 - **WHEN** the body holds `from pydantic_ai import Agent` and the code span `pydantic-ai`, and the fake reply holds 4 `reference_queries`
@@ -52,6 +52,14 @@ The reference step SHALL build its queries from the code spans, the import lines
 #### Scenario: A code span that names a search qualifier
 - **WHEN** the body holds the code span `repo:example/closed "token"`
 - **THEN** the query is `repo example/closed token`
+
+#### Scenario: Code spans with search syntax
+- **WHEN** the body holds a PromQL span with `devops_cli_github_requests_total`, the span `git fetch --prune` and the span `devops roadmap pause --until <UTC time>`
+- **THEN** no query holds a character of `( ) < > { } [ ] = ! ~ |`, no word of a query starts with `-`, and the queries hold `devops_cli_github_requests_total`, `git fetch prune` and `devops roadmap pause until UTC time`
+
+#### Scenario: A query of the model with search syntax
+- **WHEN** the reply holds the query `rate(x_total{a!="b",c=~"d|e"}[5m]) --until <UTC time>`
+- **THEN** the merged query is `rate x_total a b c d e 5m until UTC time`, the form that a code span with the same text gives
 
 #### Scenario: A query that the guard refuses
 - **WHEN** the body holds the code spans `mail ops@example.com` and `pydantic-ai`
@@ -205,3 +213,14 @@ The gate SHALL drop a hit whose path has no suffix and whose file name `identify
 #### Scenario: A build file and a source file with a prose stem stay code
 - **WHEN** a code hit names `Dockerfile`, `Makefile`, `HISTORY`, `configure` or `README.c`
 - **THEN** the hit is a code hit and the step links it
+
+### Requirement: The warning of a failed search names its reason
+When a search of the reference step fails with a project error, the warning of the step SHALL name the provider, the class of the error and the message of the error. When GitHub refuses a search, the message SHALL hold the HTTP status and each `errors[].message` of the answer, at most 256 characters of reason, also when gidgethub names only the field of an error.
+
+#### Scenario: GitHub refuses a code search with an error of the code custom
+- **WHEN** GitHub answers a code search with HTTP 422 and the error `{"field": "q", "code": "custom", "message": "Cannot parse ("}`
+- **THEN** the warning is `A search of the reference step of #7 failed at github-code (GitHubOperationError: GitHub refused GET /search/code?q=pydantic_ai (HTTP 422): Validation Failed: 'Cannot parse (').`
+
+#### Scenario: GitHub refuses a code search with an error of the code invalid
+- **WHEN** GitHub answers a code search with HTTP 422 and the error `{"field": "q", "code": "invalid", "message": "Cannot parse ("}`
+- **THEN** the warning holds `GitHubOperationError`, `HTTP 422` and `Validation Failed for 'q': 'Cannot parse ('`
