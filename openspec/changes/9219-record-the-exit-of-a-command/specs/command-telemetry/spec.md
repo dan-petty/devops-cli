@@ -2,7 +2,9 @@
 
 ### Requirement: A SIGTERM that ends the process counts the command in flight once
 
-When SIGTERM ends the process with the default action and a command is in flight, the CLI SHALL export one `devops_cli_command_total` point with `status="terminated"` and one `devops_cli_command_duration_seconds` point for that command, before the process stops. A command whose exit that handler recorded SHALL add no second count.
+When SIGTERM ends the process with the default action and a command is in flight, the CLI SHALL export one `devops_cli_command_total` point with `status="terminated"` and one `devops_cli_command_duration_seconds` point for that command. The CLI SHALL export both before the process stops.
+
+A command whose exit that handler recorded SHALL add no second count.
 
 #### Scenario: The streamable HTTP MCP server
 
@@ -27,7 +29,7 @@ When SIGTERM ends the process with the default action and a command is in flight
 
 ### Requirement: A handler that is not the default action records no terminated exit
 
-Where the handler before SIGTERM is a Python callable or `SIG_IGN`, the CLI SHALL export no `status="terminated"` point, because the command then returns to the code that records its own exit.
+Where the handler before SIGTERM is a Python callable or `SIG_IGN`, the CLI SHALL export no `status="terminated"` point. The command then returns to the code that records its own exit.
 
 #### Scenario: A Python handler before the CLI handler
 
@@ -41,7 +43,7 @@ Where the handler before SIGTERM is a Python callable or `SIG_IGN`, the CLI SHAL
 
 ### Requirement: No command in flight records no command exit
 
-A SIGTERM that ends the process SHALL export no `devops_cli_command_total` point when no command is in flight, such as a process that answers a help query or a version.
+A SIGTERM that ends the process SHALL export no `devops_cli_command_total` point when no command is in flight. An example is a process that answers a help query or a version.
 
 #### Scenario: SIGTERM with the default action and no command in flight
 
@@ -50,7 +52,7 @@ A SIGTERM that ends the process SHALL export no `devops_cli_command_total` point
 
 ### Requirement: The command span ends with the status terminated
 
-On the SIGTERM that ends the process, the CLI SHALL set `cli.status` to `terminated` on the open `cli.<command>` span and SHALL end that span, so the span reaches the trace backend with the other spans of the process.
+On the SIGTERM that ends the process, the CLI SHALL set `cli.status` to `terminated` on the open `cli.<command>` span and SHALL end that span. Then the span reaches the trace backend with the other spans of the process.
 
 #### Scenario: The handler ends the open command span
 
@@ -59,7 +61,7 @@ On the SIGTERM that ends the process, the CLI SHALL set `cli.status` to `termina
 
 ### Requirement: The telemetry page names the terminated status
 
-The telemetry page `docs/TELEMETRY.md` SHALL name `terminated` among the status values of `devops_cli_command_total`, and its SIGTERM sentence SHALL say that the command in flight is counted with that status and that its span ends.
+The telemetry page `docs/TELEMETRY.md` SHALL name `terminated` among the status values of `devops_cli_command_total`. Its SIGTERM sentence SHALL say that the command in flight is counted with that status and that its span ends.
 
 #### Scenario: The page is generated from its prose and its instrument descriptions
 
