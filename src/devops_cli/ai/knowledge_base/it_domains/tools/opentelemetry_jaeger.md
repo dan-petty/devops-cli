@@ -89,7 +89,7 @@ curl -X POST http://localhost:4318/v1/traces \
 2. **Error Capture**: When exceptions occur inside a span, record `exception.type`, `exception.message`, `exception.stacktrace`, and set span status code to `STATUS_CODE_ERROR`.
 3. **Non-Blocking Telemetry**: Telemetry emission must never block or crash core CLI execution; handle network connection failures defensively.
 4. **Context Propagation**: Pass `traceparent` through environment variables or HTTP headers when spawning child processes or REST calls.
-5. **Trace Size**: Tempo refuses the spans of a trace past its size limit, and the root span ends last. Start a new trace for each unit of batch work, such as a row or an item of a Service round, and link its root span to the span that started it.
+5. **Trace Size**: Tempo refuses the spans of a trace past its size limit, and the root span ends last. Start a new trace for each unit of batch work, such as a row or an item of a Service round. Link the root span of that trace to the span that started it.
 
 ---
 

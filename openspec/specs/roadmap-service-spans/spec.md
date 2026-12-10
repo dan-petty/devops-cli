@@ -57,3 +57,21 @@ The refine row SHALL run each item in a span named `service.item refine`, with `
 
 - **WHEN** the refine adapter refines three items inside the `service.row refine` span of `_row_span` over `FakeCollector`
 - **THEN** three spans named `service.item refine` are exported, one for each item in the order of the round, each with no `parent_span_id`, a trace id of its own that differs from the trace id of the row span, one link to the row span, and `service.result` `success`
+
+### Requirement: A refine item span holds the result of its item
+
+An item whose model call or write fails SHALL end its `service.item refine` span with `service.result="error"` and `STATUS_CODE_ERROR`. An item that is done SHALL end its span with `service.result="success"`.
+
+#### Scenario: a refine item whose write fails
+
+- **WHEN** the refine adapter refines three items inside the `service.row refine` span over `FakeCollector`, and the write of the second item fails
+- **THEN** the `service.item refine` span of the second item has `service.result` `error` and `STATUS_CODE_ERROR`, and the spans of the other items have `service.result` `success` and `STATUS_CODE_OK`
+
+### Requirement: A refine of the command line starts no item trace
+
+A refine of the command line SHALL start no `service.item refine` span, so the trace of the command holds the work of each item.
+
+#### Scenario: a refine of the command line
+
+- **WHEN** `plan_refine` refines three items with no `item_traces` inside a `cli.refine` span over `FakeCollector`
+- **THEN** no `service.*` span is exported, and each exported span has the trace id of the `cli.refine` span

@@ -11,11 +11,11 @@ Kind: behavior. Changes: `tests/support/failing_commands.py`, `tests/commands/te
 
 ## 2. The sample of an unchecked child that fails
 
-Kind: behavior. Changes: `tests/core/test_process.py`, `src/devops_cli/core/process.py`.
+Kind: behavior. Changes: `tests/core/test_process.py`, `tests/support/fakes/otlp.py`, `src/devops_cli/core/process.py`.
 
 - [x] 2.1 A test fails first: a `check=False` child that exits 1 with a token on stderr gives a masked `subprocess.error_sample` and the status OK.
   - Verification: `$ uv run pytest -n 4 tests/core/test_process.py`
-- [x] 2.2 `_record_outcome` writes the masked stderr sample and the event `subprocess_failed` for each non-zero exit.
+- [x] 2.2 `_record_outcome` writes the masked stderr sample, and the event `subprocess_failed` with the exit code only, for each non-zero exit.
   - Verification: `$ uv run pytest -n 4 tests/core/test_process.py tests/core/test_process_contract.py`
 
 ## 3. Documents
@@ -27,6 +27,6 @@ Kind: documents. Changes: `docs/TELEMETRY.md` (through `src/devops_cli/docs/gene
 
 ## Workflow follow-up
 
-- Pending an agent after the release: 24 h after the first release with the fix is in the runner image, the TraceQL search `{ resource.service.name = "devops-cli" && resource.service.version = "<release>" && (span.error.type = "Exit" || span.cli.error = "1") }` returns 0 spans, and `{ resource.service.name = "devops-cli" && resource.service.version = "<release>" && name =~ "cli\\..*" && status = error }` returns at least 1 trace in the same 24 h. The review agent posts both counts in one comment on #9281.
-- Pending an agent after the release: in the same 24 h, the TraceQL search `{ resource.service.name = "devops-cli" && resource.service.version = "<release>" && name = "subprocess.gh" && span.subprocess.status = "non_zero" && span.subprocess.stderr_bytes > 0 && span.subprocess.error_sample = nil }` returns 0 spans. The review agent posts the count of the failed runs of that 24 h that still have no cause in the same comment, as the input for option 3 of #9281 in a new issue.
+- Pending an agent: the TraceQL search `{ resource.service.name = "devops-cli" && resource.service.version = "<release>" && (span.error.type = "Exit" || span.cli.error = "1") }` returns 0 spans, and `{ resource.service.name = "devops-cli" && resource.service.version = "<release>" && name =~ "cli\\..*" && status = error }` returns at least 1 trace. Search the 24 h after the first release with the fix is in the runner image. The review agent posts both counts in one comment on #9281.
+- Pending an agent: the TraceQL search `{ resource.service.name = "devops-cli" && resource.service.version = "<release>" && name = "subprocess.gh" && span.subprocess.status = "non_zero" && span.subprocess.stderr_bytes > 0 && span.subprocess.error_sample = nil }` returns 0 spans. Search the same 24 h as the check above. The review agent posts the count of the failed runs of that 24 h that still have no cause in the same comment, as the input for option 3 of #9281 in a new issue.
 - Pending a person: review the diff in tuicr (`tuicr -r origin/main..HEAD`).

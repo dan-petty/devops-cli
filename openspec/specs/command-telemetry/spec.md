@@ -107,7 +107,7 @@ When a delegated devops command reports its own failure and exits with a non-zer
 - **THEN** `devops_cli_subcommand_duration_seconds` has one point with the `command` `alone` and the `sub_command` `alone`
 
 ### Requirement: A span starts without VCS attributes when the working directory is gone
-The telemetry client SHALL start a span, with no `vcs.*` attribute and no exception, when the working directory of the process no longer exists. When the working directory exists and lies inside a git repository, the Resource of the span SHALL hold the branch of that repository in `vcs.ref.name` and the revision in `vcs.revision_id`, and the span SHALL hold no `vcs.*` attribute.
+The telemetry client SHALL start a span, with no `vcs.*` attribute and no exception, when the working directory of the process no longer exists. When the working directory exists and lies inside a git repository, the Resource of the span SHALL hold the branch of that repository in `vcs.ref.name` and the revision in `vcs.revision_id`, and the tracer SHALL add no `vcs.ref.name` or `vcs.revision_id` to the span.
 
 #### Scenario: The working directory was removed
 - **WHEN** the working directory of the process is removed and a client starts a span
@@ -115,7 +115,7 @@ The telemetry client SHALL start a span, with no `vcs.*` attribute and no except
 
 #### Scenario: The working directory is inside a git repository
 - **WHEN** the working directory holds a `.git` directory whose `HEAD` names a branch and whose branch file holds a revision, and a client starts a span
-- **THEN** the Resource holds that branch in `vcs.ref.name` and that revision in `vcs.revision_id`, and the span holds no `vcs.*` attribute
+- **THEN** the Resource holds that branch in `vcs.ref.name` and that revision in `vcs.revision_id`, and the tracer adds no `vcs.ref.name` or `vcs.revision_id` to the span
 
 ### Requirement: The devops-cli dashboard filters by job
 The dashboard `k8s/devops/dashboards/devops-cli.json` SHALL have the multi-value query variable `job`, with All, as its first variable. It SHALL read its values with `label_values({__name__=~"devops_cli_command_total|devops_cli_github_requests_total"}, job)`. Each Prometheus query of the dashboard SHALL filter each `devops_cli_*` series with the matcher `job=~"$job"` first in its selector.
@@ -465,11 +465,18 @@ A span of `trace_span` SHALL hold no attribute that the Resource holds with the 
 - **AND** the span holds no `vcs.branch`, `vcs.commit`, `k8s.context` or `k8s.namespace`, and holds `k8s.namespace.name` with the value of `POD_NAMESPACE`
 
 ### Requirement: A span holds one name for each value
-A span SHALL hold each value under its OpenTelemetry semantic convention name only. The tracer SHALL move a legacy name that a caller gives, such as `vcs.branch`, `git.branch`, `k8s.context` or `k8s.namespace`, to that name, and SHALL keep a value that the caller gives under that name.
+A span SHALL hold each value under its OpenTelemetry semantic convention name only. The tracer SHALL move a legacy name in the attributes that a span starts with, such as `vcs.branch`, `git.branch`, `k8s.context` or `k8s.namespace`, to that name, and SHALL keep a value that the caller gives under that name.
 
 #### Scenario: A caller gives legacy names
 - **WHEN** a span starts with the attributes `git.branch`, `k8s.pod` and `argo.app`
 - **THEN** the exported span holds the values in `vcs.ref.name`, `k8s.pod.name` and `argo.application.name`, and holds no legacy name
+
+### Requirement: Code gives the semantic convention name to a span that started
+A caller of `SpanHandle.set_attribute` or `SpanHandle.set_attributes` SHALL give the semantic convention name, because the tracer cannot remove a name from a span that started. The one exception is `cli.error`, which holds the message of `error.message` again on the span of a failed command, as #9281 asks. #9324 removes it.
+
+#### Scenario: The span of a request to the REST app
+- **WHEN** the app of `create_app` in `devops_cli.server.app` answers `GET /health` and its span goes to the `FakeCollector`
+- **THEN** the span `HTTP GET /health` holds `http.response.status_code` 200 and no `http.status_code`
 
 ### Requirement: The span of a failed command names the error that its exit wraps
 When a command ends with an exit (`typer.Exit` or `SystemExit`) that it raised from an error or while it handled an error, the span of the command SHALL hold the class of that error in `error.type` and its masked message in `error.message` and `cli.error`. The span of its command group SHALL hold the same `error.type`. No exported span SHALL hold a token of the message.

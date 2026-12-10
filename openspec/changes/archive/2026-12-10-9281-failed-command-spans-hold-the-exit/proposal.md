@@ -10,7 +10,7 @@ Issue #9281. A failed `devops` command leaves no cause in its trace. Most comman
 - The tracer sets `error.type` to `error_type(exc)`, and `error.message` and the status description to the masked message of the wrapped error. An exit that wraps no error writes no `error.message`, and it keeps an `error.type` that the caller set.
 - `_record_cli_failure` writes `cli.error` only from the masked message of the wrapped error. The event `subcommand_failed` holds `error.type`.
 - `_delegate` sets `error.type` on the group span from the command run (`COMMAND_RUN`) before it raises the exit, as the record of #8408 does.
-- `run_subprocess` writes the masked `subprocess.error_sample` (stderr only, 400 characters) and the event `subprocess_failed` for each non-zero exit with `check=False`. The span keeps its status and gets no `error` attribute.
+- `run_subprocess` writes the masked `subprocess.error_sample` (stderr only, 400 characters), and the event `subprocess_failed` with the exit code only, for each non-zero exit with `check=False`. The span keeps its status and gets no `error` attribute.
 - The span attributes are observable, so the change carries deltas for `command-telemetry` and `subprocess-spans`. Option 3 of the issue (a hook in `print_error`) is not in this change: it reverses the design of #8408.
 - This change fits one pull request. The same pull request delivers #9266 and #9282, because the three items change the same files.
 

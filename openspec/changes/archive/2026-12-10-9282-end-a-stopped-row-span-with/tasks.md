@@ -11,5 +11,5 @@ Kind: behavior. Changes: `tests/roadmap/test_roadmap_run_job_rows.py`, `src/devo
 
 ## Workflow follow-up
 
-- Pending an agent after the release: when the release with the fix is live on `roadmap-service`, start a window when the last pod of the old release ends (`terminationGracePeriodSeconds: 720`). Extend the window until TraceQL `{ name =~ "service.row.*" && span.service.result = "stopped" }` returns at least 1 span, about 48 h. In that window, `{ name =~ "service.row.*" && status = error && span.service.result = "stopped" }` returns 0 spans, and no `service.row` span with `service.result="stopped"` holds `error=true`. The review agent posts the counts in one comment on #9282.
+- Pending an agent: the TraceQL search `{ name =~ "service.row.*" && status = error && span.service.result = "stopped" }` returns 0 spans, and no `service.row` span with `service.result="stopped"` holds `error=true`. Search a window that starts when the last pod of the old release on roadmap-service ends (terminationGracePeriodSeconds 720), after the release with the fix is live. Extend the window until `{ name =~ "service.row.*" && span.service.result = "stopped" }` returns at least 1 span, about 48 h. The review agent posts the counts in one comment on #9282.
 - Pending a person: review the diff in tuicr (`tuicr -r origin/main..HEAD`).
